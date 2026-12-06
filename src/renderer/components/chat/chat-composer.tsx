@@ -4,148 +4,37 @@ import { PaperclipIcon } from "@phosphor-icons/react";
 import { IconButton, ResizableTextarea } from "@/renderer/components/primitives";
 import { AccordMergeIcon } from "./accord-merge-icon";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import type {
-  ChatFileInput,
-  ChatImageInput,
-  ChatParticipant,
-  ChatSavedPromptConfig,
-  ChatSkillMention,
-  RepoFileMention
-} from "../../../shared/types";
 import { ChatComposerAttachmentChips } from "./chat-composer-attachment-chips";
 import {
   CHAT_COMPOSER_TEXTAREA_STYLE,
   draftStartsWithPluginMention,
-  serializeComposerDraft,
-  type DraftPluginMention
+  serializeComposerDraft
 } from "./chat-composer-draft-utils";
 import { renderSlashHighlightedDraft } from "./chat-composer-draft-highlights";
-import { ChatActiveRunPopover, type ChatActiveRunParticipantRow } from "./chat-active-run-popover";
+import { ChatActiveRunPopover } from "./chat-active-run-popover";
 import { ChatComposerMenus } from "./chat-composer-menus";
-import { ChatComposerSendButton, type ChatComposerStop } from "./chat-composer-send-button";
+import { ChatComposerSendButton } from "./chat-composer-send-button";
 import {
   extractDroppedFiles,
   revokePendingImageUrls,
   useChatComposerImages
 } from "./use-chat-composer-images";
 import { useChatComposerMentions } from "./use-chat-composer-mentions";
-import { useChatComposerSuggestions, type ChatComposerSuggestion } from "./use-chat-composer-suggestions";
+import { useChatComposerSuggestions } from "./use-chat-composer-suggestions";
 import { useComposerNoticeClearance } from "./use-composer-notice-clearance";
 import { SpeechToTextButton, useComposerDictation } from "./speech-to-text-button";
 import { DICTATION_SESSION_ATTRIBUTE } from "./dictation-target";
 import { ComposerContextStrip, ComposerFooterSlot } from "./composer-context";
 import { onComposerFocusRequest, takeComposerFocusRequest } from "../../app/composer-focus-request";
-import { draftKey, isEmptyDraftList, useStoredDraft } from "../../app/composer-draft-store";
+import type { ChatComposerProps } from "./chat-composer-types";
+import { handleComposerKeyDown } from "./chat-composer-keyboard";
+import { useStoredPicks } from "./use-stored-composer-picks";
 
-/**
- * Skills, plugins and files picked for the draft's tokens. When the owner
- * keeps them, they live as long as the owner's draft; otherwise the composer
- * keeps them with its draft (`draftKey`).
- */
-export interface ChatComposerPicks {
-  skillMentions: ChatSkillMention[];
-  onSkillMentionsChange: React.Dispatch<React.SetStateAction<ChatSkillMention[]>>;
-  pluginMentions: DraftPluginMention[];
-  onPluginMentionsChange: React.Dispatch<React.SetStateAction<DraftPluginMention[]>>;
-  fileMentions: RepoFileMention[];
-  onFileMentionsChange: React.Dispatch<React.SetStateAction<RepoFileMention[]>>;
-}
-
-/** What the composer can do with a message while its member works, as its
- *  CLI's prompt can: send it and wait (Enter), or send it now (Cmd or Ctrl
- *  with Enter; Enter with nothing typed sends what already waits). */
-export interface ChatComposerSendNow {
-  /** The reply that makes way. */
-  runId: string;
-  waiting: boolean;
-  onSendNow: () => void;
-}
-
-export interface ChatComposerProps {
-  participants: ChatParticipant[];
-  savedPrompts: ChatSavedPromptConfig[];
-  conversationId?: string;
-  repoPath?: string;
-  /** Whose draft this is (composer-draft-store.ts): its pictures and picks
-   *  are kept under it across chat switches and app restarts; the owner
-   *  keeps the text under the same key. */
-  draftKey: string;
-  draft: string;
-  picks?: ChatComposerPicks;
-  /** Members' next-prompt suggestions, newest first (main composer only). */
-  suggestions?: ChatComposerSuggestion[];
-  placeholder: string;
-  /** Work in progress: Send shows the spinner. Not while all of it waits for
-   *  the User's answer on her cards (the User, 2026-12-03). */
-  isRunning: boolean;
-  /** Every member at work waits for her answer: the running pill says so. */
-  runsWaitForUser?: boolean;
-  activeRunCount?: number;
-  activeRunParticipantRows?: ChatActiveRunParticipantRow[];
-  onStopAllRuns?: () => void;
-  onStopParticipantRuns?: (runIds: string[]) => void;
-  /** Members with no run waiting on their own requests in a task: Stop all
-   *  ends those tasks too, and each one has its own Stop. */
-  waitingTaskCount?: number;
-  onStopWaiting?: (participantId: string) => void;
-  onJumpToParticipantLastMessage?: (participantId: string) => void;
-  status?: React.ReactNode;
-  className?: string;
-  rows?: number;
-  maxHeight?: number;
-  testId?: string;
-  renderParticipantAvatar: (participant: ChatParticipant) => React.ReactNode;
-  participantRoleLabel: (participant: ChatParticipant) => string;
-  onDraftChange: (value: string) => void;
-  onSend: (
-    repoFileMentions?: RepoFileMention[],
-    imageAttachments?: ChatImageInput[],
-    skillMentions?: ChatSkillMention[],
-    content?: string,
-    fileAttachments?: ChatFileInput[]
-  ) => boolean | void | Promise<boolean | void>;
-  accordDisabledReason?: string;
-  /** The Accord button's tooltip while it does something else than open the
-   *  Accord (it opens the Agents list to add one). */
-  accordHint?: string;
-  onOpenAccord?: () => void;
-  /** What a dictation belongs to (a chat, or a thread in it); changing it
-   *  drops a dictation in progress. Defaults to the chat. */
-  dictationSession?: string;
-  /** The sessions view: the member's controls (model, effort, permission
-   *  mode, Codex's Plan mode, where it runs), each with its own menu, in the
-   *  context strip above the text (Plan mode goes to the footer by Send). */
-  footerChip?: React.ReactNode;
-  /** The context strip's left side: the chat's folder and branch. */
-  contextLead?: React.ReactNode;
-  /** The sessions view: Stop for the main session's run, in the send
-   *  button's place while there is nothing to send. */
-  stop?: ChatComposerStop;
-  /** The sessions view: while its member writes a reply. */
-  sendNow?: ChatComposerSendNow;
-  /** The chat's main composer: it takes the keyboard when its chat asked
-   *  for it before it was opened (composer-focus-request.ts). */
-  takesFocusRequests?: boolean;
-  /** The sessions view: a status line under the composer (the main
-   *  session's background tasks). */
-  below?: React.ReactNode;
-}
+export type { ChatComposerPicks, ChatComposerProps, ChatComposerSendNow } from "./chat-composer-types";
 
 /** Enter with nothing typed this soon after a message went is the same press. */
 const SEND_AGAIN_MS = 800;
 
-const NO_SKILLS: ChatSkillMention[] = [];
-const NO_PLUGINS: DraftPluginMention[] = [];
-const NO_FILES: RepoFileMention[] = [];
-
-/** The picks a composer keeps with its draft when its owner does not. */
-function useStoredPicks(composerKey: string | undefined): ChatComposerPicks {
-  const key = (part: "skills" | "plugins" | "files"): string | undefined => composerKey === undefined ? undefined : draftKey(part, composerKey);
-  const [skillMentions, onSkillMentionsChange] = useStoredDraft(key("skills"), NO_SKILLS, isEmptyDraftList);
-  const [pluginMentions, onPluginMentionsChange] = useStoredDraft(key("plugins"), NO_PLUGINS, isEmptyDraftList);
-  const [fileMentions, onFileMentionsChange] = useStoredDraft(key("files"), NO_FILES, isEmptyDraftList);
-  return { skillMentions, onSkillMentionsChange, pluginMentions, onPluginMentionsChange, fileMentions, onFileMentionsChange };
-}
 
 export function ChatComposer(props: ChatComposerProps): JSX.Element {
   const rootRef = useRef<HTMLDivElement>(null);
@@ -403,77 +292,7 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
             }
           }}
           style={CHAT_COMPOSER_TEXTAREA_STYLE}
-          onKeyDown={(event) => {
-            if (mentions.visibleHashOptionCount > 0 && event.key === "ArrowDown") {
-              event.preventDefault();
-              mentions.setFileIndex((current) => (current + 1) % mentions.visibleHashOptionCount);
-              return;
-            }
-            if (mentions.visibleHashOptionCount > 0 && event.key === "ArrowUp") {
-              event.preventDefault();
-              mentions.setFileIndex((current) => (current - 1 + mentions.visibleHashOptionCount) % mentions.visibleHashOptionCount);
-              return;
-            }
-            if (mentions.visibleHashOptionCount > 0 && (event.key === "Enter" || event.key === "Tab")) {
-              event.preventDefault();
-              mentions.insertHashOptionAtIndex(mentions.fileIndex);
-              return;
-            }
-            if (mentions.slashNavCount > 0 && event.key === "ArrowDown") {
-              event.preventDefault();
-              mentions.moveSlashActive(1);
-              return;
-            }
-            if (mentions.slashNavCount > 0 && event.key === "ArrowUp") {
-              event.preventDefault();
-              mentions.moveSlashActive(-1);
-              return;
-            }
-            if (mentions.slashNavCount > 0 && (event.key === "Enter" || event.key === "Tab")) {
-              event.preventDefault();
-              mentions.activateSlashNavAtIndex(mentions.slashActiveIndex);
-              return;
-            }
-            if (mentions.slashSearching && (event.key === "Enter" || event.key === "Tab")) {
-              // Until the search answers, Enter would send the "/query" being typed.
-              event.preventDefault();
-              return;
-            }
-            if (mentions.mentionOptions.length > 0 && event.key === "ArrowDown") {
-              event.preventDefault();
-              mentions.setMentionIndex((current) => (current + 1) % mentions.mentionOptions.length);
-              return;
-            }
-            if (mentions.mentionOptions.length > 0 && event.key === "ArrowUp") {
-              event.preventDefault();
-              mentions.setMentionIndex((current) => (current - 1 + mentions.mentionOptions.length) % mentions.mentionOptions.length);
-              return;
-            }
-            if (mentions.mentionOptions.length > 0 && (event.key === "Enter" || event.key === "Tab")) {
-              event.preventDefault();
-              mentions.insertMention(mentions.mentionOptions[mentions.mentionIndex] ?? mentions.mentionOptions[0]);
-              return;
-            }
-            const suggestionKey = suggestions.handleKey(event);
-            if (suggestionKey) {
-              event.preventDefault();
-              if (suggestionKey === "accept" && suggestions.offered) {
-                mentions.pendingCaretRef.current = { value: suggestions.offered, position: suggestions.offered.length };
-                props.onDraftChange(suggestions.offered);
-              }
-              return;
-            }
-            if (event.key === "Escape") {
-              mentions.setMentionQuery(undefined);
-              mentions.setFileQuery(undefined);
-              mentions.setSkillQuery(undefined);
-              return;
-            }
-            if (event.key === "Enter" && !event.shiftKey) {
-              event.preventDefault();
-              void submit(event.metaKey || event.ctrlKey, event.repeat);
-            }
-          }}
+          onKeyDown={(event) => handleComposerKeyDown(event, { mentions, suggestions, onDraftChange: props.onDraftChange, submit })}
           onBlur={() => window.setTimeout(() => {
             mentions.setMentionQuery(undefined);
             mentions.setFileQuery(undefined);

@@ -1,10 +1,6 @@
 import { useContext, useEffect, useRef, useState } from "react";
 
 import type {
-  ArtifactSummary,
-  ChatParticipant,
-  ChatParticipantInput,
-  ChatSavedPromptConfig,
   ChatSkillMention,
   PluginCatalogItem,
   RepoFileMention,
@@ -12,10 +8,7 @@ import type {
   UserSkillSummary,
   UserSkillTargetSummary
 } from "../../../shared/types";
-import {
-  chatParticipantDisplayName,
-  chatParticipantMentionHandle
-} from "../conversation/conversation-display";
+import { chatParticipantDisplayName } from "../conversation/conversation-display";
 import { ArtifactsContext } from "../artifacts/artifacts-context";
 import {
   activeFileQuery,
@@ -31,100 +24,24 @@ import {
   normalizeArtifactDraft,
   removeFileMentionToken,
   removeSkillMentionToken,
-  replaceActiveArtifactMention,
-  replaceActiveFileMention,
-  replaceActiveMention,
-  replaceActivePluginMention,
-  replaceActiveSkillMention,
-  replaceActiveSlashToken,
   type DraftPluginMention
 } from "./chat-composer-draft-utils";
+import type { ChatComposerMentions, ChatComposerMentionsProps } from "./chat-composer-mentions-types";
+import { useChatComposerFileSearch, useChatComposerSlashSearch } from "./use-chat-composer-search";
+import { useChatComposerInsertions } from "./use-chat-composer-insertions";
 import { isSlashInvocablePlugin } from "./chat-plugin-options";
 import { chatSlashItems, chatSlashTarget } from "./chat-slash-items";
 import type { ChatSlashMenuProps } from "./chat-slash-menu";
 import { buildSlashMenu, resolveSlashActive, slashMoreKey, slashNavKey, stepSlashActive, withSlashKind, type SlashKind } from "./slash-menu-model";
 
 const NO_SLASH_KINDS: ReadonlySet<SlashKind> = new Set();
-// A failed search still answers, so the menu opens with prompts and no target.
-const NO_SLASH_TARGET: UserSkillTargetSummary = { participantIds: [], providerKinds: [], hasClearTargets: false };
-// The whole list for the target, filtered here: initials ("/ocgr") and the
-// group counts need every skill (main's cap, userSkills.ts MAX_LIMIT).
-const SLASH_SEARCH_LIMIT = 500;
 
-export type ChatComposerSearchSource =
-  | {
-      type: "conversation";
-      conversationId?: string;
-      repoPath?: string;
-    }
-  | {
-      type: "pre-chat";
-      repoPath?: string;
-      participants: ChatParticipantInput[];
-      assistantProviderKind?: ChatParticipant["kind"];
-    };
+export type { ChatComposerSearchSource } from "./chat-composer-mentions-types";
 
 /** Prefills whose picks were applied (their keys are unique: Date.now()). */
 const appliedMentionSeeds = new Set<number>();
 
-export function useChatComposerMentions(props: {
-  draft: string;
-  initialPluginMentions?: DraftPluginMention[];
-  initialSkillMentions?: ChatSkillMention[];
-  mentionSeedKey?: number;
-  searchSource: ChatComposerSearchSource;
-  onDraftChange: (value: string) => void;
-  onMentionInserted?: (participant: ChatParticipant) => void;
-  participants: ChatParticipant[];
-  savedPrompts: ChatSavedPromptConfig[];
-  selectedFileMentions?: RepoFileMention[];
-  selectedPluginMentions?: DraftPluginMention[];
-  selectedSkillMentions?: ChatSkillMention[];
-  onSelectedFileMentionsChange?: React.Dispatch<React.SetStateAction<RepoFileMention[]>>;
-  onSelectedPluginMentionsChange?: React.Dispatch<React.SetStateAction<DraftPluginMention[]>>;
-  onSelectedSkillMentionsChange?: React.Dispatch<React.SetStateAction<ChatSkillMention[]>>;
-}): {
-  fileIndex: number;
-  fileOptions: RepoFileSearchResult[];
-  insertArtifactMention: (artifact: ArtifactSummary) => void;
-  insertCommand: (command: "compact" | "goal") => void;
-  insertFileMention: (file: RepoFileSearchResult) => void;
-  insertHashOptionAtIndex: (index: number) => void;
-  insertMention: (participant: ChatParticipant) => void;
-  insertSavedPrompt: (prompt: ChatSavedPromptConfig) => void;
-  insertSkillMention: (skill: UserSkillSummary) => void;
-  insertPluginMention: (plugin: PluginCatalogItem) => void;
-  activateSlashNavAtIndex: (index: number) => void;
-  moveSlashActive: (step: number) => void;
-  mentionIndex: number;
-  mentionOptions: ChatParticipant[];
-  pendingCaretRef: React.MutableRefObject<{ value: string; position: number } | undefined>;
-  removeFileMention: (filePath: string) => void;
-  removeSkillMention: (mention: ChatSkillMention) => void;
-  selectedFileMentions: RepoFileMention[];
-  selectedPluginMentions: DraftPluginMention[];
-  selectedSkillMentions: ChatSkillMention[];
-  setFileIndex: React.Dispatch<React.SetStateAction<number>>;
-  setFileQuery: React.Dispatch<React.SetStateAction<string | undefined>>;
-  setMentionIndex: React.Dispatch<React.SetStateAction<number>>;
-  setMentionQuery: React.Dispatch<React.SetStateAction<string | undefined>>;
-  setSelectedFileMentions: React.Dispatch<React.SetStateAction<RepoFileMention[]>>;
-  setSelectedPluginMentions: React.Dispatch<React.SetStateAction<DraftPluginMention[]>>;
-  setSelectedSkillMentions: React.Dispatch<React.SetStateAction<ChatSkillMention[]>>;
-  setSkillQuery: React.Dispatch<React.SetStateAction<string | undefined>>;
-  showSkillHighlights: boolean;
-  skillQuery: string | undefined;
-  slashActiveIndex: number;
-  /** The open "/" menu; undefined while it is closed. */
-  slashMenu?: ChatSlashMenuProps;
-  slashNavCount: number;
-  /** A "/query" is being typed and the search has not answered yet. */
-  slashSearching: boolean;
-  updateDraft: (value: string) => void;
-  visibleArtifactOptions: ArtifactSummary[];
-  visibleFileOptions: RepoFileSearchResult[];
-  visibleHashOptionCount: number;
-} {
+export function useChatComposerMentions(props: ChatComposerMentionsProps): ChatComposerMentions {
   const [mentionQuery, setMentionQuery] = useState<string | undefined>();
   const [mentionIndex, setMentionIndex] = useState(0);
   const [fileQuery, setFileQuery] = useState<string | undefined>();
@@ -250,72 +167,26 @@ export function useChatComposerMentions(props: {
     setSelectedPluginMentions((props.initialPluginMentions ?? []).filter((mention) => draftHasSkillMention(props.draft, mention.name)));
   }, [props.mentionSeedKey]);
 
-  useEffect(() => {
-    if (fileQuery === undefined || !fileSearchAvailable) {
-      setFileOptions([]);
-      return;
-    }
-    const requestId = fileSearchRequestRef.current + 1;
-    fileSearchRequestRef.current = requestId;
-    const timeout = window.setTimeout(() => {
-      const request = props.searchSource.type === "conversation"
-        ? {
-            conversationId: props.searchSource.conversationId ?? "",
-            query: fileQuery,
-            limit: 50
-          }
-        : {
-            repoPath: props.searchSource.repoPath ?? "",
-            query: fileQuery,
-            limit: 50
-          };
-      void window.consensus.searchRepoFiles(request).then((results) => {
-        if (fileSearchRequestRef.current === requestId) {
-          setFileOptions(results);
-          setFileIndex(0);
-        }
-      }).catch(() => {
-        if (fileSearchRequestRef.current === requestId) {
-          setFileOptions([]);
-        }
-      });
-    }, 200);
-    return () => window.clearTimeout(timeout);
-  }, [fileQuery, fileSearchAvailable, props.searchSource]);
+  useChatComposerFileSearch({
+    fileQuery,
+    fileSearchAvailable,
+    searchSource: props.searchSource,
+    fileSearchRequestRef,
+    setFileOptions,
+    setFileIndex
+  });
 
-  useEffect(() => {
-    if (slashSearchContent === undefined || !skillSearchAvailable) {
-      setSkillOptions([]);
-      setPluginOptions([]);
-      setSkillTarget(undefined);
-      return;
-    }
-    const requestId = skillSearchRequestRef.current + 1;
-    skillSearchRequestRef.current = requestId;
-    const timeout = window.setTimeout(() => {
-      const search = { query: "", content: slashSearchContent, limit: SLASH_SEARCH_LIMIT };
-      const source = props.searchSource;
-      const request = source.type === "conversation"
-        ? { ...search, conversationId: source.conversationId ?? "" }
-        : { ...search, repoPath: source.repoPath, participants: source.participants, assistantProviderKind: source.assistantProviderKind };
-      // Both lists land together: the target opens the menu, which must not
-      // say "No matches" while the plugins are still on their way.
-      void Promise.allSettled([window.consensus.searchUserSkills(request), window.consensus.listPlugins(request)]).then(([skills, plugins]) => {
-        if (skillSearchRequestRef.current !== requestId) {
-          return;
-        }
-        setSkillOptions(skills.status === "fulfilled" ? skills.value.skills : []);
-        setSkillTarget(skills.status === "fulfilled" ? skills.value.target : NO_SLASH_TARGET);
-        setPluginOptions(plugins.status === "fulfilled" ? plugins.value.plugins : []);
-        setSlashResultKey(slashSearchKey);
-      });
-    }, 200);
-    return () => {
-      window.clearTimeout(timeout);
-      // A reply still on its way after Esc or a new target is stale.
-      skillSearchRequestRef.current += 1;
-    };
-  }, [slashSearchKey, skillSearchAvailable]);
+  useChatComposerSlashSearch({
+    slashSearchContent,
+    slashSearchKey,
+    skillSearchAvailable,
+    searchSource: props.searchSource,
+    skillSearchRequestRef,
+    setSkillOptions,
+    setPluginOptions,
+    setSkillTarget,
+    setSlashResultKey
+  });
 
   function updateDraft(value: string): void {
     const normalized = normalizeArtifactDraft(value, selectedPluginMentions);
@@ -332,105 +203,38 @@ export function useChatComposerMentions(props: {
     setSlashExpanded(NO_SLASH_KINDS);
   }
 
-  function updateDraftWithCaret(value: string, position = value.length): void {
-    const normalized = normalizeArtifactDraft(value, selectedPluginMentions);
-    pendingCaretRef.current = { value: normalized, position: Math.min(position, normalized.length) };
-    props.onDraftChange(normalized);
-  }
-
-  function insertMention(participant: ChatParticipant): void {
-    updateDraftWithCaret(replaceActiveMention(props.draft, chatParticipantMentionHandle(participant, props.participants)));
-    props.onMentionInserted?.(participant);
-    setMentionQuery(undefined);
-    setMentionIndex(0);
-  }
-
-  function insertFileMention(file: RepoFileSearchResult): void {
-    updateDraftWithCaret(replaceActiveFileMention(props.draft, file.path));
-    setSelectedFileMentions((current) => current.some((mention) => mention.path === file.path) ? current : [...current, { path: file.path }]);
-    setFileQuery(undefined);
-    setFileOptions([]);
-    setFileIndex(0);
-  }
-
-  function insertArtifactMention(artifact: ArtifactSummary): void {
-    updateDraftWithCaret(replaceActiveArtifactMention(props.draft, artifact));
-    setFileQuery(undefined);
-    setFileOptions([]);
-    setFileIndex(0);
-  }
-
-  function insertHashOptionAtIndex(index: number): void {
-    const artifact = visibleArtifactOptions[index];
-    if (artifact) {
-      insertArtifactMention(artifact);
-      return;
-    }
-    const file = visibleFileOptions[index - visibleArtifactOptions.length] ?? visibleFileOptions[0];
-    if (file) {
-      insertFileMention(file);
-    }
-  }
-
-  function insertSkillMention(skill: UserSkillSummary): void {
-    if (skill.capabilityState !== "invocable" || skill.ambiguous) {
-      return;
-    }
-    updateDraftWithCaret(replaceActiveSkillMention(props.draft, skill.frontmatterName));
-    setSelectedSkillMentions((current) => {
-      if (current.some((mention) => mention.skillId === skill.skillId)) {
-        return current;
-      }
-      const { providerKinds: _providerKinds, scopeKinds: _scopeKinds, statusMessage: _statusMessage, ambiguous: _ambiguous, ...mention } = skill;
-      return [...current, mention];
-    });
-    setSkillQuery(undefined);
-    setSkillOptions([]);
-    setPluginOptions([]);
-    setSkillTarget(undefined);
-    setSlashActiveKey(undefined);
-  }
-
-  function insertSavedPrompt(prompt: ChatSavedPromptConfig): void {
-    updateDraftWithCaret(replaceActiveSlashToken(props.draft, prompt.body));
-    setSkillQuery(undefined);
-    setSkillOptions([]);
-    setPluginOptions([]);
-    setSkillTarget(undefined);
-    setSlashActiveKey(undefined);
-  }
-
-  function insertCommand(command: "compact" | "goal"): void {
-    updateDraftWithCaret(replaceActiveSkillMention(props.draft, command));
-    setSkillQuery(undefined);
-    setSkillOptions([]);
-    setPluginOptions([]);
-    setSkillTarget(undefined);
-    setSlashActiveKey(undefined);
-  }
-
-  function insertPluginMention(plugin: PluginCatalogItem): void {
-    const invocation = plugin.invocation;
-    if (invocation.kind === "skill-mention") {
-      insertSkillMention(invocation.skill);
-      return;
-    }
-    // The slash picker selects an installed tool. Its manifest defaultPrompt is
-    // reserved for the Settings "Try in chat" shortcut and must not overwrite
-    // what the user intends to write in the composer.
-    updateDraftWithCaret(replaceActivePluginMention(props.draft, plugin.name));
-    setSelectedPluginMentions((current) => {
-      if (current.some((mention) => mention.name === plugin.name)) {
-        return current;
-      }
-      return [...current, { name: plugin.name, displayName: plugin.displayName, iconUrl: plugin.iconUrl }];
-    });
-    setSkillQuery(undefined);
-    setSkillOptions([]);
-    setPluginOptions([]);
-    setSkillTarget(undefined);
-    setSlashActiveKey(undefined);
-  }
+  const {
+    insertArtifactMention,
+    insertCommand,
+    insertFileMention,
+    insertHashOptionAtIndex,
+    insertMention,
+    insertPluginMention,
+    insertSavedPrompt,
+    insertSkillMention
+  } = useChatComposerInsertions({
+    draft: props.draft,
+    participants: props.participants,
+    onDraftChange: props.onDraftChange,
+    onMentionInserted: props.onMentionInserted,
+    selectedPluginMentions,
+    pendingCaretRef,
+    visibleArtifactOptions,
+    visibleFileOptions,
+    setMentionQuery,
+    setMentionIndex,
+    setFileQuery,
+    setFileOptions,
+    setFileIndex,
+    setSkillQuery,
+    setSkillOptions,
+    setPluginOptions,
+    setSkillTarget,
+    setSlashActiveKey,
+    setSelectedFileMentions,
+    setSelectedSkillMentions,
+    setSelectedPluginMentions
+  });
 
   function activateSlashNavAtIndex(index: number): void {
     const entry = slashModel.nav[index];
