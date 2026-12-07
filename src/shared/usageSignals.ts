@@ -56,12 +56,18 @@ export const USAGE_DAILY_ACTIVE = "daily_active";
 /** Sent when a turn answering the User ends, for the first turns before the
  *  first reply (usageTurns.ts USAGE_FIRST_TURN_ATTEMPTS). */
 export const USAGE_FIRST_TURN_OUTCOME = "first_turn_outcome";
+/** The last thing an installation sends: the User turned reports off in
+ *  Settings. Only the fact, with `team_device` (USAGE_REPORTS_TURNED_OFF_KEYS)
+ *  and what Sentry adds itself; nothing after it, unless saving the choice
+ *  failed and reports start again at the next launch. */
+export const USAGE_REPORTS_TURNED_OFF = "reports_turned_off";
 
 export type UsageSignalName = UsageMilestone | typeof USAGE_EXISTING_INSTALL | typeof USAGE_PROVIDER_FIRST_USED | typeof USAGE_WEEKLY_SNAPSHOT
-  | typeof USAGE_DAILY_ACTIVE | typeof USAGE_FIRST_TURN_OUTCOME;
+  | typeof USAGE_DAILY_ACTIVE | typeof USAGE_FIRST_TURN_OUTCOME | typeof USAGE_REPORTS_TURNED_OFF;
 
 export const USAGE_SIGNAL_NAMES: ReadonlySet<string> = new Set<string>([
-  ...USAGE_MILESTONES, USAGE_EXISTING_INSTALL, USAGE_PROVIDER_FIRST_USED, USAGE_WEEKLY_SNAPSHOT, USAGE_DAILY_ACTIVE, USAGE_FIRST_TURN_OUTCOME
+  ...USAGE_MILESTONES, USAGE_EXISTING_INSTALL, USAGE_PROVIDER_FIRST_USED, USAGE_WEEKLY_SNAPSHOT, USAGE_DAILY_ACTIVE, USAGE_FIRST_TURN_OUTCOME,
+  USAGE_REPORTS_TURNED_OFF
 ]);
 
 /** The app's own roles. Only these ids are ever sent; a role the person
@@ -466,6 +472,15 @@ export function usageSignalAttributes(name: UsageSignalName, context: UsageSigna
     attributes.provider_family = extra.provider_family;
   }
   return attributes;
+}
+
+/** The only attributes of the turned-off signal, besides what Sentry adds. */
+export const USAGE_REPORTS_TURNED_OFF_KEYS: ReadonlySet<string> = new Set(["milestone", "team_device"]);
+
+/** The turned-off signal's attributes: its name and whether the
+ *  installation is one of the team's, so the team's own can be left out. */
+export function usageReportsTurnedOffAttributes(teamDevice: boolean): UsageSignalAttributes {
+  return { milestone: USAGE_REPORTS_TURNED_OFF, team_device: teamDevice };
 }
 
 /** A weekly snapshot's attributes: the usual ones and its numbers. */

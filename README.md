@@ -1,10 +1,10 @@
 # AccordAgents
 
 AccordAgents is an open-source desktop app for macOS and Windows that runs your
-CLI coding agents as one team. Claude Code, Codex CLI, and Antigravity CLI
-(Gemini) work in one project chat with shared context, reusable roles,
-per-member permissions, approval cards, and a history that carries across
-sessions and providers.
+CLI coding agents as one team. Claude Code, Codex CLI, Antigravity CLI
+(Gemini), and Grok Build (Grok) work in one project chat with shared context,
+reusable roles, per-member permissions, approval cards, and a history that
+carries across sessions and providers.
 
 Instead of copy-pasting context between separate terminals, you mention the
 agent you want, let members ask each other for help, approve what needs
@@ -77,7 +77,7 @@ same feedback as a member running on your computer.
   and off, runs them now, and shows their history.
 - **Run a member in the cloud.** After setting up your server (see
   Configuration), connect your own AWS account in Settings → **AWS** and the
-  app creates an EC2 instance; set a Claude Code or Codex
+  app creates an EC2 instance; set a Claude Code, Codex, or Grok
   member's *Run on* to *Cloud run · AWS* and it works there with the same
   controls, approvals, and Stop as a local member (while the machine is
   unreachable, Stop shows as waiting until the machine confirms). Antigravity
@@ -99,11 +99,11 @@ same feedback as a member running on your computer.
 
 - macOS on Apple Silicon, or Windows x64 (stable releases only).
 - At least one supported CLI installed and signed in: Claude Code (`claude`),
-  Codex CLI (`codex`), or Antigravity CLI (`agy`); a member bound to an added
-  provider needs only its API key. First-run setup shows the install and login
-  commands for each on macOS and links to the official guide on Windows; it
-  copies a command only when you choose Copy and never installs software or
-  signs in for you.
+  Codex CLI (`codex`), Antigravity CLI (`agy`), or Grok Build (`grok`); a
+  member bound to an added provider needs only its API key. First-run setup
+  shows the install and login commands for each on macOS and links to the
+  official guide on Windows; it copies a command only when you choose Copy
+  and never installs software or signs in for you.
 - `git` for repository features. On macOS it comes with the Xcode Command
   Line Tools; on Windows install Git for Windows so that `git` is on `PATH`.
 - The `sqlite3` command-line tool for storage: preinstalled on macOS, bundled
@@ -170,8 +170,9 @@ the npm scripts directly: `npm run dev`, `npm run build`, `npm start`,
   Assistant on the default CLI you choose here. Members start read-only in the
   selected repository, with file editing, shell, and web access granted per
   member through approval cards, saved rules, or Auto-run. Codex runs under its
-  OS sandbox and Claude Code under its native permission modes; Antigravity has
-  no OS-enforced sandbox, so its read-only mode is best effort.
+  OS sandbox, and Claude Code and Grok Build under their native permission
+  modes (a Grok shell deny rule holds only for a command Grok asks about);
+  Antigravity has no OS-enforced sandbox, so its read-only mode is best effort.
 - **Add provider** (Settings → General) adds a vendor endpoint reached through
   Claude Code, Codex or Antigravity. API keys are stored encrypted, never shown to the UI
   again, and passed only to the CLI process that uses them.
@@ -186,8 +187,8 @@ the npm scripts directly: `npm run dev`, `npm run build`, `npm start`,
 - **AWS** (Settings → AWS) connects your AWS account: pick a region, run the
   setup command it shows in Terminal with an AWS administrator account (or send
   it to your administrator), and paste its result. The app creates the
-  instance and walks through its setup: tools for the agents, Codex and Claude
-  Code sign-ins, and the cloud program, which the app updates to its own
+  instance and walks through its setup: tools for the agents, Codex, Claude
+  Code, and Grok sign-ins, and the cloud program, which the app updates to its own
   version after each app update, once no agent is working. The same page starts and stops the instance, changes its
   type, deletes it, adds and deletes project copies on it, and cleans up or
   grows its disk. AWS bills the instance while it runs; **Automatic stop**
@@ -243,7 +244,7 @@ the npm scripts directly: `npm run dev`, `npm run build`, `npm start`,
   once a week the number of members, roles and roles of your own (in
   ranges; only the app's own role ids are named, never a role you made), and
   each provider family it first uses (`claude-code`, `codex`, `antigravity`,
-  `glm`, `kimi`, `minimax`, `deepseek`, `anthropic-api`, `openai-api`,
+  `grok`, `glm`, `kimi`, `minimax`, `deepseek`, `anthropic-api`, `openai-api`,
   `gemini-api`, or `custom` for any endpoint of your own), with the system, the system
   language (`zh-CN`) and the app version. These are Sentry logs with fixed
   names and values only, never messages, code, file names, model names,
@@ -260,7 +261,9 @@ the npm scripts directly: `npm run dev`, `npm run build`, `npm start`,
   text to 300 characters; no screenshots, local variables, console output, or
   crash dumps are sent. Turn reports off in Settings → General → **Crash and
   usage reports** (turning them back on applies at the next start), or start
-  the app with `ACCORDAGENTS_CRASH_REPORTS=0`. The phone app sends no crash
+  the app with `ACCORDAGENTS_CRASH_REPORTS=0`. Turning them off in Settings
+  sends one last record, `reports_turned_off`, with the installation's ID,
+  the release and `team_device` only, and nothing after it. The phone app sends no crash
   reports. Every record also says whether it comes from one of the team's own
   computers (`team_device`), so those can be left out of the numbers; a build
   that is not a release says so by itself, and a team computer is marked with
