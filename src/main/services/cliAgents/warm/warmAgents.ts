@@ -1,12 +1,13 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import type { ConversationKind, ParticipantConfig } from "../../../../shared/types";
 import { spawnCommand } from "../../command";
+import { endOrphanedNativeSession, type OrphanedSessionEnd } from "../../nativeExecutorRecovery";
 import { spawnNativeProcess } from "../../nativeProcess";
 import { usesNativeProcessRegistry } from "../../nativeProcessRegistry";
 import { terminateCapturedPosixProcesses } from "../../processTermination";
 import { type ClaudePermissionMode, isClaudePermissionMode } from "../claude/permissionModes";
 import type { CliAgentOutputCallback, CliAgentRunOptions, CodexMcpSignIn, WarmAgentEntry } from "../types";
-import { claudeBypassKey, warmAgentKey, warmAgentScopeKey, warmConversationId, warmKeyAgentEnvKey } from "./warmKeys";
+import { claudeBypassKey, processExited, warmAgentKey, warmAgentScopeKey, warmConversationId, warmKeyAgentEnvKey } from "./warmKeys";
 import { WarmEnvironment } from "./warmEnvironment";
 import type { CliModules } from "../modules";
 import type { CliDependencies } from "../dependencies";
@@ -124,7 +125,7 @@ export class WarmAgents {
   }
 
   scheduleWarmIdleTimerIfLive(entry: WarmAgentEntry, idleTimeoutMs: number): void {
-    if (!entry.closed && entry.process.exitCode === null) {
+    if (!entry.closed && !processExited(entry.process)) {
       this.scheduleWarmIdleTimer(entry, idleTimeoutMs);
     }
   }
@@ -239,7 +240,7 @@ export class WarmAgents {
   memberClaudePermissionMode(conversationId: string, participantId: string): ClaudePermissionMode | undefined {
     const scopeKey = warmAgentScopeKey({ conversationId, participantId, contextKey: "", idleTimeoutMs: 0 });
     const live = Array.from(this.entries.values())
-      .filter((entry) => entry.scopeKey === scopeKey && !entry.closed && entry.process.exitCode === null && entry.control);
+      .filter((entry) => entry.scopeKey === scopeKey && !entry.closed && !processExited(entry.process) && entry.control);
     const mode = (live.find((item) => item.isReplyIdle?.() === false) ?? live[0])?.permissionMode?.();
     return mode && isClaudePermissionMode(mode) ? mode : undefined;
   }
@@ -249,7 +250,7 @@ export class WarmAgents {
   memberClaudeBypassLaunched(conversationId: string, participantId: string): boolean {
     const scopeKey = warmAgentScopeKey({ conversationId, participantId, contextKey: "", idleTimeoutMs: 0 });
     return Array.from(this.entries.values()).some((entry) => entry.scopeKey === scopeKey && !entry.closed &&
-      entry.process.exitCode === null && claudeBypassKey(entry.key));
+      !processExited(entry.process) && claudeBypassKey(entry.key));
   }
 
   /** One of the CLI's own control requests, sent to the member's live Claude
@@ -264,7 +265,7 @@ export class WarmAgents {
   ): Promise<Record<string, unknown> | undefined> {
     const scopeKey = warmAgentScopeKey({ conversationId, participantId, contextKey: "", idleTimeoutMs: 0 });
     const live = Array.from(this.entries.values())
-      .filter((entry) => entry.scopeKey === scopeKey && !entry.closed && entry.process.exitCode === null && entry.control);
+      .filter((entry) => entry.scopeKey === scopeKey && !entry.closed && !processExited(entry.process) && entry.control);
     const entry = live.find((item) => item.isReplyIdle?.() === false) ?? live[0];
     return entry?.control ? entry.control(request, timeoutMs, signal) : undefined;
   }
@@ -276,7 +277,7 @@ export class WarmAgents {
   memberCodexMcp(conversationId: string, participantId: string): CodexMcpSignIn | undefined {
     const scopeKey = warmAgentScopeKey({ conversationId, participantId, contextKey: "", idleTimeoutMs: 0 });
     const live = Array.from(this.entries.values())
-      .filter((entry) => entry.scopeKey === scopeKey && !entry.closed && entry.process.exitCode === null && entry.codexMcp);
+      .filter((entry) => entry.scopeKey === scopeKey && !entry.closed && !processExited(entry.process) && entry.codexMcp);
     return (live.find((entry) => entry.codexReplying?.() === true) ?? live[0])?.codexMcp;
   }
 
@@ -338,6 +339,14 @@ export class WarmAgents {
     return { processes, survivors };
   }
 
+  /** What an earlier supervisor of this member's session left running when it
+   *  died (the app was quit or crashed with it): no entry here knows those
+   *  processes, and nothing reads them. Ended by their recorded identities. */
+  endOrphanedMemberProcesses(conversationId: string, participantId: string): Promise<OrphanedSessionEnd> {
+    if (!this.deps.nativeProcessDbPath || !usesNativeProcessRegistry()) return Promise.resolve({ processes: 0, survivors: 0, gone: true, unproven: [] });
+    return endOrphanedNativeSession(this.deps.nativeProcessDbPath, warmAgentScopeKey({ conversationId, participantId, contextKey: "", idleTimeoutMs: 0 }));
+  }
+
   async closeStaleWarmAgents(scopeKey: string, nextKey: string, closable: (entry: WarmAgentEntry) => boolean = () => true, reason = "context-changed"): Promise<void> {
     const stale = Array.from(this.entries.values()).filter((entry) => entry.scopeKey === scopeKey && entry.key !== nextKey && closable(entry));
     for (const entry of stale) {
@@ -362,7 +371,7 @@ export class WarmAgents {
       await this.cli.warmAgentClose.closeWarmAgent(entry, reason);
     };
     if (entry.retiring) return;
-    if (!entry.servesJoinedReply?.() || entry.closed || entry.process.exitCode !== null) {
+    if (!entry.servesJoinedReply?.() || entry.closed || processExited(entry.process)) {
       await retire();
       return;
     }
@@ -370,7 +379,7 @@ export class WarmAgents {
     // Free once the joined reply has ended (a run queued behind it then
     // starts anew, as one queued behind a turn retired at once does).
     const whenFree = async (): Promise<void> => {
-      while (!entry.closed && entry.process.exitCode === null && entry.servesJoinedReply?.()) {
+      while (!entry.closed && !processExited(entry.process) && entry.servesJoinedReply?.()) {
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
       if (!entry.closed) await retire();

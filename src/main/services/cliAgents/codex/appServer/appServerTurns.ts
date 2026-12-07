@@ -161,7 +161,7 @@ export class AppServerTurns {
     this.server.thread.activeModel = this.launch.participant.model;
     this.server.connection.listen();
     const { server, launch } = this;
-    return {
+    const entry: WarmAgentEntry = {
       get readCodexAccount() {
         return server.thread.initialized ? (method: string, params: object) => server.connection.sendRequest(method, params, 15_000) : undefined;
       },
@@ -187,6 +187,12 @@ export class AppServerTurns {
           .then((taken) => typeof taken === "object" ? { reply: taken.reply.then((result) => this.server.tools.withSurface(result)) } : taken),
       servesJoinedReply: () => this.pendingTurn?.steered === true
     };
+    // Nothing of ours runs on it again: retired now, as a Claude member's is,
+    // so the member's next message starts a new process.
+    this.launch.child.once("close", () => {
+      if (!entry.closed) void launch.cli.warmAgentClose.closeWarmAgent(entry, "exited").catch(() => undefined);
+    });
+    return entry;
   }
 
   /**

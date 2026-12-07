@@ -11,6 +11,12 @@ if (require("electron-squirrel-startup")) {
   if (!process.connected || typeof process.send !== "function") process.exit(1);
   app.disableHardwareAcceleration();
   app.dock?.hide();
+  // macOS quits every instance of the app's bundle at once (Quit & Reopen
+  // after a privacy permission changes, logout), this one too, and Electron
+  // turns a SIGTERM into the same quit. Without this it left at once and
+  // closed nothing (2026-12-07). It ends with its app instead: the app stops
+  // its members through it as it quits, and its disconnect closes the rest.
+  app.on("before-quit", (event) => event.preventDefault());
   require("./services/nativeProcessSupervisor").runNativeProcessSupervisor();
 } else if (process.argv.includes("--accordagents-gemini-mcp-proxy")) {
   app.dock?.hide();

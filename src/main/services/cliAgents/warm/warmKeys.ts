@@ -75,8 +75,14 @@ export function warmAgentScopeKey(warm: CliAgentWarmOptions): string {
   return `${warm.conversationId}:${warm.participantId}`;
 }
 
+/** Whether a member's process has ended: with a code, or by a signal (a
+ *  process killed by one, or one whose supervisor was lost, has no code). */
+export function processExited(child: Pick<ChildProcessWithoutNullStreams, "exitCode" | "signalCode">): boolean {
+  return child.exitCode !== null || child.signalCode !== null;
+}
+
 export function waitForProcessClose(child: ChildProcessWithoutNullStreams, timeoutMs: number): Promise<void> {
-  if (child.exitCode !== null || child.signalCode !== null) {
+  if (processExited(child)) {
     return Promise.resolve();
   }
   return new Promise<void>((resolve) => {
