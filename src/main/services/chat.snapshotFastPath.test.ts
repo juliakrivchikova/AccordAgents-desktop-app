@@ -4,6 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { registerConversationsIpc } from "../desktopApp/ipc/conversationsIpc";
+import { FailedChatSaves } from "./chat/store/failedChatSaves";
 import { ChatWindowUpdates } from "../desktopApp/chatWindowUpdates";
 import { StorageService } from "./storage";
 import { storageParts } from "./storage/test/storageParts";
@@ -188,6 +189,17 @@ test("the first edit after opening a legacy chat with no save token also emits a
   assert.equal(updates.at(-1)?.messageDelta?.totalMessages, conversation.messages.length);
 });
 
+test("cache pressure never turns a failed durable acknowledgement into success", () => {
+  const failed = new FailedChatSaves(2);
+  try {
+    for (const id of ["a", "b", "c", "d"]) failed.add(id);
+    for (const id of ["a", "b", "c", "d"]) assert.ok(failed.has(id));
+    failed.delete("b");
+    assert.ok(!failed.has("b"));
+    assert.ok(failed.has("a"));
+  } finally { for (const id of ["a", "b", "c", "d"]) failed.delete(id); }
+});
+
 test("open retries an optimistic save once under its original token and can always read durable history", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "chat-open-failure-"));
   const db = new StorageService({ dbPath: path.join(dir, "test.sqlite3"), sqliteExecutable: resolveSqliteExecutable({ appPath: process.cwd() }) });
@@ -250,6 +262,11 @@ test("open retries an optimistic save once under its original token and can alwa
     await allow();
     assert.equal((await open(unopened.id)).conversation.title, "first local change");
     assert.equal(await service.waitForConversationSave(unopened.id), true);
+    const history = { ...chat, id: "deep", messages: Array.from({ length: 310 }, (_, i) => ({ ...chat.messages[0], id: String(i), content: "revision " + i })) };
+    await db.saveConversation(history);
+    const window = await handlers.get("conversations:resync-update")!({}, history.id, 245) as ConversationUpdate;
+    assert.deepEqual(window.messages.map(row => row.id), history.messages.slice(-245).map(row => row.id));
+    assert.deepEqual(window.windowReset, { totalMessages: 310, oldestSequence: 65, newestSequence: 309, hasMoreBefore: true });
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

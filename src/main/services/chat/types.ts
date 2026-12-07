@@ -81,6 +81,7 @@ export interface ChatAppMcpGateway {
     agentMode?: ChatAgentMode;
     runPermissions?: ChatAgentPermissions;
   }): { url: string; token: string } | undefined;
+  revokeToken?(token: string): void;
   updateToken?(token: string, grant: ChatAppMcpTokenGrant): { url: string; token: string } | undefined;
   clientStatus?(clientGenerationId: string): AppMcpClientStatus | undefined;
 }

@@ -1,3 +1,4 @@
+import { RecentReads } from "../desktopApp/ipc/recentReads";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { mkdtempSync } from "node:fs";
@@ -495,4 +496,28 @@ test("Claude Code's catalog names the model, effort and mode her settings start 
   cliParts(runner).modelCatalogs.requestClaudeInitializeAnswer = async () => ({ models: CLAUDE_INITIALIZE_MODELS, current_permission_mode: "bypassPermissions" });
   const bypass = await cliParts(runner).modelCatalogs.listClaudeModelCatalog("2026-11-22T00:00:00.000Z");
   assert.equal(bypass.startDefaults?.access, "manual");
+});
+
+test("concurrent Claude catalogs and later hits use their own repository's /model picker", async () => {
+  const runner = makeRunner();
+  const catalogs = cliParts(runner).modelCatalogs;
+  catalogs.listClaudeModelCatalog = async (fetchedAt: string, cwd: string) => ({
+    kind: "claude-code", fetchedAt, authoritative: true, models: [{ id: cwd, label: cwd }]
+  });
+  const a = await Promise.all(["a", "b", "a"].map(cwd => runner.listModelCatalog("claude-code", undefined, cwd)));
+  assert.deepEqual(a.map(catalog => catalog.models[0].id), ["a", "b", "a"]);
+  assert.equal((await runner.listModelCatalog("claude-code", undefined, "b")).models[0].id, "b");
+});
+
+test("a late inspection cannot reinstate the branch that an explicit switch invalidated", async () => {
+  const reads = new RecentReads<string>(1000, 2);
+  let resolve!: (branch: string) => void;
+  const old = reads.read("repo", () => new Promise(done => { resolve = done; }));
+  assert.equal(reads.read("repo", async () => "unused"), old);
+  reads.clear();
+  const next = reads.read("repo", async () => "beta");
+  resolve("main");
+  assert.equal(await old, "main");
+  assert.equal(await next, "beta");
+  assert.equal(await reads.read("repo", async () => "unused"), "beta");
 });

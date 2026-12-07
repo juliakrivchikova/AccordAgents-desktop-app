@@ -1,3 +1,4 @@
+import { shareRefreshData } from "./share-refresh-data";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -234,4 +235,15 @@ test("debounced lastViewedAt persistence coalesces writes, flushes cleanly, and 
     flushLastViewedAt();
     (globalThis as { window?: unknown }).window = previousWindow;
   }
+});
+
+test("a settings refresh keeps unchanged nested data and clears properties removed by the service", () => {
+  const before = { members: [{ name: "one", plugin: { scope: "chat" } }], config: { enabled: true } };
+  assert.equal(shareRefreshData(before, structuredClone(before)), before);
+  const next = { members: [{ name: "two", plugin: { scope: "chat" } }], config: { enabled: true } };
+  const shared = shareRefreshData(before, next);
+  assert.equal(shared.config, before.config);
+  assert.notEqual(shared.members, before.members);
+  assert.equal(shared.members[0].plugin, before.members[0].plugin);
+  assert.deepEqual(shareRefreshData<object>(before, { members: [] }), { members: [] });
 });

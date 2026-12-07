@@ -1,3 +1,5 @@
+import { RecentReads } from "./recentReads";
+import type { AgentHealth } from "../../../shared/types";
 import { ipcMain } from "electron";
 import type { AgentDetectionRequest } from "../../../shared/types";
 import { detectAgentsWithAppSkills } from "../agentDetection";
@@ -27,9 +29,16 @@ export function registerAgentsIpc(desktopApp: DesktopApp): void {
     desktopApp.localCliSignInService.cancel(requestId);
   });
 
-  ipcMain.handle("agents:detect", async (_event, request?: AgentDetectionRequest) => {
-    const agents = await detectAgentsWithAppSkills(desktopApp, normalizeAgentDetectionRequest(request));
-    await desktopApp.settingsService.ensureGenericChatParticipantSeeds(agents);
-    return agents;
+  const focusReads = new RecentReads<AgentHealth[]>(2_000, 8);
+  ipcMain.handle("agents:detect", (_event, request?: AgentDetectionRequest) => {
+    const normalized = normalizeAgentDetectionRequest(request);
+    const detect = async () => {
+      const agents = await detectAgentsWithAppSkills(desktopApp, normalized);
+      await desktopApp.settingsService.ensureGenericChatParticipantSeeds(agents);
+      return agents;
+    };
+    if (normalized?.trigger === "focus") return focusReads.read(JSON.stringify(normalized.kinds ?? []), detect);
+    focusReads.clear();
+    return detect();
   });
 }

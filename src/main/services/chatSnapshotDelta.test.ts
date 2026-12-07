@@ -57,7 +57,7 @@ test("the next snapshot reuses unchanged rows and describes the delta", () => {
   assert.notEqual(built.snapshot.messages[1], first.snapshot.messages[1]);
   assert.deepEqual(built.changedMessageIds, ["m2", "m4"]);
   assert.deepEqual(built.removedMessageIds, ["m3"]);
-  assert.deepEqual(built.update.messageDelta, { rowHashes: Object.fromEntries(built.rows.slice(-2).map(row => [row.id, row.hash])), totalMessages: 3, tailCount: 2, removedIds: ["m3"], replyPending: false, waitingChoice: false, waitsForUser: false, lastMessageAt: "2026-01-01T00:00:04.000Z" });
+  assert.deepEqual(built.update.messageDelta, { changedIds: ["m2", "m4"], rowHashes: Object.fromEntries(built.rows.slice(-2).map(row => [row.id, row.hash])), totalMessages: 3, tailCount: 2, removedIds: ["m3"], replyPending: false, waitingChoice: false, waitsForUser: false, lastMessageAt: "2026-01-01T00:00:04.000Z" });
   assert.deepEqual(built.update.messages.map((item) => item.id), ["m2", "m4"]);
   assert.deepEqual(built.snapshot.messages.map((item) => item.id), ["m1", "m2", "m4"]);
 });
@@ -68,7 +68,7 @@ test("a changed message outside the newest window travels ahead of the window", 
   const next = conversation(messages.map((item) => item.id === "m1" ? { ...item, content: "text 1 edited" } : item));
   const built = buildConversationSnapshot(next, first.rows, 2);
   assert.deepEqual(built.update.messages.map((item) => item.id), ["m1", "m4", "m5"]);
-  assert.deepEqual(built.update.messageDelta, { rowHashes: Object.fromEntries(built.rows.filter(row => ["m1", "m4", "m5"].includes(row.id)).map(row => [row.id, row.hash])), totalMessages: 5, tailCount: 2, removedIds: [], replyPending: false, waitingChoice: false, waitsForUser: false, lastMessageAt: "2026-01-01T00:00:05.000Z" });
+  assert.deepEqual(built.update.messageDelta, { changedIds: ["m1"], rowHashes: Object.fromEntries(built.rows.filter(row => ["m1", "m4", "m5"].includes(row.id)).map(row => [row.id, row.hash])), totalMessages: 5, tailCount: 2, removedIds: [], replyPending: false, waitingChoice: false, waitsForUser: false, lastMessageAt: "2026-01-01T00:00:05.000Z" });
   assert.deepEqual(built.changedMessageIds, ["m1"]);
 });
 
@@ -121,10 +121,10 @@ test("edge cases: an empty conversation, an empty previous row set, and every me
   assert.deepEqual(empty.update.messages, []);
   assert.equal(empty.update.messageDelta, undefined);
   const fromEmptyRows = buildConversationSnapshot(conversation([message("m1", "one", 1)]), []);
-  assert.deepEqual(fromEmptyRows.update.messageDelta, { rowHashes: { m1: fromEmptyRows.rows[0].hash }, totalMessages: 1, tailCount: 1, removedIds: [], replyPending: false, waitingChoice: false, waitsForUser: false, lastMessageAt: "2026-01-01T00:00:01.000Z" });
+  assert.deepEqual(fromEmptyRows.update.messageDelta, { changedIds: ["m1"], rowHashes: { m1: fromEmptyRows.rows[0].hash }, totalMessages: 1, tailCount: 1, removedIds: [], replyPending: false, waitingChoice: false, waitsForUser: false, lastMessageAt: "2026-01-01T00:00:01.000Z" });
   assert.deepEqual(fromEmptyRows.changedMessageIds, ["m1"]);
   const allRemoved = buildConversationSnapshot(conversation([]), fromEmptyRows.rows);
-  assert.deepEqual(allRemoved.update.messageDelta, { rowHashes: {}, totalMessages: 0, tailCount: 0, removedIds: ["m1"], replyPending: false, waitingChoice: false, waitsForUser: false });
+  assert.deepEqual(allRemoved.update.messageDelta, { changedIds: [], rowHashes: {}, totalMessages: 0, tailCount: 0, removedIds: ["m1"], replyPending: false, waitingChoice: false, waitsForUser: false });
   assert.deepEqual(allRemoved.update.messages, []);
   assert.equal(snapshotRowsBytes(fromEmptyRows.rows), fromEmptyRows.rows[0].json.length);
   const body = cloneConversationBody(conversation([message("m1", "one", 1)]));
@@ -242,6 +242,44 @@ test("an update committed during the open read invalidates that read; the instal
   assert.equal(merged.messages[0].content, "after open");
 });
 
+test("one frame carries only edited bodies and the latest tail and metadata, including a paged-in edit", async () => {
+  const desktop = new ChatWindowUpdates();
+  const base = conversation(Array.from({ length: 150 }, (_, i) => message(String(i), "x".repeat(4_000), i % 60)));
+  base.metadata.large = "m".repeat(35_000);
+  const first = buildConversationSnapshot(base, undefined);
+  const opened = desktop.window({ conversation: { ...base, messages: base.messages.slice(-80) }, messagePage: { totalMessages: 150, hasMoreBefore: true } });
+  desktop.acknowledge(base.id, opened.revision!);
+  const packets: ReturnType<ChatWindowUpdates["encode"]>[] = [];
+  const send = (packet: ReturnType<ChatWindowUpdates["encode"]>) => packets.push(packet);
+  const edit = (index: number, content: string) => { base.messages[index] = { ...base.messages[index], content }; };
+  edit(20, "edited after paging"); edit(149, "tail edit");
+  base.metadata.stage = 1;
+  const second = buildConversationSnapshot(base, first.rows);
+  desktop.queue(second.snapshot, second.update, send);
+  base.metadata.stage = 2;
+  base.messages = base.messages.filter(row => row.id !== "22");
+  const third = buildConversationSnapshot(base, second.rows);
+  desktop.queue(third.snapshot, third.update, send);
+  await new Promise(resolve => setTimeout(resolve, 25));
+  assert.equal(packets.length, 1);
+  const packet = packets[0];
+  assert.ok("windowRevision" in packet);
+  assert.deepEqual(packet.update.messages.map(row => row.id), ["20", "149"]);
+  assert.deepEqual(packet.update.metadata, { stage: 2 });
+  const sparse = { ...packet.update, messageDelta: { ...packet.update.messageDelta!, tailIds: packet.tailIds, metadataRemoved: packet.metadataRemoved } };
+  const page = { ...first.snapshot, messages: first.snapshot.messages.slice(15) };
+  const merged = applyConversationUpdate(page, sparse);
+  assert.deepEqual(merged.conversation.messages, third.snapshot.messages.slice(15));
+  assert.deepEqual(merged.conversation.metadata, third.snapshot.metadata);
+  const last = desktop.encode(third.update);
+  assert.ok("windowRevision" in last);
+  assert.equal(last.update.messages.length, 0);
+  assert.deepEqual(last.update.metadata, {});
+  const bytes = Buffer.byteLength(JSON.stringify(packet));
+  assert.ok(bytes < 30_000);
+  console.log(`Conversation edit+deletion in one frame: ${bytes} bytes, unchanged bodies 0`);
+});
+
 test("a gap repair that finishes after reopening cannot replace the newer window", async () => {
   const base = conversation([message("1", "original", 1)]);
   let openRevision = 1;
@@ -277,12 +315,13 @@ test("a gap repair that finishes after reopening cannot replace the newer window
     update: { ...base, messages: [], revision: 8 }
   });
   assert.deepEqual(delivered.map(update => update.revision), [7, 8]);
-  assert.equal(delivered[1].messages[0].content, "original");
+  assert.equal(delivered[1].messages.length, 0);
+  assert.deepEqual(Array.from(delivered[1].messageDelta!.tailIds!), ["1"]);
 
   ipc.emit("conversations:updated", {}, { id: base.id, windowRevision: 6, previousRevision: 12, update: { ...base, revision: 13 } });
   openRevision = 14;
   const reopen = bridge.openConversation(base.id, 80, true);
-  ipc.emit("conversations:updated", {}, { ...base, revision: 15 });
+  ipc.emit("conversations:updated", {}, { ...base, messages: [message("1", "during reopen", 1)], revision: 15 });
   await reopen;
   finishRepair(base);
   await new Promise<void>((resolve) => setImmediate(resolve));
@@ -293,5 +332,6 @@ test("a gap repair that finishes after reopening cannot replace the newer window
     update: { ...base, messages: [], revision: 16 }
   });
   assert.deepEqual(delivered.map(update => update.revision), [7, 8, 15, 16]);
+  assert.equal(delivered[2].messages[0].content, "during reopen");
   off();
 });

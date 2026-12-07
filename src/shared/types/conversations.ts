@@ -168,6 +168,11 @@ export interface ConversationMessageDelta {
   totalMessages: number;
   tailCount: number;
   rowHashes?: Record<string, string>;
+  /** Pre-transport, used to merge mutations across a frame. */
+  changedIds?: string[];
+  /** A desktop packet relative to the preceding window, across contextBridge. */
+  tailIds?: string[];
+  metadataRemoved?: string[];
   removedIds: string[];
   /** Whether any member's reply in the whole chat has not ended yet
    *  (`isPendingReply`): the carried messages may not include it
@@ -183,8 +188,7 @@ export interface ConversationMessageDelta {
   waitsForUser?: boolean;
 }
 
-/** Desktop IPC only. Relative to the acknowledged opening window, so a
- * later packet never depends on a previous packet for its message bodies. */
+/** Desktop window epoch and predecessor revision for incremental bodies and metadata. */
 export interface ChatWindowPacket {
   previousRevision: number;
   windowRevision: number;
@@ -195,6 +199,8 @@ export interface ChatWindowPacket {
 }
 
 export interface ConversationUpdate extends Conversation {
+  windowReset?: ConversationMessagePageInfo;
+  sidebar?: ConversationMetadata;
   revision?: number;
   messageDelta?: ConversationMessageDelta;
 }

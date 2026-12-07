@@ -82,6 +82,7 @@ import type {
   ComposeImplementationPlanRequest,
   ContinueReviewRequest,
   ConversationMessagePageRequest,
+  ConversationMessagePage,
   Conversation,
   ConversationUpdate,
   ConversationOpenResult,
@@ -111,7 +112,6 @@ import type {
   RecoverImplementationPlanRequest,
   ReviseImplementationPlanRequest,
   RetryImplementationPlanSynthesisRequest,
-  ReviewProgress,
   ReviewRequest,
   SaveAgentEnvironmentVariableRequest,
   SendChatMessageRequest,
@@ -170,29 +170,41 @@ if (crashReportsActive) {
 
 // Keep the window that main acknowledged in this isolated world. The
 // sandboxed preload is a single script, with no runtime module imports.
-let chatWindow: ConversationOpenResult | undefined;
+let chatWindow: { id: string; revision: number } | undefined;
 let selecting: { id: string; standaloneRevision: number } | undefined;
-let lastWindowRevision = 0;
-const resyncs = new Map<string, { revision?: number }>();
+const bases = new Map<string, { revision: number; metadata: Conversation["metadata"] }>();
+let loadedRows = 0;
+let windowTotal = 0;
+function rememberBase(id: string, revision: number, metadata: Conversation["metadata"]): void {
+  bases.delete(id);
+  bases.set(id, { revision, metadata });
+  if (bases.size > 32) bases.delete(bases.keys().next().value!);
+}
+const resyncs = new Map<string, { revision?: number; attempt: number }>();
 function resyncChat(id: string, revision?: number): void {
-  const reading = resyncs.has(id);
-  resyncs.set(id, { revision });
-  if (reading) return;
+  const active = resyncs.get(id);
+  if (active) {
+    active.revision = revision;
+    active.attempt++;
+    return;
+  }
+  const repair = { revision, attempt: 0 };
+  resyncs.set(id, repair);
   void (async () => {
     try {
       for (;;) {
-        const cursor = resyncs.get(id)!;
-        const result: Conversation | undefined = await ipcRenderer.invoke("conversations:resync-update", id);
-        // A newer event came while reading. Include it in a fresh read so
-        // the repair cannot overwrite a more recent edit or deletion.
-        if (cursor !== resyncs.get(id)) continue;
-        const installed = chatWindow?.conversation.id === id ? chatWindow.revision : undefined;
-        if (result && (installed === undefined || cursor.revision === undefined || installed < cursor.revision)) {
-          publishChatUpdate({ ...result, revision: cursor.revision });
+        const attempt = repair.attempt;
+        const result: ConversationUpdate | undefined = await ipcRenderer.invoke("conversations:resync-update", id, chatWindow?.id === id ? loadedRows : 80);
+        if (resyncs.get(id) !== repair) return;
+        // A newer event came while reading. Include its edits and deletions too.
+        if (attempt !== repair.attempt) continue;
+        if (result) {
+          rememberBase(id, repair.revision ?? 0, result.metadata);
+          publishChatUpdate({ ...result, revision: repair.revision });
         }
         break;
       }
-    } finally { resyncs.delete(id); }
+    } finally { if (resyncs.get(id) === repair) resyncs.delete(id); }
   })().catch(console.error);
 }
 async function openChatWindow(id: string, limit?: number, selectWindow = false): Promise<ConversationOpenResult | undefined> {
@@ -201,8 +213,12 @@ async function openChatWindow(id: string, limit?: number, selectWindow = false):
   try {
     const opened: ConversationOpenResult | undefined = await ipcRenderer.invoke("conversations:open", id, limit, selectWindow);
     if (selection && selecting === selection && opened?.revision !== undefined) {
-      chatWindow = opened;
-      lastWindowRevision = Math.max(opened.revision, selection.standaloneRevision);
+      chatWindow = { id, revision: opened.revision };
+      const repair = resyncs.get(id);
+      if (repair?.revision !== undefined && repair.revision <= Math.max(opened.revision, selection.standaloneRevision)) resyncs.delete(id);
+      loadedRows = opened.conversation.messages.length;
+      windowTotal = opened.messagePage?.totalMessages ?? loadedRows;
+      if (selection.standaloneRevision <= opened.revision) rememberBase(id, opened.revision, opened.conversation.metadata);
       ipcRenderer.send("conversations:window-ready", id, opened.revision);
     }
     return opened;
@@ -218,37 +234,47 @@ function publishChatUpdate(update: ConversationUpdate): void {
 
 function receiveChatUpdate(_event: Electron.IpcRendererEvent, packet: ConversationUpdate | ChatWindowPacket): void {
   const revision = "windowRevision" in packet ? packet.update.revision : packet.revision;
-  const installed = chatWindow?.conversation.id === packet.id ? chatWindow.revision : undefined;
+  const installed = chatWindow?.id === packet.id ? chatWindow.revision : undefined;
   if (installed !== undefined && revision !== undefined && revision <= installed) return;
-  if (!("windowRevision" in packet) && selecting?.id === packet.id && revision !== undefined) {
-    selecting.standaloneRevision = Math.max(selecting.standaloneRevision, revision);
+  if (revision !== undefined && revision < (bases.get(packet.id)?.revision ?? 0)) return;
+  const earlyStandalone = !("windowRevision" in packet) && selecting?.id === packet.id && revision !== undefined;
+  if (earlyStandalone && selecting) selecting.standaloneRevision = Math.max(selecting.standaloneRevision, revision!);
+  if (installed !== undefined) {
+    const total = "windowRevision" in packet ? packet.update.messageDelta?.totalMessages : packet.messageDelta?.totalMessages ?? packet.messages.length;
+    if (total !== undefined) {
+      loadedRows = Math.min(total, loadedRows + Math.max(0, total - windowTotal));
+      windowTotal = total;
+    }
   }
   if (resyncs.has(packet.id)) {
-    if (installed !== undefined && revision !== undefined) lastWindowRevision = revision;
     resyncChat(packet.id, revision);
-    return;
+    // The opening renderer buffers early standalone updates. An older gap
+    // repair must not swallow a committed edit newer than that open's rows.
+    if (!earlyStandalone) return;
   }
   if (!("windowRevision" in packet)) {
-    if (installed !== undefined && revision !== undefined) lastWindowRevision = revision;
+    if (revision !== undefined) rememberBase(packet.id, revision, packet.metadata);
     publishChatUpdate(packet);
     return;
   }
-  const base = chatWindow;
-  if (base?.revision !== packet.windowRevision || base.conversation.id !== packet.id || lastWindowRevision !== packet.previousRevision) {
+  const base = bases.get(packet.id);
+  if ((packet.windowRevision && installed !== packet.windowRevision) || !base || base.revision !== packet.previousRevision) {
     // A previous selection's last packet can cross a new open reply.
     // Recover its standalone state, including edits to paged-in history.
-    if (base?.conversation.id === packet.id) lastWindowRevision = packet.update.revision!;
     resyncChat(packet.id, revision);
     return;
   }
   const update = packet.update;
-  lastWindowRevision = update.revision!;
-  const metadata = { ...base.conversation.metadata, ...update.metadata };
+  const metadata = { ...base.metadata, ...update.metadata };
   for (const key of packet.metadataRemoved) delete metadata[key];
-  const byId = new Map([...base.conversation.messages, ...update.messages].map((message) => [message.id, message]));
-  const tailIds = new Set(packet.tailIds);
-  const messages = [...update.messages.filter((message) => !tailIds.has(message.id)), ...packet.tailIds.map((id) => byId.get(id)!)];
-  publishChatUpdate({ ...update, messages, metadata });
+  rememberBase(packet.id, update.revision!, metadata);
+  const { activeRunIds, running, archived, pinned, pinnedAt, mainSessionParticipantId, runId, participants } = metadata;
+  // Sidebar and unread activity use only this projection. The timeline merges
+  // the actual patch against its loaded window on the renderer side of the bridge.
+  const sidebar = { activeRunIds, running, archived, pinned, pinnedAt, mainSessionParticipantId, runId,
+    participants: Array.isArray(participants) ? participants.map(({ id, roleConfigId, kind, participantConfigId, handle, importOrigin }) =>
+      ({ id, roleConfigId, kind, participantConfigId, handle, importOrigin: importOrigin && { importedAt: importOrigin.importedAt } })) : participants };
+  publishChatUpdate({ ...update, sidebar, messageDelta: { ...update.messageDelta!, tailIds: packet.tailIds, metadataRemoved: packet.metadataRemoved } });
 }
 
 const bridge: AppBridge = {
@@ -423,7 +449,14 @@ const bridge: AppBridge = {
   importCliThreads: (request: CliImportRequest) => ipcRenderer.invoke("cli-import:import", request),
   getConversation: (id: string) => ipcRenderer.invoke("conversations:get", id),
   openConversation: openChatWindow,
-  listConversationMessages: (request: ConversationMessagePageRequest) => ipcRenderer.invoke("conversations:list-messages", request),
+  listConversationMessages: async (request: ConversationMessagePageRequest) => {
+    const selection = chatWindow;
+    const page: ConversationMessagePage = await ipcRenderer.invoke("conversations:list-messages", request);
+    if (selection && selection === chatWindow && selection.id === request.conversationId && page.oldestSequence !== undefined) {
+      loadedRows = Math.max(loadedRows, page.totalMessages - page.oldestSequence);
+    }
+    return page;
+  },
   findRunningParticipantMessage: (conversationId: string, participantId: string) =>
     ipcRenderer.invoke("conversations:find-running-participant-message", conversationId, participantId),
   saveDecisionSelections: (conversationId: string, selections: Record<string, string>) =>
@@ -618,8 +651,9 @@ const bridge: AppBridge = {
     ipcRenderer.on("artifacts:updated", listener);
     return () => ipcRenderer.removeListener("artifacts:updated", listener);
   },
-  onReviewProgress: (callback: (progress: ReviewProgress) => void) => {
-    const listener = (_event: Electron.IpcRendererEvent, progress: ReviewProgress) => callback(progress);
+  resyncReviewProgress: (key) => ipcRenderer.invoke("conversations:resync-progress", key),
+  onReviewProgress: (callback) => {
+    const listener = (_event: Electron.IpcRendererEvent, progress: import("../shared/types/desktopProgress").DesktopProgress) => callback(progress);
     ipcRenderer.on("conversations:review-progress", listener);
     return () => ipcRenderer.removeListener("conversations:review-progress", listener);
   },

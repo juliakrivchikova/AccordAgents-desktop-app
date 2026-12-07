@@ -3,10 +3,10 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { ChatReasoningEffort, ConversationKind, GitDiffMode, ParticipantConfig } from "../../../../shared/types";
-import { ensureLoginShellEnvPrimed, runCommand } from "../../command";
+import { CLI_DIAGNOSTIC_TAIL_CHARS, ensureLoginShellEnvPrimed, runCommand } from "../../command";
 import {
   buildCodexExecInvocation, createCodexLineHandler, emitCodexLiveOutput as emitCodexExecLiveOutput,
-  extractCodexSessionId as extractCodexExecSessionId, extractCodexText as extractCodexExecText
+  extractCodexSessionId as extractCodexExecSessionId, readCodexExecText
 } from "../../codexExec";
 import type { ParticipantRunResult } from "../../providers";
 import { CodexAppServerRunError } from "./appServerErrors";
@@ -416,9 +416,12 @@ export class CodexRuns {
         }
       });
       const codexDeltaAccumulator = { value: "" };
-      const stdoutLines = createCodexLineHandler((line) =>
-        emitCodexExecLiveOutput(line, options.onOutput, codexDeltaAccumulator, options.onSessionId)
-      );
+      let firstSession: string | undefined;
+      const stdoutLines = createCodexLineHandler(line => emitCodexExecLiveOutput(line, options.onOutput, codexDeltaAccumulator, id => {
+        firstSession ??= id;
+        options.onSessionId?.(id);
+      }));
+      const outputLog = path.join(outputDir, "output.jsonl");
       const codexExecutable = await this.cli.cliRuns.codexExecutableForRun(options);
       const result = await runCommand(codexExecutable, invocation.args, {
         cwd: repoPath,
@@ -427,15 +430,17 @@ export class CodexRuns {
         env: invocation.env,
         killProcessGroup: true,
         signal,
-        onStdout: options.onOutput || options.onSessionId ? stdoutLines : undefined
+        maxOutputChars: CLI_DIAGNOSTIC_TAIL_CHARS, stdoutFile: outputLog,
+        onStdout: stdoutLines
       });
+      stdoutLines("\n");
       const lastMessage = await readOptionalFile(outputPath);
-      const sessionId = extractCodexExecSessionId(result.stdout) ?? options.sessionId;
+      const sessionId = firstSession ?? extractCodexExecSessionId(result.stdout) ?? options.sessionId;
       reportSessionId(options.onSessionId, sessionId);
       return withAppMcpClientStatus({
         participant,
         ok: true,
-        content: lastMessage.trim() || extractCodexExecText(result.stdout),
+        content: lastMessage.trim() || await readCodexExecText(outputLog),
         durationMs: Date.now() - startedAt,
         sessionId,
         roleRuntime: options.role ? "codex-developer-instructions" : undefined,

@@ -97,6 +97,7 @@ export function buildConversationSnapshot(
     ...body,
     messages: [...changedOlder, ...tail].map((row) => row.message),
     messageDelta: {
+      changedIds: changedMessageIds,
       rowHashes: Object.fromEntries([...changedOlder, ...tail].map((row) => [row.id, row.hash])),
       totalMessages: rows.length,
       tailCount: tail.length,

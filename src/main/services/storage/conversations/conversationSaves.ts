@@ -74,20 +74,29 @@ export class ConversationSaves {
       }
     }
     if (claimed) {
-      this.savedMessageState.set(conversation.id, {
-        token: nextToken,
-        rows: rows.map((row) => ({ id: row.id, hash: row.hash }))
-      });
+      this.remember(conversation.id, nextToken, rows);
       return nextToken;
     }
     this.savedMessageState.delete(conversation.id);
     if (options.expectedToken !== undefined) throw new Error("Chat changed before the save could be retried.");
     await this.writeConversationInFull(conversation, rows, nextToken, options.alsoCommit?.sql);
-    this.savedMessageState.set(conversation.id, {
-      token: nextToken,
-      rows: rows.map((row) => ({ id: row.id, hash: row.hash }))
-    });
+    this.remember(conversation.id, nextToken, rows);
     return nextToken;
+  }
+
+  private remember(id: string, token: string, rows: SavedMessageRow[]): void {
+    this.savedMessageState.delete(id);
+    // Each entry retains just ids and digests. An oversized chat falls back
+    // to the existing full-write path when ownership cannot be proven.
+    if (rows.length > 100_000) return;
+    this.savedMessageState.set(id, { token, rows: rows.map(({ id, hash }) => ({ id, hash })) });
+    let count = 0;
+    for (const state of this.savedMessageState.values()) count += state.rows.length;
+    for (const [old, state] of this.savedMessageState) {
+      if (count <= 100_000 && this.savedMessageState.size <= 64) break;
+      this.savedMessageState.delete(old);
+      count -= state.rows.length;
+    }
   }
 
   async conversationSaveToken(id: string): Promise<string> {

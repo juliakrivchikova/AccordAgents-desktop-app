@@ -15,6 +15,18 @@ export class AppMcpGrants {
 
   constructor(private readonly deps: Pick<ChatDependencies, "appMcp">) {}
 
+  forget(conversationId?: string, participantId?: string): void {
+    const keys = new Set([...this.lastAppMcpGrants.keys(), ...this.appMcpTokens.keys(), ...this.appMcpConnections.keys()]);
+    for (const key of keys) {
+      if (conversationId && (participantId ? key !== `${conversationId}:${participantId}` : !key.startsWith(conversationId + ":"))) continue;
+      const token = this.appMcpTokens.get(key);
+      if (token) this.deps.appMcp?.revokeToken?.(token);
+      this.appMcpTokens.delete(key);
+      this.appMcpConnections.delete(key);
+      this.lastAppMcpGrants.delete(key);
+    }
+  }
+
   issueAppMcpConnection(
     conversation: Conversation,
     participant: ChatParticipant,

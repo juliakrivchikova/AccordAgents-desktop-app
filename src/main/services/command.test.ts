@@ -1,3 +1,5 @@
+import { createCodexLineHandler, emitCodexLiveOutput, readCodexExecText } from "./codexExec";
+import { extractClaudeSessionId, extractClaudeText } from "./cliAgents/claude/output";
 import assert from "node:assert/strict";
 import { createReadStream } from "node:fs";
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -582,4 +584,30 @@ test("a failed sqlite3 command says the kind of failure, and nothing of the stat
     assert.equal((error as Error).message, "sh exited with code 3");
     return true;
   });
+});
+
+test("bounded one-shot diagnostics preserve the early session id, complete result and final error", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "one-shot-output-"));
+  const sessionId = "d8ff2b62-f687-49a6-a599-5f5ba5599d2a";
+  const answer = "answer".repeat(10_000);
+  const opts = { primeLoginShellEnv: false, maxOutputChars: 1024 };
+  const file = (name: string) => path.join(dir, name);
+  try {
+    let session: string | undefined;
+    const onStdout = createCodexLineHandler(line => emitCodexLiveOutput(line, undefined, undefined, id => { session ??= id; }));
+    const events = [{ type: "thread.started", thread_id: sessionId }, { type: "item.completed", item: { type: "agent_message", text: answer } }];
+    const stdout = events.map(e => JSON.stringify(e)).join("\n");
+    const echo = "process.stdin.pipe(process.stdout)";
+    const result = await runCommand(process.execPath, ["-e", echo], { ...opts, input: stdout, stdoutFile: file("codex"), onStdout });
+    onStdout("\n");
+    assert.equal(session, sessionId);
+    assert.equal(result.stdout.length, 1024);
+    assert.equal(await readCodexExecText(file("codex")), answer);
+    await runCommand(process.execPath, ["-e", echo], { ...opts, input: JSON.stringify({ session_id: sessionId, result: answer }), stdoutFile: file("claude") });
+    const output = await readFile(file("claude"), "utf8");
+    assert.equal(extractClaudeSessionId(output), sessionId);
+    assert.equal(extractClaudeText(output), answer);
+    await assert.rejects(runCommand(process.execPath, ["-e", "process.stderr.write('x'.repeat(8000)+'denied'); process.exitCode=1"], opts),
+      error => error instanceof CommandError && error.result.stderr.endsWith("denied") && error.result.stderr.length === 1024);
+  } finally { await rm(dir, { recursive: true, force: true }); }
 });

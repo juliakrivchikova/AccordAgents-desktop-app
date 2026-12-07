@@ -1,3 +1,5 @@
+import { RecentReads } from "./recentReads";
+import type { AppSettings } from "../../../shared/types";
 import { app, ipcMain } from "electron";
 import type {
   CliProviderHostUpdate, DeleteAgentEnvironmentVariableRequest, ChatBehaviorRuleConfigUpdate, ChatProviderKind,
@@ -9,6 +11,7 @@ import { detectAgentsWithAppSkills } from "../agentDetection";
 import type { DesktopApp } from "../desktopApp";
 
 export function registerSettingsIpc(desktopApp: DesktopApp): void {
+  const catalogSettings = new RecentReads<AppSettings>(1_000, 1);
   ipcMain.handle("settings:get", () => desktopApp.settingsService.getPublicSettings());
   ipcMain.handle("settings:set-repo-file-open-preference", (_event, action: unknown) => desktopApp.localFileOpenerService.setOpenPreference(action));
 
@@ -100,6 +103,7 @@ export function registerSettingsIpc(desktopApp: DesktopApp): void {
 
   ipcMain.handle("settings:update-provider", async (_event, update: ProviderSettingsUpdate) => {
     const next = await desktopApp.settingsService.updateProvider(update);
+    catalogSettings.clear();
     if (typeof update.enabled === "boolean") {
       desktopApp.cliAgentRunner.invalidateAgentReadiness();
       if (update.enabled) {
@@ -149,7 +153,11 @@ export function registerSettingsIpc(desktopApp: DesktopApp): void {
     return desktopApp.settingsService.deleteChatParticipantConfig(id);
   });
 
-  ipcMain.handle("settings:update-last-repo-path", (_event, repoPath: string) => desktopApp.settingsService.updateLastRepoPath(repoPath));
+  ipcMain.handle("settings:update-last-repo-path", async (_event, repoPath: string) => {
+    const result = await desktopApp.settingsService.updateLastRepoPath(repoPath);
+    catalogSettings.clear();
+    return result;
+  });
 
   ipcMain.handle("settings:list-provider-models", async (_event, kind: ProviderKind, hostId?: unknown) => {
     if (kind === "codex-cli" || kind === "claude-code" || kind === "gemini-cli" || kind === "grok-cli") {
@@ -158,7 +166,7 @@ export function registerSettingsIpc(desktopApp: DesktopApp): void {
         const secret = await desktopApp.settingsService.getCliProviderHostSecret(hostId);
         return desktopApp.cliAgentRunner.listHostModelCatalog(secret && secret.host.cli === kind ? secret : undefined);
       }
-      const settings = await desktopApp.settingsService.getPublicSettings();
+      const settings = await catalogSettings.read("models", () => desktopApp.settingsService.getPublicSettings());
       const configuredModel = settings.providers.find((provider) => provider.kind === kind)?.model;
       return desktopApp.cliAgentRunner.listModelCatalog(kind, configuredModel, settings.lastRepoPath);
     }

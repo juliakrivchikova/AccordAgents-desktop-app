@@ -54,7 +54,7 @@ import type {
   OpenLocalFileResult, ReadFilePreviewRequest, RepoFileOpenAction, UnsavedFileEdit,
   WriteFilePreviewRequest, WriteFilePreviewResult
 } from "./files";
-import type { ChatBackgroundTask, ChatBackgroundTasksEvent, ReviewProgress } from "./messages";
+import type { ChatBackgroundTask, ChatBackgroundTasksEvent } from "./messages";
 import type { CreatePhoneInviteRequest, CreatePhoneInviteResult, RevokePhoneInviteResult } from "./phoneInvites";
 import type { ChatProviderKind, CliProviderHostUpdate, ProviderKind, ProviderModelCatalog, ProviderSettingsUpdate } from "./providers";
 import type {
@@ -407,7 +407,8 @@ export interface AppBridge {
   /** What runtime this desktop would install on a machine, or why it cannot. */
   machineRuntimePayload(): Promise<MachineRuntimePayloadInfo>;
   onMachineInstallProgress(callback: (snapshot: MachineInstallSnapshot) => void): () => void;
-  onReviewProgress(callback: (progress: ReviewProgress) => void): () => void;
+  onReviewProgress(callback: (progress: import("./desktopProgress").DesktopProgress) => void): () => void;
+  resyncReviewProgress(key: string): Promise<import("./desktopProgress").DesktopProgressPacket | undefined>;
   onConversationDeleted(callback: (conversationId: string) => void): () => void;
   onConversationUpdated(callback: (conversation: ConversationUpdate) => void): () => void;
   /** The next-prompt suggestions on offer in a chat (newest first). */

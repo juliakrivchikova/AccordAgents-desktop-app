@@ -193,6 +193,10 @@ export class AppMcpService {
     return this.modules.accessTokens.issueToken(grant);
   }
 
+  revokeToken(token: string): void {
+    this.modules.accessTokens.revokeToken(token);
+  }
+
   updateToken(token: string, grant: AppMcpTokenGrant): AppMcpConnection | undefined {
     return this.modules.accessTokens.updateToken(token, grant);
   }
