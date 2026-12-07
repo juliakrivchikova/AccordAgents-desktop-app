@@ -1,6 +1,26 @@
 import { isChatMessageHiddenFromTimeline } from "./chatTimelineVisibility";
 import type { ChatMessage, ChatParticipantRequestBatch, Conversation } from "./types";
 
+// Indexed once per message array (replaced on update, never shrunk in place;
+// length check guards tests that push in place).
+const messagesByIdCache = new WeakMap<readonly ChatMessage[], { length: number; byId: Map<string, ChatMessage> }>();
+const replyRootMapCache = new WeakMap<readonly ChatMessage[], { length: number; roots: Map<string, string> }>();
+
+function messagesByIdIndex(messages: readonly ChatMessage[]): Map<string, ChatMessage> {
+  const cached = messagesByIdCache.get(messages);
+  if (cached && cached.length === messages.length) {
+    return cached.byId;
+  }
+  const byId = new Map<string, ChatMessage>();
+  for (const message of messages) {
+    if (!byId.has(message.id)) {
+      byId.set(message.id, message);
+    }
+  }
+  messagesByIdCache.set(messages, { length: messages.length, byId });
+  return byId;
+}
+
 export function isInferredParticipantRequestCarrier(message: Pick<ChatMessage, "metadata">): boolean {
   return message.metadata?.participantRequest?.source === "inferred";
 }
@@ -16,7 +36,7 @@ export function inferredParticipantRequestSourceRootId(
   const sourceId = batch.triggerMessageId
     ?? requestMessage.metadata?.sourceMessageId
     ?? requestMessage.metadata?.parentMessageId;
-  const sourceMessage = sourceId ? messages.find((message) => message.id === sourceId) : undefined;
+  const sourceMessage = sourceId ? messagesByIdIndex(messages).get(sourceId) : undefined;
   if (!sourceMessage) {
     return undefined;
   }
@@ -45,6 +65,10 @@ export function chatInferredParticipantRequestBatchesByTrigger(conversation: Pic
 }
 
 export function chatParticipantRequestReplyRootMap(conversation: Pick<Conversation, "messages">): Map<string, string> {
+  const cached = replyRootMapCache.get(conversation.messages);
+  if (cached && cached.length === conversation.messages.length) {
+    return cached.roots;
+  }
   const roots = new Map<string, string>();
   for (const message of conversation.messages) {
     const batch = message.metadata?.participantRequest;
@@ -63,6 +87,7 @@ export function chatParticipantRequestReplyRootMap(conversation: Pick<Conversati
       }
     }
   }
+  replyRootMapCache.set(conversation.messages, { length: conversation.messages.length, roots });
   return roots;
 }
 
@@ -99,7 +124,18 @@ export function chatMessageVisualThreadRootId(
 }
 
 export function normalizeInferredParticipantRequestThreads(conversation: Conversation): boolean {
-  const messagesById = new Map(conversation.messages.map((message) => [message.id, message]));
+  const messagesById = messagesByIdIndex(conversation.messages);
+  const messagesByThreadRootId = new Map<string, ChatMessage[]>();
+  for (const message of conversation.messages) {
+    const rootId = message.metadata?.chatThreadRootId;
+    if (!rootId) continue;
+    const bucket = messagesByThreadRootId.get(rootId);
+    if (bucket) {
+      bucket.push(message);
+    } else {
+      messagesByThreadRootId.set(rootId, [message]);
+    }
+  }
   let changed = false;
 
   for (const requestMessage of conversation.messages) {
@@ -122,15 +158,25 @@ export function normalizeInferredParticipantRequestThreads(conversation: Convers
       changed = true;
     }
 
-    for (const message of conversation.messages) {
-      if (message.id === requestMessage.id || message.metadata?.chatThreadRootId !== requestMessage.id) {
-        continue;
+    const rootedAtCarrier = messagesByThreadRootId.get(requestMessage.id);
+    if (rootedAtCarrier && rootedAtCarrier.length > 0) {
+      messagesByThreadRootId.delete(requestMessage.id);
+      let targetBucket = messagesByThreadRootId.get(sourceRootId);
+      for (const message of rootedAtCarrier) {
+        if (message.id === requestMessage.id || message.metadata?.chatThreadRootId !== requestMessage.id) {
+          continue;
+        }
+        message.metadata = {
+          ...message.metadata,
+          chatThreadRootId: sourceRootId
+        };
+        if (!targetBucket) {
+          targetBucket = [];
+          messagesByThreadRootId.set(sourceRootId, targetBucket);
+        }
+        targetBucket.push(message);
+        changed = true;
       }
-      message.metadata = {
-        ...message.metadata,
-        chatThreadRootId: sourceRootId
-      };
-      changed = true;
     }
 
     const batch = requestMessage.metadata?.participantRequest;
@@ -156,5 +202,8 @@ export function normalizeInferredParticipantRequestThreads(conversation: Convers
     }
   }
 
+  if (changed) {
+    replyRootMapCache.delete(conversation.messages);
+  }
   return changed;
 }

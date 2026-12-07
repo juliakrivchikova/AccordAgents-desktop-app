@@ -8,9 +8,29 @@ import { accordFoldedMessageIds, isRepeatedAccordClosedLine } from "../../../sha
 import { sessionsCompactionLineOf } from "../../../shared/mainSession";
 import { turnFinishedNoteOf } from "../../../shared/turnFinishedNoteSource";
 import { isEmptyFinishedReply } from "../../../shared/turnContinues";
-import type { ChatParticipantRequestBatch, Conversation } from "../../../shared/types";
+import type { ChatMessage, ChatParticipantRequestBatch, Conversation } from "../../../shared/types";
 
 const SHOW_CHAT_SYSTEM_MESSAGES = import.meta.env.VITE_ACCORD_AGENTS_SHOW_SYSTEM_MESSAGES === "1";
+
+// Indexed once per message array (as accordProgress.ts does), avoiding O(N^2)
+// scans when checking empty finished replies across the timeline and panels.
+const threadRootIdsWithRepliesByMessages = new WeakMap<readonly ChatMessage[], { length: number; ids: Set<string> }>();
+
+function threadRootIdsWithReplies(messages: readonly ChatMessage[]): ReadonlySet<string> {
+  const cached = threadRootIdsWithRepliesByMessages.get(messages);
+  if (cached && cached.length === messages.length) {
+    return cached.ids;
+  }
+  const ids = new Set<string>();
+  for (const reply of messages) {
+    const rootId = reply.metadata?.chatThreadRootId;
+    if (rootId && reply.id !== rootId) {
+      ids.add(rootId);
+    }
+  }
+  threadRootIdsWithRepliesByMessages.set(messages, { length: messages.length, ids });
+  return ids;
+}
 
 /** A message the chat draws no row for, on the timeline or in a thread. A
  *  note of an Accord's document is one: its steps are on the Accord's card or
@@ -22,7 +42,7 @@ export function isChatMessageHiddenInChat(conversation: Pick<Conversation, "mess
     // An Accord closed on two devices at once: its first line is the one.
     (message.role === "system" && isRepeatedAccordClosedLine(conversation.messages, message)) ||
     // Kept when a thread starts at it: nothing else opens that thread.
-    (isEmptyFinishedReply(message) && !conversation.messages.some((reply) => reply.metadata?.chatThreadRootId === message.id && reply.id !== message.id));
+    (isEmptyFinishedReply(message) && !threadRootIdsWithReplies(conversation.messages).has(message.id));
 }
 
 /** A message the sessions view draws no row for: what the chat hides, except
@@ -60,6 +80,8 @@ export interface ChatThreadSummary {
 
 export function chatThreadSummaryMap(conversation: Conversation): Map<string, ChatThreadSummary> {
   const summaries = new Map<string, ChatThreadSummary>();
+  const latestReplyMs = new Map<string, number>();
+  const createdAtMs = new Map<string, number>();
   const participantRequestReplyRoots = chatParticipantRequestReplyRootMap(conversation);
   for (const message of conversation.messages) {
     if (isChatMessageHiddenInChat(conversation, message)) {
@@ -70,17 +92,21 @@ export function chatThreadSummaryMap(conversation: Conversation): Map<string, Ch
       continue;
     }
     const summary = summaries.get(rootId) ?? { replies: [], countedReplies: [] };
+    const timestamp = Date.parse(message.createdAt);
+    createdAtMs.set(message.id, timestamp);
     summary.replies.push(message);
     if (!turnFinishedNoteOf(message)) {
       summary.countedReplies.push(message);
-      if (!summary.latestReplyAt || Date.parse(message.createdAt) > Date.parse(summary.latestReplyAt)) {
+      const currentLatest = latestReplyMs.get(rootId);
+      if (currentLatest === undefined || timestamp > currentLatest) {
+        latestReplyMs.set(rootId, timestamp);
         summary.latestReplyAt = message.createdAt;
       }
     }
     summaries.set(rootId, summary);
   }
   const byTime = (left: Conversation["messages"][number], right: Conversation["messages"][number]) =>
-    Date.parse(left.createdAt) - Date.parse(right.createdAt);
+    (createdAtMs.get(left.id) ?? 0) - (createdAtMs.get(right.id) ?? 0);
   for (const summary of summaries.values()) {
     summary.replies.sort(byTime);
     summary.countedReplies.sort(byTime);

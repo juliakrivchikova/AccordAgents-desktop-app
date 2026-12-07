@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { act as domAct } from "react";
+import { createRoot } from "react-dom/client";
 import { act, create } from "react-test-renderer";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { buildSessionsViewIndex, memberSessionMessages } from "../../../shared/mainSession";
@@ -8,8 +10,9 @@ import type { AgentHealth, ChatMessage } from "../../../shared/types";
 import { SubagentProvidersContext } from "./subagent-providers-context";
 import { ChatMembersPanel } from "./chat-members-panel";
 import { ChatMemberSessionPanel, type ChatMemberSendRequest } from "./chat-member-session-panel";
+import { ChatThreadPanel } from "./chat-thread-panel";
 import { draftKey, isEmptyDraftText, memberDraftKey, setStoredDraft, storedDraft } from "../../app/composer-draft-store";
-import { DREW, GERA, MAIN, PARTICIPANTS, sessionsMessages, disclosure } from "./chat-sessions-fixtures.test";
+import { DREW, GERA, MAIN, PARTICIPANTS, chatMessage, sessionsMessages, disclosure } from "./chat-sessions-fixtures.test";
 import { noop, textOf, byTestId, openProviders, STATUSES, SETTINGS, renderLiveSession, sessionHead, renderSession } from "./chat-sessions-panels.test-helpers";
 
 test("a member's session shows its task folded to one line, its messages without avatars, and its composer writes to that member only", async () => {
@@ -246,4 +249,105 @@ test("the side panel has no title and no main session row, says nothing when emp
   const composer = session.root.find((node) => node.props?.testId === "chat-member-composer");
   assert.equal(composer.props.footerChip.props["data-testid"], "drew-chip", "its controls under its composer");
   act(() => session.unmount());
+});
+
+test("D1: member session panel and thread panel virtualize 150-message histories within the DOM budget and focus off-screen rows", async () => {
+  const prevRaf = window.requestAnimationFrame;
+  const prevCancel = window.cancelAnimationFrame;
+  if (typeof window.requestAnimationFrame !== "function") {
+    window.requestAnimationFrame = (cb: FrameRequestCallback): number => window.setTimeout(() => cb(performance.now()), 0);
+    window.cancelAnimationFrame = (id: number): void => window.clearTimeout(id);
+  }
+  const manyMessages: ChatMessage[] = Array.from({ length: 150 }, (_, index) =>
+    chatMessage(`m-${index}`, index % 2 === 0 ? "participant" : "user", index + 1, {
+      participantId: index % 2 === 0 ? DREW.id : undefined,
+      participantLabel: index % 2 === 0 ? "drew" : undefined,
+      content: `Reply number ${index} with enough text to render.`
+    })
+  );
+  const messageProps = (message: ChatMessage) => ({
+    activityDisclosure: disclosure(), message, conversationId: "chat-big", participants: PARTICIPANTS,
+    participantStatusById: STATUSES, busy: false, onApproveMentions: noop, onRejectMentions: noop,
+    onRespondToChoice: noop, onToggleReaction: noop
+  });
+  const renderMemberPanel = (focus?: { messageId: string; nonce: number }) => (
+    <TooltipProvider>
+      <ChatMemberSessionPanel
+        member={DREW} title="Long session" detail="Codex CLI" readOnly={false} focus={focus}
+        mainSessionId={MAIN.id} status="done" runIds={[]} messages={manyMessages} messageProps={messageProps}
+        appSettings={SETTINGS} conversationId="chat-big" busy={false} hasOlderMessages olderMessagesLoading={false}
+        onLoadOlderMessages={noop} onSend={async () => true} onBack={noop} onClose={noop}
+      />
+    </TooltipProvider>
+  );
+
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await domAct(async () => { root.render(renderMemberPanel()); });
+    const sessionRows = host.querySelectorAll(".chat-member-session-body [data-index]");
+    const sessionElements = host.querySelectorAll("*").length;
+    assert.ok(sessionRows.length > 0 && sessionRows.length <= 22, `expected bounded virtual rows, got ${sessionRows.length}`);
+    assert.ok(sessionElements < 1500, `expected <1500 DOM elements in 150-msg member session, got ${sessionElements}`);
+
+    // Focus an early off-screen message: virtualizer mounts it and applies highlight.
+    const body = host.querySelector<HTMLDivElement>(".chat-member-session-body")!;
+    Object.defineProperty(body, "clientHeight", { configurable: true, get: () => 600 });
+    Object.defineProperty(body, "offsetHeight", { configurable: true, get: () => 600 });
+    Object.defineProperty(body, "scrollHeight", {
+      configurable: true,
+      get: () => {
+        const inner = body.querySelector<HTMLDivElement>(".virtual-timeline-inner");
+        return Math.max(600, Number.parseFloat(inner?.style.height ?? "0") || 600);
+      }
+    });
+    let scrollTop = body.scrollHeight - 600;
+    Object.defineProperty(body, "scrollTop", {
+      configurable: true,
+      get: () => scrollTop,
+      set: (value: number) => {
+        scrollTop = Math.max(0, Math.min(value, body.scrollHeight - 600));
+        body.dispatchEvent(new window.Event("scroll"));
+      }
+    });
+    body.scrollTo = ((options: ScrollToOptions) => { body.scrollTop = options.top ?? body.scrollTop; }) as typeof body.scrollTo;
+    assert.equal(host.querySelector('[data-message-id="m-2"]'), null, "early message is virtualized out before focus");
+
+    await domAct(async () => {
+      root.render(renderMemberPanel({ messageId: "m-2", nonce: 1 }));
+      await new Promise((resolve) => setTimeout(resolve, 40));
+    });
+    const focused = host.querySelector<HTMLElement>('[data-message-id="m-2"]');
+    assert.ok(focused, "off-screen focused message is mounted after scrolling to index");
+    assert.ok(focused.classList.contains("message-focused"), "off-screen focused message receives highlight");
+
+    // Thread panel with 150 replies stays within the same virtual row and DOM budget.
+    const threadRoot = chatMessage("thread-root", "user", 0, { content: "Root message" });
+    await domAct(async () => {
+      root.render(
+        <TooltipProvider>
+          <ChatThreadPanel
+            activityDisclosure={disclosure()} rootMessage={threadRoot} replies={manyMessages} replyCount={manyMessages.length}
+            participants={PARTICIPANTS} participantStatusById={STATUSES} conversationId="chat-big"
+            contextUsageByParticipant={new Map()} sessionsByParticipant={new Map()} settings={SETTINGS} draft="" busy={false}
+            liveProgressById={new Map()} onDraftChange={noop} onSend={async () => true} onClose={noop}
+            onApproveMentions={noop} onRejectMentions={noop} onRespondToChoice={noop} onToggleReaction={noop}
+            onCompactParticipant={async () => undefined} continuedMentionRequestIds={new Set()}
+            inferredParticipantRequestsByTrigger={new Map()} approvalsByMessageId={new Map()}
+            submittingApprovalIds={new Set()} onRespondToAppToolApproval={async () => undefined}
+          />
+        </TooltipProvider>
+      );
+    });
+    const threadRows = host.querySelectorAll(".chat-thread-body [data-index]");
+    const threadElements = host.querySelectorAll("*").length;
+    assert.ok(threadRows.length > 0 && threadRows.length <= 22, `expected bounded thread virtual rows, got ${threadRows.length}`);
+    assert.ok(threadElements < 1500, `expected <1500 DOM elements in 150-reply thread, got ${threadElements}`);
+  } finally {
+    await domAct(async () => { root.unmount(); });
+    host.remove();
+    window.requestAnimationFrame = prevRaf;
+    window.cancelAnimationFrame = prevCancel;
+  }
 });

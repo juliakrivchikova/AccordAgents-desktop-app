@@ -8,6 +8,7 @@ import { ChatMessageItem } from "./chat-message-item";
 import type { ChatParticipantRosterStatus } from "./chat-roster-status";
 import { chatRenderedMessageElement } from "./use-chat-conversation-viewport";
 import { isChatMessageHiddenInChat, isChatMessageHiddenInSessions } from "./chat-thread-data";
+import { createSignatureCache } from "./use-chat-sessions-view";
 import { memberSessionMessages, sessionsCompactionLineText } from "../../../shared/mainSession";
 import { DREW, GERA, MAIN, TAYLOR, chatMessage, sessionsConversation, sessionsMessages, disclosure } from "./chat-sessions-fixtures.test";
 import { textOf, hasClass, STATUSES, sessionsOf, itemProps, renderRow, renderSessionsRow, hoverWhen } from "./chat-sessions-view.test-helpers";
@@ -287,4 +288,32 @@ test("turn-finished notes: none on the main timeline of the sessions view, the m
   assert.deepEqual(sessions.mainMessages.map((message) => message.id), ["ask", "main-1", "main-answer", "taylor-choice"],
     "a member's task row says it is done; the main session's reply is the newest thing there");
   assert.equal(sessionsOf(sessionsConversation({ chatView: "classic" }, messages), "classic"), undefined, "the classic view places nothing: its notes stay");
+});
+
+test("E2: createSignatureCache preserves identity for unchanged signatures, prunes inactive keys, and caps LRU size", () => {
+  const cache = createSignatureCache<{ value: number }>(2);
+  const first = cache.getOrCompute("a", "sig-1", () => ({ value: 1 }));
+  assert.equal(cache.getOrCompute("a", "sig-1", () => ({ value: 99 })), first, "unchanged signature reuses reference");
+  cache.getOrCompute("b", "sig-2", () => ({ value: 2 }));
+  // Touch "a" so "b" is oldest, then insert "c" to evict "b".
+  assert.equal(cache.getOrCompute("a", "sig-1", () => ({ value: 100 })), first);
+  const third = cache.getOrCompute("c", "sig-3", () => ({ value: 3 }));
+  assert.equal(cache.size(), 2);
+  assert.notEqual(cache.getOrCompute("b", "sig-2", () => ({ value: 20 })), first);
+  assert.equal(cache.getOrCompute("c", "sig-3", () => ({ value: 30 })), third);
+  cache.retain(new Set(["c"]));
+  assert.equal(cache.size(), 1);
+  cache.clear();
+  assert.equal(cache.size(), 0);
+});
+
+test("D5: WeakMap thread-reply index hides unreferenced empty finished replies and keeps ones with replies", () => {
+  const emptyUnreferenced = chatMessage("empty-1", "participant", 1, { participantId: DREW.id, status: "done", content: "", metadata: {} });
+  const emptyWithReply = chatMessage("empty-2", "participant", 2, { participantId: DREW.id, status: "done", content: "", metadata: {} });
+  const replyToEmpty = chatMessage("reply-2", "user", 3, { content: "Follow up", metadata: { chatThreadRootId: "empty-2" } });
+  const listWithReply = [emptyUnreferenced, emptyWithReply, replyToEmpty];
+  assert.equal(isChatMessageHiddenInChat({ messages: listWithReply }, emptyUnreferenced), true);
+  assert.equal(isChatMessageHiddenInChat({ messages: listWithReply }, emptyWithReply), false);
+  const listWithoutReply = [emptyUnreferenced, emptyWithReply];
+  assert.equal(isChatMessageHiddenInChat({ messages: listWithoutReply }, emptyWithReply), true);
 });

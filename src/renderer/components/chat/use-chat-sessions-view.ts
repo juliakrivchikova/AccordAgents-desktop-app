@@ -101,17 +101,57 @@ const NO_ENTRIES: readonly SessionsTaskEntry[] = [];
 const NO_WAITING: ReadonlyMap<string, string> = new Map();
 const NO_OWN_REQUEST_WAITS: ReadonlyMap<string, SessionsOwnRequestWait> = new Map();
 
-/** Keeps each value's identity while its signature is the same, so a row
- *  drawn from it is not drawn again on every update of the chat. */
-function useSignatureCache<T>(): (key: string, signature: string, value: () => T) => T {
-  const cache = useRef(new Map<string, { signature: string; value: T }>());
-  return (key, signature, value) => {
-    const known = cache.current.get(key);
-    if (known && known.signature === signature) return known.value;
-    const next = value();
-    cache.current.set(key, { signature, value: next });
-    return next;
+export const SIGNATURE_CACHE_MAX = 500;
+
+export interface SignatureCache<T> {
+  getOrCompute: (key: string, signature: string, value: () => T) => T;
+  retain: (activeKeys: ReadonlySet<string>) => void;
+  clear: () => void;
+  size: () => number;
+}
+
+/** Keeps each value's identity while its signature is the same, bounded by an
+ *  LRU cap and pruned to active keys so deleted/paged-out entries are released. */
+export function createSignatureCache<T>(maxEntries = SIGNATURE_CACHE_MAX): SignatureCache<T> {
+  const map = new Map<string, { signature: string; value: T }>();
+  return {
+    getOrCompute: (key, signature, value) => {
+      const known = map.get(key);
+      if (known && known.signature === signature) {
+        map.delete(key);
+        map.set(key, known);
+        return known.value;
+      }
+      const next = value();
+      map.delete(key);
+      map.set(key, { signature, value: next });
+      while (map.size > maxEntries) {
+        const oldest = map.keys().next();
+        if (oldest.done) break;
+        map.delete(oldest.value);
+      }
+      return next;
+    },
+    retain: (activeKeys) => {
+      for (const key of map.keys()) {
+        if (!activeKeys.has(key)) {
+          map.delete(key);
+        }
+      }
+    },
+    clear: () => {
+      map.clear();
+    },
+    size: () => map.size
   };
+}
+
+function useSignatureCache<T>(): SignatureCache<T> {
+  const cache = useRef<SignatureCache<T> | undefined>();
+  if (!cache.current) {
+    cache.current = createSignatureCache<T>(SIGNATURE_CACHE_MAX);
+  }
+  return cache.current;
 }
 
 function replySignature(entry: SessionsReplyEntry): string {
@@ -149,10 +189,31 @@ export function useChatSessionsView(input: {
     // A member's urgent alert and the main session's "Replied" rows stand here too (isMainTimelineMessage),
     // and a member's finished turn that changed files, as its card.
     // A card still waiting for the User, or an alert, wins: it is what she has to answer.
-    const changesMessageIds = new Set(messages
-      .filter((message) => isMainTimelineMemberChanges(message, index) && shown(message) && !openCardMessageIds.has(message.id) && !isMainTimelineMessage(message, index))
-      .map((message) => message.id));
-    const lane = messages.filter((message) => openCardMessageIds.has(message.id) || changesMessageIds.has(message.id) || (isMainTimelineMessage(message, index) && shown(message)));
+    const changesMessageIds = new Set<string>();
+    const lane: ChatMessage[] = [];
+    const messagesById = new Map<string, ChatMessage>();
+    const requestMessages: ChatMessage[] = [];
+    for (const message of messages) {
+      messagesById.set(message.id, message);
+      if (message.metadata?.participantRequest) {
+        requestMessages.push(message);
+      }
+      if (openCardMessageIds.has(message.id)) {
+        lane.push(message);
+        continue;
+      }
+      const mainTimeline = isMainTimelineMessage(message, index);
+      if (mainTimeline) {
+        if (shown(message)) {
+          lane.push(message);
+        }
+        continue;
+      }
+      if (isMainTimelineMemberChanges(message, index) && shown(message)) {
+        changesMessageIds.add(message.id);
+        lane.push(message);
+      }
+    }
     const tasks = sessionsTaskPlacement(lane, index);
     const mainMessages = lane.filter((message) => !tasks.placedTaskIds.has(message.id));
     const answeredMemberById = new Map<string, string>();
@@ -168,10 +229,10 @@ export function useChatSessionsView(input: {
       changesMessageIds,
       answeredMemberById,
       waiting: waitingMessages(messages, mainId),
-      messagesById: new Map(messages.map((message) => [message.id, message])),
+      messagesById,
       tasksByMember: latestTaskByMember(messages),
       titleTasksByMember: titleTaskByMember(messages),
-      requestMessages: messages.filter((message) => message.metadata?.participantRequest)
+      requestMessages
     };
   }, [conversation.messages, mainId]);
 
@@ -204,7 +265,11 @@ export function useChatSessionsView(input: {
   );
 
   return useMemo(() => {
-    if (!mainId || !placement || !activity) return undefined;
+    if (!mainId || !placement || !activity) {
+      cached.clear();
+      cachedReply.clear();
+      return undefined;
+    }
     const byId = new Map(participants.map((participant) => [participant.id, participant]));
     const formerById = new Map(former.map((member) => [member.id, member]));
     const memberTitle = (participantId: string): string => {
@@ -219,24 +284,32 @@ export function useChatSessionsView(input: {
     const appText = (text: string): string => sessionsViewText(text, names);
     const wordsText = (text: string): string => sessionsMentionText(text, names);
     const taskEntriesByMessageId = new Map<string, readonly SessionsTaskEntry[]>();
+    const usedTaskKeys = new Set<string>();
     for (const message of placement.requestMessages) {
       const batch = message.metadata!.participantRequest!;
       const entries = sessionsTaskEntries(message, batch, participantStatusById, activity, placement.messagesById, appText, wordsText, waitingForUser);
-      taskEntriesByMessageId.set(message.id, cached(message.id, entriesSignature(entries), () => entries));
+      usedTaskKeys.add(message.id);
+      taskEntriesByMessageId.set(message.id, cached.getOrCompute(message.id, entriesSignature(entries), () => entries));
     }
     const repliedByMessageId = new Map<string, SessionsReplyEntry>();
+    const usedReplyKeys = new Set<string>();
     for (const [messageId, participantId] of placement.answeredMemberById) {
       const message = placement.messagesById.get(messageId);
       if (!message) continue;
       const kind = byId.get(participantId)?.kind ?? formerById.get(participantId)?.kind;
       const entry = sessionsReplyEntry(message, { id: participantId, title: memberTitle(participantId), ...(kind ? { kind } : {}) }, appText, wordsText);
-      repliedByMessageId.set(messageId, cachedReply(messageId, replySignature(entry), () => entry));
+      usedReplyKeys.add(messageId);
+      repliedByMessageId.set(messageId, cachedReply.getOrCompute(messageId, replySignature(entry), () => entry));
     }
     const workByReplyId = new Map<string, readonly SessionsTaskEntry[]>();
     for (const [replyId, tasks] of placement.tasks.tasksByReplyId) {
       const entries = tasks.flatMap((task) => taskEntriesByMessageId.get(task.id) ?? NO_ENTRIES);
-      workByReplyId.set(replyId, cached(`reply:${replyId}`, entriesSignature(entries), () => entries));
+      const replyKey = `reply:${replyId}`;
+      usedTaskKeys.add(replyKey);
+      workByReplyId.set(replyId, cached.getOrCompute(replyKey, entriesSignature(entries), () => entries));
     }
+    cached.retain(usedTaskKeys);
+    cachedReply.retain(usedReplyKeys);
     const index = placement.index;
     const memberRows = sessionsMemberRows(participants, mainId, participantStatusById, placement.tasksByMember, activity.finishedAt, waitingForUser, ownRequestWaits);
     return {

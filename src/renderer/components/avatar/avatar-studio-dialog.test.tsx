@@ -12,6 +12,7 @@ import type { ChatParticipantDraft } from "../chat/chat-participant-drafts";
 import { defaultChatParticipantDraft, updateChatParticipantDraft } from "../chat/chat-participant-drafts";
 import { DEFAULT_SETTINGS } from "../../app/constants";
 import { AvatarStudioDialog } from "./avatar-studio-dialog";
+import { CUSTOM_AVATAR_CACHE_MAX_BYTES, CUSTOM_AVATAR_CACHE_MAX_ENTRIES, customAvatarUrl, rememberCustomAvatar, resetCustomAvatarCacheForTests } from "./custom-avatars";
 
 declare global {
   var ACCORD_RENDERER_JSDOM: boolean | undefined;
@@ -265,4 +266,25 @@ test("the studio offers each provider's own reasoning levels", () => {
   assert.ok(labels("codex-cli").includes("Max"));
   assert.ok(labels("codex-cli").includes("Ultra"));
   assert.ok(labels("claude-code").includes("Extra High"));
+});
+
+test("E2: custom avatar cache bounds entry count and total bytes with LRU eviction", () => {
+  resetCustomAvatarCacheForTests();
+  try {
+    for (let i = 0; i < CUSTOM_AVATAR_CACHE_MAX_ENTRIES + 5; i += 1) {
+      rememberCustomAvatar(`av-${i}`, `data:image/svg+xml;base64,AA${i}`);
+    }
+    assert.equal(customAvatarUrl("av-0"), undefined, "oldest entry evicted past max entry count");
+    assert.ok(customAvatarUrl(`av-${CUSTOM_AVATAR_CACHE_MAX_ENTRIES + 4}`), "newest entry retained");
+
+    // Byte budget evicts older entries even when below entry cap.
+    resetCustomAvatarCacheForTests();
+    const bigPayload = "data:image/png;base64," + "A".repeat(Math.floor(CUSTOM_AVATAR_CACHE_MAX_BYTES * 0.6));
+    rememberCustomAvatar("big-1", bigPayload);
+    rememberCustomAvatar("big-2", bigPayload);
+    assert.equal(customAvatarUrl("big-1"), undefined, "older oversized payload evicted by byte limit");
+    assert.equal(customAvatarUrl("big-2"), bigPayload, "most recent payload retained");
+  } finally {
+    resetCustomAvatarCacheForTests();
+  }
 });

@@ -7,7 +7,7 @@ import { memberSessionMessages } from "../../../shared/mainSession";
 import { SESSIONS_REMOVED_MEMBER_DETAIL, sessionsMemberDetail, sessionsMemberStatus, sessionsOwnRequestWaitLabel, sessionsTaskDurationMs, type SessionsMemberRow } from "../../../shared/mainSessionView";
 import { sessionsActivityRow } from "../../../shared/sessionsActivity";
 import { memberLiveKey } from "../../../shared/taskLive";
-import type { ArtifactSummary, ChatParticipant, Conversation } from "../../../shared/types";
+import type { ArtifactSummary, ChatMessage, ChatParticipant, Conversation } from "../../../shared/types";
 import { AccordLinesContext } from "./chat-accord-closed-line";
 import { ChatAccordPanel } from "./chat-accord-panel";
 import type { ChatAgentDetail } from "./chat-agent-row";
@@ -35,6 +35,8 @@ export { panelMessageProps, type ChatPanelMessageContext };
  *  of this member, so pages are loaded until one adds a message of it or the
  *  chat's start is reached, a few at most. */
 const MEMBER_OLDER_PAGES_MAX = 6;
+const NO_RUN_IDS: readonly string[] = [];
+const NO_MESSAGES: readonly ChatMessage[] = [];
 
 export function useLoadOlderUntilMember(count: number, hasOlder: boolean, loading: boolean, load: () => void): () => void {
   const run = useRef<{ from: number; pages: number } | undefined>();
@@ -110,12 +112,28 @@ export function ChatSessionsRightPanel(props: {
   const messages = useMemo(
     () => memberId
       ? memberSessionMessages(conversation.messages, memberId, sessions.index).filter((message) => !isChatMessageHiddenInSessions(conversation, message) && !isWaitingReply(message))
-      : [],
+      : NO_MESSAGES,
     [conversation.messages, memberId, sessions.index]
   );
   const waiting = useMemo(() => memberId ? waitingMessages(conversation.messages, memberId) : undefined, [conversation.messages, memberId]);
   const ownCount = useMemo(() => messages.filter((message) => message.participantId === memberId).length, [messages, memberId]);
   const loadOlder = useLoadOlderUntilMember(ownCount, props.hasOlderMessages, props.olderMessagesLoading, props.onLoadOlderMessages);
+  const messagePropsForPanel = useCallback(
+    (message: ChatMessage) => panelMessageProps(messageContext, message),
+    [messageContext]
+  );
+  const sendNow = useMemo(
+    () => (memberId ? composerSendNow(conversation.messages, memberId, messageContext.onSendNow) : undefined),
+    [conversation.messages, memberId, messageContext.onSendNow]
+  );
+  const sessionMember = useMemo(
+    () => {
+      if (!memberId) return undefined;
+      if (participant) return { id: participant.id, kind: participant.kind, hostLabel: participant.hostLabel };
+      return { id: memberId, ...(former?.member.kind ? { kind: former.member.kind } : {}) };
+    },
+    [former?.member.kind, memberId, participant]
+  );
   const memberDetail = (member: ChatParticipant): ChatAgentDetail => (model: MemberModelSummary): string => sessionsMemberDetail({
     provider: participantProviderLabel(member.kind, member.hostLabel),
     model: model.effort ? `${model.model} · ${model.effort}` : model.model,
@@ -235,9 +253,7 @@ export function ChatSessionsRightPanel(props: {
   const sessionPanel = (detail: string): JSX.Element => (
     <ChatMemberSessionPanel
       key={memberId}
-      member={participant
-        ? { id: participant.id, kind: participant.kind, hostLabel: participant.hostLabel }
-        : { id: memberId, ...(former?.member.kind ? { kind: former.member.kind } : {}) }}
+      member={sessionMember!}
       title={sessions.memberTitle(memberId)}
       detail={detail}
       readOnly={!participant}
@@ -246,9 +262,9 @@ export function ChatSessionsRightPanel(props: {
       focus={panel?.kind === "member" ? panel.focus : undefined}
       mainSessionId={sessions.mainSessionId}
       status={status}
-      runIds={props.runIdsByParticipantId.get(memberId) ?? []}
+      runIds={props.runIdsByParticipantId.get(memberId) ?? NO_RUN_IDS}
       messages={messages}
-      messageProps={(message) => panelMessageProps(messageContext, message)}
+      messageProps={messagePropsForPanel}
       appSettings={settings}
       conversationId={conversation.id}
       repoPath={conversation.repoPath}
@@ -263,7 +279,7 @@ export function ChatSessionsRightPanel(props: {
       {...(ownWait && (props.stoppingWaits?.has(memberId) || !waitsForUser)
         ? { statusLabel: props.stoppingWaits?.has(memberId) ? WAITING_TASK_STOPPING_LABEL : sessionsOwnRequestWaitLabel(ownWait) } : {})}
       waiting={waiting}
-      sendNow={composerSendNow(conversation.messages, memberId, messageContext.onSendNow)}
+      sendNow={sendNow}
       onBack={rightPanel.openMembers}
       onClose={rightPanel.close}
     />

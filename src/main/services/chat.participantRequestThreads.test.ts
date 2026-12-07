@@ -6,6 +6,7 @@ import {
   chatMessageVisualThreadRootId,
   chatParticipantRequestReplyRootMap,
   inferredParticipantRequestSourceRootId,
+  normalizeInferredParticipantRequestThreads,
   participantRequestVisibleRootId
 } from "../../shared/chatParticipantRequestThreads";
 import type { ChatMessage, ChatParticipantRequestBatch, ChatParticipantRequestStatus, Conversation } from "../../shared/types";
@@ -185,3 +186,32 @@ function participantRequestMessage(
     }
   };
 }
+
+test("D5: normalizeInferredParticipantRequestThreads indexes large lists linearly and invalidates cached root map", () => {
+  const messages: ChatMessage[] = [];
+  for (let i = 0; i < 600; i += 1) {
+    const source = participantMessage(`src-${i}`, "participant-drew", `Ask ${i}`);
+    const request = participantRequestMessage(`req-${i}`, "inferred", {
+      requesterHandle: "drew",
+      targets: ["taylor"],
+      triggerMessageId: source.id,
+      replyIds: [`rep-${i}`]
+    });
+    const reply = participantMessage(`rep-${i}`, "participant-taylor", `Ans ${i}`, {
+      chatThreadRootId: request.id,
+      parentMessageId: request.id
+    });
+    messages.push(source, request, reply);
+  }
+  const conversation = conversationWithMessages(messages);
+  const before = chatParticipantRequestReplyRootMap(conversation);
+  assert.equal(before.get("rep-599"), "src-599");
+
+  // Mutate a source message into an outer thread, normalize, and verify cached map invalidates.
+  messages[0]!.metadata = { chatThreadRootId: "outer-0" };
+  assert.equal(normalizeInferredParticipantRequestThreads(conversation as Conversation), true);
+  assert.equal(messages[2]!.metadata?.chatThreadRootId, "outer-0");
+  const after = chatParticipantRequestReplyRootMap(conversation);
+  assert.equal(after.get("rep-0"), "outer-0");
+  assert.equal(after.get("rep-599"), "src-599");
+});
