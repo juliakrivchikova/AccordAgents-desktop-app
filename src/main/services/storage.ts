@@ -2,7 +2,7 @@ import path from "node:path";
 import { userDataPath } from "../platform";
 import type {
   ChatForkSeenReply, ChatMessage, ChatParticipantRequestBatch, ChatRunningMessageTarget, Conversation, ConversationMessagePage,
-  ConversationMessagePageRequest, ConversationOpenResult, ConversationSummary
+  ConversationMessagePageRequest, ConversationSummary
 } from "../../shared/types";
 import type { ChatSearchDocument } from "../../shared/chatSearchDocuments";
 import { DeviceEventBlobStorage } from "./deviceEventBlobStorage";
@@ -147,6 +147,12 @@ export class StorageService {
     return this.modules.chatActivity.listPendingChoiceMessages(conversationIds);
   }
 
+  openMaintenanceRows(id: string): Promise<ChatMessage[]> { return this.modules.conversationReads.openMaintenanceRows(id); }
+
+  attachmentMetadataById(id: string, attachmentId: string) {
+    return this.modules.conversationReads.attachmentMetadataById(id, attachmentId);
+  }
+
   getConversation(id: string): Promise<Conversation | undefined> {
     return this.modules.conversationReads.getConversation(id);
   }
@@ -171,7 +177,7 @@ export class StorageService {
     id: string,
     limit?: number,
     page?: { beforeMessageId?: string }
-  ): Promise<ConversationOpenResult | undefined> {
+  ) {
     return this.modules.conversationReads.openConversation(id, limit, page);
   }
 
@@ -293,6 +299,7 @@ export class StorageService {
    *  messages one to one, otherwise the messages are serialized here. */
   saveConversation(conversation: Conversation, options: {
     rows?: SavedMessageRow[];
+    expectedToken?: string;
     /** Statements that must commit in the same transaction as this save, or
      *  not at all: the chat's outgoing change event. `onlyIfSql` receives the
      *  condition the incremental write is gated on. */
@@ -306,6 +313,14 @@ export class StorageService {
    *  instance or any caller in this process — stamps a new token, so a match
    *  proves nothing has written the conversation since that save and storage
    *  holds exactly the snapshot it persisted. */
+  conversationSaveToken(id: string): Promise<string> {
+    return this.modules.conversationSaves.conversationSaveToken(id);
+  }
+
+  saveHeartbeatBody(conversation: Conversation, token?: string): Promise<string | undefined> {
+    return this.modules.conversationSaves.saveHeartbeatBody(conversation, token);
+  }
+
   isConversationSaveOwned(conversationId: string, token: string): Promise<boolean> {
     return this.modules.conversationSaves.isConversationSaveOwned(conversationId, token);
   }

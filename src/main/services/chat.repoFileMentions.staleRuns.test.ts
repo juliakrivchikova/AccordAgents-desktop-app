@@ -30,6 +30,31 @@ test("hydrateContextUsage clears inactive stale running state without warning wh
   assert.deepEqual(saved?.metadata.warnings ?? [], []);
 });
 
+test("opening an idle-looking page still repairs the dead owner recorded in the chat body", async () => {
+  const participant = chatParticipant();
+  const chat = chatConversation([participant], "/repo");
+  chat.metadata = { ...chat.metadata, running: true, runId: "dead" };
+  const { service, storage } = testService({ conversations: [chat] });
+  assert.equal(await service.checkOpened({ ...chat, messages: [] }, false, []), true);
+  assert.equal((await storage.getConversation(chat.id))?.metadata.running, false);
+});
+
+test("opening checks another app copy's live owner and a machine's pending card", async () => {
+  const local = chatParticipant();
+  const remote = chatParticipant({}, { id: "remote", handle: "remote", homeMachineId: "cloud-worker" });
+  const conversation = chatConversation([local, remote], "/repo");
+  const waiting = participantRequestMessageWithItems(local, [participantRequestItem(remote, "pending_approval", NOW)]);
+  const localCard = participantRequestApproval(local, remote, waiting, "other-process");
+  const remoteCard = { ...localCard, id: "machine-card", requesterParticipantId: remote.id };
+  const now = new Date().toISOString();
+  conversation.metadata = { ...conversation.metadata, running: true, runId: "other-process", activeRunIds: ["other-process"],
+    activeRunOwnersByRunId: { "other-process": { processId: process.ppid, instanceId: "other", startedAt: now, updatedAt: now } },
+    pendingAppToolApprovals: [localCard, remoteCard] };
+  const { service } = testService({ conversations: [conversation] });
+  assert.equal(await service.checkOpened(conversation, false, []), false);
+  assert.deepEqual((conversation.metadata.pendingAppToolApprovals as ChatAppToolApproval[]).map(card => card.status), ["pending", "pending"]);
+});
+
 test("hydrateContextUsage warns when stale recovery marks a pending participant turn interrupted", async () => {
   const participant = chatParticipant();
   const conversation = chatConversation([participant], "/repo");

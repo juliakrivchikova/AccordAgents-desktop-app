@@ -2,7 +2,7 @@ import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { NATIVE_COMMAND_SCHEMA_SQL } from "../../nativeCommandStore";
 import { MACHINE_POWER_SCHEMA } from "../../machinePowerStore";
-import { pendingReplyRowHintSql, SQLITE_MIGRATION_TIMEOUT_MS } from "../constants";
+import { openRequestRowHint, pendingReplyRowHintSql, SQLITE_MIGRATION_TIMEOUT_MS } from "../constants";
 import {
   parseStorageSchemaVersion, STORAGE_SCHEMA_VERSION_META_KEY, SUPPORTED_STORAGE_SCHEMA_VERSION,
   UnsupportedStorageSchemaVersionError
@@ -106,7 +106,10 @@ export class Schema {
     // Built once over the existing rows; sqlite keeps it on every write after.
     await this.storage.sqlite.runSql(
       `create index if not exists idx_conversation_messages_pending_reply on conversation_messages(conversation_id)
-         where ${pendingReplyRowHintSql("payload_json")};`,
+         where ${pendingReplyRowHintSql("payload_json")};
+       create index if not exists idx_conversation_open_request on conversation_messages(conversation_id) where ${openRequestRowHint};
+       create index if not exists idx_conversation_messages_attachments on conversation_messages(conversation_id, sequence)
+         where instr(payload_json, 'Attachments"') > 0;`,
       SQLITE_MIGRATION_TIMEOUT_MS
     );
     await this.storage.startupRepairs.backfillConversationBodiesAndMessages();

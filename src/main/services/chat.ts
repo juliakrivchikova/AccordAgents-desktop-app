@@ -248,9 +248,10 @@ export class ChatService {
     return this.modules.approvalDecisions.onAppToolApprovalDecision(listener);
   }
 
-  hydrateContextUsage(conversation: Conversation): Promise<Conversation> {
-    return this.modules.contextMeter.hydrateContextUsage(conversation);
-  }
+  hydrateContextUsage(conversation: Conversation): Promise<Conversation> { return this.modules.contextMeter.hydrateContextUsage(conversation); }
+  noteOpened(id: string, token?: string): void { this.modules.store.noteOpened(id, token); }
+  checkOpened(conversation: Conversation, pending: boolean, replyRunIds: (string | null)[]): Promise<boolean> { return this.modules.contextMeter.checkOpened(conversation, pending, replyRunIds); }
+  maintainOpened(conversation: Conversation, token?: string): Promise<void> { return this.modules.contextMeter.maintainWindow(conversation, token); }
 
   createConversation(request: CreateChatConversationRequest, signal?: AbortSignal, progress?: ProgressCallback): Promise<StartReviewResult> {
     return this.modules.creation.createConversation(request, signal, progress);
@@ -624,6 +625,8 @@ export class ChatService {
     return this.modules.titles.setChatTitleFromTool(actor, rawRequest);
   }
 
+  readPreviewBytes(id: string, image: ChatAttachment): Promise<Buffer> { return this.modules.attachments.readAttachmentBytes(id, image); }
+  storedAttachment(request: ReadChatAttachmentRequest): Promise<ChatAttachment> { return this.modules.attachments.storedAttachment(request); }
   readChatAttachment(request: ReadChatAttachmentRequest): Promise<{ attachment: ChatAttachment; dataBase64: string }> { return this.modules.attachments.readChatAttachment(request); }
   resolveChatAttachmentPath(request: ResolveChatAttachmentPathRequest): Promise<{ attachment: ChatAttachment; localPath: string }> { return this.modules.attachments.resolveChatAttachmentPath(request); }
   listChatAttachments(request: ListChatAttachmentsRequest): Promise<ListChatAttachmentsResult> { return this.modules.attachments.listChatAttachments(request); }
@@ -818,12 +821,11 @@ export class ChatService {
   hasActiveRunForConversation(conversationId: string, runId: string): boolean {
     return this.modules.activeRuns.hasActiveRunForConversation(conversationId, runId);
   }
-
   /** Resolves once every chat save that had started when it was called has
    *  finished (and so has queued what it changed for the User's server). */
-  settleChatSaves(): Promise<void> {
-    return this.modules.store.settleChatSaves();
-  }
+  settleChatSaves(): Promise<void> { return this.modules.store.settleChatSaves(); }
+  settleForConversationRead(id: string): Promise<void> { return this.modules.store.settleForRead(id); }
+  waitForConversationSave(id: string): Promise<boolean> { return this.modules.store.waitForQueuedSaveResult(id); }
 
   /** Machine side: records where a chat's project lives here before a turn
    *  runs in it. Device-local; never part of the chat's shared state. */

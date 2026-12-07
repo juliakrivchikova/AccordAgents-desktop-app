@@ -1,3 +1,4 @@
+import { isSnapshotMessage } from "../../chatSnapshotDelta";
 import { sessionsRowDetailLine, sessionsRowShowsDetail } from "../../../../shared/sessionsActivity";
 import { furthestTurnMarks } from "../../chatServerOps";
 import type {
@@ -53,7 +54,13 @@ export function mergeStoredChatMessages(storedMessages: ChatMessage[], currentMe
   const adopt = (message: ChatMessage): ChatMessage => (shared ? cloneJsonValue(message) : message);
   const merged = storedMessages.map((message) => {
     const current = currentById.get(message.id);
-    return current ? mergeStoredChatMessage(message, current, adopt) : adopt(message);
+    if (shared && current === message && (current.status === "pending" || (!current.metadata?.queuedBehind && !current.metadata?.turnQueued))) {
+      return current;
+    }
+    if (!current) return adopt(message);
+    // A caller can still hold an older snapshot when another process writes.
+    // The merge changes metadata in place on live replies, so detach that row.
+    return mergeStoredChatMessage(message, isSnapshotMessage(current) ? cloneJsonValue(current) : current, adopt);
   });
   const storedIds = new Set(storedMessages.map((message) => message.id));
   for (const message of currentMessages) {

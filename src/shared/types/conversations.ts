@@ -152,6 +152,8 @@ export interface ConversationMessagePage extends ConversationMessagePageInfo {
 }
 
 export interface ConversationOpenResult {
+  revision?: number;
+  rowHashes?: Record<string, string>;
   conversation: Conversation;
   messagePage: ConversationMessagePageInfo;
 }
@@ -165,6 +167,7 @@ export interface ConversationOpenResult {
 export interface ConversationMessageDelta {
   totalMessages: number;
   tailCount: number;
+  rowHashes?: Record<string, string>;
   removedIds: string[];
   /** Whether any member's reply in the whole chat has not ended yet
    *  (`isPendingReply`): the carried messages may not include it
@@ -180,6 +183,18 @@ export interface ConversationMessageDelta {
   waitsForUser?: boolean;
 }
 
+/** Desktop IPC only. Relative to the acknowledged opening window, so a
+ * later packet never depends on a previous packet for its message bodies. */
+export interface ChatWindowPacket {
+  previousRevision: number;
+  windowRevision: number;
+  id: string;
+  update: ConversationUpdate;
+  tailIds: string[];
+  metadataRemoved: string[];
+}
+
 export interface ConversationUpdate extends Conversation {
+  revision?: number;
   messageDelta?: ConversationMessageDelta;
 }

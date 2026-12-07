@@ -1,5 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { registerConversationsIpc } from "../desktopApp/ipc/conversationsIpc";
+import { ChatWindowUpdates } from "../desktopApp/chatWindowUpdates";
+import { StorageService } from "./storage";
+import { storageParts } from "./storage/test/storageParts";
+import { resolveSqliteExecutable } from "./sqliteCli";
 import { ChatService } from "./chat";
 import { chatParts } from "./chat/test/chatParts";
 import type {
@@ -8,6 +16,7 @@ import type {
   ChatRoleConfig,
   Conversation,
   ConversationSummary,
+  ConversationOpenResult,
   ConversationUpdate,
   RemoteSessionCleanupTombstone
 } from "../../shared/types";
@@ -47,7 +56,7 @@ function chatConversation(patch: Partial<Conversation> = {}): Conversation {
 
 /** In-memory storage that reports save tokens like the real one, so the
  *  in-memory refresh path is exercised; `owned` simulates a foreign write. */
-function testService(conversationList: Conversation[]): {
+function testService(conversationList: Conversation[], db?: StorageService): {
   service: ChatService;
   storage: { owned: boolean; reads: string[]; tokens: string[]; ownershipChecks: Array<{ conversationId: string; token: string }> };
   updates: ConversationUpdate[];
@@ -77,6 +86,9 @@ function testService(conversationList: Conversation[]): {
       const token = `token-${state.tokens.length + 1}`;
       state.tokens.push(token);
       return token;
+    },
+    async conversationSaveToken(): Promise<string> {
+      return state.tokens.at(-1) ?? "";
     },
     async isConversationSaveOwned(conversationId: string, token: string): Promise<boolean> {
       state.ownershipChecks.push({ conversationId, token });
@@ -108,7 +120,7 @@ function testService(conversationList: Conversation[]): {
     }
   };
   const service = new ChatService(
-    storage as never,
+    db ?? storage as never,
     settings as never,
     cliRunner as never,
     debugLogs as never,
@@ -166,4 +178,79 @@ test("messages adopted from the shared saved snapshot are copies, and the next u
   assert.ok(latest?.messageDelta, "a later emission for the same chat is a delta");
   assert.equal(latest.messageDelta.totalMessages, 2);
   assert.equal(latest.title, "Renamed twice");
+});
+
+test("the first edit after opening a legacy chat with no save token also emits a delta", async () => {
+  const conversation = chatConversation();
+  const { service, updates } = testService([conversation]);
+  service.noteOpened(conversation.id);
+  await service.renameConversation({ conversationId: conversation.id, title: "Renamed" });
+  assert.equal(updates.at(-1)?.messageDelta?.totalMessages, conversation.messages.length);
+});
+
+test("open retries an optimistic save once under its original token and can always read durable history", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "chat-open-failure-"));
+  const db = new StorageService({ dbPath: path.join(dir, "test.sqlite3"), sqliteExecutable: resolveSqliteExecutable({ appPath: process.cwd() }) });
+  try {
+    const { service } = testService([], db);
+    const store = chatParts(service).store;
+    const chat = chatConversation();
+    const images = ["kept", "removed"].map((id) => ({
+      id, filename: id + ".png", mimeType: "image/png" as const, sizeBytes: 68, width: 1, height: 1,
+      storageKey: "attachments/" + id + ".png", createdAt: NOW
+    }));
+    chat.messages[0].metadata = { imageAttachments: images };
+    await store.saveConversation(chat);
+    const handlers = new Map<string, (...args: unknown[]) => Promise<unknown>>();
+    registerConversationsIpc({
+      storageService: db, chatWindowUpdates: new ChatWindowUpdates(),
+      chatService: Object.assign(Object.create(service), { backfillSessionsTaskTitles: async () => {}, maintainOpened: async () => {} })
+    } as never, { handle: (name: string, handler: never) => handlers.set(name, handler), on() {} } as never);
+    const open = (id = chat.id) => handlers.get("conversations:open")!({}, id, 80, true) as Promise<ConversationOpenResult>;
+    const sql = storageParts(db).sqlite;
+    const fail = () => sql.runSql("create trigger fail_chat before update on conversations begin select raise(abort, 'write failed'); end;");
+    const allow = () => sql.runSql("drop trigger fail_chat;");
+    await fail();
+    chat.title = "optimistic";
+    chat.messages[0].metadata = { imageAttachments: [images[0]] };
+    store.queueSnapshot(chat);
+    assert.equal(await service.waitForConversationSave(chat.id), false);
+    assert.equal((await open()).conversation.title, "Test chat");
+    const repaired = await handlers.get("conversations:resync-update")!({}, chat.id) as Conversation;
+    assert.equal(repaired.title, "Test chat");
+    assert.equal(await service.waitForConversationSave(chat.id), false);
+    assert.equal((await service.storedAttachment({ conversationId: chat.id, attachmentId: "kept" })).id, "kept");
+    assert.equal((await service.storedAttachment({ conversationId: chat.id, attachmentId: "removed" })).id, "removed", "a failed deletion left this attachment durable");
+    await allow();
+    assert.equal((await open()).conversation.title, "Test chat", "a failed retry is consumed");
+
+    await fail();
+    store.queueSnapshot(chat);
+    assert.equal(await service.waitForConversationSave(chat.id), false);
+    await allow();
+    const reopened = await Promise.all([open(), open()]);
+    assert.ok(reopened.every(result => result.conversation.title === "optimistic"));
+    await assert.rejects(service.storedAttachment({ conversationId: chat.id, attachmentId: "removed" }));
+    assert.equal(await service.waitForConversationSave(chat.id), true);
+
+    await fail();
+    chat.title = "superseded";
+    store.queueSnapshot(chat);
+    assert.equal(await service.waitForConversationSave(chat.id), false);
+    await allow();
+    await db.saveConversation({ ...chat, title: "remote" });
+    assert.equal((await open()).conversation.title, "remote");
+    assert.equal(await service.waitForConversationSave(chat.id), false);
+
+    const unopened = { ...chat, id: "another-chat", title: "before" };
+    await db.saveConversation(unopened);
+    await fail();
+    store.queueSnapshot({ ...unopened, title: "first local change" });
+    assert.equal(await service.waitForConversationSave(unopened.id), false);
+    await allow();
+    assert.equal((await open(unopened.id)).conversation.title, "first local change");
+    assert.equal(await service.waitForConversationSave(unopened.id), true);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });

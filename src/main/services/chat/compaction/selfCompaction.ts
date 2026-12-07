@@ -5,7 +5,7 @@ import type {
   ChatMessage, ChatParticipant, ChatParticipantRequestStatus, ChatSelfCompactionRequest, Conversation
 } from "../../../../shared/types";
 import { hasChatAppToolCapability } from "../../../../shared/appTools";
-import { APP_CHAT_REQUEST_COMPACTION_TOOL } from "../../appMcp";
+import { APP_CHAT_REQUEST_COMPACTION_TOOL, APP_CHAT_SEND_MESSAGE_TOOL } from "../../appMcp";
 import { APP_TOOL_PERMISSION_WAIT_MS } from "../../../../shared/appMcpToolContracts";
 import { readParticipantCompactions } from "../../../../shared/chatRunState";
 import { hasPendingPermissionApprovalForParticipantTurn, newAppToolApproval, upsertAppToolApproval } from "../approvals/approvalRecords";
@@ -568,6 +568,19 @@ export class SelfCompaction {
    *  that waited for a compaction a quit or a restart cut short. A card still
    *  open goes on waiting; a machine's compaction waits on the server and goes
    *  on from there. Returns whether one changed. */
+  mayRecoverOpenedCompaction(conversation: Conversation): boolean {
+    if (this.selfCompactionsRecovered.has(conversation.id)) return false;
+    const replies = new Set(conversation.messages.filter((message) => message.role === "participant" &&
+      message.metadata?.runId && message.metadata.appMessageSource !== APP_CHAT_SEND_MESSAGE_TOOL)
+      .map((message) => JSON.stringify([message.participantId, runIdBase(message.metadata!.runId!)])));
+    return conversation.messages.some((message) => {
+      const mark = message.metadata?.selfCompaction;
+      const run = message.metadata?.runId;
+      return mark && run && mark.state !== "ended" &&
+        (mark.state !== "resumed" || !replies.has(JSON.stringify([message.participantId, runIdBase(selfCompactionResumeRunId(run))])));
+    });
+  }
+
   recoverSelfCompactions(conversation: Conversation): boolean {
     // A machine looks once the server told it which turns wait there.
     if (this.selfCompactionsRecovered.has(conversation.id) || (this.chat.host.machineRuntime && (!this.chat.host.hostMachineId || !this.chat.serverTurns.serverTurnsRead))) return false;

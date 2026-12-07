@@ -24,7 +24,7 @@ import { APP_CHAT_EXPORT_ATTACHMENT_TOOL, APP_CHAT_READ_ATTACHMENT_TOOL } from "
 import { CHAT_IMAGE_EXTENSION_BY_MIME } from "./constants";
 import { assertAttachmentExportTargetWritable, normalizeChatAttachmentExportRequest, resolveAttachmentExportTarget } from "./exportTargets";
 import {
-  chatAttachmentForTool, decodeFileInputBase64, fileAttachments, findAnyAttachmentRecord, visibleAttachmentRecords
+  chatAttachmentForTool, decodeFileInputBase64, fileAttachments, visibleAttachmentRecords
 } from "./fileRecords";
 import {
   chatAttachmentImportRoots, chatImageAttachmentForTool, chatImageDimensions, decodeImageInputBase64, detectChatImageMimeType,
@@ -70,42 +70,26 @@ export class ChatAttachments {
     private readonly deps: Pick<ChatDependencies, "debugLogs">
   ) {}
 
-  async readChatAttachment(request: ReadChatAttachmentRequest): Promise<{ attachment: ChatAttachment; dataBase64: string }> {
+  async storedAttachment(request: ReadChatAttachmentRequest): Promise<ChatAttachment> {
     const conversationId = typeof request?.conversationId === "string" ? request.conversationId.trim() : "";
     const attachmentId = typeof request?.attachmentId === "string" ? request.attachmentId.trim() : "";
-    if (!conversationId || !attachmentId) {
-      throw new Error("Attachment request is invalid.");
-    }
-    await this.chat.store.waitForQueuedSave(conversationId);
-    const conversation = await this.chat.store.requireChat(conversationId);
-    const record = findAnyAttachmentRecord(conversation, attachmentId);
-    if (!record) {
-      throw new Error("Attachment was not found in this conversation.");
-    }
-    const dataBase64 = await this.readAttachmentBase64(conversation.id, record.attachment);
-    return {
-      attachment: record.attachment,
-      dataBase64
-    };
+    if (!conversationId || !attachmentId) throw new Error("Attachment request is invalid.");
+    const metadata = await this.chat.store.attachmentMetadata(conversationId, attachmentId);
+    const message = { metadata } as ChatMessage;
+    const attachment = [...imageAttachments(message), ...fileAttachments(message)].find((item) => item.id === attachmentId);
+    if (!attachment) throw new Error("Attachment was not found in this conversation.");
+    return attachment;
+  }
+
+  async readChatAttachment(request: ReadChatAttachmentRequest): Promise<{ attachment: ChatAttachment; dataBase64: string }> {
+    const attachment = await this.storedAttachment(request);
+    return { attachment, dataBase64: await this.readAttachmentBase64(request.conversationId.trim(), attachment) };
   }
 
   async resolveChatAttachmentPath(request: ResolveChatAttachmentPathRequest): Promise<{ attachment: ChatAttachment; localPath: string }> {
-    const conversationId = typeof request?.conversationId === "string" ? request.conversationId.trim() : "";
-    const attachmentId = typeof request?.attachmentId === "string" ? request.attachmentId.trim() : "";
-    if (!conversationId || !attachmentId) {
-      throw new Error("Attachment request is invalid.");
-    }
-    await this.chat.store.waitForQueuedSave(conversationId);
-    const conversation = await this.chat.store.requireChat(conversationId);
-    const record = findAnyAttachmentRecord(conversation, attachmentId);
-    if (!record) {
-      throw new Error("Attachment was not found in this conversation.");
-    }
-    const localPath = await this.materializeNamedCopy(conversation.id, record.attachment, "open-copies", { refresh: true, readOnly: true });
-    return {
-      attachment: record.attachment,
-      localPath
-    };
+    const attachment = await this.storedAttachment(request);
+    const localPath = await this.materializeNamedCopy(request.conversationId.trim(), attachment, "open-copies", { refresh: true, readOnly: true });
+    return { attachment, localPath };
   }
 
   async listChatAttachments(request: ListChatAttachmentsRequest): Promise<ListChatAttachmentsResult> {
@@ -430,13 +414,17 @@ export class ChatAttachments {
   }
 
   async readAttachmentBase64(conversationId: string, attachment: ChatAttachment): Promise<string> {
+    return (await this.readAttachmentBytes(conversationId, attachment)).toString("base64");
+  }
+
+  async readAttachmentBytes(conversationId: string, attachment: ChatAttachment): Promise<Buffer> {
     const filePath = this.attachmentPath(conversationId, attachment.storageKey);
     let bytes: Buffer;
     try {
       bytes = await readFile(filePath);
     } catch (error) {
       if (attachment.sizeBytes === 0 && !attachment.hubBlob) {
-        return "";
+        return Buffer.alloc(0);
       }
       // An attachment made on another device (the phone, the computer, a cloud
       // machine) is not on this one's disk: its device put it on the User's
@@ -453,7 +441,7 @@ export class ChatAttachments {
         return undefined;
       });
       if (fetched) {
-        return fetched;
+        return Buffer.from(fetched, "base64");
       }
       if (ownerRefusal) {
         // The server or the desktop was asked and could not give it: the
@@ -471,7 +459,7 @@ export class ChatAttachments {
         "AttachmentMissing. Problem: the attachment metadata exists, but the file could not be read. Cause: the attachment file is missing or inaccessible in app storage. Fix: ask User to resend the file."
       );
     }
-    return bytes.toString("base64");
+    return bytes;
   }
 
   private async fetchAttachmentFromOwner(conversationId: string, attachment: ChatAttachment): Promise<string | undefined> {
