@@ -61,7 +61,8 @@ Decided by the User on 2026-11-04 (chat design "Память участнико�
   `project` and keeps the note
   under the chat's project; the tool says so.
 - Title, Markdown body (32 KB at most, the User, 2026-12-07: read whole in
-  one tool call by both CLIs), up to 12 tags, optional source, author,
+  one tool call by both CLIs; a server older than the app keeps 16 KB until
+  it updates itself, and the tool says so), up to 12 tags, optional source, author,
   last writer, version, created / updated / last confirmed, archived.
 
 ## Where knowledge goes, in order
@@ -144,7 +145,11 @@ that server waits ("memory is moving"), so nobody writes a note beside one
 about to arrive. The order of changes only goes up and a deletion keeps its
 place, so the copy learns of every change and every deletion; a note the User
 deletes in Settings is marked deleted in the copy before the server is asked,
-so a lost answer never brings it back. When the link to a server ends (a move
+so a lost answer never brings it back. A server older than the app skips what
+it does not keep yet (notes of the `unmatched` scope; bodies over 16 KB, its
+limit before 2026-12-07); the move is still done, and the copy puts those
+notes there at a later read, once the server says it keeps them
+(`unmatchedSupported`, `bodyMaxBytes` in the answer to `import`). When the link to a server ends (a move
 starts), the copy reads it one last time (up to 5 s); changes the copy could
 not read before the old server went away are not moved.
 
@@ -543,6 +548,9 @@ CLIs remember in members' memory too, one note per entry
   (`cli-memory.secret-lines-left-out`). A full git commit id on a line about
   git stays. A secret written in plain words ("the password is …") is not
   recognised. A body over 32 KB is cut at a line and says where the rest is.
+  An entry the server refuses (a server older than the app refuses a body
+  over 16 KB) is sent again once it changes, after the app restarts, or an
+  hour later.
   A link (symlink) in a memory folder is never followed, so an agent cannot
   point one at a file it may not read itself; skipped symlinks are logged once
   per run (`cli-memory.symlink-skipped`).

@@ -4,6 +4,7 @@ import type { StorageService } from "../main/services/storage";
 import type { HubDevice } from "../shared/hubProtocol";
 import type { ChatParticipant, Conversation } from "../shared/types";
 import {
+  MEMORY_BODY_MAX_BYTES,
   MEMORY_EXPORT_PAGE,
   MEMORY_FULL_NOTES_MAX_BYTES,
   MEMORY_INDEX_MAX_BYTES,
@@ -955,7 +956,7 @@ export class HubMemory {
       imported += 1;
     }
     this.log("hub.memory.imported", { deviceId: device.deviceId, imported, skipped });
-    return { ok: true, value: { imported, skipped, unmatchedSupported: true } };
+    return { ok: true, value: { imported, skipped, unmatchedSupported: true, bodyMaxBytes: MEMORY_BODY_MAX_BYTES } };
   }
 
   private async deleteNote(noteId: unknown, device: HubDevice): Promise<MemoryResult<{ deleted: boolean }>> {

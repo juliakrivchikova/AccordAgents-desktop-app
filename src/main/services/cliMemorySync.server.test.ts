@@ -295,8 +295,12 @@ test("the same entry on the computer and a cloud machine is one note; a machine 
   // The machine's member reads it like any project note.
   const read = ok<MemoryNote>(await tool("machine", CHAT_A, drew, APP_MEMORY_READ_TOOL, { noteId: release.id }));
   assert.equal(read.body, "Steps, then tag.");
-  // A refused entry is not sent again until it changes (or the app restarts).
+  // A refused entry is not sent again until it changes (or the app restarts)...
   assert.equal((await machine.syncNow()).sent, 0);
+  // ...or its wait is over: a server older than the app may have updated since.
+  const later = machineSync({ refusedRetryMs: 0 });
+  assert.deepEqual((await later.syncNow()).outcomes, { refused: 1 });
+  assert.deepEqual((await later.syncNow()).outcomes, { refused: 1 });
 });
 
 test("the server refuses bad entries and too many at once, and keeps a status from a device not updated yet as an article", async (t) => {

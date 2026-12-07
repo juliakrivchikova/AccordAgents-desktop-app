@@ -39,11 +39,15 @@ export type MemoryScope = typeof MEMORY_SCOPES[number];
 export const MEMORY_TITLE_MAX_CHARS = 160;
 /** A note's body, runbook or article alike (the User, 2026-12-07: raised
  *  from 16 KB for every note). A member reads a note whole through
- *  app_memory_read, and 32 KB (about 8,000 tokens of English, fewer of
- *  Russian) stays under what both CLIs take from one tool call without a
- *  warning or a cut: Claude Code warns past 10,000 tokens of an MCP result,
- *  Codex keeps about 10,000 tokens of one by default. */
+ *  app_memory_read, and what that returns for a 32 KB body (about 38 KB for
+ *  a runbook full of quoted commands, as JSON) stays under what both CLIs
+ *  take from one tool call without a cut: Codex keeps 48,000 bytes of one by
+ *  default in any language (10,000 tokens counted as 4 bytes each, plus its
+ *  20% allowance), Claude Code moves one past 25,000 tokens to a file. */
 export const MEMORY_BODY_MAX_BYTES = 32 * 1024;
+/** What a server older than that keeps (it updates itself soon after the
+ *  app): what it refuses for it is sent again once it says it keeps more. */
+export const MEMORY_BODY_MAX_BYTES_BEFORE_2026_12_07 = 16 * 1024;
 export const MEMORY_TAGS_MAX = 12;
 export const MEMORY_TAG_MAX_CHARS = 40;
 export const MEMORY_SOURCE_MAX_CHARS = 500;
@@ -285,6 +289,9 @@ export interface MemoryImportValue {
   skipped: number;
   /** Present on servers that understand the `unmatched` scope (2026-12-04). */
   unmatchedSupported?: boolean;
+  /** The largest body this server keeps; a server that does not say keeps
+   *  MEMORY_BODY_MAX_BYTES_BEFORE_2026_12_07. */
+  bodyMaxBytes?: number;
 }
 
 /** Notes in one page of the owner's copy read from the server. */
