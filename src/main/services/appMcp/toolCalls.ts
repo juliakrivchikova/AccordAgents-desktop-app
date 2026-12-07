@@ -298,7 +298,7 @@ export class ToolCalls {
       if (!this.mcp.toolHandlers.chatParticipantRequestHandler) {
         throw new Error("Chat member request handling is not available.");
       }
-      return toolTextResult(await this.mcp.toolHandlers.chatParticipantRequestHandler(actor, record.arguments));
+      return toolTextResult(await this.mcp.toolHandlers.chatParticipantRequestHandler(actor, record.arguments, signal));
     }
     if (record.name === APP_CHAT_REQUEST_COMPACTION_TOOL) {
       if (!hasChatAppToolCapability(actor.capabilities, "compaction.request")) {

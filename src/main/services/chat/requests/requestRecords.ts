@@ -391,15 +391,25 @@ export function settleRequestsAnsweredWith(conversation: Conversation, requestMe
   });
 }
 
+/** The runner's result, or `timedOut` once `timeoutMs` passed or the call
+ *  waiting on it was abandoned (`abandoned` aborted). */
 export async function awaitParticipantRequestRunner(
   runner: Promise<ParticipantRequestRunResult>,
-  timeoutMs: number
+  timeoutMs: number,
+  abandoned?: AbortSignal
 ): Promise<{ timedOut: true } | { timedOut: false; result: ParticipantRequestRunResult }> {
   let timer: NodeJS.Timeout | undefined;
+  let onAbandoned: (() => void) | undefined;
   try {
     return await Promise.race([
       runner.then((result) => ({ timedOut: false as const, result })),
       new Promise<{ timedOut: true }>((resolve) => {
+        if (abandoned?.aborted) {
+          resolve({ timedOut: true });
+          return;
+        }
+        onAbandoned = () => resolve({ timedOut: true });
+        abandoned?.addEventListener("abort", onAbandoned, { once: true });
         timer = setTimeout(() => resolve({ timedOut: true }), timeoutMs);
         timer.unref();
       })
@@ -408,6 +418,7 @@ export async function awaitParticipantRequestRunner(
     if (timer) {
       clearTimeout(timer);
     }
+    if (onAbandoned) abandoned?.removeEventListener("abort", onAbandoned);
   }
 }
 

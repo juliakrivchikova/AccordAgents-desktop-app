@@ -434,8 +434,8 @@ export class ChatService {
     return this.modules.connectorSignIns.requestConnectorSignInFromTool(actor, rawRequest, abandoned);
   }
 
-  requestParticipantsFromTool(actor: ChatAppMcpActor, rawRequest: unknown): Promise<Record<string, unknown>> {
-    return this.modules.participantRequests.requestParticipantsFromTool(actor, rawRequest);
+  requestParticipantsFromTool(actor: ChatAppMcpActor, rawRequest: unknown, abandoned?: AbortSignal): Promise<Record<string, unknown>> {
+    return this.modules.participantRequests.requestParticipantsFromTool(actor, rawRequest, undefined, abandoned);
   }
 
   /**

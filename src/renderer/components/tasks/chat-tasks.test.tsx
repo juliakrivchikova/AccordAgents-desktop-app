@@ -83,8 +83,57 @@ test("a member's turn and cards show on the task of the request they answer: its
   // B's turn raised a question: it holds B.
   const conversation = chatWith([question({ resumeContext: { runId: "run-2", triggerMessageId: "qb", participantRequestBatchId: "batch-qb" } })]);
   assert.equal(chatTaskLiveState(inputs(conversation), "p-nora", "task-b").state, "waiting", "B's question holds B");
-  assert.deepEqual(taskCards(conversation, "p-nora", "task-b").map((card) => card.kind), ["approval"]);
-  assert.deepEqual(taskCards(conversation, "p-nora", "task-a").map((card) => card.kind), ["message"], "A's own choice stays A's");
+  assert.deepEqual(taskCards(conversation, ["p-nora"], "task-b").map((card) => card.kind), ["approval"]);
+  assert.deepEqual(taskCards(conversation, ["p-nora"], "task-a").map((card) => card.kind), ["message"], "A's own choice stays A's");
+});
+
+test("a question the main session asked her on a member's request shows on the member's task, which waits for her (the User, 2026-12-07)", () => {
+  // The main session gave nora tasks A and B; at work on A, nora asked the
+  // main session within her turn, and the main session asked the User.
+  const gives = (id: string, taskId: string) => ({ id, role: "participant", participantId: "p-main", content: "", createdAt: "2026-12-07T10:00:00.000Z", metadata: {
+    participantRequest: { id: `batch-${id}`, requesterParticipantId: "p-main", items: [{ targetParticipantId: "p-nora", targetHandle: "nora", prompt: taskId, taskId, status: "running" }] } } });
+  const noraAsks = { id: "nora-asks", role: "participant", participantId: "p-nora", content: "@main May I add left-pad?", status: "done", createdAt: "2026-12-07T10:00:30.000Z",
+    metadata: { parentMessageId: "qa", participantRequest: { id: "batch-nora", requesterParticipantId: "p-nora", resumeRequester: false, requesterRunId: "run-nora",
+      items: [{ targetParticipantId: "p-main", targetHandle: "main", prompt: "May I add left-pad?", status: "running" }] } } };
+  const noraTurn = { id: "nora-turn", role: "participant", participantId: "p-nora", status: "pending", content: "", createdAt: "2026-12-07T10:00:10.000Z",
+    metadata: { runId: "run-nora", parentMessageId: "qa" } };
+  const mainTurn = { id: "main-turn", role: "participant", participantId: "p-main", status: "pending", content: "", createdAt: "2026-12-07T10:00:31.000Z",
+    metadata: { runId: "run-main", parentMessageId: "nora-asks", participantRequestBatchId: "batch-nora" } };
+  const mainAsks = question({ id: "main-asks", requesterParticipantId: "p-main", requesterHandle: "main", createdAt: "2026-12-07T10:00:32.000Z",
+    resumeContext: { runId: "run-main", triggerMessageId: "nora-asks", participantRequestBatchId: "batch-nora" } });
+  const conversation = { id: "chat-1", kind: "chat", messages: [gives("qa", "task-a"), gives("qb", "task-b"), noraTurn, noraAsks, mainTurn],
+    metadata: { participants, activeRunIds: ["run-nora", "run-main"], pendingAppToolApprovals: [mainAsks] } } as unknown as Conversation;
+  const inputs = {
+    archived: false, memberIds: new Set(["p-nora"]), statusById: new Map([["p-nora", "running" as const]]), waitingSince: new Map<string, string>(),
+    currentStep: () => "Asking @main", work: chatTaskWork(conversation)
+  };
+  assert.deepEqual(taskCards(conversation, ["p-nora"], "task-a").map((card) => card.kind === "approval" && card.approval.id), ["main-asks"]);
+  assert.deepEqual(chatTaskLiveState(inputs, "p-nora", "task-a"), { state: "waiting", since: "2026-12-07T10:00:32.000Z" });
+  // Her other task, and a question the main session asked on its own, are not hers to answer there.
+  assert.deepEqual(taskCards(conversation, ["p-nora"], "task-b"), []);
+  const ownQuestion = { ...conversation, metadata: { ...conversation.metadata, pendingAppToolApprovals: [{ ...mainAsks, resumeContext: { runId: "run-other" } }] } } as Conversation;
+  assert.deepEqual(taskCards(ownQuestion, ["p-nora"], "task-a"), []);
+  // She waits on it only while she waits for the main session's answer.
+  const asked = (request: Record<string, unknown>, item: Record<string, unknown> = {}, turns = [noraTurn]) => {
+    const batch = { ...noraAsks.metadata.participantRequest, ...request, items: [{ ...noraAsks.metadata.participantRequest.items[0], ...item }] };
+    const messages = [gives("qa", "task-a"), gives("qb", "task-b"), ...turns, { ...noraAsks, metadata: { ...noraAsks.metadata, participantRequest: batch } }, mainTurn];
+    const chat = { ...conversation, messages } as unknown as Conversation;
+    const statusById = new Map([["p-nora", turns.length ? "running" as const : "idle" as const]]);
+    return chatTaskLiveState({ ...inputs, statusById, work: chatTaskWork(chat) }, "p-nora", "task-a").state;
+  };
+  const cardsWhen = (request: Record<string, unknown>) => {
+    const batch = { ...noraAsks.metadata.participantRequest, ...request };
+    const messages = [gives("qa", "task-a"), gives("qb", "task-b"), noraTurn, { ...noraAsks, metadata: { ...noraAsks.metadata, participantRequest: batch } }, mainTurn];
+    return taskCards({ ...conversation, messages } as unknown as Conversation, ["p-nora"], "task-a").length;
+  };
+  assert.equal(cardsWhen({}), 1);
+  assert.equal(cardsWhen({ inlineWaitEndedAt: "2026-12-07T10:02:30.000Z" }), 0, "her task shows no card she does not wait on");
+  assert.equal(asked({ inlineWaitEndedAt: "2026-12-07T10:02:30.000Z" }), "running", "her call stopped waiting: she works on");
+  assert.equal(asked({ inlineWaitEndedAt: "2026-12-07T10:02:30.000Z" }, {}, []), "idle", "her turn over: an answer within a call resumes nobody");
+  assert.equal(asked({}, { status: "completed" }), "running", "the main session answered her");
+  assert.equal(asked({ requesterRunId: "run-earlier" }), "running", "asked in an earlier turn of hers");
+  assert.equal(asked({ resumeRequester: true }, {}, []), "waiting", "her turn over, the answer will resume her");
+  assert.equal(asked({ resumeRequester: true, requesterResumeEnded: { reason: "stopped", at: "2026-12-07T10:01:00.000Z" } }, {}, []), "idle", "nothing will resume her");
 });
 
 test("an open task says after its assignee how it is doing: Running in purple, background tasks, removed from the chat, chat archived; never \"not running\"", () => {

@@ -71,7 +71,7 @@ export function wireChatAppToolHandlers(appMcpService: AppMcpService, chatServic
   appMcpService.setChatAttachmentListHandler((actor, request) => chatService.listChatAttachmentsForTool(actor, request));
   appMcpService.setChatAttachmentReadHandler((actor, request) => chatService.readChatAttachmentForTool(actor, request));
   appMcpService.setChatAttachmentExportHandler((actor, request) => chatService.exportChatAttachmentForTool(actor, request));
-  appMcpService.setChatParticipantRequestHandler((actor, request) => chatService.requestParticipantsFromTool(actor, request));
+  appMcpService.setChatParticipantRequestHandler((actor, request, abandoned) => chatService.requestParticipantsFromTool(actor, request, abandoned));
   appMcpService.setChatCompactionRequestHandler((actor, request) => chatService.requestSelfCompactionFromTool(actor, request));
   appMcpService.setChatParticipantRequestStatusHandler((actor, request) => chatService.memberRequestFromTool("status", actor, request));
   appMcpService.setChatChangeRequestHandler((actor, request) => chatService.memberRequestFromTool("change", actor, request));

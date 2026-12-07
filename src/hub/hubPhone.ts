@@ -324,6 +324,14 @@ export class HubPhoneApi {
             return undefined;
           }
         },
+        inCallRequestsFor: async (conversationId, turnMessageIds) => {
+          try {
+            return await this.options.store.listRequestsAskedInCall(conversationId, turnMessageIds);
+          } catch {
+            unsettled.add(conversationId);
+            return undefined;
+          }
+        },
         summaries,
         include: (summary: ConversationSummary) => stale.has(summary.id) && include(summary)
       });

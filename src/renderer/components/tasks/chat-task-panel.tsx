@@ -45,8 +45,7 @@ export const ChatTaskPanel = (props: ChatTaskPanelProps): JSX.Element => {
   const members = task?.conversationId === props.conversation.id ? task.members : undefined;
   const waitingOn = useMemo(() => members?.length ? members.map((member) => member.participantId) : assigneeId ? [assigneeId] : [],
     [members, assigneeId]);
-  const cards = useMemo(() => waitingOn.flatMap((id) => taskCards(props.conversation, id, props.taskId)).sort((left, right) => left.at.localeCompare(right.at)),
-    [props.conversation, waitingOn, props.taskId]);
+  const cards = useMemo(() => taskCards(props.conversation, waitingOn, props.taskId), [props.conversation, waitingOn, props.taskId]);
   const here = useMemo(() => new Map(props.participants.map((member) => [member.id, member.kind])), [props.participants]);
   return (
     <section className="chat-thread-panel chat-task-panel" aria-label="Task" data-testid="chat-task-panel">

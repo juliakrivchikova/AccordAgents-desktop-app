@@ -8,3 +8,9 @@ export const SQLITE_MIGRATION_TIMEOUT_MS = 120_000;
  *  index only while it states this very expression. The index is made once
  *  by name, so a change here needs a new index name as well. */
 export const pendingReplyRowHintSql = (column: string): string => `instr(${column}, '"status":"pending"') > 0`;
+
+/** A message row that may be a request asked to be answered within its
+ *  requester's call (resumeRequester false), the same way: the condition of
+ *  the partial index `idx_conversation_messages_inline_request`, used only
+ *  while a query states this very expression. */
+export const inlineRequestRowHintSql = (column: string): string => `instr(${column}, '"resumeRequester":false') > 0`;

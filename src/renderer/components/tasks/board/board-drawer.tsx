@@ -88,7 +88,7 @@ export const BoardDrawer = (props: {
     const conversation = chat.conversation;
     if (!conversation || !assigneeId) return [];
     const ids = members?.length ? members.map((member) => member.participantId) : [assigneeId];
-    return ids.flatMap((id) => taskCards(conversation, id, props.taskId)).sort((left, right) => left.at.localeCompare(right.at));
+    return taskCards(conversation, ids, props.taskId);
   }, [chat.conversation, assigneeId, members, props.taskId]);
   const openInChat = (at?: { messageId?: string; approvalId?: string; participantId?: string }): void => {
     if (conversationId) void window.consensus.openTaskChat({ conversationId, ...at });

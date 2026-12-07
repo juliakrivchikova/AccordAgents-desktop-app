@@ -1,7 +1,7 @@
 import type { ChatMessage, ChatMessageMetadata, Conversation } from "../../../../shared/types";
 import { chatWorkWaitsForUser } from "../../../../shared/chatWaitsForUser";
 import { PARTICIPANT_COMPACTIONS_KEY } from "../../../../shared/chatRunState";
-import { pendingReplyRowHintSql } from "../constants";
+import { inlineRequestRowHintSql, pendingReplyRowHintSql } from "../constants";
 import { parseHexText, sqlString, sqlStringList } from "../database/sqlText";
 import type { StorageModules } from "../modules";
 
@@ -46,9 +46,10 @@ const BOOLEAN_METADATA_KEYS: ReadonlySet<string> = new Set(["hiddenFromTimeline"
  * for her as an open chat does. Reads only what the rule needs: each chat's
  * run bookkeeping, member ids and waiting approvals, and of its messages the
  * few rows with something pending (a reply in progress, a choice or a mention
- * waiting), their run fields and the start of their text, and for a reply
- * in progress the first one of its member finished after it. Never a chat's
- * history.
+ * waiting), their run fields and the start of their text, for a reply
+ * in progress the first one of its member finished after it, and for a live
+ * run's reply the requests its member asked after it to be answered within
+ * its call (membersWaitingInCall). Never a chat's history.
  */
 export async function chatsWorkWaitingForUser(
   storage: Pick<StorageModules, "sqlite">,
@@ -113,12 +114,20 @@ export async function chatsWorkWaitingForUser(
     `
   );
   const placed: Array<{ conversationId: string; sequence: number; message: ChatMessage }> = [];
-  const seen = new Set<string>();
+  const seen = new Map<string, { conversationId: string; sequence: number; message: ChatMessage }>();
   const place = (conversationId: string, sequence: number, message: ChatMessage): void => {
     const key = `${conversationId}\u0000${message.id}`;
-    if (seen.has(key)) return;
-    seen.add(key);
-    placed.push({ conversationId, sequence, message });
+    const held = seen.get(key);
+    // A row read twice (a request that is also a pending row): its request
+    // joins what was read of it first.
+    if (held) {
+      const request = message.metadata?.participantRequest;
+      if (request && !held.message.metadata?.participantRequest) held.message = { ...held.message, metadata: { ...held.message.metadata, participantRequest: request } };
+      return;
+    }
+    const entry = { conversationId, sequence, message };
+    seen.set(key, entry);
+    placed.push(entry);
   };
   for (const row of rows) {
     if (typeof row.id !== "string" || !row.id) continue;
@@ -139,6 +148,7 @@ export async function chatsWorkWaitingForUser(
       });
     }
   }
+  for (const request of await requestsAskedInCall(storage, states, placed)) place(request.conversationId, request.sequence, request.message);
   // In the chat's order, sorted here: an order by in the query makes SQLite
   // walk every message of the chat instead of the partial index.
   placed.sort((left, right) => left.sequence - right.sequence);
@@ -175,6 +185,97 @@ function finishedLaterSql(): string {
           order by later.sequence
           limit 1
         ) end`;
+}
+
+/** The requests asked to be answered within their requester's call
+ *  (resumeRequester false) after each chat's earliest reply in progress,
+ *  with what the rule reads of them (membersWaitingInCall). */
+async function requestsAskedInCall(
+  storage: Pick<StorageModules, "sqlite">,
+  states: ReadonlyArray<{ id: string }>,
+  placed: ReadonlyArray<{ conversationId: string; sequence: number; message: ChatMessage }>
+): Promise<Array<{ conversationId: string; sequence: number; message: ChatMessage }>> {
+  const chats = new Set(states.map((state) => state.id));
+  const from = new Map<string, number>();
+  for (const { conversationId, sequence, message } of placed) {
+    if (!chats.has(conversationId) || message.status !== "pending") continue;
+    from.set(conversationId, Math.min(from.get(conversationId) ?? sequence, sequence));
+  }
+  return readRequestsAskedInCall(storage, from);
+}
+
+/** A chat's requests asked to be answered within their requester's call
+ *  from the earliest of these messages on (its members' turns in progress),
+ *  as the rule reads them (membersWaitingInCall): the phone's list holds a
+ *  member waiting in its call as the desktop's does. */
+export async function chatRequestsAskedInCallSince(
+  storage: Pick<StorageModules, "sqlite">,
+  conversationId: string,
+  messageIds: readonly string[]
+): Promise<ChatMessage[]> {
+  const ids = [...new Set(messageIds.filter((id) => typeof id === "string" && id))].slice(0, 200);
+  if (ids.length === 0) return [];
+  const [first] = await storage.sqlite.queryJson<{ sequence: number | null }>(
+    `select min(sequence) as sequence from conversation_messages
+      where conversation_id = ${sqlString(conversationId)} and message_id in ${sqlStringList(ids)};`
+  );
+  if (typeof first?.sequence !== "number") return [];
+  const found = await readRequestsAskedInCall(storage, new Map([[conversationId, first.sequence]]));
+  return found.map((request) => request.message);
+}
+
+/** The requests asked to be answered within their requester's call from
+ *  a sequence of each chat on, read through the
+ *  partial index of such rows (idx_conversation_messages_inline_request). */
+async function readRequestsAskedInCall(
+  storage: Pick<StorageModules, "sqlite">,
+  from: ReadonlyMap<string, number>
+): Promise<Array<{ conversationId: string; sequence: number; message: ChatMessage }>> {
+  if (from.size === 0) return [];
+  const batch = (path: string): string => `json_extract(payload_json, ${sqlString(`$.metadata.participantRequest.${path}`)})`;
+  const rows = await storage.sqlite.queryJson<{ conversationId: string; id: string; sequence: number; requestJson: string | null; itemsJson: string | null }>(
+    `
+      select conversation_id as conversationId, message_id as id, sequence,
+        json_object('requesterParticipantId', ${batch("requesterParticipantId")}, 'requesterRunId', ${batch("requesterRunId")},
+          'resumeRequester', ${batch("resumeRequester")}, 'completedInToolCall', ${batch("completedInToolCall")},
+          'inlineWaitEndedAt', ${batch("inlineWaitEndedAt")},
+          'requesterResumeEnded', json_type(payload_json, '$.metadata.participantRequest.requesterResumeEnded')) as requestJson,
+        (select json_group_array(json_object('targetParticipantId', json_extract(item.value, '$.targetParticipantId'), 'status', json_extract(item.value, '$.status')))
+          from json_each(payload_json, '$.metadata.participantRequest.items') as item) as itemsJson
+      from conversation_messages
+      where (${[...from].map(([conversationId, sequence]) =>
+        `(conversation_id = ${sqlString(conversationId)} and sequence >= ${Math.trunc(sequence)} and ${inlineRequestRowHintSql("payload_json")})`).join(" or ")})
+        and json_valid(payload_json);
+    `
+  );
+  return rows.flatMap((row) => {
+    const request = withoutNulls(parsedObject(row.requestJson));
+    if (typeof row.id !== "string" || (request.resumeRequester !== 0 && request.resumeRequester !== false)) return [];
+    const items = parsedArray(row.itemsJson);
+    const participantRequest = {
+      ...request,
+      resumeRequester: false,
+      completedInToolCall: request.completedInToolCall === 1 || request.completedInToolCall === true,
+      // Ended in whatever shape it was written: the rule reads only that it is there.
+      ...(request.requesterResumeEnded && request.requesterResumeEnded !== "null" ? { requesterResumeEnded: { reason: "stopped", at: "" } } : {}),
+      items
+    };
+    return [{
+      conversationId: row.conversationId,
+      sequence: row.sequence,
+      message: { id: row.id, role: "participant", status: "done", content: "", createdAt: "", metadata: { participantRequest } as unknown as ChatMessageMetadata }
+    }];
+  });
+}
+
+function parsedArray(json: string | null): unknown[] {
+  if (typeof json !== "string" || !json) return [];
+  try {
+    const value = JSON.parse(json) as unknown;
+    return Array.isArray(value) ? value : [];
+  } catch {
+    return [];
+  }
 }
 
 function parsedObject(json: string | null): Record<string, unknown> {
