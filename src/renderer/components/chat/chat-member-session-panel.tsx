@@ -1,4 +1,4 @@
-import { memo, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { memo, useCallback, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { useMessagesLiveProgress } from "../../app/progress-store";
 import { ArrowLeftIcon, CaretDownIcon, CaretRightIcon, XIcon } from "@phosphor-icons/react";
 import { HoverCard } from "radix-ui";
@@ -11,12 +11,13 @@ import { IconButton } from "../primitives";
 import type { WaitingMessage } from "../../../shared/waitingMessages";
 import { ChatBackgroundTasksLine } from "./chat-background-tasks-line";
 import { ChatComposer, type ChatComposerSendNow } from "./chat-composer";
+import { LOAD_OLDER_ROW_ID } from "./chat-conversation-progress";
 import { ChatProviderMark, renderComposerMemberMark } from "./chat-member-mark";
 import { useSessionsViewNames, useSessionsViewText } from "./chat-sessions-links";
 import { sessionsMentionText } from "../../../shared/sessionsViewText";
 import { ChatMessageItem } from "./chat-message-item";
+import { ChatVirtualPanelList, type ChatVirtualPanelListHandle } from "./chat-virtual-panel-list";
 import { draftKey, isEmptyDraftText, memberDraftKey, useStoredDraft } from "../../app/composer-draft-store";
-import { followsLatestAfterScroll, isScrollKey, SUBPIXEL_PX } from "./chat-timeline-follow";
 
 type ChatMessageItemProps = ComponentProps<typeof ChatMessageItem>;
 
@@ -62,9 +63,11 @@ const SessionHeadTitle = (props: { title: string; detail: string; status: Sessio
 );
 
 const NO_MENTIONS: ChatParticipant[] = [];
-const FOCUS_HIGHLIGHT_MS = 1600;
-// How long after a wheel turn, touch, key or press on the scrollbar a move counts as the User's.
-const USER_SCROLL_INTENT_MS = 900;
+const emptyRoleLabel = (): string => "";
+
+type MemberSessionRow =
+  | { kind: "load-older"; id: string }
+  | { kind: "message"; id: string; message: ChatMessage };
 
 /**
  * One member's whole session in the sessions view's right panel: its task
@@ -127,68 +130,81 @@ export function ChatMemberSessionPanel(props: {
   // Whom it waits for (or "Stopping…"), as the view names members.
   const appText = useSessionsViewText();
   const waitLine = props.status === "waiting" && props.statusLabel ? appText(props.statusLabel) : undefined;
-  const bodyRef = useRef<HTMLDivElement>(null);
-  const stuckRef = useRef(true);
-  // The position the User last left, or this panel last wrote: a scroll event
-  // moves from it by the User's own move only.
-  const lastScrollTopRef = useRef(0);
-  const lastScrollHeightRef = useRef(0);
-  // Until when a move here is the User's (wheel, touch, keys, the scrollbar), as
-  // in the main timeline; the browser's own scroll anchoring (older messages
-  // landing above) is not her coming back to the end.
-  const userScrollUntilRef = useRef(0);
-  const markUserScroll = (): void => { userScrollUntilRef.current = Date.now() + USER_SCROLL_INTENT_MS; };
-  const focusedNonceRef = useRef<number | undefined>();
-  const firstMessageIdRef = useRef<string | undefined>();
+  const listRef = useRef<ChatVirtualPanelListHandle | null>(null);
   const last = props.messages[props.messages.length - 1];
-  const pendingMessageIds = useMemo(
-    () => props.messages.filter((message) => message.status === "pending" && message.role === "participant").map((message) => message.id),
+  const pendingMessages = useMemo(
+    () => props.messages.filter((message) => message.status === "pending" && message.role === "participant"),
     [props.messages]
   );
+  const pendingMessageIds = useMemo(
+    () => pendingMessages.map((message) => message.id),
+    [pendingMessages]
+  );
   const storeLiveProgressById = useMessagesLiveProgress(pendingMessageIds);
-  const lastPlanSignature = props.messages
-    .map((message) => {
+  const lastPlanSignature = useMemo(() => {
+    const candidates = last && !pendingMessages.includes(last) ? [...pendingMessages, last] : pendingMessages;
+    const parts: string[] = [];
+    for (const message of candidates) {
       const plan = message.status === "pending" && message.role === "participant"
         ? (props.messageProps(message).liveProgress ?? storeLiveProgressById.get(message.id))?.plan ?? message.metadata?.plan
-        : message === last ? message.metadata?.plan : undefined;
-      return plan?.length ? `${message.id}:${plan.map((step) => `${step.status}:${step.text}`).join("|")}` : "";
-    })
-    .filter(Boolean)
-    .join("\n");
-  useLayoutEffect(() => {
-    stuckRef.current = true;
-  }, [member.id]);
-  useLayoutEffect(() => {
-    const body = bodyRef.current;
-    const focus = props.focus;
-    if (body && focus && focusedNonceRef.current !== focus.nonce) {
-      const target = body.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(focus.messageId)}"]`);
-      if (target) {
-        focusedNonceRef.current = focus.nonce;
-        stuckRef.current = false;
-        target.scrollIntoView?.({ block: "center" });
-        lastScrollTopRef.current = body.scrollTop;
-        target.classList.add("message-focused");
-        window.setTimeout(() => target.classList.remove("message-focused"), FOCUS_HIGHLIGHT_MS);
-        return;
+        : message.metadata?.plan;
+      if (plan?.length) {
+        parts.push(`${message.id}:${plan.map((step) => `${step.status}:${step.text}`).join("|")}`);
       }
     }
-    // Not while the User is scrolling, as in the main timeline: a message landing
-    // before her first step's scroll event would pin the panel back and erase it.
-    const pinned = Boolean(body && stuckRef.current && Date.now() > userScrollUntilRef.current);
-    if (body && pinned) {
-      body.scrollTop = body.scrollHeight;
+    return parts.join("\n");
+  }, [last, pendingMessages, props.messageProps, storeLiveProgressById]);
+  const lastLiveProgress = last ? storeLiveProgressById.get(last.id) : undefined;
+  const followKey = `${last?.id ?? ""}:${last?.content.length ?? 0}:${last?.status ?? ""}:${lastLiveProgress?.partialContent?.length ?? 0}:${lastLiveProgress?.activityEvents?.length ?? 0}:${lastPlanSignature}`;
+
+  const rows = useMemo<MemberSessionRow[]>(() => {
+    const list: MemberSessionRow[] = [];
+    if (props.hasOlderMessages) {
+      list.push({ kind: "load-older", id: LOAD_OLDER_ROW_ID });
     }
-    // Older messages landing above move the position by the browser's own scroll
-    // anchoring; recorded here, its scroll event is not taken for the User's. Only
-    // then or after the pin: otherwise it would swallow a move of hers still on its way.
-    const firstId = props.messages[0]?.id;
-    const prepended = firstMessageIdRef.current !== undefined && firstId !== firstMessageIdRef.current;
-    firstMessageIdRef.current = firstId;
-    if (body && (pinned || prepended)) {
-      lastScrollTopRef.current = body.scrollTop;
+    for (const message of props.messages) {
+      list.push({ kind: "message", id: message.id, message });
     }
-  }, [member.id, props.focus?.nonce, props.messages.length, last?.content.length, last?.status, lastPlanSignature]);
+    return list;
+  }, [props.hasOlderMessages, props.messages]);
+
+  const estimateRowSize = useCallback((row: MemberSessionRow): number => {
+    if (row.kind === "load-older") return 44;
+    return taskFor(row.message, member.id) ? 48 : 160;
+  }, [member.id]);
+
+  const renderRow = (row: MemberSessionRow): JSX.Element => {
+    if (row.kind === "load-older") {
+      return (
+        <TimelineLoadMoreRow
+          loading={props.olderMessagesLoading}
+          disabled={props.olderMessagesLoading}
+          onClick={props.onLoadOlderMessages}
+        />
+      );
+    }
+    const { message } = row;
+    const task = taskFor(message, member.id);
+    if (task) {
+      return <ChatMemberTaskFold message={message} prompt={task.prompt} fromMain={task.requester === props.mainSessionId} />;
+    }
+    const itemProps = props.messageProps(message);
+    // The main session's answer here is told apart by its provider's
+    // logo, named by nothing (no label for it in this view).
+    const mainSession = message.role === "participant" && message.participantId === props.mainSessionId
+      ? itemProps.participants?.find((participant) => participant.id === props.mainSessionId)
+      : undefined;
+    return (
+      <ChatMessageItem
+        {...itemProps}
+        presentation="sessions"
+        authorMark={mainSession ? mainSessionMark(mainSession) : undefined}
+        waitingRunId={props.waiting?.get(message.id)?.runId}
+        waitingBehindRunId={props.waiting?.get(message.id)?.behind?.runId}
+        onOpenThread={undefined}
+      />
+    );
+  };
 
   async function send(
     repoFileMentions: RepoFileMention[] = [],
@@ -218,9 +234,7 @@ export function ChatMemberSessionPanel(props: {
     });
     if (!sent) setDraft((current) => current || typed);
     if (sent) {
-      stuckRef.current = true;
-      // Her own message is shown even right after a wheel turn.
-      userScrollUntilRef.current = 0;
+      listRef.current?.scrollToBottom();
     }
     return sent;
   }
@@ -247,62 +261,17 @@ export function ChatMemberSessionPanel(props: {
           <IconButton icon={XIcon} label="Close" tooltip="Close" onClick={props.onClose} />
         </div>
       </header>
-      <div
+      <ChatVirtualPanelList
+        key={member.id}
         className="chat-thread-body chat-member-session-body"
-        ref={bodyRef}
-        onWheel={markUserScroll}
-        onTouchMove={markUserScroll}
-        onPointerMove={(event) => { if (event.buttons !== 0) markUserScroll(); }}
-        onKeyDown={(event) => { if (isScrollKey(event.key)) markUserScroll(); }}
-        onPointerDown={(event) => { if (event.target === event.currentTarget) markUserScroll(); }}
-        onScroll={(event) => {
-          const body = event.currentTarget;
-          const moved = body.scrollTop - lastScrollTopRef.current;
-          const contentShrank = body.scrollHeight < lastScrollHeightRef.current;
-          lastScrollTopRef.current = body.scrollTop;
-          lastScrollHeightRef.current = body.scrollHeight;
-          const wasFollowing = stuckRef.current;
-          stuckRef.current = followsLatestAfterScroll({
-            distanceFromBottom: body.scrollHeight - body.scrollTop - body.clientHeight,
-            moved,
-            contentShrank,
-            userScrolling: Date.now() <= userScrollUntilRef.current,
-            following: stuckRef.current
-          });
-          // Back at the end, her scroll is over: the next message follows at once.
-          if (stuckRef.current && (!wasFollowing || moved > SUBPIXEL_PX)) {
-            userScrollUntilRef.current = 0;
-          }
-        }}
-      >
-        {props.hasOlderMessages && (
-          <TimelineLoadMoreRow loading={props.olderMessagesLoading} disabled={props.olderMessagesLoading} onClick={props.onLoadOlderMessages} />
-        )}
-        {props.messages.length === 0 && <p className="chat-members-empty">Nothing in this session yet.</p>}
-        {props.messages.map((message) => {
-          const task = taskFor(message, member.id);
-          if (task) {
-            return <ChatMemberTaskFold key={message.id} message={message} prompt={task.prompt} fromMain={task.requester === props.mainSessionId} />;
-          }
-          const itemProps = props.messageProps(message);
-          // The main session's answer here is told apart by its provider's
-          // logo, named by nothing (no label for it in this view).
-          const mainSession = message.role === "participant" && message.participantId === props.mainSessionId
-            ? itemProps.participants?.find((participant) => participant.id === props.mainSessionId)
-            : undefined;
-          return (
-            <ChatMessageItem
-              key={message.id}
-              {...itemProps}
-              presentation="sessions"
-              authorMark={mainSession ? mainSessionMark(mainSession) : undefined}
-              waitingRunId={props.waiting?.get(message.id)?.runId}
-              waitingBehindRunId={props.waiting?.get(message.id)?.behind?.runId}
-              onOpenThread={undefined}
-            />
-          );
-        })}
-      </div>
+        rows={rows}
+        estimateSize={estimateRowSize}
+        renderRow={renderRow}
+        empty={props.messages.length === 0 ? <p className="chat-members-empty">Nothing in this session yet.</p> : undefined}
+        focus={props.focus}
+        followKey={followKey}
+        listRef={listRef}
+      />
       {props.readOnly ? (
         <p className="chat-member-session-gone" data-testid="chat-member-session-gone">{SESSIONS_REMOVED_MEMBER_DETAIL}. Its session stays here to read.</p>
       ) : (
@@ -335,7 +304,7 @@ export function ChatMemberSessionPanel(props: {
           </>}
           testId="chat-member-composer"
           renderParticipantAvatar={renderComposerMemberMark}
-          participantRoleLabel={() => ""}
+          participantRoleLabel={emptyRoleLabel}
         />
       )}
     </section>

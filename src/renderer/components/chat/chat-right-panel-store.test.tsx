@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { CHAT_RIGHT_PANEL_MAX, CHAT_RIGHT_PANEL_STORAGE_KEY, clearChatSlotPanel, getChatSlotPanel, parseStoredChatPanels, resetChatSlotPanelStoreForTests, serializeStoredChatPanels, setChatSlotPanel, touchChatSlotPanel, type PersistedChatSlotPanel } from "./chat-right-panel-store";
+import { CHAT_MEMORY_ATTACHMENTS_MAX, CHAT_RIGHT_PANEL_MAX, CHAT_RIGHT_PANEL_STORAGE_KEY, clearChatSlotPanel, getChatSlotPanel, parseStoredChatPanels, resetChatSlotPanelStoreForTests, serializeStoredChatPanels, setChatSlotPanel, touchChatSlotPanel, type PersistedChatSlotPanel } from "./chat-right-panel-store";
+import { useChatFocusNavigation } from "./use-chat-focus-navigation";
 import { useChatRightPanel, type ChatRightPanelState } from "./use-chat-right-panel";
 import { useArtifacts, type ArtifactsState } from "../artifacts/use-artifacts";
 import { storedDraftImages } from "./use-chat-composer-images";
@@ -278,5 +279,83 @@ test("storedDraftImages keeps >8 MiB attachments and openFile drops stale conver
     await act(async () => { root.unmount(); });
     host.remove();
     resetStorage();
+  }
+});
+
+test("E1: deleting another chat keeps active chat image; switching chats evicts inactive base64 attachments and bounds signed preview locators", () => {
+  resetStorage();
+  setChatSlotPanel("chat-a", {
+    kind: "attachment",
+    target: { kind: "attachment", attachmentId: "att-a", filename: "a.png", dataUrl: "data:image/png;base64,AAAA" }
+  });
+  assert.equal(getChatSlotPanel("chat-a")?.kind, "attachment");
+
+  // #4: Clearing or updating another chat must NOT evict the active chat's open image.
+  clearChatSlotPanel("chat-deleted");
+  setChatSlotPanel("chat-other", { kind: "members" });
+  assert.equal(getChatSlotPanel("chat-a")?.kind, "attachment", "deleting/updating another chat keeps active chat image");
+
+  // Visiting another chat evicts chat-a's inline base64 data URL immediately.
+  touchChatSlotPanel("chat-b");
+  assert.equal(getChatSlotPanel("chat-a"), undefined);
+
+  // Signed preview URLs (accord-file://) stay across switches within the LRU cap.
+  for (let i = 0; i < CHAT_MEMORY_ATTACHMENTS_MAX + 5; i += 1) {
+    setChatSlotPanel(`chat-signed-${i}`, {
+      kind: "attachment",
+      target: { kind: "attachment", attachmentId: `att-${i}`, filename: `${i}.png`, dataUrl: `accord-file://chat-image/sig/chat-signed-${i}/att-${i}` }
+    });
+  }
+  assert.equal(getChatSlotPanel("chat-signed-0"), undefined, "oldest signed preview locator evicted past LRU cap");
+  assert.equal(getChatSlotPanel(`chat-signed-${CHAT_MEMORY_ATTACHMENTS_MAX + 4}`)?.kind, "attachment");
+  resetStorage();
+});
+
+test("E3: useChatFocusNavigation cancels pending rAF on unmount and never fires onHandled afterward", async () => {
+  const prevRaf = window.requestAnimationFrame;
+  const prevCancel = window.cancelAnimationFrame;
+  const queued = new Map<number, FrameRequestCallback>();
+  const cancelled: number[] = [];
+  let nextId = 1;
+  window.requestAnimationFrame = ((cb: FrameRequestCallback) => {
+    const id = nextId++;
+    queued.set(id, cb);
+    return id;
+  }) as typeof window.requestAnimationFrame;
+  window.cancelAnimationFrame = ((id: number) => {
+    cancelled.push(id);
+    queued.delete(id);
+  }) as typeof window.cancelAnimationFrame;
+
+  let handled = 0;
+  let nav: ReturnType<typeof useChatFocusNavigation> | undefined;
+  const view = document.createElement("div");
+  const Harness = (): null => {
+    nav = useChatFocusNavigation({
+      viewRef: { current: view },
+      renderedMessageElement: () => undefined,
+      scrollParentForMessage: () => undefined,
+      alignRenderedMessageToTimelineStart: () => false,
+      alignRenderedMessageElementToTimelineStart: () => false,
+      onHandled: () => { handled += 1; }
+    });
+    return null;
+  };
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () => { root.render(<Harness />); });
+    nav!.revealWhenStable("m-missing", 7);
+    assert.equal(queued.size, 1);
+    const [pendingId, cb] = [...queued.entries()][0]!;
+    await act(async () => { root.unmount(); });
+    assert.ok(cancelled.includes(pendingId), "unmount cancels scheduled animation frame");
+    cb(performance.now() + 2000);
+    assert.equal(handled, 0, "stale callback after unmount must not invoke onHandled");
+  } finally {
+    host.remove();
+    window.requestAnimationFrame = prevRaf;
+    window.cancelAnimationFrame = prevCancel;
   }
 });

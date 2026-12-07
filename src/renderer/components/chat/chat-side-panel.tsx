@@ -14,6 +14,8 @@ import type { SharedSidePanelResize } from "../primitives";
 import { formatChatTime } from "./chat-format";
 import { chatParticipants } from "./chat-message-metadata";
 import { useSessionsViewLabel } from "./chat-sessions-links";
+import { capturePanelScrollAnchor } from "./chat-virtual-panel-helpers";
+import type { ThreadRestoreAnchor } from "./use-chat-right-panel";
 
 /**
  * What the chat's side panel shows (artifacts, a local file or an attached
@@ -26,19 +28,21 @@ export function useChatSidePanel(props: {
   /** The chat view's root element (the thread's scroll position is read from it). */
   root: () => HTMLElement | null;
   selectThread: (rootId: string | undefined) => void;
+  restoreThread?: (rootId: string, anchor: ThreadRestoreAnchor) => void;
 }): {
   openInPanel: (ref: FileLinkRef) => void;
   attachmentContext: React.ContextType<typeof AttachmentPanelContext>;
   changesContext: React.ContextType<typeof FileChangesPanelContext>;
   backToThread?: () => void;
 } {
-  const { artifacts, root, selectThread } = props;
-  const threadScroll = useRef<{ rootId: string; scrollTop: number } | undefined>();
+  const { artifacts, root, selectThread, restoreThread } = props;
+  const threadScroll = useRef<{ rootId: string; anchor: ThreadRestoreAnchor } | undefined>();
 
   const rememberThread = useCallback((rootId: string | undefined) => {
     if (!rootId) return;
-    const body = root()?.querySelector<HTMLElement>(".chat-thread-body");
-    threadScroll.current = { rootId, scrollTop: body?.scrollTop ?? 0 };
+    const body = root()?.querySelector<HTMLElement>(".chat-thread-body") ?? null;
+    const anchor = capturePanelScrollAnchor(body);
+    threadScroll.current = anchor ? { rootId, anchor } : undefined;
   }, [root]);
 
   const openInPanel = useCallback((ref: FileLinkRef) => {
@@ -76,15 +80,12 @@ export function useChatSidePanel(props: {
 
   const returnThreadRootId = artifacts.fileTarget?.returnThreadRootId;
   const backToThread = returnThreadRootId ? () => {
-    const saved = threadScroll.current?.rootId === returnThreadRootId ? threadScroll.current.scrollTop : undefined;
+    const saved = threadScroll.current?.rootId === returnThreadRootId ? threadScroll.current.anchor : undefined;
     artifacts.closePanel();
-    selectThread(returnThreadRootId);
-    if (saved !== undefined) {
-      // The thread mounts on the next frame; put it back where it was.
-      requestAnimationFrame(() => requestAnimationFrame(() => {
-        const body = root()?.querySelector<HTMLElement>(".chat-thread-body");
-        if (body) body.scrollTop = saved;
-      }));
+    if (saved && restoreThread) {
+      restoreThread(returnThreadRootId, saved);
+    } else {
+      selectThread(returnThreadRootId);
     }
   } : undefined;
 

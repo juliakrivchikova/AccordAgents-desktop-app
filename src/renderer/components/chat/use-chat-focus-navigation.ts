@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import type React from "react";
 
 export function useChatFocusNavigation(options: {
@@ -14,6 +14,15 @@ export function useChatFocusNavigation(options: {
   revealWhenStable: (messageId: string, nonce: number) => void;
 } {
   const scheduleIdRef = useRef(0);
+  const rafIdRef = useRef<number | undefined>();
+  const mountedRef = useRef(true);
+
+  function cancelFrame(): void {
+    if (rafIdRef.current !== undefined) {
+      window.cancelAnimationFrame(rafIdRef.current);
+      rafIdRef.current = undefined;
+    }
+  }
 
   function setActive(active: boolean): void {
     if (active) {
@@ -23,33 +32,48 @@ export function useChatFocusNavigation(options: {
     }
   }
 
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      scheduleIdRef.current += 1;
+      cancelFrame();
+      setActive(false);
+    };
+  }, []);
+
   function begin(): void {
     scheduleIdRef.current += 1;
+    cancelFrame();
     setActive(true);
   }
 
   function cancel(): void {
     scheduleIdRef.current += 1;
+    cancelFrame();
     setActive(false);
   }
 
   function revealWhenStable(messageId: string, nonce: number): void {
     const scheduleId = scheduleIdRef.current + 1;
     scheduleIdRef.current = scheduleId;
+    cancelFrame();
     const startedAt = performance.now();
     let lastTop: number | undefined;
     let lastScrollTop: number | undefined;
     let stableFrames = 0;
 
     const finish = (): void => {
-      if (scheduleIdRef.current !== scheduleId) {
+      if (!mountedRef.current || scheduleIdRef.current !== scheduleId) {
         return;
       }
+      cancelFrame();
       options.onHandled(nonce);
       setActive(false);
     };
     const sample = (): void => {
-      if (scheduleIdRef.current !== scheduleId) {
+      rafIdRef.current = undefined;
+      if (!mountedRef.current || scheduleIdRef.current !== scheduleId) {
         return;
       }
       const message = options.renderedMessageElement(messageId);
@@ -58,7 +82,7 @@ export function useChatFocusNavigation(options: {
         if (performance.now() - startedAt >= 1200) {
           finish();
         } else {
-          window.requestAnimationFrame(sample);
+          rafIdRef.current = window.requestAnimationFrame(sample);
         }
         return;
       }
@@ -78,11 +102,11 @@ export function useChatFocusNavigation(options: {
       if (stableFrames >= 6 || performance.now() - startedAt >= 1200) {
         finish();
       } else {
-        window.requestAnimationFrame(sample);
+        rafIdRef.current = window.requestAnimationFrame(sample);
       }
     };
 
-    window.requestAnimationFrame(sample);
+    rafIdRef.current = window.requestAnimationFrame(sample);
   }
 
   return { begin, cancel, revealWhenStable };
