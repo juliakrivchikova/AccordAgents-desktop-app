@@ -2,7 +2,7 @@ import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { NATIVE_COMMAND_SCHEMA_SQL } from "../../nativeCommandStore";
 import { MACHINE_POWER_SCHEMA } from "../../machinePowerStore";
-import { pendingReplyRowHintSql, SQLITE_MIGRATION_TIMEOUT_MS } from "../constants";
+import { inlineRequestRowHintSql, pendingReplyRowHintSql, SQLITE_MIGRATION_TIMEOUT_MS } from "../constants";
 import {
   parseStorageSchemaVersion, STORAGE_SCHEMA_VERSION_META_KEY, SUPPORTED_STORAGE_SCHEMA_VERSION,
   UnsupportedStorageSchemaVersionError
@@ -107,6 +107,14 @@ export class Schema {
     await this.storage.sqlite.runSql(
       `create index if not exists idx_conversation_messages_pending_reply on conversation_messages(conversation_id)
          where ${pendingReplyRowHintSql("payload_json")};`,
+      SQLITE_MIGRATION_TIMEOUT_MS
+    );
+    // The requests asked to be answered within their requester's call, so
+    // the chat list reads those after a turn in progress without reading the
+    // chat's messages since (chatsWaitingForUser).
+    await this.storage.sqlite.runSql(
+      `create index if not exists idx_conversation_messages_inline_request on conversation_messages(conversation_id, sequence)
+         where ${inlineRequestRowHintSql("payload_json")};`,
       SQLITE_MIGRATION_TIMEOUT_MS
     );
     await this.storage.startupRepairs.backfillConversationBodiesAndMessages();

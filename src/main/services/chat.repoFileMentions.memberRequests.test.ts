@@ -483,3 +483,49 @@ function participantRequestMessage(requester: ChatParticipant): ChatMessage {
     }
   };
 }
+
+test("an inline request's call that returns before all its answers came no longer holds its requester (the User, 2026-12-07)", async () => {
+  const ask = async (options: { allow: boolean; timeoutMs: number; abandoned?: AbortSignal; targetFinishes?: boolean }) => {
+    const requester = chatParticipant(options.allow ? { requestParticipants: "allow" } : {});
+    const target = chatParticipant({ repoRead: true }, { id: "participant-2", handle: "taylor" });
+    const conversation = chatConversation([requester, target], "/repo");
+    conversation.messages.push(userMessage("trigger-message", "@drew ask Taylor"));
+    const { service, storage } = testService({ conversations: [conversation] });
+    const serviceAny = service as any;
+    let releaseTarget!: () => void;
+    const targetCanFinish = options.targetFinishes ? Promise.resolve() : new Promise<void>((resolve) => { releaseTarget = resolve; });
+    chatParts(serviceAny).chatHistory.ensureHistoryFiles = async () => "/tmp/accordagents-test-history";
+    chatParts(serviceAny).store.refreshStoredChatState = async () => undefined;
+    chatParts(serviceAny).turnQueue.runParticipantTurnSerialized = async () => {
+      await targetCanFinish;
+      return [participantMessage(target, "target-reply", "Reviewed.")];
+    };
+    const result = await withTimeout(service.requestParticipantsFromTool({
+      conversationId: conversation.id, participantId: requester.id, roleConfigId: requester.roleConfigId, roleConfigVersion: ROLE.version,
+      capabilities: ["participants.request"], triggerMessageId: "trigger-message", runId: "active-run"
+    } as never, { requests: [{ target: "taylor", prompt: "Review this." }], timeoutMs: options.timeoutMs, resumeRequester: false }, options.abandoned), 2_000);
+    const saved = await storage.getConversation(conversation.id);
+    const batch = saved?.messages.find((message) => message.metadata?.participantRequest)?.metadata?.participantRequest;
+    releaseTarget?.();
+    return { result, batch };
+  };
+
+  // Its time ran out.
+  const timedOut = await ask({ allow: true, timeoutMs: 10 });
+  assert.equal(timedOut.result.status, "running");
+  assert.ok(timedOut.batch?.inlineWaitEndedAt);
+  // Its CLI gave up on the call long before its time ran out.
+  const abandoned = new AbortController();
+  setTimeout(() => abandoned.abort(), 20);
+  const gaveUp = await ask({ allow: true, timeoutMs: 60_000, abandoned: abandoned.signal });
+  assert.equal(gaveUp.result.status, "running");
+  assert.ok(gaveUp.batch?.inlineWaitEndedAt);
+  // The member asked waits for her approval to start: the call returns at once.
+  const approval = await ask({ allow: false, timeoutMs: 60_000 });
+  assert.equal(approval.result.status, "pending_approval");
+  assert.ok(approval.batch?.inlineWaitEndedAt);
+  // Answered within the call: it ended there, no wait to end.
+  const answered = await ask({ allow: true, timeoutMs: 60_000, targetFinishes: true });
+  assert.equal(answered.batch?.completedInToolCall, true);
+  assert.equal(answered.batch?.inlineWaitEndedAt, undefined);
+});

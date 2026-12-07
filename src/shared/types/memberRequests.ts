@@ -99,6 +99,12 @@ export interface ChatParticipantRequestBatch {
    *  of that turn are not "going on" when a restart weighs resuming it. */
   requesterTurnSegmentId?: string;
   completedInToolCall?: boolean;
+  /** An inline request (resumeRequester false) whose call returned before
+   *  all its answers came (its timeoutMs passed, its CLI gave up on the call,
+   *  a target waited for approval): its requester went on with its turn.
+   *  While its call waits, the requester's turn is held as long as the
+   *  members it asked are (chatWorkWaitsForUser). */
+  inlineWaitEndedAt?: string;
   autoResumeMessageId?: string;
   /** The main session's task to a member it made for it
    *  (app_chat_delegate_task): how the member started. Such a request is not

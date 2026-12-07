@@ -143,3 +143,38 @@ test("a choice a member posts mid-turn does not hold the turn it keeps working i
   // dead turn's: a choice after it still waits for her.
   assert.deepEqual([...sessionsMembersWaitingForUser([turn, choice("2026-12-03T10:00:05.000Z")])], ["main"]);
 });
+
+/** Victor's request to the main session, asked to be answered within the
+ *  call of his run (app_chat_request_participants, resumeRequester false). */
+function askedInCall(extra: Record<string, unknown> = {}, itemStatus = "running"): ChatMessage {
+  return {
+    id: "victor-asks-main", role: "participant", participantId: "victor", content: "@main May I add left-pad?", createdAt: "2026-12-03T10:00:02.000Z", status: "done",
+    metadata: {
+      participantRequest: {
+        id: "batch-victor", requesterParticipantId: "victor", requesterHandle: "victor", source: "mcp", resumeRequester: false, status: "running", depth: 1,
+        createdAt: "2026-12-03T10:00:02.000Z", updatedAt: "2026-12-03T10:00:02.000Z", requesterRunId: "run-victor",
+        items: [{ targetParticipantId: "main", targetHandle: "main", prompt: "May I add left-pad?", status: itemStatus, createdAt: "", updatedAt: "" }],
+        ...extra
+      }
+    } as unknown as ChatMessage["metadata"]
+  };
+}
+
+test("a member waiting in its call for the main session, which waits for her, is work waiting for her (the User, 2026-12-07)", () => {
+  // The member asked the main session and waits for its answer within its
+  // turn; the main session asked her: the chat waits for her.
+  const mainAsks = approval("main", APP_TOOL_PERMISSION_TOOL);
+  const messages = [reply("victor", "run-victor"), askedInCall(), reply("main", "run-main", "pending", "2026-12-03T10:00:03.000Z")];
+  assert.equal(chatWorkWaitsForUser(chat(["main", "victor"], messages, [mainAsks])), true);
+  // The main session at work on the answer, not asking her: the chat works.
+  assert.equal(chatWorkWaitsForUser(chat(["main", "victor"], messages, [])), false);
+  // Its call stopped waiting (its time ran out): the member works on.
+  assert.equal(chatWorkWaitsForUser(chat(["main", "victor"], [reply("victor", "run-victor"), askedInCall({ inlineWaitEndedAt: "2026-12-03T10:02:02.000Z" }), messages[2]!], [mainAsks])), false);
+  // A request answered in a fresh turn holds no turn of its asker's.
+  assert.equal(chatWorkWaitsForUser(chat(["main", "victor"], [reply("victor", "run-victor"), askedInCall({ resumeRequester: true }), messages[2]!], [mainAsks])), false);
+  // Asked by an earlier run of his, not the one at work now.
+  assert.equal(chatWorkWaitsForUser(chat(["main", "victor"], [reply("victor", "run-victor"), askedInCall({ requesterRunId: "run-old" }), messages[2]!], [mainAsks])), false);
+  // A request waiting for her to let it run returned the call at once: its
+  // asker works on.
+  assert.equal(chatWorkWaitsForUser(chat(["victor"], [reply("victor", "run-victor"), askedInCall({}, "pending_approval")])), false);
+});

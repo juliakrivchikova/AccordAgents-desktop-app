@@ -17,6 +17,7 @@ import type {
 } from "./storage/search/types";
 import type { ChatActivityRow, ChatMemberProviderRow, DeviceIdentityRecord, SavedMessageRow, StorageServiceOptions } from "./storage/types";
 import { createStorageModules, type StorageModules } from "./storage/modules";
+import { chatRequestsAskedInCallSince } from "./storage/conversations/chatsWaitingForUser";
 
 export { SUPPORTED_STORAGE_SCHEMA_VERSION, PREVIOUS_STORAGE_SCHEMA_VERSION, STORAGE_SCHEMA_VERSION_META_KEY, UnsupportedStorageSchemaVersionError } from "./storage/database/schemaVersion";
 export type { DeviceIdentityRecord, SavedMessageRow, StorageServiceOptions, ChatMemberProviderRow, ChatActivityRow } from "./storage/types";
@@ -218,6 +219,14 @@ export class StorageService {
     turns: Array<{ messageId: string; participantId: string }>
   ): Promise<ChatMessage[]> {
     return this.modules.chatActivity.listPendingTurnMessages(conversationId, turns);
+  }
+
+  /** A chat's requests asked to be answered within their requester's call
+   *  from the earliest of these messages on (its members' turns in
+   *  progress), as the chat list's rule reads them (chatsWaitingForUser). */
+  async listRequestsAskedInCall(conversationId: string, messageIds: readonly string[]): Promise<ChatMessage[]> {
+    await this.modules.schema.init();
+    return chatRequestsAskedInCallSince(this.modules, conversationId, messageIds);
   }
 
   /** The member's turn in progress (see runningMessageForParticipant), found

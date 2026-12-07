@@ -49,6 +49,11 @@ export interface MobileChatListOptions {
    *  can be all posts and replies that came after a turn started: without
    *  this the turn looked over to the phone while it was still going. */
   pendingMessagesFor?: (conversationId: string) => Promise<ChatMessage[] | undefined>;
+  /** A chat's requests asked to be answered within their requester's call
+   *  from its turns in progress (these message ids) on, wherever they are in
+   *  its history: its work held up by her cards holds a member waiting in
+   *  its call as well (membersWaitingInCall). */
+  inCallRequestsFor?: (conversationId: string, turnMessageIds: readonly string[]) => Promise<ChatMessage[] | undefined>;
 }
 
 /** The chats the phone lists: the newest ones, and every pinned one however
@@ -113,7 +118,7 @@ export async function buildMobileChatList(store: MobileCatalogStore, options: Mo
       // Its work is all held up by her cards, by the desktop's rule: the
       // server's cards say whom they hold when read whole, else the chat's
       // summary does.
-      ...(running && (pendingCards ? workHeldByCards(runState, pendingCards) : summary.waitsForUser === true) ? { waitsForUser: true } : {}),
+      ...(running && (pendingCards ? await workHeld(runState, pendingCards, options.inCallRequestsFor) : summary.waitsForUser === true) ? { waitsForUser: true } : {}),
       ...(activity.length ? { activity } : {}),
       ...(mainId && conversation
         ? { mainSessionParticipantId: mainId, chatView: chatViewFor(conversation.metadata) }
@@ -163,6 +168,34 @@ function workHeldByCards(runState: Conversation | undefined, pendingCards: reado
       ...(card.holdsTurn ? { holdsTurn: true } : {}),
       createdAt: card.createdAt
     })));
+}
+
+/** workHeldByCards, with the members waiting in their call read only when
+ *  that can change it: the chat is not held already, and a card holds a turn
+ *  (only such a card holds a member asked within a call). */
+async function workHeld(
+  runState: Conversation | undefined,
+  pendingCards: readonly MobileControlCard[],
+  inCallRequestsFor: MobileChatListOptions["inCallRequestsFor"]
+): Promise<boolean> {
+  if (workHeldByCards(runState, pendingCards)) return true;
+  if (!pendingCards.some((card) => card.status === "pending" && card.holdsTurn)) return false;
+  return workHeldByCards(await withInCallRequests(runState, inCallRequestsFor), pendingCards);
+}
+
+/** The chat with its requests asked to be answered within their call
+ *  (inCallRequestsFor) it does not hold yet, for the rule only. */
+async function withInCallRequests(
+  runState: Conversation | undefined,
+  inCallRequestsFor: MobileChatListOptions["inCallRequestsFor"]
+): Promise<Conversation | undefined> {
+  if (!runState || !inCallRequestsFor) return runState;
+  const turns = runState.messages.filter((message) => message.role === "participant" && message.status === "pending").map((message) => message.id);
+  if (turns.length === 0) return runState;
+  const requests = await inCallRequestsFor(runState.id, turns).catch(() => undefined);
+  const held = new Set(runState.messages.map((message) => message.id));
+  const missing = (requests ?? []).filter((message) => !held.has(message.id));
+  return missing.length === 0 ? runState : { ...runState, messages: [...runState.messages, ...missing] };
 }
 
 async function withPendingMessages(

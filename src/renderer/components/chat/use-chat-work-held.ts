@@ -27,7 +27,10 @@ export function runWaitsForUser(members: ReadonlyMap<string, string>, participan
  * composer's Send keeps its arrow and the classic view's running pill says
  * it waits for her. `members`: each member whose turn waits for her and
  * since when, the sessions view's own (`sessionsHeld`) or, in the classic
- * view, worked out by the same rule. `liveRuns`: the chat's live runs, each
+ * view, worked out by the same rule; a member whose turn waits in its call
+ * for members who wait for her is not one (its row shows its call, as its CLI
+ * shows a subagent at work), though `all` counts it held. `liveRuns`: the
+ * chat's live runs, each
  * with its member. Both keep their identity while they stay the same, so
  * what reads them is not worked out again on every update of the chat.
  */
