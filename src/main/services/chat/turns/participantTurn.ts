@@ -45,7 +45,7 @@ import {
   cliStartedReplyStart, emitProgress, markParticipantMessageSentNow, markParticipantMessageStoppedByUser, markParticipantMessageStopUnconfirmed,
   mobileEventIdFromChatTrigger, processingTranscriptWithTerminalMessage, withCliStartedReplyStart
 } from "./replyMessages";
-import { takenBackMark } from "./takenBackMessages";
+import { endQueuedReply } from "./takenBackMessages";
 import { memoryNotesBlock, startTurnMemoryNotes } from "./turnMemoryNotes";
 import type { MessageWriteGate } from "./types";
 import type { ChatAppMcpTokenGrant, ChatMemberAccess, ChatPromptContextScope, ProgressCallback } from "../types";
@@ -151,6 +151,15 @@ export class ParticipantTurn {
     // still waiting in its CLI; context counts as delivered only once the CLI
     // has handed that message to a step (onReplyStarted below).
     const sharedClaudeTurn = participantTurnMode(participant, triggerMessage, mainSessionParticipantId(conversation.metadata) ?? "") === "shared";
+    // How a reply its CLI never started ends (endQueuedReply): taken back
+    // while its message waited (ActiveRuns.takenBackRunIds), stopped (not by
+    // Send now, the archive or a quit: each says so as for a turn that ran),
+    // or only ended.
+    const queuedReplyEnd = (): "taken-back" | "stopped" | "ended" => {
+      if (!signal?.aborted || this.chat.appQuit.endsByQuit(runId) || this.chat.activeRuns.sentNowRunIds.has(runId)) return "ended";
+      if (this.chat.activeRuns.takenBackRunIds.has(runId)) return "taken-back";
+      return signal.reason === ARCHIVE_STOP ? "ended" : "stopped";
+    };
     // One nonce for everything this message carries (buildPromptParts).
     const turnNonce = newMessageNonce();
     const requestDepth = combinedRequestDepth(options.participantRequestDepth, options.combinedTriggers);
@@ -447,6 +456,7 @@ export class ParticipantTurn {
       if (sharedClaudeTurn && preparedPromptContext.pointerAdvance) {
         this.chat.promptContext.registerInFlightPromptContext(conversation.id, participant.id, preparedPromptContext.pointerAdvance, runId);
       }
+      this.chat.activeRuns.waitingRunIds.delete(runId);
       if (sharedClaudeTurn || options.queuedInCli) {
         const started = cliStartedReplyStart(conversation, pendingMessage, start);
         if (started) {
@@ -610,7 +620,9 @@ export class ParticipantTurn {
           },
           onSelfResumedTurn: (turn) => this.chat.selfResumedTurns.handleSelfResumedTurn(conversation.id, participant.id, turn),
           onBackgroundTasksChanged: (tasks, environmentPending, lost) => this.chat.backgroundTasks.handleBackgroundTasksChanged(conversation.id, participant.id, tasks, environmentPending, lost),
-          onReplyStarted: grantAtReplyStart || sharedClaudeTurn ? onReplyStarted : undefined,
+          // Always: a message that waited in the live CLI stops waiting only here
+          // (waitingRunIds, its queue marks), whatever else its start does.
+          onReplyStarted,
           onMessageWritten: () => { this.chat.activeRuns.promptSent(runId); options.writeGate?.markWritten(); options.onCliMessageWritten?.(); },
           onPromptSuggestion: (text) => this.chat.promptSuggestions.receiveMemberPromptSuggestion({
             conversationId: conversation.id,
@@ -804,13 +816,9 @@ export class ParticipantTurn {
       } else {
         pendingMessage.status = result.ok ? "done" : "error";
       }
-      if (pendingMessage.metadata?.queuedBehind || pendingMessage.metadata?.turnQueued) {
-        // A reply its CLI never started (it failed or stopped while queued)
-        // is not left queued.
-        const takenBack = signal?.aborted && !this.chat.appQuit.endsByQuit(runId) ? takenBackMark(pendingMessage) : undefined;
-        const { queuedBehind: _queuedBehind, turnQueued: _turnQueued, ...metadata } = pendingMessage.metadata;
-        pendingMessage.metadata = { ...metadata, ...takenBack };
-      }
+      // A reply its CLI never started (it failed or stopped while queued)
+      // is not left queued.
+      endQueuedReply(pendingMessage, queuedReplyEnd());
       const endedByQuit = !signal?.aborted && !result.ok && this.chat.appQuit.endsByQuit(runId) && closedByQuit(result.error);
       const notReady = !signal?.aborted && !result.ok && !endedByQuit && firstTurnHere ? await this.chat.agentEnvironment.firstTurnProviderProblem(participant) : undefined;
       if (notReady) {
@@ -935,6 +943,9 @@ export class ParticipantTurn {
         } else if (!pendingMessage.content) {
           pendingMessage.content = `@${participant.handle} run was interrupted before a response was produced.`;
         }
+        // Stopped while its message waited in the member's live CLI (behind
+        // earlier messages there): taken back, as one stopped in the queue.
+        endQueuedReply(pendingMessage, queuedReplyEnd());
       }
       // A turn that failed or was stopped: what it changed is on disk all the same.
       await settleReplyFileChanges(progressSink, pendingMessage, runPath, { continues: options.continuesRunIds, machine: this.chat.host.fileChangesMachine() })

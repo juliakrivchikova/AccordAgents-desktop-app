@@ -6,6 +6,7 @@ import { agentToolSurfaceByParticipant } from "../members/toolSurfaces";
 import { chatParticipants } from "../members/identity";
 import { deliversNow, memberDeliveryWay, participantTurnMode, takesTaskNoticeMidTurn } from "../members/roleRuntime";
 import { mainSessionParticipantId } from "../../../../shared/mainSession";
+import { isTakeableMessage } from "../../../../shared/waitingMessages";
 import { turnSegmentKey } from "../requests/delegationGroups";
 import { isRequestWithdrawal } from "../requests/requestAnswers";
 import { abortableWait } from "../runs/abortableWait";
@@ -175,8 +176,9 @@ export class TurnQueue {
   private readonly joinedRuns = new Set<string>();
   /** Each member turn's place, by its run, while it waits or runs here
    *  (joinRunningTurn). `sendable`: the User's message or a scheduled task's
-   *  post, which her composer's send-now sends. */
-  private readonly heldRuns = new Map<string, { held: HeldTurn; conversationId: string; participantId: string; sendable: boolean }>();
+   *  post, which her composer's send-now sends. `takeable`: one she can take
+   *  back while it waits (isTakeableMessage, waitsForPlace). */
+  private readonly heldRuns = new Map<string, { held: HeldTurn; conversationId: string; participantId: string; sendable: boolean; takeable: boolean }>();
 
   constructor(
     private readonly chat: Pick<
@@ -234,7 +236,8 @@ export class TurnQueue {
     const held = this.heldOf.get(reservation);
     if (held) {
       this.heldRuns.set(runId, {
-        held, conversationId: conversation.id, participantId: participant.id, sendable: triggerMessage.role === "user" || triggerMessage.role === "script"
+        held, conversationId: conversation.id, participantId: participant.id, sendable: triggerMessage.role === "user" || triggerMessage.role === "script",
+        takeable: isTakeableMessage(triggerMessage, participant.id)
       });
     }
     // The requests that go out with this one, and the end of this turn for
@@ -311,6 +314,14 @@ export class TurnQueue {
         }
       }
       setOf(this.runningTurnRuns, runKey).add(runId);
+      // Its turn begins, unless it goes into the member's live CLI here behind
+      // its running turn: it waits there until the CLI starts its reply
+      // (participantTurn onReplyStarted; a member elsewhere says so itself).
+      if (reservation.behindMemberTurn && this.chat.host.runsHere(participant) && isTakeableMessage(triggerMessage, participant.id)) {
+        this.chat.activeRuns.waitingRunIds.add(runId);
+      } else {
+        this.chat.activeRuns.waitingRunIds.delete(runId);
+      }
       runningHere = true;
       // A member whose CLI takes a message into its running turn by a
       // request of its own (Codex's steer, agy's second prompt, Grok's
@@ -778,6 +789,13 @@ export class TurnQueue {
    *  member going on after a compaction it asked for in that turn). */
   isJoinedRun(runId: string): boolean {
     return this.joinedRuns.has(runId);
+  }
+
+  /** Whether a run's message the User can take back (isTakeableMessage)
+   *  still waits for its turn's place here (not begun). */
+  waitsForPlace(runId: string): boolean {
+    const entry = this.heldRuns.get(runId);
+    return Boolean(entry?.takeable && !entry.held.running && !entry.held.ended);
   }
 
   /** The run of a request taken into another's turn has ended. */

@@ -215,8 +215,13 @@ export class RunCancel {
     const controllers = this.chat.activeRuns.chatRunControllers.get(targetRunId);
     const stopped = this.chat.activeRuns.chatRunMeta.get(targetRunId);
     // A request taken into another's turn does not run the member: its Stop
-    // ends only that request.
-    if (stopped && !this.chat.activeRuns.sentNowRunIds.has(targetRunId) && !this.chat.turnQueue.isJoinedRun(targetRunId)) {
+    // ends only that request. A message taken back before its turn began (its
+    // ×, while it waits for its place, or waits in the member's live CLI)
+    // stops nothing either: the member's own compaction goes on as it would
+    // have. Any other run of the member stops it (a turn it resumed itself
+    // included).
+    if (stopped && !this.chat.activeRuns.sentNowRunIds.has(targetRunId) && !this.chat.turnQueue.isJoinedRun(targetRunId) &&
+        !this.chat.activeRuns.messageWaits(targetRunId)) {
       this.chat.selfCompactionResumes.noteMemberStopped(stopped.conversationId, stopped.participantId);
     }
     void this.deps.debugLogs.write("chat.cancel.requested", {

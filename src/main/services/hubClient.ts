@@ -41,6 +41,11 @@ import { hubProofVerifies, sha256Hex, signHubRequest, type HubSigningIdentity } 
 const REQUEST_TIMEOUT_MS = 30_000;
 /** Writing a large page (a chat moving to the server) takes longer. */
 const OPS_TIMEOUT_MS = 120_000;
+/** The longest address a read goes in. Node's server takes at most 16 KiB of
+ *  request line and headers together and answers 431 past it (a member's
+ *  list of notes named every file of its CLI's own memory there); a longer
+ *  read goes as POST, which the server takes for any memory or task action. */
+const READ_ADDRESS_MAX_CHARS = 8 * 1024;
 
 /** The little of a WebSocket the live link uses. */
 interface LiveSocket {
@@ -187,10 +192,13 @@ export class HubClient {
     return await response.json() as HubHealth;
   }
 
-  private async request<T>(method: string, pathWithQuery: string, body?: Buffer | string, contentType?: string, timeoutMs = REQUEST_TIMEOUT_MS, cancel?: AbortSignal): Promise<T> {
+  private async request<T>(
+    method: string, pathWithQuery: string, body?: Buffer | string, contentType?: string, timeoutMs = REQUEST_TIMEOUT_MS, cancel?: AbortSignal,
+    write = method !== "GET"
+  ): Promise<T> {
     // What carries the User's data (a write) goes only to a server that has
     // just proved itself; a read may rely on a proof a minute old.
-    await this.verified(method !== "GET");
+    await this.verified(write);
     try {
       return await this.requestProven<T>(method, pathWithQuery, body, contentType, timeoutMs, cancel);
     } catch (error) {
@@ -271,8 +279,7 @@ export class HubClient {
     if (isMemoryPostAction(request.action)) {
       return this.request<MemoryResult<T>>("POST", HUB_MEMORY_PATH, JSON.stringify(request), "application/json", REQUEST_TIMEOUT_MS, cancel);
     }
-    return this.request<MemoryResult<T>>("GET", `${HUB_MEMORY_PATH}?${new URLSearchParams({ request: JSON.stringify(request) }).toString()}`,
-      undefined, undefined, REQUEST_TIMEOUT_MS, cancel);
+    return this.read<MemoryResult<T>>(HUB_MEMORY_PATH, request, cancel);
   }
 
   /** Tasks and boards: a read goes as GET, a change as POST (HubTasks). */
@@ -280,8 +287,17 @@ export class HubClient {
     if (isTaskChangeAction(request.action)) {
       return this.request<TaskResult<T>>("POST", HUB_TASKS_PATH, JSON.stringify(request), "application/json", REQUEST_TIMEOUT_MS, cancel);
     }
-    return this.request<TaskResult<T>>("GET", `${HUB_TASKS_PATH}?${new URLSearchParams({ request: JSON.stringify(request) }).toString()}`,
-      undefined, undefined, REQUEST_TIMEOUT_MS, cancel);
+    return this.read<TaskResult<T>>(HUB_TASKS_PATH, request, cancel);
+  }
+
+  /** A memory or task read: GET with the request in the address, or POST
+   *  when the address would be too long for the server (still a read). */
+  private read<T>(path: string, request: object, cancel?: AbortSignal): Promise<T> {
+    const text = JSON.stringify(request);
+    const address = `${path}?${new URLSearchParams({ request: text }).toString()}`;
+    return address.length <= READ_ADDRESS_MAX_CHARS
+      ? this.request<T>("GET", address, undefined, undefined, REQUEST_TIMEOUT_MS, cancel)
+      : this.request<T>("POST", path, text, "application/json", REQUEST_TIMEOUT_MS, cancel, false);
   }
 
   /** Urgent alerts (HubAlerts): a member's alert, the User closing one, or

@@ -111,3 +111,17 @@ test("notes moved to another server keep their mark", async (t) => {
   const index = ok<MemoryIndexValue>(await desktopLink.memory({ action: "index", conversationId: CHAT_A, participantId: taylor.id, full: true }));
   assert.deepEqual(index.fullNotes?.map((item) => [item.id, item.version]), [[marked, 4]]);
 });
+
+test("a member whose CLI keeps many memory files still gets its list: a read too long for an address goes as POST", async (t) => {
+  const { tool, desktopLink } = await setup(t);
+  ok<MemoryNote>(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "article", title: "Never push to main", body: "Branch.", scope: "global", loadFullContent: true }));
+  // As MemberSessions.ownCliMemoryPlaces names them: every topic file the
+  // CLI's MEMORY.md links (a busy project had over 120; the address passed
+  // Node's 16 KiB and the server answered 431).
+  const ownCliMemory = Array.from({ length: 256 }, (_, index) =>
+    `~/.claude/projects/-Users-someone-IdeaProjects-a-long-project-name/memory/topic-file-number-${index}-with-a-descriptive-name.md`);
+  const listed = ok<MemoryIndexValue>(await desktopLink.memory({ action: "index", conversationId: CHAT_A, participantId: taylor.id, full: true, ownCliMemory }));
+  assert.deepEqual(listed.fullNotes?.map((note) => note.title), ["Never push to main"]);
+  const alone = ok<MemoryFullNotesValue>(await desktopLink.memory({ action: "full-notes", conversationId: CHAT_A, participantId: taylor.id, ownCliMemory }));
+  assert.deepEqual(alone.notes.map((note) => note.title), ["Never push to main"]);
+});
