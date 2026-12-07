@@ -74,6 +74,7 @@ export function createMessageActions(state: AppState, deps: { openConversationFo
         ? { ...current, messages: mergeMissingMessagesByCreatedAt(current.messages, page.messages) }
         : current);
       state.setMessagePage((current) => mergeLoadedMessagePage(current, page));
+      window.consensus.acknowledgeConversationPage?.(conversation.id, page.messages.map(row => row.id), page.nextMessageId ?? null);
     }
     return targetIds.every((targetId) => loadedMessages.some((message) => message.id === targetId)) ? loadedMessages : undefined;
   }
@@ -110,6 +111,7 @@ export function createMessageActions(state: AppState, deps: { openConversationFo
         ? { ...current, messages: prependMissingMessages(current.messages, page.messages) }
         : current);
       state.setMessagePage((current) => mergeLoadedMessagePage(current, page));
+      window.consensus.acknowledgeConversationPage?.(conversationId, page.messages.map(row => row.id), page.nextMessageId ?? null);
     } catch (caught) {
       if (isStillCurrent()) {
         state.setError(errorText(caught));
@@ -148,6 +150,7 @@ export function createMessageActions(state: AppState, deps: { openConversationFo
       }
       let beforeSequence: number | undefined = state.messagePage.oldestSequence;
       let lastPage = targetPage;
+      let nextMessageId: string | null = null;
       let found = false;
       // Every page down to the target is merged in one update: whole pages,
       // since a page capped by bytes would only take more requests.
@@ -157,6 +160,7 @@ export function createMessageActions(state: AppState, deps: { openConversationFo
         });
         if (!isStillCurrent()) return false;
         if (page.messages.length === 0) break;
+        if (!loadedMessages.length) nextMessageId = page.nextMessageId ?? null;
         loadedMessages.unshift(...page.messages);
         lastPage = page;
         if (page.messages.some((message) => message.id === messageId)) {
@@ -175,6 +179,7 @@ export function createMessageActions(state: AppState, deps: { openConversationFo
         ? { ...current, messages: prependMissingMessages(current.messages, loadedMessages) }
         : current);
       state.setMessagePage((current) => mergeLoadedMessagePage(current, lastPage));
+      window.consensus.acknowledgeConversationPage?.(conversationId, loadedMessages.map(row => row.id), nextMessageId);
       return true;
     } catch (caught) {
       if (isStillCurrent()) {

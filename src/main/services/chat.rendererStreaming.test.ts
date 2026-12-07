@@ -1,7 +1,8 @@
 import { DesktopProgressPublisher } from "../desktopApp/desktopProgressPublisher";
 import type { IpcMain } from "electron";
 import { registerChatCardsIpc } from "../desktopApp/ipc/chatCardsIpc";
-import { registerDesktopProgressIpc } from "../desktopApp/chatServices";
+import { ChatWindowUpdates } from "../desktopApp/chatWindowUpdates";
+import { publishDesktopProgress, registerDesktopProgressIpc } from "../desktopApp/chatServices";
 import { DesktopProgressReader, progressKey } from "../../shared/desktopProgress";
 import type { DesktopProgress, DesktopProgressPacket } from "../../shared/types/desktopProgress";
 import assert from "node:assert/strict";
@@ -12,7 +13,7 @@ import {
   remoteRunStreamingContent,
   remoteRunStreamingStartedAt
 } from "../../shared/remoteRunStreaming";
-import type { ChatAgentActivityEvent, ChatRemoteRunStatus, ReviewProgress } from "../../shared/types";
+import type { ChatAgentActivityEvent, ChatRemoteRunStatus, Conversation, ConversationUpdate, ReviewProgress } from "../../shared/types";
 
 const PERSISTED_ACTIVITY: ChatAgentActivityEvent = {
   id: "remote:activity:1",
@@ -153,6 +154,23 @@ test("a failed or cancelled card flushes the held step before ending desktop pro
     assert.equal(invoke("conversations:resync-progress", progressKey(initial)), undefined);
     assert.equal(repairs, 0);
   }
+});
+
+test("the completed chat row reaches the window before finished progress clears its live text", () => {
+  const chatWindowUpdates = new ChatWindowUpdates();
+  const seen: string[] = [];
+  const reader = new DesktopProgressReader(value => seen.push(value.agentProgress!.state), async () => undefined);
+  const webContents = { isDestroyed: () => false, send: (_channel: string, packet: DesktopProgress) => reader.receive(packet) };
+  const desktop = { chatWindowUpdates, chatService: { conversationIdForRun: () => "chat" },
+    mainWindow: { isDestroyed: () => false, webContents } } as never;
+  registerDesktopProgressIpc(desktop, { handle() {} });
+  const running = event("reply", []);
+  publishDesktopProgress(desktop, running);
+  const row = { id: "reply", role: "participant", content: "reply", status: "done" } as const;
+  const chat = { id: "chat", metadata: {}, messages: [row] } as unknown as Conversation;
+  chatWindowUpdates.queue(chat, chat, packet => seen.push((packet as ConversationUpdate).messages[0].status!));
+  publishDesktopProgress(desktop, { ...running, agentProgress: { ...running.agentProgress!, state: "finished" } });
+  assert.deepEqual(seen, ["running", "done", "finished"]);
 });
 
 test("a growing reply sends append offsets; a missing revision or invalid offset requests current full progress", async () => {

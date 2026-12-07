@@ -84,7 +84,7 @@ export class ChatWindowUpdates {
     }
   }
 
-  private flush(id: string): void {
+  flush(id: string): void {
     const batch = this.pending.get(id);
     if (!batch) return;
     this.pending.delete(id);

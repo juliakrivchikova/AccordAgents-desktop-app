@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
+import { EventEmitter } from "node:events";
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
+import { applyConversationUpdate, messagePageAfterUpdate } from "../../shared/conversationUpdates";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { registerConversationsIpc } from "../desktopApp/ipc/conversationsIpc";
@@ -12,7 +16,7 @@ import { resolveSqliteExecutable } from "./sqliteCli";
 import { ChatService } from "./chat";
 import { chatParts } from "./chat/test/chatParts";
 import type {
-  AgentContextUsage,
+  AppBridge, AgentContextUsage,
   ChatParticipant,
   ChatRoleConfig,
   Conversation,
@@ -264,10 +268,101 @@ test("open retries an optimistic save once under its original token and can alwa
     assert.equal(await service.waitForConversationSave(unopened.id), true);
     const history = { ...chat, id: "deep", messages: Array.from({ length: 310 }, (_, i) => ({ ...chat.messages[0], id: String(i), content: "revision " + i })) };
     await db.saveConversation(history);
-    const window = await handlers.get("conversations:resync-update")!({}, history.id, 245) as ConversationUpdate;
+    const window = await handlers.get("conversations:resync-update")!({}, history.id, [history.messages.slice(-245).map(row => row.id)]) as ConversationUpdate;
     assert.deepEqual(window.messages.map(row => row.id), history.messages.slice(-245).map(row => row.id));
     assert.deepEqual(window.windowReset, { totalMessages: 310, oldestSequence: 65, newestSequence: 309, hasMoreBefore: true });
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+for (const duringRepair of [true, false]) {
+  test(duringRepair ? "repair retries a window expanded by concurrent pagination" : "repair reads a sparse search page and excludes a lookup-only probe", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "chat-gap-"));
+    const db = new StorageService({ dbPath: path.join(dir, "test.sqlite3"), sqliteExecutable: resolveSqliteExecutable({ appPath: process.cwd() }) });
+    try {
+      const chat = chatConversation({ messages: Array.from({ length: 3517 }, (_, i) =>
+        ({ id: String(i), role: "user", content: "body " + i, createdAt: new Date(i).toISOString() })) });
+      await db.saveConversation(chat);
+      const { service } = testService([], db);
+      const handlers = new Map<string, (...args: unknown[]) => Promise<unknown>>();
+      registerConversationsIpc({ storageService: db, chatWindowUpdates: new ChatWindowUpdates(),
+        chatService: Object.assign(Object.create(service), { backfillSessionsTaskTitles: async () => {}, maintainOpened: async () => {} })
+      } as never, { handle: (name: string, handler: never) => handlers.set(name, handler), on() {} } as never);
+      let release!: () => void, started!: () => void;
+      const wait = new Promise<void>(resolve => { release = resolve; });
+      const held = new Promise<void>(resolve => { started = resolve; });
+      const ipc = Object.assign(new EventEmitter(), { send() {}, async invoke(channel: string, ...args: unknown[]) {
+        const result = await handlers.get(channel)!({}, ...args);
+        if (channel === "conversations:resync-update") { started(); await wait; }
+        return result;
+      } });
+      let bridge!: AppBridge;
+      runInNewContext(readFileSync(require.resolve("../../preload/index"), "utf8"), {
+        exports: {}, process: { argv: [] }, console, require: () => ({ ipcRenderer: ipc,
+          contextBridge: { exposeInMainWorld(_name: string, value: AppBridge) { bridge = value; } } })
+      });
+      const opened = (await bridge.openConversation(chat.id, 80, true))!;
+      const reset = new Promise<ConversationUpdate>(resolve => { bridge.onConversationUpdated(resolve); });
+      const gap = () => ipc.emit("conversations:updated", {}, { id: chat.id, windowRevision: opened.revision,
+        previousRevision: 10, update: { ...opened.conversation, revision: 11 } });
+      if (duringRepair) { gap(); await held; }
+      else await bridge.listConversationMessages({ conversationId: chat.id, aroundMessageId: "1234", limit: 1 });
+      const page = await bridge.listConversationMessages({ conversationId: chat.id,
+        ...(duringRepair ? { beforeSequence: 3437 } : { aroundMessageId: "79" }), limit: 80 });
+      const installed = { ...opened.conversation, messages: [...page.messages, ...opened.conversation.messages] };
+      bridge.acknowledgeConversationPage?.(chat.id, page.messages.map(row => row.id), page.nextMessageId ?? null);
+      if (!duringRepair) gap();
+      release();
+      const applied = applyConversationUpdate(installed, await reset);
+      assert.deepEqual(applied.conversation.messages.map(row => row.id), installed.messages.map(row => row.id));
+      assert.equal(messagePageAfterUpdate(opened.messagePage, applied).oldestSequence, duringRepair ? 3357 : 0);
+      assert.equal(applied.totalMessages, 3517);
+
+      if (!duringRepair) {
+        // The normal delta reducer can also insert a changed row in the
+        // unpaged gap between the search result and the tail.
+        const single = { ...chat, revision: 12, messages: [chat.messages[1234], ...chat.messages.slice(-80)],
+          messageDelta: { totalMessages: 3517, tailCount: 80, removedIds: [] } };
+        const inserted = applyConversationUpdate(applied.conversation, single);
+        const merged = inserted.conversation;
+        ipc.emit("conversations:updated", {}, single);
+        bridge.acknowledgeConversationPage?.(chat.id, inserted.insertedHistoryIds!);
+        assert.equal(merged.messages.length, 161);
+        const afterInsert = new Promise<ConversationUpdate>(resolve => { bridge.onConversationUpdated(resolve); });
+        ipc.emit("conversations:updated", {}, { id: chat.id, windowRevision: opened.revision,
+          previousRevision: 15, update: { ...opened.conversation, revision: 16 } });
+        assert.deepEqual((await afterInsert).messages.map(row => row.id), merged.messages.map(row => row.id));
+        // Two adjacent edited rows, then one unviewed row, beyond both SQL
+        // batch limits. Pagination ranges and isolated edits still form one union.
+        const edited = chat.messages.slice(400, 900).filter((_, i) => i % 3 !== 2);
+        const bulk = await db.openConversation(chat.id, 80, {
+          repairRanges: [opened.conversation.messages.map(row => row.id), page.messages.map(row => row.id)],
+          isolatedIds: [...edited, page.messages[0]].map(row => row.id)
+        });
+        assert.deepEqual(bulk!.conversation.messages.map(row => row.id), [...page.messages, ...edited, ...opened.conversation.messages].map(row => row.id));
+
+        // After a rewrite none of the original anchors survive. A newly
+        // installed page ending at the latest row must extend with the tail.
+        const replacement = { ...chat, messages: chat.messages.slice(0, 300).map(row => ({ ...row, id: "new-" + row.id })) };
+        await db.saveConversation({ ...replacement, messages: replacement.messages.slice(0, 200) });
+        const recent = await bridge.listConversationMessages({ conversationId: chat.id, aroundMessageId: "new-199", limit: 80 });
+        assert.equal(recent.nextMessageId, undefined);
+        bridge.acknowledgeConversationPage?.(chat.id, recent.messages.map(row => row.id), recent.nextMessageId ?? null);
+        await db.saveConversation(replacement);
+        const repaired = new Promise<ConversationUpdate>(resolve => { bridge.onConversationUpdated(resolve); });
+        ipc.emit("conversations:updated", {}, { id: chat.id, windowRevision: opened.revision,
+          previousRevision: 20, update: { ...opened.conversation, revision: 21 } });
+        assert.deepEqual((await repaired).messages.map(row => row.id), replacement.messages.slice(120).map(row => row.id));
+        // The middle acquired during the reset is visible history too. If the
+        // earlier anchors disappear, a later reset must still start there.
+        const remaining = { ...replacement, messages: replacement.messages.filter((_, i) => i < 120 || i >= 200) };
+        await db.saveConversation(remaining);
+        const second = new Promise<ConversationUpdate>(resolve => { bridge.onConversationUpdated(resolve); });
+        ipc.emit("conversations:updated", {}, { id: chat.id, windowRevision: opened.revision,
+          previousRevision: 30, update: { ...opened.conversation, revision: 31 } });
+        assert.deepEqual((await second).messages.map(row => row.id), replacement.messages.slice(200).map(row => row.id));
+      }
+    } finally { await rm(dir, { recursive: true, force: true }); }
+  });
+}

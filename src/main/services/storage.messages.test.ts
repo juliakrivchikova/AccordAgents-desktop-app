@@ -139,7 +139,7 @@ test("listConversationMessages round-trips large escape-dense output across adja
 
 test("history pages of heavy messages hold what fits the byte cap, and their cursors still reach every message once", async () => {
   const { storage, cleanup } = await sqliteMessageStorage();
-  // Replies with long tool output: three fit one page, not eighty.
+  // Replies with long tool output: two fit one page.
   const heavy = "tool output line\n".repeat(6_000);
   const messages: ChatMessage[] = Array.from({ length: 12 }, (_, sequence) => ({
     id: `m${sequence}`,
@@ -158,23 +158,41 @@ test("history pages of heavy messages hold what fits the byte cap, and their cur
     await storage.saveConversation(chat);
     const pages = await pageToStart(storage, chat.id, CONVERSATION_MESSAGE_PAGE_LIMIT);
 
-    assert.deepEqual(pages.map(ids), [["m0", "m1", "m2", "m3", "m4"], ["m5", "m6", "m7"], ["m8", "m9", "m10", "m11"]]);
+    assert.deepEqual(pages.map(ids), [["m0", "m1", "m2", "m3", "m4"], ["m5", "m6"], ["m7", "m8"], ["m9", "m10", "m11"]]);
     // Each page was asked for before the oldest message the one after it loaded.
     assert.deepEqual(pages.flatMap((page) => page.messages), messages, "each message once, in order, none skipped");
-    assert.deepEqual(pages.map((page) => page.hasMoreBefore), [false, true, true], "more is told by what is left, not by a short page");
+    assert.deepEqual(pages.map((page) => page.hasMoreBefore), [false, true, true, true], "more is told by what is left, not by a short page");
     for (const page of pages) {
-      const newestFirst = [...page.messages].reverse();
-      const bytesBeforeOldest = newestFirst.slice(0, -1).reduce((sum, message) => sum + Buffer.byteLength(JSON.stringify(message)), 0);
-      assert.ok(bytesBeforeOldest < HISTORY_PAGE_MAX_BYTES, "a page ends once it holds the cap");
+      const bytes = page.messages.reduce((sum, message) => sum + Buffer.byteLength(JSON.stringify(message)), 0);
+      assert.ok(bytes <= HISTORY_PAGE_MAX_BYTES);
     }
 
     // The page a jump opens around a heavy message starts at it.
     const around = await storage.listConversationMessages({ conversationId: chat.id, aroundMessageId: "m6", limit: CONVERSATION_MESSAGE_PAGE_LIMIT });
-    assert.deepEqual(ids(around), ["m4", "m5", "m6"]);
+    assert.deepEqual(ids(around), ["m5", "m6"]);
     assert.equal(around.hasMoreBefore, true);
   } finally {
     await cleanup();
   }
+});
+
+test("an oversized older row waits for its own page, while a full jump includes it", async () => {
+  const { storage, cleanup } = await sqliteMessageStorage();
+  const messages: ChatMessage[] = ["x".repeat(2 * 1024 * 1024), "newest"].map((content, i) => ({
+    id: String(i), content, role: "user", createdAt: new Date(i).toISOString()
+  }));
+  const chat = basicConversation("oversized", messages);
+  try {
+    await storage.saveConversation(chat);
+    const page = await storage.listConversationMessages({ conversationId: chat.id });
+    assert.deepEqual(page.messages.map(row => row.id), ["1"]);
+    assert.equal(page.hasMoreBefore, true);
+    const older = await storage.listConversationMessages({ conversationId: chat.id, beforeSequence: page.oldestSequence });
+    assert.deepEqual(older.messages.map(row => row.id), ["0"]);
+    assert.equal(older.hasMoreBefore, false);
+    const jump = await storage.listConversationMessages({ conversationId: chat.id, fullPage: true });
+    assert.deepEqual(jump.messages, messages);
+  } finally { await cleanup(); }
 });
 
 test("listConversationMessages rejects malformed hexadecimal transport", async (context) => {

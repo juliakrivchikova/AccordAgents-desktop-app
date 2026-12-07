@@ -11,6 +11,9 @@ import type {
  *  next delta describe the same stretch of the conversation. */
 export const CONVERSATION_UPDATE_TAIL_SIZE = 80;
 
+/** Stable row IDs in committed history ranges. The first range extends to the live tail. */
+export type ConversationWindowRanges = string[][];
+
 const hashes = new WeakMap<ChatMessage, string>();
 
 export function rememberConversationRowHashes(messages: ChatMessage[], rowHashes?: Record<string, string>): void {
@@ -27,6 +30,8 @@ export interface AppliedConversationUpdate {
   totalMessages: number;
   /** How the window was produced; decides how page info is derived. */
   source: "full" | "trimmed" | "delta";
+  windowReset?: ConversationMessagePageInfo;
+  insertedHistoryIds?: string[];
 }
 
 /** The update without its delta descriptor, for consumers that only read the
@@ -63,7 +68,8 @@ export function applyConversationUpdate(
   if (update.windowReset) {
     const windowReset = update.windowReset;
     const conversation = conversationFromUpdate(update);
-    return { conversation, totalMessages: windowReset.totalMessages, source: windowReset.hasMoreBefore ? "trimmed" : "full" };
+    return { conversation, totalMessages: windowReset.totalMessages, windowReset,
+      source: conversation.messages.length < windowReset.totalMessages ? "trimmed" : "full" };
   }
   const delta = update.messageDelta;
   const sameConversation = Boolean(current && current.id === update.id);
@@ -125,6 +131,7 @@ export function applyConversationUpdate(
   for (const key of delta.metadataRemoved ?? []) delete metadata[key];
   return {
     conversation: { ...conversationFromUpdate(update), metadata, messages },
+    ...(inserted.length ? { insertedHistoryIds: inserted.map(row => row.id) } : {}),
     totalMessages: Math.max(delta.totalMessages, messages.length),
     source: "delta"
   };
@@ -138,6 +145,7 @@ export function messagePageAfterUpdate(
   previous: ConversationMessagePageInfo | undefined,
   applied: AppliedConversationUpdate
 ): ConversationMessagePageInfo {
+  if (applied.windowReset) return applied.windowReset;
   const loaded = applied.conversation.messages.length;
   const total = applied.totalMessages;
   if (applied.source === "full" || loaded >= total) {

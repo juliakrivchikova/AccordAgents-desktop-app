@@ -16,6 +16,10 @@ import type { DesktopApp } from "./desktopApp";
 const progressPublishers = new WeakMap<DesktopApp, DesktopProgressPublisher>();
 
 export function publishDesktopProgress(desktopApp: DesktopApp, progress: ReviewProgress): void {
+  if (progress.agentProgress?.state === "finished") {
+    const chatId = desktopApp.chatService.conversationIdForRun(progress.runId);
+    if (chatId) desktopApp.chatWindowUpdates.flush(chatId);
+  }
   progressPublishers.get(desktopApp)?.publish(progress);
 }
 
