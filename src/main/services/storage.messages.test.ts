@@ -12,6 +12,8 @@ import {
 import { storageDependencies, storageParts, storageWithoutDatabase } from "./storage/test/storageParts";
 import { resolveSqliteExecutable } from "./sqliteCli";
 import type { ChatMessage, Conversation } from "../../shared/types";
+import { CONVERSATION_UPDATE_TAIL_SIZE as CONVERSATION_MESSAGE_PAGE_LIMIT } from "../../shared/conversationUpdates";
+import { HISTORY_PAGE_MAX_BYTES } from "./storage/conversations/conversationReads";
 
 function hexJson(value: unknown): string {
   return Buffer.from(JSON.stringify(value), "utf8").toString("hex").toUpperCase();
@@ -102,11 +104,7 @@ test("listConversationMessages can page around a target message id", async () =>
 });
 
 test("listConversationMessages round-trips large escape-dense output across adjacent SQLite pages", async () => {
-  const directory = await mkdtemp(path.join(tmpdir(), "accordagents-storage-messages-"));
-  const storage = storageWithoutDatabase();
-  storageDependencies(storage).dbPath = path.join(directory, "accordagents.sqlite3");
-  storageDependencies(storage).sqliteExecutable = SQLITE_EXECUTABLE;
-  storageParts(storage).schema.initialized = true;
+  const { storage, cleanup } = await sqliteMessageStorage();
   const denseContent = `quotes "' slash \\\\ tabs\t lines\n separators \u001e\u001f unicode 🙂 lone \ud800 `
     .repeat(12_000);
   const messages: ChatMessage[] = [0, 1, 2, 3].map((sequence) => ({
@@ -124,28 +122,10 @@ test("listConversationMessages round-trips large escape-dense output across adja
   const chat = basicConversation("dense-chat", messages);
 
   try {
-    await storageParts(storage).sqlite.runSql(`
-      create table conversations (
-        id text primary key, title text not null, kind text not null, created_at text not null,
-        updated_at text not null, repo_path text, body_json text, save_token text, payload_json text not null
-      );
-      create table conversation_messages (
-        conversation_id text not null, sequence integer not null, message_id text not null,
-        created_at text not null, payload_json text not null,
-        primary key (conversation_id, sequence), unique (conversation_id, message_id)
-      );
-    `);
     await storage.saveConversation(chat);
 
-    const newest = await storage.listConversationMessages({ conversationId: chat.id, limit: 2 });
-    const pages = [newest];
-    while (pages[0]!.hasMoreBefore) {
-      pages.unshift(await storage.listConversationMessages({
-        conversationId: chat.id,
-        beforeSequence: pages[0]!.oldestSequence,
-        limit: 2
-      }));
-    }
+    const pages = await pageToStart(storage, chat.id, 2);
+    const newest = pages.at(-1)!;
 
     assert.deepEqual(pages.flatMap((page) => page.messages), messages);
     // The dense message alone outweighs a page (HISTORY_PAGE_MAX_BYTES): it
@@ -153,7 +133,47 @@ test("listConversationMessages round-trips large escape-dense output across adja
     assert.deepEqual(pages.map((page) => page.messages.map((message: ChatMessage) => message.id)), [["dense-0"], ["dense-1"], ["dense-2", "dense-3"]]);
     assert.equal(newest.totalMessages, messages.length);
   } finally {
-    await rm(directory, { recursive: true, force: true });
+    await cleanup();
+  }
+});
+
+test("history pages of heavy messages hold what fits the byte cap, and their cursors still reach every message once", async () => {
+  const { storage, cleanup } = await sqliteMessageStorage();
+  // Replies with long tool output: three fit one page, not eighty.
+  const heavy = "tool output line\n".repeat(6_000);
+  const messages: ChatMessage[] = Array.from({ length: 12 }, (_, sequence) => ({
+    id: `m${sequence}`,
+    role: "participant",
+    participantId: "participant-codex",
+    participantLabel: "@codex",
+    status: "done" as const,
+    content: sequence >= 3 && sequence <= 10 ? heavy : `light-${sequence}`,
+    createdAt: `2026-01-01T00:00:${String(sequence).padStart(2, "0")}.000Z`,
+    metadata: {}
+  }));
+  const chat = basicConversation("heavy-chat", messages);
+  const ids = (page: { messages: ChatMessage[] }): string[] => page.messages.map((message) => message.id);
+
+  try {
+    await storage.saveConversation(chat);
+    const pages = await pageToStart(storage, chat.id, CONVERSATION_MESSAGE_PAGE_LIMIT);
+
+    assert.deepEqual(pages.map(ids), [["m0", "m1", "m2", "m3", "m4"], ["m5", "m6", "m7"], ["m8", "m9", "m10", "m11"]]);
+    // Each page was asked for before the oldest message the one after it loaded.
+    assert.deepEqual(pages.flatMap((page) => page.messages), messages, "each message once, in order, none skipped");
+    assert.deepEqual(pages.map((page) => page.hasMoreBefore), [false, true, true], "more is told by what is left, not by a short page");
+    for (const page of pages) {
+      const newestFirst = [...page.messages].reverse();
+      const bytesBeforeOldest = newestFirst.slice(0, -1).reduce((sum, message) => sum + Buffer.byteLength(JSON.stringify(message)), 0);
+      assert.ok(bytesBeforeOldest < HISTORY_PAGE_MAX_BYTES, "a page ends once it holds the cap");
+    }
+
+    // The page a jump opens around a heavy message starts at it.
+    const around = await storage.listConversationMessages({ conversationId: chat.id, aroundMessageId: "m6", limit: CONVERSATION_MESSAGE_PAGE_LIMIT });
+    assert.deepEqual(ids(around), ["m4", "m5", "m6"]);
+    assert.equal(around.hasMoreBefore, true);
+  } finally {
+    await cleanup();
   }
 });
 
@@ -660,6 +680,37 @@ function legacyInferredConversation(): Conversation {
     metadata: { chatThreadRootId: "legacy-request" }
   };
   return basicConversation("legacy-conversation", [source, request, reply]);
+}
+
+/** A storage over a new SQLite file with the two tables history pages read. */
+async function sqliteMessageStorage(): Promise<{ storage: StorageService; cleanup: () => Promise<void> }> {
+  const directory = await mkdtemp(path.join(tmpdir(), "accordagents-storage-messages-"));
+  const storage = storageWithoutDatabase();
+  storageDependencies(storage).dbPath = path.join(directory, "accordagents.sqlite3");
+  storageDependencies(storage).sqliteExecutable = SQLITE_EXECUTABLE;
+  storageParts(storage).schema.initialized = true;
+  await storageParts(storage).sqlite.runSql(`
+    create table conversations (
+      id text primary key, title text not null, kind text not null, created_at text not null,
+      updated_at text not null, repo_path text, body_json text, save_token text, payload_json text not null
+    );
+    create table conversation_messages (
+      conversation_id text not null, sequence integer not null, message_id text not null,
+      created_at text not null, payload_json text not null,
+      primary key (conversation_id, sequence), unique (conversation_id, message_id)
+    );
+  `);
+  return { storage: storage as StorageService, cleanup: () => rm(directory, { recursive: true, force: true }) };
+}
+
+/** Every page from the newest back to the first message, oldest page first,
+ *  each asked for before the oldest message the previous one loaded. */
+async function pageToStart(storage: StorageService, conversationId: string, limit: number) {
+  const pages = [await storage.listConversationMessages({ conversationId, limit })];
+  while (pages[0]!.hasMoreBefore) {
+    pages.unshift(await storage.listConversationMessages({ conversationId, beforeSequence: pages[0]!.oldestSequence, limit }));
+  }
+  return pages;
 }
 
 function basicConversation(id: string, messages: ChatMessage[]): Conversation {
