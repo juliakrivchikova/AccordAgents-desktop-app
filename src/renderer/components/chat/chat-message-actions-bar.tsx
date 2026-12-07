@@ -1,4 +1,5 @@
 import { CheckCircleIcon, CaretDownIcon, CaretUpIcon, CopyIcon, ArrowBendUpLeftIcon, SmileyIcon, XIcon } from "@phosphor-icons/react";
+import { usePopupsDeferred } from "@/components/ui/deferred-popups";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { CHAT_REACTION_EMOJIS } from "../../../shared/chatReactions";
 import { ChatMessageHoverWhen } from "./chat-message-meta";
@@ -20,27 +21,7 @@ export function ChatMessageActionsBar({ props, d, copied, copyMessage, reactionP
   const { accordLaunch, processingTranscriptOpen, isStreaming, repliedRows, showThreadActions, canCopy, canReact, hasProcessingTranscript, sessionsFoldActivity, sessions } = d;
   const reactAndReplyActions = (
     <>
-      {canReact && (
-        <Popover open={reactionPickerOpen} onOpenChange={setReactionPickerOpen}>
-          <PopoverTrigger asChild>
-            <IconButton
-              size="xs"
-              icon={SmileyIcon}
-              label="Add reaction"
-              tooltip="Add reaction"
-            />
-          </PopoverTrigger>
-          <PopoverContent align="end" className="chat-reaction-popover">
-            <div className="chat-reaction-picker" aria-label="Choose reaction">
-              {CHAT_REACTION_EMOJIS.map((emoji) => (
-                <button type="button" className="chat-reaction-option" onClick={() => toggleReaction(emoji)} key={emoji}>
-                  {emoji}
-                </button>
-              ))}
-            </div>
-          </PopoverContent>
-        </Popover>
-      )}
+      {canReact && <ChatReactionPicker open={reactionPickerOpen} onOpenChange={setReactionPickerOpen} onPick={toggleReaction} />}
       {showThreadActions && (
         <IconButton
           size="xs"
@@ -98,5 +79,42 @@ export function ChatMessageActionsBar({ props, d, copied, copyMessage, reactionP
               />
             )}
           </div>
+  );
+}
+
+/** Add reaction and its picker. In a row nobody has pointed at or focused
+ *  yet (DeferredPopups) the picker is not mounted: the button alone, saying
+ *  what Radix's trigger says while closed. */
+function ChatReactionPicker({ open, onOpenChange, onPick }: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onPick: (emoji: string) => void;
+}): JSX.Element {
+  // Until the row is pointed at, a click on the bare button opens the picker,
+  // as the Popover's trigger would (a screen reader's click comes with no pointer).
+  const deferred = usePopupsDeferred();
+  if (deferred && !open) {
+    return (
+      <IconButton
+        size="xs" icon={SmileyIcon} label="Add reaction" aria-haspopup="dialog" aria-expanded={false} data-state="closed"
+        onClick={() => onOpenChange(true)}
+      />
+    );
+  }
+  return (
+    <Popover open={open} onOpenChange={onOpenChange}>
+      <PopoverTrigger asChild>
+        <IconButton size="xs" icon={SmileyIcon} label="Add reaction" tooltip="Add reaction" />
+      </PopoverTrigger>
+      <PopoverContent align="end" className="chat-reaction-popover">
+        <div className="chat-reaction-picker" aria-label="Choose reaction">
+          {CHAT_REACTION_EMOJIS.map((emoji) => (
+            <button type="button" className="chat-reaction-option" onClick={() => onPick(emoji)} key={emoji}>
+              {emoji}
+            </button>
+          ))}
+        </div>
+      </PopoverContent>
+    </Popover>
   );
 }

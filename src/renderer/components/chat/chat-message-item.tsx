@@ -1,4 +1,5 @@
 import { memo, useContext, useState } from "react";
+import { DeferredPopups } from "@/components/ui/deferred-popups";
 import { useMessageLiveProgress } from "../../app/progress-store";
 import type { ChatParticipant, ChatParticipantConfig, ChatRoleConfig, CliProviderHost } from "../../../shared/types";
 import { isEmptyFinishedReply } from "../../../shared/turnContinues";
@@ -154,6 +155,8 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: ChatMessageI
 
   return (
     <>
+      {/* The toolbar's tooltips and picker mount when the pointer or focus comes to the row. */}
+      <DeferredPopups>
       <article data-message-id={message.id} data-presentation={props.presentation} className={`message chat-message ${choice ? "has-choice" : ""} ${message.role} ${props.selected ? "selected-thread-root" : ""} ${props.inThread ? "in-thread" : ""} ${isStreaming ? "is-running" : ""} ${delivery?.state === "unsent" ? "is-unsent" : ""} ${sessions ? "is-sessions" : ""}`}
         data-waiting={heldForUser ? "true" : undefined}>
         {sessions ? null : message.role === "participant" ? (
@@ -233,6 +236,7 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: ChatMessageI
           {!choice && threadActions}
         </div>
       </article>
+      </DeferredPopups>
       {choice && (
         <div className={`chat-choice-row ${props.inThread ? "in-thread" : ""} ${sessions ? "is-sessions" : ""}`}>
           <span aria-hidden="true" />

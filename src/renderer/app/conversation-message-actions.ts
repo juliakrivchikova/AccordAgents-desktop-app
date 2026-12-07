@@ -149,8 +149,12 @@ export function createMessageActions(state: AppState, deps: { openConversationFo
       let beforeSequence: number | undefined = state.messagePage.oldestSequence;
       let lastPage = targetPage;
       let found = false;
+      // Every page down to the target is merged in one update: whole pages,
+      // since a page capped by bytes would only take more requests.
       while (beforeSequence !== undefined && beforeSequence > targetSequence) {
-        const page = await window.consensus.listConversationMessages({ conversationId, beforeSequence, limit: CONVERSATION_MESSAGE_PAGE_SIZE });
+        const page = await window.consensus.listConversationMessages({
+          conversationId, beforeSequence, limit: CONVERSATION_MESSAGE_PAGE_SIZE, fullPage: true
+        });
         if (!isStillCurrent()) return false;
         if (page.messages.length === 0) break;
         loadedMessages.unshift(...page.messages);

@@ -224,9 +224,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
               submittingApprovalIds={approvalSubmission.submittingIds}
               submittingChoiceIds={choiceSubmission.submittingIds}
               threadSummaries={threadSummaries}
-              timelineRef={viewport.timelineRef}
-              virtualItems={viewport.chatVirtualItems}
-              virtualizer={viewport.chatVirtualizer}
+              viewport={viewport.timeline}
             />
             <ChatAccordDockSlot
               docked={dockedAccord}

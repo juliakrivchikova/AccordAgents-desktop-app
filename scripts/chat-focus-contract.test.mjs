@@ -10,7 +10,11 @@ function read(path) {
   return readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 }
 
+// The viewport owns pinning and the focus intent; the jump to a message and its
+// dismissal are its part in use-chat-message-focus.ts.
 const conversationViewport = read("src/renderer/components/chat/use-chat-conversation-viewport.ts");
+const messageFocus = read("src/renderer/components/chat/use-chat-message-focus.ts");
+const chatView = read("src/renderer/components/chat/chat-conversation-view.tsx");
 const focusNavigation = read("src/renderer/components/chat/use-chat-focus-navigation.ts");
 const chatStyles = sourceText(repoRoot, "src/renderer/styles/views/chat-conversation.css");
 
@@ -19,18 +23,21 @@ test("chat viewport has one focus scroll owner", () => {
   assert.match(conversationViewport, /request\.pending \|\| request\.nonce !== handledFocusNonceRef\.current/);
   assert.match(focusNavigation, /data-focus-navigating/);
   assert.match(focusNavigation, /stableFrames >= 6/);
-  assert.doesNotMatch(conversationViewport, /scheduleFocusedMessageStabilization/);
-  assert.doesNotMatch(conversationViewport, /scheduleScrollToRowAndFocus\(messageId, rootRowIndex\)/);
+  for (const source of [conversationViewport, messageFocus]) {
+    assert.doesNotMatch(source, /scheduleFocusedMessageStabilization/);
+    assert.doesNotMatch(source, /scheduleScrollToRowAndFocus\(messageId, rootRowIndex\)/);
+  }
   assert.match(
-    conversationViewport,
+    messageFocus,
     /setSelectedThreadRootId\(rootId\);\s*scheduleFocusRenderedMessage\(messageId\);/
   );
 });
 
 test("clicking outside the focused message dismisses the highlight", () => {
-  assert.match(conversationViewport, /function dismissMessageFocus/);
-  assert.match(conversationViewport, /focusAttemptGenerationRef\.current \+= 1;/, "dismissal must invalidate in-flight focus retries");
-  assert.match(conversationViewport, /classList\.remove\("message-focused", "message-flash", "approval-focused"\)/);
+  assert.match(chatView, /viewport\.dismissMessageFocus\(event\.target\)/, "a click in the chat view goes to the dismissal");
+  assert.match(messageFocus, /function dismissMessageFocus/);
+  assert.match(messageFocus, /focusAttemptGenerationRef\.current \+= 1;/, "dismissal must invalidate in-flight focus retries");
+  assert.match(messageFocus, /classList\.remove\("message-focused", "message-flash", "approval-focused"\)/);
 });
 
 test("the focused message highlight does not resize virtualized rows", () => {
