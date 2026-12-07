@@ -1,4 +1,4 @@
-import { createContext, useContext } from "react";
+import { createContext, memo, useContext } from "react";
 import { ArrowSquareOutIcon, CodeIcon, FolderOpenIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
@@ -101,7 +101,7 @@ export function FileLink({
   );
 }
 
-export function LocalFileOpenChooser(props: {
+export const LocalFileOpenChooser = memo(function LocalFileOpenChooser(props: {
   fileRef?: FileLinkRef | null;
   open: boolean;
   onChoose: (action: RepoFileOpenAction) => void;
@@ -168,4 +168,4 @@ export function LocalFileOpenChooser(props: {
       </DialogContent>
     </Dialog>
   );
-}
+});

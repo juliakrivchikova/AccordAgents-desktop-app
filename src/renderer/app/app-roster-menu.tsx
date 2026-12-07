@@ -1,7 +1,8 @@
 import type { ChatParticipant } from "../../shared/types";
 import { ChatParticipantMenu } from "../components/chat/chat-participant-menu";
 import { defaultChatParticipantDraft } from "../components/chat/chat-participant-drafts";
-import { restartingMembers } from "../../shared/memberRestart";
+import { chatDraftKey, draftKey, isEmptyDraftText, useStoredDraft } from "./composer-draft-store";
+import { useRestartingMembers } from "./progress-store";
 import * as React from "react";
 import type { AppState } from "./app-state";
 import type { ConversationActions } from "./use-conversation-actions";
@@ -18,6 +19,13 @@ export function AppRosterMenu({ state, view, conversationActions, chatActions, f
   memberId?: string;
   trigger?: React.ReactNode;
 }): JSX.Element | null {
+  const conversationId = view.activeChatConversation?.id;
+  const [draft, setDraft] = useStoredDraft<string>(
+    conversationId === undefined ? undefined : draftKey("text", chatDraftKey(conversationId)),
+    "",
+    isEmptyDraftText
+  );
+  const restartingById = useRestartingMembers();
   if (!view.activeChatConversation) return null;
   return (
     <ChatParticipantMenu
@@ -25,12 +33,12 @@ export function AppRosterMenu({ state, view, conversationActions, chatActions, f
       participantHasRunById={view.participantHasRunById}
       settings={state.settings}
       agents={state.agents}
-      draft={state.chatMessageDraft}
+      draft={draft}
       addParticipantDraft={state.chatAddParticipantDraft ?? defaultChatParticipantDraft(state.settings)}
       busyParticipantIds={view.busyParticipantIds}
       participantStatusById={view.participantStatusById}
       participantWatchers={view.activeChatConversation.metadata.participantWatchers}
-      onDraftChange={state.setChatMessageDraft}
+      onDraftChange={setDraft}
       onAddParticipantDraftChange={state.setChatAddParticipantDraft}
       onAddParticipant={() => void chatActions.addChatParticipant()}
       onAddSavedParticipant={(participant) => void chatActions.addSavedChatParticipant(participant)}
@@ -38,7 +46,7 @@ export function AppRosterMenu({ state, view, conversationActions, chatActions, f
       onCompactParticipant={(participantId) => void chatActions.compactChatParticipant(participantId)}
       onRestartParticipant={(participantId, stopBackgroundTasks) => chatActions.restartChatParticipant(participantId, stopBackgroundTasks)}
       onStopRestart={(runId) => void window.consensus.cancelReview(runId)}
-      restartingById={restartingMembers(state.progressLog)}
+      restartingById={restartingById}
       onRemoveParticipant={(participantId) => void chatActions.removeChatParticipant(participantId)}
       onForkToNewChat={forkToNewChat}
       forkToNewChatReason={forkToNewChatReason}

@@ -1,12 +1,12 @@
 /** How long ago, in the fewest characters: "now", "5m", "3h", "2d", "4w",
  *  "6mo", "1y". Used where a list row has room for little (the sidebar, the
  *  recent chats on New chat). */
-export function formatCompactRelativeTime(value: string): string {
+export function formatCompactRelativeTime(value: string, nowMs = Date.now()): string {
   const timestamp = Date.parse(value);
   if (!Number.isFinite(timestamp)) {
     return "";
   }
-  const diffSeconds = Math.max(0, Math.floor((Date.now() - timestamp) / 1000));
+  const diffSeconds = Math.max(0, Math.floor((nowMs - timestamp) / 1000));
   if (diffSeconds < 60) {
     return "now";
   }

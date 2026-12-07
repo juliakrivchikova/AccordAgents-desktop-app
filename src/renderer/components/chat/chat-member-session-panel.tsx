@@ -1,4 +1,5 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { useMessagesLiveProgress } from "../../app/progress-store";
 import { ArrowLeftIcon, CaretDownIcon, CaretRightIcon, XIcon } from "@phosphor-icons/react";
 import { HoverCard } from "radix-ui";
 
@@ -140,10 +141,15 @@ export function ChatMemberSessionPanel(props: {
   const focusedNonceRef = useRef<number | undefined>();
   const firstMessageIdRef = useRef<string | undefined>();
   const last = props.messages[props.messages.length - 1];
+  const pendingMessageIds = useMemo(
+    () => props.messages.filter((message) => message.status === "pending" && message.role === "participant").map((message) => message.id),
+    [props.messages]
+  );
+  const storeLiveProgressById = useMessagesLiveProgress(pendingMessageIds);
   const lastPlanSignature = props.messages
     .map((message) => {
       const plan = message.status === "pending" && message.role === "participant"
-        ? props.messageProps(message).liveProgress?.plan ?? message.metadata?.plan
+        ? (props.messageProps(message).liveProgress ?? storeLiveProgressById.get(message.id))?.plan ?? message.metadata?.plan
         : message === last ? message.metadata?.plan : undefined;
       return plan?.length ? `${message.id}:${plan.map((step) => `${step.status}:${step.text}`).join("|")}` : "";
     })

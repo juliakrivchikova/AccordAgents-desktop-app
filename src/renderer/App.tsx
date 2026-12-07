@@ -21,7 +21,7 @@ import { ChatSearchModal } from "./components/search/chat-search-modal";
 import { CliImportDialog } from "./components/cli-import/cli-import-dialog";
 import { ChatTopBarTitle } from "./components/chat/chat-top-bar-title";
 import { ChatClassicOnly, ChatViewHeaderControls } from "./components/chat/chat-view-switch";
-import { sessionsMemberSettings } from "./app/sessions-member-settings";
+import { useSessionsMemberSettings } from "./app/sessions-member-settings";
 import { forkToNewChatReasonFor, useMachineForkSupport } from "./components/chat/use-fork-to-new-chat";
 import { chatViewFor } from "../shared/mainSession";
 import { chatRoleLabel } from "./components/chat/chat-conversation-data";
@@ -119,7 +119,42 @@ function App(): JSX.Element {
   const topBarLeading = state.railView === "chats" && state.sidebarCollapsed ? (
     <SidebarToggleButton expanded={false} onToggle={expandSidebar} />
   ) : undefined;
-  const windowActions = <WindowActions />;
+  const windowActions = React.useMemo(() => <WindowActions />, []);
+  const sidebarHandlersRef = React.useRef({
+    showView: navigation.showView,
+    focusAfterSwitch,
+    openChat: navigation.openChat,
+    newChatSession: conversationActions.newChatSession,
+    newProjectSession: conversationActions.newProjectSession,
+    setChatArchived: chatActions.setChatArchived,
+    deleteChatConversation: chatActions.deleteChatConversation,
+    setChatPinned: chatActions.setChatPinned,
+    collapseSidebar
+  });
+  sidebarHandlersRef.current = {
+    showView: navigation.showView,
+    focusAfterSwitch,
+    openChat: navigation.openChat,
+    newChatSession: conversationActions.newChatSession,
+    newProjectSession: conversationActions.newProjectSession,
+    setChatArchived: chatActions.setChatArchived,
+    deleteChatConversation: chatActions.deleteChatConversation,
+    setChatPinned: chatActions.setChatPinned,
+    collapseSidebar
+  };
+  const handleSidebarOpenSearch = React.useCallback(() => setSearchOpen(true), []);
+  const handleSidebarOpenSettings = React.useCallback(() => {
+    sidebarHandlersRef.current.showView("settings");
+    sidebarHandlersRef.current.focusAfterSwitch("settings-back-to-chats");
+  }, []);
+  const handleSidebarSelect = React.useCallback((id: string) => sidebarHandlersRef.current.openChat(id), []);
+  const handleSidebarNewSession = React.useCallback(() => void sidebarHandlersRef.current.newChatSession(), []);
+  const handleSidebarNewProjectSession = React.useCallback((projectRepoPath?: string) => void sidebarHandlersRef.current.newProjectSession(projectRepoPath), []);
+  const handleSidebarArchive = React.useCallback((id: string) => void sidebarHandlersRef.current.setChatArchived(id, true), []);
+  const handleSidebarUnarchive = React.useCallback((id: string) => void sidebarHandlersRef.current.setChatArchived(id, false), []);
+  const handleSidebarDelete = React.useCallback((id: string) => sidebarHandlersRef.current.deleteChatConversation(id), []);
+  const handleSidebarSetPinned = React.useCallback((id: string, pinned: boolean) => void sidebarHandlersRef.current.setChatPinned(id, pinned), []);
+  const handleSidebarToggle = React.useCallback(() => sidebarHandlersRef.current.collapseSidebar(), []);
   const terminalToggle = (
     <IconButton
       label="Terminal"
@@ -140,7 +175,8 @@ function App(): JSX.Element {
   );
   // The sessions view's settings of one member: controls under its composer,
   // its … actions in its session's header, the main session's in the title's menu.
-  const sessionsMember = sessionsMemberSettings({ view, progressLog: state.progressLog, chatActions, forkToNewChat, forkToNewChatReason });
+  const sessionsMember = useSessionsMemberSettings({ view, chatActions, forkToNewChat, forkToNewChatReason });
+  const handleOpenAccord = React.useCallback(() => setAccordDialogOpen(true), []);
   const topBarPlanUsage = (
     <TopBarPlanUsage agents={state.agents} providers={state.settings.providers} />
   );
@@ -191,7 +227,7 @@ function App(): JSX.Element {
       settingsActions={settingsActions}
       accordDisabledReason={accordDisabledReason}
       accordNeedsAgent={accordState?.kind === "add-agent"}
-      onOpenAccord={() => setAccordDialogOpen(true)}
+      onOpenAccord={handleOpenAccord}
       renderMemberSettings={sessionsMember.actions}
       renderMemberChip={sessionsMember.controls}
       mainSessionActions={sessionsMember.mainSessionActions}
@@ -233,19 +269,16 @@ function App(): JSX.Element {
             loading={state.historyLoading}
             unreadIds={state.unreadConversationIds}
             backgroundWorkIds={backgroundWorkIds}
-            onOpenSearch={() => setSearchOpen(true)}
-            onOpenSettings={() => {
-              navigation.showView("settings");
-              focusAfterSwitch("settings-back-to-chats");
-            }}
-            onSelect={navigation.openChat}
-            onNewSession={() => void conversationActions.newChatSession()}
-            onNewProjectSession={(projectRepoPath) => void conversationActions.newProjectSession(projectRepoPath)}
-            onArchive={(id) => void chatActions.setChatArchived(id, true)}
-            onUnarchive={(id) => void chatActions.setChatArchived(id, false)}
-            onDelete={(id) => chatActions.deleteChatConversation(id)}
-            onSetPinned={(id, pinned) => void chatActions.setChatPinned(id, pinned)}
-            onToggleSidebar={collapseSidebar}
+            onOpenSearch={handleSidebarOpenSearch}
+            onOpenSettings={handleSidebarOpenSettings}
+            onSelect={handleSidebarSelect}
+            onNewSession={handleSidebarNewSession}
+            onNewProjectSession={handleSidebarNewProjectSession}
+            onArchive={handleSidebarArchive}
+            onUnarchive={handleSidebarUnarchive}
+            onDelete={handleSidebarDelete}
+            onSetPinned={handleSidebarSetPinned}
+            onToggleSidebar={handleSidebarToggle}
             footerActions={windowActions}
           />
         )
@@ -287,7 +320,7 @@ function App(): JSX.Element {
         onOpenMessage={navigation.openChatMessage}
       />
 
-      {view.activeChatConversation && (
+      {view.activeChatConversation && accordDialogOpen && (
         <ChatAccordLauncherDialog
           open={accordDialogOpen}
           participants={accordEligibleParticipants}

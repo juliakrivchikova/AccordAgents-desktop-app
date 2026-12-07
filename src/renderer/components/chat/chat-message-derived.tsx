@@ -17,8 +17,11 @@ import { ChatSessionsFinishedActivity, sessionsReplyHasActivity } from "./chat-s
 import { mainSessionMemberOf, withoutLeadingMention } from "../../../shared/mainSession";
 import { firstTextLine, type SessionsReplyEntry } from "../../../shared/mainSessionView";
 import { sessionsMentionText, sessionsViewReplyText } from "../../../shared/sessionsViewText";
+import type { ChatAgentActivityEvent } from "../../../shared/types";
 import type { ChatMessageItemProps } from "./chat-message-item-props";
 import type { useSessionsViewNames } from "./chat-sessions-links";
+
+const NO_ACTIVITY_EVENTS: ChatAgentActivityEvent[] = [];
 
 export function deriveChatMessage(
   props: ChatMessageItemProps,
@@ -90,7 +93,7 @@ export function deriveChatMessage(
   const { posts: interimPosts, all: allImageAttachments, own: imageAttachments } = chatReplyPictures(message);
   const fileAttachments = chatMessageFileAttachments(message);
   const processingTranscript = message.metadata?.processingTranscript;
-  const activityEvents = message.metadata?.activityEvents ?? [];
+  const activityEvents = message.metadata?.activityEvents ?? NO_ACTIVITY_EVENTS;
   const processingTranscriptView = !isStreaming && processingTranscript ? chatProcessingTranscriptView(processingTranscript.content, displayContent, {
     retainedStart: processingTranscript.retainedStart,
     truncated: processingTranscript.truncated,

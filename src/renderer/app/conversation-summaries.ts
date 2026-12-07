@@ -5,6 +5,7 @@ import { chatWorkWaitsForUser } from "../../shared/chatWaitsForUser";
 import { conversationSummaryMainSessionKind, normalizeConversationSummaryChatParticipants } from "../../shared/conversationSummary";
 import type { ProjectSessionGroup } from "../components/shell";
 import { NO_PROJECT_GROUP_KEY } from "./constants";
+import { formatCompactRelativeTime } from "./compact-relative-time";
 import { normalizeProjectPath, projectLabelForPath } from "../../shared/newChat";
 
 export { normalizeProjectPath };
@@ -81,14 +82,65 @@ export function withPinnedState(summary: ConversationSummary, pinned: boolean, a
   return pinned ? { ...rest, pinned: true, pinnedAt: at } : rest;
 }
 
+function sameChatParticipants(
+  left: ConversationSummary["chatParticipants"],
+  right: ConversationSummary["chatParticipants"]
+): boolean {
+  if (left === right) return true;
+  if (!left || !right || left.length !== right.length) return false;
+  for (let i = 0; i < left.length; i += 1) {
+    const a = left[i]!;
+    const b = right[i]!;
+    if (
+      a.participantConfigId !== b.participantConfigId ||
+      a.handle !== b.handle ||
+      a.kind !== b.kind
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function sameVisibleSummary(left: ConversationSummary, right: ConversationSummary): boolean {
+  return (
+    left.id === right.id &&
+    left.title === right.title &&
+    left.kind === right.kind &&
+    left.createdAt === right.createdAt &&
+    left.repoPath === right.repoPath &&
+    Boolean(left.running) === Boolean(right.running) &&
+    Boolean(left.replyPending) === Boolean(right.replyPending) &&
+    Boolean(left.archived) === Boolean(right.archived) &&
+    Boolean(left.pinned) === Boolean(right.pinned) &&
+    left.pinnedAt === right.pinnedAt &&
+    Boolean(left.waitingChoice) === Boolean(right.waitingChoice) &&
+    left.lastMessageAt === right.lastMessageAt &&
+    Boolean(left.waitsForUser) === Boolean(right.waitsForUser) &&
+    left.mainSessionKind === right.mainSessionKind &&
+    formatCompactRelativeTime(left.updatedAt) === formatCompactRelativeTime(right.updatedAt) &&
+    sameChatParticipants(left.chatParticipants, right.chatParticipants)
+  );
+}
+
 export function upsertConversationSummary(summaries: ConversationSummary[], conversation: ConversationUpdate): ConversationSummary[] {
   const computed = summaryFromConversation(conversation);
+  const existingIndex = summaries.findIndex((summary) => summary.id === conversation.id);
+  const existing = existingIndex >= 0 ? summaries[existingIndex] : undefined;
   // An update that carries no message to tell it by (a chat saved without
   // its messages) keeps the last message the list had; a delta says it for
   // the whole chat, even that there is none.
   const carriesNone = !conversation.messageDelta && conversation.messages.length === 0;
-  const previous = carriesNone ? summaries.find((summary) => summary.id === conversation.id)?.lastMessageAt : undefined;
+  const previous = carriesNone ? existing?.lastMessageAt : undefined;
   const nextSummary = previous ? { ...computed, lastMessageAt: previous } : computed;
+  if (existing && sameVisibleSummary(existing, nextSummary)) {
+    return summaries;
+  }
+  if (existing && existing.lastMessageAt === nextSummary.lastMessageAt && existing.createdAt === nextSummary.createdAt) {
+    const next = [...summaries];
+    next[existingIndex] = nextSummary;
+    return next;
+  }
   return [
     nextSummary,
     ...summaries.filter((summary) => summary.id !== conversation.id)

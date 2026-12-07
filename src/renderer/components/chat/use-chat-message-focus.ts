@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { type Virtualizer } from "@tanstack/react-virtual";
 import { markRenderedMessage } from "../content/markdown-text";
 import type { ChatMessageFocusRequest } from "./chat-conversation-types";
@@ -359,7 +359,18 @@ export function useChatMessageFocus(props: ChatConversationViewportProps, deps: 
     }
   }, [props.messageFocusRequest?.nonce, props.messageFocusRequest?.pending, props.messageFocusRequest?.approvalId]);
 
-  return { focusApproval: scheduleFocusRenderedApproval, focusChatMessage, dismissMessageFocus, focusNavigation };
+  const focusHandlersRef = useRef({ focusChatMessage, scheduleFocusRenderedApproval });
+  focusHandlersRef.current = { focusChatMessage, scheduleFocusRenderedApproval };
+  const stableFocusChatMessage = useCallback(
+    (messageId: string, threadRootId?: string) => focusHandlersRef.current.focusChatMessage(messageId, threadRootId),
+    []
+  );
+  const stableFocusApproval = useCallback(
+    (approvalId: string) => focusHandlersRef.current.scheduleFocusRenderedApproval(approvalId),
+    []
+  );
+
+  return { focusApproval: stableFocusApproval, focusChatMessage: stableFocusChatMessage, dismissMessageFocus, focusNavigation };
 }
 
 /** Where a jump marks a message: its row on the timeline, or a copy of it

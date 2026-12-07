@@ -4,8 +4,8 @@ import { chatImportedAtMs } from "../../shared/mainSession";
 import { SIDEBAR_COLLAPSED_STORAGE_KEY } from "./constants";
 import { conversationTimeValue, upsertConversationSummary } from "./conversation-summaries";
 import type { AppState } from "./app-state";
-import { persistLastViewedAt } from "./storage";
-import { appendProgress } from "./progress-log";
+import { persistLastViewedAt, schedulePersistLastViewedAt } from "./storage";
+import { getProgressForRuns, getProgressLog, recordProgress } from "./progress-store";
 import {
   conversationMatchesSnapshot,
   conversationRelevantRunIds,
@@ -32,13 +32,25 @@ export function useAppEffects(
   refreshAgents: (request?: AgentDetectionRequest) => Promise<unknown>
 ): void {
   const deletedConversationIds = useRef(new Set<string>());
+  const currentRunIdRef = useRef(state.currentRunId);
+  currentRunIdRef.current = state.currentRunId;
   // Each listed chat's time as the list last had it: an update that leaves it
   // where it was (a pin, here or from another device) is no news in the chat,
   // whether or not the chat was ever opened here. A save is announced before
   // a list read could see it, so news always moves the time first.
   const listedUpdatedAt = useRef(new Map<string, string>());
   useEffect(() => {
-    listedUpdatedAt.current = new Map(state.summaries.map((summary) => [summary.id, summary.updatedAt]));
+    const next = new Map<string, string>();
+    for (const summary of state.summaries) {
+      const existing = listedUpdatedAt.current.get(summary.id);
+      next.set(
+        summary.id,
+        existing && conversationTimeValue(existing) > conversationTimeValue(summary.updatedAt)
+          ? existing
+          : summary.updatedAt
+      );
+    }
+    listedUpdatedAt.current = next;
   }, [state.summaries]);
 
   useEffect(() => window.consensus.onConversationDeleted(conversationId => {
@@ -74,47 +86,11 @@ export function useAppEffects(
   }, [state.sidebarCollapsed]);
 
   useEffect(() => {
-    let frameId: number | undefined;
-    let timeoutId: number | undefined;
-    let queued = false;
-
-    const clearScheduledCommit = (): void => {
-      if (frameId != null) {
-        window.cancelAnimationFrame(frameId);
-        frameId = undefined;
-      }
-      if (timeoutId != null) {
-        window.clearTimeout(timeoutId);
-        timeoutId = undefined;
-      }
-    };
-
-    const commitProgressLog = (): void => {
-      clearScheduledCommit();
-      queued = false;
-      state.setProgressLog([...state.progressLogRef.current]);
-    };
-
-    const scheduleProgressCommit = (): void => {
-      if (queued) {
-        return;
-      }
-      queued = true;
-      if (document.visibilityState === "visible") {
-        frameId = window.requestAnimationFrame(commitProgressLog);
-        return;
-      }
-      timeoutId = window.setTimeout(commitProgressLog, 16);
-    };
-
-    const unsubscribe = window.consensus.onReviewProgress((progress) => {
-      appendProgress(state.progressLogRef.current, progress);
-      scheduleProgressCommit();
+    state.progressLogRef.current = getProgressLog();
+    return window.consensus.onReviewProgress((progress) => {
+      recordProgress(progress);
+      state.progressLogRef.current = getProgressLog();
     });
-    return () => {
-      unsubscribe();
-      clearScheduledCommit();
-    };
   }, []);
 
   useEffect(() => {
@@ -145,6 +121,9 @@ export function useAppEffects(
       if (deletedConversationIds.current.has(update.id)) return;
       const listedAt = listedUpdatedAt.current.get(update.id);
       const timeMoved = listedAt === undefined || conversationTimeValue(update.updatedAt) > conversationTimeValue(listedAt);
+      if (timeMoved) {
+        listedUpdatedAt.current.set(update.id, update.updatedAt);
+      }
       const updatedConversation = conversationFromUpdate(update);
       state.activityRevisionByConversationRef.current = {
         ...state.activityRevisionByConversationRef.current,
@@ -153,9 +132,16 @@ export function useAppEffects(
       // The update itself: a delta says whether the whole chat has a reply
       // not ended yet, which its few carried messages cannot.
       state.setSummaries((current) => upsertConversationSummary(current, update));
+
+      let hasCachedResult = false;
+      let cachedCurrent: typeof state.conversation;
+      let cachedResult: typeof state.conversation;
       state.setConversation((current) => {
+        if (hasCachedResult && cachedCurrent === current) {
+          return cachedResult;
+        }
         const isActive = current?.id === update.id;
-        const matchesCurrentSnapshot = conversationMatchesSnapshot(current, updatedConversation, state.currentRunId);
+        const matchesCurrentSnapshot = conversationMatchesSnapshot(current, updatedConversation, currentRunIdRef.current);
         // Strip still-uncommitted optimistic bubbles before merging a delta so
         // they are never filed ahead of the delta tail or counted in page info.
         const pendingBefore = isActive ? state.optimisticMessagesRef?.current.get(update.id) : undefined;
@@ -178,23 +164,30 @@ export function useAppEffects(
               });
             }
           }
+          hasCachedResult = true;
+          cachedCurrent = current;
+          cachedResult = current;
           return current;
         }
         state.setSelectedThreadId((selected) => (selected && !threadExistsInConversation(updated, selected) ? undefined : selected));
         state.setFocusedThreadId((focused) => (focused && !threadExistsInConversation(updated, focused) ? undefined : focused));
         const relevantRunIds = conversationRelevantRunIds(updated);
         const remainingOptimistic = pruneCommittedOptimisticMessages(state.optimisticMessagesRef?.current, update.id, update.messages);
-        const mergedPersisted = mergeProgressIntoConversation(updated, state.progressLogRef.current.filter((item) => relevantRunIds.has(item.runId)));
+        const relevantProgress = relevantRunIds.size > 0 ? getProgressForRuns(relevantRunIds) : [];
+        const mergedPersisted = relevantProgress.length > 0 ? mergeProgressIntoConversation(updated, relevantProgress) : updated;
         state.setMessagePage((previous) => messagePageAfterUpdate(previous, mergedPersisted === updated ? applied : { ...applied, conversation: mergedPersisted }));
         const merged = withOptimisticMessages(mergedPersisted, remainingOptimistic);
         if (isActive && timelineVisible) {
           state.lastViewedAtRef.current = { ...state.lastViewedAtRef.current, [update.id]: merged.updatedAt };
-          persistLastViewedAt(state.lastViewedAtRef.current);
+          schedulePersistLastViewedAt(state.lastViewedAtRef.current);
         }
+        hasCachedResult = true;
+        cachedCurrent = current;
+        cachedResult = merged;
         return merged;
       });
     });
-  }, [state.currentRunId]);
+  }, []);
 
   useEffect(() => {
     if (!state.conversation || !state.messagePage?.hasMoreBefore) {
@@ -215,7 +208,16 @@ export function useAppEffects(
 
   useEffect(() => {
     const availableIds = new Set(state.settings.chatParticipantConfigs.map((participant) => participant.id));
-    state.setSelectedChatParticipantConfigIds((current) => new Set([...current].filter((id) => availableIds.has(id))));
+    state.setSelectedChatParticipantConfigIds((current) => {
+      let changed = false;
+      for (const id of current) {
+        if (!availableIds.has(id)) {
+          changed = true;
+          break;
+        }
+      }
+      return changed ? new Set([...current].filter((id) => availableIds.has(id))) : current;
+    });
   }, [state.settings.chatParticipantConfigs]);
 }
 

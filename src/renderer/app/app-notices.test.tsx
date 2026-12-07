@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { useRef, useState } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 
 import type { MachineInactivityQuestion } from "../../shared/machineLink";
+import type { Conversation, ConversationUpdate } from "../../shared/types";
 import { AppNotices } from "./app-notices";
+import type { AppState } from "./app-state";
+import { DEFAULT_SETTINGS } from "./constants";
 import type { DismissedWarningMap } from "./storage";
+import { useAppEffects } from "./use-app-effects";
 
 function harness(options: { error?: string; warnings: string[]; dismissFails?: boolean; questions?: MachineInactivityQuestion[]; crashReportsNotice?: boolean }) {
   const calls: string[] = [];
@@ -131,4 +136,130 @@ test("the reports notice says what is sent and how to turn it off, and either bu
   await settings.click("Open Settings");
   assert.ok(settings.calls.includes("crash-notice:settings"));
   assert.equal(settings.renderer().toJSON(), null);
+});
+
+function chatFixture(id: string, updatedAt: string, messageIds: string[], running = false): Conversation {
+  return {
+    id,
+    kind: "chat",
+    title: id,
+    createdAt: "2026-12-01T10:00:00.000Z",
+    updatedAt,
+    messages: messageIds.map((messageId, index) => ({
+      id: messageId,
+      role: "user",
+      content: messageId,
+      createdAt: `2026-12-01T10:0${index}:00.000Z`,
+      status: "done"
+    })),
+    findings: [],
+    metadata: running ? { running: true, runId: `run-${id}`, activeRunIds: [`run-${id}`] } : {}
+  };
+}
+
+test("conversations:updated after queued setConversation(B) keeps B and does not clobber it with A", () => {
+  const chatA = chatFixture("chat-a", "2026-12-01T10:01:00.000Z", ["a1"], true);
+  const chatB = chatFixture("chat-b", "2026-12-01T10:02:00.000Z", ["b1"]);
+  let emitUpdate: ((update: ConversationUpdate) => void) | undefined;
+  window.consensus = {
+    onConversationDeleted: () => () => undefined,
+    onReviewProgress: () => () => undefined,
+    onConversationUpdated: (listener: (update: ConversationUpdate) => void) => {
+      emitUpdate = listener;
+      return () => { emitUpdate = undefined; };
+    }
+  } as unknown as typeof window.consensus;
+
+  let latestConversation: Conversation | undefined;
+  let latestUnread: ReadonlySet<string> = new Set();
+  let triggerSetConversation!: (next: Conversation | ((current: Conversation | undefined) => Conversation | undefined)) => void;
+
+  const Probe = (): null => {
+    const [conversation, setConversation] = useState<Conversation | undefined>(chatA);
+    const [summaries, setSummaries] = useState(() => [
+      { id: chatA.id, kind: chatA.kind, title: chatA.title, createdAt: chatA.createdAt, updatedAt: chatA.updatedAt, messageCount: 1, running: true },
+      { id: chatB.id, kind: chatB.kind, title: chatB.title, createdAt: chatB.createdAt, updatedAt: chatB.updatedAt, messageCount: 1, running: false }
+    ]);
+    const [unread, setUnread] = useState<Set<string>>(() => new Set());
+    const [, setMessagePage] = useState<AppState["messagePage"]>(undefined);
+    const [, setSelectedThreadId] = useState<string | undefined>(undefined);
+    const [, setFocusedThreadId] = useState<string | undefined>(undefined);
+    const [, setChatAddParticipantDraft] = useState<AppState["chatAddParticipantDraft"]>(undefined);
+    const [, setSelectedIds] = useState<Set<string>>(() => new Set());
+    const railViewRef = useRef<"chats" | "settings">("chats");
+    const lastViewedAtRef = useRef<Record<string, string>>({ "chat-a": "2026-12-01T10:01:00.000Z" });
+    const progressLogRef = useRef([]);
+    const activityRevisionByConversationRef = useRef<Record<string, number>>({});
+    const optimisticMessagesRef = useRef(new Map());
+
+    const appState = {
+      conversation,
+      setConversation,
+      currentRunId: undefined,
+      summaries,
+      setSummaries,
+      sidebarCollapsed: false,
+      settings: DEFAULT_SETTINGS,
+      railViewRef,
+      lastViewedAtRef,
+      progressLogRef,
+      activityRevisionByConversationRef,
+      optimisticMessagesRef,
+      setUnreadConversationIds: setUnread,
+      setMessagePage,
+      setSelectedThreadId,
+      setFocusedThreadId,
+      setChatAddParticipantDraft,
+      setSelectedChatParticipantConfigIds: setSelectedIds,
+      clearChatMessageDraft: () => undefined
+    } as unknown as AppState;
+
+    useAppEffects(appState, async () => undefined, async () => undefined);
+    latestConversation = conversation;
+    latestUnread = unread;
+    triggerSetConversation = setConversation;
+    return null;
+  };
+
+  let renderer!: ReactTestRenderer;
+  act(() => { renderer = create(<Probe />); });
+  assert.equal(latestConversation?.id, "chat-a");
+  assert.ok(emitUpdate);
+
+  // Queue switching to chat B and immediately deliver an update for chat A before React renders.
+  act(() => {
+    triggerSetConversation(chatB);
+    emitUpdate!({
+      ...chatFixture("chat-a", "2026-12-01T10:05:00.000Z", ["a1", "a2"], true)
+    });
+  });
+
+  assert.equal(latestConversation?.id, "chat-b", "B must stay active when an update for A arrives before render");
+  assert.ok(latestUnread.has("chat-a"), "A's background update must still be marked unread");
+
+  // Queue an older-page prepend on chat B, then deliver a delta update for chat B before React renders.
+  act(() => {
+    triggerSetConversation((current) =>
+      current
+        ? {
+            ...current,
+            messages: [
+              { id: "b0", role: "user", content: "b0", createdAt: "2026-12-01T09:59:00.000Z", status: "done" },
+              ...current.messages
+            ]
+          }
+        : current
+    );
+    emitUpdate!({
+      ...chatFixture("chat-b", "2026-12-01T10:06:00.000Z", ["b2"]),
+      messageDelta: { totalMessages: 3, tailCount: 1, removedIds: [] }
+    });
+  });
+
+  assert.deepEqual(
+    latestConversation?.messages.map((message) => message.id),
+    ["b0", "b1", "b2"],
+    "a delta update arriving before render must preserve a queued older-page prepend"
+  );
+  act(() => { renderer.unmount(); });
 });

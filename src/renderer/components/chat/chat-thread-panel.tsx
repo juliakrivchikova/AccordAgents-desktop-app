@@ -84,7 +84,10 @@ export function ChatThreadPanel(props: {
     questionAnswers?: ChatUserQuestionAnswers
   ) => Promise<void>;
 }): JSX.Element {
-  const mentionDirectory = chatMentionDirectory(props.participants, props.settings.chatRoleConfigs, props.sessionsByParticipant, props.contextUsageByParticipant);
+  const mentionDirectory = useMemo(
+    () => chatMentionDirectory(props.participants, props.settings.chatRoleConfigs, props.sessionsByParticipant, props.contextUsageByParticipant),
+    [props.participants, props.settings.chatRoleConfigs, props.sessionsByParticipant, props.contextUsageByParticipant]
+  );
   const replyLabel = `${props.replyCount} ${props.replyCount === 1 ? "reply" : "replies"}`;
   // Stable, so file links and images in the thread do not re-render on every chat update.
   const origin = useMemo(() => ({ threadRootId: props.rootMessage.id }), [props.rootMessage.id]);

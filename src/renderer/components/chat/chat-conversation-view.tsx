@@ -94,13 +94,33 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
     }
   }
 
-  // Stable across renders: the message rows are memoized, and a new handler on every
-  // render re-rendered all of them on every scroll step, which made frames long.
-  const rowHandlersRef = useRef({ openThread, handleAppToolApproval });
-  rowHandlersRef.current = { openThread, handleAppToolApproval };
+  // Stable across renders: the message rows and main composer are memoized, and a new
+  // handler on every render re-rendered them on every scroll step, making frames long.
+  const rowHandlersRef = useRef({
+    openThread,
+    handleAppToolApproval,
+    sendDraft,
+    chooseLocalFileOpenAction: localFileOpen.chooseLocalFileOpenAction
+  });
+  rowHandlersRef.current = {
+    openThread,
+    handleAppToolApproval,
+    sendDraft,
+    chooseLocalFileOpenAction: localFileOpen.chooseLocalFileOpenAction
+  };
   const stableOpenThread = useCallback((messageId: string) => rowHandlersRef.current.openThread(messageId), []);
   const stableAppToolApproval = useCallback(
     (...args: Parameters<typeof handleAppToolApproval>) => rowHandlersRef.current.handleAppToolApproval(...args),
+    []
+  );
+  const stableSendDraft = useCallback(
+    (...args: Parameters<typeof sendDraft>) => rowHandlersRef.current.sendDraft(...args),
+    []
+  );
+  const stableChooseLocalFileOpenAction = useCallback(
+    (action: Parameters<typeof localFileOpen.chooseLocalFileOpenAction>[0]) => {
+      void rowHandlersRef.current.chooseLocalFileOpenAction(action);
+    },
     []
   );
 
@@ -220,13 +240,47 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
                 <IconButton className="chat-jump-to-latest" floating label="Jump to latest" icon={ArrowDownIcon} onClick={viewport.scrollToChatBottom} />
               )}
             </ChatAccordDockSlot>
-            <ChatViewMainComposer chat={props} model={model} sendDraft={sendDraft} />
+            <ChatViewMainComposer
+              conversationId={props.conversation.id}
+              repoPath={props.conversation.repoPath}
+              savedPrompts={props.settings.chatSavedPrompts}
+              chatRoleConfigs={props.settings.chatRoleConfigs}
+              draft={props.draft}
+              onDraftChange={props.onDraftChange}
+              composerPicks={props.composerPicks}
+              accordDisabledReason={props.accordDisabledReason}
+              accordNeedsAgent={props.accordNeedsAgent}
+              onOpenAccord={props.onOpenAccord}
+              renderMemberChip={props.renderMemberChip}
+              isRunning={props.isRunning}
+              onStopRun={props.onStopRun}
+              sendNow={model.mainSendNow}
+              onJumpToParticipantLastMessage={props.onJumpToParticipantLastMessage}
+              participants={participants}
+              promptSuggestions={model.promptSuggestions.suggestions}
+              activeRunSummary={model.activeRunSummary}
+              activeRunParticipantRows={model.activeRunParticipantRows}
+              stopWaiting={model.waitingStops.stop}
+              waitingTaskRows={model.waitingTaskRows}
+              mainSessionId={sessions?.mainSessionId}
+              mainContextUsage={sessions ? contextUsageByParticipant.get(sessions.mainSessionId) : undefined}
+              heldAll={held.all}
+              heldLiveRuns={held.liveRuns}
+              heldMembers={held.members}
+              working={working}
+              repo={model.repo}
+              setRepo={model.setRepo}
+              explicitLatestComposerProgress={model.latestComposerProgress}
+              hasPendingParticipantMessage={model.hasPendingParticipantMessage}
+              openAgentsToAdd={model.openAgentsToAdd}
+              sendDraft={stableSendDraft}
+            />
           </div>
           {rightSide.content}
           <LocalFileOpenChooser
             fileRef={localFileOpen.chooserFileRef}
             open={localFileOpen.chooserOpen}
-            onChoose={(action) => void localFileOpen.chooseLocalFileOpenAction(action)}
+            onChoose={stableChooseLocalFileOpenAction}
             onOpenChange={localFileOpen.handleLocalFileChooserOpenChange}
           />
         </div>

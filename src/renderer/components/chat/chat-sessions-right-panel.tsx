@@ -1,4 +1,5 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, type ReactNode } from "react";
+import { useMessagesLiveProgress } from "../../app/progress-store";
 import { chatSubagentProvidersOf } from "../../../shared/subagentProviders";
 
 import type { DockedAccord } from "../../../shared/accordProgress";
@@ -121,12 +122,19 @@ export function ChatSessionsRightPanel(props: {
     roleLabel: chatRoleLabel(settings.chatRoleConfigs, member),
     roleConfigId: member.roleConfigId
   });
+  const runningReplyMessageIds = useMemo(() => {
+    if ((panel?.kind !== "members" && panel?.kind !== "task") || !sessions.activity?.runningReply) return [];
+    const ids: string[] = [];
+    for (const msg of sessions.activity.runningReply.values()) ids.push(msg.id);
+    return ids;
+  }, [panel?.kind, sessions.activity?.runningReply]);
+  const panelLiveProgressById = useMessagesLiveProgress(runningReplyMessageIds);
   // What a running member does now: the newest step of the reply it works
   // on (the first started, never one queued behind it).
   const currentStep = (participantId: string): string | undefined => {
     const message = sessions.activity.runningReply.get(participantId);
     if (!message) return undefined;
-    const live = messageContext.liveProgressById.get(message.id);
+    const live = messageContext.liveProgressById.get(message.id) ?? panelLiveProgressById.get(message.id);
     const events = live?.activityEvents?.length ? live.activityEvents : message.metadata?.activityEvents;
     const newest = events?.[events.length - 1];
     return (newest ? sessionsActivityRow(newest).text : live?.activity)?.trim() || undefined;

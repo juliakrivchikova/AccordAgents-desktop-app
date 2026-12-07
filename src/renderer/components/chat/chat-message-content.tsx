@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { ChatAccordLaunchCard } from "./chat-accord-launch-card";
 import { ChatExpandedProcessingTranscript, ChatInlineTranscript } from "./chat-streaming";
 import { ChatInterimPostList, StreamingContentWithInterimPosts } from "./chat-interim-posts";
@@ -21,6 +22,15 @@ export function ChatMessageContent({ props, d }: {
     processingTranscriptView, queuedBehind, hasProcessingTranscript, foldSteps, sessionsFoldActivity,
     continued, sessions
   } = d;
+  const runningTasks = useMemo(
+    () => (props.sessionsWork?.length || repliedRows ? (
+      <>
+        {repliedRows}
+        {props.sessionsWork?.length ? <ChatDelegationRows bare entries={props.sessionsWork} participants={props.participants} onOpenTask={props.onOpenTask} /> : null}
+      </>
+    ) : undefined),
+    [props.onOpenTask, props.participants, props.sessionsWork, repliedRows]
+  );
   return (
           <div className="message-content">
             {isStreaming && sessions ? (
@@ -35,12 +45,7 @@ export function ChatMessageContent({ props, d }: {
                 foldSteps={foldSteps}
                 waitingForUser={heldForUser}
                 plan={repliedRows ? undefined : livePlan}
-                tasks={props.sessionsWork?.length || repliedRows ? (
-                  <>
-                    {repliedRows}
-                    {props.sessionsWork?.length ? <ChatDelegationRows bare entries={props.sessionsWork} participants={props.participants} onOpenTask={props.onOpenTask} /> : null}
-                  </>
-                ) : undefined}
+                tasks={runningTasks}
               />
             ) : isStreaming ? (
               <StreamingContentWithInterimPosts
