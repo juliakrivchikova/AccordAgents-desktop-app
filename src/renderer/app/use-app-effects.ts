@@ -101,7 +101,7 @@ export function useAppEffects(
       const inactive = document.visibilityState !== "visible" || !document.hasFocus();
       document.documentElement.classList.toggle("app-inactive", inactive);
     };
-    let lastRefresh = Date.now();
+    let lastRefresh = 0;
     const refreshReadinessOnFocus = (): void => {
       updateInactiveState();
       if (document.visibilityState === "visible" && document.hasFocus() && Date.now() - lastRefresh >= 30_000) {

@@ -19,11 +19,22 @@ export function publishDesktopProgress(desktopApp: DesktopApp, progress: ReviewP
   progressPublishers.get(desktopApp)?.publish(progress);
 }
 
-export function createChatServices(desktopApp: DesktopApp): void {
+export function publishDesktopRunFailure(desktopApp: DesktopApp, runId: string, signal: AbortSignal, error: unknown): void {
+  publishDesktopProgress(desktopApp, {
+    runId, phase: signal.aborted ? "cancelled" : "error",
+    message: error instanceof Error ? error.message : String(error), createdAt: new Date().toISOString()
+  });
+}
+
+export function registerDesktopProgressIpc(desktopApp: DesktopApp, ipc: Pick<typeof ipcMain, "handle"> = ipcMain): void {
   const publisher = new DesktopProgressPublisher(packet => sendToMainWindow(desktopApp, "conversations:review-progress", packet));
   progressPublishers.set(desktopApp, publisher);
-  ipcMain.handle("conversations:resync-progress", (event, key: unknown) =>
+  ipc.handle("conversations:resync-progress", (event, key: unknown) =>
     event.sender === desktopApp.mainWindow?.webContents && typeof key === "string" ? publisher.reset(key) : undefined);
+}
+
+export function createChatServices(desktopApp: DesktopApp): void {
+  registerDesktopProgressIpc(desktopApp);
   desktopApp.chatService = new ChatService(desktopApp.storageService, desktopApp.settingsService, desktopApp.cliAgentRunner, desktopApp.debugLogService, desktopApp.appMcpService, (conversation, update) => {
     // The renderer receives the delta form — the messages that changed plus the
     // newest window — because on a chat with thousands of messages the full

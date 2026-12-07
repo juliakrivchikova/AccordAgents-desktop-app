@@ -1,5 +1,8 @@
 import { DesktopProgressPublisher } from "../desktopApp/desktopProgressPublisher";
-import { DesktopProgressReader } from "../../shared/desktopProgress";
+import type { IpcMain } from "electron";
+import { registerChatCardsIpc } from "../desktopApp/ipc/chatCardsIpc";
+import { registerDesktopProgressIpc } from "../desktopApp/chatServices";
+import { DesktopProgressReader, progressKey } from "../../shared/desktopProgress";
 import type { DesktopProgress, DesktopProgressPacket } from "../../shared/types/desktopProgress";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -115,6 +118,41 @@ test("desktop progress replays separate anonymous CLI steps, transitions, remova
   assert.deepEqual(json(actual), json(expected));
   assert.deepEqual((packets[1] as DesktopProgressPacket).frames.slice(0, 2).map(f => f.steps?.set[0]?.status), ["started", "completed"]);
   assert.ok(packets.length < expected.length);
+});
+
+test("a failed or cancelled card flushes the held step before ending desktop progress", async () => {
+  for (const phase of ["error", "cancelled"]) {
+    const initial = event("reply", []);
+    const changed = event("reply", [step("last-tool", 1)]);
+    const delivered: ReviewProgress[] = [];
+    let repairs = 0;
+    const reader = new DesktopProgressReader(value => delivered.push(value), async () => { repairs++; return undefined; });
+    const webContents = { isDestroyed: () => false, send: (_channel: string, packet: DesktopProgress) => reader.receive(packet) };
+    const activeReviews = new Map<string, AbortController>();
+    const desktop = {
+      activeReviews, mainWindow: { isDestroyed: () => false, webContents }, hubPhonePublisher: { noteProgress() {} },
+      chatService: {
+        conversationIdForRun: () => "chat",
+        answerMentionsCard(_request: unknown, _signal: AbortSignal, progress: (value: ReviewProgress) => void) {
+          progress(initial);
+          progress(changed);
+          assert.equal(delivered.length, 1, "the tool step is held until the next frame");
+          if (phase === "cancelled") activeReviews.get(initial.runId)!.abort();
+          throw new Error("card failed");
+        }
+      }
+    };
+    const handlers = new Map<string, Parameters<IpcMain["handle"]>[1]>();
+    const ipc: Pick<IpcMain, "handle"> = { handle: (name, handler) => { handlers.set(name, handler); } };
+    const invoke = (name: string, input: unknown): unknown => handlers.get(name)!({ sender: webContents } as never, input);
+    registerDesktopProgressIpc(desktop as never, ipc);
+    registerChatCardsIpc(desktop as never, ipc);
+    await assert.rejects(invoke("chat:respond-to-mentions", { runId: initial.runId }) as Promise<unknown>, /card failed/);
+    assert.deepEqual(delivered.map(value => value.phase), ["debate", "debate", phase]);
+    assert.deepEqual(delivered[1].agentProgress?.activityEvents, changed.agentProgress?.activityEvents);
+    assert.equal(invoke("conversations:resync-progress", progressKey(initial)), undefined);
+    assert.equal(repairs, 0);
+  }
 });
 
 test("a growing reply sends append offsets; a missing revision or invalid offset requests current full progress", async () => {
