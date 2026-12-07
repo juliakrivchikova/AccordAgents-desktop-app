@@ -3,6 +3,9 @@ import { ipcMain } from "electron";
 import type { ChatSearchRequest, ConversationMessagePageRequest } from "../../../shared/types";
 import type { DesktopApp } from "../desktopApp";
 
+/** Reads of a chat window retried because an update landed meanwhile. */
+export const OPEN_WINDOW_RETRIES = 3;
+
 export function registerConversationsIpc(desktopApp: DesktopApp, ipc: Pick<typeof ipcMain, "handle" | "on"> = ipcMain): void {
   // The chat list ranks chats by their last message (Recents).
   ipc.handle("conversations:list", () => desktopApp.storageService.listConversations({ lastMessageAt: true }));
@@ -38,21 +41,27 @@ export function registerConversationsIpc(desktopApp: DesktopApp, ipc: Pick<typeo
     const selection = selectWindow ? ++latestSelection : undefined;
     let checkedToken: string | undefined;
     let checked = false;
-    for (;;) {
-      const start = windows.begin(id);
+    for (let attempt = 0; ; attempt++) {
+      // A chat saved more often than one read takes (a busy machine member)
+      // would never read clean: the last read holds the updates that come
+      // meanwhile and sends them after its window, on top of it.
+      const settled = attempt >= OPEN_WINDOW_RETRIES;
+      const start = windows.begin(id, settled);
       try {
         await desktopApp.chatService.settleForConversationRead(id);
         const result = await desktopApp.storageService.openConversation(id, limit);
         if (!result) return undefined;
-        if ((windows.lastUpdate.get(id) ?? 0) > start) continue;
+        if (!settled && (windows.lastUpdate.get(id) ?? 0) > start) continue;
         const { conversation, messagePage, saveToken, pendingRecovery } = result;
-        if ((!checked || checkedToken !== saveToken) && await desktopApp.chatService.checkOpened(conversation, pendingRecovery, result.pendingReplyRunIds)) {
+        if ((!checked || checkedToken !== saveToken) &&
+          await desktopApp.chatService.checkOpened(conversation, pendingRecovery, result.pendingReplyRunIds)) {
           checked = true;
           checkedToken = saveToken;
-          continue;
+          // What the check repairs reaches the last read as its held updates.
+          if (!settled) continue;
         }
         // Checking ownership can yield even on a clean window.
-        if ((windows.lastUpdate.get(id) ?? 0) > start) continue;
+        if (!settled && (windows.lastUpdate.get(id) ?? 0) > start) continue;
         setImmediate(() => {
           void Promise.all([
             desktopApp.chatService.backfillSessionsTaskTitles(conversation),
@@ -65,7 +74,7 @@ export function registerConversationsIpc(desktopApp: DesktopApp, ipc: Pick<typeo
         desktopApp.chatService.noteOpened(id, saveToken);
         return windows.window({ conversation, messagePage });
       } finally {
-        windows.end(id);
+        windows.end(id, settled);
       }
     }
   });

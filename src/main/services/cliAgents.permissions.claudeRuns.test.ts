@@ -596,3 +596,34 @@ readline.createInterface({ input: process.stdin }).on("line", () => {
     await rm(fixtureDir, { recursive: true, force: true });
   }
 });
+
+test("a Claude one-shot that fails with a result past the in-memory tail still reports its denied actions", { timeout: 15_000 }, async () => {
+  if (process.platform === "win32") return;
+  const fixtureDir = await mkdtemp(path.join(tmpdir(), "accord-claude-large-failure-"));
+  const claudePath = path.join(fixtureDir, "claude-fixture");
+  // Plain --output-format json prints one result line: here a long answer
+  // with a denied Write, and the CLI exits non-zero.
+  await writeFile(claudePath, `#!/usr/bin/env node
+process.stdin.resume();
+process.stdin.on("end", () => {
+  process.stdout.write(JSON.stringify({
+    type: "result", subtype: "error_during_execution", is_error: true, session_id: "large-failure",
+    result: "x".repeat(200 * 1024),
+    permission_denials: [{ tool_name: "Write", tool_use_id: "toolu_1", tool_input: { file_path: "/tmp/out" } }]
+  }) + "\\n", () => process.exit(1));
+});
+`, "utf8");
+  await chmod(claudePath, 0o755);
+  const runner = makeRunner() as any;
+  cliParts(runner).cliRuns.providerExecutableForRun = async () => claudePath;
+  const participant = { id: "claude-large", kind: "claude-code", label: "@claude", model: "haiku" };
+  try {
+    const reply = await runner.run(participant, "Write the file.", fixtureDir, undefined, "chat", undefined, { agentMode: "default" });
+    assert.equal(reply.ok, false, JSON.stringify(reply).slice(0, 400));
+    assert.ok(reply.warnings?.some((warning: string) => /denied action/.test(warning) && /Write/.test(warning)),
+      `the denial is read from the whole result, not its last 64 KB: ${JSON.stringify(reply.warnings)}`);
+  } finally {
+    await runner.shutdownWarmAgents();
+    await rm(fixtureDir, { recursive: true, force: true });
+  }
+});
