@@ -60,6 +60,8 @@ export interface CliMemorySyncOptions {
   folders?: ProjectFolders;
   intervalMs?: number;
   firstLookMs?: number;
+  /** How long a refused entry waits before it is offered again (tests). */
+  refusedRetryMs?: number;
 }
 
 /** One entry as this device read it. */
@@ -108,9 +110,11 @@ export class CliMemorySync {
   private readonly folders: ProjectFolders;
   /** What this device sent to the server it is linked to: entry → hash. */
   private sent?: { hubId: string; hashes: Map<string, string>; earlier: Map<string, string> };
-  /** Entries the server refused in this run (looked at again after a restart
-   *  or once they change). */
-  private readonly refused = new Map<string, string>();
+  /** Entries the server refused in this run: offered again once they change,
+   *  after a restart, or an hour later (a server older than this app refuses
+   *  what it does not take yet, such as a body over its smaller limit, and
+   *  updates itself soon after the app). */
+  private readonly refused = new Map<string, { hash: string; at: number }>();
   /** Per store folder: what its files were when they were last read, and the entries read. */
   private readonly read = new Map<string, { signature: string; entries: LocalEntry[] }>();
   private projectsCache?: Projects;
@@ -238,7 +242,12 @@ export class CliMemorySync {
     await this.init();
     const sent = await this.sentTo(hubId);
     const entries = await this.readStores();
-    const due = entries.filter((item) => sent.get(item.key) !== item.hash && this.refused.get(item.key) !== item.hash);
+    const retryMs = this.options.refusedRetryMs ?? OLD_SERVER_PAUSE_MS;
+    const due = entries.filter((item) => {
+      if (sent.get(item.key) === item.hash) return false;
+      const refused = this.refused.get(item.key);
+      return !refused || refused.hash !== item.hash || Date.now() - refused.at >= retryMs;
+    });
     const safeDue = due.filter((item) => !item.entry.unmatchedFolder);
     const unmatchedDue = due.filter((item) => Boolean(item.entry.unmatchedFolder));
     const outcomes: Record<string, number> = {};
@@ -280,7 +289,7 @@ export class CliMemorySync {
           const outcome = matched ? answer!.outcome : "refused";
           outcomes[outcome] = (outcomes[outcome] ?? 0) + 1;
           if (outcome === "refused") {
-            this.refused.set(item.key, item.hash);
+            this.refused.set(item.key, { hash: item.hash, at: Date.now() });
             this.options.log("cli-memory.entry-refused", { file: item.entry.file, reason: matched ? answer!.reason?.slice(0, 200) : "the server's answer did not name this entry" });
             return;
           }

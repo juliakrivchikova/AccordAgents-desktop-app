@@ -6,7 +6,10 @@ import test from "node:test";
 import { defaultChatAgentPermissions, normalizeChatAgentPermissions } from "../../shared/agentPermissions";
 import type { CliMemorySyncValue } from "../../shared/cliMemory";
 import type { HubDevice } from "../../shared/hubProtocol";
+import { APP_MEMORY_WRITE_TOOL } from "../../shared/appMcpToolContracts";
 import {
+  MEMORY_BODY_MAX_BYTES,
+  MEMORY_BODY_MAX_BYTES_BEFORE_2026_12_07,
   memoryIndexLine,
   type HubMemoryRequest,
   type MemoryImportValue,
@@ -20,7 +23,7 @@ import { HubMemory } from "../../hub/hubMemory";
 import { CliMemorySync } from "./cliMemorySync";
 import { projectsOfChats } from "./cliMemorySync/projects";
 import { MemoryMirror } from "./memoryMirror";
-import type { MemoryServerAccess } from "./memoryTools";
+import { callMemoryTool, type MemoryServerAccess } from "./memoryTools";
 import { StorageService } from "./storage";
 
 const permissions = normalizeChatAgentPermissions(defaultChatAgentPermissions());
@@ -468,4 +471,62 @@ test("migrating a legacy global Codex task group whose name holds \" on \" keeps
   assert.deepEqual([boxSync.results[0].outcome, boxSync.results[0].noteId], ["unchanged", note.id]);
   const all = ok<MemoryOwnerListValue>(await restarted.handle(ownerDevice, { action: "list" }));
   assert.equal(all.notes.length, 1);
+});
+
+test("older server: notes over its 16 KB limit wait in the copy until it updates, and a member is told why its write is refused", async (t) => {
+  const { localStorage, hub } = await setupHub(t);
+  const write = async (requestId: string, title: string, body: string) => ok<MemoryNote>(await hub.handle(ownerDevice, {
+    action: "write", conversationId: CHAT_A, participantId: taylor.id, requestId, kind: "runbook", scope: "project", title, body, tags: []
+  }));
+  const big = await write("big-1", "Big runbook", "Шаг: проверь \"сборку\" и логи.\n".repeat(500));
+  assert.ok(Buffer.byteLength(big.body) > MEMORY_BODY_MAX_BYTES_BEFORE_2026_12_07 && Buffer.byteLength(big.body) <= MEMORY_BODY_MAX_BYTES);
+  await write("small-1", "Small runbook", "One step.");
+  const mirror = new MemoryMirror(() => localStorage.sqlExecutor(), () => localStorage.hub());
+  assert.equal(await mirror.sync({ memory: <T>(request: HubMemoryRequest) => hub.handle(ownerDevice, request) as Promise<MemoryResult<T>> }, "new-hub"), "ok");
+
+  // Another server, not updated yet: it skips a body over 16 KB and does not say its limit.
+  let updated = false;
+  const kept = new Map<string, string>();
+  const largeImports: string[][] = [];
+  const older: MemoryServerAccess = {
+    memory: async <T>(request: HubMemoryRequest) => {
+      if (request.action === "import") {
+        let imported = 0;
+        for (const note of request.notes) {
+          if (kept.has(note.id) || (!updated && Buffer.byteLength(note.body) > MEMORY_BODY_MAX_BYTES_BEFORE_2026_12_07)) continue;
+          kept.set(note.id, note.title);
+          imported += 1;
+        }
+        if (request.notes.some((note) => note.id === big.id)) largeImports.push(request.notes.map((note) => note.title));
+        return { ok: true, value: { imported, skipped: request.notes.length - imported, unmatchedSupported: true, ...(updated ? { bodyMaxBytes: MEMORY_BODY_MAX_BYTES } : {}) } as T };
+      }
+      if (request.action === "export") return { ok: true, value: { notes: [], deleted: [], head: 0 } as T };
+      if (request.action === "write") return { ok: false, error: { code: "invalid_request", message: "Keep the note under 16 KB; split it or put it in the repository." } };
+      return hub.handle(ownerDevice, request) as Promise<MemoryResult<T>>;
+    }
+  };
+  assert.equal(await mirror.moveTo(older, "old-hub"), "ok", "the move is done; the large note waits");
+  assert.deepEqual([...kept.values()], ["Small runbook"]);
+  // Not updated yet: the server is asked, and no large body is sent to it.
+  largeImports.length = 0;
+  assert.equal(await mirror.sync(older, "old-hub"), "ok");
+  assert.deepEqual([...kept.values()], ["Small runbook"]);
+  assert.deepEqual(largeImports, []);
+  // Updated: the large note arrives, only it is sent, and only once.
+  updated = true;
+  largeImports.length = 0;
+  assert.equal(await mirror.sync(older, "old-hub"), "ok");
+  assert.deepEqual([...kept.values()].sort(), ["Big runbook", "Small runbook"]);
+  assert.deepEqual(largeImports, [["Big runbook"]]);
+  assert.equal(await mirror.sync(older, "old-hub"), "ok");
+  assert.deepEqual(largeImports, [["Big runbook"]]);
+
+  // A member's write the older server refuses for its smaller limit is explained.
+  const member = { conversationId: CHAT_A, participantId: taylor.id };
+  const refused = await callMemoryTool(older, member, APP_MEMORY_WRITE_TOOL, { kind: "runbook", title: "Another", body: big.body, scope: "chat" }) as { ok: boolean; note?: string };
+  assert.equal(refused.ok, false);
+  assert.match(refused.note ?? "", /older than this app and keeps a note's body under 16 KB/);
+  // Over this app's own limit too: the server's answer alone.
+  const tooBig = await callMemoryTool(older, member, APP_MEMORY_WRITE_TOOL, { kind: "runbook", title: "Huge", body: "x".repeat(MEMORY_BODY_MAX_BYTES + 1), scope: "chat" }) as { note?: string };
+  assert.equal(tooBig.note, undefined);
 });

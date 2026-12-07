@@ -8,6 +8,7 @@ import {
   APP_MEMORY_WRITE_TOOL
 } from "../../shared/appMcpToolContracts";
 import {
+  MEMORY_BODY_MAX_BYTES,
   MEMORY_FULL_NOTES_MAX_BYTES,
   MEMORY_INDEX_MAX_BYTES,
   MEMORY_NO_STATUS_NOTES,
@@ -135,6 +136,13 @@ export async function callMemoryTool(access: MemoryServerAccess | undefined, act
       // twice and is answered as done if it reached the server (a moved note
       // is no longer found by reading it).
       if (!result.ok && result.error.code === "server_unavailable") return lostAnswer(result, requestId);
+      // A server older than this app keeps a smaller body (it updates itself
+      // soon after the app does): this app's server never says this of a
+      // body within its limit.
+      const serverLimit = !result.ok && result.error.code === "invalid_request" ? /^Keep the note under (\d+) KB/.exec(result.error.message)?.[1] : undefined;
+      if (serverLimit && typeof args.body === "string" && Buffer.byteLength(args.body.trim()) <= MEMORY_BODY_MAX_BYTES) {
+        return { ...result, note: `Your server is older than this app and keeps a note's body under ${serverLimit} KB until it updates itself, soon after the app. Write the note again then, or split it now.` };
+      }
       // A server older than this app keeps no such mark (it updates itself
       // soon after the app does).
       if (result.ok && args.loadFullContent === true && result.value.loadFullContent !== true) {
