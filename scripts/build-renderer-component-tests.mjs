@@ -97,6 +97,7 @@ await build({
     "renderer/components/artifacts/artifact-header-menus.test.tsx",
     "renderer/components/chat/chat-progress-rendering.test.tsx",
     "renderer/components/content/markdown-headings.test.tsx",
+    "renderer/components/content/markdown-streaming.test.tsx",
     "renderer/components/content/markdown-blocks.test.ts",
     "renderer/components/chat/cli-readiness-setup-panel.test.tsx",
     "renderer/components/chat/cli-sign-in-step.test.tsx",

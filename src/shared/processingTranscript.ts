@@ -1,3 +1,4 @@
+import { endsAtSentenceOrParagraph, nextSentenceOrParagraphEnd, sentenceBreaks, type SentenceBreaks } from "./sentenceBreaks";
 import type { ChatAgentActivityEvent } from "./types";
 
 export interface ChatTranscriptSegment {
@@ -185,11 +186,24 @@ export function chatInlineTranscriptSpans(
   segment?: ChatTranscriptSegment
 ): { normalized: string; spans: ChatInlineTranscriptSpan[] } {
   const normalized = content.replace(/\r\n/g, "\n");
-  const fences = codeFenceRanges(normalized);
+  const placed = segment ? chatActivityEventsForSegment(activityEvents, segment) : activityEvents;
+  if (placed.length === 0) {
+    return { normalized, spans: normalized ? [{ kind: "text", from: 0, to: normalized.length }] : [] };
+  }
+  // Built once for the text and only when a step falls inside it.
+  let fences: Array<[number, number]> | undefined;
+  let breaks: SentenceBreaks | undefined;
+  const place = (offset: number): number => {
+    if (offset <= 0 || offset >= normalized.length) return offset;
+    breaks ??= sentenceBreaks(normalized);
+    fences ??= codeFenceRanges(normalized);
+    const snapped = endsAtSentenceOrParagraph(breaks, offset) ? offset : nextSentenceOrParagraphEnd(breaks, offset);
+    return outsideCodeFence(fences, snapped);
+  };
   // An event keeps its own object when its place does not move, so a row
   // drawn from it is not drawn again on every streamed update.
-  const events = (segment ? chatActivityEventsForSegment(activityEvents, segment) : activityEvents).map((event) => {
-    const afterContentLength = outsideCodeFence(fences, snapActivityOffset(normalized, activityEventOffset(event, normalized.length)));
+  const events = placed.map((event) => {
+    const afterContentLength = place(activityEventOffset(event, normalized.length));
     return event.afterContentLength === afterContentLength ? event : { ...event, afterContentLength };
   }).sort((left, right) => {
     const offsetDelta = activityEventOffset(left, normalized.length) - activityEventOffset(right, normalized.length);
@@ -269,66 +283,7 @@ function outsideCodeFence(ranges: ReadonlyArray<[number, number]>, offset: numbe
   return offset;
 }
 
-function snapActivityOffset(content: string, offset: number): number {
-  const normalizedOffset = Math.max(0, Math.min(offset, content.length));
-  if (normalizedOffset === 0) {
-    return 0;
-  }
-  if (normalizedOffset >= content.length || chatTextEndsAtSentenceOrParagraphBoundary(content.slice(0, normalizedOffset))) {
-    return normalizedOffset;
-  }
-  for (let index = normalizedOffset; index < content.length; index += 1) {
-    if (content[index] === "\n" && content[index + 1] === "\n") {
-      return index;
-    }
-    const sentenceEnd = sentenceBoundaryEndAt(content, index);
-    if (sentenceEnd !== undefined) {
-      return sentenceEnd;
-    }
-  }
-  return content.length;
-}
-
 export function chatTextEndsAtSentenceOrParagraphBoundary(text: string): boolean {
-  const normalized = text.replace(/\r\n/g, "\n").replace(/[ \t\f\v]+$/g, "");
-  if (!normalized) {
-    return false;
-  }
-  if (/[\r\n]$/.test(normalized)) {
-    return true;
-  }
-  for (let index = 0; index < normalized.length; index += 1) {
-    if (sentenceBoundaryEndAt(normalized, index) === normalized.length) {
-      return true;
-    }
-  }
-  return false;
-}
-
-function sentenceBoundaryEndAt(content: string, punctuationIndex: number): number | undefined {
-  if (!/[.!?:]/.test(content[punctuationIndex] ?? "")) {
-    return undefined;
-  }
-  let end = consumeClosingBoundaryChars(content, punctuationIndex + 1);
-  if (content[end] === " " && content[end + 1] === "(") {
-    const parentheticalEnd = content.indexOf(")", end + 2);
-    if (parentheticalEnd > end + 2) {
-      const afterParenthetical = consumeClosingBoundaryChars(content, parentheticalEnd + 1);
-      if (afterParenthetical >= content.length || /\s/.test(content[afterParenthetical])) {
-        return afterParenthetical;
-      }
-    }
-  }
-  if (end >= content.length || /\s/.test(content[end])) {
-    return end;
-  }
-  return undefined;
-}
-
-function consumeClosingBoundaryChars(content: string, start: number): number {
-  let cursor = start;
-  while (/["')\]}”’]/.test(content[cursor] ?? "")) {
-    cursor += 1;
-  }
-  return cursor;
+  const normalized = text.replace(/\r\n/g, "\n");
+  return endsAtSentenceOrParagraph(sentenceBreaks(normalized), normalized.length);
 }

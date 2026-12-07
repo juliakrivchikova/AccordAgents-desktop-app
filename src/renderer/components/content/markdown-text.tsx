@@ -1,6 +1,6 @@
 import { memo, useMemo, type ReactNode } from "react";
 import { parseInlineCodeFileLinkTarget, parseMarkdownInline, type MarkdownInlineNode } from "../../../shared/markdownInline";
-import { markdownBlocks, type MarkdownBlock } from "./markdown-blocks";
+import { markdownBlocks, sameMarkdownBlock, type MarkdownBlock } from "./markdown-blocks";
 import { FileLink } from "./local-file-link";
 import { useChatSessionsLinks, type ChatSessionsLinks } from "../chat/chat-sessions-links";
 import { CopyButton } from "../primitives";
@@ -15,8 +15,13 @@ function MarkdownTextView({ content, recognizedCommand }: { content: string; rec
   if (blocks.length === 0) {
     return <div className="markdown-text" />;
   }
-  const inline: InlineOptions = { recognizedCommand, sessionsLinks };
-  return <div className="markdown-text">{blocks.map((block, index) => renderMarkdownBlock(block, index, inline))}</div>;
+  return (
+    <div className="markdown-text">
+      {blocks.map((block, index) => (
+        <MarkdownBlockView key={index} block={block} index={index} recognizedCommand={recognizedCommand} sessionsLinks={sessionsLinks} />
+      ))}
+    </div>
+  );
 }
 
 /** How a message's inline text is read: `/goal` as the command it starts,
@@ -25,6 +30,27 @@ type InlineOptions = { recognizedCommand?: "goal"; sessionsLinks?: ChatSessionsL
 
 export const MarkdownText = memo(MarkdownTextView);
 MarkdownText.displayName = "MarkdownText";
+
+interface MarkdownBlockViewProps extends InlineOptions {
+  block: MarkdownBlock;
+  index: number;
+}
+
+/**
+ * One block, drawn again only when it changed. While a reply streams, the
+ * text is parsed whole on every chunk (cheap) but only the block still being
+ * written is drawn again (an open code block, a table or a list in progress
+ * is that one block); the finished ones stay as they are, and a correction
+ * of earlier text changes its own block, which is then drawn again.
+ */
+const MarkdownBlockView = memo(
+  ({ block, index, recognizedCommand, sessionsLinks }: MarkdownBlockViewProps): JSX.Element => (
+    <>{renderMarkdownBlock(block, index, { recognizedCommand, sessionsLinks })}</>
+  ),
+  (before, after) => before.index === after.index && before.recognizedCommand === after.recognizedCommand
+    && before.sessionsLinks === after.sessionsLinks && sameMarkdownBlock(before.block, after.block)
+);
+MarkdownBlockView.displayName = "MarkdownBlockView";
 
 /** A code block with its own copy button at its top right, shown while the
  *  block is hovered, as Claude shows it (the User, 2026-11-28). */
