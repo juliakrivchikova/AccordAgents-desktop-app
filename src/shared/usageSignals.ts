@@ -58,7 +58,8 @@ export const USAGE_DAILY_ACTIVE = "daily_active";
 export const USAGE_FIRST_TURN_OUTCOME = "first_turn_outcome";
 /** The last thing an installation sends: the User turned reports off in
  *  Settings. Only the fact, with `team_device` (USAGE_REPORTS_TURNED_OFF_KEYS)
- *  and what Sentry adds itself; nothing after it. */
+ *  and what Sentry adds itself; nothing after it, unless saving the choice
+ *  failed and reports start again at the next launch. */
 export const USAGE_REPORTS_TURNED_OFF = "reports_turned_off";
 
 export type UsageSignalName = UsageMilestone | typeof USAGE_EXISTING_INSTALL | typeof USAGE_PROVIDER_FIRST_USED | typeof USAGE_WEEKLY_SNAPSHOT

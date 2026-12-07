@@ -307,8 +307,9 @@ function usageLogAttributeAllowed(key: string, value: unknown, signal?: unknown)
   const only = USAGE_SIGNAL_ONLY_KEYS.get(key);
   if (only !== undefined && signal !== only) return false;
   if (USAGE_LOG_SDK_ATTRIBUTES.has(key)) return typeof value === "string";
-  // Turning reports off sends the fact alone: no version, language or
-  // anything else of the installation's beyond what Sentry adds.
+  // Turning reports off sends the fact alone: none of the installation's own
+  // attributes (cohort, language, CLIs), only what Sentry adds to every
+  // record (the install id, the release with the version and system).
   if (signal === USAGE_REPORTS_TURNED_OFF && !USAGE_REPORTS_TURNED_OFF_KEYS.has(key)) return false;
   if (isUsageReadyAttribute(key)) return typeof value === "boolean";
   switch (key) {

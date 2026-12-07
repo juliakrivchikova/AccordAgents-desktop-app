@@ -260,7 +260,9 @@ the npm scripts directly: `npm run dev`, `npm run build`, `npm start`,
   text to 300 characters; no screenshots, local variables, console output, or
   crash dumps are sent. Turn reports off in Settings → General → **Crash and
   usage reports** (turning them back on applies at the next start), or start
-  the app with `ACCORDAGENTS_CRASH_REPORTS=0`. The phone app sends no crash
+  the app with `ACCORDAGENTS_CRASH_REPORTS=0`. Turning them off in Settings
+  sends one last record, `reports_turned_off`, with the installation's ID,
+  the release and `team_device` only, and nothing after it. The phone app sends no crash
   reports. Every record also says whether it comes from one of the team's own
   computers (`team_device`), so those can be left out of the numbers; a build
   that is not a release says so by itself, and a team computer is marked with

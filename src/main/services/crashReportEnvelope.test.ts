@@ -5,8 +5,9 @@ import {
   type BaseTransportOptions, type ClientOptions, type Envelope, type Event, type Integration, type OfflineTransportOptions
 } from "@sentry/core";
 import { scrubUsageLog } from "../../shared/crashReportPrivacy";
-import { USAGE_REPORTS_TURNED_OFF, usageReportsTurnedOffAttributes } from "../../shared/usageSignals";
+import { USAGE_REPORTS_TURNED_OFF } from "../../shared/usageSignals";
 import { isOnlySignalEnvelope, outgoingEnvelopeIntegration, prepareOutgoingEnvelope } from "./crashReportEnvelope";
+import { closeReporting, closingSignal, mayLeaveAfterStop } from "./crashReportShutdown";
 
 class RecordingClient extends Client {
   constructor(options: ClientOptions) {
@@ -154,9 +155,17 @@ function logBodies(envelope: Envelope): unknown[] {
     .flatMap(([header, payload]) => header.type === "log" ? (payload.items ?? []).map((log) => log.body) : [header.type]);
 }
 
-test("turning reports off sends the signal as the last envelope: nothing buffered, queued or captured after it leaves", async () => {
+interface Stand {
+  client: RecordingClient;
+  delivered: Envelope[];
+  queue: Envelope[];
+  stop(): void;
+}
+
+/** A client wired as crashReporting.ts wires it: the envelope hook, and the
+ *  offline queue with its shouldSend and shouldStore. */
+function startStand(): Stand {
   let active = true;
-  let onlySignal: string | undefined;
   const delivered: Envelope[] = [];
   const queue: Envelope[] = [];
   const offline: Partial<OfflineTransportOptions> = {
@@ -166,13 +175,12 @@ test("turning reports off sends the signal as the last envelope: nothing buffere
       unshift: async (envelope) => { queue.unshift(envelope); },
       shift: async () => queue.shift()
     }),
-    // As in crashReporting.ts.
-    shouldSend: (envelope) => active || (onlySignal !== undefined && isOnlySignalEnvelope(envelope, onlySignal)),
+    shouldSend: (envelope) => active || mayLeaveAfterStop(envelope),
     shouldStore: () => active
   };
   const client = new RecordingClient({
     dsn: "https://public@o1.ingest.de.sentry.io/1",
-    integrations: [outgoingEnvelopeIntegration({ teamDevice: true, onlySignal: () => onlySignal })],
+    integrations: [outgoingEnvelopeIntegration({ teamDevice: true, onlySignal: closingSignal })],
     transport: makeOfflineTransport((_options: BaseTransportOptions) => ({
       send: (envelope: Envelope) => {
         delivered.push(JSON.parse(JSON.stringify(envelope)) as Envelope);
@@ -189,29 +197,47 @@ test("turning reports off sends the signal as the last envelope: nothing buffere
   });
   setCurrentClient(client);
   client.init();
-
   // An earlier launch's signal waits in the queue; this launch's step is
-  // still in the buffer when the User turns reports off.
+  // still in the buffer when reports stop.
   queue.push([{}, [[{ type: "log" }, { items: [{ body: "first_reply", attributes: { milestone: { value: "first_reply", type: "string" } } }] }]]] as unknown as Envelope);
   logger.info("first_chat", { milestone: "first_chat", team_device: true, locale: "ru-RU" });
+  return { client, delivered, queue, stop: () => { active = false; } };
+}
 
-  // stopCrashReporting(…, { turnedOff: true }).
-  active = false;
-  onlySignal = USAGE_REPORTS_TURNED_OFF;
-  logger.info(USAGE_REPORTS_TURNED_OFF, usageReportsTurnedOffAttributes(true));
-  client.captureSession(makeSession({ release: "AccordAgents@1.11.20+mac", environment: "production" }));
-  await client.close(500);
-  onlySignal = undefined;
+const sentry = (client: RecordingClient) => ({ getClient: () => client, close: (timeout?: number) => client.close(timeout), logger });
 
-  // The queue's own retry runs after a send; then the app goes on logging.
+/** After the stop: the queue's own retry runs, then the app goes on logging. */
+async function goOn(client: RecordingClient): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 300));
   logger.info("first_reply", { milestone: "first_reply", team_device: true });
+  client.captureSession(makeSession({ release: "AccordAgents@1.11.20+mac", environment: "production" }));
   await client.flush(100);
   await new Promise((resolve) => setTimeout(resolve, 300));
+}
 
-  assert.deepEqual(delivered.map(logBodies), [["reports_turned_off"]]);
-  const [, [[, payload]]] = delivered[0] as unknown as [unknown, Array<[unknown, { items: Array<{ attributes: Record<string, { value: unknown }> }> }]>];
+test("turning reports off sends the signal as the last envelope: nothing buffered, queued or captured after it leaves", async () => {
+  const stand = startStand();
+  stand.stop();
+  const closed = closeReporting(sentry(stand.client), { teamDevice: true });
+  assert.equal(closingSignal(), USAGE_REPORTS_TURNED_OFF);
+  stand.client.captureSession(makeSession({ release: "AccordAgents@1.11.20+mac", environment: "production" }));
+  await closed;
+  assert.equal(closingSignal(), undefined);
+  assert.equal(stand.client.getOptions().enabled, false);
+  await goOn(stand.client);
+
+  assert.deepEqual(stand.delivered.map(logBodies), [["reports_turned_off"]]);
+  const [, [[, payload]]] = stand.delivered[0] as unknown as [unknown, Array<[unknown, { items: Array<{ attributes: Record<string, { value: unknown }> }> }]>];
   assert.deepEqual(Object.keys(payload.items[0].attributes).filter((key) => !key.startsWith("sentry.")).sort(), ["milestone", "team_device"]);
   assert.equal(payload.items[0].attributes.team_device.value, true);
-  assert.deepEqual(queue, [], "nothing is kept for a later launch");
+  assert.deepEqual(stand.queue, [], "nothing is kept for a later launch");
+});
+
+test("reports stopped for any other reason send nothing at all", async () => {
+  const stand = startStand();
+  stand.stop();
+  await closeReporting(sentry(stand.client));
+  assert.equal(stand.client.getOptions().enabled, false);
+  await goOn(stand.client);
+  assert.deepEqual(stand.delivered, []);
 });

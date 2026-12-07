@@ -2,9 +2,10 @@ import os from "node:os";
 import { app, powerMonitor } from "electron";
 import type * as SentryMain from "@sentry/electron/main";
 import { CRASH_REPORT_EXCLUDED_INTEGRATIONS, scrubCrashReportBreadcrumb, scrubCrashReportEvent, scrubUsageLog } from "../../shared/crashReportPrivacy";
-import { USAGE_REPORTS_TURNED_OFF, crashReportReleaseName, usageReportsTurnedOffAttributes, type UsageSignalAttributes } from "../../shared/usageSignals";
+import { crashReportReleaseName, type UsageSignalAttributes } from "../../shared/usageSignals";
 import { discardCrashReportData } from "./crashReportPreferences";
-import { isOnlySignalEnvelope, outgoingEnvelopeIntegration } from "./crashReportEnvelope";
+import { outgoingEnvelopeIntegration } from "./crashReportEnvelope";
+import { closeReporting, closingSignal, mayLeaveAfterStop } from "./crashReportShutdown";
 import { windowCrashWatch } from "./windowCrashWatch";
 import { BackgroundFailureSeries, type BackgroundFailureArea } from "./backgroundFailures";
 import { anyDatabaseVanished } from "./databaseFileGuard";
@@ -28,8 +29,6 @@ export const CRASH_REPORTS_ACTIVE_ARG = "--accordagents-crash-reports=on";
 const SESSION_ROLLOVER_MS = 24 * 60 * 60 * 1000;
 /** How long a usage signal's send may take before it is left to the queue. */
 const USAGE_SIGNAL_FLUSH_MS = 5000;
-/** How long closing the client waits for what is on its way out. */
-const STOP_FLUSH_MS = 2000;
 
 let active = false;
 // Loaded only when reports are on, so a launch with them off pays nothing.
@@ -37,9 +36,6 @@ let Sentry: typeof SentryMain | undefined;
 let rolloverTimer: ReturnType<typeof setInterval> | undefined;
 let windowCrashListening = false;
 let teamDevice = false;
-/** While reports are being turned off in Settings: the one usage signal that
- *  may still leave (stopCrashReporting). */
-let onlySignal: string | undefined;
 /** The computer shuts down, restarts or logs out: the system ends the
  *  windows. On Windows the app hears of it only from its windows
  *  ("session-end"), not through before-quit. */
@@ -126,14 +122,14 @@ export function startCrashReporting(installId: string, options: CrashReportingOp
       // reports are off it neither sends nor keeps anything, but for the
       // signal that they were turned off (which is not kept either).
       transportOptions: {
-        shouldSend: (envelope) => active || (onlySignal !== undefined && isOnlySignalEnvelope(envelope, onlySignal)),
+        shouldSend: (envelope) => active || mayLeaveAfterStop(envelope),
         shouldStore: () => active
       },
       integrations: (defaults) => [
         // Every log on its way out is checked again, and a team device's
         // sessions move to their own environment; listening from the start,
         // so the launch's first session is covered too.
-        outgoingEnvelopeIntegration({ teamDevice: options.teamDevice, onlySignal: () => onlySignal }),
+        outgoingEnvelopeIntegration({ teamDevice: options.teamDevice, onlySignal: closingSignal }),
         ...defaults.filter((integration) => !CRASH_REPORT_EXCLUDED_INTEGRATIONS.has(integration.name)
           && integration.name !== "MainProcessSession" && integration.name !== "ChildProcess"),
         // Sent when the app starts, not only when it quits, so a running
@@ -227,10 +223,9 @@ export async function stopCrashReporting(userDataDir: string, options: StopCrash
   if (rolloverTimer) clearInterval(rolloverTimer);
   rolloverTimer = undefined;
   if (Sentry) {
-    const sdk = Sentry;
-    const signalled = options.turnedOff === true && wasActive && sendTurnedOffSignal(sdk);
-    const closed = closeReporting(sdk);
-    if (signalled) {
+    const turnedOff = options.turnedOff === true && wasActive ? { teamDevice } : undefined;
+    const closed = closeReporting(Sentry, turnedOff);
+    if (turnedOff) {
       // The switch answers at once instead of after the signal's trip over
       // the network; what the SDK keeps until it has closed is removed then.
       void closed.then(() => discardKeptData(userDataDir, options));
@@ -239,32 +234,6 @@ export async function stopCrashReporting(userDataDir: string, options: StopCrash
     }
   }
   discardKeptData(userDataDir, options);
-}
-
-/** Logs the turned-off signal and lets only it out until the client has
- *  closed: the client stays enabled so close sends the buffered log, while
- *  the envelope hook and the transport refuse everything else. */
-function sendTurnedOffSignal(sdk: typeof SentryMain): boolean {
-  if (!sdk.getClient()) return false;
-  onlySignal = USAGE_REPORTS_TURNED_OFF;
-  try {
-    sdk.logger.info(USAGE_REPORTS_TURNED_OFF, usageReportsTurnedOffAttributes(teamDevice));
-  } catch {
-    // Reporting must never break turning it off.
-  }
-  return true;
-}
-
-async function closeReporting(sdk: typeof SentryMain): Promise<void> {
-  const client = sdk.getClient();
-  if (client && onlySignal === undefined) client.getOptions().enabled = false;
-  try {
-    await sdk.close(STOP_FLUSH_MS);
-  } catch {
-    // Closed or not, nothing more leaves: the transport refuses while off.
-  } finally {
-    onlySignal = undefined;
-  }
 }
 
 function discardKeptData(userDataDir: string, options: StopCrashReportingOptions): void {
