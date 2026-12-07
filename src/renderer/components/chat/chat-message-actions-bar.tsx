@@ -90,9 +90,16 @@ function ChatReactionPicker({ open, onOpenChange, onPick }: {
   onOpenChange: (open: boolean) => void;
   onPick: (emoji: string) => void;
 }): JSX.Element {
+  // Until the row is pointed at, a click on the bare button opens the picker,
+  // as the Popover's trigger would (a screen reader's click comes with no pointer).
   const deferred = usePopupsDeferred();
-  if (deferred) {
-    return <IconButton size="xs" icon={SmileyIcon} label="Add reaction" aria-haspopup="dialog" aria-expanded={false} data-state="closed" />;
+  if (deferred && !open) {
+    return (
+      <IconButton
+        size="xs" icon={SmileyIcon} label="Add reaction" aria-haspopup="dialog" aria-expanded={false} data-state="closed"
+        onClick={() => onOpenChange(true)}
+      />
+    );
   }
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
