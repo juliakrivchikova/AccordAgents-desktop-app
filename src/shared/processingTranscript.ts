@@ -1,4 +1,4 @@
-import { endsAtSentenceOrParagraph, nextSentenceOrParagraphEnd, sentenceBreaks, type SentenceBreaks } from "./sentenceBreaks";
+import { endsAtSentenceOrParagraph, lowerBound, nextSentenceOrParagraphEnd, sentenceBreaks, type SentenceBreaks } from "./sentenceBreaks";
 import type { ChatAgentActivityEvent } from "./types";
 
 export interface ChatTranscriptSegment {
@@ -191,7 +191,7 @@ export function chatInlineTranscriptSpans(
     return { normalized, spans: normalized ? [{ kind: "text", from: 0, to: normalized.length }] : [] };
   }
   // Built once for the text and only when a step falls inside it.
-  let fences: Array<[number, number]> | undefined;
+  let fences: CodeFences | undefined;
   let breaks: SentenceBreaks | undefined;
   const place = (offset: number): number => {
     if (offset <= 0 || offset >= normalized.length) return offset;
@@ -245,11 +245,16 @@ function activityEventOffset(event: ChatAgentActivityEvent, contentLength: numbe
   return Math.max(0, Math.min(event.afterContentLength ?? 0, contentLength));
 }
 
-/** Where the text's fenced code blocks are, each from the start of its
- *  opening fence line to the end of its closing one (or the end of the text,
- *  while it is still open). */
-function codeFenceRanges(content: string): Array<[number, number]> {
-  const ranges: Array<[number, number]> = [];
+/** Where a text's fenced code blocks are, each from the start of its opening
+ *  fence line (`starts`) to the end of its closing one (`ends`, or the end of
+ *  the text while it is still open), ascending; blocks never overlap. */
+interface CodeFences {
+  starts: number[];
+  ends: number[];
+}
+
+function codeFenceRanges(content: string): CodeFences {
+  const ranges: CodeFences = { starts: [], ends: [] };
   if (!content.includes("```") && !content.includes("~~~")) {
     return ranges;
   }
@@ -263,24 +268,26 @@ function codeFenceRanges(content: string): Array<[number, number]> {
       open = { start: lineStart, fence };
     } else if (fence && open && fence[0] === open.fence[0] && fence.length >= open.fence.length
       && !content.slice(lineStart, lineEnd).trim().slice(fence.length).trim()) {
-      ranges.push([open.start, lineEnd]);
+      ranges.starts.push(open.start);
+      ranges.ends.push(lineEnd);
       open = undefined;
     }
     if (newline < 0) break;
     lineStart = newline + 1;
   }
-  if (open) ranges.push([open.start, content.length]);
+  if (open) {
+    ranges.starts.push(open.start);
+    ranges.ends.push(content.length);
+  }
   return ranges;
 }
 
 /** A step made inside a code block is placed after the block, so the block
- *  is never cut in two (its two halves would draw as broken code). */
-function outsideCodeFence(ranges: ReadonlyArray<[number, number]>, offset: number): number {
-  for (const [start, end] of ranges) {
-    if (offset > start && offset < end) return end;
-    if (start >= offset) break;
-  }
-  return offset;
+ *  is never cut in two (its two halves would draw as broken code). Only the
+ *  last block opened before the step can hold it. */
+function outsideCodeFence(fences: CodeFences, offset: number): number {
+  const block = lowerBound(fences.starts, offset) - 1;
+  return block >= 0 && offset < fences.ends[block]! ? fences.ends[block]! : offset;
 }
 
 export function chatTextEndsAtSentenceOrParagraphBoundary(text: string): boolean {

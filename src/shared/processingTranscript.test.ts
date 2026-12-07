@@ -228,6 +228,63 @@ test("a growing and corrected stream places its steps as before at every chunk",
   }
 });
 
+/** Texts on which placing steps once walked the same characters again and
+ *  again: parentheticals sharing their first `)` before a long run of
+ *  closers, steps all along long runs of blanks and closers, and a step in
+ *  and after each of many code blocks. */
+const WALKED_AGAIN: Record<string, (size: number) => { content: string; events: ChatAgentActivityEvent[] }> = {
+  "shared closing run": (size) => {
+    const content = `${"Done. (".repeat(size)}ok)${"]".repeat(size)}`;
+    return { content, events: [event(Math.floor(content.length / 2), 1), event(content.length - 2, 2)] };
+  },
+  "steps along runs": (size) => ({
+    content: `Start${" ".repeat(size)}${"]".repeat(size)} end.`,
+    events: Array.from({ length: 2 * size }, (_, index) => event(5 + index, index + 1))
+  }),
+  "many code blocks": (size) => {
+    // One step after the code's own `.` (moved past its block), one after the text.
+    const block = "```\nx = 1.\n```\nText.\n\n";
+    return {
+      content: block.repeat(size),
+      events: Array.from({ length: 2 * size }, (_, index) => event(block.length * (index >> 1) + (index % 2 ? 20 : 10), index + 1))
+    };
+  }
+};
+
+test("steps on texts once walked again and again are placed where they were", () => {
+  for (const [name, size] of [["shared closing run", 400], ["steps along runs", 500], ["many code blocks", 500]] as const) {
+    const { content, events } = WALKED_AGAIN[name]!(size);
+    assertSamePlacement(content, events);
+    for (let length = 0; length <= content.length; length += Math.ceil(content.length / 64)) {
+      const prefix = content.slice(0, length);
+      assert.equal(chatTextEndsAtSentenceOrParagraphBoundary(prefix), oracleEndsAtBoundary(prefix), `${name}: ${length}`);
+    }
+    assert.equal(chatTextEndsAtSentenceOrParagraphBoundary(content), oracleEndsAtBoundary(content), name);
+  }
+});
+
+test("placing steps on those texts takes about twice as long for twice the text, not four times", () => {
+  const place = ({ content, events }: ReturnType<typeof WALKED_AGAIN[string]>): number => {
+    const start = performance.now();
+    chatInlineTranscriptSpans(content, events);
+    chatTextEndsAtSentenceOrParagraphBoundary(content);
+    return performance.now() - start;
+  };
+  for (const [name, make] of Object.entries(WALKED_AGAIN)) {
+    const once = make(4_000);
+    const twice = make(8_000);
+    // Taken in turns, so other work on the machine weighs on both alike; the
+    // fastest of each is the work itself.
+    let fastestOnce = Infinity;
+    let fastestTwice = Infinity;
+    for (let round = 0; round < 7; round += 1) {
+      fastestOnce = Math.min(fastestOnce, place(once));
+      fastestTwice = Math.min(fastestTwice, place(twice));
+    }
+    assert.ok(fastestTwice < 3 * fastestOnce, `${name}: ${fastestOnce.toFixed(2)} ms, then ${fastestTwice.toFixed(2)} ms for twice the text`);
+  }
+});
+
 test("without steps the text is one part, and nothing for no text", () => {
   assert.deepStrictEqual(chatInlineTranscriptSpans("a\r\nb", []), { normalized: "a\nb", spans: [{ kind: "text", from: 0, to: 3 }] });
   assert.deepStrictEqual(chatInlineTranscriptSpans("", []), { normalized: "", spans: [] });
