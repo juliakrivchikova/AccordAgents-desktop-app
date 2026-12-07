@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useReducer, useRef, type RefObject } from "
 import type { VirtualItem, Virtualizer } from "@tanstack/react-virtual";
 
 import { LOAD_OLDER_ROW_ID } from "./chat-conversation-progress";
+import { useSpaceAroundRows } from "./chat-timeline-space";
 
 // Smaller layout changes than this are rounding, not movement.
 const SUBPIXEL_PX = 0.5;
@@ -129,6 +130,7 @@ export function useAnchoredVirtualItems(
   // Rows held back until the next animation frame, and that frame's request.
   const deferredKeysRef = useRef(new Set<VirtualItem["key"]>());
   const deferFrameRef = useRef<number | undefined>();
+  const spaceAroundRows = useSpaceAroundRows(timelineRef);
   const [, rerender] = useReducer((count: number) => count + 1, 0);
   const deferNow = new Set<VirtualItem["key"]>();
   virtualizer.shouldAdjustScrollPositionOnItemSizeChange = keepScrollPositionOnResize;
@@ -149,8 +151,9 @@ export function useAnchoredVirtualItems(
       const committedEnd = committed[committed.length - 1].end;
       const toggledByUser = change === "resized" && performance.now() - lastRowInteractionAtRef.current < ROW_INTERACTION_MS;
       let target: number | undefined;
+      const space = spaceAroundRows(timeline);
       if (pastEnd || (stuck && !toggledByUser)) {
-        const bottom = Math.max(0, layoutEnd + spaceAroundRows(timeline) - timeline.clientHeight);
+        const bottom = Math.max(0, layoutEnd + space.around - timeline.clientHeight);
         if (stuck && Math.abs(layoutEnd - committedEnd) >= SUBPIXEL_PX) {
           target = bottom;
           pendingScrollRef.current = "bottom";
@@ -159,7 +162,7 @@ export function useAnchoredVirtualItems(
         }
       } else if (change !== "none") {
         // Row offsets start below the scroller's top padding.
-        const offset = scrollTop - (Number.parseFloat(window.getComputedStyle(timeline).paddingTop) || 0);
+        const offset = scrollTop - space.paddingTop;
         const shift = anchorShiftAfterRowsChange(committed, layout, { offset, size: timeline.clientHeight }, toggledByUser);
         if (Math.abs(shift) >= SUBPIXEL_PX) {
           target = Math.max(0, scrollTop + shift);
@@ -278,17 +281,6 @@ export function useAnchoredVirtualItems(
     };
   }, [timelineRef]);
   return items;
-}
-
-// The scroller's own padding plus whatever it holds besides the rows (the pending
-// approval slot). The rows container is its first child (chat-conversation-timeline.tsx).
-function spaceAroundRows(timeline: HTMLElement): number {
-  const style = window.getComputedStyle(timeline);
-  let space = (Number.parseFloat(style.paddingTop) || 0) + (Number.parseFloat(style.paddingBottom) || 0);
-  for (const child of Array.from(timeline.children).slice(1)) {
-    space += (child as HTMLElement).offsetHeight;
-  }
-  return space;
 }
 
 // The shift above replaces the virtualizer's own correction for rows that resize.

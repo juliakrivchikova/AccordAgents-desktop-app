@@ -1,6 +1,7 @@
 import * as React from "react";
 import type { IconWeight } from "@phosphor-icons/react";
 
+import { usePopupsDeferred } from "@/components/ui/deferred-popups";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
@@ -54,6 +55,7 @@ export const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(f
   },
   ref
 ) {
+  const tooltipDeferred = usePopupsDeferred();
   const button = (
     <button
       ref={ref}
@@ -72,7 +74,8 @@ export const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(f
   );
 
   // Hints come only from the app's own delayed tooltip, never a system title.
-  if (!tooltip) {
+  // In a row nobody has pointed at or focused yet it waits (DeferredPopups).
+  if (!tooltip || tooltipDeferred) {
     return button;
   }
 

@@ -29,9 +29,12 @@ export function useChatPromptSuggestions(
       setLoaded({ conversationId, suggestions: update.suggestions });
     });
     void window.consensus.getChatPromptSuggestions?.(conversationId)?.then((suggestions) => {
-      // A pushed update is newer than this answer.
+      // A pushed update is newer than this answer. None to offer while none
+      // is shown changes nothing (it drew the chat view again as it opened).
       if (!cancelled && !updated) {
-        setLoaded({ conversationId, suggestions });
+        setLoaded((current) => suggestions.length === 0 && !(current?.conversationId === conversationId && current.suggestions.length > 0)
+          ? current
+          : { conversationId, suggestions });
       }
     }).catch(() => undefined);
     return () => {

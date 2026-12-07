@@ -138,15 +138,19 @@ test("listConversationMessages round-trips large escape-dense output across adja
     await storage.saveConversation(chat);
 
     const newest = await storage.listConversationMessages({ conversationId: chat.id, limit: 2 });
-    const older = await storage.listConversationMessages({
-      conversationId: chat.id,
-      beforeSequence: newest.oldestSequence,
-      limit: 2
-    });
+    const pages = [newest];
+    while (pages[0]!.hasMoreBefore) {
+      pages.unshift(await storage.listConversationMessages({
+        conversationId: chat.id,
+        beforeSequence: pages[0]!.oldestSequence,
+        limit: 2
+      }));
+    }
 
-    assert.deepEqual([...older.messages, ...newest.messages], messages);
-    assert.equal(older.hasMoreBefore, false);
-    assert.equal(newest.hasMoreBefore, true);
+    assert.deepEqual(pages.flatMap((page) => page.messages), messages);
+    // The dense message alone outweighs a page (HISTORY_PAGE_MAX_BYTES): it
+    // ends the page it starts, and the message before it comes next.
+    assert.deepEqual(pages.map((page) => page.messages.map((message: ChatMessage) => message.id)), [["dense-0"], ["dense-1"], ["dense-2", "dense-3"]]);
     assert.equal(newest.totalMessages, messages.length);
   } finally {
     await rm(directory, { recursive: true, force: true });

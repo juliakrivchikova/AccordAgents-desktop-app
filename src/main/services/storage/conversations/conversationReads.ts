@@ -10,6 +10,11 @@ import { clearLegacyAccordState, normalizeMessagePageLimit } from "./conversatio
 import { parseHexJson, sqlString, sqlStringList } from "../database/sqlText";
 import type { StorageModules } from "../modules";
 
+// A page of older messages stops once it holds this much (its first message
+// always comes): a page of 80 replies with their tool steps ran to about 1 MB,
+// read, decoded and sent to the window on every scroll to older history.
+export const HISTORY_PAGE_MAX_BYTES = 256 * 1024;
+
 /** Reads one conversation, or a page of its messages. */
 export class ConversationReads {
   constructor(private readonly storage: Pick<StorageModules, "schema" | "sqlite">) {}
@@ -352,16 +357,29 @@ export class ConversationReads {
     } else if (typeof request.beforeSequence === "number") {
       sequenceClause = ` and sequence < ${Math.max(0, Math.floor(request.beforeSequence))}`;
     }
-    const rows = await this.storage.sqlite.queryJson<{ sequence: number; payloadHex: string }>(
+    // Newest first, while the messages before it in the page stay under the byte
+    // cap; windowRows counts the page's candidates, one more than it can hold
+    // when older messages exist.
+    const rows = await this.storage.sqlite.queryJson<{ sequence: number; payloadHex: string; windowRows?: number }>(
       `
-        select sequence, hex(payload_json) as payloadHex
-        from conversation_messages
-        where conversation_id = ${sqlString(request.conversationId)}${sequenceClause}
+        select sequence, hex(payload_json) as payloadHex, window_rows as windowRows from (
+          select sequence, payload_json, count(*) over () as window_rows,
+            coalesce(sum(length(cast(payload_json as blob))) over (order by sequence desc rows between unbounded preceding and 1 preceding), 0) as bytes_before
+          from (
+            select sequence, payload_json
+            from conversation_messages
+            where conversation_id = ${sqlString(request.conversationId)}${sequenceClause}
+            order by sequence desc
+            limit ${limit + 1}
+          )
+        )
+        where bytes_before < ${HISTORY_PAGE_MAX_BYTES}
         order by sequence desc
-        limit ${limit + 1};
+        limit ${limit};
       `
     );
     const selectedRows = rows.slice(0, limit).reverse();
+    const candidates = Math.max(rows.length, Number(rows[0]?.windowRows ?? 0));
     const countRows = await this.storage.sqlite.queryJson<{ totalMessages: number }>(
       `select count(*) as totalMessages from conversation_messages where conversation_id = ${sqlString(request.conversationId)};`
     );
@@ -371,7 +389,7 @@ export class ConversationReads {
       ),
       oldestSequence: selectedRows[0]?.sequence,
       newestSequence: selectedRows[selectedRows.length - 1]?.sequence,
-      hasMoreBefore: rows.length > limit,
+      hasMoreBefore: candidates > selectedRows.length,
       totalMessages: countRows[0]?.totalMessages ?? selectedRows.length
     };
   }

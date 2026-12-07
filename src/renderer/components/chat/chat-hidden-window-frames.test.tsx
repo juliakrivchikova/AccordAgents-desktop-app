@@ -6,6 +6,7 @@ import { createRoot } from "react-dom/client";
 import type { ChatMessage, ReviewProgress } from "../../../shared/types";
 import type { ChatTimelineRow } from "./chat-conversation-data";
 import { useChatConversationViewport } from "./use-chat-conversation-viewport";
+import { useChatTimelineItems } from "./chat-timeline-virtualizer";
 
 // A window behind other windows (or minimized) draws no frames: the browser
 // keeps every requestAnimationFrame callback until the window shows again.
@@ -98,17 +99,18 @@ function Timeline(props: { step: number }): JSX.Element {
     onLoadOlderMessages: () => undefined,
     onLoadMessagePageForMessage: async () => false
   });
+  const items = useChatTimelineItems(viewport.timeline);
   return (
     <div ref={viewport.viewRef}>
       <div
         className="chat-timeline"
         ref={(node) => {
           if (node) installScroller(node);
-          (viewport.timelineRef as MutableRefObject<HTMLDivElement | null>).current = node;
+          (viewport.timeline.timelineRef as MutableRefObject<HTMLDivElement | null>).current = node;
           timeline = node;
         }}
       >
-        {viewport.chatVirtualItems.map((item) => <div key={item.key} data-index={item.index}>{rows[item.index]?.id}</div>)}
+        {items.map((item) => <div key={item.key} data-index={item.index}>{rows[item.index]?.id}</div>)}
       </div>
     </div>
   );

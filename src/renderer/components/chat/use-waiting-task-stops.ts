@@ -35,7 +35,8 @@ export function useWaitingTaskStops(
   const onErrorRef = useRef(onError);
   onErrorRef.current = onError;
   const shownKeys = [...waits.keys()].map(memberStopKey).sort().join("\n");
-  useEffect(() => setRequested(new Set()), [conversationId]);
+  // An empty set stays the same one: a new one drew the chat view again as it opened.
+  useEffect(() => setRequested((current) => (current.size === 0 ? current : new Set())), [conversationId]);
   // A member that waits in no task any more (stopped, answered) forgets its Stop.
   useEffect(() => {
     const shown = new Set(shownKeys ? shownKeys.split("\n") : []);

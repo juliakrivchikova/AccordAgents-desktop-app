@@ -1,19 +1,28 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useVirtualizer, type VirtualItem, type Virtualizer } from "@tanstack/react-virtual";
 import type { ChatMessageFocusRequest } from "./chat-conversation-types";
+import type { ChatTimelineRow } from "./chat-conversation-data";
 import { measureRowAndRemember } from "./chat-timeline-row-clip";
 import { followsLatestAfterScroll, SUBPIXEL_PX } from "./chat-timeline-follow";
-import { useAnchoredVirtualItems, useOlderMessagesTopUp } from "./chat-timeline-scroll";
+import { useOlderMessagesTopUp } from "./chat-timeline-scroll";
+import { lastKnownTimelineRect, useDetachedVirtualizer, type ChatTimelineViewport } from "./chat-timeline-virtualizer";
 import { cancelTrailingFrames, createTrailingFrames, runInNextFrames } from "../../lib/trailing-frames";
 import type { ChatConversationViewportProps } from "./chat-conversation-viewport-types";
 import { useChatMessageFocus } from "./use-chat-message-focus";
 import { subscribeRunProgress } from "../../app/progress-store";
 
 const USER_SCROLL_INTENT_MS = 900;
+// After a pin, the view is pinned again at these delays: rows measured or
+// images laid out late grow the content after the frames that followed it.
+const PIN_SETTLE_DELAYS_MS = [80, 180];
+// Pages in a row that add no row before the top-up stops loading by itself
+// ("Load older messages" goes on). The sessions view shows few of the
+// loaded messages; the classic view hides only thread replies.
+const MAX_BARREN_LOADS_SESSIONS = 2;
+const MAX_BARREN_LOADS_CLASSIC = 3;
 
 export function useChatConversationViewport(props: ChatConversationViewportProps): {
-  chatVirtualItems: VirtualItem[];
-  chatVirtualizer: Virtualizer<HTMLDivElement, Element>;
+  /** The same object for the chat's life: what the timeline draws its rows from. */
+  timeline: ChatTimelineViewport;
   dismissMessageFocus: (target?: EventTarget | null) => boolean;
   focusChatMessage: (messageId: string, threadRootId?: string) => boolean;
   /** Brings a pending card into view where the chat shows it and marks it. */
@@ -21,7 +30,6 @@ export function useChatConversationViewport(props: ChatConversationViewportProps
   isStuckToBottom: boolean;
   markUserScrollIntent: () => void;
   scrollToChatBottom: () => void;
-  timelineRef: React.RefObject<HTMLDivElement>;
   updateStickToBottom: () => void;
   viewRef: React.RefObject<HTMLDivElement>;
 } {
@@ -37,50 +45,55 @@ export function useChatConversationViewport(props: ChatConversationViewportProps
     lastScrollTopRef.current = scrollTop;
   };
   const scrollScheduleIdRef = useRef(0);
-  // The frames a scroll to the bottom runs in again (scheduleScrollToChatBottom).
+  // The frames and timers a pin to the bottom runs in again (scheduleScrollToChatBottom).
   const [scrollFrames] = useState(createTrailingFrames);
-  useEffect(() => () => cancelTrailingFrames(scrollFrames), [scrollFrames]);
+  const settleTimersRef = useRef<number[]>([]);
+  useEffect(() => () => {
+    cancelTrailingFrames(scrollFrames);
+    clearSettleTimers(settleTimersRef.current);
+  }, [scrollFrames]);
   const handledFocusNonceRef = useRef(0);
   const userScrollIntentUntilRef = useRef(0);
-  const rows = props.chatTimelineRows;
-  // New only when the rows change: a new key function makes the virtualizer lay out
-  // every row again, which it did on every scroll step.
-  const getItemKey = useCallback((index: number) => rows[index]?.id ?? index, [rows]);
-  const chatVirtualizer = useVirtualizer({
+  const rowsRef = useRef(props.chatTimelineRows);
+  rowsRef.current = props.chatTimelineRows;
+  // New only when rows are added, removed or reordered, not when a row's content
+  // changes (a progress event): a new key function makes the virtualizer lay out
+  // every row again.
+  const rowKeys = useStableRowKeys(props.chatTimelineRows);
+  const getItemKey = useCallback((index: number) => rowKeys[index] ?? index, [rowKeys]);
+  const estimateSize = useCallback((index: number) => estimatedRowSize(rowsRef.current[index]), []);
+  const initialRect = useRef(lastKnownTimelineRect() ?? { width: 0, height: 0 });
+  const { virtualizer: chatVirtualizer, subscribe } = useDetachedVirtualizer({
     count: props.chatTimelineRows.length,
     getScrollElement: () => timelineRef.current,
-    estimateSize: (index) => {
-      const row = props.chatTimelineRows[index];
-      if (row?.type === "message") {
-        return 170;
-      }
-      if (row?.type === "approval") {
-        return 62; // a settled approval: one line (ChatUsedApprovalLine)
-      }
-      return 56;
-    },
+    estimateSize,
     getItemKey,
     measureElement: measureRowAndRemember,
     // A chat opens at its newest message: lay the first frame out at the end rather
     // than at the top and then jump, which painted blank frames while opening. Not
     // when it opens to jump to a message: that would scroll to the bottom first.
     initialOffset: () => (stickToBottomRef.current && !hasUnconsumedFocusIntent() ? Number.MAX_SAFE_INTEGER : 0),
+    initialRect: initialRect.current,
     overscan: 8,
-    useFlushSync: false,
     // The end of a scroll is read from the browser's scrollend event, which reports the
     // position at that moment. The default timer instead re-applied the position of the
     // last scroll event, undoing a position the anchoring had just set.
     useScrollendEvent: true
   });
-  const rowsRef = useRef(props.chatTimelineRows);
-  rowsRef.current = props.chatTimelineRows;
   // While the User is turning the wheel the view does not snap back to the bottom.
-  const chatVirtualItems = useAnchoredVirtualItems(chatVirtualizer, timelineRef, () => stickToBottomRef.current && !hasRecentUserScrollIntent(), noteScrollWritten);
+  const [timeline] = useState<ChatTimelineViewport>(() => ({
+    virtualizer: chatVirtualizer,
+    timelineRef,
+    subscribe,
+    followsLatest: () => stickToBottomRef.current && !hasRecentUserScrollIntent(),
+    noteScrollWritten
+  }));
   // A jump to a message is not interrupted by older pages arriving under it.
   // The sessions view's main timeline (it alone opens messages outside it)
-  // shows few of the loaded messages: it stops after two pages added none.
+  // shows few of the loaded messages.
   const requestOlderMessages = useOlderMessagesTopUp(timelineRef, {
-    ...props, loadedMessageCount: props.messages.length, visibleRowCount: props.topLevelMessages.length, maxBarrenLoads: props.openOutsideTimeline ? 2 : undefined
+    ...props, loadedMessageCount: props.messages.length, visibleRowCount: props.topLevelMessages.length,
+    maxBarrenLoads: props.openOutsideTimeline ? MAX_BARREN_LOADS_SESSIONS : MAX_BARREN_LOADS_CLASSIC
   }, () => !viewRef.current?.hasAttribute("data-focus-navigating"));
 
   function setStickToBottom(next: boolean): void {
@@ -102,7 +115,14 @@ export function useChatConversationViewport(props: ChatConversationViewportProps
 
   function detachFromBottom(): void {
     setStickToBottom(false);
+    cancelPins();
+  }
+
+  // No pin asked for before now runs any more.
+  function cancelPins(): void {
     scrollScheduleIdRef.current += 1;
+    cancelTrailingFrames(scrollFrames);
+    clearSettleTimers(settleTimersRef.current);
   }
 
   function updateStickToBottom(): void {
@@ -137,36 +157,43 @@ export function useChatConversationViewport(props: ChatConversationViewportProps
   }
 
   function scrollToChatBottom(): void {
-    if (props.chatTimelineRows.length === 0) {
+    if (rowsRef.current.length === 0) {
       return;
     }
     clearUserScrollIntent();
     // A plain write, not the virtualizer's scrollToIndex: that keeps steering to the
     // last row for up to five seconds, and pulled the view back down as the answer
-    // grew when the User had scrolled up within a frame of the pin.
+    // grew when the User had scrolled up within a frame of the pin. None when the
+    // view is at the end already: a pin runs on every streamed chunk.
     const timeline = timelineRef.current;
-    if (timeline) {
+    if (timeline && timeline.scrollHeight - timeline.clientHeight - timeline.scrollTop > SUBPIXEL_PX) {
       timeline.scrollTop = timeline.scrollHeight;
       noteScrollWritten(timeline.scrollTop);
     }
   }
 
-  function scheduleScrollToChatBottom(): void {
+  /**
+   * Pins the view to the end now (`now`: the DOM already shows the change, as in
+   * a layout effect) and again in the next two frames and after the settle
+   * delays, for the newest pin only: a newer one replaces the frames and timers of
+   * the one before (an older one's check does nothing once a newer exists), and
+   * leaving the end cancels them. One frame waits at a time, however many updates
+   * arrive while the window draws none.
+   */
+  function scheduleScrollToChatBottom(now: boolean): void {
     const scheduleId = scrollScheduleIdRef.current + 1;
     scrollScheduleIdRef.current = scheduleId;
+    clearSettleTimers(settleTimersRef.current);
     const scrollIfCurrent = (): void => {
-      if (scrollScheduleIdRef.current === scheduleId && !hasRecentUserScrollIntent()) {
+      if (scrollScheduleIdRef.current === scheduleId && stickToBottomRef.current && !hasRecentUserScrollIntent()) {
         scrollToChatBottom();
       }
     };
-
-    scrollIfCurrent();
-    // The next two frames scroll again, for the newest schedule only (an older
-    // one's check does nothing once a newer exists): one frame waits at a time,
-    // however many updates arrive while the window draws none.
+    if (now) {
+      scrollIfCurrent();
+    }
     runInNextFrames(scrollFrames, scrollIfCurrent, 2);
-    window.setTimeout(scrollIfCurrent, 80);
-    window.setTimeout(scrollIfCurrent, 180);
+    settleTimersRef.current = PIN_SETTLE_DELAYS_MS.map((delay) => window.setTimeout(scrollIfCurrent, delay));
   }
 
   function scrollToLatest(): void {
@@ -176,10 +203,10 @@ export function useChatConversationViewport(props: ChatConversationViewportProps
     // seconds; an offset target ends that, so an older page landing then cannot pull
     // the view back up.
     const timeline = timelineRef.current;
-    if (timeline && props.chatTimelineRows.length > 0) {
+    if (timeline && rowsRef.current.length > 0) {
       chatVirtualizer.scrollToOffset(timeline.scrollHeight, { align: "start" });
     }
-    scheduleScrollToChatBottom();
+    scheduleScrollToChatBottom(true);
   }
 
   function matchingFocusRequest(): ChatMessageFocusRequest | undefined {
@@ -195,7 +222,7 @@ export function useChatConversationViewport(props: ChatConversationViewportProps
   }
 
   function suppressAutoScrollForFocus(): void {
-    scrollScheduleIdRef.current += 1;
+    cancelPins();
     setStickToBottom(false);
   }
 
@@ -221,6 +248,7 @@ export function useChatConversationViewport(props: ChatConversationViewportProps
   pinOnProgressRef.current = { hasUnconsumedFocusIntent, scheduleScrollToChatBottom, suppressAutoScrollForFocus };
 
   // Follow streaming chunks from the external progress store without re-rendering ChatConversationView.
+  // A chunk is told before its row draws it, so the pin waits for the next frame.
   useEffect(() => {
     const runIds = props.relevantRunIds;
     if (!runIds || runIds.size === 0) return;
@@ -232,7 +260,7 @@ export function useChatConversationViewport(props: ChatConversationViewportProps
       if (!timelineRef.current || !stickToBottomRef.current || hasRecentUserScrollIntent()) {
         return;
       }
-      pinOnProgressRef.current.scheduleScrollToChatBottom();
+      pinOnProgressRef.current.scheduleScrollToChatBottom(false);
     });
   }, [props.relevantRunIds]);
 
@@ -248,7 +276,7 @@ export function useChatConversationViewport(props: ChatConversationViewportProps
       if (!stickToBottomRef.current || hasRecentUserScrollIntent() || pinOnProgressRef.current.hasUnconsumedFocusIntent()) {
         return;
       }
-      pinOnProgressRef.current.scheduleScrollToChatBottom();
+      pinOnProgressRef.current.scheduleScrollToChatBottom(true);
     });
     observer.observe(timeline);
     return () => observer.disconnect();
@@ -263,7 +291,7 @@ export function useChatConversationViewport(props: ChatConversationViewportProps
     if (!timeline || !stickToBottomRef.current) {
       return;
     }
-    scheduleScrollToChatBottom();
+    scheduleScrollToChatBottom(true);
     setStickToBottom(true);
   }, [
     props.topLevelMessages.length,
@@ -278,8 +306,7 @@ export function useChatConversationViewport(props: ChatConversationViewportProps
     props.thinkingSignature,
     props.isRunning,
     props.pendingApprovalCount,
-    props.chatTimelineRows.length,
-    chatVirtualizer
+    props.chatTimelineRows.length
   ]);
 
   useLayoutEffect(() => {
@@ -290,22 +317,54 @@ export function useChatConversationViewport(props: ChatConversationViewportProps
     }
     focusNavigation.cancel();
     setStickToBottom(true);
-    scheduleScrollToChatBottom();
+    scheduleScrollToChatBottom(true);
   }, [props.conversationId, props.messageFocusRequest?.nonce, props.messageFocusRequest?.pending]);
 
+  // The same functions for the chat's life: the memoized timeline gets them.
+  const handlersRef = useRef({ updateStickToBottom, scrollToLatest, dismissMessageFocus });
+  handlersRef.current = { updateStickToBottom, scrollToLatest, dismissMessageFocus };
+  const [stable] = useState(() => ({
+    updateStickToBottom: () => handlersRef.current.updateStickToBottom(),
+    scrollToChatBottom: () => handlersRef.current.scrollToLatest(),
+    dismissMessageFocus: (target?: EventTarget | null) => handlersRef.current.dismissMessageFocus(target),
+    markUserScrollIntent
+  }));
+
   return {
-    chatVirtualItems,
-    chatVirtualizer,
-    dismissMessageFocus,
+    timeline,
+    dismissMessageFocus: stable.dismissMessageFocus,
     focusChatMessage,
     focusApproval,
     isStuckToBottom,
-    markUserScrollIntent,
-    scrollToChatBottom: scrollToLatest,
-    timelineRef,
-    updateStickToBottom,
+    markUserScrollIntent: stable.markUserScrollIntent,
+    scrollToChatBottom: stable.scrollToChatBottom,
+    updateStickToBottom: stable.updateStickToBottom,
     viewRef
   };
+}
+
+/** The rows' keys, the same array while no row is added, removed or moved. */
+function useStableRowKeys(rows: readonly ChatTimelineRow[]): readonly string[] {
+  const keysRef = useRef<readonly string[]>([]);
+  const keys = keysRef.current;
+  if (keys.length !== rows.length || rows.some((row, index) => row.id !== keys[index])) {
+    keysRef.current = rows.map((row) => row.id);
+  }
+  return keysRef.current;
+}
+
+function estimatedRowSize(row: ChatTimelineRow | undefined): number {
+  if (row?.type === "message") {
+    return 170;
+  }
+  if (row?.type === "approval") {
+    return 62; // a settled approval: one line (ChatUsedApprovalLine)
+  }
+  return 56;
+}
+
+function clearSettleTimers(timers: number[]): void {
+  for (const timer of timers.splice(0)) window.clearTimeout(timer);
 }
 
 export { chatRenderedMessageElement, type ChatMessageFocusPlace } from "./use-chat-message-focus";

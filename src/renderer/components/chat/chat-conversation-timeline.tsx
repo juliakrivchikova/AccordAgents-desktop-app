@@ -1,5 +1,4 @@
-import { memo, type ComponentProps, type RefObject } from "react";
-import type { VirtualItem, Virtualizer } from "@tanstack/react-virtual";
+import { memo, useMemo, type ComponentProps } from "react";
 
 import type {
   AgentContextUsage,
@@ -11,6 +10,7 @@ import type {
   ChatUserQuestionAnswers,
   ChatAppToolApprovalScope,
   ChatParticipant,
+  ChatMessage,
   ChatParticipantRequestBatch,
   ChatParticipantSession
 } from "../../../shared/types";
@@ -29,11 +29,20 @@ import { ChatThinkingRowItem } from "./chat-streaming";
 import { ChatSessionsTimelineRow, type ChatSessionsTimelineContext } from "./chat-sessions-timeline-row";
 import { unmeasuredRowClip } from "./chat-timeline-row-clip";
 import { isScrollKey } from "./chat-timeline-follow";
+import { useChatTimelineItems, type ChatTimelineViewport } from "./chat-timeline-virtualizer";
 import type { ChatActivityDisclosureState } from "./use-chat-activity-disclosure";
 
 type ThreadSummaryMap = Map<string, ChatThreadSummary>;
+type ChatMessageItemProps = ComponentProps<typeof ChatMessageItem>;
 
-export function ChatConversationTimeline(props: {
+/** What every message row of the timeline gets alike. */
+type ChatRowShared = Omit<ChatMessageItemProps,
+  "message" | "contextUsage" | "sessionId" | "selected" | "replyCount" | "replyPreviewMessages" | "latestReplyAt" |
+  "hasContinuationReply" | "inferredParticipantRequests" | "liveProgress" | "appToolApprovals">;
+
+// The virtualizer's state lives here, not in the chat view: a scroll step draws
+// the timeline and the rows it brings into view, not the whole view.
+export const ChatConversationTimeline = memo(function ChatConversationTimeline(props: {
   activityDisclosure: ChatActivityDisclosureState;
   conversationId: string;
   contextUsageByParticipant: Map<string, AgentContextUsage>;
@@ -77,14 +86,42 @@ export function ChatConversationTimeline(props: {
   submittingApprovalIds: ReadonlySet<string>;
   submittingChoiceIds: ReadonlySet<string>;
   threadSummaries: ThreadSummaryMap;
-  timelineRef: RefObject<HTMLDivElement>;
-  virtualItems: VirtualItem[];
-  virtualizer: Virtualizer<HTMLDivElement, Element>;
+  viewport: ChatTimelineViewport;
 }): JSX.Element {
+  const virtualItems = useChatTimelineItems(props.viewport);
+  const { virtualizer } = props.viewport;
+  const shared = useMemo<ChatRowShared>(() => ({
+    activityDisclosure: props.activityDisclosure,
+    conversationId: props.conversationId,
+    participants: props.participants,
+    participantStatusById: props.participantStatusById,
+    busy: props.isRunning,
+    submittingChoiceIds: props.submittingChoiceIds,
+    savedParticipants: props.settings.chatParticipantConfigs,
+    cliProviderHosts: props.settings.cliProviderHosts,
+    roles: props.settings.chatRoleConfigs,
+    submittingApprovalIds: props.submittingApprovalIds,
+    onOpenThread: props.onOpenThread,
+    onApproveMentions: props.onApproveMentions,
+    onRejectMentions: props.onRejectMentions,
+    onRespondToChoice: props.onRespondToChoice,
+    onToggleReaction: props.onToggleReaction,
+    onDismissTurnFinishedNote: props.onDismissTurnFinishedNote,
+    onCompactParticipant: props.onCompactParticipant,
+    onStopRun: props.onStopRun,
+    onSendNow: props.onSendNow,
+    onRespondToAppToolApproval: props.onRespondToAppToolApproval
+  }), [
+    props.activityDisclosure, props.conversationId, props.participants, props.participantStatusById, props.isRunning,
+    props.submittingChoiceIds, props.settings.chatParticipantConfigs, props.settings.cliProviderHosts, props.settings.chatRoleConfigs,
+    props.submittingApprovalIds, props.onOpenThread, props.onApproveMentions, props.onRejectMentions, props.onRespondToChoice,
+    props.onToggleReaction, props.onDismissTurnFinishedNote, props.onCompactParticipant, props.onStopRun, props.onSendNow,
+    props.onRespondToAppToolApproval
+  ]);
   return (
     <div
       className={`chat-timeline virtual-timeline ${props.pendingApprovalRows.length > 0 ? "has-approvals" : ""}`}
-      ref={props.timelineRef}
+      ref={props.viewport.timelineRef}
       onKeyDown={(event) => {
         if (isScrollKey(event.key)) {
           props.onScrollIntent();
@@ -105,8 +142,8 @@ export function ChatConversationTimeline(props: {
       onTouchMove={props.onScrollIntent}
       onWheel={props.onScrollIntent}
     >
-      <div className="virtual-timeline-inner" style={{ height: `${props.virtualizer.getTotalSize()}px` }}>
-        {props.virtualItems.map((virtualItem) => {
+      <div className="virtual-timeline-inner" style={{ height: `${virtualizer.getTotalSize()}px` }}>
+        {virtualItems.map((virtualItem) => {
           const row = props.rows[virtualItem.index];
           if (!row) {
             return null;
@@ -116,8 +153,8 @@ export function ChatConversationTimeline(props: {
               className="virtual-timeline-item"
               data-index={virtualItem.index}
               key={virtualItem.key}
-              ref={props.virtualizer.measureElement}
-              style={{ transform: `translateY(${virtualItem.start}px)`, ...unmeasuredRowClip(props.virtualizer, virtualItem) }}
+              ref={virtualizer.measureElement}
+              style={{ transform: `translateY(${virtualItem.start}px)`, ...unmeasuredRowClip(virtualizer, virtualItem) }}
             >
               {row.type === "load-older" ? (
                 <TimelineLoadMoreRow
@@ -139,40 +176,17 @@ export function ChatConversationTimeline(props: {
                 />
               ) : (
                 <ChatTimelineMessageRow
+                  shared={shared}
                   sessions={props.sessions}
-                  itemProps={{
-                    activityDisclosure: props.activityDisclosure,
-                    message: row.message,
-                    conversationId: props.conversationId,
-                    participants: props.participants,
-                    participantStatusById: props.participantStatusById,
-                    contextUsage: contextUsageForMessage(row.message, props.contextUsageByParticipant),
-                    sessionId: sessionIdForMessage(row.message, props.sessionsByParticipant),
-                    busy: props.isRunning,
-                    submittingChoiceIds: props.submittingChoiceIds,
-                    selected: row.message.id === props.selectedThreadRootId,
-                    replyCount: props.threadSummaries.get(row.message.id)?.countedReplies.length ?? 0,
-                    replyPreviewMessages: props.threadSummaries.get(row.message.id)?.countedReplies,
-                    latestReplyAt: props.threadSummaries.get(row.message.id)?.latestReplyAt,
-                    hasContinuationReply: props.continuedMentionRequestIds.has(row.message.id),
-                    inferredParticipantRequests: props.inferredParticipantRequestsByTrigger.get(row.message.id),
-                    liveProgress: props.liveProgressById.get(row.message.id),
-                    appToolApprovals: props.approvalsByMessageId.get(row.message.id),
-                    savedParticipants: props.settings.chatParticipantConfigs,
-                    cliProviderHosts: props.settings.cliProviderHosts,
-                    roles: props.settings.chatRoleConfigs,
-                    submittingApprovalIds: props.submittingApprovalIds,
-                    onOpenThread: props.onOpenThread,
-                    onApproveMentions: props.onApproveMentions,
-                    onRejectMentions: props.onRejectMentions,
-                    onRespondToChoice: props.onRespondToChoice,
-                    onToggleReaction: props.onToggleReaction,
-                    onDismissTurnFinishedNote: props.onDismissTurnFinishedNote,
-                    onCompactParticipant: props.onCompactParticipant,
-                    onStopRun: props.onStopRun,
-                    onSendNow: props.onSendNow,
-                    onRespondToAppToolApproval: props.onRespondToAppToolApproval
-                  }}
+                  message={row.message}
+                  contextUsage={contextUsageForMessage(row.message, props.contextUsageByParticipant)}
+                  sessionId={sessionIdForMessage(row.message, props.sessionsByParticipant)}
+                  selected={row.message.id === props.selectedThreadRootId}
+                  thread={props.threadSummaries.get(row.message.id)}
+                  hasContinuationReply={props.continuedMentionRequestIds.has(row.message.id)}
+                  inferredParticipantRequests={props.inferredParticipantRequestsByTrigger.get(row.message.id)}
+                  liveProgress={props.liveProgressById.get(row.message.id)}
+                  appToolApprovals={props.approvalsByMessageId.get(row.message.id)}
                 />
               )}
             </div>
@@ -185,7 +199,7 @@ export function ChatConversationTimeline(props: {
             approvals={props.pendingApprovalRows}
             participants={props.participants}
             savedParticipants={props.settings.chatParticipantConfigs}
-                  cliProviderHosts={props.settings.cliProviderHosts}
+            cliProviderHosts={props.settings.cliProviderHosts}
             roles={props.settings.chatRoleConfigs}
             submittingIds={props.submittingApprovalIds}
             onRespond={props.onRespondToAppToolApproval}
@@ -194,29 +208,34 @@ export function ChatConversationTimeline(props: {
       </div>
     </div>
   );
-}
+});
+ChatConversationTimeline.displayName = "ChatConversationTimeline";
 
-type ChatMessageRowProps = {
-  itemProps: ComponentProps<typeof ChatMessageItem>;
+interface ChatMessageRowProps {
+  shared: ChatRowShared;
   sessions?: ChatSessionsTimelineContext;
-};
-
-function sameChatMessageRowProps(before: ChatMessageRowProps, after: ChatMessageRowProps): boolean {
-  if (before.sessions !== after.sessions) return false;
-  const left = before.itemProps;
-  const right = after.itemProps;
-  if (left === right) return true;
-  const keys = Object.keys(left) as Array<keyof typeof left>;
-  if (keys.length !== Object.keys(right).length) return false;
-  for (const key of keys) {
-    if (!Object.is(left[key], right[key])) return false;
-  }
-  return true;
+  message: ChatMessage;
+  contextUsage?: AgentContextUsage;
+  sessionId?: string;
+  selected: boolean;
+  thread?: ChatThreadSummary;
+  hasContinuationReply: boolean;
+  inferredParticipantRequests?: ChatParticipantRequestBatch[];
+  liveProgress?: AgentRunProgress;
+  appToolApprovals?: ChatAppToolApproval[];
 }
 
-const ChatTimelineMessageRow = memo(function ChatTimelineMessageRow(props: ChatMessageRowProps): JSX.Element {
-  return props.sessions
-    ? <ChatSessionsTimelineRow itemProps={props.itemProps} context={props.sessions} />
-    : <ChatMessageItem {...props.itemProps} />;
-}, sameChatMessageRowProps);
+// Drawn again only when its own message or what it shows of the chat changes.
+const ChatTimelineMessageRow = memo(function ChatTimelineMessageRow({ shared, sessions, thread, ...row }: ChatMessageRowProps): JSX.Element {
+  const itemProps: ChatMessageItemProps = {
+    ...shared,
+    ...row,
+    replyCount: thread?.countedReplies.length ?? 0,
+    replyPreviewMessages: thread?.countedReplies,
+    latestReplyAt: thread?.latestReplyAt
+  };
+  return sessions
+    ? <ChatSessionsTimelineRow itemProps={itemProps} context={sessions} />
+    : <ChatMessageItem {...itemProps} />;
+});
 ChatTimelineMessageRow.displayName = "ChatTimelineMessageRow";
