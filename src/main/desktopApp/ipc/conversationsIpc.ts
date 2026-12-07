@@ -1,3 +1,4 @@
+import type { ConversationWindowRanges } from "../../../shared/conversationUpdates";
 import { ipcMain } from "electron";
 import type { ChatSearchRequest, ConversationMessagePageRequest } from "../../../shared/types";
 import type { DesktopApp } from "../desktopApp";
@@ -17,40 +18,20 @@ export function registerConversationsIpc(desktopApp: DesktopApp, ipc: Pick<typeo
     if (event.sender === desktopApp.mainWindow?.webContents) windows.acknowledge(id, revision);
   });
 
-  ipc.handle("conversations:resync-update", async (_event, id: string, loaded?: number) => {
+  ipc.handle("conversations:resync-update", async (_event, id: string, ranges?: ConversationWindowRanges, isolatedIds?: string[]) => {
     const baseline = windows.sentRevision(id);
     await desktopApp.chatService.settleForConversationRead(id);
-    if (!Number.isSafeInteger(loaded) || loaded! <= 0) return desktopApp.storageService.getConversation(id);
-    const count = Math.max(80, loaded!);
-    // A real gap must repair edits and deletions anywhere in the loaded
-    // stretch. Ordinary windows need one read; deeper windows use keyset pages.
-    for (;;) {
-      const first = await desktopApp.storageService.openConversation(id, count);
-      if (!first) return undefined;
-      let page = first;
-      const pages = [first.conversation.messages];
-      let length = pages[0].length;
-      while (length < count && page.messagePage.hasMoreBefore && page.conversation.messages.length) {
-        const next = await desktopApp.storageService.openConversation(id, count - length, { beforeMessageId: page.conversation.messages[0].id });
-        if (!next) return undefined;
-        page = next;
-        if (page.saveToken !== first.saveToken) break;
-        pages.push(page.conversation.messages);
-        length += page.conversation.messages.length;
-      }
-      if (page.saveToken !== first.saveToken) continue;
-      // Pending replies and cards can live before the repair window. Use
-      // storage's whole-chat summary for those flags, as on a normal delta.
-      const summary = page.messagePage.hasMoreBefore
-        ? (await desktopApp.storageService.listConversations({ lastMessageAt: true })).find(chat => chat.id === id) : undefined;
-      windows.forget(id, baseline);
-      return { ...first.conversation, messages: pages.reverse().flat(), ...(summary ? { messageDelta: {
-        totalMessages: page.messagePage.totalMessages, tailCount: length, removedIds: [],
-        waitingChoice: summary.waitingChoice, replyPending: summary.replyPending, waitsForUser: summary.waitsForUser, lastMessageAt: summary.lastMessageAt
-      } } : {}), windowReset: {
-        ...first.messagePage, oldestSequence: page.messagePage.oldestSequence, hasMoreBefore: page.messagePage.hasMoreBefore
-      } };
-    }
+    const window = await desktopApp.storageService.openConversation(id, 80, { repairRanges: ranges, isolatedIds });
+    if (!window) return undefined;
+    const { conversation, messagePage } = window;
+    // A sparse window can reach sequence zero and still omit pending cards.
+    const summary = messagePage.totalMessages > conversation.messages.length
+      ? (await desktopApp.storageService.listConversations({ lastMessageAt: true })).find(chat => chat.id === id) : undefined;
+    windows.forget(id, baseline);
+    return { ...conversation, ...(summary ? { messageDelta: {
+      totalMessages: messagePage.totalMessages, tailCount: conversation.messages.length, removedIds: [],
+      waitingChoice: summary.waitingChoice, replyPending: summary.replyPending, waitsForUser: summary.waitsForUser, lastMessageAt: summary.lastMessageAt
+    } } : {}), windowReset: messagePage };
   });
   let latestSelection = 0;
   ipc.handle("conversations:open", async (_event, id: string, limit?: number, selectWindow = false) => {
@@ -89,7 +70,7 @@ export function registerConversationsIpc(desktopApp: DesktopApp, ipc: Pick<typeo
     }
   });
 
-  ipc.handle("conversations:list-messages", (_event, request: ConversationMessagePageRequest) => desktopApp.storageService.listConversationMessages(request));
+  ipc.handle("conversations:list-messages", (_event, request: ConversationMessagePageRequest) => desktopApp.storageService.listConversationMessages({ ...request, includeNextMessageId: true }));
 
   ipc.handle("conversations:find-running-participant-message", (_event, conversationId: string, participantId: string) =>
     typeof conversationId === "string" && typeof participantId === "string"

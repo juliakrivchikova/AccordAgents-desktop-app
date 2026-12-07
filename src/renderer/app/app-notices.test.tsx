@@ -161,9 +161,11 @@ test("conversations:updated after queued setConversation(B) keeps B and does not
   const chatA = chatFixture("chat-a", "2026-12-01T10:01:00.000Z", ["a1"], true);
   const chatB = chatFixture("chat-b", "2026-12-01T10:02:00.000Z", ["b1"]);
   let emitUpdate: ((update: ConversationUpdate) => void) | undefined;
+  const accepted: string[][] = [];
   window.consensus = {
     onConversationDeleted: () => () => undefined,
     onReviewProgress: () => () => undefined,
+    acknowledgeConversationPage: (_id: string, ids: string[]) => accepted.push(ids),
     onConversationUpdated: (listener: (update: ConversationUpdate) => void) => {
       emitUpdate = listener;
       return () => { emitUpdate = undefined; };
@@ -261,5 +263,15 @@ test("conversations:updated after queued setConversation(B) keeps B and does not
     ["b0", "b1", "b2"],
     "a delta update arriving before render must preserve a queued older-page prepend"
   );
+  // Both edits land before one render. Acknowledge only what actually made
+  // it into the committed view, and only after React finished the batch.
+  act(() => {
+    for (const id of ["between-one", "between-two"]) {
+      emitUpdate!({ ...chatFixture("chat-b", "2026-12-01T10:07:00.000Z", [id, "b2"]),
+        messageDelta: { totalMessages: 5, tailCount: 1, removedIds: [] } });
+    }
+    assert.deepEqual(accepted, []);
+  });
+  assert.deepEqual(accepted, [["between-one", "between-two"]]);
   act(() => { renderer.unmount(); });
 });

@@ -57,10 +57,16 @@ test("a jump to a far message reads whole pages of heavy history, as many reques
     };
     let error: string | undefined;
     const requests: ConversationMessagePageRequest[] = [];
+    const acknowledged: string[][] = [];
     window.consensus = {
       listConversationMessages: (request: ConversationMessagePageRequest) => {
         requests.push(request);
-        return store.listConversationMessages(request);
+        return store.listConversationMessages({ ...request, includeNextMessageId: true });
+      },
+      acknowledgeConversationPage: (_id: string, ids: string[], next: string | null) => {
+        assert.equal(next, messages[opened].id);
+        assert.ok(ids.every(id => conversation.messages.some(row => row.id === id)));
+        acknowledged.push(ids);
       }
     } as unknown as typeof window.consensus;
     const state = {
@@ -83,6 +89,7 @@ test("a jump to a far message reads whole pages of heavy history, as many reques
     assert.equal(requests.length, 1 + Math.ceil(opened / CONVERSATION_MESSAGE_PAGE_SIZE));
     assert.deepEqual(conversation.messages.map((message) => message.id), messages.map((message) => message.id), "every message once, in order");
     assert.equal(messagePage?.hasMoreBefore, false);
+    assert.deepEqual(acknowledged, [messages.slice(0, opened).map(row => row.id)]);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

@@ -177,12 +177,12 @@ export class StorageService {
   openConversation(
     id: string,
     limit?: number,
-    page?: { beforeMessageId?: string }
+    page?: { beforeMessageId?: string; repairRanges?: import("../../shared/conversationUpdates").ConversationWindowRanges; isolatedIds?: string[] }
   ) {
     return this.modules.conversationReads.openConversation(id, limit, page);
   }
 
-  listConversationMessages(request: ConversationMessagePageRequest): Promise<ConversationMessagePage> {
+  listConversationMessages(request: ConversationMessagePageRequest & { includeNextMessageId?: boolean }): Promise<ConversationMessagePage> {
     return this.modules.conversationReads.listConversationMessages(request);
   }
 

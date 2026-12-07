@@ -238,6 +238,8 @@ export interface AppBridge {
   importCliThreads(request: CliImportRequest): Promise<CliImportResult>;
   getConversation(id: string): Promise<Conversation | undefined>;
   openConversation(id: string, limit?: number, selectWindow?: boolean): Promise<ConversationOpenResult | undefined>;
+  /** A history merge that the selected chat accepted. Omit the neighbour for isolated delta insertions. */
+  acknowledgeConversationPage?(id: string, messageIds: string[], nextMessageId?: string | null): void;
   listConversationMessages(request: ConversationMessagePageRequest): Promise<ConversationMessagePage>;
   /** The member's message that is in progress right now, searched in the
    *  whole chat (an open chat holds only its latest page). */

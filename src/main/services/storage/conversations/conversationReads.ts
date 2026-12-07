@@ -3,6 +3,7 @@ import type {
   ChatForkSeenReply, ChatMessage, ChatParticipantRequestBatch, Conversation, ConversationMessagePage,
   ConversationMessagePageRequest, ConversationOpenResult
 } from "../../../../shared/types";
+import type { ConversationWindowRanges } from "../../../../shared/conversationUpdates";
 import { sanitizeConversationWarnings } from "../../../../shared/warnings";
 import { forkSeenReplyOf, isMemberTurnEnd } from "../../../../shared/forkToNewChat";
 import type { ForkReplyView } from "../../../../shared/forkToNewChat";
@@ -266,8 +267,9 @@ export class ConversationReads {
   }
 
   async openConversation(
-    id: string, limit?: number, page?: { beforeMessageId?: string }
+    id: string, limit?: number, page?: { beforeMessageId?: string; repairRanges?: ConversationWindowRanges; isolatedIds?: string[] }
   ): Promise<(ConversationOpenResult & { pendingRecovery: boolean; pendingReplyRunIds: (string | null)[]; saveToken?: string }) | undefined> {
+    if (page?.repairRanges?.length) return this.repairWindow(id, limit, page.repairRanges, page.isolatedIds);
     await this.storage.schema.init();
     const chat = sqlString(id);
     const size = normalizeMessagePageLimit(limit);
@@ -301,7 +303,74 @@ export class ConversationReads {
     };
   }
 
-  async listConversationMessages(request: ConversationMessagePageRequest): Promise<ConversationMessagePage> {
+  private async repairWindow(id: string, limit: number | undefined, ranges: ConversationWindowRanges, isolatedIds: string[] = []) {
+    const chat = sqlString(id);
+    const anchors = ranges.flatMap((ids, group) => ids.map(key => [group, key] as const));
+    for (const key of isolatedIds) anchors.push([-1, key]);
+    for (;;) {
+      const latest = await this.openConversation(id, limit);
+      if (!latest || !latest.messagePage.hasMoreBefore) return latest;
+      const tailStart = latest.messagePage.oldestSequence!;
+      const tailIds = new Set(latest.conversation.messages.map(row => row.id));
+      if (anchors.every(([, key]) => tailIds.has(key))) return latest;
+
+      // Sequences shift on a splice. Resolve surviving IDs first, so deleting
+      // either boundary cannot drop its neighbours or widen a distant search.
+      const bounds = new Map<number, { lo: number; hi: number }>();
+      const candidates: Array<number | { lo: number; hi: number }> = [];
+      for (let at = 0; at < anchors.length; at += 256) {
+        const batch = sqlString(JSON.stringify(anchors.slice(at, at + 256)));
+        const positions = await this.storage.sqlite.queryJson<{ slot: number; lo: number; hi: number }>(
+          `select json_extract(a.value, '$[0]') as slot, min(m.sequence) as lo, max(m.sequence) as hi
+           from json_each(${batch}) a cross join conversation_messages m
+           where m.conversation_id = ${chat} and m.message_id = json_extract(a.value, '$[1]')
+           group by slot, case when json_extract(a.value, '$[0]') = -1 then m.sequence end;`);
+        for (const { slot, lo, hi } of positions) {
+          if (slot === -1) { candidates.push(lo); continue; }
+          const prior = bounds.get(slot);
+          bounds.set(slot, { lo: Math.min(prior?.lo ?? lo, lo), hi: slot === 0 ? tailStart - 1 : Math.max(prior?.hi ?? hi, hi) });
+        }
+      }
+      const spans: Array<[number, number]> = [];
+      const history: ChatMessage[] = [];
+      const readSpans = async () => {
+        if (!spans.length) return;
+        const batch = sqlString(JSON.stringify(spans));
+        const raw = await this.storage.sqlite.queryText(
+          `select json(m.payload_json) from json_each(${batch}) r cross join conversation_messages m
+           where m.conversation_id = ${chat} and m.sequence between json_extract(r.value, '$[0]') and json_extract(r.value, '$[1]')
+           order by m.sequence;`);
+        if (raw) for (const line of raw.split("\n")) history.push(JSON.parse(line) as ChatMessage);
+        spans.length = 0;
+      };
+      // Join adjacent edited rows and page ranges. Even if every edit is
+      // separated from its neighbours, retain at most 32 pending spans.
+      for (const bound of bounds.values()) candidates.push(bound);
+      const startOf = (entry: (typeof candidates)[number]) => typeof entry === "number" ? entry : entry.lo;
+      candidates.sort((a, b) => startOf(a) - startOf(b));
+      const oldestSequence = Math.min(startOf(candidates[0] ?? tailStart), tailStart);
+      for (const entry of candidates) {
+        const lo = startOf(entry);
+        if (lo >= tailStart) break;
+        const end = Math.min(typeof entry === "number" ? lo : entry.hi, tailStart - 1);
+        const previous = spans.at(-1);
+        if (previous && lo <= previous[1] + 1) previous[1] = Math.max(previous[1], end);
+        else {
+          if (spans.length >= 32) await readSpans();
+          spans.push([lo, end]);
+        }
+      }
+      await readSpans();
+      // Every committed writer changes this token. Publish only one durable
+      // version, including when a large selection needed several bounded reads.
+      const token = await this.storage.sqlite.queryText(`select ':' || coalesce(save_token, '') from conversations where id = ${chat};`);
+      if (token !== ":" + (latest.saveToken ?? "")) continue;
+      return { ...latest, conversation: { ...latest.conversation, messages: history.concat(latest.conversation.messages) },
+        messagePage: { ...latest.messagePage, oldestSequence, hasMoreBefore: oldestSequence > 0 } };
+    }
+  }
+
+  async listConversationMessages(request: ConversationMessagePageRequest & { includeNextMessageId?: boolean }): Promise<ConversationMessagePage> {
     await this.storage.schema.init();
     const limit = normalizeMessagePageLimit(request.limit);
     const aroundMessageId = typeof request.aroundMessageId === "string" ? request.aroundMessageId.trim() : "";
@@ -357,15 +426,18 @@ export class ConversationReads {
     } else if (typeof request.beforeSequence === "number") {
       sequenceClause = ` and sequence < ${Math.max(0, Math.floor(request.beforeSequence))}`;
     }
-    // Newest first, while the messages before it in the page stay under the byte
-    // cap; windowRows counts the page's candidates, one more than it can hold
-    // when older messages exist.
+    // Always return the newest candidate, even if it exceeds the budget on
+    // its own. Every additional row must fit including its own payload.
     const maxBytes = request.fullPage === true ? Number.MAX_SAFE_INTEGER : HISTORY_PAGE_MAX_BYTES;
-    const rows = await this.storage.sqlite.queryJson<{ sequence: number; payloadHex: string; windowRows?: number }>(
+    const nextIdColumn = request.includeNextMessageId
+      ? `, case when position = 1 then (select m.message_id from conversation_messages m
+          where m.conversation_id = ${sqlString(request.conversationId)} and m.sequence = page.sequence + 1) end as nextMessageId` : "";
+    const rows = await this.storage.sqlite.queryJson<{ sequence: number; payloadHex: string; windowRows?: number; nextMessageId?: string }>(
       `
-        select sequence, hex(payload_json) as payloadHex, window_rows as windowRows from (
+        select sequence, hex(payload_json) as payloadHex, window_rows as windowRows${nextIdColumn} from (
           select sequence, payload_json, count(*) over () as window_rows,
-            coalesce(sum(length(cast(payload_json as blob))) over (order by sequence desc rows between unbounded preceding and 1 preceding), 0) as bytes_before
+            row_number() over (order by sequence desc) as position,
+            sum(length(cast(payload_json as blob))) over (order by sequence desc rows unbounded preceding) as bytes_through
           from (
             select sequence, payload_json
             from conversation_messages
@@ -373,8 +445,8 @@ export class ConversationReads {
             order by sequence desc
             limit ${limit + 1}
           )
-        )
-        where bytes_before < ${maxBytes}
+        ) as page
+        where position = 1 or bytes_through <= ${maxBytes}
         order by sequence desc
         limit ${limit};
       `
@@ -388,6 +460,7 @@ export class ConversationReads {
       messages: selectedRows.map((row) =>
         parseHexJson<ChatMessage>(row.payloadHex, `conversation message ${request.conversationId}:${row.sequence}`)
       ),
+      ...(rows[0]?.nextMessageId ? { nextMessageId: rows[0].nextMessageId } : {}),
       oldestSequence: selectedRows[0]?.sequence,
       newestSequence: selectedRows[selectedRows.length - 1]?.sequence,
       hasMoreBefore: candidates > selectedRows.length,

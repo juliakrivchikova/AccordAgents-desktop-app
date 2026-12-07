@@ -152,6 +152,8 @@ export interface ConversationMessagePageInfo {
 }
 
 export interface ConversationMessagePage extends ConversationMessagePageInfo {
+  /** Desktop history only: the durable row immediately newer than this page. */
+  nextMessageId?: string;
   messages: ChatMessage[];
 }
 

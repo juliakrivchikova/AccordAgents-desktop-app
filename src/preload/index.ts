@@ -82,7 +82,6 @@ import type {
   ComposeImplementationPlanRequest,
   ContinueReviewRequest,
   ConversationMessagePageRequest,
-  ConversationMessagePage,
   Conversation,
   ConversationUpdate,
   ConversationOpenResult,
@@ -170,11 +169,38 @@ if (crashReportsActive) {
 
 // Keep the window that main acknowledged in this isolated world. The
 // sandboxed preload is a single script, with no runtime module imports.
-let chatWindow: { id: string; revision: number } | undefined;
+let chatWindow: { id: string; revision: number; ranges: Set<string>[]; isolated: Set<string> } | undefined;
 let selecting: { id: string; standaloneRevision: number } | undefined;
 const bases = new Map<string, { revision: number; metadata: Conversation["metadata"] }>();
-let loadedRows = 0;
-let windowTotal = 0;
+function acknowledgeConversationPage(id: string, messageIds: string[], nextMessageId?: string | null): void {
+  if (chatWindow?.id !== id || !messageIds.length) return;
+  const { ranges, isolated } = chatWindow;
+  const repair = resyncs.get(id);
+  if (nextMessageId === undefined) {
+    // All isolated edits occupy one ID set, however fragmented the view.
+    const size = isolated.size;
+    for (const key of messageIds) if (!ranges.some(range => range.has(key))) isolated.add(key);
+    if (repair && isolated.size !== size) repair.attempt++;
+    return;
+  }
+  const incoming = new Set(messageIds);
+  for (const key of incoming) isolated.delete(key);
+  // Search can overlap an earlier jump. Keep the tail at index zero when
+  // a committed prepend or overlapping search joins two visible ranges.
+  let joined: Set<string> | undefined;
+  for (const range of [...ranges]) {
+    const adjacent = nextMessageId === null ? range === ranges[0] : range.has(nextMessageId);
+    if (!adjacent && !messageIds.some(key => range.has(key))) continue;
+    if (!joined) joined = range;
+    else {
+      for (const key of range) joined.add(key);
+      ranges.splice(ranges.indexOf(range), 1);
+    }
+  }
+  if (joined) for (const key of incoming) joined.add(key);
+  else ranges.push(incoming);
+  if (repair) repair.attempt++;
+}
 function rememberBase(id: string, revision: number, metadata: Conversation["metadata"]): void {
   bases.delete(id);
   bases.set(id, { revision, metadata });
@@ -194,7 +220,9 @@ function resyncChat(id: string, revision?: number): void {
     try {
       for (;;) {
         const attempt = repair.attempt;
-        const result: ConversationUpdate | undefined = await ipcRenderer.invoke("conversations:resync-update", id, chatWindow?.id === id ? loadedRows : 80);
+        const selected = chatWindow?.id === id ? chatWindow : undefined;
+        const result: ConversationUpdate | undefined = await ipcRenderer.invoke("conversations:resync-update", id,
+          selected?.ranges.map(range => [...range]) ?? [], selected ? [...selected.isolated] : []);
         if (resyncs.get(id) !== repair) return;
         // A newer event came while reading. Include its edits and deletions too.
         if (attempt !== repair.attempt) continue;
@@ -213,11 +241,10 @@ async function openChatWindow(id: string, limit?: number, selectWindow = false):
   try {
     const opened: ConversationOpenResult | undefined = await ipcRenderer.invoke("conversations:open", id, limit, selectWindow);
     if (selection && selecting === selection && opened?.revision !== undefined) {
-      chatWindow = { id, revision: opened.revision };
+      chatWindow = { id, revision: opened.revision, ranges: [new Set(opened.conversation.messages.map(row => row.id))], isolated: new Set() };
       const repair = resyncs.get(id);
       if (repair?.revision !== undefined && repair.revision <= Math.max(opened.revision, selection.standaloneRevision)) resyncs.delete(id);
-      loadedRows = opened.conversation.messages.length;
-      windowTotal = opened.messagePage?.totalMessages ?? loadedRows;
+      else if (repair) repair.attempt++;
       if (selection.standaloneRevision <= opened.revision) rememberBase(id, opened.revision, opened.conversation.metadata);
       ipcRenderer.send("conversations:window-ready", id, opened.revision);
     }
@@ -229,6 +256,41 @@ async function openChatWindow(id: string, limit?: number, selectWindow = false):
 
 const conversationListeners = new Set<(update: ConversationUpdate) => void>();
 function publishChatUpdate(update: ConversationUpdate): void {
+  if (chatWindow?.id === update.id) {
+    const { ranges, isolated } = chatWindow;
+    const delta = update.messageDelta;
+    if (update.windowReset) {
+      // A repair may return new rows between surviving anchors. Keep those
+      // rows as anchors too, even if the original neighbours disappear later.
+      const ids = update.messages.map(row => row.id);
+      const positions = new Map(ids.map((id, index) => [id, index]));
+      chatWindow.ranges = ranges.flatMap((range, group) => {
+        let start = group === 0 ? Math.max(0, ids.length - 80) : ids.length;
+        let end = group === 0 ? ids.length : 0;
+        for (const id of range) {
+          const index = positions.get(id);
+          if (index === undefined) continue;
+          start = Math.min(start, index);
+          end = Math.max(end, index + 1);
+        }
+        return group === 0 || start < end ? [new Set(ids.slice(start, end))] : [];
+      });
+      for (const id of isolated) {
+        if (!positions.has(id) || chatWindow.ranges.some(range => range.has(id))) isolated.delete(id);
+      }
+    } else if (delta) {
+      for (const id of delta.removedIds ?? []) {
+        isolated.delete(id);
+        for (const range of ranges) range.delete(id);
+      }
+      const tail = delta.tailIds ?? update.messages.slice(update.messages.length - delta.tailCount).map(row => row.id);
+      for (const id of tail) { ranges[0].add(id); isolated.delete(id); }
+    } else {
+      const loaded = ranges.reduce((sum, range) => sum + range.size, isolated.size);
+      isolated.clear();
+      chatWindow.ranges = [new Set(update.messages.slice(-Math.max(80, loaded)).map(row => row.id))];
+    }
+  }
   for (const listener of conversationListeners) listener(update);
 }
 
@@ -239,13 +301,6 @@ function receiveChatUpdate(_event: Electron.IpcRendererEvent, packet: Conversati
   if (revision !== undefined && revision < (bases.get(packet.id)?.revision ?? 0)) return;
   const earlyStandalone = !("windowRevision" in packet) && selecting?.id === packet.id && revision !== undefined;
   if (earlyStandalone && selecting) selecting.standaloneRevision = Math.max(selecting.standaloneRevision, revision!);
-  if (installed !== undefined) {
-    const total = "windowRevision" in packet ? packet.update.messageDelta?.totalMessages : packet.messageDelta?.totalMessages ?? packet.messages.length;
-    if (total !== undefined) {
-      loadedRows = Math.min(total, loadedRows + Math.max(0, total - windowTotal));
-      windowTotal = total;
-    }
-  }
   if (resyncs.has(packet.id)) {
     resyncChat(packet.id, revision);
     // The opening renderer buffers early standalone updates. An older gap
@@ -449,14 +504,8 @@ const bridge: AppBridge = {
   importCliThreads: (request: CliImportRequest) => ipcRenderer.invoke("cli-import:import", request),
   getConversation: (id: string) => ipcRenderer.invoke("conversations:get", id),
   openConversation: openChatWindow,
-  listConversationMessages: async (request: ConversationMessagePageRequest) => {
-    const selection = chatWindow;
-    const page: ConversationMessagePage = await ipcRenderer.invoke("conversations:list-messages", request);
-    if (selection && selection === chatWindow && selection.id === request.conversationId && page.oldestSequence !== undefined) {
-      loadedRows = Math.max(loadedRows, page.totalMessages - page.oldestSequence);
-    }
-    return page;
-  },
+  listConversationMessages: (request: ConversationMessagePageRequest) => ipcRenderer.invoke("conversations:list-messages", request),
+  acknowledgeConversationPage,
   findRunningParticipantMessage: (conversationId: string, participantId: string) =>
     ipcRenderer.invoke("conversations:find-running-participant-message", conversationId, participantId),
   saveDecisionSelections: (conversationId: string, selections: Record<string, string>) =>

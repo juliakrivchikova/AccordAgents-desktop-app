@@ -1,6 +1,6 @@
 import { DesktopProgressReader } from "../../shared/desktopProgress";
-import { useEffect, useRef } from "react";
-import type { AgentDetectionRequest } from "../../shared/types";
+import { useEffect, useLayoutEffect, useRef } from "react";
+import type { AgentDetectionRequest, Conversation } from "../../shared/types";
 import { chatImportedAtMs } from "../../shared/mainSession";
 import { SIDEBAR_COLLAPSED_STORAGE_KEY } from "./constants";
 import { conversationTimeValue, upsertConversationSummary } from "./conversation-summaries";
@@ -27,12 +27,28 @@ import {
   normalizeChatParticipantDraftForSettings
 } from "../components/chat/chat-participant-drafts";
 
+// Private renderer state, ignored by serialization. Consecutive updates can
+// batch before React commits; carry only their unacknowledged insertions.
+const historyInsertions = Symbol("historyInsertions");
+type ViewConversation = Conversation & { [historyInsertions]?: string[] };
+
 export function useAppEffects(
   state: AppState,
   refreshAll: () => Promise<void>,
   refreshAgents: (request?: AgentDetectionRequest) => Promise<unknown>
 ): void {
   const deletedConversationIds = useRef(new Set<string>());
+  const acknowledged = useRef<string[]>();
+  const conversation = state.conversation as ViewConversation | undefined;
+  useLayoutEffect(() => {
+    const ids = conversation?.[historyInsertions];
+    if (acknowledged.current === ids) return;
+    acknowledged.current = ids;
+    if (!ids || !conversation) return;
+    const pending = new Set(ids);
+    window.consensus.acknowledgeConversationPage?.(conversation.id,
+      conversation.messages.filter(row => pending.has(row.id)).map(row => row.id));
+  }, [conversation]);
   const currentRunIdRef = useRef(state.currentRunId);
   currentRunIdRef.current = state.currentRunId;
   // Each listed chat's time as the list last had it: an update that leaves it
@@ -138,6 +154,7 @@ export function useAppEffects(
       // not ended yet, which its few carried messages cannot.
       state.setSummaries((current) => upsertConversationSummary(current, update.sidebar ? { ...update, metadata: update.sidebar } : update));
 
+      const acknowledgedAtDelivery = acknowledged.current;
       let hasCachedResult = false;
       let cachedCurrent: typeof state.conversation;
       let cachedResult: typeof state.conversation;
@@ -188,8 +205,12 @@ export function useAppEffects(
         }
         hasCachedResult = true;
         cachedCurrent = current;
-        cachedResult = merged;
-        return merged;
+        const carried = isActive ? (current as ViewConversation)[historyInsertions] : undefined;
+        const pending = carried !== acknowledgedAtDelivery ? carried : undefined;
+        const inserted = applied.insertedHistoryIds;
+        const nextIds = inserted && pending ? pending.concat(inserted) : inserted ?? pending;
+        cachedResult = nextIds ? { ...merged, [historyInsertions]: nextIds } as ViewConversation : merged;
+        return cachedResult;
       });
     });
   }, []);
