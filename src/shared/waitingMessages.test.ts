@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isWaitingReply, runningReplyOf, waitingMessages } from "./waitingMessages";
+import { isChatMessageHiddenFromTimeline } from "./chatTimelineVisibility";
+import { hasReplyBeingWritten, isTakenBackReply, isWaitingReply, runningReplyOf, waitingMessages } from "./waitingMessages";
 import type { ChatMessage } from "./types";
 
 const message = (id: string, role: ChatMessage["role"], extra: Record<string, unknown> = {}): ChatMessage =>
@@ -44,4 +45,22 @@ test("a message to two members waits in each one's session on its own, a schedul
     ["u2", { participantId: "main", runId: "run-a2", behind }], ["s1", { participantId: "main", runId: "run-a3", behind }]
   ]);
   assert.deepEqual([...waitingMessages(messages, "drew")], [["u2", { participantId: "drew", runId: "run-b2", behind: { runId: "run-b1", messageId: "u1" } }]]);
+});
+
+test("a reply that only waits is not being written: the status line of the compaction it waits behind stays", () => {
+  const waitingBehindCompaction = [message("u1", "user"), reply("a1", "main", "u1", { queuedBehind: { handle: "main" } })];
+  assert.equal(hasReplyBeingWritten(waitingBehindCompaction), false);
+  assert.equal(hasReplyBeingWritten([...waitingBehindCompaction, message("u2", "user"), reply("a2", "main", "u2")]), true);
+});
+
+test("a reply whose message was taken back is on no timeline; one that was stopped, before it began or while it ran, is", () => {
+  const takenBack = reply("a1", "main", "u1", { takenBack: { participantId: "main", messageId: "u1" }, hiddenFromTimeline: true, terminalReason: "user-stopped" }, "error");
+  assert.equal(isTakenBackReply(takenBack), true);
+  assert.equal(isChatMessageHiddenFromTimeline({ ...takenBack, content: "@main stopped by user." }), true);
+  // Stopped before it began, its message kept from later turns (and every
+  // such reply stored before 2026-12-07): its "stopped" still shows.
+  const stoppedQueued = reply("a2", "main", "u2", { takenBack: { participantId: "main", messageId: "u2" }, terminalReason: "user-stopped" }, "error");
+  assert.equal(isTakenBackReply(stoppedQueued), false);
+  assert.equal(isChatMessageHiddenFromTimeline({ ...stoppedQueued, content: "@main stopped by user." }), false);
+  assert.equal(isChatMessageHiddenFromTimeline({ ...reply("a3", "main", "u3", { terminalReason: "user-stopped" }, "error"), content: "@main stopped by user." }), false);
 });

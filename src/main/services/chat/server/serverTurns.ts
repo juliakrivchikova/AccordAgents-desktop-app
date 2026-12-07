@@ -17,6 +17,7 @@ import { abortableWait } from "../runs/abortableWait";
 import { INTERRUPTED_REPLY_TEXT } from "../runs/interruptions";
 import { endAbortedServerTurn, turnShown } from "../runs/runOwnerRecords";
 import { createChatMessage } from "../store/messages";
+import { hasTakenBackLine } from "../turns/takenBackMessages";
 import { TurnClaimRefusedError } from "./remoteTurnErrors";
 import { deliveryTargetsOf } from "../turns/deliveryTargets";
 import type { ServerTurnOpen } from "../types";
@@ -616,10 +617,16 @@ export class ServerTurns {
   }
 
   /** A member stopped before its turn started (on the server, from any
-   *  device): the line a member stopped while queued gets. */
+   *  device, or while its device or machine got the turn ready): the line a
+   *  member stopped while queued gets. Nothing of it waited in the member's
+   *  queue (a device takes a turn before it waits there): a message taken
+   *  back so is said where it waited (ParticipantBatch). Said once. */
   async noteTurnStoppedBeforeStart(conversation: Conversation, message: ChatMessage, participant: ChatParticipant): Promise<void> {
     await this.chat.store.withChatMutation(conversation, async () => {
-      conversation.messages.push(createChatMessage("system", memberStoppedText(participant.handle, conversation.metadata.archived === true), undefined, {
+      const stoppedText = memberStoppedText(participant.handle, conversation.metadata.archived === true);
+      if (hasTakenBackLine(conversation.messages, participant.id, message.id) || conversation.messages.some((item) =>
+        item.role === "system" && item.content === stoppedText && item.metadata?.parentMessageId === message.id)) return;
+      conversation.messages.push(createChatMessage("system", stoppedText, undefined, {
         threadId: message.metadata?.threadId ?? message.id,
         parentMessageId: message.id,
         chatThreadRootId: message.metadata?.chatThreadRootId

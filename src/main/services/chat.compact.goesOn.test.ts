@@ -289,6 +289,238 @@ test("a Stop of what the User sent while a member compacted leaves the work to h
   assert.equal(chat.prompts.length, 2);
 });
 
+test("a message taken back while it waits behind a member's compaction stops nothing: the member goes on after it", async () => {
+  let release!: () => void;
+  const chat = selfCompactingChat({
+    participant: ALLOWED,
+    compactSession: async () => {
+      await new Promise<void>((resolve) => { release = resolve; });
+      return { ok: true };
+    },
+    turn: async ({ actor, service, call }) => {
+      if (call === 1) {
+        await service.requestSelfCompactionFromTool(actor, {});
+        return "Stage one is done.";
+      }
+      return "Stage two is done.";
+    }
+  });
+  await chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "user-run", content: "@admin go" });
+  await waitFor(() => chat.order.includes("compact codex-admin"), 5_000);
+  await chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "second-run", content: "@admin never mind" });
+  const waitingReply = () => chat.storage.current.messages.findLast((message: any) => message.role === "participant" && message.status === "pending" && message.metadata?.queuedBehind);
+  await waitFor(() => Boolean(waitingReply()), 5_000);
+  const waiting = waitingReply();
+  // Its × on the message: the run it waits as.
+  assert.equal(chat.service.cancelRun(waiting.metadata.runId), true);
+  // It leaves the queue, and nothing says it was stopped.
+  await waitFor(() => !chat.storage.current.messages.some((message: any) => message.id === waiting.id), 5_000);
+  const marks = chat.storage.current.messages.filter((message: any) => message.metadata?.takenBack);
+  assert.equal(marks.length, 1);
+  assert.equal(marks[0].metadata.hiddenFromTimeline, true);
+  assert.doesNotMatch(marks[0].content, /stopped/i);
+  release();
+  await waitFor(() => chat.prompts.length === 2, 5_000);
+  assert.match(chat.prompts[1]!.prompt, /goes on after the compaction it asked for/);
+  assert.doesNotMatch(chat.prompts[1]!.prompt, /never mind/, "the message taken back is not given to it");
+  await waitFor(() => chat.storage.current.metadata.running === false, 5_000);
+  assert.ok(!chat.debugEvents.some(({ event }) => event === "chat.self-compaction.not-resumed"));
+});
+
+test("a message waiting behind a member's compaction when the chat is archived is interrupted by the archive, never taken back", async () => {
+  const chat = selfCompactingChat({
+    participant: ALLOWED,
+    compactSession: async (signal) => {
+      await new Promise<void>((resolve) => {
+        if (signal?.aborted) resolve();
+        signal?.addEventListener("abort", () => resolve(), { once: true });
+      });
+      return { ok: false, error: "Stopped." };
+    },
+    turn: async ({ actor, service, call }) => {
+      if (call === 1) {
+        await service.requestSelfCompactionFromTool(actor, {});
+        return "Stage one is done.";
+      }
+      return "Stage two is done.";
+    }
+  });
+  await chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "user-run", content: "@admin go" });
+  await waitFor(() => chat.order.includes("compact codex-admin"), 5_000);
+  await chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "second-run", content: "@admin and the docs" });
+  await waitFor(() => chat.storage.current.messages.some((message: any) => message.role === "participant" && message.status === "pending" && message.metadata?.queuedBehind), 5_000);
+  await chat.service.setArchived({ conversationId: chat.conversation.id, archived: true });
+  await waitFor(() => chat.storage.current.messages.some((message: any) => message.content === "@admin was interrupted: the chat was archived."), 5_000);
+  assert.equal(chat.storage.current.messages.some((message: any) => message.metadata?.takenBack), false, "the archive takes no message back");
+  await waitFor(() => chat.storage.current.metadata.running === false, 5_000);
+});
+
+test("a message taken back while it waits in a Claude Code member's live CLI stops nothing: the member still goes on after the compaction it asked for meanwhile", async () => {
+  let releaseAsk!: () => void;
+  const ask = new Promise<void>((resolve) => { releaseAsk = resolve; });
+  let releaseAsking!: () => void;
+  const asking = new Promise<void>((resolve) => { releaseAsking = resolve; });
+  const results: Record<string, any> = {};
+  const chat = selfCompactingChat({
+    participant: { id: "worker", handle: "worker", kind: "claude-code", ...ALLOWED },
+    turn: async ({ actor, service, call, prompt, signal }) => {
+      if (/never mind/.test(prompt)) {
+        // Held in the CLI's queue behind the running turn until taken back.
+        await new Promise<void>((resolve) => {
+          if (signal?.aborted) resolve();
+          signal?.addEventListener("abort", () => resolve(), { once: true });
+        });
+        return "";
+      }
+      if (call === 1) {
+        await ask;
+        results.compaction = await service.requestSelfCompactionFromTool(actor, { instructions: "Stage two." });
+        await asking;
+        return "Stage one is done.";
+      }
+      return "Stage two is done.";
+    }
+  });
+  await chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "user-run", content: "@worker do both stages" });
+  await waitFor(() => chat.prompts.length === 1, 5_000);
+  const replyOf = (content: RegExp) => {
+    const source = chat.storage.current.messages.find((message: any) => message.role === "user" && content.test(message.content));
+    return chat.storage.current.messages.find((message: any) => message.role === "participant" && message.metadata?.sourceMessageId === source?.id);
+  };
+  // Sent while the member works: into its live CLI (a turn of the member
+  // that runs), its reply waiting there until the CLI takes it.
+  await chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "second-run", content: "@worker never mind" });
+  const turnQueue = chatParts(chat.service).turnQueue;
+  await waitFor(() => turnQueue.runningTurnRunIds(chat.conversation.id, "worker").includes(replyOf(/never mind/)?.metadata?.runId), 5_000);
+  releaseAsk();
+  await waitFor(() => results.compaction?.status === "queued", 5_000);
+  const waiting = replyOf(/never mind/);
+  assert.ok(waiting?.status === "pending" && waiting.metadata?.queuedBehind, "its reply still waits: the CLI holds the message");
+  // Its × on the message, after the member asked to compact.
+  assert.equal(chat.service.cancelRun(waiting.metadata.runId), true);
+  await waitFor(() => !chat.storage.current.messages.some((message: any) => message.id === waiting.id && message.status === "pending"), 5_000);
+  // Nothing says it was stopped: its reply is marked taken back (no timeline shows it).
+  const ended = chat.storage.current.messages.find((message: any) => message.id === waiting.id);
+  assert.deepEqual(ended?.metadata?.takenBack, { participantId: "worker", messageId: waiting.metadata.sourceMessageId });
+  assert.equal(ended?.metadata?.hiddenFromTimeline, true, "no timeline shows it, and it rings nobody");
+  releaseAsking();
+  await waitFor(() => chat.prompts.some((item) => /goes on after the compaction it asked for/.test(item.prompt)), 5_000);
+  await waitFor(() => chat.storage.current.metadata.running === false, 5_000);
+  assert.ok(!chat.debugEvents.some(({ event }) => event === "chat.self-compaction.not-resumed"));
+});
+
+test("a message in a Claude Code member's live CLI whose reply the CLI started is no longer waiting: its Stop stops the member, never a take-back", async () => {
+  // Another member's request the User sent now: into the live CLI behind the
+  // running turn, with no shared step and (the app tools gave the member no
+  // connection) no grant at its reply's start.
+  const asker = chatParticipant({ id: "asker", handle: "asker", permissions: normalizeChatAgentPermissions({ ...defaultChatAgentPermissions(), requestParticipants: "allow" }) });
+  let releaseLong!: () => void;
+  const started: Record<string, boolean> = {};
+  const chat = selfCompactingChat({
+    participant: { id: "worker", handle: "worker", kind: "claude-code", ...ALLOWED },
+    others: [asker],
+    turn: async ({ participantId, call, prompt, actor, service, signal, options }) => {
+      if (participantId === "asker") {
+        if (call === 1) await service.requestParticipantsFromTool(actor, { requests: [{ target: "worker", prompt: "Check the logs" }] });
+        return "Asked.";
+      }
+      if (call === 1) {
+        await new Promise<void>((resolve) => { releaseLong = resolve; });
+        return "Long turn done.";
+      }
+      if (/Check the logs/.test(prompt)) {
+        // The CLI hands it to a step: its reply starts.
+        (options.warm as { onReplyStarted?: () => void } | undefined)?.onReplyStarted?.();
+        started.request = true;
+        await new Promise<void>((resolve) => {
+          if (signal?.aborted) resolve();
+          signal?.addEventListener("abort", () => resolve(), { once: true });
+        });
+        return "";
+      }
+      return "Other.";
+    }
+  });
+  await chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "long-run", content: "@worker build it" });
+  await waitFor(() => chat.prompts.length === 1, 5_000);
+  const parts = chatParts(chat.service);
+  parts.appMcpGrants.appMcpTokens.clear();
+  parts.appMcpGrants.appMcpConnections.clear();
+  await chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "ask-run", content: "@asker ask worker" });
+  const pending = (): any[] => chat.storage.current.messages.filter((message: any) => message.role === "participant" && message.participantId === "worker" && message.status === "pending");
+  // It waits for the running turn (a request waits without a line of its own).
+  const heldRuns = (): Array<[string, any]> => [...((parts.turnQueue as any).heldRuns as Map<string, any>).entries()];
+  await waitFor(() => heldRuns().some(([, entry]) => entry.participantId === "worker" && entry.held.mode === "exclusive" && !entry.held.running), 5_000);
+  const longRun = pending()[0]!.metadata.runId;
+  const requestRun = heldRuns().find(([, entry]) => entry.participantId === "worker" && entry.held.mode === "exclusive")![0];
+  await chat.service.sendNow(longRun, requestRun);
+  await waitFor(() => started.request === true, 5_000);
+  const requestReply = (): any => chat.storage.current.messages.find((message: any) => message.role === "participant" && message.metadata?.runId === requestRun);
+  assert.equal(parts.activeRuns.waitingRunIds.has(requestRun), false, "its CLI started its reply: it waits no more");
+  await waitFor(() => !requestReply()?.metadata?.queuedBehind && !requestReply()?.metadata?.turnQueued, 5_000);
+  assert.equal(chat.service.cancelRun(requestRun), true);
+  await waitFor(() => requestReply()?.status !== "pending", 5_000);
+  assert.equal(requestReply()?.metadata?.takenBack, undefined, "a reply that ran is no message taken back");
+  assert.equal(typeof (parts.selfCompactionResumes as any).memberStoppedAt.get(`${chat.conversation.id}\u0000worker`), "number", "its Stop stops the member");
+  releaseLong();
+  await waitFor(() => chat.storage.current.metadata.running === false, 5_000);
+});
+
+test("a Stop of another member's request waiting for a busy member is a Stop of that member, never a message taken back", async () => {
+  const asker = chatParticipant({ id: "asker", handle: "asker", permissions: normalizeChatAgentPermissions({ ...defaultChatAgentPermissions(), requestParticipants: "allow" }) });
+  let releaseLong!: () => void;
+  const chat = selfCompactingChat({
+    participant: { id: "worker", handle: "worker", ...ALLOWED },
+    others: [asker],
+    turn: async ({ participantId, call, actor, service }) => {
+      if (participantId === "asker") {
+        if (call === 1) await service.requestParticipantsFromTool(actor, { requests: [{ target: "worker", prompt: "Check the logs" }] });
+        return "Asked.";
+      }
+      if (call === 1) await new Promise<void>((resolve) => { releaseLong = resolve; });
+      return "Done.";
+    }
+  });
+  await chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "long-run", content: "@worker build it" });
+  await waitFor(() => chat.prompts.length === 1, 5_000);
+  await chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "ask-run", content: "@asker ask worker" });
+  const parts = chatParts(chat.service);
+  const heldRuns = (): Array<[string, any]> => [...((parts.turnQueue as any).heldRuns as Map<string, any>).entries()];
+  await waitFor(() => heldRuns().some(([, entry]) => entry.participantId === "worker" && !entry.held.running), 5_000);
+  const requestRun = heldRuns().find(([, entry]) => entry.participantId === "worker" && !entry.held.running)![0];
+  assert.equal(parts.activeRuns.messageWaits(requestRun), false, "what another member asked is no message the User takes back");
+  assert.equal(chat.service.cancelRun(requestRun), true);
+  assert.equal(typeof (parts.selfCompactionResumes as any).memberStoppedAt.get(`${chat.conversation.id}\u0000worker`), "number", "its Stop stops the member");
+  releaseLong();
+  await waitFor(() => chat.storage.current.metadata.running === false, 5_000);
+  assert.equal(chat.storage.current.messages.some((message: any) => message.metadata?.takenBack), false);
+});
+
+test("a turn stopped on another device before anyone took it stops its member and says so once, whatever queue marks a stale reply of it still shows", async () => {
+  const participant = chatParticipant();
+  const conversation = chatConversation([participant], [chatSession(participant, "session-admin")]);
+  // A device takes a turn before it waits in the member's queue: nothing of
+  // an unclaimed turn waited, whatever a bubble copied from elsewhere says.
+  const staleReply = { id: "reply-stale", role: "participant", participantId: participant.id, content: "", createdAt: NOW, status: "pending",
+    metadata: { runId: "local-stale", sourceMessageId: "u-start", parentMessageId: "u-start", threadId: "u-start", turnQueued: true, queuedBehind: { handle: "admin" } } };
+  conversation.messages.push(acceptedMessage("u-start"), staleReply as any);
+  const { service, storage } = testService({ conversation, compactSession: async () => ({ ok: true }) });
+  service.setServerLink(fakeServerLink("desktop-device"));
+  const stoppedAt = (): unknown => (chatParts(service).selfCompactionResumes as any).memberStoppedAt.get(`${conversation.id}\u0000${participant.id}`);
+  const stopThere = (messageId: string, runId: string) => service.applyServerEntries([fromServer("phone-device", { kind: "turn.stop",
+    turn: { runId, conversationId: conversation.id, messageId, participantId: participant.id, state: "stopped", outcome: "stopped", finishedAt: new Date().toISOString() } })]);
+  const linesUnder = (messageId: string) => storage.current.messages.filter((message: any) => message.role === "system" && message.metadata?.parentMessageId === messageId);
+
+  await stopThere("u-start", "turn-start");
+  await waitFor(() => linesUnder("u-start").length === 1, 5_000);
+  assert.equal(linesUnder("u-start")[0].content, "@admin stopped by user.");
+  assert.equal(storage.current.messages.some((message: any) => message.metadata?.takenBack), false);
+  assert.equal(typeof stoppedAt(), "number", "the member's own compaction would not go on");
+  await stopThere("u-start", "turn-start");
+  await delay(50);
+  assert.equal(linesUnder("u-start").length, 1, "said once");
+});
+
 test("a restart that cut a member's compaction short is said on its reply once; a card still open goes on waiting", async () => {
   const participant = chatParticipant();
   const marks = async (mark: Record<string, unknown>, approvals: unknown[] = []): Promise<any> => {

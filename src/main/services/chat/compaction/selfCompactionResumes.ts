@@ -2,6 +2,7 @@ import type {
   ChatAppToolApproval, ChatMessage, ChatParticipant, ChatParticipantRequestBatch, ChatSelfCompactionMark, Conversation
 } from "../../../../shared/types";
 import { participantRequestVisibleRootId } from "../../../../shared/chatParticipantRequestThreads";
+import { isTakenBackReply } from "../../../../shared/waitingMessages";
 import { APP_CHAT_SEND_MESSAGE_TOOL } from "../../appMcp";
 import { repliesOfRun, selfCompactionRequestMessage, selfCompactionResumeKey, selfCompactionResumeText } from "./compactionText";
 import {
@@ -349,7 +350,8 @@ export class SelfCompactionResumes {
     const since = resume.since ?? asked[0]?.createdAt;
     const stoppedAt = this.memberStoppedAt.get(`${conversation.id}\u0000${participantId}`);
     if (stoppedAt !== undefined && since !== undefined && stoppedAt >= Date.parse(since)) return true;
-    return conversation.messages.some((message) => message.role === "participant" && message.participantId === participantId &&
+    // A message taken back before its turn began stopped nothing.
+    return conversation.messages.some((message) => message.role === "participant" && message.participantId === participantId && !isTakenBackReply(message) &&
       (message.metadata?.terminalReason === "user-stopped" || message.metadata?.terminalReason === "stop-unconfirmed") &&
       (asked.includes(message) || (since !== undefined && message.createdAt >= since)));
   }

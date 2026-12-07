@@ -9,6 +9,7 @@ import type { ChatRunOwner } from "./types";
 import { recordLastMessageByParticipant } from "../store/lastMessages";
 import { stableJson } from "../store/messages";
 import { markParticipantMessageStoppedByUser } from "../turns/replyMessages";
+import { hasTakenBackLine } from "../turns/takenBackMessages";
 
 const CHAT_RUN_OWNER_STALE_MS = 90_000;
 
@@ -158,9 +159,11 @@ export async function endAbortedServerTurn(
 }
 
 /** Whether a member's turn for a message already shows in the chat (its
- *  bubble, or the line saying it was stopped). */
+ *  bubble, the line saying it was stopped, or the mark of the message taken
+ *  back). */
 export function turnShown(conversation: Conversation, message: ChatMessage, participant: ChatParticipant, runId: string): boolean {
   const stopped = `@${participant.handle} stopped by user.`;
   return conversation.messages.some((item) => item.metadata?.runId === runId ||
-    (item.role === "system" && item.content === stopped && item.metadata?.parentMessageId === message.id));
+    (item.role === "system" && item.content === stopped && item.metadata?.parentMessageId === message.id)) ||
+    hasTakenBackLine(conversation.messages, participant.id, message.id);
 }
