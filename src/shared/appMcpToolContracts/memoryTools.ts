@@ -71,7 +71,7 @@ const MEMORY_TOOL_CONTRACTS: readonly AppMcpToolContract[] = [
           "baseVersion": { "type": "integer", "minimum": 1, "description": "Required with noteId." },
           "kind": { "type": "string", "enum": ["runbook", "article"] },
           "title": { "type": "string", "description": "Short and specific, under 160 characters." },
-          "body": { "type": "string", "description": "Markdown, under 16 KB." },
+          "body": { "type": "string", "description": "Markdown, under 32 KB." },
           "tags": { "type": "array", "items": { "type": "string" }, "description": "Up to 12 short tags; reuse tags already in use (app_memory_tags) instead of a new spelling." },
           "scope": { "type": "string", "enum": ["global", "project", "role", "chat"] },
           "project": { "type": "string", "description": "With scope project: the project the note concerns when it is not this chat's, by its folder name or path (one of the User's projects; a name she has not is refused with the list of hers). Omit for this chat's project." },
