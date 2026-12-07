@@ -16,6 +16,27 @@ function usePopupsDeferred(): boolean {
   return React.useContext(PopupsDeferredContext)
 }
 
+/** Where the focus is among the area's focusable elements, or -1 when it is not in the area. */
+function focusIndexIn(area: HTMLElement | null): number {
+  const focused = document.activeElement
+  if (!area || !focused || !area.contains(focused)) return -1
+  return Array.from(area.querySelectorAll(FOCUSABLE)).indexOf(focused)
+}
+
+/** Calls end when a press is over: a pointerup or pointercancel anywhere, or
+ *  the window losing the focus (its pointerup then never comes). Returns what
+ *  stops listening. */
+function listenForPressEnd(end: () => void): () => void {
+  document.addEventListener("pointerup", end, true)
+  document.addEventListener("pointercancel", end, true)
+  window.addEventListener("blur", end)
+  return () => {
+    document.removeEventListener("pointerup", end, true)
+    document.removeEventListener("pointercancel", end, true)
+    window.removeEventListener("blur", end)
+  }
+}
+
 /**
  * Its child, whose tooltips and popovers mount only once the pointer enters
  * it, the focus comes into it or it is clicked; until then each draws its
@@ -28,54 +49,46 @@ function usePopupsDeferred(): boolean {
  * click would be lost (a tap, or a click on a row scrolled under a still
  * pointer, where the pointer enters the row as the press starts). So the
  * popups mount a task after the pointer or the focus arrives, by when a press
- * that came with it has begun, and wait for a press to end, its click
- * included. A trigger the focus was on gets it back at once, so Tab, its
- * tooltip and the focus ring behave as before.
+ * that came with it has begun, and wait for a press of the primary button to
+ * end, its click included (another button clicks nothing, and its context menu
+ * may close with no pointerup). A trigger the focus is on as they mount gets
+ * it back at once, so Tab, its tooltip and the focus ring behave as before;
+ * a focus the click's action or a further Tab took elsewhere stays there.
  */
 function DeferredPopups({ children }: { children: React.ReactElement }) {
   const [ready, setReady] = React.useState(false)
   const readyRef = React.useRef(false)
   const areaRef = React.useRef<HTMLElement | null>(null)
-  // Where the focus was among the area's focusable elements, to give it back.
+  // Where the focus was among the area's focusable elements as the popups mounted, to give it back.
   const refocusIndexRef = React.useRef(-1)
   const timerRef = React.useRef<number | undefined>(undefined)
-  const endPressRef = React.useRef<(() => void) | undefined>(undefined)
+  // Stops listening for the end of the press in progress; unset while no press is.
+  const stopPressRef = React.useRef<(() => void) | undefined>(undefined)
 
   const becomeReadySoon = (): void => {
     if (readyRef.current || timerRef.current !== undefined) return
     timerRef.current = window.setTimeout(() => {
       timerRef.current = undefined
-      if (readyRef.current || endPressRef.current) return
+      if (readyRef.current || stopPressRef.current) return
       readyRef.current = true
-      // Committed in this task: no press can start between the check and the new buttons.
+      refocusIndexRef.current = focusIndexIn(areaRef.current)
+      // Committed in this task: no press can start, nor the focus move, between the checks and the new buttons.
       flushSync(() => setReady(true))
     }, 0)
   }
-  const onPointerDownCapture = (): void => {
-    if (readyRef.current || endPressRef.current) return
-    const endPress = (): void => {
-      document.removeEventListener("pointerup", endPress, true)
-      document.removeEventListener("pointercancel", endPress, true)
-      endPressRef.current = undefined
+  const onPointerDownCapture = (event: React.PointerEvent<HTMLElement>): void => {
+    if (event.button !== 0 || readyRef.current || stopPressRef.current) return
+    stopPressRef.current = listenForPressEnd(() => {
+      stopPressRef.current?.()
+      stopPressRef.current = undefined
       // A click follows its pointerup in the same task: the timer comes after it.
       becomeReadySoon()
-    }
-    endPressRef.current = endPress
-    document.addEventListener("pointerup", endPress, true)
-    document.addEventListener("pointercancel", endPress, true)
-  }
-  const onFocus = (event: React.FocusEvent<HTMLElement>): void => {
-    if (readyRef.current) return
-    refocusIndexRef.current = Array.from(event.currentTarget.querySelectorAll(FOCUSABLE)).indexOf(event.target)
-    becomeReadySoon()
+    })
   }
 
   React.useEffect(() => () => {
     window.clearTimeout(timerRef.current)
-    const endPress = endPressRef.current
-    if (!endPress) return
-    document.removeEventListener("pointerup", endPress, true)
-    document.removeEventListener("pointercancel", endPress, true)
+    stopPressRef.current?.()
   }, [])
   React.useLayoutEffect(() => {
     const index = refocusIndexRef.current
@@ -91,7 +104,7 @@ function DeferredPopups({ children }: { children: React.ReactElement }) {
         ref={areaRef}
         onPointerEnter={becomeReadySoon}
         onPointerDownCapture={onPointerDownCapture}
-        onFocus={onFocus}
+        onFocus={becomeReadySoon}
         onClick={becomeReadySoon}
       >
         {children}

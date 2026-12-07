@@ -8,6 +8,7 @@ import { clearProgressStore, flushProgressStoreNow, recordProgress } from "../..
 import { ChatMemberSessionPanel } from "./chat-member-session-panel";
 import { ChatThreadPanel } from "./chat-thread-panel";
 import { capturePanelScrollAnchor } from "./chat-virtual-panel-helpers";
+import { ChatVirtualPanelList } from "./chat-virtual-panel-list";
 import { ChatViewRightPanels } from "./chat-view-right-panels";
 import { resetChatSlotPanelStoreForTests } from "./chat-right-panel-store";
 import { useChatRightPanel, type ChatRightPanelState } from "./use-chat-right-panel";
@@ -330,4 +331,31 @@ test("#3 & #6: thread panel opens at root, does not pin on send/new replies, res
       host.remove();
     }
   });
+});
+
+test("a new rows array with the same rows does not lay every row out again", async () => {
+  const rows = Array.from({ length: 300 }, (_, index) => ({ id: `r-${index}` }));
+  let estimates = 0;
+  const estimateSize = (): number => {
+    estimates += 1;
+    return 40;
+  };
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const render = (list: readonly { id: string }[]): Promise<void> => domAct(async () => root.render(
+    <ChatVirtualPanelList className="panel" rows={list} estimateSize={estimateSize} renderRow={(row) => <div>{row.id}</div>} stickToBottom={false} />
+  ));
+  try {
+    await render(rows);
+    estimates = 0;
+    // A heartbeat or another member's message: every row is a new object, none added or moved.
+    await render(rows.map((row) => ({ ...row })));
+    assert.equal(estimates, 0, "the rows' layout stands");
+    await render([...rows, { id: "r-new" }]);
+    assert.ok(estimates > 0, "a new row lays them out again");
+  } finally {
+    await domAct(async () => root.unmount());
+    host.remove();
+  }
 });

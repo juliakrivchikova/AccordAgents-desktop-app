@@ -3,7 +3,7 @@ import type { ChatMessageFocusRequest } from "./chat-conversation-types";
 import type { ChatTimelineRow } from "./chat-conversation-data";
 import { measureRowAndRemember } from "./chat-timeline-row-clip";
 import { followsLatestAfterScroll, SUBPIXEL_PX } from "./chat-timeline-follow";
-import { useOlderMessagesTopUp } from "./chat-timeline-scroll";
+import { useOlderMessagesTopUp, useStableRowKeys } from "./chat-timeline-scroll";
 import { lastKnownTimelineRect, useDetachedVirtualizer, type ChatTimelineViewport } from "./chat-timeline-virtualizer";
 import { cancelTrailingFrames, createTrailingFrames, runInNextFrames } from "../../lib/trailing-frames";
 import type { ChatConversationViewportProps } from "./chat-conversation-viewport-types";
@@ -56,9 +56,6 @@ export function useChatConversationViewport(props: ChatConversationViewportProps
   const userScrollIntentUntilRef = useRef(0);
   const rowsRef = useRef(props.chatTimelineRows);
   rowsRef.current = props.chatTimelineRows;
-  // New only when rows are added, removed or reordered, not when a row's content
-  // changes (a progress event): a new key function makes the virtualizer lay out
-  // every row again.
   const rowKeys = useStableRowKeys(props.chatTimelineRows);
   const getItemKey = useCallback((index: number) => rowKeys[index] ?? index, [rowKeys]);
   const estimateSize = useCallback((index: number) => estimatedRowSize(rowsRef.current[index]), []);
@@ -341,16 +338,6 @@ export function useChatConversationViewport(props: ChatConversationViewportProps
     updateStickToBottom: stable.updateStickToBottom,
     viewRef
   };
-}
-
-/** The rows' keys, the same array while no row is added, removed or moved. */
-function useStableRowKeys(rows: readonly ChatTimelineRow[]): readonly string[] {
-  const keysRef = useRef<readonly string[]>([]);
-  const keys = keysRef.current;
-  if (keys.length !== rows.length || rows.some((row, index) => row.id !== keys[index])) {
-    keysRef.current = rows.map((row) => row.id);
-  }
-  return keysRef.current;
 }
 
 function estimatedRowSize(row: ChatTimelineRow | undefined): number {
