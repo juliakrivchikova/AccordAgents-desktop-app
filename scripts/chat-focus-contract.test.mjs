@@ -29,7 +29,7 @@ test("chat viewport has one focus scroll owner", () => {
   }
   assert.match(
     messageFocus,
-    /setSelectedThreadRootId\(rootId\);\s*scheduleFocusRenderedMessage\(messageId\);/
+    /setSelectedThreadRootId\(rootId, messageId\);\s*scheduleFocusRenderedMessage\(messageId\);/
   );
 });
 
