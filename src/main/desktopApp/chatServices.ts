@@ -17,7 +17,7 @@ export function createChatServices(desktopApp: DesktopApp): void {
     // The renderer receives the delta form — the messages that changed plus the
     // newest window — because on a chat with thousands of messages the full
     // snapshot is tens of megabytes per update.
-    sendToMainWindow(desktopApp, "conversations:updated", update);
+    sendToMainWindow(desktopApp, "conversations:updated", desktopApp.chatWindowUpdates.encode(update));
     // Which members live on machines (their live progress is theirs to publish).
     desktopApp.hubPhonePublisher.noteConversation(conversation);
     // Its tasks' assignees' live state on the board.

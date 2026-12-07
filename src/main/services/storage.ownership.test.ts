@@ -100,3 +100,22 @@ test("a save uses the caller's serialized rows only when they line up with the m
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test("a lease renewal preserves message rows and cannot restore a body over a newer writer", async () => {
+  const { storage, directory, runSql } = await openStorage();
+  try {
+    const chat = conversation([message("m1", "saved", 1)]);
+    const token = await storage.saveConversation(chat);
+    await runSql("create trigger protect_rows before update on conversation_messages begin select raise(abort, 'row updated by heartbeat'); end;");
+    const beat = { ...chat, messages: [], metadata: { running: true } };
+    const renewed = await storage.saveHeartbeatBody(beat, token);
+    assert.ok(renewed);
+    assert.equal((await storage.getConversation(chat.id))?.messages[0].content, "saved");
+    const newer = { ...chat, title: "remote title" };
+    await storage.saveConversation(newer);
+    assert.equal(await storage.saveHeartbeatBody(beat, renewed), undefined);
+    assert.equal((await storage.getConversation(chat.id))?.title, "remote title");
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});

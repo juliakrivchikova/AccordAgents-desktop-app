@@ -1,4 +1,4 @@
-import type { ComponentProps, RefObject } from "react";
+import { memo, type ComponentProps, type RefObject } from "react";
 import type { VirtualItem, Virtualizer } from "@tanstack/react-virtual";
 
 import type {
@@ -196,11 +196,27 @@ export function ChatConversationTimeline(props: {
   );
 }
 
-function ChatTimelineMessageRow(props: {
+type ChatMessageRowProps = {
   itemProps: ComponentProps<typeof ChatMessageItem>;
   sessions?: ChatSessionsTimelineContext;
-}): JSX.Element {
+};
+
+function sameChatMessageRowProps(before: ChatMessageRowProps, after: ChatMessageRowProps): boolean {
+  if (before.sessions !== after.sessions) return false;
+  const left = before.itemProps;
+  const right = after.itemProps;
+  if (left === right) return true;
+  const keys = Object.keys(left) as Array<keyof typeof left>;
+  if (keys.length !== Object.keys(right).length) return false;
+  for (const key of keys) {
+    if (!Object.is(left[key], right[key])) return false;
+  }
+  return true;
+}
+
+const ChatTimelineMessageRow = memo(function ChatTimelineMessageRow(props: ChatMessageRowProps): JSX.Element {
   return props.sessions
     ? <ChatSessionsTimelineRow itemProps={props.itemProps} context={props.sessions} />
     : <ChatMessageItem {...props.itemProps} />;
-}
+}, sameChatMessageRowProps);
+ChatTimelineMessageRow.displayName = "ChatTimelineMessageRow";

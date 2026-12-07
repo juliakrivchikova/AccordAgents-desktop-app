@@ -61,7 +61,7 @@ export class CodexApprovals {
   constructor(
     private readonly chat: Pick<
       ChatModules,
-      | "activeRuns" | "chatHistory" | "host" | "participantRequests" | "pendingReplies" | "questionMessages" | "runCancel" | "store" | "turnQueue"
+      | "activeRuns" | "chatHistory" | "host" | "runOwners" | "participantRequests" | "pendingReplies" | "questionMessages" | "runCancel" | "store" | "turnQueue"
     >,
     private readonly deps: Pick<ChatDependencies, "cliRunner" | "debugLogs">
   ) {}
@@ -641,7 +641,8 @@ export class CodexApprovals {
         approval.status !== "pending" ||
         approval.toolName !== CODEX_APPROVAL_TOOL_NAME ||
         !isCodexApprovalRequest(approval.request) ||
-        this.codexApprovalResolvers.has(approval.id)
+        this.codexApprovalResolvers.has(approval.id) ||
+        this.chat.runOwners.cardOwnedElsewhere(conversation, approval)
       ) {
         return approval;
       }

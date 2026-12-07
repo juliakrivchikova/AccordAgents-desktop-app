@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import { memo, type ReactNode, useEffect, useMemo, useState } from "react";
 import { ArrowSquareInIcon, CaretRightIcon, FolderSimpleIcon, GearSixIcon, MagnifyingGlassIcon, NotePencilIcon, PlusIcon } from "@phosphor-icons/react";
 
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -9,14 +9,31 @@ import { SidebarToggleButton } from "./sidebar-toggle-button";
 import { DeleteConfirmationDialog } from "../settings/delete-confirmation-dialog";
 import type { ConversationSummary } from "../../../shared/types";
 import { SidebarSessionRow } from "./sidebar-session-row";
+import {
+  SidebarSessionContextMenu,
+  type SidebarContextTarget,
+  type SidebarRowSection
+} from "./sidebar-session-context-menu";
 import { openCliImport } from "../cli-import/cli-import-store";
 import { SidebarTasksItem } from "../tasks/sidebar-tasks-item";
 import { SidebarNavItem } from "./sidebar-nav-item";
 import { updateSidebarSections, useSidebarSections, withKeyToggled } from "./sidebar-sections";
 import { chatSearchShortcutAria, chatSearchShortcutLabel } from "../../app/chat-search-shortcut";
+import { formatCompactRelativeTime } from "../../app/compact-relative-time";
 import { isMacPlatform } from "../../lib/platform";
 
 const INITIAL_PROJECT_SESSION_LIMIT = 5;
+const NO_SESSIONS: ConversationSummary[] = [];
+const RELATIVE_TIME_TICK_MS = 60_000;
+
+function useMinuteNow(): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), RELATIVE_TIME_TICK_MS);
+    return () => window.clearInterval(id);
+  }, []);
+  return now;
+}
 
 export interface ProjectSessionGroup {
   key: string;
@@ -56,13 +73,11 @@ export interface SidebarProps {
   footerActions?: ReactNode;
 }
 
-type RowSection = "pinned" | "recent" | "project" | "archived";
-
-export const Sidebar = ({
-  pinnedSessions = [],
-  recentSessions = [],
+export const Sidebar = memo(function Sidebar({
+  pinnedSessions = NO_SESSIONS,
+  recentSessions = NO_SESSIONS,
   projectGroups,
-  archivedSessions = [],
+  archivedSessions = NO_SESSIONS,
   activeId,
   pendingId,
   busy,
@@ -81,10 +96,23 @@ export const Sidebar = ({
   onSetPinned,
   onToggleSidebar,
   footerActions
-}: SidebarProps): JSX.Element => {
+}: SidebarProps): JSX.Element {
   const { collapsedProjectKeys, expandedProjectKeys, pinnedCollapsed, recentsCollapsed, archivedCollapsed } = useSidebarSections();
+  const now = useMinuteNow();
   const [deleteTarget, setDeleteTarget] = useState<ConversationSummary>();
   const [deletePending, setDeletePending] = useState(false);
+  const [contextTarget, setContextTarget] = useState<SidebarContextTarget>();
+
+  const summaryById = useMemo(() => {
+    const map = new Map<string, ConversationSummary>();
+    for (const summary of pinnedSessions) map.set(summary.id, summary);
+    for (const summary of recentSessions) map.set(summary.id, summary);
+    for (const group of projectGroups) {
+      for (const summary of group.sessions) map.set(summary.id, summary);
+    }
+    for (const summary of archivedSessions) map.set(summary.id, summary);
+    return map;
+  }, [pinnedSessions, recentSessions, projectGroups, archivedSessions]);
 
   function toggleProject(key: string): void {
     updateSidebarSections((sections) => ({ collapsedProjectKeys: withKeyToggled(sections.collapsedProjectKeys, key) }));
@@ -96,7 +124,7 @@ export const Sidebar = ({
 
   /** One chat's row: the same chat may be listed under Pinned, Recents and
    *  its project at once, and every listing shows it the same way. */
-  function renderSessionRow(summary: ConversationSummary, section: RowSection): JSX.Element {
+  function renderSessionRow(summary: ConversationSummary, section: SidebarRowSection): JSX.Element {
     const pending = summary.id === pendingId;
     // While a chat opens, only it is selected: the one still on screen is
     // being left.
@@ -104,24 +132,25 @@ export const Sidebar = ({
     const running = summary.running === true;
     // Work held up by her cards is not shown as work: the row waits for her.
     const working = (running || summary.replyPending === true) && summary.waitsForUser !== true;
-    const archived = section === "archived";
-    const unread = !archived && !selected && !working && unreadIds?.has(summary.id) === true;
+    const archived = section === "archived" || summary.archived === true;
+    const unread = section !== "archived" && !selected && !working && unreadIds?.has(summary.id) === true;
     return (
       <SidebarSessionRow
         key={summary.id}
-        summary={summary}
+        id={summary.id}
+        title={summary.title}
+        mainSessionKind={summary.mainSessionKind}
+        archived={archived}
+        pinned={summary.pinned === true}
+        waiting={summary.waitingChoice === true || summary.waitsForUser === true}
+        relativeTime={formatCompactRelativeTime(summary.updatedAt, now)}
         selected={selected}
         pending={pending}
-        running={running}
         working={working}
         backgroundWork={backgroundWorkIds?.has(summary.id) === true}
         unread={unread}
         section={section}
         onSelect={onSelect}
-        onArchive={onArchive}
-        onUnarchive={onUnarchive}
-        onDelete={setDeleteTarget}
-        onSetPinned={archived ? undefined : onSetPinned}
       />
     );
   }
@@ -166,7 +195,15 @@ export const Sidebar = ({
       </nav>
 
       <ScrollArea className="min-h-0 min-w-0 flex-1 px-2 pb-2">
-        <div className="flex min-w-0 flex-col gap-1 pt-1">
+        <SidebarSessionContextMenu
+          targetSummary={contextTarget ? summaryById.get(contextTarget.id) : undefined}
+          targetSection={contextTarget?.section}
+          onTargetChange={setContextTarget}
+          onSetPinned={onSetPinned}
+          onArchive={onArchive}
+          onUnarchive={onUnarchive}
+          onRequestDelete={setDeleteTarget}
+        >
           {pinnedSessions.length > 0 && (
             <SidebarSection label="Pinned" testId="pinned-group" open={!pinnedCollapsed} onOpenChange={(open) => updateSidebarSections(() => ({ pinnedCollapsed: !open }))}>
               {pinnedSessions.map((summary) => renderSessionRow(summary, "pinned"))}
@@ -206,56 +243,56 @@ export const Sidebar = ({
                 // The project's row and its chats' rows keep the same 1px gap
                 // between them, so two highlighted rows never touch.
                 <section key={group.key} className="flex min-w-0 flex-col gap-px" data-testid="project-group" data-project-key={group.key}>
-                    {/* The whole row lights up on hover, its New chat button too (as Claude Code's). */}
-                    <div className="group flex min-w-0 items-center gap-0.5 rounded-ui-8 pr-0.5 transition-colors duration-120 ease-ui-out hover:bg-ui-row-hover">
-                      {/* As Recents: the name, then its caret; its chats start under the name. */}
-                      <button type="button" onClick={() => toggleProject(group.key)} aria-expanded={!collapsed} data-testid="project-toggle" className={cn(ROW, "min-w-0 flex-1 gap-1.5 text-ui-text-2 hover:bg-transparent")}>
-                          <FolderSimpleIcon className="size-3.5 shrink-0 text-ui-text-3" aria-hidden />
-                          <span className="min-w-0 truncate">{group.label}</span>
-                          <CaretRightIcon className={cn(CARET, "text-ui-text-3", !collapsed && "rotate-90")} aria-hidden />
+                  {/* The whole row lights up on hover, its New chat button too (as Claude Code's). */}
+                  <div className="group flex min-w-0 items-center gap-0.5 rounded-ui-8 pr-0.5 transition-colors duration-120 ease-ui-out hover:bg-ui-row-hover">
+                    {/* As Recents: the name, then its caret; its chats start under the name. */}
+                    <button type="button" onClick={() => toggleProject(group.key)} aria-expanded={!collapsed} data-testid="project-toggle" className={cn(ROW, "min-w-0 flex-1 gap-1.5 text-ui-text-2 hover:bg-transparent")}>
+                      <FolderSimpleIcon className="size-3.5 shrink-0 text-ui-text-3" aria-hidden />
+                      <span className="min-w-0 truncate">{group.label}</span>
+                      <CaretRightIcon className={cn(CARET, "text-ui-text-3", !collapsed && "rotate-90")} aria-hidden />
+                    </button>
+                    <IconButton
+                      size="xs"
+                      icon={PlusIcon}
+                      label={`New chat in ${group.label}`}
+                      onClick={() => onNewProjectSession(group.repoPath)}
+                      disabled={busy}
+                      data-testid="project-new-session"
+                      className="opacity-0 transition-opacity duration-120 group-hover:opacity-100 focus-visible:opacity-100 disabled:opacity-30"
+                    />
+                  </div>
+                  {!collapsed && (
+                    <div className={GROUP_BODY}>
+                      {visibleSessions.map((summary) => renderSessionRow(summary, "project"))}
+                      {extraCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => toggleAllSessions(group.key)}
+                          aria-expanded={expanded}
+                          data-testid={expanded ? "project-show-less" : "project-show-more"}
+                          className={cn(ROW, "pl-7 text-ui-12 text-ui-text-3 hover:text-ui-text-2")}
+                        >
+                          {expanded ? "Show less" : `Show ${extraCount} more`}
                         </button>
-                      <IconButton
-                        size="xs"
-                        icon={PlusIcon}
-                        label={`New chat in ${group.label}`}
-                        onClick={() => onNewProjectSession(group.repoPath)}
-                        disabled={busy}
-                        data-testid="project-new-session"
-                        className="opacity-0 transition-opacity duration-120 group-hover:opacity-100 focus-visible:opacity-100 disabled:opacity-30"
-                      />
+                      )}
                     </div>
-                    {!collapsed && (
-                      <div className={GROUP_BODY}>
-                        {visibleSessions.map((summary) => renderSessionRow(summary, "project"))}
-                        {extraCount > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => toggleAllSessions(group.key)}
-                            aria-expanded={expanded}
-                            data-testid={expanded ? "project-show-less" : "project-show-more"}
-                            className={cn(ROW, "pl-7 text-ui-12 text-ui-text-3 hover:text-ui-text-2")}
-                          >
-                            {expanded ? "Show less" : `Show ${extraCount} more`}
-                          </button>
-                        )}
-                      </div>
-                    )}
-                  </section>
+                  )}
+                </section>
               );
             })
           )}
 
           {archivedSessions.length > 0 && (
             <section className="mt-1 min-w-0" data-testid="archived-group">
-                  <button type="button" onClick={() => updateSidebarSections((sections) => ({ archivedCollapsed: !sections.archivedCollapsed }))} aria-expanded={!archivedCollapsed} data-testid="archived-toggle" className={SECTION_TOGGLE}>
-                    <span className="min-w-0 flex-1 truncate">Archived</span>
-                    <CaretRightIcon className={cn(CARET, !archivedCollapsed && "rotate-90")} aria-hidden />
-                    <span className="tabular-nums text-ui-11 font-normal">{archivedSessions.length}</span>
-                  </button>
-                {!archivedCollapsed && <div className={GROUP_BODY}>{archivedSessions.map((summary) => renderSessionRow(summary, "archived"))}</div>}
-              </section>
+              <button type="button" onClick={() => updateSidebarSections((sections) => ({ archivedCollapsed: !sections.archivedCollapsed }))} aria-expanded={!archivedCollapsed} data-testid="archived-toggle" className={SECTION_TOGGLE}>
+                <span className="min-w-0 flex-1 truncate">Archived</span>
+                <CaretRightIcon className={cn(CARET, !archivedCollapsed && "rotate-90")} aria-hidden />
+                <span className="tabular-nums text-ui-11 font-normal">{archivedSessions.length}</span>
+              </button>
+              {!archivedCollapsed && <div className={GROUP_BODY}>{archivedSessions.map((summary) => renderSessionRow(summary, "archived"))}</div>}
+            </section>
           )}
-        </div>
+        </SidebarSessionContextMenu>
       </ScrollArea>
 
       <div className="flex h-11 shrink-0 items-center gap-0.5 border-t border-ui-border-subtle px-2">
@@ -289,7 +326,8 @@ export const Sidebar = ({
       />
     </aside>
   );
-};
+});
+Sidebar.displayName = "Sidebar";
 
 /** A 28px sidebar row (the one row shape of the sidebar). */
 const ROW = cn(

@@ -45,7 +45,7 @@ export class ChatDeletion {
       this.deletedConversationIds.add(conversation.id);
       this.chat.requestSettling.forgetChat(conversation.id);
       this.chat.promptSuggestions.suggestions.forgetConversation(conversation.id);
-      this.chat.store.snapshotRowStates.delete(conversation.id);
+      this.chat.store.forgetSnapshotRows(conversation.id);
       this.chat.store.lastSavedSnapshots.delete(conversation.id);
       try {
         await (this.chat.store.chatMutationQueues.get(conversation.id) ?? Promise.resolve()).catch(() => undefined);
@@ -164,7 +164,7 @@ export class ChatDeletion {
     // admission before cancelling existing work; retain the fence on failure.
     this.deletedConversationIds.add(conversationId);
     this.chat.requestSettling.forgetChat(conversationId);
-    this.chat.store.snapshotRowStates.delete(conversationId);
+    this.chat.store.forgetSnapshotRows(conversationId);
     this.chat.store.lastSavedSnapshots.delete(conversationId);
     for (const [runId, meta] of this.chat.activeRuns.chatRunMeta) {
       if (meta.conversationId === conversationId) this.chat.runCancel.cancelRun(runId);

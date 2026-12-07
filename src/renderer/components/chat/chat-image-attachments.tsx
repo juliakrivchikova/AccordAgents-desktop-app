@@ -35,17 +35,17 @@ export function ChatImageAttachmentStrip(props: {
     let cancelled = false;
     setDataById({});
     for (const attachment of props.attachments) {
-      void window.consensus.readChatAttachment({
+      void window.consensus.chatImagePreviewUrl({
         conversationId: props.conversationId,
         attachmentId: attachment.id
-      }).then((result) => {
+      }).then((dataUrl) => {
         if (cancelled) {
           return;
         }
         setDataById((current) => ({
           ...current,
           [attachment.id]: {
-            dataUrl: `data:${result.attachment.mimeType};base64,${result.dataBase64}`
+            dataUrl
           }
         }));
       }).catch((error) => {
@@ -105,7 +105,9 @@ export function ChatImageAttachmentStrip(props: {
               key={attachment.id}
             >
               {imageData?.dataUrl ? (
-                <img src={imageData.dataUrl} alt={attachment.filename} />
+                <img src={imageData.dataUrl} alt={attachment.filename} onError={() => {
+                  setDataById((current) => ({ ...current, [attachment.id]: { error: "Image unavailable" } }));
+                }} />
               ) : (
                 <ImageIcon size={18} aria-hidden />
               )}

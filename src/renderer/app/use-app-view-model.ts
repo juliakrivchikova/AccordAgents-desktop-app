@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import type { Conversation } from "../../shared/types";
+import type { ChatParticipant, Conversation } from "../../shared/types";
 import { buildChatParticipantStatusMap, chatMemberIdsWithLiveWork } from "../../shared/chatRosterStatus";
 import { useChatBackgroundTasks } from "../components/chat/use-chat-background-tasks";
 import { chatParticipants } from "../components/chat/chat-conversation-data";
@@ -19,6 +19,9 @@ import type { AppState } from "./app-state";
 import { useDelayedFlag } from "@/components/ui/delayed";
 import { warningDismissScope, warningNoticeEntries } from "./warnings";
 import { sessionsViewNamesOf, sessionsViewText, type SessionsViewNames } from "../../shared/sessionsViewText";
+
+const NO_PARTICIPANTS: ChatParticipant[] = [];
+const NO_IDS: ReadonlySet<string> = new Set();
 
 export function useAppViewModel(state: AppState) {
   const openingConversation = state.openingConversationId
@@ -67,18 +70,12 @@ export function useAppViewModel(state: AppState) {
   const pinnedSessions = useMemo(() => pinnedChatSummaries(chatSummaries), [chatSummaries]);
   const recentSessions = useMemo(() => recentChatSummaries(chatSummaries), [chatSummaries]);
   const archivedSessions = useMemo(() => archivedChatSummaries(chatSummaries), [chatSummaries]);
-  const visibleProgressLog = useMemo(() => {
-    if (!state.conversation) {
-      return state.progressLog;
-    }
-    const relevantRunIds = conversationRelevantRunIds(state.conversation);
-    if (relevantRunIds.size === 0) {
-      return [];
-    }
-    return state.progressLog.filter((item) => relevantRunIds.has(item.runId));
-  }, [state.conversation, state.progressLog]);
+  const relevantRunIds = useMemo(
+    () => (state.conversation ? conversationRelevantRunIds(state.conversation) : undefined),
+    [state.conversation]
+  );
   const activeChatConversation = state.conversation?.kind === "chat" ? state.conversation : undefined;
-  const activeChatParticipants = useMemo(() => activeChatConversation ? chatParticipants(activeChatConversation) : [], [activeChatConversation]);
+  const activeChatParticipants = useMemo(() => activeChatConversation ? chatParticipants(activeChatConversation) : NO_PARTICIPANTS, [activeChatConversation]);
   const backgroundTasks = useChatBackgroundTasks(activeChatConversation?.id);
   const participantBackgroundTasksById = backgroundTasks.tasks;
   const participantEnvironmentPending = backgroundTasks.environmentPending;
@@ -89,7 +86,7 @@ export function useAppViewModel(state: AppState) {
   const participantHasRunById = useMemo(() => buildParticipantHasRunMap(activeChatConversation), [activeChatConversation]);
   // Only a busy member's removal waits; the others can be removed meanwhile.
   const busyParticipantIds = useMemo<ReadonlySet<string>>(
-    () => activeChatConversation ? chatMemberIdsWithLiveWork(activeChatConversation) : new Set(),
+    () => activeChatConversation ? chatMemberIdsWithLiveWork(activeChatConversation) : NO_IDS,
     [activeChatConversation]
   );
 
@@ -113,7 +110,7 @@ export function useAppViewModel(state: AppState) {
     pinnedSessions,
     recentSessions,
     archivedSessions,
-    visibleProgressLog,
+    relevantRunIds,
     activeChatConversation,
     activeChatParticipants,
     participantStatusById,

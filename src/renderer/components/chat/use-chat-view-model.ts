@@ -25,24 +25,35 @@ import { useChatSessionsChrome, useChatSessionsView } from "./use-chat-sessions-
 import { useChatWorkHeld } from "./use-chat-work-held";
 import { chatViewFor } from "../../../shared/mainSession";
 import { hasReplyBeingWritten } from "../../../shared/waitingMessages";
-import { useStableMap, useStableSessionsViewNames } from "./chat-sessions-links";
+import { useStableJsonValue, useStableMap, useStableSessionsViewNames } from "./chat-sessions-links";
+import { composerSendNow } from "./chat-waiting-message";
 import { useRepoInfo } from "./composer-context";
 import type { ChatConversationViewProps } from "./chat-conversation-types";
+import type { AgentRunProgress } from "../../../shared/types";
+import { conversationRelevantRunIds } from "../review/review-conversation-data";
+import { useChatThinkingRows } from "../../app/progress-store";
 
 const NO_CLOSED_ACCORDS: readonly string[] = [];
 const NO_THREADS = new Map<string, ChatThreadSummary>();
+const NO_RUN_IDS: ReadonlySet<string> = new Set();
+const NO_LIVE_PROGRESS = new Map<string, AgentRunProgress>();
 
 /** Everything the chat view works out from its props: the data its timeline,
  *  composer and right side read, and the hooks that keep their state. */
 export function useChatViewModel(props: ChatConversationViewProps) {
   const participantStatusById = useStableMap(props.participantStatusById);
-  const participants = useMemo(
+  const rawParticipants = useMemo(
     () => chatParticipants(props.conversation),
     [props.conversation.metadata.participants]
   );
+  const participants = useStableJsonValue(rawParticipants, JSON.stringify(rawParticipants));
   const promptSuggestions = useChatPromptSuggestions(props.conversation.id, participants);
-  const pendingAppToolApprovals = chatAppToolApprovals(props.conversation).filter((approval) => approval.status === "pending");
-  const resolvedTimelineApprovals = useMemo(
+  const rawPendingApprovals = useMemo(
+    () => chatAppToolApprovals(props.conversation).filter((approval) => approval.status === "pending"),
+    [props.conversation.metadata.pendingAppToolApprovals]
+  );
+  const pendingAppToolApprovals = useStableJsonValue(rawPendingApprovals, JSON.stringify(rawPendingApprovals));
+  const rawResolvedTimelineApprovals = useMemo(
     () =>
       chatAppToolApprovals(props.conversation).filter(
         (approval) =>
@@ -61,12 +72,24 @@ export function useChatViewModel(props: ChatConversationViewProps) {
             (approval.toolName === "app_tool_permission" && (Boolean(approval.answeredBy) || chatUserQuestionSet(approval.request) !== undefined))
           )
       ),
-    [props.conversation.metadata]
+    [props.conversation.metadata.pendingAppToolApprovals]
   );
-  const activeRunSummary = useMemo(() => activeRunSummaryForConversation(props.conversation), [
+  const resolvedTimelineApprovals = useStableJsonValue(
+    rawResolvedTimelineApprovals,
+    JSON.stringify(rawResolvedTimelineApprovals)
+  );
+  const rawActiveRunSummary = useMemo(() => activeRunSummaryForConversation(props.conversation), [
     props.conversation.metadata,
     props.conversation.messages
   ]);
+  const activeRunSummary = useStableJsonValue(
+    rawActiveRunSummary,
+    JSON.stringify([
+      rawActiveRunSummary.runIds,
+      rawActiveRunSummary.participantIds,
+      [...rawActiveRunSummary.runIdsByParticipantId]
+    ])
+  );
   const participantsById = useMemo(() => new Map(participants.map((participant) => [participant.id, participant])), [participants]);
   const activeRunParticipantRows = useMemo(() => activeRunSummary.participantIds.flatMap((participantId) => {
     const participant = participantsById.get(participantId);
@@ -80,7 +103,8 @@ export function useChatViewModel(props: ChatConversationViewProps) {
   ]);
   // Members whose turn is over, waiting on their own requests in a task: no
   // run, yet Stop all ends their tasks and each has its own Stop.
-  const ownRequestWaits = useMemo(() => sessionsMembersWaitingOnOwnRequests(props.conversation.messages), [props.conversation.messages]);
+  const rawOwnRequestWaits = useMemo(() => sessionsMembersWaitingOnOwnRequests(props.conversation.messages), [props.conversation.messages]);
+  const ownRequestWaits = useStableJsonValue(rawOwnRequestWaits, JSON.stringify([...rawOwnRequestWaits]));
   const waitingStops = useWaitingTaskStops(props.conversation.id, ownRequestWaits, props.onChatViewError);
   const waitingTaskRows = useMemo(() => [...ownRequestWaits].flatMap(([participantId, wait]) => {
     const participant = participantsById.get(participantId);
@@ -90,7 +114,11 @@ export function useChatViewModel(props: ChatConversationViewProps) {
   }), [activeRunSummary, participantsById, ownRequestWaits, waitingStops.stopping]);
   // Their state in words wherever it is said (its messages' and the roster's
   // status): the wait, not "Idle".
-  const memberWaitLabels = useMemo(() => new Map(waitingTaskRows.map((row) => [row.participant.id, row.statusLabel] as const)), [waitingTaskRows]);
+  const rawMemberWaitLabels = useMemo(
+    () => new Map(waitingTaskRows.map((row) => [row.participant.id, row.statusLabel] as const)),
+    [waitingTaskRows]
+  );
+  const memberWaitLabels = useStableMap(rawMemberWaitLabels);
   const view = chatViewFor(props.conversation.metadata);
   // The sessions view (docs/main-session.md): the main timeline holds the User
   // and the main session; each other member's session is in the right panel.
@@ -123,8 +151,16 @@ export function useChatViewModel(props: ChatConversationViewProps) {
   );
   const inferredParticipantRequestsByTrigger = useMemo(() => chatInferredParticipantRequestBatchesByTrigger(props.conversation), [props.conversation.messages]);
   const continuedMentionRequestIds = useMemo(() => chatContinuedMentionRequestIds(props.conversation), [props.conversation.messages]);
-  const contextUsageByParticipant = useMemo(() => chatContextUsageByParticipant(props.conversation), [props.conversation.metadata]);
-  const sessionsByParticipant = useMemo(() => chatSessionsByParticipant(props.conversation), [props.conversation.metadata]);
+  const rawContextUsage = useMemo(
+    () => chatContextUsageByParticipant(props.conversation),
+    [props.conversation.metadata.agentContextUsageByParticipant]
+  );
+  const contextUsageByParticipant = useStableJsonValue(rawContextUsage, JSON.stringify([...rawContextUsage]));
+  const rawSessionsByParticipant = useMemo(
+    () => chatSessionsByParticipant(props.conversation),
+    [props.conversation.metadata.participantSessions]
+  );
+  const sessionsByParticipant = useStableJsonValue(rawSessionsByParticipant, JSON.stringify([...rawSessionsByParticipant]));
   const compactionRight = useChatCompactionRightOf(props.settings.newChatDefaults, props.conversation.metadata.pendingAppToolApprovals, participants);
   const mentionDirectory = useMemo(
     () => chatMentionDirectory(participants, props.settings.chatRoleConfigs, sessionsByParticipant, contextUsageByParticipant, compactionRight),
@@ -187,18 +223,35 @@ export function useChatViewModel(props: ChatConversationViewProps) {
     defaultFileOpenAction: props.settings.repoFileOpenAction ?? null,
     requestOpenAttachment: localFileOpen.requestOpenAttachment
   }), [localFileOpen.requestOpenAttachment, props.settings.repoFileOpenAction, sidePanel.attachmentContext]);
-  const latestProgress = props.progress[props.progress.length - 1];
+  const rawRelevantRunIds = useMemo(
+    () => conversationRelevantRunIds(props.conversation),
+    [props.conversation.metadata, props.conversation.messages]
+  );
+  const relevantRunIds = useStableJsonValue(rawRelevantRunIds, [...rawRelevantRunIds].sort().join("\0"));
+  const explicitProgress = props.progress && props.progress.length > 0 ? props.progress : undefined;
+  const latestProgress = explicitProgress ? explicitProgress[explicitProgress.length - 1] : undefined;
   // The latest step of work going on: of a live run, not one that waits for her card.
-  const latestComposerProgress = useMemo(() => latestNonMessageProgress(props.progress, (item) => !held.liveRuns.has(item.runId) ||
-    held.members.has(item.agentProgress?.participantId ?? held.liveRuns.get(item.runId) ?? "")), [held.liveRuns, held.members, props.progress]);
+  const latestComposerProgress = useMemo(
+    () => explicitProgress
+      ? latestNonMessageProgress(explicitProgress, (item) => !held.liveRuns.has(item.runId) ||
+        held.members.has(item.agentProgress?.participantId ?? held.liveRuns.get(item.runId) ?? ""))
+      : undefined,
+    [held.liveRuns, held.members, explicitProgress]
+  );
   // A reply being written shows its own progress (hasReplyBeingWritten).
   const hasPendingParticipantMessage = useMemo(() => hasReplyBeingWritten(props.conversation.messages), [props.conversation.messages]);
   const sessionsMainId = sessions?.mainSessionId;
+  const storeThinkingRows = useChatThinkingRows(explicitProgress ? NO_RUN_IDS : relevantRunIds, sessionsMainId);
   const thinkingRows = useMemo(
-    () => chatThinkingRows(props.progress).filter((row) => !sessionsMainId || !row.participantId || row.participantId === sessionsMainId),
-    [props.progress, sessionsMainId]
+    () => explicitProgress
+      ? chatThinkingRows(explicitProgress).filter((row) => !sessionsMainId || !row.participantId || row.participantId === sessionsMainId)
+      : storeThinkingRows,
+    [explicitProgress, sessionsMainId, storeThinkingRows]
   );
-  const liveProgressById = useMemo(() => liveMessageProgressById(props.progress), [props.progress]);
+  const liveProgressById = useMemo(
+    () => (explicitProgress ? liveMessageProgressById(explicitProgress) : NO_LIVE_PROGRESS),
+    [explicitProgress]
+  );
   const thinkingSignature = useMemo(
     () => thinkingRows.map((row) => `${row.key}:${row.activity ?? ""}:${row.activityEvents?.length ?? 0}:${row.updatedAt}`).join("|"),
     [thinkingRows]
@@ -249,10 +302,12 @@ export function useChatViewModel(props: ChatConversationViewProps) {
   });
   // Accord needs one more agent (accordLaunch): the side panel opens on its
   // Agents list with Add open, in the place of any file or artifact there.
-  const openAgentsToAdd = (): void => {
-    artifacts.closePanel();
-    rightPanel.openAgentsToAdd();
-  };
+  const openAgentsRef = useRef({ closeArtifacts: artifacts.closePanel, openAgentsToAdd: rightPanel.openAgentsToAdd });
+  openAgentsRef.current = { closeArtifacts: artifacts.closePanel, openAgentsToAdd: rightPanel.openAgentsToAdd };
+  const openAgentsToAdd = useCallback((): void => {
+    openAgentsRef.current.closeArtifacts();
+    openAgentsRef.current.openAgentsToAdd();
+  }, []);
   // The names the app's own words use in the sessions view, the same object
   // while no name changes (rows that read them are not drawn again per token).
   const sessionsNames = useStableSessionsViewNames(sessionsChrome.links);
@@ -261,6 +316,23 @@ export function useChatViewModel(props: ChatConversationViewProps) {
   const headerState = useMemo(() => sessions && mainSessionActions
     ? { ...sessionsChrome.header, mainSession: { id: sessions.mainSessionId, actions: mainSessionActions } }
     : sessionsChrome.header, [mainSessionActions, sessions, sessionsChrome.header]);
+  const rawMainSendNow = useMemo(
+    () => (sessions ? composerSendNow(props.conversation.messages, sessions.mainSessionId, props.onSendNow) : undefined),
+    [sessions, props.conversation.messages, props.onSendNow]
+  );
+  const mainSendNowRunId = rawMainSendNow?.runId;
+  const mainSendNowWaiting = rawMainSendNow?.waiting ?? false;
+  const mainSendNow = useMemo(
+    () =>
+      mainSendNowRunId && props.onSendNow
+        ? {
+            runId: mainSendNowRunId,
+            waiting: mainSendNowWaiting,
+            onSendNow: () => props.onSendNow?.(mainSendNowRunId)
+          }
+        : undefined,
+    [mainSendNowRunId, mainSendNowWaiting, props.onSendNow]
+  );
   const viewport = useChatConversationViewport({
     conversationId: props.conversation.id,
     messages: props.conversation.messages,
@@ -271,11 +343,11 @@ export function useChatViewModel(props: ChatConversationViewProps) {
     chatTimelineRows,
     hasOlderMessages: props.hasOlderMessages,
     olderMessagesLoading: props.olderMessagesLoading,
-    draft: props.draft,
     isRunning: props.isRunning,
     pendingApprovalCount: pendingAppToolApprovals.length,
     latestMessage,
     latestProgress,
+    relevantRunIds: explicitProgress ? undefined : relevantRunIds,
     thinkingSignature,
     messageFocusRequest: props.messageFocusRequest,
     openOutsideTimeline: sessionsChrome.openOutsideTimeline,
@@ -294,9 +366,9 @@ export function useChatViewModel(props: ChatConversationViewProps) {
     dockedAccord, latestAccord, accordLines, rightPanel, selectedThreadRootId, setSelectedThreadRootId,
     threadTextKey, selectedThreadDraft, setSelectedThreadDraft, approvalSubmission, choiceSubmission, activityDisclosure,
     chatMessageActions, chatRoot, sidePanel, localFileOpen, attachmentPanelContext, latestComposerProgress, hasPendingParticipantMessage,
-    liveProgressById, selectedThreadRoot, loadingRestoredThread, selectedThreadSummary, panel, sessionsPanelOpen,
+    relevantRunIds, liveProgressById, selectedThreadRoot, loadingRestoredThread, selectedThreadSummary, panel, sessionsPanelOpen,
     sideFiles, hasThread, approvalPlacement, chatTimelineRows, sessionsChrome, openAgentsToAdd,
-    sessionsNames, headerState, viewport
+    sessionsNames, headerState, mainSendNow, viewport
   };
 }
 

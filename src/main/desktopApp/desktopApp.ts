@@ -1,3 +1,4 @@
+import { ChatWindowUpdates } from "./chatWindowUpdates";
 import type { HubInstaller } from "../services/hubInstaller";
 import type { UpdateRestartRequestOutcome } from "../services/appUpdater";
 import type { AppUpdateState } from "../../shared/types";
@@ -112,6 +113,7 @@ export interface DesktopApp {
   machineLinkStartedAt: number | undefined;
   usageMilestones: UsageMilestones | undefined;
   chatService: ChatService;
+  chatWindowUpdates: ChatWindowUpdates;
   cloudRunDoctorService: CloudRunDoctorService;
   cloudRunSetupSession: CloudRunSetupSession;
   hubClient: HubClient | undefined;
@@ -180,5 +182,5 @@ export interface DesktopApp {
 }
 
 export function createDesktopApp(): DesktopApp {
-  return {} as DesktopApp;
+  return { chatWindowUpdates: new ChatWindowUpdates() } as DesktopApp;
 }

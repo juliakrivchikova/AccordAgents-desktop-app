@@ -7,6 +7,7 @@ import { useAnchoredVirtualItems, useOlderMessagesTopUp } from "./chat-timeline-
 import { cancelTrailingFrames, createTrailingFrames, runInNextFrames } from "../../lib/trailing-frames";
 import type { ChatConversationViewportProps } from "./chat-conversation-viewport-types";
 import { useChatMessageFocus } from "./use-chat-message-focus";
+import { subscribeRunProgress } from "../../app/progress-store";
 
 const USER_SCROLL_INTENT_MS = 900;
 
@@ -216,6 +217,43 @@ export function useChatConversationViewport(props: ChatConversationViewportProps
     ?.map((step) => `${step.status}:${step.text}`)
     .join("\n");
 
+  const pinOnProgressRef = useRef({ hasUnconsumedFocusIntent, scheduleScrollToChatBottom, suppressAutoScrollForFocus });
+  pinOnProgressRef.current = { hasUnconsumedFocusIntent, scheduleScrollToChatBottom, suppressAutoScrollForFocus };
+
+  // Follow streaming chunks from the external progress store without re-rendering ChatConversationView.
+  useEffect(() => {
+    const runIds = props.relevantRunIds;
+    if (!runIds || runIds.size === 0) return;
+    return subscribeRunProgress(runIds, () => {
+      if (pinOnProgressRef.current.hasUnconsumedFocusIntent()) {
+        pinOnProgressRef.current.suppressAutoScrollForFocus();
+        return;
+      }
+      if (!timelineRef.current || !stickToBottomRef.current || hasRecentUserScrollIntent()) {
+        return;
+      }
+      pinOnProgressRef.current.scheduleScrollToChatBottom();
+    });
+  }, [props.relevantRunIds]);
+
+  // Keep the bottom pinned if the composer grows taller (multiline input) without reacting to ordinary keystrokes.
+  useEffect(() => {
+    const timeline = timelineRef.current;
+    if (!timeline || typeof ResizeObserver === "undefined") return;
+    let lastHeight = timeline.clientHeight;
+    const observer = new ResizeObserver(() => {
+      const nextHeight = timeline.clientHeight;
+      if (nextHeight === lastHeight) return;
+      lastHeight = nextHeight;
+      if (!stickToBottomRef.current || hasRecentUserScrollIntent() || pinOnProgressRef.current.hasUnconsumedFocusIntent()) {
+        return;
+      }
+      pinOnProgressRef.current.scheduleScrollToChatBottom();
+    });
+    observer.observe(timeline);
+    return () => observer.disconnect();
+  }, [props.conversationId]);
+
   useLayoutEffect(() => {
     if (hasUnconsumedFocusIntent()) {
       suppressAutoScrollForFocus();
@@ -238,7 +276,6 @@ export function useChatConversationViewport(props: ChatConversationViewportProps
     props.latestProgress?.agentProgress?.activityEvents?.length,
     latestPlanSignature,
     props.thinkingSignature,
-    props.draft,
     props.isRunning,
     props.pendingApprovalCount,
     props.chatTimelineRows.length,

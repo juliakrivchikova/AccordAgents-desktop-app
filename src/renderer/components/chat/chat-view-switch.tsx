@@ -7,6 +7,7 @@ import type { ChatViewMode } from "../../../shared/types";
 import type { ChatModelAccessAction } from "./chat-model-access-picker";
 import { ChatMemberActionItems } from "./chat-member-model-access";
 import { ChatBackgroundTasksContext } from "./chat-roster-status";
+import { useRestartingMembers } from "../../app/progress-store";
 
 export function chatMembersButtonLabel(runningCount: number): string {
   return runningCount > 0 ? `Side panel (${runningCount} running)` : "Side panel";
@@ -103,6 +104,7 @@ export function ChatViewTitleMenu(): JSX.Element | null {
  *  to new chat), with no label: the sessions view names no main session
  *  (docs/main-session.md). */
 export function ChatTitleMenuContent(props: { state: ChatViewHeaderState; onPicked: () => void; mainSessionBackgroundTasks: number }): JSX.Element | null {
+  useRestartingMembers();
   const main = props.state.mainSession;
   const mainActions = main ? main.actions(main.id, props.onPicked, props.mainSessionBackgroundTasks) : [];
   if (mainActions.length === 0) {

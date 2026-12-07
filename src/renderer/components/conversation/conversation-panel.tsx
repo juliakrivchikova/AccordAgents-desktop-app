@@ -1,3 +1,4 @@
+import { useCallback, useRef } from "react";
 import { ChatConversationView } from "../chat/chat-conversation-view";
 import type { MainSessionActions } from "../chat/chat-view-switch";
 import { SlackView } from "../review/review-view";
@@ -10,12 +11,15 @@ import type { ReviewDecisionActions } from "../../app/use-review-decision-action
 import type { ReviewPlanActions } from "../../app/use-review-plan-actions";
 import type { SettingsActions } from "../../app/use-settings-actions";
 import type { useAppViewModel } from "../../app/use-app-view-model";
+import { useRunProgressLog } from "../../app/progress-store";
 import type { ArtifactsState } from "../artifacts/use-artifacts";
 
 type AppViewModel = ReturnType<typeof useAppViewModel>;
 
 /** React 18 has no typed `inert`; the attribute is passed through as is. */
 const INERT = { inert: "" } as Record<string, string>;
+const stopChatRun = (runId: string): void => { void window.consensus.cancelReview(runId); };
+const sendNowChatRun = (runId: string, waitingRunId?: string): void => { void window.consensus.sendNowChatRun(runId, waitingRunId); };
 
 export interface ConversationPanelProps {
   state: AppState;
@@ -56,6 +60,12 @@ export function ConversationPanel({
   topBar,
   artifacts
 }: ConversationPanelProps): JSX.Element | null {
+  const jumpToParticipantLastMessageRef = useRef(conversationActions.jumpToParticipantLastMessage);
+  jumpToParticipantLastMessageRef.current = conversationActions.jumpToParticipantLastMessage;
+  const stableJumpToParticipantLastMessage = useCallback(
+    (participantId: string) => jumpToParticipantLastMessageRef.current(participantId),
+    []
+  );
   if (!view.hasResultContext) {
     return null;
   }
@@ -79,21 +89,10 @@ export function ConversationPanel({
           topBar={topBar}
           settings={state.settings}
           artifacts={artifacts}
-          progress={view.visibleProgressLog}
           isRunning={view.conversationRunning}
           participantStatusById={view.participantStatusById}
           hasOlderMessages={Boolean(state.messagePage?.hasMoreBefore)}
           olderMessagesLoading={state.olderMessagesLoading}
-          draft={state.chatMessageDraft}
-          composerPicks={{
-            skillMentions: state.chatComposerSkillMentions,
-            onSkillMentionsChange: state.setChatComposerSkillMentions,
-            pluginMentions: state.chatComposerPluginMentions,
-            onPluginMentionsChange: state.setChatComposerPluginMentions,
-            fileMentions: state.chatComposerFileMentions,
-            onFileMentionsChange: state.setChatComposerFileMentions
-          }}
-          onDraftChange={state.setChatMessageDraft}
           onLoadOlderMessages={() => void conversationActions.loadOlderConversationMessages()}
           onLoadMessagePageForMessage={conversationActions.loadConversationMessagePageForMessage}
           messageFocusRequest={state.chatMessageFocusRequest}
@@ -128,60 +127,79 @@ export function ConversationPanel({
           onDismissTurnFinishedNote={(messageId) => void chatActions.dismissTurnFinishedNote(messageId)}
           onRespondToAppToolApproval={chatActions.respondToChatAppToolApproval}
           onCompactParticipant={(participantId) => chatActions.compactChatParticipant(participantId)}
-          onStopRun={(runId) => void window.consensus.cancelReview(runId)}
-          onSendNow={(runId, waitingRunId) => void window.consensus.sendNowChatRun(runId, waitingRunId)}
-          onJumpToParticipantLastMessage={conversationActions.jumpToParticipantLastMessage}
+          onStopRun={stopChatRun}
+          onSendNow={sendNowChatRun}
+          onJumpToParticipantLastMessage={stableJumpToParticipantLastMessage}
         />
       ) : (
-        <SlackView
-          conversation={state.conversation}
-          progress={view.visibleProgressLog}
-          kind={view.conversationKind}
-          isRunning={view.conversationRunning}
-          hasOlderMessages={Boolean(state.messagePage?.hasMoreBefore)}
-          olderMessagesLoading={state.olderMessagesLoading}
-          onLoadOlderMessages={() => void conversationActions.loadOlderConversationMessages()}
-          selectedThreadId={state.selectedThreadId}
-          focusedThreadId={state.focusedThreadId}
-          onSelectThread={(id) => {
-            state.setSelectedThreadId(id);
-            if (!id) state.setFocusedThreadId(undefined);
-          }}
-          onFocusThread={(id) => {
-            state.setSelectedThreadId(id);
-            state.setFocusedThreadId(id);
-          }}
-          onExitFocus={() => state.setFocusedThreadId(undefined)}
-          onCloseThread={() => {
-            state.setSelectedThreadId(undefined);
-            state.setFocusedThreadId(undefined);
-          }}
-          pendingDecisions={view.pendingDecisions}
-          decisionReplies={[...planDecisionReplies(state.conversation), ...Object.values(state.pendingClarifications)]}
-          decisionAnswers={view.visibleDecisionAnswers}
-          decisionResolutions={view.visibleDecisionResolutions}
-          clarificationDrafts={state.clarificationDrafts}
-          planItemReviewDrafts={state.planItemReviewDrafts}
-          planCorrectionDraft={state.planCorrectionDraft}
-          canComposePlan={view.canComposePlan}
-          reviewedPlanItemCount={view.reviewedPlanItemCount}
-          reviewablePlanItemCount={view.reviewablePlanItems.length}
-          canRecoverPlan={view.canRecoverPlan}
-          onDecisionAnswer={(decisionId, optionId) => void reviewDecisionActions.selectDecisionAnswer(decisionId, optionId)}
-          onResolveDecision={(decisionId) => void reviewDecisionActions.resolveDecisionThread(decisionId)}
-          onClarificationDraftChange={(decisionId, value) => state.setClarificationDrafts((current) => ({ ...current, [decisionId]: value }))}
-          onAskClarification={(decisionId) => void reviewDecisionActions.askDecisionClarification(decisionId)}
-          onPlanItemReviewDraftChange={(findingId, value) => state.setPlanItemReviewDrafts((current) => ({ ...current, [findingId]: value }))}
-          onConfirmPlanItem={(findingId) => void reviewDecisionActions.confirmPlanItem(findingId)}
-          onCommentPlanItem={(findingId) => void reviewDecisionActions.commentOnPlanItem(findingId)}
-          onPlanCorrectionDraftChange={state.setPlanCorrectionDraft}
-          onContinue={() => void reviewDecisionActions.continueReview()}
-          onComposePlan={() => void reviewPlanActions.composeImplementationPlan()}
-          onRetryFinalPlan={() => void reviewPlanActions.retryFinalPlanSynthesis()}
-          onRecoverPlan={() => void reviewPlanActions.recoverImplementationPlan()}
-          onRevisePlan={() => void reviewPlanActions.reviseImplementationPlan()}
+        <ReviewConversationView
+          state={state}
+          view={view}
+          conversationActions={conversationActions}
+          reviewDecisionActions={reviewDecisionActions}
+          reviewPlanActions={reviewPlanActions}
         />
       )}
     </section>
+  );
+}
+
+function ReviewConversationView({
+  state,
+  view,
+  conversationActions,
+  reviewDecisionActions,
+  reviewPlanActions
+}: Pick<ConversationPanelProps, "state" | "view" | "conversationActions" | "reviewDecisionActions" | "reviewPlanActions">): JSX.Element {
+  const progress = useRunProgressLog(view.relevantRunIds);
+  return (
+    <SlackView
+      conversation={state.conversation}
+      progress={progress}
+      kind={view.conversationKind}
+      isRunning={view.conversationRunning}
+      hasOlderMessages={Boolean(state.messagePage?.hasMoreBefore)}
+      olderMessagesLoading={state.olderMessagesLoading}
+      onLoadOlderMessages={() => void conversationActions.loadOlderConversationMessages()}
+      selectedThreadId={state.selectedThreadId}
+      focusedThreadId={state.focusedThreadId}
+      onSelectThread={(id) => {
+        state.setSelectedThreadId(id);
+        if (!id) state.setFocusedThreadId(undefined);
+      }}
+      onFocusThread={(id) => {
+        state.setSelectedThreadId(id);
+        state.setFocusedThreadId(id);
+      }}
+      onExitFocus={() => state.setFocusedThreadId(undefined)}
+      onCloseThread={() => {
+        state.setSelectedThreadId(undefined);
+        state.setFocusedThreadId(undefined);
+      }}
+      pendingDecisions={view.pendingDecisions}
+      decisionReplies={[...planDecisionReplies(state.conversation), ...Object.values(state.pendingClarifications)]}
+      decisionAnswers={view.visibleDecisionAnswers}
+      decisionResolutions={view.visibleDecisionResolutions}
+      clarificationDrafts={state.clarificationDrafts}
+      planItemReviewDrafts={state.planItemReviewDrafts}
+      planCorrectionDraft={state.planCorrectionDraft}
+      canComposePlan={view.canComposePlan}
+      reviewedPlanItemCount={view.reviewedPlanItemCount}
+      reviewablePlanItemCount={view.reviewablePlanItems.length}
+      canRecoverPlan={view.canRecoverPlan}
+      onDecisionAnswer={(decisionId, optionId) => void reviewDecisionActions.selectDecisionAnswer(decisionId, optionId)}
+      onResolveDecision={(decisionId) => void reviewDecisionActions.resolveDecisionThread(decisionId)}
+      onClarificationDraftChange={(decisionId, value) => state.setClarificationDrafts((current) => ({ ...current, [decisionId]: value }))}
+      onAskClarification={(decisionId) => void reviewDecisionActions.askDecisionClarification(decisionId)}
+      onPlanItemReviewDraftChange={(findingId, value) => state.setPlanItemReviewDrafts((current) => ({ ...current, [findingId]: value }))}
+      onConfirmPlanItem={(findingId) => void reviewDecisionActions.confirmPlanItem(findingId)}
+      onCommentPlanItem={(findingId) => void reviewDecisionActions.commentOnPlanItem(findingId)}
+      onPlanCorrectionDraftChange={state.setPlanCorrectionDraft}
+      onContinue={() => void reviewDecisionActions.continueReview()}
+      onComposePlan={() => void reviewPlanActions.composeImplementationPlan()}
+      onRetryFinalPlan={() => void reviewPlanActions.retryFinalPlanSynthesis()}
+      onRecoverPlan={() => void reviewPlanActions.recoverImplementationPlan()}
+      onRevisePlan={() => void reviewPlanActions.reviseImplementationPlan()}
+    />
   );
 }

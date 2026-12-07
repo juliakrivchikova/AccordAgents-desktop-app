@@ -1,3 +1,5 @@
+import { applyConversationUpdate, messagePageAfterUpdate, rememberConversationRowHashes } from "../../shared/conversationUpdates";
+import type { ConversationUpdate } from "../../shared/types";
 import type { AgentDetectionRequest, AgentHealth, ChatSearchMessageMatch, Conversation, ConversationSummary } from "../../shared/types";
 import { reconcileConversationSummaryRefresh } from "../../shared/conversationSummary";
 import { CONVERSATION_MESSAGE_PAGE_SIZE } from "../lib/conversation-message-pages";
@@ -134,17 +136,28 @@ export function useConversationActions(state: AppState): ConversationActions {
       return state.conversation;
     }
     state.setOpeningConversationId(id);
+    const early: ConversationUpdate[] = [];
+    const unsubscribe = window.consensus.onConversationUpdated?.((update) => { if (update.id === id) early.push(update); });
     try {
-      await waitForNextFrame();
-      const result = await window.consensus.openConversation(id, CONVERSATION_MESSAGE_PAGE_SIZE);
+      const [result] = await Promise.all([window.consensus.openConversation(id, CONVERSATION_MESSAGE_PAGE_SIZE, true), waitForNextFrame()]);
       if (requestId !== state.openConversationRequestRef.current) {
         return undefined;
       }
-      const next = result?.conversation;
+      let next = result?.conversation;
+      let page = result?.messagePage;
+      if (next && result) {
+        rememberConversationRowHashes(next.messages, result.rowHashes);
+        for (const update of early) {
+          if (update.revision !== undefined && result.revision !== undefined && update.revision <= result.revision) continue;
+          const applied = applyConversationUpdate(next, update);
+          next = applied.conversation;
+          page = messagePageAfterUpdate(page, applied);
+        }
+      }
       const nextPendingDecisions = pendingPlanDecisions(next);
       const nextPendingItem = firstPendingPlanItemReview(next);
       state.setConversation(next);
-      state.setMessagePage(result?.messagePage);
+      state.setMessagePage(page);
       state.setOlderMessagesLoading(false);
       if (next) {
         state.setKind(next.kind);
@@ -165,6 +178,7 @@ export function useConversationActions(state: AppState): ConversationActions {
       }
       return undefined;
     } finally {
+      unsubscribe?.();
       if (requestId === state.openConversationRequestRef.current) {
         state.setOpeningConversationId(undefined);
       }

@@ -102,7 +102,7 @@ export class MessageSending {
       (request.skillMentions ?? []).length === 0 &&
       (request.repoFileMentions ?? []).length === 0
     ) {
-      const conversation = await this.chat.store.requireChat(request.conversationId);
+      const conversation = await this.chat.store.chatForSend(request.conversationId);
       const targets = request.targetParticipantIds?.length
         ? explicitMessageTargets(conversation, request.targetParticipantIds)
         : resolveDispatchTargetsForContent(conversation, request.content, {
@@ -146,7 +146,7 @@ export class MessageSending {
     }
     const warnings: string[] = [];
     const ingest = await this.chat.activeRuns.withChatRunLock(request.conversationId, async () => {
-      const conversation = await this.chat.store.requireChat(request.conversationId);
+      const conversation = await this.chat.store.chatForSend(request.conversationId);
       const mobileEventId = normalizedMobileEventId(request.mobileEventId);
       if (mobileEventId && hasMobileEventMessage(conversation, mobileEventId)) {
         return {

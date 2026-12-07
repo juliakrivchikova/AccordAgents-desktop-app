@@ -27,41 +27,20 @@ function fakeStorage(queryJson: (sql: string) => Promise<unknown[]>): StorageSer
 }
 
 test("openConversation returns a message window consistent with messagePage", async () => {
-  const storage = storageWithoutDatabase();
-  storageParts(storage).schema.init = async () => {};
-  // body_json carries an emptied messages array; the window comes from conversation_messages.
-  storageParts(storage).sqlite.queryText = async () => JSON.stringify({
-    id: "conversation",
-    title: "Long chat",
-    kind: "chat",
-    createdAt: "2026-01-01T00:00:00.000Z",
-    updatedAt: "2026-01-01T00:00:05.000Z",
-    messages: [],
-    findings: [],
-    metadata: {}
-  });
-  storageParts(storage).sqlite.queryJson = async (sql: string) => {
-    if (sql.includes("hex(payload_json) as payloadHex")) {
-      // newest-first; limit+1 rows so hasMoreBefore is true
-      return [4, 3, 2].map((sequence) => ({
-        sequence,
-        payloadHex: hexJson({ id: `m-${sequence}`, role: "user", content: `m${sequence}`, createdAt: "2026-01-01T00:00:0" + sequence + ".000Z" })
-      }));
-    }
-    if (sql.includes("count(*) as totalMessages")) {
-      return [{ totalMessages: 5 }];
-    }
-    return [];
-  };
-
-  const result = await (storage as StorageService).openConversation("conversation", 2);
-  assert.ok(result);
-  // messages must equal the window (2), not the full history (5).
-  assert.equal(result!.conversation.messages.length, 2);
-  assert.deepEqual(result!.conversation.messages.map((m) => m.id), ["m-3", "m-4"]);
-  assert.equal(result!.messagePage.totalMessages, 5);
-  assert.equal(result!.messagePage.hasMoreBefore, true);
-  assert.equal(result!.messagePage.oldestSequence, 3);
+  const dir = await mkdtemp(path.join(tmpdir(), "open-window-"));
+  try {
+    const db = new StorageService({ dbPath: path.join(dir, "test.sqlite3"), sqliteExecutable: SQLITE_EXECUTABLE });
+    const messages = Array.from({ length: 5 }, (_, i) => ({ id: `m-${i}`, role: "user", content: `m${i}`, createdAt: new Date(i).toISOString() })) as ChatMessage[];
+    await db.saveConversation({ id: "conversation", title: "Long chat", kind: "chat", createdAt: messages[0].createdAt,
+      updatedAt: messages[4].createdAt, messages, metadata: {}, findings: [] } as unknown as Conversation);
+    const opened = await db.openConversation("conversation", 2);
+    assert.deepEqual(opened?.pendingReplyRunIds, []);
+    assert.deepEqual(opened?.conversation.messages.map(m => m.id), ["m-3", "m-4"]);
+    assert.deepEqual(opened?.messagePage, { totalMessages: 5, oldestSequence: 3, newestSequence: 4, hasMoreBefore: true });
+    assert.equal((await db.openConversation("conversation", 2, { beforeMessageId: "absent" }))?.conversation.messages.length, 0);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test("listConversationMessages decodes an escape-heavy message recipe", async () => {

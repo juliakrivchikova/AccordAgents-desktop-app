@@ -3,6 +3,7 @@ import test from "node:test";
 
 import type { ChatMessage, Conversation, ConversationSummary, ConversationUpdate } from "../../shared/types";
 import { RECENT_CHAT_LIMIT, archivedChatSummaries, buildProjectSessionGroups, pinnedChatSummaries, projectChatSummaries, recentChatSummaries, upsertConversationSummary, withPinnedState } from "./conversation-summaries";
+import { flushLastViewedAt, persistLastViewedAt, readLastViewedAtFromStorage, schedulePersistLastViewedAt } from "./storage";
 import { MAIN_SESSION_ROLE_ID } from "../../shared/mainSession";
 
 // The chat list row shows work while a run of this device is in the chat, and
@@ -192,4 +193,45 @@ test("Recents ranks chats by their last message: a save of a chat at work moves 
   // one taken back) is believed, not filled in from the list.
   const emptied: ConversationUpdate = { ...working("c", 3), messages: [], messageDelta: { totalMessages: 0, tailCount: 0, removedIds: ["c-asked", "c-reply"] } };
   assert.equal(upsertConversationSummary(list, emptied).find((summary) => summary.id === "c")?.lastMessageAt, undefined);
+});
+
+test("upsertConversationSummary keeps array identity when no visible sidebar field changed", () => {
+  const initial = upsertConversationSummary([], chat([asked]));
+  // Identical visible fields and same compact relative-time bucket: returns exact same reference.
+  const unchanged = upsertConversationSummary(initial, { ...chat([asked]), updatedAt: "2026-11-01T10:00:05.000Z" });
+  assert.equal(unchanged, initial);
+  // Changing a visible field (title) produces a new array without breaking order.
+  const renamed = upsertConversationSummary(initial, { ...chat([asked]), title: "Renamed" });
+  assert.notEqual(renamed, initial);
+  assert.equal(renamed[0]?.title, "Renamed");
+});
+
+test("debounced lastViewedAt persistence coalesces writes, flushes cleanly, and yields to immediate persist", () => {
+  const store = new Map<string, string>();
+  let writes = 0;
+  const previousWindow = (globalThis as { window?: unknown }).window;
+  (globalThis as { window?: unknown }).window = {
+    localStorage: {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => { writes += 1; store.set(key, String(value)); },
+      removeItem: (key: string) => { store.delete(key); }
+    }
+  };
+  try {
+    schedulePersistLastViewedAt({ "chat-1": "2026-12-07T10:00:01.000Z" });
+    schedulePersistLastViewedAt({ "chat-1": "2026-12-07T10:00:05.000Z" });
+    assert.equal(writes, 0, "rapid viewed updates wait for debounce");
+    flushLastViewedAt();
+    assert.equal(writes, 1, "flush persists the latest viewed map once");
+    assert.deepEqual(readLastViewedAtFromStorage(), { "chat-1": "2026-12-07T10:00:05.000Z" });
+
+    // Immediate persist (e.g. after deleting a chat) supersedes any queued debounced map.
+    schedulePersistLastViewedAt({ "chat-1": "2026-12-07T10:00:06.000Z", "chat-2": "2026-12-07T10:00:06.000Z" });
+    persistLastViewedAt({ "chat-1": "2026-12-07T10:00:06.000Z" });
+    flushLastViewedAt();
+    assert.deepEqual(readLastViewedAtFromStorage(), { "chat-1": "2026-12-07T10:00:06.000Z" });
+  } finally {
+    flushLastViewedAt();
+    (globalThis as { window?: unknown }).window = previousWindow;
+  }
 });

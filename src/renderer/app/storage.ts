@@ -46,12 +46,49 @@ export function readLastViewedAtFromStorage(): Record<string, string> {
   return {};
 }
 
-export function persistLastViewedAt(map: Record<string, string>): void {
+const LAST_VIEWED_AT_WRITE_DELAY_MS = 1000;
+let pendingLastViewedAt: Record<string, string> | undefined;
+let lastViewedAtTimer: ReturnType<typeof setTimeout> | undefined;
+
+function writeLastViewedAtNow(map: Record<string, string>): void {
   try {
     window.localStorage.setItem(LAST_VIEWED_AT_STORAGE_KEY, JSON.stringify(map));
   } catch {
     // Local storage persistence is best-effort.
   }
+}
+
+export function persistLastViewedAt(map: Record<string, string>): void {
+  pendingLastViewedAt = undefined;
+  if (lastViewedAtTimer !== undefined) {
+    clearTimeout(lastViewedAtTimer);
+    lastViewedAtTimer = undefined;
+  }
+  writeLastViewedAtNow(map);
+}
+
+/** Debounced persistence for high-frequency viewed-timestamp updates; flushes on pagehide. */
+export function schedulePersistLastViewedAt(map: Record<string, string>): void {
+  pendingLastViewedAt = map;
+  if (lastViewedAtTimer !== undefined) return;
+  lastViewedAtTimer = setTimeout(() => {
+    flushLastViewedAt();
+  }, LAST_VIEWED_AT_WRITE_DELAY_MS);
+}
+
+export function flushLastViewedAt(): void {
+  if (lastViewedAtTimer !== undefined) {
+    clearTimeout(lastViewedAtTimer);
+    lastViewedAtTimer = undefined;
+  }
+  if (!pendingLastViewedAt) return;
+  const toWrite = pendingLastViewedAt;
+  pendingLastViewedAt = undefined;
+  writeLastViewedAtNow(toWrite);
+}
+
+if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+  window.addEventListener("pagehide", flushLastViewedAt);
 }
 
 export function readDismissedWarningsFromStorage(): DismissedWarningMap {

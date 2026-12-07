@@ -81,6 +81,37 @@ export function useSessionsViewLabel(): (label: string) => string {
   return useMemo(() => (names ? (label: string) => (label.trim().startsWith("@") ? sessionsViewLabel(label, names) : label) : asWritten), [names]);
 }
 
+/** The same links object while mainSessionId, mainHandle, openMember and every
+ *  handle's entry stay equal by value (MarkdownText subscribes to this context). */
+export function useStableSessionsLinks(links: ChatSessionsLinks | undefined): ChatSessionsLinks | undefined {
+  const ref = useRef<{ signature: string; openMember?: ChatSessionsLinks["openMember"]; value: ChatSessionsLinks | undefined }>({
+    signature: "",
+    openMember: undefined,
+    value: undefined
+  });
+  if (!links) {
+    ref.current = { signature: "", openMember: undefined, value: undefined };
+    return undefined;
+  }
+  const signature = JSON.stringify([
+    links.mainSessionId,
+    links.mainHandle ?? "",
+    [...links.byHandle].map(([handle, member]) => [
+      handle,
+      member.id,
+      member.title,
+      member.kind ?? "",
+      member.hostLabel ?? "",
+      member.focusMessageId ?? ""
+    ])
+  ]);
+  if (ref.current.value && ref.current.signature === signature && ref.current.openMember === links.openMember) {
+    return ref.current.value;
+  }
+  ref.current = { signature, openMember: links.openMember, value: links };
+  return links;
+}
+
 /** The same map as long as its entries are the same: the roster's states are
  *  worked out anew on every update of the chat, and every row that reads
  *  them would otherwise draw again (its markdown too) on every token. */
@@ -91,4 +122,13 @@ export function useStableMap<K, V>(map: ReadonlyMap<K, V>): ReadonlyMap<K, V> {
     ref.current = map;
   }
   return ref.current;
+}
+
+/** Keeps the previous value identity while its JSON signature is unchanged. */
+export function useStableJsonValue<T>(value: T, signature: string): T {
+  const ref = useRef<{ signature: string; value: T }>({ signature, value });
+  if (ref.current.signature !== signature) {
+    ref.current = { signature, value };
+  }
+  return ref.current.value;
 }

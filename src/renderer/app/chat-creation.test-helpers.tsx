@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
-import type { AgentHealth, Conversation, StartReviewResult } from "../../shared/types";
+import type { AgentHealth, Conversation, ConversationUpdate, StartReviewResult } from "../../shared/types";
 import { useAppState, type AppState } from "./app-state";
 import { DEFAULT_SETTINGS } from "./constants";
 import { useAppEffects } from "./use-app-effects";
@@ -23,7 +23,7 @@ export const conversation = (): Conversation => ({ id: "created", title: "hello"
 export async function harness() {
   const creation = deferred<StartReviewResult>();
   const sent = deferred<StartReviewResult>();
-  const opened = deferred<{ conversation: Conversation }>();
+  const opened = deferred<{ conversation: Conversation; revision?: number }>();
   const detect = deferred<AgentHealth[]>();
   const calls: string[] = [];
   let saved = conversation();
@@ -32,10 +32,13 @@ export async function harness() {
   let navigation!: ConversationActions;
   let appNavigation!: AppNavigation;
   let createRunId: string | undefined;
-  let announce: ((update: Conversation) => void) | undefined;
+  const subscribers = new Set<(update: ConversationUpdate) => void>();
   window.consensus = {
     onConversationDeleted: () => () => {},
-    onConversationUpdated: (callback: (update: Conversation) => void) => { announce = callback; return () => {}; },
+    onConversationUpdated: (callback: (update: ConversationUpdate) => void) => {
+      subscribers.add(callback);
+      return () => { subscribers.delete(callback); };
+    },
     onReviewProgress: () => () => {},
     detectAgents: () => { calls.push("detect"); return detect.promise; },
     createChatConversation: request => { calls.push("create"); createRunId = request.runId; return creation.promise; },
@@ -86,6 +89,6 @@ export async function harness() {
   return { renderer, creation, sent, opened, detect, calls, state: () => state, actions: () => actions, navigation: () => navigation, appNavigation: () => appNavigation,
     runId: () => createRunId,
     /** The app's snapshot of a chat, as conversations:updated announces it. */
-    announce: (update: Conversation) => announce?.(update),
+    announce: (update: ConversationUpdate) => { for (const listener of subscribers) listener(update); },
     saved: (value: Conversation) => { saved = value; } };
 }

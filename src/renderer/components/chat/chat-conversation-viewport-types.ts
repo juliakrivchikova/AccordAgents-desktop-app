@@ -15,11 +15,12 @@ export interface ChatConversationViewportProps {
   chatTimelineRows: ChatTimelineRow[];
   hasOlderMessages: boolean;
   olderMessagesLoading: boolean;
-  draft: string;
+  draft?: string;
   isRunning: boolean;
   pendingApprovalCount: number;
   latestMessage?: ChatMessage;
   latestProgress?: ReviewProgress;
+  relevantRunIds?: ReadonlySet<string>;
   thinkingSignature: string;
   messageFocusRequest?: ChatMessageFocusRequest;
   /** The sessions view: a loaded message that is not on the main timeline

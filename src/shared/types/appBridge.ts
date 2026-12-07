@@ -237,7 +237,7 @@ export interface AppBridge {
    *  already holds is not imported again (that chat is returned). */
   importCliThreads(request: CliImportRequest): Promise<CliImportResult>;
   getConversation(id: string): Promise<Conversation | undefined>;
-  openConversation(id: string, limit?: number): Promise<ConversationOpenResult | undefined>;
+  openConversation(id: string, limit?: number, selectWindow?: boolean): Promise<ConversationOpenResult | undefined>;
   listConversationMessages(request: ConversationMessagePageRequest): Promise<ConversationMessagePage>;
   /** The member's message that is in progress right now, searched in the
    *  whole chat (an open chat holds only its latest page). */
@@ -268,6 +268,7 @@ export interface AppBridge {
    *  large chat is not sent twice. */
   restartChatParticipant(request: RestartChatParticipantRequest): Promise<void>;
   sendChatMessage(request: SendChatMessageRequest): Promise<StartReviewResult>;
+  chatImagePreviewUrl(request: ReadChatAttachmentRequest): Promise<string>;
   readChatAttachment(request: ReadChatAttachmentRequest): Promise<ReadChatAttachmentResult>;
   resolveChatAttachmentPath(request: ResolveChatAttachmentPathRequest): Promise<ResolveChatAttachmentPathResult>;
   listChatAttachments(request: ListChatAttachmentsRequest): Promise<ListChatAttachmentsResult>;

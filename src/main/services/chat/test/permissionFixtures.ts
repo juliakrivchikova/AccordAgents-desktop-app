@@ -316,6 +316,18 @@ export function testService(options: {
     async getConversation(id: string): Promise<Conversation | undefined> {
       return this.current?.id === id ? clone(this.current) : undefined;
     },
+    async saveHeartbeatBody(chat: Conversation) {
+      if (!this.current || this.current.id !== chat.id) return undefined;
+      this.current = { ...clone(chat), messages: this.current.messages };
+      return "heartbeat";
+    },
+    async isConversationSaveOwned() { return false; },
+    async attachmentMetadataById(id: string, attachmentId: string) {
+      if (this.current?.id !== id) return undefined;
+      return this.current.messages.find((message: ChatMessage) =>
+        [...message.metadata?.fileAttachments ?? [], ...message.metadata?.imageAttachments ?? []].some((item) => item.id === attachmentId)
+      )?.metadata;
+    },
     async conversationAttachmentMetadata(id: string): Promise<{ kind: Conversation["kind"]; rows: Array<{ fileAttachments?: unknown; imageAttachments?: unknown }> } | undefined> {
       if (this.current?.id !== id) return undefined;
       return {

@@ -1,3 +1,5 @@
+import { ipcMain } from "electron";
+import { ChatImagePreviews } from "../services/chatImagePreviews";
 import path from "node:path";
 import { app, BrowserWindow, dialog, powerMonitor, protocol } from "electron";
 import { createBackgroundTray } from "../backgroundTray";
@@ -60,7 +62,15 @@ export function startWhenReady(desktopApp: DesktopApp): void {
         if (BrowserWindow.getFocusedWindow()) void usageMilestones.noteUse();
       }, USAGE_DAILY_CHECK_MS).unref();
     }
-    protocol.handle(FILE_PREVIEW_PROTOCOL, (request) => desktopApp.filePreviewService.handleProtocolRequest(request));
+    const previews = new ChatImagePreviews();
+    ipcMain.handle("chat:image-preview-url", (event, request) => {
+      if (event.sender !== desktopApp.mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame) throw new Error("Unknown image viewer.");
+      return previews.url(request);
+    });
+    protocol.handle(FILE_PREVIEW_PROTOCOL, (request) => {
+      const url = new URL(request.url);
+      return url.hostname === "chat-image" ? previews.serve(url, desktopApp.chatService) : desktopApp.filePreviewService.handleProtocolRequest(request);
+    });
     registerIpc(desktopApp);
     installMediaPermissionGate(desktopApp);
     // Loaded now, so the microphone check above answers from the saved choice.

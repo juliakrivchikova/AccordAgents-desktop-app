@@ -79,7 +79,7 @@ export function useChatRightPanel(conversationId: string | undefined): ChatRight
 
   const selectThread = useCallback((rootId: string | undefined) => {
     const id = conversationIdRef.current;
-    setTransient({ conversationId: id });
+    clearTransient(setTransient);
     if (rootId) {
       setChatSlotPanel(id, { kind: "thread", rootId });
       return;
@@ -89,7 +89,7 @@ export function useChatRightPanel(conversationId: string | undefined): ChatRight
 
   const openMembers = useCallback(() => {
     const id = conversationIdRef.current;
-    setTransient({ conversationId: id });
+    clearTransient(setTransient);
     setChatSlotPanel(id, { kind: "members" });
   }, []);
 
@@ -109,31 +109,31 @@ export function useChatRightPanel(conversationId: string | undefined): ChatRight
         memberFocus: { participantId, messageId: focusMessageId, nonce: focusNonce.current }
       });
     } else {
-      setTransient({ conversationId: id });
+      clearTransient(setTransient);
     }
     setChatSlotPanel(id, { kind: "member", participantId });
   }, []);
 
   const openAccord = useCallback((launchId: string) => {
     const id = conversationIdRef.current;
-    setTransient({ conversationId: id });
+    clearTransient(setTransient);
     setChatSlotPanel(id, { kind: "accord", launchId });
   }, []);
 
   const openTask = useCallback((taskId: string) => {
     const id = conversationIdRef.current;
-    setTransient({ conversationId: id });
+    clearTransient(setTransient);
     setChatSlotPanel(id, { kind: "task", taskId });
   }, []);
 
   const close = useCallback(() => {
     const id = conversationIdRef.current;
-    setTransient({ conversationId: id });
+    clearTransient(setTransient);
     closeChatSlotPanelIf(id, isChatRightPanelKind);
   }, []);
 
   const reset = useCallback(() => {
-    setTransient({ conversationId: conversationIdRef.current });
+    clearTransient(setTransient);
   }, []);
 
   return {
@@ -148,4 +148,9 @@ export function useChatRightPanel(conversationId: string | undefined): ChatRight
     close,
     reset
   };
+}
+
+
+function clearTransient(set: React.Dispatch<React.SetStateAction<TransientRightPanel>>): void {
+  set((current) => current.memberFocus || current.addAgent !== undefined ? { conversationId: undefined } : current);
 }

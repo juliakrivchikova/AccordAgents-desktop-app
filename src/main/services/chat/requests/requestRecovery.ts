@@ -49,6 +49,15 @@ export class RequestRecovery {
     private readonly deps: Pick<ChatDependencies, "debugLogs" | "onReviewProgress">
   ) {}
 
+  mayRecoverEndedRequests(conversation: Conversation): boolean {
+    return !this.delegationRecoveryLookedChats.has(conversation.id) && conversation.messages.some((message) => {
+      const batch = message.metadata?.participantRequest;
+      return batch && requesterResumeRecoveryKey(conversation.id, message.id, batch) &&
+        (batch.status === "resuming_requester" || (batch.servesRequestId && !batch.requesterResumeEnded)
+          || batch.items.some((item) => Date.now() - Date.parse(item.updatedAt) <= DELEGATION_GROUP_RECOVERY_MAX_AGE_MS));
+    });
+  }
+
   markOrphanedParticipantRequestsInterrupted(
     conversation: Conversation,
     options: { ignoreLocalRequestLocks?: boolean; ignoreProtectedExternalRuns?: boolean } = {}

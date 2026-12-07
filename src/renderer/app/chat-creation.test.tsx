@@ -193,3 +193,24 @@ test("a chat opened from the sidebar while the new chat is being created stays o
   assert.equal(h.state().conversation?.id, "other");
   await act(async () => { h.renderer.unmount(); });
 });
+
+test("a remote edit arriving before the open reply survives installation of an older window", async () => {
+  globalThis.requestAnimationFrame ??= (callback) => setTimeout(() => callback(0), 0) as unknown as number;
+  const h = await harness();
+  try {
+    const base = conversation();
+    const row = { id: "reply", role: "participant" as const, content: "original", createdAt: base.createdAt };
+    let opening!: Promise<void>;
+    await act(async () => { opening = h.navigation().openConversation(base.id); });
+    await act(async () => {
+      h.announce({ ...base, revision: 12, messages: [{ ...row, content: "edited on another device" }],
+        messageDelta: { tailCount: 1, totalMessages: 1, removedIds: [] } });
+      h.opened.resolve({ conversation: { ...base, messages: [row] }, revision: 11 });
+      await opening;
+    });
+    assert.equal(h.state().conversation?.messages[0]?.content, "edited on another device");
+    assert.equal(h.state().messagePage?.totalMessages, 1);
+  } finally {
+    await act(async () => { h.renderer.unmount(); });
+  }
+});

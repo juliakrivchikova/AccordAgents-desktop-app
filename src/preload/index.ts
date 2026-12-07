@@ -84,6 +84,8 @@ import type {
   ConversationMessagePageRequest,
   Conversation,
   ConversationUpdate,
+  ConversationOpenResult,
+  ChatWindowPacket,
   ChatPromptSuggestionsUpdate,
   ChatBackgroundTasksEvent,
   CreateChatConversationRequest,
@@ -164,6 +166,89 @@ if (crashReportsActive) {
     clearInterval(windowStateTimer);
     windowStateTimer = undefined;
   });
+}
+
+// Keep the window that main acknowledged in this isolated world. The
+// sandboxed preload is a single script, with no runtime module imports.
+let chatWindow: ConversationOpenResult | undefined;
+let selecting: { id: string; standaloneRevision: number } | undefined;
+let lastWindowRevision = 0;
+const resyncs = new Map<string, { revision?: number }>();
+function resyncChat(id: string, revision?: number): void {
+  const reading = resyncs.has(id);
+  resyncs.set(id, { revision });
+  if (reading) return;
+  void (async () => {
+    try {
+      for (;;) {
+        const cursor = resyncs.get(id)!;
+        const result: Conversation | undefined = await ipcRenderer.invoke("conversations:resync-update", id);
+        // A newer event came while reading. Include it in a fresh read so
+        // the repair cannot overwrite a more recent edit or deletion.
+        if (cursor !== resyncs.get(id)) continue;
+        const installed = chatWindow?.conversation.id === id ? chatWindow.revision : undefined;
+        if (result && (installed === undefined || cursor.revision === undefined || installed < cursor.revision)) {
+          publishChatUpdate({ ...result, revision: cursor.revision });
+        }
+        break;
+      }
+    } finally { resyncs.delete(id); }
+  })().catch(console.error);
+}
+async function openChatWindow(id: string, limit?: number, selectWindow = false): Promise<ConversationOpenResult | undefined> {
+  const selection = selectWindow ? { id, standaloneRevision: 0 } : undefined;
+  if (selection) selecting = selection;
+  try {
+    const opened: ConversationOpenResult | undefined = await ipcRenderer.invoke("conversations:open", id, limit, selectWindow);
+    if (selection && selecting === selection && opened?.revision !== undefined) {
+      chatWindow = opened;
+      lastWindowRevision = Math.max(opened.revision, selection.standaloneRevision);
+      ipcRenderer.send("conversations:window-ready", id, opened.revision);
+    }
+    return opened;
+  } finally {
+    if (selection === selecting) selecting = undefined;
+  }
+}
+
+const conversationListeners = new Set<(update: ConversationUpdate) => void>();
+function publishChatUpdate(update: ConversationUpdate): void {
+  for (const listener of conversationListeners) listener(update);
+}
+
+function receiveChatUpdate(_event: Electron.IpcRendererEvent, packet: ConversationUpdate | ChatWindowPacket): void {
+  const revision = "windowRevision" in packet ? packet.update.revision : packet.revision;
+  const installed = chatWindow?.conversation.id === packet.id ? chatWindow.revision : undefined;
+  if (installed !== undefined && revision !== undefined && revision <= installed) return;
+  if (!("windowRevision" in packet) && selecting?.id === packet.id && revision !== undefined) {
+    selecting.standaloneRevision = Math.max(selecting.standaloneRevision, revision);
+  }
+  if (resyncs.has(packet.id)) {
+    if (installed !== undefined && revision !== undefined) lastWindowRevision = revision;
+    resyncChat(packet.id, revision);
+    return;
+  }
+  if (!("windowRevision" in packet)) {
+    if (installed !== undefined && revision !== undefined) lastWindowRevision = revision;
+    publishChatUpdate(packet);
+    return;
+  }
+  const base = chatWindow;
+  if (base?.revision !== packet.windowRevision || base.conversation.id !== packet.id || lastWindowRevision !== packet.previousRevision) {
+    // A previous selection's last packet can cross a new open reply.
+    // Recover its standalone state, including edits to paged-in history.
+    if (base?.conversation.id === packet.id) lastWindowRevision = packet.update.revision!;
+    resyncChat(packet.id, revision);
+    return;
+  }
+  const update = packet.update;
+  lastWindowRevision = update.revision!;
+  const metadata = { ...base.conversation.metadata, ...update.metadata };
+  for (const key of packet.metadataRemoved) delete metadata[key];
+  const byId = new Map([...base.conversation.messages, ...update.messages].map((message) => [message.id, message]));
+  const tailIds = new Set(packet.tailIds);
+  const messages = [...update.messages.filter((message) => !tailIds.has(message.id)), ...packet.tailIds.map((id) => byId.get(id)!)];
+  publishChatUpdate({ ...update, messages, metadata });
 }
 
 const bridge: AppBridge = {
@@ -337,7 +422,7 @@ const bridge: AppBridge = {
   listCliImportThreads: () => ipcRenderer.invoke("cli-import:list"),
   importCliThreads: (request: CliImportRequest) => ipcRenderer.invoke("cli-import:import", request),
   getConversation: (id: string) => ipcRenderer.invoke("conversations:get", id),
-  openConversation: (id: string, limit?: number) => ipcRenderer.invoke("conversations:open", id, limit),
+  openConversation: openChatWindow,
   listConversationMessages: (request: ConversationMessagePageRequest) => ipcRenderer.invoke("conversations:list-messages", request),
   findRunningParticipantMessage: (conversationId: string, participantId: string) =>
     ipcRenderer.invoke("conversations:find-running-participant-message", conversationId, participantId),
@@ -363,6 +448,7 @@ const bridge: AppBridge = {
   restartChatParticipant: (request: RestartChatParticipantRequest) => ipcRenderer.invoke("chat:restart-participant", request),
   startChatAccord: (request: StartChatAccordRequest) => ipcRenderer.invoke("chat:start-accord", request),
   sendChatMessage: (request: SendChatMessageRequest) => ipcRenderer.invoke("chat:send", request),
+  chatImagePreviewUrl: (request: ReadChatAttachmentRequest) => ipcRenderer.invoke("chat:image-preview-url", request),
   readChatAttachment: (request: ReadChatAttachmentRequest) => ipcRenderer.invoke("chat:read-attachment", request),
   resolveChatAttachmentPath: (request: ResolveChatAttachmentPathRequest) => ipcRenderer.invoke("chat:resolve-attachment-path", request),
   listChatAttachments: (request: ListChatAttachmentsRequest) => ipcRenderer.invoke("chat:list-attachments", request),
@@ -543,9 +629,12 @@ const bridge: AppBridge = {
     return () => ipcRenderer.removeListener("conversations:deleted", listener);
   },
   onConversationUpdated: (callback: (conversation: ConversationUpdate) => void) => {
-    const listener = (_event: Electron.IpcRendererEvent, conversation: ConversationUpdate) => callback(conversation);
-    ipcRenderer.on("conversations:updated", listener);
-    return () => ipcRenderer.removeListener("conversations:updated", listener);
+    if (!conversationListeners.size) ipcRenderer.on("conversations:updated", receiveChatUpdate);
+    conversationListeners.add(callback);
+    return () => {
+      conversationListeners.delete(callback);
+      if (!conversationListeners.size) ipcRenderer.removeListener("conversations:updated", receiveChatUpdate);
+    };
   },
   getChatPromptSuggestions: (conversationId: string) => ipcRenderer.invoke("chat:get-prompt-suggestions", conversationId),
   onChatPromptSuggestions: (callback: (update: ChatPromptSuggestionsUpdate) => void) => {

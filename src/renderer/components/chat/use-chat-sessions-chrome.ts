@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef } from "react";
 
 import type { SessionsTaskEntry } from "../../../shared/mainSessionView";
 import type { ChatParticipant, ChatViewMode } from "../../../shared/types";
-import type { ChatSessionsLinks, ChatSessionsMemberLink } from "./chat-sessions-links";
+import { useStableSessionsLinks, type ChatSessionsLinks, type ChatSessionsMemberLink } from "./chat-sessions-links";
 import type { ChatSessionsTimelineContext } from "./chat-sessions-timeline-row";
 import type { ChatViewHeaderState } from "./chat-view-switch";
 import type { ChatRightPanelState } from "./use-chat-right-panel";
@@ -78,7 +78,7 @@ export function useChatSessionsChrome(input: {
     () => (sessions ? { sessions, onOpenMember: openMember, onOpenTask: openTask } : undefined),
     [sessions, openMember, openTask]
   );
-  const links = useMemo<ChatSessionsLinks | undefined>(() => {
+  const rawLinks = useMemo<ChatSessionsLinks | undefined>(() => {
     if (!sessions) return undefined;
     const byHandle = new Map<string, ChatSessionsMemberLink>();
     const add = (id: string, handle: string, member?: Pick<ChatParticipant, "kind" | "hostLabel">): void => {
@@ -97,6 +97,7 @@ export function useChatSessionsChrome(input: {
     }
     return { mainSessionId: sessions.mainSessionId, mainHandle: input.participantsById.get(sessions.mainSessionId)?.handle, byHandle, openMember };
   }, [sessions, input.participantsById, openMember]);
+  const links = useStableSessionsLinks(rawLinks);
   const kind = rightPanel.panel?.kind;
   const inSessions = Boolean(sessions);
   const shownMemberId = rightPanel.panel?.kind === "member" ? rightPanel.panel.participantId : undefined;

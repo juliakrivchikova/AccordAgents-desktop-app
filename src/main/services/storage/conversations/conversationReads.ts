@@ -1,3 +1,4 @@
+import { openRequestRowHint, pendingReplyRowHintSql } from "../constants";
 import type {
   ChatForkSeenReply, ChatMessage, ChatParticipantRequestBatch, Conversation, ConversationMessagePage,
   ConversationMessagePageRequest, ConversationOpenResult
@@ -5,7 +6,7 @@ import type {
 import { sanitizeConversationWarnings } from "../../../../shared/warnings";
 import { forkSeenReplyOf, isMemberTurnEnd } from "../../../../shared/forkToNewChat";
 import type { ForkReplyView } from "../../../../shared/forkToNewChat";
-import { clearLegacyAccordState, messagePageInfo, normalizeMessagePageLimit } from "./conversationBody";
+import { clearLegacyAccordState, normalizeMessagePageLimit } from "./conversationBody";
 import { parseHexJson, sqlString, sqlStringList } from "../database/sqlText";
 import type { StorageModules } from "../modules";
 
@@ -136,6 +137,42 @@ export class ConversationReads {
     return row ? { kind: row.kind, hasMessage: Boolean(row.hasMessage) } : undefined;
   }
 
+  /** Fields needed for the one-time repairs of legacy member pointers,
+   * unfinished compactions and requester resumes. Never return transcripts,
+   * attachments, ordinary reply text or complete messages. */
+  async openMaintenanceRows(id: string): Promise<ChatMessage[]> {
+    await this.storage.schema.init();
+    const rows = await this.storage.sqlite.queryText(`
+      select json_object('id', message_id, 'createdAt', created_at,
+        'role', json_extract(payload_json, '$.role'), 'participantId', json_extract(payload_json, '$.participantId'),
+        'content', case when instr(lower(json_extract(payload_json, '$.content')), 'user approval') > 0 then json_extract(payload_json, '$.content') else '' end,
+        'metadata', json_object('hiddenFromTimeline', json(case when json_extract(payload_json, '$.metadata.hiddenFromTimeline') = 1 then 'true' else 'false' end),
+          'chatThreadRootId', json_extract(payload_json, '$.metadata.chatThreadRootId'), 'runId', json_extract(payload_json, '$.metadata.runId'),
+          'selfCompaction', json_extract(payload_json, '$.metadata.selfCompaction'), 'appMessageSource', json_extract(payload_json, '$.metadata.appMessageSource'),
+          'participantRequest', json_extract(payload_json, '$.metadata.participantRequest')))
+      from conversation_messages where conversation_id = ${sqlString(id)}
+        and (json_extract(payload_json, '$.role') = 'participant' or instr(payload_json, '"participantRequest":') > 0)
+      order by sequence;`);
+    return rows ? rows.split("\n").map((line) => JSON.parse(line) as ChatMessage) : [];
+  }
+
+  async attachmentMetadataById(id: string, attachmentId: string): Promise<ChatMessage["metadata"] | undefined> {
+    await this.storage.schema.init();
+    const [row] = await this.storage.sqlite.queryJson<{ files: string | null; images: string | null }>(
+      `select json_extract(m.payload_json, '$.metadata.fileAttachments') as files,
+              json_extract(m.payload_json, '$.metadata.imageAttachments') as images
+        from conversation_messages m join conversations c on c.id = m.conversation_id
+        where m.conversation_id = ${sqlString(id)} and c.kind = 'chat'
+          and instr(m.payload_json, 'Attachments"') > 0
+          and not exists(select 1 from deleted_conversations where conversation_id = c.id)
+          and not exists(select 1 from json_each(coalesce(nullif(c.body_json, ''), c.payload_json), '$.metadata.removedChatMessageIds')
+                         where value = m.message_id)
+          and (exists(select 1 from json_each(m.payload_json, '$.metadata.fileAttachments') where case when type = 'object' then json_extract(value, '$.id') end = ${sqlString(attachmentId)})
+            or exists(select 1 from json_each(m.payload_json, '$.metadata.imageAttachments') where case when type = 'object' then json_extract(value, '$.id') end = ${sqlString(attachmentId)}))
+        order by m.sequence limit 1;`);
+    return row && { fileAttachments: JSON.parse(row.files ?? "[]"), imageAttachments: JSON.parse(row.images ?? "[]") };
+  }
+
   /** Attachment metadata arrays of a chat's messages (newest message first),
    *  without transferring message bodies from a large conversation. */
   async conversationAttachmentMetadata(
@@ -224,31 +261,38 @@ export class ConversationReads {
   }
 
   async openConversation(
-    id: string,
-    limit?: number,
-    page?: { beforeMessageId?: string }
-  ): Promise<ConversationOpenResult | undefined> {
+    id: string, limit?: number, page?: { beforeMessageId?: string }
+  ): Promise<(ConversationOpenResult & { pendingRecovery: boolean; pendingReplyRunIds: (string | null)[]; saveToken?: string }) | undefined> {
     await this.storage.schema.init();
-    const bodyJson = await this.storage.sqlite.queryText(
-      `select coalesce(nullif(body_json, ''), payload_json) from conversations where id = ${sqlString(id)} limit 1;`
-    );
-    if (!bodyJson) {
-      return undefined;
-    }
-    const conversation = JSON.parse(bodyJson) as Conversation;
+    const chat = sqlString(id);
+    const size = normalizeMessagePageLimit(limit);
+    const before = page?.beforeMessageId?.trim();
+    const cursor = before ? `and sequence < (select sequence from conversation_messages where conversation_id = ${chat} and message_id = ${sqlString(before)})` : "";
+    // One SQLite statement holds one read snapshot across the body, count,
+    // pending-row probe and window. Each output row is a single JSON line.
+    const raw = await this.storage.sqlite.queryText(`
+      select json_array(json(coalesce(nullif(body_json, ''), payload_json)), save_token,
+        (select count(*) from conversation_messages where conversation_id = ${chat}),
+        (select json_group_array(json_extract(payload_json, '$.metadata.runId')) from conversation_messages where conversation_id = ${chat}
+          and ${pendingReplyRowHintSql("payload_json")} and json_extract(payload_json, '$.status') = 'pending'
+          and json_extract(payload_json, '$.role') = 'participant'),
+        exists(select 1 from conversation_messages where conversation_id = ${chat} and ${openRequestRowHint}
+          and (json_extract(payload_json, '$.metadata.participantRequest.status') in ('running', 'resuming_requester')
+            or exists(select 1 from json_each(payload_json, '$.metadata.participantRequest.items') where json_extract(value, '$.status') = 'pending_approval'))))
+        from conversations where id = ${chat}
+      union all select json_array(sequence, json(payload_json)) from
+        (select sequence, payload_json from conversation_messages where conversation_id = ${chat} ${cursor}
+         order by sequence desc limit ${size + 1});`);
+    if (!raw) return undefined;
+    const [header, ...lines] = raw.split("\n");
+    const [conversation, saveToken, total, pendingReplyRunIds, pending] = JSON.parse(header) as [Conversation, string | null, number, (string | null)[], number];
+    const rows = lines.slice(0, size).reverse().map((line) => JSON.parse(line) as [number, ChatMessage]);
     conversation.metadata = clearLegacyAccordState(conversation.metadata);
     sanitizeConversationWarnings(conversation);
-    const messagePage = await this.listConversationMessages({
-      conversationId: id,
-      limit,
-      ...(page?.beforeMessageId ? { beforeMessageId: page.beforeMessageId } : {})
-    });
+    conversation.messages = rows.map((row) => row[1]);
     return {
-      conversation: {
-        ...conversation,
-        messages: messagePage.messages
-      },
-      messagePage: messagePageInfo(messagePage)
+      conversation, pendingReplyRunIds, pendingRecovery: Boolean(pending), saveToken: saveToken ?? undefined,
+      messagePage: { totalMessages: total, oldestSequence: rows[0]?.[0], newestSequence: rows.at(-1)?.[0], hasMoreBefore: lines.length > size }
     };
   }
 

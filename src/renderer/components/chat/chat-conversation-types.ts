@@ -32,15 +32,15 @@ export interface ChatConversationViewProps {
   conversation: Conversation;
   topBar?: ReactNode;
   settings: AppSettings;
-  progress: ReviewProgress[];
+  progress?: ReviewProgress[];
   isRunning: boolean;
   participantStatusById: ReadonlyMap<string, ChatParticipantRosterStatus>;
   hasOlderMessages: boolean;
   olderMessagesLoading: boolean;
-  draft: string;
+  draft?: string;
   /** The main composer's picks for the draft, kept per chat by the owner. */
   composerPicks?: ChatComposerPicks;
-  onDraftChange: (value: string) => void;
+  onDraftChange?: (value: string) => void;
   onLoadOlderMessages: () => void;
   onLoadMessagePageForMessage: (messageId: string, options?: { onNotFound?: () => void }) => Promise<boolean>;
   messageFocusRequest?: ChatMessageFocusRequest;

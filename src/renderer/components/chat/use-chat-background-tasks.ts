@@ -53,9 +53,10 @@ export function useChatBackgroundTasks(conversationId: string | undefined): Chat
           pending.delete(participantId);
         }
       }
-      setLoaded({ conversationId, byParticipant, environmentPending: Array.from(pending) });
+      setLoaded(Object.keys(byParticipant).length || pending.size
+        ? { conversationId, byParticipant, environmentPending: Array.from(pending) }
+        : undefined);
     };
-    setLoaded({ conversationId, byParticipant: {}, environmentPending: [] });
     const unsubscribe = window.consensus.onChatBackgroundTasks?.((event) => {
       if (event.conversationId !== conversationId) {
         return;

@@ -23,6 +23,7 @@ const LOAD_TIMEOUT_MS = 1500;
 
 const values = new Map<string, unknown>();
 const listeners = new Set<() => void>();
+const keyedListeners = new Map<string, Set<() => void>>();
 const pendingWrites = new Map<string, unknown>();
 /** Drafts changed in this window: a read that ends late never replaces them. */
 const touched = new Set<string>();
@@ -100,14 +101,31 @@ export async function loadComposerDrafts(): Promise<void> {
   await Promise.race([read, new Promise((resolve) => setTimeout(resolve, LOAD_TIMEOUT_MS))]);
 }
 
-function notify(): void {
+function notify(key?: string): void {
   for (const listener of listeners) listener();
+  if (key !== undefined) {
+    const subs = keyedListeners.get(key);
+    if (subs) for (const listener of [...subs]) listener();
+    return;
+  }
+  for (const subs of keyedListeners.values()) {
+    for (const listener of [...subs]) listener();
+  }
 }
 
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
+function subscribeKey(key: string | undefined, listener: () => void): () => void {
+  if (key === undefined) return () => undefined;
+  let subs = keyedListeners.get(key);
+  if (!subs) {
+    subs = new Set();
+    keyedListeners.set(key, subs);
+  }
+  subs.add(listener);
   return () => {
-    listeners.delete(listener);
+    const current = keyedListeners.get(key);
+    if (!current) return;
+    current.delete(listener);
+    if (current.size === 0) keyedListeners.delete(key);
   };
 }
 
@@ -199,7 +217,7 @@ export function setStoredDraft<T>(
     const kept = stored(next);
     scheduleWrite(key, kept === undefined || (Array.isArray(kept) && kept.length === 0) ? undefined : kept);
   }
-  notify();
+  notify(key);
 }
 
 function sameDraft(next: unknown, previous: unknown): boolean {
@@ -239,6 +257,7 @@ export function useStoredDraft<T>(
   isEmpty: (value: T) => boolean,
   stored?: (value: T) => unknown
 ): [T, React.Dispatch<SetStateAction<T>>] {
+  const subscribe = useCallback((listener: () => void) => subscribeKey(key, listener), [key]);
   const value = useSyncExternalStore(subscribe, () => key === undefined ? empty : storedDraft(key, empty));
   const setValue = useCallback((next: SetStateAction<T>) => {
     if (key !== undefined) setStoredDraft(key, next, empty, isEmpty, stored);

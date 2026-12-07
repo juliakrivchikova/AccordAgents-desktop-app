@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { ChatImagePreviews } from "./chatImagePreviews";
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -91,6 +92,16 @@ test("file attachments persist, materialize for CLIs, sync via hub blobs, and wo
         fileAttachments: preparedFiles.attachments
       }
     };
+    storage.current.messages.push(message);
+    const previews = new ChatImagePreviews();
+    const imageRequest = { conversationId: conversation.id, attachmentId: preparedImages.attachments[0].id };
+    const grant = new URL(previews.url(imageRequest));
+    const image = await previews.serve(grant, service);
+    assert.deepEqual(Buffer.from(await image.arrayBuffer()), Buffer.from(ONE_BY_ONE_PNG_BASE64, "base64"));
+    const foreign = new URL(previews.url({ ...imageRequest, conversationId: "another-chat" }));
+    assert.equal((await previews.serve(foreign, service)).status, 404);
+    storage.current.messages.pop();
+    assert.equal((await previews.serve(grant, service)).status, 404, "a cache hit cannot resurrect a removed image");
     storage.current.messages.push(message);
 
     // 1. CLI turn delivery: images go as native image items, files go in filesNote with real disk paths.
@@ -804,6 +815,8 @@ test("open-copies resist attachment.id traversal, CLI/MCP use isolated working c
         }
       ]
     });
+    assert.equal((await realDb.attachmentMetadataById("conv-sql-list", "img-later"))?.imageAttachments?.[0]?.id, "img-later");
+    assert.equal(await realDb.attachmentMetadataById("another-chat", "img-later"), undefined);
     const sqlMeta = await realDb.conversationAttachmentMetadata("conv-sql-list");
     assert.equal(sqlMeta?.kind, "chat");
     assert.equal(sqlMeta?.rows.length, 2, "text-only filler row skipped by SQL filter");
@@ -815,6 +828,9 @@ test("open-copies resist attachment.id traversal, CLI/MCP use isolated working c
       images: parseImages({ metadata: row } as never)
     })));
     assert.deepEqual(ordered.map((item) => item.id), ["img-later", "pdf-mid"], "10:02 screenshot sorts ahead of 10:01 PDF");
+    const saved = (await realDb.getConversation("conv-sql-list"))!;
+    await realDb.saveConversation({ ...saved, metadata: { ...saved.metadata, removedChatMessageIds: ["sql-m1"] } });
+    assert.equal(await realDb.attachmentMetadataById("conv-sql-list", "img-later"), undefined);
   } finally {
     await rm(tempRoot, { recursive: true, force: true });
   }

@@ -225,7 +225,7 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
       data-testid={props.testId}
       {...{ [DICTATION_SESSION_ATTRIBUTE]: props.dictationSession ?? props.conversationId ?? "" }}
     >
-      {props.status && <div className="chat-composer-status">{props.status}</div>}
+      {props.status}
       <ComposerFooterSlot.Provider value={footerSlot}>
       <div
         className="chat-composer-shell"

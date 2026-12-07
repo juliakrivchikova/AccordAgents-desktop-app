@@ -14,3 +14,9 @@ export const pendingReplyRowHintSql = (column: string): string => `instr(${colum
  *  the partial index `idx_conversation_messages_inline_request`, used only
  *  while a query states this very expression. */
 export const inlineRequestRowHintSql = (column: string): string => `instr(${column}, '"resumeRequester":false') > 0`;
+
+/** The restart recovery owner checks request rows in running/resuming states
+ * and items waiting for approval, including requests outside the open page. */
+export const openRequestRowHint = `(instr(payload_json, '"participantRequest":') > 0 and
+  (instr(payload_json, '"status":"running"') > 0 or instr(payload_json, '"status":"resuming_requester"') > 0 or
+   instr(payload_json, '"status":"pending_approval"') > 0))`;

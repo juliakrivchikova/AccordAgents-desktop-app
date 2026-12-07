@@ -95,7 +95,25 @@ export const ChatStepRun = memo(function ChatStepRun(props: { events: readonly C
 }, (before, after) => before.live === after.live && before.foldSteps === after.foldSteps && sameEvents(before.events, after.events));
 
 function sameEvents(before: readonly ChatAgentActivityEvent[], after: readonly ChatAgentActivityEvent[]): boolean {
-  return before === after || (before.length === after.length && before.every((event, index) => event === after[index]));
+  if (before === after) return true;
+  if (before.length !== after.length) return false;
+  for (let i = 0; i < before.length; i += 1) {
+    const a = before[i]!;
+    const b = after[i]!;
+    if (
+      a !== b && (
+        a.id !== b.id ||
+        a.sequence !== b.sequence ||
+        a.status !== b.status ||
+        a.label !== b.label ||
+        a.detail !== b.detail ||
+        a.kind !== b.kind
+      )
+    ) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /**

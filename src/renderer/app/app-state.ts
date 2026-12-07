@@ -22,10 +22,11 @@ import type { DraftPluginMention } from "../components/chat/chat-composer-draft-
 import { storedDraftImages, type PendingChatImage } from "../components/chat/use-chat-composer-images";
 import { DEFAULT_SETTINGS } from "./constants";
 import { NEW_CHAT_FOLDER_KEY, type NewChatFolder } from "./new-chat-draft";
-import { usePerChatState } from "./chat-message-drafts";
+import { usePerChatDraftAccessor } from "./chat-message-drafts";
 import {
   draftKey, forgetChatDrafts, isEmptyDraftList, isEmptyDraftText, NEW_CHAT_DRAFT_KEY, setStoredDraft, useStoredDraft
 } from "./composer-draft-store";
+import { getProgressLog, replaceProgressStore } from "./progress-store";
 import {
   persistChatSidebarWidth,
   persistSettingsSidebarWidth,
@@ -238,7 +239,12 @@ export function useAppState(): AppState {
   const [openingConversationId, setOpeningConversationId] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
   const [currentRunId, setCurrentRunId] = useState<string | undefined>();
-  const [progressLog, setProgressLog] = useState<ReviewProgress[]>([]);
+  const progressLogRef = useRef<ReviewProgress[]>(getProgressLog());
+  const setProgressLog = useCallback<StateSetter<ReviewProgress[]>>((next) => {
+    const resolved = typeof next === "function" ? next(getProgressLog()) : next;
+    replaceProgressStore(resolved);
+    progressLogRef.current = getProgressLog();
+  }, []);
   const [decisionAnswers, setDecisionAnswers] = useState<Record<string, string>>({});
   const [resolvedDecisionThreads, setResolvedDecisionThreads] = useState<Record<string, boolean>>({});
   const [clarificationDrafts, setClarificationDrafts] = useState<Record<string, string>>({});
@@ -250,20 +256,12 @@ export function useAppState(): AppState {
   const [newChatMainSessionProvider, setNewChatMainSessionProvider] = useStoredDraft<MainSessionProviderChoice | undefined>(draftKey("provider", NEW_CHAT_DRAFT_KEY), undefined, isUnset);
   const [newChatMainSessionOverrideFor, setNewChatMainSessionOverrideFor] = useStoredDraft<string | undefined>(draftKey("overrideFor", NEW_CHAT_DRAFT_KEY), undefined, isUnset);
   const [newChatMainSessionStartAccess, setNewChatMainSessionStartAccess] = useState<NewChatStartAccess | undefined>();
-  const openConversationId = conversation?.id;
-  const messageDrafts = usePerChatState<string>("text", openConversationId, NO_DRAFT_TEXT, isEmptyDraftText);
-  const skillMentionDrafts = usePerChatState<ChatSkillMention[]>("skills", openConversationId, NO_SKILL_MENTIONS, isEmptyDraftList);
-  const pluginMentionDrafts = usePerChatState<DraftPluginMention[]>("plugins", openConversationId, NO_PLUGIN_MENTIONS, isEmptyDraftList);
-  const fileMentionDrafts = usePerChatState<RepoFileMention[]>("files", openConversationId, NO_FILE_MENTIONS, isEmptyDraftList);
-  const chatMessageDraft = messageDrafts.value;
-  const setChatMessageDraft = messageDrafts.setForOpenChat;
-  const setChatMessageDraftForConversation = messageDrafts.setForChat;
-  const chatComposerSkillMentions = skillMentionDrafts.value;
-  const setChatComposerSkillMentions = skillMentionDrafts.setForOpenChat;
-  const chatComposerPluginMentions = pluginMentionDrafts.value;
-  const setChatComposerPluginMentions = pluginMentionDrafts.setForOpenChat;
-  const chatComposerFileMentions = fileMentionDrafts.value;
-  const setChatComposerFileMentions = fileMentionDrafts.setForOpenChat;
+  const openConversationIdRef = useRef<string | undefined>(conversation?.id);
+  openConversationIdRef.current = conversation?.id;
+  const messageDrafts = usePerChatDraftAccessor<string>("text", openConversationIdRef, NO_DRAFT_TEXT, isEmptyDraftText);
+  const skillMentionDrafts = usePerChatDraftAccessor<ChatSkillMention[]>("skills", openConversationIdRef, NO_SKILL_MENTIONS, isEmptyDraftList);
+  const pluginMentionDrafts = usePerChatDraftAccessor<DraftPluginMention[]>("plugins", openConversationIdRef, NO_PLUGIN_MENTIONS, isEmptyDraftList);
+  const fileMentionDrafts = usePerChatDraftAccessor<RepoFileMention[]>("files", openConversationIdRef, NO_FILE_MENTIONS, isEmptyDraftList);
   const clearMessageDraft = messageDrafts.clear;
   const clearSkillMentionDraft = skillMentionDrafts.clear;
   const clearPluginMentionDraft = pluginMentionDrafts.clear;
@@ -280,7 +278,6 @@ export function useAppState(): AppState {
   const [chatMessageFocusRequest, setChatMessageFocusRequest] = useState<ChatMessageFocusRequest | undefined>();
   const [error, setError] = useState<string | undefined>();
   const [unreadConversationIds, setUnreadConversationIds] = useState<Set<string>>(new Set());
-  const progressLogRef = useRef<ReviewProgress[]>([]);
   const openConversationRequestRef = useRef(0);
   const openConversationTargetRef = useRef<string | undefined>();
   const chatMessageFocusNonceRef = useRef(0);
@@ -318,7 +315,8 @@ export function useAppState(): AppState {
     setNewChatFolder, repoPath, setRepoPath, repoInfo, setRepoInfo, warnings, setWarnings, dismissedWarningKeysByScope,
     setDismissedWarningKeysByScope, initializing, setInitializing, historyLoading, setHistoryLoading,
     openingConversationId, setOpeningConversationId, busy, setBusy, currentRunId, setCurrentRunId,
-    progressLog, setProgressLog, decisionAnswers, setDecisionAnswers, resolvedDecisionThreads,
+    get progressLog() { return getProgressLog(); },
+    setProgressLog, decisionAnswers, setDecisionAnswers, resolvedDecisionThreads,
     setResolvedDecisionThreads, clarificationDrafts, setClarificationDrafts, pendingClarifications,
     setPendingClarifications, planItemReviewDrafts, setPlanItemReviewDrafts, planCorrectionDraft,
     setPlanCorrectionDraft, selectedChatParticipantConfigIds, setSelectedChatParticipantConfigIds,
@@ -326,9 +324,16 @@ export function useAppState(): AppState {
     newChatMainSessionProvider, setNewChatMainSessionProvider,
     newChatMainSessionOverrideFor, setNewChatMainSessionOverrideFor,
     newChatMainSessionStartAccess, setNewChatMainSessionStartAccess,
-    chatMessageDraft, setChatMessageDraft, setChatMessageDraftForConversation, chatComposerSkillMentions,
-    setChatComposerSkillMentions, chatComposerPluginMentions, setChatComposerPluginMentions, chatComposerFileMentions,
-    setChatComposerFileMentions, clearChatMessageDraft, chatAddParticipantDraft, setChatAddParticipantDraft,
+    get chatMessageDraft() { return messageDrafts.read(); },
+    setChatMessageDraft: messageDrafts.setForOpenChat,
+    setChatMessageDraftForConversation: messageDrafts.setForChat,
+    get chatComposerSkillMentions() { return skillMentionDrafts.read(); },
+    setChatComposerSkillMentions: skillMentionDrafts.setForOpenChat,
+    get chatComposerPluginMentions() { return pluginMentionDrafts.read(); },
+    setChatComposerPluginMentions: pluginMentionDrafts.setForOpenChat,
+    get chatComposerFileMentions() { return fileMentionDrafts.read(); },
+    setChatComposerFileMentions: fileMentionDrafts.setForOpenChat,
+    clearChatMessageDraft, chatAddParticipantDraft, setChatAddParticipantDraft,
     chatMessageFocusRequest, setChatMessageFocusRequest, error, setError, unreadConversationIds,
     setUnreadConversationIds, progressLogRef, openConversationRequestRef, openConversationTargetRef, chatMessageFocusNonceRef,
     summaryRefreshRequestRef, agentRefreshRequestRef, activityRevisionByConversationRef,

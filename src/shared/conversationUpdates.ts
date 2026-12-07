@@ -11,6 +11,16 @@ import type {
  *  next delta describe the same stretch of the conversation. */
 export const CONVERSATION_UPDATE_TAIL_SIZE = 80;
 
+const hashes = new WeakMap<ChatMessage, string>();
+
+export function rememberConversationRowHashes(messages: ChatMessage[], rowHashes?: Record<string, string>): void {
+  if (!rowHashes) return;
+  for (const message of messages) {
+    const hash = rowHashes[message.id];
+    if (hash) hashes.set(message, hash);
+  }
+}
+
 export interface AppliedConversationUpdate {
   conversation: Conversation;
   /** Messages the conversation holds in total, whatever the window shows. */
@@ -68,7 +78,15 @@ export function applyConversationUpdate(
     return { conversation, totalMessages: total, source: "full" };
   }
   const tailStart = Math.max(0, update.messages.length - Math.max(0, delta.tailCount));
-  const tail = update.messages.slice(tailStart);
+  const byId = new Map(current?.messages.map((message) => [message.id, message]));
+  const received = update.messages.map((message) => {
+    const previous = byId.get(message.id);
+    const hash = delta.rowHashes?.[message.id];
+    if (previous && hash && hashes.get(previous) === hash) return previous;
+    if (hash) hashes.set(message, hash);
+    return message;
+  });
+  const tail = received.slice(tailStart);
   if (!sameConversation || !current) {
     // Nothing to merge into: the carried messages are all this window has.
     return {
@@ -78,7 +96,7 @@ export function applyConversationUpdate(
     };
   }
   const removedIds = new Set(delta.removedIds);
-  const changedOlder = update.messages.slice(0, tailStart);
+  const changedOlder = received.slice(0, tailStart);
   const tailIds = new Set(tail.map((message) => message.id));
   const changedById = new Map(changedOlder.map((message) => [message.id, message]));
   const currentIds = new Set(current.messages.map((message) => message.id));

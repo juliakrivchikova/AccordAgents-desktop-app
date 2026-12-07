@@ -60,7 +60,7 @@ export class ConnectorSignIns {
   private connectorSignedInObserver?: () => void;
 
   constructor(
-    private readonly chat: Pick<ChatModules, "activeRuns" | "host" | "store" | "toolPermissions">,
+    private readonly chat: Pick<ChatModules, "activeRuns" | "host" | "runOwners" | "store" | "toolPermissions">,
     private readonly deps: Pick<ChatDependencies, "cliRunner" | "debugLogs" | "storage">
   ) {}
 
@@ -470,6 +470,7 @@ export class ConnectorSignIns {
     const now = new Date().toISOString();
     let changed = false;
     const nextApprovals = chatAppToolApprovals(conversation).map((approval) => {
+      if (this.chat.runOwners.cardOwnedElsewhere(conversation, approval)) return approval;
       if (approval.toolName !== APP_CONNECTOR_SIGN_IN_TOOL || !owned.has(approval.requesterParticipantId) ||
         (approval.homeMachineId && approval.homeMachineId !== this.chat.host.hostMachineId)) {
         return approval;

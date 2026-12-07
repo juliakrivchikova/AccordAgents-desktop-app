@@ -1,4 +1,6 @@
 import { memo, useContext, useState } from "react";
+import { useMessageLiveProgress } from "../../app/progress-store";
+import type { ChatParticipant, ChatParticipantConfig, ChatRoleConfig, CliProviderHost } from "../../../shared/types";
 import { isEmptyFinishedReply } from "../../../shared/turnContinues";
 import { canCompactParticipant } from "../../../shared/chatParticipantStatus";
 import { machineAnswerPendingText } from "../../../shared/machineWaitingText";
@@ -47,6 +49,11 @@ export type { ChatChoiceResponse } from "./chat-message-item-props";
 const CLOUD_AUTHOR = { cloud: true };
 const LOCAL_AUTHOR = { cloud: false };
 const NO_SESSIONS_WORK: readonly SessionsTaskEntry[] = [];
+const NO_PARTICIPANTS: ChatParticipant[] = [];
+const NO_SAVED_PARTICIPANTS: ChatParticipantConfig[] = [];
+const NO_CLI_HOSTS: CliProviderHost[] = [];
+const NO_ROLES: ChatRoleConfig[] = [];
+const NO_SUBMITTING_IDS: ReadonlySet<string> = new Set();
 
 export const ChatMessageItem = memo(function ChatMessageItem(props: ChatMessageItemProps): JSX.Element | null {
   const { message } = props;
@@ -60,6 +67,12 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: ChatMessageI
   const appText = useSessionsViewText();
   const nameOf = useSessionsViewLabel();
   const membersHeld = useContext(ChatMembersWaitingForUserContext);
+  const storeLiveProgress = useMessageLiveProgress(
+    props.liveProgress === undefined && message.status === "pending" && message.role === "participant"
+      ? message.id
+      : undefined
+  );
+  const effectiveProps = storeLiveProgress !== undefined ? { ...props, liveProgress: storeLiveProgress } : props;
   const urgentAlert = urgentAlertOfMessage(message);
   if (urgentAlert) {
     return <ChatUrgentAlertCard conversationId={props.conversationId} message={message} alert={urgentAlert} participant={props.participants?.find((item) => item.id === message.participantId)} />;
@@ -95,7 +108,7 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: ChatMessageI
       />
     );
   }
-  const d = deriveChatMessage(props, membersHeld, sessionsNames);
+  const d = deriveChatMessage(effectiveProps, membersHeld, sessionsNames);
   const {
     processingTranscriptOpen, author, isStreaming, heldForUser, displayContent, repliedRows,
     streamingStartedAt, participant, participantStatus, choice, choiceAnswered, participantRequest,
@@ -162,7 +175,7 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: ChatMessageI
               stopped from the composer (its button, or Stop beside Send). */}
           {!(sessions && isStreaming) && (
             <ChatMessageActionsBar
-              props={props}
+              props={effectiveProps}
               d={d}
               copied={copied}
               copyMessage={copyMessage}
@@ -197,7 +210,7 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: ChatMessageI
             : showWorkedRow && <WorkedRow workedMs={workedMs!} />}
           {/* Every rendering of the content (streaming, transcript, final) knows its author. */}
           <FileLinkAuthorContext.Provider value={participant?.cloudRun || participant?.homeMachineId ? CLOUD_AUTHOR : LOCAL_AUTHOR}>
-          <ChatMessageContent props={props} d={d} />
+          <ChatMessageContent props={effectiveProps} d={d} />
           {isStreaming && !sessions && props.sessionsWork?.length ? <ChatDelegationRows entries={props.sessionsWork} participants={props.participants} onOpenTask={props.onOpenTask} /> : null}
           {!isStreaming && message.metadata?.fileChanges?.files.length ? <FileChangesCard messageId={message.id} changes={message.metadata.fileChanges} /> : null}
           </FileLinkAuthorContext.Provider>
@@ -205,18 +218,18 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: ChatMessageI
             <div className="chat-message-embedded-approvals">
               <ChatAppToolApprovalList
                 approvals={props.appToolApprovals}
-                participants={props.participants ?? []}
-                savedParticipants={props.savedParticipants ?? []}
-                cliProviderHosts={props.cliProviderHosts ?? []}
-                roles={props.roles ?? []}
-                submittingIds={props.submittingApprovalIds ?? new Set<string>()}
+                participants={props.participants ?? NO_PARTICIPANTS}
+                savedParticipants={props.savedParticipants ?? NO_SAVED_PARTICIPANTS}
+                cliProviderHosts={props.cliProviderHosts ?? NO_CLI_HOSTS}
+                roles={props.roles ?? NO_ROLES}
+                submittingIds={props.submittingApprovalIds ?? NO_SUBMITTING_IDS}
                 embedded
                 onRespond={props.onRespondToAppToolApproval}
               />
             </div>
           )}
-          <ChatMessageFooter props={props} d={d} appText={appText} toggleReaction={toggleReaction} />
-          <ChatMessageMentionApprovals props={props} d={d} appText={appText} authorName={nameOf(author)} />
+          <ChatMessageFooter props={effectiveProps} d={d} appText={appText} toggleReaction={toggleReaction} />
+          <ChatMessageMentionApprovals props={effectiveProps} d={d} appText={appText} authorName={nameOf(author)} />
           {!choice && threadActions}
         </div>
       </article>
