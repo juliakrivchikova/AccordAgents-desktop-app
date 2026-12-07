@@ -151,6 +151,10 @@ export class MemoryMirror {
   }
 
   private async retryDeferred(access: MemoryServerAccess, hubId: string, deferred: DeferredNotes): Promise<void> {
+    // Asked with no note first: nothing is read or sent until the server
+    // says it keeps such notes (it may stay older for a while).
+    const probe = await access.memory<MemoryImportValue>({ action: "import", notes: [] });
+    if (!probe.ok || !deferred.kept(probe.value)) return;
     let after = "";
     let imported = 0;
     for (;;) {

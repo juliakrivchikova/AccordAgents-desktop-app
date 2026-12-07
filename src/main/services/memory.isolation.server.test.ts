@@ -507,9 +507,11 @@ test("older server: notes over its 16 KB limit wait in the copy until it updates
   };
   assert.equal(await mirror.moveTo(older, "old-hub"), "ok", "the move is done; the large note waits");
   assert.deepEqual([...kept.values()], ["Small runbook"]);
-  // Not updated yet: offered again, still skipped.
+  // Not updated yet: the server is asked, and no large body is sent to it.
+  largeImports.length = 0;
   assert.equal(await mirror.sync(older, "old-hub"), "ok");
   assert.deepEqual([...kept.values()], ["Small runbook"]);
+  assert.deepEqual(largeImports, []);
   // Updated: the large note arrives, only it is sent, and only once.
   updated = true;
   largeImports.length = 0;
