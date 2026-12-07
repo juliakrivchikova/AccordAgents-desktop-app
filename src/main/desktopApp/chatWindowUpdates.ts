@@ -1,58 +1,123 @@
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import type { ChatWindowPacket, ConversationOpenResult, ConversationUpdate } from "../../shared/types";
+import type { ChatMessage, ChatWindowPacket, Conversation, ConversationOpenResult, ConversationUpdate } from "../../shared/types";
 
-/** The one window the desktop renderer actually holds. Unacknowledged
- * opens and background chats continue to receive standalone updates. */
+interface Base {
+  windowRevision: number;
+  lastSent: number;
+  metadata: Conversation["metadata"];
+  hashes: Record<string, string>;
+}
+
+interface Pending {
+  update: ConversationUpdate;
+  changed: Map<string, ChatMessage>;
+  removed: Set<string>;
+  send: (packet: ConversationUpdate | ChatWindowPacket) => void;
+}
+
+/** Baselines describe only what was emitted. Mutations may arrive between a window read and its acknowledgement. */
 export class ChatWindowUpdates {
   private sequence = 0;
-  private opened?: ConversationOpenResult;
-  private acknowledged = false;
-  private lastSent = 0;
+  private selected?: { id: string; revision: number; ready: boolean };
+  private readonly bases = new Map<string, Base>();
   private readonly opening = new Map<string, number>();
+  readonly lastUpdate = new Map<string, number>();
+  private readonly pending = new Map<string, Pending>();
+  private timer?: ReturnType<typeof setTimeout>;
 
   begin(id: string): number {
+    this.flush(id);
     this.opening.set(id, (this.opening.get(id) ?? 0) + 1);
     return this.sequence;
   }
-
   end(id: string): void {
     const count = this.opening.get(id) ?? 0;
     if (count > 1) this.opening.set(id, count - 1);
     else { this.opening.delete(id); this.lastUpdate.delete(id); }
   }
 
-  lastUpdate = new Map<string, number>();
-
   window(result: ConversationOpenResult): ConversationOpenResult {
-    const rowHashes = Object.fromEntries(result.conversation.messages.map((message) =>
+    const { conversation } = result;
+    this.flush(conversation.id);
+    const rowHashes = Object.fromEntries(conversation.messages.map(message =>
       [message.id, createHash("sha1").update(JSON.stringify(message)).digest("hex")]));
-    this.opened = { ...result, revision: ++this.sequence, rowHashes };
-    this.acknowledged = false;
-    this.lastSent = this.opened.revision!;
-    return this.opened;
+    const revision = ++this.sequence;
+    this.selected = { id: conversation.id, revision, ready: false };
+    this.remember(conversation.id, { windowRevision: revision, lastSent: revision, metadata: structuredClone(conversation.metadata), hashes: rowHashes });
+    return { ...result, revision, rowHashes };
   }
 
   acknowledge(id: string, revision: number): void {
-    if (this.opened?.conversation.id === id && this.opened.revision === revision) this.acknowledged = true;
+    if (this.selected?.id === id && this.selected.revision === revision) this.selected.ready = true;
+  }
+
+  sentRevision(id: string): number | undefined { return this.bases.get(id)?.lastSent; }
+  forget(id: string, revision: number | undefined): void {
+    if (this.sentRevision(id) === revision) this.bases.delete(id);
+  }
+
+  private remember(id: string, base: Base): void {
+    this.bases.delete(id);
+    this.bases.set(id, base);
+    if (this.bases.size > 32) this.bases.delete(this.bases.keys().next().value!);
+  }
+
+  queue(snapshot: Conversation, update: ConversationUpdate, send: Pending["send"]): void {
+    if (this.opening.has(update.id)) this.lastUpdate.set(update.id, ++this.sequence);
+    const old = this.pending.get(update.id);
+    const delta = update.messageDelta;
+    const merged = old ?? { update, changed: new Map<string, ChatMessage>(), removed: new Set<string>(), send };
+    merged.update = old && (!old.update.messageDelta || !delta?.changedIds) ? snapshot : update;
+    if (merged.update.messageDelta) {
+      for (const id of delta!.removedIds) { merged.changed.delete(id); merged.removed.add(id); }
+      const changed = new Set(delta!.changedIds ?? update.messages.map(row => row.id));
+      for (const row of update.messages) if (changed.has(row.id)) { merged.changed.set(row.id, row); merged.removed.delete(row.id); }
+    }
+    this.pending.set(update.id, merged);
+    if (!this.timer) {
+      this.timer = setTimeout(() => {
+        this.timer = undefined;
+        for (const id of this.pending.keys()) this.flush(id);
+      }, 16);
+      this.timer.unref();
+    }
+  }
+
+  private flush(id: string): void {
+    const batch = this.pending.get(id);
+    if (!batch) return;
+    this.pending.delete(id);
+    const { update, changed, removed } = batch;
+    const delta = update.messageDelta;
+    if (!delta) { batch.send(this.encode(update)); return; }
+    const tail = update.messages.slice(update.messages.length - delta.tailCount);
+    const tailIds = new Set(tail.map(row => row.id));
+    const older = [...changed.values()].filter(row => !tailIds.has(row.id));
+    batch.send(this.encode({ ...update, messages: [...older, ...tail], messageDelta: {
+      ...delta, changedIds: [...changed.keys()], removedIds: [...removed]
+    } }));
   }
 
   encode(update: ConversationUpdate): ConversationUpdate | ChatWindowPacket {
     const revision = ++this.sequence;
     if (this.opening.has(update.id)) this.lastUpdate.set(update.id, revision);
-    const base = this.opened;
-    const previousRevision = this.lastSent;
-    if (base?.conversation.id === update.id) this.lastSent = revision;
+    const base = this.bases.get(update.id);
     const delta = update.messageDelta;
-    if (!this.acknowledged || !base?.revision || base.conversation.id !== update.id || !delta?.rowHashes) return { ...update, revision };
-    const tailAt = Math.max(0, update.messages.length - delta.tailCount);
-    const tail = update.messages.slice(tailAt);
-    const messages = [...update.messages.slice(0, tailAt), ...tail.filter((message) => base.rowHashes?.[message.id] !== delta.rowHashes?.[message.id])];
-    const metadata = Object.fromEntries(Object.entries(update.metadata).filter(([key, value]) => !isDeepStrictEqual(value, base.conversation.metadata[key])));
+    const windowRevision = this.selected?.id === update.id ? this.selected.revision : 0;
+    const tail = delta ? update.messages.slice(update.messages.length - delta.tailCount) : update.messages.slice(-80);
+    const hashes = Object.fromEntries(tail.map(row =>
+      [row.id, delta?.rowHashes?.[row.id] ?? createHash("sha1").update(JSON.stringify(row)).digest("hex")]));
+    this.remember(update.id, { windowRevision, lastSent: revision, hashes, metadata: update.metadata });
+    if (!base || base.windowRevision !== windowRevision || !delta || (windowRevision && !this.selected?.ready)) return { ...update, revision };
+    const messages = [...update.messages.slice(0, update.messages.length - tail.length), ...tail.filter(row => base.hashes[row.id] !== hashes[row.id])];
+    const metadata = Object.fromEntries(Object.entries(update.metadata).filter(([key, value]) => !isDeepStrictEqual(value, base.metadata[key])));
+    const { changedIds: _changed, ...descriptor } = delta;
     return {
-      previousRevision, id: update.id, windowRevision: base.revision, tailIds: tail.map((message) => message.id),
-      metadataRemoved: Object.keys(base.conversation.metadata).filter((key) => !Object.hasOwn(update.metadata, key)),
-      update: { ...update, revision, metadata, messages }
+      previousRevision: base.lastSent, id: update.id, windowRevision, tailIds: tail.map(row => row.id),
+      metadataRemoved: Object.keys(base.metadata).filter(key => !Object.hasOwn(update.metadata, key)),
+      update: { ...update, revision, metadata, messages, messageDelta: { ...descriptor,
+        rowHashes: Object.fromEntries(messages.map(row => [row.id, delta.rowHashes?.[row.id] ?? createHash("sha1").update(JSON.stringify(row)).digest("hex")])) } }
     };
   }
 }

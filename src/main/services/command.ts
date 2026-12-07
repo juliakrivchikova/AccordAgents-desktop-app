@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, readdirSync, statSync } from "node:fs";
+import { pipeline } from "node:stream/promises";
+import { createWriteStream, existsSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import type { Readable } from "node:stream";
@@ -26,7 +27,11 @@ export interface CommandResult {
   timedOut: boolean;
 }
 
+export const CLI_DIAGNOSTIC_TAIL_CHARS = 64 * 1024;
+
 export interface CommandOptions {
+  /** Private temporary output owned by a caller that may need the complete result. */
+  stdoutFile?: string;
   cwd?: string;
   input?: string;
   /** Interactive input owned by the caller; never included in command arguments. */
@@ -231,7 +236,8 @@ export async function runCommand(command: string, args: string[], options: Comma
   options.inputStream?.off("error", holdEarlyInputError);
   const timeoutMs = resolveCommandTimeoutMs(options.timeoutMs, options.allowNoTimeout === true);
 
-  return new Promise((resolve, reject) => {
+  let spooling: Promise<void> | undefined;
+  const running = new Promise<CommandResult>((resolve, reject) => {
     const killProcessTree = options.killProcessGroup === true;
     const useProcessGroup = killProcessTree && process.platform !== "win32";
     const child = spawnCommand(command, args, {
@@ -345,6 +351,10 @@ export async function runCommand(command: string, args: string[], options: Comma
       }
     });
 
+    if (options.stdoutFile) {
+      spooling = pipeline(child.stdout, createWriteStream(options.stdoutFile, { flags: "wx", mode: 0o600 }));
+      void spooling.catch(() => { if (!settled) terminate("SIGKILL"); });
+    }
     child.stdout.setEncoding("utf8");
     child.stderr.setEncoding("utf8");
 
@@ -430,6 +440,14 @@ export async function runCommand(command: string, args: string[], options: Comma
       child.stdin.end();
     }
   });
+  try {
+    const result = await running;
+    await spooling;
+    return result;
+  } finally {
+    // The caller can now remove its file, including after an aborted child.
+    await spooling?.catch(() => undefined);
+  }
 }
 
 function hasOwn(object: NodeJS.ProcessEnv, key: string): boolean {

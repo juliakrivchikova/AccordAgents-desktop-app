@@ -17,7 +17,7 @@ export class ChatDeletion {
   private onConversationDeleted?: (conversation: Pick<Conversation, "id" | "metadata">) => Promise<unknown>;
 
   constructor(
-    private readonly chat: Pick<ChatModules, "activeRuns" | "promptSuggestions" | "requestSettling" | "runCancel" | "serverLink" | "store">,
+    private readonly chat: Pick<ChatModules, "activeRuns" | "appMcpGrants" | "promptSuggestions" | "requestSettling" | "runCancel" | "serverLink" | "store">,
     private readonly deps: Pick<ChatDependencies, "cliRunner" | "debugLogs" | "storage">
   ) {}
 
@@ -70,6 +70,8 @@ export class ChatDeletion {
               message: error instanceof Error ? error.message : String(error)
             });
           });
+        this.chat.appMcpGrants.forget(conversation.id);
+        this.chat.store.forgetDeletedChat(conversation.id);
         this.chat.store.saveQueues.delete(conversation.id);
         this.chat.store.chatMutationQueues.delete(conversation.id);
         // Every machine that hosts a member of this chat has its own copy and
@@ -172,6 +174,8 @@ export class ChatDeletion {
     await this.deps.cliRunner.closeConversationSessions(conversationId);
     await (this.chat.store.chatMutationQueues.get(conversationId) ?? Promise.resolve()).catch(() => undefined);
     await this.chat.store.waitForQueuedSave(conversationId);
+    this.chat.appMcpGrants.forget(conversationId);
+    this.chat.store.forgetDeletedChat(conversationId);
   }
 
   async applyReplicatedConversationDeletion(conversationId: string, deletedAt: string): Promise<void> {

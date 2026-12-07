@@ -32,10 +32,10 @@ export interface AppliedConversationUpdate {
 /** The update without its delta descriptor, for consumers that only read the
  *  conversation fields. */
 export function conversationFromUpdate(update: ConversationUpdate): Conversation {
-  if (!update.messageDelta) {
+  if (!update.messageDelta && !update.windowReset) {
     return update;
   }
-  const { messageDelta: _messageDelta, ...conversation } = update;
+  const { messageDelta: _messageDelta, sidebar: _sidebar, windowReset: _reset, ...conversation } = update;
   return conversation;
 }
 
@@ -60,6 +60,11 @@ export function applyConversationUpdate(
   current: Conversation | undefined,
   update: ConversationUpdate
 ): AppliedConversationUpdate {
+  if (update.windowReset) {
+    const windowReset = update.windowReset;
+    const conversation = conversationFromUpdate(update);
+    return { conversation, totalMessages: windowReset.totalMessages, source: windowReset.hasMoreBefore ? "trimmed" : "full" };
+  }
   const delta = update.messageDelta;
   const sameConversation = Boolean(current && current.id === update.id);
   if (!delta) {
@@ -86,7 +91,11 @@ export function applyConversationUpdate(
     if (hash) hashes.set(message, hash);
     return message;
   });
-  const tail = received.slice(tailStart);
+  const tailIdsFromPacket = delta.tailIds;
+  const incoming = new Map(received.map(message => [message.id, message]));
+  const tail = tailIdsFromPacket
+    ? tailIdsFromPacket.map(id => incoming.get(id) ?? byId.get(id)).filter((row): row is ChatMessage => Boolean(row))
+    : received.slice(tailStart);
   if (!sameConversation || !current) {
     // Nothing to merge into: the carried messages are all this window has.
     return {
@@ -96,8 +105,8 @@ export function applyConversationUpdate(
     };
   }
   const removedIds = new Set(delta.removedIds);
-  const changedOlder = received.slice(0, tailStart);
-  const tailIds = new Set(tail.map((message) => message.id));
+  const tailIds = new Set(tailIdsFromPacket ?? tail.map((message) => message.id));
+  const changedOlder = tailIdsFromPacket ? received.filter(message => !tailIds.has(message.id)) : received.slice(0, tailStart);
   const changedById = new Map(changedOlder.map((message) => [message.id, message]));
   const currentIds = new Set(current.messages.map((message) => message.id));
   const kept = current.messages
@@ -112,8 +121,10 @@ export function applyConversationUpdate(
   );
   const older = inserted.length > 0 ? insertByCreatedAt(kept, inserted) : kept;
   const messages = [...older, ...tail];
+  const metadata = delta.metadataRemoved ? { ...current.metadata, ...update.metadata } : update.metadata;
+  for (const key of delta.metadataRemoved ?? []) delete metadata[key];
   return {
-    conversation: { ...conversationFromUpdate(update), messages },
+    conversation: { ...conversationFromUpdate(update), metadata, messages },
     totalMessages: Math.max(delta.totalMessages, messages.length),
     source: "delta"
   };

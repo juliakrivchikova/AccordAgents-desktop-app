@@ -1,3 +1,4 @@
+import { FailedChatSaves } from "./failedChatSaves";
 import { buildConversationSnapshot, cloneConversationBody, snapshotRowsBytes, type SnapshotMessageRow } from "../../chatSnapshotDelta";
 import { chatChangeBaseline, diffChatChanges, type ChatChangeBaseline } from "../../chatChanges";
 import { chatChangesToOps, chatImportOps } from "../../chatServerOps";
@@ -48,7 +49,7 @@ export class ChatStore {
     this.openBaseline = { id, token };
     // This window came from disk. Earlier optimistic rows from a failed
     // write are no longer its baseline.
-    if (this.saveOutcomes.has(id) && !this.saveQueues.has(id)) {
+    if (this.failedSaves.has(id) && !this.saveQueues.has(id)) {
       this.forgetSnapshotRows(id);
       this.lastSavedSnapshots.delete(id);
     }
@@ -56,6 +57,7 @@ export class ChatStore {
 
   /** Per conversation: whether the latest queued save succeeded. */
   private readonly readRetries = new Map<string, () => Promise<void>>();
+  private readonly failedSaves = new FailedChatSaves();
   private readonly saveOutcomes = new Map<string, Promise<boolean>>();
   // The snapshot this process last persisted per tracked conversation, with the
   // save token that persist returned. While the database row still carries that
@@ -284,8 +286,9 @@ export class ChatStore {
   async waitForQueuedSaveResult(conversationId: string): Promise<boolean> {
     for (;;) {
       const current = this.saveOutcomes.get(conversationId);
-      if (!current) return true;
+      if (!current) return !this.failedSaves.has(conversationId);
       const ok = await current;
+      if (!this.saveOutcomes.has(conversationId)) return !this.failedSaves.has(conversationId);
       if (this.saveOutcomes.get(conversationId) === current) return ok;
     }
   }
@@ -411,7 +414,14 @@ export class ChatStore {
   private rememberSnapshotRows(conversationId: string, rows: SnapshotMessageRow[]): void {
     this.snapshotRowStates.delete(conversationId);
     this.snapshotRowStates.set(conversationId, rows);
-    const bytes = snapshotRowsBytes(rows);
+    // In addition to UTF-8 JSON, the cache owns parsed objects, UTF-16
+    // strings, hashes and lookup rows. Use a conservative retained-size estimate.
+    const bytes = 3 * snapshotRowsBytes(rows) + 128 * rows.length;
+    if (bytes > SNAPSHOT_STATE_BYTES_LIMIT) {
+      this.forgetSnapshotRows(conversationId);
+      this.lastSavedSnapshots.delete(conversationId);
+      return;
+    }
     this.retainedSnapshotBytes += bytes - (this.snapshotBytes.get(conversationId) ?? 0);
     this.snapshotBytes.set(conversationId, bytes);
     const overLimit = (): boolean =>
@@ -440,6 +450,14 @@ export class ChatStore {
     this.readRetries.delete(id);
     this.snapshotBytes.delete(id);
     this.snapshotRowStates.delete(id);
+  }
+
+  forgetDeletedChat(id: string): void {
+    this.forgetSnapshotRows(id);
+    this.lastSavedSnapshots.delete(id);
+    this.chatChangeBaselines.delete(id);
+    this.failedSaves.delete(id);
+    if (this.openBaseline?.id === id) this.openBaseline = undefined;
   }
 
   private rememberLastSavedSnapshot(snapshot: Conversation, token: string | undefined): void {
@@ -511,8 +529,9 @@ export class ChatStore {
       // Absence means success. A failure stays observable until a later
       // save actually succeeds, including while its replacement is pending.
       if (this.saveOutcomes.get(id) !== outcome) return;
-      if (ok) this.saveOutcomes.delete(id);
-      else onFailure?.();
+      this.saveOutcomes.delete(id);
+      if (ok) this.failedSaves.delete(id);
+      else { this.failedSaves.add(id); onFailure?.(); }
     });
   }
 

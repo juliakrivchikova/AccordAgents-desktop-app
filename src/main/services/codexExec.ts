@@ -1,3 +1,6 @@
+import { createReadStream } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { createInterface } from "node:readline";
 import type {
   ChatAgentActivityEvent,
   ChatAgentActivityKind,
@@ -292,29 +295,30 @@ export function extractCodexSessionId(stdout: string): string | undefined {
   return undefined;
 }
 
-export function extractCodexText(stdout: string): string {
-  const messages: string[] = [];
-  const deltas: string[] = [];
-  const plainLines: string[] = [];
-  for (const line of stdout.split(/\r?\n/)) {
-    if (!line.trim()) {
-      continue;
-    }
+/** The last complete message wins, then text deltas, then plain CLI output. */
+export async function readCodexExecText(file: string): Promise<string> {
+  const lines = createInterface({ input: createReadStream(file, { encoding: "utf8" }), crlfDelay: Infinity });
+  let message: string | undefined;
+  let deltas = "";
+  let plain = "";
+  for await (const line of lines) {
+    if (!line.trim()) continue;
     try {
-      const event = JSON.parse(line) as unknown;
-      const message = extractCodexAssistantMessage(event);
-      if (message) {
-        messages.push(message);
-      }
-      const delta = extractCodexAssistantDelta(event);
-      if (delta) {
-        deltas.push(delta);
+      const event: unknown = JSON.parse(line);
+      const completed = extractCodexAssistantMessage(event);
+      if (completed) {
+        message = completed;
+        deltas = "";
+        plain = "";
+      } else if (!message) {
+        deltas += extractCodexAssistantDelta(event) ?? "";
       }
     } catch {
-      plainLines.push(line.trim());
+      if (!message) plain += (plain ? "\n" : "") + line.trim();
     }
   }
-  return messages.at(-1) ?? (deltas.join("").trim() || plainLines.join("\n").trim() || stdout.trim());
+  // With only unrecognized JSON events the CLI's literal output is the answer.
+  return message ?? (deltas.trim() || plain || (await readFile(file, "utf8")).trim());
 }
 
 function emitLiveOutput(

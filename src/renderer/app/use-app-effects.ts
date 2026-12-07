@@ -1,3 +1,4 @@
+import { DesktopProgressReader } from "../../shared/desktopProgress";
 import { useEffect, useRef } from "react";
 import type { AgentDetectionRequest } from "../../shared/types";
 import { chatImportedAtMs } from "../../shared/mainSession";
@@ -87,10 +88,12 @@ export function useAppEffects(
 
   useEffect(() => {
     state.progressLogRef.current = getProgressLog();
-    return window.consensus.onReviewProgress((progress) => {
+    const reader = new DesktopProgressReader((progress) => {
       recordProgress(progress);
       state.progressLogRef.current = getProgressLog();
-    });
+    }, key => window.consensus.resyncReviewProgress(key));
+    const off = window.consensus.onReviewProgress(packet => reader.receive(packet));
+    return () => { off(); reader.dispose(); };
   }, []);
 
   useEffect(() => {
@@ -98,10 +101,12 @@ export function useAppEffects(
       const inactive = document.visibilityState !== "visible" || !document.hasFocus();
       document.documentElement.classList.toggle("app-inactive", inactive);
     };
+    let lastRefresh = 0;
     const refreshReadinessOnFocus = (): void => {
       updateInactiveState();
-      if (document.visibilityState === "visible" && document.hasFocus()) {
-        void refreshAgents({ force: true, trigger: "focus" });
+      if (document.visibilityState === "visible" && document.hasFocus() && Date.now() - lastRefresh >= 30_000) {
+        lastRefresh = Date.now();
+        void refreshAgents({ force: true, trigger: "focus" }).catch(() => undefined);
       }
     };
     updateInactiveState();
@@ -131,7 +136,7 @@ export function useAppEffects(
       };
       // The update itself: a delta says whether the whole chat has a reply
       // not ended yet, which its few carried messages cannot.
-      state.setSummaries((current) => upsertConversationSummary(current, update));
+      state.setSummaries((current) => upsertConversationSummary(current, update.sidebar ? { ...update, metadata: update.sidebar } : update));
 
       let hasCachedResult = false;
       let cachedCurrent: typeof state.conversation;
@@ -153,7 +158,7 @@ export function useAppEffects(
         const timelineVisible = conversationTimelineVisibleNow(state);
         if (!canReplace) {
           // An imported chat is news once something happens in it here.
-          if (!isActive && timeMoved && conversationTimeValue(update.updatedAt) > chatImportedAtMs(update.metadata)) {
+          if (!isActive && timeMoved && conversationTimeValue(update.updatedAt) > chatImportedAtMs(update.sidebar ?? update.metadata)) {
             const lastViewed = state.lastViewedAtRef.current[update.id];
             if (!lastViewed || conversationTimeValue(update.updatedAt) > conversationTimeValue(lastViewed)) {
               state.setUnreadConversationIds((prev) => {
@@ -172,7 +177,7 @@ export function useAppEffects(
         state.setSelectedThreadId((selected) => (selected && !threadExistsInConversation(updated, selected) ? undefined : selected));
         state.setFocusedThreadId((focused) => (focused && !threadExistsInConversation(updated, focused) ? undefined : focused));
         const relevantRunIds = conversationRelevantRunIds(updated);
-        const remainingOptimistic = pruneCommittedOptimisticMessages(state.optimisticMessagesRef?.current, update.id, update.messages);
+        const remainingOptimistic = pruneCommittedOptimisticMessages(state.optimisticMessagesRef?.current, update.id, applied.conversation.messages);
         const relevantProgress = relevantRunIds.size > 0 ? getProgressForRuns(relevantRunIds) : [];
         const mergedPersisted = relevantProgress.length > 0 ? mergeProgressIntoConversation(updated, relevantProgress) : updated;
         state.setMessagePage((previous) => messagePageAfterUpdate(previous, mergedPersisted === updated ? applied : { ...applied, conversation: mergedPersisted }));

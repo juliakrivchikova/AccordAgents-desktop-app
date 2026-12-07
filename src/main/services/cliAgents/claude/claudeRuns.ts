@@ -1,3 +1,6 @@
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { findClaudeTranscript } from "../../memberSessionFiles";
 import {
@@ -7,7 +10,7 @@ import {
 import type { ForkCutDecision, ForkCutRequest } from "../../forkCut";
 import type { ConversationKind, ParticipantConfig } from "../../../../shared/types";
 import { buildAgentContextUsage, contextWindowForModel } from "../../../../shared/agentContext";
-import { CommandError, ensureLoginShellEnvPrimed, runCommand } from "../../command";
+import { CLI_DIAGNOSTIC_TAIL_CHARS, CommandError, ensureLoginShellEnvPrimed, runCommand } from "../../command";
 import type { ParticipantRunResult } from "../../providers";
 import { CLAUDE_CODE_COMMAND_ENV_OPTIONS, claudeCodeMemberEnvOptions } from "./commandEnvironment";
 import { CLAUDE_WARM_CANCELLED_MESSAGE, COMPACTION_CANCELLED } from "./constants";
@@ -262,6 +265,7 @@ export class ClaudeRuns {
     const extraReadableDirs = normalizedExtraReadableDirs(options.extraReadableDirs);
     const toolConfig = claudeToolConfig(kind, repoPath, extraReadableDirs, options);
     let instructionsFile: ClaudeInstructionsFile | undefined;
+    let resultDirectory: string | undefined;
     try {
       if (options.role && claudeInstructionsGoInFile(options.role.instructions)) {
         instructionsFile = await writeClaudeInstructionsFile(options.role.instructions);
@@ -299,11 +303,13 @@ export class ClaudeRuns {
         : undefined;
 
       const claudeExecutable = await this.cli.cliRuns.providerExecutableForRun("claude", options, CLAUDE_CODE_COMMAND_ENV_OPTIONS);
+      if (!streamState) resultDirectory = await mkdtemp(path.join(tmpdir(), "accord-claude-result-"));
+      const stdoutFile = resultDirectory ? path.join(resultDirectory, "result.json") : undefined;
       const result = await runCommand(
         claudeExecutable,
         args,
         {
-          cwd: repoPath,
+          cwd: repoPath, stdoutFile, maxOutputChars: CLI_DIAGNOSTIC_TAIL_CHARS,
           // A one-shot's text input takes no pictures: they are named after it.
           input: options.nativeGoal ? `/goal ${promptWithImageFallback(prompt, options.images)}` : promptWithImageFallback(prompt, options.images),
           timeoutMs: options.timeoutMs ?? this.cli.cliRuns.runTimeoutMs,
@@ -324,6 +330,8 @@ export class ClaudeRuns {
           onStderr: () => options.onProviderActivity?.()
         }
       );
+      // Plain --output-format json is a single result, including the complete answer.
+      if (stdoutFile && result.stdout.length >= CLI_DIAGNOSTIC_TAIL_CHARS) result.stdout = await readFile(stdoutFile, "utf8");
       if (streamState?.buffer.trim()) {
         handleClaudeOneShotStreamLine(streamState.buffer, streamState, participant, options);
         streamState.buffer = "";
@@ -446,6 +454,7 @@ export class ClaudeRuns {
       );
     } finally {
       await instructionsFile?.remove();
+      if (resultDirectory) await rm(resultDirectory, { recursive: true, force: true });
     }
   }
 

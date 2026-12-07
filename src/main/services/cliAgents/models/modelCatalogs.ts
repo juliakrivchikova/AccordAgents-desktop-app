@@ -43,8 +43,8 @@ interface CachedModelCatalog {
 
 /** listGeminiModelCatalog requestClaudeInitializeAnswer The models and start defaults each CLI offers. */
 export class ModelCatalogs {
-  private readonly modelCatalogs = new Map<ChatProviderKind, CachedModelCatalog>();
-  private readonly modelCatalogRequests = new Map<ChatProviderKind, Promise<ProviderModelCatalog>>();
+  private readonly modelCatalogs = new Map<string, CachedModelCatalog>();
+  private readonly modelCatalogRequests = new Map<string, Promise<ProviderModelCatalog>>();
   /** Antigravity's list on an added provider's Gemini API key, per provider
    *  version (a new key or URL reads it again). */
   private readonly hostModelCatalogs = new Map<string, CachedModelCatalog>();
@@ -72,7 +72,8 @@ export class ModelCatalogs {
   }
 
   async listModelCatalog(kind: ChatProviderKind, configuredModel?: string, probeCwd?: string): Promise<ProviderModelCatalog> {
-    const cached = this.modelCatalogs.get(kind);
+    const key = kind === "claude-code" && probeCwd ? JSON.stringify([kind, probeCwd]) : kind;
+    const cached = this.modelCatalogs.get(key);
     // Her CLI config changed since the list was read: what a new session
     // starts in (and its model) may have changed with it.
     const configStamp = await cliConfigStamp(kind);
@@ -83,7 +84,7 @@ export class ModelCatalogs {
     }
 
     const fetchedAt = new Date().toISOString();
-    const currentRequest = this.modelCatalogRequests.get(kind);
+    const currentRequest = this.modelCatalogRequests.get(key);
     const request = currentRequest ?? (async (): Promise<ProviderModelCatalog> => {
       const catalog = kind === "codex-cli"
         ? await this.listCodexModelCatalog(fetchedAt)
@@ -98,16 +99,21 @@ export class ModelCatalogs {
       };
       // A signed-out Claude Code list is provisional (see listClaudeModelCatalog).
       if (!(kind === "claude-code" && !catalog.authoritative)) {
-        this.modelCatalogs.set(kind, {
+        this.modelCatalogs.delete(key);
+        this.modelCatalogs.set(key, {
           catalog: normalized,
           expiresAt: Date.now() + MODEL_CATALOG_CACHE_MS,
           configStamp
         });
+        if (this.modelCatalogs.size > 64) {
+          const oldestRepo = [...this.modelCatalogs.keys()].find(item => item.startsWith("["));
+          if (oldestRepo) this.modelCatalogs.delete(oldestRepo);
+        }
       }
       return normalized;
     })();
     if (!currentRequest) {
-      this.modelCatalogRequests.set(kind, request);
+      this.modelCatalogRequests.set(key, request);
     }
 
     try {
@@ -129,8 +135,8 @@ export class ModelCatalogs {
         ? failedCatalog
         : withConfiguredModel(failedCatalog, configuredModel);
     } finally {
-      if (this.modelCatalogRequests.get(kind) === request) {
-        this.modelCatalogRequests.delete(kind);
+      if (this.modelCatalogRequests.get(key) === request) {
+        this.modelCatalogRequests.delete(key);
       }
     }
   }

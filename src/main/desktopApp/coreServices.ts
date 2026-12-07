@@ -212,7 +212,7 @@ export function createCoreServices(desktopApp: DesktopApp): void {
   desktopApp.mobilePairingService = new MobilePairingService(desktopApp.deviceIdentityService);
 
   desktopApp.consensusService = new ConsensusService(desktopApp.gitService, desktopApp.storageService, desktopApp.providerRunner, desktopApp.cliAgentRunner, desktopApp.debugLogService, (conversation) => {
-    sendToMainWindow(desktopApp, "conversations:updated", desktopApp.chatWindowUpdates.encode(conversation));
+    desktopApp.chatWindowUpdates.queue(conversation, conversation, packet => sendToMainWindow(desktopApp, "conversations:updated", packet));
   });
 }
 

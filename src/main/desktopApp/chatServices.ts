@@ -1,6 +1,7 @@
 import path from "node:path";
 import { cloudEnvironmentDirectory } from "../services/cloudRunPreparation";
-import { app } from "electron";
+import { app, ipcMain } from "electron";
+import { DesktopProgressPublisher } from "./desktopProgressPublisher";
 import type { ReviewProgress } from "../../shared/types";
 import { artifactMembersForConversation } from "../../shared/artifacts";
 import { ArtifactClient } from "../services/artifactClient";
@@ -12,12 +13,33 @@ import { sendToMainWindow } from "./windowState";
 import { openExternalUrl } from "./windows";
 import type { DesktopApp } from "./desktopApp";
 
+const progressPublishers = new WeakMap<DesktopApp, DesktopProgressPublisher>();
+
+export function publishDesktopProgress(desktopApp: DesktopApp, progress: ReviewProgress): void {
+  progressPublishers.get(desktopApp)?.publish(progress);
+}
+
+export function publishDesktopRunFailure(desktopApp: DesktopApp, runId: string, signal: AbortSignal, error: unknown): void {
+  publishDesktopProgress(desktopApp, {
+    runId, phase: signal.aborted ? "cancelled" : "error",
+    message: error instanceof Error ? error.message : String(error), createdAt: new Date().toISOString()
+  });
+}
+
+export function registerDesktopProgressIpc(desktopApp: DesktopApp, ipc: Pick<typeof ipcMain, "handle"> = ipcMain): void {
+  const publisher = new DesktopProgressPublisher(packet => sendToMainWindow(desktopApp, "conversations:review-progress", packet));
+  progressPublishers.set(desktopApp, publisher);
+  ipc.handle("conversations:resync-progress", (event, key: unknown) =>
+    event.sender === desktopApp.mainWindow?.webContents && typeof key === "string" ? publisher.reset(key) : undefined);
+}
+
 export function createChatServices(desktopApp: DesktopApp): void {
+  registerDesktopProgressIpc(desktopApp);
   desktopApp.chatService = new ChatService(desktopApp.storageService, desktopApp.settingsService, desktopApp.cliAgentRunner, desktopApp.debugLogService, desktopApp.appMcpService, (conversation, update) => {
     // The renderer receives the delta form — the messages that changed plus the
     // newest window — because on a chat with thousands of messages the full
     // snapshot is tens of megabytes per update.
-    sendToMainWindow(desktopApp, "conversations:updated", desktopApp.chatWindowUpdates.encode(update));
+    desktopApp.chatWindowUpdates.queue(conversation, update, packet => sendToMainWindow(desktopApp, "conversations:updated", packet));
     // Which members live on machines (their live progress is theirs to publish).
     desktopApp.hubPhonePublisher.noteConversation(conversation);
     // Its tasks' assignees' live state on the board.
@@ -79,7 +101,7 @@ export function createChatServices(desktopApp: DesktopApp): void {
 // renderer: interactive runs (chat:send, accord, compaction) pass their own
 // per-run callback.
 export function emitReviewProgress(desktopApp: DesktopApp, progress: ReviewProgress): void {
-  sendToMainWindow(desktopApp, "conversations:review-progress", progress);
+  publishDesktopProgress(desktopApp, progress);
   // Its plan and live step on its task.
   desktopApp.taskSync?.noteProgress(progress);
   // A local member's live text, for the phone to show from the server.

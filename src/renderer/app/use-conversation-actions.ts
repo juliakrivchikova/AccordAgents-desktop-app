@@ -1,3 +1,4 @@
+import { shareRefreshData } from "./share-refresh-data";
 import { applyConversationUpdate, messagePageAfterUpdate, rememberConversationRowHashes } from "../../shared/conversationUpdates";
 import type { ConversationUpdate } from "../../shared/types";
 import type { AgentDetectionRequest, AgentHealth, ChatSearchMessageMatch, Conversation, ConversationSummary } from "../../shared/types";
@@ -47,20 +48,20 @@ export function useConversationActions(state: AppState): ConversationActions {
   async function refreshAgents(request?: AgentDetectionRequest): Promise<AgentHealth[]> {
     const requestId = state.agentRefreshRequestRef.current + 1;
     state.agentRefreshRequestRef.current = requestId;
-    if (request?.force) {
+    if (request?.force && request.trigger !== "focus") {
       state.setAgents((current) => current.map((agent) => ({ ...agent, checking: true })));
     }
     try {
       const agents = await window.consensus.detectAgents(request);
       const settings = await window.consensus.getSettings();
       if (requestId === state.agentRefreshRequestRef.current) {
-        state.setAgents(agents);
-        state.setSettings(settings);
+        state.setAgents(current => shareRefreshData(current, agents));
+        state.setSettings(current => shareRefreshData(current, settings));
       }
       return agents;
     } catch (error) {
       if (requestId === state.agentRefreshRequestRef.current) {
-        state.setAgents((current) => current.map((agent) => ({ ...agent, checking: false })));
+        state.setAgents(current => current.some(agent => agent.checking) ? current.map(agent => agent.checking ? { ...agent, checking: false } : agent) : current);
       }
       throw error;
     }

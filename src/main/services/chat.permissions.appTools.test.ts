@@ -129,3 +129,19 @@ test("app MCP client generation records missing expected tools", async () => {
   assert.equal(status?.requiredToolsPresent, false);
   assert.deepEqual(status?.missingToolNames, ["missing-tool"]);
 });
+
+test("retiring a member token clears only its last live client generation", async t => {
+  const app = new AppMcpService();
+  await app.start();
+  t.after(() => app.stop());
+  const grant = { conversationId: "chat", participantId: "member", roleConfigId: ROLE.id, roleConfigVersion: ROLE.version, capabilities: [], clientGenerationId: "old" };
+  const first = app.issueToken(grant)!, second = app.issueToken(grant)!;
+  app.updateToken(first.token, { ...grant, clientGenerationId: "current" });
+  assert.ok(app.clientStatus("old"));
+  app.revokeToken(second.token);
+  assert.equal(app.clientStatus("old"), undefined);
+  assert.ok(app.clientStatus("current"));
+  assert.equal(app.updateToken(second.token, grant), undefined);
+  app.revokeToken(first.token);
+  assert.equal(app.clientStatus("current"), undefined);
+});

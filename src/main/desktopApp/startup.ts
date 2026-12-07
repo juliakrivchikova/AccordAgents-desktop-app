@@ -1,3 +1,4 @@
+import { publishDesktopProgress } from "./chatServices";
 import { ipcMain } from "electron";
 import { ChatImagePreviews } from "../services/chatImagePreviews";
 import path from "node:path";
@@ -349,7 +350,7 @@ export function startWhenReady(desktopApp: DesktopApp): void {
       // A machine member's live progress, for this window only: the machine
       // posts it to the server itself for the phone.
       desktopApp.machineLinkService.onProgress((progress) => {
-        sendToMainWindow(desktopApp, "conversations:review-progress", progress);
+        publishDesktopProgress(desktopApp, progress);
         desktopApp.taskSync?.noteProgress(progress);
       });
       desktopApp.machineLinkService.setConversationLoader((conversationId) => desktopApp.storageService.getConversation(conversationId));
