@@ -1,11 +1,11 @@
-import { confirmNativeProcessClosed, isSupervisedNativeProcess } from "../../nativeProcess";
+import { confirmNativeProcessClosed, isSupervisedNativeProcess, nativeProcessIdentity, nativeProcessLostSupervisor } from "../../nativeProcess";
 import {
   capturePosixDescendants, capturePosixDescendantsFromTable, capturePosixProcessIdentity, hasLiveCapturedPosixProcesses,
   readPosixProcessTableAsync, readPosixProcessTableSync, terminateCapturedPosixProcesses, terminateProcessTreeIfRunning,
   type CapturedPosixProcess
 } from "../../processTermination";
 import type { WarmAgentEntry } from "../types";
-import { waitForProcessClose } from "./warmKeys";
+import { processExited, waitForProcessClose } from "./warmKeys";
 import type { CliModules } from "../modules";
 
 const WARM_AGENT_KILL_GRACE_MS = 1500;
@@ -23,6 +23,10 @@ const CLAUDE_BACKGROUND_CLOSE_GRACE_MS = 3_000;
 /** How long a killed member's process close is waited on for its bookkeeping. */
 const KILLED_CLOSE_WAIT_MS = 5_000;
 
+/** How often the close of a process whose supervisor was lost is tried again
+ *  while it has no proof: its chat admits no new process meanwhile. */
+const LOST_SUPERVISOR_CLOSE_RETRY_MS = 5_000;
+
 /** Closes a member's CLI process and everything it started. */
 export class WarmAgentClose {
   readonly closingWarmAgents = new Map<WarmAgentEntry, Promise<void>>();
@@ -36,6 +40,7 @@ export class WarmAgentClose {
   /** Overridable in tests; see CLAUDE_BACKGROUND_CLOSE_GRACE_MS. */
   private claudeBackgroundCloseGraceMs = CLAUDE_BACKGROUND_CLOSE_GRACE_MS;
   readonly failedWarmClosures = new Set<WarmAgentEntry>();
+  private readonly closeRetries = new Map<WarmAgentEntry, NodeJS.Timeout>();
 
   constructor(private readonly cli: Pick<CliModules, "cliRuns" | "warmAgents">) {}
 
@@ -61,6 +66,7 @@ export class WarmAgentClose {
       // closed prevents reuse; it is not a successful process-closure receipt.
       // Keep the entry so retries and the idle gate cannot forget its children.
       this.failedWarmClosures.add(entry);
+      this.retryLostSupervisorClose(entry);
       throw error;
     }).finally(() => {
       this.closingWarmAgents.delete(entry);
@@ -69,9 +75,23 @@ export class WarmAgentClose {
     return close;
   }
 
+  /** A process whose supervisor was lost has no receipt to wait for, only
+   *  proof that nothing of it runs (a process still ending, a table that
+   *  could not be read): its close is tried again until that proof comes,
+   *  so its chat is not held until the app restarts. */
+  private retryLostSupervisorClose(entry: WarmAgentEntry): void {
+    if (this.closeRetries.has(entry) || !isSupervisedNativeProcess(entry.process) || !nativeProcessLostSupervisor(entry.process)) return;
+    const timer = setTimeout(() => {
+      this.closeRetries.delete(entry);
+      if (this.failedWarmClosures.has(entry)) void this.closeWarmAgent(entry, "lost-supervisor-retry").catch(() => undefined);
+    }, LOST_SUPERVISOR_CLOSE_RETRY_MS);
+    timer.unref();
+    this.closeRetries.set(entry, timer);
+  }
+
   private async closeWarmAgentProcess(entry: WarmAgentEntry): Promise<void> {
     if (isSupervisedNativeProcess(entry.process)) {
-      const exitedOnItsOwn = entry.process.exitCode !== null || entry.process.signalCode !== null;
+      const exitedOnItsOwn = processExited(entry.process);
       await confirmNativeProcessClosed(entry.process);
       if (exitedOnItsOwn && entry.hasLiveBackgroundWork?.()) {
         // The provider died with background work running; its supervisor saw
@@ -207,8 +227,12 @@ export class WarmAgentClose {
       }
     } else {
       const rows = await readPosixProcessTableAsync();
-      const rootAlive = entry.process.exitCode === null && entry.process.signalCode === null;
-      const root = entry.processIdentity?.() ?? (rows && entry.process.pid ? capturePosixProcessIdentity(entry.process.pid, () => rows) : undefined);
+      const rootAlive = !processExited(entry.process);
+      // An exited process's pid may already name another process: only an
+      // identity recorded while it ran (its supervisor's, or captured then)
+      // names it, and only what still descends from that is its own.
+      const recorded = entry.processIdentity?.() ?? nativeProcessIdentity(entry.process);
+      const root = recorded ?? (rootAlive && rows && entry.process.pid ? capturePosixProcessIdentity(entry.process.pid, () => rows) : undefined);
       const tree = rows
         ? capturePosixDescendantsFromTable(root?.pid, rows, entry.capturedBackgroundProcesses?.() ?? [], root)
         : this.capturedWarmAgentDescendants(entry);

@@ -8,6 +8,7 @@ import { spawnCommand } from "./command";
 import { CliReadinessService } from "./cliReadiness";
 import { hasConfiguredHostPlatform, userDataPath } from "../platform";
 import { NATIVE_PROCESS_REGISTRY_FILE } from "./nativeProcessRegistry";
+import type { OrphanedSessionEnd } from "./nativeExecutorRecovery";
 import type { ParticipantRunResult } from "./providers";
 import type { ClaudePermissionMode } from "./cliAgents/claude/permissionModes";
 import {
@@ -300,5 +301,10 @@ export class CliAgentRunner {
   /** The main session's force stop: the member's own processes here, killed. */
   killMemberProcesses(conversationId: string, participantId: string, reason: string): Promise<{ processes: number; survivors: number }> {
     return this.modules.warmAgents.killMemberProcesses(conversationId, participantId, reason);
+  }
+
+  /** A member's Stop: its processes a lost supervisor left running. */
+  endOrphanedMemberProcesses(conversationId: string, participantId: string): Promise<OrphanedSessionEnd> {
+    return this.modules.warmAgents.endOrphanedMemberProcesses(conversationId, participantId);
   }
 }

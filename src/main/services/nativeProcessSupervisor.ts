@@ -6,11 +6,12 @@ import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { Writable, type Duplex } from "node:stream";
 import { isDatabaseVanished } from "./databaseFileGuard";
-import { leaseProcessesGone, NativeProcessRegistry, type NativeProcessLease } from "./nativeProcessRegistry";
+import { endLeaseProcesses } from "./nativeExecutorRecovery";
+import { leaseProcesses, NativeProcessRegistry, openLeaseState, type NativeProcessLease } from "./nativeProcessRegistry";
 import { openMachinePowerStore } from "./machinePowerStore";
 import { nativeHostIdentity, verifiedNativeHostReboot, type NativeHostIdentity } from "./nativeHostIdentity";
 import {
-  captureProcessAndParent, capturePosixDescendantsFromTable, capturePosixProcessIdentity, hasLiveCapturedPosixProcesses,
+  captureProcessAndParent, capturePosixProcessIdentity, hasLiveCapturedPosixProcesses,
   readPosixProcessTableAsync, terminateCapturedPosixProcesses,
   type CapturedPosixProcess, type PosixProcessRow
 } from "./processTermination";
@@ -53,6 +54,31 @@ const PROVIDER_IDENTITY_RETRY_MS = 250;
  *  PROCESS_TABLE_MAX_MS), the receipt write and the gate room in that window. */
 const PROVIDER_IDENTITY_DEADLINE_MS = 22_000;
 
+/** The gate: a tiny shell waits for a private fixed line, then exec replaces
+ *  it without changing pid/start identity. No provider can exit or spawn work
+ *  before its identity is recorded.
+ *
+ *  Before the exec it leaves a watchdog in the provider's process group, the
+ *  only process kept per session. It holds the gate open; the gate closes
+ *  when this supervisor closes it once the provider has exited, or when this
+ *  supervisor dies, however it dies: then the watchdog ends the provider's
+ *  group, SIGTERM and SIGKILL 2 s later, so no CLI works on with nobody
+ *  reading it. A process cannot act after its own SIGKILL, and macOS has no
+ *  parent-death signal; the kernel's end of the gate is the one signal left.
+ *  2026-12-07: macOS quit every instance of the app at once (Quit & Reopen
+ *  after a privacy permission changed); the supervisors went without closing
+ *  anything, and three Claude Code members edited files for minutes. */
+const GATE_SCRIPT = [
+  'IFS= read -r gate <&3 && [ "$gate" = accord-native-start ] || exit 1',
+  '( trap "" TERM; exec </dev/null >/dev/null 2>&1',
+  '  while IFS= read -r line <&3; do :; done',
+  '  kill -0 $$ 2>/dev/null || exit 0',
+  '  kill -TERM -$$ 2>/dev/null',
+  '  n=0; while [ $n -lt 20 ] && kill -0 $$ 2>/dev/null; do sleep 0.1; n=$((n + 1)); done',
+  '  kill -KILL -$$ 2>/dev/null ) &',
+  'exec 3<&- && exec "$@"'
+].join("\n");
+
 async function supervise(config: NativeSupervisorStart, io: SessionIO): Promise<void> {
   const identityDeadline = Date.now() + PROVIDER_IDENTITY_DEADLINE_MS;
   const owner = await captureProcessAndParent(processTable);
@@ -64,7 +90,7 @@ async function supervise(config: NativeSupervisorStart, io: SessionIO): Promise<
   // One unreadable sample must not refuse every later session of this guardian.
   const host = await hostIdentity ?? await (hostIdentity = nativeHostIdentity());
   if (!host) throw new Error("The OS host and boot identities are unavailable; native process ownership cannot be established.");
-  await awaitPreviousSupervisor(registry, config.scope, host);
+  await awaitPreviousSupervisor(registry, config.scope, host, parent);
   const acquired = await registry.acquire({ scope: config.scope, token: randomUUID(), supervisor, parent, host, launchGate: 1 });
   if (!acquired) throw new Error("This participant session already has a native executor.");
   let lease: NativeProcessLease = acquired;
@@ -105,16 +131,14 @@ async function supervise(config: NativeSupervisorStart, io: SessionIO): Promise<
       const env = { ...config.env };
       if (config.electronRunAsNode === undefined) delete env.ELECTRON_RUN_AS_NODE;
       else env.ELECTRON_RUN_AS_NODE = config.electronRunAsNode;
-      // The tiny shell waits for a private fixed line, then exec replaces it
-      // without changing pid/start identity. No resident helper per session and
-      // no provider can exit or spawn work before its identity is recorded.
-      child = spawn("/bin/sh", ["-c", 'IFS= read -r gate <&3 && [ "$gate" = accord-native-start ] && exec 3<&- && exec "$@"',
-        "accord-native-gate", config.command, ...config.args], { cwd: config.cwd, env, detached: true, stdio: ["pipe", "pipe", "pipe", "pipe"] }) as ChildProcessWithoutNullStreams;
+      child = spawn("/bin/sh", ["-c", GATE_SCRIPT, "accord-native-gate", config.command, ...config.args],
+        { cwd: config.cwd, env, detached: true, stdio: ["pipe", "pipe", "pipe", "pipe"] }) as ChildProcessWithoutNullStreams;
       gate = child.stdio[3] as Duplex;
       gate.on("error", stop); gate.resume();
       child.on("error", (error) => { spawnError = error; void io.report({ type: "error", message: error.message }); stop(); });
       child.stdin.on("error", stop);
-      child.once("exit", (code, signal) => { exitCode = code; exitSignal = signal; stop(); });
+      // The provider is gone: its watchdog goes too (GATE_SCRIPT).
+      child.once("exit", (code, signal) => { exitCode = code; exitSignal = signal; gate?.destroy(); stop(); });
       child.stdout.pipe(io.stdout, { end: false });
       child.stderr.pipe(io.stderr, { end: false });
       // A spawn that got no pid (missing cwd, EAGAIN) reports its cause on
@@ -133,7 +157,8 @@ async function supervise(config: NativeSupervisorStart, io: SessionIO): Promise<
       }
       if (provider && !stopping) {
         gateOpened = true;
-        await new Promise<void>((resolve, reject) => gate!.end("accord-native-start\n", (error?: Error | null) => error ? reject(error) : resolve()));
+        // Written, not ended: the gate stays open while the provider runs.
+        await new Promise<void>((resolve, reject) => gate!.write("accord-native-start\n", (error?: Error | null) => error ? reject(error) : resolve()));
         io.input = (data, sequence) => {
           if (!child || stopping) { void io.report({ type: "inputAck", sequence, error: "The native process is closing." }); return; }
           child.stdin.write(data, (error) => { void io.report({ type: "inputAck", sequence, ...(error ? { error: error.message } : {}) }); });
@@ -241,7 +266,7 @@ async function supervise(config: NativeSupervisorStart, io: SessionIO): Promise<
   }
 }
 
-async function awaitPreviousSupervisor(registry: NativeProcessRegistry, scope: string, host?: NativeHostIdentity): Promise<void> {
+async function awaitPreviousSupervisor(registry: NativeProcessRegistry, scope: string, host: NativeHostIdentity, owner: CapturedPosixProcess): Promise<void> {
   const previous = await registry.get(scope);
   if (!previous || previous.phase === "closed") return;
   if (verifiedNativeHostReboot(previous.host, host)) {
@@ -250,33 +275,60 @@ async function awaitPreviousSupervisor(registry: NativeProcessRegistry, scope: s
     await registry.update({ ...previous, phase: "closed", shutdownReason: "host-rebooted" });
     return;
   }
-  if (previous.host && (!host || previous.host.machine !== host.machine || previous.host.boot !== host.boot)) {
+  if (previous.host && (previous.host.machine !== host.machine || previous.host.boot !== host.boot)) {
     throw new Error("The previous executor belongs to an unverified host/boot; its process ids cannot be used for recovery.");
   }
   const rows = await processTable(true);
   if (!rows) throw new Error("The previous native executor cannot be inspected.");
-  if (previous.phase === "launching" && previous.launchGate === 1 && !hasLiveCapturedPosixProcesses([previous.supervisor], () => rows)) {
-    await registry.update({ ...previous, phase: "closed", shutdownReason: "never-started" });
-    return;
+  const state = openLeaseState(previous, host, owner, rows);
+  switch (state) {
+    // processes-gone: the app and its supervisor were killed together before
+    // a receipt could be written (a crashed runtime under systemd takes its
+    // whole service with it), and nothing they recorded is still running.
+    // That is the supervisor's own closure proof.
+    case "never-started":
+    case "processes-gone":
+      await registry.update({ ...previous, phase: "closed", shutdownReason: state });
+      return;
+    case "other-instance":
+      throw new Error("This participant session is owned by another running app instance.");
+    case "own-executor":
+      throw new Error("This participant session already has a native executor.");
+    case "unverified":
+      throw new Error("The previous native supervisor disappeared before confirming shutdown; a new executor cannot be started safely.");
+    case "orphaned":
+      return endOrphanedLease(registry, previous, host);
+    case "closing":
+      return awaitPreviousClosure(registry, previous);
+    default: {
+      const unknown: never = state;
+      throw new Error(`Unknown native lease state: ${String(unknown)}`);
+    }
   }
-  if (hasLiveCapturedPosixProcesses([previous.parent], () => rows)) throw new Error("This participant session is owned by another running app instance.");
-  if (host && leaseProcessesGone(previous, host, rows)) {
-    // The app and its supervisor were killed together before a receipt could
-    // be written (a crashed runtime under systemd takes its whole service
-    // with it), and nothing they recorded is still running. That is the
-    // supervisor's own closure proof.
-    await registry.update({ ...previous, phase: "closed", shutdownReason: "processes-gone" });
-    return;
+}
+
+/** Its supervisor died without closing it and what it recorded still runs,
+ *  with nobody reading it: those exact processes end before a new executor
+ *  drives the same CLI session. */
+async function endOrphanedLease(registry: NativeProcessRegistry, previous: NativeProcessLease, host: NativeHostIdentity): Promise<void> {
+  const { gone } = await endLeaseProcesses(previous, host, () => processTable(true));
+  if (!gone) throw new Error("The previous native supervisor disappeared and processes it started did not stop; a new executor cannot be started safely.");
+  try {
+    await registry.update({ ...previous, phase: "closed", shutdownReason: "orphans-terminated" });
+  } catch (error) {
+    // Another start closed it (or took the session) meanwhile.
+    const current = await registry.get(previous.scope);
+    if (current?.token === previous.token && current.phase !== "closed") throw error;
   }
-  if (!hasLiveCapturedPosixProcesses([previous.supervisor], () => rows)) {
-    throw new Error("The previous native supervisor disappeared before confirming shutdown; a new executor cannot be started safely.");
-  }
+}
+
+async function awaitPreviousClosure(registry: NativeProcessRegistry, previous: NativeProcessLease): Promise<void> {
   // Signal this one supervisor, never its group or any unrelated process. It
   // remains responsible for its provider tree and the final durable receipt.
   process.kill(previous.supervisor.pid, "SIGTERM");
   const deadline = Date.now() + 30_000;
   while (Date.now() < deadline) {
-    const current = await registry.get(scope);
+    const current = await registry.get(previous.scope);
     if (current?.token !== previous.token) throw new Error("Another app instance recovered this native executor.");
     if (current.phase === "closed") return;
     await delay(100);
@@ -312,18 +364,11 @@ async function captureProviderIdentity(
   return undefined;
 }
 
+/** What its provider started (leaseProcesses), followed through its process
+ *  group after a shell exits before the next sample, reparenting its child. */
 function captureOwned(lease: NativeProcessLease, rows: Map<number, PosixProcessRow>): CapturedPosixProcess[] {
-  const captured = capturePosixDescendantsFromTable(lease.provider?.pid, rows, lease.descendants, lease.provider);
-  // A shell may exit before the next sample, reparenting its child. A detached
-  // provider owns its process group while any of its members still exist.
-  // Never use a group after observing reuse of its original leader's pid.
-  if (lease.provider && (!rows.has(lease.provider.pid) || rows.get(lease.provider.pid)?.startedAt === lease.provider.startedAt)) {
-    const known = new Set(captured.map((item) => `${item.pid}:${item.startedAt}`));
-    for (const row of rows.values()) if (row.pgid === lease.provider.pid && row.pid !== lease.provider.pid && !known.has(`${row.pid}:${row.startedAt}`)) {
-      captured.push({ pid: row.pid, startedAt: row.startedAt });
-    }
-  }
-  return captured;
+  const provider = lease.provider;
+  return leaseProcesses(lease, rows, true).owned.filter((item) => item.pid !== provider?.pid || item.startedAt !== provider.startedAt);
 }
 
 function text(error: unknown): string { return error instanceof Error ? error.message : String(error); }

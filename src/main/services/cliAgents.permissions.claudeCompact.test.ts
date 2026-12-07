@@ -505,7 +505,7 @@ function fakeCompactionProcess(answer: { ok?: boolean; contextUsage?: unknown; p
   let compactions = 0;
   const entry: any = {
     key: "compact-entry", scopeKey: "compact-scope", providerKind: "claude-code", closed: false, queue: Promise.resolve(),
-    process: { exitCode: null },
+    process: { exitCode: null, signalCode: null },
     isIdle: () => true,
     run: async (prompt: string, _signal: unknown, _onOutput: unknown, _onSessionId: unknown, timeoutMs?: number, _goal?: unknown, _codex?: unknown, claude?: Record<string, unknown>) => {
       calls.push({

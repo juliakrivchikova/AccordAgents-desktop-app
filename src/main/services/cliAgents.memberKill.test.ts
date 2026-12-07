@@ -51,3 +51,32 @@ test("the main session's force stop kills the member's own process tree by its p
     child.kill("SIGKILL");
   }
 });
+
+test("a force stop of a member whose process exited never takes a process that reuses its pid, nor its children", { skip: process.platform === "win32" }, async () => {
+  const runner = makeRunner();
+  // Holds the pid the member's exited process had, with a child of its own.
+  const stranger = memberProcess();
+  try {
+    let tree: number[] = [];
+    for (let tries = 0; tries < 50 && tree.length < 3; tries += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      tree = await descendantsOf(stranger.pid!);
+    }
+    assert.ok(tree.length >= 3, `the other process's tree is up: ${tree.join(",")}`);
+    // An ACP member's process as its handle keeps it once it exited: its pid,
+    // and no identity of its own recorded.
+    const exited = { pid: stranger.pid, exitCode: 0, signalCode: null, once: () => undefined, on: () => undefined };
+    const entry = {
+      key: JSON.stringify({ conversationId: "c-reused", participantId: "p-reused" }), scopeKey: "c-reused:p-reused", providerKind: "grok-cli",
+      process: exited, run: async () => { throw new Error("unused"); }, queue: Promise.resolve(), closed: false
+    } as unknown as WarmAgentEntry;
+    cliParts(runner).warmAgents.entries.set(entry.key, entry);
+    const killed = await runner.killMemberProcesses("c-reused", "p-reused", "test-kill");
+    assert.equal(killed.processes, 0, "nothing of its own runs");
+    assert.equal(testProcessExists(stranger.pid!), true);
+    for (const pid of tree) assert.equal(testProcessExists(pid), true, `pid ${pid} under the other process runs on`);
+  } finally {
+    for (const pid of await descendantsOf(stranger.pid!)) { try { process.kill(pid, "SIGKILL"); } catch { /* gone */ } }
+    stranger.kill("SIGKILL");
+  }
+});

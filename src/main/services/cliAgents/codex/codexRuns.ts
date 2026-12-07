@@ -15,7 +15,7 @@ import { errorText, failedCompact, isResumeMiss, reportSessionId, resumeOnlyMiss
 import { readOptionalFile } from "../runs/records";
 import { agentRunEnv, withAppMcpClientStatus } from "../runs/runEnvironment";
 import type { CliAgentCompactResult, CliAgentRunOptions, CliAgentWarmOptions, WarmAgentEntry } from "../types";
-import { warmAgentKey, warmAgentScopeKey, withoutWarm } from "../warm/warmKeys";
+import { processExited, warmAgentKey, warmAgentScopeKey, withoutWarm } from "../warm/warmKeys";
 import type { CliModules } from "../modules";
 
 const CODEX_APP_SERVER_DISABLED_ENV = "ACCORD_AGENTS_CODEX_APP_SERVER";
@@ -146,7 +146,7 @@ export class CodexRuns {
       try {
         await this.cli.warmAgents.closeStaleWarmAgents(scopeKey, key);
         entry = this.cli.warmAgents.entries.get(key);
-        if (!entry || entry.closed || entry.process.exitCode !== null) {
+        if (!entry || entry.closed || processExited(entry.process)) {
           if (entry) {
             this.cli.warmAgents.entries.delete(key);
             await this.cli.warmAgentClose.closeWarmAgent(entry, "stale");
@@ -240,7 +240,7 @@ export class CodexRuns {
     try {
       await this.cli.warmAgents.closeStaleWarmAgents(scopeKey, key);
       entry = this.cli.warmAgents.entries.get(key);
-      if (!entry || entry.closed || entry.retiring || entry.process.exitCode !== null) {
+      if (!entry || entry.closed || entry.retiring || processExited(entry.process)) {
         if (entry) {
           this.cli.warmAgents.entries.delete(key);
           await this.cli.warmAgentClose.closeWarmAgent(entry, "stale");
@@ -295,7 +295,7 @@ export class CodexRuns {
       if (steered) return steered.reply;
       await earlier.catch(() => undefined);
       if (signal?.aborted) return this.cli.cliRuns.failed(participant, new Error("Codex turn was cancelled."));
-      if (target.closed || target.process.exitCode !== null) {
+      if (target.closed || processExited(target.process)) {
         return this.runCodexAppServerWarmOrOneShot(participant, prompt, repoPath, diffMode, kind, signal, { ...options, steerIntoRunningTurn: undefined });
       }
       // The preceding turn may have armed its idle timer while this one waited.

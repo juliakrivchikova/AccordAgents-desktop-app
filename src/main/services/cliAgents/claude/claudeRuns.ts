@@ -36,7 +36,7 @@ import {
   agentRunEnv, normalizedExtraReadableDirs, promptWithImageFallback, withAppMcpClientStatus
 } from "../runs/runEnvironment";
 import type { CliAgentCompactResult, CliAgentOutputCallback, CliAgentRunOptions, CliAgentWarmOptions, WarmAgentEntry } from "../types";
-import { warmAgentKey, warmAgentScopeKey, withoutWarm } from "../warm/warmKeys";
+import { processExited, warmAgentKey, warmAgentScopeKey, withoutWarm } from "../warm/warmKeys";
 import type { CliModules } from "../modules";
 import { claudeFinalText, extractClaudeWarmResultText } from "./streamText";
 
@@ -195,7 +195,7 @@ export class ClaudeRuns {
       : "/compact";
     const key = warmAgentKey(participant, repoPath, kind, options);
     const scopeKey = warmAgentScopeKey(warm);
-    const usable = (entry: WarmAgentEntry): boolean => !entry.closed && !entry.unusable && entry.process.exitCode === null;
+    const usable = (entry: WarmAgentEntry): boolean => !entry.closed && !entry.unusable && !processExited(entry.process);
     let member = this.cli.warmAgents.entries.get(key);
     if (!member || !usable(member)) {
       // A process the member's turns started with other settings (a one-time
@@ -553,7 +553,7 @@ export class ClaudeRuns {
         this.cli.warmAgents.scheduleWarmIdleTimer(claudeEntry, warm.idleTimeoutMs);
         return result;
       } catch (error) {
-        if (!claudeEntry.unusable && !claudeEntry.closed && claudeEntry.process.exitCode === null) {
+        if (!claudeEntry.unusable && !claudeEntry.closed && !processExited(claudeEntry.process)) {
           // Only this reply ended (Stop interrupted it, or the CLI dropped it):
           // the process, its session and any background work keep running, as
           // after Esc in the dedicated CLI.
@@ -711,7 +711,7 @@ export class ClaudeRuns {
         return cancelled;
       }
       const live = this.cli.warmAgents.entries.get(key);
-      if (live && !live.closed && !live.unusable && live.process.exitCode === null) {
+      if (live && !live.closed && !live.unusable && !processExited(live.process)) {
         return { entry: live, fresh: false };
       }
       if (live) {

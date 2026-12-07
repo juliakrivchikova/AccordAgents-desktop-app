@@ -211,6 +211,48 @@ When the app crashes, the supervisor remains alive to close and verify its own
 provider trees. Stop captures descendants before closing stdin, including Claude
 background work in separate process groups. A new app waits for the previous
 supervisor's stored closure; losing the supervisor itself does not prove Stop.
+
+The supervisor belongs to its app: on macOS it ignores the quit the system
+sends every instance of the app's bundle at once (Quit & Reopen after a
+privacy permission changes, logout; Electron turns SIGTERM into the same quit)
+and ends when its app disconnects, after closing its sessions. A supervisor
+that dies anyway (SIGKILL, a crash) takes its providers with it: before the
+gate shell execs the provider it leaves a watchdog in the provider's process
+group that holds the gate open, and when the gate closes without the provider
+having exited (the kernel closes it with the dead supervisor) the watchdog
+sends the group SIGTERM and, 2 s later, SIGKILL. On 2026-12-07 a Quit & Reopen
+after a Screen Recording change quit the supervisor instances within 10 ms;
+three Claude Code members kept editing files for minutes with nobody reading
+them, and none could start again.
+
+A new start whose previous supervisor is gone without a closing receipt, on
+the same verified host and boot, ends what that lease has of its own: its
+provider and each process it recorded while the pid still carries the
+recorded start time, their children by parent pid, and the members of the
+provider's process group while that group is provably the provider's (the
+recorded provider leads it, or a recorded process is still in it). SIGTERM,
+SIGKILL after 2 s, then it waits until nothing of its own runs, closes the
+lease as `orphans-terminated` and starts. The same rule decides whether a
+lease is gone and what is signalled. A group whose leader and recorded
+processes are all gone may have ended while nobody watched and its id gone to
+an unrelated process's group, so its members are unproven: never signalled,
+and they do not hold the next start. Only the supervisor, which samples its
+own provider without a gap, follows the group after its leader exits. A lease
+whose app still runs elsewhere, one of an unverified or unrecorded host or
+boot, and a pid now held by another process are never touched, and nothing is
+signalled for them (not even the old supervisor). The same app instance that
+lost its supervisor gets its sessions back this way: its native handles report
+the provider as exited at once, every member kind starts a new process on its
+next message, and the close is confirmed once nothing of it runs; a check
+without that proof is tried again every 5 s, so the chat is not held until a
+restart. A member's Stop (and the main session's force stop) ends such
+orphans too, and never reports "stopped" without proof: it names processes
+still running after SIGKILL, unproven processes left in the earlier CLI's
+group (the User can end them if they are its own), and a check that could not
+be made (an unreadable process table, a lease with no host and boot).
+An answered approval or choice card whose executor is gone on the same boot,
+its supervisor and every process of its own with it, stops waiting; the
+answer is still never applied a second time.
 A different OS boot on the same OS host permits retiring the old process lease,
 but says nothing about whether the old command executed. Linux identities use
 kernel boot ID and `/proc/<pid>/stat` start ticks, independent of wall time;
