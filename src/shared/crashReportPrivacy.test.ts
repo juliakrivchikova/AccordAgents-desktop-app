@@ -405,3 +405,21 @@ test("the daily and first-turn fields leave only on their own signal", () => {
   assert.deepEqual(scrubUsageLog({ level: "info", message: "daily_active", attributes: { milestone: "daily_active", turn_outcome: "failed", week: "2026-W49" } })?.attributes, { milestone: "daily_active" });
   assert.deepEqual(scrubUsageLog({ level: "info", message: "first_turn_outcome", attributes: { milestone: "first_turn_outcome", replies: "1", members_total: "2" } })?.attributes, { milestone: "first_turn_outcome" });
 });
+
+test("the turned-off signal leaves with its name and team_device only", () => {
+  const sdk = { "user.id": "6f1c1a52-6f3b-4d7a-9d55-3f1e0f6f2b10", "sentry.release": "AccordAgents@1.11.20+mac", "sentry.environment": "production" };
+  assert.deepEqual(scrubUsageLog({ level: "info", message: "reports_turned_off", attributes: {
+    milestone: "reports_turned_off", team_device: false, ...sdk,
+    locale: "ru-RU", install_cohort: "new", os: "mac", app_version: "1.11.20", provider_family: "anthropic", codex_ready: true, day: "2026-12-07"
+  } })?.attributes, { milestone: "reports_turned_off", team_device: false, ...sdk });
+  assert.deepEqual(scrubSerializedUsageLogs([{ body: "reports_turned_off", attributes: {
+    milestone: { value: "reports_turned_off", type: "string" },
+    team_device: { value: true, type: "boolean" },
+    locale: { value: "ru-RU", type: "string" },
+    "sentry.timestamp.sequence": { value: 0, type: "integer" }
+  } }])[0].attributes, {
+    milestone: { value: "reports_turned_off", type: "string" },
+    team_device: { value: true, type: "boolean" },
+    "sentry.timestamp.sequence": { value: 0, type: "integer" }
+  });
+});
