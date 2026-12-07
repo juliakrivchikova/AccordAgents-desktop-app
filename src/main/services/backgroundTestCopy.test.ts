@@ -11,7 +11,9 @@ function fakeWindow(visible: boolean): { window: BrowserWindow; calls: string[] 
     show: () => { calls.push("show"); },
     showInactive: () => { calls.push("showInactive"); },
     focus: () => { calls.push("focus"); },
-    blur: () => { calls.push("blur"); }
+    blur: () => { calls.push("blur"); },
+    setOpacity: (opacity: number) => { calls.push(`opacity ${opacity}`); },
+    setIgnoreMouseEvents: (ignore: boolean) => { calls.push(`ignoreMouse ${ignore}`); }
   } as unknown as BrowserWindow;
   return { window, calls };
 }
@@ -41,18 +43,18 @@ test("the user's own app shows and focuses its windows as before", () => {
   });
 });
 
-test("a background test copy shows its windows behind the others, never focused", () => {
+test("a background test copy shows its windows invisible and behind the others, never focused", () => {
   withFlag("1", () => {
     assert.equal(showOnCreate(), false);
     const created = fakeWindow(false);
     showNewWindow(created.window);
-    assert.deepEqual(created.calls, ["showInactive", "blur"]);
+    assert.deepEqual(created.calls, ["opacity 0", "ignoreMouse true", "showInactive", "blur"]);
     const hidden = fakeWindow(false);
     showWindow(hidden.window);
-    assert.deepEqual(hidden.calls, ["showInactive", "blur"]);
+    assert.deepEqual(hidden.calls, ["opacity 0", "ignoreMouse true", "showInactive", "blur"]);
     const forward = fakeWindow(true);
     bringWindowForward(forward.window, { stealFocus: true });
-    assert.deepEqual(forward.calls, ["blur"]);
+    assert.deepEqual(forward.calls, ["opacity 0", "ignoreMouse true", "blur"]);
   });
 });
 
