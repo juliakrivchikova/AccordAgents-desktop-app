@@ -12,14 +12,42 @@ import type { ChatMessage, ChatParticipantRequestBatch, Conversation } from "../
 
 const SHOW_CHAT_SYSTEM_MESSAGES = import.meta.env.VITE_ACCORD_AGENTS_SHOW_SYSTEM_MESSAGES === "1";
 
-// Indexed once per message array (as accordProgress.ts does), avoiding O(N^2)
-// scans when checking empty finished replies across the timeline and panels.
-const threadRootIdsWithRepliesByMessages = new WeakMap<readonly ChatMessage[], { length: number; ids: Set<string> }>();
+// Renderer-only indexes keyed by React's immutable message array, avoiding
+// O(N^2) scans across the timeline, sessions view and thread summaries without
+// risking stale entries on main-process in-place mutations.
+const threadRootIdsWithRepliesByMessages = new WeakMap<readonly ChatMessage[], Set<string>>();
+const rendererMessagesByIdCache = new WeakMap<readonly ChatMessage[], Map<string, ChatMessage>>();
+const rendererReplyRootMapCache = new WeakMap<readonly ChatMessage[], Map<string, string>>();
+
+function rendererMessagesById(messages: readonly ChatMessage[]): ReadonlyMap<string, ChatMessage> {
+  const cached = rendererMessagesByIdCache.get(messages);
+  if (cached) {
+    return cached;
+  }
+  const byId = new Map<string, ChatMessage>();
+  for (const message of messages) {
+    if (!byId.has(message.id)) {
+      byId.set(message.id, message);
+    }
+  }
+  rendererMessagesByIdCache.set(messages, byId);
+  return byId;
+}
+
+function rendererReplyRootMap(conversation: Pick<Conversation, "messages">): Map<string, string> {
+  const cached = rendererReplyRootMapCache.get(conversation.messages);
+  if (cached) {
+    return cached;
+  }
+  const roots = chatParticipantRequestReplyRootMap(conversation, rendererMessagesById(conversation.messages));
+  rendererReplyRootMapCache.set(conversation.messages, roots);
+  return roots;
+}
 
 function threadRootIdsWithReplies(messages: readonly ChatMessage[]): ReadonlySet<string> {
   const cached = threadRootIdsWithRepliesByMessages.get(messages);
-  if (cached && cached.length === messages.length) {
-    return cached.ids;
+  if (cached) {
+    return cached;
   }
   const ids = new Set<string>();
   for (const reply of messages) {
@@ -28,7 +56,7 @@ function threadRootIdsWithReplies(messages: readonly ChatMessage[]): ReadonlySet
       ids.add(rootId);
     }
   }
-  threadRootIdsWithRepliesByMessages.set(messages, { length: messages.length, ids });
+  threadRootIdsWithRepliesByMessages.set(messages, ids);
   return ids;
 }
 
@@ -37,7 +65,10 @@ function threadRootIdsWithReplies(messages: readonly ChatMessage[]): ReadonlySet
  *  in the document (accordProgress.ts). So is a finished reply with nothing
  *  in it (shared/turnContinues.ts). */
 export function isChatMessageHiddenInChat(conversation: Pick<Conversation, "messages">, message: Conversation["messages"][number]): boolean {
-  return chatMessageHiddenFromTimeline(conversation, message, { showSystemMessages: SHOW_CHAT_SYSTEM_MESSAGES }) ||
+  return chatMessageHiddenFromTimeline(conversation, message, {
+    showSystemMessages: SHOW_CHAT_SYSTEM_MESSAGES,
+    messagesById: rendererMessagesById(conversation.messages)
+  }) ||
     (message.role === "system" && accordFoldedMessageIds(conversation.messages).has(message.id)) ||
     // An Accord closed on two devices at once: its first line is the one.
     (message.role === "system" && isRepeatedAccordClosedLine(conversation.messages, message)) ||
@@ -57,14 +88,14 @@ export function isChatMessageHiddenInSessions(conversation: Pick<Conversation, "
 export function isChatTopLevelMessage(
   conversation: Pick<Conversation, "messages">,
   message: Conversation["messages"][number],
-  participantRequestReplyRoots = chatParticipantRequestReplyRootMap(conversation)
+  participantRequestReplyRoots = rendererReplyRootMap(conversation)
 ): boolean {
   return !isChatMessageHiddenInChat(conversation, message) &&
-    !chatMessageVisualThreadRootId(conversation, message, participantRequestReplyRoots);
+    !chatMessageVisualThreadRootId(conversation, message, participantRequestReplyRoots, rendererMessagesById(conversation.messages));
 }
 
 export function chatTopLevelMessages(conversation: Conversation): Conversation["messages"] {
-  const participantRequestReplyRoots = chatParticipantRequestReplyRootMap(conversation);
+  const participantRequestReplyRoots = rendererReplyRootMap(conversation);
   return conversation.messages.filter((message) => isChatTopLevelMessage(conversation, message, participantRequestReplyRoots));
 }
 
@@ -82,12 +113,13 @@ export function chatThreadSummaryMap(conversation: Conversation): Map<string, Ch
   const summaries = new Map<string, ChatThreadSummary>();
   const latestReplyMs = new Map<string, number>();
   const createdAtMs = new Map<string, number>();
-  const participantRequestReplyRoots = chatParticipantRequestReplyRootMap(conversation);
+  const messagesById = rendererMessagesById(conversation.messages);
+  const participantRequestReplyRoots = rendererReplyRootMap(conversation);
   for (const message of conversation.messages) {
     if (isChatMessageHiddenInChat(conversation, message)) {
       continue;
     }
-    const rootId = chatMessageVisualThreadRootId(conversation, message, participantRequestReplyRoots);
+    const rootId = chatMessageVisualThreadRootId(conversation, message, participantRequestReplyRoots, messagesById);
     if (!rootId) {
       continue;
     }

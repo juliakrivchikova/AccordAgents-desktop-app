@@ -11,7 +11,7 @@ export interface ChatConversationViewportProps {
   topLevelMessages: ChatMessage[];
   threadSummaries: ThreadSummaryMap;
   selectedThreadRootId?: string;
-  setSelectedThreadRootId: (messageId: string | undefined) => void;
+  setSelectedThreadRootId: (messageId: string | undefined, focusMessageId?: string) => void;
   chatTimelineRows: ChatTimelineRow[];
   hasOlderMessages: boolean;
   olderMessagesLoading: boolean;

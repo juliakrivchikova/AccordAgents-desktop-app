@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
+import type { ChatVirtualPanelAnchor } from "./chat-virtual-panel-list";
 import {
   closeChatSlotPanelIf,
   getChatSlotPanel,
@@ -9,6 +10,8 @@ import {
   touchChatSlotPanel
 } from "./chat-right-panel-store";
 
+export type ThreadRestoreAnchor = Omit<ChatVirtualPanelAnchor, "nonce">;
+
 /**
  * What the chat's right panel shows besides artifacts and files: a thread
  * (the classic view), or in the sessions view the members list, one
@@ -16,7 +19,12 @@ import {
  * (docs/main-session.md).
  */
 export type ChatRightPanel =
-  | { kind: "thread"; rootId: string }
+  | {
+      kind: "thread";
+      rootId: string;
+      focus?: { messageId: string; nonce: number };
+      restoreAnchor?: ChatVirtualPanelAnchor;
+    }
   /** addAgent: opened from the Accord button to add an agent (its Agents
    *  list's Add open), a new number for each time. */
   | { kind: "members"; addAgent?: number }
@@ -28,7 +36,10 @@ export type ChatRightPanel =
 export interface ChatRightPanelState {
   panel?: ChatRightPanel;
   selectedThreadRootId?: string;
-  selectThread: (rootId: string | undefined) => void;
+  /** Opens a classic thread, at a reply of it when one is named. */
+  selectThread: (rootId: string | undefined, focusMessageId?: string) => void;
+  /** Reopens a classic thread at a saved anchor row (Back to thread). */
+  restoreThread?: (rootId: string, anchor: ThreadRestoreAnchor) => void;
   openMembers: () => void;
   /** The members list with its Agents list's Add open (Accord needs one more). */
   openAgentsToAdd: () => void;
@@ -45,6 +56,8 @@ interface TransientRightPanel {
   conversationId: string | undefined;
   addAgent?: number;
   memberFocus?: { participantId: string; messageId: string; nonce: number };
+  threadFocus?: { rootId: string; messageId: string; nonce: number };
+  threadRestore?: { rootId: string; rowId: string; offsetInRow: number; nonce: number };
 }
 
 export function useChatRightPanel(conversationId: string | undefined): ChatRightPanelState {
@@ -74,17 +87,61 @@ export function useChatRightPanel(conversationId: string | undefined): ChatRight
         focus: { messageId: activeTransient.memberFocus.messageId, nonce: activeTransient.memberFocus.nonce }
       };
     }
+    if (storedPanel.kind === "thread") {
+      if (activeTransient?.threadFocus?.rootId === storedPanel.rootId) {
+        return {
+          kind: "thread",
+          rootId: storedPanel.rootId,
+          focus: { messageId: activeTransient.threadFocus.messageId, nonce: activeTransient.threadFocus.nonce }
+        };
+      }
+      if (activeTransient?.threadRestore?.rootId === storedPanel.rootId) {
+        return {
+          kind: "thread",
+          rootId: storedPanel.rootId,
+          restoreAnchor: {
+            rowId: activeTransient.threadRestore.rowId,
+            offsetInRow: activeTransient.threadRestore.offsetInRow,
+            nonce: activeTransient.threadRestore.nonce
+          }
+        };
+      }
+    }
     return storedPanel;
   }, [storedPanel, activeTransient]);
 
-  const selectThread = useCallback((rootId: string | undefined) => {
+  const selectThread = useCallback((rootId: string | undefined, focusMessageId?: string) => {
     const id = conversationIdRef.current;
-    clearTransient(setTransient);
     if (rootId) {
+      if (focusMessageId) {
+        focusNonce.current += 1;
+        setTransient({
+          conversationId: id,
+          threadFocus: { rootId, messageId: focusMessageId, nonce: focusNonce.current }
+        });
+      } else {
+        clearTransient(setTransient);
+      }
       setChatSlotPanel(id, { kind: "thread", rootId });
       return;
     }
+    clearTransient(setTransient);
     closeChatSlotPanelIf(id, isChatRightPanelKind);
+  }, []);
+
+  const restoreThread = useCallback((rootId: string, anchor: ThreadRestoreAnchor) => {
+    const id = conversationIdRef.current;
+    focusNonce.current += 1;
+    setTransient({
+      conversationId: id,
+      threadRestore: {
+        rootId,
+        rowId: anchor.rowId,
+        offsetInRow: anchor.offsetInRow,
+        nonce: focusNonce.current
+      }
+    });
+    setChatSlotPanel(id, { kind: "thread", rootId });
   }, []);
 
   const openMembers = useCallback(() => {
@@ -140,6 +197,7 @@ export function useChatRightPanel(conversationId: string | undefined): ChatRight
     panel,
     selectedThreadRootId: panel?.kind === "thread" ? panel.rootId : undefined,
     selectThread,
+    restoreThread,
     openMembers,
     openAgentsToAdd,
     openMember,
@@ -152,5 +210,9 @@ export function useChatRightPanel(conversationId: string | undefined): ChatRight
 
 
 function clearTransient(set: React.Dispatch<React.SetStateAction<TransientRightPanel>>): void {
-  set((current) => current.memberFocus || current.addAgent !== undefined ? { conversationId: undefined } : current);
+  set((current) =>
+    current.memberFocus || current.threadFocus || current.threadRestore || current.addAgent !== undefined
+      ? { conversationId: undefined }
+      : current
+  );
 }

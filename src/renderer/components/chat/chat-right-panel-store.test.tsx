@@ -282,13 +282,18 @@ test("storedDraftImages keeps >8 MiB attachments and openFile drops stale conver
   }
 });
 
-test("E1: switching chats evicts inactive base64 attachments and bounds signed preview locators", () => {
+test("E1: deleting another chat keeps active chat image; switching chats evicts inactive base64 attachments and bounds signed preview locators", () => {
   resetStorage();
   setChatSlotPanel("chat-a", {
     kind: "attachment",
     target: { kind: "attachment", attachmentId: "att-a", filename: "a.png", dataUrl: "data:image/png;base64,AAAA" }
   });
   assert.equal(getChatSlotPanel("chat-a")?.kind, "attachment");
+
+  // #4: Clearing or updating another chat must NOT evict the active chat's open image.
+  clearChatSlotPanel("chat-deleted");
+  setChatSlotPanel("chat-other", { kind: "members" });
+  assert.equal(getChatSlotPanel("chat-a")?.kind, "attachment", "deleting/updating another chat keeps active chat image");
 
   // Visiting another chat evicts chat-a's inline base64 data URL immediately.
   touchChatSlotPanel("chat-b");

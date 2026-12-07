@@ -220,7 +220,7 @@ export function useChatMessageFocus(props: ChatConversationViewportProps, deps: 
         return false;
       }
       detachFromBottom();
-      props.setSelectedThreadRootId(rootId);
+      props.setSelectedThreadRootId(rootId, messageId);
       scheduleFocusRenderedMessage(messageId);
       return true;
     }

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef } from "react";
+import { useCallback, useMemo } from "react";
 import { XIcon } from "@phosphor-icons/react";
 
 import type {
@@ -33,10 +33,9 @@ import {
 } from "./chat-conversation-data";
 import { ChatMessageItem, type ChatChoiceResponse } from "./chat-message-item";
 import type { ChatParticipantRosterStatus } from "./chat-participant-menu";
-import { ChatVirtualPanelList, type ChatVirtualPanelFocus, type ChatVirtualPanelListHandle } from "./chat-virtual-panel-list";
+import { ChatVirtualPanelList, type ChatVirtualPanelAnchor, type ChatVirtualPanelFocus } from "./chat-virtual-panel-list";
 import type { ChatActivityDisclosureState } from "./use-chat-activity-disclosure";
 import { threadDraftKey } from "../../app/composer-draft-store";
-import { useMessagesLiveProgress } from "../../app/progress-store";
 
 type ThreadPanelRow =
   | { kind: "message"; id: string; message: Conversation["messages"][number] }
@@ -64,6 +63,7 @@ export function ChatThreadPanel(props: {
   draft: string;
   busy: boolean;
   focus?: ChatVirtualPanelFocus;
+  restoreAnchor?: ChatVirtualPanelAnchor;
   submittingChoiceIds?: ReadonlySet<string>;
   liveProgressById: Map<string, AgentRunProgress>;
   onDraftChange: (value: string) => void;
@@ -97,7 +97,6 @@ export function ChatThreadPanel(props: {
     questionAnswers?: ChatUserQuestionAnswers
   ) => Promise<void>;
 }): JSX.Element {
-  const listRef = useRef<ChatVirtualPanelListHandle | null>(null);
   const mentionDirectory = useMemo(
     () => chatMentionDirectory(props.participants, props.settings.chatRoleConfigs, props.sessionsByParticipant, props.contextUsageByParticipant),
     [props.participants, props.settings.chatRoleConfigs, props.sessionsByParticipant, props.contextUsageByParticipant]
@@ -119,33 +118,6 @@ export function ChatThreadPanel(props: {
     }
     return list;
   }, [props.rootMessage, props.replies]);
-
-  const lastReply = props.replies[props.replies.length - 1];
-  const pendingReplyIds = useMemo(
-    () => props.replies.filter((message) => message.status === "pending" && message.role === "participant").map((message) => message.id),
-    [props.replies]
-  );
-  const storeLiveProgressById = useMessagesLiveProgress(pendingReplyIds);
-  const lastLiveProgress = lastReply
-    ? (props.liveProgressById.get(lastReply.id) ?? storeLiveProgressById.get(lastReply.id))
-    : undefined;
-  const followKey = lastReply
-    ? `${lastReply.id}:${lastReply.content.length}:${lastReply.status ?? ""}:${lastLiveProgress?.partialContent?.length ?? 0}:${lastLiveProgress?.activityEvents?.length ?? 0}`
-    : props.rootMessage.id;
-
-  const handleSend = useCallback(async (
-    repoFileMentions?: RepoFileMention[],
-    imageAttachments?: ChatImageInput[],
-    skillMentions?: ChatSkillMention[],
-    content?: string,
-    fileAttachments?: ChatFileInput[]
-  ): Promise<boolean | void> => {
-    const result = await props.onSend(repoFileMentions, imageAttachments, skillMentions, content, fileAttachments);
-    if (result !== false) {
-      listRef.current?.scrollToBottom();
-    }
-    return result;
-  }, [props.onSend]);
 
   const renderRow = (row: ThreadPanelRow): JSX.Element => {
     if (row.kind === "divider") {
@@ -207,8 +179,8 @@ export function ChatThreadPanel(props: {
         estimateSize={estimateThreadRowSize}
         renderRow={renderRow}
         focus={props.focus}
-        followKey={followKey}
-        listRef={listRef}
+        restoreAnchor={props.restoreAnchor}
+        stickToBottom={false}
       />
       <ChatComposer
         className="chat-thread-composer"
@@ -220,7 +192,7 @@ export function ChatThreadPanel(props: {
         repoPath={props.repoPath}
         draft={props.draft}
         onDraftChange={props.onDraftChange}
-        onSend={handleSend}
+        onSend={props.onSend}
         isRunning={props.busy}
         placeholder="Reply @name, /name, or #path..."
         testId="chat-thread-composer"

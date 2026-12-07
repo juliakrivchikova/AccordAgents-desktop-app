@@ -259,12 +259,11 @@ export function getChatSlotPanel(conversationId: string | undefined): StoredChat
 
 export function setChatSlotPanel(conversationId: string | undefined, panel: StoredChatSlotPanel | undefined): void {
   if (!conversationId) return;
-  const evictedInactiveData = evictInactiveDataAttachments(conversationId);
   const persisted = loadPersisted();
   if (!panel) {
     const hadAttachment = memoryAttachments.delete(conversationId);
     const hadPersisted = persisted.delete(conversationId);
-    if (!hadAttachment && !hadPersisted && !evictedInactiveData) return;
+    if (!hadAttachment && !hadPersisted) return;
     if (hadPersisted) persistMap(persisted);
     notify();
     return;
@@ -282,7 +281,7 @@ export function setChatSlotPanel(conversationId: string | undefined, panel: Stor
   }
   const hadAttachment = memoryAttachments.delete(conversationId);
   const previous = persisted.get(conversationId);
-  if (!hadAttachment && !evictedInactiveData && samePersistedPanel(previous, panel)) {
+  if (!hadAttachment && samePersistedPanel(previous, panel)) {
     return;
   }
   // Move to the end so recently touched chats stay within the LRU cap.

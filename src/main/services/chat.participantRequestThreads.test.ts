@@ -187,7 +187,7 @@ function participantRequestMessage(
   };
 }
 
-test("D5: normalizeInferredParticipantRequestThreads indexes large lists linearly and invalidates cached root map", () => {
+test("D5: normalizeInferredParticipantRequestThreads indexes large lists linearly and stays sound under main-process in-place mutations", () => {
   const messages: ChatMessage[] = [];
   for (let i = 0; i < 600; i += 1) {
     const source = participantMessage(`src-${i}`, "participant-drew", `Ask ${i}`);
@@ -207,11 +207,48 @@ test("D5: normalizeInferredParticipantRequestThreads indexes large lists linearl
   const before = chatParticipantRequestReplyRootMap(conversation);
   assert.equal(before.get("rep-599"), "src-599");
 
-  // Mutate a source message into an outer thread, normalize, and verify cached map invalidates.
+  // In-place metadata rewrite keeping the same array reference and length.
   messages[0]!.metadata = { chatThreadRootId: "outer-0" };
+  assert.equal(chatParticipantRequestReplyRootMap(conversation).get("rep-0"), "outer-0");
   assert.equal(normalizeInferredParticipantRequestThreads(conversation as Conversation), true);
   assert.equal(messages[2]!.metadata?.chatThreadRootId, "outer-0");
-  const after = chatParticipantRequestReplyRootMap(conversation);
-  assert.equal(after.get("rep-0"), "outer-0");
-  assert.equal(after.get("rep-599"), "src-599");
+
+  // In-place splice replacing an element without changing array length.
+  const replacement = participantMessage("src-0", "participant-drew", "Replaced", { chatThreadRootId: "outer-spliced" });
+  messages.splice(0, 1, replacement);
+  assert.equal(inferredParticipantRequestSourceRootId(messages, messages[1]!), "outer-spliced");
+  assert.equal(chatParticipantRequestReplyRootMap(conversation).get("rep-0"), "outer-spliced");
+  assert.equal(chatParticipantRequestReplyRootMap(conversation).get("rep-599"), "src-599");
+});
+
+test("D5: normalizeInferredParticipantRequestThreads matches nested-loop semantics on out-of-order chains and duplicate ids", () => {
+  const root = participantMessage("root", "participant-drew", "Root");
+  const carrier2 = participantRequestMessage("carrier-2", "inferred", {
+    requesterHandle: "drew",
+    targets: ["taylor"],
+    triggerMessageId: "root",
+    replyIds: ["dup-reply"]
+  });
+  const carrier1 = participantRequestMessage("carrier-1", "inferred", {
+    requesterHandle: "taylor",
+    targets: ["casey"],
+    triggerMessageId: "carrier-2",
+    replyIds: ["reply-1"]
+  });
+  carrier1.metadata!.participantRequest!.autoResumeMessageId = "auto-1";
+  const childOfC1 = participantMessage("child-1", "participant-casey", "Child", { chatThreadRootId: "carrier-1" });
+  const reply1 = participantMessage("reply-1", "participant-casey", "Reply 1", { chatThreadRootId: "carrier-1" });
+  const auto1 = participantMessage("auto-1", "participant-taylor", "Auto 1", { chatThreadRootId: "carrier-1" });
+  const dupFirst = participantMessage("dup-reply", "participant-taylor", "First dup", { chatThreadRootId: "old" });
+  const dupLast = participantMessage("dup-reply", "participant-taylor", "Last dup", { chatThreadRootId: "old" });
+
+  // Out of order: carrier-1 appears BEFORE carrier-2.
+  const conversation = conversationWithMessages([carrier1, childOfC1, reply1, auto1, carrier2, dupFirst, dupLast, root]);
+  assert.equal(normalizeInferredParticipantRequestThreads(conversation as Conversation), true);
+  assert.equal(carrier1.metadata?.chatThreadRootId, "root", "chained carrier re-roots to root");
+  assert.equal(childOfC1.metadata?.chatThreadRootId, "root", "child of earlier carrier re-roots to root");
+  assert.equal(reply1.metadata?.chatThreadRootId, "root", "reply of earlier carrier re-roots to root");
+  assert.equal(auto1.metadata?.chatThreadRootId, "root", "autoResume of earlier carrier re-roots to root");
+  assert.equal(dupFirst.metadata?.chatThreadRootId, "old", "duplicate reply id leaves earlier duplicate unchanged");
+  assert.equal(dupLast.metadata?.chatThreadRootId, "root", "duplicate reply id updates last duplicate (matches new Map)");
 });

@@ -186,7 +186,7 @@ export function useChatViewModel(props: ChatConversationViewProps) {
   const { docked: dockedAccord, latest: latestAccord, accordLines } = useDockedAccord(props.conversation.messages, artifactNotesKey, participants,
     props.conversation.metadata.accordClosedLaunchIds ?? NO_CLOSED_ACCORDS);
   const rightPanel = useChatRightPanel(props.conversation.id);
-  const { selectedThreadRootId, selectThread: setSelectedThreadRootId } = rightPanel;
+  const { selectedThreadRootId, selectThread: setSelectedThreadRootId, restoreThread } = rightPanel;
   // A thread's unsent draft, kept across chat switches and app restarts.
   const threadTextKey = (rootId: string): string => draftKey("text", threadDraftKey(props.conversation.id, rootId));
   const [selectedThreadDraft, setSelectedThreadDraft] = useStoredDraft<string>(
@@ -209,7 +209,7 @@ export function useChatViewModel(props: ChatConversationViewProps) {
   // Read when used, after the viewport below exists.
   const viewportRootRef = useRef<React.RefObject<HTMLDivElement> | undefined>(undefined);
   const chatRoot = useCallback((): HTMLElement | null => viewportRootRef.current?.current ?? null, []);
-  const sidePanel = useChatSidePanel({ artifacts, root: chatRoot, selectThread: setSelectedThreadRootId });
+  const sidePanel = useChatSidePanel({ artifacts, root: chatRoot, selectThread: setSelectedThreadRootId, restoreThread });
   const localFileOpen = useChatLocalFileOpen({
     conversationId: props.conversation.id,
     repoFileOpenAction: props.settings.repoFileOpenAction,

@@ -12,7 +12,7 @@ import type { ChatParticipantDraft } from "../chat/chat-participant-drafts";
 import { defaultChatParticipantDraft, updateChatParticipantDraft } from "../chat/chat-participant-drafts";
 import { DEFAULT_SETTINGS } from "../../app/constants";
 import { AvatarStudioDialog } from "./avatar-studio-dialog";
-import { CUSTOM_AVATAR_CACHE_MAX_BYTES, CUSTOM_AVATAR_CACHE_MAX_ENTRIES, customAvatarUrl, rememberCustomAvatar, resetCustomAvatarCacheForTests } from "./custom-avatars";
+import { customAvatarUrl, rememberCustomAvatar, resetCustomAvatarCacheForTests, useCustomAvatarLibrary } from "./custom-avatars";
 
 declare global {
   var ACCORD_RENDERER_JSDOM: boolean | undefined;
@@ -268,23 +268,64 @@ test("the studio offers each provider's own reasoning levels", () => {
   assert.ok(labels("claude-code").includes("Extra High"));
 });
 
-test("E2: custom avatar cache bounds entry count and total bytes with LRU eviction", () => {
+test("E2: custom avatar library retains large and numerous active avatars without LRU eviction and prunes removed ids", async () => {
   resetCustomAvatarCacheForTests();
+  const prevConsensus = (window as unknown as { consensus?: unknown }).consensus;
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
   try {
-    for (let i = 0; i < CUSTOM_AVATAR_CACHE_MAX_ENTRIES + 5; i += 1) {
+    // 1. Two 5.4M-char (~4 MB raw) studio avatars and >64 entries must stay cached (never evicted mid-session).
+    const largeBase64 = "A".repeat(5_400_000);
+    const largePayload = `data:image/png;base64,${largeBase64}`;
+    rememberCustomAvatar("big-1", largePayload);
+    rememberCustomAvatar("big-2", largePayload);
+    for (let i = 0; i < 70; i += 1) {
       rememberCustomAvatar(`av-${i}`, `data:image/svg+xml;base64,AA${i}`);
     }
-    assert.equal(customAvatarUrl("av-0"), undefined, "oldest entry evicted past max entry count");
-    assert.ok(customAvatarUrl(`av-${CUSTOM_AVATAR_CACHE_MAX_ENTRIES + 4}`), "newest entry retained");
+    assert.equal(customAvatarUrl("big-1"), largePayload, "first large avatar must not be evicted by byte cap");
+    assert.equal(customAvatarUrl("big-2"), largePayload, "second large avatar retained");
+    assert.ok(customAvatarUrl("av-0"), "oldest entry must not be evicted past 64 avatars");
 
-    // Byte budget evicts older entries even when below entry cap.
+    // 2. useCustomAvatarLibrary loads saved avatars and prunes ids removed from summaries.
     resetCustomAvatarCacheForTests();
-    const bigPayload = "data:image/png;base64," + "A".repeat(Math.floor(CUSTOM_AVATAR_CACHE_MAX_BYTES * 0.6));
-    rememberCustomAvatar("big-1", bigPayload);
-    rememberCustomAvatar("big-2", bigPayload);
-    assert.equal(customAvatarUrl("big-1"), undefined, "older oversized payload evicted by byte limit");
-    assert.equal(customAvatarUrl("big-2"), bigPayload, "most recent payload retained");
+    const summaries = [
+      { id: "keep-1", label: "Keep 1", mediaType: "image/png" as const, createdAt: "2026-12-07T00:00:00.000Z" },
+      { id: "drop-1", label: "Drop 1", mediaType: "image/png" as const, createdAt: "2026-12-07T00:00:00.000Z" }
+    ];
+    (window as unknown as { consensus: unknown }).consensus = {
+      readCustomAvatar: async (id: string) => ({ mediaType: "image/png", dataBase64: `BYTES_${id}` })
+    };
+    function LibraryHarness(props: { list: typeof summaries | undefined }): null {
+      useCustomAvatarLibrary(props.list);
+      return null;
+    }
+    await act(async () => {
+      root.render(<LibraryHarness list={summaries} />);
+      await Promise.resolve();
+    });
+    assert.equal(customAvatarUrl("keep-1"), "data:image/png;base64,BYTES_keep-1");
+    assert.equal(customAvatarUrl("drop-1"), "data:image/png;base64,BYTES_drop-1");
+
+    // A caller without settings (undefined) must NOT prune the loaded library.
+    await act(async () => {
+      root.render(<LibraryHarness list={undefined} />);
+      await Promise.resolve();
+    });
+    assert.equal(customAvatarUrl("keep-1"), "data:image/png;base64,BYTES_keep-1");
+    assert.equal(customAvatarUrl("drop-1"), "data:image/png;base64,BYTES_drop-1");
+
+    // Removing drop-1 from settings summaries prunes it from cache while keeping keep-1.
+    await act(async () => {
+      root.render(<LibraryHarness list={[summaries[0]!]} />);
+      await Promise.resolve();
+    });
+    assert.equal(customAvatarUrl("keep-1"), "data:image/png;base64,BYTES_keep-1");
+    assert.equal(customAvatarUrl("drop-1"), undefined, "deleted avatar id is pruned once removed from summaries");
   } finally {
+    await act(async () => { root.unmount(); });
+    host.remove();
+    (window as unknown as { consensus?: unknown }).consensus = prevConsensus;
     resetCustomAvatarCacheForTests();
   }
 });

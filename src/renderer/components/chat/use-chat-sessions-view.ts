@@ -101,8 +101,6 @@ const NO_ENTRIES: readonly SessionsTaskEntry[] = [];
 const NO_WAITING: ReadonlyMap<string, string> = new Map();
 const NO_OWN_REQUEST_WAITS: ReadonlyMap<string, SessionsOwnRequestWait> = new Map();
 
-export const SIGNATURE_CACHE_MAX = 500;
-
 export interface SignatureCache<T> {
   getOrCompute: (key: string, signature: string, value: () => T) => T;
   retain: (activeKeys: ReadonlySet<string>) => void;
@@ -110,26 +108,18 @@ export interface SignatureCache<T> {
   size: () => number;
 }
 
-/** Keeps each value's identity while its signature is the same, bounded by an
- *  LRU cap and pruned to active keys so deleted/paged-out entries are released. */
-export function createSignatureCache<T>(maxEntries = SIGNATURE_CACHE_MAX): SignatureCache<T> {
+/** Keeps each value's identity while its signature is the same, pruned to
+ *  active keys via retain() so deleted/paged-out entries are released. */
+export function createSignatureCache<T>(): SignatureCache<T> {
   const map = new Map<string, { signature: string; value: T }>();
   return {
     getOrCompute: (key, signature, value) => {
       const known = map.get(key);
       if (known && known.signature === signature) {
-        map.delete(key);
-        map.set(key, known);
         return known.value;
       }
       const next = value();
-      map.delete(key);
       map.set(key, { signature, value: next });
-      while (map.size > maxEntries) {
-        const oldest = map.keys().next();
-        if (oldest.done) break;
-        map.delete(oldest.value);
-      }
       return next;
     },
     retain: (activeKeys) => {
@@ -149,7 +139,7 @@ export function createSignatureCache<T>(maxEntries = SIGNATURE_CACHE_MAX): Signa
 function useSignatureCache<T>(): SignatureCache<T> {
   const cache = useRef<SignatureCache<T> | undefined>();
   if (!cache.current) {
-    cache.current = createSignatureCache<T>(SIGNATURE_CACHE_MAX);
+    cache.current = createSignatureCache<T>();
   }
   return cache.current;
 }

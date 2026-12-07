@@ -8,28 +8,28 @@ import {
   type ReactNode,
   type RefObject
 } from "react";
-import { observeElementRect as defaultObserveElementRect, useVirtualizer, type Rect, type Virtualizer } from "@tanstack/react-virtual";
+import { useVirtualizer } from "@tanstack/react-virtual";
 
 import { followsLatestAfterScroll, isScrollKey, SUBPIXEL_PX } from "./chat-timeline-follow";
-import { measureRowAndRemember, unmeasuredRowClip } from "./chat-timeline-row-clip";
+import { unmeasuredRowClip } from "./chat-timeline-row-clip";
 import { useAnchoredVirtualItems } from "./chat-timeline-scroll";
+import {
+  DEFAULT_PANEL_OVERSCAN,
+  escapeMessageId,
+  estimatedOffsetBefore,
+  FOCUS_HIGHLIGHT_MS,
+  FOCUS_RETRY_MS,
+  INITIAL_PANEL_RECT,
+  isVirtualizableScrollElement,
+  measurePanelRow,
+  observePanelRect,
+  USER_SCROLL_INTENT_MS,
+  type ChatVirtualPanelAnchor,
+  type ChatVirtualPanelFocus,
+  type ChatVirtualPanelListHandle
+} from "./chat-virtual-panel-helpers";
 
-const FOCUS_HIGHLIGHT_MS = 1600;
-const FOCUS_RETRY_MS = 600;
-// How long after a wheel turn, touch, key or press on the scrollbar a move counts as the User's.
-const USER_SCROLL_INTENT_MS = 900;
-// At most 6 rows above + 6 below = 12 overscan rows (within the 16-row side-panel budget).
-const DEFAULT_PANEL_OVERSCAN = 6;
-const INITIAL_PANEL_RECT = { width: 420, height: 600 };
-
-export interface ChatVirtualPanelFocus {
-  messageId: string;
-  nonce: number;
-}
-
-export interface ChatVirtualPanelListHandle {
-  scrollToBottom: () => void;
-}
+export type { ChatVirtualPanelAnchor, ChatVirtualPanelFocus, ChatVirtualPanelListHandle } from "./chat-virtual-panel-helpers";
 
 export interface ChatVirtualPanelListProps<Row extends { id: string }> {
   className: string;
@@ -38,80 +38,53 @@ export interface ChatVirtualPanelListProps<Row extends { id: string }> {
   renderRow: (row: Row, index: number) => ReactNode;
   empty?: ReactNode;
   focus?: ChatVirtualPanelFocus;
-  findRowIndex?: (rows: readonly Row[], messageId: string) => number;
+  restoreAnchor?: ChatVirtualPanelAnchor;
+  /** When false (classic threads), mounts at offset 0 and never auto-pins to bottom. */
+  stickToBottom?: boolean;
   /** Changes when the tail content grows or updates while stuck to bottom. */
   followKey?: string | number;
   listRef?: RefObject<ChatVirtualPanelListHandle | null> | MutableRefObject<ChatVirtualPanelListHandle | null>;
-  overscan?: number;
-}
-
-function defaultFindRowIndex<Row extends { id: string }>(rows: readonly Row[], messageId: string): number {
-  return rows.findIndex((row) => row.id === messageId);
-}
-
-function isVirtualizableScrollElement(node: HTMLDivElement | null): node is HTMLDivElement {
-  return Boolean(node && typeof node.addEventListener === "function");
-}
-
-function escapeMessageId(messageId: string): string {
-  if (typeof CSS !== "undefined" && typeof CSS.escape === "function") {
-    return CSS.escape(messageId);
-  }
-  return messageId.replace(/["\\]/g, "\\$&");
-}
-
-function measurePanelRow(
-  element: Element,
-  entry: ResizeObserverEntry | undefined,
-  instance: Virtualizer<HTMLDivElement, Element>
-): number {
-  const measured = measureRowAndRemember(element, entry, instance);
-  if (measured > 0) return measured;
-  const index = instance.indexFromElement(element);
-  return instance.options.estimateSize(index);
-}
-
-function observePanelRect(
-  instance: Virtualizer<HTMLDivElement, Element>,
-  cb: (rect: Rect) => void
-): void | (() => void) {
-  return defaultObserveElementRect(instance, (rect) => {
-    cb({
-      width: rect.width > 0 ? rect.width : INITIAL_PANEL_RECT.width,
-      height: rect.height > 0 ? rect.height : INITIAL_PANEL_RECT.height
-    });
-  });
 }
 
 /**
  * Shared virtualized scroll body for side panels (member session and thread):
  * mounts only visible rows plus bounded overscan, anchors the reading position
- * when older messages prepend or rows resize, tracks stick-to-bottom across
- * streaming updates, and scrolls off-screen focus targets into view before
- * highlighting them.
+ * when older messages prepend or rows resize, optionally tracks stick-to-bottom
+ * across streaming updates, restores an anchor row on remount, and scrolls
+ * off-screen focus targets into view before highlighting them.
  */
 export const ChatVirtualPanelList = <Row extends { id: string }>(
   props: ChatVirtualPanelListProps<Row>
 ): JSX.Element => {
-  const { rows, focus, followKey, listRef } = props;
+  const { rows, focus, restoreAnchor, followKey, listRef } = props;
+  const stickToBottom = props.stickToBottom ?? true;
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const virtualScrollElRef = useRef<HTMLDivElement | null>(null);
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
   const estimateSizeRef = useRef(props.estimateSize);
   estimateSizeRef.current = props.estimateSize;
-  const findRowIndexRef = useRef(props.findRowIndex ?? defaultFindRowIndex);
-  findRowIndexRef.current = props.findRowIndex ?? defaultFindRowIndex;
 
-  const stuckRef = useRef(!focus);
-  const lastScrollTopRef = useRef(0);
-  const lastScrollHeightRef = useRef(0);
-  const userScrollUntilRef = useRef(0);
   const focusedNonceRef = useRef<number | undefined>();
   const scrolledFocusNonceRef = useRef<number | undefined>();
+  const restoredAnchorNonceRef = useRef<number | undefined>();
+  const focusedElementRef = useRef<HTMLElement | null>(null);
   const focusTimerRef = useRef<number | undefined>();
   const focusFrameRef = useRef<number | undefined>();
   const pinFrameRef = useRef<number | undefined>();
+
+  const focusTargetIndex = focus && focusedNonceRef.current !== focus.nonce
+    ? rows.findIndex((row) => row.id === focus.messageId)
+    : -1;
+  const hasResolvableFocus = focusTargetIndex >= 0;
+  const restoreAnchorIndex = restoreAnchor && restoredAnchorNonceRef.current !== restoreAnchor.nonce
+    ? rows.findIndex((row) => row.id === restoreAnchor.rowId)
+    : -1;
+
+  const stuckRef = useRef(stickToBottom && !hasResolvableFocus && restoreAnchorIndex < 0);
+  const lastScrollTopRef = useRef(0);
+  const lastScrollHeightRef = useRef(0);
+  const userScrollUntilRef = useRef(0);
 
   const noteScrollWritten = useCallback((scrollTop: number): void => {
     lastScrollTopRef.current = scrollTop;
@@ -124,6 +97,13 @@ export const ChatVirtualPanelList = <Row extends { id: string }>(
     }
   }, []);
 
+  const clearFocusHighlight = useCallback((): void => {
+    if (focusedElementRef.current) {
+      focusedElementRef.current.classList.remove("message-focused");
+      focusedElementRef.current = null;
+    }
+  }, []);
+
   const cancelFocusWork = useCallback((): void => {
     if (focusFrameRef.current !== undefined) {
       window.cancelAnimationFrame(focusFrameRef.current);
@@ -133,7 +113,8 @@ export const ChatVirtualPanelList = <Row extends { id: string }>(
       window.clearTimeout(focusTimerRef.current);
       focusTimerRef.current = undefined;
     }
-  }, []);
+    clearFocusHighlight();
+  }, [clearFocusHighlight]);
 
   const markUserScroll = useCallback((): void => {
     userScrollUntilRef.current = Date.now() + USER_SCROLL_INTENT_MS;
@@ -145,7 +126,6 @@ export const ChatVirtualPanelList = <Row extends { id: string }>(
     virtualScrollElRef.current = isVirtualizableScrollElement(node) ? node : null;
   }, []);
 
-  const hasUnconsumedFocus = Boolean(focus && focusedNonceRef.current !== focus.nonce);
   const getItemKey = useCallback((index: number) => rows[index]?.id ?? index, [rows]);
   const estimateSize = useCallback(
     (index: number) => {
@@ -162,9 +142,17 @@ export const ChatVirtualPanelList = <Row extends { id: string }>(
     getItemKey,
     measureElement: measurePanelRow,
     observeElementRect: observePanelRect,
-    initialOffset: () => (stuckRef.current && !hasUnconsumedFocus ? Number.MAX_SAFE_INTEGER : 0),
+    initialOffset: () => {
+      if (restoreAnchor && restoreAnchorIndex >= 0) {
+        return Math.max(0, estimatedOffsetBefore(rowsRef.current, restoreAnchorIndex, estimateSizeRef.current) + restoreAnchor.offsetInRow);
+      }
+      if (hasResolvableFocus) {
+        return Math.max(0, estimatedOffsetBefore(rowsRef.current, focusTargetIndex, estimateSizeRef.current) - Math.round(INITIAL_PANEL_RECT.height / 3));
+      }
+      return stickToBottom && stuckRef.current ? Number.MAX_SAFE_INTEGER : 0;
+    },
     initialRect: INITIAL_PANEL_RECT,
-    overscan: props.overscan ?? DEFAULT_PANEL_OVERSCAN,
+    overscan: DEFAULT_PANEL_OVERSCAN,
     useFlushSync: false,
     useScrollendEvent: true
   });
@@ -172,7 +160,7 @@ export const ChatVirtualPanelList = <Row extends { id: string }>(
   const virtualItems = useAnchoredVirtualItems(
     virtualizer,
     virtualScrollElRef,
-    () => stuckRef.current && Date.now() > userScrollUntilRef.current,
+    () => stickToBottom && stuckRef.current && Date.now() > userScrollUntilRef.current,
     noteScrollWritten
   );
 
@@ -190,14 +178,15 @@ export const ChatVirtualPanelList = <Row extends { id: string }>(
     }
     pinFrameRef.current = window.requestAnimationFrame(() => {
       pinFrameRef.current = undefined;
-      if (stuckRef.current && Date.now() > userScrollUntilRef.current) {
+      if (stickToBottom && stuckRef.current && Date.now() > userScrollUntilRef.current) {
         pinToBottomNow();
       }
     });
-  }, [pinToBottomNow]);
+  }, [pinToBottomNow, stickToBottom]);
 
   useImperativeHandle(listRef, () => ({
     scrollToBottom: () => {
+      if (!stickToBottom) return;
       userScrollUntilRef.current = 0;
       stuckRef.current = true;
       const body = bodyRef.current;
@@ -211,7 +200,7 @@ export const ChatVirtualPanelList = <Row extends { id: string }>(
       }
       schedulePinToBottom();
     }
-  }), [schedulePinToBottom, virtualizer]);
+  }), [schedulePinToBottom, stickToBottom, virtualizer]);
 
   useEffect(() => () => {
     cancelPinFrame();
@@ -220,6 +209,7 @@ export const ChatVirtualPanelList = <Row extends { id: string }>(
 
   // Keep bottom pinned if composer height changes while following.
   useEffect(() => {
+    if (!stickToBottom) return undefined;
     const body = virtualScrollElRef.current;
     if (!body || typeof ResizeObserver === "undefined") return undefined;
     let lastHeight = body.clientHeight;
@@ -233,9 +223,9 @@ export const ChatVirtualPanelList = <Row extends { id: string }>(
     });
     observer.observe(body);
     return () => observer.disconnect();
-  }, [schedulePinToBottom]);
+  }, [schedulePinToBottom, stickToBottom]);
 
-  const focusVisibleKeys = hasUnconsumedFocus
+  const focusVisibleKeys = hasResolvableFocus
     ? virtualItems.map((item) => item.key).join("\u0000")
     : "";
 
@@ -244,65 +234,89 @@ export const ChatVirtualPanelList = <Row extends { id: string }>(
     if (!body) return;
 
     if (focus && focusedNonceRef.current !== focus.nonce) {
-      stuckRef.current = false;
-      userScrollUntilRef.current = 0;
-      cancelPinFrame();
-
       const selector = `[data-message-id="${escapeMessageId(focus.messageId)}"]`;
-      const markTarget = (target: HTMLElement): void => {
-        focusedNonceRef.current = focus.nonce;
-        cancelFocusWork();
-        target.scrollIntoView?.({ block: "center" });
-        lastScrollTopRef.current = body.scrollTop;
-        target.classList.add("message-focused");
-        focusTimerRef.current = window.setTimeout(() => {
-          focusTimerRef.current = undefined;
-          target.classList.remove("message-focused");
-        }, FOCUS_HIGHLIGHT_MS);
-      };
-
       const existing = body.querySelector<HTMLElement>(selector);
-      if (existing) {
-        markTarget(existing);
-        return;
-      }
+      const targetIndex = rowsRef.current.findIndex((row) => row.id === focus.messageId);
 
-      const targetIndex = findRowIndexRef.current(rowsRef.current, focus.messageId);
-      if (
-        targetIndex >= 0
-        && virtualScrollElRef.current
-        && scrolledFocusNonceRef.current !== focus.nonce
-        && typeof window.requestAnimationFrame === "function"
-      ) {
-        scrolledFocusNonceRef.current = focus.nonce;
-        virtualizer.scrollToIndex(targetIndex, { align: "center" });
-      }
-
-      if (targetIndex >= 0 && typeof window.requestAnimationFrame === "function") {
-        cancelFocusWork();
-        const startedAt = performance.now();
-        const retry = (): void => {
-          focusFrameRef.current = undefined;
-          const currentBody = bodyRef.current;
-          if (!currentBody || focusedNonceRef.current === focus.nonce) return;
-          const found = currentBody.querySelector<HTMLElement>(selector);
-          if (found) {
-            markTarget(found);
-            return;
-          }
-          if (performance.now() - startedAt < FOCUS_RETRY_MS) {
-            focusFrameRef.current = window.requestAnimationFrame(retry);
+      if (existing || targetIndex >= 0) {
+        stuckRef.current = false;
+        userScrollUntilRef.current = 0;
+        cancelPinFrame();
+        const scrollToTarget = (): void => {
+          if (
+            targetIndex >= 0
+            && virtualScrollElRef.current
+            && scrolledFocusNonceRef.current !== focus.nonce
+            && typeof window.requestAnimationFrame === "function"
+          ) {
+            scrolledFocusNonceRef.current = focus.nonce;
+            virtualizer.scrollToIndex(targetIndex, { align: "center" });
           }
         };
-        focusFrameRef.current = window.requestAnimationFrame(retry);
+        const markTarget = (target: HTMLElement): void => {
+          focusedNonceRef.current = focus.nonce;
+          cancelFocusWork();
+          scrollToTarget();
+          target.scrollIntoView?.({ block: "center" });
+          lastScrollTopRef.current = body.scrollTop;
+          target.classList.add("message-focused");
+          focusedElementRef.current = target;
+          focusTimerRef.current = window.setTimeout(() => {
+            focusTimerRef.current = undefined;
+            clearFocusHighlight();
+          }, FOCUS_HIGHLIGHT_MS);
+        };
+        if (existing) {
+          markTarget(existing);
+          return;
+        }
+        scrollToTarget();
+        if (typeof window.requestAnimationFrame === "function") {
+          cancelFocusWork();
+          const startedAt = performance.now();
+          const retry = (): void => {
+            focusFrameRef.current = undefined;
+            const currentBody = bodyRef.current;
+            if (!currentBody || focusedNonceRef.current === focus.nonce) return;
+            const found = currentBody.querySelector<HTMLElement>(selector);
+            if (found) {
+              markTarget(found);
+              return;
+            }
+            if (performance.now() - startedAt < FOCUS_RETRY_MS) {
+              focusFrameRef.current = window.requestAnimationFrame(retry);
+            }
+          };
+          focusFrameRef.current = window.requestAnimationFrame(retry);
+        }
+        return;
       }
-      return;
+      // Missing target (e.g. queued/empty reply): keep normal follow/pin behavior.
     }
 
-    if (stuckRef.current && Date.now() > userScrollUntilRef.current) {
+    if (restoreAnchor && restoredAnchorNonceRef.current !== restoreAnchor.nonce) {
+      restoredAnchorNonceRef.current = restoreAnchor.nonce;
+      const targetIndex = rowsRef.current.findIndex((row) => row.id === restoreAnchor.rowId);
+      if (targetIndex >= 0) {
+        stuckRef.current = false;
+        userScrollUntilRef.current = 0;
+        cancelPinFrame();
+        const itemStart = virtualizer.measurementsCache[targetIndex]?.start
+          ?? estimatedOffsetBefore(rowsRef.current, targetIndex, estimateSizeRef.current);
+        const targetScrollTop = Math.max(0, itemStart + restoreAnchor.offsetInRow);
+        if (virtualScrollElRef.current && typeof window.requestAnimationFrame === "function") {
+          virtualizer.scrollToOffset(targetScrollTop, { align: "start" });
+        }
+        body.scrollTop = targetScrollTop;
+        noteScrollWritten(body.scrollTop);
+        return;
+      }
+    }
+
+    if (stickToBottom && stuckRef.current && Date.now() > userScrollUntilRef.current) {
       schedulePinToBottom();
     }
-  }, [cancelFocusWork, cancelPinFrame, focus?.messageId, focus?.nonce, focusVisibleKeys, followKey, rows.length, schedulePinToBottom, virtualizer]);
+  }, [cancelFocusWork, cancelPinFrame, clearFocusHighlight, focus?.messageId, focus?.nonce, focusVisibleKeys, followKey, noteScrollWritten, restoreAnchor?.nonce, restoreAnchor?.offsetInRow, restoreAnchor?.rowId, rows.length, schedulePinToBottom, stickToBottom, virtualizer]);
 
   const measureItem = useCallback((node: HTMLDivElement | null): void => {
     if (!node || node.getAttribute("data-index") !== null) {
@@ -331,6 +345,9 @@ export const ChatVirtualPanelList = <Row extends { id: string }>(
         const contentShrank = body.scrollHeight < lastScrollHeightRef.current;
         lastScrollTopRef.current = body.scrollTop;
         lastScrollHeightRef.current = body.scrollHeight;
+        if (!stickToBottom) {
+          return;
+        }
         const wasFollowing = stuckRef.current;
         stuckRef.current = followsLatestAfterScroll({
           distanceFromBottom: body.scrollHeight - body.scrollTop - body.clientHeight,
@@ -356,6 +373,7 @@ export const ChatVirtualPanelList = <Row extends { id: string }>(
               <div
                 className="virtual-timeline-item"
                 data-index={virtualItem.index}
+                data-row-id={row.id}
                 key={virtualItem.key}
                 ref={measureItem}
                 style={{

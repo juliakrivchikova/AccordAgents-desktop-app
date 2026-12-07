@@ -18,7 +18,7 @@ export function ChatViewRightSide({ chat: props, model, showArtifactsPanel, pane
   const {
     activeRunSummary, waitingStops, sessions, artifacts, latestAccord, rightPanel, selectedThreadDraft,
     setSelectedThreadDraft, sidePanel, localFileOpen, selectedThreadRoot, loadingRestoredThread,
-    selectedThreadSummary, sessionsPanelOpen, sideFiles, hasThread, approvalPlacement, sessionsChrome
+    selectedThreadSummary, panel, sessionsPanelOpen, sideFiles, hasThread, approvalPlacement, sessionsChrome
   } = model;
   return (
     <>
@@ -31,6 +31,8 @@ export function ChatViewRightSide({ chat: props, model, showArtifactsPanel, pane
           root: selectedThreadRoot,
           summary: selectedThreadSummary,
           draft: selectedThreadDraft,
+          focus: panel?.kind === "thread" ? panel.focus : undefined,
+          restoreAnchor: panel?.kind === "thread" ? panel.restoreAnchor : undefined,
           approvalsByMessageId: approvalPlacement.byMessageId,
           onDraftChange: setSelectedThreadDraft,
           onSend: (repoFileMentions, imageAttachments, skillMentions, content, fileAttachments) =>

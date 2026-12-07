@@ -24,7 +24,7 @@ export function ChatParticipantAvatarField(props: {
   const currentId = normalizedChatAvatarId(props.kind, props.avatarId, props.handle);
   const options = chatAvatarOptionsForKind(props.kind);
   const customAvatars = props.settings?.chatCustomAvatars ?? [];
-  useCustomAvatarLibrary(customAvatars);
+  useCustomAvatarLibrary(props.settings?.chatCustomAvatars);
   const canDraw = Boolean(props.settings && props.agents);
   const spec = avatarForChatParticipant(
     { id: props.handle, handle: props.handle, kind: props.kind, avatarId: props.avatarId },

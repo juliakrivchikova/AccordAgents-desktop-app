@@ -319,8 +319,7 @@
 }
 
 .thread-replies,
-.plan-source-details,
-.chat-thread-replies {
+.plan-source-details {
   border-color: var(--app-border);
 }
 

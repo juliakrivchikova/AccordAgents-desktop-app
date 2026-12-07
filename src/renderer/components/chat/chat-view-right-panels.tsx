@@ -9,6 +9,7 @@ import type { ChatMemberSendRequest } from "./chat-member-session-panel";
 import { ChatSessionsRightPanel, type ChatPanelMessageContext } from "./chat-sessions-right-panel";
 import type { ChatThreadSummary } from "./chat-thread-data";
 import { ChatThreadPanel } from "./chat-thread-panel";
+import type { ChatVirtualPanelAnchor, ChatVirtualPanelFocus } from "./chat-virtual-panel-list";
 import type { ChatRightPanelState } from "./use-chat-right-panel";
 import type { ChatSideFilesState } from "./use-chat-side-files";
 import type { ChatSessionsView } from "./use-chat-sessions-view";
@@ -29,6 +30,8 @@ export function ChatViewRightPanels(props: {
     root: ChatMessage;
     summary?: ChatThreadSummary;
     draft: string;
+    focus?: ChatVirtualPanelFocus;
+    restoreAnchor?: ChatVirtualPanelAnchor;
     approvalsByMessageId: ReadonlyMap<string, ChatAppToolApproval[]>;
     onDraftChange: (value: string) => void;
     onSend: (repoFileMentions?: RepoFileMention[], imageAttachments?: ChatImageInput[], skillMentions?: ChatSkillMention[], content?: string, fileAttachments?: ChatFileInput[]) => Promise<boolean>;
@@ -83,6 +86,8 @@ export function ChatViewRightPanels(props: {
           settings={context.settings}
           draft={thread.draft}
           busy={context.busy}
+          focus={thread.focus}
+          restoreAnchor={thread.restoreAnchor}
           submittingChoiceIds={context.submittingChoiceIds}
           liveProgressById={context.liveProgressById}
           onDraftChange={thread.onDraftChange}

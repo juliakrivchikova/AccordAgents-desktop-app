@@ -121,10 +121,45 @@
   scroll-padding-top: 22px;
 }
 
-.chat-thread-replies {
-  display: grid;
-  gap: 8px;
-  margin-top: 10px;
+/* Preserve pre-virtualization row spacing inside side panels. */
+.chat-thread-body:not(.chat-member-session-body).virtual-timeline .virtual-timeline-item {
+  padding-bottom: 26px;
+}
+
+.chat-thread-body:not(.chat-member-session-body).virtual-timeline .virtual-timeline-item[data-index="0"] {
+  padding-bottom: 18px;
+}
+
+.chat-thread-body:not(.chat-member-session-body).virtual-timeline .virtual-timeline-item:has(> .chat-thread-divider) {
+  padding-bottom: 8px;
+}
+
+.chat-thread-body:not(.chat-member-session-body).virtual-timeline .virtual-timeline-item:has(> .message.chat-message.has-choice) {
+  padding-bottom: 16px;
+}
+
+.chat-thread-body:not(.chat-member-session-body).virtual-timeline .virtual-timeline-item[data-index="0"]:has(> .message.chat-message.has-choice) {
+  padding-bottom: 10px;
+}
+
+.chat-member-session-body.virtual-timeline .virtual-timeline-item {
+  padding-bottom: 18px;
+}
+
+.chat-member-session-body.virtual-timeline .virtual-timeline-item:has(> .chat-member-task) {
+  padding-bottom: 14px;
+}
+
+.chat-member-session-body.virtual-timeline .virtual-timeline-item > .chat-member-task {
+  margin-bottom: 0;
+}
+
+.chat-member-session-body.virtual-timeline .virtual-timeline-item:has(> .timeline-load-more-row) {
+  padding-bottom: 0;
+}
+
+.chat-member-session-body.virtual-timeline .virtual-timeline-item:has(> .message.chat-message.has-choice) {
+  padding-bottom: 8px;
 }
 
 .chat-thread-divider {

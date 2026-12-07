@@ -290,19 +290,24 @@ test("turn-finished notes: none on the main timeline of the sessions view, the m
   assert.equal(sessionsOf(sessionsConversation({ chatView: "classic" }, messages), "classic"), undefined, "the classic view places nothing: its notes stay");
 });
 
-test("E2: createSignatureCache preserves identity for unchanged signatures, prunes inactive keys, and caps LRU size", () => {
-  const cache = createSignatureCache<{ value: number }>(2);
-  const first = cache.getOrCompute("a", "sig-1", () => ({ value: 1 }));
-  assert.equal(cache.getOrCompute("a", "sig-1", () => ({ value: 99 })), first, "unchanged signature reuses reference");
-  cache.getOrCompute("b", "sig-2", () => ({ value: 2 }));
-  // Touch "a" so "b" is oldest, then insert "c" to evict "b".
-  assert.equal(cache.getOrCompute("a", "sig-1", () => ({ value: 100 })), first);
-  const third = cache.getOrCompute("c", "sig-3", () => ({ value: 3 }));
-  assert.equal(cache.size(), 2);
-  assert.notEqual(cache.getOrCompute("b", "sig-2", () => ({ value: 20 })), first);
-  assert.equal(cache.getOrCompute("c", "sig-3", () => ({ value: 30 })), third);
-  cache.retain(new Set(["c"]));
-  assert.equal(cache.size(), 1);
+test("E2: createSignatureCache preserves identity past 500 active keys without thrashing and prunes inactive keys via retain", () => {
+  const cache = createSignatureCache<{ value: number }>();
+  const refs = new Map<string, { value: number }>();
+  const active = new Set<string>();
+  for (let i = 0; i < 600; i += 1) {
+    const key = `k-${i}`;
+    active.add(key);
+    refs.set(key, cache.getOrCompute(key, `sig-${i}`, () => ({ value: i })));
+  }
+  assert.equal(cache.size(), 600, "no LRU cap thrashing past 500 active keys");
+  for (let i = 0; i < 600; i += 1) {
+    const key = `k-${i}`;
+    assert.equal(cache.getOrCompute(key, `sig-${i}`, () => ({ value: -1 })), refs.get(key), "every active key reuses identity");
+  }
+  cache.retain(new Set(["k-0", "k-599"]));
+  assert.equal(cache.size(), 2, "retain prunes keys no longer in the chat");
+  assert.equal(cache.getOrCompute("k-0", "sig-0", () => ({ value: -1 })), refs.get("k-0"));
+  assert.notEqual(cache.getOrCompute("k-1", "sig-1", () => ({ value: 100 })), refs.get("k-1"));
   cache.clear();
   assert.equal(cache.size(), 0);
 });
