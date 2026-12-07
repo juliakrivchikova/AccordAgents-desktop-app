@@ -360,6 +360,7 @@ export class ConversationReads {
     // Newest first, while the messages before it in the page stay under the byte
     // cap; windowRows counts the page's candidates, one more than it can hold
     // when older messages exist.
+    const maxBytes = request.fullPage === true ? Number.MAX_SAFE_INTEGER : HISTORY_PAGE_MAX_BYTES;
     const rows = await this.storage.sqlite.queryJson<{ sequence: number; payloadHex: string; windowRows?: number }>(
       `
         select sequence, hex(payload_json) as payloadHex, window_rows as windowRows from (
@@ -373,7 +374,7 @@ export class ConversationReads {
             limit ${limit + 1}
           )
         )
-        where bytes_before < ${HISTORY_PAGE_MAX_BYTES}
+        where bytes_before < ${maxBytes}
         order by sequence desc
         limit ${limit};
       `

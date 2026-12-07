@@ -138,6 +138,10 @@ export interface ConversationMessagePageRequest {
   beforeMessageId?: string;
   aroundMessageId?: string;
   limit?: number;
+  /** All `limit` rows, past the byte cap other pages stop at: for a reader
+   *  that loads every message of a range anyway (a jump to a far message),
+   *  where the cap would only add requests. */
+  fullPage?: boolean;
 }
 
 export interface ConversationMessagePageInfo {

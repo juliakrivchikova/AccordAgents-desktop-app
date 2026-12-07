@@ -123,6 +123,7 @@ await build({
     "renderer/app/use-app-navigation.test.ts",
     "renderer/app/running-participant-target.test.ts",
     "renderer/app/conversation-summaries.test.ts",
+    "renderer/app/conversation-message-actions.test.ts",
     "renderer/app/progress-log.test.ts",
     "renderer/app/app-notices.test.tsx"
   ].map((entry) => path.join(sourceRoot, entry)),
