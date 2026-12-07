@@ -5,7 +5,8 @@ import { app, type BrowserWindow } from "electron";
  * the focus: on macOS it runs with no Dock icon and may not become the active
  * app (launcher.ts), and its windows open behind every other window. Members'
  * QA copies, started while the User worked, took her keyboard and clicks as
- * they opened, and their windows look like hers (2026-12-03). An app started
+ * they opened, and their windows look like hers (2026-12-03); its windows are
+ * also invisible (see showBehind). An app started
  * from the active app may take the focus even with its window shown inactive,
  * so the activation policy is what keeps it out. The page still paints and
  * answers CDP behind the others when the copy runs with the backgrounding
@@ -48,6 +49,13 @@ export function bringWindowForward(window: BrowserWindow, options: { stealFocus?
 
 function showBehind(window: BrowserWindow): void {
   if (window.isDestroyed()) return;
+  // Behind her windows it still showed wherever they did not cover the screen
+  // and drew her eye (the User, 2026-12-07): a test copy's window is fully
+  // transparent and lets clicks through to what is under it. The page paints
+  // as before, so CDP screenshots, clicks and typing are unaffected. Set before
+  // showing, so it never flashes.
+  window.setOpacity(0);
+  window.setIgnoreMouseEvents(true);
   // showInactive orders the window in without activating the app; blur() then
   // puts it behind every other window (on macOS Electron orders it back).
   if (!window.isVisible()) window.showInactive();

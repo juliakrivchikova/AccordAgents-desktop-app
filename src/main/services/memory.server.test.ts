@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { MEMORY_NO_STATUS_NOTES, MEMORY_SWEEP_INTERVAL_MS, type MemoryIndexValue, type MemoryNote, type MemoryNoteSummary, type MemoryOwnerListValue, type MemoryPickValue, type MemoryResult, type MemorySearchValue } from "../../shared/memory";
+import { MEMORY_BODY_MAX_BYTES, MEMORY_NO_STATUS_NOTES, MEMORY_SWEEP_INTERVAL_MS, type MemoryIndexValue, type MemoryNote, type MemoryNoteSummary, type MemoryOwnerListValue, type MemoryPickValue, type MemoryResult, type MemorySearchValue } from "../../shared/memory";
 import { MAIN_SESSION_ROLE_ID } from "../../shared/mainSession";
 import type { ChatParticipant } from "../../shared/types";
 import { HubMemory } from "../../hub/hubMemory";
@@ -110,7 +110,11 @@ test("what a note may be is checked: no task status, only project notes wait for
     noteId: fact.id, baseVersion: 1, kind: "status" as never }), "invalid_request").message, MEMORY_NO_STATUS_NOTES);
   assert.equal(ok<MemoryNote>(await tool("desktop", CHAT_A, taylor, APP_MEMORY_READ_TOOL, { noteId: fact.id })).kind, "article");
   refused(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "article", title: "Decision", body: "Why.", scope: "chat", awaitingRepository: true }), "invalid_request");
-  refused(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "article", title: "Big", body: "x".repeat(16 * 1024 + 1), scope: "chat" }), "invalid_request");
+  // A note of up to 32 KB is kept whole (the User, 2026-12-07: 16 KB before).
+  const steps = "шаг\n".repeat(4000).trim();
+  const longer = ok<MemoryNote>(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "runbook", title: "Long runbook", body: steps, scope: "chat" }));
+  assert.equal(ok<MemoryNote>(await tool("machine", CHAT_A, drew, APP_MEMORY_READ_TOOL, { noteId: longer.id })).body, steps);
+  refused(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "article", title: "Big", body: "x".repeat(MEMORY_BODY_MAX_BYTES + 1), scope: "chat" }), "invalid_request");
   refused(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "article", title: "", body: "x", scope: "chat" }), "invalid_request");
   // Quotes and other languages are kept as written and found in any case.
   ok(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "runbook", title: "Релиз беты: 'как'", body: "Шаги O'Reilly; DROP TABLE x;", scope: "project" }));

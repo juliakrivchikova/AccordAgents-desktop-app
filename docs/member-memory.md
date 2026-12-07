@@ -60,7 +60,8 @@ Decided by the User on 2026-11-04 (chat design "Память участнико�
   Settings -> Memory (2026-12-04). A server older than the app ignores
   `project` and keeps the note
   under the chat's project; the tool says so.
-- Title, Markdown body (16 KB at most), up to 12 tags, optional source, author,
+- Title, Markdown body (32 KB at most, the User, 2026-12-07: read whole in
+  one tool call by both CLIs), up to 12 tags, optional source, author,
   last writer, version, created / updated / last confirmed, archived.
 
 ## Where knowledge goes, in order
@@ -294,8 +295,9 @@ the User on 2026-11-26 (chat document "Поиск по смыслу: памят�
 - Cost: candidates are the notes holding the first letters of a word asked
   (two-letter words only when nothing longer is asked); their search text is
   read and counted 50 notes at a time, bodies only for the notes returned. On
-  the User's notes it is instant; at the server's limit (2000 notes of 16 KB
-  where every word matches) counting takes about a second on a Mac.
+  the User's notes it is instant; at the server's limit (2000 notes of 16 KB,
+  the body limit then, where every word matches) counting took about a second
+  on a Mac; notes of 32 KB give it twice the text to count.
 - Measured on the User's 59 notes with 37 queries written for them (23 of
   them in another language than the notes): the right note in the first
   five for 35% of the queries as asked (3% with the old rule), and 100% when
@@ -540,7 +542,7 @@ CLIs remember in members' memory too, one note per entry
   device logs how many lines were left out of which file
   (`cli-memory.secret-lines-left-out`). A full git commit id on a line about
   git stays. A secret written in plain words ("the password is …") is not
-  recognised. A body over 16 KB is cut at a line and says where the rest is.
+  recognised. A body over 32 KB is cut at a line and says where the rest is.
   A link (symlink) in a memory folder is never followed, so an agent cannot
   point one at a file it may not read itself; skipped symlinks are logged once
   per run (`cli-memory.symlink-skipped`).

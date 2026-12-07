@@ -201,10 +201,8 @@ export class RemoteTurns {
         await link.enqueue([{ opId: newOpId(), kind: "turn.stop", conversationId: conversation.id, runId: serverRunId, messageId: triggerMessage.id, participantId: participant.id }]).catch(() => undefined);
         // A member whose cloud machine is not chosen yet has no device but
         // this one: it says the member stopped, as for a local member stopped
-        // before it started (a machine says so for its own members).
-        const said = conversation.messages.some((item) => item.role === "system" && item.content === `@${participant.handle} stopped by user.` &&
-          item.metadata?.parentMessageId === triggerMessage.id);
-        if (!participant.homeMachineId && !said) await this.chat.serverTurns.noteTurnStoppedBeforeStart(conversation, triggerMessage, participant);
+        // before it started (a machine says so for its own members), once.
+        if (!participant.homeMachineId) await this.chat.serverTurns.noteTurnStoppedBeforeStart(conversation, triggerMessage, participant);
         throw error;
       }
       // It could not be made ready: the bubble says why, as a local member's

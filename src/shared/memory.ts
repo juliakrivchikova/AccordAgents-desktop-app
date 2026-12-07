@@ -37,7 +37,13 @@ export const MEMORY_SCOPES = ["global", "project", "role", "chat", "unmatched"] 
 export type MemoryScope = typeof MEMORY_SCOPES[number];
 
 export const MEMORY_TITLE_MAX_CHARS = 160;
-export const MEMORY_BODY_MAX_BYTES = 16 * 1024;
+/** A note's body, runbook or article alike (the User, 2026-12-07: raised
+ *  from 16 KB for every note). A member reads a note whole through
+ *  app_memory_read, and 32 KB (about 8,000 tokens of English, fewer of
+ *  Russian) stays under what both CLIs take from one tool call without a
+ *  warning or a cut: Claude Code warns past 10,000 tokens of an MCP result,
+ *  Codex keeps about 10,000 tokens of one by default. */
+export const MEMORY_BODY_MAX_BYTES = 32 * 1024;
 export const MEMORY_TAGS_MAX = 12;
 export const MEMORY_TAG_MAX_CHARS = 40;
 export const MEMORY_SOURCE_MAX_CHARS = 500;

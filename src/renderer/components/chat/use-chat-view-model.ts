@@ -24,6 +24,7 @@ import { useChatSideFiles } from "./use-chat-side-files";
 import { useChatSessionsChrome, useChatSessionsView } from "./use-chat-sessions-view";
 import { useChatWorkHeld } from "./use-chat-work-held";
 import { chatViewFor } from "../../../shared/mainSession";
+import { hasReplyBeingWritten } from "../../../shared/waitingMessages";
 import { useStableMap, useStableSessionsViewNames } from "./chat-sessions-links";
 import { useRepoInfo } from "./composer-context";
 import type { ChatConversationViewProps } from "./chat-conversation-types";
@@ -190,10 +191,8 @@ export function useChatViewModel(props: ChatConversationViewProps) {
   // The latest step of work going on: of a live run, not one that waits for her card.
   const latestComposerProgress = useMemo(() => latestNonMessageProgress(props.progress, (item) => !held.liveRuns.has(item.runId) ||
     held.members.has(item.agentProgress?.participantId ?? held.liveRuns.get(item.runId) ?? "")), [held.liveRuns, held.members, props.progress]);
-  const hasPendingParticipantMessage = useMemo(
-    () => props.conversation.messages.some((message) => message.status === "pending" && message.role === "participant"),
-    [props.conversation.messages]
-  );
+  // A reply being written shows its own progress (hasReplyBeingWritten).
+  const hasPendingParticipantMessage = useMemo(() => hasReplyBeingWritten(props.conversation.messages), [props.conversation.messages]);
   const sessionsMainId = sessions?.mainSessionId;
   const thinkingRows = useMemo(
     () => chatThinkingRows(props.progress).filter((row) => !sessionsMainId || !row.participantId || row.participantId === sessionsMainId),
