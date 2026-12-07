@@ -15,18 +15,20 @@ export interface FileLinkTarget {
   column?: number;
 }
 
+// The token patterns are sticky: matched where the parse stands (matchAt),
+// not on a copy of the rest of the line.
 const MESSAGE_ID_RE_SOURCE = "[A-Za-z0-9][A-Za-z0-9_-]*";
-const MESSAGE_LINK_RE = new RegExp(`^\\[([^\\]\\n]+)\\]\\(#msg:(${MESSAGE_ID_RE_SOURCE})\\)`);
-const BARE_MESSAGE_RE = new RegExp(`^#msg:(${MESSAGE_ID_RE_SOURCE})`);
+const MESSAGE_LINK_RE = new RegExp(`\\[([^\\]\\n]+)\\]\\(#msg:(${MESSAGE_ID_RE_SOURCE})\\)`, "y");
+const BARE_MESSAGE_RE = new RegExp(`#msg:(${MESSAGE_ID_RE_SOURCE})`, "y");
 // Artifact references: `[label](#artifact:<id>)` or bare `#artifact:<id>`. The id
 // is the artifact's stable identity; the renderer shows the artifact's CURRENT
 // name, so renames never break or redirect existing references.
-const ARTIFACT_LINK_RE = new RegExp(`^\\[([^\\]\\n]+)\\]\\(#artifact:(${MESSAGE_ID_RE_SOURCE})\\)`);
-const ARTIFACT_URI_LINK_RE = new RegExp(`^\\[([^\\]\\n]+)\\]\\(artifact:\\/\\/(${MESSAGE_ID_RE_SOURCE})\\)`, "i");
-const BARE_ARTIFACT_RE = new RegExp(`^#artifact:(${MESSAGE_ID_RE_SOURCE})`);
-const MARKDOWN_EXTERNAL_LINK_RE = /^\[([^\]\n]+)\]\((https?:\/\/[^\s<>)]+)\)/i;
-const MARKDOWN_FILE_LINK_RE = /^\[([^\]\n]+)\]\((<[^>\n]+>|[^)\s]+)\)/;
-const BARE_EXTERNAL_URL_RE = /^https?:\/\/[^\s<>]+/i;
+const ARTIFACT_LINK_RE = new RegExp(`\\[([^\\]\\n]+)\\]\\(#artifact:(${MESSAGE_ID_RE_SOURCE})\\)`, "y");
+const ARTIFACT_URI_LINK_RE = new RegExp(`\\[([^\\]\\n]+)\\]\\(artifact:\\/\\/(${MESSAGE_ID_RE_SOURCE})\\)`, "iy");
+const BARE_ARTIFACT_RE = new RegExp(`#artifact:(${MESSAGE_ID_RE_SOURCE})`, "y");
+const MARKDOWN_EXTERNAL_LINK_RE = /\[([^\]\n]+)\]\((https?:\/\/[^\s<>)]+)\)/iy;
+const MARKDOWN_FILE_LINK_RE = /\[([^\]\n]+)\]\((<[^>\n]+>|[^)\s]+)\)/y;
+const BARE_EXTERNAL_URL_RE = /https?:\/\/[^\s<>]+/iy;
 const FILE_LINE_SUFFIX_RE = /:(\d+)(?::(\d+))?$/;
 const FILE_HASH_LINE_RE = /^#L?(\d+)(?:(?:C|:)(\d+))?(?:-L?\d+(?:(?:C|:)\d+)?)?$/i;
 const INLINE_CODE_GLOB_RE = /[*?]/;
@@ -80,8 +82,8 @@ const INLINE_CODE_FILE_EXTENSIONS = new Set([
 ]);
 // Mirrors the backend handle charset in chat.ts (extractMentions), but only at a word
 // boundary so email local-parts like `user@example.com` are not treated as mentions.
-const MENTION_RE = /^@([A-Za-z0-9][A-Za-z0-9_-]{0,31})/;
-const GOAL_COMMAND_RE = /^\/goal(?=\s|$)/;
+const MENTION_RE = /@([A-Za-z0-9][A-Za-z0-9_-]{0,31})/y;
+const GOAL_COMMAND_RE = /\/goal(?=\s|$)/y;
 
 export interface MarkdownInlineOptions {
   recognizedCommand?: "goal";
@@ -97,6 +99,7 @@ function isCommandBoundary(previous: string): boolean {
 
 export function parseMarkdownInline(text: string, options: MarkdownInlineOptions = {}): MarkdownInlineNode[] {
   const nodes: MarkdownInlineNode[] = [];
+  const nextTokenStart = tokenStartFinder(text, options.recognizedCommand === "goal");
   let index = 0;
 
   while (index < text.length) {
@@ -123,7 +126,7 @@ export function parseMarkdownInline(text: string, options: MarkdownInlineOptions
       options.recognizedCommand === "goal" &&
       isCommandBoundary(index > 0 ? text[index - 1] : "")
     ) {
-      const command = text.slice(index).match(GOAL_COMMAND_RE);
+      const command = matchAt(GOAL_COMMAND_RE, text, index);
       if (command) {
         nodes.push({ type: "command", command: "goal" });
         index += command[0].length;
@@ -132,25 +135,25 @@ export function parseMarkdownInline(text: string, options: MarkdownInlineOptions
     }
 
     if (text[index] === "[") {
-      const link = text.slice(index).match(MESSAGE_LINK_RE);
+      const link = matchAt(MESSAGE_LINK_RE, text, index);
       if (link) {
         nodes.push({ type: "messageLink", messageId: link[2], label: link[1] });
         index += link[0].length;
         continue;
       }
-      const artifactLink = text.slice(index).match(ARTIFACT_LINK_RE);
+      const artifactLink = matchAt(ARTIFACT_LINK_RE, text, index);
       if (artifactLink) {
         nodes.push({ type: "artifactLink", artifactId: artifactLink[2], label: artifactLink[1] });
         index += artifactLink[0].length;
         continue;
       }
-      const artifactUriLink = text.slice(index).match(ARTIFACT_URI_LINK_RE);
+      const artifactUriLink = matchAt(ARTIFACT_URI_LINK_RE, text, index);
       if (artifactUriLink) {
         nodes.push({ type: "artifactLink", artifactId: artifactUriLink[2], label: artifactUriLink[1] });
         index += artifactUriLink[0].length;
         continue;
       }
-      const fileLink = text.slice(index).match(MARKDOWN_FILE_LINK_RE);
+      const fileLink = matchAt(MARKDOWN_FILE_LINK_RE, text, index);
       if (fileLink) {
         const target = parseFileLinkTarget(fileLink[2]);
         if (target) {
@@ -159,7 +162,7 @@ export function parseMarkdownInline(text: string, options: MarkdownInlineOptions
           continue;
         }
       }
-      const externalLink = text.slice(index).match(MARKDOWN_EXTERNAL_LINK_RE);
+      const externalLink = matchAt(MARKDOWN_EXTERNAL_LINK_RE, text, index);
       if (externalLink) {
         nodes.push({ type: "externalLink", url: externalLink[2], label: externalLink[1] });
         index += externalLink[0].length;
@@ -168,7 +171,7 @@ export function parseMarkdownInline(text: string, options: MarkdownInlineOptions
     }
 
     if (text[index] === "@" && isMentionBoundary(index > 0 ? text[index - 1] : "")) {
-      const mention = text.slice(index).match(MENTION_RE);
+      const mention = matchAt(MENTION_RE, text, index);
       if (mention) {
         nodes.push({ type: "mention", handle: mention[1] });
         index += mention[0].length;
@@ -177,13 +180,13 @@ export function parseMarkdownInline(text: string, options: MarkdownInlineOptions
     }
 
     if (text[index] === "#") {
-      const bare = text.slice(index).match(BARE_MESSAGE_RE);
+      const bare = matchAt(BARE_MESSAGE_RE, text, index);
       if (bare) {
         nodes.push({ type: "messageLink", messageId: bare[1] });
         index += bare[0].length;
         continue;
       }
-      const bareArtifact = text.slice(index).match(BARE_ARTIFACT_RE);
+      const bareArtifact = matchAt(BARE_ARTIFACT_RE, text, index);
       if (bareArtifact) {
         nodes.push({ type: "artifactLink", artifactId: bareArtifact[1] });
         index += bareArtifact[0].length;
@@ -191,7 +194,7 @@ export function parseMarkdownInline(text: string, options: MarkdownInlineOptions
       }
     }
 
-    const bareExternal = text.slice(index).match(BARE_EXTERNAL_URL_RE);
+    const bareExternal = matchAt(BARE_EXTERNAL_URL_RE, text, index);
     if (bareExternal) {
       const { url, suffix } = splitBareExternalUrl(bareExternal[0]);
       if (url) {
@@ -204,16 +207,7 @@ export function parseMarkdownInline(text: string, options: MarkdownInlineOptions
       continue;
     }
 
-    const nextBold = text.indexOf("**", index + 1);
-    const nextCode = text.indexOf("`", index + 1);
-    const nextLink = text.indexOf("[", index + 1);
-    const nextBare = text.indexOf("#msg:", index + 1);
-    const nextBareArtifact = text.indexOf("#artifact:", index + 1);
-    const nextMention = text.indexOf("@", index + 1);
-    const nextExternal = nextExternalUrlStart(text, index + 1);
-    const nextCommand = options.recognizedCommand === "goal" ? text.indexOf("/goal", index + 1) : -1;
-    const nextCandidates = [nextBold, nextCode, nextLink, nextBare, nextBareArtifact, nextMention, nextExternal, nextCommand].filter((candidate) => candidate > -1);
-    const next = nextCandidates.length ? Math.min(...nextCandidates) : text.length;
+    const next = nextTokenStart(index + 1);
     nodes.push({ type: "text", text: text.slice(index, next) });
     index = next;
   }
@@ -248,12 +242,42 @@ function inlineNodeText(node: MarkdownInlineNode): string {
   }
 }
 
-export function nextExternalUrlStart(text: string, start: number): number {
-  const lowerText = text.toLowerCase();
-  const nextHttp = lowerText.indexOf("http://", start);
-  const nextHttps = lowerText.indexOf("https://", start);
-  const candidates = [nextHttp, nextHttps].filter((candidate) => candidate > -1);
-  return candidates.length ? Math.min(...candidates) : -1;
+/** The sticky `pattern` matched where the parse stands. */
+function matchAt(pattern: RegExp, text: string, index: number): RegExpExecArray | null {
+  pattern.lastIndex = index;
+  return pattern.exec(text);
+}
+
+// Where a token can start. The last two, a link's, are looked for in the
+// lowercased text (`HTTPS://`).
+const TOKEN_STARTS = ["**", "`", "[", "#msg:", "#artifact:", "@", "http://", "https://"];
+const GOAL_TOKEN_STARTS = ["/goal", ...TOKEN_STARTS];
+
+/**
+ * Where the next token can start, from a place that only moves forward: each
+ * kind's next start is looked up again only once the parse has passed it, so
+ * a long line is not searched to its end at every token.
+ */
+function tokenStartFinder(text: string, goal: boolean): (from: number) => number {
+  const starts = goal ? GOAL_TOKEN_STARTS : TOKEN_STARTS;
+  const urlsFrom = starts.length - 2;
+  let lowerText: string | undefined;
+  // Per kind: the next start found, -1 when there is none, -2 before the first look.
+  let found: number[] | undefined;
+  return (from) => {
+    found ??= new Array<number>(starts.length).fill(-2);
+    let next = Number.POSITIVE_INFINITY;
+    for (let slot = 0; slot < starts.length; slot += 1) {
+      let at = found[slot]!;
+      if (at !== -1 && at < from) {
+        const haystack = slot < urlsFrom ? text : (lowerText ??= text.toLowerCase());
+        at = haystack.indexOf(starts[slot]!, from);
+        found[slot] = at;
+      }
+      if (at > -1 && at < next) next = at;
+    }
+    return Number.isFinite(next) ? next : text.length;
+  };
 }
 
 export function parseFileLinkTarget(rawTarget: string): FileLinkTarget | undefined {

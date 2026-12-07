@@ -39,6 +39,7 @@
     "src/renderer/components/artifacts/artifact-header-menus.test.tsx",
     "src/renderer/components/chat/chat-progress-rendering.test.tsx",
     "src/renderer/components/content/markdown-headings.test.tsx",
+    "src/renderer/components/content/markdown-streaming.test.tsx",
     "src/renderer/components/chat/cli-readiness-setup-panel.test.tsx",
     "src/renderer/components/search/chat-search-escape.test.tsx",
     "src/renderer/components/settings/aws-worker-panel.test.tsx",
