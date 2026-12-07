@@ -30,8 +30,8 @@ async function renderRow(overrides: Partial<ChatMessageItemProps> = {}): Promise
 }
 
 const tooltipText = (): string | undefined => document.querySelector("[role='tooltip']")?.textContent ?? undefined;
-const pointer = (target: Element, type: string): void => {
-  target.dispatchEvent(new window.MouseEvent(type, { bubbles: true }));
+const pointer = (target: Element, type: string, init: MouseEventInit = {}): void => {
+  target.dispatchEvent(new window.MouseEvent(type, { bubbles: true, ...init }));
 };
 /** Lets the timers queued so far run: the popups mount a task after the pointer or the focus comes. */
 const nextTask = (): Promise<void> => act(async () => {
@@ -101,4 +101,60 @@ test("a click on Add reaction in a row nobody pointed at opens the picker", asyn
   await act(async () => row.button("Add reaction").click());
   assert.ok(document.querySelector(".chat-reaction-picker"), "the picker is open");
   await row.done();
+});
+
+test("a press whose action moves the focus out of the row leaves it there once the popups mount", async () => {
+  const composer = document.createElement("textarea");
+  document.body.append(composer);
+  const row = await renderRow({ onOpenThread: () => composer.focus() });
+  const pressed = row.button("Reply in thread");
+  await act(async () => {
+    pointer(row.article, "pointerover");
+    pointer(pressed, "pointerdown");
+    pressed.focus();
+  });
+  await nextTask();
+  await act(async () => {
+    pointer(pressed, "pointerup");
+    pressed.click();
+  });
+  await nextTask();
+  assert.notEqual(row.button("Reply in thread").getAttribute("data-state"), null, "the popups mounted");
+  assert.ok(document.activeElement === composer, "the focus stays where the action put it");
+  await row.done();
+  composer.remove();
+});
+
+test("Tab on past a row before its popups mount leaves the focus on the next control", async () => {
+  const next = document.createElement("button");
+  document.body.append(next);
+  const row = await renderRow();
+  await act(async () => {
+    row.button("Copy message").focus();
+    next.focus();
+  });
+  await nextTask();
+  assert.ok(document.activeElement === next, "the focus is not pulled back into the row");
+  await row.done();
+  next.remove();
+});
+
+test("a right click, or a press the window loses, does not keep a row's popups away", async () => {
+  const endlessPresses: Array<(button: Element) => void> = [
+    (button) => pointer(button, "pointerdown", { button: 2 }),
+    (button) => {
+      pointer(button, "pointerdown");
+      window.dispatchEvent(new window.FocusEvent("blur"));
+    }
+  ];
+  for (const press of endlessPresses) {
+    const row = await renderRow();
+    await act(async () => {
+      pointer(row.article, "pointerover");
+      press(row.button("Copy message"));
+    });
+    await nextTask();
+    assert.notEqual(row.button("Copy message").getAttribute("data-state"), null, "the popups mount with no pointerup");
+    await row.done();
+  }
 });

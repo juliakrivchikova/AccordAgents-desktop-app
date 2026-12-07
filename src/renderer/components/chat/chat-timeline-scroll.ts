@@ -289,6 +289,20 @@ function keepScrollPositionOnResize(): boolean {
 }
 
 /**
+ * The rows' keys, the same array while no row is added, removed or moved: a
+ * virtualizer given a new key function lays out every row again, so it gets one
+ * only then, not for each new rows array (a progress event, another message).
+ */
+export function useStableRowKeys(rows: readonly { id: string }[]): readonly string[] {
+  const keysRef = useRef<readonly string[]>([]);
+  const keys = keysRef.current;
+  if (keys.length !== rows.length || rows.some((row, index) => row.id !== keys[index])) {
+    keysRef.current = rows.map((row) => row.id);
+  }
+  return keysRef.current;
+}
+
+/**
  * How two layouts differ: not at all, only in row sizes (the same rows, measured
  * or resized), or in which rows there are. Compared by value because the
  * virtualizer hands out a new layout array on most renders even when nothing moved.

@@ -12,7 +12,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 
 import { followsLatestAfterScroll, isScrollKey, SUBPIXEL_PX } from "./chat-timeline-follow";
 import { unmeasuredRowClip } from "./chat-timeline-row-clip";
-import { useAnchoredVirtualItems } from "./chat-timeline-scroll";
+import { useAnchoredVirtualItems, useStableRowKeys } from "./chat-timeline-scroll";
 import {
   DEFAULT_PANEL_OVERSCAN,
   escapeMessageId,
@@ -126,7 +126,8 @@ export const ChatVirtualPanelList = <Row extends { id: string }>(
     virtualScrollElRef.current = isVirtualizableScrollElement(node) ? node : null;
   }, []);
 
-  const getItemKey = useCallback((index: number) => rows[index]?.id ?? index, [rows]);
+  const rowKeys = useStableRowKeys(rows);
+  const getItemKey = useCallback((index: number) => rowKeys[index] ?? index, [rowKeys]);
   const estimateSize = useCallback(
     (index: number) => {
       const row = rowsRef.current[index];
