@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
-import { MEMORY_BODY_MAX_BYTES, MEMORY_FULL_NOTES_MAX_BYTES, type MemoryFullNotesValue, type MemoryIndexValue, type MemoryNote, type MemoryOwnerListValue, type MemoryPickValue } from "../../shared/memory";
+import { MEMORY_BODY_MAX_BYTES, MEMORY_FULL_NOTES_KB, MEMORY_FULL_NOTES_MAX_BYTES, type MemoryFullNotesValue, type MemoryIndexValue, type MemoryNote, type MemoryOwnerListValue, type MemoryPickValue } from "../../shared/memory";
 import { APP_MEMORY_READ_TOOL, APP_MEMORY_WRITE_TOOL } from "./appMcp";
+import { memoryIndex } from "./memoryTools";
 import { CHAT_A, CHAT_C, SemanticStub, ok, refused, setup, taylor } from "./memory/test/memoryServerFixtures";
 
 /**
@@ -85,6 +86,41 @@ test("marked notes share their bytes, the last changed first: one that does not 
   semantic.closeness.set("Big one", 0.9).set("Big three", 0.9);
   const picked = ok<MemoryPickValue>(await desktopLink.memory({ action: "pick", conversationId: CHAT_A, participantId: taylor.id, text: "the big one" }));
   assert.deepEqual(picked.notes.map((note) => note.title), ["Big one"]);
+});
+
+test("they share 32 KB: a note of the largest body and longest title comes whole with the session's list; past the 32 KB the older one is a line of the list (the User, 2026-12-08)", async (t) => {
+  const { tool, desktopLink, clock } = await setup(t);
+  const write = async (args: Record<string, unknown>) => {
+    clock.now = new Date(clock.now.getTime() + 60_000);
+    return ok<MemoryNote>(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "runbook", scope: "project", loadFullContent: true, ...args }));
+  };
+  const listText = async () => (await memoryIndex(desktopLink, { conversationId: CHAT_A, participantId: taylor.id })).text;
+  const index = async () => ok<MemoryIndexValue>(await desktopLink.memory({ action: "index", conversationId: CHAT_A, participantId: taylor.id, full: true }));
+  assert.equal(MEMORY_FULL_NOTES_KB, 32);
+
+  // The largest body a note may have, under the longest heading: three
+  // bytes a character, waiting for the repository.
+  const largestBody = `${"x".repeat(MEMORY_BODY_MAX_BYTES - 3)}END`;
+  const largest = await write({ title: "規".repeat(160), body: largestBody, awaitingRepository: true });
+  const alone = await index();
+  assert.deepEqual(alone.fullNotes?.map((note) => [note.id, note.body.length]), [[largest.id, MEMORY_BODY_MAX_BYTES]]);
+  assert.equal(alone.fullNotesMore, 0);
+  const text = await listText();
+  assert.ok(text.includes(largestBody), "the app gives the largest note whole");
+  assert.doesNotMatch(text, /did not fit/);
+
+  // About 30 KB more, changed later: it comes first and whole, the older
+  // one no longer fits beside it and is a line of the list.
+  const thirtyBody = `${"y".repeat(30 * 1024 - 3)}END`;
+  await write({ title: "Thirty", body: thirtyBody });
+  const both = await index();
+  assert.deepEqual(both.fullNotes?.map((note) => note.title), ["Thirty"]);
+  assert.equal(both.fullNotesMore, 1);
+  const shared = await listText();
+  assert.ok(shared.includes(thirtyBody), "the 30 KB note comes whole");
+  assert.ok(!shared.includes(largestBody), "the older one is not given whole");
+  assert.match(shared, /- 1 more marked to load in full did not fit; it is in the list below\./);
+  assert.match(shared, new RegExp(`^- \\[runbook\\] 規{160} \\(project, waits for the repository · ${largest.id.slice(0, 8)}\\)$`, "m"));
 });
 
 test("a note every session has whole is not picked for a message again", async (t) => {

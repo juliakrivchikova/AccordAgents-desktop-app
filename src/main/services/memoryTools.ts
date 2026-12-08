@@ -9,7 +9,7 @@ import {
 } from "../../shared/appMcpToolContracts";
 import {
   MEMORY_BODY_MAX_BYTES,
-  MEMORY_FULL_NOTES_MAX_BYTES,
+  MEMORY_FULL_NOTES_KB, MEMORY_FULL_NOTES_MAX_BYTES,
   MEMORY_INDEX_MAX_BYTES,
   MEMORY_NO_STATUS_NOTES,
   MEMORY_PICK_SHOWN_MAX,
@@ -361,7 +361,7 @@ export function memoryFullNotesChange(given: readonly MemoryShownNote[], notes: 
     text: [
       ...(changed.length ? [`${FULL_NOTES_HEADING}, added or changed since this session got them; each replaces what you had of it:`,
         fullNotesText(changed, (id) => shortIds.get(id) ?? id).text] : []),
-      ...(removed.length ? [`No longer loaded in full (unmarked, archived, or past the ${MEMORY_FULL_NOTES_MAX_BYTES / 1024} KB they share): ${removed.map((note) => removedIds.get(note.id) ?? note.id).join(", ")}. What you had of ${removed.length === 1 ? "it" : "them"} no longer holds; one still in the list is a note like any other: open it with app_memory_read before relying on it.`] : [])
+      ...(removed.length ? [`No longer loaded in full (unmarked, archived, or past the ${MEMORY_FULL_NOTES_KB} KB they share): ${removed.map((note) => removedIds.get(note.id) ?? note.id).join(", ")}. What you had of ${removed.length === 1 ? "it" : "them"} no longer holds; one still in the list is a note like any other: open it with app_memory_read before relying on it.`] : [])
     ].join("\n"),
     current
   };
