@@ -58,7 +58,19 @@ export function registerChatIpc(desktopApp: DesktopApp): void {
   });
 
   ipcMain.handle("chat:set-archived", async (_event, request: SetChatArchivedRequest) => {
-    return desktopApp.chatService.setArchived(request);
+    const askedAt = Date.now();
+    const saved = await desktopApp.chatService.setArchived(request);
+    // Put away by this call because nothing was said in it: after a failed
+    // first send (a chat archived before is not this one's doing).
+    const archivedAt = typeof saved?.metadata.archivedAt === "string" ? Date.parse(saved.metadata.archivedAt) : Number.NaN;
+    if (saved && request.archived && request.onlyIfEmpty && saved.metadata.archived === true && archivedAt >= askedAt) {
+      try {
+        desktopApp.usageMilestones?.noteEmptyChatArchived(saved);
+      } catch {
+        // Usage signals never get in the way of a chat.
+      }
+    }
+    return saved;
   });
 
   ipcMain.handle("chat:stop-waiting-task", async (_event, request: StopWaitingTaskRequest) => {
@@ -179,6 +191,15 @@ export function registerChatIpc(desktopApp: DesktopApp): void {
       );
     } catch (error) {
       publishDesktopRunFailure(desktopApp, runId, controller.signal, error);
+      // Not a Stop: a first message that could not be sent is a first turn
+      // that did not start, once its empty chat is put away.
+      if (!controller.signal.aborted) {
+        try {
+          desktopApp.usageMilestones?.noteSendFailed(request.conversationId, error);
+        } catch {
+          // Usage signals never get in the way of a chat.
+        }
+      }
       throw error;
     } finally {
       desktopApp.activeReviews.delete(runId);

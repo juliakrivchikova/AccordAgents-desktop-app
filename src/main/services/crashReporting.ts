@@ -188,6 +188,20 @@ export function sendUsageSignal(name: string, attributes: UsageSignalAttributes)
   }
 }
 
+/**
+ * Waits until the usage signals handed over so far have left the computer:
+ * sent, or kept by the SDK's offline queue to send at the next start. False
+ * when that did not happen in time, or reports are off.
+ */
+export async function flushUsageSignals(timeoutMs: number): Promise<boolean> {
+  if (!active || !Sentry) return false;
+  try {
+    return await Sentry.flush(timeoutMs);
+  } catch {
+    return false;
+  }
+}
+
 /** A background loop's failure that keeps coming back (backgroundFailures.ts):
  *  the error as it is, tagged with its loop and grouped per loop. */
 function reportBackgroundFailure(area: BackgroundFailureArea, error: unknown, failures: number): void {

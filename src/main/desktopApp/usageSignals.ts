@@ -1,12 +1,13 @@
 import type { UrgentAlertSettingsView } from "../../shared/urgentAlerts";
-import { app } from "electron";
-import { sendUsageSignal } from "../services/crashReporting";
+import { app, BrowserWindow } from "electron";
+import { flushUsageSignals, sendUsageSignal } from "../services/crashReporting";
 import { UsageMilestones, usageActiveChatViews, usageFeatureHistoryFrom, usageHistoryFrom } from "../services/usageMilestones";
 import { USAGE_TURN_LOOKBACK_MS, usageDailyActivity } from "../services/usageDailyActivity";
 import {
   USAGE_ACTIVE_CHAT_WINDOW_MS, usageCustomRoleCount, usageLocale, usageMultiRoleChat, usageOs, usageRoleChosen,
   usageWeeklySnapshot
 } from "../../shared/usageSignals";
+import { QA_FIRST_TURN_WAITING_SCALE_ENV, firstTurnWaitingMarksMs } from "../services/usageFirstTurnLive";
 import type { DesktopApp } from "./desktopApp";
 
 export const DESKTOP_LINK_STARTUP_GRACE_MS = 60_000;
@@ -31,6 +32,9 @@ export function createUsageSignals(desktopApp: DesktopApp): void {
       userDataDir: app.getPath("userData"),
       profileUsedBefore: desktopApp.profileUsedBeforeLaunch,
       send: sendUsageSignal,
+      flush: flushUsageSignals,
+      windowInFront: () => BrowserWindow.getFocusedWindow() !== null,
+      firstTurnWaitingMarksMs: firstTurnWaitingMarksMs(app.isPackaged, process.env[QA_FIRST_TURN_WAITING_SCALE_ENV]),
       installFacts: () => ({
         os: usageOs(process.platform),
         appVersion: app.getVersion(),

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  Client, logger, makeOfflineTransport, makeSession, resolvedSyncPromise, setCurrentClient,
+  Client, createTransport, logger, makeOfflineTransport, makeSession, resolvedSyncPromise, setCurrentClient,
   type BaseTransportOptions, type ClientOptions, type Envelope, type Event, type Integration, type OfflineTransportOptions
 } from "@sentry/core";
 import { scrubUsageLog } from "../../shared/crashReportPrivacy";
@@ -82,6 +82,83 @@ test("the last look moves sessions and still drops logs that are not usage signa
   const kept = { sid: "s", attrs: { environment: "beta" } };
   prepareOutgoingEnvelope([[{ type: "session" }, kept]], { teamDevice: false });
   assert.equal(kept.attrs.environment, "beta");
+});
+
+test("a first turn's records leave with their own attributes only, whatever path they took", () => {
+  const value = (v: unknown, type = typeof v === "boolean" ? "boolean" : typeof v === "number" ? "integer" : "string") => ({ value: v, type });
+  const waiting = {
+    milestone: value("first_turn_waiting"), team_device: value(false), provider_family: value("claude-code"), elapsed: value("2m"),
+    turn_state: value("waiting_for_user"), waiting_for: value("permission"), output_seen: value(true), window_in_front: value(false)
+  };
+  const outcome = {
+    milestone: value("first_turn_outcome"), turn_outcome: value("not_started"), failure_kind: value("not_ready"), attempt: value(1), waiting_for: value("none")
+  };
+  const logs = {
+    items: [
+      { body: "first_turn_waiting", attributes: { ...waiting, attempt: value(1), turn_outcome: value("failed"), chat_title: value("Acme") } },
+      { body: "first_turn_outcome", attributes: { ...outcome, elapsed: value("10m"), output_seen: value(true) } },
+      { body: "first_turn_waiting", attributes: { milestone: value("first_turn_waiting"), elapsed: value("5m"), waiting_for: value("Bash: rm -rf"), output_seen: value("yes") } },
+      { body: "daily_active", attributes: { milestone: value("daily_active"), waiting_for: value("permission"), window_in_front: value(true) } }
+    ]
+  };
+  prepareOutgoingEnvelope([[{ type: "log", item_count: 4 }, logs]], { teamDevice: false });
+  assert.deepEqual(logs.items, [
+    { body: "first_turn_waiting", attributes: waiting },
+    { body: "first_turn_outcome", attributes: outcome },
+    { body: "first_turn_waiting", attributes: { milestone: value("first_turn_waiting") } },
+    { body: "daily_active", attributes: { milestone: value("daily_active") } }
+  ]);
+});
+
+/** A client with the SDK's own offline queue over a transport whose request
+ *  ends as `request` says: what the quit's wait (crashReporting.ts
+ *  flushUsageSignals) is told when it flushes. */
+function quitStand(request: () => Promise<{ statusCode: number }>) {
+  const queue: Envelope[] = [];
+  let requests = 0;
+  const client = new RecordingClient({
+    dsn: "https://public@o1.ingest.de.sentry.io/1",
+    integrations: [outgoingEnvelopeIntegration({ teamDevice: false })],
+    transport: makeOfflineTransport((options: BaseTransportOptions) => createTransport(options, () => {
+      requests += 1;
+      return request();
+    })),
+    transportOptions: {
+      flushAtStartup: false,
+      createStore: () => ({
+        push: async (envelope) => { queue.push(envelope); },
+        unshift: async (envelope) => { queue.unshift(envelope); },
+        shift: async () => undefined
+      }),
+      shouldStore: () => true
+    } as Partial<OfflineTransportOptions>,
+    stackParser: () => [],
+    enableLogs: true,
+    beforeSendLog: (log) => scrubUsageLog(log),
+    release: "AccordAgents@1.11.20+mac",
+    environment: "production"
+  });
+  setCurrentClient(client);
+  client.init();
+  logger.info("first_turn_outcome", { milestone: "first_turn_outcome", turn_outcome: "interrupted", waiting_for: "permission", attempt: 1 });
+  return { client, queue, requests: () => requests };
+}
+
+test("the quit's wait is told the record left once it was sent or kept for the next start, and not while it is on its way", async () => {
+  const sent = quitStand(() => new Promise((resolve) => setTimeout(() => resolve({ statusCode: 200 }), 50)));
+  assert.equal(await sent.client.flush(1000), true);
+  assert.equal(sent.requests(), 1);
+
+  // Offline: the SDK keeps it and sends it at the next start; the app must
+  // not send it again then.
+  const offline = quitStand(() => new Promise((_resolve, reject) => setTimeout(() => reject(new Error("ENOTFOUND")), 20)));
+  assert.equal(await offline.client.flush(1000), true);
+  assert.equal(offline.queue.length, 1);
+
+  // Still on its way when the wait ends: the app sends it again at the next start.
+  const slow = quitStand(() => new Promise((resolve) => setTimeout(() => resolve({ statusCode: 200 }), 400)));
+  assert.equal(await slow.client.flush(100), false);
+  await slow.client.flush(1000);
 });
 
 test("only the kinds of record the app sends leave; feedback, metrics, spans and the like do not", () => {
