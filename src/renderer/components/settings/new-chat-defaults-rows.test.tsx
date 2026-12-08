@@ -159,8 +159,8 @@ test("New chats owns default provider, runs on and toggles while Agents owns mod
   const claudeRow = rowOf("claude-code");
   assert.equal(find("subagent-default-model", claudeRow).textContent?.trim(), "Opus 5.5");
   assert.equal(find("subagent-default-effort", claudeRow).textContent?.trim(), "Default");
-  assert.equal(find("subagent-default-mode", claudeRow).textContent?.trim(), "Default (Manual)");
-  assert.deepEqual(await optionsOf(find("subagent-default-mode", claudeRow)), ["Default (Manual)", "Manual", "Accept edits", "Plan", "Auto", "Bypass permissions"]);
+  assert.equal(find("subagent-default-mode", claudeRow).textContent?.trim(), "Default (Auto)");
+  assert.deepEqual(await optionsOf(find("subagent-default-mode", claudeRow)), ["Default (Auto)", "Manual", "Accept edits", "Plan", "Auto", "Bypass permissions"]);
   assert.deepEqual(await optionsOf(find("subagent-default-model", claudeRow)), ["Opus 5.5", "Haiku 5.5"]);
 
   const agyRow = rowOf("gemini-cli");
@@ -210,9 +210,9 @@ test("each CLI keeps its own model, effort and mode independently when the defau
   assert.equal(find("new-chat-runs-on-select").textContent?.trim(), "Studio");
 
   // Clearing a saved mode returns to following the CLI's native default (access: null).
-  await choose(find("subagent-default-mode", rowOf("claude-code")), "Default (Manual)");
+  await choose(find("subagent-default-mode", rowOf("claude-code")), "Default (Auto)");
   assert.deepEqual(view.subagentUpdates.at(-1), { kind: "claude-code", access: null });
-  assert.equal(find("subagent-default-mode", rowOf("claude-code")).textContent?.trim(), "Default (Manual)");
+  assert.equal(find("subagent-default-mode", rowOf("claude-code")).textContent?.trim(), "Default (Auto)");
   await view.unmount();
 });
 

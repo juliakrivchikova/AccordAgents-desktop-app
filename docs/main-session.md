@@ -840,8 +840,11 @@ once, in the main session's text, which every CLI's main session gets.
     its `/permissions` marks current: sandbox, approval policy and reviewer,
     `guardian_subagent` being `auto_review`; her config starts it in
     Approve for me), Claude Code's `initialize` answer
-    (`current_permission_mode`, from `permissions.defaultMode`) and its
-    `get_settings` answer (`applied.model`, `applied.effort`), agy's
+    (`current_permission_mode`, from `permissions.defaultMode`;
+    `claude_code_version`; `account.subscriptionType`) and its
+    `get_settings` answer (`applied.model`, `applied.effort`, and the
+    `effective` settings' `permissions.defaultMode` and `disableAutoMode`),
+    agy's
     settings.json `agentMode` (`""`: Default; none saved: agy starts in Auto
     only where the account has Auto mode, which the app cannot read, so
     Default). A machine reads its own and says them in its hello
@@ -870,14 +873,30 @@ once, in the main session's text, which every CLI's main session gets.
     commands Ask for approval runs), a granular policy, or a sandbox or
     reviewer the app cannot read start in Read Only, Codex's narrowest
     preset (`codexStartAccess`);
+    Claude Code starts as its terminal does (its docs, "Which mode a session
+    starts in"; the User, 2026-12-08: «пусть по умолчанию будет auto mode, а
+    не manual»): the `defaultMode` her settings name; with none, its
+    built-in default, Auto from Claude Code 2.1.283 (from 2.1.228, 2.1.233
+    on native Windows, on Pro, Max, Ultra and Team plans; Manual before),
+    and Manual where a settings file sets `disableAutoMode` to "disable".
+    `claude -p` and the Agent SDK, through which the app reads it, start in
+    Manual instead, so their `default` alone does not say which (Claude
+    Code 2.1.337 answers `default` for both). Its settings not read (an
+    older Claude Code without `get_settings`, no answer in time): what the
+    SDK session starts in. Where Auto is not available to the session (its
+    model, its provider, Anthropic turning it off), Claude Code starts it
+    in Manual by itself (a `system/status` naming `default` right after it
+    starts, nothing else said) and the member's mode follows it, as its
+    terminal shows Manual then (`ClaudeModes.followClaudeCliMode`);
     Claude Code's Bypass Permissions, Don't Ask or a mode the app does not
     know start in Manual, which asks before anything her settings do not
     allow (Claude Code 2.1.330's `initialize` says `bypassPermissions` and
     `dontAsk` as they are, an unknown `defaultMode` as `default`;
     `claudeStartAccess`); agy's unknown `agentMode` starts in Default. When
     the config cannot be read, or a machine's program predates start
-    defaults, the CLI's built-in default applies: Manual, Ask for approval,
-    agy's Default (`defaultChatAccessOption`). A config in the project folder (Claude
+    defaults, the CLI's built-in default applies: Claude Code's Auto,
+    Codex's Ask for approval, agy's Default, Grok's Auto-review
+    (`defaultChatAccessOption`). A config in the project folder (Claude
     Code's `.claude/settings.json`, Codex's project `.codex/config.toml`) is
     not read for this (docs/parity-requirements.md, known divergences).
     Starting in Full Access from her own config asks nothing, as Codex does

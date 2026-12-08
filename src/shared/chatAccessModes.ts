@@ -343,15 +343,17 @@ export function currentChatAccessId(kind: ChatProviderKind, id: string | undefin
 }
 
 /** The mode a CLI starts in without settings of the User's: Claude Code's
- *  Manual, Codex's Ask for approval (the preset its picker marks current for
- *  a folder it trusts) and agy's Default. A new main session starts in the
- *  one her own config starts the CLI in (startChatAccessOption); this one
- *  only when that cannot be read. */
+ *  Auto (its terminal's built-in default since 2.1.283; where Auto is not
+ *  available to the session Claude Code starts it in Manual, and the member's
+ *  mode follows), Codex's Ask for approval (the preset its picker marks
+ *  current for a folder it trusts) and agy's Default. A new main session
+ *  starts in the one her own config starts the CLI in
+ *  (startChatAccessOption); this one only when that cannot be read. */
 export function defaultChatAccessOption(kind: ChatProviderKind): ChatAccessOption {
   const options = chatAccessOptions(kind);
   // Grok's terminal starts in Auto-review (its guide: "A new TUI session
   // starts in auto-review mode"); `grok agent` itself starts in ask.
-  const id = kind === "codex-cli" ? "workspace-write" : kind === "claude-code" ? "manual" : kind === "grok-cli" ? "auto-review" : "default";
+  const id = kind === "codex-cli" ? "workspace-write" : kind === "claude-code" ? "auto" : kind === "grok-cli" ? "auto-review" : "default";
   return options.find((option) => option.id === id) ?? options[0]!;
 }
 

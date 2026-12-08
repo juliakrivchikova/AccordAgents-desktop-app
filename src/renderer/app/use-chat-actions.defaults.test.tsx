@@ -68,9 +68,8 @@ for (const scenario of [
     assert.equal(main?.hostId, scenario.hostId);
     assert.equal(main?.model, "haiku");
     assert.equal(main?.reasoningEffort, "low");
-    assert.equal(main?.agentMode, "default");
-    assert.equal(main?.permissions?.cliApprovals, true, "Claude Code's own Default mode: it asks before edits, commands and web");
-    assert.equal(main?.permissions?.workspaceWrite, false);
+    assert.equal(main?.agentMode, "auto", "Claude Code's built-in Auto (its terminal's default since 2.1.283)");
+    assert.equal(main?.permissions?.cliApprovals, true, "Claude Code's own mode");
     assert.equal(currentSettings.assistantProviderKind, "codex-cli", "the setting is not changed");
     assert.equal(providerReset, false, "kept while the chat was not made");
     renderer.unmount();

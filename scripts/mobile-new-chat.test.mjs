@@ -488,7 +488,7 @@ test("in the sessions view the phone's New chat has no members: its chip chooses
   // Another provider: its own modes, its CLI's default chosen again.
   const claudeAccess = await accessRows();
   assert.deepEqual(claudeAccess.map(({ id, label, detail }) => ({ id, label, detail })), await sharedAccess("claude-code"), "Claude Code's modes, worded as on the computer");
-  assert.deepEqual(claudeAccess.filter((row) => row.chosen).map((row) => row.id), ["manual"], "Claude Code starts in its Manual (its Default before 2.1.330)");
+  assert.deepEqual(claudeAccess.filter((row) => row.chosen).map((row) => row.id), ["auto"], "Claude Code starts in its built-in Auto (its terminal's default since 2.1.283)");
   assert.deepEqual(claudeAccess.map((row) => row.label), ["Manual", "Accept edits", "Plan", "Auto", "Bypass permissions"], "Claude Code's own names");
   assert.ok((await sections()).includes("Permission mode"), "under Claude's own title");
   assert.equal(await app.evaluate(`document.querySelectorAll('#new-chat-model-options [data-plan]').length`), 0, "Claude Code's Plan is one of its modes");
@@ -766,7 +766,7 @@ test("the phone's New chat starts from the computer's Settings → General → N
   // Another provider: its own model, effort and mode; where it runs stays.
   await app.evaluate(`document.querySelector('#new-chat-model-options [data-provider-kind="claude-code"]').click()`);
   await app.waitFor(`document.querySelector('#new-chat-model-options [data-provider-kind="claude-code"]').getAttribute("aria-pressed") === "true"`, "Claude Code chosen");
-  assert.deepEqual(await chosen(), { model: "", effort: "", access: "manual", runsOn: "m-box", providerKind: "claude-code" });
+  assert.deepEqual(await chosen(), { model: "", effort: "", access: "auto", runsOn: "m-box", providerKind: "claude-code" });
   // Back on Codex: Settings again, as the computer's New chat does.
   await app.evaluate(`document.querySelector('#new-chat-model-options [data-provider-kind="codex-cli"]').click()`);
   await app.waitFor(`document.querySelector('#new-chat-model-options [data-provider-kind="codex-cli"]').getAttribute("aria-pressed") === "true"`, "Codex again");

@@ -113,7 +113,7 @@ test("New chat's controls start from Settings → General → New chats; another
   const claude = create(<NewChatScreen {...baseProps(readyAgents(), { settings, mainSessionProvider: { kind: "claude-code" } })} />);
   await settle();
   assert.equal(textOf(control(claude.root, "model")), "Opus 5.5");
-  assert.equal(textOf(control(claude.root, "mode")), "Manual", "Claude Code's built-in mode");
+  assert.equal(textOf(control(claude.root, "mode")), "Auto", "Claude Code's built-in mode (its terminal's default since 2.1.283)");
   assert.equal(textOf(control(claude.root, "runs-on")), "Studio");
   claude.unmount();
 });
@@ -157,7 +157,7 @@ test("a new chat's main session in the sessions view starts in its CLI's own def
   let renderer = create(<Harness />);
   await settle();
   await openModes(renderer.root);
-  assert.equal(checkedMode(renderer.root), "Manual", "Claude Code's Manual (its Default before 2.1.330)");
+  assert.equal(checkedMode(renderer.root), "Auto", "Claude Code's built-in Auto (its terminal's default since 2.1.283)");
   assert.match(textOf(modeRows(renderer.root)[0]!), /Always ask before making changes/, "in the Claude desktop app's words");
 
   await click(modeRows(renderer.root).find((row) => rowLabel(row) === "Accept edits")!);

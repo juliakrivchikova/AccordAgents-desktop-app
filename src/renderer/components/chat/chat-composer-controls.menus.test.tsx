@@ -208,5 +208,5 @@ test("a new main session in the sessions view starts in the mode her config star
   const claude = newChatMainSessionParticipantConfig("claude-code", true, undefined, true, "acceptEdits");
   assert.equal(selectedChatAccessOption("claude-code", claude.agentMode, claude.permissions)?.label, "Accept edits");
   const unknown = newChatMainSessionParticipantConfig("claude-code", true, undefined, true, undefined);
-  assert.equal(selectedChatAccessOption("claude-code", unknown.agentMode, unknown.permissions)?.label, "Manual");
+  assert.equal(selectedChatAccessOption("claude-code", unknown.agentMode, unknown.permissions)?.label, "Auto", "Claude Code's built-in Auto");
 });
