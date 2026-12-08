@@ -1,8 +1,10 @@
 import { createHash, randomBytes } from "node:crypto";
 import { createReadStream, watch as fsWatch, type FSWatcher, type Stats } from "node:fs";
 import { access, constants as fsConstants, mkdir, open, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
+import { commandEnvironment } from "./command";
 import { refuseWhenDataGone } from "./databaseFileGuard";
 
 import {
@@ -25,6 +27,7 @@ import type {
   WriteFilePreviewResult
 } from "../../shared/types";
 import { isPathInside, localFileFailureMessage, type LocalFileResolution } from "./repoFile";
+import { isViewOnlyFile, VIEW_ONLY_FILE_REASON, type ViewOnlyFilesContext } from "./viewOnlyFiles";
 import { WorkspaceFileResolver } from "./workspaceFiles";
 
 const UTF8_BOM = Buffer.from([0xef, 0xbb, 0xbf]);
@@ -92,9 +95,11 @@ function hasNulByte(bytes: Uint8Array): boolean {
 /**
  * Why a text file opens read-only, in words for the User; undefined when it
  * can be edited. Where the file lies does not matter: any existing file the
- * panel opens can be edited, in the project or not (the User, 2026-12-08).
+ * panel opens can be edited, in the project or not, except the configuration
+ * and sign-in files of the app and of its CLIs (the User, 2026-12-08).
  */
-function readOnlyReason(file: { truncated: boolean; utf8: boolean; inGit: boolean; canWrite: boolean }): string | undefined {
+function readOnlyReason(file: { viewOnly: boolean; truncated: boolean; utf8: boolean; inGit: boolean; canWrite: boolean }): string | undefined {
+  if (file.viewOnly) return VIEW_ONLY_FILE_REASON;
   if (file.truncated) return "Only the start of this file is shown, so it cannot be edited here.";
   if (!file.utf8) return "This file is not UTF-8 text, so it cannot be edited here.";
   if (file.inGit) return "Files inside .git are not edited in the panel.";
@@ -143,15 +148,19 @@ export class FilePreviewService {
   /** Copies of unsaved edits are written and removed one at a time per file. */
   private readonly unsavedQueue = new Map<string, Promise<void>>();
   private readonly unsavedDir: string;
+  private readonly viewOnly: ViewOnlyFilesContext;
 
   constructor(
     private readonly chats: FilePreviewChatLookup,
     private readonly resolver: WorkspaceFileResolver,
     userDataPath: string,
     private readonly emitChanged: (event: FilePreviewChangedEvent) => void,
-    private readonly now: () => number = Date.now
+    private readonly now: () => number = Date.now,
+    /** Where the CLIs keep their files: the User's home and the variables they run with. */
+    cliHome: Pick<ViewOnlyFilesContext, "home" | "env"> = { home: homedir(), env: () => commandEnvironment() }
   ) {
     this.unsavedDir = path.join(userDataPath, "unsaved-edits");
+    this.viewOnly = { userDataPath, ...cliHome };
   }
 
   private async resolution(conversationId: unknown, rawPath: unknown): Promise<LocalFileResolution> {
@@ -239,6 +248,7 @@ export class FilePreviewService {
     }
     const canWrite = await access(realFile, fsConstants.W_OK).then(() => true, () => false);
     const reason = readOnlyReason({
+      viewOnly: await isViewOnlyFile(resolution.absolutePath, realFile, this.viewOnly),
       truncated,
       utf8,
       inGit: insideGitDirectory(realFile),
@@ -265,7 +275,9 @@ export class FilePreviewService {
    * Only the very file the panel read as editable is written (`writable`, by
    * its real path, whatever path the request names), only while it is an
    * existing regular file: the handle is opened without creating anything
-   * and without following a link put in its place since.
+   * and without following a link put in its place since. A configuration or
+   * sign-in file of the app or of a CLI is never written, whatever the panel
+   * read before (viewOnlyFiles.ts).
    */
   async write(request: WriteFilePreviewRequest): Promise<WriteFilePreviewResult> {
     let resolution: LocalFileResolution;
@@ -285,6 +297,10 @@ export class FilePreviewService {
     }
     if (!this.writable.has(realFile) || !isEditablePreviewKind(filePreviewKindForPath(realFile)) || insideGitDirectory(realFile)) {
       return { ok: false, conflict: false, error: "This file cannot be edited in the panel." };
+    }
+    if (await isViewOnlyFile(resolution.absolutePath, realFile, this.viewOnly)) {
+      this.writable.delete(realFile);
+      return { ok: false, conflict: false, error: VIEW_ONLY_FILE_REASON };
     }
     if (typeof request.content !== "string" || typeof request.baseHash !== "string") {
       return { ok: false, conflict: false, error: "Invalid save request." };

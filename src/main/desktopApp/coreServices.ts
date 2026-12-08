@@ -129,6 +129,11 @@ export function createCoreServices(desktopApp: DesktopApp): void {
 
   desktopApp.filePreviewService = new FilePreviewService(desktopApp.storageService, desktopApp.workspaceFileResolver, app.getPath("userData"), (event) => {
     if (desktopApp.mainWindow && !desktopApp.mainWindow.isDestroyed()) desktopApp.mainWindow.webContents.send("files:changed", event);
+  }, Date.now, {
+    // Where the CLIs keep their files: the variables local members run with
+    // (CLAUDE_CONFIG_DIR, CODEX_HOME, GROK_HOME may come from Settings).
+    home: app.getPath("home"),
+    env: async () => ({ ...commandEnvironment(), ...(await desktopApp.settingsService.getManualAgentEnvironment().catch(() => ({ env: {} }))).env })
   });
 
   // Images and HTML pages the chat's side panel shows load through this scheme,

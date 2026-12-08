@@ -1,6 +1,5 @@
 import { cloudRunSelection } from "../../../../shared/cloudRunPreparation";
 import { randomUUID } from "node:crypto";
-import path from "node:path";
 import { userDataPath } from "../../../platform";
 import { newOpId } from "../../chatServerOps";
 import type { HubTurn } from "../../../../shared/hubOps";
@@ -17,6 +16,7 @@ import type { ChatParticipant, ChatParticipantSession, Conversation, UpdateChatP
 import { CliAgentRunner } from "../../cliAgents";
 import { compactionAnchor } from "../compaction/compactionText";
 import { chatParticipants, chatSessions } from "./identity";
+import { chatFolderPath } from "../store/chatFolder";
 import { createChatMessage, placeName } from "../store/messages";
 import { normalizedPromptContextPointers } from "../turns/promptContextRecords";
 import type { ChatModules } from "../modules";
@@ -502,7 +502,7 @@ export class MemberMoves {
       // Where its CLI runs here: the project, or the chat's own folder when
       // it may not read the project; both name it (the chat's folder is
       // named, not written: a turn writes its history there).
-      const folders = [conversation.repoPath, path.join(userDataPath(), "chats", conversation.id)].filter((item): item is string => Boolean(item));
+      const folders = [conversation.repoPath, chatFolderPath(userDataPath(), conversation.id)].filter((item): item is string => Boolean(item));
       await placeClaudeTranscript(projectsDir, folders, handoff.sessionId, unpacked.transcript).catch((error: unknown) => {
         if (error instanceof Error && /path too long|no folder/.test(error.message)) lostReason = error.message;
         throw error;

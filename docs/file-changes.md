@@ -97,6 +97,54 @@ computer even after the member is removed.
   write, an attached file (its open copy is read-only), and a cloud
   member's file (below). Pictures, PDFs and kinds the panel does not show
   have no editor.
+- Configuration and sign-in files of AccordAgents and of the CLIs it runs
+  open view-only, with one hint for all of them: "This file is view-only
+  here. To change it, open it in another app with “Open in…” at the top."
+  (the User, 2026-12-08; as Claude Code's pane, which opens `.mcp.json`
+  and `.claude/settings.json` view-only and sends the User to another
+  app). The main process refuses to save them whatever the renderer asks
+  (`viewOnlyFiles.ts`, checked on every read and again on every save). A
+  file is matched by the path the panel was given and by its real path,
+  and the User's copies as the same file on disk, so a symbolic or hard
+  link to one, a linked CLI folder and a dotfiles link are all closed. Of
+  a CLI's folder only these files are closed, never the folder:
+  instructions (`CLAUDE.md`, `AGENTS.md`), prompts, skills, memory and
+  other programs' settings (VS Code's `settings.json`) stay editable.
+  Names checked on 2026-12-08 against each CLI's docs and build (Claude
+  Code 2.1.337, Codex 0.174.0, agy 1.5.26, Grok 1.0.106):
+  - AccordAgents: everything in its data folder (`app.getPath("userData")`,
+    an `ACCORDAGENTS_USER_DATA_DIR` profile included): settings, database,
+    attachments, debug logs, "there is nothing to edit there by hand" (the
+    User, 2026-12-08). Except a member's own files in a chat folder
+    (`chats/<id>/`, where a chat with no project works): they stay
+    editable, unless one has a second hard link (it may be an app file
+    under another name). The app's files there (`history.md`,
+    `history.json`, `attachments/`) stay closed. They are listed in
+    `CHAT_FOLDER_APP_FILES` (`chat/store/chatFolder.ts`), the only place
+    that builds paths into a chat folder (`chatFolder.test.ts` fails on
+    any other); `chatAppFilePath` refuses a name not listed, so a new app
+    file there has to be listed, and is closed with the rest.
+  - Claude Code: `settings.json` and `settings.local.json` in any `.claude`
+    folder (the User's and a project's), `.credentials.json` there,
+    `.claude.json` and `.mcp.json` wherever they are, the managed
+    `managed-settings.json`, `managed-settings.d/*` and `managed-mcp.json`
+    (`/Library/Application Support/ClaudeCode`, `/etc/claude-code`,
+    `C:\Program Files\ClaudeCode`); `CLAUDE_CONFIG_DIR` moves the User's.
+  - Codex: `config.toml`, `auth.json`, `managed_config.toml`,
+    `requirements.toml` and `hooks.json` in any `.codex` folder (the User's
+    and a project's) and in `CODEX_HOME`; `/etc/codex/config.toml`,
+    `managed_config.toml`, `requirements.toml`.
+  - Antigravity (agy): `~/.gemini/config/` `config.json`,
+    `mcp_config.json`, `hooks.json`; `~/.gemini/antigravity-cli/`
+    `settings.json`, `hooks.json`, `antigravity-oauth-token`,
+    `mcp_oauth_tokens.json`, `cache/acp-auth-state.json`; a workspace's
+    `.agents/hooks.json`. The Gemini CLI's `~/.gemini/settings.json`,
+    `oauth_creds.json` and `google_accounts.json` are not agy's (agy 1.5.26
+    never reads them) and stay editable.
+  - Grok Build: `config.toml`, `auth.json`, `managed_config.toml`,
+    `requirements.toml`, `trusted_folders.toml` and `lsp.json` in any
+    `.grok` folder (the User's and a project's) and in `GROK_HOME`;
+    `/etc/grok/managed_config.toml` and `requirements.toml`.
 - ‹ n of N › steps through the reply's files; Review shows all of them, one
   under another, as the reply kept them, each in a card that folds, in the
   file's language colors (`patch-highlight.ts`, loaded with the editor).

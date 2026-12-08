@@ -1,7 +1,6 @@
 import { claudeMemberSessionName } from "../turns/promptSections";
 import { launchMemoryList } from "../turns/turnMemoryNotes";
 import { randomUUID } from "node:crypto";
-import path from "node:path";
 import { newOpId } from "../../chatServerOps";
 import type { HubTurn } from "../../../../shared/hubOps";
 import type {
@@ -28,6 +27,7 @@ import {
 } from "../members/roleRuntime";
 import { abortableWait } from "../runs/abortableWait";
 import { waitForParticipantTurnReservation } from "../turns/turnOrder";
+import { chatHistoryFiles } from "../store/chatFolder";
 import { createChatMessage } from "../store/messages";
 import {
   appMcpToolInventoryKeyFor, appMcpToolNamesFor, appToolCapabilitiesForRun, preauthorizedAppMcpToolNamesFor
@@ -356,8 +356,8 @@ export class Compaction {
       agentMode,
       runPermissions: effectiveChatAgentPermissionsForProvider(participant.kind, agentMode, permissions),
       participantRequestDepth: 0,
-      historyMarkdownPath: path.join(workspacePath, "history.md"),
-      historyJsonPath: path.join(workspacePath, "history.json")
+      historyMarkdownPath: chatHistoryFiles(workspacePath).markdownPath,
+      historyJsonPath: chatHistoryFiles(workspacePath).jsonPath
     };
     const grantCompaction = (): { url: string; token: string } | undefined => {
       const issued = this.chat.appMcpGrants.issueAppMcpConnection(conversation, participant, grant);
