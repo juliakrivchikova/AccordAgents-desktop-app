@@ -1,4 +1,4 @@
-import { realpath } from "node:fs/promises";
+import { realpath, stat } from "node:fs/promises";
 import path from "node:path";
 
 import { isChatMemberFile } from "./chat/store/chatFolder";
@@ -125,17 +125,22 @@ async function realOr(file: string): Promise<string> {
 /**
  * Whether the panel must not save this file. `named` is the path the panel
  * was given, `realFile` the file it resolved to (symlinks resolved). A link
- * to a closed file, a closed file reached through a linked folder, and a
- * closed file that is itself a link (a dotfiles setup) are all closed.
+ * to a closed file (symbolic or hard), a closed file reached through a linked
+ * folder, and a closed file that is itself a link (a dotfiles setup) are all
+ * closed.
  */
 export async function isViewOnlyFile(named: string, realFile: string, context: ViewOnlyFilesContext): Promise<boolean> {
   if (closedByName(named) || closedByName(realFile)) return true;
+  const info = await stat(realFile).catch(() => undefined);
   // The app's data folder, all of it but the files a member wrote in a chat
-  // folder (a chat with no project works there; chatFolder.ts).
+  // folder (a chat with no project works there; chatFolder.ts). A member's
+  // file with a second hard link may be one of the app's files under another
+  // name, which realpath cannot tell: it is closed.
   const userData = path.resolve(context.userDataPath);
   for (const root of new Set([userData, await realOr(userData)])) {
     for (const file of [named, realFile]) {
-      if (isPathInside(root, file) && !isChatMemberFile(path.relative(root, file))) return true;
+      if (!isPathInside(root, file)) continue;
+      if (!isChatMemberFile(path.relative(root, file)) || (info?.nlink ?? 1) > 1) return true;
     }
   }
   const known = knownFolders(context, await context.env());
@@ -147,8 +152,9 @@ export async function isViewOnlyFile(named: string, realFile: string, context: V
         if (isPathInside(root, file) && names.some((name) => nameMatches(name, segmentsOf(path.relative(root, file))))) return true;
       }
     }
-    const exact = names.filter((name) => !name.endsWith("/")).map((name) => realOr(path.join(folder, name)));
-    return (await Promise.all(exact)).includes(realFile);
+    // The same file under any name: a symlink or a hard link to it.
+    const exact = names.filter((name) => !name.endsWith("/")).map((name) => stat(path.join(folder, name)).catch(() => undefined));
+    return (await Promise.all(exact)).some((same) => same !== undefined && info !== undefined && same.dev === info.dev && same.ino === info.ino);
   }));
   return checks.includes(true);
 }

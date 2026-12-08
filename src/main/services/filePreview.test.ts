@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chmod, mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, link, mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -530,6 +530,16 @@ test("a closed file stays closed through a link, a linked folder, a dotfiles lin
     const memberLink = await readAndSaveExisting(env, path.join(env.userData, "chats", "c2", "notes.md"));
     assert.equal(memberLink.preview.editable, false);
     assert.equal(memberLink.after, "s\n");
+    // Hard links, which realpath does not see: to the app's file from a chat folder, to a CLI's config from anywhere.
+    await link(path.join(env.userData, "state.txt"), path.join(env.userData, "chats", "c2", "plan.md"));
+    const memberHardLink = await readAndSaveExisting(env, path.join(env.userData, "chats", "c2", "plan.md"));
+    assert.equal(memberHardLink.preview.editable, false);
+    assert.equal(memberHardLink.after, "s\n");
+    // (CLAUDE_CONFIG_DIR moved Claude Code's folder above: its settings are there now.)
+    await link(path.join(env.root, "claude-config", "settings.json"), path.join(env.outside, "settings-copy.json"));
+    const configHardLink = await readAndSaveExisting(env, path.join(env.outside, "settings-copy.json"));
+    assert.equal(configHardLink.preview.editable, false);
+    assert.equal(configHardLink.after, "{}\n");
 
     // The save guard itself refuses: a file read as editable that is a CLI's config by the time it is saved.
     const later = path.join(env.root, "later-home", "config.toml");

@@ -50,12 +50,20 @@ async function sourceFiles(dir: string): Promise<string[]> {
 test("only chatFolder.ts builds a path into a chat folder, so every app file there is on its list", async () => {
   const root = sourceRoot();
   const offenders: string[] = [];
-  for (const file of await sourceFiles(path.join(root, "main"))) {
-    if (file.endsWith(path.join("chat", "store", "chatFolder.ts"))) continue;
-    const text = await readFile(file, "utf8");
-    // `"chats"` as a path segment, or a file joined onto a chat folder's path.
-    if (/["'`]chats["'`]\s*[,)]/.test(text) || /path\.join\(\s*chatFolderPath\(/.test(text)) {
-      offenders.push(path.relative(root, file));
+  // What a path into a chat folder looks like in code: `"chats"` as a path
+  // segment, a `chats/${id}` template, a file joined onto chatFolderPath, or a
+  // history file joined onto any folder (the chat folder ensureHistoryFiles returns).
+  const patterns = [
+    /["'`]chats["'`]\s*[,)]/,
+    /chats\/\$\{/,
+    /path\.join\(\s*chatFolderPath\(/,
+    /path\.join\([^)]*["'`]history\.(md|json)["'`]/
+  ];
+  for (const folder of ["main", "machine", "hub", "shared"]) {
+    for (const file of await sourceFiles(path.join(root, folder))) {
+      if (file.endsWith(path.join("chat", "store", "chatFolder.ts"))) continue;
+      const text = await readFile(file, "utf8");
+      if (patterns.some((pattern) => pattern.test(text))) offenders.push(path.relative(root, file));
     }
   }
   assert.deepEqual(offenders, [], "Build chat-folder paths with chatFolderPath/chatAppFilePath and list app files in CHAT_FOLDER_APP_FILES.");

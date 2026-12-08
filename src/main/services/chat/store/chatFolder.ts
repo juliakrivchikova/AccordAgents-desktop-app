@@ -23,6 +23,11 @@ export function chatFolderPath(userData: string, conversationId: string): string
   return path.join(userData, "chats", conversationId);
 }
 
+/** The chat's history files in its folder (the folder ensureHistoryFiles writes them to). */
+export function chatHistoryFiles(folder: string): { markdownPath: string; jsonPath: string } {
+  return { markdownPath: path.join(folder, "history.md"), jsonPath: path.join(folder, "history.json") };
+}
+
 /** Whether `relative`, a path inside a chat folder, is one of the app's files there. */
 export function isChatAppFile(relative: string): boolean {
   const segments = relative.split(/[\\/]+/).filter(Boolean);

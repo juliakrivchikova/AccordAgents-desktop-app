@@ -105,24 +105,25 @@ computer even after the member is removed.
   app). The main process refuses to save them whatever the renderer asks
   (`viewOnlyFiles.ts`, checked on every read and again on every save). A
   file is matched by the path the panel was given and by its real path,
-  and the User's copies by their real path too, so a link to one, a
-  linked CLI folder and a dotfiles link are all closed. Only the files are
-  closed, never their folders: instructions (`CLAUDE.md`, `AGENTS.md`),
-  prompts, skills, memory and other programs' settings (VS Code's
-  `settings.json`) stay editable. Names checked on 2026-12-08 against each
-  CLI's docs and build (Claude Code 2.1.337, Codex 0.174.0, agy 1.5.26,
-  Grok 1.0.106):
+  and the User's copies as the same file on disk, so a symbolic or hard
+  link to one, a linked CLI folder and a dotfiles link are all closed. Of
+  a CLI's folder only these files are closed, never the folder:
+  instructions (`CLAUDE.md`, `AGENTS.md`), prompts, skills, memory and
+  other programs' settings (VS Code's `settings.json`) stay editable.
+  Names checked on 2026-12-08 against each CLI's docs and build (Claude
+  Code 2.1.337, Codex 0.174.0, agy 1.5.26, Grok 1.0.106):
   - AccordAgents: everything in its data folder (`app.getPath("userData")`,
     an `ACCORDAGENTS_USER_DATA_DIR` profile included): settings, database,
     attachments, debug logs, "there is nothing to edit there by hand" (the
     User, 2026-12-08). Except a member's own files in a chat folder
     (`chats/<id>/`, where a chat with no project works): they stay
-    editable. The app's files there (`history.md`, `history.json`,
-    `attachments/`) stay closed; they are listed in
+    editable, unless one has a second hard link (it may be an app file
+    under another name). The app's files there (`history.md`,
+    `history.json`, `attachments/`) stay closed. They are listed in
     `CHAT_FOLDER_APP_FILES` (`chat/store/chatFolder.ts`), the only place
-    that builds paths into a chat folder (`chatFolder.test.ts` fails on any
-    other), and `chatAppFilePath` refuses a name not listed, so a new app
-    file there is closed as soon as it exists.
+    that builds paths into a chat folder (`chatFolder.test.ts` fails on
+    any other); `chatAppFilePath` refuses a name not listed, so a new app
+    file there has to be listed, and is closed with the rest.
   - Claude Code: `settings.json` and `settings.local.json` in any `.claude`
     folder (the User's and a project's), `.credentials.json` there,
     `.claude.json` and `.mcp.json` wherever they are, the managed

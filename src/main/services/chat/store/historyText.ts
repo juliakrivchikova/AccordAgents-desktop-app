@@ -9,15 +9,16 @@ import { chatFileAttachmentForTool, fileAttachments } from "../attachments/fileR
 import { chatSkillMentions, repoFileMentions } from "../choices/mentions";
 import { chatParticipants, isUserOnlyMessage, messageAuthor, roleLabelForParticipant } from "../members/identity";
 import type { ChatAppMcpActor } from "../types";
-import { chatAppFilePath } from "./chatFolder";
+import { chatFolderPath, chatHistoryFiles } from "./chatFolder";
 
 export function historyFilePaths(
   conversationId: string,
   actor?: Pick<ChatAppMcpActor, "historyMarkdownPath" | "historyJsonPath">
 ): { markdownPath: string; jsonPath: string } {
+  const files = chatHistoryFiles(chatFolderPath(userDataPath(), conversationId));
   return {
-    markdownPath: actor?.historyMarkdownPath ?? chatAppFilePath(userDataPath(), conversationId, "history.md"),
-    jsonPath: actor?.historyJsonPath ?? chatAppFilePath(userDataPath(), conversationId, "history.json")
+    markdownPath: actor?.historyMarkdownPath ?? files.markdownPath,
+    jsonPath: actor?.historyJsonPath ?? files.jsonPath
   };
 }
 
