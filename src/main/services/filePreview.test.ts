@@ -35,7 +35,7 @@ const waitFor = async (check: () => boolean, ms = 3_000): Promise<void> => {
   }
 };
 
-test("a text file in the project reads whole and editable; outside the project read-only", async () => {
+test("a text file reads whole and editable, in the project or outside it", async () => {
   const env = await setup();
   try {
     await writeFile(path.join(env.repo, "notes.md"), "# Hi\n");
@@ -45,21 +45,21 @@ test("a text file in the project reads whole and editable; outside the project r
     assert.equal(inside.text, "# Hi\n");
     assert.equal(inside.editable, true);
     assert.equal(inside.hash, sha256(Buffer.from("# Hi\n")));
+    // Where a file lies does not make it read-only (the User, 2026-12-08).
     const away = await env.service.read({ conversationId: "chat", path: path.join(env.outside, "x.txt") });
     assert.equal(away.insideWorkspace, false);
-    assert.equal(away.editable, false);
-    assert.match(away.readOnlyReason ?? "", /outside the project/);
-    // A large file outside the project says both why it is read-only and that only its start is shown.
-    await writeFile(path.join(env.outside, "big.log"), "x".repeat(FILE_PREVIEW_TEXT_EDIT_LIMIT + 10));
-    const bigAway = await env.service.read({ conversationId: "chat", path: path.join(env.outside, "big.log") });
-    assert.equal(bigAway.truncated, true);
-    assert.match(bigAway.readOnlyReason ?? "", /outside the project and only its start is shown/);
-    // Exactly at the limit is the whole file: only the outside reason.
+    assert.equal(away.editable, true);
+    assert.equal(away.readOnlyReason, undefined);
+    // Exactly at the limit is the whole file, editable outside the project too.
     await writeFile(path.join(env.outside, "edge.log"), "x".repeat(FILE_PREVIEW_TEXT_EDIT_LIMIT));
     const edge = await env.service.read({ conversationId: "chat", path: path.join(env.outside, "edge.log") });
     assert.equal(edge.truncated, false);
-    assert.equal(edge.readOnlyReason, "This file is outside the project, so it opens read-only.");
-    // Inside the project a large file says only that its start is shown.
+    assert.equal(edge.editable, true);
+    // A large file says only that its start is shown, in the project or outside it.
+    await writeFile(path.join(env.outside, "big.log"), "x".repeat(FILE_PREVIEW_TEXT_EDIT_LIMIT + 10));
+    const bigAway = await env.service.read({ conversationId: "chat", path: path.join(env.outside, "big.log") });
+    assert.equal(bigAway.truncated, true);
+    assert.equal(bigAway.readOnlyReason, "Only the start of this file is shown, so it cannot be edited here.");
     await writeFile(path.join(env.repo, "big-inside.log"), "x".repeat(FILE_PREVIEW_TEXT_EDIT_LIMIT + 10));
     const bigInside = await env.service.read({ conversationId: "chat", path: "big-inside.log" });
     assert.equal(bigInside.readOnlyReason, "Only the start of this file is shown, so it cannot be edited here.");
@@ -155,14 +155,35 @@ test("a save keeps a symlink a symlink and writes the BOM back", async () => {
   }
 });
 
-test("files outside the project and kinds the panel does not edit are refused", async () => {
+test("a file outside the project saves like any other; only the file the panel read is written", async () => {
   const env = await setup();
+  const file = path.join(env.outside, "x.txt");
+  const other = path.join(env.outside, "other.txt");
   try {
-    await writeFile(path.join(env.outside, "x.txt"), "x");
-    const away = await env.service.read({ conversationId: "chat", path: path.join(env.outside, "x.txt") });
-    const result = await env.service.write({ conversationId: "chat", path: path.join(env.outside, "x.txt"), content: "y", baseHash: away.hash });
-    assert.equal(result.ok, false);
-    assert.equal(await readFile(path.join(env.outside, "x.txt"), "utf8"), "x");
+    await writeFile(file, "x");
+    await writeFile(other, "other");
+    const away = await env.service.read({ conversationId: "chat", path: file });
+    const saved = await env.service.write({ conversationId: "chat", path: file, content: "y", baseHash: away.hash });
+    assert.equal(saved.ok, true);
+    assert.equal(await readFile(file, "utf8"), "y");
+
+    // A path the panel never read is refused, even next to one it did.
+    const unread = await env.service.write({ conversationId: "chat", path: other, content: "z", baseHash: sha256(Buffer.from("other")) });
+    assert.equal(unread.ok, false);
+    assert.equal(await readFile(other, "utf8"), "other");
+
+    // A link put in the read file's place since leads elsewhere: that file was not read, so nothing is written.
+    await rm(file);
+    await symlink(other, file);
+    const swapped = await env.service.write({ conversationId: "chat", path: file, content: "z", baseHash: sha256(Buffer.from("other")) });
+    assert.equal(swapped.ok, false);
+    assert.equal(await readFile(other, "utf8"), "other");
+
+    // A save never creates a file: the read one deleted is a conflict, and it stays gone.
+    await rm(file);
+    const gone = await env.service.write({ conversationId: "chat", path: file, content: "z", baseHash: saved.ok ? saved.hash : "" });
+    assert.deepEqual(gone, { ok: false, conflict: true, reason: "deleted" });
+    await assert.rejects(readFile(file, "utf8"));
 
     await writeFile(path.join(env.repo, "p.png"), Buffer.from([0x89, 0x50]));
     const image = await env.service.write({ conversationId: "chat", path: "p.png", content: "x", baseHash: sha256(Buffer.from([0x89, 0x50])) });

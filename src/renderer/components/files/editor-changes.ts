@@ -131,24 +131,22 @@ export function firstChange(original: string, doc: Text): { pos: number; removed
   return { pos: doc.lineAt(Math.min(chunk.fromB, doc.length)).from, removedLines: Math.min(removedLines, DELETED_LINES_SHOWN) };
 }
 
-/** A file shown with a reply's change keeps each line on one row, cut
- *  with "…" at the panel's edge, and its numbers, marks and text in the
- *  columns the approved mockups draw (2026-12-06). */
-const oneRowLines = EditorView.theme({
-  ".cm-scroller": { overflowX: "hidden" },
-  ".cm-content": { flex: "1 1 0", minWidth: "0" },
-  ".cm-line, .cm-deletedLine": { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "pre", paddingLeft: "0" },
+/** A file shown with a reply's change: its numbers, marks and text in the
+ *  columns the approved mockups draw (2026-12-06). Long lines wrap, the
+ *  number beside the line's first row, as Claude Code's own file and diff
+ *  views show them; nothing is cut with "…" (the User, 2026-12-08). */
+const changeColumns = EditorView.theme({
+  ".cm-line, .cm-deletedLine": { paddingLeft: "0" },
   ".cm-deletedChunk": { paddingLeft: "0" },
   ".cm-gutters": { backgroundColor: "var(--app-surface)", borderRight: "none" },
   ".cm-lineNumbers .cm-gutterElement": { boxSizing: "border-box", minWidth: "40px", padding: "0 8px 0 0", fontSize: "11.5px" }
 });
 
 /** The extensions that depend on how the editor marks a change: line
- *  numbers, wrapping, and the change itself. Without a change, a file is
- *  edited as before: one column of numbers, long lines wrapped. */
+ *  numbers and the change itself. Long lines always wrap. */
 export function editorChanges(original: string | undefined, mode: EditorChangesMode | undefined): Extension {
   if (original === undefined || !mode) return [lineNumbers(), EditorView.lineWrapping];
-  if (mode === "gutter") return [lineNumbers(), changeGutter(original), oneRowLines];
+  if (mode === "gutter") return [lineNumbers(), changeGutter(original), EditorView.lineWrapping, changeColumns];
   return [
     unifiedMergeView({
       original,
@@ -162,7 +160,8 @@ export function editorChanges(original: string | undefined, mode: EditorChangesM
     }),
     diffGutter(),
     diffGutterTheme,
-    oneRowLines
+    EditorView.lineWrapping,
+    changeColumns
   ];
 }
 

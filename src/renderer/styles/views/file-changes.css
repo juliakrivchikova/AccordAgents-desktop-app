@@ -249,14 +249,14 @@ button.file-review-name:focus-visible {
   user-select: none;
 }
 
-/* One row per line, cut with "…" at the edge, as in the mockup. */
+/* A long line wraps, its numbers beside its first row, as Claude Code's own
+   diff view shows it; nothing is cut with "…" (the User, 2026-12-08). */
 .file-patch-text {
   flex: 1 1 auto;
   min-width: 0;
   padding-right: 12px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: pre;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 /* Review: every file of a reply, one under another, each a card that folds (the approved mockup, 2026-12-06). */

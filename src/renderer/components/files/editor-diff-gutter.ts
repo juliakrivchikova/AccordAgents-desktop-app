@@ -1,6 +1,6 @@
 import { getChunks, getOriginalDoc, uncollapseUnchanged } from "@codemirror/merge";
 import type { EditorState, Extension } from "@codemirror/state";
-import { BlockType, EditorView, GutterMarker, gutter, type BlockInfo } from "@codemirror/view";
+import { BlockType, EditorView, GutterMarker, ViewPlugin, gutter, type BlockInfo, type ViewUpdate } from "@codemirror/view";
 
 /** Removed lines a chunk shows in full; past it, the merge view shows its
  *  ends around a fold, and so do the numbers beside them. */
@@ -67,6 +67,8 @@ class RemovedCells extends GutterMarker {
   override toDOM(): Node {
     const stack = document.createElement("div");
     stack.className = "cm-diff-removed-stack";
+    // Found again by `removedRowHeights`, which sizes each row to its line.
+    stack.dataset.firstLine = String(this.first);
     const add = (from: number, to: number) => {
       for (let line = from; line <= to; line += 1) stack.appendChild(rowCells({ kind: "removed", old: line }, this.digits));
     };
@@ -126,6 +128,55 @@ function removedAt(state: EditorState, pos: number): RemovedCells | null {
   return new RemovedCells(original.lineAt(chunk.fromA).number, original.lineAt(chunk.endA).number, digitsOf(state));
 }
 
+/** The rows of one block of removed lines as drawn: each line's height, or
+ *  "gap" for the fold in the middle of a long run. */
+type RemovedRows = { firstLine: number; rows: Array<number | "gap"> };
+
+function readRemovedRows(view: EditorView): RemovedRows[] {
+  const chunks = getChunks(view.state)?.chunks ?? [];
+  const original = getOriginalDoc(view.state);
+  const found: RemovedRows[] = [];
+  for (const block of view.contentDOM.querySelectorAll<HTMLElement>(".cm-deletedChunk")) {
+    const pos = view.posAtDOM(block);
+    const chunk = chunks.find((candidate) => candidate.fromB === pos && candidate.fromA < candidate.toA);
+    if (!chunk) continue;
+    const rows = [...block.querySelectorAll<HTMLElement>(".cm-deletedLine, .cm-collapsedLines")].map((row) => (
+      row.classList.contains("cm-collapsedLines") ? "gap" as const : row.getBoundingClientRect().height / view.scaleY
+    ));
+    found.push({ firstLine: original.lineAt(chunk.fromA).number, rows });
+  }
+  return found;
+}
+
+function writeRemovedRows(found: RemovedRows[], view: EditorView): void {
+  for (const { firstLine, rows } of found) {
+    const stack = view.dom.querySelector<HTMLElement>(`.cm-diff-removed-stack[data-first-line="${firstLine}"]`);
+    if (!stack || stack.children.length !== rows.length) continue;
+    rows.forEach((row, index) => {
+      if (row !== "gap") (stack.children[index] as HTMLElement).style.height = `${row}px`;
+    });
+  }
+}
+
+/**
+ * Removed lines wrap like the others, so each of their numbers takes the
+ * height of the line it stands for, measured once the lines are laid out
+ * (the gutter cannot know how a line in the merge view's block wraps).
+ */
+const removedRowHeights = ViewPlugin.fromClass(class {
+  constructor(readonly view: EditorView) {
+    this.measure();
+  }
+
+  update(update: ViewUpdate): void {
+    if (update.docChanged || update.viewportChanged || update.geometryChanged || update.heightChanged) this.measure();
+  }
+
+  measure(): void {
+    this.view.requestMeasure({ key: this, read: readRemovedRows, write: writeRemovedRows });
+  }
+});
+
 /** How many lines a fold of unchanged lines (the merge view's only
  *  replacing block here) hides, counted from the lines it covers. */
 function foldedLines(state: EditorState, block: BlockInfo): number {
@@ -138,7 +189,7 @@ function foldedLines(state: EditorState, block: BlockInfo): number {
  * approved mockup draws it (2026-12-06).
  */
 export function diffGutter(): Extension {
-  return gutter({
+  return [removedRowHeights, gutter({
     class: "cm-diff-gutter",
     lineMarker: (view, line) => new LineCells(rowAt(view.state, line.from), digitsOf(view.state)),
     widgetMarker: (view, _widget, block) => {
@@ -154,7 +205,7 @@ export function diffGutter(): Extension {
         return true;
       }
     }
-  });
+  })];
 }
 
 /** The diff gutter in the app's colors, light and dark. */
@@ -177,6 +228,7 @@ export const diffGutterTheme = EditorView.theme({
   ".cm-diff-row-removed": { backgroundColor: "var(--ui-diff-removed-gutter-bg)" },
   ".cm-diff-row-removed .cm-diff-cells": { color: "var(--ui-danger)" },
   ".cm-diff-removed-stack": { display: "flex", flexDirection: "column", height: "100%" },
+  ".cm-diff-removed-stack > .cm-diff-cells": { flex: "none" },
   ".cm-diff-removed-gap": { flex: "1 1 auto" },
   ".cm-diff-row-fold": { backgroundColor: "var(--ui-bg-subtle)", cursor: "pointer" },
   ".cm-diff-fold": {

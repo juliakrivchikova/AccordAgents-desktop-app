@@ -66,16 +66,35 @@ computer even after the member is removed.
 - Changes: the file as it is now, editable, with the removed lines shown
   inline (`@codemirror/merge`), each row numbered as it was and as it is,
   with its sign, and changed rows tinted (`editor-diff-gutter.ts`). Runs of
-  unchanged lines fold to "N unchanged lines" (a click opens them). Each
-  line stays on one row, cut with "…". The file before the change is worked
-  out once, when the panel opens, by undoing the kept diff on the current
-  text, so later edits (the User's own included) show as changes too.
+  unchanged lines fold to "N unchanged lines" (a click opens them). The file
+  before the change is worked out once, when the panel opens, by undoing the
+  kept diff on the current text, so later edits (the User's own included)
+  show as changes too.
 - View for what reads as something else (Markdown, HTML, CSV, a picture, a
   PDF); Edit for text, with a bar beside each changed line: green added,
   yellow changed, a red corner where lines were removed. Text kinds that
   have no view of their own have Changes and Edit only.
 - Changes and Edit open at the reply's first change; once the cursor was
   placed, switching keeps it in view.
+- Long lines wrap in every view (Changes, Edit, Review, a recorded change,
+  a CSV cell, Markdown's code blocks), a line's numbers beside its first
+  row; no line is cut with "…". The User, 2026-12-08: "как в клод код";
+  Claude Code's Code tab draws its file and diff views with
+  `overflow: "wrap"` (Pierre diffs; seen in the desktop app's own code,
+  2026-12-08). The removed lines in Changes wrap too, and each of their
+  numbers takes its line's height, measured after layout
+  (`removedRowHeights`). The mockups' `mock.css` still cuts lines with
+  "…": the wrap is the User's later decision.
+- Any existing file the panel opens can be edited and saved, in the project
+  or outside it (the User, 2026-12-08: no barrier to editing an existing
+  file). A save writes only the very file the panel read as editable, by its
+  real path, while it is an existing regular file; it never creates one
+  (`FilePreviewService.write`). Still read-only, each with its reason
+  shown: a file of which only the start is shown (over 2 MB), text that is
+  not UTF-8, a file inside `.git`, a file the system does not let the User
+  write, an attached file (its open copy is read-only), and a cloud
+  member's file (below). Pictures, PDFs and kinds the panel does not show
+  have no editor.
 - ‹ n of N › steps through the reply's files; Review shows all of them, one
   under another, as the reply kept them, each in a card that folds, in the
   file's language colors (`patch-highlight.ts`, loaded with the editor).
