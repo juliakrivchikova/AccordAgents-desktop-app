@@ -7,6 +7,7 @@ import test from "node:test";
 import { FILE_PREVIEW_TEXT_EDIT_LIMIT, parseCsv, utf8SafePrefixLength } from "../../shared/filePreview";
 import type { FilePreviewChangedEvent } from "../../shared/types";
 import { FilePreviewService, sha256 } from "./filePreview";
+import { VIEW_ONLY_FILE_REASON } from "./viewOnlyFiles";
 import { WorkspaceFileResolver } from "./workspaceFiles";
 
 async function setup(options: { worktrees?: string[] } = {}) {
@@ -14,6 +15,9 @@ async function setup(options: { worktrees?: string[] } = {}) {
   const repo = path.join(root, "repo");
   const outside = path.join(root, "outside");
   const userData = path.join(root, "userData");
+  // The CLIs' folders live in a home of the test's own: the User's are never touched.
+  const home = path.join(root, "home");
+  const cliEnv: NodeJS.ProcessEnv = {};
   await mkdir(repo, { recursive: true });
   await mkdir(outside, { recursive: true });
   const events: FilePreviewChangedEvent[] = [];
@@ -22,9 +26,11 @@ async function setup(options: { worktrees?: string[] } = {}) {
     { conversationRepoPath: async (id) => (id === "chat" ? { repoPath: repo } : undefined) },
     resolver,
     userData,
-    (event) => events.push(event)
+    (event) => events.push(event),
+    Date.now,
+    { home, env: () => cliEnv }
   );
-  return { root, repo, outside, userData, service, events, cleanup: () => rm(root, { recursive: true, force: true }) };
+  return { root, repo, outside, userData, home, cliEnv, service, events, cleanup: () => rm(root, { recursive: true, force: true }) };
 }
 
 const waitFor = async (check: () => boolean, ms = 3_000): Promise<void> => {
@@ -408,6 +414,152 @@ test("the panel writes only files it read as editable, never inside .git, never 
     assert.equal(page.editable, true);
     const savedPage = await env.service.write({ conversationId: "chat", path: "page.html", content: "<p>b</p>", baseHash: page.hash });
     assert.equal(savedPage.ok, true);
+  } finally {
+    await env.cleanup();
+  }
+});
+
+/** Reads a file in the panel and tries to save it; returns what the panel said and the file after. */
+async function readAndSave(env: Awaited<ReturnType<typeof setup>>, file: string, before: string) {
+  await mkdir(path.dirname(file), { recursive: true });
+  await writeFile(file, before);
+  return readAndSaveExisting(env, file);
+}
+
+async function readAndSaveExisting(env: Awaited<ReturnType<typeof setup>>, file: string) {
+  const preview = await env.service.read({ conversationId: "chat", path: file });
+  const saved = await env.service.write({ conversationId: "chat", path: file, content: "changed by the panel\n", baseHash: preview.hash });
+  return { preview, saved, after: await readFile(file, "utf8") };
+}
+
+test("configuration and sign-in files of the app and the CLIs open view-only and are never saved", async () => {
+  const env = await setup();
+  try {
+    const closed = [
+      // AccordAgents: anything in its own data folder.
+      path.join(env.userData, "settings.json"),
+      path.join(env.userData, "attachments", "a.txt"),
+      // Claude Code, user and project level, its state file and its sign-in.
+      path.join(env.home, ".claude", "settings.json"),
+      path.join(env.home, ".claude", "settings.local.json"),
+      path.join(env.home, ".claude", ".credentials.json"),
+      path.join(env.home, ".claude.json"),
+      path.join(env.repo, ".claude", "settings.json"),
+      path.join(env.repo, ".claude", "settings.local.json"),
+      path.join(env.repo, ".mcp.json"),
+      // Codex.
+      path.join(env.home, ".codex", "config.toml"),
+      path.join(env.home, ".codex", "auth.json"),
+      path.join(env.home, ".codex", "hooks.json"),
+      path.join(env.repo, ".codex", "config.toml"),
+      // Antigravity (agy).
+      path.join(env.home, ".gemini", "config", "mcp_config.json"),
+      path.join(env.home, ".gemini", "config", "config.json"),
+      path.join(env.home, ".gemini", "antigravity-cli", "settings.json"),
+      path.join(env.home, ".gemini", "antigravity-cli", "antigravity-oauth-token"),
+      path.join(env.home, ".gemini", "antigravity-cli", "cache", "acp-auth-state.json"),
+      path.join(env.repo, ".agents", "hooks.json"),
+      // Grok Build.
+      path.join(env.home, ".grok", "config.toml"),
+      path.join(env.home, ".grok", "auth.json"),
+      path.join(env.repo, ".grok", "config.toml")
+    ];
+    for (const file of closed) {
+      const { preview, saved, after } = await readAndSave(env, file, "secret\n");
+      assert.equal(preview.editable, false, file);
+      assert.equal(preview.readOnlyReason, VIEW_ONLY_FILE_REASON, file);
+      assert.equal(saved.ok, false, file);
+      assert.equal(after, "secret\n", file);
+    }
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test("a closed file stays closed through a link, a linked folder, a dotfiles link and a moved CLI folder", async () => {
+  const env = await setup();
+  try {
+    // A link anywhere pointing at Claude Code's settings.
+    const settings = path.join(env.home, ".claude", "settings.json");
+    await mkdir(path.dirname(settings), { recursive: true });
+    await writeFile(settings, "{}\n");
+    await symlink(settings, path.join(env.outside, "looks-harmless.json"));
+    const viaLink = await readAndSaveExisting(env, path.join(env.outside, "looks-harmless.json"));
+    assert.equal(viaLink.preview.editable, false);
+    assert.equal(viaLink.saved.ok, false);
+    assert.equal(viaLink.after, "{}\n");
+
+    // ~/.codex is a link to a dotfiles folder: its file opened by the real path.
+    const dotCodex = path.join(env.root, "dotfiles", "codex");
+    await mkdir(dotCodex, { recursive: true });
+    await symlink(dotCodex, path.join(env.home, ".codex"));
+    const viaFolder = await readAndSave(env, path.join(dotCodex, "config.toml"), "model = \"x\"\n");
+    assert.equal(viaFolder.preview.editable, false);
+    assert.equal(viaFolder.saved.ok, false);
+    assert.equal(viaFolder.after, "model = \"x\"\n");
+
+    // ~/.grok/config.toml is itself a link into dotfiles.
+    const grokTarget = path.join(env.root, "dotfiles", "grok.toml");
+    await writeFile(grokTarget, "a = 1\n");
+    await mkdir(path.join(env.home, ".grok"), { recursive: true });
+    await symlink(grokTarget, path.join(env.home, ".grok", "config.toml"));
+    const viaDotfile = await readAndSaveExisting(env, grokTarget);
+    assert.equal(viaDotfile.preview.editable, false);
+    assert.equal(viaDotfile.after, "a = 1\n");
+
+    // CLAUDE_CONFIG_DIR moves Claude Code's folder; a link into the app's data folder.
+    env.cliEnv.CLAUDE_CONFIG_DIR = path.join(env.root, "claude-config");
+    const moved = await readAndSave(env, path.join(env.root, "claude-config", "settings.json"), "{}\n");
+    assert.equal(moved.preview.editable, false);
+    assert.equal(moved.saved.ok, false);
+    await mkdir(env.userData, { recursive: true });
+    await writeFile(path.join(env.userData, "state.txt"), "s\n");
+    await symlink(path.join(env.userData, "state.txt"), path.join(env.outside, "state-link.txt"));
+    const intoUserData = await readAndSaveExisting(env, path.join(env.outside, "state-link.txt"));
+    assert.equal(intoUserData.preview.editable, false);
+    assert.equal(intoUserData.after, "s\n");
+
+    // The save guard itself refuses: a file read as editable that is a CLI's config by the time it is saved.
+    const later = path.join(env.root, "later-home", "config.toml");
+    await mkdir(path.dirname(later), { recursive: true });
+    await writeFile(later, "x\n");
+    const read = await env.service.read({ conversationId: "chat", path: later });
+    assert.equal(read.editable, true);
+    env.cliEnv.CODEX_HOME = path.dirname(later);
+    const refused = await env.service.write({ conversationId: "chat", path: later, content: "y\n", baseHash: read.hash });
+    assert.deepEqual(refused, { ok: false, conflict: false, error: VIEW_ONLY_FILE_REASON });
+    assert.equal(await readFile(later, "utf8"), "x\n");
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test("instructions, skills, memory and other programs' settings stay editable, also through a link", async () => {
+  const env = await setup();
+  try {
+    const open = [
+      path.join(env.home, ".claude", "CLAUDE.md"),
+      path.join(env.home, ".claude", "skills", "review", "SKILL.md"),
+      path.join(env.home, ".claude", "projects", "p", "memory", "MEMORY.md"),
+      path.join(env.home, ".codex", "AGENTS.md"),
+      path.join(env.home, ".codex", "prompts", "fix.md"),
+      path.join(env.home, ".gemini", "config", "skills", "s", "SKILL.md"),
+      path.join(env.home, ".grok", "memory-v2", "global", "note.md"),
+      path.join(env.repo, "AGENTS.md"),
+      path.join(env.repo, ".claude", "skills", "x", "SKILL.md"),
+      path.join(env.home, "Library", "Application Support", "Code", "User", "settings.json"),
+      path.join(env.repo, ".vscode", "settings.json")
+    ];
+    for (const file of open) {
+      const { preview, saved, after } = await readAndSave(env, file, "text\n");
+      assert.equal(preview.editable, true, file);
+      assert.equal(saved.ok, true, file);
+      assert.equal(after, "changed by the panel\n", file);
+    }
+    await symlink(path.join(env.home, ".claude", "CLAUDE.md"), path.join(env.outside, "claude-md-link.md"));
+    const linked = await readAndSaveExisting(env, path.join(env.outside, "claude-md-link.md"));
+    assert.equal(linked.preview.editable, true);
+    assert.equal(linked.saved.ok, true);
   } finally {
     await env.cleanup();
   }
