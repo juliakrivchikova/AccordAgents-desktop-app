@@ -89,13 +89,12 @@ function hasNulByte(bytes: Uint8Array): boolean {
   return false;
 }
 
-/** Why a text file opens read-only, in words for the User; undefined when it can be edited. */
-function readOnlyReason(file: { insideWorkspace: boolean; truncated: boolean; utf8: boolean; inGit: boolean; canWrite: boolean }): string | undefined {
-  if (!file.insideWorkspace) {
-    return file.truncated
-      ? "This file is outside the project and only its start is shown, so it opens read-only."
-      : "This file is outside the project, so it opens read-only.";
-  }
+/**
+ * Why a text file opens read-only, in words for the User; undefined when it
+ * can be edited. Where the file lies does not matter: any existing file the
+ * panel opens can be edited, in the project or not (the User, 2026-12-08).
+ */
+function readOnlyReason(file: { truncated: boolean; utf8: boolean; inGit: boolean; canWrite: boolean }): string | undefined {
   if (file.truncated) return "Only the start of this file is shown, so it cannot be edited here.";
   if (!file.utf8) return "This file is not UTF-8 text, so it cannot be edited here.";
   if (file.inGit) return "Files inside .git are not edited in the panel.";
@@ -136,6 +135,10 @@ export class FilePreviewService {
   private readonly writing = new Set<string>();
   /** Files the panel read as editable in this window: the only ones it may write. */
   private readonly writable = new Set<string>();
+  /** The real file each path named when the panel read it as editable, to
+   *  tell a file replaced at that path (a link put in its place) from one
+   *  the panel never read. */
+  private readonly readAs = new Map<string, string>();
   private readonly repoPaths = new Map<string, { value: { repoPath?: string } | undefined; at: number }>();
   /** Copies of unsaved edits are written and removed one at a time per file. */
   private readonly unsavedQueue = new Map<string, Promise<void>>();
@@ -208,6 +211,7 @@ export class FilePreviewService {
     // Text kinds, and an HTML page, whose source is text and which is also shown live.
     const url = kind === "html" ? this.grant(realFile, resolution.insideWorkspace ? "tree" : "file") : undefined;
     if (info.size > FILE_PREVIEW_TEXT_READ_LIMIT) {
+      this.writable.delete(realFile);
       const hash = sizeToken(info);
       this.noteKnown(realFile, hash, info);
       return { ...base, kind, hash, url, truncated: true, tooLarge: true, utf8: true, readOnlyReason: "This file is too large to show in the panel." };
@@ -215,7 +219,10 @@ export class FilePreviewService {
     // A file too big to edit is read only as far as it is shown.
     const whole = info.size <= HASHED_LIMIT;
     const bytes = whole ? await readFile(realFile) : await readPrefix(realFile, HASHED_LIMIT);
-    if (hasNulByte(bytes)) return unsupported();
+    if (hasNulByte(bytes)) {
+      this.writable.delete(realFile);
+      return unsupported();
+    }
     const hash = whole ? sha256(bytes) : sizeToken(info);
     this.noteKnown(realFile, hash, info);
     const bom = bytes.subarray(0, UTF8_BOM.length).equals(UTF8_BOM);
@@ -232,13 +239,19 @@ export class FilePreviewService {
     }
     const canWrite = await access(realFile, fsConstants.W_OK).then(() => true, () => false);
     const reason = readOnlyReason({
-      insideWorkspace: resolution.insideWorkspace,
       truncated,
       utf8,
       inGit: insideGitDirectory(realFile),
       canWrite
     });
-    if (!reason) this.writable.add(realFile);
+    // A file read read-only since (its rights taken away, grown past the
+    // limit, no longer UTF-8) is not written either.
+    if (reason) {
+      this.writable.delete(realFile);
+    } else {
+      this.writable.add(realFile);
+      this.readAs.set(resolution.absolutePath, realFile);
+    }
     return { ...base, kind, hash, url, text, truncated, utf8, bom, editable: !reason, readOnlyReason: reason };
   }
 
@@ -248,6 +261,11 @@ export class FilePreviewService {
    * change made before the check is a conflict; one made in the instant between
    * the check and the write (an agent writing in place at that very moment) is
    * not detectable, as in any editor.
+   *
+   * Only the very file the panel read as editable is written (`writable`, by
+   * its real path, whatever path the request names), only while it is an
+   * existing regular file: the handle is opened without creating anything
+   * and without following a link put in its place since.
    */
   async write(request: WriteFilePreviewRequest): Promise<WriteFilePreviewResult> {
     let resolution: LocalFileResolution;
@@ -261,8 +279,9 @@ export class FilePreviewService {
       return { ok: false, conflict: false, error: localFileFailureMessage(resolution.reason) };
     }
     const realFile = resolution.realPath;
-    if (!resolution.insideWorkspace) {
-      return { ok: false, conflict: false, error: "Only files in the project can be edited in the panel." };
+    if (!this.writable.has(realFile)) {
+      const readEarlier = this.readAs.get(resolution.absolutePath);
+      if (readEarlier !== undefined && readEarlier !== realFile && this.writable.has(readEarlier)) return { ok: false, conflict: true, reason: "replaced" };
     }
     if (!this.writable.has(realFile) || !isEditablePreviewKind(filePreviewKindForPath(realFile)) || insideGitDirectory(realFile)) {
       return { ok: false, conflict: false, error: "This file cannot be edited in the panel." };
@@ -277,15 +296,18 @@ export class FilePreviewService {
     }
     let handle;
     try {
-      handle = await open(realFile, "r+");
+      // Read and write, never create; O_NOFOLLOW where the system has it (not on Windows).
+      handle = await open(realFile, fsConstants.O_RDWR | (fsConstants.O_NOFOLLOW ?? 0));
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
       if (code === "ENOENT") return { ok: false, conflict: true, reason: "deleted" };
+      if (code === "ELOOP") return { ok: false, conflict: true, reason: "replaced" };
       return { ok: false, conflict: false, error: code === "EACCES" || code === "EPERM" ? "You do not have permission to change this file." : String(error) };
     }
     this.writing.add(realFile);
     try {
       const before = await handle.stat();
+      if (!before.isFile()) return { ok: false, conflict: true, reason: "replaced" };
       if (before.size > HASHED_LIMIT) return { ok: false, conflict: true, reason: "changed" };
       const current = await handle.readFile();
       if (sha256(current) !== request.baseHash) {
@@ -367,6 +389,7 @@ export class FilePreviewService {
     this.earlyUnwatches.clear();
     this.grants.clear();
     this.writable.clear();
+    this.readAs.clear();
   }
 
   private closeWatch(realFile: string, entry: WatchEntry): void {
