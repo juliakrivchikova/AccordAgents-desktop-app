@@ -496,6 +496,23 @@ test("Claude Code's catalog names the model, effort and mode her settings start 
   cliParts(runner).modelCatalogs.requestClaudeInitializeAnswer = async () => ({ models: CLAUDE_INITIALIZE_MODELS, current_permission_mode: "bypassPermissions" });
   const bypass = await cliParts(runner).modelCatalogs.listClaudeModelCatalog("2026-11-22T00:00:00.000Z");
   assert.equal(bypass.startDefaults?.access, "manual");
+  // No default mode in her settings: `-p` says `default`, but her terminal
+  // starts in its built-in Auto (Claude Code 2.1.337's answers, as read).
+  const fresh = (effective: Record<string, unknown>, version = "2.1.337") => async () => ({
+    models: CLAUDE_INITIALIZE_MODELS,
+    current_permission_mode: "default",
+    claude_code_version: version,
+    account: { subscriptionType: "Claude Pro" },
+    appliedSettings: { effective, sources: [{ source: "userSettings" }], applied: { model: "claude-sonnet-5-5" } }
+  });
+  cliParts(runner).modelCatalogs.requestClaudeInitializeAnswer = fresh({});
+  assert.equal((await cliParts(runner).modelCatalogs.listClaudeModelCatalog("2026-12-08T00:00:00.000Z")).startDefaults?.access, "auto");
+  cliParts(runner).modelCatalogs.requestClaudeInitializeAnswer = fresh({ permissions: { defaultMode: "default" } });
+  assert.equal((await cliParts(runner).modelCatalogs.listClaudeModelCatalog("2026-12-08T00:00:00.000Z")).startDefaults?.access, "manual", "Manual she set herself stays");
+  cliParts(runner).modelCatalogs.requestClaudeInitializeAnswer = fresh({ permissions: { disableAutoMode: "disable" } });
+  assert.equal((await cliParts(runner).modelCatalogs.listClaudeModelCatalog("2026-12-08T00:00:00.000Z")).startDefaults?.access, "manual", "Auto turned off in her settings");
+  cliParts(runner).modelCatalogs.requestClaudeInitializeAnswer = fresh({}, "2.1.200");
+  assert.equal((await cliParts(runner).modelCatalogs.listClaudeModelCatalog("2026-12-08T00:00:00.000Z")).startDefaults?.access, "manual", "a Claude Code from before the Auto default");
 });
 
 test("concurrent Claude catalogs and later hits use their own repository's /model picker", async () => {
