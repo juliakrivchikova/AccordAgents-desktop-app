@@ -54,11 +54,12 @@ export function createChatViewSends(props: ChatConversationViewProps, model: Cha
     draftOverride?: ChatAppToolApprovalRequest,
     codexDecisionId?: string,
     planDecision?: ChatClaudePlanDecision,
-    questionAnswers?: ChatUserQuestionAnswers
+    questionAnswers?: ChatUserQuestionAnswers,
+    signInCallbackUrl?: string
   ): Promise<void> {
     return approvalSubmission.runWithSubmittingId(
       approvalId,
-      () => props.onRespondToAppToolApproval(approvalId, approve, scope, draftOverride, codexDecisionId, planDecision, questionAnswers)
+      () => props.onRespondToAppToolApproval(approvalId, approve, scope, draftOverride, codexDecisionId, planDecision, questionAnswers, signInCallbackUrl)
     );
   }
 

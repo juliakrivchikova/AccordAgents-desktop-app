@@ -72,7 +72,7 @@ export function controlCardSignature(card) {
   return JSON.stringify([card.id, card.kind, card.status, card.waiting === true, card.outcome || "", card.title, card.summary, cardRequesterLabel(card),
     card.machineName, card.options, card.recommendedOptionId, card.allowsCustomAnswer, card.allowsCancel,
     isCardLocked(card.id) || controlCardAnswering.has(card.id), controlCardErrors.get(card.id) || "",
-    cardSentText(card.id), cardOutcome(card.id) || "", card.signInUrl || "",
+    cardSentText(card.id), cardOutcome(card.id) || "", card.signInUrl || "", card.signInReturnTo || "",
     card.meter || null, card.keeps || null, card.chatScopeLabel || "", card.primaryOptionId || "",
     card.plan ? [card.plan.text.length, card.plan.isPlan, card.plan.feedbackOptionId] : 0,
     Array.isArray(card.questions) ? card.questions : 0]);

@@ -9,7 +9,11 @@ import type { ChatConnectorSignInRequest } from "./types";
  * its tools are there for the rest of the same reply. Claude Code signs in
  * with `mcp_authenticate` and connects with `mcp_reconnect`; Codex signs in
  * with its app-server's `mcpServer/oauth/login`, as the Codex app does, and
- * starts the server again in the member's thread by itself. Only those two
+ * starts the server again in the member's thread by itself. A server's own
+ * sign-in returns to the CLI on the member's computer (a loopback address);
+ * on a card shown elsewhere (a member on a cloud machine, any card on the
+ * phone) the User pastes the address the browser landed on, and the member's
+ * device hands it to the CLI (signInReturnAddress). Only those two
  * CLIs get the tool: Grok's live session does not see a sign-in made by
  * `grok mcp login`, and Antigravity signs in only in its own terminal
  * (memberToolCapabilities, `connectors.sign-in`).
@@ -98,6 +102,48 @@ export function signInReturnsToMemberComputer(url: string | undefined): boolean 
   } catch {
     return false;
   }
+}
+
+/** The longest address of a sign-in's return a card answer carries. */
+export const MAX_SIGN_IN_RETURN_LENGTH = 8192;
+
+/** Where the sign-in returns to: the `redirect_uri` its address names, a
+ *  loopback address the CLI listens on. */
+export function signInReturnTarget(authUrl: string | undefined): URL | undefined {
+  if (!authUrl || !signInReturnsToMemberComputer(authUrl)) return undefined;
+  try {
+    const redirect = new URL(new URL(authUrl).searchParams.get("redirect_uri") ?? "");
+    return redirect.protocol === "http:" || redirect.protocol === "https:" ? redirect : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The address the browser was sent back to after signing in, as the User
+ *  copied it on a card shown away from the member's computer (a member on a
+ *  cloud machine, or any member's card on the phone): the CLI's own loopback
+ *  return with the server's answer (`code`, or `error`). The member's CLI
+ *  takes it as its terminal does when no browser can reach it (Claude Code's
+ *  `mcp_oauth_callback_url`, Codex's `mcp login --no-browser`). Undefined
+ *  when the pasted text is not that sign-in's return. */
+export function signInReturnAddress(authUrl: string | undefined, pasted: string | undefined): string | undefined {
+  const target = signInReturnTarget(authUrl);
+  const text = typeof pasted === "string" ? pasted.trim() : "";
+  if (!target || !text || text.length > MAX_SIGN_IN_RETURN_LENGTH) return undefined;
+  let landed: URL;
+  try {
+    landed = new URL(text);
+  } catch {
+    return undefined;
+  }
+  const sameReturn = landed.protocol === target.protocol && landed.hostname === target.hostname &&
+    landed.port === target.port && landed.pathname === target.pathname;
+  if (!sameReturn || !(landed.searchParams.has("code") || landed.searchParams.has("error"))) return undefined;
+  // The sign-in this card started, when its address says which: the browser
+  // carries the same `state` back.
+  const state = new URL(authUrl!).searchParams.get("state");
+  if (state && landed.searchParams.has("code") && landed.searchParams.get("state") !== state) return undefined;
+  return landed.toString();
 }
 
 /** Where a sign-in address leads, for the card to say before it is opened. */

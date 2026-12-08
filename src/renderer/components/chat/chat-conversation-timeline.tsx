@@ -64,7 +64,8 @@ export const ChatConversationTimeline = memo(function ChatConversationTimeline(p
     draftOverride?: ChatAppToolApprovalRequest,
     codexDecisionId?: string,
     planDecision?: ChatClaudePlanDecision,
-    questionAnswers?: ChatUserQuestionAnswers
+    questionAnswers?: ChatUserQuestionAnswers,
+    signInCallbackUrl?: string
   ) => Promise<void>;
   onRespondToChoice: (sourceMessageId: string, choiceId: string, response: ChatChoiceResponse) => void | Promise<void>;
   onScroll: () => void;

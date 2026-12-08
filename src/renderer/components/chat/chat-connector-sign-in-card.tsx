@@ -2,8 +2,12 @@ import { useState, type ReactNode } from "react";
 import { PlugChargingIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
-import type { ChatAppToolApproval, ChatConnectorSignInRequest, ChatParticipant } from "../../../shared/types";
-import { connectorSignInHost } from "../../../shared/connectorSignIn";
+import { Input } from "@/components/ui/input";
+import type {
+  ChatAppToolApproval, ChatAppToolApprovalRequest, ChatAppToolApprovalScope, ChatClaudePlanDecision, ChatConnectorSignInRequest, ChatParticipant,
+  ChatUserQuestionAnswers
+} from "../../../shared/types";
+import { connectorSignInHost, signInReturnAddress } from "../../../shared/connectorSignIn";
 import { avatarForParticipant } from "../avatar/avatar";
 import { chatParticipantDisplayName, chatParticipantReference } from "../conversation/conversation-display";
 import { useSessionsViewLabel, useSessionsViewText } from "./chat-sessions-links";
@@ -39,7 +43,9 @@ const openedSignIns = new Set<string>();
 /** The card a member raises when its task needs an MCP server that is not
  *  connected (src/shared/connectorSignIn.ts). Sign in opens the address the
  *  member's CLI gave in the browser; Done tells the member's device to
- *  reconnect the server, Not now declines. */
+ *  reconnect the server, Not now declines. A sign-in that returns to a cloud
+ *  member's machine asks for the address the browser landed on, which Done
+ *  hands to the member's CLI there. */
 export function ChatConnectorSignInCard(props: {
   approval: ChatAppToolApproval;
   request: ChatConnectorSignInRequest;
@@ -48,7 +54,16 @@ export function ChatConnectorSignInCard(props: {
   embedded?: boolean;
   /** One more button at the end of the card's row of buttons (the task box's Open in chat). */
   footerAction?: ReactNode;
-  onRespond: (approvalId: string, approve: boolean) => Promise<void>;
+  onRespond: (
+    approvalId: string,
+    approve: boolean,
+    scope?: ChatAppToolApprovalScope,
+    draftOverride?: ChatAppToolApprovalRequest,
+    codexDecisionId?: string,
+    planDecision?: ChatClaudePlanDecision,
+    questionAnswers?: ChatUserQuestionAnswers,
+    signInCallbackUrl?: string
+  ) => Promise<void>;
 }): JSX.Element {
   const { approval, request } = props;
   const requester = props.participants.find((participant) => participant.id === approval.requesterParticipantId);
@@ -67,9 +82,13 @@ export function ChatConnectorSignInCard(props: {
     if (value) openedSignIns.add(approval.id);
     setOpenedState(value);
   };
-  // A sign-in that returns to the member's computer finishes only in a
-  // browser there: not from this one for a member on a machine.
+  // A sign-in that returns to the member's computer: for a member on a
+  // machine the browser here cannot bring it back, so the User pastes where
+  // it landed.
   const elsewhere = signIn && request.callbackOnMemberComputer === true && Boolean(approval.homeMachineId);
+  const [returnText, setReturnText] = useState("");
+  const returnAddress = elsewhere ? signInReturnAddress(request.authUrl, returnText) : undefined;
+  const returnWrong = elsewhere && returnText.trim() !== "" && !returnAddress;
   const [openError, setOpenError] = useState<string | undefined>();
   const title = appText(connectorSignInTitle(approval.requesterHandle, request));
   const queuedDecision = approval.machineDecisionPending;
@@ -133,13 +152,28 @@ export function ChatConnectorSignInCard(props: {
             {request.reason && <p className="chat-connector-sign-in-reason">{request.reason}</p>}
             <p className="chat-connector-sign-in-hint">
               {elsewhere
-                ? appText(`Signing in to ${request.connector} finishes in a browser on the computer ${chatParticipantReference(approval.requesterHandle)} runs on, so it cannot be done from here.`)
+                ? appText(opened
+                  ? "After signing in, the browser opens a page that does not load. Copy its whole address and paste it here, then press Done."
+                  : `Sign in opens ${host ?? "the sign-in page"} in your browser. ${request.connector} then sends the browser back to ${chatParticipantReference(approval.requesterHandle)}'s machine, to a page that does not load here: copy its address into this card.`)
                 : signIn
                 ? opened
                   ? "Finish signing in in your browser, then press Done."
                   : `Sign in opens ${host ?? "the sign-in page"} in your browser. When you have finished, press Done.`
                 : "It failed to connect. Fix it (start its program, or correct its settings), then press Reconnect."}
             </p>
+            {elsewhere && opened && (
+              <Input
+                value={returnText}
+                placeholder="http://localhost:…/callback?code=…"
+                aria-label="Address the browser opened after signing in"
+                aria-invalid={returnWrong || undefined}
+                spellCheck={false}
+                autoComplete="off"
+                disabled={props.submitting}
+                onChange={(event) => setReturnText(event.target.value)}
+              />
+            )}
+            {returnWrong && <p className="chat-connector-sign-in-error">This is not the address the sign-in returned to.</p>}
             {openError && <p className="chat-connector-sign-in-error">{openError}</p>}
           </div>
           <div className="chat-app-tool-review-footer">
@@ -151,7 +185,7 @@ export function ChatConnectorSignInCard(props: {
             >
               Not now
             </button>
-            {signIn && opened && !elsewhere && (
+            {signIn && opened && (
               <button type="button" className="chat-app-tool-review-cancel" disabled={props.submitting} onClick={() => void openSignIn()}>
                 Open again
               </button>
@@ -161,10 +195,12 @@ export function ChatConnectorSignInCard(props: {
               variant="default"
               size="sm"
               className="chat-app-tool-review-submit"
-              disabled={props.submitting}
-              onClick={() => signIn && !opened && !elsewhere ? void openSignIn() : void props.onRespond(approval.id, true)}
+              disabled={props.submitting || (elsewhere && opened && !returnAddress)}
+              onClick={() => signIn && !opened
+                ? void openSignIn()
+                : void props.onRespond(approval.id, true, undefined, undefined, undefined, undefined, undefined, returnAddress)}
             >
-              {signIn ? (opened || elsewhere ? "Done" : "Sign in") : "Reconnect"}
+              {signIn ? (opened ? "Done" : "Sign in") : "Reconnect"}
             </Button>
             {props.footerAction}
           </div>

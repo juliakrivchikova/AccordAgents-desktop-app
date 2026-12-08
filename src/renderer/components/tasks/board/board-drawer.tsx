@@ -174,9 +174,10 @@ const BoardTaskCards = (props: {
     }
   };
   const respond = (approvalId: string, approve: boolean, scope?: ChatAppToolApprovalScope, draftOverride?: ChatAppToolApprovalRequest,
-    codexDecisionId?: string, planDecision?: ChatClaudePlanDecision, questionAnswers?: ChatUserQuestionAnswers): Promise<void> =>
+    codexDecisionId?: string, planDecision?: ChatClaudePlanDecision, questionAnswers?: ChatUserQuestionAnswers,
+    signInCallbackUrl?: string): Promise<void> =>
     run(approvalId, () => window.consensus.respondToChatAppToolApproval({
-      conversationId: props.conversationId, approvalId, approve, scope, draftOverride, codexDecisionId, planDecision, questionAnswers
+      conversationId: props.conversationId, approvalId, approve, scope, draftOverride, codexDecisionId, planDecision, questionAnswers, signInCallbackUrl
     }));
   return (
     <>

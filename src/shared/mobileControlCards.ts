@@ -32,7 +32,7 @@ import {
   compactionMeterLabel,
   selfCompactionRequestOf
 } from "./compactionCard";
-import { connectorSignInHost, isConnectorSignInRequest } from "./connectorSignIn";
+import { connectorSignInHost, isConnectorSignInRequest, signInReturnTarget } from "./connectorSignIn";
 import {
   CLAUDE_PLAN_APPROVAL_INTRO, CLAUDE_PLAN_APPROVAL_QUESTION, CLAUDE_PLAN_APPROVAL_TITLE, CLAUDE_PLAN_FEEDBACK_PLACEHOLDER, CLAUDE_PLAN_KEEP_PLANNING_ID,
   claudePlanApprovalOption, claudePlanApprovalOptions, claudePlanShown, isClaudePlanApprovalRequest
@@ -92,6 +92,10 @@ export interface MobileControlCard {
   /** A connector sign-in card: the address the member's CLI gave for it,
    *  opened by the card's Sign in link. */
   signInUrl?: string;
+  /** A connector sign-in that returns to the member's computer: where the
+   *  browser lands after signing in (its origin and path), so the card asks
+   *  for that page's whole address and sends it with Done. */
+  signInReturnTo?: string;
   /** Answers to a still pending choice that were refused, named by the
    *  operation id each was sent under, so the phone that sent one stops waiting. */
   refusedAnswers?: Array<{ operationId: string; reason: string }>;
@@ -257,8 +261,9 @@ function approvalCardBody(conversationId: string, approval: ChatAppToolApproval)
     const request = approval.request;
     const requester = handleList([approval.requesterHandle]);
     const signIn = request.action === "sign-in" && Boolean(connectorSignInHost(request.authUrl));
-    // Its sign-in returns to the member's computer, which a phone is not.
-    const elsewhere = signIn && request.callbackOnMemberComputer === true;
+    // Its sign-in returns to the member's computer, which a phone is not:
+    // she pastes the address the browser landed on.
+    const returnTarget = signIn && request.callbackOnMemberComputer === true ? signInReturnTarget(request.authUrl) : undefined;
     const title = request.action === "sign-in" ? `${requester} needs you to sign in to ${request.connector}` : `${requester} can't reach ${request.connector}`;
     const base = {
       id: approval.id,
@@ -278,15 +283,16 @@ function approvalCardBody(conversationId: string, approval: ChatAppToolApproval)
       ...base,
       summary: [
         request.reason,
-        elsewhere
-          ? `Signing in to ${request.connector} finishes in a browser on the computer ${requester} runs on, so it cannot be done from this phone.`
+        returnTarget
+          ? `Sign in opens ${connectorSignInHost(request.authUrl)} in your browser. After signing in, the browser opens a page that does not load: copy its whole address, paste it here and tap Done.`
           : signIn
             ? `Sign in opens ${connectorSignInHost(request.authUrl)} in your browser. When you have finished, tap Done.`
             : "It failed to connect. Fix it (start its program, or correct its settings), then tap Reconnect."
       ].filter(Boolean).join(" "),
       options: [{ id: "allow", label: signIn ? "Done" : "Reconnect" }, { id: "deny", label: "Not now" }],
       status: "pending",
-      ...(signIn && !elsewhere ? { signInUrl: request.authUrl } : {})
+      ...(signIn ? { signInUrl: request.authUrl } : {}),
+      ...(returnTarget ? { signInReturnTo: `${returnTarget.origin}${returnTarget.pathname}` } : {})
     };
   }
   const compaction = selfCompactionRequestOf(approval);

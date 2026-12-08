@@ -94,7 +94,8 @@ export interface ChatConversationViewProps {
     draftOverride?: ChatAppToolApprovalRequest,
     codexDecisionId?: string,
     planDecision?: ChatClaudePlanDecision,
-    questionAnswers?: ChatUserQuestionAnswers
+    questionAnswers?: ChatUserQuestionAnswers,
+    signInCallbackUrl?: string
   ) => Promise<void>;
   onCompactParticipant: ParticipantCompactHandler;
   onStopRun?: (runId: string) => void;

@@ -55,7 +55,9 @@ function answerForCard(card, answer) {
         // as the desktop's card does (a compaction: Compact or Not now,
         // either with "don't ask again in this chat").
         ...(card.chatScopeLabel ? { scope: answer.chatScope ? "chat" : "once" } : {}),
-        ...(card.draftOverride ? { draftOverride: card.draftOverride } : {})
+        ...(card.draftOverride ? { draftOverride: card.draftOverride } : {}),
+        // A connector sign-in finished on this phone: where the browser landed.
+        ...(approve && typeof answer.signInCallbackUrl === "string" ? { signInCallbackUrl: answer.signInCallbackUrl } : {})
       }
     };
   }
