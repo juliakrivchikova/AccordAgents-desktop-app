@@ -74,8 +74,9 @@ export interface ViewOnlyFilesContext {
   /** AccordAgents' own data folder (`app.getPath("userData")`). */
   userDataPath: string;
   home: string;
-  /** The variables the CLIs run with, read each time: they can change. */
-  env: () => NodeJS.ProcessEnv;
+  /** The variables the CLIs run with (the computer's and those enabled in
+   *  Settings), read each time: they can change. */
+  env: () => NodeJS.ProcessEnv | Promise<NodeJS.ProcessEnv>;
   platform?: NodeJS.Platform;
 }
 
@@ -104,8 +105,7 @@ export function closedByName(file: string): boolean {
 }
 
 /** The User's copies of the closed files, where the variables or the home folder put them. */
-function knownFolders(context: ViewOnlyFilesContext): Array<{ folder: string; names: string[] }> {
-  const env = context.env();
+function knownFolders(context: ViewOnlyFilesContext, env: NodeJS.ProcessEnv): Array<{ folder: string; names: string[] }> {
   const folders = CLI_FOLDERS.map((cli) => ({
     folder: (cli.env && env[cli.env]?.trim()) || path.join(context.home, ...cli.home),
     names: cli.names
@@ -129,18 +129,17 @@ export async function isViewOnlyFile(named: string, realFile: string, context: V
   if (closedByName(named) || closedByName(realFile)) return true;
   const userData = path.resolve(context.userDataPath);
   if (isPathInside(userData, named) || isPathInside(userData, realFile) || isPathInside(await realOr(userData), realFile)) return true;
-  for (const known of knownFolders(context)) {
-    const realFolder = await realOr(known.folder);
-    for (const folder of new Set([path.resolve(known.folder), realFolder])) {
+  const known = knownFolders(context, await context.env());
+  // Each folder and each of its files resolved at once: a few dozen lookups, mostly of files that are not there.
+  const checks = await Promise.all(known.map(async ({ folder, names }) => {
+    const realFolder = await realOr(folder);
+    for (const root of new Set([path.resolve(folder), realFolder])) {
       for (const file of [named, realFile]) {
-        if (!isPathInside(folder, file)) continue;
-        if (known.names.some((name) => nameMatches(name, segmentsOf(path.relative(folder, file))))) return true;
+        if (isPathInside(root, file) && names.some((name) => nameMatches(name, segmentsOf(path.relative(root, file))))) return true;
       }
     }
-    for (const name of known.names) {
-      if (name.endsWith("/")) continue;
-      if (await realOr(path.join(known.folder, name)) === realFile) return true;
-    }
-  }
-  return false;
+    const exact = names.filter((name) => !name.endsWith("/")).map((name) => realOr(path.join(folder, name)));
+    return (await Promise.all(exact)).includes(realFile);
+  }));
+  return checks.includes(true);
 }

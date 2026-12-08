@@ -28,7 +28,8 @@ async function setup(options: { worktrees?: string[] } = {}) {
     userData,
     (event) => events.push(event),
     Date.now,
-    { home, env: () => cliEnv }
+    // As the app passes it: the computer's variables and those enabled in Settings, read each time.
+    { home, env: async () => cliEnv }
   );
   return { root, repo, outside, userData, home, cliEnv, service, events, cleanup: () => rm(root, { recursive: true, force: true }) };
 }
