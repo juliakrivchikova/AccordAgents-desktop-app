@@ -1,4 +1,4 @@
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 
 import { FILE_PREVIEW_CSV_COLUMN_LIMIT, csvDelimiterForPath, parseCsv } from "../../../shared/filePreview";
@@ -34,6 +34,9 @@ export function CsvTable(props: { text: string; filename: string; partial: boole
     estimateSize: () => ROW_HEIGHT,
     overscan: 20
   });
+  // Row heights were measured for the text before (the file changed on
+  // disk): rows out of view would keep them until shown again.
+  useEffect(() => { virtualizer.measure(); }, [parsed, virtualizer]);
   // Every row is its own grid, so columns get fixed widths from the first rows' content.
   const template = useMemo(() => {
     const sample = parsed.rows.slice(0, WIDTH_SAMPLE_ROWS);

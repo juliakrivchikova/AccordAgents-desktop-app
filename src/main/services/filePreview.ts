@@ -135,6 +135,10 @@ export class FilePreviewService {
   private readonly writing = new Set<string>();
   /** Files the panel read as editable in this window: the only ones it may write. */
   private readonly writable = new Set<string>();
+  /** The real file each path named when the panel read it as editable, to
+   *  tell a file replaced at that path (a link put in its place) from one
+   *  the panel never read. */
+  private readonly readAs = new Map<string, string>();
   private readonly repoPaths = new Map<string, { value: { repoPath?: string } | undefined; at: number }>();
   /** Copies of unsaved edits are written and removed one at a time per file. */
   private readonly unsavedQueue = new Map<string, Promise<void>>();
@@ -207,6 +211,7 @@ export class FilePreviewService {
     // Text kinds, and an HTML page, whose source is text and which is also shown live.
     const url = kind === "html" ? this.grant(realFile, resolution.insideWorkspace ? "tree" : "file") : undefined;
     if (info.size > FILE_PREVIEW_TEXT_READ_LIMIT) {
+      this.writable.delete(realFile);
       const hash = sizeToken(info);
       this.noteKnown(realFile, hash, info);
       return { ...base, kind, hash, url, truncated: true, tooLarge: true, utf8: true, readOnlyReason: "This file is too large to show in the panel." };
@@ -214,7 +219,10 @@ export class FilePreviewService {
     // A file too big to edit is read only as far as it is shown.
     const whole = info.size <= HASHED_LIMIT;
     const bytes = whole ? await readFile(realFile) : await readPrefix(realFile, HASHED_LIMIT);
-    if (hasNulByte(bytes)) return unsupported();
+    if (hasNulByte(bytes)) {
+      this.writable.delete(realFile);
+      return unsupported();
+    }
     const hash = whole ? sha256(bytes) : sizeToken(info);
     this.noteKnown(realFile, hash, info);
     const bom = bytes.subarray(0, UTF8_BOM.length).equals(UTF8_BOM);
@@ -236,7 +244,14 @@ export class FilePreviewService {
       inGit: insideGitDirectory(realFile),
       canWrite
     });
-    if (!reason) this.writable.add(realFile);
+    // A file read read-only since (its rights taken away, grown past the
+    // limit, no longer UTF-8) is not written either.
+    if (reason) {
+      this.writable.delete(realFile);
+    } else {
+      this.writable.add(realFile);
+      this.readAs.set(resolution.absolutePath, realFile);
+    }
     return { ...base, kind, hash, url, text, truncated, utf8, bom, editable: !reason, readOnlyReason: reason };
   }
 
@@ -264,6 +279,10 @@ export class FilePreviewService {
       return { ok: false, conflict: false, error: localFileFailureMessage(resolution.reason) };
     }
     const realFile = resolution.realPath;
+    if (!this.writable.has(realFile)) {
+      const readEarlier = this.readAs.get(resolution.absolutePath);
+      if (readEarlier !== undefined && readEarlier !== realFile && this.writable.has(readEarlier)) return { ok: false, conflict: true, reason: "replaced" };
+    }
     if (!this.writable.has(realFile) || !isEditablePreviewKind(filePreviewKindForPath(realFile)) || insideGitDirectory(realFile)) {
       return { ok: false, conflict: false, error: "This file cannot be edited in the panel." };
     }
@@ -370,6 +389,7 @@ export class FilePreviewService {
     this.earlyUnwatches.clear();
     this.grants.clear();
     this.writable.clear();
+    this.readAs.clear();
   }
 
   private closeWatch(realFile: string, entry: WatchEntry): void {

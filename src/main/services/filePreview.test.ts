@@ -172,11 +172,12 @@ test("a file outside the project saves like any other; only the file the panel r
     assert.equal(unread.ok, false);
     assert.equal(await readFile(other, "utf8"), "other");
 
-    // A link put in the read file's place since leads elsewhere: that file was not read, so nothing is written.
+    // A link put in the read file's place since leads elsewhere: that file was
+    // not read, so nothing is written, and the panel hears the file was replaced.
     await rm(file);
     await symlink(other, file);
     const swapped = await env.service.write({ conversationId: "chat", path: file, content: "z", baseHash: sha256(Buffer.from("other")) });
-    assert.equal(swapped.ok, false);
+    assert.deepEqual(swapped, { ok: false, conflict: true, reason: "replaced" });
     assert.equal(await readFile(other, "utf8"), "other");
 
     // A save never creates a file: the read one deleted is a conflict, and it stays gone.
@@ -189,6 +190,26 @@ test("a file outside the project saves like any other; only the file the panel r
     const image = await env.service.write({ conversationId: "chat", path: "p.png", content: "x", baseHash: sha256(Buffer.from([0x89, 0x50])) });
     assert.equal(image.ok, false);
   } finally {
+    await env.cleanup();
+  }
+});
+
+test("a file read read-only since it was read editable is no longer written", async () => {
+  const env = await setup();
+  const file = path.join(env.outside, "notes.txt");
+  try {
+    await writeFile(file, "a");
+    const first = await env.service.read({ conversationId: "chat", path: file });
+    assert.equal(first.editable, true);
+    await chmod(file, 0o444);
+    const again = await env.service.read({ conversationId: "chat", path: file });
+    assert.equal(again.editable, false);
+    await chmod(file, 0o644);
+    const saved = await env.service.write({ conversationId: "chat", path: file, content: "b", baseHash: again.hash });
+    assert.equal(saved.ok, false);
+    assert.equal(await readFile(file, "utf8"), "a");
+  } finally {
+    await chmod(file, 0o644).catch(() => undefined);
     await env.cleanup();
   }
 });

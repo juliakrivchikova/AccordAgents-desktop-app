@@ -151,9 +151,17 @@ function readRemovedRows(view: EditorView): RemovedRows[] {
 function writeRemovedRows(found: RemovedRows[], view: EditorView): void {
   for (const { firstLine, rows } of found) {
     const stack = view.dom.querySelector<HTMLElement>(`.cm-diff-removed-stack[data-first-line="${firstLine}"]`);
-    if (!stack || stack.children.length !== rows.length) continue;
+    if (!stack) continue;
+    if (stack.children.length !== rows.length) {
+      // The User opened the fold in a long run: the block shows every line
+      // now, so every line gets its number.
+      if (rows.includes("gap")) continue;
+      const digits = Number((stack.firstElementChild as HTMLElement | null)?.style.getPropertyValue("--cm-diff-digits")) || 1;
+      stack.replaceChildren(...rows.map((_, index) => rowCells({ kind: "removed", old: firstLine + index }, digits)));
+    }
     rows.forEach((row, index) => {
-      if (row !== "gap") (stack.children[index] as HTMLElement).style.height = `${row}px`;
+      const cells = stack.children[index] as HTMLElement;
+      if (row !== "gap" && cells.style.height !== `${row}px`) cells.style.height = `${row}px`;
     });
   }
 }

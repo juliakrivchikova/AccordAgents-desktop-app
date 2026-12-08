@@ -89,7 +89,9 @@ computer even after the member is removed.
   or outside it (the User, 2026-12-08: no barrier to editing an existing
   file). A save writes only the very file the panel read as editable, by its
   real path, while it is an existing regular file; it never creates one
-  (`FilePreviewService.write`). Still read-only, each with its reason
+  (`FilePreviewService.write`). A file put in its place since (a link to
+  another file) is a "replaced" conflict, and a file a later read found
+  read-only is not written. Still read-only, each with its reason
   shown: a file of which only the start is shown (over 2 MB), text that is
   not UTF-8, a file inside `.git`, a file the system does not let the User
   write, an attached file (its open copy is read-only), and a cloud

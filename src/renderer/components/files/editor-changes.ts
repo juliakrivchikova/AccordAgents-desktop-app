@@ -119,16 +119,19 @@ function changeGutter(original: string): Extension {
 }
 
 /** Where a reply's change to the text starts (the start of its first
- *  changed line) and how many lines it removed there (shown above that
- *  line in Changes), or undefined when the text is as it was. */
-export function firstChange(original: string, doc: Text): { pos: number; removedLines: number } | undefined {
+ *  changed line) and the lines it removed there (shown above that line in
+ *  Changes, as many as it shows), or undefined when the text is as it was. */
+export function firstChange(original: string, doc: Text): { pos: number; removed: string[] } | undefined {
   const originalDoc = Text.of(original.split(/\r\n|\r|\n/));
   const chunk = Chunk.build(originalDoc, doc)[0];
   if (chunk === undefined) return undefined;
-  const removedLines = chunk.fromA < chunk.toA
-    ? originalDoc.lineAt(Math.min(chunk.endA, originalDoc.length)).number - originalDoc.lineAt(chunk.fromA).number + 1
-    : 0;
-  return { pos: doc.lineAt(Math.min(chunk.fromB, doc.length)).from, removedLines: Math.min(removedLines, DELETED_LINES_SHOWN) };
+  const removed: string[] = [];
+  if (chunk.fromA < chunk.toA) {
+    const first = originalDoc.lineAt(chunk.fromA).number;
+    const last = Math.min(originalDoc.lineAt(Math.min(chunk.endA, originalDoc.length)).number, first + DELETED_LINES_SHOWN - 1);
+    for (let number = first; number <= last; number++) removed.push(originalDoc.line(number).text);
+  }
+  return { pos: doc.lineAt(Math.min(chunk.fromB, doc.length)).from, removed };
 }
 
 /** A file shown with a reply's change: its numbers, marks and text in the
