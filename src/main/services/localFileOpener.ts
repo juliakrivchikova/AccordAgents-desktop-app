@@ -1,5 +1,8 @@
 import { shell } from "electron";
+import { realpath, stat } from "node:fs/promises";
+import path from "node:path";
 import { isLocalFileOpenAction, isRepoFileOpenAction } from "../../shared/fileEditors";
+import { normalizeProjectRelativePath } from "../../shared/projectTree";
 import type {
   FileOpenTargets,
   InspectLocalFileRequest,
@@ -7,11 +10,13 @@ import type {
   LocalFileOpenAction,
   OpenLocalFileRequest,
   OpenLocalFileResult,
+  OpenLocalFolderRequest,
+  OpenLocalFolderResult,
   RepoFileOpenAction
 } from "../../shared/types";
 import { FileEditorLauncherService, type FileEditorLauncher } from "./fileEditors";
 import type { FilePreviewChatLookup } from "./filePreview";
-import { localFileFailureMessage, type LocalFileResolution } from "./repoFile";
+import { isPathInside, localFileFailureMessage, type LocalFileResolution } from "./repoFile";
 import { SettingsService } from "./settings";
 import { WorkspaceFileResolver } from "./workspaceFiles";
 
@@ -109,6 +114,44 @@ export class LocalFileOpenerService {
     };
   }
 
+  /**
+   * A folder of the chat's project (its project tree, or the project from the
+   * sidebar): in an editor as a project, in the file manager, or shown in its
+   * parent. Only folders inside the project, after links.
+   */
+  async openLocalFolder(request: OpenLocalFolderRequest): Promise<OpenLocalFolderResult> {
+    const { conversationId } = this.normalizeRequestIdentity(request);
+    const action = this.requireAction(request?.action);
+    const folder = await this.resolveProjectFolder(conversationId, request.path);
+    if (action === "reveal") {
+      this.fileShell.showItemInFolder(folder);
+    } else if (action === "open") {
+      const error = await this.fileShell.openPath(folder);
+      if (error) throw new Error(`Could not open the folder: ${error}`);
+    } else {
+      const result = await this.editorLauncher.openFile(action, { filePath: folder, folder: true });
+      if (!result.opened) throw new Error(result.message);
+    }
+    return { absolutePath: folder };
+  }
+
+  private async resolveProjectFolder(conversationId: string, rawPath: unknown): Promise<string> {
+    const chat = await this.chats.conversationRepoPath(conversationId);
+    if (!chat) throw new Error("Conversation not found.");
+    const repoPath = chat.repoPath?.trim();
+    if (!repoPath) throw new Error("This chat has no project folder.");
+    const relative = normalizeProjectRelativePath(rawPath);
+    if (relative === undefined) throw new Error("That folder path is invalid.");
+    const root = await realpath(repoPath).catch(() => undefined);
+    if (!root) throw new Error("The project folder was not found on this computer.");
+    const folder = relative ? path.join(root, ...relative.split("/")) : root;
+    const real = await realpath(folder).catch(() => undefined);
+    if (!real) throw new Error("That folder no longer exists.");
+    if (!isPathInside(root, folder) || !isPathInside(root, real)) throw new Error("That folder is outside the project.");
+    if (!(await stat(real)).isDirectory()) throw new Error("That path is not a folder.");
+    return folder;
+  }
+
   async setOpenPreference(action: unknown) {
     return this.settings.setRepoFileOpenAction(this.normalizePreference(action) ?? null);
   }
@@ -117,7 +160,7 @@ export class LocalFileOpenerService {
     return isRepoFileOpenAction(action) ? action : undefined;
   }
 
-  private normalizeRequestIdentity(request: InspectLocalFileRequest | OpenLocalFileRequest): { conversationId: string } {
+  private normalizeRequestIdentity(request: InspectLocalFileRequest | OpenLocalFileRequest | OpenLocalFolderRequest): { conversationId: string } {
     const conversationId = typeof request?.conversationId === "string" ? request.conversationId.trim() : "";
     if (!conversationId) {
       throw new Error("A conversation is required to open a file.");

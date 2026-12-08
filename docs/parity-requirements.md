@@ -124,6 +124,20 @@ It is not a member and not a member's tool — members neither see nor drive it.
 Decided by the User on 2026-10-30 (design "Панель терминала", chat artifact),
 choosing this over a terminal that follows the chat onto its cloud machine.
 
+### The project files tree shows the folder on this computer, in every chat
+
+The side panel's project files tree (the chat's project folder as a tree, from
+the sidebar's project menu or the top bar's Project files button) shows the
+project folder on the User's own computer, as the terminal panel does. It is
+the same in a chat whose members run in the cloud: there it says in one quiet
+line that those members work in their own copies and that their changes reach
+her as pull requests (the approved code delivery exception above). It is not a
+member and not a member's tool. A switch that reads a cloud member's copy
+through the User's server was proposed and left out of v1.
+
+Decided by the User on 2026-12-08 (design `docs/design/project-files`, approved
+on a card in the chat that designed it).
+
 ### Independent laptop environments may share one AWS instance
 
 The User's home and work laptops have unrelated projects and chats but share an

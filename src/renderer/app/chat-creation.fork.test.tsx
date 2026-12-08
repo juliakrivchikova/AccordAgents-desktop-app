@@ -80,13 +80,13 @@ test("a fork made after she opened another chat leaves that chat on screen with 
   assert.equal(f.h.state().conversation?.id, "other", "the chat she opened stays");
   assert.equal(f.h.state().railView, "chats");
   assert.equal(f.h.state().startingChatRef.current, false, "a new chat may start");
-  assert.equal(takeComposerFocusRequest("fork"), false, "the fork's composer is not asked to take the keyboard");
+  assert.equal(takeComposerFocusRequest("fork"), undefined, "the fork's composer is not asked to take the keyboard");
   assert.ok(f.h.state().summaries.some((summary) => summary.id === "fork"), "the fork is listed");
   assert.deepEqual(f.notices(), [{ type: "success", title: "Forked to a new chat: source (fork)", action: "Open" }]);
   // Open, from the notice: the fork opens with its keyboard, as the sidebar opens a chat.
   await f.clickOpen();
   assert.equal(f.h.state().conversation?.id, "fork");
-  assert.equal(takeComposerFocusRequest("fork"), true);
+  assert.ok(takeComposerFocusRequest("fork"));
   clearNotices();
   await act(async () => { f.h.renderer.unmount(); });
 });
@@ -103,10 +103,10 @@ test("a fork made after she went to New chat or Settings leaves her there; Open 
     assert.equal(await f.finishFork(), true, leave);
     assert.equal(f.h.state().railView, leave === "new chat" ? "chats" : leave, leave);
     assert.equal(f.h.state().conversation?.id, leave === "new chat" ? undefined : "source", leave);
-    assert.equal(takeComposerFocusRequest("fork"), false, leave);
+    assert.equal(takeComposerFocusRequest("fork"), undefined, leave);
     assert.deepEqual(f.notices(), [{ type: "success", title: "Forked to a new chat: source (fork)", action: "Open" }], leave);
     await f.clickOpen();
-    assert.deepEqual({ railView: f.h.state().railView, open: f.h.state().conversation?.id, keyboard: takeComposerFocusRequest("fork") },
+    assert.deepEqual({ railView: f.h.state().railView, open: f.h.state().conversation?.id, keyboard: Boolean(takeComposerFocusRequest("fork")) },
       { railView: "chats", open: "fork", keyboard: true }, `${leave}: Open shows the fork in Chats with its keyboard`);
     clearNotices();
     await act(async () => { f.h.renderer.unmount(); });
@@ -127,7 +127,7 @@ test("Open on a fork's notice never leaves its keyboard request behind for a lat
     await new Promise((resolve) => setTimeout(resolve, 20));
   });
   assert.equal(f.h.state().conversation?.id, "third");
-  assert.equal(takeComposerFocusRequest("fork"), false, "dropped when another chat opened");
+  assert.equal(takeComposerFocusRequest("fork"), undefined, "dropped when another chat opened");
   clearNotices();
   await act(async () => { f.h.renderer.unmount(); });
 });
@@ -147,7 +147,7 @@ test("a fork she stayed for opens with its keyboard, also after Settings and bac
     assert.equal(await f.finishFork(), true, meanwhile);
     assert.equal(f.h.state().conversation?.id, "fork", meanwhile);
     assert.equal(f.h.state().railView, "chats", meanwhile);
-    assert.equal(takeComposerFocusRequest("fork"), true, meanwhile);
+    assert.ok(takeComposerFocusRequest("fork"), meanwhile);
     assert.deepEqual(f.notices(), [], `${meanwhile}: no notice, the chat itself is on screen`);
     await act(async () => { f.h.renderer.unmount(); });
   }

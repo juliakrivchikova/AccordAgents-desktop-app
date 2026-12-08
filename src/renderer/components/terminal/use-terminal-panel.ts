@@ -42,6 +42,8 @@ export interface TerminalPanelState {
   toggle: () => void;
   close: () => void;
   newTerminal: () => void;
+  /** A new tab in a folder of a project ("" its own folder): the project menus' Open in Terminal. */
+  newTerminalIn: (repoPath: string, folder: string) => void;
   selectTerminal: (terminalId: string) => void;
   closeTerminal: (terminalId: string) => void;
   /** Sends text to the shown terminal as if typed (a dropped file's path). */
@@ -151,17 +153,20 @@ export function useTerminalPanel(repoPath: string | undefined, ready = true): Te
     window.sessionStorage.setItem(ACTIVE_BY_SCOPE_STORAGE_KEY, JSON.stringify(activeByScope));
   }, [openByScope, activeByScope, restored]);
 
-  const createTerminal = React.useCallback(async (): Promise<void> => {
+  const createTerminal = React.useCallback(async (target?: { repoPath: string; folder: string }): Promise<void> => {
     if (!stateRef.current.ready) return;
-    const requestedScope = stateRef.current.scopeKey;
+    const requestedRepoPath = (target ? target.repoPath : repoPathRef.current)?.trim() || undefined;
+    // A tab asked for another project (its project menu) waits on that project's own scope.
+    const requestedScope = target && requestedRepoPath !== repoPathRef.current?.trim()
+      ? terminalWorkspaceKey(resolvedWorkspaceRoots.get(requestedRepoPath ?? "") ?? requestedRepoPath ?? null)
+      : stateRef.current.scopeKey;
     if (stateRef.current.creatingScopes.has(requestedScope)) return;
     const nextPending = new Set(stateRef.current.creatingScopes);
     nextPending.add(requestedScope);
     stateRef.current = { ...stateRef.current, creatingScopes: nextPending };
     setCreatingScopes(nextPending);
-    const requestedRepoPath = repoPathRef.current?.trim() || undefined;
     try {
-      const terminal = await window.consensus.createTerminal({ repoPath: requestedRepoPath });
+      const terminal = await window.consensus.createTerminal({ repoPath: requestedRepoPath, ...(target?.folder ? { folder: target.folder } : {}) });
       if (requestedRepoPath) resolvedWorkspaceRoots.set(requestedRepoPath, terminal.workspaceRoot);
       const createdScope = terminalWorkspaceKey(terminal.workspaceRoot);
       setAllTerminals((current) => (current.some((item) => item.terminalId === terminal.terminalId) ? current : [...current, terminal]));
@@ -263,6 +268,7 @@ export function useTerminalPanel(repoPath: string | undefined, ready = true): Te
     toggle,
     close: () => setOpenByScope((prev) => ({ ...prev, [stateRef.current.scopeKey]: false })),
     newTerminal: () => void createTerminal(),
+    newTerminalIn: (repoPath, folder) => void createTerminal({ repoPath, folder }),
     selectTerminal: (terminalId) => {
       setActiveByScope((prev) => ({ ...prev, [stateRef.current.scopeKey]: terminalId }));
       requestFocus(terminalId);

@@ -2,6 +2,7 @@ import { registerAppIpc } from "./appIpc";
 import { registerTerminalIpc } from "./terminalIpc";
 import { registerSettingsIpc } from "./settingsIpc";
 import { registerFilesIpc } from "./filesIpc";
+import { registerProjectTreeIpc } from "./projectTreeIpc";
 import { registerCloudRunsIpc } from "./cloudRunsIpc";
 import { registerAvatarIpc } from "./avatarIpc";
 import { registerAgentsIpc } from "./agentsIpc";
@@ -27,6 +28,7 @@ export function registerIpc(desktopApp: DesktopApp): void {
   registerTerminalIpc(desktopApp);
   registerSettingsIpc(desktopApp);
   registerFilesIpc(desktopApp);
+  registerProjectTreeIpc(desktopApp);
   registerCloudRunsIpc(desktopApp);
   registerAvatarIpc(desktopApp);
   registerAgentsIpc(desktopApp);

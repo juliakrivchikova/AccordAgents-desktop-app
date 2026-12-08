@@ -14,6 +14,8 @@ import {
   type TerminalListResult,
   type TerminalSummary
 } from "../../shared/terminal";
+import { normalizeProjectRelativePath } from "../../shared/projectTree";
+import { isPathInside } from "../services/repoFile";
 import { TERMINAL_HOST_KILL_AFTER_MS, type MainToTerminalHostMessage, type TerminalHostToMainMessage } from "./terminalHostCore";
 
 /** The terminal host process, as main uses it (an Electron UtilityProcess). */
@@ -92,7 +94,7 @@ export class TerminalService {
   }
 
   async create(request: CreateTerminalRequest = {}): Promise<TerminalSummary> {
-    const folder = await this.resolveFolder(request.repoPath);
+    const folder = await this.resolveFolder(request.repoPath, request.folder);
     const environment = terminalEnvironment(await this.options.environment());
     const { shell, args } = this.shellFor(environment);
     const record: TerminalRecord = {
@@ -328,16 +330,26 @@ export class TerminalService {
     return [...this.terminals.values()].map((record) => summary(record, this.lost.has(record.terminalId)));
   }
 
-  private async resolveFolder(repoPath: string | undefined): Promise<{ cwd: string; workspaceRoot: string | null; notice?: string }> {
+  private async resolveFolder(repoPath: string | undefined, folder?: unknown): Promise<{ cwd: string; workspaceRoot: string | null; notice?: string }> {
     const requested = typeof repoPath === "string" ? repoPath.trim() : "";
     if (!requested) return { cwd: this.homeDir, workspaceRoot: null };
     try {
       const real = await fs.realpath(requested);
-      if ((await fs.stat(real)).isDirectory()) return { cwd: real, workspaceRoot: real };
+      if ((await fs.stat(real)).isDirectory()) return { cwd: await this.folderInside(real, folder), workspaceRoot: real };
     } catch {
       // Missing or unreadable: open at home and say so.
     }
     return { cwd: this.homeDir, workspaceRoot: path.resolve(requested), notice: missingProjectNotice(requested) };
+  }
+
+  /** A folder of the project to start in; the project itself when it is not one, is gone, or leads out of it. */
+  private async folderInside(root: string, folder: unknown): Promise<string> {
+    const relative = normalizeProjectRelativePath(folder);
+    if (!relative) return root;
+    const candidate = path.join(root, ...relative.split("/"));
+    const real = await fs.realpath(candidate).catch(() => undefined);
+    if (!real || !isPathInside(root, candidate) || !isPathInside(root, real)) return root;
+    return (await fs.stat(real).catch(() => undefined))?.isDirectory() ? candidate : root;
   }
 
   private shellFor(env: NodeJS.ProcessEnv): { shell: string; args: string[] } {

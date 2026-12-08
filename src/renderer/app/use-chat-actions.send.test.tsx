@@ -211,7 +211,7 @@ test("Fork to new chat says it is on its way when making the chat takes a moment
   await sleep(FORK_NOTICE_DELAY_MS + 50);
   assert.equal(shown(), 0, "a fork that opens at once says nothing");
   assert.deepEqual(opened, ["fork-1"]);
-  assert.equal(takeComposerFocusRequest("fork-1"), true);
+  assert.ok(takeComposerFocusRequest("fork-1"));
 
   // A moment: said while it waits, gone once the chat is made.
   makeChat = async () => { await sleep(FORK_NOTICE_DELAY_MS + 150); return { conversation: { id: "fork-2" }, warnings: [] }; };
@@ -239,6 +239,6 @@ test("Fork to new chat says it is on its way when making the chat takes a moment
   makeChat = async () => ({ conversation: { id: "fork-3" }, warnings: [] });
   openWhileForking = () => { state.openConversationRequestRef.current += 2; };
   await act(async () => { assert.equal(await actions!.forkChatParticipantToNewChat("member"), true); });
-  assert.equal(takeComposerFocusRequest("fork-3"), false, "the request was dropped");
+  assert.equal(takeComposerFocusRequest("fork-3"), undefined, "the request was dropped");
   renderer.unmount();
 });

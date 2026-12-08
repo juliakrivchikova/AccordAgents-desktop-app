@@ -1,17 +1,91 @@
-import { useState } from "react";
+import { useState, type ComponentType, type ReactNode } from "react";
 import { ArrowSquareOutIcon, CodeIcon, FolderOpenIcon } from "@phosphor-icons/react";
 
+import {
+  ContextMenuItem,
+  ContextMenuLabel,
+  ContextMenuSeparator,
+  ContextMenuShortcut
+} from "@/components/ui/context-menu";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
+  DropdownMenuShortcut,
   DropdownMenuTrigger
 } from "@/components/ui/dropdown-menu";
 import { FILE_EDITOR_LABELS } from "../../../shared/fileEditors";
 import type { LocalFileOpenAction, RepoFileOpenAction } from "../../../shared/types";
 import { IconButton, SidePanelIcon } from "../primitives";
 import { useFileOpenTargets } from "./use-file-open-targets";
+
+interface MenuItemProps {
+  onSelect?: (event: Event) => void;
+  disabled?: boolean;
+  children: ReactNode;
+  "data-testid"?: string;
+}
+
+/** The kit's parts of one kind of menu: the same items open from a right click or from a button. */
+export interface MenuParts {
+  Item: ComponentType<MenuItemProps>;
+  Separator: ComponentType<object>;
+  Label: ComponentType<{ children: ReactNode }>;
+  Shortcut: ComponentType<{ children: ReactNode }>;
+}
+
+export const CONTEXT_MENU_PARTS: MenuParts = {
+  Item: ContextMenuItem,
+  Separator: ContextMenuSeparator,
+  Label: ContextMenuLabel,
+  Shortcut: ContextMenuShortcut
+};
+
+export const DROPDOWN_MENU_PARTS: MenuParts = {
+  Item: DropdownMenuItem,
+  Separator: DropdownMenuSeparator,
+  Label: DropdownMenuLabel,
+  Shortcut: DropdownMenuShortcut
+};
+
+export interface FileOpenItemsProps {
+  parts: MenuParts;
+  includePanel?: boolean;
+  onSelect: (action: RepoFileOpenAction) => void;
+}
+
+/** The ways to open a file, the same in every menu that offers them (mounted with its menu, so editors are asked for then). */
+export const FileOpenItems = ({ parts, includePanel = false, onSelect }: FileOpenItemsProps): JSX.Element => {
+  const targets = useFileOpenTargets(true);
+  const { Item, Separator } = parts;
+  return (
+    <>
+      {includePanel && (
+        <Item onSelect={() => onSelect("panel")}>
+          <SidePanelIcon size={14} />
+          <span>Open in side panel</span>
+        </Item>
+      )}
+      {targets.editors.map((editorId) => (
+        <Item key={editorId} onSelect={() => onSelect(editorId)}>
+          <CodeIcon size={14} />
+          <span>Open in {FILE_EDITOR_LABELS[editorId]}</span>
+        </Item>
+      ))}
+      <Item onSelect={() => onSelect("open")}>
+        <ArrowSquareOutIcon size={14} />
+        <span>Open with default app</span>
+      </Item>
+      <Separator />
+      <Item onSelect={() => onSelect("reveal")}>
+        <FolderOpenIcon size={14} />
+        <span>{targets.revealLabel}</span>
+      </Item>
+    </>
+  );
+};
 
 export interface FileOpenMenuProps {
   /** Accessible label for the trigger button, e.g. "Open address.md in…". */
@@ -33,7 +107,6 @@ export const FileOpenMenu = ({
   onSelect
 }: FileOpenMenuProps): JSX.Element => {
   const [open, setOpen] = useState(false);
-  const targets = useFileOpenTargets(open);
 
   const choose = (action: LocalFileOpenAction | "panel"): void => {
     setOpen(false);
@@ -53,27 +126,7 @@ export const FileOpenMenu = ({
         />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        {includePanel && (
-          <DropdownMenuItem onSelect={() => choose("panel")}>
-            <SidePanelIcon size={14} />
-            <span>Open in side panel</span>
-          </DropdownMenuItem>
-        )}
-        {targets.editors.map((editorId) => (
-          <DropdownMenuItem key={editorId} onSelect={() => choose(editorId)}>
-            <CodeIcon size={14} />
-            <span>Open in {FILE_EDITOR_LABELS[editorId]}</span>
-          </DropdownMenuItem>
-        ))}
-        <DropdownMenuItem onSelect={() => choose("open")}>
-          <ArrowSquareOutIcon size={14} />
-          <span>Open with default app</span>
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={() => choose("reveal")}>
-          <FolderOpenIcon size={14} />
-          <span>{targets.revealLabel}</span>
-        </DropdownMenuItem>
+        <FileOpenItems parts={DROPDOWN_MENU_PARTS} includePanel={includePanel} onSelect={choose} />
       </DropdownMenuContent>
     </DropdownMenu>
   );

@@ -8,9 +8,12 @@ const FALLBACK_TARGETS: FileOpenTargets = {
   revealLabel: DEFAULT_REVEAL_LABEL
 };
 
-/** Queries installed editors and the OS file-manager label when `active` becomes true. */
+/** The last answer: a menu opened again shows its editors at once instead of adding them as it opens. */
+let lastTargets = FALLBACK_TARGETS;
+
+/** Queries installed editors and the OS file-manager label when `active` becomes true (the last answer meanwhile). */
 export const useFileOpenTargets = (active = true): FileOpenTargets => {
-  const [targets, setTargets] = useState<FileOpenTargets>(FALLBACK_TARGETS);
+  const [targets, setTargets] = useState<FileOpenTargets>(lastTargets);
 
   useEffect(() => {
     if (!active) return;
@@ -19,11 +22,12 @@ export const useFileOpenTargets = (active = true): FileOpenTargets => {
     let cancelled = false;
     void listFn()
       .then((next) => {
-        if (cancelled || !next) return;
-        setTargets({
+        if (!next) return;
+        lastTargets = {
           editors: Array.isArray(next.editors) ? next.editors : [],
           revealLabel: typeof next.revealLabel === "string" && next.revealLabel ? next.revealLabel : DEFAULT_REVEAL_LABEL
-        });
+        };
+        if (!cancelled) setTargets(lastTargets);
       })
       .catch(() => undefined);
     return () => {

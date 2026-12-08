@@ -11,6 +11,8 @@ import { AttachmentPanelContext, FileChangesPanelContext, type ChatAttachmentOpe
 import type { FileChangeStep } from "../files/file-panel-toolbar";
 import { fileChangeAt, replyFileChanges } from "../files/reply-file-changes";
 import type { SharedSidePanelResize } from "../primitives";
+import { ProjectFilesPanel, remoteMemberHandles } from "../project-files/project-files-panel";
+import { runsOnThisComputer } from "./chat-cli-readiness";
 import { formatChatTime } from "./chat-format";
 import { chatParticipants } from "./chat-message-metadata";
 import { useSessionsViewLabel } from "./chat-sessions-links";
@@ -46,6 +48,10 @@ export function useChatSidePanel(props: {
   }, [root]);
 
   const openInPanel = useCallback((ref: FileLinkRef) => {
+    if (ref.inProjectFiles) {
+      artifacts.openProjectFiles({ path: ref.path });
+      return;
+    }
     rememberThread(ref.returnThreadRootId);
     artifacts.openFile({
       path: ref.absolutePath ?? ref.path,
@@ -53,7 +59,7 @@ export function useChatSidePanel(props: {
       column: ref.column,
       returnThreadRootId: ref.returnThreadRootId
     });
-  }, [artifacts.openFile, rememberThread]);
+  }, [artifacts.openFile, artifacts.openProjectFiles, rememberThread]);
 
   const attachmentContext = useMemo(() => ({
     openAttachment: (target: Parameters<ArtifactsState["openAttachment"]>[0]) => {
@@ -117,6 +123,21 @@ export function ChatSidePanel(props: {
     : props.backToSidePanel
       ? { label: "Back to side panel", onClick: props.backToSidePanel }
       : undefined;
+  if (target?.kind === "project") {
+    return (
+      <ProjectFilesPanel
+        key={props.conversation.id}
+        conversationId={props.conversation.id}
+        repoPath={props.conversation.repoPath ?? ""}
+        remoteHandles={remoteMemberHandles(chatParticipants(props.conversation), runsOnThisComputer)}
+        file={target.path ? { path: target.path, line: target.line, column: target.column } : undefined}
+        onShowFile={(path) => artifacts.openProjectFiles(path ? { path } : undefined)}
+        onClose={artifacts.closePanel}
+        sharedResize={props.sharedResize}
+        openFileOutside={props.openFileOutside}
+      />
+    );
+  }
   if (target?.kind === "changes") {
     const reply = replyFileChanges(props.conversation.messages, target.messageId);
     if (!reply) {

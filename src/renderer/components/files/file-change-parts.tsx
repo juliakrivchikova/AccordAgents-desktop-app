@@ -1,9 +1,5 @@
-import { FileCodeIcon, FileImageIcon, FileTextIcon } from "@phosphor-icons/react";
-
 import type { ChatFileChange } from "../../../shared/types";
-
-const TEXT_EXTENSIONS = new Set(["md", "markdown", "mdx", "txt", "rst", "adoc", "csv", "tsv"]);
-const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "gif", "webp", "svg", "ico", "bmp", "avif"]);
+import { FileTypeIcon } from "./file-type-icon";
 
 /** A changed file's name and the folder it is in, as the card shows them. */
 export function fileChangeName(file: Pick<ChatFileChange, "displayPath">): { name: string; folder: string } {
@@ -12,16 +8,9 @@ export function fileChangeName(file: Pick<ChatFileChange, "displayPath">): { nam
   return cut < 0 ? { name: path, folder: "" } : { name: path.slice(cut + 1), folder: path.slice(0, cut) };
 }
 
-function extensionOf(name: string): string {
-  const dot = name.lastIndexOf(".");
-  return dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
-}
-
-export const FileChangeIcon = (props: { name: string }): JSX.Element => {
-  const extension = extensionOf(props.name);
-  const Icon = IMAGE_EXTENSIONS.has(extension) ? FileImageIcon : TEXT_EXTENSIONS.has(extension) ? FileTextIcon : FileCodeIcon;
-  return <Icon size={14} className="file-change-icon" aria-hidden />;
-};
+export const FileChangeIcon = (props: { name: string }): JSX.Element => (
+  <FileTypeIcon name={props.name} size={14} className="file-change-icon" />
+);
 
 /** "+12 −3": what a change adds and removes; nothing for a file without lines (a picture). */
 export const FileChangeCounts = (props: { additions: number; deletions: number }): JSX.Element | null => {

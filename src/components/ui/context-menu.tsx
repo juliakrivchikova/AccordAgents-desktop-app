@@ -90,6 +90,20 @@ function ContextMenuSeparator({
   )
 }
 
+/** A key or chord shown at the end of an item ("⇧⌘E"). */
+function ContextMenuShortcut({
+  className,
+  ...props
+}: React.ComponentProps<"span">) {
+  return (
+    <span
+      data-slot="context-menu-shortcut"
+      className={cn("ml-auto pl-4 text-ui-11 tracking-widest text-ui-text-3", className)}
+      {...props}
+    />
+  )
+}
+
 export {
   ContextMenu,
   ContextMenuTrigger,
@@ -97,4 +111,5 @@ export {
   ContextMenuItem,
   ContextMenuLabel,
   ContextMenuSeparator,
+  ContextMenuShortcut,
 }

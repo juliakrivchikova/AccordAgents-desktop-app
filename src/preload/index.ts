@@ -369,7 +369,20 @@ const bridge: AppBridge = {
   },
   inspectLocalFile: (request: InspectLocalFileRequest) => ipcRenderer.invoke("app:inspect-local-file", request),
   openLocalFile: (request: OpenLocalFileRequest) => ipcRenderer.invoke("app:open-local-file", request),
+  openLocalFolder: (request) => ipcRenderer.invoke("app:open-local-folder", request),
   listFileOpenTargets: () => ipcRenderer.invoke("app:list-file-open-targets"),
+  listProjectTree: (request) => ipcRenderer.invoke("project-tree:list", request),
+  closeProjectTreeFolder: (request) => ipcRenderer.invoke("project-tree:close", request),
+  closeProjectTree: (root) => ipcRenderer.invoke("project-tree:close-project", root),
+  refreshProjectTree: (conversationId) => ipcRenderer.invoke("project-tree:refresh", conversationId),
+  readProjectTreeGit: (conversationId) => ipcRenderer.invoke("project-tree:git", conversationId),
+  readProjectTreeIgnored: (request) => ipcRenderer.invoke("project-tree:ignored", request),
+  filterProjectTree: (request) => ipcRenderer.invoke("project-tree:filter", request),
+  onProjectTreeChanged: (callback) => {
+    const listener = (_event: Electron.IpcRendererEvent, payload: Parameters<typeof callback>[0]) => callback(payload);
+    ipcRenderer.on("project-tree:changed", listener);
+    return () => ipcRenderer.removeListener("project-tree:changed", listener);
+  },
   setRepoFileOpenPreference: (action: RepoFileOpenAction | null) => ipcRenderer.invoke("settings:set-repo-file-open-preference", action),
   readFilePreview: (request) => ipcRenderer.invoke("files:read", request),
   writeFilePreview: (request) => ipcRenderer.invoke("files:write", request),

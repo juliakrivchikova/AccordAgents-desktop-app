@@ -24,7 +24,9 @@ export type PersistedChatSlotPanel =
   | { kind: "artifacts"; selectedId?: string }
   | { kind: "file"; path: string; displayTitle?: string; line?: number; column?: number; returnThreadRootId?: string; changesOf?: string }
   /** The files a member's reply changed, one under another (its card's Review). */
-  | { kind: "changes"; messageId: string; returnThreadRootId?: string };
+  | { kind: "changes"; messageId: string; returnThreadRootId?: string }
+  /** The chat's project folder as a tree; `path` is a file opened from it, shown in its place. */
+  | { kind: "project"; path?: string; line?: number; column?: number };
 
 export type StoredChatSlotPanel =
   | PersistedChatSlotPanel
@@ -47,8 +49,8 @@ export function isChatRightPanelKind(panel: StoredChatSlotPanel): panel is Persi
 
 export function isArtifactsSlotKind(
   panel: StoredChatSlotPanel
-): panel is Extract<StoredChatSlotPanel, { kind: "artifacts" | "file" | "attachment" | "changes" }> {
-  return panel.kind === "artifacts" || panel.kind === "file" || panel.kind === "attachment" || panel.kind === "changes";
+): panel is Extract<StoredChatSlotPanel, { kind: "artifacts" | "file" | "attachment" | "changes" | "project" }> {
+  return panel.kind === "artifacts" || panel.kind === "file" || panel.kind === "attachment" || panel.kind === "changes" || panel.kind === "project";
 }
 
 function nonEmptyString(value: unknown): string | undefined {
@@ -101,6 +103,17 @@ function parsePersistedPanel(value: unknown): PersistedChatSlotPanel | undefined
         ...(column !== undefined ? { column } : {}),
         ...(returnThreadRootId ? { returnThreadRootId } : {}),
         ...(changesOf ? { changesOf } : {})
+      };
+    }
+    case "project": {
+      const path = nonEmptyString(record.path);
+      const line = path ? positiveInt(record.line) : undefined;
+      const column = path ? positiveInt(record.column) : undefined;
+      return {
+        kind: "project",
+        ...(path ? { path } : {}),
+        ...(line !== undefined ? { line } : {}),
+        ...(column !== undefined ? { column } : {})
       };
     }
     case "changes": {
@@ -178,6 +191,8 @@ function samePersistedPanel(left: PersistedChatSlotPanel | undefined, right: Per
       );
     case "changes":
       return right.kind === "changes" && left.messageId === right.messageId && left.returnThreadRootId === right.returnThreadRootId;
+    case "project":
+      return right.kind === "project" && left.path === right.path && left.line === right.line && left.column === right.column;
   }
 }
 
