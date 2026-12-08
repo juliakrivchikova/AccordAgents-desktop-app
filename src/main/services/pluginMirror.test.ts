@@ -284,7 +284,9 @@ test("Settings → Plugins: installed ones get Remove and their places, offered 
     ],
     diagnostics: { checkedSources: [], errors: [], updatedAt: "" }
   }, {
-    installedOn: (provider) => provider === "claude-code" ? [{ pluginId: "context7@claude-plugins-official", enabled: true }] : [],
+    installedOn: (provider) => provider === "claude-code"
+      ? [{ pluginId: "context7@claude-plugins-official", enabled: true }, { pluginId: "frontend-design@anthropic-plugin-directory", enabled: true }]
+      : [],
     availableOn: (provider) => provider === "claude-code"
       ? [{ pluginId: "slack@claude-plugins-official", name: "slack", marketplaceName: "claude-plugins-official" }, { pluginId: "linear@claude-plugins-official", name: "linear", description: "Issues", marketplaceName: "claude-plugins-official" }]
       : [],
@@ -295,8 +297,11 @@ test("Settings → Plugins: installed ones get Remove and their places, offered 
     // Synced from the account by the CLI itself: not this computer's to remove.
     ["finance", "", 0],
     ["slack", "slack@claude-plugins-official", 0],
+    // Installed where the files read did not look (CLAUDE_CONFIG_DIR): still listed as installed.
+    ["frontend-design", "frontend-design@anthropic-plugin-directory", 1],
     ["linear", "linear@claude-plugins-official", 0]
   ]);
+  assert.deepEqual(decorated.plugins.find((plugin) => plugin.name === "frontend-design")?.installedProviderKinds, ["claude-code"]);
 });
 
 test("the plugin set and the machine's reports are checked where they cross devices", () => {

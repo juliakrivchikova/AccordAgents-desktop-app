@@ -28,6 +28,15 @@ export function withPluginInstalls(result: PluginListResult, mirror: Pick<Deskto
     return { ...item, installTarget: { providerKind: provider, pluginId: offered[0].pluginId } };
   });
   for (const provider of PLUGIN_MIRROR_PROVIDERS) {
+    // What the CLI has that the files read above did not show (its folder set
+    // elsewhere, CLAUDE_CONFIG_DIR or CODEX_HOME): listed as the CLI lists it.
+    for (const plugin of mirror.installedOn(provider) ?? []) {
+      const key = `${provider}\0${plugin.pluginId}`;
+      if (targeted.has(key)) continue;
+      targeted.add(key);
+      const places = mirror.places(provider, plugin.pluginId);
+      plugins.push(installedItem(provider, plugin.pluginId, plugin.enabled, places));
+    }
     const installed = new Set((mirror.installedOn(provider) ?? []).map((plugin) => plugin.pluginId));
     for (const plugin of mirror.availableOn(provider)) {
       const key = `${provider}\0${plugin.pluginId}`;
@@ -39,12 +48,23 @@ export function withPluginInstalls(result: PluginListResult, mirror: Pick<Deskto
   return { ...result, plugins };
 }
 
+function installedItem(provider: PluginCatalogItem["providerKind"], pluginId: string, enabled: boolean, places: PluginCatalogItem["places"]): PluginCatalogItem {
+  const [name, marketplace] = pluginId.split("@");
+  return {
+    ...offeredItem(provider, { pluginId, name, marketplaceName: marketplace }),
+    id: `cli-plugin-installed:${provider}:${pluginId}`,
+    installRecords: [{ providerKind: provider, key: pluginId, enabled, sourceLabel: marketplace }],
+    installedProviderKinds: [provider],
+    ...(places ? { places } : {})
+  };
+}
+
 function offeredItem(provider: PluginCatalogItem["providerKind"], plugin: { pluginId: string; name: string; description?: string; marketplaceName: string }): PluginCatalogItem {
   return {
     id: `cli-plugin:${provider}:${plugin.pluginId}`,
     name: plugin.name,
     displayName: plugin.name.split(/[-_]+/).filter(Boolean).map((word) => word[0].toUpperCase() + word.slice(1)).join(" ") || plugin.name,
-    ...(plugin.description ? { description: plugin.description } : {}),
+    description: plugin.description || `From the ${plugin.marketplaceName} marketplace.`,
     providerKind: provider,
     sourceScope: "marketplace",
     sourceLabel: plugin.marketplaceName,

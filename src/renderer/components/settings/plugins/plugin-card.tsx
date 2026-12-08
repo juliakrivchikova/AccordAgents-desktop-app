@@ -1,9 +1,10 @@
 import { type CSSProperties, useState } from "react";
-import { PlugIcon } from "@phosphor-icons/react";
+import { PlugIcon, TrashIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
 import { Delayed } from "@/components/ui/delayed";
 import { Spinner } from "@/components/ui/spinner";
+import { IconButton } from "../../primitives";
 import type { PluginCatalogItem, PluginChangeResult } from "../../../../shared/types";
 import { ProviderMark } from "./plugin-provider-mark";
 import { PluginPlaces } from "./plugin-places";
@@ -52,14 +53,6 @@ export const PluginCard = (props: {
             {props.showProviderChip && <ProviderMark providerKind={plugin.providerKind} />}
           </div>
           <p>{plugin.description ?? plugin.statusMessage ?? "Local plugin manifest"}</p>
-          {plugin.places && <PluginPlaces places={plugin.places} />}
-          {problem && (
-            <div className="plugins-card-problem" data-testid="plugin-problem">
-              {problem.review
-                ? <>Installs by running <code>{problem.review.command}</code> on this computer.</>
-                : problem.message}
-            </div>
-          )}
         </div>
       </div>
       <div className="plugins-row-actions">
@@ -68,12 +61,19 @@ export const PluginCard = (props: {
             {action.button}
           </Button>
         )}
-        {installed && target && (
-          <Button type="button" variant="ghost" size="sm" disabled={Boolean(busy)} onClick={() => void change("remove")} data-testid="plugin-remove">
-            {busy === "remove" && <Delayed><Spinner size={14} /></Delayed>}
-            Remove
-          </Button>
-        )}
+        {installed && target && (busy === "remove"
+          ? <span className="plugins-card-busy"><Delayed><Spinner size={14} label="Removing" /></Delayed></span>
+          : (
+            <IconButton
+              icon={TrashIcon}
+              label={`Remove ${plugin.displayName}`}
+              tooltip={plugin.places ? "Remove here and on cloud machines" : "Remove"}
+              tone="danger"
+              disabled={Boolean(busy)}
+              onClick={() => void change("remove")}
+              data-testid="plugin-remove"
+            />
+          ))}
         {!installed && (target || !action) && (
           <Button
             type="button"
@@ -88,6 +88,18 @@ export const PluginCard = (props: {
           </Button>
         )}
       </div>
+      {(plugin.places || problem) && (
+        <div className="plugins-card-extra">
+          {plugin.places && <PluginPlaces places={plugin.places} />}
+          {problem && (
+            <div className="plugins-card-problem" data-testid="plugin-problem">
+              {problem.review
+                ? <>Installs by running <code>{problem.review.command}</code> on this computer.</>
+                : problem.message}
+            </div>
+          )}
+        </div>
+      )}
     </article>
   );
 };
