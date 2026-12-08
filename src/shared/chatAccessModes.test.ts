@@ -41,7 +41,7 @@ import {
   withClassicChatPermissions,
   withCodexPlanMode
 } from "./chatAccessModes";
-import { antigravityStartAccess, antigravityStartAccessFromText, claudeStartAccess, codexStartAccess, modelNameWithoutId, normalizeCliStartDefaultsByKind } from "./cliStartDefaults";
+import { antigravityStartAccess, antigravityStartAccessFromText, claudeStartAccess, codexStartAccess, modelNameWithoutId, normalizeCliStartDefaultsByKind, startAccessOnProvider } from "./cliStartDefaults";
 import { forkedMainSessionPermissions, memberAsItRunsNow } from "./forkToNewChat";
 import { newChatMainSessionFor } from "./newChat";
 import { chatPermissionPromptLines, chatPermissionSummaryLine } from "./permissionPrompt";
@@ -74,7 +74,7 @@ test("each CLI's modes by its own names and in its own order, described in the v
   assert.match(chatAccessModeSet("gemini-cli").note ?? "", /cannot ask for approval here/, "the stated divergence is shown");
   assert.equal(chatAccessModeSet("claude-code").note, undefined);
   assert.equal(chatAccessModeSet("claude-code").plan, undefined, "Claude Code's Plan is one of its modes");
-  assert.equal(defaultChatAccessOption("claude-code").id, "auto", "Claude Code's terminal starts in Auto by default (2.1.283)");
+  assert.equal(defaultChatAccessOption("claude-code").id, "manual", "her settings not read: never Auto, which they may name Manual or turn off");
   assert.equal(defaultChatAccessOption("codex-cli").id, "workspace-write", "Codex's Ask for approval preset");
   assert.equal(defaultChatAccessOption("gemini-cli").id, "default");
 });
@@ -420,6 +420,8 @@ test("a new main session starts in the mode the User's own config starts its CLI
   assert.equal(builtIn({ version: "2.1.283" }), "auto");
   assert.equal(builtIn({ version: "2.1.337", effectiveSettings: { permissions: { allow: ["Bash(ls)"] } } }), "auto", "other permissions are not a default mode");
   assert.equal(builtIn({ version: "2.1.337", effectiveSettings: { permissions: { disableAutoMode: "disable" } } }), "manual");
+  assert.equal(builtIn({ version: "2.1.337", effectiveSettings: { disableAutoMode: "disable" } }), "manual", "at the top level, as Claude Code reads it too");
+  assert.equal(startChatAccessOption("claude-code", builtIn({ version: "2.1.337" })).label, "Auto", "what the New chat chip shows");
   assert.equal(builtIn({ version: "2.1.282" }), "manual", "earlier, on a plan without the Auto default");
   assert.equal(builtIn({ version: "2.1.282", plan: "Claude Max" }), "auto");
   assert.equal(builtIn({ version: "2.1.228", plan: "Claude Pro" }), "auto");
@@ -427,8 +429,24 @@ test("a new main session starts in the mode the User's own config starts its CLI
   assert.equal(builtIn({ version: "2.1.233", plan: "Claude Team", platform: "win32" }), "auto");
   assert.equal(builtIn({ version: "2.1.227", plan: "Claude Ultra" }), "manual", "before the Auto default");
   assert.equal(builtIn({ version: "2.1.282", plan: "Claude Enterprise" }), "manual");
+  assert.equal(builtIn({ version: "2.1.282", plan: "Claude Max 20x" }), "auto");
+  assert.equal(builtIn({ version: "2.1.282", plan: "Enterprise Team" }), "manual", "Team only as the plan's own name");
   assert.equal(builtIn({}), "manual", "a version it did not say: an older Claude Code");
   assert.equal(builtIn({ version: "dev" }), "manual");
+  // An added provider whose models are not Claude's (GLM, Kimi, MiniMax,
+  // DeepSeek): Claude Code's Auto is not available there, so it starts in
+  // Manual. The Anthropic API, a custom endpoint and the CLI's own sign-in
+  // keep what was read; other CLIs are left alone.
+  for (const hostVendor of ["zai", "moonshot", "minimax", "deepseek"]) {
+    assert.equal(startAccessOnProvider({ kind: "claude-code", hostVendor }, "auto"), "manual", hostVendor);
+    assert.equal(startAccessOnProvider({ kind: "claude-code", hostVendor }, "acceptEdits"), "acceptEdits", `${hostVendor}: a mode it runs`);
+  }
+  assert.equal(startAccessOnProvider({ kind: "claude-code", hostVendor: "anthropic" }, "auto"), "auto");
+  assert.equal(startAccessOnProvider({ kind: "claude-code", hostVendor: "custom" }, "auto"), "auto");
+  assert.equal(startAccessOnProvider({ kind: "claude-code" }, "auto"), "auto");
+  assert.equal(startAccessOnProvider({ kind: "codex-cli", hostVendor: "deepseek" }, "auto-review"), "auto-review");
+  assert.equal(startAccessOnProvider(undefined, "auto"), "auto");
+  assert.equal(startAccessOnProvider({ kind: "claude-code", hostVendor: "zai" }, undefined), undefined, "not read: the built-in fallback");
   // Her settings not read (an older Claude Code, no answer in time): what
   // the SDK session starts in, never wider.
   assert.equal(claudeStartAccess({ permissionMode: "default", version: "2.1.337" }), "manual");

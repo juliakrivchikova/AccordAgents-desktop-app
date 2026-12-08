@@ -122,7 +122,10 @@ function claudeBuiltInDefaultIsAuto(version: unknown, plan: unknown, platform: s
   if (!installed || !/^\d+\.\d+\.\d+/.test(installed)) return false;
   if (compareVersions(installed, CLAUDE_AUTO_DEFAULT_SINCE) >= 0) return true;
   const since = platform === "win32" ? CLAUDE_AUTO_DEFAULT_ON_PLANS_SINCE_WINDOWS : CLAUDE_AUTO_DEFAULT_ON_PLANS_SINCE;
-  return compareVersions(installed, since) >= 0 && /\b(pro|max|ultra|team)\b/i.test(text(plan) ?? "");
+  // The plan by its first word, as Claude Code names it ("Claude Max 20x"
+  // is Max; "Enterprise Team" is not Team).
+  const tier = (text(plan) ?? "").toLowerCase().replace(/^claude\s+/, "").split(/[\s_-]+/)[0];
+  return compareVersions(installed, since) >= 0 && (tier === "pro" || tier === "max" || tier === "ultra" || tier === "team");
 }
 
 /**
@@ -131,7 +134,8 @@ function claudeBuiltInDefaultIsAuto(version: unknown, plan: unknown, platform: s
  * `permissions.defaultMode` in her settings, as Claude Code resolves it
  * (`current_permission_mode`); with none, its built-in default, which is
  * Auto in the terminal (claudeBuiltInDefaultIsAuto) and Manual where a
- * settings file sets `disableAutoMode` to "disable". `claude -p` and the
+ * settings file sets `disableAutoMode` to "disable" (under `permissions` or
+ * at the top level). `claude -p` and the
  * Agent SDK, which the app reads it through, start in Manual instead, so
  * their `default` alone does not say which. When Auto turns out not to be
  * available to the session (its model, the account, Anthropic turning it
@@ -154,8 +158,27 @@ export function claudeStartAccess(facts: ClaudeStartFacts): string | undefined {
   if (!settings || mode !== "default") return named;
   const permissions = record(settings.permissions);
   if (text(permissions?.defaultMode)) return named;
-  if (permissions?.disableAutoMode === "disable") return "manual";
+  // Claude Code 2.1.337 takes the setting at the top level too.
+  if (permissions?.disableAutoMode === "disable" || settings.disableAutoMode === "disable") return "manual";
   return claudeBuiltInDefaultIsAuto(facts.version, facts.plan, facts.platform) ? "auto" : "manual";
+}
+
+/** Added-provider vendors whose models Claude Code runs are not Claude
+ *  models (GLM, Kimi, MiniMax, DeepSeek): its Auto runs only on Claude
+ *  models, so it starts a session there in Manual whatever selected Auto
+ *  (docs: "When the flag, a settings file, or the built-in default selects
+ *  `auto` but auto mode isn't available to the session, Claude Code starts
+ *  the session in Manual instead"). The Anthropic API and a custom endpoint
+ *  may run Claude models: left as read. */
+const NON_CLAUDE_MODEL_VENDORS: ReadonlySet<string> = new Set(["zai", "moonshot", "minimax", "deepseek"]);
+
+/** The start mode read from a CLI's own list, for a main session on the
+ *  provider it runs through: Claude Code on a vendor whose models have no
+ *  Auto starts in Manual. */
+export function startAccessOnProvider(provider: { kind: ChatProviderKind; hostVendor?: string } | undefined, access: string | undefined): string | undefined {
+  return provider?.kind === "claude-code" && access === "auto" && provider.hostVendor && NON_CLAUDE_MODEL_VENDORS.has(provider.hostVendor)
+    ? "manual"
+    : access;
 }
 
 function record(value: unknown): Record<string, unknown> | undefined {

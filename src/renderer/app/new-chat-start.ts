@@ -3,6 +3,7 @@ import { selectedOrMentionedChatParticipantDrafts, validateChatStartupDrafts } f
 import { NEW_CHAT_MAIN_SESSION_PARTICIPANT_ID, newChatDesktopStartFor, newChatMainSessionParticipantDraft, newChatMainSessionPlace } from "../components/chat/chat-main-session-draft";
 import { cliStartDefaultsFor, startAccessKey } from "../components/chat/use-cli-start-defaults";
 import { mainSessionParticipantId, newChatViewFor } from "../../shared/mainSession";
+import { startAccessOnProvider } from "../../shared/cliStartDefaults";
 import type { AccordProviderChoice, ChatProviderKind, Conversation, StartChatAccordRequest } from "../../shared/types";
 import { mergeProgressIntoConversation } from "../components/review/review-conversation-data";
 import {
@@ -110,7 +111,7 @@ export async function newChatStartParticipants(
     ? undefined
     : shownStart && shownStart.key === startAccessKey(mainSessionProviderKey(mainProvider), place)
       ? shownStart.access
-      : (await cliStartDefaultsFor(place))?.access;
+      : startAccessOnProvider(mainProvider, (await cliStartDefaultsFor(place))?.access);
   const participants = [
     newChatMainSessionParticipantDraft(mainProvider.kind, mainSessionRuntimeOverride, Boolean(state.repoPath.trim()), mainProvider.hostId, sessionsView, startAccess, newChatStart),
     ...(sessionsView ? [] : selectedOrMentionedChatParticipantDrafts(

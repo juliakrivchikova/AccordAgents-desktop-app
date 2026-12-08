@@ -23,6 +23,7 @@ import {
 import { sortSavedParticipantOptionsByUsage } from "./new-chat-participant-usage";
 import type { ChatModelAccessPatch } from "./chat-model-access-picker";
 import { newChatViewFor } from "../../../shared/mainSession";
+import { startAccessOnProvider } from "../../../shared/cliStartDefaults";
 import {
   type MainSessionProviderOption,
   mainSessionProviderKey,
@@ -126,9 +127,10 @@ export function useNewChatMainSession(props: NewChatScreenProps) {
   // The mode the User's own config starts its CLI in where the main session
   // runs (this computer, or the machine chosen for it): it starts there.
   const place = newChatMainSessionPlace(mainSessionOverride, newChatStart);
-  const startAccess = useCliStartDefaults(mainKind
+  // Claude Code on a vendor whose models have no Auto starts in Manual.
+  const startAccess = startAccessOnProvider(mainProvider, useCliStartDefaults(mainKind
     ? { kind: mainKind, homeMachineId: place.homeMachineId, cloudRun: place.cloudRun }
-    : undefined, machineList)?.access;
+    : undefined, machineList)?.access);
   const mainSessionParticipant = useMemo(
     () => mainKind ? newChatMainSessionParticipantConfig(mainKind, Boolean(props.repoPath.trim()), mainHostId, sessionsView, startAccess, newChatStart) : undefined,
     [mainHostId, mainKind, newChatStart, props.repoPath, sessionsView, startAccess]

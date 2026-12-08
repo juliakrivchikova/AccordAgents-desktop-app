@@ -887,16 +887,21 @@ once, in the main session's text, which every CLI's main session gets.
     model, its provider, Anthropic turning it off), Claude Code starts it
     in Manual by itself (a `system/status` naming `default` right after it
     starts, nothing else said) and the member's mode follows it, as its
-    terminal shows Manual then (`ClaudeModes.followClaudeCliMode`);
+    terminal shows Manual then (`ClaudeModes.followClaudeCliMode`). On an
+    added provider whose models are not Claude's (Z.ai, Moonshot, MiniMax,
+    DeepSeek) Auto is never available, so the main session starts there in
+    Manual (`startAccessOnProvider`);
     Claude Code's Bypass Permissions, Don't Ask or a mode the app does not
     know start in Manual, which asks before anything her settings do not
     allow (Claude Code 2.1.330's `initialize` says `bypassPermissions` and
     `dontAsk` as they are, an unknown `defaultMode` as `default`;
     `claudeStartAccess`); agy's unknown `agentMode` starts in Default. When
     the config cannot be read, or a machine's program predates start
-    defaults, the CLI's built-in default applies: Claude Code's Auto,
-    Codex's Ask for approval, agy's Default, Grok's Auto-review
-    (`defaultChatAccessOption`). A config in the project folder (Claude
+    defaults, the CLI's built-in default applies: Ask for approval, agy's
+    Default, Grok's Auto-review, and for Claude Code Manual, since its
+    built-in Auto is known only once her settings are read (settings that
+    name Manual or turn Auto off must not start wider unread;
+    `defaultChatAccessOption`). A config in the project folder (Claude
     Code's `.claude/settings.json`, Codex's project `.codex/config.toml`) is
     not read for this (docs/parity-requirements.md, known divergences).
     Starting in Full Access from her own config asks nothing, as Codex does
