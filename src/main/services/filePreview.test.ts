@@ -440,6 +440,11 @@ test("configuration and sign-in files of the app and the CLIs open view-only and
       // AccordAgents: anything in its own data folder.
       path.join(env.userData, "settings.json"),
       path.join(env.userData, "attachments", "a.txt"),
+      // The app's files in a chat folder.
+      path.join(env.userData, "chats", "c1", "history.md"),
+      path.join(env.userData, "chats", "c1", "history.json"),
+      path.join(env.userData, "chats", "c1", "attachments", "f.txt"),
+      path.join(env.userData, "chats", "c1", ".claude", "settings.local.json"),
       // Claude Code, user and project level, its state file and its sign-in.
       path.join(env.home, ".claude", "settings.json"),
       path.join(env.home, ".claude", "settings.local.json"),
@@ -519,6 +524,12 @@ test("a closed file stays closed through a link, a linked folder, a dotfiles lin
     const intoUserData = await readAndSaveExisting(env, path.join(env.outside, "state-link.txt"));
     assert.equal(intoUserData.preview.editable, false);
     assert.equal(intoUserData.after, "s\n");
+    // A member's file in a chat folder that is a link to the app's own file is closed too.
+    await mkdir(path.join(env.userData, "chats", "c2"), { recursive: true });
+    await symlink(path.join(env.userData, "state.txt"), path.join(env.userData, "chats", "c2", "notes.md"));
+    const memberLink = await readAndSaveExisting(env, path.join(env.userData, "chats", "c2", "notes.md"));
+    assert.equal(memberLink.preview.editable, false);
+    assert.equal(memberLink.after, "s\n");
 
     // The save guard itself refuses: a file read as editable that is a CLI's config by the time it is saved.
     const later = path.join(env.root, "later-home", "config.toml");
@@ -549,7 +560,10 @@ test("instructions, skills, memory and other programs' settings stay editable, a
       path.join(env.repo, "AGENTS.md"),
       path.join(env.repo, ".claude", "skills", "x", "SKILL.md"),
       path.join(env.home, "Library", "Application Support", "Code", "User", "settings.json"),
-      path.join(env.repo, ".vscode", "settings.json")
+      path.join(env.repo, ".vscode", "settings.json"),
+      // What a member wrote in its chat folder (a chat with no project), the User's decision 2026-12-08.
+      path.join(env.userData, "chats", "c1", "notes.md"),
+      path.join(env.userData, "chats", "c1", "drafts", "plan.md")
     ];
     for (const file of open) {
       const { preview, saved, after } = await readAndSave(env, file, "text\n");

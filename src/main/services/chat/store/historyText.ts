@@ -1,6 +1,5 @@
 import { firstTextLine } from "../../../../shared/mainSessionView";
 import { isMainSessionChat, isMainSessionParticipant } from "../../../../shared/mainSession";
-import path from "node:path";
 import { userDataPath } from "../../../platform";
 import type { ChatMessage, Conversation } from "../../../../shared/types";
 import { chatInterimPostsOf, chatMessageMemberText, chatMessageTurnText } from "../../../../shared/interimPosts";
@@ -10,15 +9,15 @@ import { chatFileAttachmentForTool, fileAttachments } from "../attachments/fileR
 import { chatSkillMentions, repoFileMentions } from "../choices/mentions";
 import { chatParticipants, isUserOnlyMessage, messageAuthor, roleLabelForParticipant } from "../members/identity";
 import type { ChatAppMcpActor } from "../types";
+import { chatAppFilePath } from "./chatFolder";
 
 export function historyFilePaths(
   conversationId: string,
   actor?: Pick<ChatAppMcpActor, "historyMarkdownPath" | "historyJsonPath">
 ): { markdownPath: string; jsonPath: string } {
-  const dir = path.join(userDataPath(), "chats", conversationId);
   return {
-    markdownPath: actor?.historyMarkdownPath ?? path.join(dir, "history.md"),
-    jsonPath: actor?.historyJsonPath ?? path.join(dir, "history.json")
+    markdownPath: actor?.historyMarkdownPath ?? chatAppFilePath(userDataPath(), conversationId, "history.md"),
+    jsonPath: actor?.historyJsonPath ?? chatAppFilePath(userDataPath(), conversationId, "history.json")
   };
 }
 

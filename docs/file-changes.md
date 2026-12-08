@@ -114,7 +114,15 @@ computer even after the member is removed.
   Grok 1.0.106):
   - AccordAgents: everything in its data folder (`app.getPath("userData")`,
     an `ACCORDAGENTS_USER_DATA_DIR` profile included): settings, database,
-    attachments, debug logs.
+    attachments, debug logs, "there is nothing to edit there by hand" (the
+    User, 2026-12-08). Except a member's own files in a chat folder
+    (`chats/<id>/`, where a chat with no project works): they stay
+    editable. The app's files there (`history.md`, `history.json`,
+    `attachments/`) stay closed; they are listed in
+    `CHAT_FOLDER_APP_FILES` (`chat/store/chatFolder.ts`), the only place
+    that builds paths into a chat folder (`chatFolder.test.ts` fails on any
+    other), and `chatAppFilePath` refuses a name not listed, so a new app
+    file there is closed as soon as it exists.
   - Claude Code: `settings.json` and `settings.local.json` in any `.claude`
     folder (the User's and a project's), `.credentials.json` there,
     `.claude.json` and `.mcp.json` wherever they are, the managed

@@ -35,6 +35,7 @@ import type { ChatAttachmentImportSource } from "./types";
 import { isPathInside } from "../choices/mentions";
 import { CHAT_IMAGE_MAX_ATTACHMENTS, CHAT_IMAGE_MAX_BYTES } from "../constants";
 import { chatParticipants, messageAuthor } from "../members/identity";
+import { chatAppFilePath } from "../store/chatFolder";
 import { antigravityPrintMode, appNotesBlock, newMessageNonce } from "../turns/promptSections";
 import type { ChatAppMcpActor, ChatAttachmentImportSourceRoot, ChatToolImageAttachmentInput } from "../types";
 import type { ChatModules } from "../modules";
@@ -930,6 +931,6 @@ export class ChatAttachments {
     if (!CHAT_ATTACHMENT_STORAGE_KEY_RE.test(storageKey)) {
       throw new Error("Attachment storage key is invalid.");
     }
-    return path.join(userDataPath(), "chats", conversationId, storageKey);
+    return chatAppFilePath(userDataPath(), conversationId, storageKey);
   }
 }

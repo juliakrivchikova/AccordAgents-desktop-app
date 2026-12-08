@@ -1,16 +1,19 @@
 import { realpath } from "node:fs/promises";
 import path from "node:path";
 
+import { isChatMemberFile } from "./chat/store/chatFolder";
 import { isPathInside } from "./repoFile";
 
 /**
- * Configuration and sign-in files of AccordAgents and of the CLIs it runs:
- * the side panel shows them but never saves them (the User, 2026-12-08; as
+ * Configuration, sign-in and service files of AccordAgents and the
+ * configuration and sign-in files of the CLIs it runs: the side panel shows
+ * them but never saves them (the User, 2026-12-08; as
  * Claude Code's own file pane, which opens `.mcp.json` and
  * `.claude/settings.json` view-only and sends the User to another app to
- * change them). Only these files are closed, never their folders:
- * instructions (`CLAUDE.md`, `AGENTS.md`), skills, memory and every other
- * program's files stay editable.
+ * change them). Of the app's data folder everything is closed but the files
+ * a member wrote in a chat folder (chatFolder.ts). Of a CLI's folder only
+ * these files are closed, never the folder: instructions (`CLAUDE.md`,
+ * `AGENTS.md`), skills, memory and every other program's files stay editable.
  *
  * The names were checked against each CLI's docs and its build on 2026-12-08
  * (Claude Code 2.1.337, Codex 0.174.0, agy 1.5.26, Grok 1.0.106); the list is
@@ -127,8 +130,14 @@ async function realOr(file: string): Promise<string> {
  */
 export async function isViewOnlyFile(named: string, realFile: string, context: ViewOnlyFilesContext): Promise<boolean> {
   if (closedByName(named) || closedByName(realFile)) return true;
+  // The app's data folder, all of it but the files a member wrote in a chat
+  // folder (a chat with no project works there; chatFolder.ts).
   const userData = path.resolve(context.userDataPath);
-  if (isPathInside(userData, named) || isPathInside(userData, realFile) || isPathInside(await realOr(userData), realFile)) return true;
+  for (const root of new Set([userData, await realOr(userData)])) {
+    for (const file of [named, realFile]) {
+      if (isPathInside(root, file) && !isChatMemberFile(path.relative(root, file))) return true;
+    }
+  }
   const known = knownFolders(context, await context.env());
   // Each folder and each of its files resolved at once: a few dozen lookups, mostly of files that are not there.
   const checks = await Promise.all(known.map(async ({ folder, names }) => {

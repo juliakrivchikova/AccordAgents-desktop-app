@@ -4,6 +4,7 @@ import { isSafeChatId } from "../../chatChanges";
 import { newOpId } from "../../chatServerOps";
 import type { Conversation, DeleteChatConversationRequest } from "../../../../shared/types";
 import { chatUserDataPath } from "../members/identity";
+import { chatFolderPath } from "../store/chatFolder";
 import { enqueueDeletedConversationArtifactCleanup, storedRemoteRunIds } from "../store/messages";
 import type { ChatModules } from "../modules";
 import type { ChatDependencies } from "../dependencies";
@@ -104,7 +105,7 @@ export class ChatDeletion {
     const runIds = storedRemoteRunIds(conversation.metadata.remoteRunHandles);
     await Promise.all([
       this.artifactCleanup?.(conversation.id) ?? Promise.resolve(),
-      rm(path.join(chatUserDataPath(), "chats", conversation.id), {
+      rm(chatFolderPath(chatUserDataPath(), conversation.id), {
         recursive: true,
         force: true
       }),
@@ -140,7 +141,7 @@ export class ChatDeletion {
           : [];
         await Promise.all([
           this.artifactCleanup?.(record.conversationId) ?? Promise.resolve(),
-          rm(path.join(chatUserDataPath(), "chats", record.conversationId), { recursive: true, force: true }),
+          rm(chatFolderPath(chatUserDataPath(), record.conversationId), { recursive: true, force: true }),
           ...runIds.map((runId) => rm(path.join(chatUserDataPath(), "remote-runs", `${runId}.jsonl`), { force: true }))
         ]);
         await rm(marker, { force: true });
