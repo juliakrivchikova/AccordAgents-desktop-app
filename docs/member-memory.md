@@ -226,10 +226,18 @@ not there yet.
   the User set, such as what never to do or how to answer), never knowledge
   only some tasks need; the User need not say so about a note. Marked notes
   come whole at the start of the list, newest first, sharing
-  `MEMORY_FULL_NOTES_MAX_BYTES` (8 KB); one that does not fit stays a line of
-  the list, and the list says how many did not fit. A marked note is not
-  picked for a message (the session has it). A change that does not name the
-  mark keeps it. The User sees and switches the mark in Settings → Memory
+  `MEMORY_FULL_NOTES_KB` (32 KB, raised from 8 KB by the User on 2026-12-08,
+  so a note of the largest body comes whole; `MEMORY_FULL_NOTES_MAX_BYTES`
+  adds 1 KB for its heading); one that does not fit stays a line of the list,
+  and the list says how many did not fit. The server cuts them so, and the
+  app again: a server older than the app keeps cutting at 8 KB until it
+  updates itself, so fewer notes come whole meanwhile and nothing else
+  changes. The instructions grow by up to 33 KB with them: Claude Code reads
+  its instructions from a file past 96 KB (always on Windows), Codex members
+  get theirs over app-server's stdio, Antigravity and Grok Build over ACP
+  (and agy's print mode on stdin), so no command line carries them. A marked
+  note is not picked for a message (the session has it). A change that does
+  not name the mark keeps it. The User sees and switches the mark in Settings → Memory
   (the note's dialog, "Load in full"; the card says "loaded in full"): her
   switch (`full-content`, owner only) keeps the note's version, so a member's
   change on top of it is no conflict, and it moves with the note to another
@@ -237,7 +245,7 @@ not there yet.
   told them with its next message, once (`memoryFullNotesGiven` on the
   session, so a restart does not repeat it), and is told once by id to drop
   a note it had whole that is no longer loaded in full (unmarked, archived,
-  or past the 8 KB); a CLI given the list at every launch has them as they
+  or past the 32 KB); a CLI given the list at every launch has them as they
   are in its instructions too.
 - A list or tool call the server could not answer says so and never reads as
   "no memory". The list waits at most 4 s before the turn starts without it.

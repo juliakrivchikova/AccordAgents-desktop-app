@@ -86,7 +86,7 @@ test("notes loaded in full: a new session has them whole with its instructions, 
   // Unmarked (or archived): the session is told once to drop what it had.
   server.state.firstRule = false;
   await send(6);
-  assert.match(prompts[5], /^@codex Task 6\.\n\n<<<MEMORY ([0-9a-f]{8})>>>\nNo longer loaded in full \(unmarked, archived, or past the 8 KB they share\): rule-mai\. What you had of it no longer holds; [^\n]*\n<<<END MEMORY \1>>>$/);
+  assert.match(prompts[5], /^@codex Task 6\.\n\n<<<MEMORY ([0-9a-f]{8})>>>\nNo longer loaded in full \(unmarked, archived, or past the 32 KB they share\): rule-mai\. What you had of it no longer holds; [^\n]*\n<<<END MEMORY \1>>>$/);
   assert.deepEqual(given(), [{ id: "rule-tests", version: 1 }]);
   await send(7);
   assert.doesNotMatch(prompts[6], /No longer loaded in full|Never push to main/);

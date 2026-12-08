@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import { Switch } from "@/components/ui/switch";
-import type { MemoryNote } from "../../../shared/memory";
+import { MEMORY_FULL_NOTES_KB, type MemoryNote } from "../../../shared/memory";
 import { errorText } from "../review/review-conversation-data";
 
 interface MemoryFullContentRowProps {
@@ -39,7 +39,7 @@ export const MemoryFullContentRow = ({ note, onChanged }: MemoryFullContentRowPr
         <div className="min-w-0 flex-1">
           <div className="text-ui-13 font-medium text-ui-text">Load in full</div>
           <div className="mt-0.5 text-ui-12 text-ui-text-3">
-            Every session gets the whole note with its instructions, not only its title in the list. Notes loaded in full share 8 KB.
+            Every session gets the whole note with its instructions, not only its title in the list. Notes loaded in full share {MEMORY_FULL_NOTES_KB} KB.
           </div>
         </div>
         <Switch

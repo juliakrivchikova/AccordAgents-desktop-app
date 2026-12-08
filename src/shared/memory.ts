@@ -63,11 +63,19 @@ export const MEMORY_SEARCH_MAX_LIMIT = 100;
 /** At most this many bytes (UTF-8) of the list go into a session's first
  *  message. */
 export const MEMORY_INDEX_MAX_BYTES = 32 * 1024;
-/** At most this many bytes (UTF-8) of the notes loaded in full
- *  (loadFullContent) go with a session's instructions, on top of the list:
- *  the instructions are one command-line argument for Claude Code and Codex
- *  (128 KB at most on Linux). Past them a note stays one line of the list. */
-export const MEMORY_FULL_NOTES_MAX_BYTES = 8 * 1024;
+/** The kilobytes of note bodies the notes loaded in full (loadFullContent)
+ *  share, as members and the User are told: a note of the largest body
+ *  (MEMORY_BODY_MAX_BYTES) comes whole (the User, 2026-12-08, raised from
+ *  8 KB). */
+export const MEMORY_FULL_NOTES_KB = 32;
+/** At most this many bytes (UTF-8) of the notes loaded in full go with a
+ *  session's instructions, on top of the list: MEMORY_FULL_NOTES_KB and room
+ *  for one note's heading (its kind, title, where and id: under 800 bytes),
+ *  so the largest note still fits. Past them a note stays one line of the
+ *  list. The instructions grow by this much: Claude Code reads them from a
+ *  file past 96 KB (instructionsFile.ts), Codex members get them over
+ *  app-server's stdio, Antigravity and Grok Build over ACP. */
+export const MEMORY_FULL_NOTES_MAX_BYTES = MEMORY_FULL_NOTES_KB * 1024 + 1024;
 /** At most this many tags are named at the start of a session. */
 export const MEMORY_INDEX_MAX_TAGS = 12;
 /** At most this many tags are given when a member asks for them. */
