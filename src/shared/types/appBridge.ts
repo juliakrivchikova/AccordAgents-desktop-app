@@ -55,6 +55,10 @@ import type {
   WriteFilePreviewRequest, WriteFilePreviewResult
 } from "./files";
 import type { ChatBackgroundTask, ChatBackgroundTasksEvent } from "./messages";
+import type {
+  OpenLocalFolderRequest, OpenLocalFolderResult, ProjectTreeCloseRequest, ProjectTreeEvent, ProjectTreeFilterRequest,
+  ProjectTreeFilterResult, ProjectTreeGitState, ProjectTreeIgnoredRequest, ProjectTreeListing, ProjectTreeListRequest
+} from "./projectTree";
 import type { CreatePhoneInviteRequest, CreatePhoneInviteResult, RevokePhoneInviteResult } from "./phoneInvites";
 import type { ChatProviderKind, CliProviderHostUpdate, ProviderKind, ProviderModelCatalog, ProviderSettingsUpdate } from "./providers";
 import type {
@@ -89,7 +93,21 @@ export interface AppBridge {
   openExternal(url: string): Promise<void>;
   inspectLocalFile(request: InspectLocalFileRequest): Promise<InspectLocalFileResult>;
   openLocalFile(request: OpenLocalFileRequest): Promise<OpenLocalFileResult>;
+  /** A folder of the chat's project in an editor, the file manager, or shown in its parent. */
+  openLocalFolder(request: OpenLocalFolderRequest): Promise<OpenLocalFolderResult>;
   listFileOpenTargets(): Promise<FileOpenTargets>;
+  /** One folder of the chat's project (the side panel's project files); with `watch`, kept open until closed. */
+  listProjectTree(request: ProjectTreeListRequest): Promise<ProjectTreeListing>;
+  closeProjectTreeFolder(request: ProjectTreeCloseRequest): Promise<void>;
+  /** The tree of this project (its real path) closed: every folder, watch and list of it is let go. */
+  closeProjectTree(root: string): Promise<void>;
+  /** Open folders are read again and git asked again (the window came back). */
+  refreshProjectTree(conversationId: string): Promise<void>;
+  readProjectTreeGit(conversationId: string): Promise<ProjectTreeGitState>;
+  /** Which of a folder's entries git ignores. */
+  readProjectTreeIgnored(request: ProjectTreeIgnoredRequest): Promise<string[]>;
+  filterProjectTree(request: ProjectTreeFilterRequest): Promise<ProjectTreeFilterResult>;
+  onProjectTreeChanged(callback: (event: ProjectTreeEvent) => void): () => void;
   setRepoFileOpenPreference(action: RepoFileOpenAction | null): Promise<AppSettings>;
   readFilePreview(request: ReadFilePreviewRequest): Promise<FilePreview>;
   writeFilePreview(request: WriteFilePreviewRequest): Promise<WriteFilePreviewResult>;

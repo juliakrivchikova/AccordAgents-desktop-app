@@ -1,5 +1,5 @@
 import { memo, type ReactNode, useEffect, useMemo, useState } from "react";
-import { ArrowSquareInIcon, CaretRightIcon, FolderSimpleIcon, GearSixIcon, MagnifyingGlassIcon, NotePencilIcon, PlusIcon } from "@phosphor-icons/react";
+import { ArrowSquareInIcon, CaretRightIcon, GearSixIcon, MagnifyingGlassIcon, NotePencilIcon } from "@phosphor-icons/react";
 
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { HistoryLoadingState } from "@/renderer/components/loading-states";
@@ -9,6 +9,8 @@ import { SidebarToggleButton } from "./sidebar-toggle-button";
 import { DeleteConfirmationDialog } from "../settings/delete-confirmation-dialog";
 import type { ConversationSummary } from "../../../shared/types";
 import { SidebarSessionRow } from "./sidebar-session-row";
+import { SidebarProjectRow, type SidebarProjectActions } from "./sidebar-project-row";
+import { CARET, ROW } from "./sidebar-row-classes";
 import {
   SidebarSessionContextMenu,
   type SidebarContextTarget,
@@ -64,6 +66,8 @@ export interface SidebarProps {
   onSelect: (id: string) => void;
   onNewSession: () => void;
   onNewProjectSession: (repoPath?: string) => void;
+  /** The project row's folder menu (right click, or its … on hover). */
+  projectActions?: SidebarProjectActions;
   onArchive?: (id: string) => void;
   onUnarchive?: (id: string) => void;
   onDelete?: (id: string) => Promise<void>;
@@ -90,6 +94,7 @@ export const Sidebar = memo(function Sidebar({
   onSelect,
   onNewSession,
   onNewProjectSession,
+  projectActions,
   onArchive,
   onUnarchive,
   onDelete,
@@ -243,24 +248,15 @@ export const Sidebar = memo(function Sidebar({
                 // The project's row and its chats' rows keep the same 1px gap
                 // between them, so two highlighted rows never touch.
                 <section key={group.key} className="flex min-w-0 flex-col gap-px" data-testid="project-group" data-project-key={group.key}>
-                  {/* The whole row lights up on hover, its New chat button too (as Claude Code's). */}
-                  <div className="group flex min-w-0 items-center gap-0.5 rounded-ui-8 pr-0.5 transition-colors duration-120 ease-ui-out hover:bg-ui-row-hover">
-                    {/* As Recents: the name, then its caret; its chats start under the name. */}
-                    <button type="button" onClick={() => toggleProject(group.key)} aria-expanded={!collapsed} data-testid="project-toggle" className={cn(ROW, "min-w-0 flex-1 gap-1.5 text-ui-text-2 hover:bg-transparent")}>
-                      <FolderSimpleIcon className="size-3.5 shrink-0 text-ui-text-3" aria-hidden />
-                      <span className="min-w-0 truncate">{group.label}</span>
-                      <CaretRightIcon className={cn(CARET, "text-ui-text-3", !collapsed && "rotate-90")} aria-hidden />
-                    </button>
-                    <IconButton
-                      size="xs"
-                      icon={PlusIcon}
-                      label={`New chat in ${group.label}`}
-                      onClick={() => onNewProjectSession(group.repoPath)}
-                      disabled={busy}
-                      data-testid="project-new-session"
-                      className="opacity-0 transition-opacity duration-120 group-hover:opacity-100 focus-visible:opacity-100 disabled:opacity-30"
-                    />
-                  </div>
+                  <SidebarProjectRow
+                    label={group.label}
+                    repoPath={group.isNoProject ? undefined : group.repoPath}
+                    collapsed={collapsed}
+                    busy={busy}
+                    onToggle={() => toggleProject(group.key)}
+                    onNewChat={() => onNewProjectSession(group.repoPath)}
+                    actions={projectActions}
+                  />
                   {!collapsed && (
                     <div className={GROUP_BODY}>
                       {visibleSessions.map((summary) => renderSessionRow(summary, "project"))}
@@ -329,16 +325,9 @@ export const Sidebar = memo(function Sidebar({
 });
 Sidebar.displayName = "Sidebar";
 
-/** A 28px sidebar row (the one row shape of the sidebar). */
-const ROW = cn(
-  "flex h-7 items-center gap-2 rounded-ui-8 px-2 text-left text-ui-13",
-  "transition-colors duration-120 ease-ui-out hover:bg-ui-row-hover",
-  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ui-focus-ring"
-);
 const SECTION_LABEL = "flex h-6 min-w-0 items-center gap-1 px-2 pt-1 text-left text-ui-12 font-medium text-ui-text-3";
 /** A section heading that folds its group: the whole row is the target. */
 const SECTION_TOGGLE = cn(SECTION_LABEL, "w-full rounded-ui-8 hover:text-ui-text-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ui-focus-ring");
-const CARET = "size-3.5 shrink-0 transition-transform duration-180 ease-ui-out";
 /** A group opening: its rows fade and slide in; closing is immediate. */
 const GROUP_BODY = "flex min-w-0 flex-col gap-px animate-in fade-in-0 slide-in-from-top-1 duration-180 ease-ui-out";
 

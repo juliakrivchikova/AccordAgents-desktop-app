@@ -16,6 +16,7 @@ Prefer the Makefile aliases; they wrap the npm scripts in `package.json`.
 - `npm run test:app-skills` — Build the main process, then run app-skill service tests.
 - `npm run test:scripts` — Build the main process, then run the scheduled-scripts service, schedule (cron, time zones, DST) and command tests.
 - `npm run test:terminal` — Build the main process, then run the terminal panel tests (host flow control and screen restore, folders, environment, host crash and restart, a real shell through node-pty).
+- `npm run test:project-tree` — Build the main process, then run the project files tree tests (sorting and changes of a folder, paths kept inside the project, links, parts of a big folder, watched folders and their release, git marks, the filter and its thread, the terminal's working folder) and the tree's visible rows.
 - `npm run test:hub` — Build the main process, then run the User's server tests (operations and their feed, roster, rooms, phone views, bodies, retention, setup) and the chats, cards and documents that devices keep through it.
 
 Choose verification commands from the testing guidelines in `AGENTS.md` and the affected behavior.

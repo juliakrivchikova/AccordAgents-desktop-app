@@ -1,4 +1,4 @@
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { ArrowLeftIcon, XIcon } from "@phosphor-icons/react";
 
 import { fileBasename } from "../../../shared/filePreview";
@@ -22,6 +22,11 @@ export function PanelFrame(props: {
   title: string;
   subtitle?: string;
   copyText?: string;
+  /** At the end of the subtitle's line (the project tree's branch). */
+  subtitleEnd?: ReactNode;
+  /** A line of its own in place of the subtitle (a file's path bar in the project tree). */
+  pathBar?: ReactNode;
+  closeLabel?: string;
   status?: string;
   actions?: JSX.Element;
   back?: PanelBackAction;
@@ -69,16 +74,17 @@ export function PanelFrame(props: {
         </div>
         {props.status && <span className="file-panel-status">{props.status}</span>}
         {props.actions}
-        <IconButton label="Close file" icon={XIcon} onClick={props.onClose} />
+        <IconButton label={props.closeLabel ?? "Close file"} icon={XIcon} onClick={props.onClose} />
       </div>
-      {props.subtitle && (
+      {props.pathBar ?? (props.subtitle && (
         // The header row has the app's fixed title height, so the path gets its own line.
         <div className="file-panel-subtitle">
           {/* The end of a long path stays visible; bdi keeps its slashes in order. */}
           <span title={props.subtitle}><bdi>{props.subtitle}</bdi></span>
           {props.copyText && <CopyButton text={props.copyText} label="Copy path" size="xs" />}
+          {props.subtitleEnd}
         </div>
-      )}
+      ))}
       <div className="file-panel-body">{props.children}</div>
     </div>
   );
@@ -151,6 +157,8 @@ export function FilePanel(props: {
   openOutside: (target: { path: string; line?: number; column?: number }, action: LocalFileOpenAction) => void;
   /** Opened from a reply's changes: which of them, and the way to the others. */
   change?: FileChangeStep;
+  /** Opened from the project tree: its path bar in place of the path. */
+  pathBar?: ReactNode;
 }): JSX.Element {
   const document = useFileDocument(props.conversationId, props.target.path);
   const view = useFilePanelMode(document, props.target.line, props.change?.file);
@@ -162,6 +170,7 @@ export function FilePanel(props: {
       title={title}
       subtitle={props.target.displayTitle ? undefined : (preview?.absolutePath ?? props.target.path)}
       copyText={props.target.displayTitle ? undefined : (preview?.absolutePath ?? props.target.path)}
+      pathBar={props.pathBar}
       status={saveStatus(document)}
       back={props.back}
       sharedResize={props.sharedResize}

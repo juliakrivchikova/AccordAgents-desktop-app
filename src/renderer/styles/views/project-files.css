@@ -1,0 +1,362 @@
+/* The project files tree in the chat's side panel (docs/design/project-files). */
+
+.pt-panel {
+  --pt-mod: color-mix(in srgb, var(--ui-warning) 78%, var(--ui-text));
+  --pt-new: color-mix(in srgb, var(--ui-success) 72%, var(--ui-text));
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.pt-body {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.pt-tree {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 4px 6px 8px;
+  outline: none;
+}
+
+.pt-rows {
+  position: relative;
+  width: 100%;
+}
+
+.pt-row {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  height: 24px;
+  padding-right: 8px;
+  border-radius: var(--ui-radius-8);
+  color: var(--ui-text-2);
+  font-size: var(--ui-fs-13);
+  white-space: nowrap;
+  cursor: default;
+  user-select: none;
+  transition: background-color 120ms var(--ui-ease-out);
+}
+
+.pt-row:hover {
+  background: var(--ui-row-hover);
+}
+
+.pt-row.is-selected {
+  background: var(--ui-row-active);
+}
+
+.pt-row.is-selected .pt-name {
+  color: var(--ui-select-fg);
+}
+
+.pt-tree:focus-visible .pt-row.is-active {
+  box-shadow: inset 0 0 0 1px var(--ui-focus-ring);
+}
+
+.pt-row.is-context {
+  box-shadow: inset 0 0 0 1px var(--ui-border-strong);
+}
+
+.pt-chev {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  color: var(--ui-text-3);
+}
+
+.pt-chev svg {
+  transition: transform 120ms var(--ui-ease-out);
+}
+
+.pt-chev svg.is-open {
+  transform: rotate(90deg);
+}
+
+.pt-icon {
+  flex: none;
+  margin: 0 6px 0 2px;
+  color: var(--ui-text-3);
+}
+
+.pt-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pt-name mark {
+  border-radius: var(--ui-radius-4);
+  background: var(--ui-select-bg);
+  color: var(--ui-select-fg);
+  font-weight: 600;
+}
+
+.pt-end {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  max-width: 55%;
+  margin-left: auto;
+  padding-left: 10px;
+  color: var(--ui-text-3);
+  font-size: var(--ui-fs-11);
+}
+
+.pt-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pt-status {
+  width: 10px;
+  font-size: var(--ui-fs-11);
+  font-weight: 600;
+  text-align: center;
+}
+
+.pt-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+.pt-dot.st-mod {
+  background: var(--pt-mod);
+}
+
+.pt-dot.st-new {
+  background: var(--pt-new);
+}
+
+.pt-row.st-mod .pt-name,
+.pt-row.st-mod .pt-status,
+.pt-crumb-menu .st-mod {
+  color: var(--pt-mod);
+}
+
+.pt-row.st-new .pt-name,
+.pt-row.st-new .pt-status,
+.pt-crumb-menu .st-new {
+  color: var(--pt-new);
+}
+
+.pt-row.is-ignored .pt-name,
+.pt-row.is-ignored .pt-icon,
+.pt-row.is-ignored .pt-chev {
+  opacity: 0.5;
+}
+
+.pt-guide {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--ui-border-subtle);
+}
+
+.pt-row.pt-note {
+  color: var(--ui-text-3);
+  font-size: var(--ui-fs-12);
+}
+
+.pt-row.pt-note:hover {
+  background: none;
+}
+
+.pt-row.pt-note.is-error {
+  color: color-mix(in srgb, var(--ui-danger) 70%, var(--ui-text-2));
+}
+
+.pt-row.pt-more {
+  color: var(--ui-link);
+  font-size: var(--ui-fs-12);
+  cursor: pointer;
+}
+
+.pt-cloud-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--ui-border-subtle);
+  color: var(--ui-text-3);
+  font-size: var(--ui-fs-12);
+  line-height: 1.45;
+}
+
+.pt-cloud-line svg {
+  flex: none;
+  margin-top: 1px;
+}
+
+.pt-filter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--ui-border-subtle);
+}
+
+.pt-filter-box {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.pt-filter-icon {
+  position: absolute;
+  top: 50%;
+  left: 8px;
+  color: var(--ui-text-3);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.pt-filter-clear {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+}
+
+.pt-filter-count {
+  flex: none;
+  color: var(--ui-text-3);
+  font-size: var(--ui-fs-11);
+  white-space: nowrap;
+}
+
+.pt-message {
+  margin: 0;
+  padding: 12px 14px;
+  color: var(--ui-text-3);
+  font-size: var(--ui-fs-12);
+}
+
+.pt-message.is-error {
+  color: color-mix(in srgb, var(--ui-danger) 70%, var(--ui-text-2));
+}
+
+.pt-foot {
+  margin: 0;
+  padding: 6px 14px;
+  border-top: 1px solid var(--ui-border-subtle);
+  color: var(--ui-text-3);
+  font-size: var(--ui-fs-11);
+}
+
+.pt-root-path {
+  word-break: break-all;
+}
+
+/* The project path and its branch share the subtitle's line; the branch keeps to the right. */
+.file-panel-subtitle > .pt-branch {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  padding-left: 8px;
+  direction: ltr;
+}
+
+.pt-path-bar {
+  gap: 2px;
+}
+
+.pt-crumbs {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 1px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+/* Folders keep their whole names (the first ones fold into "…" instead); only the file's name shortens. */
+.pt-crumb-step {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 1px;
+}
+
+.pt-crumb-step.is-file {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.pt-crumbs[data-measuring] .pt-crumb-step.is-file {
+  flex: none;
+}
+
+.pt-crumb-measure {
+  position: absolute;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.pt-crumb {
+  min-width: 0;
+  overflow: hidden;
+  padding: 1px 4px;
+  border: 0;
+  border-radius: var(--ui-radius-8);
+  background: none;
+  color: var(--ui-text-3);
+  font: inherit;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+button.pt-crumb:hover,
+button.pt-crumb[data-state="open"] {
+  background: var(--ui-row-hover);
+  color: var(--ui-text-2);
+}
+
+button.pt-crumb:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--ui-focus-ring);
+}
+
+.pt-crumb.is-current {
+  color: var(--ui-text-2);
+}
+
+.pt-crumb-sep {
+  flex: none;
+  color: var(--ui-text-3);
+}
+
+.pt-crumb-menu {
+  min-width: 220px;
+  max-width: 360px;
+}
+
+.pt-crumb-end {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  padding-left: 12px;
+}

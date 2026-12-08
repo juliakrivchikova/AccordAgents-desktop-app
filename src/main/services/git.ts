@@ -276,6 +276,27 @@ export class GitService {
     return ranked.slice(0, normalizedLimit).map((item) => ({ path: item.path }));
   }
 
+  /** The project's files as the @ search lists them (tracked and untracked, not ignored), relative to it. */
+  repoFilePaths(repoPath: string): Promise<string[]> {
+    return this.listRepoFiles(repoPath);
+  }
+
+  /** Files came or went in the folder: its list is read again next time even if git's index did not change. */
+  forgetRepoFiles(repoPath: string): void {
+    this.repoFileCache.delete(repoPath);
+  }
+
+  /** Runs git in a folder; a non-zero exit is returned, not thrown (`git check-ignore` exits 1 for "none"). */
+  async runGit(cwd: string, args: string[], input?: string): Promise<{ stdout: string; exitCode: number | null }> {
+    try {
+      const result = await runCommand(await this.gitCommand(), args, { cwd, input, timeoutMs: 20_000 });
+      return { stdout: result.stdout, exitCode: result.exitCode };
+    } catch (error) {
+      if (error instanceof CommandError) return { stdout: error.result.stdout, exitCode: error.result.exitCode ?? -1 };
+      throw error;
+    }
+  }
+
   private async gitOutput(repoPath: string, args: string[]): Promise<string> {
     const result = await runCommand(await this.gitCommand(), args, { cwd: repoPath, timeoutMs: 20_000 });
     return result.stdout.trim();

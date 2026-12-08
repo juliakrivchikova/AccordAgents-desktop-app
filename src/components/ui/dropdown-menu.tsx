@@ -92,11 +92,41 @@ function DropdownMenuSeparator({
   )
 }
 
+/** A quiet heading over a group of items (a folder's name above its files). */
+function DropdownMenuLabel({
+  className,
+  ...props
+}: React.ComponentProps<typeof DropdownMenuPrimitive.Label>) {
+  return (
+    <DropdownMenuPrimitive.Label
+      data-slot="dropdown-menu-label"
+      className={cn("truncate px-2 py-1 text-ui-11 font-medium text-ui-text-3", className)}
+      {...props}
+    />
+  )
+}
+
+/** A key or chord shown at the end of an item ("⇧⌘E"). */
+function DropdownMenuShortcut({
+  className,
+  ...props
+}: React.ComponentProps<"span">) {
+  return (
+    <span
+      data-slot="dropdown-menu-shortcut"
+      className={cn("ml-auto pl-4 text-ui-11 tracking-widest text-ui-text-3", className)}
+      {...props}
+    />
+  )
+}
+
 export {
   DropdownMenu,
   DropdownMenuTrigger,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuCheckboxItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
+  DropdownMenuShortcut,
 }

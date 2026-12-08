@@ -32,6 +32,8 @@ export interface TerminalListResult {
 export interface CreateTerminalRequest {
   /** The project folder of the chat the terminal is opened from. */
   repoPath?: string;
+  /** A folder inside that project to start in ("a/b", from its project tree); the project's own when absent or gone. */
+  folder?: string;
   cols?: number;
   rows?: number;
 }

@@ -106,6 +106,20 @@ export function replaceActiveMention(value: string, handle: string): string {
   return `${prefix}${leadingSpace}@${handle} `;
 }
 
+/**
+ * The draft with a file mention put at `at` (where the composer's caret is),
+ * spaced as the @ search spaces one, and where the caret goes after it: past
+ * the space that follows the mention. Nothing typed is replaced.
+ */
+export function insertFileMentionAt(value: string, filePath: string, at: number): { value: string; caret: number } {
+  const position = Math.min(Math.max(at, 0), value.length);
+  const before = value.slice(0, position);
+  const after = value.slice(position);
+  const spaceFollows = after.startsWith(" ");
+  const mention = `${before && !/\s$/.test(before) ? " " : ""}#${filePath}${spaceFollows ? "" : " "}`;
+  return { value: `${before}${mention}${after}`, caret: position + mention.length + (spaceFollows ? 1 : 0) };
+}
+
 export function replaceActiveFileMention(value: string, filePath: string): string {
   const match = value.match(/(?:^|\s)#([^\s#]*)$/);
   if (!match || match.index === undefined) {

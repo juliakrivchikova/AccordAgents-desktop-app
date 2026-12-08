@@ -8,11 +8,7 @@ import { cleanError } from "./aws-shared";
 import { formatBytes, keptText, LOCK_TEXT, plural, WORK_TEXT, type AwsDiskControl } from "./use-aws-disk";
 import { Spinner } from "@/components/ui/spinner";
 import { Delayed } from "@/components/ui/delayed";
-
-/** A path on this computer the way the User reads it. */
-function shortPath(path: string): string {
-  return path.replace(/^\/(?:Users|home)\/[^/]+(?=\/|$)/, "~");
-}
+import { homeRelativePath } from "../../../shared/newChat";
 
 function workText(copy: AwsInstanceProject): string | undefined {
   return copy.work?.length ? copy.work.map((kind) => WORK_TEXT[kind]).join(" · ") : undefined;
@@ -65,7 +61,7 @@ export function AwsProjectsSection(props: { running: boolean; locked?: boolean; 
                 <Fragment key={copy.path}>
                   <Row testId="aws-project" title={`${copy.name} · ${formatBytes(copy.bytes)}`}
                     desc={<>
-                      {copy.localPath ? shortPath(copy.localPath) : "Not linked to a project on this computer"}
+                      {copy.localPath ? homeRelativePath(copy.localPath) : "Not linked to a project on this computer"}
                       {work ? ` · holds members' work: ${work}` : ""}
                       {lock ? ` · ${lock}` : ""}
                     </>}
@@ -198,10 +194,10 @@ function AwsProjectAddDialog(props: { open: boolean; projects?: AwsInstanceProje
           <label key={project.path} className="gen-aws-tree-row is-choice" style={{ paddingLeft: 12 }} data-path={project.path}>
             <span className="gen-aws-tree-check">
               <input type="radio" name="aws-project-add" checked={project.path === chosen} disabled={Boolean(copying)}
-                onChange={() => setChosen(project.path)} aria-label={`${project.label}, ${shortPath(project.path)}`} />
+                onChange={() => setChosen(project.path)} aria-label={`${project.label}, ${homeRelativePath(project.path)}`} />
             </span>
             <FolderSimpleIcon size={15} className="gen-aws-tree-icon" aria-hidden />
-            <span className="gen-aws-tree-name" title={project.path}><code>{project.label}</code><span> · {shortPath(project.path)}</span></span>
+            <span className="gen-aws-tree-name" title={project.path}><code>{project.label}</code><span> · {homeRelativePath(project.path)}</span></span>
           </label>
         ))}
       </div>

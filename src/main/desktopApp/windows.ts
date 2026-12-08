@@ -53,7 +53,9 @@ function guardFilePreviewNavigation(desktopApp: DesktopApp, contents: WebContent
     return { action: "deny" };
   });
   contents.on("did-start-navigation", (details) => {
-    if (details.isMainFrame && !details.isSameDocument) desktopApp.filePreviewService.releaseAll();
+    if (!details.isMainFrame || details.isSameDocument) return;
+    desktopApp.filePreviewService.releaseAll();
+    desktopApp.projectTreeService.releaseAll();
   });
 }
 
@@ -235,6 +237,7 @@ export function createWindow(desktopApp: DesktopApp): void {
   window.on("closed", () => {
     desktopApp.debugLogService.writeNow("app-window.closed", { windowId, windows: BrowserWindow.getAllWindows().length });
     desktopApp.filePreviewService.releaseAll();
+    desktopApp.projectTreeService.releaseAll();
   });
   guardFilePreviewNavigation(desktopApp, window.webContents);
   // macOS hides the traffic lights in full screen: the title rows then drop
@@ -264,6 +267,7 @@ export function createWindow(desktopApp: DesktopApp): void {
   });
   window.webContents.on("render-process-gone", (_event, details) => {
     desktopApp.filePreviewService.releaseAll();
+    desktopApp.projectTreeService.releaseAll();
     void desktopApp.debugLogService.write("app-window.renderer-gone", { windowId, reason: details.reason, exitCode: details.exitCode });
     if (desktopApp.mainWindow === window) {
       desktopApp.mainWindow = undefined;

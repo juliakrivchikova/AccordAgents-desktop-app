@@ -9,9 +9,10 @@ import { createRoot } from "react-dom/client";
 
 import { Textarea } from "@/components/ui/textarea";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { requestComposerFocus, takeComposerFocusRequest } from "../../app/composer-focus-request";
+import { composerCaret, requestComposerFocus, takeComposerFocusRequest } from "../../app/composer-focus-request";
 import { ResizableTextarea } from "../primitives";
 import { ChatComposer, type ChatComposerProps } from "./chat-composer";
+import { insertFileMentionAt } from "./chat-composer-draft-utils";
 
 const noop = (): void => undefined;
 // The bridge answers nothing; its subscriptions hand back a way to stop.
@@ -123,10 +124,50 @@ test("a request for the chat already on screen is taken at once, by its main com
     elsewhere.focus();
     await act(async () => { requestComposerFocus("chat-e"); });
     assert.equal(document.activeElement, elsewhere);
-    assert.equal(takeComposerFocusRequest("chat-e"), true, "kept for chat-e's own composer");
+    assert.ok(takeComposerFocusRequest("chat-e"), "kept for chat-e's own composer");
   } finally {
     await member.unmount();
     await main.unmount();
+    elsewhere.remove();
+  }
+});
+
+test("a file mention goes where the caret is, spaced as the @ search spaces one, the caret after it", () => {
+  const cases: Array<[draft: string, at: number, result: string, caret: number]> = [
+    ["", 0, "#a.ts ", 6],
+    ["fix", 3, "fix #a.ts ", 10],
+    ["fix this", 3, "fix #a.ts this", 10],
+    ["fix this", 4, "fix #a.ts this", 10],
+    ["fix this", 1, "f #a.ts ix this", 8],
+    ["line\nnext", 5, "line\n#a.ts next", 11]
+  ];
+  for (const [draft, at, result, caret] of cases) {
+    assert.deepEqual(insertFileMentionAt(draft, "a.ts", at), { value: result, caret }, `${JSON.stringify(draft)} at ${at}`);
+  }
+});
+
+test("Add to chat: the main composer tells its caret once the User has been in it, and the request puts the caret after the mention", async () => {
+  const elsewhere = document.createElement("input");
+  document.body.append(elsewhere);
+  const composer = mount();
+  const render = (conversationId: string, draft: string): Promise<void> => composer.render(composerProps({ conversationId, takesFocusRequests: true, draft }));
+  try {
+    await render("chat-f", "fix this bug");
+    assert.equal(composerCaret("chat-f"), undefined, "never focused: the mention goes at the end");
+    composer.field().focus();
+    composer.field().setSelectionRange(4, 4);
+    elsewhere.focus();
+    assert.equal(composerCaret("chat-f"), 4, "kept while the keyboard is in the tree's menu");
+    const added = insertFileMentionAt("fix this bug", "src/a.ts", 4);
+    await render("chat-f", added.value);
+    await act(async () => { requestComposerFocus("chat-f", added.caret); });
+    assert.equal(document.activeElement, composer.field());
+    assert.deepEqual([composer.field().selectionStart, composer.field().selectionEnd, added.value.slice(0, added.caret)], [14, 14, "fix #src/a.ts "]);
+    elsewhere.focus();
+    await render("chat-g", "other");
+    assert.deepEqual([composerCaret("chat-g"), composerCaret("chat-f")], [undefined, undefined], "another chat in the same field starts without one");
+  } finally {
+    await composer.unmount();
     elsewhere.remove();
   }
 });

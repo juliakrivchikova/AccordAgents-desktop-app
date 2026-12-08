@@ -16,6 +16,7 @@ import { GitService } from "../services/git";
 import { ProviderRunner } from "../services/providers";
 import { LocalFileOpenerService } from "../services/localFileOpener";
 import { FilePreviewService } from "../services/filePreview";
+import { ProjectTreeService } from "../services/projectTree";
 import { createExternalOpenLimiter, createFileEditFlusher, FILE_EDIT_FLUSH_TIMEOUT_MS } from "../services/filePanelWindow";
 import { WorkspaceFileResolver } from "../services/workspaceFiles";
 import { FILE_PREVIEW_PROTOCOL } from "../../shared/filePreview";
@@ -127,6 +128,17 @@ export function createCoreServices(desktopApp: DesktopApp): void {
 
   desktopApp.filePreviewService = new FilePreviewService(desktopApp.storageService, desktopApp.workspaceFileResolver, app.getPath("userData"), (event) => {
     if (desktopApp.mainWindow && !desktopApp.mainWindow.isDestroyed()) desktopApp.mainWindow.webContents.send("files:changed", event);
+  });
+
+  desktopApp.projectTreeService = new ProjectTreeService({
+    chats: desktopApp.storageService,
+    git: (cwd, args, input) => desktopApp.gitService.runGit(cwd, args, input),
+    repoFiles: (root) => desktopApp.gitService.repoFilePaths(root),
+    forgetRepoFiles: (root) => desktopApp.gitService.forgetRepoFiles(root),
+    emit: (event) => {
+      if (desktopApp.mainWindow && !desktopApp.mainWindow.isDestroyed()) desktopApp.mainWindow.webContents.send("project-tree:changed", event);
+    },
+    log: (event, payload) => { void desktopApp.debugLogService.write(event, payload); }
   });
 
   // Images and HTML pages the chat's side panel shows load through this scheme,
