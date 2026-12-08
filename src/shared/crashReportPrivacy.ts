@@ -10,8 +10,12 @@ import {
   USAGE_DAILY_ACTIVE_KEYS,
   USAGE_FIRST_TURN_KEYS,
   USAGE_FIRST_TURN_OUTCOME,
+  USAGE_FIRST_TURN_WAITING,
+  USAGE_FIRST_TURN_WAITING_KEYS,
   USAGE_ISO_WEEK_PATTERN,
   USAGE_PROVIDER_FAMILIES,
+  USAGE_REPORTS_TURNED_OFF,
+  USAGE_REPORTS_TURNED_OFF_KEYS,
   USAGE_WEEKLY_SNAPSHOT,
   USAGE_WEEKLY_SNAPSHOT_KEYS,
   USAGE_LOCALE_PATTERN,
@@ -25,8 +29,11 @@ import {
 import {
   USAGE_FAILURE_KINDS,
   USAGE_FIRST_TURN_ATTEMPTS,
+  USAGE_FIRST_TURN_WAITING_MARKS,
   USAGE_TURN_DURATIONS,
   USAGE_TURN_OUTCOMES,
+  USAGE_TURN_STATES,
+  USAGE_WAITING_FOR,
   isUsageDay,
   isUsageValueList
 } from "./usageTurns";
@@ -287,14 +294,20 @@ const USAGE_LOG_SEQUENCE_ATTRIBUTE = "sentry.timestamp.sequence";
 
 const APP_VERSION_PATTERN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?$/;
 
-/** The attributes that belong to one signal only (the weekly snapshot's,
- *  the daily signal's and a first turn's own numbers): on any other signal
- *  they are dropped. */
-const USAGE_SIGNAL_ONLY_KEYS: ReadonlyMap<string, string> = new Map([
-  ...USAGE_WEEKLY_SNAPSHOT_KEYS.map((key) => [key, USAGE_WEEKLY_SNAPSHOT] as const),
-  ...USAGE_DAILY_ACTIVE_KEYS.map((key) => [key, USAGE_DAILY_ACTIVE] as const),
-  ...USAGE_FIRST_TURN_KEYS.map((key) => [key, USAGE_FIRST_TURN_OUTCOME] as const)
-]);
+/** The attributes that belong to some signals only (the weekly snapshot's,
+ *  the daily signal's, a first turn's outcome and a first turn still
+ *  running): on any other signal they are dropped. */
+const USAGE_SIGNAL_ONLY_KEYS: ReadonlyMap<string, ReadonlySet<string>> = (() => {
+  const owners = new Map<string, Set<string>>();
+  const own = (keys: readonly string[], signal: string) => {
+    for (const key of keys) owners.set(key, (owners.get(key) ?? new Set<string>()).add(signal));
+  };
+  own(USAGE_WEEKLY_SNAPSHOT_KEYS, USAGE_WEEKLY_SNAPSHOT);
+  own(USAGE_DAILY_ACTIVE_KEYS, USAGE_DAILY_ACTIVE);
+  own(USAGE_FIRST_TURN_KEYS, USAGE_FIRST_TURN_OUTCOME);
+  own(USAGE_FIRST_TURN_WAITING_KEYS, USAGE_FIRST_TURN_WAITING);
+  return owners;
+})();
 
 function isOneOfValues(values: readonly string[], value: unknown): boolean {
   return typeof value === "string" && values.includes(value);
@@ -302,9 +315,13 @@ function isOneOfValues(values: readonly string[], value: unknown): boolean {
 
 /** Whether one attribute of a usage signal may leave, by its name and value. */
 function usageLogAttributeAllowed(key: string, value: unknown, signal?: unknown): boolean {
-  const only = USAGE_SIGNAL_ONLY_KEYS.get(key);
-  if (only !== undefined && signal !== only) return false;
+  const owners = USAGE_SIGNAL_ONLY_KEYS.get(key);
+  if (owners !== undefined && !(typeof signal === "string" && owners.has(signal))) return false;
   if (USAGE_LOG_SDK_ATTRIBUTES.has(key)) return typeof value === "string";
+  // Turning reports off sends the fact alone: none of the installation's own
+  // attributes (cohort, language, CLIs), only what Sentry adds to every
+  // record (the install id, the release with the version and system).
+  if (signal === USAGE_REPORTS_TURNED_OFF && !USAGE_REPORTS_TURNED_OFF_KEYS.has(key)) return false;
   if (isUsageReadyAttribute(key)) return typeof value === "boolean";
   switch (key) {
     case "milestone": return typeof value === "string" && USAGE_SIGNAL_NAMES.has(value);
@@ -336,6 +353,12 @@ function usageLogAttributeAllowed(key: string, value: unknown, signal?: unknown)
     case "failure_kind": return isOneOfValues(USAGE_FAILURE_KINDS, value);
     case "turn_duration": return isOneOfValues(USAGE_TURN_DURATIONS, value);
     case "attempt": return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= USAGE_FIRST_TURN_ATTEMPTS;
+    case "elapsed": return isOneOfValues(USAGE_FIRST_TURN_WAITING_MARKS, value);
+    case "turn_state": return isOneOfValues(USAGE_TURN_STATES, value);
+    case "waiting_for": return isOneOfValues(USAGE_WAITING_FOR, value);
+    case "output_seen":
+    case "window_in_front":
+      return typeof value === "boolean";
     case "distinct_roles_in_use":
     case "custom_roles_count":
       return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 100_000;

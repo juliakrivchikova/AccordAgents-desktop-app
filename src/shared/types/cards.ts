@@ -201,7 +201,9 @@ export interface ChatConnectorSignInRequest {
   action: "sign-in" | "reconnect";
   authUrl?: string;
   /** The server's own sign-in, whose browser return the member's CLI takes on
-   *  the computer it runs on: it can finish only in a browser there. */
+   *  the computer it runs on. In a browser there it finishes by itself; a card
+   *  shown elsewhere (a member on a cloud machine, any card on the phone) asks
+   *  for the address the browser landed on and sends it with Done. */
   callbackOnMemberComputer?: boolean;
   reason?: string;
 }

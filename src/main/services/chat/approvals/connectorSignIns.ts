@@ -5,8 +5,9 @@ import { CliAgentRunner } from "../../cliAgents";
 import { APP_CONNECTOR_SIGN_IN_TOOL } from "../../appMcp";
 import {
   CONNECTOR_CONTROL_TIMEOUT_MS, CONNECTOR_PENDING_WAIT_MS, CONNECTOR_SIGN_IN_WAIT_MS, connectorSignInHost, connectorSignInSummary, isConnectorSignInRequest,
-  matchMcpServer, parseConnectorSignInInput, parseMcpServerStatuses, signInReturnsToMemberComputer, type McpServerStatus
+  matchMcpServer, parseConnectorSignInInput, parseMcpServerStatuses, signInReturnAddress, signInReturnsToMemberComputer, type McpServerStatus
 } from "../../../../shared/connectorSignIn";
+import { deliverSignInReturn } from "./signInReturn";
 import type { CodexMcpSignIn } from "../../cliAgents/types";
 import { chatAppToolApprovals, newAppToolApproval, reconnectConnectorForMember, upsertAppToolApproval } from "./approvalRecords";
 import type { ToolPermissionDecision } from "./types";
@@ -20,6 +21,7 @@ const CONNECTOR_SIGN_IN_ORPHANED = "No member is waiting for this sign-in any mo
  *  usually came back before the User pressed Done; a slow redirect, or Done
  *  pressed as the page was still finishing, gets this long). */
 const CODEX_SIGN_IN_RESULT_WAIT_MS = 60_000;
+const NOT_THIS_SIGN_IN_RETURN = "That is not the address this sign-in returned to. After signing in, copy the whole address of the page the browser opened (it starts with http://localhost or http://127.0.0.1) and paste it on the card.";
 
 /** One CLI's way to sign the member's live process in to an MCP server. */
 interface MemberMcpSignIn {
@@ -40,6 +42,9 @@ interface MemberMcpSignIn {
   lookup?(name: string): Promise<McpServerStatus | undefined>;
   /** Starts a sign-in. No address: it signed in without the User. */
   authenticate(name: string): Promise<{ authUrl?: string; callbackOnMemberComputer?: boolean }>;
+  /** The browser's return of the sign-in, pasted on a card shown away from
+   *  the member's computer: handed to the CLI waiting for it here. */
+  takeReturn(name: string, address: string): Promise<void>;
   /** After the User's Done (or a sign-in without the User): the server
    *  connected in the live process, or what came of it. `since`: when the
    *  sign-in the card shows was started. */
@@ -57,6 +62,9 @@ export class ConnectorSignIns {
   /** When the sign-in a card shows was started (Codex reports how it went,
    *  and only one started since then counts). */
   private readonly connectorSignInStarts = new Map<string, number>();
+  /** Done with the address the browser was sent back to (a card answered
+   *  away from the member's computer), until the waiting call hands it over. */
+  private readonly connectorSignInReturns = new Map<string, string>();
   private connectorSignedInObserver?: () => void;
 
   constructor(
@@ -249,6 +257,7 @@ export class ConnectorSignIns {
     if (!decision.approve) {
       const latest = await this.deps.storage.getConversation(actor.conversationId);
       const stored = latest ? chatAppToolApprovals(latest).find((item) => item.id === approval.id) : undefined;
+      this.connectorSignInReturns.delete(approval.id);
       if (decision.source === "user" && stored?.status === "denied") {
         this.connectorSignInStarts.delete(approval.id);
         return { status: "declined", connector: request.connector, message: "The User chose not to sign in now. Go on without it, or tell them what you need it for." };
@@ -263,8 +272,19 @@ export class ConnectorSignIns {
     // Every call that waited on the card gets the same result: one reconnect.
     let reconnect = this.connectorSignInReconnects.get(approval.id);
     if (!reconnect) {
+      const signInReturn = this.connectorSignInReturns.get(approval.id);
+      this.connectorSignInReturns.delete(approval.id);
       reconnect = (async () => {
-        const result = await cli.finish(request.connector, this.connectorSignInStarts.get(approval.id) ?? startedAt);
+        let returned: Record<string, unknown> | undefined;
+        if (signInReturn) {
+          try {
+            await cli.takeReturn(request.connector, signInReturn);
+          } catch (error) {
+            returned = { status: "error", connector: request.connector,
+              message: `${cli.name} could not finish signing in to ${request.connector}: ${(error instanceof Error ? error.message : String(error))}` };
+          }
+        }
+        const result = returned ?? await cli.finish(request.connector, this.connectorSignInStarts.get(approval.id) ?? startedAt);
         if (result.status === "connected") {
           try {
             this.connectorSignedInObserver?.();
@@ -318,6 +338,12 @@ export class ConnectorSignIns {
         if (!authUrl || auth.requiresUserAction === false) return {};
         return { authUrl, ...(auth.callbackExpected === true ? { callbackOnMemberComputer: true } : {}) };
       },
+      // Claude Code's own request for a return no browser could bring (it
+      // checks the sign-in's state itself).
+      takeReturn: async (name, address) => {
+        const taken = await control({ subtype: "mcp_oauth_callback_url", serverName: name, callbackUrl: address });
+        if (!taken) throw new Error("this member's Claude Code process ended.");
+      },
       finish: (name) => reconnectConnectorForMember(control, serverNow, name)
     };
   }
@@ -348,6 +374,8 @@ export class ConnectorSignIns {
         signedInWith = codex;
         return { authUrl, ...(signInReturnsToMemberComputer(authUrl) ? { callbackOnMemberComputer: true } : {}) };
       },
+      // Codex's listener on this computer takes it as from the browser.
+      takeReturn: (_name, address) => deliverSignInReturn(address, signal),
       finish: async (name, since) => {
         try {
           const codex = signedInWith ?? live();
@@ -443,6 +471,14 @@ export class ConnectorSignIns {
       if (approval.status !== "pending") {
         throw new Error("App tool approval request has already been answered.");
       }
+      // Done from a card away from the member's computer: the address the
+      // browser was sent back to, which must be this sign-in's own return.
+      let signInReturn: string | undefined;
+      if (request.approve && request.signInCallbackUrl !== undefined) {
+        const asked = isConnectorSignInRequest(approval.request) ? approval.request : undefined;
+        signInReturn = signInReturnAddress(asked?.authUrl, request.signInCallbackUrl);
+        if (!signInReturn) throw new Error(NOT_THIS_SIGN_IN_RETURN);
+      }
       await execution?.beforeApply(approval);
       const now = new Date().toISOString();
       decided = (this.connectorSignInWaiters.get(approval.id) ?? 0) > 0
@@ -451,6 +487,7 @@ export class ConnectorSignIns {
       upsertAppToolApproval(conversation, decided);
       conversation.updatedAt = now;
       await this.chat.store.saveConversation(conversation);
+      if (signInReturn && decided.status === "approved") this.connectorSignInReturns.set(approval.id, signInReturn);
     });
     if (!decided) {
       throw new Error("App tool approval request could not be resolved.");

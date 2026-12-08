@@ -15,6 +15,7 @@ import type {
 } from "../../../../shared/types";
 import { normalizeChatReasoningEffort, reasoningEffortOptionsForProvider } from "../../../../shared/reasoningEffort";
 import { cliProviderHostDefaultModelLabel, cliProviderHostModelCatalog, isCliProviderHostCli } from "../../../../shared/cliProviderHosts";
+import { startAccessOnProvider } from "../../../../shared/cliStartDefaults";
 import { newChatMemberPermissions, normalizeChatAgentMode, normalizeChatAgentPermissions } from "../../../../shared/agentPermissions";
 import { assistantSubstituteNote, resolveAssistantProviderKind } from "../../../../shared/cliReadiness";
 import { CHAT_ADMINISTRATOR_ROLE_ID } from "../constants";
@@ -239,7 +240,10 @@ export class NewChatOffers {
       // mode that CLI starts in is the one its own list says. Per-CLI Settings
       // overrides travel separately in `defaults` so they never collide with
       // native CLI/machine start defaults.
-      const start = option.hostId ? this.cachedMainSessionModelCatalog({ kind: option.kind, label: option.label }, settings)?.startDefaults : catalog?.startDefaults;
+      const read = option.hostId ? this.cachedMainSessionModelCatalog({ kind: option.kind, label: option.label }, settings)?.startDefaults : catalog?.startDefaults;
+      // Claude Code on a vendor whose models have no Auto starts in Manual.
+      const access = startAccessOnProvider(option, read?.access);
+      const start = read && access !== read.access ? { ...read, ...(access ? { access } : {}) } : read;
       const savedCli = !option.hostId ? settings.subagentDefaults?.find((entry) => entry.kind === option.kind) : undefined;
       return newChatProviderOffer({
         ...option,

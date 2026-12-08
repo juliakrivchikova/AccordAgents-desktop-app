@@ -266,6 +266,8 @@ export class ClaudeRuns {
     const toolConfig = claudeToolConfig(kind, repoPath, extraReadableDirs, options);
     let instructionsFile: ClaudeInstructionsFile | undefined;
     let resultDirectory: string | undefined;
+    let stdoutFile: string | undefined;
+    let claudeRunning = false;
     try {
       if (options.role && claudeInstructionsGoInFile(options.role.instructions)) {
         instructionsFile = await writeClaudeInstructionsFile(options.role.instructions);
@@ -304,7 +306,8 @@ export class ClaudeRuns {
 
       const claudeExecutable = await this.cli.cliRuns.providerExecutableForRun("claude", options, CLAUDE_CODE_COMMAND_ENV_OPTIONS);
       if (!streamState) resultDirectory = await mkdtemp(path.join(tmpdir(), "accord-claude-result-"));
-      const stdoutFile = resultDirectory ? path.join(resultDirectory, "result.json") : undefined;
+      stdoutFile = resultDirectory ? path.join(resultDirectory, "result.json") : undefined;
+      claudeRunning = true;
       const result = await runCommand(
         claudeExecutable,
         args,
@@ -330,6 +333,7 @@ export class ClaudeRuns {
           onStderr: () => options.onProviderActivity?.()
         }
       );
+      claudeRunning = false;
       // Plain --output-format json is a single result, including the complete answer.
       if (stdoutFile && result.stdout.length >= CLI_DIAGNOSTIC_TAIL_CHARS) result.stdout = await readFile(stdoutFile, "utf8");
       if (streamState?.buffer.trim()) {
@@ -446,9 +450,13 @@ export class ClaudeRuns {
         });
         return { ...restarted, sessionRestarted: true };
       }
+      // A failed run kept only the tail of its single JSON result in memory:
+      // its denied actions are read from the whole file.
+      const stdout = claudeRunning && stdoutFile && error instanceof CommandError && error.result.stdout.length >= CLI_DIAGNOSTIC_TAIL_CHARS
+        ? await readFile(stdoutFile, "utf8").catch(() => undefined) : undefined;
       return this.cli.claudeSettings.withClaudePermissionDenialWarning(
         this.cli.cliRuns.failed(participant, error, Date.now() - startedAt),
-        error instanceof CommandError ? `${error.result.stdout}\n${error.result.stderr}` : undefined,
+        error instanceof CommandError ? `${stdout ?? error.result.stdout}\n${error.result.stderr}` : undefined,
         participant,
         "one-shot"
       );
@@ -518,6 +526,8 @@ export class ClaudeRuns {
           return { ...this.cli.cliRuns.failed(participant, notSwitched.error), content: notSwitched.error.message };
         }
       }
+      // Plugins installed or removed since it loaded them: loaded first.
+      await this.cli.warmAgents.loadPlugins(claudeEntry, signal);
       // Whether the CLI took this message into a step: a fork's process that
       // ended before it did never made the copy (forkCopyFailed below).
       let replyStarted = false;

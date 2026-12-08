@@ -28,9 +28,10 @@ test("FilePanel renders a distinct truncation warning for truncated attached tex
         text: "# Body",
         editable: false,
         truncated,
+        // An attachment's open copy is made read-only on disk (0444).
         readOnlyReason: truncated
-          ? "This file is outside the project and only its start is shown, so it opens read-only."
-          : "This file is outside the project, so it opens read-only."
+          ? "Only the start of this file is shown, so it cannot be edited here."
+          : "You do not have permission to change this file."
       }),
       watchFilePreview: async () => undefined,
       unwatchFilePreview: async () => undefined,

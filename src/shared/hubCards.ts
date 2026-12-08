@@ -17,6 +17,7 @@ import type { HubCardKind } from "./hubOps";
 import { approvalHasCard } from "./mobileControlCards";
 import { USER_QUESTION_ANSWER_MAX_CHARS, USER_QUESTION_ID_MAX_CHARS, USER_QUESTION_LABEL_MAX_CHARS } from "./userQuestions";
 import { stableJson } from "./stableJson";
+import { MAX_SIGN_IN_RETURN_LENGTH } from "./connectorSignIn";
 import type {
   ChatAppToolApproval,
   ChatAppToolApprovalRequest,
@@ -85,6 +86,10 @@ export interface HubApprovalCardAnswer {
    *  (app_chat_answer_approval): the server takes it only from the device
    *  that main session runs on. */
   answeredBy?: ChatApprovalAnsweredBy;
+  /** A connector sign-in finished away from the member's computer: the
+   *  address the browser was sent back to (checked against the card's
+   *  sign-in by the member's device). */
+  signInCallbackUrl?: string;
 }
 
 export interface HubChoiceCardAnswer {
@@ -283,7 +288,9 @@ export function isHubApprovalCardAnswer(value: unknown): value is HubApprovalCar
     (answer!.planDecision === undefined || isClaudePlanDecision(answer!.planDecision)) &&
     (answer!.questionAnswers === undefined || isQuestionAnswers(answer!.questionAnswers)) &&
     (answer!.declinedByMessageId === undefined || (typeof answer!.declinedByMessageId === "string" && answer!.declinedByMessageId.length <= 128)) &&
-    (answer!.answeredBy === undefined || isApprovalAnsweredBy(answer!.answeredBy));
+    (answer!.answeredBy === undefined || isApprovalAnsweredBy(answer!.answeredBy)) &&
+    (answer!.signInCallbackUrl === undefined ||
+      (typeof answer!.signInCallbackUrl === "string" && answer!.signInCallbackUrl.length <= MAX_SIGN_IN_RETURN_LENGTH));
 }
 
 export function isApprovalAnsweredBy(value: unknown): value is ChatApprovalAnsweredBy {

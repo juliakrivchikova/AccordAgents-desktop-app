@@ -244,7 +244,16 @@ export class ModelCatalogs {
       const account = answer.account && typeof answer.account === "object" ? answer.account as Record<string, unknown> : undefined;
       signedOut = account?.tokenSource === "none";
       const startModel = models.length > 0 && (applied.model || answer.appliedSettings) ? models.find((model) => model.recommended) : undefined;
-      const access = claudeStartAccess(answer.current_permission_mode);
+      // The mode its terminal starts in: her settings' default mode, else its
+      // built-in default (Auto in the terminal, where `-p` says Manual).
+      const settings = answer.appliedSettings && typeof answer.appliedSettings === "object" ? answer.appliedSettings as Record<string, unknown> : undefined;
+      const access = claudeStartAccess({
+        permissionMode: answer.current_permission_mode,
+        effectiveSettings: settings?.effective,
+        version: answer.claude_code_version,
+        plan: account?.subscriptionType,
+        platform: process.platform
+      });
       const reasoningEffort = normalizeChatReasoningEffort(applied.effort as ChatReasoningEffort | undefined, "claude-code");
       const known: CliStartDefaults = {
         ...(access ? { access } : {}),

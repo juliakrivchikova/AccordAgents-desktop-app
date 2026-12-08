@@ -37,7 +37,8 @@ export interface ChatActions {
     draftOverride?: ChatAppToolApprovalRequest,
     codexDecisionId?: string,
     planDecision?: ChatClaudePlanDecision,
-    questionAnswers?: ChatUserQuestionAnswers
+    questionAnswers?: ChatUserQuestionAnswers,
+    signInCallbackUrl?: string
   ) => Promise<void>;
 }
 

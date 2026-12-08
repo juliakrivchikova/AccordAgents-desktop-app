@@ -365,6 +365,13 @@ export interface WarmAgentEntry {
   codexMcp?: CodexMcpSignIn;
   /** Codex only: a reply of this process is in progress (its turn). */
   codexReplying?: () => boolean;
+  /** Codex only: its app-server takes this device's plugins as they are now
+   *  (`plugin/reconcile`); none until its thread is initialized. Claude Code
+   *  is asked through `control` (`reload_plugins`). */
+  reloadPlugins?: (signal?: AbortSignal) => Promise<void>;
+  /** The change of this device's plugins its CLI has loaded
+   *  (WarmAgents.pluginsChanged); an older one loads them before its next turn. */
+  pluginsGeneration?: number;
   /** Codex only: asks the member's app-server for its account or its plan
    *  usage (none until its thread is initialized). */
   readCodexAccount?: (method: "account/read" | "account/rateLimits/read", params: object) => Promise<unknown>;

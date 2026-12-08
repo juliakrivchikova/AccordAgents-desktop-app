@@ -1,3 +1,4 @@
+import { compareVersions } from "./machineInstall";
 import { normalizeChatReasoningEffort } from "./reasoningEffort";
 import type { ChatProviderKind, ChatReasoningEffort } from "./types";
 
@@ -86,18 +87,102 @@ export function codexStartAccess(config: { sandbox_mode?: unknown; approval_poli
   return "read-only";
 }
 
-/** The mode Claude Code 2.1.330 starts in, as its `initialize` answer says
- *  (`current_permission_mode`, from `permissions.defaultMode` in her
- *  settings; a value it does not know reads `default`): Manual for its
- *  internal `default`. Bypass Permissions, Don't Ask and any mode the
- *  composer has no entry for start in Manual, which asks the User before
- *  anything her settings do not allow outright: nothing runs without her
- *  yes that would not have run in that mode (Don't Ask refuses what Manual
- *  asks about; Bypass Permissions asks nothing). None when it said nothing. */
-export function claudeStartAccess(permissionMode: unknown): string | undefined {
-  const mode = text(permissionMode);
+/** What Claude Code says of itself that decides the mode its terminal
+ *  starts in: its `initialize` answer (`current_permission_mode`,
+ *  `claude_code_version`, `account.subscriptionType`) and its `get_settings`
+ *  answer's `effective` settings, read on the device that runs it. */
+export interface ClaudeStartFacts {
+  /** initialize's `current_permission_mode`: the mode this SDK session
+   *  starts in (`permissions.defaultMode` in her settings; `default` when
+   *  none names one, as `claude -p` and the Agent SDK start there). */
+  permissionMode: unknown;
+  /** get_settings's `effective` settings; undefined when it did not answer. */
+  effectiveSettings?: unknown;
+  /** initialize's `claude_code_version` ("2.1.337"). */
+  version?: unknown;
+  /** initialize's `account.subscriptionType` ("Claude Ultra"). */
+  plan?: unknown;
+  /** The platform it runs on: native Windows got the Auto default later. */
+  platform?: string;
+}
+
+/** The version from which Claude Code's terminal starts in Auto by default
+ *  on every plan, and the versions from which it does on Pro, Max, Ultra and
+ *  Team plans (docs: code.claude.com/docs/en/permission-modes, "Which mode a
+ *  session starts in"; on earlier versions the built-in default is Manual). */
+const CLAUDE_AUTO_DEFAULT_SINCE = "2.1.283";
+const CLAUDE_AUTO_DEFAULT_ON_PLANS_SINCE = "2.1.228";
+const CLAUDE_AUTO_DEFAULT_ON_PLANS_SINCE_WINDOWS = "2.1.233";
+
+/** Whether Claude Code's built-in default, in its terminal, is Auto: from
+ *  2.1.283 on every plan; from 2.1.228 (2.1.233 on native Windows) on Pro,
+ *  Max, Ultra and Team plans; Manual on earlier versions. */
+function claudeBuiltInDefaultIsAuto(version: unknown, plan: unknown, platform: string | undefined): boolean {
+  const installed = text(version);
+  if (!installed || !/^\d+\.\d+\.\d+/.test(installed)) return false;
+  if (compareVersions(installed, CLAUDE_AUTO_DEFAULT_SINCE) >= 0) return true;
+  const since = platform === "win32" ? CLAUDE_AUTO_DEFAULT_ON_PLANS_SINCE_WINDOWS : CLAUDE_AUTO_DEFAULT_ON_PLANS_SINCE;
+  // The plan by its first word, as Claude Code names it ("Claude Max 20x"
+  // is Max; "Enterprise Team" is not Team).
+  const tier = (text(plan) ?? "").toLowerCase().replace(/^claude\s+/, "").split(/[\s_-]+/)[0];
+  return compareVersions(installed, since) >= 0 && (tier === "pro" || tier === "max" || tier === "ultra" || tier === "team");
+}
+
+/**
+ * The mode Claude Code's terminal starts a new session in with the User's
+ * settings, as its docs order it ("Which mode a session starts in"):
+ * `permissions.defaultMode` in her settings, as Claude Code resolves it
+ * (`current_permission_mode`); with none, its built-in default, which is
+ * Auto in the terminal (claudeBuiltInDefaultIsAuto) and Manual where a
+ * settings file sets `disableAutoMode` to "disable" (under `permissions` or
+ * at the top level). `claude -p` and the
+ * Agent SDK, which the app reads it through, start in Manual instead, so
+ * their `default` alone does not say which. When Auto turns out not to be
+ * available to the session (its model, the account, Anthropic turning it
+ * off), Claude Code starts it in Manual: the member's mode follows the CLI
+ * (ClaudeModes.followClaudeCliMode).
+ *
+ * Manual for its internal `default`. Bypass Permissions, Don't Ask and any
+ * mode the composer has no entry for start in Manual, which asks the User
+ * before anything her settings do not allow outright: nothing runs without
+ * her yes that would not have run in that mode (Don't Ask refuses what
+ * Manual asks about; Bypass Permissions asks nothing). Its settings not read
+ * (an older Claude Code, no answer in time): what the SDK session starts in.
+ * None when it said nothing.
+ */
+export function claudeStartAccess(facts: ClaudeStartFacts): string | undefined {
+  const mode = text(facts.permissionMode);
   if (!mode) return undefined;
-  return mode === "acceptEdits" || mode === "plan" || mode === "auto" ? mode : "manual";
+  const named = mode === "acceptEdits" || mode === "plan" || mode === "auto" ? mode : "manual";
+  const settings = record(facts.effectiveSettings);
+  if (!settings || mode !== "default") return named;
+  const permissions = record(settings.permissions);
+  if (text(permissions?.defaultMode)) return named;
+  // Claude Code 2.1.337 takes the setting at the top level too.
+  if (permissions?.disableAutoMode === "disable" || settings.disableAutoMode === "disable") return "manual";
+  return claudeBuiltInDefaultIsAuto(facts.version, facts.plan, facts.platform) ? "auto" : "manual";
+}
+
+/** Added-provider vendors whose models Claude Code runs are not Claude
+ *  models (GLM, Kimi, MiniMax, DeepSeek): its Auto runs only on Claude
+ *  models, so it starts a session there in Manual whatever selected Auto
+ *  (docs: "When the flag, a settings file, or the built-in default selects
+ *  `auto` but auto mode isn't available to the session, Claude Code starts
+ *  the session in Manual instead"). The Anthropic API and a custom endpoint
+ *  may run Claude models: left as read. */
+const NON_CLAUDE_MODEL_VENDORS: ReadonlySet<string> = new Set(["zai", "moonshot", "minimax", "deepseek"]);
+
+/** The start mode read from a CLI's own list, for a main session on the
+ *  provider it runs through: Claude Code on a vendor whose models have no
+ *  Auto starts in Manual. */
+export function startAccessOnProvider(provider: { kind: ChatProviderKind; hostVendor?: string } | undefined, access: string | undefined): string | undefined {
+  return provider?.kind === "claude-code" && access === "auto" && provider.hostVendor && NON_CLAUDE_MODEL_VENDORS.has(provider.hostVendor)
+    ? "manual"
+    : access;
+}
+
+function record(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 }
 
 /** The mode agy 1.5.14 starts in (`-p` runs too) as its settings.json

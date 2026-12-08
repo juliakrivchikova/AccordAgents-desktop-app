@@ -132,7 +132,7 @@ export const LocalFileOpenChooser = memo(function LocalFileOpenChooser(props: {
   const panelButton = (
     <Button variant="outline" onClick={() => props.onChoose("panel")}>
       <SidePanelIcon size={16} />
-      {isOutsideWorkspace ? "View in side panel" : "Open in side panel"}
+      Open in side panel
     </Button>
   );
 

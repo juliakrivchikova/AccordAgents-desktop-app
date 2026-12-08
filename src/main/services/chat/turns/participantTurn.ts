@@ -2,7 +2,6 @@ import { claudeMemberSessionName } from "./promptSections";
 import { memberPlanSeed, settleReplyFileChanges } from "./pendingReplies";
 import { applyChatAccessOptionById } from "../../../../shared/chatAccessModes";
 import { ARCHIVE_STOP } from "../requests/requestAnswers";
-import path from "node:path";
 import { memberMovedNote } from "../../../../shared/memberSessionMove";
 import { isMainSessionChat, mainSessionParticipantId } from "../../../../shared/mainSession";
 import type {
@@ -32,6 +31,7 @@ import {
   forkCopyFailed, forkedMemberIdentityNote, forkStartedCleanIdentityNote, forkStartedCleanNotice, importedMainSessionNote, otherChatForkOrigin,
   recordReplySessionCut
 } from "../sessions/forkNotes";
+import { chatHistoryFiles } from "../store/chatFolder";
 import { recordLastMessageByParticipant } from "../store/lastMessages";
 import { createChatMessage } from "../store/messages";
 import {
@@ -414,8 +414,8 @@ export class ParticipantTurn {
       participantRequestBatchId: options.participantRequestBatchId,
       chainRootId: options.chainRootId,
       combinedChainRootIds: combinedChainRootIds(imageOptions.combinedTriggers),
-      historyMarkdownPath: path.join(workspacePath, "history.md"),
-      historyJsonPath: path.join(workspacePath, "history.json")
+      historyMarkdownPath: chatHistoryFiles(workspacePath).markdownPath,
+      historyJsonPath: chatHistoryFiles(workspacePath).jsonPath
     };
     // A Claude Code member's warm process takes this message while it may
     // still be working on an earlier one (or on a step it started itself), and

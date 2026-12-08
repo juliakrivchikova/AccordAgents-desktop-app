@@ -24,27 +24,39 @@ export class ChatWindowUpdates {
   private readonly opening = new Map<string, number>();
   readonly lastUpdate = new Map<string, number>();
   private readonly pending = new Map<string, Pending>();
+  private readonly holds = new Map<string, number>();
   private timer?: ReturnType<typeof setTimeout>;
 
-  begin(id: string): number {
+  /** A held read keeps the chat's updates that come meanwhile until its
+   *  window is made: they go after it, on top of a window they may postdate. */
+  begin(id: string, hold = false): number {
     this.flush(id);
     this.opening.set(id, (this.opening.get(id) ?? 0) + 1);
+    if (hold) this.holds.set(id, (this.holds.get(id) ?? 0) + 1);
     return this.sequence;
   }
-  end(id: string): void {
+  end(id: string, hold = false): void {
     const count = this.opening.get(id) ?? 0;
     if (count > 1) this.opening.set(id, count - 1);
     else { this.opening.delete(id); this.lastUpdate.delete(id); }
+    if (!hold) return;
+    const held = this.holds.get(id) ?? 0;
+    if (held > 1) this.holds.set(id, held - 1);
+    else { this.holds.delete(id); this.flush(id); }
   }
 
   window(result: ConversationOpenResult): ConversationOpenResult {
     const { conversation } = result;
-    this.flush(conversation.id);
+    const held = this.holds.has(conversation.id);
+    if (!held) this.flush(conversation.id);
     const rowHashes = Object.fromEntries(conversation.messages.map(message =>
       [message.id, createHash("sha1").update(JSON.stringify(message)).digest("hex")]));
     const revision = ++this.sequence;
     this.selected = { id: conversation.id, revision, ready: false };
     this.remember(conversation.id, { windowRevision: revision, lastSent: revision, metadata: structuredClone(conversation.metadata), hashes: rowHashes });
+    // Updates held during the read get revisions above the window, so the
+    // renderer applies them on top of it as early updates.
+    if (held) this.flush(conversation.id, true);
     return { ...result, revision, rowHashes };
   }
 
@@ -84,9 +96,9 @@ export class ChatWindowUpdates {
     }
   }
 
-  flush(id: string): void {
+  flush(id: string, force = false): void {
     const batch = this.pending.get(id);
-    if (!batch) return;
+    if (!batch || (!force && this.holds.has(id))) return;
     this.pending.delete(id);
     const { update, changed, removed } = batch;
     const delta = update.messageDelta;

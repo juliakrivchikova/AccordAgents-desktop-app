@@ -111,8 +111,9 @@ export function useChatLocalFileOpen(props: {
       const preference = props.repoFileOpenAction;
       const panelCannotShow = filePreviewKindForPath(inspection.absolutePath) === "unsupported";
       if (preference === "panel") {
-        // The panel only shows a file (outside the workspace read-only), so a
-        // supported file anywhere opens there without asking (the User, 2026-12-04).
+        // Opening a file in the panel changes nothing on disk (edits are the
+        // User's own, typed there), so a supported file anywhere opens there
+        // without asking (the User, 2026-12-04; editable anywhere since 2026-12-08).
         if (!panelCannotShow) {
           props.openInPanel(nextRef);
           return;

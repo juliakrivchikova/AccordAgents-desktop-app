@@ -27,6 +27,8 @@ import { CliImportService } from "../services/cliImport";
 import { defaultLocalAppDataDir } from "../services/cliImport/claudeAppSessions";
 import { resolveSqliteExecutable } from "../services/sqliteCli";
 import { PluginService } from "../services/plugins";
+import { DesktopPluginMirror } from "../services/pluginMirror/desktopPluginMirror";
+import { PluginCli, memberCommandEnvironment } from "../services/pluginMirror/pluginCli";
 import { UserSkillsService } from "../services/userSkills";
 import { appSkillsSourceRoot } from "./agentDetection";
 import { sendToMainWindow } from "./windowState";
@@ -128,6 +130,11 @@ export function createCoreServices(desktopApp: DesktopApp): void {
 
   desktopApp.filePreviewService = new FilePreviewService(desktopApp.storageService, desktopApp.workspaceFileResolver, app.getPath("userData"), (event) => {
     if (desktopApp.mainWindow && !desktopApp.mainWindow.isDestroyed()) desktopApp.mainWindow.webContents.send("files:changed", event);
+  }, Date.now, {
+    // Where the CLIs keep their files: the variables local members run with
+    // (CLAUDE_CONFIG_DIR, CODEX_HOME, GROK_HOME may come from Settings).
+    home: app.getPath("home"),
+    env: async () => ({ ...commandEnvironment(), ...(await desktopApp.settingsService.getManualAgentEnvironment().catch(() => ({ env: {} }))).env })
   });
 
   desktopApp.projectTreeService = new ProjectTreeService({
@@ -207,6 +214,23 @@ export function createCoreServices(desktopApp: DesktopApp): void {
 
   desktopApp.pluginService = new PluginService({
     userSkills: desktopApp.userSkillsService
+  });
+
+  // Plugins installed here go on every machine this computer set up
+  // (shared/pluginMirror.ts): its machines are given the set with their
+  // settings, and members' live CLIs load a change before their next turn.
+  desktopApp.pluginMirror = new DesktopPluginMirror({
+    cli: new PluginCli({ environment: () => memberCommandEnvironment(() => desktopApp.settingsService.getManualAgentEnvironment()) }),
+    machines: () => desktopApp.machineLinkService?.pluginHosts() ?? [],
+    statePath: path.join(app.getPath("userData"), "plugin-commands.json"),
+    onSetChanged: () => {
+      void desktopApp.machineLinkService?.syncSettings().catch((error: unknown) => {
+        void desktopApp.debugLogService.write("plugins.publish-error", { message: error instanceof Error ? error.message : String(error) });
+      });
+      sendToMainWindow(desktopApp, "plugins:changed");
+    },
+    onLocalPluginsChanged: () => desktopApp.cliAgentRunner.pluginsChanged(),
+    log: (event, payload) => { void desktopApp.debugLogService.write(event, payload); }
   });
 
   desktopApp.appSkillsService = new AppSkillsService({

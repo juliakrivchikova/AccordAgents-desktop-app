@@ -10,7 +10,7 @@ import path from "node:path";
  * Elsewhere they stay on the command line unless one argument could pass
  * Linux's 128 KiB for it (MAX_ARG_STRLEN; a cloud machine's members): a
  * long role with the list of memory notes (up to 32 KB) and the notes
- * loaded in full (8 KB) can.
+ * loaded in full (33 KB with their headings) can.
  */
 export function claudeInstructionsGoInFile(instructions: string, platform: NodeJS.Platform = process.platform): boolean {
   return platform === "win32" || Buffer.byteLength(instructions) > CLAUDE_INSTRUCTIONS_ARGUMENT_MAX_BYTES;

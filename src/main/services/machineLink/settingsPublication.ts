@@ -56,9 +56,10 @@ export class SettingsPublication {
       try {
         snapshot ??= await this.deps.settings.exportMachineSettingsSnapshot();
         const projects = await this.deps.options.machineProjects?.(record.id) ?? {};
-        const digest = createHash("sha256").update(JSON.stringify([machineSettingsKey(snapshot), projects, machineKey, pairing.hubUrl, pairing.rendezvousId])).digest("hex");
+        const plugins = this.deps.options.machinePlugins?.();
+        const digest = createHash("sha256").update(JSON.stringify([machineSettingsKey(snapshot), projects, plugins ?? null, machineKey, pairing.hubUrl, pairing.rendezvousId])).digest("hex");
         if (this.publishedSettings.get(record.id) === digest) continue;
-        const document: MachineSettingsDocument = { version: 1, settings: snapshot, projects };
+        const document: MachineSettingsDocument = { version: 1, settings: snapshot, projects, ...(plugins ? { plugins } : {}) };
         const sealed = await sealChannelPayload(document, deriveMachineChannelKey(identity, machineKey, pairing.rendezvousId));
         await publish(record.id, sealed);
         this.publishedSettings.set(record.id, digest);

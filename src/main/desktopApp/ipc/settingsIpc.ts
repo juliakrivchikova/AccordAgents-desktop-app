@@ -37,7 +37,7 @@ export function registerSettingsIpc(desktopApp: DesktopApp): void {
     // Off stops first, so a failed write cannot leave reports running.
     if (enabled === false) {
       desktopApp.usageMilestones?.pause();
-      await stopCrashReporting(app.getPath("userData"));
+      await stopCrashReporting(app.getPath("userData"), { turnedOff: true });
       void desktopApp.debugLogService.write("crash-reports.stopped", {});
     }
     return desktopApp.settingsService.setCrashReports(enabled !== false);

@@ -85,7 +85,8 @@ function GenericChatAppToolApprovalCard(props: {
     draftOverride?: ChatAppToolApprovalRequest,
     codexDecisionId?: string,
     planDecision?: ChatClaudePlanDecision,
-    questionAnswers?: ChatUserQuestionAnswers
+    questionAnswers?: ChatUserQuestionAnswers,
+    signInCallbackUrl?: string
   ) => Promise<void>;
 }): JSX.Element {
   const requester = props.participants.find((participant) => participant.id === props.approval.requesterParticipantId);

@@ -336,7 +336,7 @@
   display: grid;
   width: max-content;
   min-width: 100%;
-  height: var(--file-csv-row-height);
+  min-height: var(--file-csv-row-height);
   border-bottom: 1px solid var(--app-border-subtle);
 }
 
@@ -359,13 +359,13 @@
   color: var(--app-text-strong);
 }
 
+/* A long cell wraps within its column (its row grows), nothing is cut with "…". */
 .file-csv-cell,
 .file-csv-index {
-  overflow: hidden;
-  padding: 0 8px;
-  line-height: var(--file-csv-row-height);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  padding: 4px 8px;
+  line-height: calc(var(--file-csv-row-height) - 8px);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   border-right: 1px solid var(--app-border-subtle);
 }
 

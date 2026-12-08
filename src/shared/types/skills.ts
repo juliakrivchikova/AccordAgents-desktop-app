@@ -1,5 +1,6 @@
 import type { ChatParticipantInput } from "./members";
 import type { ChatProviderKind } from "./providers";
+import type { PluginPlace } from "../pluginMirror";
 
 export type UserSkillScope = "personal" | "repo";
 
@@ -95,7 +96,7 @@ export interface UserSkillListResult {
   diagnostics: UserSkillDiagnostics;
 }
 
-export type PluginSourceScope = "personal" | "workspace" | "bundled";
+export type PluginSourceScope = "personal" | "workspace" | "bundled" | "marketplace";
 
 export type PluginInvocationKind = "skill-mention" | "prompt-insert" | "mcp-passive";
 
@@ -150,6 +151,10 @@ export interface PluginCatalogItem {
   invocation: PluginInvocationDescriptor;
   providerAvailability: PluginProviderAvailability[];
   statusMessage?: string;
+  /** The CLI's own id, for Install and Remove (shared/pluginMirror.ts). */
+  installTarget?: { providerKind: ChatProviderKind; pluginId: string };
+  /** Where it stands on each of the User's computers, when she has machines. */
+  places?: PluginPlace[];
 }
 
 export interface PluginListDiagnostics {
@@ -166,12 +171,34 @@ export interface PluginListRequest {
   query?: string;
   content?: string;
   limit?: number;
+  /** Settings → Plugins: also what the CLIs offer to install. */
+  includeAvailable?: boolean;
 }
 
 export interface PluginListResult {
   plugins: PluginCatalogItem[];
   diagnostics: PluginListDiagnostics;
 }
+
+/** Install from Settings → Plugins: on this computer by its CLI, then on
+ *  every machine it set up. `acceptCommandSha256`: the User saw and allowed
+ *  the command the marketplace runs to install it. */
+export interface PluginInstallRequest {
+  providerKind: ChatProviderKind;
+  pluginId: string;
+  acceptCommandSha256?: string;
+}
+
+export interface PluginRemoveRequest {
+  providerKind: ChatProviderKind;
+  pluginId: string;
+}
+
+/** The CLI's answer. `review`: it installs by running this command, which
+ *  the User must see before it runs. */
+export type PluginChangeResult =
+  | { ok: true }
+  | { ok: false; message: string; review?: { command: string; sha256: string } };
 
 export type AppSkillSyncStatus = "not-installed" | "synced" | "skipped" | "collision" | "error";
 

@@ -37,12 +37,14 @@ export type { MachineLinkStatus };
 /** The desktop's link to its machines. The work is done by the parts in ./machineLink. */
 export class MachineLinkService {
   private readonly modules: MachineLinkModules;
+  private readonly desktopDeviceId: string;
 
   constructor(
     settings: MachineLinkDependencies["settings"],
     debugLogs: Pick<DebugLogService, "write">,
     options: MachineLinkOptions
   ) {
+    this.desktopDeviceId = options.desktopDeviceId;
     this.modules = createMachineLinkModules({ settings, debugLogs, options, now: options.now ?? (() => new Date()) });
   }
 
@@ -199,6 +201,15 @@ export class MachineLinkService {
 
   status(): MachineLinkStatus[] {
     return this.modules.machineConnections.status();
+  }
+
+  /** The machines this desktop publishes settings to, and so its plugins
+   *  (shared/pluginMirror.ts): the ones it set up. */
+  pluginHosts(): MachineLinkStatus[] {
+    const own = new Set([...this.modules.machineConnections.connections.values()]
+      .filter((connection) => connection.pairing.issuer.originId === this.desktopDeviceId)
+      .map((connection) => connection.record.id));
+    return this.status().filter((machine) => own.has(machine.machineId));
   }
 
   /** The device identity of an enrolled machine as its signed hello or its

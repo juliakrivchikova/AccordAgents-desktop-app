@@ -285,4 +285,8 @@ export interface RespondToChatAppToolApprovalRequest {
   declinedByMessageId?: string;
   /** The chat's main session answers, not the User (app_chat_answer_approval). */
   answeredBy?: ChatApprovalAnsweredBy;
+  /** A connector sign-in finished away from the member's computer: the
+   *  address the browser was sent back to, for the member's CLI to take
+   *  (src/shared/connectorSignIn.ts, signInReturnAddress). */
+  signInCallbackUrl?: string;
 }

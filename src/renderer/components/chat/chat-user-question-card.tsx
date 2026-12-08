@@ -86,7 +86,8 @@ export function ChatUserQuestionCard(props: {
     draftOverride?: ChatAppToolApprovalRequest,
     codexDecisionId?: string,
     planDecision?: ChatClaudePlanDecision,
-    questionAnswers?: ChatUserQuestionAnswers
+    questionAnswers?: ChatUserQuestionAnswers,
+    signInCallbackUrl?: string
   ) => Promise<void>;
 }): JSX.Element {
   const { approval, question: set } = props;

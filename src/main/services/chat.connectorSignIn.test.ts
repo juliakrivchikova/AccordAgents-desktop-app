@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import type { ChatAppToolApproval, ChatParticipant, ChatRoleConfig, Conversation } from "../../shared/types";
 import { defaultChatAgentPermissions, normalizeChatAgentPermissions } from "../../shared/agentPermissions";
 import { DEFAULT_CHAT_PROMPT_CONTEXT } from "../../shared/chatPromptContext";
-import { connectorSignInHost, matchMcpServer, parseConnectorSignInInput, signInReturnsToMemberComputer } from "../../shared/connectorSignIn";
+import { connectorSignInHost, matchMcpServer, parseConnectorSignInInput, signInReturnAddress, signInReturnsToMemberComputer } from "../../shared/connectorSignIn";
 import type { CodexMcpSignIn } from "./cliAgents/types";
 import { approvalHasCard, controlCardFromApproval } from "../../shared/mobileControlCards";
-import { wantedHubCards } from "../../shared/hubCards";
+import { isHubApprovalCardAnswer, wantedHubCards } from "../../shared/hubCards";
 import { APP_CONNECTOR_SIGN_IN_TOOL } from "../../shared/appMcpToolContracts";
 import { ChatService } from "./chat";
 import { chatParts } from "./chat/test/chatParts";
@@ -19,6 +21,8 @@ const NOW = "2026-01-01T00:00:00.000Z";
 const ROLE: ChatRoleConfig = { id: "engineer", label: "Engineer", instructions: "Answer directly.", version: 1, updatedAt: NOW };
 const AUTH_URL = "https://claude.ai/api/organizations/org/mcp/start-auth/sentry?state=abc";
 const CODEX_AUTH_URL = "https://mcp.notion.com/authorize?response_type=code&client_id=c1&redirect_uri=http%3A%2F%2F127.0.0.1%3A53123%2Fcallback&state=s1";
+/** A server's own sign-in whose return Claude Code takes on its computer. */
+const LOOPBACK_AUTH_URL = "https://github.com/login/oauth/authorize?client_id=c2&redirect_uri=http%3A%2F%2Flocalhost%3A4567%2Fcallback&state=st1";
 
 test("a connector already connected answers at once, with no card", async () => {
   const { service, storage, cli } = testService({ "claude.ai Sentry": "connected" });
@@ -173,17 +177,112 @@ test("a member removed while its card waits: the card closes and the call ends",
   assert.equal(approvals(storage)[0].status, "expired");
 });
 
-test("a server whose own sign-in returns to the member's computer says so where it cannot finish", async () => {
+test("a sign-in whose return address is not in its link cannot be finished away from the member's computer", async () => {
   const { service, storage, cli } = testService({ "github": "needs-auth" });
   cli.callbackExpected = true;
+  cli.authUrl = "https://github.com/login/oauth/authorize?request_uri=urn%3Aietf%3Aparams%3Aoauth%3Arequest_uri%3Aabc&client_id=x";
+  void service.requestConnectorSignInFromTool(actor(), { connector: "github" });
+  const card = await waitForCard(storage);
+  const phone = controlCardFromApproval(CHAT_ID, card);
+  assert.match(phone.summary ?? "", /cannot be done from this phone/);
+  assert.equal(phone.signInUrl, undefined, "nothing to open that could come back here");
+  assert.equal(phone.signInReturnTo, undefined);
+});
+
+test("a sign-in that returns to the member's computer, finished elsewhere: the address the browser landed on goes to Claude Code", async () => {
+  const { service, storage, cli } = testService({ "github": "needs-auth" });
+  cli.callbackExpected = true;
+  cli.authUrl = LOOPBACK_AUTH_URL;
   const asking = service.requestConnectorSignInFromTool(actor(), { connector: "github" });
   const card = await waitForCard(storage);
   assert.equal((card.request as { callbackOnMemberComputer?: boolean }).callbackOnMemberComputer, true);
   const phone = controlCardFromApproval(CHAT_ID, card);
-  assert.equal(phone.signInUrl, undefined, "a phone's browser never reaches the member's computer");
-  assert.match(phone.summary, /cannot be done from this phone/);
-  await service.respondToAppToolApproval({ conversationId: CHAT_ID, approvalId: card.id, approve: false });
-  await asking;
+  assert.equal(phone.signInUrl, LOOPBACK_AUTH_URL, "the phone opens the sign-in too");
+  assert.equal(phone.signInReturnTo, "http://localhost:4567/callback", "and asks for the page the browser landed on");
+
+  // Another sign-in's return is refused before anything is claimed: the card stays open.
+  await assert.rejects(service.respondToAppToolApproval({ conversationId: CHAT_ID, approvalId: card.id, approve: true,
+    signInCallbackUrl: "http://localhost:4567/callback?code=c0&state=other" }), /not the address this sign-in returned to/);
+  assert.equal(approvals(storage)[0].status, "pending");
+
+  cli.onReconnect = (name) => { cli.servers[name] = "connected"; };
+  await service.respondToAppToolApproval({ conversationId: CHAT_ID, approvalId: card.id, approve: true,
+    signInCallbackUrl: " http://localhost:4567/callback?code=c1&state=st1 " });
+  const result = await asking;
+  assert.equal(result.status, "connected");
+  assert.deepEqual(cli.sent.map((request) => request.subtype), ["mcp_status", "mcp_authenticate", "mcp_oauth_callback_url", "mcp_reconnect", "mcp_status"]);
+  assert.deepEqual(cli.sent[2], { subtype: "mcp_oauth_callback_url", serverName: "github", callbackUrl: "http://localhost:4567/callback?code=c1&state=st1" });
+});
+
+test("Claude Code refusing the pasted return reaches the member and the card in its own words, with no reconnect", async () => {
+  const { service, storage, cli } = testService({ "github": "needs-auth" });
+  cli.callbackExpected = true;
+  cli.authUrl = LOOPBACK_AUTH_URL;
+  cli.refuseCallback = "Callback URL not accepted: it belongs to a different sign-in attempt (OAuth state mismatch)";
+  const asking = service.requestConnectorSignInFromTool(actor(), { connector: "github" });
+  const card = await waitForCard(storage);
+  await service.respondToAppToolApproval({ conversationId: CHAT_ID, approvalId: card.id, approve: true,
+    signInCallbackUrl: "http://localhost:4567/callback?code=c1&state=st1" });
+  const result = await asking;
+  assert.equal(result.status, "error");
+  assert.match(String(result.message), /could not finish signing in to github: Callback URL not accepted/);
+  assert.equal(cli.sent.some((request) => request.subtype === "mcp_reconnect"), false);
+  await waitFor(() => typeof approvals(storage)[0].consumedAt === "string");
+  assert.match(String(approvals(storage)[0].error), /OAuth state mismatch/);
+});
+
+test("Codex finished elsewhere: the pasted return reaches Codex's own listener on the member's computer", async () => {
+  const { service, storage, codex } = testService({ notion: "needs-auth" }, { kind: "codex-cli" });
+  const hits: string[] = [];
+  const listener = createServer((request, response) => {
+    hits.push(String(request.url));
+    codex.complete("notion", true);
+    codex.servers.notion = "connected";
+    response.end("Authentication complete. You may close this window.");
+  });
+  await new Promise<void>((resolve) => listener.listen(0, "127.0.0.1", resolve));
+  try {
+    const port = (listener.address() as AddressInfo).port;
+    codex.authUrl = `https://mcp.notion.com/authorize?response_type=code&redirect_uri=http%3A%2F%2F127.0.0.1%3A${port}%2Fcallback&state=s1`;
+    const asking = service.requestConnectorSignInFromTool(actor(), { connector: "notion" });
+    const card = await waitForCard(storage);
+    await service.respondToAppToolApproval({ conversationId: CHAT_ID, approvalId: card.id, approve: true,
+      signInCallbackUrl: `http://127.0.0.1:${port}/callback?code=k1&state=s1` });
+    const result = await asking;
+    assert.equal(result.status, "connected");
+    assert.deepEqual(hits, ["/callback?code=k1&state=s1"]);
+  } finally {
+    listener.close();
+  }
+});
+
+test("Codex no longer listening for the pasted return says so instead of waiting for a sign-in that cannot come", async () => {
+  const { service, storage, codex } = testService({ notion: "needs-auth" }, { kind: "codex-cli" });
+  const closed = createServer();
+  await new Promise<void>((resolve) => closed.listen(0, "127.0.0.1", resolve));
+  const port = (closed.address() as AddressInfo).port;
+  await new Promise<void>((resolve) => closed.close(() => resolve()));
+  codex.authUrl = `https://mcp.notion.com/authorize?response_type=code&redirect_uri=http%3A%2F%2F127.0.0.1%3A${port}%2Fcallback&state=s1`;
+  const asking = service.requestConnectorSignInFromTool(actor(), { connector: "notion" });
+  const card = await waitForCard(storage);
+  await service.respondToAppToolApproval({ conversationId: CHAT_ID, approvalId: card.id, approve: true,
+    signInCallbackUrl: `http://127.0.0.1:${port}/callback?code=k1&state=s1` });
+  const result = await asking;
+  assert.equal(result.status, "error");
+  assert.match(String(result.message), /no longer waiting for this sign-in/);
+});
+
+test("a pasted return counts only as this sign-in's own: its loopback address and path, with the server's answer", () => {
+  assert.equal(signInReturnAddress(LOOPBACK_AUTH_URL, "http://localhost:4567/callback?code=c&state=st1"), "http://localhost:4567/callback?code=c&state=st1");
+  assert.equal(signInReturnAddress(LOOPBACK_AUTH_URL, "http://localhost:4567/callback?error=access_denied&state=st1"),
+    "http://localhost:4567/callback?error=access_denied&state=st1", "a refusal goes back too, for the CLI to say so");
+  assert.equal(signInReturnAddress(LOOPBACK_AUTH_URL, "http://127.0.0.1:4567/callback?code=c&state=st1"), undefined, "another host");
+  assert.equal(signInReturnAddress(LOOPBACK_AUTH_URL, "http://localhost:4568/callback?code=c&state=st1"), undefined, "another port");
+  assert.equal(signInReturnAddress(LOOPBACK_AUTH_URL, "http://localhost:4567/other?code=c&state=st1"), undefined, "another path");
+  assert.equal(signInReturnAddress(LOOPBACK_AUTH_URL, "http://localhost:4567/callback?state=st1"), undefined, "no answer from the server");
+  assert.equal(signInReturnAddress(AUTH_URL, "http://localhost:4567/callback?code=c"), undefined, "a sign-in that does not return to a computer");
+  assert.equal(isHubApprovalCardAnswer({ approve: true, signInCallbackUrl: "http://localhost:4567/callback?code=c" }), true);
+  assert.equal(isHubApprovalCardAnswer({ approve: true, signInCallbackUrl: `http://localhost/${"x".repeat(9000)}` }), false);
 });
 
 test("a member's turn stopping closes its card unanswered", async () => {
@@ -479,12 +578,17 @@ function fakeCli(servers: Record<string, string>) {
     onReconnect: undefined as ((name: string) => void) | undefined,
     reconnectGate: undefined as Promise<void> | undefined,
     callbackExpected: false,
+    refuseCallback: undefined as string | undefined,
     async memberClaudeControl(_conversationId: string, _participantId: string, request: Record<string, unknown>): Promise<Record<string, unknown> | undefined> {
       if (!cli.live) return undefined;
       cli.sent.push(request);
       if (cli.refuse && request.subtype === "mcp_authenticate") throw new Error(cli.refuse);
       if (request.subtype === "mcp_status") return { mcpServers: Object.entries(cli.servers).map(([name, status]) => ({ name, status })) };
       if (request.subtype === "mcp_authenticate") return { authUrl: cli.authUrl, requiresUserAction: true, callbackExpected: cli.callbackExpected };
+      if (request.subtype === "mcp_oauth_callback_url") {
+        if (cli.refuseCallback) throw new Error(cli.refuseCallback);
+        return {};
+      }
       if (request.subtype === "mcp_reconnect") {
         await cli.reconnectGate;
         cli.onReconnect?.(String(request.serverName));
@@ -502,6 +606,7 @@ function fakeCodex(servers: Record<string, string>) {
   const codex = {
     servers,
     logins: [] as Array<{ name: string; timeoutSecs: number }>,
+    authUrl: CODEX_AUTH_URL,
     live: true,
     resultWait: 200,
     /** Bumped when the member's process is replaced: each process hears only its own sign-ins. */
@@ -522,7 +627,7 @@ function fakeCodex(servers: Record<string, string>) {
         },
         login: async (name, timeoutSecs) => {
           codex.logins.push({ name, timeoutSecs });
-          return { authUrl: CODEX_AUTH_URL, loginId: "l1" };
+          return { authUrl: codex.authUrl, loginId: "l1" };
         },
         loginResult: async (name, since, waitMs, signal) => {
           const deadline = Date.now() + Math.min(waitMs, codex.resultWait);

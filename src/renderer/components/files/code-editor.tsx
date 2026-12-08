@@ -180,11 +180,21 @@ export default function CodeEditor(props: {
     const change = firstChange(props.original, view.state.doc);
     if (!change) return;
     // Changes shows the removed lines above the change's first line: they
-    // come into view first, then as many rows above them as fit.
-    const removedRows = props.changes === "inline" ? change.removedLines : 0;
-    const pageRows = Math.floor(view.scrollDOM.clientHeight / view.defaultLineHeight);
-    const rowsAbove = removedRows + Math.max(0, Math.min(ROWS_ABOVE_CHANGE, pageRows - removedRows - 3));
-    view.dispatch({ effects: EditorView.scrollIntoView(change.pos, { y: "start", yMargin: rowsAbove * view.defaultLineHeight }) });
+    // come into view first, then as many rows above them as fit. Long lines
+    // wrap, so their rows are counted at the editor's width, and the editor
+    // goes to the end of the line above them: their first row is in view
+    // however many rows they take.
+    const lineHeight = view.defaultLineHeight;
+    const removed = props.changes === "inline" ? change.removed : [];
+    const charsPerRow = Math.max(1, Math.floor(view.contentDOM.clientWidth / view.defaultCharacterWidth));
+    const removedRows = removed.reduce((rows, text) => rows + Math.max(1, Math.ceil(text.length / charsPerRow)), 0);
+    const pageRows = Math.floor(view.scrollDOM.clientHeight / lineHeight);
+    const rowsAbove = Math.min(ROWS_ABOVE_CHANGE, pageRows - removedRows - 3);
+    const line = view.state.doc.lineAt(change.pos);
+    const effect = removed.length > 0 && line.number > 1
+      ? EditorView.scrollIntoView(view.state.doc.line(line.number - 1).to, { y: "start", yMargin: Math.max(0, rowsAbove - 1) * lineHeight })
+      : EditorView.scrollIntoView(change.pos, { y: "start", yMargin: (removedRows + Math.max(0, rowsAbove)) * lineHeight });
+    view.dispatch({ effects: effect });
   }, [props.original, props.changes]);
 
   // The file changed on disk (or was taken from the disk): show it, keeping the
