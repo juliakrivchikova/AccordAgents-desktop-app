@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import React, { act } from "react";
+import { createRoot } from "react-dom/client";
 import type { TerminalSummary } from "../../../shared/terminal";
+import { useTerminalPanelResize } from "./terminal-panel-resize";
 import {
   pruneTerminalScopeState,
   removeTerminalFromScopes,
@@ -78,4 +81,68 @@ test("pruneTerminalScopeState drops dead scopes and stale active ids after reloa
   );
   assert.deepEqual(pruned.openByScope, { "/work/probe": true });
   assert.deepEqual(pruned.activeByScope, { "/work/probe": "p2", "": "h1" });
+});
+
+test("E3: TerminalPanel removes window resize listeners on pointercancel and on unmount mid-drag", async () => {
+  let heightSet = 0;
+  const activeCounts = new Map<string, number>();
+  const origAdd = window.addEventListener.bind(window);
+  const origRemove = window.removeEventListener.bind(window);
+  window.addEventListener = ((type: string, listener: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions) => {
+    if (type === "pointermove" || type === "pointerup" || type === "pointercancel") {
+      activeCounts.set(type, (activeCounts.get(type) ?? 0) + 1);
+    }
+    return origAdd(type, listener, options);
+  }) as typeof window.addEventListener;
+  window.removeEventListener = ((type: string, listener: EventListenerOrEventListenerObject, options?: boolean | EventListenerOptions) => {
+    if (type === "pointermove" || type === "pointerup" || type === "pointercancel") {
+      activeCounts.set(type, Math.max(0, (activeCounts.get(type) ?? 0) - 1));
+    }
+    return origRemove(type, listener, options);
+  }) as typeof window.removeEventListener;
+
+  const Harness = (): JSX.Element => {
+    const panelRef = React.useRef<HTMLElement>(null);
+    const { resizing, startResize } = useTerminalPanelResize(panelRef, () => { heightSet += 1; });
+    return React.createElement(
+      "section",
+      { ref: panelRef, "data-resizing": resizing ? "true" : undefined },
+      React.createElement("div", { className: "terminal-panel-resizer", onPointerDown: startResize })
+    );
+  };
+
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () => { root.render(React.createElement(Harness)); });
+    const resizer = host.querySelector<HTMLDivElement>(".terminal-panel-resizer")!;
+    assert.ok(resizer);
+
+    // 1. pointercancel removes pointermove/pointerup/pointercancel and does not commit height.
+    await act(async () => {
+      resizer.dispatchEvent(new window.Event("pointerdown", { bubbles: true, cancelable: true }));
+    });
+    assert.equal(activeCounts.get("pointermove"), 1);
+    await act(async () => {
+      window.dispatchEvent(new window.Event("pointercancel"));
+    });
+    assert.equal(activeCounts.get("pointermove"), 0);
+    assert.equal(activeCounts.get("pointerup"), 0);
+    assert.equal(heightSet, 0);
+
+    // 2. Unmounting mid-drag removes all window resize listeners cleanly.
+    await act(async () => {
+      resizer.dispatchEvent(new window.Event("pointerdown", { bubbles: true, cancelable: true }));
+    });
+    assert.equal(activeCounts.get("pointermove"), 1);
+    await act(async () => { root.unmount(); });
+    assert.equal(activeCounts.get("pointermove"), 0);
+    assert.equal(activeCounts.get("pointerup"), 0);
+    assert.equal(activeCounts.get("pointercancel"), 0);
+  } finally {
+    window.addEventListener = origAdd;
+    window.removeEventListener = origRemove;
+    host.remove();
+  }
 });

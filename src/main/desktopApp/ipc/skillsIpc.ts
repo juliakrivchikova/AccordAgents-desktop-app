@@ -1,7 +1,12 @@
 import { ipcMain } from "electron";
-import type { PluginListRequest, UserSkillDiagnosticsRequest, UserSkillListRequest, UserSkillSearchRequest } from "../../../shared/types";
+import type {
+  PluginChangeResult, PluginListRequest, PluginListResult, UserSkillDiagnosticsRequest, UserSkillListRequest, UserSkillSearchRequest
+} from "../../../shared/types";
+import { isPluginId, isPluginMirrorProviderKind } from "../../../shared/pluginMirror";
+import { withPluginInstalls } from "../../services/pluginMirror/pluginCatalog";
 import { resolvePluginListRequest } from "./pluginRequests";
 import type { DesktopApp } from "../desktopApp";
+import { sendToMainWindow } from "../windowState";
 
 export function registerSkillsIpc(desktopApp: DesktopApp): void {
   ipcMain.handle("skills:search", async (_event, request: UserSkillSearchRequest) => {
@@ -59,13 +64,46 @@ export function registerSkillsIpc(desktopApp: DesktopApp): void {
     });
   });
 
+  // Settings → Plugins (includeAvailable) gets what the CLIs have and offer,
+  // with Install and Remove; the composer's menu only what can run.
+  const catalog = async (result: PluginListResult, request: PluginListRequest | undefined, refresh: boolean): Promise<PluginListResult> => {
+    if (request?.includeAvailable !== true) return result;
+    if (refresh) await desktopApp.pluginMirror.refresh({ available: true });
+    else await desktopApp.pluginMirror.ensureRead({ available: true });
+    return withPluginInstalls(result, desktopApp.pluginMirror);
+  };
+
   ipcMain.handle("plugins:list", async (_event, request?: PluginListRequest) => {
     const resolved = await resolvePluginListRequest(desktopApp, request);
-    return desktopApp.pluginService.list(resolved.request, resolved.skills);
+    return catalog(await desktopApp.pluginService.list(resolved.request, resolved.skills), request, false);
   });
 
   ipcMain.handle("plugins:refresh", async (_event, request?: PluginListRequest) => {
     const resolved = await resolvePluginListRequest(desktopApp, request);
-    return desktopApp.pluginService.refresh(resolved.request, resolved.skills);
+    return catalog(await desktopApp.pluginService.refresh(resolved.request, resolved.skills), request, true);
   });
+
+  ipcMain.handle("plugins:install", async (_event, request: unknown): Promise<PluginChangeResult> => {
+    const target = pluginTarget(request);
+    const sha = (request as { acceptCommandSha256?: unknown } | undefined)?.acceptCommandSha256;
+    const outcome = await desktopApp.pluginMirror.install(target.providerKind, target.pluginId,
+      typeof sha === "string" && /^[a-f0-9]{64}$/.test(sha) ? sha : undefined);
+    sendToMainWindow(desktopApp, "plugins:changed");
+    return outcome;
+  });
+
+  ipcMain.handle("plugins:remove", async (_event, request: unknown): Promise<PluginChangeResult> => {
+    const target = pluginTarget(request);
+    const outcome = await desktopApp.pluginMirror.remove(target.providerKind, target.pluginId);
+    sendToMainWindow(desktopApp, "plugins:changed");
+    return outcome;
+  });
+}
+
+function pluginTarget(request: unknown): { providerKind: "claude-code" | "codex-cli"; pluginId: string } {
+  const record = request && typeof request === "object" ? request as { providerKind?: unknown; pluginId?: unknown } : {};
+  if (!isPluginMirrorProviderKind(record.providerKind) || !isPluginId(record.pluginId)) {
+    throw new Error("Only Claude Code and Codex plugins, by their own id (name@marketplace), install from here.");
+  }
+  return { providerKind: record.providerKind, pluginId: record.pluginId };
 }

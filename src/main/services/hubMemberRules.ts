@@ -19,7 +19,10 @@ export function memberRulesFrom(
   machineCliModes?: Record<string, boolean>,
   /** Each machine's program, by its last hello: the CLIs whose never-asking
    *  mode it runs (MachineLinkService.neverAskingByMachine). */
-  machineNeverAsking?: Record<string, ChatProviderKind[]>
+  machineNeverAsking?: Record<string, ChatProviderKind[]>,
+  /** Each machine's program, by its last hello: whether it delivers generic
+   *  file attachments (MachineLinkService.fileAttachmentsByMachine). */
+  machineFileAttachments?: Record<string, boolean>
 ): HubMemberRules {
   const roles: HubMemberRules["roles"] = {};
   for (const role of settings.chatRoleConfigs) {
@@ -45,6 +48,7 @@ export function memberRulesFrom(
     version: 1, roles, presets,
     ...(machineCliModes && Object.keys(machineCliModes).length > 0 ? { machineCliModes } : {}),
     ...(machineNeverAsking && Object.keys(machineNeverAsking).length > 0 ? { machineNeverAsking } : {}),
+    ...(machineFileAttachments && Object.keys(machineFileAttachments).length > 0 ? { machineFileAttachments } : {}),
     // Her switch, for the server's check of a member's Accord launch.
     ...(accordFromAnySessionOn(settings.newChatDefaults) ? { accordFromAnySession: true as const } : {}),
     // Her compaction switch, for the server's check of a machine main

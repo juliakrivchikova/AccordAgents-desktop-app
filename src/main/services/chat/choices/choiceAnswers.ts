@@ -157,7 +157,7 @@ export class ChoiceAnswers {
             } catch (error) {
               // Not published as refused unless it is kept: the answer stays
               // waiting and is tried again, as when a taken answer cannot be saved.
-              this.chat.store.snapshotRowStates.delete(conversation.id);
+              this.chat.store.forgetSnapshotRows(conversation.id);
               throw new ChatChoicePersistenceError(error instanceof Error ? error.message : String(error));
             }
           }
@@ -216,7 +216,7 @@ export class ChoiceAnswers {
           await this.chat.store.saveConversation(conversation);
         } catch (error) {
           if (!request.cancel) this.chat.activeRuns.forgetActiveChatRun(conversation.id, runId);
-          this.chat.store.snapshotRowStates.delete(conversation.id);
+          this.chat.store.forgetSnapshotRows(conversation.id);
           throw new ChatChoicePersistenceError(error instanceof Error ? error.message : String(error));
         }
         try { await execution?.beforeApply(requester.id); }

@@ -1,4 +1,6 @@
-import { isMainSessionParticipant } from "../../../../shared/mainSession";
+import { open as openFile } from "node:fs/promises";
+import { isKnownBinaryChatAttachment } from "../../../../shared/chatAttachments";
+import { isMainSessionChat, isMainSessionParticipant } from "../../../../shared/mainSession";
 import type { AgentHealth, ChatParticipantActivitySnapshot, ChatProviderKind } from "../../../../shared/types";
 import { reasoningEffortOptionsForProvider } from "../../../../shared/reasoningEffort";
 import { normalizeChatAgentMode, normalizeChatAgentPermissions } from "../../../../shared/agentPermissions";
@@ -11,14 +13,17 @@ import {
 } from "../../appMcp";
 import { readinessForProvider } from "../../../../shared/cliReadiness";
 import { normalizeChatAttachmentListRequest, normalizeChatAttachmentReadRequest } from "../attachments/exportTargets";
-import { chatImageAttachmentForTool, visibleImageAttachmentRecords } from "../attachments/imageRecords";
+import {
+  chatAttachmentForTool, decodeUtf8Prefix, isChatImageAttachment, isReadableTextAttachment,
+  MAX_INLINE_TEXT_TOOL_BYTES, visibleAttachmentRecords
+} from "../attachments/fileRecords";
 import { CHAT_ADMINISTRATOR_ROLE_ID, CHAT_CONTEXT_READ_DEFAULT_LIMIT } from "../constants";
 import { chatParticipants, isUserOnlyMessage, messageAuthor, normalizeBehaviorRuleIds, roleLabelForParticipant } from "../members/identity";
-import { rosterParticipantSummary } from "../members/rosterRequests";
+import { rosterParticipantSummary, rosterParticipantWithoutRoles } from "../members/rosterRequests";
 import { chatMessageForTool, historyFilePaths } from "../store/historyText";
 import { CHAT_CONTEXT_READ_MAX_LIMIT } from "./constants";
 import { normalizeChatMessageReadRequest } from "./toolInputs";
-import { appMcpToolNamesFor, appToolCapabilitiesForRolePolicy } from "../turns/promptSections";
+import { appMcpToolNamesFor, appToolCapabilitiesForRolePolicy, memberToolCapabilities } from "../turns/promptSections";
 import { accordFromAnySessionOn, compactWithoutAskingOn } from "../../../../shared/newChatDefaults";
 import { memberCompactionRightNow } from "../compaction/compactionRight";
 import type { ChatAppMcpActor } from "../types";
@@ -56,7 +61,10 @@ export class ChatReadTools {
         repoPath: conversation.repoPath
       },
       requester: {
-        ...rosterParticipantSummary(conversation, requester),
+        // A chat with a main session has no roles (the User, 2026-12-06).
+        ...(isMainSessionChat(conversation.metadata)
+          ? rosterParticipantWithoutRoles(conversation, rosterParticipantSummary(conversation, requester))
+          : rosterParticipantSummary(conversation, requester)),
         appToolCapabilities: normalizeChatAppToolCapabilities(actor.capabilities)
       },
       activeTurn: {
@@ -120,6 +128,9 @@ export class ChatReadTools {
     });
     const providerByKind = new Map(providers.map((provider) => [provider.kind, provider]));
     const roleById = new Map(settings.chatRoleConfigs.map((role) => [role.id, role]));
+    // A chat with a main session has no roles and no saved members (the
+    // User, 2026-12-06): its members are told neither.
+    const mainSessionChat = isMainSessionChat(conversation.metadata);
 
     return {
       conversationId: conversation.id,
@@ -127,23 +138,26 @@ export class ChatReadTools {
       participants: participants.map((participant) => {
         const role = roleById.get(participant.roleConfigId);
         const provider = providerByKind.get(participant.kind);
+        const isMainSession = isMainSessionParticipant(conversation.metadata, participant.id);
         return {
           id: participant.id,
-          participantConfigId: participant.participantConfigId,
+          ...(mainSessionChat ? {} : { participantConfigId: participant.participantConfigId }),
           handle: participant.handle,
           isRequester: participant.id === requester.id,
-          roleConfigId: participant.roleConfigId,
-          roleLabel: roleLabelForParticipant(conversation, participant),
-          roleVersion: role?.version ?? participant.roleConfigVersion,
-          behaviorRuleIds: normalizeBehaviorRuleIds(participant.behaviorRuleIds),
-          appToolCapabilities: appToolCapabilitiesForRolePolicy(
+          ...(mainSessionChat ? { isMainSession } : {
+            roleConfigId: participant.roleConfigId,
+            roleLabel: roleLabelForParticipant(conversation, participant),
+            roleVersion: role?.version ?? participant.roleConfigVersion,
+            behaviorRuleIds: normalizeBehaviorRuleIds(participant.behaviorRuleIds)
+          }),
+          appToolCapabilities: memberToolCapabilities(appToolCapabilitiesForRolePolicy(
             role?.appToolCapabilities,
             role?.participantDefaults,
             // Its tools as its turns get them: compaction by the User's switch now.
             { ...normalizeChatAgentPermissions(participant.permissions), requestCompaction: memberCompactionRightNow(conversation, participant, compactSwitchOn) },
-            isMainSessionParticipant(conversation.metadata, participant.id),
+            isMainSession,
             accordFromAnySessionOn(settings.newChatDefaults) && participant.roleConfigId !== CHAT_ADMINISTRATOR_ROLE_ID
-          ),
+          ), { kind: participant.kind, mainSessionChat, isMainSession }),
           kind: participant.kind,
           model: participant.model,
           reasoningEffort: participant.reasoningEffort,
@@ -254,7 +268,7 @@ export class ChatReadTools {
       throw new Error("The requesting member is no longer in this chat.");
     }
     const request = normalizeChatAttachmentListRequest(rawRequest);
-    const records = visibleImageAttachmentRecords(conversation, actor)
+    const records = visibleAttachmentRecords(conversation, actor)
       .filter((record) => !request.messageId || record.message.id === request.messageId)
       .filter((record) => !request.threadId || record.message.metadata?.threadId === request.threadId)
       .slice(-request.limit);
@@ -272,7 +286,7 @@ export class ChatReadTools {
         sequence: record.sequence,
         author: messageAuthor(record.message),
         threadId: record.message.metadata?.threadId,
-        attachment: chatImageAttachmentForTool(record.attachment),
+        attachment: chatAttachmentForTool(record.attachment),
         readTool: APP_CHAT_READ_ATTACHMENT_TOOL,
         readArguments: { attachmentId: record.attachment.id }
       }))
@@ -287,7 +301,7 @@ export class ChatReadTools {
       throw new Error("The requesting member is no longer in this chat.");
     }
     const request = normalizeChatAttachmentReadRequest(rawRequest);
-    const record = visibleImageAttachmentRecords(conversation, actor).find((item) => item.attachment.id === request.attachmentId);
+    const record = visibleAttachmentRecords(conversation, actor).find((item) => item.attachment.id === request.attachmentId);
     if (!record) {
       void this.deps.debugLogs.write("chat.attachments.mcp-read-denied", {
         conversationId: actor.conversationId,
@@ -296,10 +310,55 @@ export class ChatReadTools {
         snapshotMaxSequence: actor.snapshotMaxSequence
       });
       throw new Error(
-        "AttachmentReadDenied. Problem: this attachment is not visible to the current member turn. Cause: the attachment id is absent, belongs to another conversation, or is newer than this turn snapshot. Fix: call app_chat_list_attachments for visible attachment IDs, or ask User to resend the image."
+        "AttachmentReadDenied. Problem: this attachment is not visible to the current member turn. Cause: the attachment id is absent, belongs to another conversation, or is newer than this turn snapshot. Fix: call app_chat_list_attachments for visible attachment IDs, or ask User to resend the file."
       );
     }
-    const dataBase64 = await this.chat.attachments.readAttachmentBase64(conversation.id, record.attachment);
+    const safeAttachment = chatAttachmentForTool(record.attachment);
+    if (isChatImageAttachment(record.attachment)) {
+      const dataBase64 = await this.chat.attachments.readAttachmentBase64(conversation.id, record.attachment);
+      return {
+        conversationId: conversation.id,
+        requesterParticipantId: requester.id,
+        messageId: record.message.id,
+        sequence: record.sequence,
+        author: messageAuthor(record.message),
+        threadId: record.message.metadata?.threadId,
+        attachment: safeAttachment,
+        dataBase64
+      };
+    }
+    const canonicalPath = await this.chat.attachments.ensureAttachmentOnDisk(conversation.id, record.attachment);
+    const localPath = await this.chat.attachments.ensureWorkingCopyOnDisk(conversation.id, record.attachment);
+    if (isKnownBinaryChatAttachment(record.attachment.filename, record.attachment.mimeType)) {
+      return {
+        conversationId: conversation.id,
+        requesterParticipantId: requester.id,
+        messageId: record.message.id,
+        sequence: record.sequence,
+        author: messageAuthor(record.message),
+        threadId: record.message.metadata?.threadId,
+        attachment: safeAttachment,
+        localPath,
+        binary: true,
+        note: `This file is stored on disk at ${localPath}. Inspect it directly with your file or shell tools, or copy it into the repository with app_chat_export_attachment.`
+      };
+    }
+    const prefix = await readFilePrefix(canonicalPath, MAX_INLINE_TEXT_TOOL_BYTES + 4);
+    if (isReadableTextAttachment(record.attachment.filename, record.attachment.mimeType, prefix, prefix.length > MAX_INLINE_TEXT_TOOL_BYTES)) {
+      const { text, truncated } = decodeUtf8Prefix(prefix, MAX_INLINE_TEXT_TOOL_BYTES);
+      return {
+        conversationId: conversation.id,
+        requesterParticipantId: requester.id,
+        messageId: record.message.id,
+        sequence: record.sequence,
+        author: messageAuthor(record.message),
+        threadId: record.message.metadata?.threadId,
+        attachment: safeAttachment,
+        localPath,
+        textContent: text,
+        ...(truncated ? { truncated: true, note: "Showing the start of this text file. Inspect localPath directly or export it with app_chat_export_attachment for the rest." } : {})
+      };
+    }
     return {
       conversationId: conversation.id,
       requesterParticipantId: requester.id,
@@ -307,9 +366,22 @@ export class ChatReadTools {
       sequence: record.sequence,
       author: messageAuthor(record.message),
       threadId: record.message.metadata?.threadId,
-      attachment: chatImageAttachmentForTool(record.attachment),
-      dataBase64
+      attachment: safeAttachment,
+      localPath,
+      binary: true,
+      note: `This file is stored on disk at ${localPath}. Inspect it directly with your file or shell tools, or copy it into the repository with app_chat_export_attachment.`
     };
+  }
+}
+
+async function readFilePrefix(filePath: string, maxBytes: number): Promise<Buffer> {
+  const handle = await openFile(filePath, "r");
+  try {
+    const buffer = Buffer.allocUnsafe(maxBytes);
+    const { bytesRead } = await handle.read(buffer, 0, maxBytes, 0);
+    return buffer.subarray(0, bytesRead);
+  } finally {
+    await handle.close();
   }
 }
 

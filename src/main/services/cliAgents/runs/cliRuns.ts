@@ -122,9 +122,11 @@ export class CliRuns {
       this.nativeOperations--;
       this.cli.warmAgents.trackConversationOperation(options.warm?.conversationId, -1);
       idleMonitor?.close();
-      // agy pushes no usage: `/usage` is read after its turns (a minute apart
-      // at most), on its own sign-in only.
-      if (participant.kind === "gemini-cli" && runsOnOwnSignIn(participant, options.agentEnv)) this.cli.planUsage.geminiTurnEnded();
+      // agy and Grok push no usage: their plan usage is read after their
+      // turns (a minute apart at most), on their own sign-in only.
+      if ((participant.kind === "gemini-cli" || participant.kind === "grok-cli") && runsOnOwnSignIn(participant, options.agentEnv)) {
+        this.cli.planUsage.turnEnded(participant.kind);
+      }
     }
   }
 

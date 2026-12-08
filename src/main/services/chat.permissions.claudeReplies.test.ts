@@ -453,6 +453,8 @@ test("Stop on a reply the Claude CLI started on its own interrupts it", async ()
   const pending = storage.current.messages.find((message: ChatMessage) =>
     message.role === "participant" && message.status === "pending");
   assert.equal(service.cancelRun(pending.metadata.runId), true);
+  // A Stop of the member: its own compaction would not go on after it.
+  assert.equal(typeof (chatParts(service).selfCompactionResumes as any).memberStoppedAt.get(`${conversation.id}\u0000${participant.id}`), "number");
   await waitFor(() => storage.current.messages.some((message: ChatMessage) =>
     message.id === pending.id && message.metadata?.terminalReason === "user-stopped"));
 });

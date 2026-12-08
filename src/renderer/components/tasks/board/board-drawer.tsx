@@ -88,7 +88,7 @@ export const BoardDrawer = (props: {
     const conversation = chat.conversation;
     if (!conversation || !assigneeId) return [];
     const ids = members?.length ? members.map((member) => member.participantId) : [assigneeId];
-    return ids.flatMap((id) => taskCards(conversation, id, props.taskId)).sort((left, right) => left.at.localeCompare(right.at));
+    return taskCards(conversation, ids, props.taskId);
   }, [chat.conversation, assigneeId, members, props.taskId]);
   const openInChat = (at?: { messageId?: string; approvalId?: string; participantId?: string }): void => {
     if (conversationId) void window.consensus.openTaskChat({ conversationId, ...at });
@@ -174,9 +174,10 @@ const BoardTaskCards = (props: {
     }
   };
   const respond = (approvalId: string, approve: boolean, scope?: ChatAppToolApprovalScope, draftOverride?: ChatAppToolApprovalRequest,
-    codexDecisionId?: string, planDecision?: ChatClaudePlanDecision, questionAnswers?: ChatUserQuestionAnswers): Promise<void> =>
+    codexDecisionId?: string, planDecision?: ChatClaudePlanDecision, questionAnswers?: ChatUserQuestionAnswers,
+    signInCallbackUrl?: string): Promise<void> =>
     run(approvalId, () => window.consensus.respondToChatAppToolApproval({
-      conversationId: props.conversationId, approvalId, approve, scope, draftOverride, codexDecisionId, planDecision, questionAnswers
+      conversationId: props.conversationId, approvalId, approve, scope, draftOverride, codexDecisionId, planDecision, questionAnswers, signInCallbackUrl
     }));
   return (
     <>

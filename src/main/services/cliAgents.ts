@@ -8,12 +8,13 @@ import { spawnCommand } from "./command";
 import { CliReadinessService } from "./cliReadiness";
 import { hasConfiguredHostPlatform, userDataPath } from "../platform";
 import { NATIVE_PROCESS_REGISTRY_FILE } from "./nativeProcessRegistry";
+import type { OrphanedSessionEnd } from "./nativeExecutorRecovery";
 import type { ParticipantRunResult } from "./providers";
 import type { ClaudePermissionMode } from "./cliAgents/claude/permissionModes";
 import {
   CLAUDE_MODEL_PROBE_DIR, type ClaudeModelProbeExpectSpawn, type ClaudeModelProbePtySpawn
 } from "./cliAgents/models/claudeModelProbe";
-import type { CliAgentCompactResult, CliAgentDebugLogger, CliAgentRunnerOptions, CliAgentRunOptions } from "./cliAgents/types";
+import type { CliAgentCompactResult, CliAgentDebugLogger, CliAgentRunnerOptions, CliAgentRunOptions, CodexMcpSignIn } from "./cliAgents/types";
 import { createCliModules, type CliModules } from "./cliAgents/modules";
 
 export { CLAUDE_PERMISSION_MODE_TIMEOUT_MS } from "./cliAgents/claude/claudeRuns";
@@ -26,7 +27,7 @@ export { withCliStartModel, parseAgyModelList, agyModelsInvocation } from "./cli
 export { antigravityExpectProgram, antigravityInteractiveGoalAtPrompt, antigravityInteractivePermissionPrompt } from "./cliAgents/gemini/goalTerminal";
 export { resolveCodexCompactTimeoutMs } from "./cliAgents/codex/appServer/appServerTurns";
 export { isForkSourceMissingError, forkCopyNotMade } from "./cliAgents/runs/forkSource";
-export type { CliAgentImageInput, CliAgentTurnImages, CliAgentRunOptions, NativeGoalRun, CliAgentOutputKind, CliAgentOutputEvent, CliAgentOutputCallback, CliAgentSessionIdCallback, CliAgentCodexServerRequest, CliAgentCodexServerRequestCallback, CliAgentWarmOptions, CliAgentBackgroundTask, CliAgentReplyOrigin, CliAgentReplyStart, CliAgentSelfResumedTurn, CliAgentRoleOptions, CliAgentAppMcpOptions, CliAgentAppMcpClientStatus, CliAgentCompactResult } from "./cliAgents/types";
+export type { CliAgentImageInput, CliAgentTurnImages, CliAgentRunOptions, NativeGoalRun, CliAgentOutputKind, CliAgentOutputEvent, CliAgentOutputCallback, CliAgentSessionIdCallback, CliAgentCodexServerRequest, CliAgentCodexServerRequestCallback, CliAgentWarmOptions, CliAgentBackgroundTask, CliAgentReplyOrigin, CliAgentReplyStart, CliAgentSelfResumedTurn, CliAgentRoleOptions, CliAgentAppMcpOptions, CliAgentAppMcpClientStatus, CliAgentCompactResult, CodexMcpSignIn } from "./cliAgents/types";
 export { type ClaudePermissionMode, ClaudeControlError, isClaudeAutoModeRefusal, isClaudePermissionMode, CLAUDE_PERMISSION_MODE_LABELS, claudePermissionModeRank, claudeCodePermissionMode } from "./cliAgents/claude/permissionModes";
 export { ClaudeFolderNotTrustedError, parseClaudeModelPickerOutput, claudeModelProbeEnv, resolveClaudeModelProbeCwd, probeClaudeModelsInFolder, runClaudeModelProbeWithExpect, runClaudeModelProbeInPty } from "./cliAgents/models/claudeModelProbe";
 export { parseClaudeInitializeModels, claudeAppliedSettings, ClaudeModelListTimeoutError, runClaudeModelListProbe } from "./cliAgents/models/claudeModelList";
@@ -151,6 +152,12 @@ export class CliAgentRunner {
    * its session in a new process with the new values (WarmEnvironment). A
    * turn in progress finishes on the process it started on. Nothing is
    * fenced: turns keep starting meanwhile. */
+  /** This device's plugins were installed or removed: each member's live
+   *  CLI loads them before its next turn (WarmAgents.loadPlugins). */
+  pluginsChanged(): void {
+    this.modules.warmAgents.pluginsChanged();
+  }
+
   async environmentChanged(): Promise<void> {
     await Promise.all([this.modules.planUsage.environmentChanged(), this.modules.warmAgents.environmentChanged()]);
   }
@@ -245,6 +252,12 @@ export class CliAgentRunner {
     return this.modules.warmAgents.memberClaudeControl(conversationId, participantId, request, timeoutMs, signal);
   }
 
+  /** The member's live Codex app-server, for signing its thread in to one of
+   *  its MCP servers; undefined with none live on this device. */
+  memberCodexMcp(conversationId: string, participantId: string): CodexMcpSignIn | undefined {
+    return this.modules.warmAgents.memberCodexMcp(conversationId, participantId);
+  }
+
   /** Where this device's Claude Code keeps its members' sessions (the
    *  environment members get decides it: CLAUDE_CONFIG_DIR on a machine). */
   claudeProjectsDirectory(): Promise<string> {
@@ -294,5 +307,10 @@ export class CliAgentRunner {
   /** The main session's force stop: the member's own processes here, killed. */
   killMemberProcesses(conversationId: string, participantId: string, reason: string): Promise<{ processes: number; survivors: number }> {
     return this.modules.warmAgents.killMemberProcesses(conversationId, participantId, reason);
+  }
+
+  /** A member's Stop: its processes a lost supervisor left running. */
+  endOrphanedMemberProcesses(conversationId: string, participantId: string): Promise<OrphanedSessionEnd> {
+    return this.modules.warmAgents.endOrphanedMemberProcesses(conversationId, participantId);
   }
 }

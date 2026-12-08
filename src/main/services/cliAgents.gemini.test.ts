@@ -31,7 +31,8 @@ import {
   geminiUserSettings,
   isGeminiResumeMissText,
   parseGeminiExecResult,
-  geminiTranscriptStepReader
+  geminiTranscriptStepReader,
+  type GeminiTranscriptStep
 } from "./geminiExec";
 import { startGeminiRunTail } from "./cliAgents/gemini/runTail";
 import type { CliAgentOutputEvent, CliAgentRunOptions } from "./cliAgents/types";
@@ -74,9 +75,11 @@ test("buildGeminiExecInvocation: a new read-only chat run gets the catalog model
     .map((arg, index) => (arg === "--add-dir" ? invocation.args[index + 1] : undefined))
     .filter((value): value is string => Boolean(value));
   assert.deepEqual(addDirIndexes, ["/repo/project", "/extra/history"]);
-  const printPrompt = flagValue(invocation.args, "--print");
-  // The member's message as it is: its mode and access are in its instructions.
-  assert.equal(printPrompt, "Say hi");
+  // The member's message as it is, on agy's stdin: its mode and access are
+  // in its instructions; argv has no prompt (one argument is 128 KB at most on Linux).
+  assert.equal(invocation.stdin, "Say hi");
+  assert.equal(invocation.args.includes("--print"), false);
+  assert.equal(invocation.args.includes("Say hi"), false);
   // agy's own print deadline stays behind the app-side timeout.
   assert.equal(flagValue(invocation.args, "--print-timeout"), "180s");
 });
@@ -91,6 +94,13 @@ test("buildGeminiExecInvocation: resume passes --conversation and keeps the conf
   });
   assert.equal(flagValue(invocation.args, "--conversation"), "11111111-2222-4333-8444-555555555555");
   assert.equal(invocation.args.includes("--model"), false);
+  assert.equal(invocation.stdin, "Continue", "a resumed turn reads its prompt from stdin too");
+});
+
+test("buildGeminiExecInvocation: an empty prompt goes as --print= for agy's own empty-prompt error; an empty stdin would open its terminal UI", () => {
+  const invocation = buildGeminiExecInvocation({ participant, prompt: "  ", kind: "chat" });
+  assert.equal(invocation.args.includes("--print=  "), true);
+  assert.equal(invocation.stdin, "");
 });
 
 test("buildGeminiExecInvocation: auto mode and granted write skip tool confirmations", () => {
@@ -123,9 +133,9 @@ test("buildGeminiExecInvocation: auto mode and granted write skip tool confirmat
   assert.equal(write.args.includes("--dangerously-skip-permissions"), true);
   // A chat turn is the member's message as it is; where it may write is said
   // once, in its session's instructions (antigravityAccessLines).
-  assert.equal(flagValue(auto.args, "--print"), "Create exactly /outside/explicit-target.txt with the text parity-proof.");
+  assert.equal(auto.stdin, "Create exactly /outside/explicit-target.txt with the text parity-proof.");
   assert.doesNotMatch(JSON.stringify(auto.args), /writable_roots|sandbox\.filesystem\.allowWrite/);
-  assert.equal(flagValue(write.args, "--print"), "Do work");
+  assert.equal(write.stdin, "Do work");
 });
 
 test("buildGeminiExecInvocation: app MCP url/token travel through the process environment", () => {
@@ -689,6 +699,25 @@ test("an agy turn's steps are named as agy names them, one row per call, from th
   assert.deepEqual(read(finished), [], "once");
 });
 
+test("agy's own step list in its transcript is the plan once its executed step ran, never a row; its executed step answers it and not the next call", () => {
+  // Real agy 1.5.25 transcript.jsonl lines (2026-12-05): update_steps keeps its arguments as JSON text, its executed step says "OK".
+  const read = geminiTranscriptStepReader("p", "/repo");
+  const steps = JSON.stringify([{ status: "in_progress", title: "List files" }, { status: "pending", title: "Say done" }]);
+  assert.deepEqual(read(JSON.stringify({ step_index: 18, source: "MODEL", type: "PLANNER_RESPONSE", status: "DONE", tool_calls: [{ name: "update_steps", args: { steps } }, { name: "run_command", args: { CommandLine: "\"ls\"" } }] })), [
+    { label: "Running ls", kind: "command", detail: "ls", itemId: "p:18:1" }
+  ]);
+  assert.deepEqual(read(JSON.stringify({ step_index: 19, type: "GENERIC", status: "DONE", content: "Created At: 2026-12-05T17:57:15+02:00\nCompleted At: 2026-12-05T17:57:15+02:00\nOK" })), [
+    { planOp: { replace: [{ text: "List files", status: "in_progress" }, { text: "Say done", status: "pending" }] } }
+  ]);
+  assert.deepEqual(read(JSON.stringify({ step_index: 20, type: "GENERIC", status: "DONE", content: "Command exited with code 0." })), [
+    { label: "Ran ls", kind: "command", detail: "ls", itemId: "p:18:1", status: "completed" }
+  ]);
+  // A list agy refused changes nothing; one it cannot read is no row either.
+  assert.deepEqual(read(JSON.stringify({ step_index: 21, type: "PLANNER_RESPONSE", tool_calls: [{ name: "update_steps", args: { steps } }, { name: "update_steps", args: { steps: "[{" } }] })), []);
+  assert.deepEqual(read(JSON.stringify({ step_index: 22, type: "GENERIC", status: "ERROR", error: "invalid steps" })), []);
+  assert.deepEqual(read(JSON.stringify({ step_index: 23, type: "GENERIC", status: "DONE", content: "OK" })), []);
+});
+
 test("a call agy refused or could not run is marked failed with agy's reason, on its own row", () => {
   // Real agy 1.5 lines (2026-11-21, Default mode in print mode).
   const read = geminiTranscriptStepReader("d", "/private/tmp/agy-mode-check/def");
@@ -710,10 +739,10 @@ test("a call agy refused or could not run is marked failed with agy's reason, on
 test("agy's other calls and earlier transcripts: their target named, a typed executed step answers its call, a step without a call keeps its type's words", () => {
   const read = geminiTranscriptStepReader("c", "/repo");
   const call = (name: string, args: Record<string, string>) =>
-    read(JSON.stringify({ step_index: 1, type: "PLANNER_RESPONSE", status: "DONE", tool_calls: [{ name, args }] }))[0];
+    read(JSON.stringify({ step_index: 1, type: "PLANNER_RESPONSE", status: "DONE", tool_calls: [{ name, args }] }))[0] as GeminiTranscriptStep | undefined;
   assert.equal(call("view_file", { AbsolutePath: JSON.stringify("/repo/src/a.ts") })?.label, "Reading src/a.ts");
   // The folder opened through a link: agy may write its real path.
-  assert.equal(geminiTranscriptStepReader("l", ["/tmp/repo", "/private/tmp/repo"])(JSON.stringify({ step_index: 1, type: "PLANNER_RESPONSE", tool_calls: [{ name: "read_file", args: { Path: "\"/private/tmp/repo/calc.py\"" } }] }))[0]?.label, "Reading calc.py");
+  assert.equal((geminiTranscriptStepReader("l", ["/tmp/repo", "/private/tmp/repo"])(JSON.stringify({ step_index: 1, type: "PLANNER_RESPONSE", tool_calls: [{ name: "read_file", args: { Path: "\"/private/tmp/repo/calc.py\"" } }] }))[0] as GeminiTranscriptStep | undefined)?.label, "Reading calc.py");
   assert.equal(call("list_dir", { DirectoryPath: JSON.stringify("/elsewhere") })?.label, "Listing /elsewhere");
   assert.equal(call("grep_search", { Query: JSON.stringify("audience"), SearchPath: JSON.stringify("/repo") })?.label, "Searching for audience");
   assert.deepEqual(call("write_to_file", { TargetFile: JSON.stringify("/repo/b.txt"), CodeContent: JSON.stringify("HELLO\n") }), { label: "Writing b.txt", kind: "file-edit", itemId: "c:1:0" });
@@ -847,7 +876,7 @@ for (const scenario of [
     const settings = JSON.parse(flagValue(invocation.args, "--settings") ?? "{}") as { agentMode?: string; permissions?: { allow?: string[] } };
     assert.equal(settings.agentMode, scenario.agentModeSetting, "agy's Default is its agentMode \"\" (its --mode has no default)");
     assert.ok(settings.permissions?.allow?.some((rule) => rule.includes("app_chat_set_title")), "the app's own tools stay allowed, as print mode cannot ask");
-    assert.equal(flagValue(invocation.args, "--print"), "Do work", "what print mode cannot ask is in its instructions, said once");
+    assert.equal(invocation.stdin, "Do work", "what print mode cannot ask is in its instructions, said once");
   });
 }
 

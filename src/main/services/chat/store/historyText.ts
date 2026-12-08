@@ -1,22 +1,24 @@
 import { firstTextLine } from "../../../../shared/mainSessionView";
-import path from "node:path";
+import { isMainSessionChat, isMainSessionParticipant } from "../../../../shared/mainSession";
 import { userDataPath } from "../../../platform";
 import type { ChatMessage, Conversation } from "../../../../shared/types";
 import { chatInterimPostsOf, chatMessageMemberText, chatMessageTurnText } from "../../../../shared/interimPosts";
 import { APP_CHAT_READ_ATTACHMENT_TOOL } from "../../appMcp";
 import { chatImageAttachmentForTool, formatBytes, imageAttachments } from "../attachments/imageRecords";
+import { chatFileAttachmentForTool, fileAttachments } from "../attachments/fileRecords";
 import { chatSkillMentions, repoFileMentions } from "../choices/mentions";
 import { chatParticipants, isUserOnlyMessage, messageAuthor, roleLabelForParticipant } from "../members/identity";
 import type { ChatAppMcpActor } from "../types";
+import { chatFolderPath, chatHistoryFiles } from "./chatFolder";
 
 export function historyFilePaths(
   conversationId: string,
   actor?: Pick<ChatAppMcpActor, "historyMarkdownPath" | "historyJsonPath">
 ): { markdownPath: string; jsonPath: string } {
-  const dir = path.join(userDataPath(), "chats", conversationId);
+  const files = chatHistoryFiles(chatFolderPath(userDataPath(), conversationId));
   return {
-    markdownPath: actor?.historyMarkdownPath ?? path.join(dir, "history.md"),
-    jsonPath: actor?.historyJsonPath ?? path.join(dir, "history.json")
+    markdownPath: actor?.historyMarkdownPath ?? files.markdownPath,
+    jsonPath: actor?.historyJsonPath ?? files.jsonPath
   };
 }
 
@@ -30,7 +32,10 @@ export function historyMarkdown(conversation: Conversation): string {
     "",
     "## Members",
     "- User: human conversation owner, requirements authority, and clarification source",
-    ...participants.map((participant) => `- @${participant.handle}: ${roleLabelForParticipant(conversation, participant)} (${participant.kind})`),
+    // A chat with a main session has no roles (the User, 2026-12-06).
+    ...participants.map((participant) => isMainSessionChat(conversation.metadata)
+      ? `- @${participant.handle}: ${isMainSessionParticipant(conversation.metadata, participant.id) ? "main session" : "member"} (${participant.kind})`
+      : `- @${participant.handle}: ${roleLabelForParticipant(conversation, participant)} (${participant.kind})`),
     "",
     "## Messages",
     // A turn-finished note only points back at a reply that is here in
@@ -42,23 +47,25 @@ export function historyMarkdown(conversation: Conversation): string {
       message.metadata?.parentMessageId ? `Parent message ID: ${message.metadata.parentMessageId}` : "",
       message.metadata?.chatThreadRootId ? `Chat thread root ID: ${message.metadata.chatThreadRootId}` : "",
       "",
-      chatMessageMemberText(message).trim() || (imageAttachments(message).length > 0 ? "(image-only message)" : ""),
+      chatMessageMemberText(message).trim() || (imageAttachments(message).length > 0 ? "(image-only message)" : fileAttachments(message).length > 0 ? "(file-only message)" : ""),
       skillMentionsMarkdown(message),
       repoFileMentionsMarkdown(message),
       imageAttachmentsMarkdown(message),
+      fileAttachmentsMarkdown(message),
       ""
     ].filter(Boolean).join("\n"))
   ].join("\n");
 }
 
 function formatMessage(message: ChatMessage, includeRepoFileMentions = true, includeSkillMentions = true): string {
-  const content = chatMessageMemberText(message).trim() || (imageAttachments(message).length > 0 ? "(image-only message)" : "");
+  const content = chatMessageMemberText(message).trim() || (imageAttachments(message).length > 0 ? "(image-only message)" : fileAttachments(message).length > 0 ? "(file-only message)" : "");
   return [
     `[${message.createdAt}] ${messageAuthor(message)}`,
     content,
     includeSkillMentions ? skillMentionsMarkdown(message) : "",
     includeRepoFileMentions ? repoFileMentionsMarkdown(message) : "",
-    imageAttachmentsMarkdown(message)
+    imageAttachmentsMarkdown(message),
+    fileAttachmentsMarkdown(message)
   ].filter(Boolean).join("\n");
 }
 
@@ -100,6 +107,19 @@ function imageAttachmentsMarkdown(message: ChatMessage): string {
   ].join("\n");
 }
 
+function fileAttachmentsMarkdown(message: ChatMessage): string {
+  const attachments = fileAttachments(message);
+  if (attachments.length === 0) {
+    return "";
+  }
+  return [
+    "Attached files:",
+    ...attachments.map((attachment) =>
+      `- ${attachment.filename} (${attachment.mimeType}, ${formatBytes(attachment.sizeBytes)}, id: ${attachment.id})`
+    )
+  ].join("\n");
+}
+
 /** How much of a message app_chat_read_messages gives: `text` (the
  *  default) its words and what a member acts on, `turn` a member reply's
  *  whole turn's text as well, `full` everything stored with it, the turn's
@@ -121,6 +141,7 @@ function chatMessageTextForTool(message: ChatMessage, sequence: number, withTurn
   const turnText = message.role === "participant" ? chatMessageTurnText(message) : content;
   const longerTurn = turnText.trim().length > content.trim().length;
   const attachments = imageAttachments(message);
+  const filesAttached = fileAttachments(message);
   const skills = chatSkillMentions(message);
   const files = repoFileMentions(message);
   const request = metadata?.participantRequest;
@@ -142,6 +163,9 @@ function chatMessageTextForTool(message: ChatMessage, sequence: number, withTurn
     ...(metadata?.reactions && Object.keys(metadata.reactions).length > 0 ? { reactions: metadata.reactions } : {}),
     ...(attachments.length > 0
       ? { imageAttachments: attachments.map((attachment) => ({ ...chatImageAttachmentForTool(attachment), readTool: APP_CHAT_READ_ATTACHMENT_TOOL, readArguments: { attachmentId: attachment.id } })) }
+      : {}),
+    ...(filesAttached.length > 0
+      ? { fileAttachments: filesAttached.map((attachment) => ({ ...chatFileAttachmentForTool(attachment), readTool: APP_CHAT_READ_ATTACHMENT_TOOL, readArguments: { attachmentId: attachment.id } })) }
       : {}),
     ...(skills.length > 0 ? { skillMentions: skills.map((mention) => mention.displayName) } : {}),
     ...(files.length > 0 ? { repoFileMentions: files.map((mention) => mention.path) } : {}),
@@ -180,13 +204,15 @@ function chatMessageTextForTool(message: ChatMessage, sequence: number, withTurn
 
 function chatMessageForToolFull(message: ChatMessage, sequence: number): Record<string, unknown> {
   const attachments = imageAttachments(message);
+  const filesAttached = fileAttachments(message);
   const interimPosts = chatInterimPostsOf(message);
   const metadata = message.metadata
     ? {
         ...message.metadata,
         interimPosts: undefined,
         skillMentions: chatSkillMentions(message),
-        imageAttachments: attachments.length > 0 ? attachments.map((attachment) => chatImageAttachmentForTool(attachment)) : undefined
+        imageAttachments: attachments.length > 0 ? attachments.map((attachment) => chatImageAttachmentForTool(attachment)) : undefined,
+        fileAttachments: filesAttached.length > 0 ? filesAttached.map((attachment) => chatFileAttachmentForTool(attachment)) : undefined
       }
     : undefined;
   return {
@@ -209,7 +235,16 @@ function chatMessageForToolFull(message: ChatMessage, sequence: number): Record<
       ...chatImageAttachmentForTool(attachment),
       readTool: APP_CHAT_READ_ATTACHMENT_TOOL,
       readArguments: { attachmentId: attachment.id }
-    }))
+    })),
+    ...(filesAttached.length > 0
+      ? {
+          fileAttachments: filesAttached.map((attachment) => ({
+            ...chatFileAttachmentForTool(attachment),
+            readTool: APP_CHAT_READ_ATTACHMENT_TOOL,
+            readArguments: { attachmentId: attachment.id }
+          }))
+        }
+      : {})
   };
 }
 

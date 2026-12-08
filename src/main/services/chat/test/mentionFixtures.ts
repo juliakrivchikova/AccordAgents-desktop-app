@@ -32,6 +32,12 @@ export function testService(options: {
 } {
   const conversations = new Map((options.conversations ?? []).map((conversation) => [conversation.id, cloneConversation(conversation)]));
   const storage = {
+    async attachmentMetadataById(id: string, attachmentId: string) {
+      const chat = conversations.get(id);
+      return chat?.messages.find((m) =>
+        [...m.metadata?.fileAttachments ?? [], ...m.metadata?.imageAttachments ?? []].some((item) => item.id === attachmentId)
+      )?.metadata;
+    },
     async getConversation(id: string): Promise<Conversation | undefined> {
       const conversation = conversations.get(id);
       return conversation ? cloneConversation(conversation) : undefined;

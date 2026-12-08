@@ -53,8 +53,7 @@ export class AppQuit {
     // session was then started anew (2026-11-22 QA). Each member gets a new
     // connection on its next turn. (No quit: a live process keeps its own.)
     if (wasQuitting) {
-      this.chat.appMcpGrants.appMcpTokens.clear();
-      this.chat.appMcpGrants.appMcpConnections.clear();
+      this.chat.appMcpGrants.forget();
     }
     const skipped = [...this.resumesSkippedWhileQuitting];
     this.resumesSkippedWhileQuitting.clear();

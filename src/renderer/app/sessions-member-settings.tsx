@@ -1,7 +1,8 @@
-import type { ChatParticipant, ReviewProgress } from "../../shared/types";
+import { useCallback, useMemo, useRef } from "react";
+import type { ChatParticipant } from "../../shared/types";
 import { mainSessionParticipantId } from "../../shared/mainSession";
 import { memberSessionMoves } from "../../shared/memberSessionMove";
-import { restartingMembers } from "../../shared/memberRestart";
+import { getRestartingMembers, useRestartingMembers } from "./progress-store";
 import { ChatMemberActionsMenu, ChatMemberComposerSettings, memberSettingsActions } from "../components/chat/chat-member-model-access";
 import { chatContextUsageByParticipant } from "../components/chat/chat-message-metadata";
 import type { MainSessionActions } from "../components/chat/chat-view-switch";
@@ -15,13 +16,19 @@ import type { ChatActions } from "./use-chat-actions";
  * session's composer); its … actions (Restart, Fork to new chat, Remove from
  * chat) in its session's header, the main session's in the chat title's menu.
  */
-export function sessionsMemberSettings(input: {
+function SessionMemberActionsMenu(props: Omit<Parameters<typeof ChatMemberActionsMenu>[0], "restartStatus">): JSX.Element {
+  const restartingById = useRestartingMembers();
+  return <ChatMemberActionsMenu {...props} restartStatus={restartingById.get(props.participant.id)} />;
+}
+
+export interface SessionsMemberSettingsInput {
   view: ReturnType<typeof useAppViewModel>;
-  progressLog: readonly ReviewProgress[];
   chatActions: Pick<ChatActions, "updateChatParticipantRuntime" | "restartChatParticipant" | "removeChatParticipant">;
   forkToNewChat: (participantId: string) => unknown;
   forkToNewChatReason: (participant: ChatParticipant) => string | undefined;
-}): {
+}
+
+export function sessionsMemberSettings(input: SessionsMemberSettingsInput): {
   controls: (memberId: string) => JSX.Element | null;
   actions: (memberId: string) => JSX.Element | null;
   mainSessionActions: MainSessionActions;
@@ -34,7 +41,6 @@ export function sessionsMemberSettings(input: {
     status: view.participantStatusById.get(memberId),
     onRestart: (participantId: string, stopBackgroundTasks: boolean) => chatActions.restartChatParticipant(participantId, stopBackgroundTasks),
     onStopRestart: (runId: string) => void window.consensus.cancelReview(runId),
-    restartStatus: restartingMembers(input.progressLog).get(memberId),
     onRemove: mainId === memberId ? undefined : () => void chatActions.removeChatParticipant(memberId),
     removeDisabledReason: view.busyParticipantIds.has(memberId) ? "busy" : undefined,
     onForkToNewChat: () => void input.forkToNewChat(memberId),
@@ -61,12 +67,77 @@ export function sessionsMemberSettings(input: {
     actions: (memberId) => {
       const participant = memberOf(memberId);
       if (!conversation || !participant) return null;
-      return <ChatMemberActionsMenu participant={participant} {...actionProps(memberId, participant)} />;
+      return <SessionMemberActionsMenu participant={participant} {...actionProps(memberId, participant)} />;
     },
     mainSessionActions: (memberId, close, backgroundTaskCount) => {
       const participant = memberOf(memberId);
       if (!conversation || !participant) return [];
-      return memberSettingsActions({ participant, backgroundTaskCount, close, ...actionProps(memberId, participant) });
+      return memberSettingsActions({
+        participant,
+        backgroundTaskCount,
+        close,
+        restartStatus: getRestartingMembers().get(memberId),
+        ...actionProps(memberId, participant)
+      });
     }
   };
+}
+
+/**
+ * Memoizes the render callbacks by the member data they actually read so
+ * unrelated App updates (such as prepending older messages on scroll) keep
+ * callback identity stable, while any participant, context-usage, status,
+ * hasRun, busy, or fork-reason change immediately invalidates them.
+ */
+export function useSessionsMemberSettings(input: SessionsMemberSettingsInput): {
+  controls: (memberId: string) => JSX.Element | null;
+  actions: (memberId: string) => JSX.Element | null;
+  mainSessionActions: MainSessionActions;
+} {
+  const { view } = input;
+  const conversation = view.activeChatConversation;
+  const mainId = conversation ? mainSessionParticipantId(conversation.metadata) : undefined;
+  const contextUsageById = useMemo(
+    () => (conversation ? chatContextUsageByParticipant(conversation) : undefined),
+    [conversation?.id, conversation?.metadata.agentContextUsageByParticipant]
+  );
+  const controlsKey = conversation
+    ? JSON.stringify([
+        conversation.id,
+        mainId ?? "",
+        view.activeChatParticipants.map((participant) => {
+          const status = view.participantStatusById.get(participant.id);
+          return [
+            participant,
+            contextUsageById?.get(participant.id) ?? null,
+            status === "running" || status === "compacting",
+            view.participantHasRunById.get(participant.id) === true
+          ];
+        })
+      ])
+    : "";
+  const actionsKey = conversation
+    ? JSON.stringify([
+        conversation.id,
+        mainId ?? "",
+        view.activeChatParticipants.map((participant) => [
+          participant,
+          view.participantStatusById.get(participant.id) ?? "",
+          view.busyParticipantIds.has(participant.id),
+          input.forkToNewChatReason(participant) ?? ""
+        ])
+      ])
+    : "";
+
+  const latestRef = useRef(sessionsMemberSettings(input));
+  latestRef.current = sessionsMemberSettings(input);
+
+  const controls = useCallback((memberId: string) => latestRef.current.controls(memberId), [controlsKey]);
+  const actions = useCallback((memberId: string) => latestRef.current.actions(memberId), [actionsKey]);
+  const mainSessionActions = useCallback<MainSessionActions>(
+    (memberId, close, backgroundTaskCount) => latestRef.current.mainSessionActions(memberId, close, backgroundTaskCount),
+    [actionsKey]
+  );
+
+  return { controls, actions, mainSessionActions };
 }

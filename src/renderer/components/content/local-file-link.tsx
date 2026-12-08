@@ -1,5 +1,5 @@
-import { createContext, useContext } from "react";
-import { CodeIcon, ArrowSquareOutIcon, FolderOpenIcon } from "@phosphor-icons/react";
+import { createContext, memo, useContext } from "react";
+import { ArrowSquareOutIcon, CodeIcon, FolderOpenIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -9,9 +9,16 @@ import {
   DialogHeader,
   DialogTitle
 } from "@/components/ui/dialog";
+import { FILE_EDITOR_LABELS } from "../../../shared/fileEditors";
 import type { RepoFileOpenAction } from "../../../shared/types";
+import {
+  CLOUD_FILE_LINK_TITLE,
+  FileLinkAuthorContext,
+  FilePanelOriginContext,
+  type ChatAttachmentOpenItem
+} from "../files/file-panel-context";
+import { useFileOpenTargets } from "../files/use-file-open-targets";
 import { SidePanelIcon } from "../primitives";
-import { CLOUD_FILE_LINK_TITLE, FileLinkAuthorContext, FilePanelOriginContext } from "../files/file-panel-context";
 
 export interface FileLinkRef {
   path: string;
@@ -23,8 +30,8 @@ export interface FileLinkRef {
   returnThreadRootId?: string;
   /** A kind the side panel does not show (the chooser then offers only outside opens). */
   panelCannotShow?: boolean;
-  /** Choosing the side panel in the chooser becomes the default for file links. */
-  panelChoiceKept?: boolean;
+  /** Set when choosing how to open a verified chat attachment. */
+  attachment?: ChatAttachmentOpenItem;
 }
 
 // Provided by the chat view so file links inside rendered markdown can request an open action.
@@ -94,16 +101,20 @@ export function FileLink({
   );
 }
 
-export function LocalFileOpenChooser(props: {
+export const LocalFileOpenChooser = memo(function LocalFileOpenChooser(props: {
   fileRef?: FileLinkRef | null;
   open: boolean;
   onChoose: (action: RepoFileOpenAction) => void;
   onOpenChange: (open: boolean) => void;
 }): JSX.Element {
-  const isOutsideWorkspace = props.fileRef?.insideWorkspace === false;
-  const displayPath = isOutsideWorkspace
-    ? props.fileRef?.absolutePath ?? props.fileRef?.path ?? ""
-    : props.fileRef?.path ?? "";
+  const targets = useFileOpenTargets(props.open);
+  const isAttachment = Boolean(props.fileRef?.attachment);
+  const isOutsideWorkspace = !isAttachment && props.fileRef?.insideWorkspace === false;
+  const displayPath = props.fileRef?.attachment?.filename
+    ?? (isOutsideWorkspace
+      ? props.fileRef?.absolutePath ?? props.fileRef?.path ?? ""
+      : props.fileRef?.path ?? "");
+
   const openButton = (
     <Button variant="outline" onClick={() => props.onChoose("open")}>
       <ArrowSquareOutIcon size={16} />
@@ -113,19 +124,13 @@ export function LocalFileOpenChooser(props: {
   const revealButton = (
     <Button variant="outline" onClick={() => props.onChoose("reveal")}>
       <FolderOpenIcon size={16} />
-      Reveal in file manager
+      {targets.revealLabel}
     </Button>
   );
   const panelButton = (
     <Button variant="outline" onClick={() => props.onChoose("panel")}>
       <SidePanelIcon size={16} />
-      {isOutsideWorkspace ? "View in side panel" : "Open in side panel"}
-    </Button>
-  );
-  const intellijButton = (
-    <Button variant="outline" onClick={() => props.onChoose("intellij-idea")}>
-      <CodeIcon size={16} />
-      Open in IntelliJ IDEA
+      Open in side panel
     </Button>
   );
 
@@ -136,23 +141,26 @@ export function LocalFileOpenChooser(props: {
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Open file reference</DialogTitle>
+          <DialogTitle>Open file</DialogTitle>
           <DialogDescription>
             How should AccordAgents open <code>{displayPath}</code>?
             {isOutsideWorkspace
-              ? props.fileRef?.panelChoiceKept && !props.fileRef.panelCannotShow
-                ? " This file is outside the selected workspace. If you view it in the side panel, file links open there from now on; you can change this in Settings."
-                : " This file is outside the selected workspace."
+              ? " This file is outside the selected workspace."
               : props.fileRef?.panelCannotShow
-                ? " The side panel does not show this kind of file; your choice is kept for such files and can be changed in Settings."
-                : " You can change this later in Settings."}
+                ? " The side panel does not show this kind of file."
+                : " You can change the default in Settings."}
           </DialogDescription>
         </DialogHeader>
         <div className="repo-file-open-actions">
           {!props.fileRef?.panelCannotShow && panelButton}
           {isOutsideWorkspace ? revealButton : openButton}
           {isOutsideWorkspace ? openButton : revealButton}
-          {intellijButton}
+          {targets.editors.map((editorId) => (
+            <Button key={editorId} variant="outline" onClick={() => props.onChoose(editorId)}>
+              <CodeIcon size={16} />
+              Open in {FILE_EDITOR_LABELS[editorId]}
+            </Button>
+          ))}
         </div>
         <p className="repo-file-open-hint">
           To change the default app for this file type, reveal it in your file manager and update the system Open with setting.
@@ -160,4 +168,4 @@ export function LocalFileOpenChooser(props: {
       </DialogContent>
     </Dialog>
   );
-}
+});

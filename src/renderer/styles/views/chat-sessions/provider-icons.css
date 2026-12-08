@@ -227,3 +227,40 @@
   align-content: start;
   padding: 0 8px 12px;
 }
+
+/* A member's finished turn that changed files (ChatSessionsChangesRow). */
+
+.chat-sessions-changes .file-changes-card {
+  margin: 0;
+}
+
+/* The row as the approved mockup draws it (2026-12-06): the task's title in
+   the text's own size and weight, the caret at the row's end. */
+.chat-sessions-changes .chat-sessions-choice-from {
+  width: 100%;
+  font-size: 13px;
+}
+
+.chat-sessions-changes .chat-sessions-changes-title {
+  color: var(--app-text-strong);
+  font-weight: 600;
+}
+
+/* One line at any width: the task's title gives way, the state and time stay whole. */
+.chat-sessions-changes .chat-sessions-choice-from > .chat-sessions-changes-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-sessions-changes-when {
+  flex-shrink: 0;
+  color: var(--ui-text-3);
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.chat-sessions-changes .chat-sessions-choice-from > svg {
+  flex-shrink: 0;
+  margin-left: auto;
+}

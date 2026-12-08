@@ -3,7 +3,8 @@ import { PlusIcon, TerminalWindowIcon, XIcon } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { IconButton } from "../primitives";
-import { TERMINAL_PANEL_MIN_HEIGHT, type TerminalPanelState } from "./use-terminal-panel";
+import { useTerminalPanelResize } from "./terminal-panel-resize";
+import type { TerminalPanelState } from "./use-terminal-panel";
 
 export interface TerminalPanelProps {
   state: TerminalPanelState;
@@ -13,47 +14,18 @@ export interface TerminalPanelProps {
 // the app.
 const TerminalView = React.lazy(() => import("./terminal-view").then((module) => ({ default: module.TerminalView })));
 
-/** The share of the workspace the panel may take when dragged up. */
-const MAX_HEIGHT_SHARE = 0.75;
-
 /**
  * The terminal panel under the chat: tabs of shells scoped to the open
  * project's folder, with a way back when the terminal host stopped.
  */
 export const TerminalPanel = ({ state }: TerminalPanelProps): JSX.Element | null => {
   const panelRef = React.useRef<HTMLElement>(null);
-  const [resizing, setResizing] = React.useState(false);
   // While dragging, only the panel follows the pointer; the height is saved
   // once, when the drag ends.
-  const [dragHeight, setDragHeight] = React.useState<number>();
+  const { resizing, dragHeight, startResize } = useTerminalPanelResize(panelRef, state.setHeight);
   const active = state.terminals.find((terminal) => terminal.terminalId === state.activeTerminalId);
 
   if (!state.allTerminals.length) return null;
-
-  const startResize = (event: React.PointerEvent<HTMLDivElement>): void => {
-    const panel = panelRef.current;
-    const workspace = panel?.parentElement;
-    if (!panel || !workspace) return;
-    event.preventDefault();
-    event.currentTarget.setPointerCapture(event.pointerId);
-    setResizing(true);
-    const bottom = panel.getBoundingClientRect().bottom;
-    const maxHeight = Math.max(TERMINAL_PANEL_MIN_HEIGHT, workspace.getBoundingClientRect().height * MAX_HEIGHT_SHARE);
-    let latest: number | undefined;
-    const move = (moveEvent: PointerEvent): void => {
-      latest = Math.max(TERMINAL_PANEL_MIN_HEIGHT, Math.min(maxHeight, bottom - moveEvent.clientY));
-      setDragHeight(latest);
-    };
-    const stop = (): void => {
-      setResizing(false);
-      setDragHeight(undefined);
-      if (latest !== undefined) state.setHeight(latest);
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", stop);
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", stop, { once: true });
-  };
 
   return (
     <section

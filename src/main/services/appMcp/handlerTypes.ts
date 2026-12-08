@@ -34,7 +34,9 @@ export type AppChatAttachmentReadHandler = (actor: AppMcpActor, request: unknown
 
 export type AppChatAttachmentExportHandler = (actor: AppMcpActor, request: unknown) => Promise<unknown>;
 
-export type AppChatParticipantRequestHandler = (actor: AppMcpActor, request: unknown) => Promise<unknown>;
+/** `abandoned`: the member's CLI gave up on the call (it cancelled it, its
+ *  connection closed, the app's time limit passed). */
+export type AppChatParticipantRequestHandler = (actor: AppMcpActor, request: unknown, abandoned?: AbortSignal) => Promise<unknown>;
 
 export type AppChatCompactionRequestHandler = (actor: AppMcpActor, request: unknown) => Promise<unknown>;
 

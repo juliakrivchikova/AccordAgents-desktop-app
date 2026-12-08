@@ -7,6 +7,7 @@ import { Delayed } from "@/components/ui/delayed";
 
 type PdfViewer = import("pdfjs-dist/web/pdf_viewer.mjs").PDFViewer;
 type EventBus = import("pdfjs-dist/web/pdf_viewer.mjs").EventBus;
+type PdfLinkService = import("pdfjs-dist/web/pdf_viewer.mjs").PDFLinkService;
 
 let workerReady: Promise<void> | undefined;
 
@@ -34,12 +35,31 @@ function ensurePdfWorker(): Promise<void> {
 export function PdfView(props: { data: Uint8Array; revision: number }): JSX.Element {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewerRef = useRef<PdfViewer | null>(null);
+  const linkServiceRef = useRef<PdfLinkService | null>(null);
   const busRef = useRef<EventBus | null>(null);
   const lastQuery = useRef("");
   const [state, setState] = useState<{ status: "loading" | "ready" | "error"; pages?: number; error?: string }>({ status: "loading" });
   const [scale, setScale] = useState<number | undefined>();
   const [query, setQuery] = useState("");
   const [matches, setMatches] = useState<{ current: number; total: number } | undefined>();
+
+  useEffect(() => () => {
+    try {
+      viewerRef.current?.setDocument(null as never);
+      viewerRef.current?.cleanup();
+    } catch {
+      // pdf.js may throw if torn down mid-initialization
+    }
+    try {
+      linkServiceRef.current?.setDocument(null);
+      linkServiceRef.current?.setViewer(null as never);
+    } catch {
+      // ignore teardown errors
+    }
+    viewerRef.current = null;
+    linkServiceRef.current = null;
+    busRef.current = null;
+  }, []);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -55,34 +75,51 @@ export function PdfView(props: { data: Uint8Array; revision: number }): JSX.Elem
       const viewerModule = await import("pdfjs-dist/web/pdf_viewer.mjs");
       await import("pdfjs-dist/web/pdf_viewer.css");
       if (cancelled) return;
-      const eventBus = new viewerModule.EventBus();
-      const linkService = new viewerModule.PDFLinkService({ eventBus, externalLinkTarget: viewerModule.LinkTarget.BLANK });
-      const findController = new viewerModule.PDFFindController({ eventBus, linkService });
-      const viewer = new viewerModule.PDFViewer({ container, eventBus, linkService, findController });
-      linkService.setViewer(viewer);
-      eventBus.on("pagesinit", () => {
-        viewer.currentScaleValue = "page-width";
-      });
-      eventBus.on("scalechanging", (event: { scale: number }) => setScale(event.scale));
-      eventBus.on("updatefindmatchescount", (event: { matchesCount: { current: number; total: number } }) => setMatches(event.matchesCount));
-      eventBus.on("updatefindcontrolstate", (event: { matchesCount: { current: number; total: number } }) => setMatches(event.matchesCount));
+      let viewer = viewerRef.current;
+      let linkService = linkServiceRef.current;
+      let eventBus = busRef.current;
+      if (!viewer || !linkService || !eventBus) {
+        eventBus = new viewerModule.EventBus();
+        linkService = new viewerModule.PDFLinkService({ eventBus, externalLinkTarget: viewerModule.LinkTarget.BLANK });
+        const findController = new viewerModule.PDFFindController({ eventBus, linkService });
+        viewer = new viewerModule.PDFViewer({ container, eventBus, linkService, findController });
+        linkService.setViewer(viewer);
+        eventBus.on("pagesinit", () => {
+          viewer!.currentScaleValue = "page-width";
+        });
+        eventBus.on("scalechanging", (event: { scale: number }) => setScale(event.scale));
+        eventBus.on("updatefindmatchescount", (event: { matchesCount: { current: number; total: number } }) => setMatches(event.matchesCount));
+        eventBus.on("updatefindcontrolstate", (event: { matchesCount: { current: number; total: number } }) => setMatches(event.matchesCount));
+        viewerRef.current = viewer;
+        linkServiceRef.current = linkService;
+        busRef.current = eventBus;
+      }
       // The worker takes the buffer over: hand it a copy, the panel keeps its own.
       const task = pdfjs.getDocument({ data: props.data.slice(), isEvalSupported: false });
       destroyDocument = () => { void task.destroy(); };
       const document = await task.promise;
-      if (cancelled) return;
+      if (cancelled) {
+        void task.destroy();
+        return;
+      }
       viewer.setDocument(document);
       linkService.setDocument(document);
-      viewerRef.current = viewer;
-      busRef.current = eventBus;
       setState({ status: "ready", pages: document.numPages });
     })().catch((error: unknown) => {
       if (!cancelled) setState({ status: "error", error: error instanceof Error ? error.message : String(error) });
     });
     return () => {
       cancelled = true;
-      viewerRef.current = null;
-      busRef.current = null;
+      try {
+        viewerRef.current?.setDocument(null as never);
+      } catch {
+        // pdf.js may throw if torn down mid-initialization
+      }
+      try {
+        linkServiceRef.current?.setDocument(null);
+      } catch {
+        // ignore teardown errors
+      }
       destroyDocument?.();
     };
   }, [props.data, props.revision]);

@@ -6,6 +6,9 @@ export interface AppMcpActor {
   roleConfigId: string;
   roleConfigVersion: number;
   capabilities: ChatAppToolCapability[];
+  /** The member's chat has a main session, so no roles: its tools are
+   *  described without them (AppMcpToolContract.withoutRoles). */
+  mainSessionChat?: boolean;
   clientGenerationId?: string;
   expectedToolNames?: string[];
   triggerMessageId?: string;

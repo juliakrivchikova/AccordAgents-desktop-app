@@ -3,10 +3,10 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { ChatReasoningEffort, ConversationKind, GitDiffMode, ParticipantConfig } from "../../../../shared/types";
-import { ensureLoginShellEnvPrimed, runCommand } from "../../command";
+import { CLI_DIAGNOSTIC_TAIL_CHARS, ensureLoginShellEnvPrimed, runCommand } from "../../command";
 import {
   buildCodexExecInvocation, createCodexLineHandler, emitCodexLiveOutput as emitCodexExecLiveOutput,
-  extractCodexSessionId as extractCodexExecSessionId, extractCodexText as extractCodexExecText
+  extractCodexSessionId as extractCodexExecSessionId, readCodexExecText
 } from "../../codexExec";
 import type { ParticipantRunResult } from "../../providers";
 import { CodexAppServerRunError } from "./appServerErrors";
@@ -15,7 +15,7 @@ import { errorText, failedCompact, isResumeMiss, reportSessionId, resumeOnlyMiss
 import { readOptionalFile } from "../runs/records";
 import { agentRunEnv, withAppMcpClientStatus } from "../runs/runEnvironment";
 import type { CliAgentCompactResult, CliAgentRunOptions, CliAgentWarmOptions, WarmAgentEntry } from "../types";
-import { warmAgentKey, warmAgentScopeKey, withoutWarm } from "../warm/warmKeys";
+import { processExited, warmAgentKey, warmAgentScopeKey, withoutWarm } from "../warm/warmKeys";
 import type { CliModules } from "../modules";
 
 const CODEX_APP_SERVER_DISABLED_ENV = "ACCORD_AGENTS_CODEX_APP_SERVER";
@@ -146,7 +146,7 @@ export class CodexRuns {
       try {
         await this.cli.warmAgents.closeStaleWarmAgents(scopeKey, key);
         entry = this.cli.warmAgents.entries.get(key);
-        if (!entry || entry.closed || entry.process.exitCode !== null) {
+        if (!entry || entry.closed || processExited(entry.process)) {
           if (entry) {
             this.cli.warmAgents.entries.delete(key);
             await this.cli.warmAgentClose.closeWarmAgent(entry, "stale");
@@ -240,7 +240,7 @@ export class CodexRuns {
     try {
       await this.cli.warmAgents.closeStaleWarmAgents(scopeKey, key);
       entry = this.cli.warmAgents.entries.get(key);
-      if (!entry || entry.closed || entry.retiring || entry.process.exitCode !== null) {
+      if (!entry || entry.closed || entry.retiring || processExited(entry.process)) {
         if (entry) {
           this.cli.warmAgents.entries.delete(key);
           await this.cli.warmAgentClose.closeWarmAgent(entry, "stale");
@@ -268,17 +268,21 @@ export class CodexRuns {
       }
     } finally { finishPreparation(); }
 
-    const runNow = (target: WarmAgentEntry): Promise<ParticipantRunResult> => target.run(
-      prompt,
-      signal,
-      options.onOutput,
-      options.onSessionId,
-      options.timeoutMs,
-      options.nativeGoal,
-      options.onCodexServerRequest,
-      { onMessageWritten: options.onPromptSent },
-      options.images?.items
-    );
+    const runNow = async (target: WarmAgentEntry): Promise<ParticipantRunResult> => {
+      // Plugins installed or removed since its app-server read them: taken first.
+      await this.cli.warmAgents.loadPlugins(target, signal);
+      return target.run(
+        prompt,
+        signal,
+        options.onOutput,
+        options.onSessionId,
+        options.timeoutMs,
+        options.nativeGoal,
+        options.onCodexServerRequest,
+        { onMessageWritten: options.onPromptSent },
+        options.images?.items
+      );
+    };
     // Steered into the turn that runs, not behind it; with nothing to steer
     // it runs as soon as that turn ends.
     const earlier = entry.queue;
@@ -295,7 +299,7 @@ export class CodexRuns {
       if (steered) return steered.reply;
       await earlier.catch(() => undefined);
       if (signal?.aborted) return this.cli.cliRuns.failed(participant, new Error("Codex turn was cancelled."));
-      if (target.closed || target.process.exitCode !== null) {
+      if (target.closed || processExited(target.process)) {
         return this.runCodexAppServerWarmOrOneShot(participant, prompt, repoPath, diffMode, kind, signal, { ...options, steerIntoRunningTurn: undefined });
       }
       // The preceding turn may have armed its idle timer while this one waited.
@@ -416,9 +420,12 @@ export class CodexRuns {
         }
       });
       const codexDeltaAccumulator = { value: "" };
-      const stdoutLines = createCodexLineHandler((line) =>
-        emitCodexExecLiveOutput(line, options.onOutput, codexDeltaAccumulator, options.onSessionId)
-      );
+      let firstSession: string | undefined;
+      const stdoutLines = createCodexLineHandler(line => emitCodexExecLiveOutput(line, options.onOutput, codexDeltaAccumulator, id => {
+        firstSession ??= id;
+        options.onSessionId?.(id);
+      }));
+      const outputLog = path.join(outputDir, "output.jsonl");
       const codexExecutable = await this.cli.cliRuns.codexExecutableForRun(options);
       const result = await runCommand(codexExecutable, invocation.args, {
         cwd: repoPath,
@@ -427,15 +434,17 @@ export class CodexRuns {
         env: invocation.env,
         killProcessGroup: true,
         signal,
-        onStdout: options.onOutput || options.onSessionId ? stdoutLines : undefined
+        maxOutputChars: CLI_DIAGNOSTIC_TAIL_CHARS, stdoutFile: outputLog,
+        onStdout: stdoutLines
       });
+      stdoutLines("\n");
       const lastMessage = await readOptionalFile(outputPath);
-      const sessionId = extractCodexExecSessionId(result.stdout) ?? options.sessionId;
+      const sessionId = firstSession ?? extractCodexExecSessionId(result.stdout) ?? options.sessionId;
       reportSessionId(options.onSessionId, sessionId);
       return withAppMcpClientStatus({
         participant,
         ok: true,
-        content: lastMessage.trim() || extractCodexExecText(result.stdout),
+        content: lastMessage.trim() || await readCodexExecText(outputLog),
         durationMs: Date.now() - startedAt,
         sessionId,
         roleRuntime: options.role ? "codex-developer-instructions" : undefined,

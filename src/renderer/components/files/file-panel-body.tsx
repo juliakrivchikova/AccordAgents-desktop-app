@@ -1,19 +1,20 @@
-import { lazy, Suspense, useContext, useMemo, useState } from "react";
+import { lazy, Suspense, useContext, useMemo } from "react";
 
-import { FILE_PREVIEW_MARKDOWN_RENDER_LIMIT, fileBasename } from "../../../shared/filePreview";
+import { fileBasename } from "../../../shared/filePreview";
 import { isAnchoredFilePath } from "../../../shared/localFilePath";
+import type { ChatFileChange } from "../../../shared/types";
 import { MarkdownText } from "../content/markdown-text";
 import { LocalFileLinkContext, type FileLinkRef } from "../content/local-file-link";
 import { CsvTable } from "./csv-table";
+import type { FilePanelMode } from "./file-panel-toolbar";
 import type { FileDocument } from "./use-file-document";
 import { ImageViewer } from "./image-viewer";
 import { PdfView } from "./pdf-view";
+import { RecordedPatchView } from "./recorded-patch-view";
 import { Delayed } from "@/components/ui/delayed";
 
 // CodeMirror loads the first time a file is shown, not with the app.
 const CodeEditor = lazy(() => import("./code-editor"));
-
-type ViewMode = "rendered" | "source";
 
 function joinRelative(directory: string, relative: string): string {
   const parts = directory.split("/");
@@ -47,45 +48,45 @@ function MarkdownBesideFile(props: { text: string; absolutePath: string }): JSX.
   );
 }
 
-function ModeSwitch(props: { mode: ViewMode; rendered: string; onChange: (mode: ViewMode) => void }): JSX.Element {
-  return (
-    <div className="file-mode-switch" role="group" aria-label="Show as">
-      {(["rendered", "source"] as const).map((mode) => (
-        <button
-          key={mode}
-          type="button"
-          aria-pressed={props.mode === mode}
-          className="file-viewer-text-button"
-          onClick={() => props.onChange(mode)}
-        >
-          {mode === "rendered" ? props.rendered : "Source"}
-        </button>
-      ))}
-    </div>
-  );
+/** Why a change shows as the reply recorded it rather than in the file. */
+function recordedChangeNote(change: ChatFileChange, document: FileDocument): string | undefined {
+  if (change.status === "deleted") return "This change deleted the file.";
+  if (document.status === "error" || document.deleted) return "The file is no longer on disk. This is the change as the reply recorded it.";
+  const preview = document.preview;
+  if (preview?.tooLarge || preview?.truncated) return "The file is too large to show the change in it. This is the change as the reply recorded it.";
+  if (typeof preview?.text !== "string") return "This is the change as the reply recorded it.";
+  return "The file has changed since in the same places. This is the change as the reply recorded it.";
 }
 
-/** Chooses the viewer for the file's kind; text kinds edit through the shared buffer. */
+/** A change the file itself cannot show: the reply's record of it, read-only. */
+export const RecordedChange = (props: { change: ChatFileChange; note?: string; rowLimit?: number }): JSX.Element => {
+  const { change } = props;
+  return (
+    <div className="file-recorded-change">
+      {props.note && <p className="file-panel-note">{props.note}</p>}
+      {change.patch
+        ? <RecordedPatchView patch={change.patch} filename={change.displayPath} rowLimit={props.rowLimit} />
+        : <p className="file-panel-message">{change.patchOmitted === "too-large" ? "This change is too large to keep with the reply." : "This change has no lines to show."}</p>}
+    </div>
+  );
+};
+
+/** Shows the file the way the panel's toolbar chose; text kinds edit through the shared buffer. */
 export function FilePanelBody(props: {
   document: FileDocument;
+  mode: FilePanelMode;
   line?: number;
   column?: number;
-  /** The name of the panel's Open button, for files it cannot show. */
-  externalLabel: string;
+  /** Opened from a reply's changes: the change, and the file before it when the file still fits it. */
+  change?: ChatFileChange;
+  original?: string;
 }): JSX.Element {
-  const { document } = props;
+  const { document, change } = props;
   const preview = document.preview;
-  // A link to a line shows the source at that line; a very large Markdown file
-  // opens as source too (decided before the first render, not after it).
-  const sourceFirst = Boolean(props.line) || (preview?.kind === "markdown" && preview.size > FILE_PREVIEW_MARKDOWN_RENDER_LIMIT);
-  const [chosen, setChosen] = useState<{ file: string; line?: number; mode: ViewMode } | undefined>();
-  const mode: ViewMode = chosen && chosen.file === preview?.realPath && chosen.line === props.line
-    ? chosen.mode
-    : sourceFirst ? "source" : "rendered";
-  const setMode = (next: ViewMode): void => {
-    if (preview) setChosen({ file: preview.realPath, line: props.line, mode: next });
-  };
 
+  if (change && (document.status === "error" || (props.mode === "changes" && props.original === undefined && document.status === "ready"))) {
+    return <RecordedChange change={change} note={recordedChangeNote(change, document)} />;
+  }
   if (document.status === "loading" && !preview) {
     return <Delayed><p className="file-panel-message">Loading…</p></Delayed>;
   }
@@ -93,28 +94,33 @@ export function FilePanelBody(props: {
     return <p className="file-panel-message" role="alert">{document.error ?? "This file could not be opened."}</p>;
   }
   if (preview.kind === "unsupported") {
-    return <p className="file-panel-message">This kind of file is not shown in the panel. Use “{props.externalLabel}” or “Reveal in file manager” at the top.</p>;
+    return <p className="file-panel-message">This kind of file is not shown in the panel. Use “Open in…” at the top.</p>;
   }
   if (preview.tooLarge) {
-    return <p className="file-panel-message">This file is too large to show in the panel ({Math.round(preview.size / 1024 / 1024)} MB). Use “{props.externalLabel}” at the top.</p>;
+    return <p className="file-panel-message">This file is too large to show in the panel ({Math.round(preview.size / 1024 / 1024)} MB). Use “Open in…” at the top.</p>;
   }
 
   const name = fileBasename(preview.realPath);
   const text = document.buffer?.text ?? preview.text ?? "";
-  const editor = (
-    <Suspense fallback={<Delayed><p className="file-panel-message">Loading editor…</p></Delayed>}>
-      <CodeEditor
-        key={preview.realPath}
-        text={text}
-        filename={name}
-        readOnly={!preview.editable || Boolean(document.buffer?.conflict) || document.deleted}
-        line={props.line}
-        column={props.column}
-        onChange={document.edit}
-        onSave={document.saveNow}
-      />
-    </Suspense>
-  );
+  if (props.mode !== "view") {
+    // Changes and Edit are one editor: switching keeps its place and undo.
+    return (
+      <Suspense fallback={<Delayed><p className="file-panel-message">Loading editor…</p></Delayed>}>
+        <CodeEditor
+          key={preview.realPath}
+          text={text}
+          filename={name}
+          readOnly={!preview.editable || Boolean(document.buffer?.conflict) || document.deleted}
+          line={props.line}
+          column={props.column}
+          onChange={document.edit}
+          onSave={document.saveNow}
+          original={props.original}
+          changes={props.original === undefined ? undefined : props.mode === "changes" ? "inline" : "gutter"}
+        />
+      </Suspense>
+    );
+  }
 
   switch (preview.kind) {
     case "image":
@@ -122,38 +128,23 @@ export function FilePanelBody(props: {
     case "pdf":
       return preview.data ? <PdfView data={preview.data} revision={document.revision} /> : <p className="file-panel-message">This PDF could not be read.</p>;
     case "html":
-      return (
-        <div className="file-split-view">
-          <ModeSwitch mode={mode} rendered="Page" onChange={setMode} />
-          {mode === "rendered" && preview.url ? (
-            <iframe
-              key={`${preview.realPath}:${document.revision}`}
-              className="file-html-frame"
-              src={preview.url}
-              title={name}
-              // Scripts run, but in an opaque origin: no access to the app, its bridge or other files.
-              sandbox="allow-scripts allow-forms allow-popups"
-              referrerPolicy="no-referrer"
-              data-testid="file-html-frame"
-            />
-          ) : editor}
-        </div>
-      );
+      return preview.url ? (
+        <iframe
+          key={`${preview.realPath}:${document.revision}`}
+          className="file-html-frame"
+          src={preview.url}
+          title={name}
+          // Scripts run, but in an opaque origin: no access to the app, its bridge or other files.
+          sandbox="allow-scripts allow-forms allow-popups"
+          referrerPolicy="no-referrer"
+          data-testid="file-html-frame"
+        />
+      ) : <p className="file-panel-message">This page could not be shown.</p>;
     case "markdown":
-      return (
-        <div className="file-split-view">
-          <ModeSwitch mode={mode} rendered="Preview" onChange={setMode} />
-          {mode === "rendered" ? <MarkdownBesideFile text={text} absolutePath={preview.absolutePath} /> : editor}
-        </div>
-      );
+      return <MarkdownBesideFile text={text} absolutePath={preview.absolutePath} />;
     case "csv":
-      return (
-        <div className="file-split-view">
-          <ModeSwitch mode={mode} rendered="Table" onChange={setMode} />
-          {mode === "rendered" ? <CsvTable text={text} filename={name} partial={preview.truncated} /> : editor}
-        </div>
-      );
+      return <CsvTable text={text} filename={name} partial={preview.truncated} />;
     default:
-      return editor;
+      return <p className="file-panel-message">This file has no view of its own.</p>;
   }
 }

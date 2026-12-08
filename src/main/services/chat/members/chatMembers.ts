@@ -52,7 +52,7 @@ export class ChatMembers {
   constructor(
     private readonly chat: Pick<
       ChatModules,
-      | "activeRuns" | "agentEnvironment" | "autoWatch" | "choiceExpiry" | "codexApprovals" | "creation" | "host"
+      | "activeRuns" | "appMcpGrants" | "agentEnvironment" | "autoWatch" | "choiceExpiry" | "codexApprovals" | "creation" | "host"
       | "memberMoves" | "participantRequests" | "promptSuggestions" | "runOwners" | "store" | "toolPermissions"
     >,
     private readonly deps: Pick<ChatDependencies, "settings" | "storage">
@@ -70,6 +70,7 @@ export class ChatMembers {
     // them: a removal that arrived from another device included.
     if (removed.length > 0) this.chat.choiceExpiry.scheduleChoiceExpiry(conversationId, this.chat.choiceExpiry.choiceExpiryNow(), { replace: true });
     for (const participant of removed) {
+      this.chat.appMcpGrants.forget(conversationId, participant.id);
       if (!this.chat.host.ownsParticipant(participant)) {
         continue;
       }

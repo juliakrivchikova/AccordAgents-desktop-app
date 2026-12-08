@@ -1,17 +1,20 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import type { ConversationKind, ParticipantConfig } from "../../../../shared/types";
 import { spawnCommand } from "../../command";
+import { endOrphanedNativeSession, type OrphanedSessionEnd } from "../../nativeExecutorRecovery";
 import { spawnNativeProcess } from "../../nativeProcess";
 import { usesNativeProcessRegistry } from "../../nativeProcessRegistry";
 import { terminateCapturedPosixProcesses } from "../../processTermination";
 import { type ClaudePermissionMode, isClaudePermissionMode } from "../claude/permissionModes";
-import type { CliAgentOutputCallback, CliAgentRunOptions, WarmAgentEntry } from "../types";
-import { claudeBypassKey, warmAgentKey, warmAgentScopeKey, warmConversationId, warmKeyAgentEnvKey } from "./warmKeys";
+import type { CliAgentOutputCallback, CliAgentRunOptions, CodexMcpSignIn, WarmAgentEntry } from "../types";
+import { claudeBypassKey, processExited, warmAgentKey, warmAgentScopeKey, warmConversationId, warmKeyAgentEnvKey } from "./warmKeys";
 import { WarmEnvironment } from "./warmEnvironment";
 import type { CliModules } from "../modules";
 import type { CliDependencies } from "../dependencies";
 
 const NATIVE_GOAL_IDLE_WARNING_MS = 5 * 60_000;
+/** How long a live CLI may take to load its plugins again before a turn. */
+const PLUGINS_RELOAD_TIMEOUT_MS = 30_000;
 
 /** clearWarmIdleTimer Members' CLI processes kept alive between turns. */
 export class WarmAgents {
@@ -29,6 +32,8 @@ export class WarmAgents {
   /** Member processes started with environment values members no longer
    *  get, replaced once they hold no work. */
   readonly environment: WarmEnvironment;
+  /** Counts changes of this device's plugins (pluginsChanged). */
+  private pluginsGeneration = 0;
 
   constructor(
     private readonly cli: Pick<CliModules, "cliRuns" | "warmAgentClose">,
@@ -124,7 +129,7 @@ export class WarmAgents {
   }
 
   scheduleWarmIdleTimerIfLive(entry: WarmAgentEntry, idleTimeoutMs: number): void {
-    if (!entry.closed && entry.process.exitCode === null) {
+    if (!entry.closed && !processExited(entry.process)) {
       this.scheduleWarmIdleTimer(entry, idleTimeoutMs);
     }
   }
@@ -178,6 +183,9 @@ export class WarmAgents {
     // The changes told before its environment was read (its turn says when
     // that was); without that, before this point.
     const environmentGeneration = agentEnvGeneration ?? this.environment.currentGeneration();
+    // A process reads its plugins as it starts: a change after this point
+    // is loaded before its next turn.
+    const pluginsGeneration = this.pluginsGeneration;
     const creating = (async () => {
       const refusal = await this.cli.cliRuns.hostRefusal("this native session");
       if (refusal || this.cli.cliRuns.nativeAdmissionsFenced || this.warmShutdown || this.conversationClosing(warmConversationId(key) ?? "")) {
@@ -190,11 +198,43 @@ export class WarmAgents {
         throw new Error("The native session shut down before this command started.");
       }
       entry.environmentGeneration = environmentGeneration;
+      entry.pluginsGeneration = pluginsGeneration;
       this.entries.set(key, entry);
       return entry;
     }).finally(() => this.warmAgentCreations.delete(key));
     this.warmAgentCreations.set(key, creating);
     return creating;
+  }
+
+  /** This device's plugins were installed or removed (Settings → Plugins,
+   *  or a machine following its computer). */
+  pluginsChanged(): void {
+    this.pluginsGeneration += 1;
+  }
+
+  /**
+   * Before a turn of a live member process that has not loaded the plugins
+   * as they are now: its CLI loads them again with its own request (Claude
+   * Code `reload_plugins`, as `/reload-plugins` does; Codex `plugin/reconcile`),
+   * keeping its session and background work. A CLI that cannot is told once
+   * and runs on; its next process starts with them.
+   */
+  async loadPlugins(entry: WarmAgentEntry, signal?: AbortSignal): Promise<void> {
+    const generation = this.pluginsGeneration;
+    if (entry.pluginsGeneration === undefined || entry.pluginsGeneration >= generation) return;
+    const control = entry.control;
+    const reload = entry.providerKind === "claude-code" && control
+      ? () => control({ subtype: "reload_plugins" }, PLUGINS_RELOAD_TIMEOUT_MS, signal).then(() => undefined)
+      : entry.reloadPlugins;
+    // Not reloadable yet (a Codex thread not started): asked again next turn.
+    if (!reload) return;
+    entry.pluginsGeneration = generation;
+    try {
+      await reload(signal);
+      void this.cli.cliRuns.writeDebugLog("cli.plugins.reloaded", { providerKind: entry.providerKind, key: entry.key });
+    } catch (error) {
+      void this.cli.cliRuns.writeDebugLog("cli.plugins.reload-failed", { providerKind: entry.providerKind, key: entry.key, message: error instanceof Error ? error.message : String(error) });
+    }
   }
 
   async spawnResidentProcess(scope: string, command: string, args: string[], options: {
@@ -239,7 +279,7 @@ export class WarmAgents {
   memberClaudePermissionMode(conversationId: string, participantId: string): ClaudePermissionMode | undefined {
     const scopeKey = warmAgentScopeKey({ conversationId, participantId, contextKey: "", idleTimeoutMs: 0 });
     const live = Array.from(this.entries.values())
-      .filter((entry) => entry.scopeKey === scopeKey && !entry.closed && entry.process.exitCode === null && entry.control);
+      .filter((entry) => entry.scopeKey === scopeKey && !entry.closed && !processExited(entry.process) && entry.control);
     const mode = (live.find((item) => item.isReplyIdle?.() === false) ?? live[0])?.permissionMode?.();
     return mode && isClaudePermissionMode(mode) ? mode : undefined;
   }
@@ -249,7 +289,7 @@ export class WarmAgents {
   memberClaudeBypassLaunched(conversationId: string, participantId: string): boolean {
     const scopeKey = warmAgentScopeKey({ conversationId, participantId, contextKey: "", idleTimeoutMs: 0 });
     return Array.from(this.entries.values()).some((entry) => entry.scopeKey === scopeKey && !entry.closed &&
-      entry.process.exitCode === null && claudeBypassKey(entry.key));
+      !processExited(entry.process) && claudeBypassKey(entry.key));
   }
 
   /** One of the CLI's own control requests, sent to the member's live Claude
@@ -264,9 +304,20 @@ export class WarmAgents {
   ): Promise<Record<string, unknown> | undefined> {
     const scopeKey = warmAgentScopeKey({ conversationId, participantId, contextKey: "", idleTimeoutMs: 0 });
     const live = Array.from(this.entries.values())
-      .filter((entry) => entry.scopeKey === scopeKey && !entry.closed && entry.process.exitCode === null && entry.control);
+      .filter((entry) => entry.scopeKey === scopeKey && !entry.closed && !processExited(entry.process) && entry.control);
     const entry = live.find((item) => item.isReplyIdle?.() === false) ?? live[0];
     return entry?.control ? entry.control(request, timeoutMs, signal) : undefined;
+  }
+
+  /** The member's live Codex app-server, for signing its thread in to an MCP
+   *  server: the one whose reply is in progress (an older process may still
+   *  finish one), as memberClaudeControl picks. Undefined when the member has
+   *  no live Codex process on this device, or its thread has not started yet. */
+  memberCodexMcp(conversationId: string, participantId: string): CodexMcpSignIn | undefined {
+    const scopeKey = warmAgentScopeKey({ conversationId, participantId, contextKey: "", idleTimeoutMs: 0 });
+    const live = Array.from(this.entries.values())
+      .filter((entry) => entry.scopeKey === scopeKey && !entry.closed && !processExited(entry.process) && entry.codexMcp);
+    return (live.find((entry) => entry.codexReplying?.() === true) ?? live[0])?.codexMcp;
   }
 
   /** A changed agent environment waits for a busy member process (answering,
@@ -327,6 +378,14 @@ export class WarmAgents {
     return { processes, survivors };
   }
 
+  /** What an earlier supervisor of this member's session left running when it
+   *  died (the app was quit or crashed with it): no entry here knows those
+   *  processes, and nothing reads them. Ended by their recorded identities. */
+  endOrphanedMemberProcesses(conversationId: string, participantId: string): Promise<OrphanedSessionEnd> {
+    if (!this.deps.nativeProcessDbPath || !usesNativeProcessRegistry()) return Promise.resolve({ processes: 0, survivors: 0, gone: true, unproven: [] });
+    return endOrphanedNativeSession(this.deps.nativeProcessDbPath, warmAgentScopeKey({ conversationId, participantId, contextKey: "", idleTimeoutMs: 0 }));
+  }
+
   async closeStaleWarmAgents(scopeKey: string, nextKey: string, closable: (entry: WarmAgentEntry) => boolean = () => true, reason = "context-changed"): Promise<void> {
     const stale = Array.from(this.entries.values()).filter((entry) => entry.scopeKey === scopeKey && entry.key !== nextKey && closable(entry));
     for (const entry of stale) {
@@ -351,7 +410,7 @@ export class WarmAgents {
       await this.cli.warmAgentClose.closeWarmAgent(entry, reason);
     };
     if (entry.retiring) return;
-    if (!entry.servesJoinedReply?.() || entry.closed || entry.process.exitCode !== null) {
+    if (!entry.servesJoinedReply?.() || entry.closed || processExited(entry.process)) {
       await retire();
       return;
     }
@@ -359,7 +418,7 @@ export class WarmAgents {
     // Free once the joined reply has ended (a run queued behind it then
     // starts anew, as one queued behind a turn retired at once does).
     const whenFree = async (): Promise<void> => {
-      while (!entry.closed && entry.process.exitCode === null && entry.servesJoinedReply?.()) {
+      while (!entry.closed && !processExited(entry.process) && entry.servesJoinedReply?.()) {
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
       if (!entry.closed) await retire();

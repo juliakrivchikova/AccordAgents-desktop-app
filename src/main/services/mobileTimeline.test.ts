@@ -415,13 +415,13 @@ test("the phone's chat list shows a chat waiting for her while every member at w
     id: `card-${requesterParticipantId}`, kind: "permission", conversationId: "chat-asks", title: "Which?", summary: "Which?", options: [], allowsCustomAnswer: true,
     allowsCancel: true, status: "pending", createdAt: at(2), requesterParticipantId, ...(holdsTurn ? { holdsTurn: true } : {})
   }) as unknown as MobileControlCard;
-  const listFor = async (working: string[], cards: MobileControlCard[] | undefined, summary: Record<string, unknown> = {}) => {
+  const listFor = async (working: string[], cards: MobileControlCard[] | undefined, summary: Record<string, unknown> = {}, inCall?: ChatMessage[]) => {
     const store = {
       listConversations: async () => [{ id: "chat-asks", kind: "chat", title: "Asks", createdAt: at(0), updatedAt: at(2), ...summary }],
       openConversation: async () => ({ conversation: conversation(working), messagePage: { hasMoreBefore: false } })
     } as unknown as Parameters<typeof buildMobileChatList>[0];
     const [row] = await buildMobileChatList(store, { roleLabels: new Map<string, string>(), machineNames: new Map<string, string>(), runningFromMessages: true,
-      pendingCardsFor: () => cards });
+      pendingCardsFor: () => cards, ...(inCall ? { inCallRequestsFor: async () => inCall } : {}) });
     return [row.running, row.waitsForUser === true];
   };
   // The main session's question (Claude's AskUserQuestion, Grok's ask_user_question): its turn stops.
@@ -434,6 +434,12 @@ test("the phone's chat list shows a chat waiting for her while every member at w
   // Cards not read whole: the chat's summary says it.
   assert.deepEqual(await listFor(["main"], undefined, { waitsForUser: true }), [true, true]);
   assert.deepEqual(await listFor(["main"], undefined), [true, false]);
+  // Grok waits in its call for the main session, which asked her (the User,
+  // 2026-12-07); the request is far above the newest messages the list reads.
+  const grokAsks = { id: "grok-asks", role: "participant", participantId: "grok", content: "", createdAt: at(1), status: "done", metadata: { participantRequest: {
+    id: "batch-grok", requesterParticipantId: "grok", resumeRequester: false, requesterRunId: "run-grok", items: [{ targetParticipantId: "main", status: "running" }] } } } as unknown as ChatMessage;
+  assert.deepEqual(await listFor(["main", "grok"], [card("main", true)], {}, [grokAsks]), [true, true]);
+  assert.deepEqual(await listFor(["main", "grok"], [card("main", true)], {}, []), [true, false], "nobody waits in a call");
 });
 
 test("a closed Accord's line travels to the phone with its Accord, and is never the chat list's last line", async () => {

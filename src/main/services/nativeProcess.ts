@@ -4,6 +4,8 @@ import { EventEmitter } from "node:events";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { Readable, Writable } from "node:stream";
+import { DatabaseFileGuard } from "./databaseFileGuard";
+import { endOrphanedNativeSession } from "./nativeExecutorRecovery";
 import type { CapturedPosixProcess } from "./processTermination";
 import type { NativeSupervisorStart } from "./nativeProcessSupervisor";
 
@@ -58,6 +60,11 @@ class NativeProcessHandle extends EventEmitter {
   killed = false;
   private sequence = 0;
   private readonly inputCallbacks = new Map<number, (error?: Error | null) => void>();
+  /** The provider's identity its supervisor recorded at launch. */
+  identity?: CapturedPosixProcess;
+  private lost?: { message: string; verifyGone: () => Promise<boolean> };
+  private checking?: Promise<void>;
+  private proven = false;
   private resolveClosed!: () => void;
   private rejectClosed!: (error: Error) => void;
   readonly closed = new Promise<void>((resolve, reject) => { this.resolveClosed = resolve; this.rejectClosed = reject; });
@@ -108,6 +115,39 @@ class NativeProcessHandle extends EventEmitter {
     this.emit("exit", this.exitCode, this.signalCode);
     this.emit("close", this.exitCode, this.signalCode);
   }
+  /** Its supervisor went without a receipt (it died, or every instance of the
+   *  app was quit): the provider can no longer be reached and its watchdog
+   *  ends it, so it counts as exited now, and the member's next turn starts a
+   *  new one. Its close is confirmed only once nothing it recorded runs
+   *  (`verifyGone`, confirmClosed). */
+  lose(message: string, verifyGone: () => Promise<boolean>): void {
+    this.fail(message);
+    for (const sequence of this.inputCallbacks.keys()) this.inputAck(sequence, message);
+    this.signalCode = "SIGKILL";
+    this.stdout.push(null); this.stderr.push(null);
+    this.lost = { message, verifyGone };
+    // What it left is ended at once, whoever closes it later.
+    void this.confirmClosed().catch(() => undefined);
+    this.emit("exit", null, this.signalCode);
+    this.emit("close", null, this.signalCode);
+  }
+  /** Its close: the supervisor's receipt, or for a lost one the proof that
+   *  nothing of it runs. Callers share one check in flight; a proof found is
+   *  kept; a check that found none (a process still ending, a table that
+   *  could not be read) runs again on the next call, for the same generation. */
+  confirmClosed(): Promise<void> {
+    const lost = this.lost;
+    if (!lost) { this.stop(); return this.closed; }
+    if (this.proven) return Promise.resolve();
+    this.checking ??= lost.verifyGone().catch(() => false).then((gone) => {
+      this.checking = undefined;
+      if (!gone) throw new NativeProcessUnavailableError(lost.message);
+      this.proven = true;
+      this.resolveClosed();
+    });
+    return this.checking;
+  }
+  get lostSupervisor(): boolean { return this.lost !== undefined; }
   fail(message: string, abandoned = false): void {
     const error = new NativeProcessUnavailableError(message);
     if (this.listenerCount("error")) this.emit("error", error);
@@ -124,6 +164,9 @@ class NativeProcessGuardian {
   private readonly sessions = new Map<string, {
     handle: NativeProcessHandle;
     ready: boolean;
+    scope: string;
+    dbPath: string;
+    generation?: number;
     resolve: (handle: ChildProcessWithoutNullStreams) => void;
     reject: (error: Error) => void;
     timer: NodeJS.Timeout;
@@ -150,7 +193,10 @@ class NativeProcessGuardian {
         const message = "The native supervisor exited without a stored shutdown receipt.";
         clearTimeout(session.timer);
         session.reject(new NativeProcessUnavailableError(message));
-        session.handle.fail(message, true);
+        const { generation } = session;
+        if (session.ready && generation !== undefined) {
+          session.handle.lose(message, () => endOrphanedNativeSession(session.dbPath, session.scope, generation).then((ended) => ended.gone));
+        } else session.handle.fail(message, true);
       }
       this.sessions.clear();
     };
@@ -160,8 +206,9 @@ class NativeProcessGuardian {
       const session = this.sessions.get(message.id);
       if (!session) return;
       if (message.type === "ready" && message.provider) {
-        clearTimeout(session.timer); session.ready = true;
+        clearTimeout(session.timer); session.ready = true; session.generation = message.generation;
         session.handle.pid = message.provider.pid;
+        session.handle.identity = message.provider;
         const handle = session.handle as unknown as ChildProcessWithoutNullStreams;
         supervised.set(handle, session.handle);
         session.resolve(handle);
@@ -192,7 +239,7 @@ class NativeProcessGuardian {
       const handle = new NativeProcessHandle(send, config.endInputWithoutStopping);
       const timer = setTimeout(() => { handle.stop(); reject(new NativeProcessUnavailableError("Native process ownership was not confirmed; no command was sent.")); }, 35_000);
       timer.unref();
-      this.sessions.set(id, { handle, ready: false, resolve, reject, timer });
+      this.sessions.set(id, { handle, ready: false, scope: config.scope, dbPath: config.dbPath, resolve, reject, timer });
       send({ type: "start", ...config }, (error) => { if (error) { clearTimeout(timer); reject(error); this.sessions.delete(id); } });
     });
   }
@@ -206,13 +253,27 @@ export async function spawnNativeProcess(options: {
   maintenancePowerDbPath?: string;
 }): Promise<ChildProcessWithoutNullStreams> {
   const key = path.resolve(options.dbPath);
+  // The guardian process starts here, in this call: it takes the app's
+  // environment as it is now.
   let guardian = guardians.get(key);
   if (!guardian) { guardian = new NativeProcessGuardian(key); guardians.set(key, guardian); }
-  return guardian.start({ ...options, sqliteExecutable: options.sqliteExecutable ?? "sqlite3", electronRunAsNode: options.env.ELECTRON_RUN_AS_NODE });
+  const start = guardian.start.bind(guardian);
+  // The guardian is another process: what this one saw of the registry keeps
+  // a session from making it again after the app's data was deleted.
+  return new DatabaseFileGuard(options.dbPath).run(() =>
+    start({ ...options, sqliteExecutable: options.sqliteExecutable ?? "sqlite3", electronRunAsNode: options.env.ELECTRON_RUN_AS_NODE }));
 }
 
 export async function confirmNativeProcessClosed(child: ChildProcessWithoutNullStreams): Promise<void> {
-  const control = supervised.get(child);
-  if (control) { control.stop(); await control.closed; }
+  await supervised.get(child)?.confirmClosed();
+}
+/** The provider identity its supervisor recorded at launch: unlike its pid,
+ *  it never names another process after the provider exits. */
+export function nativeProcessIdentity(child: ChildProcessWithoutNullStreams): CapturedPosixProcess | undefined {
+  return supervised.get(child)?.identity;
+}
+/** Its supervisor went without a receipt, and its close waits on proof. */
+export function nativeProcessLostSupervisor(child: ChildProcessWithoutNullStreams): boolean {
+  return supervised.get(child)?.lostSupervisor === true;
 }
 export function isSupervisedNativeProcess(child: ChildProcessWithoutNullStreams): boolean { return supervised.has(child); }

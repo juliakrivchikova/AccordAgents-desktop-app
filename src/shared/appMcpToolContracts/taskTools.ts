@@ -101,7 +101,7 @@ export const TASK_TOOLS: readonly AppMcpToolContract[] = [
     effect: "app-managed",
     desktop: {
       "title": "Create Task",
-      "description": "Put a new task on this chat's project board, in this chat. It lands in the backlog column unless you name another. Use it when the User asks for a task on the board, or for your own work with a result to follow (a change, a fix, a review, a report) not on the board yet (assignee \"self\"), not for a question or a one-off check; work you hand to a member is made a task by app_chat_delegate_task itself (main session). type, priority and column take names from the board (app_tasks_board); assignee is a member of this chat (handle, or \"self\").",
+      "description": "Put a new task on this chat's project board, in this chat. It lands in the backlog column unless you name another. Use it when the User asks for a task on the board, or for your own work with a result to follow (a change, a fix, a report) not on the board yet (assignee \"self\"), not for a question or a one-off check; work you hand to a member is made a task by app_chat_delegate_task itself (main session). type, priority and column take names from the board (app_tasks_board); assignee is a member of this chat (handle, or \"self\").",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -204,7 +204,7 @@ export const TASK_TOOLS: readonly AppMcpToolContract[] = [
     effect: "app-managed",
     desktop: {
       "title": "Write Task Plan",
-      "description": "Keep your plan of steps on a task you work on, for work longer than a few steps: your task's plan as its assignee, or your own part's when the task is split among members. Send the whole plan each time and rewrite it as you go: the step you are on in_progress, finished ones completed, steps added or dropped as the work changes. The User follows it on the board (\"2/6\" on the card, the steps in the task). If you have a plan or todo tool of your own (such as TodoWrite, TaskCreate/TaskUpdate or update_plan; Codex and Grok Build always do), keep your plan there instead and do not call this: the board shows its list by itself. The plan is your working steps: it never holds the task back from Done. steps: [] clears it.",
+      "description": "Keep your plan of steps on a task you work on, for work longer than a few steps: your task's plan as its assignee, or your own part's when the task is split among members. Send the whole plan each time and rewrite it as you go: the step you are on in_progress, finished ones completed, steps added or dropped as the work changes. The User follows it on the board (\"2/6\" on the card, the steps in the task). If you have a plan or todo tool of your own (such as TodoWrite, TaskCreate/TaskUpdate, update_plan or update_steps; Codex and Grok Build always do), keep your plan there instead and do not call this: the board shows its list by itself. The plan is your working steps: it never holds the task back from Done. steps: [] clears it.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,

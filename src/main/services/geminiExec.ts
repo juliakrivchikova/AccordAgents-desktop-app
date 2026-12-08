@@ -9,6 +9,7 @@ import type {
 } from "../../shared/types";
 import { chatAgentModeForKind, effectiveChatAgentPermissionsForProvider, normalizeChatAgentMode, normalizeChatAgentPermissions } from "../../shared/agentPermissions";
 import { geminiModelId } from "../../shared/geminiModels";
+import { ANTIGRAVITY_STEPS_TOOL, antigravityStepsPlanOp, type PlanOp } from "../../shared/taskPlan";
 import { antigravityCommandLine, antigravityToolActivity, cliActivityDetail, cliActivityLabel, cliOneLine } from "./cliToolActivity";
 
 // Antigravity CLI (`agy`) discovers MCP servers from the global
@@ -60,6 +61,18 @@ export interface GeminiExecInvocation {
   settings?: Record<string, unknown>;
 }
 
+/** A print-mode run: agy reads its prompt from stdin when no prompt flag is
+ *  given, as `cat prompt | agy` runs in a terminal (its changelog: "a piped
+ *  prompt", and "no longer reading stdin when a prompt is provided via a
+ *  flag"; agy 1.5.25 logs "Print mode: starting (promptLength=...)" with the
+ *  whole piped prompt, 300 KB checked, and resumes with `--conversation`).
+ *  A prompt in argv fails to start past 128 KB on Linux (one argument's
+ *  limit) and past about 1 MB on macOS; stdin has no limit. */
+export interface GeminiPrintInvocation extends GeminiExecInvocation {
+  /** Written to agy's stdin, which is then closed. */
+  stdin: string;
+}
+
 export interface GeminiInteractiveGoalInvocation extends GeminiExecInvocation {
   goalPrompt: string;
 }
@@ -88,7 +101,7 @@ export interface GeminiExecResult {
   usage?: GeminiExecUsage;
 }
 
-export function buildGeminiExecInvocation(request: BuildGeminiExecInvocationRequest): GeminiExecInvocation {
+export function buildGeminiExecInvocation(request: BuildGeminiExecInvocationRequest): GeminiPrintInvocation {
   const options = request.options ?? {};
   const mode = agentModeForRun(request.kind, options);
   const permissions = permissionsForRun("gemini-cli", mode, options);
@@ -97,7 +110,14 @@ export function buildGeminiExecInvocation(request: BuildGeminiExecInvocationRequ
   if (options.sessionId) {
     args.push("--conversation", options.sessionId);
   }
-  args.push("--print", geminiPrompt(request.prompt, request.repoPath, request.kind));
+  // No --print: the prompt goes on stdin (GeminiPrintInvocation). agy takes
+  // an empty piped prompt for none and opens its terminal UI, so an empty one
+  // goes as --print=, which agy answers with its own "empty prompt" error.
+  const prompt = geminiPrompt(request.prompt, request.repoPath, request.kind);
+  const piped = prompt.trim() !== "";
+  if (!piped) {
+    args.push(`--print=${prompt}`);
+  }
   args.push("--output-format", "json");
   if (options.timeoutMs && options.timeoutMs > 0) {
     // Keep agy's own print-mode deadline behind the app-side runCommand timeout
@@ -123,7 +143,8 @@ export function buildGeminiExecInvocation(request: BuildGeminiExecInvocationRequ
   return {
     args,
     env: geminiInvocationEnv(options),
-    ...(permissionArgs.settings ? { settings: permissionArgs.settings } : {})
+    ...(permissionArgs.settings ? { settings: permissionArgs.settings } : {}),
+    stdin: piped ? prompt : ""
   };
 }
 
@@ -438,6 +459,11 @@ export interface GeminiTranscriptStep {
   status?: "completed" | "failed";
 }
 
+/** agy's own step list (its `update_steps` call): the plan, not a row. */
+export interface GeminiTranscriptPlan {
+  planOp: PlanOp;
+}
+
 // Lines that are not a tool call's executed step: they answer no call.
 const GEMINI_TRANSCRIPT_NOT_STEPS = new Set([
   "PLANNER_RESPONSE", "USER_INPUT", "SYSTEM_MESSAGE", "CHECKPOINT", "CONVERSATION_HISTORY", "EPHEMERAL_MESSAGE", "ERROR_MESSAGE"
@@ -450,6 +476,8 @@ const GEMINI_TASK_FINISHED_PATTERN = /Task id "[^"]*\/task-(\d+)" finished/;
 interface GeminiTranscriptCall {
   step?: GeminiTranscriptStep;
   command?: string;
+  /** agy's step list (its update_steps call): the plan once it ran. */
+  planOp?: PlanOp;
 }
 
 /** The reason agy gives for a step that failed, on one line. */
@@ -471,7 +499,7 @@ function geminiStepError(record: Record<string, unknown>): string | undefined {
  * An executed step no call was read for keeps its type's words. `cwd` lists
  * the run's folder (and its real path): paths in it read relative to it.
  */
-export function geminiTranscriptStepReader(conversationId: string, cwd?: string | readonly string[]): (line: string) => GeminiTranscriptStep[] {
+export function geminiTranscriptStepReader(conversationId: string, cwd?: string | readonly string[]): (line: string) => Array<GeminiTranscriptStep | GeminiTranscriptPlan> {
   let unanswered: GeminiTranscriptCall[] = [];
   const background = new Map<number, GeminiTranscriptCall>();
   const ran = (call: GeminiTranscriptCall): GeminiTranscriptStep[] =>
@@ -492,6 +520,11 @@ export function geminiTranscriptStepReader(conversationId: string, cwd?: string 
         const { name, args } = call as { name?: unknown; args?: unknown };
         if (typeof name !== "string" || !name.trim()) return {};
         const argRecord = args && typeof args === "object" && !Array.isArray(args) ? args as Record<string, unknown> : undefined;
+        // Its step list is never a row: the plan, once its executed step says it ran.
+        if (name === ANTIGRAVITY_STEPS_TOOL) {
+          const planOp = antigravityStepsPlanOp(name, argRecord);
+          return planOp ? { planOp } : {};
+        }
         const activity = antigravityToolActivity(name, argRecord, cwd);
         const command = name === "run_command" ? antigravityCommandLine(argRecord) : undefined;
         return {
@@ -522,7 +555,8 @@ export function geminiTranscriptStepReader(conversationId: string, cwd?: string 
         if (typeof record.step_index === "number") background.set(record.step_index, call);
         return [];
       }
-      return status === "DONE" ? ran(call) : [];
+      if (status !== "DONE") return [];
+      return call.planOp ? [{ planOp: call.planOp }] : ran(call);
     }
     const activity = GEMINI_TRANSCRIPT_TYPE_ACTIVITY[type];
     return activity ? [{ ...activity }] : [];

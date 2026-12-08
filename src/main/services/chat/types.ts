@@ -60,6 +60,8 @@ export interface ChatAppMcpGateway {
     roleConfigId: string;
     roleConfigVersion: number;
     capabilities: ChatAppToolCapability[];
+    /** The chat has a main session: its tools are described without roles. */
+    mainSessionChat?: boolean;
     clientGenerationId?: string;
     expectedToolNames?: string[];
     triggerMessageId?: string;
@@ -79,6 +81,7 @@ export interface ChatAppMcpGateway {
     agentMode?: ChatAgentMode;
     runPermissions?: ChatAgentPermissions;
   }): { url: string; token: string } | undefined;
+  revokeToken?(token: string): void;
   updateToken?(token: string, grant: ChatAppMcpTokenGrant): { url: string; token: string } | undefined;
   clientStatus?(clientGenerationId: string): AppMcpClientStatus | undefined;
 }

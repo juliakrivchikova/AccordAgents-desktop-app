@@ -68,7 +68,7 @@ export class ToolPermissions {
   private readonly toolPermissionWaiters = new Map<string, number>();
 
   constructor(
-    private readonly chat: Pick<ChatModules, "activeRuns" | "approvalDecisions" | "claudeModes" | "host" | "questionMessages" | "store">,
+    private readonly chat: Pick<ChatModules, "activeRuns" | "approvalDecisions" | "claudeModes" | "host" | "runOwners" | "questionMessages" | "store">,
     private readonly deps: Pick<ChatDependencies, "cliRunner" | "debugLogs" | "storage">
   ) {}
 
@@ -574,6 +574,7 @@ export class ToolPermissions {
     const now = new Date().toISOString();
     let changed = false;
     const nextApprovals = chatAppToolApprovals(conversation).map((approval) => {
+      if (this.chat.runOwners.cardOwnedElsewhere(conversation, approval)) return approval;
       if (approval.toolName !== APP_TOOL_PERMISSION_TOOL || approval.status !== "pending" || !owned.has(approval.requesterParticipantId) ||
         (approval.homeMachineId && approval.homeMachineId !== this.chat.host.hostMachineId) || this.toolPermissionWaiters.has(approval.id)) {
         return approval;

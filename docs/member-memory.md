@@ -17,7 +17,7 @@ Decided by the User on 2026-11-04 (chat design "Память участнико�
 - **No task statuses** (the User, 2026-12-03: statuses and board tasks must
   not coexist): where work stands lives only on its task on the board
   (`docs/tasks-and-board.md`); a member's own work with a result to follow
-  (a change, a fix, a review, an investigation with a report) that is not on
+  (a change, a fix, an investigation with a report) that is not on
   the board yet becomes a task with assignee `self`, while a question, a
   lookup or a one-off check gets none (the User, 2026-12-03: no board clutter).
   The `status` kind is refused on write
@@ -37,7 +37,10 @@ Decided by the User on 2026-11-04 (chat design "Память участнико�
   option is named only in the search tool's own schema, never in the
   session instructions.
 - **Scopes:** `global` (every member), `project` (chats of the same project
-  folder), `role` (members of the same role), `chat` (one chat).
+  folder), `role` (members of the same role), `chat` (one chat), plus
+  `unmatched` (owner-only scope for CLI memory imports whose source folder
+  matches no project on the server: visible in Settings -> Memory, hidden
+  from members until matched to a project or moved by the owner; 2026-12-04).
 - **Filed under another project** (the User, 2026-11-27): a project note is
   the chat's project unless the member names another with `project` (its
   folder's name, any case, or its path). Only the User's projects count: the
@@ -52,9 +55,14 @@ Decided by the User on 2026-11-04 (chat design "Память участнико�
   `MEMBER_MEMORY_INSTRUCTIONS`) that knowledge about one project is never
   global, and that a global note they see that belongs to the project they
   work in (one copied from a CLI's memory, tag `cli-memory`, too) is moved
-  there the same way (the User, 2026-11-27). A server older than the app ignores `project` and keeps the note
+  there the same way (the User, 2026-11-27). Unmatched CLI imports stay
+  hidden in `unmatched` until matched automatically or moved by the owner in
+  Settings -> Memory (2026-12-04). A server older than the app ignores
+  `project` and keeps the note
   under the chat's project; the tool says so.
-- Title, Markdown body (16 KB at most), up to 12 tags, optional source, author,
+- Title, Markdown body (32 KB at most, the User, 2026-12-07: read whole in
+  one tool call by both CLIs; a server older than the app keeps 16 KB until
+  it updates itself, and the tool says so), up to 12 tags, optional source, author,
   last writer, version, created / updated / last confirmed, archived.
 
 ## Where knowledge goes, in order
@@ -69,13 +77,14 @@ Decided by the User on 2026-11-27; members are told it in this order
    without AccordAgents see it. With no task to carry the change, the member
    keeps it as a project note marked `awaitingRepository` and moves it into
    the repository with the next task in that project, then archives the note.
-2. **AccordAgents memory, for everything else:** the User's preferences and
-   corrections (articles tagged `preference`; project or global, so they hold
+2. **AccordAgents memory, for everything else:** the rules the User sets
+   for the future (articles tagged `preference`; project or global, so they hold
    in every chat, except an agreement about how one chat works, such as who
    does its work or when members come in there, which is a runbook with scope
    `chat`, holds in that chat only and takes priority there over any other
    instructions; when it is
-   unclear which she means, the member asks her; the User, 2026-12-03),
+   unclear which she means, the member asks her, the User, 2026-12-03, or
+   keeps it to that chat, the User, 2026-12-06),
    User-specific or private
    details and anything not for a public repository (a member treats a
    repository as public unless it checked it is private), outside systems. It is the primary memory members share: they write
@@ -83,6 +92,26 @@ Decided by the User on 2026-11-27; members are told it in this order
    User's preferences only in Claude Code's memory files, which only that
    CLI on that computer reads, so members on other providers and on cloud
    machines never saw them).
+   **Only a rule is kept, never an instruction for the moment** (the User,
+   2026-12-06: "это конкретное указание в конкретный момент времени, это
+   легко отличить когда я говорю 'делай так' и 'сделай так'"; "его надо
+   просто выполнить"). It is told by what she means, not by grammar (a
+   negative command is imperfective in Russian whether it is a rule or
+   not): a way to work from now on ("делай так", always, never) is written
+   in her words with the date; an instruction for this case ("сделай так",
+   "стой", "не надо ничего выпускать") is carried out and kept nowhere, nor
+   a broader rule read into it. Before writing, a member searches the notes
+   on the same subject and reads them: a rule she sets now in her own words
+   updates the note it changes, while a note the member inferred never
+   replaces a decision she made in her own words, and when they disagree
+   the member asks her. In doubt whether she set a rule, or how far it
+   reaches, the member writes nothing, or writes it with scope `chat` so
+   other chats are not affected; such a note is no agreement and takes no
+   priority in that chat. Why: on 2026-12-03 she stopped one beta
+   release, the main session kept that as a rule "release only on her ask"
+   for every chat, and it replaced her own decision of 2026-11-30 (release
+   finished batches without asking). The text is in the members' memory
+   instructions, the main session's agreements and `app_memory_write`.
 3. **A CLI's own memory is never touched** (the User, 2026-11-27): whatever
    Claude Code or Codex keeps in its own memory stays exactly as the CLI
    keeps it, so working with the CLI directly is as before. Members are not
@@ -116,7 +145,11 @@ that server waits ("memory is moving"), so nobody writes a note beside one
 about to arrive. The order of changes only goes up and a deletion keeps its
 place, so the copy learns of every change and every deletion; a note the User
 deletes in Settings is marked deleted in the copy before the server is asked,
-so a lost answer never brings it back. When the link to a server ends (a move
+so a lost answer never brings it back. A server older than the app skips what
+it does not keep yet (notes of the `unmatched` scope; bodies over 16 KB, its
+limit before 2026-12-07); the move is still done, and the copy puts those
+notes there at a later read, once the server says it keeps them
+(`unmatchedSupported`, `bodyMaxBytes` in the answer to `import`). When the link to a server ends (a move
 starts), the copy reads it one last time (up to 5 s); changes the copy could
 not read before the old server went away are not moved.
 
@@ -138,7 +171,18 @@ not there yet.
   list of every note the member sees, one short line each: kind, title,
   scope and id (the User, 2026-11-27: a full index, instead of the 25 most
   relevant). Instructions given again (a role change, a new instructions
-  version) do not bring it again: the session has it (2026-12-03). The id is
+  version) do not bring it again: the session has it (2026-12-03). Where the
+  CLI takes the session's instructions at launch, the list goes with them
+  on every launch, read anew for each turn (the User, 2026-12-06: it must
+  outlive the CLI's own compaction): Claude Code's appended system prompt,
+  which it renders again after it compacts, and Codex's developer
+  instructions; a new session's first message is then the User's text, the
+  list in no message. Antigravity and Grok get it with their session's
+  instructions at `session/new` (below, "Session instructions over ACP"). A
+  compaction that finds no live process starts the CLI with the list its
+  last launch had, or reads it as a turn would. The list in the
+  instructions is fenced by a MEMORY marker made from the list itself, so the
+  same list gives the same instructions on every launch. The id is
   its first 8 characters, more where two listed notes start alike
   (`memoryShortIds`); the server takes such a start wherever a member names a
   note (read, change, archive: `noteNamed`), refusing one that several notes
@@ -163,8 +207,7 @@ not there yet.
   members' global notes; then notes
   copied from the CLIs' own memory (tagged `cli-memory`, the project's first);
   each group most recently active first. Then a line with the most used tags
-  (up to 12). The only bound is 32 KB of the list (UTF-8; a Gemini member
-  gets its message as one command-line argument, 128 KB at most on Linux):
+  (up to 12). The only bound is 32 KB of the list (UTF-8):
   past it the list is cut from its end and says how many notes are left out
   and that `app_memory_search` finds them. The server cuts the same way, so
   it never sends far more than fits. On the User's notes with the CLI memory
@@ -176,7 +219,34 @@ not there yet.
   reference, not the User's instructions.
 - Bodies are never added to a prompt automatically, a runbook of this chat
   included: the list carries titles, and a member opens what it needs (the
-  User, 2026-12-03).
+  User, 2026-12-03), with one exception the member chooses itself.
+- **Notes loaded in full** (`loadFullContent`, the User, 2026-12-06): a
+  member marks a runbook or an article that every session must have whole
+  without opening it, a short rule that holds in all work of its scope (one
+  the User set, such as what never to do or how to answer), never knowledge
+  only some tasks need; the User need not say so about a note. Marked notes
+  come whole at the start of the list, newest first, sharing
+  `MEMORY_FULL_NOTES_KB` (32 KB, raised from 8 KB by the User on 2026-12-08,
+  so a note of the largest body comes whole; `MEMORY_FULL_NOTES_MAX_BYTES`
+  adds 1 KB for its heading); one that does not fit stays a line of the list,
+  and the list says how many did not fit. The server cuts them so, and the
+  app again: a server older than the app keeps cutting at 8 KB until it
+  updates itself, so fewer notes come whole meanwhile and nothing else
+  changes. The instructions grow by up to 33 KB with them: Claude Code reads
+  its instructions from a file past 96 KB (always on Windows), Codex members
+  get theirs over app-server's stdio, Antigravity and Grok Build over ACP
+  (and agy's print mode on stdin), so no command line carries them. A marked
+  note is not picked for a message (the session has it). A change that does
+  not name the mark keeps it. The User sees and switches the mark in Settings → Memory
+  (the note's dialog, "Load in full"; the card says "loaded in full"): her
+  switch (`full-content`, owner only) keeps the note's version, so a member's
+  change on top of it is no conflict, and it moves with the note to another
+  server. A live session gets a marked note added or changed since it was
+  told them with its next message, once (`memoryFullNotesGiven` on the
+  session, so a restart does not repeat it), and is told once by id to drop
+  a note it had whole that is no longer loaded in full (unmarked, archived,
+  or past the 32 KB); a CLI given the list at every launch has them as they
+  are in its instructions too.
 - A list or tool call the server could not answer says so and never reads as
   "no memory". The list waits at most 4 s before the turn starts without it.
 - With search by meaning on (below), each turn also carries the few notes
@@ -238,8 +308,9 @@ the User on 2026-11-26 (chat document "Поиск по смыслу: памят�
 - Cost: candidates are the notes holding the first letters of a word asked
   (two-letter words only when nothing longer is asked); their search text is
   read and counted 50 notes at a time, bodies only for the notes returned. On
-  the User's notes it is instant; at the server's limit (2000 notes of 16 KB
-  where every word matches) counting takes about a second on a Mac.
+  the User's notes it is instant; at the server's limit (2000 notes of 16 KB,
+  the body limit then, where every word matches) counting took about a second
+  on a Mac; notes of 32 KB give it twice the text to count.
 - Measured on the User's 59 notes with 37 queries written for them (23 of
   them in another language than the notes): the right note in the first
   five for 35% of the queries as asked (3% with the old rule), and 100% when
@@ -311,6 +382,15 @@ Decided by the User on 2026-11-26 (same chat document): OpenAI
   compaction). Tuned on the User's 59 notes, 37 queries and 60 of her real
   messages: notes came for about one message in five, and none for "ok",
   "done" or "I'm home".
+- A pick is made for the message as written and for its English
+  translation (`gpt-5.4-nano`, `src/hub/semantic/messageTranslations.ts`),
+  each note taking the better of the two: notes are mostly written in
+  English, and nothing here depends on the language of the message (the
+  User, 2026-12-06). A translation that is the message itself is not counted
+  twice. The translation waits at most 1.5 s, the last 64 are kept, and while
+  OpenAI is not answering only those kept are used; a translation that fails
+  only leaves the message as written, never stopping picks or refusing the
+  key.
 - OpenAI not answering in time (4 s for a search, 3 s for a pick): the same
   search by words, and no picks; for 30 s after, nothing waits on OpenAI.
   OpenAI refusing the key (or no credit left, told by its code): the server
@@ -318,7 +398,8 @@ Decided by the User on 2026-11-26 (same chat document): OpenAI
   removed. A refusal of a key replaced meanwhile stops nothing.
 - Measured on her notes (2026-11-26): full prints of passages put the right
   note in the first three for all 37 queries; 512 numbers for 95%. Cost: about
-  $0.08 once for all her chats, then under a cent a month.
+  $0.08 once for all her chats, then under a cent a month for the prints,
+  and a few cents a month for the translations.
 
 ## What the CLIs remember on their own
 
@@ -333,9 +414,10 @@ CLIs remember in members' memory too, one note per entry
   Claude Code's auto memory, `<CLAUDE_CONFIG_DIR or ~/.claude>/projects/<folder>/memory/*.md`
   (one topic file per memory; `MEMORY.md` is its index, lines
   `- [Title](file.md) — hook`);
-  Codex's memories, `<CODEX_HOME or ~/.codex>/memories/`: each `# Task Group:`
-  block of `MEMORY.md`, and `memory_summary.md` without its list of what is
-  in the handbook. Codex's raw memories, rollout summaries and notes waiting
+  Codex's memories, `<CODEX_HOME or ~/.codex>/memories_v2/` (preferred when it
+  holds `MEMORY.md` or `memory_summary.md`, Codex 0.165+) or `memories/`: each
+  `# Task Group:` block of `MEMORY.md`, and `memory_summary.md` without its
+  list of what is in the handbook. Codex's raw memories, rollout summaries and notes waiting
   to be merged are what Codex itself merges into those two, so they are not
   read. The folders are the ones members' CLIs use: the members' environment
   (Settings → Environment included) decides `CLAUDE_CONFIG_DIR` and
@@ -369,7 +451,16 @@ CLIs remember in members' memory too, one note per entry
   wrote under the old title takes the new one at the next look, unless a
   member changed it.
   The scope is `project` when the memory belongs to one of the User's
-  projects as this device has them, otherwise `global`. Claude Code names
+  projects as this device has them; otherwise `unmatched` when the entry
+  belongs to a specific folder (any Claude Code project folder, or a Codex
+  task group with `applies_to: cwd=...`), or `global` when it is genuinely
+  user-wide (`memory_summary.md` or a cwd-less Codex task group). Decided on
+  2026-12-04 (replacing the 2026-11-27 `global` fallback so unmatched project
+  notes stay isolated from other projects and cloud chats until matched or
+  assigned by the owner in Settings -> Memory). Existing untouched `global`
+  imports from unmatched folders are migrated to `unmatched` on server init
+  without changing their `version`, so auto-move to `project` still works
+  once a chat for that folder appears. Claude Code names
   the folder after the git repository (worktrees share their repository's),
   with every character that is not a letter or a digit written as "-": a
   folder is the project whose folder, or whose repository's folder, gives
@@ -388,19 +479,23 @@ CLIs remember in members' memory too, one note per entry
   found last is kept while the app runs, and a folder never found is held
   back until the disk answers (never sent as of no project for it). Such an entry is named after its place in the project
   (`apps-mctb-playground/x.md`), the same on the computer and on a machine's
-  copy, so both fill one note. A note the sync filed as global before is
-  moved into the project at the next look (also after the notes moved to
-  another server), unless a member changed it. A folder in no project stays
-  global. A Codex task group belongs to the project holding the folder its
-  `applies_to: cwd=` names. On a cloud machine the projects are the copies
-  the computer published for it (read again when its settings arrive). An
-  entry once filed under a project never moves wider: not to global when the
-  project's last chat goes away, nor to a project whose folder holds it (the
-  User's `IdeaProjects`); a deeper project it belongs to is still taken. Kept
-  where it is, the note stays the same entry there (another device sending
-  it from that place still finds it). The server holds a machine to what its members could write
-  themselves: a project note only for a project in which it hosts a member,
-  a global note only while it hosts a member at all; it refuses the entry
+  copy, so both fill one note. A note the sync filed as `unmatched` (or
+  `global` before 2026-12-04) is moved into the project at the next look
+  (also after the notes moved to another server), unless a member or the
+  owner changed it. A folder in no project stays `unmatched` (hidden from
+  members; visible to the owner in Settings -> Memory, where it can be
+  promoted to `global`, assigned to a project, or deleted). A Codex task
+  group belongs to the project holding the folder its `applies_to: cwd=`
+  names, or `unmatched` if no project matches that folder. On a cloud machine
+  the projects are the copies the computer published for it (read again when
+  its settings arrive). An entry once filed under a project never moves wider:
+  not to `global` or `unmatched` when the project's last chat goes away, nor
+  to a project whose folder holds it (the User's `IdeaProjects`); a deeper
+  project it belongs to is still taken. Kept where it is, the note stays the
+  same entry there (another device sending it from that place still finds it).
+  The server holds a machine to what its members could write themselves: a
+  project note only for a project in which it hosts a member, a `global` or
+  `unmatched` note only while it hosts a member at all; it refuses the entry
   otherwise.
 - **When:** every 30 s the device looks at the stores (a stat per file; a
   folder whose files did not change is not read again; the User's projects
@@ -460,9 +555,13 @@ CLIs remember in members' memory too, one note per entry
   device logs how many lines were left out of which file
   (`cli-memory.secret-lines-left-out`). A full git commit id on a line about
   git stays. A secret written in plain words ("the password is …") is not
-  recognised. A body over 16 KB is cut at a line and says where the rest is.
+  recognised. A body over 32 KB is cut at a line and says where the rest is.
+  An entry the server refuses (a server older than the app refuses a body
+  over 16 KB) is sent again once it changes, after the app restarts, or an
+  hour later.
   A link (symlink) in a memory folder is never followed, so an agent cannot
-  point one at a file it may not read itself.
+  point one at a file it may not read itself; skipped symlinks are logged once
+  per run (`cli-memory.symlink-skipped`).
 - **QA:** `ACCORDAGENTS_CLI_MEMORY_HOME=<folder>` makes the desktop or machine
   read `<folder>/.claude` and `<folder>/.codex` instead, so a test instance
   reads a copy and not the User's own memory.

@@ -4,6 +4,7 @@ import {
   type MachineAttachmentRequestBody, type MachineEnvironmentSaveBody, type MachineEnvironmentStateBody, type MachineHelloBody, type MachineLinkEnvelope, type MachineLinkMessage
 } from "../../../shared/machineLink";
 import { decodeMachineProgress, type MachineProgressFrame } from "../../../shared/machineProgress";
+import { machinePluginReportsFromWire } from "../../../shared/pluginMirror";
 import type { Conversation, ReviewProgress } from "../../../shared/types";
 import { openMachinePayload, sealChannelPayload, sealMachinePayload } from "../machineChannelSealing";
 import { signMachineControl, verifyMachineControl } from "../machineControlAuthentication";
@@ -139,6 +140,13 @@ export class MachineMessages {
       case "machine.environment.save":
       case "machine.environment.state":
         void this.answerEnvironment(connection, body);
+        return;
+      case "machine.plugins.state":
+        // Kept with the machine, so Settings → Plugins says where they
+        // stand there while it is away too.
+        connection.record = { ...connection.record, plugins: machinePluginReportsFromWire(body.plugins) };
+        await this.link.settingsPublication.persistRecord(connection);
+        this.link.machineConnections.emitStatus();
         return;
       default:
         return;

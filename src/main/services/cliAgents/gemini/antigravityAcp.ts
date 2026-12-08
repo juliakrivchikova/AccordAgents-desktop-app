@@ -1,5 +1,6 @@
 import type { AgentContextUsage, ChatAgentMode, ChatUserQuestionSet, ConversationKind, ParticipantConfig } from "../../../../shared/types";
 import { antigravityUserQuestionFromInput } from "../../../../shared/userQuestions";
+import { ANTIGRAVITY_STEPS_TOOL, antigravityStepsPlanOp, type PlanOp } from "../../../../shared/taskPlan";
 import type { ParticipantRunResult } from "../../providers";
 
 /** agy's own question tool. */
@@ -16,6 +17,7 @@ import {
   ACP_SESSION_TIMEOUT_MS, AcpAgentProcess, type AcpAgentNames, type AcpToolActivity, type AcpTurnTokens
 } from "../acp/acpAgentProcess";
 import { acpContextUsage } from "../acp/acpProtocol";
+import { acpSystemPromptWay, type AcpSessionInstructions } from "../acp/acpSystemPrompt";
 import { acpAutoAnswer, acpPreauthorizedAppTools, type AcpAutoAnswer, type AcpPermissionPolicy, type AcpToolCallFacts } from "../acp/acpRights";
 import type { AcpRunsProvider } from "../acp/acpRuns";
 
@@ -180,6 +182,8 @@ export class AntigravityAcpProcess extends AcpAgentProcess {
   protected override readonly takesMessagesMidTurn = true;
   private windowTokens?: number;
   private model?: string;
+  /** agy's update_steps calls not completed yet, by id: the list each gives. */
+  private readonly stepLists = new Map<string, PlanOp | undefined>();
   private currentMode?: AntigravityModeId;
 
   /** "Can't add this prompt to session …: the running prompt is waiting for
@@ -188,8 +192,13 @@ export class AntigravityAcpProcess extends AcpAgentProcess {
     return /waiting for a permission or question answer/i.test(errorText(error));
   }
 
-  protected newSession(cwd: string): Promise<Record<string, unknown> | undefined> {
-    return this.request("session/new", { cwd, mcpServers: [] }, ACP_SESSION_TIMEOUT_MS).then(asRecord);
+  protected override onInitialized(result: Record<string, unknown> | undefined): void {
+    this.instructionsWay = acpSystemPromptWay(result, "antigravity");
+  }
+
+  protected newSession(cwd: string, instructions?: AcpSessionInstructions): Promise<Record<string, unknown> | undefined> {
+    const meta = instructions?.meta ?? {};
+    return this.request("session/new", { cwd, mcpServers: [], ...instructions?.params, ...(Object.keys(meta).length ? { _meta: meta } : {}) }, ACP_SESSION_TIMEOUT_MS).then(asRecord);
   }
 
   protected async resumeSession(sessionId: string, cwd: string): Promise<Record<string, unknown> | undefined> {
@@ -294,6 +303,25 @@ export class AntigravityAcpProcess extends AcpAgentProcess {
     const reason = status === "failed" ? antigravityFailure(update) : undefined;
     const detail = [row.detail, reason].filter(Boolean).join("\n");
     return { ...row, label, ...(detail ? { detail } : {}), ...(status ? { status } : {}) };
+  }
+
+  /** agy's own step list (`update_steps`; agy 1.5.25 sends a `tool_call`,
+   *  then a `tool_call_update` that completes it, both with the whole list):
+   *  never a row, as agy shows it as its checklist; the plan once the call
+   *  completed, so a list agy did not take changes nothing. */
+  protected override toolPlan(update: Record<string, unknown>): { op?: PlanOp } | undefined {
+    const kind = stringField(update, "sessionUpdate");
+    const id = stringField(update, "toolCallId") ?? "";
+    if (kind !== "tool_call" && kind !== "tool_call_update") return undefined;
+    if (stringField(update, "name") !== ANTIGRAVITY_STEPS_TOOL && !this.stepLists.has(id)) return undefined;
+    const op = antigravityStepsPlanOp(ANTIGRAVITY_STEPS_TOOL, asRecord(update.rawInput) ?? asRecord(update.args)) ?? this.stepLists.get(id);
+    const status = stringField(update, "status");
+    if (status !== "completed" && status !== "failed") {
+      this.stepLists.set(id, op);
+      return {};
+    }
+    this.stepLists.delete(id);
+    return status === "completed" && op ? { op } : {};
   }
 
   protected autoAnswer(params: Record<string, unknown>): AcpAutoAnswer | undefined {

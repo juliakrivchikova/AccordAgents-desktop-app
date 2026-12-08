@@ -1,5 +1,5 @@
 import type { AgentContextUsage } from "../../../../shared/types";
-import { acpPlanOp } from "../../../../shared/taskPlan";
+import { acpPlanOp, type PlanOp } from "../../../../shared/taskPlan";
 import type { CodexServerRequestDelivery } from "../../codexApprovals";
 import type { ParticipantRunResult } from "../../providers";
 import { CLI_AGENT_COMPACT_TIMEOUT_MS, MAX_CLI_ERROR_CHARS } from "../constants";
@@ -10,7 +10,9 @@ import type {
   CliAgentSessionIdCallback, WarmAgentEntry
 } from "../types";
 import type { AcpAutoAnswer } from "./acpRights";
+import { noteAcpFileEdits } from "./acpFileEdits";
 import { acpErrorText, acpOptionId, acpPermissionRefusal, acpPromptBlocks } from "./acpProtocol";
+import { newSessionWithInstructions, type AcpSessionInstructions, type AcpSystemPromptWay } from "./acpSystemPrompt";
 
 /** How long the CLI has to answer the start of a session (initialize, new, resume). */
 export const ACP_SESSION_TIMEOUT_MS = 120_000;
@@ -128,6 +130,9 @@ export abstract class AcpAgentProcess {
   /** A new session not yet told to the chat: it is the member's once the
    *  CLI took its first message. */
   private unreportedSession = false;
+  /** How the CLI takes the member's instructions at session/new (acpSystemPrompt), and whether the session made last took them. */
+  protected instructionsWay?: AcpSystemPromptWay;
+  private sessionTookInstructions = false;
   private turn?: AcpTurn;
   private lastContext?: AgentContextUsage;
   private entry?: WarmAgentEntry;
@@ -137,9 +142,7 @@ export abstract class AcpAgentProcess {
     this.turnOptions = launch.options;
   }
 
-  setTurnOptions(options: CliAgentRunOptions): void {
-    this.turnOptions = { ...options, images: undefined };
-  }
+  setTurnOptions(options: CliAgentRunOptions): void { this.turnOptions = { ...options, images: undefined }; }
 
   start(): WarmAgentEntry {
     const { child } = this.launch;
@@ -198,18 +201,14 @@ export abstract class AcpAgentProcess {
 
   /** The CLI refused a message sent mid-turn because the turn waits on the
    *  User's answer to one of its prompts. */
-  protected refusedWhileAsking(_error: unknown): boolean {
-    return false;
-  }
+  protected refusedWhileAsking(_error: unknown): boolean { return false; }
 
   /** `_meta` of `initialize`. */
-  protected initializeMeta(): Record<string, unknown> | undefined {
-    return undefined;
-  }
+  protected initializeMeta(): Record<string, unknown> | undefined { return undefined; }
 
   protected onInitialized(_result: Record<string, unknown> | undefined): void {}
 
-  protected abstract newSession(cwd: string): Promise<Record<string, unknown> | undefined>;
+  protected abstract newSession(cwd: string, instructions?: AcpSessionInstructions): Promise<Record<string, unknown> | undefined>;
 
   protected abstract resumeSession(sessionId: string, cwd: string): Promise<Record<string, unknown> | undefined>;
 
@@ -242,6 +241,9 @@ export abstract class AcpAgentProcess {
   protected notePromptResult(_turn: AcpTurnTokens, _result: Record<string, unknown>): void {}
 
   protected abstract toolActivity(update: Record<string, unknown>, previous: AcpToolActivity | undefined): AcpToolActivity | undefined;
+
+  /** A tool call that is the CLI's own plan (agy's update_steps): no row, and its plan once it applied. */
+  protected toolPlan(_update: Record<string, unknown>): { op?: PlanOp } | undefined { return undefined; }
 
   /** The member's rights' own answer to a permission prompt, or none. */
   protected abstract autoAnswer(params: Record<string, unknown>): AcpAutoAnswer | undefined;
@@ -348,7 +350,7 @@ export abstract class AcpAgentProcess {
     if (running?.handover && !running.handover.joining && running.promptRequestId === id) this.handOver(running);
     const error = asRecord(record.error);
     if (error) {
-      pending.reject(new Error(acpErrorText(error) ?? `${this.names.cli} ${pending.method} failed`));
+      pending.reject(Object.assign(new Error(acpErrorText(error) ?? `${this.names.cli} ${pending.method} failed`), { code: error.code }));
       return;
     }
     pending.onAnswer?.(record.result);
@@ -364,10 +366,11 @@ export abstract class AcpAgentProcess {
     turn.onTaken?.();
     this.noteTurnUpdate(turn, update, params);
     const kind = stringField(update, "sessionUpdate");
-    // The agent's own plan (Grok's todo list): the whole list each time.
-    if (kind === "plan") {
-      const planOp = acpPlanOp(update);
-      if (planOp) turn.onOutput?.({ kind: "tool", text: "", planOp });
+    // The agent's own plan, the whole list each time and not a tool row:
+    // Grok's ACP plan, or a plan tool call of the CLI's own (agy's update_steps).
+    const plan = kind === "plan" ? { op: acpPlanOp(update) } : this.toolPlan(update);
+    if (plan) {
+      if (plan.op) turn.onOutput?.({ kind: "tool", text: "", planOp: plan.op });
       return;
     }
     if (kind === "agent_message_chunk") {
@@ -383,6 +386,7 @@ export abstract class AcpAgentProcess {
     if (kind === "tool_call" || kind === "tool_call_update") {
       const id = stringField(update, "toolCallId");
       if (!id) return;
+      noteAcpFileEdits(turn, update);
       const previous = turn.activity.get(id);
       const activity = this.toolActivity(update, previous);
       if (!activity) return;
@@ -406,6 +410,7 @@ export abstract class AcpAgentProcess {
     if (method === "session/request_permission") {
       // A prompt about a tool: the CLI took the message.
       this.turn?.onTaken?.();
+      noteAcpFileEdits(this.turn, asRecord(params.toolCall));
       if (this.answerByRights(id, params)) return;
       void this.askUser(id, this.names.permissionMethod, params, () => acpPermissionRefusal(params));
       return;
@@ -546,7 +551,9 @@ export abstract class AcpAgentProcess {
       }
     }
     if (!this.sessionId) {
-      opened = await this.newSession(cwd);
+      const made = await newSessionWithInstructions((given) => this.newSession(cwd, given), this.instructionsWay, this.turnOptions.role?.instructions,
+        (error) => void this.launch.debugLogs?.write(`${this.names.log}.system-prompt-refused`, { way: this.instructionsWay, error: errorText(error) }));
+      [opened, this.sessionTookInstructions] = [made.opened, made.took];
       const sessionId = stringField(opened ?? {}, "sessionId");
       if (!sessionId) throw new Error(`${this.names.cli} session/new returned no session id`);
       this.sessionId = sessionId;
@@ -580,10 +587,7 @@ export abstract class AcpAgentProcess {
     // This turn's own (set just before it runs): a compaction tells nobody.
     const onSent = this.turnOptions.onPromptSent;
     const freshSession = !this.sessionId;
-    const role = this.launch.options.role;
-    // A new session hears the member's instructions with its first message
-    // (neither CLI takes them at launch).
-    const usesRolePrompt = Boolean(role && freshSession);
+    const role = this.turnOptions.role; // this turn's, not those of the launch (a compaction's has no prompt)
     const sessionId = await this.ensureSession(onSessionId, true);
     // Stopped while the session was opening: nothing is sent.
     if (signal?.aborted) {
@@ -599,9 +603,12 @@ export abstract class AcpAgentProcess {
     // for: sent once, never again for a later message.
     const restarted = this.sessionRestarted;
     this.sessionRestarted = false;
-    const text = usesRolePrompt && role
-      ? role.promptFallbackPrompt
-      : restarted && this.launch.options.resumeFallbackPrompt ? this.launch.options.resumeFallbackPrompt : prompt;
+    // A session made now that did not take the member's instructions
+    // (acpSystemPrompt) hears them with its first message: what a lost one
+    // held carries them for an ACP-instructed member (participantTurn).
+    const usesRolePrompt = Boolean(role && (freshSession || restarted) && !this.sessionTookInstructions);
+    const resumeFallback = restarted ? this.turnOptions.resumeFallbackPrompt : undefined;
+    const text = resumeFallback || (usesRolePrompt && role ? role.promptFallbackPrompt : prompt);
     const timeoutMs = timeoutMsOverride ?? this.launch.cli.cliRuns.runTimeoutMs;
     // A new session is the member's once the CLI took its first message.
     let taken = !this.unreportedSession;

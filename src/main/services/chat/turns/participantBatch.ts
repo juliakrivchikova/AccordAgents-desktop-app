@@ -3,7 +3,7 @@ import type { ChatMessage, ChatParticipant, ChatParticipantRequestBatch, Convers
 import { formatHandleList } from "../members/identity";
 import { participantTurnMode } from "../members/roleRuntime";
 import { mainSessionParticipantId } from "../../../../shared/mainSession";
-import { isRequestWithdrawal } from "../requests/requestAnswers";
+import { ARCHIVE_STOP, isRequestWithdrawal } from "../requests/requestAnswers";
 import { turnShown } from "../runs/runOwnerRecords";
 import { RemoteTurnNotStartedError } from "../server/remoteTurnErrors";
 import { recordLastMessageByParticipant, repairLastMessagePointerAfterRemoval } from "../store/lastMessages";
@@ -12,7 +12,8 @@ import { clone, createChatMessage } from "../store/messages";
 import { promptContextScopeForTrigger } from "./promptContextRecords";
 import { emitProgress } from "./replyMessages";
 import { memberStoppedText } from "../../machineTurnOutcome";
-import { takenBackMark } from "./takenBackMessages";
+import { takenBackLine, takenBackMark } from "./takenBackMessages";
+import { isTakeableMessage } from "../../../../shared/waitingMessages";
 import type { ProgressCallback, ServerTurnOpen } from "../types";
 import type { ChatModules } from "../modules";
 
@@ -162,6 +163,8 @@ export class ParticipantBatch {
         // where the CLI runs: a member on a machine says so on its own bubble
         // (turnQueued), which replaces this one; a local mark here would stay.
         const queuedHere = turnReservation.queued || (serverTurn.kind !== "remote" && Boolean(turnReservation.behindMemberTurn));
+        // Its reply shows queued from now: taken back, it stops nothing (ActiveRuns.messageWaits).
+        if (queuedHere && isTakeableMessage(triggerMessage, participant.id)) this.chat.activeRuns.waitingRunIds.add(targetRunId);
         // Pre-create the pending message inside the shared mutation queue, before
         // the per-participant turn queue wait, so the queued/streaming bubble is
         // visible immediately even if a prior same-participant turn is still running.
@@ -227,7 +230,7 @@ export class ParticipantBatch {
             // The member's own device wrote its reply and ran what follows it.
             await this.chat.serverPlaceholders.dropServerPlaceholder(conversation, pendingMessage.id);
           } else if (targetController.signal.aborted && !this.chat.activeRuns.sentNowRunIds.has(targetRunId)) {
-            await this.discardStoppedTargetRun(conversation, targetRunId, participant, pendingMessage.id, isRequestWithdrawal(targetController.signal.reason));
+            await this.discardStoppedTargetRun(conversation, targetRunId, participant, pendingMessage.id, targetController.signal.reason);
           } else {
             // A reply Send now cut short is a finished reply whose turn goes on.
             await appendCompletedTurn(participant, messages);
@@ -239,7 +242,7 @@ export class ParticipantBatch {
             await this.chat.serverPlaceholders.dropServerPlaceholder(conversation, pendingMessage.id);
             if (!targetController.signal.aborted) warnings.push(error instanceof Error ? error.message : String(error));
           } else if (targetController.signal.aborted) {
-            await this.discardStoppedTargetRun(conversation, targetRunId, participant, pendingMessage.id, isRequestWithdrawal(targetController.signal.reason));
+            await this.discardStoppedTargetRun(conversation, targetRunId, participant, pendingMessage.id, targetController.signal.reason);
           } else {
             await this.chat.pendingReplies.finalizeFailedPrecreatedPendingMessage(conversation, pendingMessage.id, participant, error);
             throw error;
@@ -271,9 +274,16 @@ export class ParticipantBatch {
     runId: string,
     participant: ChatParticipant,
     pendingMessageIdOverride?: string,
-    /** Its request was withdrawn before the member took it: nobody was stopped. */
-    withdrawn = false
+    /** Why its run stopped: its request withdrawn before the member took it
+     *  (nobody was stopped). */
+    stopReason?: unknown
   ): Promise<void> {
+    const withdrawn = isRequestWithdrawal(stopReason);
+    // Not by the archive, nor by a quit (each says so): its message is not
+    // given to the member's later turns, and if it was taken back as it
+    // waited (ActiveRuns.takenBackRunIds) nothing says it was stopped.
+    const marks = stopReason !== ARCHIVE_STOP && !this.chat.appQuit.endsByQuit(runId);
+    const takesBack = marks && this.chat.activeRuns.takenBackRunIds.has(runId);
     const meta = this.chat.activeRuns.chatRunMeta.get(runId);
     const pendingMessageId = pendingMessageIdOverride ?? meta?.pendingMessageId;
     await this.chat.store.withChatMutation(conversation, async () => {
@@ -287,7 +297,7 @@ export class ParticipantBatch {
           const pending = conversation.messages[idx];
           threadId = pending.metadata?.threadId;
           chatThreadRootId = pending.metadata?.chatThreadRootId;
-          if (!this.chat.appQuit.endsByQuit(runId)) takenBack = takenBackMark(pending);
+          if (marks) takenBack = takenBackMark(pending);
           if (pending.role === "participant" && pending.status === "pending") {
             conversation.messages.splice(idx, 1);
             markChatMessageRemoved(conversation, pendingMessageId);
@@ -321,12 +331,12 @@ export class ParticipantBatch {
       // Send now stopped it for the message waiting behind it: its reply ends
       // as a turn that goes on, not as a Stop.
       if (!keptStoppedParticipantMessage && !withdrawn && !this.chat.activeRuns.sentNowRunIds.has(runId)) {
-        conversation.messages.push(createChatMessage(
-          "system",
-          memberStoppedText(participant.handle, conversation.metadata.archived === true),
-          undefined,
-          { threadId, chatThreadRootId, ...takenBack }
-        ));
+        // A message taken back before its member took it (its ×, or a Stop of
+        // what waits) leaves the queue and nothing else, as in the member's
+        // own CLI (takenBackLine).
+        conversation.messages.push(takesBack && takenBack?.takenBack
+          ? takenBackLine(participant.handle, takenBack.takenBack, { threadId, chatThreadRootId })
+          : createChatMessage("system", memberStoppedText(participant.handle, conversation.metadata.archived === true), undefined, { threadId, chatThreadRootId, ...takenBack }));
       }
       conversation.updatedAt = new Date().toISOString();
       this.chat.store.queueSnapshot(conversation);

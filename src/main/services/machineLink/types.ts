@@ -4,6 +4,7 @@ import type { ChatBackgroundTasksEvent, ReviewProgress } from "../../../shared/t
 import type { TunnelClient } from "../hubTunnelClient";
 import type { DeviceIdentityService } from "../deviceIdentity";
 import type { EnvironmentNameState, EnvironmentSaveResult } from "../../../shared/environmentSave";
+import type { PluginMirrorSet } from "../../../shared/pluginMirror";
 
 export interface MachineLinkOptions {
   appVersion: string;
@@ -30,6 +31,9 @@ export interface MachineLinkOptions {
   publishSettings?: (machineId: string, sealed: string) => Promise<void>;
   /** Where this desktop's projects live on a machine (by this desktop's path). */
   machineProjects?: (machineId: string) => Promise<Record<string, string>>;
+  /** The plugins this desktop's CLIs have, for its machines to have too
+   *  (shared/pluginMirror.ts); undefined until they were read. */
+  machinePlugins?: () => PluginMirrorSet | undefined;
   now?: () => Date;
 }
 

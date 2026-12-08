@@ -28,15 +28,16 @@ export const TaskPlan = (props: { plan: readonly TaskPlanStep[] }): JSX.Element 
   </section>
 );
 
-/** A plan's steps, the done ones folded into one line (a task's plan, a
- *  member's under its row). */
-export const TaskPlanSteps = (props: { plan: readonly TaskPlanStep[] }): JSX.Element => {
+/** A plan's steps, the done ones folded into one line by default (a task's
+ *  plan, a member's under its row, or a chat reply's live plan card). */
+export const TaskPlanSteps = (props: { plan: readonly TaskPlanStep[]; foldCompleted?: boolean }): JSX.Element => {
   const [doneOpen, setDoneOpen] = useState(false);
+  const fold = props.foldCompleted ?? true;
   const done = props.plan.filter((step) => step.status === "completed");
-  const shown = doneOpen ? props.plan : props.plan.filter((step) => step.status !== "completed");
+  const shown = !fold || doneOpen ? props.plan : props.plan.filter((step) => step.status !== "completed");
   return (
     <ol className="task-plan">
-      {done.length > 0 && (
+      {fold && done.length > 0 && (
         <li>
           <button type="button" className="task-plan-fold" aria-expanded={doneOpen} onClick={() => setDoneOpen((value) => !value)}>
             <CheckCircleIcon size={16} weight="fill" className="task-plan-mark is-completed" aria-hidden="true" />
@@ -47,9 +48,9 @@ export const TaskPlanSteps = (props: { plan: readonly TaskPlanStep[] }): JSX.Ele
       )}
       {shown.map((step, index) => (
         <li key={`${index}:${step.text}`} className={`task-plan-step is-${step.status}`}>
-          {step.status === "completed" ? <CheckCircleIcon size={16} weight="fill" className="task-plan-mark is-completed" aria-hidden="true" />
-            : step.status === "in_progress" ? <DotsThreeCircleIcon size={16} className="task-plan-mark is-in-progress" aria-hidden="true" />
-              : <CircleIcon size={16} className="task-plan-mark" aria-hidden="true" />}
+          {step.status === "completed" ? <CheckCircleIcon size={16} weight="fill" className="task-plan-mark is-completed" role="img" aria-label="Completed" />
+            : step.status === "in_progress" ? <DotsThreeCircleIcon size={16} className="task-plan-mark is-in-progress" role="img" aria-label="In progress" />
+              : <CircleIcon size={16} className="task-plan-mark" role="img" aria-label="Pending" />}
           <span>{step.text}</span>
         </li>
       ))}

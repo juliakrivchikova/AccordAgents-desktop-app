@@ -110,7 +110,8 @@ export class MachineApprovalExecutor {
         ...(answer.planDecision ? { planDecision: answer.planDecision } : {}),
         ...(answer.questionAnswers ? { questionAnswers: answer.questionAnswers } : {}),
         ...(answer.declinedByMessageId ? { declinedByMessageId: answer.declinedByMessageId } : {}),
-        ...(answer.answeredBy ? { answeredBy: answer.answeredBy } : {})
+        ...(answer.answeredBy ? { answeredBy: answer.answeredBy } : {}),
+        ...(answer.signInCallbackUrl ? { signInCallbackUrl: answer.signInCallbackUrl } : {})
       }, (progress) => this.options.progress?.(progress, conversationId), {
         awaitNativeDelivery: true,
         beforeApply: async (approval) => {

@@ -1,9 +1,9 @@
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 
 import { FILE_PREVIEW_CSV_COLUMN_LIMIT, csvDelimiterForPath, parseCsv } from "../../../shared/filePreview";
 
-/** Must match --file-csv-row-height in file-panel.css. */
+/** A one-line row; must match --file-csv-row-height in file-panel.css. Rows with longer cells are measured. */
 const ROW_HEIGHT = 28;
 const INDEX_COLUMN_PX = 56;
 const CHAR_PX = 7.2;
@@ -15,7 +15,8 @@ const WIDTH_SAMPLE_ROWS = 200;
 /**
  * A CSV or TSV file as a table: the first row is the header and stays on top,
  * rows are virtualized, so a file of 100 000 rows scrolls like a short one.
- * Editing happens in the text view.
+ * A long cell wraps within its column and its row grows: nothing is cut
+ * with "…" (the User, 2026-12-08). Editing happens in the text view.
  */
 export function CsvTable(props: { text: string; filename: string; partial: boolean }): JSX.Element {
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -33,6 +34,9 @@ export function CsvTable(props: { text: string; filename: string; partial: boole
     estimateSize: () => ROW_HEIGHT,
     overscan: 20
   });
+  // Row heights were measured for the text before (the file changed on
+  // disk): rows out of view would keep them until shown again.
+  useEffect(() => { virtualizer.measure(); }, [parsed, virtualizer]);
   // Every row is its own grid, so columns get fixed widths from the first rows' content.
   const template = useMemo(() => {
     const sample = parsed.rows.slice(0, WIDTH_SAMPLE_ROWS);
@@ -67,7 +71,7 @@ export function CsvTable(props: { text: string; filename: string; partial: boole
         <div className="file-csv-row file-csv-header" role="row" aria-rowindex={1} style={{ gridTemplateColumns: template }}>
           <span className="file-csv-index" role="columnheader" aria-label="Row" />
           {Array.from({ length: columns }, (_, index) => (
-            <span key={index} className="file-csv-cell" role="columnheader" title={header[index] ?? ""}>{header[index] ?? ""}</span>
+            <span key={index} className="file-csv-cell" role="columnheader">{header[index] ?? ""}</span>
           ))}
         </div>
         <div className="file-csv-body" role="rowgroup" style={{ height: virtualizer.getTotalSize() }}>
@@ -76,6 +80,8 @@ export function CsvTable(props: { text: string; filename: string; partial: boole
             return (
               <div
                 key={item.key}
+                ref={virtualizer.measureElement}
+                data-index={item.index}
                 className="file-csv-row"
                 role="row"
                 aria-rowindex={item.index + 2}
@@ -83,7 +89,7 @@ export function CsvTable(props: { text: string; filename: string; partial: boole
               >
                 <span className="file-csv-index" role="rowheader">{item.index + 2}</span>
                 {Array.from({ length: columns }, (_, index) => (
-                  <span key={index} className="file-csv-cell" role="cell" title={row[index] ?? ""}>{row[index] ?? ""}</span>
+                  <span key={index} className="file-csv-cell" role="cell">{row[index] ?? ""}</span>
                 ))}
               </div>
             );

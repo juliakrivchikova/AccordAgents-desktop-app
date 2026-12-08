@@ -30,6 +30,39 @@ test("each machine's program goes with her rules: the server holds a phone's or 
   assert.deepEqual(memberRulesFrom(settings, { "m-new": true, "m-old": false }).machineCliModes, { "m-new": true, "m-old": false });
   assert.equal("machineCliModes" in memberRulesFrom(settings, {}), false, "no machine has greeted: nothing said");
   assert.equal("machineCliModes" in memberRulesFrom(settings), false);
+  const withFiles = memberRulesFrom(settings, undefined, undefined, { "m-new": true, "m-old": false });
+  assert.deepEqual(withFiles.machineFileAttachments, { "m-new": true, "m-old": false });
+  assert.deepEqual(validMemberRules(JSON.parse(JSON.stringify(withFiles))).machineFileAttachments, { "m-new": true, "m-old": false });
+});
+
+test("Hub MemberRules refuses file-bearing phone sends targeting an outdated remote machine", async () => {
+  const { MemberRules } = await import("../../hub/hubOps/memberRules");
+  const rulesDoc = {
+    version: 1,
+    roles: {},
+    presets: {},
+    machineFileAttachments: { "m-old": false, "m-new": true }
+  };
+  const memberRules = new MemberRules({
+    storage: {
+      hub: () => ({ document: async () => ({ value: rulesDoc }) })
+    } as never
+  });
+  const conversation = {
+    id: "c1",
+    metadata: {
+      participants: [
+        { id: "p-old", homeMachineId: "m-old" },
+        { id: "p-new", homeMachineId: "m-new" }
+      ]
+    }
+  } as never;
+  const devices = [
+    { deviceId: "d-old", role: "machine", machineId: "m-old", name: "Build Box" },
+    { deviceId: "d-new", role: "machine", machineId: "m-new", name: "Fresh Box" }
+  ] as never;
+  assert.match((await memberRules.fileAttachmentsRefusal(conversation, ["p-old"], devices)) ?? "", /Build Box runs an older program that cannot receive attached files/);
+  assert.equal(await memberRules.fileAttachmentsRefusal(conversation, ["p-new"], devices), undefined);
 });
 
 test("her \"Any agent can start an Accord\" goes with her rules, as the server reads them", () => {

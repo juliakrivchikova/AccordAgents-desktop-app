@@ -60,6 +60,21 @@ export const CHAT_TOOLS: readonly AppMcpToolContract[] = [
         "openWorldHint": false
       }
     },
+    withoutRoles: {
+      "title": "Get Chat Members",
+      "description": "Return this chat's members (which one is the main session), provider details, and safe member capabilities. This is read-only.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
     worker: {
       order: 2,
       handler: "chat-get-participants",
@@ -246,8 +261,8 @@ export const CHAT_TOOLS: readonly AppMcpToolContract[] = [
       order: 5,
       handler: "chat-list-attachments",
       definition: {
-        "title": "List Chat Image Attachments",
-        "description": "List image attachments visible in the run-start snapshot, oldest first. Use this for attachment ids, then app_chat_read_attachment to see one.",
+        "title": "List Chat Attachments",
+        "description": "List image and file attachments visible in the run-start snapshot, oldest first. Use this for attachment ids, then app_chat_read_attachment to inspect one.",
         "inputSchema": {
           "type": "object",
           "additionalProperties": false,
@@ -274,7 +289,7 @@ export const CHAT_TOOLS: readonly AppMcpToolContract[] = [
     effect: "app-managed",
     desktop: {
       "title": "Read Chat Attachment",
-      "description": "Read one visible image attachment by attachmentId. The result includes metadata plus image content; use this when a message says it has an attached screenshot or image.",
+      "description": "Read one visible image or file attachment by attachmentId. Returns image content for pictures, UTF-8 text and localPath for text files, or metadata and localPath for binary/document files.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -322,7 +337,7 @@ export const CHAT_TOOLS: readonly AppMcpToolContract[] = [
     effect: "repository-filesystem",
     desktop: {
       "title": "Export Chat Attachment",
-      "description": "Copy one visible image attachment into the selected repository using a repository-relative targetPath. Requires workspace write permission for this member run.",
+      "description": "Copy one visible image or file attachment into the selected repository using a repository-relative targetPath. Requires workspace write permission for this member run.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -526,6 +541,7 @@ export const CHAT_TOOLS: readonly AppMcpToolContract[] = [
     name: APP_CHAT_SET_TITLE_TOOL,
     policyOrder: 10,
     effect: "app-managed",
+    capability: "chat.title",
     desktop: {
       "title": "Set Chat Title",
       "description": "Set a concise title for this chat. Intended for the first eligible member turn only; the backend validates eligibility, sanitizes the title, applies the first accepted title, and ignores later or ineligible calls.",

@@ -1,3 +1,6 @@
+import { noteUsageProgress, publishDesktopProgress } from "./chatServices";
+import { ipcMain } from "electron";
+import { ChatImagePreviews } from "../services/chatImagePreviews";
 import path from "node:path";
 import { app, BrowserWindow, dialog, powerMonitor, protocol } from "electron";
 import { createBackgroundTray } from "../backgroundTray";
@@ -33,7 +36,7 @@ import { removeRelayEra } from "./machines";
 import { broadcastScripts } from "./scheduledScripts";
 import { startServerChatLinkOnce } from "./serverChat";
 import { installMediaPermissionGate } from "./speech";
-import { USAGE_SNAPSHOT_CHECK_MS } from "./usageSignals";
+import { USAGE_DAILY_CHECK_MS, USAGE_SNAPSHOT_CHECK_MS } from "./usageSignals";
 import { sendToMainWindow } from "./windowState";
 import { createWindow, updatePromptWindow } from "./windows";
 import { MAIN_DIRECTORY } from "../mainDirectory";
@@ -52,8 +55,23 @@ export function startWhenReady(desktopApp: DesktopApp): void {
     if (usageMilestones) {
       // An app left open across a week boundary still sends that week's numbers.
       setInterval(() => void usageMilestones.sendWeeklySnapshotIfDue(), USAGE_SNAPSHOT_CHECK_MS).unref();
+      // An app left open for days: a day of use begins when its window comes
+      // to the front (or stays there across midnight UTC), or the User writes.
+      app.on("browser-window-focus", () => void usageMilestones.noteUse());
+      setInterval(() => {
+        usageMilestones.noteTurnsAlive();
+        if (BrowserWindow.getFocusedWindow()) void usageMilestones.noteUse();
+      }, USAGE_DAILY_CHECK_MS).unref();
     }
-    protocol.handle(FILE_PREVIEW_PROTOCOL, (request) => desktopApp.filePreviewService.handleProtocolRequest(request));
+    const previews = new ChatImagePreviews();
+    ipcMain.handle("chat:image-preview-url", (event, request) => {
+      if (event.sender !== desktopApp.mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame) throw new Error("Unknown image viewer.");
+      return previews.url(request);
+    });
+    protocol.handle(FILE_PREVIEW_PROTOCOL, (request) => {
+      const url = new URL(request.url);
+      return url.hostname === "chat-image" ? previews.serve(url, desktopApp.chatService) : desktopApp.filePreviewService.handleProtocolRequest(request);
+    });
     registerIpc(desktopApp);
     installMediaPermissionGate(desktopApp);
     // Loaded now, so the microphone check above answers from the saved choice.
@@ -217,9 +235,23 @@ export function startWhenReady(desktopApp: DesktopApp): void {
           await client.putMachineSettings({ machineId, sealed });
         },
         // Where this desktop's projects were copied on each machine.
-        machineProjects: async (machineId) => (await desktopApp.settingsService.listMachineInstalls()).find((record) => record.machineId === machineId)?.projects ?? {}
+        machineProjects: async (machineId) => (await desktopApp.settingsService.listMachineInstalls()).find((record) => record.machineId === machineId)?.projects ?? {},
+        // Its machines have the plugins this computer has (shared/pluginMirror.ts).
+        machinePlugins: () => desktopApp.pluginMirror.current()
       });
       const machineLink = desktopApp.machineLinkService;
+      // Settings → Plugins follows where they stand on each machine; a
+      // machine that appears has this computer's plugins read for it.
+      let pluginPlacesKey = "";
+      machineLink.onStatus(() => {
+        const hosts = machineLink.pluginHosts();
+        if (hosts.length > 0) void desktopApp.pluginMirror.ensureRead().catch(() => undefined);
+        const key = JSON.stringify(hosts.map((host) => [host.machineId, host.name, host.connected, host.lastHello?.pluginMirrorSupported, host.plugins]));
+        if (key === pluginPlacesKey) return;
+        pluginPlacesKey = key;
+        sendToMainWindow(desktopApp, "plugins:changed");
+      });
+      desktopApp.pluginMirror.start();
       // A turn of a member on a machine is asked once the machine has the
       // chat's project and its settings say where (Д4: the machine runs it).
       desktopApp.chatService.setRemoteTurnPreparation({
@@ -235,6 +267,7 @@ export function startWhenReady(desktopApp: DesktopApp): void {
       desktopApp.chatService.setMachineSessionMove((target) => machineLink.sessionMoveTarget(target));
       desktopApp.chatService.setMachineForkToNewChatSupport((machineId) => machineLink.forkToNewChatSupport(machineId));
       desktopApp.chatService.setMachineCliModesSupport((machineId) => machineLink.cliModesSupport(machineId), (machineId) => machineLink.neverAskingModes(machineId));
+      desktopApp.chatService.setMachineFileAttachmentsSupport((machineId) => machineLink.fileAttachmentsSupport(machineId));
       desktopApp.chatService.setMachineCliStartDefaults((machineId) => machineLink.cliStartDefaults(machineId));
       // The machines are read before the link to the server starts, so their
       // keys are on the server's roster before anything is written for them;
@@ -304,7 +337,11 @@ export function startWhenReady(desktopApp: DesktopApp): void {
       // server is told, unless nothing changed (an unchanged set is not sent).
       let machinePrograms = "";
       desktopApp.machineLinkService.onHello(() => {
-        const said = JSON.stringify([desktopApp.machineLinkService?.cliModesByMachine() ?? {}, desktopApp.machineLinkService?.neverAskingByMachine() ?? {}]);
+        const said = JSON.stringify([
+          desktopApp.machineLinkService?.cliModesByMachine() ?? {},
+          desktopApp.machineLinkService?.neverAskingByMachine() ?? {},
+          desktopApp.machineLinkService?.fileAttachmentsByMachine() ?? {}
+        ]);
         if (said === machinePrograms) return;
         machinePrograms = said;
         desktopApp.hubMemberRulesPublisher.publish(500);
@@ -327,8 +364,9 @@ export function startWhenReady(desktopApp: DesktopApp): void {
       // A machine member's live progress, for this window only: the machine
       // posts it to the server itself for the phone.
       desktopApp.machineLinkService.onProgress((progress) => {
-        sendToMainWindow(desktopApp, "conversations:review-progress", progress);
+        publishDesktopProgress(desktopApp, progress);
         desktopApp.taskSync?.noteProgress(progress);
+        noteUsageProgress(desktopApp, progress);
       });
       desktopApp.machineLinkService.setConversationLoader((conversationId) => desktopApp.storageService.getConversation(conversationId));
       // Machines update together with the desktop: a machine whose runtime is

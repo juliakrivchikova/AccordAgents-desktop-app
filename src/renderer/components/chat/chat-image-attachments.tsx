@@ -27,25 +27,25 @@ export function ChatImageAttachmentStrip(props: {
     [props.attachments, selectedId]
   );
   const selectedData = selectedId ? dataById[selectedId]?.dataUrl : undefined;
-  // In a chat the image opens in the side panel, with zoom; elsewhere in a dialog.
-  const { openAttachment } = useContext(AttachmentPanelContext);
+  // In a chat the image follows Default file open destination; elsewhere it opens in a dialog.
+  const { requestOpenAttachment, openAttachment } = useContext(AttachmentPanelContext);
   const { threadRootId } = useContext(FilePanelOriginContext);
 
   useEffect(() => {
     let cancelled = false;
     setDataById({});
     for (const attachment of props.attachments) {
-      void window.consensus.readChatAttachment({
+      void window.consensus.chatImagePreviewUrl({
         conversationId: props.conversationId,
         attachmentId: attachment.id
-      }).then((result) => {
+      }).then((dataUrl) => {
         if (cancelled) {
           return;
         }
         setDataById((current) => ({
           ...current,
           [attachment.id]: {
-            dataUrl: `data:${result.attachment.mimeType};base64,${result.dataBase64}`
+            dataUrl
           }
         }));
       }).catch((error) => {
@@ -77,12 +77,24 @@ export function ChatImageAttachmentStrip(props: {
               disabled={!imageData?.dataUrl}
               onClick={() => {
                 const dataUrl = imageData?.dataUrl;
+                const description = `${attachment.width}x${attachment.height}, ${formatBytes(attachment.sizeBytes)}`;
+                if (requestOpenAttachment && dataUrl) {
+                  void requestOpenAttachment({
+                    attachmentId: attachment.id,
+                    kind: "image",
+                    filename: attachment.filename,
+                    dataUrl,
+                    description,
+                    returnThreadRootId: threadRootId
+                  });
+                  return;
+                }
                 if (openAttachment && dataUrl) {
                   openAttachment({
                     attachmentId: attachment.id,
                     filename: attachment.filename,
                     dataUrl,
-                    description: `${attachment.width}x${attachment.height} · ${formatBytes(attachment.sizeBytes)}`,
+                    description,
                     returnThreadRootId: threadRootId
                   });
                   return;
@@ -93,7 +105,9 @@ export function ChatImageAttachmentStrip(props: {
               key={attachment.id}
             >
               {imageData?.dataUrl ? (
-                <img src={imageData.dataUrl} alt={attachment.filename} />
+                <img src={imageData.dataUrl} alt={attachment.filename} onError={() => {
+                  setDataById((current) => ({ ...current, [attachment.id]: { error: "Image unavailable" } }));
+                }} />
               ) : (
                 <ImageIcon size={18} aria-hidden />
               )}
@@ -101,7 +115,7 @@ export function ChatImageAttachmentStrip(props: {
               <small>
                 {imageData?.error
                   ? "Unavailable"
-                  : `${attachment.width}x${attachment.height} · ${formatBytes(attachment.sizeBytes)}`}
+                  : `${attachment.width}x${attachment.height}, ${formatBytes(attachment.sizeBytes)}`}
               </small>
             </button>
           );
@@ -116,7 +130,7 @@ export function ChatImageAttachmentStrip(props: {
           <DialogHeader>
             <DialogTitle>{selectedAttachment?.filename ?? "Image"}</DialogTitle>
             <DialogDescription>
-              {selectedAttachment ? `${selectedAttachment.width}x${selectedAttachment.height} · ${formatBytes(selectedAttachment.sizeBytes)}` : ""}
+              {selectedAttachment ? `${selectedAttachment.width}x${selectedAttachment.height}, ${formatBytes(selectedAttachment.sizeBytes)}` : ""}
             </DialogDescription>
           </DialogHeader>
           {selectedAttachment && selectedData && (

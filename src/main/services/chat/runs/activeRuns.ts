@@ -3,6 +3,7 @@ import {
   readActiveRunIds, readActiveRunParticipants, withParticipantCompactionStarted, withParticipantCompactionsForRunRemoved
 } from "../../../../shared/chatRunState";
 import { agentContextUsageByParticipant } from "../compaction/contextUsage";
+import { ARCHIVE_STOP, isRequestWithdrawal } from "../requests/requestAnswers";
 import { ACTIVE_RUN_OWNERS_KEY } from "./constants";
 import { chatRunId, chatRunOwners, clearedChatRunMetadata } from "./runOwnerRecords";
 import type { ChatRunOwner } from "./types";
@@ -44,6 +45,17 @@ export class ActiveRuns {
    *  the member's session, as an interrupt in its own CLI does. Until the run
    *  unregisters. */
   readonly promptSentRunIds = new Set<string>();
+  /** Runs of a message the User can take back (isTakeableMessage) that
+   *  waits: in the queue here, its reply shown queued, until its turn begins
+   *  (ParticipantBatch, TurnQueue), or in the member's live CLI until the CLI
+   *  starts its reply (participantTurn onReplyStarted). With
+   *  TurnQueue.waitsForPlace: messageWaits. Until the run unregisters. */
+  readonly waitingRunIds = new Set<string>();
+  /** Runs stopped while their message waited (messageWaits, as they stopped,
+   *  not by the archive): the message was taken back, which stops nothing
+   *  (RunCancel.cancelRun) and leaves no "stopped" line (takenBackLine,
+   *  endQueuedReply). Until the run unregisters. */
+  readonly takenBackRunIds = new Set<string>();
   /** Cuts asked for a message the member takes now while the run's prompt
    *  had not gone to its CLI yet: made as it goes (RunCancel.cutForMessageTakenNow),
    *  so the member is never cut out of a prompt it was not given; or, if it
@@ -53,7 +65,7 @@ export class ActiveRuns {
   constructor(
     private readonly chat: Pick<
       ChatModules,
-      | "autoWatch" | "chatPostTools" | "members" | "participantRequests" | "runOwners" | "store" | "titles"
+      | "autoWatch" | "chatPostTools" | "members" | "participantRequests" | "runOwners" | "store" | "titles" | "turnQueue"
     >,
     private readonly deps: Pick<ChatDependencies, "debugLogs" | "storage">
   ) {}
@@ -152,6 +164,21 @@ export class ActiveRuns {
   registerTargetRun(runId: string, controller: AbortController, meta: { conversationId: string; participantId: string; participantHandle: string }): void {
     this.registerRunController(runId, controller);
     this.chatRunMeta.set(runId, { ...meta });
+    // Decided as it stops, however it is stopped (its ×, Stop all, a Stop
+    // from another device), from where its turn is then: the reply's queue
+    // marks may still show for a moment after its turn began.
+    if (!controller.signal.aborted) {
+      controller.signal.addEventListener("abort", () => {
+        const reason = controller.signal.reason;
+        if (reason !== ARCHIVE_STOP && !isRequestWithdrawal(reason) && !this.sentNowRunIds.has(runId) && this.messageWaits(runId)) this.takenBackRunIds.add(runId);
+      }, { once: true });
+    }
+  }
+
+  /** Whether a run's message waits (for its place here, or in the member's
+   *  live CLI) and can be taken back: stopped now, it stops nothing. */
+  messageWaits(runId: string): boolean {
+    return this.waitingRunIds.has(runId) || this.chat.turnQueue.waitsForPlace(runId);
   }
 
   registerRunController(runId: string, controller: AbortController): void {
@@ -209,6 +236,8 @@ export class ActiveRuns {
     this.sentNowRunIds.delete(runId);
     this.cliReturnedRunIds.delete(runId);
     this.promptSentRunIds.delete(runId);
+    this.waitingRunIds.delete(runId);
+    this.takenBackRunIds.delete(runId);
     clearTimeout(this.cutsWhenSent.get(runId)?.limit);
     this.cutsWhenSent.delete(runId);
     this.chat.chatPostTools.appSendMessageCountsByRun.delete(runId);

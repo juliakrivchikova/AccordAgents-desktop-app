@@ -12,6 +12,8 @@ import type { PanelAttachmentTarget } from "../artifacts/use-artifacts";
 export const CHAT_RIGHT_PANEL_STORAGE_KEY = "accordagents.chatRightPanel.v1";
 /** Chats remembered in localStorage; the oldest accessed go first. */
 export const CHAT_RIGHT_PANEL_MAX = 200;
+/** Lightweight attachment preview locators kept in memory across switches (LRU). */
+export const CHAT_MEMORY_ATTACHMENTS_MAX = 20;
 
 export type PersistedChatSlotPanel =
   | { kind: "members" }
@@ -20,7 +22,9 @@ export type PersistedChatSlotPanel =
   | { kind: "task"; taskId: string }
   | { kind: "thread"; rootId: string }
   | { kind: "artifacts"; selectedId?: string }
-  | { kind: "file"; path: string; line?: number; column?: number; returnThreadRootId?: string };
+  | { kind: "file"; path: string; displayTitle?: string; line?: number; column?: number; returnThreadRootId?: string; changesOf?: string }
+  /** The files a member's reply changed, one under another (its card's Review). */
+  | { kind: "changes"; messageId: string; returnThreadRootId?: string };
 
 export type StoredChatSlotPanel =
   | PersistedChatSlotPanel
@@ -43,8 +47,8 @@ export function isChatRightPanelKind(panel: StoredChatSlotPanel): panel is Persi
 
 export function isArtifactsSlotKind(
   panel: StoredChatSlotPanel
-): panel is Extract<StoredChatSlotPanel, { kind: "artifacts" | "file" | "attachment" }> {
-  return panel.kind === "artifacts" || panel.kind === "file" || panel.kind === "attachment";
+): panel is Extract<StoredChatSlotPanel, { kind: "artifacts" | "file" | "attachment" | "changes" }> {
+  return panel.kind === "artifacts" || panel.kind === "file" || panel.kind === "attachment" || panel.kind === "changes";
 }
 
 function nonEmptyString(value: unknown): string | undefined {
@@ -84,16 +88,25 @@ function parsePersistedPanel(value: unknown): PersistedChatSlotPanel | undefined
     case "file": {
       const path = nonEmptyString(record.path);
       if (!path) return undefined;
+      const displayTitle = nonEmptyString(record.displayTitle);
       const line = positiveInt(record.line);
       const column = positiveInt(record.column);
       const returnThreadRootId = nonEmptyString(record.returnThreadRootId);
+      const changesOf = nonEmptyString(record.changesOf);
       return {
         kind: "file",
         path,
+        ...(displayTitle ? { displayTitle } : {}),
         ...(line !== undefined ? { line } : {}),
         ...(column !== undefined ? { column } : {}),
-        ...(returnThreadRootId ? { returnThreadRootId } : {})
+        ...(returnThreadRootId ? { returnThreadRootId } : {}),
+        ...(changesOf ? { changesOf } : {})
       };
+    }
+    case "changes": {
+      const messageId = nonEmptyString(record.messageId);
+      const returnThreadRootId = nonEmptyString(record.returnThreadRootId);
+      return messageId ? { kind: "changes", messageId, ...(returnThreadRootId ? { returnThreadRootId } : {}) } : undefined;
     }
     default:
       return undefined;
@@ -157,10 +170,14 @@ function samePersistedPanel(left: PersistedChatSlotPanel | undefined, right: Per
       return (
         right.kind === "file" &&
         left.path === right.path &&
+        left.displayTitle === right.displayTitle &&
         left.line === right.line &&
         left.column === right.column &&
-        left.returnThreadRootId === right.returnThreadRootId
+        left.returnThreadRootId === right.returnThreadRootId &&
+        left.changesOf === right.changesOf
       );
+    case "changes":
+      return right.kind === "changes" && left.messageId === right.messageId && left.returnThreadRootId === right.returnThreadRootId;
   }
 }
 
@@ -185,12 +202,30 @@ function writeRawStorage(serialized: string): boolean {
 
 let cachedRaw: string | null | undefined;
 let cachedPersisted: Map<string, PersistedChatSlotPanel> | undefined;
-/** Attached images hold large data URLs: kept in memory for this window only. */
+/** Attached image slots kept in memory for this window only: signed preview
+ *  locators stay within a bounded LRU; inline base64 data URLs are evicted on
+ *  chat switch so inactive chats retain 0 base64 payloads. */
 const memoryAttachments = new Map<string, Extract<StoredChatSlotPanel, { kind: "attachment" }>>();
 /** Last selected artifact per chat in this window so closing and reopening the
  *  Artifacts button returns to the same document (cleared by Back to list). */
 const lastArtifactIdByConversation = new Map<string, string>();
 const listeners = new Set<() => void>();
+
+function isInlineDataUrl(url: string): boolean {
+  return /^data:/i.test(url.trim());
+}
+
+/** Evicts any inline base64 data URL attachment held by an inactive chat. */
+function evictInactiveDataAttachments(activeConversationId: string): boolean {
+  let evicted = false;
+  for (const [conversationId, panel] of memoryAttachments) {
+    if (conversationId !== activeConversationId && isInlineDataUrl(panel.target.dataUrl)) {
+      memoryAttachments.delete(conversationId);
+      evicted = true;
+    }
+  }
+  return evicted;
+}
 
 function loadPersisted(): Map<string, PersistedChatSlotPanel> {
   const raw = readRawStorage();
@@ -238,7 +273,9 @@ export function setChatSlotPanel(conversationId: string | undefined, panel: Stor
     // instead of reviving an older panel the User moved away from.
     const hadPersisted = persisted.delete(conversationId);
     if (hadPersisted) persistMap(persisted);
+    memoryAttachments.delete(conversationId);
     memoryAttachments.set(conversationId, panel);
+    trimMapToMax(memoryAttachments, CHAT_MEMORY_ATTACHMENTS_MAX);
     notify();
     return;
   }
@@ -272,18 +309,30 @@ export function clearChatSlotPanel(conversationId: string | undefined): void {
   setChatSlotPanel(conversationId, undefined);
 }
 
-/** Refreshes LRU recency when a chat with a saved panel is visited. */
+/** Refreshes LRU recency when a chat with a saved panel is visited and evicts
+ *  inline base64 attachment payloads retained by inactive chats. */
 export function touchChatSlotPanel(conversationId: string | undefined): void {
   if (!conversationId) return;
+  const evicted = evictInactiveDataAttachments(conversationId);
+  const existingAttachment = memoryAttachments.get(conversationId);
+  if (existingAttachment) {
+    memoryAttachments.delete(conversationId);
+    memoryAttachments.set(conversationId, existingAttachment);
+  }
   const persisted = loadPersisted();
   const existing = persisted.get(conversationId);
-  if (!existing) return;
-  let lastKey: string | undefined;
-  for (const key of persisted.keys()) lastKey = key;
-  if (lastKey === conversationId) return;
-  persisted.delete(conversationId);
-  persisted.set(conversationId, existing);
-  persistMap(persisted);
+  if (existing) {
+    let lastKey: string | undefined;
+    for (const key of persisted.keys()) lastKey = key;
+    if (lastKey !== conversationId) {
+      persisted.delete(conversationId);
+      persisted.set(conversationId, existing);
+      persistMap(persisted);
+    }
+  }
+  if (evicted) {
+    notify();
+  }
 }
 
 export function getLastSelectedArtifactId(conversationId: string | undefined): string | undefined {
@@ -293,7 +342,9 @@ export function getLastSelectedArtifactId(conversationId: string | undefined): s
 export function setLastSelectedArtifactId(conversationId: string | undefined, artifactId: string | undefined): void {
   if (!conversationId) return;
   if (artifactId) {
+    lastArtifactIdByConversation.delete(conversationId);
     lastArtifactIdByConversation.set(conversationId, artifactId);
+    trimMapToMax(lastArtifactIdByConversation, CHAT_RIGHT_PANEL_MAX);
   } else {
     lastArtifactIdByConversation.delete(conversationId);
   }

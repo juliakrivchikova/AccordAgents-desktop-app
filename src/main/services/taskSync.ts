@@ -82,6 +82,14 @@ function memberKey(conversationId: string, participantId: string): string {
   return `${conversationId}\u0000${participantId}`;
 }
 
+function samePlanSteps(left: readonly TaskPlanStep[], right: readonly TaskPlanStep[]): boolean {
+  if (left.length !== right.length) return false;
+  for (let index = 0; index < left.length; index += 1) {
+    if (left[index].text !== right[index].text || left[index].status !== right[index].status) return false;
+  }
+  return true;
+}
+
 /**
  * The computer keeps its chats' tasks current on the User's server: each
  * open task's assignee's plan (from the member's live progress, here or on a
@@ -237,12 +245,21 @@ export class TaskSync {
     if (!agent?.participantId) return;
     let changed = false;
     if (agent.plan) {
-      this.planSeq += 1;
-      const working = this.workingOf(agent.participantId);
-      const made = Date.parse(progress.createdAt);
+      const planTime = agent.planAt ?? progress.createdAt;
+      const made = Date.parse(planTime);
       const at = Number.isFinite(made) ? made : (this.options.now?.() ?? new Date()).getTime();
-      this.plans.set(agent.participantId, { steps: agent.plan, seq: this.planSeq, at, ...(working ? { taskIds: working } : {}) });
-      changed = true;
+      const existing = this.plans.get(agent.participantId);
+      const unchanged = Boolean(
+        existing &&
+        samePlanSteps(existing.steps, agent.plan) &&
+        (agent.planAt !== undefined ? existing.at === at : !Number.isFinite(made) || existing.at === at)
+      );
+      if (!unchanged) {
+        this.planSeq += 1;
+        const working = this.workingOf(agent.participantId);
+        this.plans.set(agent.participantId, { steps: agent.plan, seq: this.planSeq, at, ...(working ? { taskIds: working } : {}) });
+        changed = true;
+      }
     }
     const step = agent.state === "running" ? agent.activity?.trim() : undefined;
     if (step && step !== this.steps.get(agent.participantId)) {

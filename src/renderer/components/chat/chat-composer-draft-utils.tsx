@@ -19,7 +19,7 @@ export { replaceActivePluginMention } from "./chat-composer-plugin-token";
 export { draftHasMention } from "./chat-composer-mention-token";
 
 export const CHAT_COMPOSER_TEXTAREA_STYLE: CSSProperties = {
-  fontSize: "14px",
+  fontSize: "var(--ui-fs-14)",
   lineHeight: 1.5,
   // Match the design handoff composer: single-line resting height that grows.
   minHeight: "24px",

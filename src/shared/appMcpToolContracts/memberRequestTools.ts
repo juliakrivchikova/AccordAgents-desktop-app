@@ -215,10 +215,10 @@ export const MEMBER_REQUEST_TOOLS: readonly AppMcpToolContract[] = [
     name: APP_CONNECTOR_SIGN_IN_TOOL,
     policyOrder: 46,
     effect: "app-managed",
-    capability: "permissions.request",
+    capability: "connectors.sign-in",
     desktop: {
       "title": "Ask the User to Sign In to a Connector",
-      "description": "Ask the User to sign in to an MCP server or claude.ai connector your task needs that is not connected (it needs authentication, or it failed to connect). The User gets a sign-in card; the call waits until they finish, then reconnects the server, so once it returns connected the server's tools are available in this same reply (find them with ToolSearch). Pass the server's name as Claude Code lists it, for example \"claude.ai Sentry\". Returns connected, declined, not_found with similar names, or the CLI's own error. Works for Claude Code members.",
+      "description": "Ask the User to sign in to an MCP server or claude.ai connector your task needs that is not connected (it needs authentication, or it failed to connect). The User gets a sign-in card; the call waits until they finish, then the server is connected in your session, so once it returns connected the server's tools are available in this same reply (find them with your tool search). Pass the server's name as your CLI lists it, for example \"claude.ai Sentry\" in Claude Code or the name of its `[mcp_servers.<name>]` table in Codex. Returns connected, declined, not_found with similar names, or the CLI's own error.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -226,7 +226,7 @@ export const MEMBER_REQUEST_TOOLS: readonly AppMcpToolContract[] = [
         "properties": {
           "connector": {
             "type": "string",
-            "description": "The MCP server's name as Claude Code lists it, for example \"claude.ai Sentry\"."
+            "description": "The MCP server's name as your CLI lists it, for example \"claude.ai Sentry\" in Claude Code."
           },
           "reason": {
             "type": "string",

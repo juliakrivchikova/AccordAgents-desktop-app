@@ -5,9 +5,12 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
+import { DatabaseVanishedError } from "./databaseFileGuard";
+import { endOrphanedNativeSession } from "./nativeExecutorRecovery";
 import { nativeHostIdentity, verifiedNativeHostReboot } from "./nativeHostIdentity";
 import { confirmNativeProcessClosed, spawnNativeProcess } from "./nativeProcess";
-import { leaseProcessesGone, NativeProcessRegistry } from "./nativeProcessRegistry";
+import { leaseProcesses, leaseProcessesGone, NativeProcessRegistry, openLeaseState } from "./nativeProcessRegistry";
 import { hasLiveCapturedPosixProcesses, readPosixProcessTableAsync, terminateCapturedPosixProcesses } from "./processTermination";
 
 test("independent controllers initialize one process registry while admitting different sessions", { skip: process.platform === "win32" }, async () => {
@@ -54,7 +57,11 @@ test("resident execution owns one process generation, preserves stdio, and recor
     child.stdin.write("HELLO_NATIVE\n");
     await eventually(() => output.includes("HELLO_NATIVE"));
     await assert.rejects(spawnNativeProcess(f.options), /already has|owned by another/);
+    const closing = Date.now();
     await confirmNativeProcessClosed(child);
+    // The provider's watchdog leaves with it; one that stayed would hold every
+    // close until the SIGKILL 1.8 s after a Stop.
+    assert.ok(Date.now() - closing < 1500, `closed in ${Date.now() - closing} ms`);
     assert.equal((await f.registry.get("chat:member"))?.phase, "closed");
     const next = await spawnNativeProcess(f.options);
     assert.equal((await f.registry.get("chat:member"))?.generation, receipt.generation + 1);
@@ -110,16 +117,83 @@ test("failed ownership writes admit no provider input and a later recovery canno
   } finally { await f.close(); }
 });
 
-test("a lost guardian cannot be mistaken for confirmed termination or silently replaced", { skip: process.platform === "win32" }, async () => {
+test("a registry deleted with the app's data is never made again, and the guardian still closes its provider and its session", { skip: process.platform === "win32", timeout: 20_000 }, async () => {
   const f = await fixture();
+  let supervisorPid = 0;
   try {
     const child = await spawnNativeProcess(f.options);
     child.on("error", () => undefined);
     const receipt = (await f.registry.get("chat:member"))!;
+    supervisorPid = receipt.supervisor.pid;
+    const providerPid = receipt.provider!.pid;
+    await rm(f.directory, { recursive: true });
+    // Before: the closing receipt could never be stored, and the session
+    // retried for ever (a guardian left running after an uninstall).
+    await confirmNativeProcessClosed(child);
+    assert.equal(processExists(providerPid), false, "the provider is stopped");
+    assert.equal(existsSync(f.options.dbPath), false, "no empty registry is made where it was");
+    await assert.rejects(f.registry.get("chat:member"), DatabaseVanishedError);
+  } finally {
+    if (supervisorPid && processExists(supervisorPid)) process.kill(supervisorPid, "SIGKILL");
+    await rm(f.directory, { recursive: true, force: true });
+  }
+});
+
+test("a guardian killed with its app takes its provider's process group with it", { skip: process.platform === "win32", timeout: 20_000 }, async () => {
+  // 2026-12-07: macOS quit every instance of the app at once (Quit & Reopen
+  // after a privacy permission changed). The guardians went without closing
+  // anything; three Claude Code members edited files for minutes, and none of
+  // them could start again. Here nothing but the provider's watchdog is left.
+  const f = await fixture();
+  const ignoresTerm = "process.on('SIGTERM',()=>{});setInterval(()=>{},1000)";
+  const provider = `${ignoresTerm};const helper=require('node:child_process').spawn(process.execPath,['-e',${JSON.stringify(ignoresTerm)}],{stdio:'ignore'});
+    process.stdout.write('helper '+helper.pid+'\\n');process.stdin.resume();`;
+  const script = path.join(f.directory, "controller.cjs");
+  await writeFile(script, `require(${JSON.stringify(path.join(__dirname, "nativeProcess.js"))}).spawnNativeProcess(${JSON.stringify({ ...f.options, args: ["-e", provider] })})
+    .then(c=>{let o='';c.stdout.on('data',d=>{o+=d;const m=/helper (\\d+)/.exec(o);if(m)process.send({provider:c.pid,helper:Number(m[1])});});},e=>{process.send({error:e.message});process.exit(1)});`);
+  const app = spawn(process.execPath, [script], { stdio: ["ignore", "ignore", "pipe", "ipc"] });
+  let pids: number[] = [];
+  try {
+    const started = await new Promise<{ provider: number; helper: number }>((resolve, reject) => {
+      app.once("message", (message: { provider: number; helper: number; error?: string }) => message.error ? reject(new Error(message.error)) : resolve(message));
+      app.once("exit", (code) => reject(new Error(`Controller exited: ${code}`)));
+    });
+    pids = [started.provider, started.helper];
+    const receipt = (await f.registry.get("chat:member"))!;
+    process.kill(app.pid!, "SIGKILL");
     process.kill(receipt.supervisor.pid, "SIGKILL");
-    await assert.rejects(confirmNativeProcessClosed(child), /without a stored shutdown receipt/);
-    await assert.rejects(spawnNativeProcess(f.options), /owned by another|before confirming shutdown/);
-    assert.equal((await f.registry.get("chat:member"))?.generation, receipt.generation);
+    // Both ignore SIGTERM, as a CLI in the middle of a turn may.
+    await eventually(() => pids.every((pid) => !processExists(pid)), 6000);
+    const next = await spawnNativeProcess(f.options);
+    assert.equal((await f.registry.get("chat:member"))?.generation, receipt.generation + 1, "the session starts again");
+    await confirmNativeProcessClosed(next);
+  } finally {
+    app.kill("SIGKILL");
+    for (const pid of pids) if (processExists(pid)) process.kill(pid, "SIGKILL");
+    await f.close();
+  }
+});
+
+test("a guardian lost while its app runs counts as an exited provider, its close is confirmed once nothing it ran is left, and the member starts again", { skip: process.platform === "win32", timeout: 20_000 }, async () => {
+  // Before, the handle never reported an exit: the member's next turn went to
+  // the dead process and failed, and closing it failed too, which refused
+  // every later start in its chat.
+  const f = await fixture();
+  try {
+    const child = await spawnNativeProcess({ ...f.options, args: ["-e", "process.on('SIGTERM',()=>{});process.stdin.resume()"] });
+    const errors: string[] = [];
+    child.on("error", (error) => { errors.push(error.message); });
+    const exited = new Promise((resolve) => child.once("close", (_code, signal) => resolve(signal)));
+    const receipt = (await f.registry.get("chat:member"))!;
+    process.kill(receipt.supervisor.pid, "SIGKILL");
+    assert.equal(await exited, "SIGKILL");
+    assert.match(errors.join(), /without a stored shutdown receipt/);
+    await confirmNativeProcessClosed(child);
+    const rows = await readPosixProcessTableAsync();
+    assert.equal(hasLiveCapturedPosixProcesses([receipt.provider!], () => rows), false, "confirmed only once the provider is gone");
+    const next = await spawnNativeProcess(f.options);
+    assert.equal((await f.registry.get("chat:member"))?.generation, receipt.generation + 1);
+    await confirmNativeProcessClosed(next);
   } finally { await f.close(); }
 });
 
@@ -140,21 +214,62 @@ test("a session whose app and guardian were killed together starts again once no
   } finally { await f.close(); }
 });
 
-test("a killed session with an agent still running is not taken over", { skip: process.platform === "win32" }, async () => {
+test("an agent a lost guardian left running is ended by its recorded identity before the session starts again", { skip: process.platform === "win32", timeout: 20_000 }, async () => {
   const f = await fixture();
-  // An agent the killed session left behind, still running.
-  const orphan = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+  // Left behind by a guardian that died without closing it, still working;
+  // it ignores SIGTERM, so only the SIGKILL that follows ends it.
+  const orphan = spawn(process.execPath, ["-e", "process.on('SIGTERM',()=>{});setInterval(()=>{},1000)"], { stdio: "ignore" });
   try {
     const host = (await nativeHostIdentity())!;
-    let row: { pid: number; startedAt: string } | undefined;
-    await eventually(async () => Boolean(row = (await readPosixProcessTableAsync())?.get(orphan.pid!)));
+    const row = await liveRow(orphan.pid!);
     const gone = (name: string) => ({ pid: 999_980 + name.length, startedAt: `synthetic-${name}` });
     const lease = (await f.registry.acquire({ scope: "chat:member", token: "crashed", host, parent: gone("app"), supervisor: gone("guardian") }))!;
-    await f.registry.update({ ...lease, phase: "running", provider: gone("provider"), descendants: [{ pid: row!.pid, startedAt: row!.startedAt }] });
-    await assert.rejects(spawnNativeProcess(f.options), /before confirming shutdown/);
-    assert.equal((await f.registry.get("chat:member"))?.generation, lease.generation);
+    await f.registry.update({ ...lease, phase: "running", provider: gone("provider"), descendants: [row] });
+    const child = await spawnNativeProcess(f.options);
+    child.on("error", () => undefined);
+    const rows = await readPosixProcessTableAsync();
+    assert.equal(hasLiveCapturedPosixProcesses([row], () => rows), false, "the orphan was ended before the start");
+    assert.equal((await f.registry.get("chat:member"))?.generation, lease.generation + 1, "the session started again");
+    await confirmNativeProcessClosed(child);
   } finally { orphan.kill("SIGKILL"); await f.close(); }
 });
+
+test("a member's Stop ends what a lost guardian recorded, never a process that reuses a recorded pid or a session another running app owns", { skip: process.platform === "win32", timeout: 20_000 }, async () => {
+  const f = await fixture();
+  const orphan = spawn(process.execPath, ["-e", "setInterval(()=>{},1000)"], { stdio: "ignore" });
+  const kept = spawn(process.execPath, ["-e", "setInterval(()=>{},1000)"], { stdio: "ignore" });
+  // Holds pids the lost sessions recorded, started since by something else:
+  // a group leader, as the recorded provider was.
+  const stranger = spawn(process.execPath, ["-e", "setInterval(()=>{},1000)"], { stdio: "ignore", detached: true });
+  try {
+    const host = (await nativeHostIdentity())!;
+    const [orphanRow, keptRow, strangerRow] = await Promise.all([liveRow(orphan.pid!), liveRow(kept.pid!), liveRow(stranger.pid!)]);
+    const reused = { pid: strangerRow.pid, startedAt: "Thu Jan  1 00:00:00 1970" };
+    const gone = (name: string) => ({ pid: 999_970 + name.length, startedAt: `synthetic-${name}` });
+    const lost = (await f.registry.acquire({ scope: "chat:member", token: "lost", host, parent: gone("app"), supervisor: gone("guardian") }))!;
+    await f.registry.update({ ...lost, phase: "running", provider: reused, descendants: [orphanRow, reused] });
+    // Another app instance still runs and owns this one.
+    const owned = (await f.registry.acquire({ scope: "chat:other", token: "owned", host, parent: strangerRow, supervisor: gone("guardian") }))!;
+    await f.registry.update({ ...owned, phase: "running", provider: gone("provider"), descendants: [keptRow] });
+
+    assert.deepEqual(await endOrphanedNativeSession(f.options.dbPath, "chat:member"), { processes: 1, survivors: 0, gone: true, unproven: [] });
+    await eventually(async () => !(await readPosixProcessTableAsync())?.has(orphan.pid!));
+    assert.deepEqual(await endOrphanedNativeSession(f.options.dbPath, "chat:other"), { processes: 0, survivors: 0, gone: false, unproven: [] });
+    const rows = (await readPosixProcessTableAsync())!;
+    assert.equal(rows.get(stranger.pid!)?.startedAt, strangerRow.startedAt, "the process that reuses a recorded pid runs on");
+    assert.equal(rows.get(kept.pid!)?.startedAt, keptRow.startedAt, "another running app's session is left alone");
+  } finally { for (const item of [orphan, kept, stranger]) item.kill("SIGKILL"); await f.close(); }
+});
+
+async function liveRow(pid: number): Promise<{ pid: number; startedAt: string }> {
+  let row: { pid: number; startedAt: string } | undefined;
+  await eventually(async () => {
+    const found = (await readPosixProcessTableAsync())?.get(pid);
+    row = found && !found.state?.startsWith("Z") ? { pid: found.pid, startedAt: found.startedAt } : undefined;
+    return Boolean(row);
+  }, 3000);
+  return row!;
+}
 
 test("a detached helper started while the guardian's process sample is in flight is captured before stdin closes, and does not survive", { skip: process.platform !== "darwin", timeout: 30_000 }, async () => {
   // The provider starts a helper in its own process group, then exits on
@@ -215,15 +330,89 @@ async function holdNextChildPs(guardian: number): Promise<number> {
   assert.fail("The guardian's process sample could not be held.");
 }
 
-test("a provider's process group counts as its own: a member started after the last capture keeps the lease", () => {
+test("one rule says what of a lease is its own, for its closure proof and its signals alike", () => {
   const host = { machine: "a".repeat(64), boot: "a".repeat(32) };
-  const lease = { scope: "s", generation: 1, token: "t", host, phase: "running" as const, descendants: [],
+  const lease = { scope: "s", generation: 1, token: "t", host, phase: "running" as const, descendants: [{ pid: 30, startedAt: "t30" }],
     supervisor: { pid: 10, startedAt: "s" }, parent: { pid: 9, startedAt: "p" }, provider: { pid: 20, startedAt: "x" } };
-  const row = (pid: number, pgid: number, startedAt = `t${pid}`) => [pid, { pid, ppid: 1, pgid, startedAt, state: "S" }] as const;
-  assert.equal(leaseProcessesGone(lease, host, new Map([row(21, 20)])), false, "a group member outlives its leader");
-  assert.equal(leaseProcessesGone(lease, host, new Map([row(20, 20, "reused"), row(21, 20)])), true, "a reused leader's group is not followed");
+  const row = (pid: number, pgid: number, startedAt = `t${pid}`, ppid = 1) => [pid, { pid, ppid, pgid, startedAt, state: "S" }] as const;
+  const own = (rows: Map<number, { pid: number; ppid: number; pgid: number; startedAt: string; state: string }>, watched = false) => {
+    const found = leaseProcesses(lease, rows, watched);
+    return { owned: found.owned.map((item) => item.pid).sort(), unproven: found.unproven.map((item) => item.pid) };
+  };
+  // Its provider gone, a process it recorded still in its group: the group
+  // is the one it started, and a member started after the last sample is its own.
+  assert.deepEqual(own(new Map([row(30, 20), row(21, 20)])), { owned: [21, 30], unproven: [] });
+  assert.equal(leaseProcessesGone(lease, host, new Map([row(30, 20), row(21, 20)])), false);
+  // Its provider and everything it recorded gone: after a gap nobody watched,
+  // that group id may be an unrelated process's. Never signalled, keeps nothing.
+  assert.deepEqual(own(new Map([row(21, 20)])), { owned: [], unproven: [21] });
+  assert.equal(leaseProcessesGone(lease, host, new Map([row(21, 20)])), true);
+  // The supervisor, watching its own provider with no gap, follows it.
+  assert.deepEqual(own(new Map([row(21, 20)]), true), { owned: [21], unproven: [] });
+  // A reused leader's group is not followed at all.
+  assert.deepEqual(own(new Map([row(20, 20, "reused"), row(21, 20)])), { owned: [], unproven: [] });
+  // A live provider's child in a group of its own, started after the last
+  // sample, is its own by its parent pid: it keeps the lease and is signalled.
+  assert.deepEqual(own(new Map([row(20, 20, "x"), row(40, 40, "t40", 20)])), { owned: [20, 40], unproven: [] });
+  assert.equal(leaseProcessesGone(lease, host, new Map([row(40, 40, "t40", 30), row(30, 30)])), false);
   assert.equal(leaseProcessesGone(lease, host, new Map([row(22, 22)])), true);
   assert.equal(leaseProcessesGone(lease, { ...host, boot: "b".repeat(32) }, new Map()), false, "pids from another boot prove nothing");
+});
+
+test("a lease that recorded no host and boot never leads to a signal", () => {
+  const host = { machine: "a".repeat(64), boot: "a".repeat(32) };
+  const lease = { scope: "s", generation: 1, token: "t", phase: "running" as const, descendants: [],
+    supervisor: { pid: 10, startedAt: "s" }, parent: { pid: 9, startedAt: "p" }, provider: { pid: 20, startedAt: "x" } };
+  const owner = { pid: 8, startedAt: "app" };
+  const row = (pid: number, startedAt: string) => [pid, { pid, ppid: 1, pgid: pid, startedAt, state: "S" }] as const;
+  // Its app gone and a process with its supervisor's pid and start time: that
+  // would be SIGTERMed as a supervisor still closing, on a pid nothing proves.
+  assert.equal(openLeaseState(lease, host, owner, new Map([row(10, "s")])), "unverified");
+  assert.equal(openLeaseState({ ...lease, host }, host, owner, new Map([row(10, "s")])), "closing");
+  assert.equal(openLeaseState(lease, host, owner, new Map([row(20, "x")])), "unverified");
+  assert.equal(openLeaseState({ ...lease, host }, host, owner, new Map([row(20, "x")])), "orphaned");
+});
+
+test("a member's Stop names what is left in its earlier CLI's group without proof, and leaves it running", { skip: process.platform === "win32", timeout: 20_000 }, async () => {
+  const f = await fixture();
+  // A group whose leader exited, its member running on: as an earlier
+  // provider's group looks, and as an unrelated daemon's does after a pid
+  // was reused while nobody watched.
+  const leader = spawn("/bin/sh", ["-c", "sleep 300 & echo $!; read x"], { stdio: ["pipe", "pipe", "ignore"], detached: true });
+  const member = Number((await new Promise<string>((resolve) => leader.stdout.once("data", (data) => resolve(String(data))))).trim());
+  try {
+    const leaderRow = await liveRow(leader.pid!);
+    leader.stdin.end();
+    await eventually(async () => !(await readPosixProcessTableAsync())?.has(leader.pid!));
+    const host = (await nativeHostIdentity())!;
+    const gone = (name: string) => ({ pid: 999_960 + name.length, startedAt: `synthetic-${name}` });
+    const lease = (await f.registry.acquire({ scope: "chat:member", token: "lost", host, parent: gone("app"), supervisor: gone("guardian") }))!;
+    await f.registry.update({ ...lease, phase: "running", provider: leaderRow, descendants: [] });
+    assert.deepEqual(await endOrphanedNativeSession(f.options.dbPath, "chat:member"), { processes: 0, survivors: 0, gone: true, unproven: [member] });
+    assert.equal(processExists(member), true, "not provably its own: never signalled");
+  } finally { try { process.kill(member, "SIGKILL"); } catch { /* gone */ } await f.close(); }
+});
+
+test("a lost guardian's close is checked again until its proof comes, one check at a time, and kept", { skip: process.platform === "win32", timeout: 20_000 }, async () => {
+  const f = await fixture();
+  const stranger = spawn(process.execPath, ["-e", "setInterval(()=>{},1000)"], { stdio: "ignore" });
+  try {
+    const child = await spawnNativeProcess({ ...f.options, args: ["-e", "process.stdin.resume()"] });
+    child.on("error", () => undefined);
+    await eventually(async () => ((await f.registry.get("chat:member"))?.descendants.length ?? 0) > 0);
+    const receipt = (await f.registry.get("chat:member"))!;
+    // Until it is checked again, another running app seems to own it: no proof.
+    await f.registry.update({ ...receipt, parent: await liveRow(stranger.pid!) });
+    const closed = new Promise((resolve) => child.once("close", resolve));
+    process.kill(receipt.supervisor.pid, "SIGKILL");
+    await closed;
+    await assert.rejects(confirmNativeProcessClosed(child), /without a stored shutdown receipt/);
+    await f.registry.update({ ...(await f.registry.get("chat:member"))!, parent: receipt.parent });
+    await Promise.all([confirmNativeProcessClosed(child), confirmNativeProcessClosed(child)]);
+    await confirmNativeProcessClosed(child);
+    const rows = await readPosixProcessTableAsync();
+    assert.equal(hasLiveCapturedPosixProcesses([receipt.provider!], () => rows), false);
+  } finally { stranger.kill("SIGKILL"); await f.close(); }
 });
 
 test("a large final provider record drains before close and disk failure retains process ownership", { skip: process.platform === "win32" }, async () => {
@@ -244,7 +433,7 @@ test("a large final provider record drains before close and disk failure retains
     await new Promise((resolve) => setTimeout(resolve, 600));
     assert.equal(confirmed, false);
     assert.notEqual((await f.registry.get("chat:member"))?.phase, "closed");
-    await assert.rejects(spawnNativeProcess(f.options), /owned by another/);
+    await assert.rejects(spawnNativeProcess(f.options), /already has a native executor/);
     await sql(f.options.dbPath, "drop trigger close_full;");
     await closing;
     assert.equal((await f.registry.get("chat:member"))?.phase, "closed");

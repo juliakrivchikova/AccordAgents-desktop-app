@@ -2,6 +2,7 @@ import { activeRunSummaryForConversation } from "./chatActiveRuns";
 import { readParticipantCompactions } from "./chatRunState";
 import type { ChatParticipantRosterStatus } from "./chatParticipantStatus";
 import type { ChatAppToolApproval, ChatBackgroundTask, Conversation } from "./types";
+import { isTakenBackReply } from "./waitingMessages";
 
 export { activeRunIdsForConversation, activeRunSummaryForConversation } from "./chatActiveRuns";
 
@@ -70,6 +71,8 @@ export function buildChatParticipantStatusMap(
     if (message.role !== "participant" || !message.participantId || message.status === "pending" || latestTerminalParticipantIds.has(message.participantId)) {
       continue;
     }
+    // A message taken back before its turn began stopped nothing.
+    if (isTakenBackReply(message)) continue;
     latestTerminalParticipantIds.add(message.participantId);
     if (message.status === "error") {
       setStatus(message.participantId, message.metadata?.terminalReason === "user-stopped" ? "stopped" : "error");

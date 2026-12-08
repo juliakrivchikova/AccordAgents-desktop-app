@@ -23,7 +23,7 @@ import { activeChatRecord, wireMembersSheet } from "../members/membersSheet.js";
 import { mentionOptions, mentionShortcutEdit, replaceMentionAtCaret, selectedConversationMembers } from "../members/mentions.js";
 import { openNewChat, retryNewChatOffer } from "../newChat/newChatOffer.js";
 import { wireNewChat } from "../newChat/newChatScreen.js";
-import { pruneSentHubEntries, retireSignedChains } from "../outbox/hubOutbox.js";
+import { HUB_FILE_ATTACHMENTS_OUTDATED, hubCapabilitiesState, pruneSentHubEntries, retireSignedChains } from "../outbox/hubOutbox.js";
 import { listOutboxEntries } from "../outbox/outboxStore.js";
 import { canSync, enqueueMessage } from "../outbox/sending.js";
 import { listSendFailures, wireSendLog } from "../outbox/sendLog.js";
@@ -633,9 +633,24 @@ export async function init() {
     async function submitComposer() {
       const content = input.value.trim();
       const conversationId = selectedConversationId();
-      // A picture on its own is a message.
+      // Wait while picked attachments are still being read, and refuse before
+      // consuming the draft if the Hub is known to be outdated for files.
+      if (pickedImagesState.attachmentsPreparing > 0) {
+        return;
+      }
       if ((!content && pendingAttachments.length === 0) || !conversationId) {
         return;
+      }
+      if (hubCapabilitiesState.fileAttachmentsSupported === false && pendingAttachments.some(function (item) { return item.kind === "file"; })) {
+        const client = hubClient();
+        const refreshed = client ? await client.health().catch(function () { return undefined; }) : undefined;
+        if (refreshed && refreshed.fileAttachmentsSupported === true) {
+          hubCapabilitiesState.fileAttachmentsSupported = true;
+        } else {
+          const state = document.getElementById("connection-state");
+          if (state) state.textContent = HUB_FILE_ATTACHMENTS_OUTDATED;
+          return;
+        }
       }
       input.value = "";
       // The message is gone, so the keyboard has nothing left to do: it goes
@@ -719,6 +734,9 @@ export async function initHubSession(pairing) {
   const client = hubClient();
   if (client) {
     void client.health().then(function (health) {
+      if (health) {
+        hubCapabilitiesState.fileAttachmentsSupported = health.fileAttachmentsSupported === true;
+      }
       if (!(Number(health && health.protocol) >= HUB_PHONE_PROTOCOL)) {
         serverPairing.hubPairingState = { status: "outdated", message: "Update AccordAgents on your computer: its server runs an older program than this app." };
         return render();

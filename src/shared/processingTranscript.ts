@@ -1,3 +1,4 @@
+import { endsAtSentenceOrParagraph, lowerBound, nextSentenceOrParagraphEnd, sentenceBreaks, type SentenceBreaks } from "./sentenceBreaks";
 import type { ChatAgentActivityEvent } from "./types";
 
 export interface ChatTranscriptSegment {
@@ -185,11 +186,24 @@ export function chatInlineTranscriptSpans(
   segment?: ChatTranscriptSegment
 ): { normalized: string; spans: ChatInlineTranscriptSpan[] } {
   const normalized = content.replace(/\r\n/g, "\n");
-  const fences = codeFenceRanges(normalized);
+  const placed = segment ? chatActivityEventsForSegment(activityEvents, segment) : activityEvents;
+  if (placed.length === 0) {
+    return { normalized, spans: normalized ? [{ kind: "text", from: 0, to: normalized.length }] : [] };
+  }
+  // Built once for the text and only when a step falls inside it.
+  let fences: CodeFences | undefined;
+  let breaks: SentenceBreaks | undefined;
+  const place = (offset: number): number => {
+    if (offset <= 0 || offset >= normalized.length) return offset;
+    breaks ??= sentenceBreaks(normalized);
+    fences ??= codeFenceRanges(normalized);
+    const snapped = endsAtSentenceOrParagraph(breaks, offset) ? offset : nextSentenceOrParagraphEnd(breaks, offset);
+    return outsideCodeFence(fences, snapped);
+  };
   // An event keeps its own object when its place does not move, so a row
   // drawn from it is not drawn again on every streamed update.
-  const events = (segment ? chatActivityEventsForSegment(activityEvents, segment) : activityEvents).map((event) => {
-    const afterContentLength = outsideCodeFence(fences, snapActivityOffset(normalized, activityEventOffset(event, normalized.length)));
+  const events = placed.map((event) => {
+    const afterContentLength = place(activityEventOffset(event, normalized.length));
     return event.afterContentLength === afterContentLength ? event : { ...event, afterContentLength };
   }).sort((left, right) => {
     const offsetDelta = activityEventOffset(left, normalized.length) - activityEventOffset(right, normalized.length);
@@ -231,11 +245,16 @@ function activityEventOffset(event: ChatAgentActivityEvent, contentLength: numbe
   return Math.max(0, Math.min(event.afterContentLength ?? 0, contentLength));
 }
 
-/** Where the text's fenced code blocks are, each from the start of its
- *  opening fence line to the end of its closing one (or the end of the text,
- *  while it is still open). */
-function codeFenceRanges(content: string): Array<[number, number]> {
-  const ranges: Array<[number, number]> = [];
+/** Where a text's fenced code blocks are, each from the start of its opening
+ *  fence line (`starts`) to the end of its closing one (`ends`, or the end of
+ *  the text while it is still open), ascending; blocks never overlap. */
+interface CodeFences {
+  starts: number[];
+  ends: number[];
+}
+
+function codeFenceRanges(content: string): CodeFences {
+  const ranges: CodeFences = { starts: [], ends: [] };
   if (!content.includes("```") && !content.includes("~~~")) {
     return ranges;
   }
@@ -249,86 +268,29 @@ function codeFenceRanges(content: string): Array<[number, number]> {
       open = { start: lineStart, fence };
     } else if (fence && open && fence[0] === open.fence[0] && fence.length >= open.fence.length
       && !content.slice(lineStart, lineEnd).trim().slice(fence.length).trim()) {
-      ranges.push([open.start, lineEnd]);
+      ranges.starts.push(open.start);
+      ranges.ends.push(lineEnd);
       open = undefined;
     }
     if (newline < 0) break;
     lineStart = newline + 1;
   }
-  if (open) ranges.push([open.start, content.length]);
+  if (open) {
+    ranges.starts.push(open.start);
+    ranges.ends.push(content.length);
+  }
   return ranges;
 }
 
 /** A step made inside a code block is placed after the block, so the block
- *  is never cut in two (its two halves would draw as broken code). */
-function outsideCodeFence(ranges: ReadonlyArray<[number, number]>, offset: number): number {
-  for (const [start, end] of ranges) {
-    if (offset > start && offset < end) return end;
-    if (start >= offset) break;
-  }
-  return offset;
-}
-
-function snapActivityOffset(content: string, offset: number): number {
-  const normalizedOffset = Math.max(0, Math.min(offset, content.length));
-  if (normalizedOffset === 0) {
-    return 0;
-  }
-  if (normalizedOffset >= content.length || chatTextEndsAtSentenceOrParagraphBoundary(content.slice(0, normalizedOffset))) {
-    return normalizedOffset;
-  }
-  for (let index = normalizedOffset; index < content.length; index += 1) {
-    if (content[index] === "\n" && content[index + 1] === "\n") {
-      return index;
-    }
-    const sentenceEnd = sentenceBoundaryEndAt(content, index);
-    if (sentenceEnd !== undefined) {
-      return sentenceEnd;
-    }
-  }
-  return content.length;
+ *  is never cut in two (its two halves would draw as broken code). Only the
+ *  last block opened before the step can hold it. */
+function outsideCodeFence(fences: CodeFences, offset: number): number {
+  const block = lowerBound(fences.starts, offset) - 1;
+  return block >= 0 && offset < fences.ends[block]! ? fences.ends[block]! : offset;
 }
 
 export function chatTextEndsAtSentenceOrParagraphBoundary(text: string): boolean {
-  const normalized = text.replace(/\r\n/g, "\n").replace(/[ \t\f\v]+$/g, "");
-  if (!normalized) {
-    return false;
-  }
-  if (/[\r\n]$/.test(normalized)) {
-    return true;
-  }
-  for (let index = 0; index < normalized.length; index += 1) {
-    if (sentenceBoundaryEndAt(normalized, index) === normalized.length) {
-      return true;
-    }
-  }
-  return false;
-}
-
-function sentenceBoundaryEndAt(content: string, punctuationIndex: number): number | undefined {
-  if (!/[.!?:]/.test(content[punctuationIndex] ?? "")) {
-    return undefined;
-  }
-  let end = consumeClosingBoundaryChars(content, punctuationIndex + 1);
-  if (content[end] === " " && content[end + 1] === "(") {
-    const parentheticalEnd = content.indexOf(")", end + 2);
-    if (parentheticalEnd > end + 2) {
-      const afterParenthetical = consumeClosingBoundaryChars(content, parentheticalEnd + 1);
-      if (afterParenthetical >= content.length || /\s/.test(content[afterParenthetical])) {
-        return afterParenthetical;
-      }
-    }
-  }
-  if (end >= content.length || /\s/.test(content[end])) {
-    return end;
-  }
-  return undefined;
-}
-
-function consumeClosingBoundaryChars(content: string, start: number): number {
-  let cursor = start;
-  while (/["')\]}”’]/.test(content[cursor] ?? "")) {
-    cursor += 1;
-  }
-  return cursor;
+  const normalized = text.replace(/\r\n/g, "\n");
+  return endsAtSentenceOrParagraph(sentenceBreaks(normalized), normalized.length);
 }

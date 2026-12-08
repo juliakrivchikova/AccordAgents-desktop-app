@@ -121,10 +121,45 @@
   scroll-padding-top: 22px;
 }
 
-.chat-thread-replies {
-  display: grid;
-  gap: 8px;
-  margin-top: 10px;
+/* Preserve pre-virtualization row spacing inside side panels. */
+.chat-thread-body:not(.chat-member-session-body).virtual-timeline .virtual-timeline-item {
+  padding-bottom: 26px;
+}
+
+.chat-thread-body:not(.chat-member-session-body).virtual-timeline .virtual-timeline-item[data-index="0"] {
+  padding-bottom: 18px;
+}
+
+.chat-thread-body:not(.chat-member-session-body).virtual-timeline .virtual-timeline-item:has(> .chat-thread-divider) {
+  padding-bottom: 8px;
+}
+
+.chat-thread-body:not(.chat-member-session-body).virtual-timeline .virtual-timeline-item:has(> .message.chat-message.has-choice) {
+  padding-bottom: 16px;
+}
+
+.chat-thread-body:not(.chat-member-session-body).virtual-timeline .virtual-timeline-item[data-index="0"]:has(> .message.chat-message.has-choice) {
+  padding-bottom: 10px;
+}
+
+.chat-member-session-body.virtual-timeline .virtual-timeline-item {
+  padding-bottom: 18px;
+}
+
+.chat-member-session-body.virtual-timeline .virtual-timeline-item:has(> .chat-member-task) {
+  padding-bottom: 14px;
+}
+
+.chat-member-session-body.virtual-timeline .virtual-timeline-item > .chat-member-task {
+  margin-bottom: 0;
+}
+
+.chat-member-session-body.virtual-timeline .virtual-timeline-item:has(> .timeline-load-more-row) {
+  padding-bottom: 0;
+}
+
+.chat-member-session-body.virtual-timeline .virtual-timeline-item:has(> .message.chat-message.has-choice) {
+  padding-bottom: 8px;
 }
 
 .chat-thread-divider {
@@ -164,10 +199,10 @@
 }
 
 .file-mention-chips {
-  grid-column: 1 / -1;
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+  padding: 2px 4px 0;
 }
 
 .file-mention-chips button {
@@ -176,16 +211,16 @@
   gap: 5px;
   max-width: 100%;
   padding: 4px 7px;
-  border: 1px solid var(--app-border);
-  border-radius: var(--radius-control);
-  background: var(--app-surface-subtle);
-  color: var(--app-text);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-8);
+  background: var(--ui-bg-subtle);
+  color: var(--ui-text);
   font-size: 12px;
   cursor: pointer;
 }
 
 .skill-mention-chips small {
-  color: var(--app-muted);
+  color: var(--ui-text-3);
   font-size: 11px;
 }
 
@@ -197,25 +232,25 @@
 }
 
 .pending-image-strip {
-  grid-column: 1 / -1;
   display: flex;
-  gap: 8px;
-  overflow-x: auto;
-  padding-bottom: 2px;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 2px 4px 0;
 }
 
 .pending-image-item {
   display: grid;
-  grid-template-columns: 48px minmax(0, 150px) 24px;
+  grid-template-columns: 26px minmax(0, 1fr) 24px;
   align-items: center;
-  gap: 8px;
-  min-width: 236px;
-  max-width: 280px;
-  padding: 6px;
-  border: 1px solid var(--app-border);
-  border-radius: var(--radius-control);
-  background: var(--app-surface-subtle);
-  color: var(--app-text);
+  gap: 7px;
+  min-width: 0;
+  max-width: 224px;
+  height: 36px;
+  padding: 0 5px 0 6px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-8);
+  background: var(--ui-bg-subtle);
+  color: var(--ui-text);
 }
 
 .pending-image-item.error {
@@ -224,17 +259,38 @@
 }
 
 .pending-image-item img {
-  width: 48px;
-  height: 40px;
+  width: 26px;
+  height: 26px;
   object-fit: cover;
-  border-radius: 6px;
-  background: var(--app-surface);
+  border-radius: var(--ui-radius-6);
+  background: var(--ui-bg);
+}
+
+.pending-file-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--ui-radius-6);
+  background: var(--ui-bg);
+  border: 1px solid var(--ui-border-subtle);
+  color: var(--ui-text-3);
+}
+
+.pending-image-item.is-file {
+  grid-template-columns: 26px minmax(0, 1fr) 24px;
+}
+
+.chat-composer-shell[data-drag-over="true"] {
+  border-color: var(--ui-primary);
+  background: var(--ui-row-hover);
 }
 
 .pending-image-item > div {
   min-width: 0;
   display: grid;
-  gap: 2px;
+  gap: 1px;
 }
 
 .pending-image-item strong,
@@ -247,11 +303,14 @@
 
 .pending-image-item strong {
   font-size: 12px;
+  font-weight: 500;
+  line-height: 14px;
 }
 
 .pending-image-item span {
-  color: var(--app-muted);
+  color: var(--ui-text-3);
   font-size: 11px;
+  line-height: 13px;
 }
 
 .chat-input-wrap {

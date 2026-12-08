@@ -3,7 +3,7 @@ import type {
 } from "./cards";
 import type { CloudRunRemoteExecutionMode } from "./cloudRuns";
 import type { ChatAgentMode, ChatAgentPermissions, ChatParticipantInput, ChatReasoningEffort } from "./members";
-import type { ChatImageAttachment, ChatImageInput } from "./messages";
+import type { ChatAttachment, ChatFileAttachment, ChatFileInput, ChatImageAttachment, ChatImageInput } from "./messages";
 import type { ChatProviderKind } from "./providers";
 import type { RepoFileMention } from "./repositories";
 import type { ChatSkillMention } from "./skills";
@@ -158,6 +158,7 @@ export interface SendChatMessageRequest {
   skillMentions?: ChatSkillMention[];
   repoFileMentions?: RepoFileMention[];
   imageAttachments?: ChatImageInput[];
+  fileAttachments?: ChatFileInput[];
   threadId?: string;
   parentMessageId?: string;
   chatThreadRootId?: string;
@@ -194,8 +195,44 @@ export interface ReadChatAttachmentRequest {
 }
 
 export interface ReadChatAttachmentResult {
-  attachment: ChatImageAttachment;
+  attachment: ChatAttachment;
   dataBase64: string;
+}
+
+export interface ResolveChatAttachmentPathRequest {
+  conversationId: string;
+  attachmentId: string;
+}
+
+export interface ResolveChatAttachmentPathResult {
+  attachment: ChatAttachment;
+  localPath: string;
+}
+
+export type ChatListedAttachment =
+  | {
+      kind: "file";
+      id: string;
+      filename: string;
+      mimeType: string;
+      sizeBytes: number;
+    }
+  | {
+      kind: "image";
+      id: string;
+      filename: string;
+      mimeType: string;
+      sizeBytes: number;
+      width?: number;
+      height?: number;
+    };
+
+export interface ListChatAttachmentsRequest {
+  conversationId: string;
+}
+
+export interface ListChatAttachmentsResult {
+  attachments: ChatListedAttachment[];
 }
 
 export interface ExportChatAttachmentRequest {
@@ -205,7 +242,7 @@ export interface ExportChatAttachmentRequest {
 }
 
 export interface ExportChatAttachmentResult {
-  attachment: Omit<ChatImageAttachment, "storageKey">;
+  attachment: Omit<ChatImageAttachment, "storageKey"> | Omit<ChatFileAttachment, "storageKey">;
   targetPath: string;
   sizeBytes: number;
   overwrite: boolean;
@@ -248,4 +285,8 @@ export interface RespondToChatAppToolApprovalRequest {
   declinedByMessageId?: string;
   /** The chat's main session answers, not the User (app_chat_answer_approval). */
   answeredBy?: ChatApprovalAnsweredBy;
+  /** A connector sign-in finished away from the member's computer: the
+   *  address the browser was sent back to, for the member's CLI to take
+   *  (src/shared/connectorSignIn.ts, signInReturnAddress). */
+  signInCallbackUrl?: string;
 }

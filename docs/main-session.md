@@ -57,7 +57,9 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   договоренности с пользователем фиксируются в runbook со скоупом этого
   конкретного чата и имеют приоритет"). How a chat works (who does its work,
   when members come in, how the main session reports) is agreed in that chat
-  and saved at once as a runbook with scope `chat`; in that chat it takes
+  and saved at once as a runbook with scope `chat` (an agreement is a rule
+  she sets for the chat from now on; an instruction for the moment is carried
+  out and saved nowhere, the User, 2026-12-06); in that chat it takes
   priority over any other instructions, the role's rules and other notes
   included. An agreement about
   another chat is not a rule in this one, while her general preferences
@@ -382,10 +384,7 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   member's CLI takes her messages itself), a request delivered now, an
   inline request (its requester's Stop stops it), a resume or an operation;
   at most 8 requests, and only while their text stays within one request's
-  limit. Antigravity gets its prompt as a command-line argument (1 MB for
-  arguments and environment together): a prompt that would pass 512 KB with
-  them (a long unseen thread, say) goes out without them, and they run on
-  their own. What the turn asks of other members counts from the deepest of
+  limit. What the turn asks of other members counts from the deepest of
   the requests it answers, and within every one's chain limit
   (`combinedChainRootIds` on its grant); each request keeps its own depth and
   chain. A request stopped before its member started ends interrupted, here
@@ -608,6 +607,22 @@ the rest); `app_roles_*`, `app_roster_request_change` and additions through
 models and members only. Roles, rules and saved members are kept for the
 chats made before; Settings no longer shows them.
 
+Its members are not told of roles at all (the User, 2026-12-06): no member
+gets `app_roles_*` or `app_roster_*` (capability `roles.manage`, given only
+with `participants.manage` in a chat without a main session); the session's
+instructions start with the member's own text, without "Role:" or its front
+matter, and so do a fork's notes; the member tools, the memory tools and
+`app_chat_get_participants` are described and answer without roles, role
+scope or saved members (`AppMcpToolContract.withoutRoles`, chosen by the
+grant's `mainSessionChat`); `app_participants_request_change` there offers
+only `remove_participant_from_chat`. The main session and its members still
+get different texts. Only the main session names such a chat
+(`app_chat_set_title`, capability `chat.title`; in a chat without a main
+session every member has it), and only a Claude Code member gets
+`app_tool_permission` (capability `permissions.prompt`), whatever the chat.
+A rule the main session's text and the chat's instructions both said is said
+once, in the main session's text, which every CLI's main session gets.
+
 - `classic`: today's timeline: avatars, every member's reply on it.
 - `sessions` (like T3 Code / Claude desktop):
   - no avatars, author names or handles anywhere: a member is its
@@ -825,8 +840,11 @@ chats made before; Settings no longer shows them.
     its `/permissions` marks current: sandbox, approval policy and reviewer,
     `guardian_subagent` being `auto_review`; her config starts it in
     Approve for me), Claude Code's `initialize` answer
-    (`current_permission_mode`, from `permissions.defaultMode`) and its
-    `get_settings` answer (`applied.model`, `applied.effort`), agy's
+    (`current_permission_mode`, from `permissions.defaultMode`;
+    `claude_code_version`; `account.subscriptionType`) and its
+    `get_settings` answer (`applied.model`, `applied.effort`, and the
+    `effective` settings' `permissions.defaultMode` and `disableAutoMode`),
+    agy's
     settings.json `agentMode` (`""`: Default; none saved: agy starts in Auto
     only where the account has Auto mode, which the app cannot read, so
     Default). A machine reads its own and says them in its hello
@@ -855,14 +873,35 @@ chats made before; Settings no longer shows them.
     commands Ask for approval runs), a granular policy, or a sandbox or
     reviewer the app cannot read start in Read Only, Codex's narrowest
     preset (`codexStartAccess`);
+    Claude Code starts as its terminal does (its docs, "Which mode a session
+    starts in"; the User, 2026-12-08: «пусть по умолчанию будет auto mode, а
+    не manual»): the `defaultMode` her settings name; with none, its
+    built-in default, Auto from Claude Code 2.1.283 (from 2.1.228, 2.1.233
+    on native Windows, on Pro, Max, Ultra and Team plans; Manual before),
+    and Manual where a settings file sets `disableAutoMode` to "disable".
+    `claude -p` and the Agent SDK, through which the app reads it, start in
+    Manual instead, so their `default` alone does not say which (Claude
+    Code 2.1.337 answers `default` for both). Its settings not read (an
+    older Claude Code without `get_settings`, no answer in time): what the
+    SDK session starts in. Where Auto is not available to the session (its
+    model, its provider, Anthropic turning it off), Claude Code starts it
+    in Manual by itself (a `system/status` naming `default` right after it
+    starts, nothing else said) and the member's mode follows it, as its
+    terminal shows Manual then (`ClaudeModes.followClaudeCliMode`). On an
+    added provider whose models are not Claude's (Z.ai, Moonshot, MiniMax,
+    DeepSeek) Auto is never available, so the main session starts there in
+    Manual (`startAccessOnProvider`);
     Claude Code's Bypass Permissions, Don't Ask or a mode the app does not
     know start in Manual, which asks before anything her settings do not
     allow (Claude Code 2.1.330's `initialize` says `bypassPermissions` and
     `dontAsk` as they are, an unknown `defaultMode` as `default`;
     `claudeStartAccess`); agy's unknown `agentMode` starts in Default. When
     the config cannot be read, or a machine's program predates start
-    defaults, the CLI's built-in default applies: Manual, Ask for approval,
-    agy's Default (`defaultChatAccessOption`). A config in the project folder (Claude
+    defaults, the CLI's built-in default applies: Ask for approval, agy's
+    Default, Grok's Auto-review, and for Claude Code Manual, since its
+    built-in Auto is known only once her settings are read (settings that
+    name Manual or turn Auto off must not start wider unread;
+    `defaultChatAccessOption`). A config in the project folder (Claude
     Code's `.claude/settings.json`, Codex's project `.codex/config.toml`) is
     not read for this (docs/parity-requirements.md, known divergences).
     Starting in Full Access from her own config asks nothing, as Codex does
@@ -1225,6 +1264,14 @@ chats made before; Settings no longer shows them.
     in either place folds it in both, on the computer and the phone (the
     User, 2026-11-27: the card must reach her in any case, and what she has
     to see is on the main timeline; `isMainTimelineAlertCard`);
+  - a member's finished reply that changed files stands on the main
+    timeline as one row (the User, 2026-12-06, as Orca shows a finished
+    agent): the member's logo, its task title, "Turn finished" (or "Turn
+    failed"), how long it worked and a chevron that opens the member's
+    session at that reply, with the reply's "N files changed" card under
+    it (`isMainTimelineMemberChanges`, `ChatSessionsChangesRow`;
+    `docs/file-changes.md`). Desktop only for now: the phone keeps
+    `isMainTimelineMessage` and shows neither the row nor the card;
   - the Accord: above the composer one quiet line (Accord · its name ·
     where it stands) that opens the whole card in the side panel; the
     classic view keeps the pinned card;

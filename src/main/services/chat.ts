@@ -10,12 +10,12 @@ import type { ChatCardAppliers } from "./chatCards";
 import type { HubOpOutcome } from "./hubOpsClient";
 import type { MachineSessionMoveTarget } from "../../shared/memberSessionMove";
 import type {
-  AgentContextUsage, AddChatParticipantRequest, ChatBackgroundTask, ChatBackgroundTasksEvent, ChatImageAttachment, ChatMessage, ChatParticipant,
+  AgentContextUsage, AddChatParticipantRequest, ChatAttachment, ChatBackgroundTask, ChatBackgroundTasksEvent, ChatMessage, ChatParticipant,
   ChatParticipantActivitySnapshot, ChatParticipantConfig, ChatParticipantInput, CliProviderHost, ChatPermissionRequestToolResult,
   ChatProviderKind, ChatRosterAvailableOptions, CompactChatParticipantRequest, RestartChatParticipantRequest, Conversation,
   ConversationSummary, ConversationUpdate, ChatPromptSuggestion, ChatPromptSuggestionsUpdate, CreateChatConversationRequest,
-  DeleteChatConversationRequest, DismissConversationWarningsRequest, ReadChatAttachmentRequest, RenameChatConversationRequest,
-  SetChatArchivedRequest, SetChatPinnedRequest, RespondToChatAppToolApprovalRequest,
+  DeleteChatConversationRequest, DismissConversationWarningsRequest, ListChatAttachmentsRequest, ListChatAttachmentsResult, ReadChatAttachmentRequest, RenameChatConversationRequest,
+  ResolveChatAttachmentPathRequest, SetChatArchivedRequest, SetChatPinnedRequest, RespondToChatAppToolApprovalRequest,
   RespondToChatChoiceRequest, RespondToChatMentionsRequest, SendChatMessageRequest, StartChatAccordRequest, StartChatAccordResult,
   StartReviewResult, ToggleChatReactionRequest, CloseAccordCardRequest, DismissTurnFinishedNoteRequest,
   UpdateChatParticipantRuntimeRequest, UpdateChatSubagentProvidersRequest, UpdateChatSubagentProvidersResult, RemoveChatParticipantRequest, ChatScriptFollowUpLink
@@ -201,11 +201,12 @@ export class ChatService {
     this.modules.machineSupport.setMachineCliStartDefaults(lookup);
   }
 
-  /** Desktop side: whether a machine runs Codex's Full Access and Plan mode
-   *  (its last hello), for the phone's New chat offer and before a turn is
-   *  asked of it (machineCliModesRefusal). */
+  /** Desktop side: machine CLI mode and file-attachment support (from its last hello). */
   setMachineCliModesSupport(lookup: ((machineId: string) => CliModesMachineSupport) | undefined, neverAsking?: (machineId: string) => readonly ChatProviderKind[] | undefined): void {
     this.modules.machineSupport.setMachineCliModesSupport(lookup, neverAsking);
+  }
+  setMachineFileAttachmentsSupport(lookup: ((machineId: string) => "supported" | "outdated" | "unknown") | undefined): void {
+    this.modules.machineSupport.setMachineFileAttachmentsSupport(lookup);
   }
 
   /** Desktop side: see beforeRemoteTurn and machineProjectReady. */
@@ -247,9 +248,10 @@ export class ChatService {
     return this.modules.approvalDecisions.onAppToolApprovalDecision(listener);
   }
 
-  hydrateContextUsage(conversation: Conversation): Promise<Conversation> {
-    return this.modules.contextMeter.hydrateContextUsage(conversation);
-  }
+  hydrateContextUsage(conversation: Conversation): Promise<Conversation> { return this.modules.contextMeter.hydrateContextUsage(conversation); }
+  noteOpened(id: string, token?: string): void { this.modules.store.noteOpened(id, token); }
+  checkOpened(conversation: Conversation, pending: boolean, replyRunIds: (string | null)[]): Promise<boolean> { return this.modules.contextMeter.checkOpened(conversation, pending, replyRunIds); }
+  maintainOpened(conversation: Conversation, token?: string): Promise<void> { return this.modules.contextMeter.maintainWindow(conversation, token); }
 
   createConversation(request: CreateChatConversationRequest, signal?: AbortSignal, progress?: ProgressCallback): Promise<StartReviewResult> {
     return this.modules.creation.createConversation(request, signal, progress);
@@ -433,8 +435,8 @@ export class ChatService {
     return this.modules.connectorSignIns.requestConnectorSignInFromTool(actor, rawRequest, abandoned);
   }
 
-  requestParticipantsFromTool(actor: ChatAppMcpActor, rawRequest: unknown): Promise<Record<string, unknown>> {
-    return this.modules.participantRequests.requestParticipantsFromTool(actor, rawRequest);
+  requestParticipantsFromTool(actor: ChatAppMcpActor, rawRequest: unknown, abandoned?: AbortSignal): Promise<Record<string, unknown>> {
+    return this.modules.participantRequests.requestParticipantsFromTool(actor, rawRequest, undefined, abandoned);
   }
 
   /**
@@ -623,13 +625,12 @@ export class ChatService {
     return this.modules.titles.setChatTitleFromTool(actor, rawRequest);
   }
 
-  readChatAttachment(request: ReadChatAttachmentRequest): Promise<{ attachment: ChatImageAttachment; dataBase64: string }> {
-    return this.modules.attachments.readChatAttachment(request);
-  }
-
-  listChatAttachmentsForTool(actor: ChatAppMcpActor, rawRequest: unknown): Promise<Record<string, unknown>> {
-    return this.modules.chatReadTools.listChatAttachmentsForTool(actor, rawRequest);
-  }
+  readPreviewBytes(id: string, image: ChatAttachment): Promise<Buffer> { return this.modules.attachments.readAttachmentBytes(id, image); }
+  storedAttachment(request: ReadChatAttachmentRequest): Promise<ChatAttachment> { return this.modules.attachments.storedAttachment(request); }
+  readChatAttachment(request: ReadChatAttachmentRequest): Promise<{ attachment: ChatAttachment; dataBase64: string }> { return this.modules.attachments.readChatAttachment(request); }
+  resolveChatAttachmentPath(request: ResolveChatAttachmentPathRequest): Promise<{ attachment: ChatAttachment; localPath: string }> { return this.modules.attachments.resolveChatAttachmentPath(request); }
+  listChatAttachments(request: ListChatAttachmentsRequest): Promise<ListChatAttachmentsResult> { return this.modules.attachments.listChatAttachments(request); }
+  listChatAttachmentsForTool(actor: ChatAppMcpActor, rawRequest: unknown): Promise<Record<string, unknown>> { return this.modules.chatReadTools.listChatAttachmentsForTool(actor, rawRequest); }
 
   readChatAttachmentForTool(actor: ChatAppMcpActor, rawRequest: unknown): Promise<Record<string, unknown>> {
     return this.modules.chatReadTools.readChatAttachmentForTool(actor, rawRequest);
@@ -820,12 +821,11 @@ export class ChatService {
   hasActiveRunForConversation(conversationId: string, runId: string): boolean {
     return this.modules.activeRuns.hasActiveRunForConversation(conversationId, runId);
   }
-
   /** Resolves once every chat save that had started when it was called has
    *  finished (and so has queued what it changed for the User's server). */
-  settleChatSaves(): Promise<void> {
-    return this.modules.store.settleChatSaves();
-  }
+  settleChatSaves(): Promise<void> { return this.modules.store.settleChatSaves(); }
+  settleForConversationRead(id: string): Promise<void> { return this.modules.store.settleForRead(id); }
+  waitForConversationSave(id: string): Promise<boolean> { return this.modules.store.waitForQueuedSaveResult(id); }
 
   /** Machine side: records where a chat's project lives here before a turn
    *  runs in it. Device-local; never part of the chat's shared state. */

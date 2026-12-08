@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import type { ChatMessage, Conversation } from "../../../../shared/types";
-import { readActiveRunIds } from "../../../../shared/chatRunState";
+import type { ChatAppToolApproval, ChatMessage, Conversation } from "../../../../shared/types";
+import { readActiveRunIds, readActiveRunParticipants } from "../../../../shared/chatRunState";
 import { chatParticipants } from "../members/identity";
 import { isPendingMessageForInterruptedParticipantRequest } from "../requests/requestRecords";
 import { markInterruptedForRecovery } from "./interruptions";
@@ -121,6 +121,19 @@ export class RunOwners {
     return state === "external-live";
   }
 
+  cardOwnedElsewhere(conversation: Conversation, card: ChatAppToolApproval): boolean {
+    const member = chatParticipants(conversation).find((participant) => participant.id === card.requesterParticipantId);
+    if ((card.homeMachineId && card.homeMachineId !== this.chat.host.hostMachineId) ||
+      (member && !this.chat.host.ownsParticipant(member))) return true;
+    const run = card.resumeContext?.runId;
+    if (run) return this.localRunOwnerState(conversation.metadata, run) === "external-live";
+    const participants = readActiveRunParticipants(conversation.metadata);
+    return readActiveRunIds(conversation.metadata).some((id) =>
+      (!participants.has(id) || participants.get(id) === card.requesterParticipantId) &&
+      this.localRunOwnerState(conversation.metadata, id) === "external-live"
+    );
+  }
+
   storedMetadataHasProtectedLiveRuns(metadata: Record<string, unknown>): boolean {
     return readActiveRunIds(metadata).some((runId) => this.localRunOwnerState(metadata, runId) === "external-live");
   }
@@ -218,23 +231,24 @@ export class RunOwners {
       if (runIds.length === 0) {
         continue;
       }
-      const conversation = await this.deps.storage.getConversation(conversationId);
-      if (!conversation || conversation.kind !== "chat") {
-        continue;
-      }
-      await this.chat.store.withChatMutation(conversation, async () => {
-        for (const runId of runIds) {
+      const renew = () => this.chat.store.withSavedConversation(conversationId, async (conversation, token) => {
+        if (!conversation || conversation.kind !== "chat") return true;
+        const previous = conversation.metadata;
+        const liveIds = this.chat.activeRuns.activeConversationRunIds.get(conversationId);
+        if (!liveIds?.size) return true;
+        for (const runId of liveIds) {
           heartbeatParticipantExecutorLease(conversation, executionLeaseForRun(conversation, runId), now);
         }
-        // Rebuild instead of patching owners in place: a raced or failed
-        // cleanup can leave a finished run id in stored activeRunIds with no
-        // owner, which the composer pill then counts forever. The rebuild
-        // stamps fresh owners for this instance's live runs and sweeps stored
-        // ids that are neither live here, externally owned, nor remote.
         conversation.metadata = this.chat.activeRuns.metadataWithLiveRunState(conversationId, conversation.metadata);
-        conversation.updatedAt = now;
-        await this.chat.store.saveConversation(conversation);
+        const visible = ["running", "runId", "activeRunIds", "activeRunParticipantIdsByRunId"].some(
+          (key) => JSON.stringify(previous[key]) !== JSON.stringify(conversation.metadata[key])
+        );
+        if (visible) conversation.updatedAt = now;
+        return this.chat.store.saveHeartbeat(conversation, token, visible);
       });
+      // One retry on a concurrent writer. A second race leaves the latest
+      // state intact and the next tick renews the lease.
+      if (!await renew()) await renew();
     }
   }
 }

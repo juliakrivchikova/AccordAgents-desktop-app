@@ -138,6 +138,10 @@ export interface ConversationMessagePageRequest {
   beforeMessageId?: string;
   aroundMessageId?: string;
   limit?: number;
+  /** All `limit` rows, past the byte cap other pages stop at: for a reader
+   *  that loads every message of a range anyway (a jump to a far message),
+   *  where the cap would only add requests. */
+  fullPage?: boolean;
 }
 
 export interface ConversationMessagePageInfo {
@@ -148,10 +152,14 @@ export interface ConversationMessagePageInfo {
 }
 
 export interface ConversationMessagePage extends ConversationMessagePageInfo {
+  /** Desktop history only: the durable row immediately newer than this page. */
+  nextMessageId?: string;
   messages: ChatMessage[];
 }
 
 export interface ConversationOpenResult {
+  revision?: number;
+  rowHashes?: Record<string, string>;
   conversation: Conversation;
   messagePage: ConversationMessagePageInfo;
 }
@@ -165,6 +173,12 @@ export interface ConversationOpenResult {
 export interface ConversationMessageDelta {
   totalMessages: number;
   tailCount: number;
+  rowHashes?: Record<string, string>;
+  /** Pre-transport, used to merge mutations across a frame. */
+  changedIds?: string[];
+  /** A desktop packet relative to the preceding window, across contextBridge. */
+  tailIds?: string[];
+  metadataRemoved?: string[];
   removedIds: string[];
   /** Whether any member's reply in the whole chat has not ended yet
    *  (`isPendingReply`): the carried messages may not include it
@@ -180,6 +194,19 @@ export interface ConversationMessageDelta {
   waitsForUser?: boolean;
 }
 
+/** Desktop window epoch and predecessor revision for incremental bodies and metadata. */
+export interface ChatWindowPacket {
+  previousRevision: number;
+  windowRevision: number;
+  id: string;
+  update: ConversationUpdate;
+  tailIds: string[];
+  metadataRemoved: string[];
+}
+
 export interface ConversationUpdate extends Conversation {
+  windowReset?: ConversationMessagePageInfo;
+  sidebar?: ConversationMetadata;
+  revision?: number;
   messageDelta?: ConversationMessageDelta;
 }

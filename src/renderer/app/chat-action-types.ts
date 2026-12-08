@@ -1,0 +1,77 @@
+import type { SubagentProviderChange, ChatAppToolApprovalRequest, ChatClaudePlanDecision, ChatUserQuestionAnswers, ChatAppToolApprovalScope, ChatFileInput, ChatImageInput, ChatParticipantConfig, ChatSkillMention, RepoFileMention } from "../../shared/types";
+import type { StartChatAccordOptions } from "./new-chat-start";
+import type { ChatParticipantRuntimePatch } from "./chat-action-helpers";
+
+export interface ForkToNewChatOptions {
+  /** Opens a chat as the sidebar does, from the notice of a fork made after
+   *  she went to another chat or screen. */
+  openChat?: (conversationId: string) => void;
+}
+
+export interface ChatActions {
+  startChat: (options?: StartChatOptions) => Promise<boolean>;
+  renameChatConversation: (title: string) => Promise<boolean>;
+  setChatArchived: (conversationId: string, archived: boolean) => Promise<void>;
+  setChatPinned: (conversationId: string, pinned: boolean) => Promise<void>;
+  deleteChatConversation: (conversationId: string) => Promise<void>;
+  sendChatMessage: (options?: SendChatMessageOptions) => Promise<boolean>;
+  respondToChatMentions: (sourceMessageId: string, targetParticipantIds: string[], approve: boolean, continueRequester?: boolean) => Promise<void>;
+  toggleChatReaction: (messageId: string, emoji: string) => Promise<void>;
+  dismissTurnFinishedNote: (messageId: string) => Promise<void>;
+  respondToChatChoice: (sourceMessageId: string, choiceId: string, response: ChatChoiceResponse) => Promise<void>;
+  addChatParticipant: () => Promise<void>;
+  addSavedChatParticipant: (config: ChatParticipantConfig) => Promise<void>;
+  updateChatParticipantRuntime: (participantId: string, patch: ChatParticipantRuntimePatch) => Promise<boolean>;
+  /** A change to the open chat's sub-agents (side panel), for it or its project. */
+  updateChatSubagentProviders: (change: SubagentProviderChange) => Promise<boolean>;
+  removeChatParticipant: (participantId: string) => Promise<void>;
+  compactChatParticipant: (participantId: string, options?: ChatRunScopeOptions) => Promise<boolean>;
+  restartChatParticipant: (participantId: string, stopBackgroundTasks?: boolean) => Promise<boolean>;
+  /** Fork to new chat: a new chat whose main session is a copy of this member. */
+  forkChatParticipantToNewChat: (participantId: string, options?: ForkToNewChatOptions) => Promise<boolean>;
+  startChatAccord: (options: StartChatAccordOptions) => Promise<boolean>;
+  respondToChatAppToolApproval: (
+    approvalId: string,
+    approve: boolean,
+    scope?: ChatAppToolApprovalScope,
+    draftOverride?: ChatAppToolApprovalRequest,
+    codexDecisionId?: string,
+    planDecision?: ChatClaudePlanDecision,
+    questionAnswers?: ChatUserQuestionAnswers,
+    signInCallbackUrl?: string
+  ) => Promise<void>;
+}
+
+export interface SendChatMessageOptions extends ChatRunScopeOptions {
+  content?: string;
+  skillMentions?: ChatSkillMention[];
+  repoFileMentions?: RepoFileMention[];
+  imageAttachments?: ChatImageInput[];
+  fileAttachments?: ChatFileInput[];
+  /** Exactly these members (a member's session panel, or the sessions
+   *  view's main composer to the main session). */
+  targetParticipantIds?: string[];
+  /** Sent from the main composer: its draft is this message's. */
+  fromMainComposer?: boolean;
+}
+
+export interface StartChatOptions {
+  content?: string;
+  skillMentions?: ChatSkillMention[];
+  repoFileMentions?: RepoFileMention[];
+  imageAttachments?: ChatImageInput[];
+  fileAttachments?: ChatFileInput[];
+  /** New chat's Accord window: the chat starts with this Accord, led by its
+   *  main session, instead of the draft (which stays). */
+  accord?: Omit<StartChatAccordOptions, "facilitatorParticipantId" | "targetParticipantIds">;
+}
+
+export interface ChatRunScopeOptions {
+  threadId?: string;
+  parentMessageId?: string;
+  chatThreadRootId?: string;
+}
+
+export type { StartChatAccordOptions };
+
+export type ChatChoiceResponse = { cancel?: boolean; selectedOptionId?: string; customAnswer?: string; note?: string };

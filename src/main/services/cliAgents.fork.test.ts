@@ -346,10 +346,11 @@ test("claude: a reply records the uuid of its last assistant message, not a suba
   reply.usedTokens = 1_000;
   reply.contextWindowTokens = 200_000;
   reply.sessionId = "s-1";
-  const state = { replies: [reply], active: reply, cancelRequests: new Map() };
-  (applyClaudeWarmReplyEvent as any)(reply, { type: "assistant", uuid: "a-1", parent_tool_use_id: null, message: { content: [{ type: "tool_use", id: "t" }] } });
-  (applyClaudeWarmReplyEvent as any)(reply, { type: "assistant", uuid: "sub-1", parent_tool_use_id: "t", message: { content: [{ type: "text", text: "sub" }] } });
-  (applyClaudeWarmReplyEvent as any)(reply, { type: "assistant", uuid: "a-2", message: { content: [{ type: "text", text: "Done." }] } });
+  // As the warm process keeps it (claudeProcess.ts): its tool context too.
+  const state = { replies: [reply], active: reply, cancelRequests: new Map(), toolContext: {} };
+  applyClaudeWarmReplyEvent(reply, { type: "assistant", uuid: "a-1", parent_tool_use_id: null, message: { content: [{ type: "tool_use", id: "t" }] } }, state.toolContext);
+  applyClaudeWarmReplyEvent(reply, { type: "assistant", uuid: "sub-1", parent_tool_use_id: "t", message: { content: [{ type: "text", text: "sub" }] } }, state.toolContext);
+  applyClaudeWarmReplyEvent(reply, { type: "assistant", uuid: "a-2", message: { content: [{ type: "text", text: "Done." }] } }, state.toolContext);
   cliParts(runner).claudeReplyFlow.finishClaudeWarmReply(state, reply, "Done.", { type: "result", session_id: "s-1", result: "Done." }, { id: "m", kind: "claude-code", label: "@m" });
   assert.equal(resolved.sessionCut, "a-2");
   assert.equal(resolved.sessionId, "s-1");

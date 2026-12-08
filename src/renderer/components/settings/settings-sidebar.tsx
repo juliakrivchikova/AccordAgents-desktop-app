@@ -1,4 +1,4 @@
-import { ArrowLeftIcon, BellRingingIcon, BrainIcon, CalendarDotsIcon, CloudIcon, FileTextIcon, KeyIcon, PlugIcon, SlidersHorizontalIcon } from "@phosphor-icons/react";
+import { ArrowLeftIcon, BellRingingIcon, BrainIcon, CalendarDotsIcon, CloudIcon, FileTextIcon, KeyIcon, PaletteIcon, PlugIcon, SlidersHorizontalIcon } from "@phosphor-icons/react";
 import type { Icon as PhosphorIcon } from "@phosphor-icons/react";
 
 import type { ReactNode } from "react";
@@ -17,6 +17,7 @@ const ROW = cn(
 
 const SETTINGS_NAV: Array<{ section: SettingsSection; label: string; icon: PhosphorIcon }> = [
   { section: "general", label: "General", icon: SlidersHorizontalIcon },
+  { section: "appearance", label: "Appearance", icon: PaletteIcon },
   { section: "aws", label: "AWS", icon: CloudIcon },
   { section: "environment", label: "Environment", icon: KeyIcon },
   { section: "scripts", label: "Scheduled Tasks", icon: CalendarDotsIcon },

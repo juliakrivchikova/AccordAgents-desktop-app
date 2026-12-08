@@ -39,12 +39,25 @@ export class AccessTokens {
     return { url: this.mcp.mcpServer.url, token };
   }
 
+  revokeToken(token: string): void {
+    const actor = this.tokens.get(token);
+    this.tokens.delete(token);
+    this.retireGeneration(actor?.clientGenerationId);
+  }
+  private retireGeneration(generation?: string): void {
+    if (!generation) return;
+    for (const actor of this.tokens.values()) if (actor.clientGenerationId === generation) return;
+    this.mcp.clientStates.states.delete(generation);
+  }
+
   updateToken(token: string, grant: AppMcpTokenGrant): AppMcpConnection | undefined {
     if (!this.mcp.mcpServer.url || !this.tokens.has(token)) {
       return undefined;
     }
+    const previous = this.tokens.get(token)?.clientGenerationId;
     const actor = actorFromGrant(grant);
     this.tokens.set(token, actor);
+    if (previous !== actor.clientGenerationId) this.retireGeneration(previous);
     this.mcp.clientStates.ensureClientState(actor);
     return { url: this.mcp.mcpServer.url, token };
   }

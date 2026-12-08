@@ -67,7 +67,10 @@ export class ParticipantRequests {
     actor: ChatAppMcpActor,
     rawRequest: unknown,
     /** Set by the app only (a delegated task given to a member already in the chat). */
-    appOwned?: { title?: string; taskId?: string; taskPart?: boolean }
+    appOwned?: { title?: string; taskId?: string; taskPart?: boolean },
+    /** The member's CLI gave up on the call (it cancelled it, its connection
+     *  closed): an inline wait ends then, as when its time runs out. */
+    abandoned?: AbortSignal
   ): Promise<Record<string, unknown>> {
     await this.chat.store.waitForQueuedSave(actor.conversationId);
     const conversation = await this.chat.store.requireChat(actor.conversationId);
@@ -124,70 +127,109 @@ export class ParticipantRequests {
       ...(deliverRefused ? { deliverRefused: "Only the chat's main session delivers a request now: this one waits its turn, as without deliver." } : {})
     });
 
-    const hasRunningTargets = prepared.batch.items.some((item) => item.status === "running");
-    if (!hasRunningTargets) {
-      return participantRequestToolResult(conversation, prepared.requestMessage.id, withDelivery({
-        status: prepared.batch.status,
-        approvalRequired: pendingTargets.length > 0
-      }));
-    }
-
-    const requesterProgress = actor.runId ? this.chat.activeRuns.runProgressCallbacks.get(actor.runId) : undefined;
-    // The shared runner handles local targets here and delegates the others
-    // to their homes, for tool requests and inferred requests alike. Each
-    // target runs as its own run, so stopping the requester or one target
-    // never stops the others.
-    // An inline request is the requester's foreground work, as a foreground
-    // subagent is in the CLI: stopping the requester stops it too. A request
-    // answered in a fresh turn is background work and outlives the turn.
-    const inlineParentSignal = prepared.batch.resumeRequester || !actor.runId
-      ? undefined
-      : this.chat.activeRuns.firstChatRunController(actor.runId)?.signal;
-    const runner = this.startParticipantRequestRunner(
-      conversation.id,
-      prepared.requestMessage.id,
-      prepared.batch.depth,
-      requesterProgress,
-      inlineParentSignal
-    );
-    // When replies come back in a fresh requester turn, there is nothing to
-    // wait for here: holding the call open would only keep the requester busy
-    // and unreachable. The bounded wait is for inline replies only.
-    const result = prepared.batch.resumeRequester
-      ? { timedOut: true as const }
-      : await awaitParticipantRequestRunner(runner, prepared.timeoutMs);
-    if (result.timedOut) {
-      this.resumeRequesterWhenRunnerSettles(conversation.id, prepared.requestMessage.id, runner, requesterProgress);
-      const latest = await this.chat.store.requireChat(conversation.id);
-      return participantRequestToolResult(latest, prepared.requestMessage.id, withDelivery({ status: "running", approvalRequired: false }));
-    }
-
-    const latest = await this.chat.store.requireChat(conversation.id);
-    const finished = await this.chat.store.withChatMutation(latest, async () => {
-      const latestBatch = latest.messages.find((message) => message.id === prepared.requestMessage.id)?.metadata?.participantRequest;
-      const hasUnfinishedItems = latestBatch?.items.some((item) => isOpenParticipantRequestStatus(item.status));
-      const approvalRequired = latestBatch?.items.some((item) => item.status === "pending_approval") ?? false;
-      let status = latestBatch?.status ?? result.result.batch.status;
-      // Only an inline request (resumeRequester false) waits, so finished
-      // replies here are returned in this same call.
-      if (!hasUnfinishedItems) {
-        const completedBatch = updateParticipantRequestBatch(latest, prepared.requestMessage.id, (batch) => ({
-          ...batch,
-          completedInToolCall: true,
-          status: "completed",
-          updatedAt: new Date().toISOString()
+    // An inline request's call ends here whichever way it does: its answers
+    // came, its wait ran out or was cut, it threw. One whose answers did not
+    // all come in it no longer holds its requester (inlineWaitEndedAt).
+    let waitSettled = prepared.batch.resumeRequester;
+    try {
+      const hasRunningTargets = prepared.batch.items.some((item) => item.status === "running");
+      if (!hasRunningTargets) {
+        return participantRequestToolResult(conversation, prepared.requestMessage.id, withDelivery({
+          status: prepared.batch.status,
+          approvalRequired: pendingTargets.length > 0
         }));
-        status = completedBatch?.status ?? "completed";
-        void this.deps.debugLogs.write("chat.participant-request.completed-in-tool-call", {
-          conversationId: conversation.id,
-          requestMessageId: prepared.requestMessage.id,
-          batchId: completedBatch?.id ?? latestBatch?.id
-        });
       }
-      await this.chat.store.saveConversation(latest);
-      return { status, approvalRequired };
-    });
-    return participantRequestToolResult(latest, prepared.requestMessage.id, withDelivery(finished));
+
+      const requesterProgress = actor.runId ? this.chat.activeRuns.runProgressCallbacks.get(actor.runId) : undefined;
+      // The shared runner handles local targets here and delegates the others
+      // to their homes, for tool requests and inferred requests alike. Each
+      // target runs as its own run, so stopping the requester or one target
+      // never stops the others.
+      // An inline request is the requester's foreground work, as a foreground
+      // subagent is in the CLI: stopping the requester stops it too. A request
+      // answered in a fresh turn is background work and outlives the turn.
+      const inlineParentSignal = prepared.batch.resumeRequester || !actor.runId
+        ? undefined
+        : this.chat.activeRuns.firstChatRunController(actor.runId)?.signal;
+      const runner = this.startParticipantRequestRunner(
+        conversation.id,
+        prepared.requestMessage.id,
+        prepared.batch.depth,
+        requesterProgress,
+        inlineParentSignal
+      );
+      // When replies come back in a fresh requester turn, there is nothing to
+      // wait for here: holding the call open would only keep the requester busy
+      // and unreachable. The bounded wait is for inline replies only.
+      const result = prepared.batch.resumeRequester
+        ? { timedOut: true as const }
+        : await awaitParticipantRequestRunner(runner, prepared.timeoutMs, abandoned);
+      if (result.timedOut) {
+        if (!waitSettled) await this.endInlineWait(conversation.id, prepared.requestMessage.id);
+        waitSettled = true;
+        this.resumeRequesterWhenRunnerSettles(conversation.id, prepared.requestMessage.id, runner, requesterProgress);
+        const latest = await this.chat.store.requireChat(conversation.id);
+        return participantRequestToolResult(latest, prepared.requestMessage.id, withDelivery({ status: "running", approvalRequired: false }));
+      }
+
+      const latest = await this.chat.store.requireChat(conversation.id);
+      const finished = await this.chat.store.withChatMutation(latest, async () => {
+        const latestBatch = latest.messages.find((message) => message.id === prepared.requestMessage.id)?.metadata?.participantRequest;
+        const hasUnfinishedItems = latestBatch?.items.some((item) => isOpenParticipantRequestStatus(item.status));
+        const approvalRequired = latestBatch?.items.some((item) => item.status === "pending_approval") ?? false;
+        let status = latestBatch?.status ?? result.result.batch.status;
+        const now = new Date().toISOString();
+        // Only an inline request (resumeRequester false) waits, so finished
+        // replies here are returned in this same call.
+        if (!hasUnfinishedItems) {
+          const completedBatch = updateParticipantRequestBatch(latest, prepared.requestMessage.id, (batch) => ({
+            ...batch,
+            completedInToolCall: true,
+            status: "completed",
+            updatedAt: now
+          }));
+          status = completedBatch?.status ?? "completed";
+          void this.deps.debugLogs.write("chat.participant-request.completed-in-tool-call", {
+            conversationId: conversation.id,
+            requestMessageId: prepared.requestMessage.id,
+            batchId: completedBatch?.id ?? latestBatch?.id
+          });
+        } else {
+          updateParticipantRequestBatch(latest, prepared.requestMessage.id, (batch) => batch.inlineWaitEndedAt
+            ? batch
+            : { ...batch, inlineWaitEndedAt: now, updatedAt: now });
+        }
+        await this.chat.store.saveConversation(latest);
+        return { status, approvalRequired };
+      });
+      waitSettled = true;
+      return participantRequestToolResult(latest, prepared.requestMessage.id, withDelivery(finished));
+    } finally {
+      if (!waitSettled) await this.endInlineWait(conversation.id, prepared.requestMessage.id);
+    }
+  }
+
+  /** An inline request's call returned before all its answers came: its
+   *  requester goes on with its turn, no longer held by the members it asked
+   *  (inlineWaitEndedAt). A failed write leaves it held until its run ends. */
+  private async endInlineWait(conversationId: string, requestMessageId: string): Promise<void> {
+    try {
+      const conversation = await this.chat.store.requireChat(conversationId);
+      await this.chat.store.withChatMutation(conversation, async () => {
+        const batch = conversation.messages.find((message) => message.id === requestMessageId)?.metadata?.participantRequest;
+        if (!batch || batch.completedInToolCall || batch.inlineWaitEndedAt) return;
+        const now = new Date().toISOString();
+        updateParticipantRequestBatch(conversation, requestMessageId, (current) => ({ ...current, inlineWaitEndedAt: now, updatedAt: now }));
+        conversation.updatedAt = now;
+        this.chat.store.queueSnapshot(conversation);
+      });
+    } catch (error) {
+      void this.deps.debugLogs.write("chat.participant-request.inline-wait-end.error", {
+        conversationId,
+        requestMessageId,
+        message: error instanceof Error ? error.message : String(error)
+      });
+    }
   }
 
   /** What a request asked with `deliver: "now"` does with each target it

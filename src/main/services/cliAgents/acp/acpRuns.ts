@@ -5,7 +5,7 @@ import type { ParticipantRunResult } from "../../providers";
 import { errorText, failedCompact } from "../runs/outputText";
 import { agentRunEnv, withAppMcpClientStatus } from "../runs/runEnvironment";
 import type { CliAgentCompactResult, CliAgentRunOptions, WarmAgentEntry } from "../types";
-import { warmAgentKey, warmAgentScopeKey, withoutWarm } from "../warm/warmKeys";
+import { processExited, warmAgentKey, warmAgentScopeKey, withoutWarm } from "../warm/warmKeys";
 import type { CliModules } from "../modules";
 import type { CliDependencies } from "../dependencies";
 import type { AcpAgentProcess, AcpProcessLaunch } from "./acpAgentProcess";
@@ -107,7 +107,7 @@ export class AcpRuns {
       } catch (error) {
         // A message stopped with the turn it joined is a stop too.
         const stopped = Boolean(signal?.aborted) || (error as { stoppedWithTurn?: unknown } | undefined)?.stoppedWithTurn === true;
-        if (live.unusable || live.process.exitCode !== null || !stopped) {
+        if (live.unusable || processExited(live.process) || !stopped) {
           await this.cli.warmAgents.retireWarmAgent(key, live, signal?.aborted ? "aborted" : "failed");
         } else {
           // Stopped, and the CLI said so: the process keeps the session for the next message.
@@ -192,7 +192,7 @@ export class AcpRuns {
     try {
       await this.cli.warmAgents.closeStaleWarmAgents(scopeKey, key);
       const existing = this.cli.warmAgents.entries.get(key);
-      if (existing && !existing.closed && !existing.unusable && !existing.retiring && existing.process.exitCode === null) return existing;
+      if (existing && !existing.closed && !existing.unusable && !existing.retiring && !processExited(existing.process)) return existing;
       if (existing) {
         this.cli.warmAgents.entries.delete(key);
         await this.cli.warmAgentClose.closeWarmAgent(existing, existing.unusable ? "unusable" : "stale");
@@ -224,9 +224,15 @@ export class AcpRuns {
       stdio: ["pipe", "pipe", "pipe"]
     });
     // A turn's pictures go with that turn (entry.run): the process does not keep them.
-    return this.provider.create({
+    const entry = this.provider.create({
       cli: this.cli, debugLogs: this.deps.debugLogs, child, key, scopeKey, participant, repoPath, kind, options: { ...options, images: undefined }
     }).start();
+    // Nothing of ours runs on it again: retired now, as a Claude member's is,
+    // so the member's next message starts a new process.
+    child.once("close", () => {
+      if (!entry.closed) void this.cli.warmAgentClose.closeWarmAgent(entry, "exited").catch(() => undefined);
+    });
+    return entry;
   }
 
   /** A run outside a chat (a legacy review): one process for the one turn. */

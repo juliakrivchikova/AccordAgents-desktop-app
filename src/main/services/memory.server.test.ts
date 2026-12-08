@@ -1,214 +1,29 @@
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
-import { createServer, request as httpRequest, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { defaultChatAgentPermissions, normalizeChatAgentPermissions } from "../../shared/agentPermissions";
-import type { HubChatPage } from "../../shared/hubOps";
-import { MEMORY_NO_STATUS_NOTES, MEMORY_SWEEP_INTERVAL_MS, type MemoryIndexValue, type MemoryNote, type MemoryNoteSummary, type MemoryOwnerListValue, type MemoryPickValue, type MemoryResult, type MemorySearchValue } from "../../shared/memory";
-import type { ChatParticipant, Conversation } from "../../shared/types";
+import { MEMORY_BODY_MAX_BYTES, MEMORY_NO_STATUS_NOTES, MEMORY_SWEEP_INTERVAL_MS, type MemoryIndexValue, type MemoryNote, type MemoryNoteSummary, type MemoryOwnerListValue, type MemoryPickValue, type MemoryResult, type MemorySearchValue } from "../../shared/memory";
+import { MAIN_SESSION_ROLE_ID } from "../../shared/mainSession";
+import type { ChatParticipant } from "../../shared/types";
 import { HubMemory } from "../../hub/hubMemory";
 import { HubOps } from "../../hub/hubOps";
 import { HubServer } from "../../hub/hubServer";
 import { APP_MEMORY_ARCHIVE_TOOL, APP_MEMORY_READ_TOOL, APP_MEMORY_SEARCH_TOOL, APP_MEMORY_TAGS_TOOL, APP_MEMORY_WRITE_TOOL } from "./appMcp";
-import { ChatService } from "./chat";
-import { chatParts } from "./chat/test/chatParts";
 import { ChatSearchService } from "./chatSearch";
 import { DeviceIdentityService } from "./deviceIdentity";
-import { signHubRequest } from "./hubAuth";
 import { callMemoryTool, memoryIndexBlock } from "./memoryTools";
 import { MemoryMirror } from "./memoryMirror";
 import { ServerChatLink } from "./serverChatLink";
 import { StorageService } from "./storage";
+import { CHAT_A, CHAT_B, CHAT_C, CHAT_D, SemanticStub, chat, chatService, drew, ok, refused, sam, save, setup, taylor, trace, until } from "./memory/test/memoryServerFixtures";
 
 /**
  * Members' memory on the User's server: a real server, the computer and a
  * cloud machine each with its own database and its own link to the server.
  * Members' tool calls go through the same function the App MCP tools use.
  */
-
-const permissions = normalizeChatAgentPermissions(defaultChatAgentPermissions());
-const taylor: ChatParticipant = { id: "11111111-1111-4111-8111-111111111111", handle: "taylor", roleConfigId: "software-engineer", kind: "claude-code", permissions };
-const drew: ChatParticipant = { id: "22222222-2222-4222-8222-222222222222", handle: "drew", roleConfigId: "software-engineer", kind: "codex-cli", homeMachineId: "box", permissions };
-const sam: ChatParticipant = { id: "33333333-3333-4333-8333-333333333333", handle: "sam", roleConfigId: "reviewer", kind: "claude-code", permissions };
-
-const CHAT_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
-const CHAT_B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
-const CHAT_C = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
-const CHAT_D = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
-
-function trace(device: string, event: string, payload: Record<string, unknown>): void {
-  if (process.env.ACCORD_TEST_TRACE) process.stderr.write(`${device} ${event} ${JSON.stringify(payload).slice(0, 300)}\n`);
-}
-
-function chatService(storage: StorageService, device: string): ChatService {
-  const settings = {
-    async getPublicSettings() {
-      return { chatRoleConfigs: [], chatParticipantConfigs: [], providers: [{ kind: "claude-code", enabled: true }, { kind: "codex-cli", enabled: true }] };
-    }
-  };
-  const cliRunner = { async detectAgents() { return []; }, async contextUsageForSession() { return undefined; }, async closeConversationSessions() { return undefined; } };
-  const chat = new ChatService(storage as never, settings as never, cliRunner as never, { async write(event: string, payload: Record<string, unknown>) { trace(device, event, payload); } } as never);
-  (chatParts(chat).chatHistory as unknown as { ensureHistoryFiles: () => Promise<string> }).ensureHistoryFiles = async () => tmpdir();
-  return chat;
-}
-
-function chat(id: string, repoPath: string | undefined, participants: ChatParticipant[], title: string): Conversation {
-  const at = "2026-11-04T08:00:00.000Z";
-  return {
-    id, title, kind: "chat", createdAt: at, updatedAt: at, findings: [], ...(repoPath ? { repoPath } : {}),
-    messages: [{ id: `${id}-start`, role: "system", content: "Chat started.", createdAt: at, status: "done" }],
-    metadata: { participants, participantSessions: [], running: false, warnings: [] }
-  } as Conversation;
-}
-
-const save = (service: ChatService, conversation: Conversation) => (chatParts(service).store as unknown as { saveConversation(c: Conversation): Promise<void> }).saveConversation(conversation);
-
-async function until<T>(read: () => Promise<T>, done: (value: T) => boolean, ms = 15_000): Promise<T> {
-  const deadline = Date.now() + ms;
-  for (;;) {
-    const value = await read();
-    if (done(value)) return value;
-    if (Date.now() > deadline) throw new Error(`Timed out; last: ${String(JSON.stringify(value)).slice(0, 3_000)}`);
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-}
-
-function ok<T>(result: unknown): T {
-  const answer = result as MemoryResult<T>;
-  assert.ok(answer.ok, `expected success: ${JSON.stringify(answer)}`);
-  return answer.value;
-}
-
-function refused(result: unknown, code: string): { message: string; current?: MemoryNoteSummary } {
-  const answer = result as MemoryResult<unknown>;
-  assert.equal(answer.ok, false, `expected refusal ${code}: ${JSON.stringify(answer)}`);
-  assert.equal((answer as { error: { code: string } }).error.code, code, JSON.stringify(answer));
-  return (answer as { error: { message: string; current?: MemoryNoteSummary } }).error;
-}
-
-/**
- * Search by meaning as HubMemory uses it, with closeness set by hand for each
- * note title (a print stands for the text asked): what is ranked, not OpenAI.
- */
-class SemanticStub {
-  readonly closeness = new Map<string, number>();
-  private readonly titles = new Map<string, string>();
-  setNoteSource(): void {}
-  enabled(): boolean { return true; }
-  ready(): boolean { return true; }
-  async printQuery(): Promise<number[]> { return [1]; }
-  noteChanged(note: { id: string; title: string }): void { this.titles.set(note.id, note.title); }
-  noteRemoved(id: string): void { this.titles.delete(id); }
-  noteCloseness(_print: number[], ids: Iterable<string>): Map<string, { score: number; part: number }> {
-    const scores = new Map<string, { score: number; part: number }>();
-    for (const id of ids) {
-      const score = this.closeness.get(this.titles.get(id) ?? "");
-      if (score !== undefined) scores.set(id, { score, part: 0 });
-    }
-    return scores;
-  }
-}
-
-/** Plays a server not updated yet while `old` is set: no memory route (404). */
-async function proxy(target: () => number) {
-  const state = { old: true };
-  const server = createServer((incoming: IncomingMessage, response: ServerResponse) => {
-    const parts: Buffer[] = [];
-    incoming.on("data", (part: Buffer) => parts.push(part));
-    incoming.on("end", () => {
-      const body = Buffer.concat(parts);
-      const send = (status: number, text: string) => { response.writeHead(status, { "content-type": "application/json" }); response.end(text); };
-      if (state.old && (incoming.url ?? "").split("?")[0] === "/v3/memory") return send(404, JSON.stringify({ ok: false, error: "Not found." }));
-      const outgoing = httpRequest({ host: "127.0.0.1", port: target(), path: incoming.url, method: incoming.method,
-        headers: { ...incoming.headers, "content-length": String(body.length) } }, (reply) => {
-        const chunks: Buffer[] = [];
-        reply.on("data", (part: Buffer) => chunks.push(part));
-        reply.on("end", () => send(reply.statusCode ?? 502, Buffer.concat(chunks).toString("utf8")));
-      });
-      outgoing.on("error", () => send(502, JSON.stringify({ ok: false, error: "unreachable" })));
-      outgoing.end(body);
-    });
-  });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
-  return { state, port: (server.address() as AddressInfo).port, close: () => new Promise<void>((resolve) => server.close(() => resolve())) };
-}
-
-async function setup(t: test.TestContext, options: { oldServer?: boolean; semantic?: SemanticStub; extraChats?: Conversation[] } = {}) {
-  const dir = await mkdtemp(path.join(tmpdir(), "accord-memory-"));
-  const desktopStorage = new StorageService({ dbPath: path.join(dir, "desktop.sqlite3") });
-  const desktopEvents = new DeviceIdentityService(desktopStorage);
-  const desktopIdentity = await desktopEvents.getOrCreateDeviceIdentity();
-  const machineStorage = new StorageService({ dbPath: path.join(dir, "machine.sqlite3") });
-  const machineEvents = new DeviceIdentityService(machineStorage);
-  const machineIdentity = await machineEvents.getOrCreateDeviceIdentity();
-  const hubStorage = new StorageService({ dbPath: path.join(dir, "hub.sqlite3") });
-  await hubStorage.init();
-  await hubStorage.hub().setOwner({ deviceId: desktopIdentity.originId, publicKeyDerBase64: desktopIdentity.publicKeyDerBase64, name: "Desktop", addedAt: new Date().toISOString() });
-  await hubStorage.hub().replaceRoster([{ deviceId: machineIdentity.originId, publicKeyDerBase64: machineIdentity.publicKeyDerBase64, role: "machine", name: "Box",
-    machineId: "box", addedAt: "" }], new Date().toISOString());
-  const clock = { now: new Date("2026-11-04T09:00:00.000Z") };
-  const ops = new HubOps(hubStorage, (event, payload) => trace("hub", event, payload));
-  const memory = new HubMemory(hubStorage, (event, payload) => trace("hub", event, payload), () => clock.now,
-    options.semantic ? { semantic: options.semantic as never } : {});
-  const server = new HubServer({ hubId: "hub-test", version: "test", storage: hubStorage, search: new ChatSearchService(hubStorage), vapidPublicKey: "BPUB", ops, memory });
-  const http = await server.listenHttp(0, "127.0.0.1");
-  const hubPort = (http.address() as AddressInfo).port;
-  const between = options.oldServer ? await proxy(() => hubPort) : undefined;
-  const hubUrl = `http://127.0.0.1:${between ? between.port : hubPort}`;
-
-  const desktopChat = chatService(desktopStorage, "desktop");
-  const machineChat = chatService(machineStorage, "machine");
-  machineChat.setHostMachineId("box");
-  for (const conversation of [
-    chat(CHAT_A, "/work/accord", [taylor, drew, sam], "Plans"),
-    chat(CHAT_B, "/work/accord", [taylor], "Other chat, same project"),
-    chat(CHAT_C, "/work/other", [taylor], "Another project"),
-    chat(CHAT_D, undefined, [taylor], "No project"),
-    ...(options.extraChats ?? [])
-  ]) await save(desktopChat, conversation);
-
-  const desktopLink = new ServerChatLink({
-    storage: desktopStorage, chat: desktopChat, identity: () => desktopEvents.getOrCreateDeviceIdentity(),
-    hubConfig: async () => ({ url: hubUrl }), machineNames: async () => [{ id: "box", name: "Box" }],
-    movesChats: true, log: (event, payload) => trace("desktop", event, payload)
-  });
-  const machineLink = new ServerChatLink({
-    storage: machineStorage, chat: machineChat, identity: () => machineEvents.getOrCreateDeviceIdentity(),
-    hubConfig: async () => ({ url: hubUrl }), machineNames: async () => [],
-    movesChats: false, log: (event, payload) => trace("machine", event, payload)
-  });
-  t.after(async () => {
-    await machineLink.stop();
-    await desktopLink.stop();
-    await between?.close();
-    await server.close();
-    await Promise.all([desktopChat.settleChatSaves(), machineChat.settleChatSaves()]);
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
-  });
-
-  const page = async (conversationId: string): Promise<HubChatPage> => {
-    const pathWithQuery = `/v3/chat?conversationId=${conversationId}`;
-    const response = await fetch(`${hubUrl}${pathWithQuery}`, { headers: { authorization: signHubRequest(desktopIdentity, { method: "GET", pathWithQuery, body: "" }) } });
-    return await response.json() as HubChatPage;
-  };
-  await desktopLink.start();
-  for (const id of [CHAT_A, CHAT_B, CHAT_C, CHAT_D, ...(options.extraChats ?? []).map((extra) => extra.id)]) {
-    await until(() => page(id), (current) => Boolean(current.messages?.length));
-  }
-  await machineLink.start();
-  await until(async () => (await machineLink.status())?.ready, (ready) => ready === true);
-
-  /** One member's tool call, from the device it runs on (or another, to test refusals). */
-  const tool = (device: "desktop" | "machine", conversationId: string, member: ChatParticipant, name: string, args: Record<string, unknown> = {}) =>
-    callMemoryTool(device === "desktop" ? desktopLink : machineLink, { conversationId, participantId: member.id }, name, args);
-  const titles = async (device: "desktop" | "machine", conversationId: string, member: ChatParticipant, args: Record<string, unknown> = {}) =>
-    ok<MemorySearchValue>(await tool(device, conversationId, member, APP_MEMORY_SEARCH_TOOL, args)).notes.map((note) => note.title).sort();
-  return { clock, memory, desktopLink, machineLink, between, tool, titles };
-}
 
 test("a note is seen by the members its scope names and by nobody else, on the computer and on a machine alike", async (t) => {
   const { tool, titles } = await setup(t);
@@ -295,7 +110,11 @@ test("what a note may be is checked: no task status, only project notes wait for
     noteId: fact.id, baseVersion: 1, kind: "status" as never }), "invalid_request").message, MEMORY_NO_STATUS_NOTES);
   assert.equal(ok<MemoryNote>(await tool("desktop", CHAT_A, taylor, APP_MEMORY_READ_TOOL, { noteId: fact.id })).kind, "article");
   refused(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "article", title: "Decision", body: "Why.", scope: "chat", awaitingRepository: true }), "invalid_request");
-  refused(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "article", title: "Big", body: "x".repeat(16 * 1024 + 1), scope: "chat" }), "invalid_request");
+  // A note of up to 32 KB is kept whole (the User, 2026-12-07: 16 KB before).
+  const steps = "шаг\n".repeat(4000).trim();
+  const longer = ok<MemoryNote>(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "runbook", title: "Long runbook", body: steps, scope: "chat" }));
+  assert.equal(ok<MemoryNote>(await tool("machine", CHAT_A, drew, APP_MEMORY_READ_TOOL, { noteId: longer.id })).body, steps);
+  refused(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "article", title: "Big", body: "x".repeat(MEMORY_BODY_MAX_BYTES + 1), scope: "chat" }), "invalid_request");
   refused(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "article", title: "", body: "x", scope: "chat" }), "invalid_request");
   // Quotes and other languages are kept as written and found in any case.
   ok(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "runbook", title: "Релиз беты: 'как'", body: "Шаги O'Reilly; DROP TABLE x;", scope: "project" }));
@@ -533,6 +352,21 @@ test("a chat without a project keeps no project notes, and sees none", async (t)
   ok(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "article", title: "Accord fact", body: "y", scope: "project" }));
   refused(await tool("desktop", CHAT_D, taylor, APP_MEMORY_WRITE_TOOL, { kind: "article", title: "x", body: "y", scope: "project" }), "invalid_request");
   assert.deepEqual(await titles("desktop", CHAT_D, taylor), []);
+});
+
+const CHAT_SESSIONS = "ffffffff-ffff-4fff-8fff-ffffffffffff";
+
+test("a member of a chat with a main session sees no role notes and cannot write one: that chat has no roles (2026-12-06)", async (t) => {
+  // The server takes a main session only of the main session's role.
+  const main: ChatParticipant = { ...sam, id: "44444444-4444-4444-8444-444444444444", handle: "main", roleConfigId: MAIN_SESSION_ROLE_ID };
+  const sessions = chat(CHAT_SESSIONS, "/work/accord", [main, taylor], "Sessions");
+  sessions.metadata.mainSessionParticipantId = main.id;
+  const { tool, titles } = await setup(t, { extraChats: [sessions] });
+  ok(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "runbook", title: "Engineer review checklist", body: "x", scope: "role" }));
+  ok(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "runbook", title: "Release the beta", body: "x", scope: "project" }));
+  assert.deepEqual(await titles("desktop", CHAT_A, taylor), ["Engineer review checklist", "Release the beta"]);
+  assert.deepEqual(await titles("desktop", CHAT_SESSIONS, taylor), ["Release the beta"]);
+  refused(await tool("desktop", CHAT_SESSIONS, taylor, APP_MEMORY_WRITE_TOOL, { kind: "runbook", title: "Main role note", body: "x", scope: "role" }), "invalid_request");
 });
 
 /** Two servers of the User's and her computer moving from one to the other
@@ -924,7 +758,7 @@ test("the list stays a bounded part of a session's first message, counted in byt
 test("a current server with no note to list and picks on says there are none; a write whose answer was lost says which requestId to send again", async () => {
   const actor = { conversationId: CHAT_A, participantId: taylor.id };
   const empty = { memory: async <T>() => ({ ok: true, value: { notes: [], more: 0, picks: true, full: true } }) as unknown as MemoryResult<T> };
-  assert.match(await memoryIndexBlock(empty, actor), /No notes yet for this chat, its project or your role/);
+  assert.match(await memoryIndexBlock(empty, actor), /No notes yet that you can see/);
   const lost = { memory: async <T>() => ({ ok: false, error: { code: "server_unavailable", message: "Your server did not confirm this change." } }) as unknown as MemoryResult<T> };
   const write = await callMemoryTool(lost, actor, APP_MEMORY_WRITE_TOOL, { noteId: "n1", baseVersion: 1, scope: "project", project: "other" }) as { requestId: string; note: string };
   assert.match(write.note, new RegExp(`send the same call with requestId "${write.requestId}"`));

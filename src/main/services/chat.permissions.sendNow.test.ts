@@ -88,6 +88,7 @@ for (const [kind, name] of Object.entries(JOINS) as Array<[keyof typeof JOINS, s
       // The accepted reply is the running one before its CLI finishes.
       await waitFor(() => worker.runningRun() === waiting, 3_000);
       assert.deepEqual(worker.waitingRuns(), []);
+      assert.equal(chatParts(chat.service).activeRuns.messageWaits(waiting), false, "in its CLI's turn: a Stop of it now stops the member");
     } finally {
       finish();
     }

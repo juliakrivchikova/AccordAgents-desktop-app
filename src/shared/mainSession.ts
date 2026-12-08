@@ -325,6 +325,21 @@ export function isMainTimelineMessage(message: ChatMessage, index: SessionsViewI
   return sessionsViewLane(message, index).kind === "main" || isMainTimelineAlertCard(message) || sessionsAnsweredMemberOf(message, index) !== undefined;
 }
 
+/** A member's reply that ended its turn having changed files: the main
+ *  timeline of the desktop's sessions view shows its "files changed" card
+ *  under who made them (the User, 2026-12-06, as Orca shows an agent's
+ *  finished turn). The member's session keeps the whole reply. Not part of
+ *  isMainTimelineMessage, which the phone reads too: the phone does not
+ *  show a reply's changes yet. */
+export function isMainTimelineMemberChanges(message: ChatMessage, index: SessionsViewIndex): boolean {
+  return message.role === "participant"
+    && message.status !== "pending"
+    && message.participantId !== undefined
+    && message.participantId !== index.mainSessionParticipantId
+    && !message.metadata?.turnContinues
+    && (message.metadata?.fileChanges?.files.length ?? 0) > 0;
+}
+
 /** An urgent alert's card stands on the main timeline of the sessions view
  *  whichever member raised it, and stays in that member's session too: the
  *  card must reach her in any case, and what she has to see is on the main

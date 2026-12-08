@@ -80,6 +80,25 @@ export class MachineSupport {
     return Object.fromEntries([...known.entries()].sort(([a], [b]) => a.localeCompare(b)));
   }
 
+  /** Whether a machine delivers generic file attachments (`metadata.fileAttachments`)
+   *  to its members, by the last hello it sent this desktop. */
+  fileAttachmentsSupport(machineId: string): "supported" | "outdated" | "unknown" {
+    const hello = (this.link.machineConnections.connections.get(machineId)?.record ?? this.link.machineConnections.enrolled.get(machineId))?.lastHello;
+    if (!hello) return "unknown";
+    return hello.fileAttachmentsSupported === true ? "supported" : "outdated";
+  }
+
+  /** fileAttachmentsSupport of every machine that has greeted this desktop,
+   *  for the User's server (phone sends and machine turns). */
+  fileAttachmentsByMachine(): Record<string, boolean> {
+    const known = new Map<string, boolean>();
+    for (const record of [...this.link.machineConnections.enrolled.values(), ...[...this.link.machineConnections.connections.values()].map((connection) => connection.record)]) {
+      if (!record.lastHello) continue;
+      known.set(record.id, record.lastHello.fileAttachmentsSupported === true);
+    }
+    return Object.fromEntries([...known.entries()].sort(([a], [b]) => a.localeCompare(b)));
+  }
+
   /** What each CLI on a machine starts a new session in with that machine's
    *  own config, by the last hello it sent this desktop. */
   cliStartDefaults(machineId: string): CliStartDefaultsByKind | undefined {

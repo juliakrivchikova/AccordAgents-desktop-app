@@ -359,10 +359,13 @@ test("cancelling same participant queued response removes bubble before earlier 
   await waitFor(() => {
     const activeRunIds = storage.current.metadata.activeRunIds ?? [];
     return !storage.current.messages.some((message: ChatMessage) => message.id === queuedMessage.id) &&
+      // Taken back from the queue: no "stopped by user" line, only the
+      // hidden mark that keeps the message from the member's later turns.
       storage.current.messages.some((message: ChatMessage) =>
-        message.role === "system" &&
-        message.content === `@${participant.handle} stopped by user.`
+        message.role === "system" && message.metadata?.hiddenFromTimeline === true &&
+        message.metadata?.takenBack?.participantId === participant.id
       ) &&
+      !storage.current.messages.some((message: ChatMessage) => /stopped by user/i.test(message.content)) &&
       activeRunIds.length === 1 &&
       !activeRunIds.includes(queuedRunId) &&
       runCount === 1;

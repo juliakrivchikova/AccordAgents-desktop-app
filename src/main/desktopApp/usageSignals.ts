@@ -1,17 +1,24 @@
 import type { UrgentAlertSettingsView } from "../../shared/urgentAlerts";
-import { app } from "electron";
-import { sendUsageSignal } from "../services/crashReporting";
+import { app, BrowserWindow } from "electron";
+import { flushUsageSignals, sendUsageSignal } from "../services/crashReporting";
 import { UsageMilestones, usageActiveChatViews, usageFeatureHistoryFrom, usageHistoryFrom } from "../services/usageMilestones";
+import { USAGE_TURN_LOOKBACK_MS, usageDailyActivity } from "../services/usageDailyActivity";
 import {
   USAGE_ACTIVE_CHAT_WINDOW_MS, usageCustomRoleCount, usageLocale, usageMultiRoleChat, usageOs, usageRoleChosen,
   usageWeeklySnapshot
 } from "../../shared/usageSignals";
+import { QA_FIRST_TURN_WAITING_SCALE_ENV, firstTurnWaitingMarksMs } from "../services/usageFirstTurnLive";
 import type { DesktopApp } from "./desktopApp";
 
 export const DESKTOP_LINK_STARTUP_GRACE_MS = 60_000;
 
 /** How often an open app looks whether this week's snapshot is still due. */
 export const USAGE_SNAPSHOT_CHECK_MS = 6 * 60 * 60 * 1000;
+
+/** How often an open app looks whether a new day of use began with its
+ *  window in front, notes that a first turn still runs, and tells a swept
+ *  first turn whose run's own result never came. */
+export const USAGE_DAILY_CHECK_MS = 10 * 60 * 1000;
 
 /** How long the usage history waits for the server to say whether alerts
  *  were set up (the link may still be starting, or the server updating). */
@@ -25,6 +32,9 @@ export function createUsageSignals(desktopApp: DesktopApp): void {
       userDataDir: app.getPath("userData"),
       profileUsedBefore: desktopApp.profileUsedBeforeLaunch,
       send: sendUsageSignal,
+      flush: flushUsageSignals,
+      windowInFront: () => BrowserWindow.getFocusedWindow() !== null,
+      firstTurnWaitingMarksMs: firstTurnWaitingMarksMs(app.isPackaged, process.env[QA_FIRST_TURN_WAITING_SCALE_ENV]),
       installFacts: () => ({
         os: usageOs(process.platform),
         appVersion: app.getVersion(),
@@ -75,6 +85,12 @@ export function createUsageSignals(desktopApp: DesktopApp): void {
         return usageWeeklySnapshot(week, chats, usageCustomRoleCount(settings.chatRoleConfigs), usageActiveChatViews(activeChats));
       },
       readDocuments: (since, plainSince) => desktopApp.artifactStore.multiSignerDocumentStatus(since, plainSince),
+      readDailyActivity: async (since, until) => {
+        // A turn that ended in the period may have started before it.
+        const rows = await desktopApp.storageService.listChatActivitySince(new Date(Date.parse(since) - USAGE_TURN_LOOKBACK_MS).toISOString());
+        return usageDailyActivity(rows, since, until);
+      },
+      quitting: () => desktopApp.quitCleanupStarted || desktopApp.quittingForUpdate,
       log: (event, payload) => {
         void desktopApp.debugLogService.write(event, payload);
       }

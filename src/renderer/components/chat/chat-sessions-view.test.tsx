@@ -1,89 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { act, create, type ReactTestInstance } from "react-test-renderer";
-
+import { act, create } from "react-test-renderer";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import type { ChatMessage, ChatViewMode, Conversation } from "../../../shared/types";
+import type { ChatMessage } from "../../../shared/types";
 import { ChatDelegationRows } from "./chat-delegation-fold";
 import { ChatMessageItem } from "./chat-message-item";
-import { ChatSessionsPresentationContext } from "./chat-member-mark";
 import type { ChatParticipantRosterStatus } from "./chat-roster-status";
-import { ChatSessionsTimelineRow } from "./chat-sessions-timeline-row";
-import { ChatSessionsLinksContext, type ChatSessionsLinks } from "./chat-sessions-links";
-import { useChatSessionsView, type ChatSessionsView } from "./use-chat-sessions-view";
 import { chatRenderedMessageElement } from "./use-chat-conversation-viewport";
 import { isChatMessageHiddenInChat, isChatMessageHiddenInSessions } from "./chat-thread-data";
+import { createSignatureCache } from "./use-chat-sessions-view";
 import { memberSessionMessages, sessionsCompactionLineText } from "../../../shared/mainSession";
-import {
-  DREW,
-  GERA,
-  MAIN,
-  PARTICIPANTS,
-  TAYLOR,
-  chatMessage,
-  requestBatch,
-  requestItem,
-  sessionsConversation,
-  sessionsMessages,
-  disclosure
-} from "./chat-sessions-fixtures.test";
-
-const noop = (): void => undefined;
-const textOf = (node: ReactTestInstance | string): string =>
-  typeof node === "string" ? node : node.children.map(textOf).join("");
-const hasClass = (name: string) => (node: ReactTestInstance): boolean =>
-  typeof node.type === "string" && typeof node.props.className === "string" && node.props.className.split(/\s+/).includes(name);
-
-const STATUSES = new Map<string, ChatParticipantRosterStatus>([[DREW.id, "running"], [GERA.id, "idle"], [TAYLOR.id, "pending"]]);
-
-function sessionsOf(conversation: Conversation, view: ChatViewMode = "sessions"): ChatSessionsView | undefined {
-  let result: ChatSessionsView | undefined;
-  function Harness(): null {
-    result = useChatSessionsView({
-      conversation,
-      view,
-      participants: conversation.metadata.participants as typeof PARTICIPANTS,
-      participantStatusById: STATUSES
-    });
-    return null;
-  }
-  const renderer = create(<Harness />);
-  renderer.unmount();
-  return result;
-}
-
-function itemProps(message: ChatMessage, extra: Partial<Parameters<typeof ChatMessageItem>[0]> = {}): Parameters<typeof ChatMessageItem>[0] {
-  return {
-    activityDisclosure: disclosure(),
-    message,
-    conversationId: "chat-sessions",
-    participants: PARTICIPANTS,
-    participantStatusById: STATUSES,
-    busy: false,
-    onOpenThread: noop,
-    onApproveMentions: noop,
-    onRejectMentions: noop,
-    onRespondToChoice: noop,
-    onToggleReaction: noop,
-    ...extra
-  };
-}
-
-function renderRow(message: ChatMessage, sessions: ChatSessionsView, opened: string[] = []): ReactTestInstance {
-  let renderer: ReturnType<typeof create> | undefined;
-  const open = (id: string, focus?: string): void => { opened.push(focus ? `${id}@${focus}` : id); };
-  act(() => {
-    renderer = create(
-      <TooltipProvider>
-        <ChatSessionsTimelineRow
-          itemProps={itemProps(message)}
-          context={{ sessions, onOpenMember: open, onOpenTask: (entry) => open(entry.item.targetParticipantId, entry.item.replyMessageId ?? entry.messageId) }}
-        />
-      </TooltipProvider>
-    );
-  });
-  return renderer!.root;
-}
+import { DREW, GERA, MAIN, TAYLOR, chatMessage, sessionsConversation, sessionsMessages, disclosure } from "./chat-sessions-fixtures.test";
+import { textOf, hasClass, STATUSES, sessionsOf, itemProps, renderRow, renderSessionsRow, hoverWhen } from "./chat-sessions-view.test-helpers";
 
 test("the main timeline holds the User and the main session and an open member card; tasks are inside their turn's reply; members' replies are in their sessions", () => {
   const sessions = sessionsOf(sessionsConversation());
@@ -292,162 +220,6 @@ test("a task whose reply is not loaded is one slim row of its own", () => {
   assert.equal(row.findAll((node) => node.type === "button" && node.props["data-testid"] === "chat-delegation-row").length, 2);
 });
 
-test("only a current or former member's exact @handle is its chip, in prose and in code; everything else stays as written", () => {
-  const sessions = sessionsOf(sessionsConversation())!;
-  const opened: string[] = [];
-  const links: ChatSessionsLinks = {
-    mainSessionId: MAIN.id,
-    mainHandle: "main",
-    byHandle: new Map([
-      ["gera", { id: GERA.id, title: "Fix the token refresh", kind: GERA.kind, focusMessageId: "gera-reply" }],
-      // A removed member keeps its chip.
-      ["olga", { id: "p-olga", title: "Read the old report", kind: "codex-cli" }]
-    ]),
-    openMember: (id, focus) => opened.push(`${id}@${focus}`)
-  };
-  const prose = chatMessage("main-2", "participant", 12, { participantId: MAIN.id,
-    content: "Asked @gera (a copy), @olga and @nobody; @main will report. See `@gera`, `ask @gera now`, `npm i @types/node` and `@main`; mail me@gera.dev or @gera/pkg." });
-  const bubble = chatMessage("ask-2", "user", 13, { content: "@main Reply to me", metadata: { askedParticipantIds: [MAIN.id] } });
-  let renderer: ReturnType<typeof create> | undefined;
-  act(() => {
-    renderer = create(
-      <TooltipProvider>
-        <ChatSessionsLinksContext.Provider value={links}>
-          <ChatSessionsTimelineRow itemProps={itemProps(prose)} context={{ sessions, onOpenMember: noop, onOpenTask: noop }} />
-          <ChatSessionsTimelineRow itemProps={itemProps(bubble)} context={{ sessions, onOpenMember: noop, onOpenTask: noop }} />
-        </ChatSessionsLinksContext.Provider>
-      </TooltipProvider>
-    );
-  });
-  const root = renderer!.root;
-  const chips = root.findAll((node) => node.type === "button" && node.props["data-testid"] === "chat-member-chip");
-  assert.deepEqual(chips.map((chip) => [chip.props["data-participant-id"], textOf(chip)]), [
-    [GERA.id, "Fix the token refresh"], ["p-olga", "Read the old report"], [GERA.id, "Fix the token refresh"], [GERA.id, "Fix the token refresh"]
-  ], "in prose, a handle alone in code, a handle among other code");
-  const chip = chips[0]!;
-  assert.deepEqual(root.findAll((node) => node.type === "code").map(textOf), ["ask ", " now", "npm i @types/node", "@main"],
-    "code around a member's chip and every other code as written");
-  assert.equal(chip.findAll((node) => node.props?.["data-provider-kind"] === GERA.kind).length, 1);
-  act(() => chip.props.onClick({ preventDefault: noop }));
-  assert.deepEqual(opened, [`${GERA.id}@gera-reply`]);
-  const articles = root.findAll((node) => node.type === "article");
-  const text = textOf(articles[0]!);
-  assert.match(text, /Asked Fix the token refresh \(a copy\), Read the old report and @nobody; main will report\./, "the main session as a plain word, nobody as written");
-  assert.match(text, /mail me@gera\.dev or @gera\/pkg\./, "an address and a package name as written");
-  assert.equal(textOf(articles[1]!.find(hasClass("message-content"))), "Reply to me", "the leading mention of the main session is left out");
-  assert.doesNotMatch(text.replace("me@gera.dev", "").replace("@gera/pkg", ""), /@gera|@olga/, "no member's handle");
-  assert.equal(root.findAll(hasClass("chat-mention")).length, 0, "no highlighted mention");
-});
-
-test("a member whose task title names a handle is named without the \"@\": its chip, its task row and every title the view reads", () => {
-  // DREW keeps the title "First, ask @main…" its delegation gave it, and
-  // its task's first sentence names @gera; GERA's task is titled "Ask @drew
-  // to check @types/node".
-  const participants = PARTICIPANTS.map((participant) => participant.id === DREW.id ? { ...participant, taskTitle: "First, ask @main (with the tool)" } : participant);
-  const messages = sessionsMessages().map((message) => message.id !== "tasks" ? message : {
-    ...message,
-    metadata: { ...message.metadata, participantRequest: requestBatch("b1", MAIN, [requestItem(DREW, "running", 3, { prompt: "Ask @gera before you start. Then fix it." }), requestItem(GERA, "answered", 3, { replyMessageId: "gera-reply", title: "Ask @drew to check @types/node" })]) }
-  });
-  const sessions = sessionsOf(sessionsConversation({ participants }, messages))!;
-  assert.equal(sessions.memberTitle(DREW.id), "First, ask main (with the tool)");
-  assert.equal(sessions.memberTitle(GERA.id), "Ask drew to check types/node");
-  assert.deepEqual((sessions.taskEntriesByMessageId.get("tasks") ?? []).map((entry) => entry.title), ["Ask gera before you start", "Ask drew to check types/node"],
-    "a task's row: its title, else its first sentence");
-  // The chip reads the title the side panel, the Accord card and the
-  // turn-finished note read (useChatSessionsChrome's links).
-  const links: ChatSessionsLinks = {
-    mainSessionId: MAIN.id,
-    mainHandle: "main",
-    byHandle: new Map([DREW, GERA].map((participant) => [participant.handle, { id: participant.id, title: sessions.memberTitle(participant.id), kind: participant.kind }])),
-    openMember: noop
-  };
-  const prose = chatMessage("main-2", "participant", 12, { participantId: MAIN.id, content: "I've asked @drew, who will relay it to @gera." });
-  let renderer: ReturnType<typeof create> | undefined;
-  act(() => {
-    renderer = create(
-      <TooltipProvider>
-        <ChatSessionsLinksContext.Provider value={links}>
-          <ChatSessionsTimelineRow itemProps={itemProps(prose)} context={{ sessions, onOpenMember: noop, onOpenTask: noop }} />
-        </ChatSessionsLinksContext.Provider>
-      </TooltipProvider>
-    );
-  });
-  const chips = renderer!.root.findAll((node) => node.type === "button" && node.props["data-testid"] === "chat-member-chip");
-  assert.deepEqual(chips.map(textOf), ["First, ask main (with the tool)", "Ask drew to check types/node"]);
-  assert.doesNotMatch(textOf(renderer!.root.findAll((node) => node.type === "article")[0]!), /@/, "no handle anywhere in the reply");
-});
-
-test("a member's open mention approval stays on the main timeline as its message, named, with the card", () => {
-  const mention = chatMessage("gera-mention", "participant", 10, {
-    participantId: GERA.id,
-    participantLabel: "gera",
-    content: "@taylor can you check the schema?",
-    metadata: { pendingMentions: [{ targetParticipantId: TAYLOR.id, targetHandle: "taylor", status: "pending" }] }
-  });
-  const messages = [...sessionsMessages(), mention];
-  const sessions = sessionsOf(sessionsConversation({}, messages))!;
-  assert.deepEqual(sessions.mainMessages.map((message) => message.id), ["ask", "main-1", "main-answer", "taylor-choice", "gera-mention"]);
-  const row = renderRow(mention, sessions);
-  const article = row.find((node) => node.type === "article");
-  assert.equal(article.props["data-presentation"], "sessions");
-  assert.equal(textOf(row.findAll((node) => node.type === "strong")[0]!), "Task for gera: fix the gera part", "who asks is named by its task");
-  assert.match(textOf(row), /Do you want to ask @taylor\?/);
-});
-
-test("a task the main session titled is named by its short title in its row and the member's title; an untitled one by its first sentence", () => {
-  const messages = sessionsMessages().map((message) => {
-    const batch = message.metadata?.participantRequest;
-    if (message.id !== "tasks" || !batch) return message;
-    const items = batch.items.map((item) => item.targetParticipantId === DREW.id
-      ? { ...item, title: "Login button", prompt: "Restyle the login button with the new tokens. Keep the old colour." }
-      : { ...item, prompt: "Назови столицу Италии. Ответь ровно одним словом, без пояснений и пунктуации." });
-    return { ...message, metadata: { ...message.metadata, participantRequest: { ...batch, items } } };
-  });
-  const sessions = sessionsOf(sessionsConversation({}, messages))!;
-  assert.equal(sessions.memberTitle(DREW.id), "Login button");
-  assert.equal(sessions.memberTitle(GERA.id), "Назови столицу Италии", "not the whole task");
-  assert.deepEqual(sessions.workByReplyId.get("main-1")?.map((entry) => entry.title), ["Login button", "Назови столицу Италии"]);
-});
-
-test("the classic view is untouched: an old chat and a chat shown classic get no sessions placement, and messages keep avatar, author and threads", () => {
-  const old = sessionsConversation({ mainSessionParticipantId: undefined, chatView: "sessions" });
-  assert.equal(sessionsOf(old), undefined, "a chat made before the main session is always classic");
-  assert.equal(sessionsOf(sessionsConversation({ chatView: "classic" }), "classic"), undefined);
-
-  const reply = chatMessage("main-1", "participant", 2, { participantId: MAIN.id, participantLabel: "main", content: "On it." });
-  let renderer: ReturnType<typeof create> | undefined;
-  act(() => {
-    renderer = create(<TooltipProvider><ChatMessageItem {...itemProps(reply, { replyCount: 2, replyPreviewMessages: [] })} /></TooltipProvider>);
-  });
-  const root = renderer!.root;
-  assert.equal(root.find((node) => node.type === "article").props["data-presentation"], undefined);
-  assert.ok(root.findAll(hasClass("message-avatar")).length > 0, "the avatar is there");
-  assert.equal(textOf(root.findAll((node) => node.type === "strong")[0]!), "main");
-  assert.equal(root.findAll(hasClass("message-provider")).length, 1);
-  assert.equal(root.findAll(hasClass("chat-rt-status")).length, 1, "the member's state, as before");
-  assert.equal(root.findAll((node) => node.props?.["data-testid"] === "chat-message-hover-when").length, 0);
-  assert.match(textOf(root.find(hasClass("chat-thread-pill"))), /2 replies/);
-  assert.equal(root.findAll((node) => node.props?.label === "Reply in thread").length > 0, true);
-  act(() => renderer!.unmount());
-});
-
-function renderSessionsRow(message: ChatMessage, sessions: ChatSessionsView, extra: Partial<Parameters<typeof ChatMessageItem>[0]> = {}): ReactTestInstance {
-  let renderer: ReturnType<typeof create> | undefined;
-  act(() => {
-    renderer = create(
-      <TooltipProvider>
-        <ChatSessionsPresentationContext.Provider value>
-          <ChatSessionsTimelineRow itemProps={itemProps(message, extra)} context={{ sessions, onOpenMember: noop, onOpenTask: noop }} />
-        </ChatSessionsPresentationContext.Provider>
-      </TooltipProvider>
-    );
-  });
-  return renderer!.root;
-}
-
-const hoverWhen = (root: ReactTestInstance): ReactTestInstance[] =>
-  root.findAll((node) => typeof node.type === "string" && node.props["data-testid"] === "chat-message-hover-when");
-
 test("a finished message shows no member state, only its time among its hover controls; one still being written says how long it works", () => {
   const sessions = sessionsOf(sessionsConversation())!;
   const reply = chatMessage("main-1", "participant", 2, { participantId: MAIN.id, participantLabel: "main", content: "On it." });
@@ -516,4 +288,37 @@ test("turn-finished notes: none on the main timeline of the sessions view, the m
   assert.deepEqual(sessions.mainMessages.map((message) => message.id), ["ask", "main-1", "main-answer", "taylor-choice"],
     "a member's task row says it is done; the main session's reply is the newest thing there");
   assert.equal(sessionsOf(sessionsConversation({ chatView: "classic" }, messages), "classic"), undefined, "the classic view places nothing: its notes stay");
+});
+
+test("E2: createSignatureCache preserves identity past 500 active keys without thrashing and prunes inactive keys via retain", () => {
+  const cache = createSignatureCache<{ value: number }>();
+  const refs = new Map<string, { value: number }>();
+  const active = new Set<string>();
+  for (let i = 0; i < 600; i += 1) {
+    const key = `k-${i}`;
+    active.add(key);
+    refs.set(key, cache.getOrCompute(key, `sig-${i}`, () => ({ value: i })));
+  }
+  assert.equal(cache.size(), 600, "no LRU cap thrashing past 500 active keys");
+  for (let i = 0; i < 600; i += 1) {
+    const key = `k-${i}`;
+    assert.equal(cache.getOrCompute(key, `sig-${i}`, () => ({ value: -1 })), refs.get(key), "every active key reuses identity");
+  }
+  cache.retain(new Set(["k-0", "k-599"]));
+  assert.equal(cache.size(), 2, "retain prunes keys no longer in the chat");
+  assert.equal(cache.getOrCompute("k-0", "sig-0", () => ({ value: -1 })), refs.get("k-0"));
+  assert.notEqual(cache.getOrCompute("k-1", "sig-1", () => ({ value: 100 })), refs.get("k-1"));
+  cache.clear();
+  assert.equal(cache.size(), 0);
+});
+
+test("D5: WeakMap thread-reply index hides unreferenced empty finished replies and keeps ones with replies", () => {
+  const emptyUnreferenced = chatMessage("empty-1", "participant", 1, { participantId: DREW.id, status: "done", content: "", metadata: {} });
+  const emptyWithReply = chatMessage("empty-2", "participant", 2, { participantId: DREW.id, status: "done", content: "", metadata: {} });
+  const replyToEmpty = chatMessage("reply-2", "user", 3, { content: "Follow up", metadata: { chatThreadRootId: "empty-2" } });
+  const listWithReply = [emptyUnreferenced, emptyWithReply, replyToEmpty];
+  assert.equal(isChatMessageHiddenInChat({ messages: listWithReply }, emptyUnreferenced), true);
+  assert.equal(isChatMessageHiddenInChat({ messages: listWithReply }, emptyWithReply), false);
+  const listWithoutReply = [emptyUnreferenced, emptyWithReply];
+  assert.equal(isChatMessageHiddenInChat({ messages: listWithoutReply }, emptyWithReply), true);
 });

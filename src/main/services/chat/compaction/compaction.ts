@@ -1,6 +1,6 @@
 import { claudeMemberSessionName } from "../turns/promptSections";
+import { launchMemoryList } from "../turns/turnMemoryNotes";
 import { randomUUID } from "node:crypto";
-import path from "node:path";
 import { newOpId } from "../../chatServerOps";
 import type { HubTurn } from "../../../../shared/hubOps";
 import type {
@@ -8,6 +8,7 @@ import type {
   StartReviewResult
 } from "../../../../shared/types";
 import { isMachineCompactionLine } from "../../../../shared/machineLink";
+import { isMainSessionChat } from "../../../../shared/mainSession";
 import { machineStopPendingText, machineWaitingText } from "../../../../shared/machineWaitingText";
 import { effectiveChatAgentPermissionsForProvider, normalizeChatAgentPermissions } from "../../../../shared/agentPermissions";
 import { COMPACTION_CANCELLED_BEFORE_START, type CliAgentCompactResult, type CliAgentRunOptions } from "../../cliAgents";
@@ -26,6 +27,7 @@ import {
 } from "../members/roleRuntime";
 import { abortableWait } from "../runs/abortableWait";
 import { waitForParticipantTurnReservation } from "../turns/turnOrder";
+import { chatHistoryFiles } from "../store/chatFolder";
 import { createChatMessage } from "../store/messages";
 import {
   appMcpToolInventoryKeyFor, appMcpToolNamesFor, appToolCapabilitiesForRun, preauthorizedAppMcpToolNamesFor
@@ -199,6 +201,9 @@ export class Compaction {
       // Its access as its turns tell it (the User's Environment switch too).
       const saveEnvironmentWithoutAsking = await this.chat.environmentSaves.savesNewVariablesWithoutCard(conversation, participant);
       const runPath = runPathForParticipant(conversation, participant, workspacePath, agentMode, permissions);
+      // The list of notes its instructions carry, as its next turn's.
+      const memoryList = session.roleRuntime === "prompt-fallback" ? undefined : await launchMemoryList(this.chat.memberSessions,
+        { conversationId: conversation.id, participantId: participant.id }, () => this.chat.memberSessions.ownCliMemoryPlaces(participant.kind, runPath));
       const baseCliParticipant = cliParticipantForSession(participant, session);
       const agentEnvGeneration = this.deps.cliRunner.environmentGeneration?.();
       const agentEnvironment = await this.chat.agentEnvironment.agentEnvironmentForParticipant(participant, baseCliParticipant.model);
@@ -209,7 +214,7 @@ export class Compaction {
       const result: CliAgentCompactResult = agentEnvironment.problem
         ? { participant: cliParticipant, ok: false, error: agentEnvironment.problem }
         : await this.deps.cliRunner.compactSession(cliParticipant, runPath, undefined, "chat", signal, {
-            ...this.memberProcessOptionsForCompaction(conversation, participant, session, request, runId, runPath, workspacePath, agentMode, permissions, accordFromAnySession, saveEnvironmentWithoutAsking),
+            ...this.memberProcessOptionsForCompaction(conversation, participant, session, request, runId, runPath, workspacePath, agentMode, permissions, accordFromAnySession, saveEnvironmentWithoutAsking, memoryList),
             agentEnv: agentEnvironment.env,
             settingsEnv: agentEnvironment.settingsEnv,
             claudeEnvDefaults: agentEnvironment.claudeEnvDefaults,
@@ -324,7 +329,8 @@ export class Compaction {
     agentMode: ChatAgentMode,
     permissions: ChatAgentPermissions,
     accordFromAnySession: boolean,
-    saveEnvironmentWithoutAsking: boolean
+    saveEnvironmentWithoutAsking: boolean,
+    memoryList: string | undefined
   ): CliAgentRunOptions {
     const appToolCapabilities = appToolCapabilitiesForRun(conversation, participant, session, permissions, accordFromAnySession);
     const appMcpToolNames = appMcpToolNamesFor(appToolCapabilities);
@@ -337,6 +343,7 @@ export class Compaction {
       roleConfigId: session.roleConfigId,
       roleConfigVersion: session.roleConfigVersion,
       capabilities: appToolCapabilities,
+      ...(isMainSessionChat(conversation.metadata) ? { mainSessionChat: true } : {}),
       clientGenerationId: appMcpClientGenerationId,
       expectedToolNames: appMcpToolNames,
       triggerMessageId: request.parentMessageId,
@@ -349,8 +356,8 @@ export class Compaction {
       agentMode,
       runPermissions: effectiveChatAgentPermissionsForProvider(participant.kind, agentMode, permissions),
       participantRequestDepth: 0,
-      historyMarkdownPath: path.join(workspacePath, "history.md"),
-      historyJsonPath: path.join(workspacePath, "history.json")
+      historyMarkdownPath: chatHistoryFiles(workspacePath).markdownPath,
+      historyJsonPath: chatHistoryFiles(workspacePath).jsonPath
     };
     const grantCompaction = (): { url: string; token: string } | undefined => {
       const issued = this.chat.appMcpGrants.issueAppMcpConnection(conversation, participant, grant);
@@ -375,7 +382,8 @@ export class Compaction {
       // The session's instructions, as its next turn gives them: Claude Code
       // renders its system prompt again from them once it has compacted. The
       // prompt fallback is never sent for a resumed session.
-      role: session.roleRuntime === "prompt-fallback" ? undefined : this.chat.agentEnvironment.cliRoleOptions(conversation, participant, session, { agentMode, permissions, saveEnvironmentWithoutAsking }, workspacePath, ""),
+      role: session.roleRuntime === "prompt-fallback" ? undefined : this.chat.agentEnvironment.cliRoleOptions(conversation, participant, session, { agentMode, permissions, saveEnvironmentWithoutAsking }, workspacePath, "",
+        memoryList),
       ...(participant.kind === "claude-code" ? { claudeSessionName: claudeMemberSessionName(participant.handle, conversation.id) } : {}),
       appMcp: appMcp
         ? {

@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { createHash } from "node:crypto";
 import type { ChatMessage, Conversation, ConversationUpdate } from "../../shared/types";
 import { isPendingReply, isWaitingChoice } from "../../shared/chatActiveRuns";
@@ -11,6 +12,7 @@ import type { SavedMessageRow } from "./storage";
  *  holds. Rows are shared between consecutive snapshots while the message is
  *  unchanged, so nothing may mutate `message`. */
 export interface SnapshotMessageRow extends SavedMessageRow {
+  bytes: number;
   message: ChatMessage;
 }
 
@@ -33,12 +35,9 @@ export function cloneConversationBody(conversation: Conversation): Conversation 
 }
 
 /**
- * Builds the snapshot of a conversation that a mutation produced. Every message
- * is serialized once; the string is compared with the previous snapshot's row
- * for the same id, and an unchanged message keeps its previous row — parsed
- * copy and hash included — so the cost of a snapshot grows with what changed,
- * not with the size of the chat. Deep-cloning the whole conversation and
- * re-parsing every message on each update is what made large chats lag.
+ * Builds the snapshot of a conversation that a mutation produced. Canonical messages share their previous rows by reference. A mutable live
+ * message may have changed in place, so compare it with its saved copy
+ * before reusing its hash. The snapshot never owns a caller's mutable row.
  */
 export function buildConversationSnapshot(
   conversation: Conversation,
@@ -58,13 +57,16 @@ export function buildConversationSnapshot(
   let furthestPrevious = -1;
   let reorderedOlder = false;
   const rows = conversation.messages.map((message, index): SnapshotMessageRow => {
-    const json = JSON.stringify(message);
     seenIds.add(message.id);
     const previous = previousById.get(message.id);
     if (previous) {
       if (previous.index < furthestPrevious && index < olderStart) reorderedOlder = true;
       furthestPrevious = Math.max(furthestPrevious, previous.index);
     }
+    if (previous && (previous.message === message || isDeepStrictEqual(previous.message, message))) {
+      return previous.index === index ? previous : { ...previous, index };
+    }
+    const json = JSON.stringify(message);
     if (previous && previous.json === json) {
       return previous.index === index ? previous : { ...previous, index };
     }
@@ -74,8 +76,9 @@ export function buildConversationSnapshot(
       id: message.id,
       createdAt: message.createdAt,
       json,
+      bytes: Buffer.byteLength(json),
       hash: createHash("sha1").update(json).digest("hex"),
-      message: JSON.parse(json) as ChatMessage
+      message: snapshotMessage(json)
     };
   });
   const removedMessageIds = (previousRows ?? [])
@@ -94,6 +97,8 @@ export function buildConversationSnapshot(
     ...body,
     messages: [...changedOlder, ...tail].map((row) => row.message),
     messageDelta: {
+      changedIds: changedMessageIds,
+      rowHashes: Object.fromEntries([...changedOlder, ...tail].map((row) => [row.id, row.hash])),
       totalMessages: rows.length,
       tailCount: tail.length,
       removedIds: removedMessageIds,
@@ -106,6 +111,25 @@ export function buildConversationSnapshot(
   return { snapshot, rows, update, changedMessageIds, removedMessageIds };
 }
 
+const snapshotMessages = new WeakSet<ChatMessage>();
+
+export function isSnapshotMessage(message: ChatMessage): boolean {
+  return snapshotMessages.has(message);
+}
+
+function snapshotMessage(json: string): ChatMessage {
+  const copy = JSON.parse(json) as ChatMessage;
+  snapshotMessages.add(copy);
+  if (process.env.NODE_ENV === "development" || process.env.NODE_TEST_CONTEXT) freezeTree(copy);
+  return copy;
+}
+
+function freezeTree(value: unknown): void {
+  if (!value || typeof value !== "object" || Object.isFrozen(value)) return;
+  for (const child of Object.values(value)) freezeTree(child);
+  Object.freeze(value);
+}
+
 function withLastMessageAt(lastMessageAt: string | undefined): { lastMessageAt?: string } {
   return lastMessageAt ? { lastMessageAt } : {};
 }
@@ -114,7 +138,7 @@ function withLastMessageAt(lastMessageAt: string | undefined): { lastMessageAt?:
 export function snapshotRowsBytes(rows: SnapshotMessageRow[]): number {
   let total = 0;
   for (const row of rows) {
-    total += row.json.length;
+    total += row.bytes;
   }
   return total;
 }

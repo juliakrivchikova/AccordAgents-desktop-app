@@ -4,12 +4,12 @@ import type { ChatProviderKind } from "./providers";
  * How much of the plan limits of a member's CLI account is used, as that CLI
  * reports it (Claude Code's `get_usage` and `rate_limit_event`, Codex's
  * `account/rateLimits/read` and `account/rateLimits/updated`, Antigravity's
- * `/usage`). One snapshot per CLI account on one device: every member of
- * that CLI there runs on it.
+ * `/usage`, Grok's `x.ai/billing`). One snapshot per CLI account on one
+ * device: every member of that CLI there runs on it.
  */
 
 /** A plan-limited CLI: an account with windows that reset. */
-export type PlanUsageProvider = Extract<ChatProviderKind, "claude-code" | "codex-cli" | "gemini-cli">;
+export type PlanUsageProvider = Extract<ChatProviderKind, "claude-code" | "codex-cli" | "gemini-cli" | "grok-cli">;
 
 /** How a window stands: as its CLI says it (Claude Code's own warning), or,
  *  for a CLI that states none, from 75% used; `reached` once it refuses. */
@@ -55,10 +55,10 @@ export interface PlanUsageSnapshot {
   /** A short hash of the account id the CLI reports (Codex), so two accounts
    *  are told apart without the id leaving the device. */
   accountKey?: string;
-  /** "Max plan". */
+  /** "Max plan"; Grok's tier as it names it ("SuperGrok Lite"). */
   plan?: string;
   /** False: the CLI runs here without plan limits (an API key, Bedrock,
-   *  Vertex, a Gemini API key), and there is no ring. */
+   *  Vertex, a Gemini API key, an xAI API key), and there is no ring. */
   hasPlanLimits: boolean;
   windows: PlanUsageWindow[];
   /** The window the CLI itself puts first, when it says. */

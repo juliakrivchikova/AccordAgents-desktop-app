@@ -45,7 +45,6 @@ export class PublicSettings {
       lastSuccessfulChatProviderKind: normalizeChatProviderKind(stored.lastSuccessfulChatProviderKind),
       lastRepoPath: stored.lastRepoPath,
       repoFileOpenAction: stored.repoFileOpenAction,
-      repoFileExternalOpenAction: stored.repoFileExternalOpenAction,
       chatRoleConfigs: stored.chatRoleConfigs ?? DEFAULT_CHAT_ROLES,
       chatBehaviorRules: stored.chatBehaviorRules ?? [],
       chatSavedPrompts: stored.chatSavedPrompts ?? [],

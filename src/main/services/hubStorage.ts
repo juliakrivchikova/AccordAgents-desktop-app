@@ -368,13 +368,25 @@ export class HubStorage {
     await this.database.execute(`update hub_machine_wake set last_attempt_at = ${quote(at)}, last_result = ${quote(result.slice(0, 500))} where machine_id = ${quote(machineId)};`);
   }
 
-  /** The pictures the hub's copy of the chats names (phone pictures). */
+  /** The attachments the hub's copy of the chats names (pictures and files). */
   async namedPictureHashes(): Promise<string[]> {
     await this.init();
     const rows = await this.database.query<{ blobHash: string | null }>(`
-      select distinct json_extract(a.value, '$.hubBlob.blobHash') as blobHash
-      from conversation_messages m, json_each(m.payload_json, '$.metadata.imageAttachments') a
-      where instr(m.payload_json, '"hubBlob"') > 0 and json_valid(m.payload_json);
+      select distinct blobHash from (
+        select json_extract(a.value, '$.hubBlob.blobHash') as blobHash
+        from conversation_messages m, json_each(m.payload_json, '$.metadata.imageAttachments') a
+        where instr(m.payload_json, '"hubBlob"') > 0
+          and json_valid(m.payload_json)
+          and json_type(m.payload_json, '$.metadata.imageAttachments') = 'array'
+          and a.type = 'object'
+        union
+        select json_extract(f.value, '$.hubBlob.blobHash') as blobHash
+        from conversation_messages m, json_each(m.payload_json, '$.metadata.fileAttachments') f
+        where instr(m.payload_json, '"hubBlob"') > 0
+          and json_valid(m.payload_json)
+          and json_type(m.payload_json, '$.metadata.fileAttachments') = 'array'
+          and f.type = 'object'
+      );
     `);
     return rows.map((row) => row.blobHash).filter((hash): hash is string => typeof hash === "string");
   }

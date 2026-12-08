@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { chmod, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { refuseWhenDataGone } from "./databaseFileGuard";
 import {
   SCRIPT_MAX_FILES,
   SCRIPT_MAX_FILES_BYTES,
@@ -210,6 +211,7 @@ function normalizeScriptFilePath(raw: string): string {
 }
 
 async function atomicWrite(filePath: string, content: string, mode = 0o600): Promise<void> {
+  await refuseWhenDataGone(filePath);
   await mkdir(path.dirname(filePath), { recursive: true });
   const tmp = `${filePath}.${process.pid}.${randomUUID()}.tmp`;
   try {
@@ -302,6 +304,7 @@ export class ScriptStore {
   async installFiles(id: string, files: ScriptFile[]): Promise<void> {
     const target = this.filesDir(id);
     const staging = `${target}.${randomUUID()}.staging`;
+    await refuseWhenDataGone(target);
     await mkdir(staging, { recursive: true, mode: 0o700 });
     try {
       for (const file of files) {

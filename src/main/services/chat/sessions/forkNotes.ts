@@ -8,13 +8,16 @@ import type { ParticipantRunResult } from "../../providers";
 import { chatParticipants, mainSessionHandleForMember } from "../members/identity";
 import { normalizedLastMessageByParticipant } from "../store/lastMessages";
 import { mainSessionMemberRules } from "../turns/promptSections";
+import { instructionsWithoutFrontmatter } from "../members/roleRuntime";
 
 /**
  * What a member made as a fork of another member's session is told before
  * its task: both CLIs keep the source's system and developer instructions
  * in a fork (Claude Code 2.1.329, Codex 0.155.1), so the copy would
  * otherwise go on as the main session. Its messages carry the whole note
- * with its role's instructions until a turn of it succeeded (`firstTurn`).
+ * with its own instructions until a turn of it succeeded (`firstTurn`). A
+ * fork is made only in a chat with a main session, which has no roles (the
+ * User, 2026-12-06): it is told what it does, not a role.
  */
 export function forkedMemberIdentityNote(
   conversation: Conversation,
@@ -39,13 +42,13 @@ export function forkedMemberIdentityNote(
   const mainSessionHandle = mainSessionHandleForMember(conversation, participant);
   return [
     `You were forked from ${sourceName}'s session: you keep everything it knew, but from now on you are a different member of this chat.`,
-    `- You are @${participant.handle}, role: ${session.roleLabel}. You are not the main session; the instructions this session started with for ${sourceName} no longer apply to you.`,
+    `- You are @${participant.handle}. You are not the main session; the instructions this session started with for ${sourceName} no longer apply to you, yours are below.`,
     "- Do only the task in the request below and report the result in your reply; it goes back to the member that gave you the task.",
     "- Do not create members or give work to other members unless your task says so.",
     ...(mainSessionHandle ? mainSessionMemberRules(mainSessionHandle) : []),
     "",
-    "Your role instructions:",
-    session.roleInstructions
+    "Your instructions:",
+    instructionsWithoutFrontmatter(session.roleInstructions)
   ].join("\n");
 }
 
@@ -59,9 +62,9 @@ export function otherChatForkOrigin(conversation: Conversation, participant: Cha
 /**
  * What the main session of a chat made by Fork to new chat is told: it
  * keeps what the member it was copied from knew, but it is this chat's
- * main session now, with the main session's role (both CLIs keep the
- * source's system and developer instructions in a fork). Its first turn
- * gets the whole note with its role's instructions, once.
+ * main session now, with the main session's instructions (both CLIs keep
+ * the source's system and developer instructions in a fork). Its first
+ * turn gets the whole note with them, once.
  */
 function forkedMainSessionIdentityNote(
   conversation: Conversation,
@@ -72,26 +75,26 @@ function forkedMainSessionIdentityNote(
   const sourceName = forkOriginSessionName(origin);
   return [
     `You were forked from ${sourceName}: you keep everything it knew, but from now on you are the main session of a new chat, "${conversation.title}".`,
-    `- You are @${participant.handle}, role: ${session.roleLabel}. The instructions this session started with for @${origin.handle} no longer apply to you; your role instructions are below.`,
+    `- You are @${participant.handle}. The instructions this session started with for @${origin.handle} no longer apply to you; yours are below.`,
     "- The earlier chat is not this one: its members are not here, and the app's chat tools read and write this chat only.",
-    "- User talks to you here: a message without an addressee comes to you, and you create members and give them tasks as your role instructions say.",
+    "- User talks to you here: a message without an addressee comes to you, and you create members and give them tasks as your instructions say.",
     "",
-    "Your role instructions:",
-    session.roleInstructions
+    "Your instructions:",
+    instructionsWithoutFrontmatter(session.roleInstructions)
   ].join("\n");
 }
 
 /** What a member made as a fork is told when the CLI could not copy the
  *  source session and starts it clean from the saved chat context: who it
  *  is and what it does, as the fork would have been told, without saying
- *  it knows what the source knew. Its role's instructions come with it. */
+ *  it knows what the source knew. Its instructions come with it. */
 export function forkStartedCleanIdentityNote(conversation: Conversation, participant: ChatParticipant, session: ChatParticipantSession): string {
   const sourceId = session.forkFrom?.participantId ?? session.forkedFromParticipantId;
   const origin = otherChatForkOrigin(conversation, participant, sourceId);
   if (origin) {
     return [
       `You were to start from a copy of ${forkOriginSessionName(origin)}, but it could not be copied: you start a new session with the chat context below.`,
-      `- You are @${participant.handle}, role: ${session.roleLabel}: the main session of this chat. User talks to you here; you create members and give them tasks as your role instructions say.`
+      `- You are @${participant.handle}: the main session of this chat. User talks to you here; you create members and give them tasks as your instructions say.`
     ].join("\n");
   }
   const source = sourceId ? chatParticipants(conversation).find((item) => item.id === sourceId) : undefined;
@@ -99,7 +102,7 @@ export function forkStartedCleanIdentityNote(conversation: Conversation, partici
   const mainSessionHandle = mainSessionHandleForMember(conversation, participant);
   return [
     `You were to start from a copy of ${sourceName} session, but it could not be copied: you start a new session with the chat context below. Read the chat through the app's chat tools for anything earlier you need.`,
-    `- You are @${participant.handle}, role: ${session.roleLabel}. You are not the main session.`,
+    `- You are @${participant.handle}. You are not the main session.`,
     "- Do only the task in the request below and report the result in your reply; it goes back to the member that gave you the task.",
     "- Do not create members or give work to other members unless your task says so.",
     ...(mainSessionHandle ? mainSessionMemberRules(mainSessionHandle) : [])

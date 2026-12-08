@@ -59,8 +59,25 @@ import type { ResolvedChatParticipantRole } from "../types";
  *  a member can use is what its CLI reported (activity `tools`) or what it
  *  says; the main session never states or briefs a limit it has not checked
  *  (DEFAULT_MAIN_SESSION_INSTRUCTIONS). 37: distinguish connected/ready MCP
- *  servers from failed/needs-auth entries in activity `tools`. */
-const CHAT_ROLE_RUNTIME_CONFIG_VERSION = 37;
+ *  servers from failed/needs-auth entries in activity `tools`. 38: of what
+ *  User says only a rule for the future is kept, never an instruction for
+ *  the moment; a note is checked against the notes on its subject first,
+ *  and in doubt is not written or stays in its chat
+ *  (MEMBER_MEMORY_INSTRUCTIONS, DEFAULT_MAIN_SESSION_INSTRUCTIONS). 39: the
+ *  list of notes goes with every launch's instructions, notes marked
+ *  loadFullContent whole at its start; Antigravity and Grok take them at
+ *  session/new (acp-session-instructions); "a review" is no longer among
+ *  the board's examples of a task (MEMBER_MEMORY_INSTRUCTIONS,
+ *  DEFAULT_MAIN_SESSION_INSTRUCTIONS). 40: a chat with a main session has
+ *  no roles: its members are told what they do, not a role, and no role
+ *  scope of memory; rules said twice in the main session's text and the
+ *  chat's instructions are said once (sessionInstructions,
+ *  memberMemoryInstructions, claudeMemberSessionsInstructions,
+ *  DEFAULT_MAIN_SESSION_INSTRUCTIONS). 41: compressed
+ *  MEMBER_MEMORY_INSTRUCTIONS (search as needed, no duplicating loaded
+ *  CLAUDE.md/AGENTS.md, update/archive superseded notes) and separated
+ *  board task rules into MEMBER_TASK_BOARD_INSTRUCTIONS. */
+const CHAT_ROLE_RUNTIME_CONFIG_VERSION = 41;
 
 export function memoryIndexKey(conversationId: string, participantId: string): string {
   return `${conversationId}\u0000${participantId}`;
@@ -117,8 +134,11 @@ export function refreshExistingSessionForParticipant(
     // messages tries its CLI's own mechanism again when the instructions
     // change shape (its messages no longer repeat them; the fallback marks
     // it again if the CLI still refuses).
+    // An Antigravity or Grok session keeps the way it was told them; one not
+    // made yet takes the way of now.
     roleRuntime: isKnownRoleRuntime(existing.roleRuntime) &&
-      !(existing.roleRuntime === "prompt-fallback" && participantKind !== "gemini-cli" && participantKind !== "grok-cli" && existing.runtimeConfigVersion !== runtimeConfigVersion)
+      !(existing.roleRuntime === "prompt-fallback" && participantKind !== "gemini-cli" && participantKind !== "grok-cli" && existing.runtimeConfigVersion !== runtimeConfigVersion) &&
+      !(existing.roleRuntime === "prompt-fallback" && (participantKind === "gemini-cli" || participantKind === "grok-cli") && !existing.sessionId?.trim())
       ? existing.roleRuntime
       : preferredRoleRuntimeForKind(participantKind),
     participantKind,
@@ -161,20 +181,17 @@ function preferredRoleRuntimeForKind(kind: ChatProviderKind): ChatRoleRuntime {
   if (kind === "claude-code") {
     return "claude-agent";
   }
-  // Antigravity print mode has no native role/agent registration; roles are
-  // delivered through the prompt on the session's first turn.
-  if (kind === "gemini-cli") {
-    return "prompt-fallback";
-  }
-  // Grok Build's `--rules` does not reach `grok agent` (1.0.92): the same.
-  if (kind === "grok-cli") {
-    return "prompt-fallback";
+  // Antigravity and Grok Build over ACP take them when their session is
+  // made (acpSystemPrompt); one that takes none, and Antigravity in print
+  // mode, gets them with its first message and is marked prompt-fallback.
+  if (kind === "gemini-cli" || kind === "grok-cli") {
+    return "acp-session-instructions";
   }
   return "codex-developer-instructions";
 }
 
 export function isKnownRoleRuntime(value: ChatRoleRuntime | undefined): value is ChatRoleRuntime {
-  return value === "claude-agent" || value === "codex-developer-instructions" || value === "prompt-fallback";
+  return value === "claude-agent" || value === "codex-developer-instructions" || value === "acp-session-instructions" || value === "prompt-fallback";
 }
 
 export function agentModeForSession(session: ChatParticipantSession, participant: ChatParticipant): ChatAgentMode {
@@ -265,6 +282,14 @@ export function behaviorRuleSnapshotsForParticipant(
     }));
 }
 
+/** A member's instructions without the name and description they are kept
+ *  under (their YAML front matter): in a chat with a main session they are
+ *  not given as a role. */
+export function instructionsWithoutFrontmatter(instructions: string): string {
+  const match = /^---\n[\s\S]*?\n---\n+/.exec(instructions);
+  return match ? instructions.slice(match[0].length) : instructions;
+}
+
 export function roleInstructionsWithBehaviorRules(roleInstructions: string, behaviorRules: ChatBehaviorRuleSnapshot[]): string {
   if (behaviorRules.length === 0) {
     return roleInstructions;
@@ -274,7 +299,7 @@ export function roleInstructionsWithBehaviorRules(roleInstructions: string, beha
     "",
     "## Participant Behavior Rules",
     "",
-    "Apply these reusable behavior rules in addition to the role above. If a behavior rule conflicts with the user's current explicit request or higher-priority system/developer instructions, follow the higher-priority instruction.",
+    "Apply these reusable behavior rules in addition to the instructions above. If a behavior rule conflicts with the user's current explicit request or higher-priority system/developer instructions, follow the higher-priority instruction.",
     "",
     ...behaviorRules.flatMap((rule) => [
       `### ${rule.label}`,

@@ -18,19 +18,11 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {
-  MACHINE_LINK_PROTOCOL,
-  backgroundTasksToWire,
-  isMachineLinkEnvelope,
-  type MachineAttachmentResultBody,
-  type MachineEnvironmentAnswerBody,
-  type MachineEnvironmentSaveBody,
-  type MachineEnvironmentStateBody,
-  type MachineHelloBody,
-  type MachineLinkEnvelope,
-  type MachineLinkMessage,
-  type MachineScriptsOperation,
-  type MachineScriptsRequestBody
+  MACHINE_LINK_PROTOCOL, backgroundTasksToWire, isMachineLinkEnvelope, type MachineAttachmentResultBody, type MachineEnvironmentAnswerBody,
+  type MachineEnvironmentSaveBody, type MachineEnvironmentStateBody, type MachineHelloBody, type MachineLinkEnvelope, type MachineLinkMessage,
+  type MachineScriptsOperation, type MachineScriptsRequestBody
 } from "../../shared/machineLink";
+import type { MachinePluginReport } from "../../shared/pluginMirror";
 import type { MobilePairingPackage } from "../../shared/mobilePairing";
 import { isEnvironmentNameState, isEnvironmentSaveResult, type EnvironmentNameState, type EnvironmentSaveResult } from "../../shared/environmentSave";
 import type { CliStartDefaultsByKind } from "../../shared/cliStartDefaults";
@@ -102,6 +94,8 @@ export interface MachineHostOptions {
     /** How many switched-on scripts keep it awake, for the desktop to show. */
     scheduledCount?(): number;
   };
+  /** Where the plugins its computer gave it stand (shared/pluginMirror.ts). */
+  plugins?: () => MachinePluginReport[];
 }
 
 /** How long one part of a picture may take to arrive from the desktop before
@@ -122,9 +116,7 @@ const LIVE_PROGRESS_TEXT_FLUSH_MS = 100;
 /** Runs whose progress is sent at once, at most (the oldest stop). */
 const PROGRESS_RUNS_MAX = 32;
 
-function changesScripts(operation: MachineScriptsOperation): boolean {
-  return operation.op !== "list" && operation.op !== "revision" && operation.op !== "runs";
-}
+const changesScripts = (operation: MachineScriptsOperation): boolean => operation.op !== "list" && operation.op !== "revision" && operation.op !== "runs";
 
 interface MachineAttachmentBytes { dataBase64: string; mediaType?: string; fileName?: string }
 
@@ -537,7 +529,7 @@ export class MachineHostService {
     const pending = new Promise<MachineAttachmentBytes>((resolve, reject) => {
       const waiter: MachineAttachmentWaiter = {
         resolve, reject, timeoutMs, chunks: new Map(),
-        timer: setTimeout(() => this.failAttachment(requestId, "The desktop did not answer with this picture in time."), timeoutMs)
+        timer: setTimeout(() => this.failAttachment(requestId, "The desktop did not answer with this attachment in time."), timeoutMs)
       };
       waiter.timer.unref?.();
       this.pendingAttachments.set(requestId, waiter);
@@ -566,7 +558,7 @@ export class MachineHostService {
     const waiter = this.pendingAttachments.get(body.requestId);
     if (!waiter) return;
     if (!body.ok || typeof body.dataBase64 !== "string") {
-      this.failAttachment(body.requestId, body.error ?? "The desktop could not read this picture.");
+      this.failAttachment(body.requestId, body.error ?? "The desktop could not read this attachment.");
       return;
     }
     const parts = Number.isInteger(body.parts) && (body.parts as number) > 0 ? (body.parts as number) : 1;
@@ -579,7 +571,7 @@ export class MachineHostService {
     if (waiter.chunks.size < parts) {
       // Progress: the bound restarts with every part that arrives.
       clearTimeout(waiter.timer);
-      waiter.timer = setTimeout(() => this.failAttachment(body.requestId, "The desktop stopped sending this picture."), waiter.timeoutMs);
+      waiter.timer = setTimeout(() => this.failAttachment(body.requestId, "The desktop stopped sending this attachment."), waiter.timeoutMs);
       waiter.timer.unref?.();
       return;
     }
@@ -732,6 +724,8 @@ export class MachineHostService {
       cliModesSupported: true,
       neverAskingModes: ["codex-cli", "claude-code", "grok-cli", "gemini-cli"],
       liveModeChangeSupported: true,
+      fileAttachmentsSupported: true,
+      ...(this.options.plugins ? { pluginMirrorSupported: true } : {}),
       ...(startDefaults ? { cliStartDefaults: startDefaults } : {}),
       ...(this.options.scripts ? {
         scriptsSupported: true,
@@ -739,8 +733,17 @@ export class MachineHostService {
         keepAwakeScripts: this.options.scripts.scheduledCount?.() ?? 0
       } : {})
     }, to);
-    // A desktop that (re)connects learns what is running in the background now.
+    // A desktop that (re)connects learns what is running in the background
+    // now, and where its plugins stand here.
     this.sendMemberBackgroundSnapshot(to);
+    this.notePluginsChanged(to);
+  }
+
+  /** Tells the desktop where its plugins stand here (best effort: a desktop
+   *  that is away hears it with the next hello). */
+  notePluginsChanged(to?: string): void {
+    if (this.closed || !this.options.plugins || !(to ?? this.desktopDeviceId)) return;
+    void this.send({ type: "machine.plugins.state", plugins: this.options.plugins() }, to).catch(() => undefined);
   }
 
   private sendMemberBackgroundSnapshot(to?: string): void {
@@ -990,6 +993,4 @@ export class MachineHostService {
   }
 }
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
+const errorMessage = (error: unknown): string => error instanceof Error ? error.message : String(error);

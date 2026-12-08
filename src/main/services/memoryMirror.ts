@@ -1,4 +1,6 @@
 import {
+  MEMORY_BODY_MAX_BYTES,
+  MEMORY_BODY_MAX_BYTES_BEFORE_2026_12_07,
   MEMORY_IMPORT_PAGE_BYTES,
   type MemoryExportPlace,
   type MemoryExportValue,
@@ -11,6 +13,25 @@ import type { MemoryServerAccess } from "./memoryTools";
 const CURSOR_KEY = (hubId: string) => `memory-mirror-cursor:${hubId}`;
 /** That this computer's copy of the notes was put on a server (once each). */
 const MOVED_KEY = (hubId: string) => `memory-moved:${hubId}`;
+/** Notes a server older than this app skips during moveTo (it updates itself
+ *  soon after the app): retried lazily inside sync() once it says it keeps
+ *  them, without blocking normal member memory. */
+interface DeferredNotes {
+  name: string;
+  /** Where the wait is marked, per server. */
+  key: (hubId: string) => string;
+  /** A note an older server skips. */
+  holds: (note: MemoryNote) => boolean;
+  /** The server keeps such notes now. */
+  kept: (value: MemoryImportValue) => boolean;
+}
+const DEFERRED_NOTES: readonly DeferredNotes[] = [
+  { name: "unmatched", key: (hubId) => `memory-moved-unmatched-pending:${hubId}`, holds: (note) => note.scope === "unmatched",
+    kept: (value) => value.unmatchedSupported === true },
+  { name: "large", key: (hubId) => `memory-moved-large-pending:${hubId}`,
+    holds: (note) => Buffer.byteLength(note.body) > MEMORY_BODY_MAX_BYTES_BEFORE_2026_12_07,
+    kept: (value) => (value.bodyMaxBytes ?? MEMORY_BODY_MAX_BYTES_BEFORE_2026_12_07) >= MEMORY_BODY_MAX_BYTES }
+];
 /** Rows of the copy read at a time when moving it. */
 const READ_PAGE = 200;
 
@@ -120,8 +141,36 @@ export class MemoryMirror {
         place = result.value.next;
       }
       if (changed) this.log("memory.mirror.synced", { changed });
+      // Retry notes an older server skipped once it updates, without ever
+      // blocking visible memory on that server.
+      for (const deferred of DEFERRED_NOTES) {
+        if (await state.clientState(deferred.key(hubId))) await this.retryDeferred(access, hubId, deferred);
+      }
       return "ok";
     });
+  }
+
+  private async retryDeferred(access: MemoryServerAccess, hubId: string, deferred: DeferredNotes): Promise<void> {
+    // Asked with no note first: nothing is read or sent until the server
+    // says it keeps such notes (it may stay older for a while).
+    const probe = await access.memory<MemoryImportValue>({ action: "import", notes: [] });
+    if (!probe.ok || !deferred.kept(probe.value)) return;
+    let after = "";
+    let imported = 0;
+    for (;;) {
+      const rows = await this.database().queryJson<{ id: string; noteJson: string }>(`select id, note_json as noteJson from member_memory_mirror
+        where id > ${quote(after)} and id not in (select id from member_memory_mirror_deleted) order by id limit ${READ_PAGE};`);
+      if (!rows.length) break;
+      after = rows[rows.length - 1].id;
+      for (const batch of batches(rows.flatMap((row) => parseNote(row.noteJson)).filter(deferred.holds))) {
+        const result = await access.memory<MemoryImportValue>({ action: "import", notes: batch });
+        // Not answered, or not updated yet: tried again at the next read.
+        if (!result.ok || !deferred.kept(result.value)) return;
+        imported += result.value.imported;
+      }
+    }
+    await this.state().setClientState(deferred.key(hubId), "");
+    if (imported) this.log(`memory.mirror.${deferred.name}-moved`, { imported });
   }
 
   /** Whether the copy still has to be put on this server. */
@@ -142,6 +191,7 @@ export class MemoryMirror {
       let after = "";
       let imported = 0;
       let skipped = 0;
+      const deferredNotes = new Set<DeferredNotes>();
       for (;;) {
         const rows = await this.database().queryJson<{ id: string; noteJson: string }>(`select id, note_json as noteJson from member_memory_mirror
           where id > ${quote(after)} and id not in (select id from member_memory_mirror_deleted) order by id limit ${READ_PAGE};`);
@@ -153,9 +203,18 @@ export class MemoryMirror {
             this.log("memory.mirror.move-failed", { code: result.error.code, message: result.error.message.slice(0, 200), imported });
             return result.error.code === "access_denied" ? "denied" : "failed";
           }
+          for (const deferred of DEFERRED_NOTES) {
+            if (!deferred.kept(result.value) && batch.some(deferred.holds)) deferredNotes.add(deferred);
+          }
           imported += result.value.imported;
           skipped += result.value.skipped;
         }
+      }
+      // Mark visible move complete so normal memory is never blocked on an
+      // older server; notes it skipped are retried by sync() once it updates.
+      for (const deferred of deferredNotes) {
+        await state.setClientState(deferred.key(hubId), "1");
+        this.log(`memory.mirror.${deferred.name}-deferred`, { reason: "the server is older than this app", imported, skipped });
       }
       await state.setClientState(MOVED_KEY(hubId), new Date().toISOString());
       this.log("memory.mirror.moved", { imported, skipped });

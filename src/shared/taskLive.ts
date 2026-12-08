@@ -26,6 +26,19 @@ export interface ChatTaskWork {
 
 type WorkMessage = Pick<ChatMessage, "id" | "role" | "status" | "participantId" | "metadata">;
 
+/** A member whose request another member's card was raised on, and the tasks
+ *  it asked on: its work there waits on that card as well (the User,
+ *  2026-12-07: a member waited for the main session's answer while the main
+ *  session asked her, and the task showed no card to answer). */
+interface TaskAsker {
+  participantId: string;
+  taskIds: string[];
+}
+
+/** A member's turn in progress, as its agent row reads it: its run id (""
+ *  when it has none); undefined when no turn of its runs. */
+type TurnOf = (participantId: string) => string | undefined;
+
 /** How many requests up a member's own request is followed to the task it
  *  served (its question to another member, while it worked on the task). */
 const MAX_REQUEST_STEPS = 4;
@@ -76,11 +89,64 @@ class RequestIndex {
    *  on from one, such as after a compaction or a member's answer, the
    *  batch it carries). */
   ofReply(reply: Pick<ChatMessage, "participantId" | "metadata">): string[] {
+    return unique(this.requestsOf(reply).flatMap((request) => this.tasksIn(request, reply.participantId)));
+  }
+
+  /** The requests a member's reply answers (ofReply). */
+  private requestsOf(reply: Pick<ChatMessage, "metadata">): Array<WorkMessage | undefined> {
     const requests = [reply.metadata?.parentMessageId, reply.metadata?.sourceMessageId, ...(reply.metadata?.combinedRequestMessageIds ?? [])]
       .map((id) => typeof id === "string" ? this.byMessage.get(id) : undefined);
     const batchId = reply.metadata?.participantRequestBatchId;
     if (typeof batchId === "string") requests.push(this.byBatch.get(batchId));
-    return unique(requests.flatMap((request) => this.tasksIn(request, reply.participantId)));
+    return requests;
+  }
+
+  /** For a member's card (a choice or a mention question) raised in its turn
+   *  on other members' requests: those who wait on it (askers). */
+  askersOfReply(reply: Pick<ChatMessage, "participantId" | "metadata">, turnOf: TurnOf): TaskAsker[] {
+    return this.askers(this.requestsOf(reply), reply.participantId, turnOf);
+  }
+
+  /** For a card raised in a turn on other members' requests (askersOfReply):
+   *  the requests of the turn it holds, and the one it names. */
+  askersOfApproval(approval: Partial<Pick<ChatAppToolApproval, "requesterParticipantId" | "resumeContext">>, turnOf: TurnOf): TaskAsker[] {
+    const turn = approval.resumeContext?.runId ? this.byRun.get(approval.resumeContext.runId) : undefined;
+    const requests = turn && turn.participantId === approval.requesterParticipantId ? this.requestsOf(turn) : [];
+    const batchId = approval.resumeContext?.participantRequestBatchId;
+    const triggerId = approval.resumeContext?.triggerMessageId;
+    requests.push(batchId ? this.byBatch.get(batchId) : undefined, triggerId ? this.byMessage.get(triggerId) : undefined);
+    return this.askers(requests, approval.requesterParticipantId, turnOf);
+  }
+
+  /** The members waiting on these requests of a member, other than itself,
+   *  with the tasks they asked on (the tasks of what they served): the
+   *  request still at the member, its asker not resumed elsewhere, and its
+   *  asker either held in the call that asked (resumeRequester false), as
+   *  chatWorkWaitsForUser holds it, or with its turn over and the answers to
+   *  resume it (an inline request's answers never do:
+   *  autoResumeParticipantRequest). Followed up to those who asked them, in
+   *  the turn that asked. */
+  private askers(requests: ReadonlyArray<WorkMessage | undefined>, participantId: string | undefined, turnOf: TurnOf): TaskAsker[] {
+    const byAsker = new Map<string, Set<string>>();
+    const seen = new Set<string>();
+    const visit = (asked: ReadonlyArray<WorkMessage | undefined>, target: string | undefined, steps: number): void => {
+      for (const request of asked) {
+        const batch = request?.metadata?.participantRequest;
+        if (!batch || !target || seen.has(batch.id)) continue;
+        const asker = batch.requesterParticipantId;
+        if (!asker || asker === target || batch.requesterResumeEnded || !batch.items.some((item) => item.targetParticipantId === target && item.status === "running")) continue;
+        const turn = turnOf(asker);
+        const inCall = batch.resumeRequester === false && !batch.completedInToolCall && !batch.inlineWaitEndedAt && Boolean(batch.requesterRunId) && batch.requesterRunId === turn;
+        if (turn === undefined ? batch.resumeRequester === false : !inCall) continue;
+        seen.add(batch.id);
+        const taskIds = this.tasksIn(request, asker);
+        if (taskIds.length) byAsker.set(asker, new Set([...(byAsker.get(asker) ?? []), ...taskIds]));
+        const askingTurn = batch.requesterRunId ? this.byRun.get(batch.requesterRunId) : undefined;
+        if (askingTurn && askingTurn.participantId === asker && steps + 1 < MAX_REQUEST_STEPS) visit(this.requestsOf(askingTurn), asker, steps + 1);
+      }
+    };
+    visit(requests, participantId, 0);
+    return [...byAsker].map(([asker, taskIds]) => ({ participantId: asker, taskIds: [...taskIds] }));
   }
 
   /** The tasks of a card a member raised: those of the turn it holds, else
@@ -94,6 +160,14 @@ class RequestIndex {
     const request = (batchId ? this.byBatch.get(batchId) : undefined) ?? (triggerId ? this.byMessage.get(triggerId) : undefined);
     return this.tasksIn(request, approval.requesterParticipantId);
   }
+}
+
+/** Each member's turn in progress (TurnOf), as its agent row reads it. */
+function turnsOf(activity: Pick<SessionsMemberActivity, "runningReply">): TurnOf {
+  return (participantId) => {
+    const reply = activity.runningReply.get(participantId);
+    return reply ? (typeof reply.metadata?.runId === "string" ? reply.metadata.runId : "") : undefined;
+  };
 }
 
 function unique(ids: Array<string | undefined>): string[] {
@@ -119,6 +193,7 @@ export function chatTaskWork(conversation: Pick<Conversation, "metadata" | "mess
     const taskIds = requests.ofReply(reply);
     if (taskIds.length) working.set(participantId, taskIds);
   }
+  const turnOf = turnsOf(activity);
   const waiting = new Map<string, Array<{ at: string; taskIds: string[] }>>();
   const note = (participantId: string, at: unknown, taskIds: string[]): void => {
     waiting.set(participantId, [...(waiting.get(participantId) ?? []), { at: typeof at === "string" ? at : "", taskIds }]);
@@ -131,11 +206,14 @@ export function chatTaskWork(conversation: Pick<Conversation, "metadata" | "mess
     const started = activity.runningSince.get(message.participantId);
     const turnTasks = working.get(message.participantId);
     const wentOn = started !== undefined && started > message.createdAt && (!taskIds.length || !turnTasks || turnTasks.some((id) => taskIds.includes(id)));
-    if (!wentOn) note(message.participantId, message.createdAt, taskIds);
+    if (wentOn) continue;
+    note(message.participantId, message.createdAt, taskIds);
+    for (const asker of requests.askersOfReply(message, turnOf)) note(asker.participantId, message.createdAt, asker.taskIds);
   }
   for (const approval of pendingApprovals(conversation) ?? []) {
     if (approval?.status === "pending" && typeof approval.requesterParticipantId === "string" && approvalHoldsTurn(approval)) {
       note(approval.requesterParticipantId, approval.createdAt, requests.ofApproval(approval));
+      for (const asker of requests.askersOfApproval(approval, turnOf)) note(asker.participantId, approval.createdAt, asker.taskIds);
     }
   }
   let byId: Map<string, WorkMessage> | undefined;
@@ -256,17 +334,28 @@ export function atWorkColumn(kind: TaskColumnKind | undefined): boolean {
   return kind === undefined || kind === "working";
 }
 
-/** Which of a member's cards one task's view shows: a card of another of
- *  its tasks is not shown there. */
+/** Which cards hold a member on one of its tasks, as its task's view shows
+ *  them: its own cards, but those of another of its tasks, and the cards
+ *  another member raised on its request on that task while it waits on them
+ *  (TaskAsker, as chatTaskWork reads its turn). */
 export function cardTaskFilter(conversation: Pick<Conversation, "messages">): {
-  message: (message: Pick<ChatMessage, "participantId" | "metadata">, taskId: string) => boolean;
-  approval: (approval: Partial<Pick<ChatAppToolApproval, "requesterParticipantId" | "resumeContext">>, taskId: string) => boolean;
+  message: (message: Pick<ChatMessage, "participantId" | "metadata">, participantId: string, taskId: string) => boolean;
+  approval: (approval: Partial<Pick<ChatAppToolApproval, "requesterParticipantId" | "resumeContext">>, participantId: string, taskId: string) => boolean;
 } {
   const requests = new RequestIndex(conversation.messages);
+  // Whether a member waits on another's card, as chatTaskWork reads it.
+  let turnOf: TurnOf | undefined;
+  const turns = (): TurnOf => turnOf ??= turnsOf(sessionsMemberActivity(conversation.messages));
   const mine = (owners: readonly string[], taskId: string): boolean => owners.length === 0 || owners.includes(taskId);
+  const asked = (askers: readonly TaskAsker[], participantId: string, taskId: string): boolean =>
+    askers.some((asker) => asker.participantId === participantId && asker.taskIds.includes(taskId));
   return {
-    message: (message, taskId) => mine(requests.ofReply(message), taskId),
-    approval: (approval, taskId) => mine(requests.ofApproval(approval), taskId)
+    message: (message, participantId, taskId) => message.participantId === participantId
+      ? mine(requests.ofReply(message), taskId)
+      : asked(requests.askersOfReply(message, turns()), participantId, taskId),
+    approval: (approval, participantId, taskId) => approval.requesterParticipantId === participantId
+      ? mine(requests.ofApproval(approval), taskId)
+      : asked(requests.askersOfApproval(approval, turns()), participantId, taskId)
   };
 }
 

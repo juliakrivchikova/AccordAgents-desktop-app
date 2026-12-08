@@ -148,7 +148,10 @@ export class ServerChat {
       }
       return;
     }
-    let conversation = await this.deps.storage.getConversation(conversationId);
+    // Applying a feed entry replaces the rows it touches. Start with the
+    // owned snapshot so the acknowledgement of a local edit doesn't read,
+    // copy and compare the entire history a second time.
+    let conversation = await this.chat.store.withSavedConversation(conversationId, async (saved) => saved);
     if (conversation && conversation.kind !== "chat") return;
     if (!conversation) {
       const create = entries.find((entry) => entry.effect.kind === "conversation.create");

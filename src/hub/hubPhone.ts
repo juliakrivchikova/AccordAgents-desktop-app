@@ -324,6 +324,14 @@ export class HubPhoneApi {
             return undefined;
           }
         },
+        inCallRequestsFor: async (conversationId, turnMessageIds) => {
+          try {
+            return await this.options.store.listRequestsAskedInCall(conversationId, turnMessageIds);
+          } catch {
+            unsettled.add(conversationId);
+            return undefined;
+          }
+        },
         summaries,
         include: (summary: ConversationSummary) => stale.has(summary.id) && include(summary)
       });
@@ -652,12 +660,22 @@ export class HubPhoneApi {
     if (!attachmentId || attachmentId.length > 200 || !messageId || messageId.length > 256) return { status: 400, body: { ok: false, error: "attachmentId and messageId required" } };
     const page = await this.options.store.listConversationMessages({ conversationId, aroundMessageId: messageId, limit: 1 }).catch(() => undefined);
     const message = page?.messages.find((item) => item.id === messageId);
-    const record = message?.metadata?.imageAttachments?.find((item) => item.id === attachmentId) as { mimeType?: string; sizeBytes?: number; hubBlob?: unknown } | undefined;
+    const images = Array.isArray(message?.metadata?.imageAttachments) ? message.metadata.imageAttachments : [];
+    const files = Array.isArray(message?.metadata?.fileAttachments) ? message.metadata.fileAttachments : [];
+    const record = (
+      images.find((item) => item && typeof item === "object" && item.id === attachmentId) ??
+      files.find((item) => item && typeof item === "object" && item.id === attachmentId)
+    ) as { filename?: string; mimeType?: string; sizeBytes?: number; hubBlob?: unknown } | undefined;
     if (!record) return { status: 200, body: { ...base, reason: "unavailable" } };
     if (typeof record.sizeBytes === "number" && record.sizeBytes > PHONE_ATTACHMENT_MAX_BYTES) return { status: 200, body: { ...base, reason: "too-large" } };
-    if (!isDeviceEventBlobReference(record.hubBlob)) return { status: 200, body: { ...base, reason: "unavailable" } };
+    if (!isDeviceEventBlobReference(record.hubBlob)) {
+      if (record.sizeBytes === 0) {
+        return { status: 200, body: { ...base, filename: record.filename, mimeType: record.mimeType, dataBase64: "" } };
+      }
+      return { status: 200, body: { ...base, reason: "unavailable" } };
+    }
     const dataBase64 = await this.blobBase64(record.hubBlob);
-    return { status: 200, body: dataBase64 ? { ...base, mimeType: record.mimeType, dataBase64 } : { ...base, reason: "unavailable" } };
+    return { status: 200, body: dataBase64 !== undefined ? { ...base, filename: record.filename, mimeType: record.mimeType, dataBase64 } : { ...base, reason: "unavailable" } };
   }
 
   private async avatar(scope: HubPhoneScope, query: URLSearchParams): Promise<Answer> {

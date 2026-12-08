@@ -112,6 +112,7 @@ const config = {
       ...(process.platform === "win32" ? [sqliteResourcePath] : []),
       machinePayloadPath,
       hubPayloadPath,
+      path.resolve(__dirname, "THIRD-PARTY-THEMES.md"),
       // A checkout without cmake builds no engine (and the release check
       // refuses such an app); packaging it anyway must not fail here.
       ...(process.platform === "darwin" && existsSync(whisperPayloadPath) ? [whisperPayloadPath] : [])

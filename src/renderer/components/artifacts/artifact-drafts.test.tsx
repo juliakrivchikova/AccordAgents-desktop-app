@@ -3,29 +3,15 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import test from "node:test";
 import { act, create } from "react-test-renderer";
-
-import type {
-  AppBridge,
-  ArtifactDraftView,
-  ArtifactError,
-  ArtifactReadResult,
-  ArtifactResult,
-  CollectingArtifactReadResult,
-  PublishedArtifactReadResult
-} from "../../../shared/types";
-import { artifactSummaryStatusLabel } from "../../../shared/artifacts";
-import { loadArtifactDetail } from "./artifact-detail-loader";
-import { AccessArtifactForm } from "./artifact-forms";
 import { artifactPickerEntries, selectArtifactPickerEntry } from "./artifact-version-selector";
 import { ArtifactDetailView } from "./artifact-detail";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { styleSource } from "../../lib/style-source-fixtures.test";
-
-const NOW = "2026-07-13T12:00:00.000Z";
+import { NOW, artifactsPanelSource, publishedDetail, publishedDraft } from "./artifact-drafts.test-helpers";
 
 test("collecting artifact renders one selector and one draft body", () => {
   const inboxSource = readFileSync(resolve("src/renderer/components/artifacts/draft-inbox.tsx"), "utf8");
-  const panelSource = readFileSync(resolve("src/renderer/components/artifacts/artifacts-panel.tsx"), "utf8");
+  const panelSource = artifactsPanelSource();
   // The draft picker is the Version entry of the title menu and lists the collected drafts.
   assert.match(panelSource, /<ArtifactVersionSubmenu/);
   assert.match(panelSource, /drafts=\{detail\.lifecycle === "collecting_drafts" \? detail\.drafts : drafts\}/);
@@ -68,7 +54,7 @@ test("selector marks the head version current while viewing history", () => {
 
 test("published artifact selector keeps initial draft content available", () => {
   const detailSource = readFileSync(resolve("src/renderer/components/artifacts/artifact-detail.tsx"), "utf8");
-  const panelSource = readFileSync(resolve("src/renderer/components/artifacts/artifacts-panel.tsx"), "utf8");
+  const panelSource = artifactsPanelSource();
   const loaderSource = readFileSync(resolve("src/renderer/components/artifacts/artifact-detail-loader.ts"), "utf8");
   assert.match(detailSource, /selectedDraft \?/);
   // The draft's author is named once, in the selector option, not repeated below it.
@@ -85,7 +71,7 @@ test("published artifact selector keeps initial draft content available", () => 
 });
 
 test("artifact archive tab is backed by archived state and a restore path", () => {
-  const panelSource = readFileSync(resolve("src/renderer/components/artifacts/artifacts-panel.tsx"), "utf8");
+  const panelSource = artifactsPanelSource();
   const listSource = readFileSync(resolve("src/renderer/components/artifacts/artifacts-list.tsx"), "utf8");
 
   assert.match(panelSource, /setArtifactArchived/);
@@ -113,7 +99,7 @@ test("the detail surface renders one selected version or one selected draft", ()
 
 test("show diff toggle replaces version content instead of adding a comparison panel", () => {
   const detailSource = readFileSync(resolve("src/renderer/components/artifacts/artifact-detail.tsx"), "utf8");
-  const panelSource = readFileSync(resolve("src/renderer/components/artifacts/artifacts-panel.tsx"), "utf8");
+  const panelSource = artifactsPanelSource();
   const menuSource = readFileSync(resolve("src/renderer/components/artifacts/artifact-actions-menu.tsx"), "utf8");
   // Content / Changes is chosen in the title menu; the diff offers its own way back.
   assert.match(menuSource, /data-testid="artifact-show-diff-toggle"/);
@@ -161,360 +147,3 @@ test("retrying a stale revision preserves the edit and note when its base identi
   assert.deepEqual(saved, [["my unsaved edit", "my note"]]);
   act(() => renderer.unmount());
 });
-
-test("access popover restores owner, signer, label updates and rolls back failed write toggles", async () => {
-  const summary = publishedDetail("artifact-a", "Artifact A", "BODY", false).summary;
-  summary.owner = "owner";
-  summary.contributors = ["drew"];
-  summary.labels = ["plan"];
-  summary.approval = { state: "unsigned", requiredSigners: ["owner"], signedCurrent: [] };
-  const calls: unknown[] = [];
-  let succeeds = false;
-  const renderer = create(<AccessArtifactForm
-    summary={summary}
-    members={["owner", "drew", "taylor"]}
-    busy={false}
-    onSubmit={async (values) => {
-      calls.push(values);
-      return succeeds;
-    }}
-  />);
-
-  await act(async () => {
-    await renderer.root.findByProps({ "data-testid": "artifact-access-write-taylor" }).props.onClick();
-  });
-  assert.deepEqual(calls.at(-1), {
-    contributors: ["drew", "taylor"]
-  });
-  assert.equal(renderer.root.findByProps({ "data-testid": "artifact-access-write-taylor" }).props["aria-pressed"], false);
-
-  succeeds = true;
-  await act(async () => {
-    await renderer.root.findByProps({ "data-testid": "artifact-access-sign-taylor" }).props.onClick();
-  });
-  assert.deepEqual(calls.at(-1), {
-    requiredSigners: ["owner", "taylor"]
-  });
-
-  act(() => {
-    renderer.root.findByProps({ testId: "artifact-access-owner" }).props.onValueChange("taylor");
-    renderer.root.findByProps({ "data-testid": "artifact-access-labels" }).props.onChange({ currentTarget: { value: "plan, qa" } });
-  });
-  await act(async () => {
-    await renderer.root.findByProps({ "data-testid": "artifact-access-save-details" }).props.onClick();
-  });
-  assert.deepEqual(calls.at(-1), {
-    owner: "taylor",
-    contributors: ["drew"],
-    requiredSigners: ["owner", "taylor"],
-    labels: ["plan", "qa"]
-  });
-});
-
-test("access toggles do not commit unsaved owner or label edits", async () => {
-  const summary = publishedDetail("artifact-a", "Artifact A", "BODY", false).summary;
-  summary.owner = "owner";
-  summary.contributors = ["drew"];
-  summary.labels = ["plan"];
-  summary.approval = { state: "unsigned", requiredSigners: ["owner"], signedCurrent: [] };
-  const calls: unknown[] = [];
-  const renderer = create(<AccessArtifactForm
-    summary={summary}
-    members={["owner", "drew", "taylor"]}
-    busy={false}
-    onSubmit={async (values) => {
-      calls.push(values);
-      return true;
-    }}
-  />);
-
-  act(() => {
-    renderer.root.findByProps({ testId: "artifact-access-owner" }).props.onValueChange("taylor");
-    renderer.root.findByProps({ "data-testid": "artifact-access-labels" }).props.onChange({ currentTarget: { value: "plan, qa" } });
-  });
-  await act(async () => {
-    await renderer.root.findByProps({ "data-testid": "artifact-access-write-taylor" }).props.onClick();
-  });
-  assert.deepEqual(calls.at(-1), {
-    contributors: ["drew", "taylor"]
-  });
-});
-
-test("artifact content has an attached copy action and no copy-reference action", () => {
-  const detailSource = readFileSync(resolve("src/renderer/components/artifacts/artifact-detail.tsx"), "utf8");
-  const inboxSource = readFileSync(resolve("src/renderer/components/artifacts/draft-inbox.tsx"), "utf8");
-  const contentSource = readFileSync(resolve("src/renderer/components/artifacts/artifact-content-surface.tsx"), "utf8");
-  assert.match(contentSource, /data-testid="artifact-copy-content"/);
-  assert.match(contentSource, /navigator\.clipboard\.writeText\(props\.content\)/);
-  assert.match(detailSource, /testId="artifact-draft-content"/);
-  assert.match(detailSource, /testId="artifact-version-content"/);
-  assert.doesNotMatch(detailSource, /Copy reference|artifactReference/);
-  assert.doesNotMatch(detailSource, /ArtifactSourceManifest|Version sources/);
-  assert.doesNotMatch(inboxSource, /Copy reference|artifactReference/);
-});
-
-test("collecting detail does not render every draft body at once", () => {
-  const inboxSource = readFileSync(resolve("src/renderer/components/artifacts/draft-inbox.tsx"), "utf8");
-  assert.match(inboxSource, /selectedDraft/);
-  assert.doesNotMatch(inboxSource, /drafts\.map/);
-  assert.doesNotMatch(inboxSource, /ArtifactDraftArchive|PublicationPreflight/);
-});
-
-test("published details distinguish draft-list failure from an ordinary artifact", () => {
-  const detailSource = readFileSync(resolve("src/renderer/components/artifacts/artifact-detail.tsx"), "utf8");
-  const loaderSource = readFileSync(resolve("src/renderer/components/artifacts/artifact-detail-loader.ts"), "utf8");
-  assert.match(detailSource, /props\.draftError[\s\S]*Drafts could not be loaded/);
-  assert.match(detailSource, /selectedDraft[\s\S]*testId="artifact-draft-content"/);
-  assert.doesNotMatch(detailSource, /No drafts were collected/);
-  assert.match(loaderSource, /requiredDraftCount[\s\S]*submittedDraftCount[\s\S]*avoid an irrelevant draft-list IPC call/);
-});
-
-test("newer revisions still load the initial draft archive", async () => {
-  const detail = publishedDetail("artifact-a", "Artifact A", "VERSION FIVE", false);
-  detail.summary.headVersion = 5;
-  detail.summary.requiredDraftCount = 2;
-  detail.summary.submittedDraftCount = 2;
-  detail.version.version = 5;
-  detail.history = [
-    { version: 1, versionEventId: "fixture-version-1", contentHash: "1".repeat(64), author: "owner", createdAt: NOW, signatures: [] },
-    { version: 5, versionEventId: "fixture-version-5", contentHash: "5".repeat(64), author: "owner", createdAt: NOW, signatures: [] }
-  ];
-  let archiveReads = 0;
-  let drafts: ArtifactDraftView[] = [];
-  await loadArtifactDetail({
-    bridge: {
-      readArtifact: async () => ({ ok: true, value: detail }),
-      listArtifactDrafts: async () => {
-        archiveReads += 1;
-        return { ok: true, value: [publishedDraft()] };
-      }
-    },
-    conversationId: "chat-1",
-    artifactId: detail.summary.id,
-    isCurrent: () => true,
-    callbacks: {
-      onReadError: () => undefined,
-      onDetail: () => undefined,
-      onDrafts: (nextDrafts) => { drafts = nextDrafts; }
-    }
-  });
-  assert.equal(archiveReads, 1);
-  assert.equal(drafts[0]?.id, "draft-a");
-});
-
-test("artifact status labels never describe collecting artifacts as v0", () => {
-  const collecting = collectingDetail().summary;
-  assert.equal(artifactSummaryStatusLabel(collecting), "Collecting drafts · 2/2 submitted");
-  assert.doesNotMatch(artifactSummaryStatusLabel(collecting), /v0|no signers/i);
-  assert.equal(artifactSummaryStatusLabel({ ...collecting, lifecycle: "published", headVersion: 1 }), "v1 · no signers required");
-});
-
-test("latest artifact selection ignores a late draft-archive success", async () => {
-  const pending = deferred<ArtifactResult<ArtifactDraftView[]>>();
-  const { state, firstLoad, select } = await artifactSwitch(pending.promise);
-  await select("artifact-b");
-  pending.resolve({ ok: true, value: [publishedDraft()] });
-  await firstLoad;
-  assert.equal(state.detail?.summary.id, "artifact-b");
-  assert.equal(state.drafts.length, 0);
-
-  await select("artifact-a");
-  assert.equal(state.detail?.summary.id, "artifact-a");
-  assert.equal(state.drafts[0]?.id, "draft-a");
-});
-
-test("latest artifact selection ignores a late draft-archive failure", async () => {
-  const pending = deferred<ArtifactResult<ArtifactDraftView[]>>();
-  const { state, firstLoad, select } = await artifactSwitch(pending.promise);
-  await select("artifact-b");
-  pending.resolve({ ok: false, error: { code: "invalid_request", message: "late A failure" } });
-  await firstLoad;
-  assert.equal(state.detail?.summary.id, "artifact-b");
-  assert.equal(state.drafts.length, 0);
-  assert.equal(state.draftError, undefined);
-  assert.equal(state.readError, undefined);
-});
-
-function collectingDetail(): CollectingArtifactReadResult {
-  return {
-    lifecycle: "collecting_drafts",
-    summary: {
-      id: "artifact-1",
-      conversationId: "chat-1",
-      name: "Draft collection",
-      owner: "owner",
-      contributors: ["author-two"],
-      labels: [],
-      lifecycle: "collecting_drafts",
-      headVersion: 0,
-      draftRosterRevision: 0,
-      requiredDraftCount: 2,
-      submittedDraftCount: 2,
-      createdAt: NOW,
-      updatedAt: NOW,
-      approval: { state: "none-required", requiredSigners: [], signedCurrent: [] }
-    },
-    allowedDraftAuthors: ["owner", "author-two"],
-    requiredDraftAuthors: ["owner", "author-two"],
-    audiencePolicyByAuthor: {
-      owner: { allowedReaders: [], requiredReaders: [] },
-      "author-two": { allowedReaders: ["owner"], requiredReaders: ["owner"] }
-    },
-    drafts: [
-      {
-        id: "draft-f",
-        artifactId: "artifact-1",
-        author: "owner",
-        state: "submitted",
-        editRevision: 1,
-        createdAt: NOW,
-        updatedAt: NOW,
-        submittedAt: NOW,
-        hasContent: true,
-        content: "OWNER DRAFT BODY",
-        readers: [],
-        effectiveReaders: ["user", "owner"]
-      },
-      {
-        id: "draft-p",
-        artifactId: "artifact-1",
-        author: "author-two",
-        state: "submitted",
-        editRevision: 1,
-        createdAt: NOW,
-        updatedAt: NOW,
-        submittedAt: NOW,
-        hasContent: true,
-        content: "AUTHOR TWO DRAFT BODY",
-        readers: ["owner"],
-        effectiveReaders: ["user", "author-two", "owner"]
-      }
-    ],
-    missingRequiredAuthors: [],
-    readyToPublish: true
-  };
-}
-
-interface ArtifactSwitchState {
-  detail?: ArtifactReadResult;
-  drafts: ArtifactDraftView[];
-  draftError?: ArtifactError;
-  readError?: ArtifactError;
-}
-
-async function artifactSwitch(
-  firstArchiveRead: Promise<ArtifactResult<ArtifactDraftView[]>>
-): Promise<{
-  state: ArtifactSwitchState;
-  firstLoad: Promise<void>;
-  select: (artifactId: string) => Promise<void>;
-}> {
-  let firstARead = true;
-  let generation = 0;
-  const state: ArtifactSwitchState = { drafts: [] };
-  const details = {
-    "artifact-a": publishedDetail("artifact-a", "Artifact A", "ARTIFACT A BODY", true),
-    "artifact-b": publishedDetail("artifact-b", "Artifact B", "ARTIFACT B BODY", false)
-  };
-  const bridge: Pick<AppBridge, "readArtifact" | "listArtifactDrafts"> = {
-    readArtifact: async ({ artifactId }) => ({ ok: true, value: details[artifactId as keyof typeof details] }),
-    listArtifactDrafts: async ({ artifactId }) => {
-      if (artifactId === "artifact-a" && firstARead) {
-        firstARead = false;
-        return firstArchiveRead;
-      }
-      return { ok: true, value: artifactId === "artifact-a" ? [publishedDraft()] : [] };
-    }
-  };
-  const select = async (artifactId: string): Promise<void> => {
-    const selectedGeneration = ++generation;
-    await loadArtifactDetail({
-      bridge,
-      conversationId: "chat-1",
-      artifactId,
-      isCurrent: () => selectedGeneration === generation,
-      callbacks: {
-        onReadError: (error) => {
-          state.detail = undefined;
-          state.drafts = [];
-          state.draftError = undefined;
-          state.readError = error;
-        },
-        onDetail: (detail) => { state.detail = detail; },
-        onDrafts: (drafts, error) => {
-          state.drafts = drafts;
-          state.draftError = error;
-        }
-      }
-    });
-  };
-  const firstLoad = select("artifact-a");
-  await flush();
-  return {
-    state,
-    firstLoad,
-    select
-  };
-}
-
-function publishedDetail(
-  id: string,
-  name: string,
-  content: string,
-  withSources: boolean
-): PublishedArtifactReadResult {
-  return {
-    lifecycle: "published",
-    summary: {
-      id,
-      conversationId: "chat-1",
-      name,
-      owner: "user",
-      contributors: [],
-      labels: [],
-      lifecycle: "published",
-      headVersion: 1,
-      draftRosterRevision: 0,
-      requiredDraftCount: withSources ? 1 : 0,
-      submittedDraftCount: withSources ? 1 : 0,
-      createdAt: NOW,
-      updatedAt: NOW,
-      approval: { state: "none-required", requiredSigners: [], signedCurrent: [] }
-    },
-    version: { version: 1, versionEventId: "fixture-content-version-1", contentHash: "1".repeat(64), author: "user", content, createdAt: NOW, signatures: [] },
-    history: [],
-    sources: withSources ? [{
-      draftId: "draft-a",
-      author: "author-two",
-      submittedAt: NOW,
-      contentHash: "a".repeat(64),
-      disposition: "considered"
-    }] : undefined
-  };
-}
-
-function publishedDraft(): ArtifactDraftView {
-  return {
-    id: "draft-a",
-    artifactId: "artifact-a",
-    author: "author-two",
-    state: "submitted",
-    editRevision: 1,
-    createdAt: NOW,
-    updatedAt: NOW,
-    submittedAt: NOW,
-    hasContent: true,
-    content: "ARTIFACT A DRAFT",
-    readers: ["owner"],
-    effectiveReaders: ["user", "author-two", "owner"]
-  };
-}
-
-function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
-  let resolve!: (value: T) => void;
-  return { promise: new Promise<T>((done) => { resolve = done; }), resolve };
-}
-
-async function flush(): Promise<void> {
-  await new Promise<void>((resolve) => setImmediate(resolve));
-}

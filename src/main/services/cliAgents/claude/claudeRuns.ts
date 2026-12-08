@@ -1,3 +1,6 @@
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { findClaudeTranscript } from "../../memberSessionFiles";
 import {
@@ -7,7 +10,7 @@ import {
 import type { ForkCutDecision, ForkCutRequest } from "../../forkCut";
 import type { ConversationKind, ParticipantConfig } from "../../../../shared/types";
 import { buildAgentContextUsage, contextWindowForModel } from "../../../../shared/agentContext";
-import { CommandError, ensureLoginShellEnvPrimed, runCommand } from "../../command";
+import { CLI_DIAGNOSTIC_TAIL_CHARS, CommandError, ensureLoginShellEnvPrimed, runCommand } from "../../command";
 import type { ParticipantRunResult } from "../../providers";
 import { CLAUDE_CODE_COMMAND_ENV_OPTIONS, claudeCodeMemberEnvOptions } from "./commandEnvironment";
 import { CLAUDE_WARM_CANCELLED_MESSAGE, COMPACTION_CANCELLED } from "./constants";
@@ -33,7 +36,7 @@ import {
   agentRunEnv, normalizedExtraReadableDirs, promptWithImageFallback, withAppMcpClientStatus
 } from "../runs/runEnvironment";
 import type { CliAgentCompactResult, CliAgentOutputCallback, CliAgentRunOptions, CliAgentWarmOptions, WarmAgentEntry } from "../types";
-import { warmAgentKey, warmAgentScopeKey, withoutWarm } from "../warm/warmKeys";
+import { processExited, warmAgentKey, warmAgentScopeKey, withoutWarm } from "../warm/warmKeys";
 import type { CliModules } from "../modules";
 import { claudeFinalText, extractClaudeWarmResultText } from "./streamText";
 
@@ -192,7 +195,7 @@ export class ClaudeRuns {
       : "/compact";
     const key = warmAgentKey(participant, repoPath, kind, options);
     const scopeKey = warmAgentScopeKey(warm);
-    const usable = (entry: WarmAgentEntry): boolean => !entry.closed && !entry.unusable && entry.process.exitCode === null;
+    const usable = (entry: WarmAgentEntry): boolean => !entry.closed && !entry.unusable && !processExited(entry.process);
     let member = this.cli.warmAgents.entries.get(key);
     if (!member || !usable(member)) {
       // A process the member's turns started with other settings (a one-time
@@ -262,8 +265,11 @@ export class ClaudeRuns {
     const extraReadableDirs = normalizedExtraReadableDirs(options.extraReadableDirs);
     const toolConfig = claudeToolConfig(kind, repoPath, extraReadableDirs, options);
     let instructionsFile: ClaudeInstructionsFile | undefined;
+    let resultDirectory: string | undefined;
+    let stdoutFile: string | undefined;
+    let claudeRunning = false;
     try {
-      if (options.role && claudeInstructionsGoInFile()) {
+      if (options.role && claudeInstructionsGoInFile(options.role.instructions)) {
         instructionsFile = await writeClaudeInstructionsFile(options.role.instructions);
       }
       const args = claudeLaunchArgs(
@@ -299,11 +305,14 @@ export class ClaudeRuns {
         : undefined;
 
       const claudeExecutable = await this.cli.cliRuns.providerExecutableForRun("claude", options, CLAUDE_CODE_COMMAND_ENV_OPTIONS);
+      if (!streamState) resultDirectory = await mkdtemp(path.join(tmpdir(), "accord-claude-result-"));
+      stdoutFile = resultDirectory ? path.join(resultDirectory, "result.json") : undefined;
+      claudeRunning = true;
       const result = await runCommand(
         claudeExecutable,
         args,
         {
-          cwd: repoPath,
+          cwd: repoPath, stdoutFile, maxOutputChars: CLI_DIAGNOSTIC_TAIL_CHARS,
           // A one-shot's text input takes no pictures: they are named after it.
           input: options.nativeGoal ? `/goal ${promptWithImageFallback(prompt, options.images)}` : promptWithImageFallback(prompt, options.images),
           timeoutMs: options.timeoutMs ?? this.cli.cliRuns.runTimeoutMs,
@@ -324,6 +333,9 @@ export class ClaudeRuns {
           onStderr: () => options.onProviderActivity?.()
         }
       );
+      claudeRunning = false;
+      // Plain --output-format json is a single result, including the complete answer.
+      if (stdoutFile && result.stdout.length >= CLI_DIAGNOSTIC_TAIL_CHARS) result.stdout = await readFile(stdoutFile, "utf8");
       if (streamState?.buffer.trim()) {
         handleClaudeOneShotStreamLine(streamState.buffer, streamState, participant, options);
         streamState.buffer = "";
@@ -438,14 +450,19 @@ export class ClaudeRuns {
         });
         return { ...restarted, sessionRestarted: true };
       }
+      // A failed run kept only the tail of its single JSON result in memory:
+      // its denied actions are read from the whole file.
+      const stdout = claudeRunning && stdoutFile && error instanceof CommandError && error.result.stdout.length >= CLI_DIAGNOSTIC_TAIL_CHARS
+        ? await readFile(stdoutFile, "utf8").catch(() => undefined) : undefined;
       return this.cli.claudeSettings.withClaudePermissionDenialWarning(
         this.cli.cliRuns.failed(participant, error, Date.now() - startedAt),
-        error instanceof CommandError ? `${error.result.stdout}\n${error.result.stderr}` : undefined,
+        error instanceof CommandError ? `${stdout ?? error.result.stdout}\n${error.result.stderr}` : undefined,
         participant,
         "one-shot"
       );
     } finally {
       await instructionsFile?.remove();
+      if (resultDirectory) await rm(resultDirectory, { recursive: true, force: true });
     }
   }
 
@@ -509,6 +526,8 @@ export class ClaudeRuns {
           return { ...this.cli.cliRuns.failed(participant, notSwitched.error), content: notSwitched.error.message };
         }
       }
+      // Plugins installed or removed since it loaded them: loaded first.
+      await this.cli.warmAgents.loadPlugins(claudeEntry, signal);
       // Whether the CLI took this message into a step: a fork's process that
       // ended before it did never made the copy (forkCopyFailed below).
       let replyStarted = false;
@@ -544,7 +563,7 @@ export class ClaudeRuns {
         this.cli.warmAgents.scheduleWarmIdleTimer(claudeEntry, warm.idleTimeoutMs);
         return result;
       } catch (error) {
-        if (!claudeEntry.unusable && !claudeEntry.closed && claudeEntry.process.exitCode === null) {
+        if (!claudeEntry.unusable && !claudeEntry.closed && !processExited(claudeEntry.process)) {
           // Only this reply ended (Stop interrupted it, or the CLI dropped it):
           // the process, its session and any background work keep running, as
           // after Esc in the dedicated CLI.
@@ -702,7 +721,7 @@ export class ClaudeRuns {
         return cancelled;
       }
       const live = this.cli.warmAgents.entries.get(key);
-      if (live && !live.closed && !live.unusable && live.process.exitCode === null) {
+      if (live && !live.closed && !live.unusable && !processExited(live.process)) {
         return { entry: live, fresh: false };
       }
       if (live) {

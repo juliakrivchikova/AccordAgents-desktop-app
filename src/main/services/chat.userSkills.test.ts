@@ -248,8 +248,10 @@ test("inline selected skill text is preserved in storage and prompt", async () =
     const saved = storage.current as Conversation;
     const userMessage = saved.messages.find((message) => message.role === "user");
     assert.equal(userMessage?.content, "@admin /qa please");
-    // Her words as typed, the inline `/qa` kept where she wrote it, then the selected skill.
-    assert.match(capturedPrompt, /\n\n@admin \/qa please\n\n<<<APP ([0-9a-f]{8})>>>\nSelected skill: \/qa \(skill name: qa; [^\n]*\n<<<END APP \1>>>$/);
+    // Her words as typed first (the CLI names a new session by them), the
+    // inline `/qa` kept where she wrote it, then the selected skill and the
+    // app's notes.
+    assert.match(capturedPrompt, /^@admin \/qa please\n\n<<<APP ([0-9a-f]{8})>>>\nSelected skill: \/qa \(skill name: qa; [^\n]*\n\nThis chat has no title yet[^\n]*\n<<<END APP \1>>>$/);
   } finally {
     await rm(tempRoot, { recursive: true, force: true });
   }
@@ -443,13 +445,15 @@ test("skill prompt tells Codex to use inline slash invocation and direct selecte
   assert.equal(promptSection, "Selected skill: /qa (skill name: qa; codex-cli personal)");
   const instructions = selectedSkillInstructions({ participantKind: "codex-cli" } as never, { kind: "codex-cli" }).join("\n");
   assert.match(instructions, /makes that skill a mandatory workflow for the turn, not advisory context/);
-  assert.match(instructions, /overrides role brevity or style preferences/);
+  assert.match(instructions, /overrides brevity or style preferences of your instructions/);
   assert.match(instructions, /Read the skill file fully, run its workflow from its first step, and do not answer from general expertise instead/);
   assert.match(instructions, /The `\/skill-name` in her message is the skill's invocation/);
   // Each CLI's own question tool, the app's where it has none (the User, 2026-12-01).
   assert.match(instructions, /If a selected skill uses AskUserQuestion, ask with your CLI's own question tool \(request_user_input\) in Plan mode, otherwise `app_chat_ask_user` and stop there if the skill waits for the answer/);
-  assert.match(selectedSkillInstructions({ participantKind: "claude-code" } as never, { kind: "claude-code" }).join("\n"),
-    /If a selected skill uses AskUserQuestion, ask with your CLI's own question tool \(AskUserQuestion\): User answers it on a card and your turn goes on with her answer/);
+  // Claude Code asks with its own AskUserQuestion, the tool the skill names:
+  // nothing to add (2026-12-03).
+  assert.doesNotMatch(selectedSkillInstructions({ participantKind: "claude-code" } as never, { kind: "claude-code" }).join("\n"),
+    /If a selected skill uses AskUserQuestion/);
   assert.match(instructions, /Use `Skill blocked` only when there is no way to continue/);
   assert.match(instructions, /`Skill complete: <what was produced>`/);
   assert.match(instructions, /`Skill paused at required user gate: <what user must answer>`/);

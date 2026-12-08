@@ -5,6 +5,11 @@
 // privacy rules in crashReportPrivacy.ts check every signal against these
 // very lists before it leaves the computer.
 
+import {
+  USAGE_FAILURE_KINDS, type UsageFailureKind, type UsageFirstTurnWaitingMark, type UsageTurnDuration, type UsageTurnOutcome,
+  type UsageTurnState, type UsageWaitingFor
+} from "./usageTurns";
+
 /** The steps an installation reaches once each, in the order growth reads
  *  them as a funnel. `second_model` is a chat with members of two provider
  *  families (two models of one family do not count). */
@@ -46,10 +51,30 @@ export const USAGE_PROVIDER_FIRST_USED = "provider_first_used";
 /** Sent once per ISO week: how many members and roles the chats have,
  *  as buckets and counts only. */
 export const USAGE_WEEKLY_SNAPSHOT = "weekly_snapshot";
+/** Sent once per UTC day the app is used (it starts, its window comes to the
+ *  front, or the User writes), with what happened since the one before. */
+export const USAGE_DAILY_ACTIVE = "daily_active";
+/** Sent when a turn answering the User ends, for the first turns before the
+ *  first reply (usageTurns.ts USAGE_FIRST_TURN_ATTEMPTS); as the app quits
+ *  for one its quit ends. Also when such a turn never started: its chat was
+ *  made, its message could not be sent (`not_started`). */
+export const USAGE_FIRST_TURN_OUTCOME = "first_turn_outcome";
+/** Sent for such a turn still running 2 and 10 minutes after it started
+ *  (usageTurns.ts USAGE_FIRST_TURN_WAITING_MARKS): what it was doing then. */
+export const USAGE_FIRST_TURN_WAITING = "first_turn_waiting";
+/** The last thing an installation sends: the User turned reports off in
+ *  Settings. Only the fact, with `team_device` (USAGE_REPORTS_TURNED_OFF_KEYS)
+ *  and what Sentry adds itself; nothing after it, unless saving the choice
+ *  failed and reports start again at the next launch. */
+export const USAGE_REPORTS_TURNED_OFF = "reports_turned_off";
 
-export type UsageSignalName = UsageMilestone | typeof USAGE_EXISTING_INSTALL | typeof USAGE_PROVIDER_FIRST_USED | typeof USAGE_WEEKLY_SNAPSHOT;
+export type UsageSignalName = UsageMilestone | typeof USAGE_EXISTING_INSTALL | typeof USAGE_PROVIDER_FIRST_USED | typeof USAGE_WEEKLY_SNAPSHOT
+  | typeof USAGE_DAILY_ACTIVE | typeof USAGE_FIRST_TURN_OUTCOME | typeof USAGE_FIRST_TURN_WAITING | typeof USAGE_REPORTS_TURNED_OFF;
 
-export const USAGE_SIGNAL_NAMES: ReadonlySet<string> = new Set<string>([...USAGE_MILESTONES, USAGE_EXISTING_INSTALL, USAGE_PROVIDER_FIRST_USED, USAGE_WEEKLY_SNAPSHOT]);
+export const USAGE_SIGNAL_NAMES: ReadonlySet<string> = new Set<string>([
+  ...USAGE_MILESTONES, USAGE_EXISTING_INSTALL, USAGE_PROVIDER_FIRST_USED, USAGE_WEEKLY_SNAPSHOT, USAGE_DAILY_ACTIVE, USAGE_FIRST_TURN_OUTCOME,
+  USAGE_FIRST_TURN_WAITING, USAGE_REPORTS_TURNED_OFF
+]);
 
 /** The app's own roles. Only these ids are ever sent; a role the person
  *  made is counted and never named (its id may come from its name). Kept
@@ -163,6 +188,78 @@ export interface UsageWeeklySnapshot {
    *  works in the classic view before it is removed. */
   chats_sessions_view_active: UsageCountBucket;
   chats_classic_view_active: UsageCountBucket;
+}
+
+/** The attributes only a daily signal carries. */
+export const USAGE_DAILY_ACTIVE_KEYS = [
+  "day",
+  "days_since_last_active",
+  "user_messages",
+  "chats_active",
+  "replies",
+  "turns_failed",
+  "turns_stopped",
+  "turns_interrupted",
+  "failure_kinds",
+  "providers_replied"
+] as const;
+
+/** What happened since the daily signal before (none before: since this
+ *  installation began reporting), all counts as buckets. */
+export interface UsageDailyActivity {
+  /** Messages the User wrote. */
+  user_messages: UsageCountBucket;
+  /** Chats she wrote in. */
+  chats_active: UsageCountBucket;
+  /** Members' replies. */
+  replies: UsageCountBucket;
+  turns_failed: UsageCountBucket;
+  turns_stopped: UsageCountBucket;
+  /** Ended by the app's quit or found still running at its next start. */
+  turns_interrupted: UsageCountBucket;
+  /** The classes of the failures (usageTurns.ts), sorted; "none". */
+  failure_kinds: string;
+  /** The provider families of the members that replied, sorted; "none". */
+  providers_replied: string;
+}
+
+export interface UsageDailyActive extends UsageDailyActivity {
+  /** The UTC day it is sent for (usageTurns.ts usageUtcDay). */
+  day: string;
+  /** Days since the day of the one before; "0" when none was sent before. */
+  days_since_last_active: UsageCountBucket;
+}
+
+/** The attributes only a first turn's outcome carries (and the member's
+ *  provider family; `waiting_for` it shares with first_turn_waiting). */
+export const USAGE_FIRST_TURN_KEYS = ["turn_outcome", "failure_kind", "turn_duration", "attempt", "waiting_for"] as const;
+
+export interface UsageFirstTurnOutcome {
+  turn_outcome: UsageTurnOutcome;
+  /** Only when it failed or did not start. */
+  failure_kind?: UsageFailureKind;
+  turn_duration?: UsageTurnDuration;
+  /** Which turn before the first reply: 1 to USAGE_FIRST_TURN_ATTEMPTS. */
+  attempt: number;
+  provider_family?: UsageProviderFamily;
+  /** Only when it was interrupted: what it waited for on a card then. */
+  waiting_for?: UsageWaitingFor;
+}
+
+/** The attributes only a first turn still running carries (and the member's
+ *  provider family; `waiting_for` it shares with first_turn_outcome). */
+export const USAGE_FIRST_TURN_WAITING_KEYS = ["elapsed", "turn_state", "waiting_for", "output_seen", "window_in_front"] as const;
+
+export interface UsageFirstTurnWaiting {
+  /** How long after it started. */
+  elapsed: UsageFirstTurnWaitingMark;
+  turn_state: UsageTurnState;
+  waiting_for: UsageWaitingFor;
+  /** The member had shown something of its turn: text or a step. */
+  output_seen: boolean;
+  /** A window of the app was the one in front (focused). */
+  window_in_front: boolean;
+  provider_family?: UsageProviderFamily;
 }
 
 /** A chat's view, as chatViewFor (shared/mainSession.ts) reads it. */
@@ -377,7 +474,10 @@ export const USAGE_SIGNAL_ATTRIBUTE_KEYS: ReadonlySet<string> = new Set([
   "team_device",
   ...USAGE_READY_ATTRIBUTES,
   "provider_family",
-  ...USAGE_WEEKLY_SNAPSHOT_KEYS
+  ...USAGE_WEEKLY_SNAPSHOT_KEYS,
+  ...USAGE_DAILY_ACTIVE_KEYS,
+  ...USAGE_FIRST_TURN_KEYS,
+  ...USAGE_FIRST_TURN_WAITING_KEYS
 ]);
 
 export function usageSignalAttributes(name: UsageSignalName, context: UsageSignalContext, extra: UsageSignalExtra = {}): UsageSignalAttributes {
@@ -399,7 +499,51 @@ export function usageSignalAttributes(name: UsageSignalName, context: UsageSigna
   return attributes;
 }
 
+/** The only attributes of the turned-off signal, besides what Sentry adds. */
+export const USAGE_REPORTS_TURNED_OFF_KEYS: ReadonlySet<string> = new Set(["milestone", "team_device"]);
+
+/** The turned-off signal's attributes: its name and whether the
+ *  installation is one of the team's, so the team's own can be left out. */
+export function usageReportsTurnedOffAttributes(teamDevice: boolean): UsageSignalAttributes {
+  return { milestone: USAGE_REPORTS_TURNED_OFF, team_device: teamDevice };
+}
+
 /** A weekly snapshot's attributes: the usual ones and its numbers. */
 export function usageWeeklySnapshotAttributes(context: UsageSignalContext, snapshot: UsageWeeklySnapshot): UsageSignalAttributes {
   return { ...usageSignalAttributes(USAGE_WEEKLY_SNAPSHOT, context), ...snapshot };
+}
+
+/** A daily signal's attributes: the usual ones and the day's numbers. */
+export function usageDailyActiveAttributes(context: UsageSignalContext, daily: UsageDailyActive): UsageSignalAttributes {
+  return { ...usageSignalAttributes(USAGE_DAILY_ACTIVE, context), ...daily };
+}
+
+/** A first turn's outcome: the usual attributes, how it ended and on which
+ *  provider family. */
+export function usageFirstTurnOutcomeAttributes(context: UsageSignalContext, turn: UsageFirstTurnOutcome): UsageSignalAttributes {
+  const attributes: UsageSignalAttributes = {
+    ...usageSignalAttributes(USAGE_FIRST_TURN_OUTCOME, context, turn.provider_family ? { provider_family: turn.provider_family } : {}),
+    turn_outcome: turn.turn_outcome,
+    attempt: turn.attempt
+  };
+  if ((turn.turn_outcome === "failed" || turn.turn_outcome === "not_started") && turn.failure_kind &&
+      (USAGE_FAILURE_KINDS as readonly string[]).includes(turn.failure_kind)) {
+    attributes.failure_kind = turn.failure_kind;
+  }
+  if (turn.turn_duration) attributes.turn_duration = turn.turn_duration;
+  if (turn.turn_outcome === "interrupted" && turn.waiting_for) attributes.waiting_for = turn.waiting_for;
+  return attributes;
+}
+
+/** A first turn still running: the usual attributes, how long after its
+ *  start, what it was doing and on which provider family. */
+export function usageFirstTurnWaitingAttributes(context: UsageSignalContext, turn: UsageFirstTurnWaiting): UsageSignalAttributes {
+  return {
+    ...usageSignalAttributes(USAGE_FIRST_TURN_WAITING, context, turn.provider_family ? { provider_family: turn.provider_family } : {}),
+    elapsed: turn.elapsed,
+    turn_state: turn.turn_state,
+    waiting_for: turn.waiting_for,
+    output_seen: turn.output_seen,
+    window_in_front: turn.window_in_front
+  };
 }

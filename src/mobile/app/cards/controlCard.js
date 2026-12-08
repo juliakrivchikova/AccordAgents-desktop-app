@@ -7,6 +7,24 @@ import { cardChatScopeTicked } from "./tailCards.js";
 import { applyDockAfterTap, applyDockKeepingReader } from "../shell/home.js";
 import { renderMessageContent } from "../text/messageText.js";
 
+/** What she pasted into a sign-in card, by card, so a card drawn again keeps it. */
+const signInReturnTexts = new Map();
+
+/** The address the browser landed on after signing in, when it is the
+ *  sign-in's own return (`signInReturnTo`) with the server's answer; the
+ *  member's device checks it again (src/shared/connectorSignIn.ts). */
+function signInReturnOf(card, text) {
+  const pasted = typeof text === "string" ? text.trim() : "";
+  if (!pasted || pasted.length > 8192) return undefined;
+  try {
+    const landed = new URL(pasted);
+    const sameReturn = landed.origin + landed.pathname === card.signInReturnTo;
+    return sameReturn && (landed.searchParams.has("code") || landed.searchParams.has("error")) ? landed.toString() : undefined;
+  } catch (_error) {
+    return undefined;
+  }
+}
+
 export function controlCardElement(card) {
   if (card.waiting === true) {
     // Answered and not done yet: what was approved and what it waits for.
@@ -60,6 +78,20 @@ export function controlCardElement(card) {
     signIn.textContent = "Sign in";
     wrap.append(signIn);
   }
+  // One that returns to the member's computer: the page the browser landed
+  // on, pasted here, goes with Done.
+  let returnField;
+  if (typeof card.signInReturnTo === "string" && card.signInReturnTo) {
+    returnField = document.createElement("input");
+    returnField.type = "url";
+    returnField.className = "control-card-sign-in-return";
+    returnField.placeholder = "http://localhost:…/callback?code=…";
+    returnField.setAttribute("aria-label", "Address the browser opened after signing in");
+    returnField.autocomplete = "off";
+    returnField.spellcheck = false;
+    returnField.value = signInReturnTexts.get(card.id) || "";
+    wrap.append(returnField);
+  }
 
   const sent = isCardLocked(card.id) || controlCardAnswering.has(card.id);
   if (card.kind === "choice") {
@@ -98,8 +130,18 @@ export function controlCardElement(card) {
       button.append(detail);
     }
     button.disabled = sent;
+    if (returnField && option.id === "allow") {
+      const refresh = function () {
+        signInReturnTexts.set(card.id, returnField.value);
+        button.disabled = sent || !signInReturnOf(card, returnField.value);
+      };
+      returnField.addEventListener("input", refresh);
+      refresh();
+    }
     button.addEventListener("click", function () {
-      void answerControlCard(card, { optionId: option.id });
+      const signInCallbackUrl = returnField && option.id === "allow" ? signInReturnOf(card, returnField.value) : undefined;
+      if (returnField && option.id === "allow" && !signInCallbackUrl) return;
+      void answerControlCard(card, { optionId: option.id, ...(signInCallbackUrl ? { signInCallbackUrl: signInCallbackUrl } : {}) });
     });
     options.append(button);
   }

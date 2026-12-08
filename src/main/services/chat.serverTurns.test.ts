@@ -620,4 +620,9 @@ test("a chat imported from a CLI thread reaches the server whole, as chat.import
   const local = await until(() => h.storage.getConversation(created.id), (chat) => Boolean(chat?.messages.some((message) => message.content === "Third question" && typeof message.metadata?.serverSeq === "number")));
   assert.deepEqual(local!.messages.filter((message) => message.role === "user").map((message) => message.content),
     ["First question", "Second question", "Third question"], "her new message after the imported history");
+  // The turn it asked ends, and its reply is back here, before the test does:
+  // nothing of it writes to the database after its folder is gone.
+  await until(() => h.page(created.id), (page) => page.turns.some((turn) => turn.state === "finished"));
+  await until(() => h.storage.getConversation(created.id), (chat) => Boolean(chat?.messages.some((message) =>
+    message.content === "reply to Third question" && message.status === "done" && typeof message.metadata?.serverSeq === "number")));
 });

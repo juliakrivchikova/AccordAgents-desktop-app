@@ -275,3 +275,58 @@ test("the chat list ranks a chat by its last message, as the computer reads it, 
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test("the stored list says a member waiting in its call for a member who waits for her is work waiting for her, as the open chat does", async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), "accordagents-chat-held-in-call-"));
+  const storage = new StorageService({ dbPath: path.join(directory, "accordagents.sqlite3") });
+  const at = (second: number): string => `2026-12-07T10:00:${String(second).padStart(2, "0")}.000Z`;
+  const reply = (participantId: string, runId: string, second: number, status: ChatMessage["status"] = "pending"): ChatMessage => ({
+    id: `reply-${participantId}-${runId}`, role: "participant", participantId, content: "", status, createdAt: at(second), metadata: { runId }
+  });
+  // Victor asked the main session within his turn's call (resumeRequester false).
+  const asks = (extra: Record<string, unknown> = {}): ChatMessage => ({
+    id: "victor-asks", role: "participant", participantId: "victor", content: "@main May I add left-pad?", status: "done", createdAt: at(2),
+    metadata: {
+      participantRequest: {
+        id: "batch-victor", requesterParticipantId: "victor", requesterHandle: "victor", source: "mcp", resumeRequester: false, status: "running", depth: 1,
+        createdAt: at(2), updatedAt: at(2), requesterRunId: "run-victor",
+        items: [{ targetParticipantId: "main", targetHandle: "main", prompt: "May I add left-pad?", status: "running", createdAt: at(2), updatedAt: at(2) }],
+        ...extra
+      }
+    } as unknown as ChatMessage["metadata"]
+  });
+  // The main session asked her (Claude Code's AskUserQuestion), or did not.
+  const metadata = (asked: boolean) => ({
+    participants: [{ id: "main", handle: "main" }, { id: "victor", handle: "victor" }],
+    activeRunIds: ["run-victor", "run-main"],
+    activeRunParticipantIdsByRunId: { "run-victor": "victor", "run-main": "main" },
+    pendingAppToolApprovals: asked
+      ? [{ id: "q", requesterParticipantId: "main", toolName: "app_tool_permission", status: "pending", createdAt: at(4), resumeContext: { runId: "run-main" } }]
+      : []
+  });
+  const old = (second: number): ChatMessage => ({ id: `old-${second}`, role: "user", content: "earlier", status: "done", createdAt: at(0) });
+  const chats = [
+    chat("held", [old(1), reply("victor", "run-victor", 1), asks(), reply("main", "run-main", 3)], metadata(true)),
+    chat("answering", [old(1), reply("victor", "run-victor", 1), asks(), reply("main", "run-main", 3)], metadata(false)),
+    chat("timed-out", [old(1), reply("victor", "run-victor", 1), asks({ inlineWaitEndedAt: at(9) }), reply("main", "run-main", 3)], metadata(true)),
+    // Their turns run on a machine: this copy keeps no runs of theirs, only
+    // their replies not ended.
+    chat("on-a-machine", [old(1), reply("victor", "run-victor", 1), asks(), reply("main", "run-main", 3)],
+      { ...metadata(true), activeRunIds: [], activeRunParticipantIdsByRunId: {} }),
+    // The request is his reply in progress itself: read as both, one row.
+    chat("asked-in-reply", [old(1), { ...asks(), status: "pending", metadata: { ...asks().metadata, runId: "run-victor" } }, reply("main", "run-main", 3)], metadata(true))
+  ];
+  try {
+    for (const conversation of chats) await storage.saveConversation(conversation);
+    const listed = Object.fromEntries((await storage.listConversations()).map((summary) => [summary.id, summary.waitsForUser === true]));
+    const open = Object.fromEntries(chats.map((conversation) => [conversation.id, chatWorkWaitsForUser(conversation)]));
+    assert.deepEqual(open, { held: true, answering: false, "timed-out": false, "on-a-machine": true, "asked-in-reply": true });
+    assert.deepEqual(listed, open);
+    // The phone's list reads them from her server's copy the same way.
+    const read = await storage.listRequestsAskedInCall("held", ["reply-victor-run-victor"]);
+    assert.deepEqual(read.map((message) => [message.id, message.metadata?.participantRequest?.requesterRunId]), [["victor-asks", "run-victor"]]);
+    assert.deepEqual(await storage.listRequestsAskedInCall("held", ["reply-main-run-main"]), [], "none after the main session's turn");
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});

@@ -62,6 +62,12 @@ export class AppServerTools {
     if (!mainThread || mainThread === threadId) this.startRead(threadId, state);
   }
 
+  /** The MCP servers Codex started for the thread, each with its startup
+   *  state (`mcpServer/startupStatus/updated`). */
+  startupStatuses(threadId: string): ReadonlyMap<string, string> {
+    return this.threads.get(threadId)?.statuses ?? new Map();
+  }
+
   /** The turn's result with what its thread can use, when Codex said it (a
    *  member's thread always has at least the app's own server). */
   async withSurface(result: ParticipantRunResult): Promise<ParticipantRunResult> {

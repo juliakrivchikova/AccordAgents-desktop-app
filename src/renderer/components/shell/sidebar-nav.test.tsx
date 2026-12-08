@@ -285,6 +285,39 @@ test("a chat stays working while any member's background tasks run, by the first
   assert.deepEqual([...chatsWithBackgroundWork(read, changes(["b", "main", false], ["c", "main", true]))], ["a", "c"]);
 });
 
+test("Sidebar refreshes row relative time on its 60s clock without new props", () => {
+  const realNow = Date.now;
+  const realSetInterval = window.setInterval;
+  const realClearInterval = window.clearInterval;
+  let now = Date.parse("2026-12-07T12:00:00.000Z");
+  let tick: (() => void) | undefined;
+  let cleared = 0;
+  Date.now = () => now;
+  window.setInterval = ((cb: TimerHandler, ms?: number) => {
+    if (ms === 60_000 && typeof cb === "function") tick = cb as () => void;
+    return 42;
+  }) as unknown as typeof window.setInterval;
+  window.clearInterval = ((id?: number) => { if (id === 42) cleared += 1; }) as typeof window.clearInterval;
+  try {
+    const recent = { ...summary("c-fresh", "Fresh"), updatedAt: "2026-12-07T12:00:00.000Z" };
+    const renderer = renderSidebar({ recentSessions: [recent] });
+    const rowText = () => textOf(
+      renderer.root.find((node) => typeof node.type === "string" && node.props["data-section"] === "recent" && node.props["data-conversation-id"] === "c-fresh")
+    );
+    assert.equal(rowText(), "Freshnow");
+    assert.ok(tick, "registers a 60s interval");
+    now += 20 * 60_000;
+    act(() => { tick!(); });
+    assert.equal(rowText(), "Fresh20m");
+    act(() => { renderer.unmount(); });
+    assert.equal(cleared, 1);
+  } finally {
+    Date.now = realNow;
+    window.setInterval = realSetInterval;
+    window.clearInterval = realClearInterval;
+  }
+});
+
 function sidebarElement(overrides: Partial<SidebarProps>): JSX.Element {
   return (
     <Sidebar

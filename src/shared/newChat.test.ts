@@ -67,6 +67,8 @@ test("the first line and the title are the computer's", () => {
   assert.equal(newChatIntro(["assistant", "drew"]), "Chat started.\nMembers:\n- User\n- @assistant\n- @drew");
   assert.equal(newChatTitle("@drew fix the login page"), "fix the login page");
   assert.equal(newChatTitle("", "shot.png"), "Image: shot.png");
+  assert.equal(newChatTitle("", "report.pdf", false), "File: report.pdf");
+  assert.equal(newChatTitle("", undefined, false), "File chat");
 });
 
 test("saved members are offered most used first", () => {

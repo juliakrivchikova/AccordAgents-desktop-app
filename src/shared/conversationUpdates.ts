@@ -11,21 +11,36 @@ import type {
  *  next delta describe the same stretch of the conversation. */
 export const CONVERSATION_UPDATE_TAIL_SIZE = 80;
 
+/** Stable row IDs in committed history ranges. The first range extends to the live tail. */
+export type ConversationWindowRanges = string[][];
+
+const hashes = new WeakMap<ChatMessage, string>();
+
+export function rememberConversationRowHashes(messages: ChatMessage[], rowHashes?: Record<string, string>): void {
+  if (!rowHashes) return;
+  for (const message of messages) {
+    const hash = rowHashes[message.id];
+    if (hash) hashes.set(message, hash);
+  }
+}
+
 export interface AppliedConversationUpdate {
   conversation: Conversation;
   /** Messages the conversation holds in total, whatever the window shows. */
   totalMessages: number;
   /** How the window was produced; decides how page info is derived. */
   source: "full" | "trimmed" | "delta";
+  windowReset?: ConversationMessagePageInfo;
+  insertedHistoryIds?: string[];
 }
 
 /** The update without its delta descriptor, for consumers that only read the
  *  conversation fields. */
 export function conversationFromUpdate(update: ConversationUpdate): Conversation {
-  if (!update.messageDelta) {
+  if (!update.messageDelta && !update.windowReset) {
     return update;
   }
-  const { messageDelta: _messageDelta, ...conversation } = update;
+  const { messageDelta: _messageDelta, sidebar: _sidebar, windowReset: _reset, ...conversation } = update;
   return conversation;
 }
 
@@ -50,6 +65,12 @@ export function applyConversationUpdate(
   current: Conversation | undefined,
   update: ConversationUpdate
 ): AppliedConversationUpdate {
+  if (update.windowReset) {
+    const windowReset = update.windowReset;
+    const conversation = conversationFromUpdate(update);
+    return { conversation, totalMessages: windowReset.totalMessages, windowReset,
+      source: conversation.messages.length < windowReset.totalMessages ? "trimmed" : "full" };
+  }
   const delta = update.messageDelta;
   const sameConversation = Boolean(current && current.id === update.id);
   if (!delta) {
@@ -68,7 +89,19 @@ export function applyConversationUpdate(
     return { conversation, totalMessages: total, source: "full" };
   }
   const tailStart = Math.max(0, update.messages.length - Math.max(0, delta.tailCount));
-  const tail = update.messages.slice(tailStart);
+  const byId = new Map(current?.messages.map((message) => [message.id, message]));
+  const received = update.messages.map((message) => {
+    const previous = byId.get(message.id);
+    const hash = delta.rowHashes?.[message.id];
+    if (previous && hash && hashes.get(previous) === hash) return previous;
+    if (hash) hashes.set(message, hash);
+    return message;
+  });
+  const tailIdsFromPacket = delta.tailIds;
+  const incoming = new Map(received.map(message => [message.id, message]));
+  const tail = tailIdsFromPacket
+    ? tailIdsFromPacket.map(id => incoming.get(id) ?? byId.get(id)).filter((row): row is ChatMessage => Boolean(row))
+    : received.slice(tailStart);
   if (!sameConversation || !current) {
     // Nothing to merge into: the carried messages are all this window has.
     return {
@@ -78,8 +111,8 @@ export function applyConversationUpdate(
     };
   }
   const removedIds = new Set(delta.removedIds);
-  const changedOlder = update.messages.slice(0, tailStart);
-  const tailIds = new Set(tail.map((message) => message.id));
+  const tailIds = new Set(tailIdsFromPacket ?? tail.map((message) => message.id));
+  const changedOlder = tailIdsFromPacket ? received.filter(message => !tailIds.has(message.id)) : received.slice(0, tailStart);
   const changedById = new Map(changedOlder.map((message) => [message.id, message]));
   const currentIds = new Set(current.messages.map((message) => message.id));
   const kept = current.messages
@@ -94,8 +127,11 @@ export function applyConversationUpdate(
   );
   const older = inserted.length > 0 ? insertByCreatedAt(kept, inserted) : kept;
   const messages = [...older, ...tail];
+  const metadata = delta.metadataRemoved ? { ...current.metadata, ...update.metadata } : update.metadata;
+  for (const key of delta.metadataRemoved ?? []) delete metadata[key];
   return {
-    conversation: { ...conversationFromUpdate(update), messages },
+    conversation: { ...conversationFromUpdate(update), metadata, messages },
+    ...(inserted.length ? { insertedHistoryIds: inserted.map(row => row.id) } : {}),
     totalMessages: Math.max(delta.totalMessages, messages.length),
     source: "delta"
   };
@@ -109,6 +145,7 @@ export function messagePageAfterUpdate(
   previous: ConversationMessagePageInfo | undefined,
   applied: AppliedConversationUpdate
 ): ConversationMessagePageInfo {
+  if (applied.windowReset) return applied.windowReset;
   const loaded = applied.conversation.messages.length;
   const total = applied.totalMessages;
   if (applied.source === "full" || loaded >= total) {

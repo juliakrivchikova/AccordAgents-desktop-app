@@ -3,7 +3,7 @@ import {
   HUB_PLAN_USAGE_MAX_SNAPSHOT_BYTES, HUB_PLAN_USAGE_MAX_SNAPSHOTS, HUB_ROSTER_ROLES, isHubPhoneInviteId, isHubPhoneScope, planUsageCheckFields, type HubDevice,
   type HubMemberRules, type HubPlanUsagePut, type HubRosterRequest
 } from "../../shared/hubProtocol";
-import { normalizePlanUsageSnapshot } from "../../shared/planUsage";
+import { isPlanUsageProvider, normalizePlanUsageSnapshot } from "../../shared/planUsage";
 import { isChatProviderKind } from "../../shared/chatProviders";
 import type { ChatProviderKind, PlanUsageSnapshot } from "../../shared/types";
 import { deviceIdForPublicKey } from "../../main/services/hubAuth";
@@ -26,12 +26,17 @@ export function planUsageKey(deviceId: string): string {
 }
 
 /** A device's plan usage: a few small snapshots, one per CLI, in the shape
- *  the app writes, or nothing is kept. */
+ *  the app writes, or nothing is kept. A snapshot of a CLI this server does
+ *  not know yet (a device newer than it) is left out, not the whole upload. */
 export function validPlanUsage(value: unknown): PlanUsageSnapshot[] {
   const put = value as Partial<HubPlanUsagePut> | undefined;
   const snapshots = put?.snapshots;
   if (!Array.isArray(snapshots) || snapshots.length > HUB_PLAN_USAGE_MAX_SNAPSHOTS) throw new HubRequestError(400, "Invalid plan usage.");
-  return snapshots.map((item) => {
+  const unknownCli = (item: unknown): boolean => {
+    const provider = (item as { provider?: unknown } | null)?.provider;
+    return typeof provider === "string" && /^[a-z][a-z0-9-]{0,39}$/.test(provider) && !isPlanUsageProvider(provider);
+  };
+  return snapshots.filter((item) => !unknownCli(item)).map((item) => {
     const snapshot = normalizePlanUsageSnapshot(item);
     if (!snapshot || Buffer.byteLength(JSON.stringify(snapshot)) > HUB_PLAN_USAGE_MAX_SNAPSHOT_BYTES) throw new HubRequestError(400, "Invalid plan usage.");
     const check = put?.checks?.[snapshot.provider];
@@ -122,10 +127,18 @@ export function validMemberRules(value: unknown): HubMemberRules {
       if (id(machineId) && Array.isArray(kinds)) machineNeverAsking[machineId] = [...new Set(kinds.slice(0, 16).filter(isChatProviderKind))];
     }
   }
+  const machineFileAttachments: Record<string, boolean> = {};
+  const fileMachines = (value as { machineFileAttachments?: unknown } | undefined)?.machineFileAttachments;
+  if (isRecord(fileMachines)) {
+    for (const [machineId, supported] of Object.entries(fileMachines).slice(0, 500)) {
+      if (id(machineId) && typeof supported === "boolean") machineFileAttachments[machineId] = supported;
+    }
+  }
   return {
     version: 1, roles, presets,
     ...(Object.keys(machineCliModes).length > 0 ? { machineCliModes } : {}),
     ...(Object.keys(machineNeverAsking).length > 0 ? { machineNeverAsking } : {}),
+    ...(Object.keys(machineFileAttachments).length > 0 ? { machineFileAttachments } : {}),
     ...((value as { accordFromAnySession?: unknown } | undefined)?.accordFromAnySession === true ? { accordFromAnySession: true as const } : {}),
     ...(typeof (value as { compactWithoutAsking?: unknown } | undefined)?.compactWithoutAsking === "boolean"
       ? { compactWithoutAsking: (value as { compactWithoutAsking: boolean }).compactWithoutAsking }

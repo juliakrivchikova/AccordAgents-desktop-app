@@ -697,7 +697,8 @@ export class ApprovalDecisions {
       ...(planDecision ? { planDecision: { optionId: planDecision.optionId, ...(planDecision.feedback ? { feedback: planDecision.feedback } : {}) } } : {}),
       ...(request.questionAnswers ? { questionAnswers: request.questionAnswers } : {}),
       ...(request.declinedByMessageId ? { declinedByMessageId: request.declinedByMessageId } : {}),
-      ...(request.answeredBy ? { answeredBy: request.answeredBy } : {})
+      ...(request.answeredBy ? { answeredBy: request.answeredBy } : {}),
+      ...(request.approve && request.signInCallbackUrl ? { signInCallbackUrl: request.signInCallbackUrl } : {})
     };
     await this.chat.serverCards.answerServerCard({ conversationId: conversation.id, cardId: approval.id, answer: answer as unknown as Record<string, unknown>,
       raisedHere: this.chat.serverCards.cardRaisedHere(conversation, approval.id) });

@@ -2,7 +2,7 @@ import path from "node:path";
 import { userDataPath } from "../platform";
 import type {
   ChatForkSeenReply, ChatMessage, ChatParticipantRequestBatch, ChatRunningMessageTarget, Conversation, ConversationMessagePage,
-  ConversationMessagePageRequest, ConversationOpenResult, ConversationSummary
+  ConversationMessagePageRequest, ConversationSummary
 } from "../../shared/types";
 import type { ChatSearchDocument } from "../../shared/chatSearchDocuments";
 import { DeviceEventBlobStorage } from "./deviceEventBlobStorage";
@@ -15,11 +15,12 @@ import type {
   ChatSearchConversationRead, ChatSearchConversationSnapshot, ChatSearchDocumentReplacement, ChatSearchIndexState,
   StoredChatSearchQueryResult
 } from "./storage/search/types";
-import type { ChatMemberProviderRow, DeviceIdentityRecord, SavedMessageRow, StorageServiceOptions } from "./storage/types";
+import type { ChatActivityRow, ChatMemberProviderRow, DeviceIdentityRecord, SavedMessageRow, StorageServiceOptions } from "./storage/types";
 import { createStorageModules, type StorageModules } from "./storage/modules";
+import { chatRequestsAskedInCallSince } from "./storage/conversations/chatsWaitingForUser";
 
 export { SUPPORTED_STORAGE_SCHEMA_VERSION, PREVIOUS_STORAGE_SCHEMA_VERSION, STORAGE_SCHEMA_VERSION_META_KEY, UnsupportedStorageSchemaVersionError } from "./storage/database/schemaVersion";
-export type { DeviceIdentityRecord, SavedMessageRow, StorageServiceOptions, ChatMemberProviderRow } from "./storage/types";
+export type { DeviceIdentityRecord, SavedMessageRow, StorageServiceOptions, ChatMemberProviderRow, ChatActivityRow } from "./storage/types";
 export { InvalidChatSearchSourceError, type ChatSearchConversationSnapshot, type ChatSearchConversationRead, type ChatSearchDocumentReplacement, type ChatSearchIndexState, type StoredChatSearchTitleMatch, type StoredChatSearchMessageMatch, type StoredChatSearchQueryResult } from "./storage/search/types";
 
 /** The app's database. The work is done by the parts in ./storage. */
@@ -128,6 +129,12 @@ export class StorageService {
     return this.modules.conversationLists.listChatViewsWithUserMessagesSince(since);
   }
 
+  /** The User's messages and members' replies in chats since `since`, for
+   *  the daily usage signal. */
+  listChatActivitySince(since: string): Promise<ChatActivityRow[]> {
+    return this.modules.conversationLists.listChatActivitySince(since);
+  }
+
   /** The messages whose choice still waits for the User, in the given chats:
    *  what the phone's chat list carries so a phone can drop a card the
    *  desktop no longer waits on. One query over the listed chats' rows (their
@@ -139,6 +146,12 @@ export class StorageService {
     truncated: boolean;
   }> {
     return this.modules.chatActivity.listPendingChoiceMessages(conversationIds);
+  }
+
+  openMaintenanceRows(id: string): Promise<ChatMessage[]> { return this.modules.conversationReads.openMaintenanceRows(id); }
+
+  attachmentMetadataById(id: string, attachmentId: string) {
+    return this.modules.conversationReads.attachmentMetadataById(id, attachmentId);
   }
 
   getConversation(id: string): Promise<Conversation | undefined> {
@@ -164,13 +177,19 @@ export class StorageService {
   openConversation(
     id: string,
     limit?: number,
-    page?: { beforeMessageId?: string }
-  ): Promise<ConversationOpenResult | undefined> {
+    page?: { beforeMessageId?: string; repairRanges?: import("../../shared/conversationUpdates").ConversationWindowRanges; isolatedIds?: string[] }
+  ) {
     return this.modules.conversationReads.openConversation(id, limit, page);
   }
 
-  listConversationMessages(request: ConversationMessagePageRequest): Promise<ConversationMessagePage> {
+  listConversationMessages(request: ConversationMessagePageRequest & { includeNextMessageId?: boolean }): Promise<ConversationMessagePage> {
     return this.modules.conversationReads.listConversationMessages(request);
+  }
+
+  conversationAttachmentMetadata(
+    id: string
+  ): Promise<{ kind: Conversation["kind"]; rows: Array<{ fileAttachments?: unknown; imageAttachments?: unknown }> } | undefined> {
+    return this.modules.conversationReads.conversationAttachmentMetadata(id);
   }
 
   /** Whether a member has a finished reply in a chat (the rule of
@@ -206,6 +225,14 @@ export class StorageService {
     turns: Array<{ messageId: string; participantId: string }>
   ): Promise<ChatMessage[]> {
     return this.modules.chatActivity.listPendingTurnMessages(conversationId, turns);
+  }
+
+  /** A chat's requests asked to be answered within their requester's call
+   *  from the earliest of these messages on (its members' turns in
+   *  progress), as the chat list's rule reads them (chatsWaitingForUser). */
+  async listRequestsAskedInCall(conversationId: string, messageIds: readonly string[]): Promise<ChatMessage[]> {
+    await this.modules.schema.init();
+    return chatRequestsAskedInCallSince(this.modules, conversationId, messageIds);
   }
 
   /** The member's turn in progress (see runningMessageForParticipant), found
@@ -281,6 +308,7 @@ export class StorageService {
    *  messages one to one, otherwise the messages are serialized here. */
   saveConversation(conversation: Conversation, options: {
     rows?: SavedMessageRow[];
+    expectedToken?: string;
     /** Statements that must commit in the same transaction as this save, or
      *  not at all: the chat's outgoing change event. `onlyIfSql` receives the
      *  condition the incremental write is gated on. */
@@ -294,6 +322,14 @@ export class StorageService {
    *  instance or any caller in this process — stamps a new token, so a match
    *  proves nothing has written the conversation since that save and storage
    *  holds exactly the snapshot it persisted. */
+  conversationSaveToken(id: string): Promise<string> {
+    return this.modules.conversationSaves.conversationSaveToken(id);
+  }
+
+  saveHeartbeatBody(conversation: Conversation, token?: string): Promise<string | undefined> {
+    return this.modules.conversationSaves.saveHeartbeatBody(conversation, token);
+  }
+
   isConversationSaveOwned(conversationId: string, token: string): Promise<boolean> {
     return this.modules.conversationSaves.isConversationSaveOwned(conversationId, token);
   }

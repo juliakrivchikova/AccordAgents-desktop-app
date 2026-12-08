@@ -1,38 +1,38 @@
-import { useCallback, type SetStateAction } from "react";
+import { useCallback, type MutableRefObject, type SetStateAction } from "react";
 
-import { chatDraftKey, draftKey, setStoredDraft, useStoredDraft, type DraftPart } from "./composer-draft-store";
+import { chatDraftKey, draftKey, setStoredDraft, storedDraft, type DraftPart } from "./composer-draft-store";
 
-export interface PerChatState<T> {
-  /** The open chat's value; the empty value when no chat is open. */
-  value: T;
-  /** Changes the open chat's value; does nothing when no chat is open. */
+export interface PerChatDraftAccessor<T> {
+  read: () => T;
   setForOpenChat: React.Dispatch<SetStateAction<T>>;
-  /** Changes one chat's value, whichever chat is open by then. */
-  setForChat: (conversationId: string, value: SetStateAction<T>) => void;
-  /** Forgets one chat's value. */
+  setForChat: (conversationId: string, next: SetStateAction<T>) => void;
   clear: (conversationId: string) => void;
 }
 
 /**
- * One value per chat for its own composer, such as its unsent text, kept
- * across chat switches and app restarts (composer-draft-store.ts). A chat
- * with no entry has the empty value. `empty` and `isEmpty` must be stable
- * (module constants): an emptied value leaves no entry behind, and the open
- * chat's value keeps its identity between renders.
+ * Non-subscribing per-chat draft accessor backed by composer-draft-store.ts.
+ * Keeps App from re-rendering on every keystroke while composers subscribe
+ * directly via useStoredDraft / useStoredPicks.
  */
-export function usePerChatState<T>(
+export function usePerChatDraftAccessor<T>(
   part: DraftPart,
-  openConversationId: string | undefined,
+  openConversationIdRef: MutableRefObject<string | undefined>,
   empty: T,
   isEmpty: (value: T) => boolean
-): PerChatState<T> {
-  const keyOf = (conversationId: string): string => draftKey(part, chatDraftKey(conversationId));
-  const [value, setForOpenChat] = useStoredDraft(openConversationId === undefined ? undefined : keyOf(openConversationId), empty, isEmpty);
+): PerChatDraftAccessor<T> {
+  const read = useCallback((): T => {
+    const id = openConversationIdRef.current;
+    return id === undefined ? empty : storedDraft(draftKey(part, chatDraftKey(id)), empty);
+  }, [part, openConversationIdRef, empty]);
+  const setForOpenChat = useCallback((next: SetStateAction<T>) => {
+    const id = openConversationIdRef.current;
+    if (id !== undefined) setStoredDraft(draftKey(part, chatDraftKey(id)), next, empty, isEmpty);
+  }, [part, openConversationIdRef, empty, isEmpty]);
   const setForChat = useCallback((conversationId: string, next: SetStateAction<T>) => {
     setStoredDraft(draftKey(part, chatDraftKey(conversationId)), next, empty, isEmpty);
   }, [part, empty, isEmpty]);
   const clear = useCallback((conversationId: string) => {
     setStoredDraft(draftKey(part, chatDraftKey(conversationId)), empty, empty, isEmpty);
   }, [part, empty, isEmpty]);
-  return { value, setForOpenChat, setForChat, clear };
+  return { read, setForOpenChat, setForChat, clear };
 }

@@ -180,6 +180,7 @@ export interface ChatMessageMetadata {
   skillMentions?: ChatSkillMention[];
   repoFileMentions?: RepoFileMention[];
   imageAttachments?: ChatImageAttachment[];
+  fileAttachments?: ChatFileAttachment[];
   pendingMentions?: ChatPendingMention[];
   pendingChoice?: ChatPendingChoice;
   participantRequest?: ChatParticipantRequestBatch;
@@ -285,6 +286,9 @@ export interface ChatMessageMetadata {
   turnFinishedNote?: ChatTurnFinishedNoteMetadata;
   /** A member's reply: what it posted during its turn, oldest first. */
   interimPosts?: ChatInterimPost[];
+  /** A member's reply that ended a turn: the files that turn changed, as
+   *  its CLI reported its edits (shared/fileChanges.ts). */
+  fileChanges?: import("./fileChanges").ChatFileChanges;
   activityEvents?: ChatAgentActivityEvent[];
   processingTranscript?: ChatProcessingTranscript;
   remoteRunStatus?: ChatRemoteRunStatus;
@@ -441,6 +445,26 @@ export interface ChatImageAttachment {
   hubBlob?: DeviceEventBlobReference;
 }
 
+export interface ChatFileInput {
+  filename?: string;
+  mimeType?: string;
+  dataBase64: string;
+}
+
+export interface ChatFileAttachment {
+  id: string;
+  filename: string;
+  mimeType: string;
+  sizeBytes: number;
+  storageKey: string;
+  createdAt: string;
+  /** The file's bytes on the User's server, put there by the device that
+   *  made it before its message, so every other device reads it from there. */
+  hubBlob?: DeviceEventBlobReference;
+}
+
+export type ChatAttachment = ChatImageAttachment | ChatFileAttachment;
+
 export interface ReviewProgress {
   runId: string;
   phase: "initial" | "extract" | "arbiter" | "decisions" | "debate" | "summary" | "done" | "cancelled" | "error";
@@ -462,8 +486,11 @@ export interface AgentRunProgress {
   state: "running" | "finished";
   activity?: string;
   activityEvents?: ChatAgentActivityEvent[];
-  /** The member's own plan, when it changed since the last progress. */
+  /** The member's own plan as it stands now (persisted in metadata.plan on completion). */
   plan?: import("../tasks").TaskPlanStep[];
+  /** When the CLI last stated or updated `plan` (ISO timestamp), so later text/tool
+   *  frames carrying the same plan do not bump task sync timestamps. */
+  planAt?: string;
   messageId?: string;
   partialContent?: string;
   remoteRunStatus?: ChatRemoteRunStatus;

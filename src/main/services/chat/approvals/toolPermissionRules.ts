@@ -16,6 +16,7 @@ import { chatAppToolApprovalPolicies, chatAppToolApprovals, isToolPermissionRequ
 import { normalizePermissionChangeReason } from "./permissionGrants";
 import type { PreparedToolPermission, ToolPermissionDecision } from "./types";
 import { chatUserDataPath } from "../members/identity";
+import { chatFolderPath } from "../store/chatFolder";
 
 /** The permission prompt tool's allow: on a plan she approved, with the
  *  mode the CLI moves to, as its own dialog applies it (`setMode` for the
@@ -35,7 +36,7 @@ export function toolPermissionAllowed(prepared: Pick<PreparedToolPermission, "re
 /** Where a member's CLI runs in this chat on this device: the project, or
  *  the chat's own folder. */
 export function chatWorkingDirectory(conversation: Conversation): string {
-  return conversation.repoPath || path.join(chatUserDataPath(), "chats", conversation.id);
+  return conversation.repoPath || chatFolderPath(chatUserDataPath(), conversation.id);
 }
 
 /** The member's "for this chat" rule that answers this request, if one

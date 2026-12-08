@@ -185,3 +185,28 @@ function normalizeMarkdownTableRow(row: string[], columnCount: number): string[]
   }
   return [...row, ...Array.from({ length: columnCount - row.length }, () => "")];
 }
+
+/** Whether two blocks draw the same: a block of a text parsed again (a
+ *  streamed reply on every chunk) is a new object even when it did not change. */
+export function sameMarkdownBlock(before: MarkdownBlock, after: MarkdownBlock): boolean {
+  if (before === after) return true;
+  switch (before.type) {
+    case "paragraph":
+      return after.type === "paragraph" && sameStrings(before.lines, after.lines);
+    case "heading":
+      return after.type === "heading" && before.level === after.level && before.text === after.text;
+    case "code":
+      return after.type === "code" && before.content === after.content && before.language === after.language;
+    case "ul":
+      return after.type === "ul" && before.indent === after.indent && sameStrings(before.items, after.items);
+    case "ol":
+      return after.type === "ol" && before.indent === after.indent && before.start === after.start && sameStrings(before.items, after.items);
+    case "table":
+      return after.type === "table" && sameStrings(before.headers, after.headers) && before.rows.length === after.rows.length
+        && before.rows.every((row, index) => sameStrings(row, after.rows[index]!));
+  }
+}
+
+function sameStrings(before: readonly string[], after: readonly string[]): boolean {
+  return before.length === after.length && before.every((value, index) => value === after[index]);
+}

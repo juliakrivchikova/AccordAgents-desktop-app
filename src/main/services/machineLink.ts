@@ -37,12 +37,14 @@ export type { MachineLinkStatus };
 /** The desktop's link to its machines. The work is done by the parts in ./machineLink. */
 export class MachineLinkService {
   private readonly modules: MachineLinkModules;
+  private readonly desktopDeviceId: string;
 
   constructor(
     settings: MachineLinkDependencies["settings"],
     debugLogs: Pick<DebugLogService, "write">,
     options: MachineLinkOptions
   ) {
+    this.desktopDeviceId = options.desktopDeviceId;
     this.modules = createMachineLinkModules({ settings, debugLogs, options, now: options.now ?? (() => new Date()) });
   }
 
@@ -164,6 +166,16 @@ export class MachineLinkService {
     return this.modules.machineSupport.neverAskingByMachine();
   }
 
+  /** Whether a machine delivers generic file attachments (its last hello). */
+  fileAttachmentsSupport(machineId: string): "supported" | "outdated" | "unknown" {
+    return this.modules.machineSupport.fileAttachmentsSupport(machineId);
+  }
+
+  /** fileAttachmentsSupport of every machine that has greeted this desktop. */
+  fileAttachmentsByMachine(): Record<string, boolean> {
+    return this.modules.machineSupport.fileAttachmentsByMachine();
+  }
+
   /** What each CLI on a machine starts a new session in with that machine's
    *  own config, by the last hello it sent this desktop. */
   cliStartDefaults(machineId: string): CliStartDefaultsByKind | undefined {
@@ -189,6 +201,15 @@ export class MachineLinkService {
 
   status(): MachineLinkStatus[] {
     return this.modules.machineConnections.status();
+  }
+
+  /** The machines this desktop publishes settings to, and so its plugins
+   *  (shared/pluginMirror.ts): the ones it set up. */
+  pluginHosts(): MachineLinkStatus[] {
+    const own = new Set([...this.modules.machineConnections.connections.values()]
+      .filter((connection) => connection.pairing.issuer.originId === this.desktopDeviceId)
+      .map((connection) => connection.record.id));
+    return this.status().filter((machine) => own.has(machine.machineId));
   }
 
   /** The device identity of an enrolled machine as its signed hello or its

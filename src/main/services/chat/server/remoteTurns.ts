@@ -86,7 +86,9 @@ export class RemoteTurns {
     // A machine whose program would run its mode otherwise than its controls
     // say is never asked: refused before a bubble is shown for it here (one
     // made for it already says why; a member's request says why in its card).
-    const refused = this.chat.machineSupport.machineCliModesRefusal(conversation, participant);
+    const triggerHasFiles = Array.isArray(triggerMessage.metadata?.fileAttachments) && triggerMessage.metadata.fileAttachments.length > 0;
+    const refused = this.chat.machineSupport.machineCliModesRefusal(conversation, participant) ??
+      (triggerHasFiles ? this.chat.machineSupport.machineFileAttachmentsRefusal(participant) : undefined);
     if (refused) {
       // A turn the server holds for it already (its machine changed, or the
       // machine greeted again, after the message named it) is stopped there,
@@ -170,7 +172,8 @@ export class RemoteTurns {
         // otherwise than its controls say is never asked either, before
         // anything is copied there; a bubble shown only here goes (a bubble
         // made for it already says why).
-        const refusal = this.chat.machineSupport.machineCliModesRefusal(conversation, participant);
+        const refusal = this.chat.machineSupport.machineCliModesRefusal(conversation, participant) ??
+          (triggerHasFiles ? this.chat.machineSupport.machineFileAttachmentsRefusal(participant) : undefined);
         if (refusal) {
           if (!options.existingPendingMessage) await this.chat.serverPlaceholders.dropServerPlaceholder(conversation, bubble.id);
           throw new Error(refusal);
@@ -198,10 +201,8 @@ export class RemoteTurns {
         await link.enqueue([{ opId: newOpId(), kind: "turn.stop", conversationId: conversation.id, runId: serverRunId, messageId: triggerMessage.id, participantId: participant.id }]).catch(() => undefined);
         // A member whose cloud machine is not chosen yet has no device but
         // this one: it says the member stopped, as for a local member stopped
-        // before it started (a machine says so for its own members).
-        const said = conversation.messages.some((item) => item.role === "system" && item.content === `@${participant.handle} stopped by user.` &&
-          item.metadata?.parentMessageId === triggerMessage.id);
-        if (!participant.homeMachineId && !said) await this.chat.serverTurns.noteTurnStoppedBeforeStart(conversation, triggerMessage, participant);
+        // before it started (a machine says so for its own members), once.
+        if (!participant.homeMachineId) await this.chat.serverTurns.noteTurnStoppedBeforeStart(conversation, triggerMessage, participant);
         throw error;
       }
       // It could not be made ready: the bubble says why, as a local member's

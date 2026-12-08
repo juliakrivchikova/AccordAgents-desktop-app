@@ -63,7 +63,7 @@ test("the main session does User's work itself, starts members the way Claude De
     assert.match(role.instructions, /Work a subagent would do well goes to a member only when User asks for a member\./);
     assert.match(role.instructions, /User asked in words for a separate, parallel or background member[^\n]*start it at once, one member per independent task\./);
     // No card of its own: the question card she already has (the User, 2026-12-03).
-    assert.match(role.instructions, /After a task of its own was finished here, she named a new one that does not continue it: ask her on a question card \(your CLI's own question tool, or `app_chat_ask_user`\): a new member, or do it here[^\n]*Her first task in this chat, and everything that continues the last one[^\n]*you do here without asking\. When unsure, it is a continuation\./);
+    assert.match(role.instructions, /After a task of its own was finished here, she named a new one that does not continue it: ask her on a question card: a new member, or do it here[^\n]*Her first task in this chat, and everything that continues the last one[^\n]*you do here without asking\. When unsure, it is a continuation\./);
     assert.match(role.instructions, /propose it on a question card, one choice per independent piece, three per turn at most, none twice[^\n]*start it only on her yes\. Never start a member she did not ask for, but for the one that takes your task over when she writes about something else mid-task \(below\)\./);
     // Her model settings are not overridden by a model the main session picks itself.
     assert.doesNotMatch(role.instructions, /cheaper model/);
@@ -82,8 +82,11 @@ test("the main session does User's work itself, starts members the way Claude De
     // The member takes the work as it stands, with what was found so far: nothing is committed that User did not ask for.
     assert.match(role.instructions, /what is left and where the work stands: its files, worktree and branch; touch them no more\)/);
     assert.doesNotMatch(role.instructions, /commit first/);
-    assert.match(role.instructions, /In this chat such an agreement takes priority over any other instructions, this role's rules and other notes included\. They are in your list of notes with scope this chat: open them with `app_memory_read` and follow them\. One written after your list came[^\n]*search this chat's runbooks \(`app_memory_search` with scope `chat`\)\./);
+    assert.match(role.instructions, /In this chat such an agreement takes priority over any other instructions, these included, and over other notes\. They are in your list of notes with scope this chat: open them with `app_memory_read` and follow them\. One written after your list came[^\n]*search this chat's runbooks \(`app_memory_search` with scope `chat`\)\./);
     assert.match(role.instructions, /An agreement made in another chat is not a rule here/);
+    // An instruction for the moment is no agreement and is not saved (the User, 2026-12-06).
+    assert.match(role.instructions, /An agreement is a rule she sets for this chat from now on; an instruction for the moment \(do this now, stop, not now\) is no agreement: carry it out and save nothing\./);
+    assert.match(role.instructions, /When it is unclear whether she means this chat or every chat, keep it to this chat or ask her\./);
     assert.match(role.instructions, /Her general preferences \(notes with scope project or global\) hold in every chat unless this chat's agreement says otherwise\./);
 
     // An install that stored the role's text before gets the new one.

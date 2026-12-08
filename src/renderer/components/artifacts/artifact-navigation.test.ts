@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import test from "node:test";
 
 import type { ArtifactDiffResult, ArtifactResult, ArtifactSummary } from "../../../shared/types";
 import { loadArtifactDiff } from "./artifact-diff-loader";
+import { artifactsPanelSource } from "./artifact-drafts.test-helpers";
 
 test("late diff success and failure cannot replace the latest selection", async () => {
   const pending = deferred<ArtifactResult<ArtifactDiffResult>>();
@@ -36,7 +35,7 @@ test("late diff success and failure cannot replace the latest selection", async 
 });
 
 test("historical revise waits for a current head load before opening the form", () => {
-  const source = readFileSync(resolve("src/renderer/components/artifacts/artifacts-panel.tsx"), "utf8");
+  const source = artifactsPanelSource();
   assert.match(source, /const head = await loadDetail\(detail\.summary\.id\)/);
   assert.match(source, /setReviseBase\(head\.summary\.headVersion\)/);
   assert.match(source, /if \(!head \|\| head\.lifecycle !== "published"/);

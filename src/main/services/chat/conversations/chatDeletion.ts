@@ -4,6 +4,7 @@ import { isSafeChatId } from "../../chatChanges";
 import { newOpId } from "../../chatServerOps";
 import type { Conversation, DeleteChatConversationRequest } from "../../../../shared/types";
 import { chatUserDataPath } from "../members/identity";
+import { chatFolderPath } from "../store/chatFolder";
 import { enqueueDeletedConversationArtifactCleanup, storedRemoteRunIds } from "../store/messages";
 import type { ChatModules } from "../modules";
 import type { ChatDependencies } from "../dependencies";
@@ -17,7 +18,7 @@ export class ChatDeletion {
   private onConversationDeleted?: (conversation: Pick<Conversation, "id" | "metadata">) => Promise<unknown>;
 
   constructor(
-    private readonly chat: Pick<ChatModules, "activeRuns" | "promptSuggestions" | "requestSettling" | "runCancel" | "serverLink" | "store">,
+    private readonly chat: Pick<ChatModules, "activeRuns" | "appMcpGrants" | "promptSuggestions" | "requestSettling" | "runCancel" | "serverLink" | "store">,
     private readonly deps: Pick<ChatDependencies, "cliRunner" | "debugLogs" | "storage">
   ) {}
 
@@ -45,7 +46,7 @@ export class ChatDeletion {
       this.deletedConversationIds.add(conversation.id);
       this.chat.requestSettling.forgetChat(conversation.id);
       this.chat.promptSuggestions.suggestions.forgetConversation(conversation.id);
-      this.chat.store.snapshotRowStates.delete(conversation.id);
+      this.chat.store.forgetSnapshotRows(conversation.id);
       this.chat.store.lastSavedSnapshots.delete(conversation.id);
       try {
         await (this.chat.store.chatMutationQueues.get(conversation.id) ?? Promise.resolve()).catch(() => undefined);
@@ -70,6 +71,8 @@ export class ChatDeletion {
               message: error instanceof Error ? error.message : String(error)
             });
           });
+        this.chat.appMcpGrants.forget(conversation.id);
+        this.chat.store.forgetDeletedChat(conversation.id);
         this.chat.store.saveQueues.delete(conversation.id);
         this.chat.store.chatMutationQueues.delete(conversation.id);
         // Every machine that hosts a member of this chat has its own copy and
@@ -102,7 +105,7 @@ export class ChatDeletion {
     const runIds = storedRemoteRunIds(conversation.metadata.remoteRunHandles);
     await Promise.all([
       this.artifactCleanup?.(conversation.id) ?? Promise.resolve(),
-      rm(path.join(chatUserDataPath(), "chats", conversation.id), {
+      rm(chatFolderPath(chatUserDataPath(), conversation.id), {
         recursive: true,
         force: true
       }),
@@ -138,7 +141,7 @@ export class ChatDeletion {
           : [];
         await Promise.all([
           this.artifactCleanup?.(record.conversationId) ?? Promise.resolve(),
-          rm(path.join(chatUserDataPath(), "chats", record.conversationId), { recursive: true, force: true }),
+          rm(chatFolderPath(chatUserDataPath(), record.conversationId), { recursive: true, force: true }),
           ...runIds.map((runId) => rm(path.join(chatUserDataPath(), "remote-runs", `${runId}.jsonl`), { force: true }))
         ]);
         await rm(marker, { force: true });
@@ -164,7 +167,7 @@ export class ChatDeletion {
     // admission before cancelling existing work; retain the fence on failure.
     this.deletedConversationIds.add(conversationId);
     this.chat.requestSettling.forgetChat(conversationId);
-    this.chat.store.snapshotRowStates.delete(conversationId);
+    this.chat.store.forgetSnapshotRows(conversationId);
     this.chat.store.lastSavedSnapshots.delete(conversationId);
     for (const [runId, meta] of this.chat.activeRuns.chatRunMeta) {
       if (meta.conversationId === conversationId) this.chat.runCancel.cancelRun(runId);
@@ -172,6 +175,8 @@ export class ChatDeletion {
     await this.deps.cliRunner.closeConversationSessions(conversationId);
     await (this.chat.store.chatMutationQueues.get(conversationId) ?? Promise.resolve()).catch(() => undefined);
     await this.chat.store.waitForQueuedSave(conversationId);
+    this.chat.appMcpGrants.forget(conversationId);
+    this.chat.store.forgetDeletedChat(conversationId);
   }
 
   async applyReplicatedConversationDeletion(conversationId: string, deletedAt: string): Promise<void> {

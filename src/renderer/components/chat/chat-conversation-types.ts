@@ -5,12 +5,11 @@ import type {
   ChatClaudePlanDecision,
   ChatUserQuestionAnswers,
   ChatAppToolApprovalScope,
+  ChatFileInput,
   ChatImageInput,
   ChatSkillMention,
   Conversation,
   RepoFileMention,
-  RepoFileExternalOpenAction,
-  RepoFileOpenAction,
   ReviewProgress
 } from "../../../shared/types";
 import type { ParticipantCompactHandler } from "../content/participant-hover-card";
@@ -33,15 +32,15 @@ export interface ChatConversationViewProps {
   conversation: Conversation;
   topBar?: ReactNode;
   settings: AppSettings;
-  progress: ReviewProgress[];
+  progress?: ReviewProgress[];
   isRunning: boolean;
   participantStatusById: ReadonlyMap<string, ChatParticipantRosterStatus>;
   hasOlderMessages: boolean;
   olderMessagesLoading: boolean;
-  draft: string;
+  draft?: string;
   /** The main composer's picks for the draft, kept per chat by the owner. */
   composerPicks?: ChatComposerPicks;
-  onDraftChange: (value: string) => void;
+  onDraftChange?: (value: string) => void;
   onLoadOlderMessages: () => void;
   onLoadMessagePageForMessage: (messageId: string, options?: { onNotFound?: () => void }) => Promise<boolean>;
   messageFocusRequest?: ChatMessageFocusRequest;
@@ -52,7 +51,8 @@ export interface ChatConversationViewProps {
     skillMentions?: ChatSkillMention[],
     content?: string,
     /** The sessions view: exactly these members (the main session). */
-    targetParticipantIds?: string[]
+    targetParticipantIds?: string[],
+    fileAttachments?: ChatFileInput[]
   ) => Promise<boolean>;
   accordDisabledReason?: string;
   /** The sessions view of a chat with a main session has too few for an
@@ -65,7 +65,8 @@ export interface ChatConversationViewProps {
     content: string,
     repoFileMentions?: RepoFileMention[],
     imageAttachments?: ChatImageInput[],
-    skillMentions?: ChatSkillMention[]
+    skillMentions?: ChatSkillMention[],
+    fileAttachments?: ChatFileInput[]
   ) => Promise<boolean>;
   /** A member's session panel (the sessions view): to that member only. */
   onSendToMember?: (request: ChatMemberSendRequest) => Promise<boolean>;
@@ -93,10 +94,9 @@ export interface ChatConversationViewProps {
     draftOverride?: ChatAppToolApprovalRequest,
     codexDecisionId?: string,
     planDecision?: ChatClaudePlanDecision,
-    questionAnswers?: ChatUserQuestionAnswers
+    questionAnswers?: ChatUserQuestionAnswers,
+    signInCallbackUrl?: string
   ) => Promise<void>;
-  setRepoFileOpenPreference: (action: RepoFileOpenAction | null) => Promise<void>;
-  setRepoFileExternalOpenPreference: (action: RepoFileExternalOpenAction | null) => Promise<void>;
   onCompactParticipant: ParticipantCompactHandler;
   onStopRun?: (runId: string) => void;
   /** Send now on a message waiting behind the running reply `runId` (the

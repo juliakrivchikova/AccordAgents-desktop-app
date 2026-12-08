@@ -3,13 +3,15 @@ import { XIcon } from "@phosphor-icons/react";
 
 import { Delayed } from "@/components/ui/delayed";
 import type { DockedAccord } from "../../../shared/accordProgress";
-import type { ChatAppToolApproval, ChatImageInput, ChatSkillMention, Conversation, RepoFileMention } from "../../../shared/types";
+import type { ArtifactSummary, ChatAppToolApproval, ChatFileInput, ChatImageInput, ChatSkillMention, Conversation, RepoFileMention } from "../../../shared/types";
 import { IconButton, SidePanelResizer } from "../primitives";
 import type { ChatMemberSendRequest } from "./chat-member-session-panel";
 import { ChatSessionsRightPanel, type ChatPanelMessageContext } from "./chat-sessions-right-panel";
 import type { ChatThreadSummary } from "./chat-thread-data";
 import { ChatThreadPanel } from "./chat-thread-panel";
+import type { ChatVirtualPanelAnchor, ChatVirtualPanelFocus } from "./chat-virtual-panel-list";
 import type { ChatRightPanelState } from "./use-chat-right-panel";
+import type { ChatSideFilesState } from "./use-chat-side-files";
 import type { ChatSessionsView } from "./use-chat-sessions-view";
 
 type ChatMessage = Conversation["messages"][number];
@@ -28,9 +30,11 @@ export function ChatViewRightPanels(props: {
     root: ChatMessage;
     summary?: ChatThreadSummary;
     draft: string;
+    focus?: ChatVirtualPanelFocus;
+    restoreAnchor?: ChatVirtualPanelAnchor;
     approvalsByMessageId: ReadonlyMap<string, ChatAppToolApproval[]>;
     onDraftChange: (value: string) => void;
-    onSend: (repoFileMentions?: RepoFileMention[], imageAttachments?: ChatImageInput[], skillMentions?: ChatSkillMention[], content?: string) => Promise<boolean>;
+    onSend: (repoFileMentions?: RepoFileMention[], imageAttachments?: ChatImageInput[], skillMentions?: ChatSkillMention[], content?: string, fileAttachments?: ChatFileInput[]) => Promise<boolean>;
     onClose: () => void;
   };
   /** Restored classic thread whose root message is still loading from older pages. */
@@ -53,6 +57,14 @@ export function ChatViewRightPanels(props: {
     accordNeedsAgent?: boolean;
     renderMemberSettings?: (participantId: string) => ReactNode;
     renderMemberChip?: (participantId: string) => ReactNode;
+    artifacts?: {
+      items: readonly ArtifactSummary[];
+      loading?: boolean;
+      onOpenArtifact: (artifactId: string) => void;
+      onCreateArtifact: () => void;
+    };
+    files?: ChatSideFilesState;
+    onCloseSidePanel?: () => void;
   };
 }): JSX.Element {
   const { context, thread, sessions } = props;
@@ -74,6 +86,8 @@ export function ChatViewRightPanels(props: {
           settings={context.settings}
           draft={thread.draft}
           busy={context.busy}
+          focus={thread.focus}
+          restoreAnchor={thread.restoreAnchor}
           submittingChoiceIds={context.submittingChoiceIds}
           liveProgressById={context.liveProgressById}
           onDraftChange={thread.onDraftChange}
@@ -128,6 +142,9 @@ export function ChatViewRightPanels(props: {
           accordNeedsAgent={sessions.accordNeedsAgent}
           renderMemberSettings={sessions.renderMemberSettings}
           renderMemberChip={sessions.renderMemberChip}
+          artifacts={sessions.artifacts}
+          files={sessions.files}
+          onCloseSidePanel={sessions.onCloseSidePanel}
         />
       )}
     </>

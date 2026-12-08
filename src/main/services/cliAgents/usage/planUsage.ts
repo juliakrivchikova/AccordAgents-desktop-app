@@ -4,10 +4,12 @@ import type { PlanUsageProvider, PlanUsageReadReason, PlanUsageSnapshot } from "
 import { CommandError, commandEnvironment, ensureLoginShellEnvPrimed, resolveCommandPath, runCommand } from "../../command";
 import {
   ANTIGRAVITY_NO_PLAN_EXIT_CODE, CLAUDE_GET_USAGE_CAPABILITY, antigravityPlanUsage, claudePlanUsage, codexAccountUpdateKeepsSignIn, codexPlanUsage,
-  mergeClaudeRateLimitEvent, mergeCodexRateLimitsUpdate, noPlanLimits, type ClaudeUsageReading
+  grokPlanUsage, mergeClaudeRateLimitEvent, mergeCodexRateLimitsUpdate, noPlanLimits, type ClaudeUsageReading
 } from "../../cliPlanUsage";
 import { openCodexReadConnection } from "../codex/appServerOneOff";
 import { CLAUDE_CODE_COMMAND_ENV_OPTIONS } from "../claude/commandEnvironment";
+import { GrokBillingError, readGrokBilling } from "../grok/grokBilling";
+import { grokCommandEnv } from "../grok/grokExecutable";
 import { runClaudeModelListProbe } from "../models/claudeModelList";
 import { asRecord } from "../runs/records";
 import type { CliModules } from "../modules";
@@ -15,7 +17,7 @@ import type { WarmAgentEntry } from "../types";
 import type { CliDependencies } from "../dependencies";
 
 const DEBOUNCE_MS = 1_000;
-/** A member's event (its process started, a Gemini turn ended) reads again only this long after the last read. */
+/** A member's event (its process started, a Gemini or Grok turn ended) reads again only this long after the last read. */
 const EVENT_READ_AFTER_MS = 60_000;
 const READ_TIMEOUT_MS = 30_000;
 class SignedOut extends Error {}
@@ -25,7 +27,8 @@ const profileKeys: Record<PlanUsageProvider, readonly string[]> = {
   "claude-code": ["CLAUDE_CONFIG_DIR", "ANTHROPIC_BASE_URL", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN",
     "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY", "AWS_PROFILE", "GOOGLE_APPLICATION_CREDENTIALS"],
   "gemini-cli": ["ANTIGRAVITY_HOME", "GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_APPLICATION_CREDENTIALS", "GOOGLE_CLOUD_PROJECT",
-    "GOOGLE_GENAI_USE_VERTEXAI", "XDG_CONFIG_HOME"]
+    "GOOGLE_GENAI_USE_VERTEXAI", "XDG_CONFIG_HOME"],
+  "grok-cli": ["GROK_HOME", "XAI_API_KEY"]
 };
 
 function profileKey(provider: PlanUsageProvider, env: NodeJS.ProcessEnv): string {
@@ -98,7 +101,7 @@ export class PlanUsage {
   }
 
   invalidate(provider?: PlanUsageProvider): void {
-    for (const kind of provider ? [provider] : ["codex-cli", "claude-code", "gemini-cli"] as const) {
+    for (const kind of provider ? [provider] : ["codex-cli", "claude-code", "gemini-cli", "grok-cli"] as const) {
       this.epochs.set(kind, this.epoch(kind) + 1);
       this.reading.delete(kind);
       this.attempts.delete(kind);
@@ -168,8 +171,9 @@ export class PlanUsage {
     if (first) void this.refresh("codex-cli");
   }
 
-  /** agy's `usage` takes seconds: a turn's end reads it at most once a minute. */
-  geminiTurnEnded(): void { void this.refresh("gemini-cli"); }
+  /** agy and Grok push no usage, and a read takes a second or more: a
+   *  turn's end reads it at most once a minute. */
+  turnEnded(provider: "gemini-cli" | "grok-cli"): void { void this.refresh(provider); }
 
   /** Codex said `account/updated`, which it also says for the same sign-in
    *  (`workspaceRoutingReady` after every start): the account is read again
@@ -253,6 +257,7 @@ export class PlanUsage {
       return claudePlanUsage(this.claude);
     }
     if (provider === "gemini-cli") return readAntigravity(env);
+    if (provider === "grok-cli") return readGrok(env);
     if (epoch !== this.codexEpoch) return;
     let request = warm?.readCodexAccount;
     let source: object | undefined = warm;
@@ -331,6 +336,29 @@ export async function readAntigravity(env: NodeJS.ProcessEnv, agy?: string): Pro
       const message = error.result.stderr + error.result.stdout;
       if (error.result.exitCode === ANTIGRAVITY_NO_PLAN_EXIT_CODE && /api[ _-]?key/i.test(message)) return noPlanLimits("gemini-cli", new Date().toISOString());
       if (error.result.exitCode === 1 && /sign[ -]?in|not authenticated|not logged in|authentication required/i.test(message)) throw new SignedOut();
+    }
+    throw error;
+  }
+}
+
+/** Grok's `x.ai/billing` (its `/usage` "Usage limit" tab). Grok answers it
+ *  from its grok.com sign-in, an xAI API key beside it or not (checked on
+ *  grok 1.0.104: the plan's figures with both). Without that sign-in it says
+ *  "Authentication required" ("… to fetch billing data"): no plan when Grok
+ *  runs on an xAI API key, signed out otherwise; "Billing data requires auth
+ *  with grok.com" (another sign-in) has no plan either. */
+export async function readGrok(env: NodeJS.ProcessEnv, grok?: string): Promise<PlanUsageSnapshot | undefined> {
+  const runEnv = grokCommandEnv({ ...env, GROK_DISABLE_AUTOUPDATER: "1" });
+  const executable = grok ?? await resolveCommandPath("grok", runEnv);
+  try {
+    return grokPlanUsage(await readGrokBilling(executable, runEnv, READ_TIMEOUT_MS), new Date().toISOString());
+  } catch (error) {
+    if (error instanceof GrokBillingError) {
+      const keyed = Boolean(env.XAI_API_KEY?.trim());
+      if (/requires auth with grok\.com/i.test(error.message) || (keyed && /authentication required/i.test(error.message))) {
+        return noPlanLimits("grok-cli", new Date().toISOString());
+      }
+      if (/authentication required/i.test(error.message)) throw new SignedOut();
     }
     throw error;
   }

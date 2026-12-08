@@ -5,10 +5,12 @@ import { ChatImageAttachmentStrip } from "./chat-image-attachments";
 import { StreamingMessageContent } from "./chat-streaming";
 import { ChatInlineActivityEvent } from "./chat-inline-activity";
 import { ChatLiveReplyPieces, ChatLiveSteps } from "./chat-live-steps";
+import { ChatPlanCard } from "./chat-plan-card";
 import type { ChatActivityDisclosureState } from "./use-chat-activity-disclosure";
 import { chatMessageImageAttachments } from "./chat-message-metadata";
 import { chatInterimPostAttachmentIds, chatInterimPostsOf } from "../../../shared/interimPosts";
 import { chatLiveReplyPieces } from "../../../shared/liveReplyOrder";
+import type { TaskPlanStep } from "../../../shared/tasks";
 import type { ChatAgentActivityEvent, ChatImageAttachment, ChatInterimPost, ChatMessage } from "../../../shared/types";
 
 type ReplyPictures = { posts: ChatInterimPost[]; all: ChatImageAttachment[]; own: ChatImageAttachment[] };
@@ -95,6 +97,7 @@ export const StreamingContentWithInterimPosts = memo(function StreamingContentWi
   attachments: ChatImageAttachment[];
   /** A Claude Code member: its opened steps fold as its CLI folds them. */
   foldSteps?: boolean;
+  plan?: readonly TaskPlanStep[];
 }): JSX.Element {
   const { content, posts } = props;
   const events = props.activityEvents ?? NO_EVENTS;
@@ -105,6 +108,7 @@ export const StreamingContentWithInterimPosts = memo(function StreamingContentWi
   const activity = events.length === 0 && props.activity && props.activity !== (props.statusLabel || "Thinking") ? props.activity : undefined;
   return (
     <>
+      {props.plan && props.plan.length > 0 && <ChatPlanCard plan={props.plan} live />}
       {pieces.length > 0 && (
         <div className="chat-interim-stream">
           <ChatLiveReplyPieces

@@ -1,10 +1,14 @@
+import { RecentReads } from "./recentReads";
+import type { GitRepoInfo } from "../../../shared/types";
 import { FOLDER_BUSY_REASON, folderBusy } from "../../../shared/newChat";
 import { ipcMain } from "electron";
 import type { GitDiffRequest, GitSwitchBranchRequest, RepoFileSearchRequest } from "../../../shared/types";
 import type { DesktopApp } from "../desktopApp";
 
 export function registerGitIpc(desktopApp: DesktopApp): void {
-  ipcMain.handle("git:inspect-repo", (_event, repoPath: string) => desktopApp.gitService.inspectRepo(repoPath));
+  const inspections = new RecentReads<GitRepoInfo>(2_000, 32);
+  ipcMain.handle("git:inspect-repo", (_event, repoPath: string) =>
+    inspections.read(repoPath.trim(), () => desktopApp.gitService.inspectRepo(repoPath), info => !info.error));
 
   ipcMain.handle("git:switch-branch", async (_event, request: GitSwitchBranchRequest) => {
     // A switch changes the whole working tree: refused while a chat works
@@ -15,7 +19,8 @@ export function registerGitIpc(desktopApp: DesktopApp): void {
     for (const summary of root ? running : []) {
       if (await desktopApp.gitService.worktreeRoot(summary.repoPath!) === root) throw new Error(FOLDER_BUSY_REASON);
     }
-    return desktopApp.gitService.switchBranch(request.repoPath, request.branch);
+    try { return await desktopApp.gitService.switchBranch(request.repoPath, request.branch); }
+    finally { inspections.clear(); }
   });
 
   ipcMain.handle("git:get-diff", (_event, request: GitDiffRequest) => desktopApp.gitService.getDiff(request));

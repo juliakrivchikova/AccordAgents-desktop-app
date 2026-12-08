@@ -16,8 +16,10 @@ import {
 import {
   newChatMemberName, newChatMemberRoleLine, newChatMemberRow, newChatProjectRow, renderNewChatModelOptions
 } from "./newChatPickers.js";
+import { HUB_FILE_ATTACHMENTS_OUTDATED, hubCapabilitiesState } from "../outbox/hubOutbox.js";
 import { putOutboxEntries } from "../outbox/outboxStore.js";
 import { createOutboxEvent, messageOutboxEntries, sendNow } from "../outbox/sending.js";
+import { hubClient } from "../pairing/hubPairing.js";
 import { loadPairing } from "../pairing/pairing.js";
 import { providerLogoElement } from "../sessions/sessionsStatus.js";
 import { leaveOpenChat, switchHomeTab } from "../shell/home.js";
@@ -165,11 +167,18 @@ function renderNewChatAttachments() {
   strip.hidden = newChatOfferState.newChatAttachments.length === 0;
   for (const attachment of newChatOfferState.newChatAttachments) {
     const chip = document.createElement("div");
-    chip.className = "composer-attachment-chip";
-    const thumb = document.createElement("img");
-    thumb.className = "composer-attachment-thumb";
-    thumb.alt = attachment.filename;
-    thumb.src = "data:" + attachment.mimeType + ";base64," + attachment.dataBase64;
+    chip.className = attachment.kind === "file" ? "composer-attachment-chip composer-attachment-file" : "composer-attachment-chip";
+    let visual;
+    if (attachment.kind === "file") {
+      visual = document.createElement("span");
+      visual.className = "composer-attachment-file-label";
+      visual.textContent = attachment.filename;
+    } else {
+      visual = document.createElement("img");
+      visual.className = "composer-attachment-thumb";
+      visual.alt = attachment.filename;
+      visual.src = "data:" + attachment.mimeType + ";base64," + attachment.dataBase64;
+    }
     const remove = document.createElement("button");
     remove.type = "button";
     remove.className = "composer-attachment-remove";
@@ -180,7 +189,7 @@ function renderNewChatAttachments() {
       renderNewChatAttachments();
       renderNewChatState();
     });
-    chip.append(thumb, remove);
+    chip.append(visual, remove);
     strip.append(chip);
   }
 }
@@ -194,10 +203,28 @@ async function startNewChat() {
   const shared = mobileSharedRules();
   const text = input ? input.value.trim() : "";
   const attachments = newChatOfferState.newChatAttachments.map(function (attachment) {
-    return { filename: attachment.filename, mimeType: attachment.mimeType, dataBase64: attachment.dataBase64 };
+    return {
+      ...(attachment.kind ? { kind: attachment.kind } : {}),
+      filename: attachment.filename,
+      mimeType: attachment.mimeType,
+      dataBase64: attachment.dataBase64,
+      ...(typeof attachment.sizeBytes === "number" ? { sizeBytes: attachment.sizeBytes } : {}),
+      ...(attachment.width ? { width: attachment.width } : {}),
+      ...(attachment.height ? { height: attachment.height } : {})
+    };
   });
   // As on the computer, a picture on its own starts a chat.
   if (!offer || offer.unavailable || (!text && attachments.length === 0) || !shared || newChatOfferState.newChatStarting) return;
+  if (hubCapabilitiesState.fileAttachmentsSupported === false && attachments.some(function (item) { return item.kind === "file"; })) {
+    const client = hubClient();
+    const refreshed = client ? await client.health().catch(function () { return undefined; }) : undefined;
+    if (refreshed && refreshed.fileAttachmentsSupported === true) {
+      hubCapabilitiesState.fileAttachmentsSupported = true;
+    } else {
+      renderNewChat(HUB_FILE_ATTACHMENTS_OUTDATED);
+      return;
+    }
+  }
   // In the sessions view the chat is made with its main session alone, on
   // what the chip chose: no member is picked, an @ in the text included.
   const sessionsView = newChatSessionsView(offer);
@@ -254,7 +281,11 @@ async function startNewChat() {
     const chatView = offer.defaultChatView === "classic" || offer.defaultChatView === "sessions" ? offer.defaultChatView : "sessions";
     const sessionsFields = mainSession ? { mainSessionParticipantId: mainSession.id, chatView: chatView } : {};
     const repoPath = newChatOfferState.newChatProject || undefined;
-    const title = shared.newChatTitle(text, attachments.length ? attachments[0].filename : undefined);
+    const title = shared.newChatTitle(
+      text,
+      attachments.length ? attachments[0].filename : undefined,
+      attachments.length ? attachments[0].kind !== "file" : true
+    );
     // In the list at once, as the computer's sidebar shows a chat it made
     // (the first message finds its members there).
     listed = true;

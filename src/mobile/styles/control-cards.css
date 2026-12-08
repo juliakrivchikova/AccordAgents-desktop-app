@@ -81,6 +81,22 @@
   font-weight: 600;
 }
 
+/* A sign-in that returns to the member's computer: the address the browser
+   landed on, pasted here; drawn as a choice card's own text field. */
+.control-card-sign-in-return {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--bd);
+  border-radius: 12px;
+  background: var(--s2);
+  color: var(--fg1);
+  font: 400 16px var(--sans);
+  line-height: 1.4;
+}
+
 /* An answer on its way: the card or row fades a little, and says nothing more
    (the User, 2026-09-24). One fade for the whole of it: the lines already
    muted on their own do not fade a second time inside it. */

@@ -342,11 +342,14 @@ export function currentChatAccessId(kind: ChatProviderKind, id: string | undefin
   return id ? RENAMED_ACCESS_IDS[kind]?.[id] ?? id : undefined;
 }
 
-/** The mode a CLI starts in without settings of the User's: Claude Code's
- *  Manual, Codex's Ask for approval (the preset its picker marks current for
- *  a folder it trusts) and agy's Default. A new main session starts in the
- *  one her own config starts the CLI in (startChatAccessOption); this one
- *  only when that cannot be read. */
+/** The mode a new main session starts in when what its CLI starts in with
+ *  the User's config could not be read: Claude Code's Manual (its built-in
+ *  Auto is known only from reading her settings, claudeStartAccess: one
+ *  that names Manual or turns Auto off must not start wider unread), Codex's
+ *  Ask for approval (the preset its picker marks current for a folder it
+ *  trusts) and agy's Default. A new main session starts in the one her own
+ *  config starts the CLI in (startChatAccessOption); this one only when that
+ *  cannot be read. */
 export function defaultChatAccessOption(kind: ChatProviderKind): ChatAccessOption {
   const options = chatAccessOptions(kind);
   // Grok's terminal starts in Auto-review (its guide: "A new TUI session

@@ -10,12 +10,14 @@ import {
   type ChatProcessingTranscriptView,
   type ChatTranscriptSegment
 } from "../../../shared/processingTranscript";
+import type { TaskPlanStep } from "../../../shared/tasks";
 import type { ChatAgentActivityEvent, ChatImageAttachment, ChatInterimPost } from "../../../shared/types";
 import {
   ChatSessionsActivityRows, ChatSessionsCappedRows, ChatSessionsEarlierSteps, newestActivityBlocks, SESSIONS_ACTIVITY_ROWS_MAX
 } from "./chat-activity-rows";
 import { ChatInterimPostBlock } from "./chat-interim-posts";
 import { ChatLiveReplyPieces, ChatLiveSteps } from "./chat-live-steps";
+import { ChatPlanCard } from "./chat-plan-card";
 import { useStreamingElapsedSeconds } from "./chat-streaming";
 import { formatWorkedDuration } from "./chat-worked-row";
 
@@ -164,6 +166,7 @@ export const ChatSessionsRunningReply = memo(function ChatSessionsRunningReply(p
   foldSteps?: boolean;
   /** Its member's turn is held up by the User's card. */
   waitingForUser?: boolean;
+  plan?: readonly TaskPlanStep[];
 }): JSX.Element {
   const content = props.content ?? "";
   const events = props.activityEvents ?? NO_EVENTS;
@@ -173,6 +176,7 @@ export const ChatSessionsRunningReply = memo(function ChatSessionsRunningReply(p
   return (
     <div className="chat-sessions-running" data-testid="chat-sessions-running" aria-live="polite">
       {props.since && <ChatSessionsWorkingHeader since={props.since} waitingForUser={props.waitingForUser} />}
+      {props.plan && props.plan.length > 0 && <ChatPlanCard plan={props.plan} live />}
       <div className="chat-sessions-activity">
         {showStatus && <ChatLiveSteps events={NO_EVENTS} fallback={status} />}
         <ChatLiveReplyPieces

@@ -33,6 +33,7 @@ export class ConversationSaves {
    *  messages one to one, otherwise the messages are serialized here. */
   async saveConversation(conversation: Conversation, options: {
     rows?: SavedMessageRow[];
+    expectedToken?: string;
     /** Statements that must commit in the same transaction as this save, or
      *  not at all: the chat's outgoing change event. `onlyIfSql` receives the
      *  condition the incremental write is gated on. */
@@ -51,7 +52,9 @@ export class ConversationSaves {
           hash: createHash("sha1").update(json).digest("hex")
         };
       });
-    const previous = this.savedMessageState.get(conversation.id);
+    const cached = this.savedMessageState.get(conversation.id);
+    const previous = options.expectedToken === undefined || cached?.token === options.expectedToken
+      ? cached : { token: options.expectedToken, rows: [] };
     const nextToken = randomUUID();
     // Another app instance can share this database. The token makes a partial
     // save atomic against that: every message statement is gated on this
@@ -61,7 +64,7 @@ export class ConversationSaves {
     let claimed = false;
     if (previous) {
       try {
-        claimed = await this.writeConversationIncrementally(conversation, rows, previous, nextToken, options.alsoCommit);
+        claimed = await this.writeConversationIncrementally(conversation, rows, previous, nextToken, options.alsoCommit, options.expectedToken !== undefined);
       } catch (error) {
         // A failed partial write leaves this process unable to say what the row
         // holds, so the cache is worthless and the next save must rewrite
@@ -71,19 +74,49 @@ export class ConversationSaves {
       }
     }
     if (claimed) {
-      this.savedMessageState.set(conversation.id, {
-        token: nextToken,
-        rows: rows.map((row) => ({ id: row.id, hash: row.hash }))
-      });
+      this.remember(conversation.id, nextToken, rows);
       return nextToken;
     }
     this.savedMessageState.delete(conversation.id);
+    if (options.expectedToken !== undefined) throw new Error("Chat changed before the save could be retried.");
     await this.writeConversationInFull(conversation, rows, nextToken, options.alsoCommit?.sql);
-    this.savedMessageState.set(conversation.id, {
-      token: nextToken,
-      rows: rows.map((row) => ({ id: row.id, hash: row.hash }))
-    });
+    this.remember(conversation.id, nextToken, rows);
     return nextToken;
+  }
+
+  private remember(id: string, token: string, rows: SavedMessageRow[]): void {
+    this.savedMessageState.delete(id);
+    // Each entry retains just ids and digests. An oversized chat falls back
+    // to the existing full-write path when ownership cannot be proven.
+    if (rows.length > 100_000) return;
+    this.savedMessageState.set(id, { token, rows: rows.map(({ id, hash }) => ({ id, hash })) });
+    let count = 0;
+    for (const state of this.savedMessageState.values()) count += state.rows.length;
+    for (const [old, state] of this.savedMessageState) {
+      if (count <= 100_000 && this.savedMessageState.size <= 64) break;
+      this.savedMessageState.delete(old);
+      count -= state.rows.length;
+    }
+  }
+
+  async conversationSaveToken(id: string): Promise<string> {
+    await this.storage.schema.init();
+    return this.storage.sqlite.queryText(`select save_token from conversations where id = ${sqlString(id)};`);
+  }
+
+  /** Only the lease and run bookkeeping changed. The CAS prevents a heartbeat
+   * from restoring an older body over another copy's new turn or settings. */
+  async saveHeartbeatBody(conversation: Conversation, token?: string): Promise<string | undefined> {
+    const next = randomUUID();
+    const body = sqlString(JSON.stringify(conversationBody(conversation)));
+    const [claimed] = await this.storage.sqlite.queryJson<{ token: string }>(
+      `update conversations set body_json = ${body}, payload_json = ${body}, updated_at = ${sqlString(conversation.updatedAt)},
+         save_token = ${sqlString(next)} where id = ${sqlString(conversation.id)} and coalesce(save_token, '') = ${sqlString(token ?? "")}
+         returning save_token as token;`);
+    if (!claimed) return undefined;
+    const saved = this.savedMessageState.get(conversation.id);
+    if (saved && saved.token === token) saved.token = next;
+    return next;
   }
 
   /** True while the conversation row still carries `token`, the value a
@@ -95,11 +128,7 @@ export class ConversationSaves {
     if (!token) {
       return false;
     }
-    await this.storage.schema.init();
-    const observed = await this.storage.sqlite.queryText(
-      `select save_token from conversations where id = ${sqlString(conversationId)} limit 1;`
-    );
-    return observed === token;
+    return await this.conversationSaveToken(conversationId) === token;
   }
 
   private async writeConversationInFull(
@@ -160,7 +189,8 @@ export class ConversationSaves {
     rows: SavedMessageRow[],
     previous: SavedMessageState,
     token: string,
-    alsoCommit?: { sql: string; onlyIfSql(condition: string): string }
+    alsoCommit?: { sql: string; onlyIfSql(condition: string): string },
+    retry = false
   ): Promise<boolean> {
     const bodyPayload = JSON.stringify(conversationBody(conversation));
     const payload = bodyPayload;
@@ -182,8 +212,11 @@ export class ConversationSaves {
         break;
       }
     }
-    const owned = `exists (select 1 from conversations where id = ${sqlString(conversation.id)}
-      and save_token = ${sqlString(previous.token)})`;
+    const id = sqlString(conversation.id);
+    const compareToken = previous.token ? `save_token = ${sqlString(previous.token)}` : "coalesce(save_token, '') = ''";
+    const condition = `id = ${id} and ${compareToken}` +
+      (retry ? ` and not exists (select 1 from deleted_conversations where conversation_id = ${id})` : "");
+    const owned = `exists (select 1 from conversations where ${condition})`;
     const statements: string[] = [];
     statements.push(`
       delete from conversation_messages
@@ -214,11 +247,11 @@ export class ConversationSaves {
         repo_path = ${sqlString(conversation.repoPath)},
         body_json = ${sqlString(bodyPayload)},
         payload_json = ${sqlString(payload)}
-      where id = ${sqlString(conversation.id)} and save_token = ${sqlString(previous.token)};
+      where ${condition};
       ${statements.join("\n")}
       ${alsoCommit ? alsoCommit.onlyIfSql(owned) : ""}
       update conversations set save_token = ${sqlString(token)}
-        where id = ${sqlString(conversation.id)} and save_token = ${sqlString(previous.token)};
+        where ${condition};
       commit;
     `);
     const observed = await this.storage.sqlite.queryText(

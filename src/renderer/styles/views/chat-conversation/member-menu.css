@@ -248,7 +248,7 @@
   border: 1.5px solid var(--app-border-strong);
   border-radius: 6px;
   background: transparent;
-  color: var(--app-on-dark);
+  color: var(--ui-primary-fg);
   cursor: pointer;
 }
 

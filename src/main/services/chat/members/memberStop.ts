@@ -122,7 +122,21 @@ export class MemberStop {
     await this.chat.requestSettling.stopWaitingTasks({ conversationId, participantId: target.id }).catch((error) => {
       notStopped.push(`its waiting tasks could not be stopped (${error instanceof Error ? error.message : String(error)})`);
     });
-    const runner = this.deps.cliRunner as Partial<Pick<CliAgentRunner, "closeWarmAgents" | "killMemberProcesses" | "memberProcessAnswering">>;
+    const runner = this.deps.cliRunner as Partial<Pick<CliAgentRunner, "closeWarmAgents" | "endOrphanedMemberProcesses" | "killMemberProcesses" | "memberProcessAnswering">>;
+    // What a supervisor of its left running when it died (with an earlier run
+    // of the app, or lost by this one): no turn knows it and nothing reads it,
+    // so either Stop ends it.
+    const orphans = await runner.endOrphanedMemberProcesses?.call(this.deps.cliRunner, conversationId, target.id).catch((error: unknown) => {
+      notStopped.push(`its processes left running by a lost supervisor could not be stopped (${error instanceof Error ? error.message : String(error)})`);
+      return undefined;
+    });
+    if (orphans && orphans.survivors > 0) notStopped.push(`${orphans.survivors} of its processes left running by a lost supervisor still run`);
+    // Never "stopped" without proof: what could not be checked, or not be
+    // proven its own, is said, with what User can do about it.
+    if (orphans?.unproven.length) {
+      notStopped.push(`processes ${orphans.unproven.join(", ")} remain in the process group of its earlier CLI, which is gone with everything it recorded, so they cannot be proven its own and were left running; they do not hold its next turn, and User can end them if they are its own`);
+    }
+    if (orphans?.unchecked) notStopped.push(`what a lost supervisor of its may have left running could not be checked: ${orphans.unchecked}`);
     let killedProcesses: number | undefined;
     if (force) {
       const killed = await runner.killMemberProcesses?.call(this.deps.cliRunner, conversationId, target.id, "main-session-kill")
@@ -132,7 +146,7 @@ export class MemberStop {
           void this.deps.debugLogs.write("chat.member-stop.kill-failed", { conversationId, targetParticipantId: target.id, message });
           return undefined;
         });
-      killedProcesses = killed?.processes ?? 0;
+      killedProcesses = (killed?.processes ?? 0) + (orphans?.processes ?? 0);
       if (killed && killed.survivors > 0) notStopped.push(`${killed.survivors} of its processes survived SIGKILL`);
       await this.until(() => this.memberRuns(conversationId, target.id).length === 0, KILL_WAIT_MS);
     } else {

@@ -16,9 +16,21 @@ import type { ArtifactFocus, ArtifactsContextValue } from "./artifacts-context";
 export interface PanelFileTarget {
   kind: "file";
   path: string;
+  /** Original attachment filename when showing a chat attachment stored under an internal ID. */
+  displayTitle?: string;
   line?: number;
   column?: number;
   /** Opened from this thread: the panel offers to go back to it. */
+  returnThreadRootId?: string;
+  /** Opened from the changes of this reply: the panel shows them (Changes)
+   *  and steps through the reply's other files. */
+  changesOf?: string;
+}
+
+/** The files a member's reply changed, one under another (its card's Review). */
+export interface PanelChangesTarget {
+  kind: "changes";
+  messageId: string;
   returnThreadRootId?: string;
 }
 
@@ -42,7 +54,7 @@ export interface ArtifactFocusRequest {
 }
 
 /** What the side panel shows instead of artifacts. One thing at a time. */
-export type PanelFileLikeTarget = PanelFileTarget | PanelAttachmentTarget;
+export type PanelFileLikeTarget = PanelFileTarget | PanelAttachmentTarget | PanelChangesTarget;
 
 export interface ArtifactsState {
   artifacts: ArtifactSummary[];
@@ -53,16 +65,21 @@ export interface ArtifactsState {
   selectedId?: string;
   /** The last open of the selected document. */
   focus?: ArtifactFocusRequest;
+  /** Transient sequence incremented when the user clicks + to create a new artifact. */
+  createRequest?: number;
   /** True the first time the panel takes an open, so a panel drawn again
    *  later (back from Settings) does not land there again. */
   takeFocus: (seq: number) => boolean;
   /** Set while the panel shows a file or an attachment instead of artifacts. */
   fileTarget?: PanelFileLikeTarget;
   openPanel: () => void;
+  openCreateArtifact: () => void;
   closePanel: () => void;
   openArtifact: (artifactId: string, focus?: ArtifactFocus) => void;
-  openFile: (target: Omit<PanelFileTarget, "kind">) => void;
-  openAttachment: (target: Omit<PanelAttachmentTarget, "kind">) => void;
+  beginFileOpen: () => number;
+  openFile: (target: Omit<PanelFileTarget, "kind"> & { conversationId?: string; requestToken?: number }) => void;
+  openAttachment: (target: Omit<PanelAttachmentTarget, "kind"> & { conversationId?: string; requestToken?: number }) => void;
+  openChanges: (target: Omit<PanelChangesTarget, "kind">) => void;
   selectArtifact: (artifactId: string | undefined) => void;
   refresh: () => Promise<void>;
 }
@@ -97,11 +114,14 @@ export function useArtifacts(conversationId: string | undefined): ArtifactsState
       return {
         kind: "file",
         path: slot.path,
+        ...(slot.displayTitle ? { displayTitle: slot.displayTitle } : {}),
         ...(slot.line !== undefined ? { line: slot.line } : {}),
         ...(slot.column !== undefined ? { column: slot.column } : {}),
-        ...(slot.returnThreadRootId ? { returnThreadRootId: slot.returnThreadRootId } : {})
+        ...(slot.returnThreadRootId ? { returnThreadRootId: slot.returnThreadRootId } : {}),
+        ...(slot.changesOf ? { changesOf: slot.changesOf } : {})
       };
     }
+    if (slot?.kind === "changes") return slot;
     if (slot?.kind === "attachment") {
       return slot.target;
     }
@@ -113,9 +133,15 @@ export function useArtifacts(conversationId: string | undefined): ArtifactsState
   const [focusState, setFocusState] = useState<{ conversationId: string | undefined; request?: ArtifactFocusRequest }>({
     conversationId
   });
+  const [createState, setCreateState] = useState<{ conversationId: string | undefined; seq?: number }>({
+    conversationId
+  });
   const focus = focusState.conversationId === conversationId ? focusState.request : undefined;
+  const createRequest = createState.conversationId === conversationId ? createState.seq : undefined;
   const focusSeq = useRef(0);
+  const createSeq = useRef(0);
   const focusTaken = useRef(0);
+  const openFileSeq = useRef(0);
   const refreshGeneration = useRef(0);
 
   const refresh = useCallback(async () => {
@@ -158,15 +184,28 @@ export function useArtifacts(conversationId: string | undefined): ArtifactsState
     });
   }, [conversationId, refresh]);
 
+  const beginFileOpen = useCallback(() => ++openFileSeq.current, []);
+
   const openArtifact = useCallback((artifactId: string, target?: ArtifactFocus) => {
     const id = conversationIdRef.current;
     if (!id) return;
+    openFileSeq.current += 1;
     setLastSelectedArtifactId(id, artifactId);
+    setCreateState({ conversationId: id });
     setFocusState({
       conversationId: id,
       request: { artifactId, seq: ++focusSeq.current, ...(target ? { place: target } : {}) }
     });
     setChatSlotPanel(id, { kind: "artifacts", selectedId: artifactId });
+  }, []);
+
+  const openCreateArtifact = useCallback(() => {
+    const id = conversationIdRef.current;
+    if (!id) return;
+    openFileSeq.current += 1;
+    setFocusState({ conversationId: id });
+    setCreateState({ conversationId: id, seq: ++createSeq.current });
+    setChatSlotPanel(id, { kind: "artifacts" });
   }, []);
 
   const rememberCurrentArtifact = useCallback((id: string | undefined) => {
@@ -176,41 +215,85 @@ export function useArtifacts(conversationId: string | undefined): ArtifactsState
     }
   }, []);
 
-  const openFile = useCallback((target: Omit<PanelFileTarget, "kind">) => {
+  const openFile = useCallback((target: Omit<PanelFileTarget, "kind"> & { conversationId?: string; requestToken?: number }) => {
     const id = conversationIdRef.current;
     if (!id) return;
+    if (target.conversationId && target.conversationId !== id) return;
+    if (target.requestToken !== undefined) {
+      if (target.requestToken !== openFileSeq.current) return;
+    } else {
+      openFileSeq.current += 1;
+    }
     rememberCurrentArtifact(id);
+    setCreateState({ conversationId: id });
     setFocusState({ conversationId: id });
     setChatSlotPanel(id, {
       kind: "file",
       path: target.path,
+      ...(target.displayTitle ? { displayTitle: target.displayTitle } : {}),
       ...(target.line !== undefined ? { line: target.line } : {}),
       ...(target.column !== undefined ? { column: target.column } : {}),
+      ...(target.returnThreadRootId ? { returnThreadRootId: target.returnThreadRootId } : {}),
+      ...(target.changesOf ? { changesOf: target.changesOf } : {})
+    });
+  }, [rememberCurrentArtifact]);
+
+  const openChanges = useCallback((target: Omit<PanelChangesTarget, "kind">) => {
+    const id = conversationIdRef.current;
+    if (!id) return;
+    openFileSeq.current += 1;
+    rememberCurrentArtifact(id);
+    setCreateState({ conversationId: id });
+    setFocusState({ conversationId: id });
+    setChatSlotPanel(id, {
+      kind: "changes",
+      messageId: target.messageId,
       ...(target.returnThreadRootId ? { returnThreadRootId: target.returnThreadRootId } : {})
     });
   }, [rememberCurrentArtifact]);
 
-  const openAttachment = useCallback((target: Omit<PanelAttachmentTarget, "kind">) => {
+  const openAttachment = useCallback((target: Omit<PanelAttachmentTarget, "kind"> & { conversationId?: string; requestToken?: number }) => {
     const id = conversationIdRef.current;
     if (!id) return;
+    if (target.conversationId && target.conversationId !== id) return;
+    if (target.requestToken !== undefined) {
+      if (target.requestToken !== openFileSeq.current) return;
+    } else {
+      openFileSeq.current += 1;
+    }
     rememberCurrentArtifact(id);
+    setCreateState({ conversationId: id });
     setFocusState({ conversationId: id });
-    setChatSlotPanel(id, { kind: "attachment", target: { kind: "attachment", ...target } });
+    setChatSlotPanel(id, {
+      kind: "attachment",
+      target: {
+        kind: "attachment",
+        attachmentId: target.attachmentId,
+        filename: target.filename,
+        dataUrl: target.dataUrl,
+        ...(target.description !== undefined ? { description: target.description } : {}),
+        ...(target.returnThreadRootId ? { returnThreadRootId: target.returnThreadRootId } : {})
+      }
+    });
   }, [rememberCurrentArtifact]);
 
   const openPanel = useCallback(() => {
     const id = conversationIdRef.current;
     if (!id) return;
+    openFileSeq.current += 1;
     // The top bar's Artifacts button shows artifacts, returning to the last
     // document viewed in this chat during this session if one is still selected.
     const lastSelected = getLastSelectedArtifactId(id);
+    setCreateState({ conversationId: id });
     setFocusState({ conversationId: id });
     setChatSlotPanel(id, lastSelected ? { kind: "artifacts", selectedId: lastSelected } : { kind: "artifacts" });
   }, []);
 
   const closePanel = useCallback(() => {
     const id = conversationIdRef.current;
+    openFileSeq.current += 1;
     rememberCurrentArtifact(id);
+    setCreateState({ conversationId: id });
     setFocusState({ conversationId: id });
     closeChatSlotPanelIf(id, isArtifactsSlotKind);
   }, [rememberCurrentArtifact]);
@@ -219,6 +302,7 @@ export function useArtifacts(conversationId: string | undefined): ArtifactsState
     const id = conversationIdRef.current;
     if (!id) return;
     setLastSelectedArtifactId(id, artifactId);
+    setCreateState({ conversationId: id });
     setFocusState({ conversationId: id });
     const current = getChatSlotPanel(id);
     if (current?.kind === "artifacts") {
@@ -236,6 +320,7 @@ export function useArtifacts(conversationId: string | undefined): ArtifactsState
     panelOpen,
     selectedId,
     focus,
+    createRequest,
     takeFocus: useCallback((seq: number) => {
       if (seq <= focusTaken.current) return false;
       focusTaken.current = seq;
@@ -243,10 +328,13 @@ export function useArtifacts(conversationId: string | undefined): ArtifactsState
     }, []),
     fileTarget,
     openPanel,
+    openCreateArtifact,
     closePanel,
     openArtifact,
+    beginFileOpen,
     openFile,
     openAttachment,
+    openChanges,
     selectArtifact,
     refresh
   };

@@ -63,7 +63,7 @@ export const StreamingMessageContent = memo(function StreamingMessageContent(pro
         <StreamingMarkdownText
           activityDisclosure={props.activityDisclosure}
           content={props.content ?? ""}
-          activityEvents={props.activityEvents ?? []}
+          activityEvents={props.activityEvents ?? NO_EVENTS}
         />
       )}
       {!hasContent && props.activityEvents && props.activityEvents.length > 0 && (
@@ -160,16 +160,17 @@ const StreamingMarkdownText = memo(function StreamingMarkdownText(props: {
   // Activities before the first character of the paragraph in progress belong with the
   // completed text: they sit in the same place on screen and are usually the same run, which
   // must stay one line rather than split at the paragraph break.
-  const { completedEvents, tailEvents } = useMemo(() => {
-    const leadEnd = tail.search(/\S/);
-    const bound = tailOffset + (leadEnd < 0 ? tail.length : leadEnd);
-    return {
-      completedEvents: activityEvents.filter((event) => (event.afterContentLength ?? 0) <= bound),
-      tailEvents: activityEvents
-        .filter((event) => (event.afterContentLength ?? 0) > bound)
-        .map((event) => ({ ...event, afterContentLength: (event.afterContentLength ?? 0) - tailOffset }))
-    };
-  }, [activityEvents, tail, tailOffset]);
+  const leadEnd = tail.search(/\S/);
+  const bound = tailOffset + (leadEnd < 0 ? tail.length : leadEnd);
+  // The same list while the paragraph in progress grows, so the completed text is not
+  // drawn again on every token.
+  const completedEvents = useMemo(() => {
+    const events = activityEvents.filter((event) => (event.afterContentLength ?? 0) <= bound);
+    return events.length === activityEvents.length ? activityEvents : events;
+  }, [activityEvents, bound]);
+  const tailEvents = useMemo(() => activityEvents
+    .filter((event) => (event.afterContentLength ?? 0) > bound)
+    .map((event) => ({ ...event, afterContentLength: (event.afterContentLength ?? 0) - tailOffset })), [activityEvents, bound, tailOffset]);
   const showTail = Boolean(tail.trim()) || tailEvents.length > 0;
   return (
     <div className="streaming-message-text">

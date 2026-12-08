@@ -3,6 +3,7 @@ import {
 } from "../main/services/chat/constants";
 import { INTERRUPTED_REPLY_TEXT } from "../main/services/chat/runs/interruptions";
 import type { ChatMessage, ChatParticipantRequestItem } from "../shared/types";
+import { isTakenBackReply } from "../shared/waitingMessages";
 
 /** A member's turn that ended without its member being able to move its task
  *  (the User, 2026-12-02): stopped, failed, cut off. */
@@ -75,8 +76,9 @@ function replyEnds(previous: TurnMessage | undefined, message: TurnMessage): Tas
   const metadata = message.metadata ?? {};
   if (metadata.requestAnswer && metadata.requestAnswer.state !== "follow-up") return [];
   // Its turn goes on (in a message's reply, or after its own compaction), or
-  // its machine never confirmed the Stop: it may still work.
-  if (metadata.turnContinues || metadata.terminalReason === "stop-unconfirmed") return [];
+  // its machine never confirmed the Stop: it may still work. A message the
+  // User took back before its turn began stopped nothing: the member works on.
+  if (metadata.turnContinues || metadata.terminalReason === "stop-unconfirmed" || isTakenBackReply(message)) return [];
   if (metadata.selfCompaction && metadata.runId && metadata.terminalReason !== "user-stopped") return [];
   const text = message.content ?? "";
   // Ended by the chat's archive (followChats moves those tasks).

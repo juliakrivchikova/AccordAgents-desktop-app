@@ -1,3 +1,4 @@
+import { FailedChatSaves } from "./failedChatSaves";
 import { buildConversationSnapshot, cloneConversationBody, snapshotRowsBytes, type SnapshotMessageRow } from "../../chatSnapshotDelta";
 import { chatChangeBaseline, diffChatChanges, type ChatChangeBaseline } from "../../chatChanges";
 import { chatChangesToOps, chatImportOps } from "../../chatServerOps";
@@ -29,7 +30,9 @@ const SNAPSHOT_STATE_BYTES_LIMIT = 256 * 1024 * 1024;
 interface SaveOptions {
   emitChanges?: boolean;
   serverImport?: boolean;
+  expectedToken?: string;
 }
+
 
 export class ChatStore {
   readonly saveQueues = new Map<string, Promise<void>>();
@@ -38,7 +41,23 @@ export class ChatStore {
   // every one, tells the renderer which messages changed, and hands storage
   // pre-hashed rows. Bounded to the most recently active chats.
   readonly snapshotRowStates = new Map<string, SnapshotMessageRow[]>();
+  private readonly snapshotBytes = new Map<string, number>();
+  private retainedSnapshotBytes = 0;
+  private openBaseline?: { id: string; token?: string };
+
+  noteOpened(id: string, token?: string): void {
+    this.openBaseline = { id, token };
+    // This window came from disk. Earlier optimistic rows from a failed
+    // write are no longer its baseline.
+    if (this.failedSaves.has(id) && !this.saveQueues.has(id)) {
+      this.forgetSnapshotRows(id);
+      this.lastSavedSnapshots.delete(id);
+    }
+  }
+
   /** Per conversation: whether the latest queued save succeeded. */
+  private readonly readRetries = new Map<string, () => Promise<void>>();
+  private readonly failedSaves = new FailedChatSaves();
   private readonly saveOutcomes = new Map<string, Promise<boolean>>();
   // The snapshot this process last persisted per tracked conversation, with the
   // save token that persist returned. While the database row still carries that
@@ -95,14 +114,19 @@ export class ChatStore {
    *  inside its mutation queue, from memory while this process's last save
    *  still owns it (readStoredChatStateForRefresh). Its messages are the
    *  saved ones, not copies: replace a message, never edit it in place. */
-  withSavedConversation<T>(conversationId: string, fn: (conversation: Conversation | undefined) => Promise<T>): Promise<T> {
+  withSavedConversation<T>(conversationId: string, fn: (conversation: Conversation | undefined, token?: string) => Promise<T>): Promise<T> {
     const conversation = { id: conversationId } as Conversation;
     return this.withChatMutation(conversation, async () => {
       await this.waitForQueuedSave(conversationId);
-      const stored = (await this.readStoredChatStateForRefresh(conversationId)).stored;
+      const cached = this.lastSavedSnapshots.get(conversationId);
+      if (cached && await this.deps.storage.isConversationSaveOwned(conversationId, cached.token)) {
+        this.assignSavedChat(conversation, cached.snapshot);
+        return fn(conversation, cached.token);
+      }
+      const { stored, token } = await this.readUncachedChat(conversationId);
       if (!stored) return fn(undefined);
       this.assignSavedChat(conversation, stored);
-      return fn(conversation);
+      return fn(conversation, token);
     }, { skipRefresh: true });
   }
 
@@ -185,21 +209,101 @@ export class ChatStore {
         shared: true
       };
     }
-    return { stored: await this.deps.storage.getConversation(conversationId), shared: false };
+    return { stored: (await this.readUncachedChat(conversationId)).stored, shared: false };
+  }
+
+  private async readUncachedChat(id: string): Promise<{ stored?: Conversation; token?: string }> {
+    const opened = this.openBaseline;
+    for (;;) {
+      const token = await this.deps.storage.conversationSaveToken?.(id);
+      const stored = await this.deps.storage.getConversation(id);
+      // The uncached body and rows use separate SQLite reads. A save between
+      // them invalidates both, including the first write to a legacy row.
+      if (token !== undefined && await this.deps.storage.conversationSaveToken(id) !== token) continue;
+      // Legacy rows have a SQL NULL token. queryText returns "" for it;
+      // the comparison above also detects the first writer claiming that row.
+      if (stored && token !== undefined && opened?.id === id && (opened.token ?? "") === token && !this.snapshotRowStates.has(id)) {
+        const built = buildConversationSnapshot(stored, undefined);
+        this.rememberSnapshotRows(id, built.rows);
+        this.rememberLastSavedSnapshot(built.snapshot, token);
+      }
+      return { stored, token };
+    }
+  }
+
+  async saveHeartbeat(conversation: Conversation, token: string | undefined, visible: boolean): Promise<boolean> {
+    const next = await this.deps.storage.saveHeartbeatBody(conversation, token);
+    if (!next) return false;
+    const previous = this.lastSavedSnapshots.get(conversation.id);
+    if (visible) {
+      const snapshot = this.emitConversationSnapshot(conversation);
+      this.rememberLastSavedSnapshot(snapshot, next);
+      this.tellChatSaved(snapshot);
+    } else if (previous && previous.token === token) {
+      this.rememberLastSavedSnapshot({ ...cloneConversationBody(conversation), messages: previous.snapshot.messages }, next);
+    }
+    return true;
+  }
+
+  async chatForSend(id: string): Promise<Conversation> {
+    return this.withSavedConversation(id, async (saved) => {
+      if (!saved || saved.kind !== "chat" || await this.deps.storage.conversationTombstones?.().isDeleted(id)) throw new Error("Chat conversation was not found.");
+      // Recovery and the long-running turn both edit live messages in place.
+      // Keep that mutable copy separate from the durable snapshot.
+      const conversation = { ...saved, messages: structuredClone(saved.messages) };
+      return this.recoverRequiredChat(conversation);
+    });
   }
 
   async waitForQueuedSave(conversationId: string): Promise<void> {
     await this.saveQueues.get(conversationId)?.catch(() => undefined);
   }
 
+  async attachmentMetadata(id: string, attachmentId: string): Promise<ChatMessage["metadata"] | undefined> {
+    for (;;) {
+      await this.settleForRead(id);
+      if (this.chat.deletion.deletedConversationIds.has(id)) return undefined;
+      const rows = this.snapshotRowStates.get(id);
+      const metadata = await this.deps.storage.attachmentMetadataById(id, attachmentId);
+      if (this.saveQueues.has(id) || rows !== this.snapshotRowStates.get(id)) continue;
+      if (this.chat.deletion.deletedConversationIds.has(id)) return undefined;
+      return metadata;
+    }
+  }
+
+  async listChatAttachmentMetadata(
+    conversationId: string
+  ): Promise<Array<{ fileAttachments?: unknown; imageAttachments?: unknown }>> {
+    const result = await this.deps.storage.conversationAttachmentMetadata(conversationId);
+    if (!result || result.kind !== "chat") {
+      throw new Error("Chat conversation was not found.");
+    }
+    return result.rows;
+  }
+
   /** Resolves with whether the latest queued save of this conversation
    *  reached SQLite. A failed write is a false, never an exception. */
   async waitForQueuedSaveResult(conversationId: string): Promise<boolean> {
-    const outcome = this.saveOutcomes.get(conversationId);
-    if (!outcome) {
-      return true;
+    for (;;) {
+      const current = this.saveOutcomes.get(conversationId);
+      if (!current) return !this.failedSaves.has(conversationId);
+      const ok = await current;
+      if (!this.saveOutcomes.has(conversationId)) return !this.failedSaves.has(conversationId);
+      if (this.saveOutcomes.get(conversationId) === current) return ok;
     }
-    return outcome.catch(() => false);
+  }
+
+  /** Wait for an in-flight write before reading. An already published,
+   * token-owned snapshot gets one atomic retry. After that SQLite is still
+   * readable, while durability-sensitive callers continue to see false. */
+  async settleForRead(id: string): Promise<void> {
+    while (!await this.waitForQueuedSaveResult(id)) {
+      if (this.saveQueues.has(id)) continue;
+      const retry = this.readRetries.get(id);
+      if (!retry || this.chat.deletion.deletedConversationIds.has(id)) return;
+      this.readRetries.delete(id);
+      this.trackSaveOutcome(id, retry().then(() => true, () => false));
+    }
   }
 
   /** W-G(e)/W-I: pairing-lifecycle warnings surface on the paired
@@ -224,10 +328,16 @@ export class ChatStore {
     if (this.chat.deletion.deletedConversationIds.has(conversationId) || await this.deps.storage.conversationTombstones?.().isDeleted(conversationId)) {
       throw new Error("Chat was permanently deleted.");
     }
-    const conversation = await this.deps.storage.getConversation(conversationId);
+    const conversation = this.openBaseline?.id === conversationId && !this.snapshotRowStates.has(conversationId)
+      ? (await this.readUncachedChat(conversationId)).stored
+      : await this.deps.storage.getConversation(conversationId);
     if (!conversation || conversation.kind !== "chat") {
       throw new Error("Chat conversation was not found.");
     }
+    return this.recoverRequiredChat(conversation);
+  }
+
+  private async recoverRequiredChat(conversation: Conversation): Promise<Conversation> {
     const removedTombstonesApplied = applyRemovedChatMessageTombstones(conversation);
     const legacyAccordStateRemoved = clearLegacyAccordState(conversation);
     const staleRunRecovered = this.chat.runOwners.recoverStaleChatRun(conversation);
@@ -250,13 +360,20 @@ export class ChatStore {
     const grants = this.chat.requestGrants.pendingRequestPermissionGrants(conversation);
     const { snapshot, rows } = this.buildAndEmitSnapshot(conversation);
     const previous = this.saveQueues.get(conversation.id) ?? Promise.resolve();
+    let expectedToken: string | undefined;
+    const save = async (options?: SaveOptions): Promise<void> => {
+      await this.persistConversationSnapshot(snapshot, rows, options);
+      this.chat.requestGrants.settleRequestPermissionGrants(conversation, grants);
+    };
     const outcome = previous
       .catch(() => undefined)
-      .then(() => this.persistConversationSnapshot(snapshot, rows))
-      .then(() => {
-        this.chat.requestGrants.settleRequestPermissionGrants(conversation, grants);
-        return true;
-      }, (error: unknown) => {
+      .then(async () => {
+        expectedToken = this.lastSavedSnapshots.get(conversation.id)?.token ??
+          (this.openBaseline?.id === conversation.id ? this.openBaseline.token ?? "" :
+            await this.deps.storage.conversationSaveToken?.(conversation.id).catch(() => undefined));
+        return save();
+      })
+      .then(() => true, (error: unknown) => {
         void this.deps.debugLogs.write("chat.persistence.error", {
           conversationId: conversation.id,
           message: error instanceof Error ? error.message : String(error),
@@ -268,12 +385,9 @@ export class ChatStore {
       });
     // Callers that must know whether the rows actually reached SQLite (the
     // machines transport acknowledges results only then) read this outcome.
-    this.saveOutcomes.set(conversation.id, outcome);
-    const next = outcome.then(() => undefined);
-    this.saveQueues.set(conversation.id, next);
-    void next.finally(() => {
-      if (this.saveQueues.get(conversation.id) === next) {
-        this.saveQueues.delete(conversation.id);
+    this.trackSaveOutcome(conversation.id, outcome, () => {
+      if (expectedToken !== undefined && this.snapshotRowStates.get(conversation.id) === rows) {
+        this.readRetries.set(conversation.id, () => save({ expectedToken }));
       }
     });
   }
@@ -300,13 +414,19 @@ export class ChatStore {
   private rememberSnapshotRows(conversationId: string, rows: SnapshotMessageRow[]): void {
     this.snapshotRowStates.delete(conversationId);
     this.snapshotRowStates.set(conversationId, rows);
-    let retainedBytes = 0;
-    for (const tracked of this.snapshotRowStates.values()) {
-      retainedBytes += snapshotRowsBytes(tracked);
+    // In addition to UTF-8 JSON, the cache owns parsed objects, UTF-16
+    // strings, hashes and lookup rows. Use a conservative retained-size estimate.
+    const bytes = 3 * snapshotRowsBytes(rows) + 128 * rows.length;
+    if (bytes > SNAPSHOT_STATE_BYTES_LIMIT) {
+      this.forgetSnapshotRows(conversationId);
+      this.lastSavedSnapshots.delete(conversationId);
+      return;
     }
+    this.retainedSnapshotBytes += bytes - (this.snapshotBytes.get(conversationId) ?? 0);
+    this.snapshotBytes.set(conversationId, bytes);
     const overLimit = (): boolean =>
       this.snapshotRowStates.size > SNAPSHOT_STATE_LIMIT ||
-      retainedBytes > SNAPSHOT_STATE_BYTES_LIMIT;
+      this.retainedSnapshotBytes > SNAPSHOT_STATE_BYTES_LIMIT;
     // Oldest first, idle chats before chats with a run in flight; the chat just
     // remembered is never evicted.
     for (const evictActiveToo of [false, true]) {
@@ -315,14 +435,29 @@ export class ChatStore {
           break;
         }
         const hasActiveRun = (this.chat.activeRuns.activeConversationRunIds.get(staleId)?.size ?? 0) > 0;
+        if (this.openBaseline?.id === staleId && this.snapshotRowStates.size > 2) continue;
         if (hasActiveRun && !evictActiveToo) {
           continue;
         }
-        retainedBytes -= snapshotRowsBytes(this.snapshotRowStates.get(staleId) ?? []);
-        this.snapshotRowStates.delete(staleId);
+        this.forgetSnapshotRows(staleId);
         this.lastSavedSnapshots.delete(staleId);
       }
     }
+  }
+
+  forgetSnapshotRows(id: string): void {
+    this.retainedSnapshotBytes -= this.snapshotBytes.get(id) ?? 0;
+    this.readRetries.delete(id);
+    this.snapshotBytes.delete(id);
+    this.snapshotRowStates.delete(id);
+  }
+
+  forgetDeletedChat(id: string): void {
+    this.forgetSnapshotRows(id);
+    this.lastSavedSnapshots.delete(id);
+    this.chatChangeBaselines.delete(id);
+    this.failedSaves.delete(id);
+    if (this.openBaseline?.id === id) this.openBaseline = undefined;
   }
 
   private rememberLastSavedSnapshot(snapshot: Conversation, token: string | undefined): void {
@@ -376,7 +511,31 @@ export class ChatStore {
     return this.saveConversation(conversation, { serverImport: true });
   }
 
-  async saveConversation(conversation: Conversation, options: SaveOptions = {}): Promise<void> {
+  saveConversation(conversation: Conversation, options: SaveOptions = {}): Promise<void> {
+    const writing = this.saveDirect(conversation, options);
+    // Direct saves publish after commit. Their caller may already have
+    // rolled back a rejected approval or an attachment, so never replay it.
+    this.trackSaveOutcome(conversation.id, writing.then(() => true, () => false));
+    return writing;
+  }
+
+  private trackSaveOutcome(id: string, outcome: Promise<boolean>, onFailure?: () => void): void {
+    this.readRetries.delete(id);
+    this.saveOutcomes.set(id, outcome);
+    const settled = outcome.then(() => undefined);
+    this.saveQueues.set(id, settled);
+    void outcome.then((ok) => {
+      if (this.saveQueues.get(id) === settled) this.saveQueues.delete(id);
+      // Absence means success. A failure stays observable until a later
+      // save actually succeeds, including while its replacement is pending.
+      if (this.saveOutcomes.get(id) !== outcome) return;
+      this.saveOutcomes.delete(id);
+      if (ok) this.failedSaves.delete(id);
+      else { this.failedSaves.add(id); onFailure?.(); }
+    });
+  }
+
+  private async saveDirect(conversation: Conversation, options: SaveOptions): Promise<void> {
     if (this.chat.deletion.deletedConversationIds.has(conversation.id)) {
       throw new Error("Chat was permanently deleted.");
     }
@@ -455,8 +614,8 @@ export class ChatStore {
       ops.push(...cards.ops);
       try {
         const token = ops.length
-          ? await this.deps.storage.saveConversation(snapshot, { rows, alsoCommit: { sql: queue.queueSql(ops), onlyIfSql: (condition) => queue.queueSql(ops, condition) } })
-          : await this.deps.storage.saveConversation(snapshot, { rows });
+          ? await this.deps.storage.saveConversation(snapshot, { rows, expectedToken: options.expectedToken, alsoCommit: { sql: queue.queueSql(ops), onlyIfSql: (condition) => queue.queueSql(ops, condition) } })
+          : await this.deps.storage.saveConversation(snapshot, { rows, expectedToken: options.expectedToken });
         this.rememberLastSavedSnapshot(snapshot, token);
         this.rememberChatChangeBaseline(snapshot.id, chatChangeBaseline(snapshot));
         cards.commit();
@@ -475,7 +634,7 @@ export class ChatStore {
     // Not linked to a server (yet): the chat is only saved here. The next
     // save with a link diffs against what the database holds then.
     this.chatChangeBaselines.delete(snapshot.id);
-    this.rememberLastSavedSnapshot(snapshot, await this.deps.storage.saveConversation(snapshot, { rows }));
+    this.rememberLastSavedSnapshot(snapshot, await this.deps.storage.saveConversation(snapshot, { rows, expectedToken: options.expectedToken }));
     this.chat.claudeModes.noteSavedClaudeMemberModes(snapshot);
     this.tellChatSaved(snapshot);
   }

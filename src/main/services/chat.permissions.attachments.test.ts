@@ -377,7 +377,9 @@ test("app MCP advertises attachment and reaction tools to chat participants", ()
     participantId: "participant-1",
     roleConfigId: ROLE.id,
     roleConfigVersion: ROLE.version,
-    capabilities: []
+    // Naming the chat and Claude Code's permission prompt go with their own
+    // capabilities (memberToolCapabilities); the rest goes to every member.
+    capabilities: ["chat.title", "permissions.prompt"]
   }) as Array<{ name: string; inputSchema?: { properties?: Record<string, unknown>; required?: string[] }; annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean } }>;
   const listTool = tools.find((tool) => tool.name === APP_CHAT_LIST_ATTACHMENTS_TOOL);
   const readTool = tools.find((tool) => tool.name === APP_CHAT_READ_ATTACHMENT_TOOL);

@@ -11,7 +11,7 @@
     <!-- The home screen icon: iOS reads this, not the manifest, and without it
          draws a grey letter (the User, 2026-11-01). -->
     <link rel="apple-touch-icon" href="apple-touch-icon.png" />
-    <link rel="stylesheet" href="mobile-app.css?v=2026-12-03-indicator" />
+    <link rel="stylesheet" href="mobile-app.css?v=2026-12-08-sign-in-return" />
   </head>
   <body>
     <div class="mobile-stage">
@@ -202,12 +202,12 @@
             <!-- The "/" menu: commands, saved prompts and skills, as the desktop
                  composer lists them, answered by the desktop on request. -->
             <div id="slash-menu" class="mobile-mention-menu mobile-slash-menu" role="listbox" aria-label="Commands" hidden></div>
-            <div id="composer-attachments" class="composer-attachments" aria-label="Attached pictures" hidden></div>
-            <input id="composer-image-input" class="composer-image-input" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden />
+            <div id="composer-attachments" class="composer-attachments" aria-label="Attached files" hidden></div>
+            <input id="composer-image-input" class="composer-image-input" type="file" multiple hidden />
             <div class="composer-input-wrap">
               <textarea id="composer-input" name="message" rows="1" placeholder="Message the room..." aria-label="Message the room" aria-autocomplete="list" aria-controls="mention-menu slash-menu" aria-expanded="false" autocomplete="off"></textarea>
               <div class="composer-toolbar">
-                <button id="attach-button" class="composer-tool" type="button" aria-label="Attach a picture">
+                <button id="attach-button" class="composer-tool" type="button" aria-label="Attach files">
                   <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M12 5v14M5 12h14"></path>
                   </svg>
@@ -295,11 +295,11 @@
             <!-- The members an @ in the first message can name, as the
                  computer's New chat offers them while typing. -->
             <div id="new-chat-mention-menu" class="mobile-mention-menu new-chat-mention-menu" role="listbox" aria-label="Members" hidden></div>
-            <div id="new-chat-attachments" class="composer-attachments new-chat-attachments" aria-label="Attached pictures" hidden></div>
-            <input id="new-chat-image-input" class="composer-image-input" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden />
+            <div id="new-chat-attachments" class="composer-attachments new-chat-attachments" aria-label="Attached files" hidden></div>
+            <input id="new-chat-image-input" class="composer-image-input" type="file" multiple hidden />
             <textarea id="new-chat-input" class="new-chat-input" rows="2" placeholder="What are you working on?" aria-label="What are you working on?" aria-autocomplete="list" aria-controls="new-chat-mention-menu" aria-expanded="false" autocomplete="off"></textarea>
             <div class="new-chat-row">
-              <button id="new-chat-attach" class="new-chat-plus" type="button" aria-label="Attach a picture">
+              <button id="new-chat-attach" class="new-chat-plus" type="button" aria-label="Attach files">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M12 5v14M5 12h14"></path>
                 </svg>
@@ -370,15 +370,15 @@
       </main>
     </div>
     <!-- The database description both the page and the service worker load. -->
-    <script src="mobile-db.js?v=2026-12-03-indicator" defer></script>
-    <script src="jsqr.js?v=2026-12-03-indicator" defer></script>
+    <script src="mobile-db.js?v=2026-12-08-sign-in-return" defer></script>
+    <script src="jsqr.js?v=2026-12-08-sign-in-return" defer></script>
     <!-- How the phone talks to the User's server (signed requests carrying
          its operations), and the rules shared with the desktop verbatim
          (avatars, timeline visibility), bundled from src/shared by the mobile
          build. -->
-    <script src="mobile-hub-client.js?v=2026-12-03-indicator" defer></script>
-    <script src="mobile-shared.js?v=2026-12-03-indicator" defer></script>
-    <script src="mobile-running-turns.js?v=2026-12-03-indicator" defer></script>
-    <script src="mobile-app.js?v=2026-12-03-indicator" defer></script>
+    <script src="mobile-hub-client.js?v=2026-12-08-sign-in-return" defer></script>
+    <script src="mobile-shared.js?v=2026-12-08-sign-in-return" defer></script>
+    <script src="mobile-running-turns.js?v=2026-12-08-sign-in-return" defer></script>
+    <script src="mobile-app.js?v=2026-12-08-sign-in-return" defer></script>
   </body>
 </html>

@@ -24,6 +24,7 @@ import { DeviceIdentityService } from "./deviceIdentity";
 import { signHubRequest } from "./hubAuth";
 import { callMemoryTool, memoryIndex } from "./memoryTools";
 import type { MemoryServerAccess } from "./memoryTools";
+import { MemoryMirror } from "./memoryMirror";
 import { ServerChatLink } from "./serverChatLink";
 import { StorageService } from "./storage";
 
@@ -145,7 +146,7 @@ async function setup(t: test.TestContext) {
   const requests = { desktop: 0, machine: 0 };
   const counted = (link: ServerChatLink, device: "desktop" | "machine"): MemoryServerAccess => ({
     memory: (request: HubMemoryRequest, cancel?: AbortSignal) => {
-      if (request.action === "cli-sync") requests[device] += 1;
+      if (request.action === "cli-sync" || request.action === "cli-sync-unmatched") requests[device] += 1;
       return link.memory(request, cancel);
     }
   });
@@ -187,7 +188,7 @@ test("the CLIs' memories become notes once, in the right place, and only changes
   await put(path.join(memory, "MEMORY.md"), "- [Reply in Russian](reply.md) — short\n- [Cloud runs status](cloud.md) — branch\n");
   await put(path.join(memory, "reply.md"), "---\nname: reply\ndescription: The User writes Russian.\nmetadata:\n  type: feedback\n---\nShort replies.\nOPENAI_API_KEY=sk-proj-abcdefghijklmnop1234\n");
   await put(path.join(memory, "cloud.md"), "---\nname: cloud\ndescription: branch feature/cloud-runs, merged\ntype: project\n---\nOpen: review.\n");
-  // A folder of no project the app knows: a global note.
+  // A folder of no project the app knows: isolated as unmatched (hidden from members).
   await put(path.join(accordFolder(desktopHome, "-Users-x-mctb"), "laptop.md"), "---\nname: Private laptop\ntype: user\n---\nThis Mac is private.\n");
   await put(path.join(desktopHome, ".codex", "memories", "MEMORY.md"),
     "# Task Group: Accord phone QA\nscope: phone\napplies_to: cwd=/work/accord/.worktrees/phone; reuse_rule=x\n## Task 1: t\n\n# Task Group: Russian one-word answers\nscope: chat\napplies_to: cwd=/tmp/chat\n");
@@ -196,7 +197,7 @@ test("the CLIs' memories become notes once, in the right place, and only changes
   const sync = desktopSync();
   const first = await sync.syncNow();
   assert.deepEqual(first.outcomes, { created: 6 }, JSON.stringify(first));
-  assert.equal(requests.desktop, 1, "one request for all of them");
+  assert.equal(requests.desktop, 2, "matched/global first to confirm unmatchedSupported, then unmatched");
 
   const reply = await note("Reply in Russian");
   assert.equal(reply.kind, "article");
@@ -208,25 +209,31 @@ test("the CLIs' memories become notes once, in the right place, and only changes
   assert.equal(reply.source, "Claude Code memory: ~/.claude/projects/-work-accord/memory/reply.md on Desktop");
   // No task status is kept (the User, 2026-12-03): a project's state is an article.
   assert.equal((await note("Cloud runs status")).kind, "article");
-  assert.equal((await note("Private laptop")).scope, "global");
+  const laptop = await note("Private laptop");
+  assert.deepEqual([laptop.scope, laptop.unmatchedFolder], ["unmatched", "-Users-x-mctb"]);
   const phone = await note("Accord phone QA");
   assert.deepEqual([phone.kind, phone.scope, phone.projectPath, phone.author], ["runbook", "project", "/work/accord", "codex-memory"]);
-  assert.equal((await note("Russian one-word answers")).scope, "global");
+  const russian = await note("Russian one-word answers");
+  assert.deepEqual([russian.scope, russian.unmatchedFolder], ["unmatched", "/tmp/chat"]);
   const summary = await note("Codex memory summary: the User's profile, preferences and tips");
+  assert.equal(summary.scope, "global");
   assert.doesNotMatch(summary.body, /What's in Memory/);
 
-  // Members see them as any note of their scope: the project's only in its chats.
+  // Members see only matched project and genuinely global notes; unmatched folders are hidden from search, index, and read by ID.
   const titles = async (conversationId: string) => ok<MemorySearchValue>(await tool("desktop", conversationId, taylor, APP_MEMORY_SEARCH_TOOL, { tags: ["cli-memory"] }))
     .notes.map((item) => item.title).sort();
-  assert.deepEqual(await titles(CHAT_A), ["Accord phone QA", "Cloud runs status", "Codex memory summary: the User's profile, preferences and tips", "Private laptop", "Reply in Russian", "Russian one-word answers"]);
-  assert.deepEqual(await titles(CHAT_C), ["Codex memory summary: the User's profile, preferences and tips", "Private laptop", "Russian one-word answers"]);
+  assert.deepEqual(await titles(CHAT_A), ["Accord phone QA", "Cloud runs status", "Codex memory summary: the User's profile, preferences and tips", "Reply in Russian"]);
+  assert.deepEqual(await titles(CHAT_C), ["Codex memory summary: the User's profile, preferences and tips"]);
+  const deniedRead = await tool("desktop", CHAT_A, taylor, APP_MEMORY_READ_TOOL, { noteId: laptop.id }) as MemoryResult<MemoryNote>;
+  assert.equal(deniedRead.ok, false);
+  assert.equal(!deniedRead.ok && deniedRead.error.code, "not_found");
 
   // Nothing changed: no request, and none after a restart of the app either.
   assert.equal((await sync.syncNow()).sent, 0);
   await sync.stop();
   const restarted = desktopSync();
   assert.equal((await restarted.syncNow()).sent, 0);
-  assert.equal(requests.desktop, 1);
+  assert.equal(requests.desktop, 2);
 
   // A changed entry changes its note; a removed file changes nothing.
   await put(path.join(memory, "reply.md"), "---\nname: reply\ndescription: The User writes Russian.\ntype: feedback\n---\nVery short replies.\n");
@@ -288,8 +295,12 @@ test("the same entry on the computer and a cloud machine is one note; a machine 
   // The machine's member reads it like any project note.
   const read = ok<MemoryNote>(await tool("machine", CHAT_A, drew, APP_MEMORY_READ_TOOL, { noteId: release.id }));
   assert.equal(read.body, "Steps, then tag.");
-  // A refused entry is not sent again until it changes (or the app restarts).
+  // A refused entry is not sent again until it changes (or the app restarts)...
   assert.equal((await machine.syncNow()).sent, 0);
+  // ...or its wait is over: a server older than the app may have updated since.
+  const later = machineSync({ refusedRetryMs: 0 });
+  assert.deepEqual((await later.syncNow()).outcomes, { refused: 1 });
+  assert.deepEqual((await later.syncNow()).outcomes, { refused: 1 });
 });
 
 test("the server refuses bad entries and too many at once, and keeps a status from a device not updated yet as an article", async (t) => {
@@ -300,7 +311,7 @@ test("the server refuses bad entries and too many at once, and keeps a status fr
     { ...base, file: "f4", name: "n4", title: "A project's status", projectPath: "/work/accord" }]));
   assert.deepEqual(value.results.map((result) => result.outcome), ["created", "refused", "refused", "created"]);
   const created = ok<MemoryNote>(await desktopLink.memory({ action: "owner-read", noteId: value.results[0].noteId! }));
-  assert.deepEqual([created.kind, created.scope], ["article", "global"]);
+  assert.deepEqual([created.kind, created.scope, created.unmatchedFolder], ["article", "unmatched", "x"]);
   const project = ok<MemoryNote>(await desktopLink.memory({ action: "owner-read", noteId: value.results[3].noteId! }));
   assert.deepEqual([project.kind, project.scope], ["article", "project"]);
   const tooMany = await send(Array.from({ length: 101 }, () => base));
@@ -496,14 +507,16 @@ test("a member's list and picks leave out the copies of its own CLI's memory on 
   const listed = async (link: ServerChatLink, member: ChatParticipant, places: string[]) =>
     (await memoryIndex(link, { conversationId: CHAT_A, participantId: member.id }, undefined, false, places)).text;
   const all = await listed(desktopLink, taylor, []);
-  for (const title of ["Reply in Russian", "Private laptop", "Codex memory summary", "Box recipe"]) assert.match(all, new RegExp(title));
+  for (const title of ["Reply in Russian", "Codex memory summary", "Box recipe"]) assert.match(all, new RegExp(title));
+  assert.doesNotMatch(all, /Private laptop/, "unmatched folder imports are hidden from members");
   // The list says it leaves them out only when it does.
   assert.match(all, /^Every note you can see, one per line \(\[kind\] title \(scope · id\)\):$/m);
   const claude = await listed(desktopLink, taylor, claudePlaces);
   assert.doesNotMatch(claude, /Reply in Russian/);
+  assert.doesNotMatch(claude, /Private laptop/);
   for (const title of ["Loose decision", "Gone", "Deploy steps"]) assert.match(claude, new RegExp(`\\] ${title} \\(`));
   assert.match(claude, /^Every note you can see, one per line \(\[kind\] title \(scope · id\)\); the copies of your CLI's own memory, which it has already, are left out:$/m);
-  for (const title of ["Private laptop", "Codex memory summary", "Box recipe"]) assert.match(claude, new RegExp(title));
+  for (const title of ["Codex memory summary", "Box recipe"]) assert.match(claude, new RegExp(title));
   const codex = await listed(desktopLink, taylor, await desktop.ownMemoryPlaces("codex", "/work/accord"));
   assert.doesNotMatch(codex, /Codex memory summary/);
   assert.match(codex, /Reply in Russian/);
@@ -514,34 +527,34 @@ test("a member's list and picks leave out the copies of its own CLI's memory on 
   assert.doesNotMatch(onMachine, /Box recipe/);
 });
 
-test("a global note a member moved into a project stays there and stays theirs: never moved back, copied, or overwritten", async (t) => {
-  const { desktopHome, machineHome, desktopSync, machineSync, tool, notes, note, hubStorage } = await setup(t);
-  // A folder of no project the app knows: a global note.
+test("an unmatched note moved into a project (by owner or after promotion by a member) stays there and is never moved back, copied, or overwritten", async (t) => {
+  const { desktopHome, machineHome, desktopSync, machineSync, desktopLink, notes, note, hubStorage } = await setup(t);
+  // A folder of no project the app knows: isolated as unmatched.
   const entry = "---\nname: Playground deploy recipe\ntype: reference\n---\nBuild, then deploy.\n";
   const playground = (home: string) => path.join(home, ".claude", "projects", "-Users-x-mctb-all-apps-playground", "memory", "recipe.md");
   await put(playground(desktopHome), entry);
   const server = { id: "A" };
   assert.deepEqual((await desktopSync({ serverId: async () => server.id }).syncNow()).outcomes, { created: 1 });
   const recipe = await note("Playground deploy recipe");
-  assert.equal(recipe.scope, "global");
-  // A member working in the project it belongs to moves it there.
-  const moved = ok<MemoryNote>(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { noteId: recipe.id, baseVersion: recipe.version, scope: "project" }));
-  assert.deepEqual([moved.scope, moved.projectPath, moved.updatedBy], ["project", "/work/accord", "taylor"]);
+  assert.equal(recipe.scope, "unmatched");
+  // The owner assigns it to the project in Settings → Memory.
+  const moved = ok<MemoryNote>(await desktopLink.memory({ action: "owner-set-scope", noteId: recipe.id, scope: "project", projectPath: "/work/accord" }));
+  assert.deepEqual([moved.scope, moved.projectPath, moved.updatedBy], ["project", "/work/accord", "owner"]);
   const only = async () => {
     const all = (await notes()).filter((item) => item.title.startsWith("Playground deploy recipe"));
-    assert.deepEqual(all.map((item) => [item.id, item.scope, item.projectPath, item.version]), [[recipe.id, "project", "/work/accord", moved.version]], "one note, where the member put it");
+    assert.deepEqual(all.map((item) => [item.id, item.scope, item.projectPath, item.version]), [[recipe.id, "project", "/work/accord", moved.version]], "one note, where the owner put it");
     assert.equal((await note("Playground deploy recipe")).body, "Build, then deploy.");
   };
-  // The CLI's file changes: the note stays as the member left it.
+  // The CLI's file changes: the note stays as the owner left it.
   await put(playground(desktopHome), entry.replace("Build, then deploy.", "Build, test, then deploy."));
   assert.deepEqual((await desktopSync({ serverId: async () => server.id }).syncNow()).outcomes, { kept: 1 });
   await only();
-  // Another device with the same entry (as it was first): no global copy.
+  // Another device with the same entry (as it was first): no unmatched copy.
   await put(playground(machineHome), entry);
   assert.deepEqual((await machineSync().syncNow()).outcomes, { kept: 1 });
   await only();
   // A new server the notes moved to (no record of what filled them): the
-  // computer names the note it filled before; still no global copy.
+  // computer names the note it filled before; still no copy.
   server.id = "B";
   await hubStorage.sqlExecutor().runSql("delete from member_memory_cli_sources; delete from member_memory_cli_notes;");
   assert.deepEqual((await desktopSync({ serverId: async () => server.id }).syncNow()).outcomes, { kept: 1 });
@@ -550,8 +563,8 @@ test("a global note a member moved into a project stays there and stays theirs: 
   assert.equal((await desktopSync({ serverId: async () => server.id }).syncNow()).sent, 0);
 });
 
-for (const serverMove of [false, true]) test(`a Claude folder inside a project files under it: notes synced as global move there and take their new title, unless a member changed them${serverMove ? " (after the notes moved to another server)" : ""}`, async (t) => {
-  const { desktopHome, machineHome, desktopSync, machineSync, tool, notes, note, hubStorage, hubLog } = await setup(t);
+for (const serverMove of [false, true]) test(`a Claude folder inside a project files under it: notes synced as unmatched move there and take their new title, unless a member or owner changed them${serverMove ? " (after the notes moved to another server)" : ""}`, async (t) => {
+  const { desktopHome, machineHome, desktopSync, machineSync, desktopLink, tool, notes, note, hubStorage, hubLog } = await setup(t);
   const server = { id: "A" };
   // The User's mctb playground: a repository inside a project's folder, its
   // index linking each file by its own name.
@@ -564,16 +577,16 @@ for (const serverMove of [false, true]) test(`a Claude folder inside a project f
   await put(path.join(playground, "profile.md"), profile);
   await put(path.join(playground, "edited.md"), edited);
   await put(path.join(playground, "MEMORY.md"), "- [plan.md](plan.md) — Old hook\n- [profile.md](profile.md)\n- [edited.md](edited.md)\n");
-  // As the app before this change synced it: the folder in no project, so
-  // global (titled from the index, here the old hook).
+  // Before the folder is found on disk: isolated as unmatched.
   const before = desktopSync({ serverId: async () => server.id, folders: new ProjectFolders(async () => undefined, Date.now, async () => []) });
   assert.deepEqual((await before.syncNow()).outcomes, { created: 3 });
   await before.stop();
   const oldPlan = await note("Old hook");
-  assert.equal(oldPlan.scope, "global");
-  // A member changed one of them: theirs from then on.
+  assert.equal(oldPlan.scope, "unmatched");
+  // Owner promotes one to global and a member changes it: theirs from then on.
   const old = await note("Edited one");
-  const changed = ok<MemoryNote>(await tool("desktop", CHAT_C, taylor, APP_MEMORY_WRITE_TOOL, { noteId: old.id, baseVersion: old.version, body: "Taylor's version." }));
+  const promoted = ok<MemoryNote>(await desktopLink.memory({ action: "owner-set-scope", noteId: old.id, scope: "global" }));
+  const changed = ok<MemoryNote>(await tool("desktop", CHAT_C, taylor, APP_MEMORY_WRITE_TOOL, { noteId: promoted.id, baseVersion: promoted.version, body: "Taylor's version." }));
   assert.equal(changed.scope, "global");
 
   // Now: the folder is on disk inside /work/accord, and the index's hook
@@ -647,23 +660,23 @@ for (const serverMove of [false, true]) test(`a Claude folder inside a project f
   assert.equal((await notes()).length, 4);
 });
 
-test("an entry's note never moves wider, two devices' notes of one title keep the device's name, and a machine follows a member's move", async (t) => {
-  const { desktopHome, machineHome, desktopSync, machineSync, tool, notes, note, hubStorage } = await setup(t);
+test("an entry's note never moves wider, two devices' notes of one title keep the device's name, and a machine follows an owner's move", async (t) => {
+  const { desktopHome, machineHome, desktopSync, machineSync, desktopLink, notes, note, hubStorage } = await setup(t);
   const memoryOf = (home: string, name: string) => path.join(home, ".claude", "projects", name, "memory", "plan.md");
   const disk: Record<string, string[]> = { "/work": ["accord"], "/work/accord": ["apps"], "/work/accord/apps": ["playground"], "/srv/copies/accord": ["apps"], "/srv/copies/accord/apps": ["playground"] };
   const onDisk = () => new ProjectFolders(async () => undefined, Date.now, async (dir) => disk[dir] ?? []);
   const notOnDisk = () => new ProjectFolders(async () => undefined, Date.now, async () => []);
   // The computer and the machine each keep a playground memory of one title
-  // and different text; before, both were global, the machine's named after it.
+  // and different text; before discovery, each starts unmatched in its own folder.
   await put(memoryOf(desktopHome, "-work-accord-apps-playground"), "---\nname: Plan first\ntype: feedback\n---\nOn the computer.\n");
   await put(memoryOf(machineHome, "-srv-copies-accord-apps-playground"), "---\nname: Plan first\ntype: feedback\n---\nOn the machine.\n");
   // And one of no project on the machine only.
   await put(path.join(machineHome, ".claude", "projects", "-srv-elsewhere", "memory", "deploy.md"), "---\nname: Deploy steps\ntype: reference\n---\nBuild, ship.\n");
   assert.deepEqual((await desktopSync({ folders: notOnDisk() }).syncNow()).outcomes, { created: 1 });
   assert.deepEqual((await machineSync({ folders: notOnDisk() }).syncNow()).outcomes, { created: 2 });
-  assert.equal((await note("Plan first (Box)")).scope, "global");
+  assert.equal((await notes()).filter((item) => item.scope === "unmatched").length, 3);
   // Now both are found in /work/accord: both notes move there, the
-  // machine's keeping its name (not refused and left global).
+  // machine's taking its device name when meeting the computer's title.
   assert.deepEqual((await desktopSync({ folders: onDisk() }).syncNow()).outcomes, { updated: 1 });
   assert.deepEqual((await machineSync({ folders: onDisk() }).syncNow()).outcomes, { updated: 1 });
   const placeOf = async (title: string) => { const found = await note(title); return [found.scope, found.projectPath, found.body]; };
@@ -678,11 +691,11 @@ test("an entry's note never moves wider, two devices' notes of one title keep th
   assert.equal(shallower.sent, 1);
   assert.deepEqual(await placeOf("Plan first"), ["project", "/work/accord", "On the computer."]);
 
-  // A member moves the machine's global note into a project the machine
+  // The owner moves the machine's unmatched note into a project the machine
   // hosts no member of; after the notes move to another server the machine
-  // names it (knownNoteId): it follows the member's move, no copy is made.
+  // names it (knownNoteId): it follows the owner's move, no copy is made.
   const deploy = await note("Deploy steps");
-  const moved = ok<MemoryNote>(await tool("desktop", CHAT_C, taylor, APP_MEMORY_WRITE_TOOL, { noteId: deploy.id, baseVersion: deploy.version, scope: "project" }));
+  const moved = ok<MemoryNote>(await desktopLink.memory({ action: "owner-set-scope", noteId: deploy.id, scope: "project", projectPath: "/work/other" }));
   assert.equal(moved.projectPath, "/work/other");
   await hubStorage.sqlExecutor().runSql("delete from member_memory_cli_sources; delete from member_memory_cli_notes;");
   assert.deepEqual((await machineSync({ folders: onDisk(), serverId: async () => "B" }).syncNow()).outcomes, { unchanged: 1, kept: 1 });
@@ -692,28 +705,25 @@ test("an entry's note never moves wider, two devices' notes of one title keep th
 });
 
 test("a note filed elsewhere: one note for one entry, one device's titles are not told apart by its name, a stale id takes over nothing, a project's note stays in it", async (t) => {
-  const { desktopHome, machineHome, desktopSync, machineSync, notes, note, desktopLink, machineLink, hubStorage } = await setup(t);
+  const { desktopHome, machineHome, desktopSync, machineSync, notes, note, desktopLink, machineLink } = await setup(t);
   const disk: Record<string, string[]> = { "/work/accord": ["apps"], "/work/accord/apps": ["playground"], "/srv/copies/accord": ["apps"], "/srv/copies/accord/apps": ["playground"] };
   const onDisk = () => new ProjectFolders(async () => undefined, Date.now, async (dir) => disk[dir] ?? []);
   const notOnDisk = () => new ProjectFolders(async () => undefined, Date.now, async () => []);
   // One memory on the computer and the machine, the machine's saying
-  // something else at first: filed apart (both global, the machine's named
-  // after it).
+  // something else at first: filed apart as unmatched in their own folders.
   const same = "---\nname: Plan first\ntype: feedback\n---\nPlan, then code.\n";
   const machinePlan = path.join(machineHome, ".claude", "projects", "-srv-copies-accord-apps-playground", "memory", "plan.md");
   await put(path.join(desktopHome, ".claude", "projects", "-work-accord-apps-playground", "memory", "plan.md"), same);
   await put(machinePlan, same.replace("then code", "then test"));
   await desktopSync({ folders: notOnDisk() }).syncNow();
   await machineSync({ folders: notOnDisk() }).syncNow();
-  const boxCopy = await note("Plan first (Box)");
-  // Both found in /work/accord now, the machine looking first: the note that
-  // carried the machine's name keeps it, the computer's keeps the plain title.
+  // Both found in /work/accord now, the machine looking first: the second
+  // device to arrive takes its device name.
   await put(machinePlan, same.replace("then test", "then test well"));
   assert.deepEqual((await machineSync({ folders: onDisk() }).syncNow()).outcomes, { updated: 1 });
   assert.deepEqual((await desktopSync({ folders: onDisk() }).syncNow()).outcomes, { updated: 1 });
-  const live = (await notes()).filter((item) => !item.archivedAt).map((item) => [item.id, item.title, item.projectPath]).sort();
-  const desktopPlan = (await notes()).find((item) => item.title === "Plan first")!;
-  assert.deepEqual(live, [[boxCopy.id, "Plan first (Box)", "/work/accord"], [desktopPlan.id, "Plan first", "/work/accord"]].sort());
+  const live = (await notes()).filter((item) => !item.archivedAt).map((item) => [item.title, item.projectPath]).sort();
+  assert.deepEqual(live, [["Plan first", "/work/accord"], ["Plan first (Desktop)", "/work/accord"]].sort());
 
   // Two of one device's entries whose titles meet: not told apart by the
   // device's name (it wrote both); the second is refused, as before.
@@ -835,3 +845,108 @@ async function ensure(dir: string): Promise<string> {
   await mkdir(dir, { recursive: true });
   return dir;
 }
+
+test("server startup migrates legacy untouched global CLI imports to unmatched while keeping member edits and Codex summary global", async (t) => {
+  const { hubStorage, desktopLink, desktopHome, desktopSync, tool } = await setup(t);
+  // Ensure hub memory and CLI-sync tables exist before seeding legacy rows.
+  ok(await desktopLink.memory({ action: "list" }));
+  ok(await desktopLink.memory({ action: "cli-sync", entries: [] }));
+  const now = "2026-11-27T10:00:00.000Z";
+  // Seed legacy pre-2026-12-04 rows directly in SQLite:
+  // 1) untouched Claude Code global import -> must migrate to unmatched
+  // 2) member-edited Claude Code global import -> must stay global
+  // 3) untouched Codex task group with cwd -> must migrate to unmatched
+  // 4) untouched Codex memory_summary -> must stay global
+  await hubStorage.sqlExecutor().runSql(`
+    insert into member_memory_notes(id, kind, title, title_key, tags_json, scope, scope_key, source, author, updated_by, version, created_at, updated_at, awaiting_repository, change_seq, body, search_text) values
+      ('11111111-1111-4111-8111-000000000001', 'article', 'Legacy Caudena note', 'legacy caudena note', '["cli-memory","claude-code"]', 'global', '', 'Claude Code memory: ~/.claude/projects/-Users-x-probe-sandbox/memory/caudena.md on Mac', 'claude-code-memory', 'claude-code-memory', 1, '${now}', '${now}', 0, 1, 'Internal Caudena detail.', 'legacy caudena note internal caudena detail'),
+      ('11111111-1111-4111-8111-000000000002', 'article', 'Edited legacy note', 'edited legacy note', '["cli-memory","claude-code"]', 'global', '', 'Claude Code memory: ~/.claude/projects/-Users-x-probe-sandbox/memory/edited.md on Mac', 'claude-code-memory', 'taylor', 2, '${now}', '${now}', 0, 2, 'Taylor kept this global.', 'edited legacy note taylor kept this global'),
+      ('11111111-1111-4111-8111-000000000003', 'runbook', 'Legacy Codex cwd group', 'legacy codex cwd group', '["cli-memory","codex"]', 'global', '', 'Codex memory: ~/.codex/memories/MEMORY.md#Legacy on Mac', 'codex-memory', 'codex-memory', 1, '${now}', '${now}', 0, 3, '# Task Group: Legacy\napplies_to: cwd=/Users/x/other-repo\nSteps.', 'legacy codex cwd group steps'),
+      ('11111111-1111-4111-8111-000000000004', 'article', 'Codex summary', 'codex summary', '["cli-memory","codex","preference"]', 'global', '', 'Codex memory: ~/.codex/memories/memory_summary.md on Mac', 'codex-memory', 'codex-memory', 1, '${now}', '${now}', 0, 4, 'User prefers concise replies.', 'codex summary user prefers concise replies');
+    insert into member_memory_cli_notes(note_id, identity_key, synced_version) values
+      ('11111111-1111-4111-8111-000000000001', 'id-1', 1),
+      ('11111111-1111-4111-8111-000000000002', 'id-2', 1),
+      ('11111111-1111-4111-8111-000000000003', 'id-3', 1),
+      ('11111111-1111-4111-8111-000000000004', 'id-4', 1);
+  `);
+  // Restart HubMemory on the same storage to trigger init() migration.
+  const migratedEvents: Array<{ event: string; payload: Record<string, unknown> }> = [];
+  const freshHub = new HubMemory(hubStorage, (event, payload) => migratedEvents.push({ event, payload }));
+  const ownerDevice: HubDevice = { deviceId: "owner-dev", publicKeyDerBase64: "", role: "owner", name: "Mac", addedAt: now };
+  const listUnmatched = ok<MemoryOwnerListValue>(await freshHub.handle(ownerDevice, { action: "list", scope: "unmatched" }));
+  assert.deepEqual(
+    listUnmatched.notes.map((item) => [item.id, item.scope, item.unmatchedFolder, item.version]).sort(),
+    [
+      ["11111111-1111-4111-8111-000000000001", "unmatched", "-Users-x-probe-sandbox", 1],
+      ["11111111-1111-4111-8111-000000000003", "unmatched", "/Users/x/other-repo", 1]
+    ]
+  );
+  assert.ok(migratedEvents.some((item) => item.event === "hub.memory.cli-unmatched-migrated" && item.payload.migrated === 2));
+  const listGlobal = ok<MemoryOwnerListValue>(await freshHub.handle(ownerDevice, { action: "list", scope: "global" }));
+  assert.deepEqual(listGlobal.notes.map((item) => item.title).sort(), ["Codex summary", "Edited legacy note"]);
+
+  // Members in CHAT_A cannot see or read the migrated unmatched notes.
+  const found = ok<MemorySearchValue>(await tool("desktop", CHAT_A, taylor, APP_MEMORY_SEARCH_TOOL, { query: "Caudena" }));
+  assert.equal(found.notes.length, 0);
+  const readById = await tool("desktop", CHAT_A, taylor, APP_MEMORY_READ_TOOL, { noteId: "11111111-1111-4111-8111-000000000001" }) as MemoryResult<MemoryNote>;
+  assert.equal(readById.ok, false);
+
+  // Owner promotes the migrated note to global -> survives another restart without re-isolating.
+  const promoted = ok<MemoryNote>(await desktopLink.memory({ action: "owner-set-scope", noteId: "11111111-1111-4111-8111-000000000001", scope: "global" }));
+  assert.deepEqual([promoted.scope, promoted.updatedBy, promoted.version], ["global", "owner", 2]);
+  const secondHub = new HubMemory(hubStorage);
+  const afterRestart = ok<MemoryNote>(await secondHub.handle(ownerDevice, { action: "owner-read", noteId: "11111111-1111-4111-8111-000000000001" }));
+  assert.equal(afterRestart.scope, "global");
+
+  // Symlink skipping logs once per path and never follows symlinks; Codex memories_v2/ is read when present.
+  const logs: Array<{ event: string; payload: Record<string, unknown> }> = [];
+  await put(path.join(desktopHome, "outside-dir", "secret.md"), "---\nname: Secret\ntype: reference\n---\nDo not read.\n");
+  await mkdir(path.join(desktopHome, ".claude", "projects", "-work-linked"), { recursive: true });
+  await symlink(path.join(desktopHome, "outside-dir"), path.join(desktopHome, ".claude", "projects", "-work-linked", "memory"));
+  await put(path.join(desktopHome, ".codex", "memories_v2", "MEMORY.md"), "# Task Group: V2 runbook\napplies_to: cwd=/work/accord\nRun v2 checks.\n");
+  await put(path.join(desktopHome, ".codex", "memories_v2", "memory_summary.md"), "v1\n\n## User Profile\n\nV2 profile.\n");
+  const sync = desktopSync({ log: (event, payload) => logs.push({ event, payload }) });
+  const pass = await sync.syncNow();
+  assert.deepEqual(pass.outcomes, { created: 2 });
+  assert.equal(logs.filter((item) => item.event === "cli-memory.symlink-skipped").length, 1);
+  // Second pass does not spam the symlink log.
+  await sync.syncNow();
+  assert.equal(logs.filter((item) => item.event === "cli-memory.symlink-skipped").length, 1);
+  const v2Places = await sync.ownMemoryPlaces("codex", "/work/accord");
+  assert.ok(v2Places.some((place) => place.includes("memories_v2/memory_summary.md")));
+});
+
+test("index ordering stays deterministic across reads, lastReadAt syncs to the mirror without bumping version, and owner-set-scope guards duplicates and archived notes", async (t) => {
+  const { desktopLink, machineLink, desktopStorage, tool, clock } = await setup(t);
+  clock.now = new Date("2026-12-04T09:00:00.000Z");
+  const older = ok<MemoryNote>(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "article", scope: "project", title: "Older note", body: "old" }));
+  clock.now = new Date("2026-12-04T09:05:00.000Z");
+  const newer = ok<MemoryNote>(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "article", scope: "project", title: "Newer note", body: "new" }));
+
+  const before = ok<{ notes: MemoryNote[] }>(await desktopLink.memory({ action: "index", conversationId: CHAT_A, participantId: taylor.id, full: true }));
+  assert.deepEqual(before.notes.map((item) => item.id), [newer.id, older.id]);
+
+  // Reading the older note sets lastReadAt without changing version or shuffling index order.
+  clock.now = new Date("2026-12-04T10:00:00.000Z");
+  const read = ok<MemoryNote>(await tool("desktop", CHAT_A, taylor, APP_MEMORY_READ_TOOL, { noteId: older.id }));
+  assert.equal(read.lastReadAt, "2026-12-04T10:00:00.000Z");
+  assert.equal(read.version, older.version);
+  const after = ok<{ notes: MemoryNote[] }>(await desktopLink.memory({ action: "index", conversationId: CHAT_A, participantId: taylor.id, full: true }));
+  assert.deepEqual(after.notes.map((item) => item.id), [newer.id, older.id], "reading a note never reorders the startup index");
+
+  // MemoryMirror picks up lastReadAt via bumped change_seq.
+  const mirror = new MemoryMirror(() => desktopStorage.sqlExecutor(), () => desktopStorage.hub());
+  assert.equal(await mirror.sync(desktopLink, "hub-test"), "ok");
+  const mirrored = await desktopStorage.sqlExecutor().queryJson<{ noteJson: string }>(`select note_json as noteJson from member_memory_mirror where id = '${older.id}';`);
+  assert.equal((JSON.parse(mirrored[0]!.noteJson) as MemoryNote).lastReadAt, "2026-12-04T10:00:00.000Z");
+
+  // owner-set-scope refuses non-owner, duplicates, and archived notes.
+  const nonOwner = await machineLink.memory({ action: "owner-set-scope", noteId: older.id, scope: "global" });
+  assert.equal(!nonOwner.ok && nonOwner.error.code, "access_denied");
+  ok(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "article", scope: "global", title: "Older note", body: "global copy" }));
+  const dup = await desktopLink.memory({ action: "owner-set-scope", noteId: older.id, scope: "global" });
+  assert.equal(!dup.ok && dup.error.code, "duplicate");
+  ok(await tool("desktop", CHAT_A, taylor, APP_MEMORY_ARCHIVE_TOOL, { noteId: newer.id }));
+  const archived = await desktopLink.memory({ action: "owner-set-scope", noteId: newer.id, scope: "global" });
+  assert.equal(!archived.ok && archived.error.code, "invalid_request");
+});

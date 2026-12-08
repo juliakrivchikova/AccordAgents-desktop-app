@@ -16,6 +16,7 @@ import type { CliStartDefaultsByKind } from "./cliStartDefaults";
 import type { ChatBackgroundTask, ChatMessage, ChatProviderKind } from "./types";
 import type { MachineProgressFrame } from "./machineProgress";
 import type { TrustedDeviceRecord } from "./machineTrust";
+import type { MachinePluginReport, MachinePluginsStateBody } from "./pluginMirror";
 
 export const MACHINE_LINK_PROTOCOL = "accord-machine-link-v1";
 
@@ -48,6 +49,11 @@ export interface MachineSettingsDocument {
    *  computer's path: the folder a member here works in for a chat whose
    *  project is that path. */
   projects: Record<string, string>;
+  /** The plugins the computer's CLIs have, for this machine's to have too:
+   *  a PluginMirrorSet, read with pluginMirrorSetFromWire so an entry the
+   *  machine cannot use never stops the rest of this document. Absent from a
+   *  computer from before: the machine keeps its plugins as they are. */
+  plugins?: unknown;
 }
 
 export function isMachineSettingsDocument(value: unknown): value is MachineSettingsDocument {
@@ -120,6 +126,10 @@ export interface MachineHelloBody {
    *  absent before, when the mode applied only to the member's next turn, in
    *  a new process that loses its background work. */
   liveModeChangeSupported?: boolean;
+  /** This runtime delivers generic file attachments (`metadata.fileAttachments`)
+   *  to its members' turns and MCP tools; absent before that existed, when a
+   *  file-bearing turn would reach the member without the file. */
+  fileAttachmentsSupported?: boolean;
   /** What each CLI here starts a new session in with this machine's own
    *  config (src/shared/cliStartDefaults.ts): a new main session that runs
    *  here starts in it, and its composer names its model. Absent from a
@@ -130,6 +140,9 @@ export interface MachineHelloBody {
   keepAwake?: boolean;
   /** How many switched-on scripts keep it awake ("Kept on by 2 scheduled tasks"). */
   keepAwakeScripts?: number;
+  /** This runtime installs the plugins its computer publishes with its
+   *  settings and reports them (machine.plugins.state); absent before. */
+  pluginMirrorSupported?: boolean;
 }
 
 export interface MachineHelloAckBody {
@@ -379,7 +392,8 @@ export type MachineLinkMessage =
   | MachineMemberBackgroundRequestBody
   | MachineEnvironmentSaveBody
   | MachineEnvironmentStateBody
-  | MachineEnvironmentAnswerBody;
+  | MachineEnvironmentAnswerBody
+  | MachinePluginsStateBody;
 
 export type MachineLinkMessageType = MachineLinkMessage["type"];
 
@@ -405,6 +419,7 @@ const MESSAGE_TYPE_TABLE: Record<MachineLinkMessageType, true> = {
   "machine.environment.save": true,
   "machine.environment.state": true,
   "machine.environment.answer": true,
+  "machine.plugins.state": true,
 };
 
 const MESSAGE_TYPES: ReadonlySet<string> = new Set<string>(Object.keys(MESSAGE_TYPE_TABLE));
@@ -431,6 +446,8 @@ export interface MachineLinkStatus {
   deviceId?: string;
   lastSeenAt?: string;
   lastHello?: MachineRecord["lastHello"];
+  /** Where the plugins it was given stand there, as it last said. */
+  plugins?: MachinePluginReport[];
   /** A condition on the machine the User should know about (for example
    *  what it wrote that the server has not taken yet). */
   warning?: string;
@@ -511,4 +528,7 @@ export interface MachineRecord {
   createdAt: string;
   lastSeenAt?: string;
   lastHello?: Omit<MachineHelloBody, "type">;
+  /** Where the plugins it was given stand there, as it last said
+   *  (machine.plugins.state), kept for while it is away. */
+  plugins?: MachinePluginReport[];
 }

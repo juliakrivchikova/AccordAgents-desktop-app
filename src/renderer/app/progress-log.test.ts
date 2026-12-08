@@ -4,6 +4,18 @@ import test from "node:test";
 import type { ChatAgentActivityEvent, ReviewProgress } from "../../shared/types";
 import { chatThinkingRows, liveMessageProgressById } from "../components/chat/chat-conversation-progress";
 import { PROGRESS_LOG_LIMIT, appendProgress } from "./progress-log";
+import {
+  clearProgressStore,
+  flushProgressStoreNow,
+  getMessageLiveProgress,
+  getProgressForRuns,
+  getProgressLog,
+  recordProgress,
+  subscribeMessageProgress,
+  subscribeNonMessageRunProgress,
+  subscribeRestartingMembers,
+  subscribeRunProgress
+} from "./progress-store";
 
 function step(runId: string, sequence: number): ChatAgentActivityEvent {
   return {
@@ -130,4 +142,79 @@ test("the log keeps only the newest items", () => {
   }
   assert.equal(log.length, PROGRESS_LOG_LIMIT);
   assert.equal(log[0].runId, "run-25");
+});
+
+test("live plan is deduplicated across frames, preserved when a frame omits plan, and cleared on finish", () => {
+  const log: ReviewProgress[] = [];
+  const plan = [
+    { text: "Read code", status: "completed" as const },
+    { text: "Write fix", status: "in_progress" as const }
+  ];
+  for (let i = 1; i <= 5; i += 1) {
+    const item = flush("run-plan", i, { messageId: "reply-plan", text: `chunk ${i}` });
+    item.agentProgress!.plan = plan;
+    appendProgress(log, item);
+  }
+  assert.equal(log.filter((item) => item.agentProgress?.plan !== undefined).length, 1, "only newest frame retains plan");
+  assert.deepEqual(liveMessageProgressById(log).get("reply-plan")?.plan, plan);
+
+  // A subsequent running frame omitting plan preserves the last known plan.
+  const withoutPlan = flush("run-plan", 6, { messageId: "reply-plan", text: "chunk 6" });
+  appendProgress(log, withoutPlan);
+  assert.deepEqual(liveMessageProgressById(log).get("reply-plan")?.plan, plan);
+
+  // Finish drops retained plan bodies and clears live map entry.
+  appendProgress(log, {
+    runId: "run-plan",
+    phase: "debate",
+    message: "@main finished.",
+    createdAt: "2026-12-01T06:02:00.000Z",
+    agentProgress: { participantId: "main", participantLabel: "@main", state: "finished", messageId: "reply-plan" }
+  });
+  assert.equal(log.filter((item) => item.agentProgress?.plan !== undefined).length, 0);
+  assert.equal(liveMessageProgressById(log).has("reply-plan"), false);
+});
+
+test("progress store isolates background chats and lets them catch up on demand without notifying the open chat", () => {
+  clearProgressStore();
+  let openMsgHits = 0;
+  let openRunHits = 0;
+  let openThinkingHits = 0;
+  let restartingHits = 0;
+  const openRuns = new Set(["run-open"]);
+  const unsubs = [
+    subscribeMessageProgress("reply-open", () => { openMsgHits += 1; }),
+    subscribeRunProgress(openRuns, () => { openRunHits += 1; }),
+    subscribeNonMessageRunProgress(openRuns, () => { openThinkingHits += 1; }),
+    subscribeRestartingMembers(() => { restartingHits += 1; })
+  ];
+  try {
+    const plan = [{ text: "Analyze", status: "in_progress" as const }];
+    for (let steps = 1; steps <= 25; steps += 1) {
+      const item = flush("run-bg", steps, { messageId: "reply-bg", text: `bg chunk ${steps}` });
+      if (steps === 1) item.agentProgress!.plan = plan;
+      recordProgress(item);
+    }
+    flushProgressStoreNow();
+    assert.equal(openMsgHits, 0, "background chat progress must not notify open chat message listeners");
+    assert.equal(openRunHits, 0, "background chat progress must not notify open chat run listeners");
+    assert.equal(openThinkingHits, 0, "background chat progress must not notify open chat thinking listeners");
+    assert.equal(restartingHits, 0, "normal streaming must not notify restarting-member listeners");
+
+    // When the background chat comes to the front, its live progress is immediately caught up.
+    const caughtUp = getMessageLiveProgress("reply-bg");
+    assert.equal(caughtUp?.partialContent, "bg chunk 25");
+    assert.equal(caughtUp?.activityEvents?.length, 25);
+    assert.deepEqual(caughtUp?.plan, plan);
+    assert.equal(getProgressForRuns(new Set(["run-bg"])).length, 25);
+    assert.equal(heldSteps(getProgressLog()), 25, "appendProgress body eviction holds inside the store");
+
+    // Finishing the background run clears its live entry.
+    recordProgress({ runId: "run-bg", phase: "done", message: "Done.", createdAt: "2026-12-01T06:10:00.000Z" });
+    flushProgressStoreNow();
+    assert.equal(getMessageLiveProgress("reply-bg"), undefined);
+  } finally {
+    for (const unsub of unsubs) unsub();
+    clearProgressStore();
+  }
 });

@@ -6,11 +6,20 @@ import type {
   SetChatPinnedRequest, ChatPinState, ChatTitleState, SendChatMessageRequest, StartChatAccordRequest,
   UpdateChatParticipantRuntimeRequest, UpdateChatSubagentProvidersRequest, RemoveChatParticipantRequest, StopWaitingTaskRequest
 } from "../../../shared/types";
-import { isUnknownMemoryAction, type MemoryNote, type MemoryNoteIdRequest, type MemorySettingsListRequest, type SemanticSettingsResult, type SemanticSettingsView } from "../../../shared/memory";
-import { emitReviewProgress } from "../chatServices";
+import {
+  isUnknownMemoryAction,
+  type MemoryFullContentRequest,
+  type MemoryNote,
+  type MemoryNoteIdRequest,
+  type MemoryResult,
+  type MemorySetScopeRequest,
+  type MemorySettingsListRequest,
+  type SemanticSettingsResult,
+  type SemanticSettingsView
+} from "../../../shared/memory";
+import { emitReviewProgress, publishDesktopRunFailure } from "../chatServices";
 import { listMemoryNotesForSettings } from "../toolWiring";
 import { observeAddedMember } from "../usageSignals";
-import { sendToMainWindow } from "../windowState";
 import type { DesktopApp } from "../desktopApp";
 
 export function registerChatIpc(desktopApp: DesktopApp): void {
@@ -49,7 +58,19 @@ export function registerChatIpc(desktopApp: DesktopApp): void {
   });
 
   ipcMain.handle("chat:set-archived", async (_event, request: SetChatArchivedRequest) => {
-    return desktopApp.chatService.setArchived(request);
+    const askedAt = Date.now();
+    const saved = await desktopApp.chatService.setArchived(request);
+    // Put away by this call because nothing was said in it: after a failed
+    // first send (a chat archived before is not this one's doing).
+    const archivedAt = typeof saved?.metadata.archivedAt === "string" ? Date.parse(saved.metadata.archivedAt) : Number.NaN;
+    if (saved && request.archived && request.onlyIfEmpty && saved.metadata.archived === true && archivedAt >= askedAt) {
+      try {
+        desktopApp.usageMilestones?.noteEmptyChatArchived(saved);
+      } catch {
+        // Usage signals never get in the way of a chat.
+      }
+    }
+    return saved;
   });
 
   ipcMain.handle("chat:stop-waiting-task", async (_event, request: StopWaitingTaskRequest) => {
@@ -105,13 +126,7 @@ export function registerChatIpc(desktopApp: DesktopApp): void {
         (progress) => emitReviewProgress(desktopApp, progress)
       );
     } catch (error) {
-      const phase = controller.signal.aborted ? "cancelled" : "error";
-      sendToMainWindow(desktopApp, "conversations:review-progress", {
-        runId,
-        phase,
-        message: error instanceof Error ? error.message : String(error),
-        createdAt: new Date().toISOString()
-      });
+      publishDesktopRunFailure(desktopApp, runId, controller.signal, error);
       throw error;
     } finally {
       desktopApp.activeReviews.delete(runId);
@@ -125,12 +140,7 @@ export function registerChatIpc(desktopApp: DesktopApp): void {
     try {
       await desktopApp.chatService.restartParticipant({ ...request, runId }, controller.signal, (progress) => emitReviewProgress(desktopApp, progress));
     } catch (error) {
-      sendToMainWindow(desktopApp, "conversations:review-progress", {
-        runId,
-        phase: controller.signal.aborted ? "cancelled" : "error",
-        message: error instanceof Error ? error.message : String(error),
-        createdAt: new Date().toISOString()
-      });
+      publishDesktopRunFailure(desktopApp, runId, controller.signal, error);
       throw error;
     } finally {
       desktopApp.activeReviews.delete(runId);
@@ -150,13 +160,7 @@ export function registerChatIpc(desktopApp: DesktopApp): void {
         runId
       );
     } catch (error) {
-      const phase = controller.signal.aborted ? "cancelled" : "error";
-      sendToMainWindow(desktopApp, "conversations:review-progress", {
-        runId,
-        phase,
-        message: error instanceof Error ? error.message : String(error),
-        createdAt: new Date().toISOString()
-      });
+      publishDesktopRunFailure(desktopApp, runId, controller.signal, error);
       throw error;
     } finally {
       desktopApp.activeReviews.delete(runId);
@@ -186,13 +190,16 @@ export function registerChatIpc(desktopApp: DesktopApp): void {
         (progress) => emitReviewProgress(desktopApp, progress)
       );
     } catch (error) {
-      const phase = controller.signal.aborted ? "cancelled" : "error";
-      sendToMainWindow(desktopApp, "conversations:review-progress", {
-        runId,
-        phase,
-        message: error instanceof Error ? error.message : String(error),
-        createdAt: new Date().toISOString()
-      });
+      publishDesktopRunFailure(desktopApp, runId, controller.signal, error);
+      // Not a Stop: a first message that could not be sent is a first turn
+      // that did not start, once its empty chat is put away.
+      if (!controller.signal.aborted) {
+        try {
+          desktopApp.usageMilestones?.noteSendFailed(request.conversationId, error);
+        } catch {
+          // Usage signals never get in the way of a chat.
+        }
+      }
       throw error;
     } finally {
       desktopApp.activeReviews.delete(runId);
@@ -203,6 +210,25 @@ export function registerChatIpc(desktopApp: DesktopApp): void {
 
   ipcMain.handle("memory:read", (_event, request: MemoryNoteIdRequest) =>
     desktopApp.serverChatLink.memory<MemoryNote>({ action: "owner-read", noteId: String(request?.noteId ?? "") }));
+
+  ipcMain.handle("memory:set-scope", (_event, request: MemorySetScopeRequest) =>
+    desktopApp.serverChatLink.memory<MemoryNote>({
+      action: "owner-set-scope",
+      noteId: String(request?.noteId ?? ""),
+      scope: request?.scope,
+      ...(typeof request?.projectPath === "string" ? { projectPath: request.projectPath } : {})
+    }));
+
+  // The User's switch: the server keeps the note's version, so a member's
+  // change on top of it is no conflict.
+  ipcMain.handle("memory:full-content", async (_event, request: MemoryFullContentRequest): Promise<MemoryResult<MemoryNote>> => {
+    const result = await desktopApp.serverChatLink.memory<MemoryNote>({
+      action: "full-content", noteId: String(request?.noteId ?? ""), loadFullContent: request?.loadFullContent === true
+    });
+    return isUnknownMemoryAction(result)
+      ? { ok: false, error: { code: "invalid_request", message: "Your server is older than this app; it loads notes in full once it updates." } }
+      : result;
+  });
 
   // Search by meaning: the key goes to the User's server and stays there;
   // only whether one is set comes back (SemanticSettingsView).

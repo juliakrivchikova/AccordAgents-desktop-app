@@ -28,11 +28,12 @@ export function newChatIntro(handles: string[]): string {
   return ["Chat started.", "Members:", "- User", ...handles.map((handle) => `- @${handle}`)].join("\n");
 }
 
-/** A new chat's title, from its first message (or its first picture). */
-export function newChatTitle(firstMessage: string, firstImageName?: string): string {
+/** A new chat's title, from its first message (or its first picture/file). */
+export function newChatTitle(firstMessage: string, firstAttachmentName?: string, isImage = true): string {
   if (firstMessage) return normalizeAutoChatTitle(firstMessage);
-  const filename = firstImageName?.trim();
-  return normalizeManualChatTitle(filename ? `Image: ${filename}` : "Image chat");
+  const filename = firstAttachmentName?.trim();
+  const prefix = isImage ? "Image" : "File";
+  return normalizeManualChatTitle(filename ? `${prefix}: ${filename}` : `${prefix} chat`);
 }
 
 export interface ParticipantConfigUsage {

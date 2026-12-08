@@ -1,5 +1,6 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import type { ForkCutRequest } from "../forkCut";
+import type { McpServerStatus } from "../../../shared/connectorSignIn";
 import type {
   AgentContextUsage, ChatAgentActivityEvent, ChatAgentActivityKind, ChatAgentMode, ChatAgentPermissions, ParticipantConfig
 } from "../../../shared/types";
@@ -125,6 +126,9 @@ export interface CliAgentOutputEvent {
   activityItemId?: string;
   /** A change of the member's own plan, as its CLI reports it (shared/taskPlan.ts). */
   planOp?: import("../../../shared/taskPlan").PlanOp;
+  /** An edit of a file, as its CLI reports it (shared/fileChanges.ts): the
+   *  reply's "files changed" card is made of them at the turn's end. */
+  fileEdit?: import("../../../shared/fileChanges").ReportedFileEdit;
 }
 
 export type CliAgentOutputCallback = (event: CliAgentOutputEvent) => void;
@@ -269,6 +273,20 @@ export type ClaudePermissionDenialLayer =
   | "provider-sandbox-settings-or-os"
   | "unknown-provider-runtime";
 
+/** Codex only: signing the member's live app-server in to one of its MCP
+ *  servers, as the Codex app does (codex/appServer/appServerMcpSignIn.ts). */
+export interface CodexMcpSignIn {
+  /** The thread's MCP servers with their state; undefined before it started. */
+  servers(): Promise<McpServerStatus[] | undefined>;
+  /** One server by its exact name, also one the thread never started
+   *  (turned off with `enabled = false`); undefined when Codex has none. */
+  server(name: string): Promise<McpServerStatus | undefined>;
+  /** Starts a sign-in: the address to open, Codex listening for its return. */
+  login(name: string, timeoutSecs: number): Promise<{ authUrl: string; loginId?: string }>;
+  /** How a sign-in started at or after `since` went, waiting up to `waitMs`. */
+  loginResult(name: string, since: number, waitMs: number, signal?: AbortSignal): Promise<{ success: boolean; error?: string } | undefined>;
+}
+
 export interface WarmAgentEntry {
   key: string;
   scopeKey: string;
@@ -342,6 +360,18 @@ export interface WarmAgentEntry {
    *  `mcp_authenticate`, `mcp_reconnect`), answered while a reply runs too.
    *  Its response, or an error with the CLI's words. */
   control?: (request: Record<string, unknown>, timeoutMs: number, signal?: AbortSignal) => Promise<Record<string, unknown>>;
+  /** Codex only: signs the member's thread in to one of its MCP servers
+   *  (none until its thread is initialized). */
+  codexMcp?: CodexMcpSignIn;
+  /** Codex only: a reply of this process is in progress (its turn). */
+  codexReplying?: () => boolean;
+  /** Codex only: its app-server takes this device's plugins as they are now
+   *  (`plugin/reconcile`); none until its thread is initialized. Claude Code
+   *  is asked through `control` (`reload_plugins`). */
+  reloadPlugins?: (signal?: AbortSignal) => Promise<void>;
+  /** The change of this device's plugins its CLI has loaded
+   *  (WarmAgents.pluginsChanged); an older one loads them before its next turn. */
+  pluginsGeneration?: number;
   /** Codex only: asks the member's app-server for its account or its plan
    *  usage (none until its thread is initialized). */
   readCodexAccount?: (method: "account/read" | "account/rateLimits/read", params: object) => Promise<unknown>;

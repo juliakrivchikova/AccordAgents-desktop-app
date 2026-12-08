@@ -7,11 +7,12 @@ import type {
 export const PLAN_USAGE_CLI_NAMES: Record<PlanUsageProvider, string> = {
   "claude-code": "Claude Code",
   "codex-cli": "Codex",
-  "gemini-cli": "Antigravity"
+  "gemini-cli": "Antigravity",
+  "grok-cli": "Grok"
 };
 
 export function isPlanUsageProvider(kind: ChatProviderKind | string | undefined): kind is PlanUsageProvider {
-  return kind === "claude-code" || kind === "codex-cli" || kind === "gemini-cli";
+  return kind === "claude-code" || kind === "codex-cli" || kind === "gemini-cli" || kind === "grok-cli";
 }
 
 /** What a refresh request asks of the CLI's reader. */

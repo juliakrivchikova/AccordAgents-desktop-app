@@ -25,11 +25,29 @@ export type MemoryWrittenKind = typeof MEMORY_WRITTEN_KINDS[number];
 /** What a member trying to keep a task status is told. */
 export const MEMORY_NO_STATUS_NOTES = "Status notes are no longer kept: where work stands goes on its task on the board (app_tasks_update, or app_tasks_create for work not on it yet). kind is runbook or article.";
 
-export const MEMORY_SCOPES = ["global", "project", "role", "chat"] as const;
+/** Scopes a member may read, write and filter by. */
+export const MEMORY_MEMBER_SCOPES = ["global", "project", "role", "chat"] as const;
+export type MemoryMemberScope = typeof MEMORY_MEMBER_SCOPES[number];
+
+/** Every scope a stored note may have. `unmatched` holds CLI memory imports
+ *  from folders that match no project on the server: visible to the owner in
+ *  Settings → Memory, hidden from members until matched to a project or moved
+ *  by the owner (2026-12-04). */
+export const MEMORY_SCOPES = ["global", "project", "role", "chat", "unmatched"] as const;
 export type MemoryScope = typeof MEMORY_SCOPES[number];
 
 export const MEMORY_TITLE_MAX_CHARS = 160;
-export const MEMORY_BODY_MAX_BYTES = 16 * 1024;
+/** A note's body, runbook or article alike (the User, 2026-12-07: raised
+ *  from 16 KB for every note). A member reads a note whole through
+ *  app_memory_read, and what that returns for a 32 KB body (about 38 KB for
+ *  a runbook full of quoted commands, as JSON) stays under what both CLIs
+ *  take from one tool call without a cut: Codex keeps 48,000 bytes of one by
+ *  default in any language (10,000 tokens counted as 4 bytes each, plus its
+ *  20% allowance), Claude Code moves one past 25,000 tokens to a file. */
+export const MEMORY_BODY_MAX_BYTES = 32 * 1024;
+/** What a server older than that keeps (it updates itself soon after the
+ *  app): what it refuses for it is sent again once it says it keeps more. */
+export const MEMORY_BODY_MAX_BYTES_BEFORE_2026_12_07 = 16 * 1024;
 export const MEMORY_TAGS_MAX = 12;
 export const MEMORY_TAG_MAX_CHARS = 40;
 export const MEMORY_SOURCE_MAX_CHARS = 500;
@@ -43,9 +61,21 @@ export const MEMORY_SEARCH_MAX_LIMIT = 100;
  *  (tag `cli-memory`; the project's first). Only the bytes below bound it:
  *  past them the list is cut from the end and says how many are left out. */
 /** At most this many bytes (UTF-8) of the list go into a session's first
- *  message (a Gemini member gets its message as one command-line argument,
- *  128 KB at most on Linux). */
+ *  message. */
 export const MEMORY_INDEX_MAX_BYTES = 32 * 1024;
+/** The kilobytes of note bodies the notes loaded in full (loadFullContent)
+ *  share, as members and the User are told: a note of the largest body
+ *  (MEMORY_BODY_MAX_BYTES) comes whole (the User, 2026-12-08, raised from
+ *  8 KB). */
+export const MEMORY_FULL_NOTES_KB = 32;
+/** At most this many bytes (UTF-8) of the notes loaded in full go with a
+ *  session's instructions, on top of the list: MEMORY_FULL_NOTES_KB and room
+ *  for one note's heading (its kind, title, where and id: under 800 bytes),
+ *  so the largest note still fits. Past them a note stays one line of the
+ *  list. The instructions grow by this much: Claude Code reads them from a
+ *  file past 96 KB (instructionsFile.ts), Codex members get them over
+ *  app-server's stdio, Antigravity and Grok Build over ACP. */
+export const MEMORY_FULL_NOTES_MAX_BYTES = MEMORY_FULL_NOTES_KB * 1024 + 1024;
 /** At most this many tags are named at the start of a session. */
 export const MEMORY_INDEX_MAX_TAGS = 12;
 /** At most this many tags are given when a member asks for them. */
@@ -86,6 +116,10 @@ export interface MemoryNoteSummary {
   roleId?: string;
   /** The chat for a chat note. */
   conversationId?: string;
+  /** The CLI folder or working directory for an unmatched CLI import. */
+  unmatchedFolder?: string;
+  /** Source folder label shown in the index if a CLI import remains global. */
+  sourceFolder?: string;
   /** Handle of the member that created the note. */
   author: string;
   /** Handle of the member that changed it last. */
@@ -95,10 +129,31 @@ export interface MemoryNoteSummary {
   updatedAt: string;
   /** When a member last confirmed the note still holds. */
   verifiedAt?: string;
+  /** When a member last opened the note with app_memory_read. */
+  lastReadAt?: string;
   /** Project knowledge that belongs in the repository and waits for the
    *  next task in this project to be moved there. */
   awaitingRepository: boolean;
+  /** Every session of a member that sees the note gets it in full with its
+   *  instructions, not one line of the list: a rule that must hold whenever
+   *  the member works (a member decides; the User sees and switches it in
+   *  Settings → Memory). Absent: false. */
+  loadFullContent?: boolean;
   archivedAt?: string;
+}
+
+/** A note a session gets in full (loadFullContent), within
+ *  MEMORY_FULL_NOTES_MAX_BYTES. */
+export interface MemoryFullNote extends MemoryNoteSummary {
+  body: string;
+}
+
+/** The notes a member's sessions get in full, as they are now: a session
+ *  compares their versions with what it was given (memberSessions). */
+export interface MemoryFullNotesValue {
+  notes: MemoryFullNote[];
+  /** Notes marked to load in full that did not fit the bytes. */
+  more: number;
 }
 
 export interface MemoryNote extends MemoryNoteSummary {
@@ -118,7 +173,7 @@ export interface MemorySearchQuery {
   query?: string;
   tags?: string[];
   kind?: MemoryWrittenKind;
-  scope?: MemoryScope;
+  scope?: MemoryMemberScope;
   limit?: number;
   /** Archived notes instead (old task statuses among them): only when the
    *  User asks to look in the archive; by words, tags, kind or scope. */
@@ -134,7 +189,7 @@ export interface MemoryWriteRequest {
   title?: string;
   body?: string;
   tags?: string[];
-  scope?: MemoryScope;
+  scope?: MemoryMemberScope;
   /** With scope project: the project the note concerns when it is not the
    *  chat's own (its folder's name or path); one of the User's projects,
    *  those of her chats on the server. The note is then seen in that
@@ -142,6 +197,8 @@ export interface MemoryWriteRequest {
   project?: string;
   source?: string;
   awaitingRepository?: boolean;
+  /** Every session gets the note in full (MemoryNoteSummary.loadFullContent). */
+  loadFullContent?: boolean;
   /** The member checked the note still holds. */
   verified?: boolean;
   /** The same request sent again (a retry) changes nothing twice. */
@@ -180,6 +237,9 @@ export type HubMemoryRequest =
   // loads by itself on this device (MemoryOwnCliPlaces): the notes copied
   // from there are not listed or picked again (an older server ignores it).
   | ({ action: "index"; picks?: boolean; full?: boolean; ownCliMemory?: string[] } & MemoryMemberRef)
+  // The notes the member's sessions get in full, as they are now (a
+  // session told of a change to one in its next message).
+  | ({ action: "full-notes"; ownCliMemory?: string[] } & MemoryMemberRef)
   | ({ action: "tags" } & MemoryMemberRef)
   | ({ action: "search" } & MemoryMemberRef & MemorySearchQuery)
   | ({ action: "read"; noteId: string } & MemoryMemberRef)
@@ -195,14 +255,20 @@ export type HubMemoryRequest =
   // The owner only (Settings → Memory).
   | ({ action: "list" } & MemoryOwnerListQuery)
   | { action: "owner-read"; noteId: string }
+  | ({ action: "owner-set-scope" } & MemorySetScopeRequest)
   | { action: "delete"; noteId: string }
+  // Whether every session gets the note in full (her switch in Settings).
+  | { action: "full-content"; noteId: string; loadFullContent: boolean }
   // The owner's copy of every note (so they move with the chats to another
   // server): what changed after a place, and putting a copy on a new server.
   | { action: "export"; after?: MemoryExportPlace }
   | { action: "import"; notes: MemoryNote[] }
   // A device where members' CLIs run (the computer, a cloud machine): what
   // its CLIs remember on their own, new or changed (shared/cliMemory.ts).
-  | { action: "cli-sync"; entries: CliMemoryEntry[] };
+  // `cli-sync-unmatched` carries unmatched-folder entries so an older server
+  // atomically refuses them instead of filing them as global.
+  | { action: "cli-sync"; entries: CliMemoryEntry[] }
+  | { action: "cli-sync-unmatched"; entries: CliMemoryEntry[] };
 
 /** A place in the order of changes on one server. */
 export interface MemoryExportPlace {
@@ -229,6 +295,11 @@ export interface MemoryImportValue {
   imported: number;
   /** Already on the server (by id), or not a valid note. */
   skipped: number;
+  /** Present on servers that understand the `unmatched` scope (2026-12-04). */
+  unmatchedSupported?: boolean;
+  /** The largest body this server keeps; a server that does not say keeps
+   *  MEMORY_BODY_MAX_BYTES_BEFORE_2026_12_07. */
+  bodyMaxBytes?: number;
 }
 
 /** Notes in one page of the owner's copy read from the server. */
@@ -264,6 +335,12 @@ export interface MemoryIndexValue {
    *  member names a note, and leaves out the notes the member's own CLI has
    *  (ownCliMemory); absent from an older server, whose list keeps whole ids. */
   shortIds?: boolean;
+  /** The notes marked to load in full that fit MEMORY_FULL_NOTES_MAX_BYTES,
+   *  in the list's order (they are in `notes` too); absent from an older
+   *  server, which knows no such mark. */
+  fullNotes?: MemoryFullNote[];
+  /** Notes marked to load in full that did not fit the bytes. */
+  fullNotesMore?: number;
 }
 
 /** A tag in use, with how many notes (not archived) carry it. */
@@ -385,10 +462,26 @@ export interface MemorySettingsListResult {
   /** Names to show for the roles and chats the notes are kept for. */
   roleLabels: Record<string, string>;
   chatTitles: Record<string, string>;
+  /** Known project folders (from chats), so Settings → Memory can assign an
+   *  unmatched or global note to a project. */
+  projects?: string[];
 }
 
 export interface MemoryNoteIdRequest {
   noteId: string;
+}
+
+export interface MemorySetScopeRequest {
+  noteId: string;
+  scope: "global" | "project" | "unmatched";
+  /** Required when scope is "project". */
+  projectPath?: string;
+}
+
+/** The User's switch in Settings → Memory: every session gets the note in
+ *  full, or as a line of its list (MemoryNoteSummary.loadFullContent). */
+export interface MemoryFullContentRequest extends MemoryNoteIdRequest {
+  loadFullContent: boolean;
 }
 
 export function isMemoryNoteKind(value: unknown): value is MemoryNoteKind {
@@ -397,6 +490,10 @@ export function isMemoryNoteKind(value: unknown): value is MemoryNoteKind {
 
 export function isMemoryWrittenKind(value: unknown): value is MemoryWrittenKind {
   return typeof value === "string" && (MEMORY_WRITTEN_KINDS as readonly string[]).includes(value);
+}
+
+export function isMemoryMemberScope(value: unknown): value is MemoryMemberScope {
+  return typeof value === "string" && (MEMORY_MEMBER_SCOPES as readonly string[]).includes(value);
 }
 
 export function isMemoryScope(value: unknown): value is MemoryScope {
@@ -451,7 +548,7 @@ export function memoryProjectsNamed(asked: string, projects: readonly string[]):
 }
 
 /** The memory actions that change notes (sent as POST); the rest only read. */
-export const MEMORY_CHANGE_ACTIONS = ["write", "archive", "delete", "import", "cli-sync"] as const;
+export const MEMORY_CHANGE_ACTIONS = ["write", "archive", "delete", "owner-set-scope", "import", "cli-sync", "cli-sync-unmatched", "full-content"] as const;
 
 export function isMemoryChangeAction(action: string): boolean {
   return (MEMORY_CHANGE_ACTIONS as readonly string[]).includes(action);
@@ -474,9 +571,18 @@ export function isMemoryPostAction(action: string): boolean {
 /** One note in the list a session starts with: kind, title, scope, id
  *  (the server and the app count and write it alike). `id`: the id it is
  *  shown with (memoryShortIds), the note's whole id without it. */
-export function memoryIndexLine(note: Pick<MemoryNoteSummary, "id" | "kind" | "title" | "scope" | "awaitingRepository">, id = note.id): string {
-  const where = note.scope === "project" ? "project" : note.scope === "role" ? "your role" : note.scope === "chat" ? "this chat" : "global";
+export function memoryIndexLine(note: Pick<MemoryNoteSummary, "id" | "kind" | "title" | "scope" | "awaitingRepository" | "sourceFolder">, id = note.id): string {
+  const where = note.scope === "project" ? "project"
+    : note.scope === "role" ? "your role"
+    : note.scope === "chat" ? "this chat"
+    : note.sourceFolder ? `global, ${oneLineText(note.sourceFolder, 60)}` : "global";
   return `- [${oneLineText(note.kind, 20)}] ${oneLineText(note.title, 160)} (${where}${note.awaitingRepository ? ", waits for the repository" : ""} · ${id})`;
+}
+
+/** A note given in full with a session's instructions: its list line as a
+ *  heading, then its body (the server and the app count it alike). */
+export function memoryFullNoteText(note: Pick<MemoryFullNote, "id" | "kind" | "title" | "scope" | "awaitingRepository" | "body">, id = note.id): string {
+  return `${memoryIndexLine(note, id).replace(/^- /, "### ")}\n${note.body.trim()}`;
 }
 
 /** Each note's short id: its first MEMORY_SHORT_ID_LENGTH characters, or as

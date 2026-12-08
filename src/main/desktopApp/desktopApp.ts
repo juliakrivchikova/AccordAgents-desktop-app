@@ -1,3 +1,4 @@
+import { ChatWindowUpdates } from "./chatWindowUpdates";
 import type { HubInstaller } from "../services/hubInstaller";
 import type { UpdateRestartRequestOutcome } from "../services/appUpdater";
 import type { AppUpdateState } from "../../shared/types";
@@ -52,6 +53,7 @@ import type { StorageService } from "../services/storage";
 import type { CliImportService } from "../services/cliImport";
 import type { ChatSearchService } from "../services/chatSearch";
 import type { PluginService } from "../services/plugins";
+import type { DesktopPluginMirror } from "../services/pluginMirror/desktopPluginMirror";
 import type { UserSkillsService } from "../services/userSkills";
 import type { ArtifactToolDispatcher } from "../appToolWiring";
 import type { CrashReportingStartResult } from "../services/crashReporting";
@@ -68,6 +70,8 @@ export interface DesktopApp {
   mainWindow: BrowserWindow | undefined;
   /** The task board's own window, while open (one at a time). */
   boardWindow?: BrowserWindow;
+  /** Latest synced window background color so new windows match the active theme. */
+  windowBackgroundColor?: string;
   /** A chat the board asked the main window to show, until its page takes it. */
   pendingTaskChat?: import("../../shared/tasks").TaskChatTarget;
   quitCleanupStarted: boolean;
@@ -101,6 +105,8 @@ export interface DesktopApp {
   localCliSignInService: LocalCliSignInService;
   userSkillsService: UserSkillsService;
   pluginService: PluginService;
+  /** This computer's plugins, Install and Remove, and machines that follow them. */
+  pluginMirror: DesktopPluginMirror;
   appSkillsService: AppSkillsService;
   appMcpService: AppMcpService;
   deviceIdentityService: DeviceIdentityService;
@@ -110,6 +116,7 @@ export interface DesktopApp {
   machineLinkStartedAt: number | undefined;
   usageMilestones: UsageMilestones | undefined;
   chatService: ChatService;
+  chatWindowUpdates: ChatWindowUpdates;
   cloudRunDoctorService: CloudRunDoctorService;
   cloudRunSetupSession: CloudRunSetupSession;
   hubClient: HubClient | undefined;
@@ -173,8 +180,10 @@ export interface DesktopApp {
   quitCancelTimer: NodeJS.Timeout | undefined;
   quitCleanupRun: Promise<void> | undefined;
   mainWindowLetGoByQuit: BrowserWindow | undefined;
+  /** The app's data was deleted while it ran: it quits (vanishedDatabase.ts). */
+  dataVanished: "profile" | "file" | undefined;
 }
 
 export function createDesktopApp(): DesktopApp {
-  return {} as DesktopApp;
+  return { chatWindowUpdates: new ChatWindowUpdates() } as DesktopApp;
 }

@@ -4,8 +4,7 @@ import type {
   ComposeImplementationPlanRequest, ContinueReviewRequest, PlanDecisionClarificationRequest, PlanItemReviewRequest,
   RecoverImplementationPlanRequest, ReviseImplementationPlanRequest, RetryImplementationPlanSynthesisRequest, ReviewRequest
 } from "../../../shared/types";
-import { emitReviewProgress } from "../chatServices";
-import { sendToMainWindow } from "../windowState";
+import { emitReviewProgress, publishDesktopRunFailure } from "../chatServices";
 import type { DesktopApp } from "../desktopApp";
 
 export function registerReviewsIpc(desktopApp: DesktopApp): void {
@@ -59,13 +58,7 @@ export function registerReviewsIpc(desktopApp: DesktopApp): void {
         (progress) => emitReviewProgress(desktopApp, progress)
       );
     } catch (error) {
-      const phase = controller.signal.aborted ? "cancelled" : "error";
-      sendToMainWindow(desktopApp, "conversations:review-progress", {
-        runId,
-        phase,
-        message: error instanceof Error ? error.message : String(error),
-        createdAt: new Date().toISOString()
-      });
+      publishDesktopRunFailure(desktopApp, runId, controller.signal, error);
       throw error;
     } finally {
       desktopApp.activeReviews.delete(runId);
@@ -84,13 +77,7 @@ export function registerReviewsIpc(desktopApp: DesktopApp): void {
         (progress) => emitReviewProgress(desktopApp, progress)
       );
     } catch (error) {
-      const phase = controller.signal.aborted ? "cancelled" : "error";
-      sendToMainWindow(desktopApp, "conversations:review-progress", {
-        runId,
-        phase,
-        message: error instanceof Error ? error.message : String(error),
-        createdAt: new Date().toISOString()
-      });
+      publishDesktopRunFailure(desktopApp, runId, controller.signal, error);
       throw error;
     } finally {
       desktopApp.activeReviews.delete(runId);
@@ -109,13 +96,7 @@ export function registerReviewsIpc(desktopApp: DesktopApp): void {
         (progress) => emitReviewProgress(desktopApp, progress)
       );
     } catch (error) {
-      const phase = controller.signal.aborted ? "cancelled" : "error";
-      sendToMainWindow(desktopApp, "conversations:review-progress", {
-        runId,
-        phase,
-        message: error instanceof Error ? error.message : String(error),
-        createdAt: new Date().toISOString()
-      });
+      publishDesktopRunFailure(desktopApp, runId, controller.signal, error);
       throw error;
     } finally {
       desktopApp.activeReviews.delete(runId);
@@ -134,13 +115,7 @@ export function registerReviewsIpc(desktopApp: DesktopApp): void {
         (progress) => emitReviewProgress(desktopApp, progress)
       );
     } catch (error) {
-      const phase = controller.signal.aborted ? "cancelled" : "error";
-      sendToMainWindow(desktopApp, "conversations:review-progress", {
-        runId,
-        phase,
-        message: error instanceof Error ? error.message : String(error),
-        createdAt: new Date().toISOString()
-      });
+      publishDesktopRunFailure(desktopApp, runId, controller.signal, error);
       throw error;
     } finally {
       desktopApp.activeReviews.delete(runId);
@@ -159,13 +134,7 @@ export function registerReviewsIpc(desktopApp: DesktopApp): void {
         (progress) => emitReviewProgress(desktopApp, progress)
       );
     } catch (error) {
-      const phase = controller.signal.aborted ? "cancelled" : "error";
-      sendToMainWindow(desktopApp, "conversations:review-progress", {
-        runId,
-        phase,
-        message: error instanceof Error ? error.message : String(error),
-        createdAt: new Date().toISOString()
-      });
+      publishDesktopRunFailure(desktopApp, runId, controller.signal, error);
       throw error;
     } finally {
       desktopApp.activeReviews.delete(runId);
@@ -184,13 +153,7 @@ export function registerReviewsIpc(desktopApp: DesktopApp): void {
         (progress) => emitReviewProgress(desktopApp, progress)
       );
     } catch (error) {
-      const phase = controller.signal.aborted ? "cancelled" : "error";
-      sendToMainWindow(desktopApp, "conversations:review-progress", {
-        runId,
-        phase,
-        message: error instanceof Error ? error.message : String(error),
-        createdAt: new Date().toISOString()
-      });
+      publishDesktopRunFailure(desktopApp, runId, controller.signal, error);
       throw error;
     } finally {
       desktopApp.activeReviews.delete(runId);
@@ -209,13 +172,7 @@ export function registerReviewsIpc(desktopApp: DesktopApp): void {
         (progress) => emitReviewProgress(desktopApp, progress)
       );
     } catch (error) {
-      const phase = controller.signal.aborted ? "cancelled" : "error";
-      sendToMainWindow(desktopApp, "conversations:review-progress", {
-        runId,
-        phase,
-        message: error instanceof Error ? error.message : String(error),
-        createdAt: new Date().toISOString()
-      });
+      publishDesktopRunFailure(desktopApp, runId, controller.signal, error);
       throw error;
     } finally {
       desktopApp.activeReviews.delete(runId);

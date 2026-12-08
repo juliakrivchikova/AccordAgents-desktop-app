@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 
 import type { SpeechToTextState } from "../../../shared/types";
 import { installFakes } from "./dictation-harness.test";
-import { SpeechToTextButton } from "./speech-to-text-button";
+import { SpeechToTextButton, useComposerDictation, type UseComposerDictationOptions } from "./speech-to-text-button";
 
 assert.ok(
   (globalThis as unknown as { ACCORD_RENDERER_JSDOM?: boolean }).ACCORD_RENDERER_JSDOM,
@@ -24,6 +24,10 @@ function field(): HTMLTextAreaElement {
   return textarea;
 }
 
+const Probe = (props: UseComposerDictationOptions): JSX.Element | null => (
+  <SpeechToTextButton dictation={useComposerDictation(props)} />
+);
+
 async function mount(props: { session: string; textarea: HTMLTextAreaElement; drafts: string[] }): Promise<{
   root: Root;
   host: HTMLElement;
@@ -35,7 +39,7 @@ async function mount(props: { session: string; textarea: HTMLTextAreaElement; dr
   const render = async (session: string): Promise<void> => {
     await act(async () => {
       root.render(
-        <SpeechToTextButton
+        <Probe
           session={session}
           getTextarea={() => props.textarea}
           draft={props.textarea.value}

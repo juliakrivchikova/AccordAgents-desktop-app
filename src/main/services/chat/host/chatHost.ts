@@ -28,6 +28,13 @@ export class ChatHost {
     this.hostMachineId = machineId;
   }
 
+  /** What a reply's changed files say of where they are: on this machine
+   *  (inside a machine runtime), or nothing on the computer. */
+  fileChangesMachine(): { id?: string } | undefined {
+    if (!this.machineRuntime) return undefined;
+    return this.hostMachineId ? { id: this.hostMachineId } : {};
+  }
+
   /** A replicated roster is context, not authority to use another host's CLI. */
   ownsParticipant(participant: ChatParticipant): boolean {
     const home = chatParticipantHome(participant);

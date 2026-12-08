@@ -10,7 +10,8 @@ export function useSubmittingIdSet(): {
 
   const resetSubmittingIds = useCallback(() => {
     submittingIdsRef.current.clear();
-    setSubmittingIds(new Set<string>());
+    // An empty set stays the same one: a new one drew the whole chat view again.
+    setSubmittingIds((current) => (current.size === 0 ? current : new Set<string>()));
   }, []);
 
   const runWithSubmittingId = useCallback(async (id: string, task: () => Promise<void>) => {

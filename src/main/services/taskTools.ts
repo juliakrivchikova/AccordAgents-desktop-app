@@ -192,7 +192,7 @@ function planForMember(written: TaskPlanWritten): Record<string, unknown> {
     taskId: written.taskId,
     ...(progress ? { plan: progress } : { plan: "cleared" }),
     ...(written.part ? { of: "your part of the task" } : {}),
-    ...(written.replacedCli ? { note: "This took the place of the plan your CLI kept on it. If you have a plan or todo tool of your own (such as TodoWrite, TaskCreate or update_plan), keep your plan there instead of app_tasks_plan: the board shows its list by itself." } : {})
+    ...(written.replacedCli ? { note: "This took the place of the plan your CLI kept on it. If you have a plan or todo tool of your own (such as TodoWrite, TaskCreate, update_plan or update_steps), keep your plan there instead of app_tasks_plan: the board shows its list by itself." } : {})
   };
 }
 

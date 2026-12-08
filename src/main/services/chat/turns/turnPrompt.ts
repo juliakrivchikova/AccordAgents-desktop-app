@@ -62,6 +62,8 @@ interface ChatPromptBuildOptions {
   /** The message's pictures named for the attachment tools, for a CLI that
    *  takes no image input (Antigravity in print mode). */
   picturesNote?: string;
+  /** The message's non-image attached files with their materialized paths on disk. */
+  filesNote?: string;
   /** How many pictures go to the CLI as images (for the size log). */
   imageCount?: number;
   /** Requests from other members that waited for the member and go out with
@@ -140,7 +142,7 @@ export class TurnPrompt {
       canRequestPermissions,
       isAdministratorSession(session)
     );
-    const unavailableImagesBlock = [options.picturesNote ?? "", options.unavailableImagesNote ?? ""].filter(Boolean).join("\n\n");
+    const unavailableImagesBlock = [options.picturesNote ?? "", options.filesNote ?? "", options.unavailableImagesNote ?? ""].filter(Boolean).join("\n\n");
     // Resumed with the replies of the members it asked, a member tends to
     // name them by handle when it sums them up, and each @handle asks that
     // member to run again (seen in QA on 2026-11-22: four rounds of "Noted").
@@ -157,20 +159,23 @@ export class TurnPrompt {
       : "";
 
     // The app's notes first, then the chat it has not seen (as data), then
-    // the message itself, then the app's notes on it. Only User's own words
-    // stand outside a block carrying this message's nonce: the app's notes
-    // are in APP blocks, and whatever someone else wrote is in a block of its
-    // own (triggerPromptText, promptContextBlock), so no text a member or a
-    // task wrote can pass for User's or the app's (messageDeliveryInstructions).
-    // Members' long-term memory is their text: titles any member may write.
+    // the message itself, then the app's notes on it and the memory notes.
+    // Only User's own words stand outside a block carrying this message's
+    // nonce: the app's notes are in APP blocks, and whatever someone else
+    // wrote is in a block of its own (triggerPromptText, promptContextBlock),
+    // so no text a member or a task wrote can pass for User's or the app's
+    // (messageDeliveryInstructions). Members' long-term memory is their text:
+    // titles any member may write. The title request and the memory notes go
+    // after the message, so a new session's first message starts with what
+    // User wrote: Codex and Claude Code name a session by it.
     const memoryBlock = memoryIndexBlock ? [`<<<MEMORY ${nonce}>>>`, memoryIndexBlock, `<<<END MEMORY ${nonce}>>>`].join("\n") : "";
     const orderedBlocks = [
       appNotesBlock(nonce, [identityNote, staticEnvelope, accessNote, moveNote]),
-      memoryBlock,
       promptContextBlock,
-      appNotesBlock(nonce, [closedChoicesNote, options.taskReminderNote ?? "", autoTitleBlock, combinedNote]),
+      appNotesBlock(nonce, [closedChoicesNote, options.taskReminderNote ?? "", combinedNote]),
       triggerBlock,
-      appNotesBlock(nonce, [skillsBlock, mentionsBlock, unavailableImagesBlock, readOnlyNote, continuationNote, stagesNote])
+      appNotesBlock(nonce, [skillsBlock, mentionsBlock, unavailableImagesBlock, readOnlyNote, continuationNote, stagesNote, autoTitleBlock]),
+      memoryBlock
     ].filter(Boolean);
     const prompt = notAsCliCommand(orderedBlocks.join("\n\n"));
 

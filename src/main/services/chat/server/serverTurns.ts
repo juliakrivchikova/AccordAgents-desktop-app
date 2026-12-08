@@ -17,6 +17,7 @@ import { abortableWait } from "../runs/abortableWait";
 import { INTERRUPTED_REPLY_TEXT } from "../runs/interruptions";
 import { endAbortedServerTurn, turnShown } from "../runs/runOwnerRecords";
 import { createChatMessage } from "../store/messages";
+import { hasTakenBackLine } from "../turns/takenBackMessages";
 import { TurnClaimRefusedError } from "./remoteTurnErrors";
 import { deliveryTargetsOf } from "../turns/deliveryTargets";
 import type { ServerTurnOpen } from "../types";
@@ -46,6 +47,8 @@ export class ServerTurns {
    *  last bubble of the run, so the server hears the end after the reply
    *  (whoever waits for the end reads the reply then). */
   readonly deferredServerFinishes = new Map<string, { conversationId: string; participantId: string; op: HubOp; timer: ReturnType<typeof setTimeout> }>();
+  private readonly remoteRuns = new Set<string>();
+  private readonly awaitingTerminalEcho = new Set<string>();
   private readonly localRunOfServer = new Map<string, string>();
   /** How each local run's turn was opened on the server (memoized per run). */
   readonly serverTurnOpens = new Map<string, Promise<ServerTurnOpen>>();
@@ -102,6 +105,18 @@ export class ServerTurns {
   /** A turn changed on the server: start it here when it is this device's
    *  to run, stop it when it was asked to stop, and tell whoever waits. */
   noteServerTurn(turn: HubTurn): void {
+    try { this.applyServerTurn(turn); }
+    finally {
+      if (turn.state === "finished" || turn.state === "stopped") {
+        this.inProcessServerTurns.delete(turn.runId);
+        this.awaitingTerminalEcho.delete(turn.runId);
+        const local = this.localRunOfServer.get(turn.runId);
+        if (local && this.remoteRuns.delete(local)) this.forgetServerMapping(local);
+      }
+    }
+  }
+
+  private rememberServerTurn(turn: HubTurn): void {
     this.serverTurnStates.delete(turn.runId);
     this.serverTurnStates.set(turn.runId, turn);
     while (this.serverTurnStates.size > 2_000) {
@@ -109,6 +124,10 @@ export class ServerTurns {
       if (oldest === undefined) break;
       this.serverTurnStates.delete(oldest);
     }
+  }
+
+  private applyServerTurn(turn: HubTurn): void {
+    this.rememberServerTurn(turn);
     const waiters = this.serverTurnWaiters.get(turn.runId);
     if (waiters) for (const resolve of [...waiters]) resolve(turn);
     if (turn.state === "finished" || turn.state === "stopped") {
@@ -120,6 +139,7 @@ export class ServerTurns {
       void this.chat.serverLink.current?.enqueue([{ opId: newOpId(), kind: "turn.stop", conversationId: turn.conversationId, runId: turn.runId, messageId: turn.messageId, participantId: turn.participantId }]).catch(() => undefined);
     }
     this.chat.selfCompaction.observeServerCompaction(turn);
+    if (turn.state === "finished" || turn.state === "stopped") this.chat.selfCompaction.remoteSelfCompactionsStopped.delete(turn.runId);
     if (turn.state === "requested") {
       void this.startServerTurn(turn).catch((error) => {
         void this.deps.debugLogs.write("chat.server-turn.start-error", { runId: turn.runId, message: error instanceof Error ? error.message : String(error) });
@@ -278,7 +298,7 @@ export class ServerTurns {
       // member (as sendMessage does it), never with pictures, skills or files:
       // then it is a message.
       const command = message.role === "user" &&
-        !message.metadata?.imageAttachments?.length && !message.metadata?.skillMentions?.length && !message.metadata?.repoFileMentions?.length;
+        !message.metadata?.imageAttachments?.length && !message.metadata?.fileAttachments?.length && !message.metadata?.skillMentions?.length && !message.metadata?.repoFileMentions?.length;
       const bareCompact = command ? bareCompactCommand(message.content) : undefined;
       const compact = command
         ? parseCompactCommand(message.content) ?? (bareCompact ? { handle: participant.handle, instructions: bareCompact.instructions } : undefined)
@@ -413,10 +433,21 @@ export class ServerTurns {
     const link = this.chat.serverLink.current;
     if (!link) return;
     this.chat.serverChat.repairRepliesLeftRunningOnce(link);
+    const before = [...this.awaitingTerminalEcho];
+    const remoteBefore = [...this.remoteRuns];
     const { requested, claimed } = await link.waitingTurns();
+    const waiting = new Set([...requested, ...claimed].map(turn => turn.runId));
+    for (const id of before) if (!waiting.has(id) && this.awaitingTerminalEcho.delete(id)) this.inProcessServerTurns.delete(id);
+    for (const id of remoteBefore) {
+      const server = this.serverRunOfLocal.get(id);
+      if (server && !waiting.has(server.runId) && !this.serverTurnOpens.has(id) && !this.serverTurnWaiters.has(server.runId)) {
+        this.remoteRuns.delete(id);
+        this.forgetServerMapping(id);
+      }
+    }
     // What waits is known before the chats are looked through for replies a
     // restart left waiting (recoverSelfCompactions).
-    for (const turn of [...claimed, ...requested]) if (!this.serverTurnStates.has(turn.runId)) this.serverTurnStates.set(turn.runId, turn);
+    for (const turn of [...claimed, ...requested]) if (!this.serverTurnStates.has(turn.runId)) this.rememberServerTurn(turn);
     this.serverTurnsRead = true;
     for (const turn of claimed) {
       await this.closeOrphanedServerTurn(turn).catch((error) => {
@@ -434,10 +465,7 @@ export class ServerTurns {
     this.inProcessServerTurns.add(turn.runId);
     this.serverRunOfLocal.set(turn.runId, { runId: turn.runId, conversationId: turn.conversationId, participantId: turn.participantId });
     this.localRunOfServer.set(turn.runId, turn.runId);
-    const forget = () => {
-      this.serverRunOfLocal.delete(turn.runId);
-      this.localRunOfServer.delete(turn.runId);
-    };
+    const forget = () => this.forgetServerMapping(turn.runId);
     try {
       const opId = newOpId();
       await link.enqueue([{ opId, kind: "turn.claim", conversationId: turn.conversationId, runId: turn.runId, messageId: turn.messageId, participantId: turn.participantId }]);
@@ -469,33 +497,39 @@ export class ServerTurns {
     if (this.inProcessServerTurns.has(turn.runId) || this.pendingServerTurns.has(turn.runId) || this.localRunOfServer.has(turn.runId) ||
         this.chat.activeRuns.activeRunIds.has(turn.runId) || this.chat.activeRuns.chatRunControllers.has(turn.runId)) return;
     this.inProcessServerTurns.add(turn.runId);
-    const conversation = await this.chat.store.requireChat(turn.conversationId).catch(() => undefined);
-    if (conversation) {
-      const participant = chatParticipants(conversation).find((item) => item.id === turn.participantId);
-      const handle = participant?.handle ?? "member";
-      await this.chat.store.withChatMutation(conversation, async () => {
-        let changed = false;
-        for (const message of conversation.messages) {
-          if (message.role !== "participant" || message.participantId !== turn.participantId || message.metadata?.runId !== turn.runId) continue;
-          const swept = message.metadata?.staleRunRecovery?.runId === turn.runId;
-          if (message.status !== "pending" && !swept) continue;
-          if (turn.stopRequestedAt) {
-            markStopUnconfirmed(message, handle, `${this.chat.host.machineRuntime ? "The machine" : "This computer"} restarted before confirming the stop.`);
-          } else if (message.status === "pending") {
-            message.status = "error";
-            if (!message.content) message.content = INTERRUPTED_REPLY_TEXT;
+    try {
+      const conversation = await this.chat.store.requireChat(turn.conversationId).catch(() => undefined);
+      if (conversation) {
+        const participant = chatParticipants(conversation).find((item) => item.id === turn.participantId);
+        const handle = participant?.handle ?? "member";
+        await this.chat.store.withChatMutation(conversation, async () => {
+          let changed = false;
+          for (const message of conversation.messages) {
+            if (message.role !== "participant" || message.participantId !== turn.participantId || message.metadata?.runId !== turn.runId) continue;
+            const swept = message.metadata?.staleRunRecovery?.runId === turn.runId;
+            if (message.status !== "pending" && !swept) continue;
+            if (turn.stopRequestedAt) {
+              markStopUnconfirmed(message, handle, `${this.chat.host.machineRuntime ? "The machine" : "This computer"} restarted before confirming the stop.`);
+            } else if (message.status === "pending") {
+              message.status = "error";
+              if (!message.content) message.content = INTERRUPTED_REPLY_TEXT;
+            }
+            changed = true;
           }
-          changed = true;
-        }
-        if (changed) {
-          conversation.updatedAt = new Date().toISOString();
-          this.chat.store.queueSnapshot(conversation);
-        }
-      });
-      await this.chat.store.waitForQueuedSave(conversation.id);
+          if (changed) {
+            conversation.updatedAt = new Date().toISOString();
+            this.chat.store.queueSnapshot(conversation);
+          }
+        });
+        await this.chat.store.waitForQueuedSave(conversation.id);
+      }
+      void this.deps.debugLogs.write("chat.server-turn.orphan-closed", { conversationId: turn.conversationId, runId: turn.runId, stopRequested: Boolean(turn.stopRequestedAt) });
+      await link.enqueue([{ opId: newOpId(), kind: "turn.finish", conversationId: turn.conversationId, runId: turn.runId, outcome: "interrupted" }]);
+      this.awaitTerminalEcho(turn.runId);
+    } catch (error) {
+      this.inProcessServerTurns.delete(turn.runId);
+      throw error;
     }
-    void this.deps.debugLogs.write("chat.server-turn.orphan-closed", { conversationId: turn.conversationId, runId: turn.runId, stopRequested: Boolean(turn.stopRequestedAt) });
-    await link.enqueue([{ opId: newOpId(), kind: "turn.finish", conversationId: turn.conversationId, runId: turn.runId, outcome: "interrupted" }]);
   }
 
   /** Opens a member's turn on the server before anything of it is shown or
@@ -508,7 +542,13 @@ export class ServerTurns {
     if (known) return known;
     const opening = this.openServerTurnNow(conversation, participant, triggerMessage, localRunId, signal, ownTurn);
     this.serverTurnOpens.set(localRunId, opening);
-    void opening.catch(() => this.serverTurnOpens.delete(localRunId));
+    void opening.then(opened => {
+      if (opened.kind === "remote") {
+        const last = this.serverTurnStates.get(opened.serverRunId);
+        if (last?.state !== "finished" && last?.state !== "stopped") { this.remoteRuns.add(localRunId); return; }
+      }
+      if (opened.kind !== "local") this.forgetServerMapping(localRunId);
+    }, () => { this.serverTurnOpens.delete(localRunId); this.forgetServerMapping(localRunId); });
     return opening;
   }
 
@@ -552,9 +592,32 @@ export class ServerTurns {
         void endAbortedServerTurn(link, { conversationId: conversation.id, runId: serverRunId, messageId: triggerMessage.id, participantId: participant.id }, claimOpId,
           isRequestWithdrawal(signal.reason)).catch(() => undefined);
       }
-      this.serverRunOfLocal.delete(localRunId);
-      this.localRunOfServer.delete(serverRunId);
       throw error;
+    }
+  }
+
+  private forgetServerMapping(localRunId: string): void {
+    const server = this.serverRunOfLocal.get(localRunId);
+    if (!server) return;
+    this.serverRunOfLocal.delete(localRunId);
+    this.inProcessServerTurns.delete(server.runId);
+    if (this.localRunOfServer.get(server.runId) === localRunId) this.localRunOfServer.delete(server.runId);
+  }
+
+  private awaitTerminalEcho(serverRunId: string): void {
+    // Until the server receives the queued finish, a replayed claim must not
+    // start a second turn. Only these completed fences are evictable.
+    const state = this.serverTurnStates.get(serverRunId)?.state;
+    if (state === "finished" || state === "stopped") {
+      this.inProcessServerTurns.delete(serverRunId);
+      return;
+    }
+    this.inProcessServerTurns.add(serverRunId);
+    this.awaitingTerminalEcho.add(serverRunId);
+    if (this.awaitingTerminalEcho.size > 2_000) {
+      const oldest = this.awaitingTerminalEcho.values().next().value!;
+      this.awaitingTerminalEcho.delete(oldest);
+      this.inProcessServerTurns.delete(oldest);
     }
   }
 
@@ -564,9 +627,9 @@ export class ServerTurns {
     const queue = this.chat.serverLink.serverQueue();
     const server = this.serverRunOfLocal.get(localRunId);
     this.serverTurnOpens.delete(localRunId);
+    this.forgetServerMapping(localRunId);
     if (!queue || !server) return;
-    this.serverRunOfLocal.delete(localRunId);
-    this.localRunOfServer.delete(server.runId);
+    this.awaitTerminalEcho(server.runId);
     const op: HubOp = { opId: newOpId(), kind: "turn.finish", conversationId: server.conversationId, runId: server.runId, outcome,
       ...(contextUsage ? { contextUsage: contextUsage as unknown as Record<string, unknown> } : {}),
       ...(toolSurface ? { toolSurface: toolSurface as unknown as Record<string, unknown> } : {}) };
@@ -616,10 +679,16 @@ export class ServerTurns {
   }
 
   /** A member stopped before its turn started (on the server, from any
-   *  device): the line a member stopped while queued gets. */
+   *  device, or while its device or machine got the turn ready): the line a
+   *  member stopped while queued gets. Nothing of it waited in the member's
+   *  queue (a device takes a turn before it waits there): a message taken
+   *  back so is said where it waited (ParticipantBatch). Said once. */
   async noteTurnStoppedBeforeStart(conversation: Conversation, message: ChatMessage, participant: ChatParticipant): Promise<void> {
     await this.chat.store.withChatMutation(conversation, async () => {
-      conversation.messages.push(createChatMessage("system", memberStoppedText(participant.handle, conversation.metadata.archived === true), undefined, {
+      const stoppedText = memberStoppedText(participant.handle, conversation.metadata.archived === true);
+      if (hasTakenBackLine(conversation.messages, participant.id, message.id) || conversation.messages.some((item) =>
+        item.role === "system" && item.content === stoppedText && item.metadata?.parentMessageId === message.id)) return;
+      conversation.messages.push(createChatMessage("system", stoppedText, undefined, {
         threadId: message.metadata?.threadId ?? message.id,
         parentMessageId: message.id,
         chatThreadRootId: message.metadata?.chatThreadRootId

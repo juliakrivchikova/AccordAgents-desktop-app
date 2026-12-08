@@ -13,6 +13,7 @@ import {
   scrubUsageLog,
   type CrashReportEvent
 } from "./crashReportPrivacy";
+import { usageDailyActiveAttributes, usageFirstTurnOutcomeAttributes, usageFirstTurnWaitingAttributes, type UsageSignalContext } from "./usageSignals";
 
 const HOME = "/Users/julia";
 
@@ -344,4 +345,104 @@ test("snapshot numbers leave only on a weekly snapshot, and the role list cannot
   assert.equal(roles("debugger,debugger"), undefined, "repeated");
   assert.equal(roles(Array(5000).fill("debugger").join(",")), undefined, "too long");
   assert.deepEqual(scrubUsageLog({ level: "info", message: "first_chat", attributes: { milestone: "first_chat", week: "2026-W47", custom_roles_count: 3, builtin_roles_in_use: "debugger" } })?.attributes, { milestone: "first_chat" });
+});
+
+const USAGE_CONTEXT: UsageSignalContext = { os: "win", appVersion: "1.11.19", locale: "en-IN", cohort: "new", teamDevice: false };
+
+test("a day of use leaves with its day and counts, never anything a person wrote", () => {
+  const daily = usageDailyActiveAttributes(USAGE_CONTEXT, {
+    day: "2026-12-05",
+    days_since_last_active: "1",
+    user_messages: "3-5",
+    chats_active: "1",
+    replies: "2",
+    turns_failed: "1",
+    turns_stopped: "0",
+    turns_interrupted: "0",
+    failure_kinds: "cli_exit",
+    providers_replied: "claude-code,codex"
+  });
+  assert.equal(daily.team_device, false);
+  assert.deepEqual(scrubUsageLog({ level: "info", message: "daily_active", attributes: daily })?.attributes, daily);
+  const leaking = {
+    ...daily,
+    day: "2026-02-30",
+    days_since_last_active: "4",
+    user_messages: 3,
+    replies: "lots",
+    failure_kinds: "The command line is too long",
+    providers_replied: "codex,claude-code",
+    chat_title: "Payroll for Acme"
+  };
+  const { day: _day, days_since_last_active: _days, user_messages: _messages, replies: _replies, failure_kinds: _kinds, providers_replied: _providers, ...kept } = daily;
+  assert.deepEqual(scrubUsageLog({ level: "info", message: "daily_active", attributes: leaking })?.attributes, kept);
+  assert.deepEqual(scrubSerializedUsageLogs([{ body: "daily_active", attributes: {
+    milestone: { value: "daily_active", type: "string" },
+    turns_failed: { value: "2", type: "string" },
+    failure_kinds: { value: "C:\\Users\\priya\\secret.txt", type: "string" }
+  } }]), [{ body: "daily_active", attributes: {
+    milestone: { value: "daily_active", type: "string" },
+    turns_failed: { value: "2", type: "string" }
+  } }]);
+});
+
+test("a first turn's outcome leaves with its class, length and attempt only", () => {
+  const failed = usageFirstTurnOutcomeAttributes(USAGE_CONTEXT, { turn_outcome: "failed", failure_kind: "cli_exit", turn_duration: "<10s", attempt: 1, provider_family: "claude-code" });
+  assert.deepEqual(scrubUsageLog({ level: "info", message: "first_turn_outcome", attributes: failed })?.attributes, failed);
+  assert.equal(failed.provider_family, "claude-code");
+  // A class goes only with a failure.
+  assert.equal(usageFirstTurnOutcomeAttributes(USAGE_CONTEXT, { turn_outcome: "replied", failure_kind: "limit", attempt: 2 }).failure_kind, undefined);
+  const outcome = (attributes: Record<string, unknown>) => scrubUsageLog({ level: "info", message: "first_turn_outcome", attributes: { milestone: "first_turn_outcome", ...attributes } })?.attributes;
+  assert.deepEqual(outcome({ turn_outcome: "crashed", failure_kind: "Invalid API key sk-ant-123", turn_duration: "12s", attempt: 4 }), { milestone: "first_turn_outcome" });
+  assert.deepEqual(outcome({ attempt: 1.5 }), { milestone: "first_turn_outcome" });
+  assert.deepEqual(outcome({ attempt: 3, turn_outcome: "interrupted", turn_duration: "30m+" }), { milestone: "first_turn_outcome", attempt: 3, turn_outcome: "interrupted", turn_duration: "30m+" });
+});
+
+test("a first turn still running leaves with its mark, state and the kind of card only", () => {
+  const waiting = usageFirstTurnWaitingAttributes(USAGE_CONTEXT, {
+    elapsed: "10m", turn_state: "waiting_for_user", waiting_for: "choice", output_seen: false, window_in_front: true, provider_family: "codex"
+  });
+  assert.deepEqual(scrubUsageLog({ level: "info", message: "first_turn_waiting", attributes: waiting })?.attributes, waiting);
+  const wait = (attributes: Record<string, unknown>) => scrubUsageLog({ level: "info", message: "first_turn_waiting", attributes: { milestone: "first_turn_waiting", ...attributes } })?.attributes;
+  assert.deepEqual(wait({ elapsed: "3m", turn_state: "stuck", waiting_for: "Allow Bash: rm -rf ~", output_seen: "yes", window_in_front: 1 }), { milestone: "first_turn_waiting" });
+  assert.deepEqual(wait({ turn_outcome: "failed", attempt: 1, day: "2026-12-05" }), { milestone: "first_turn_waiting" });
+  // An interrupted turn says what it waited for; a turn that did not start
+  // says why.
+  const interrupted = usageFirstTurnOutcomeAttributes(USAGE_CONTEXT, { turn_outcome: "interrupted", waiting_for: "permission", attempt: 1 });
+  assert.equal(interrupted.waiting_for, "permission");
+  assert.deepEqual(scrubUsageLog({ level: "info", message: "first_turn_outcome", attributes: interrupted })?.attributes, interrupted);
+  assert.equal(usageFirstTurnOutcomeAttributes(USAGE_CONTEXT, { turn_outcome: "replied", waiting_for: "permission", attempt: 1 }).waiting_for, undefined);
+  const notStarted = usageFirstTurnOutcomeAttributes(USAGE_CONTEXT, { turn_outcome: "not_started", failure_kind: "refused", attempt: 2, provider_family: "claude-code" });
+  assert.equal(notStarted.failure_kind, "refused");
+  assert.deepEqual(scrubUsageLog({ level: "info", message: "first_turn_outcome", attributes: notStarted })?.attributes, notStarted);
+});
+
+test("the daily and first-turn fields leave only on their own signal", () => {
+  assert.deepEqual(scrubUsageLog({ level: "info", message: "first_chat", attributes: {
+    milestone: "first_chat", day: "2026-12-05", user_messages: "1", turn_outcome: "failed", failure_kind: "cli_exit", attempt: 1
+  } })?.attributes, { milestone: "first_chat" });
+  assert.deepEqual(scrubUsageLog({ level: "info", message: "daily_active", attributes: { milestone: "daily_active", turn_outcome: "failed", week: "2026-W49" } })?.attributes, { milestone: "daily_active" });
+  assert.deepEqual(scrubUsageLog({ level: "info", message: "first_turn_outcome", attributes: { milestone: "first_turn_outcome", replies: "1", members_total: "2" } })?.attributes, { milestone: "first_turn_outcome" });
+  assert.deepEqual(scrubUsageLog({ level: "info", message: "first_turn_outcome", attributes: {
+    milestone: "first_turn_outcome", elapsed: "2m", turn_state: "working", output_seen: true, window_in_front: true
+  } })?.attributes, { milestone: "first_turn_outcome" });
+  assert.deepEqual(scrubUsageLog({ level: "info", message: "first_chat", attributes: { milestone: "first_chat", waiting_for: "none", elapsed: "2m" } })?.attributes, { milestone: "first_chat" });
+});
+
+test("the turned-off signal leaves with its name and team_device only", () => {
+  const sdk = { "user.id": "6f1c1a52-6f3b-4d7a-9d55-3f1e0f6f2b10", "sentry.release": "AccordAgents@1.11.20+mac", "sentry.environment": "production" };
+  assert.deepEqual(scrubUsageLog({ level: "info", message: "reports_turned_off", attributes: {
+    milestone: "reports_turned_off", team_device: false, ...sdk,
+    locale: "ru-RU", install_cohort: "new", os: "mac", app_version: "1.11.20", provider_family: "anthropic", codex_ready: true, day: "2026-12-07"
+  } })?.attributes, { milestone: "reports_turned_off", team_device: false, ...sdk });
+  assert.deepEqual(scrubSerializedUsageLogs([{ body: "reports_turned_off", attributes: {
+    milestone: { value: "reports_turned_off", type: "string" },
+    team_device: { value: true, type: "boolean" },
+    locale: { value: "ru-RU", type: "string" },
+    "sentry.timestamp.sequence": { value: 0, type: "integer" }
+  } }])[0].attributes, {
+    milestone: { value: "reports_turned_off", type: "string" },
+    team_device: { value: true, type: "boolean" },
+    "sentry.timestamp.sequence": { value: 0, type: "integer" }
+  });
 });

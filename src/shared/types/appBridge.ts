@@ -1,3 +1,4 @@
+import type { WindowAppearanceSync } from "../appearance";
 import type { CreateTerminalRequest, TerminalHostStateEvent, TerminalListResult, TerminalSummary } from "../terminal";
 import type {
   CreateMachineRequest, CreateMachineResult, MachineEnrollmentRequest, MachineListResult, MachineTrustedDevicesResult,
@@ -31,8 +32,8 @@ import type {
 import type {
   AddChatParticipantRequest, ChatPinState, ChatTitleState, CloseAccordCardRequest, CompactChatParticipantRequest,
   CreateChatConversationRequest, DeleteChatConversationRequest, DismissConversationWarningsRequest,
-  DismissTurnFinishedNoteRequest, ReadChatAttachmentRequest, ReadChatAttachmentResult, RemoveChatParticipantRequest,
-  RenameChatConversationRequest, RespondToChatAppToolApprovalRequest, RespondToChatChoiceRequest, RespondToChatMentionsRequest,
+  DismissTurnFinishedNoteRequest, ListChatAttachmentsRequest, ListChatAttachmentsResult, ReadChatAttachmentRequest, ReadChatAttachmentResult, RemoveChatParticipantRequest,
+  RenameChatConversationRequest, ResolveChatAttachmentPathRequest, ResolveChatAttachmentPathResult, RespondToChatAppToolApprovalRequest, RespondToChatChoiceRequest, RespondToChatMentionsRequest,
   RestartChatParticipantRequest, SendChatMessageRequest, SetChatArchivedRequest, SetChatPinnedRequest,
   StartChatAccordRequest, StartChatAccordResult, ToggleChatReactionRequest, UpdateChatParticipantRuntimeRequest
 } from "./chatRequests";
@@ -49,11 +50,11 @@ import type {
   ConversationMessagePageRequest, ConversationOpenResult, ConversationSummary, ConversationUpdate
 } from "./conversations";
 import type {
-  FilePreview, FilePreviewChangedEvent, InspectLocalFileRequest, InspectLocalFileResult, OpenLocalFileRequest,
-  OpenLocalFileResult, ReadFilePreviewRequest, RepoFileExternalOpenAction, RepoFileOpenAction, UnsavedFileEdit,
+  FileOpenTargets, FilePreview, FilePreviewChangedEvent, InspectLocalFileRequest, InspectLocalFileResult, OpenLocalFileRequest,
+  OpenLocalFileResult, ReadFilePreviewRequest, RepoFileOpenAction, UnsavedFileEdit,
   WriteFilePreviewRequest, WriteFilePreviewResult
 } from "./files";
-import type { ChatBackgroundTask, ChatBackgroundTasksEvent, ReviewProgress } from "./messages";
+import type { ChatBackgroundTask, ChatBackgroundTasksEvent } from "./messages";
 import type { CreatePhoneInviteRequest, CreatePhoneInviteResult, RevokePhoneInviteResult } from "./phoneInvites";
 import type { ChatProviderKind, CliProviderHostUpdate, ProviderKind, ProviderModelCatalog, ProviderSettingsUpdate } from "./providers";
 import type {
@@ -88,9 +89,8 @@ export interface AppBridge {
   openExternal(url: string): Promise<void>;
   inspectLocalFile(request: InspectLocalFileRequest): Promise<InspectLocalFileResult>;
   openLocalFile(request: OpenLocalFileRequest): Promise<OpenLocalFileResult>;
+  listFileOpenTargets(): Promise<FileOpenTargets>;
   setRepoFileOpenPreference(action: RepoFileOpenAction | null): Promise<AppSettings>;
-  /** null: ask every time for a file the side panel does not show. */
-  setRepoFileExternalOpenPreference(action: RepoFileExternalOpenAction | null): Promise<AppSettings>;
   readFilePreview(request: ReadFilePreviewRequest): Promise<FilePreview>;
   writeFilePreview(request: WriteFilePreviewRequest): Promise<WriteFilePreviewResult>;
   watchFilePreview(request: ReadFilePreviewRequest): Promise<void>;
@@ -117,6 +117,8 @@ export interface AppBridge {
   /** Which screen the window shows (windowScreenName), for a crash report;
    *  sent only while reports are on. */
   reportWindowScreen(screen: string): void;
+  /** Sync Electron nativeTheme and BrowserWindow backgroundColor with the active appearance. */
+  setWindowAppearance(appearance: WindowAppearanceSync): void;
   setCliAgentRunTimeoutMs(timeoutMs: number): Promise<AppSettings>;
   setChatParticipantRequestMaxDepth(maxDepth: number): Promise<AppSettings>;
   setChatParticipantRequestPromptMaxChars(maxChars: number): Promise<AppSettings>;
@@ -227,6 +229,10 @@ export interface AppBridge {
   listUserSkills(request?: UserSkillListRequest): Promise<UserSkillListResult>;
   listPlugins(request?: PluginListRequest): Promise<PluginListResult>;
   refreshPlugins(request?: PluginListRequest): Promise<PluginListResult>;
+  installPlugin(request: import("./skills").PluginInstallRequest): Promise<import("./skills").PluginChangeResult>;
+  removePlugin(request: import("./skills").PluginRemoveRequest): Promise<import("./skills").PluginChangeResult>;
+  /** Where plugins stand changed (installed here, or a machine reported). */
+  onPluginsChanged(callback: () => void): () => void;
   listConversations(): Promise<ConversationSummary[]>;
   searchChats(request: ChatSearchRequest): Promise<ChatSearchResponse>;
   /** The User's own CLI threads on this computer (docs/design/cli-import/plan.md). */
@@ -235,7 +241,9 @@ export interface AppBridge {
    *  already holds is not imported again (that chat is returned). */
   importCliThreads(request: CliImportRequest): Promise<CliImportResult>;
   getConversation(id: string): Promise<Conversation | undefined>;
-  openConversation(id: string, limit?: number): Promise<ConversationOpenResult | undefined>;
+  openConversation(id: string, limit?: number, selectWindow?: boolean): Promise<ConversationOpenResult | undefined>;
+  /** A history merge that the selected chat accepted. Omit the neighbour for isolated delta insertions. */
+  acknowledgeConversationPage?(id: string, messageIds: string[], nextMessageId?: string | null): void;
   listConversationMessages(request: ConversationMessagePageRequest): Promise<ConversationMessagePage>;
   /** The member's message that is in progress right now, searched in the
    *  whole chat (an open chat holds only its latest page). */
@@ -266,7 +274,10 @@ export interface AppBridge {
    *  large chat is not sent twice. */
   restartChatParticipant(request: RestartChatParticipantRequest): Promise<void>;
   sendChatMessage(request: SendChatMessageRequest): Promise<StartReviewResult>;
+  chatImagePreviewUrl(request: ReadChatAttachmentRequest): Promise<string>;
   readChatAttachment(request: ReadChatAttachmentRequest): Promise<ReadChatAttachmentResult>;
+  resolveChatAttachmentPath(request: ResolveChatAttachmentPathRequest): Promise<ResolveChatAttachmentPathResult>;
+  listChatAttachments(request: ListChatAttachmentsRequest): Promise<ListChatAttachmentsResult>;
   toggleChatReaction(request: ToggleChatReactionRequest): Promise<Conversation | undefined>;
   dismissTurnFinishedNote(request: DismissTurnFinishedNoteRequest): Promise<void>;
   closeAccordCard(request: CloseAccordCardRequest): Promise<void>;
@@ -350,10 +361,12 @@ export interface AppBridge {
   releaseHeldScriptMessages(request: import("../scripts").ScriptIdRequest): Promise<void>;
   discardHeldScriptMessages(request: import("../scripts").ScriptIdRequest): Promise<void>;
   onScriptsUpdated(callback: (event: import("../scripts").ScriptsUpdatedEvent) => void): () => void;
-  // Members' long-term memory on the User's server (Settings → Memory: look and delete only).
+  // Members' long-term memory on the User's server (Settings → Memory: look, assign scope and delete).
   listMemoryNotes(request: import("../memory").MemorySettingsListRequest): Promise<import("../memory").MemorySettingsListResult>;
   readMemoryNote(request: import("../memory").MemoryNoteIdRequest): Promise<import("../memory").MemoryResult<import("../memory").MemoryNote>>;
+  setMemoryNoteScope(request: import("../memory").MemorySetScopeRequest): Promise<import("../memory").MemoryResult<import("../memory").MemoryNote>>;
   deleteMemoryNote(request: import("../memory").MemoryNoteIdRequest): Promise<import("../memory").MemoryResult<{ deleted: boolean }>>;
+  setMemoryNoteFullContent(request: import("../memory").MemoryFullContentRequest): Promise<import("../memory").MemoryResult<import("../memory").MemoryNote>>;
   // Tasks and boards on the User's server (shared/tasks.ts), as the User.
   tasksRequest<T>(request: import("../tasks").HubTasksRequest): Promise<import("../tasks").TaskResult<T>>;
   getTasksState(): Promise<import("../tasks").TasksUpdatedEvent>;
@@ -400,7 +413,8 @@ export interface AppBridge {
   /** What runtime this desktop would install on a machine, or why it cannot. */
   machineRuntimePayload(): Promise<MachineRuntimePayloadInfo>;
   onMachineInstallProgress(callback: (snapshot: MachineInstallSnapshot) => void): () => void;
-  onReviewProgress(callback: (progress: ReviewProgress) => void): () => void;
+  onReviewProgress(callback: (progress: import("./desktopProgress").DesktopProgress) => void): () => void;
+  resyncReviewProgress(key: string): Promise<import("./desktopProgress").DesktopProgressPacket | undefined>;
   onConversationDeleted(callback: (conversationId: string) => void): () => void;
   onConversationUpdated(callback: (conversation: ConversationUpdate) => void): () => void;
   /** The next-prompt suggestions on offer in a chat (newest first). */
