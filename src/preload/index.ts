@@ -498,6 +498,13 @@ const bridge: AppBridge = {
   listUserSkills: (request?: UserSkillListRequest) => ipcRenderer.invoke("skills:list-all", request),
   listPlugins: (request?: PluginListRequest) => ipcRenderer.invoke("plugins:list", request),
   refreshPlugins: (request?: PluginListRequest) => ipcRenderer.invoke("plugins:refresh", request),
+  installPlugin: (request) => ipcRenderer.invoke("plugins:install", request),
+  removePlugin: (request) => ipcRenderer.invoke("plugins:remove", request),
+  onPluginsChanged: (callback) => {
+    const listener = (): void => callback();
+    ipcRenderer.on("plugins:changed", listener);
+    return () => ipcRenderer.removeListener("plugins:changed", listener);
+  },
   listConversations: () => ipcRenderer.invoke("conversations:list"),
   searchChats: (request: ChatSearchRequest) => ipcRenderer.invoke("chat-search:query", request),
   listCliImportThreads: () => ipcRenderer.invoke("cli-import:list"),

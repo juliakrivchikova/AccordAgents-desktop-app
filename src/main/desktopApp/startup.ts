@@ -235,9 +235,23 @@ export function startWhenReady(desktopApp: DesktopApp): void {
           await client.putMachineSettings({ machineId, sealed });
         },
         // Where this desktop's projects were copied on each machine.
-        machineProjects: async (machineId) => (await desktopApp.settingsService.listMachineInstalls()).find((record) => record.machineId === machineId)?.projects ?? {}
+        machineProjects: async (machineId) => (await desktopApp.settingsService.listMachineInstalls()).find((record) => record.machineId === machineId)?.projects ?? {},
+        // Its machines have the plugins this computer has (shared/pluginMirror.ts).
+        machinePlugins: () => desktopApp.pluginMirror.current()
       });
       const machineLink = desktopApp.machineLinkService;
+      // Settings → Plugins follows where they stand on each machine; a
+      // machine that appears has this computer's plugins read for it.
+      let pluginPlacesKey = "";
+      machineLink.onStatus(() => {
+        const hosts = machineLink.pluginHosts();
+        if (hosts.length > 0) void desktopApp.pluginMirror.ensureRead().catch(() => undefined);
+        const key = JSON.stringify(hosts.map((host) => [host.machineId, host.name, host.connected, host.lastHello?.pluginMirrorSupported, host.plugins]));
+        if (key === pluginPlacesKey) return;
+        pluginPlacesKey = key;
+        sendToMainWindow(desktopApp, "plugins:changed");
+      });
+      desktopApp.pluginMirror.start();
       // A turn of a member on a machine is asked once the machine has the
       // chat's project and its settings say where (Д4: the machine runs it).
       desktopApp.chatService.setRemoteTurnPreparation({

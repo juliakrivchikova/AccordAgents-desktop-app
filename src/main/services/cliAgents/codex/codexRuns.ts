@@ -268,17 +268,21 @@ export class CodexRuns {
       }
     } finally { finishPreparation(); }
 
-    const runNow = (target: WarmAgentEntry): Promise<ParticipantRunResult> => target.run(
-      prompt,
-      signal,
-      options.onOutput,
-      options.onSessionId,
-      options.timeoutMs,
-      options.nativeGoal,
-      options.onCodexServerRequest,
-      { onMessageWritten: options.onPromptSent },
-      options.images?.items
-    );
+    const runNow = async (target: WarmAgentEntry): Promise<ParticipantRunResult> => {
+      // Plugins installed or removed since its app-server read them: taken first.
+      await this.cli.warmAgents.loadPlugins(target, signal);
+      return target.run(
+        prompt,
+        signal,
+        options.onOutput,
+        options.onSessionId,
+        options.timeoutMs,
+        options.nativeGoal,
+        options.onCodexServerRequest,
+        { onMessageWritten: options.onPromptSent },
+        options.images?.items
+      );
+    };
     // Steered into the turn that runs, not behind it; with nothing to steer
     // it runs as soon as that turn ends.
     const earlier = entry.queue;

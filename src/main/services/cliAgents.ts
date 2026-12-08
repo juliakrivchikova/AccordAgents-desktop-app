@@ -152,6 +152,12 @@ export class CliAgentRunner {
    * its session in a new process with the new values (WarmEnvironment). A
    * turn in progress finishes on the process it started on. Nothing is
    * fenced: turns keep starting meanwhile. */
+  /** This device's plugins were installed or removed: each member's live
+   *  CLI loads them before its next turn (WarmAgents.loadPlugins). */
+  pluginsChanged(): void {
+    this.modules.warmAgents.pluginsChanged();
+  }
+
   async environmentChanged(): Promise<void> {
     await Promise.all([this.modules.planUsage.environmentChanged(), this.modules.warmAgents.environmentChanged()]);
   }

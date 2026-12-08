@@ -53,6 +53,7 @@ import type { StorageService } from "../services/storage";
 import type { CliImportService } from "../services/cliImport";
 import type { ChatSearchService } from "../services/chatSearch";
 import type { PluginService } from "../services/plugins";
+import type { DesktopPluginMirror } from "../services/pluginMirror/desktopPluginMirror";
 import type { UserSkillsService } from "../services/userSkills";
 import type { ArtifactToolDispatcher } from "../appToolWiring";
 import type { CrashReportingStartResult } from "../services/crashReporting";
@@ -104,6 +105,8 @@ export interface DesktopApp {
   localCliSignInService: LocalCliSignInService;
   userSkillsService: UserSkillsService;
   pluginService: PluginService;
+  /** This computer's plugins, Install and Remove, and machines that follow them. */
+  pluginMirror: DesktopPluginMirror;
   appSkillsService: AppSkillsService;
   appMcpService: AppMcpService;
   deviceIdentityService: DeviceIdentityService;

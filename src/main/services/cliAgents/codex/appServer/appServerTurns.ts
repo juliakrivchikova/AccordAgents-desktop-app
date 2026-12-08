@@ -169,6 +169,11 @@ export class AppServerTurns {
         return server.thread.initialized ? server.mcpSignIn : undefined;
       },
       codexReplying: () => Boolean(this.pendingTurn),
+      get reloadPlugins() {
+        return server.thread.initialized
+          ? async () => { await server.connection.sendRequest("plugin/reconcile", { reason: "plugins changed on this device" }, 30_000); }
+          : undefined;
+      },
       get ownSignIn() {
         return server.connection.accountEpoch === launch.cli.planUsage.codexEpoch && runsOnOwnSignIn(launch.participant, launch.options.agentEnv);
       },

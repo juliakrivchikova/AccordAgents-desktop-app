@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ListChecksIcon, PlugIcon, ArrowsClockwiseIcon, MagnifyingGlassIcon } from "@phosphor-icons/react";
 
 import { IconButton } from "../../primitives";
@@ -31,30 +31,44 @@ export function PluginsSettingsSection(props: {
   const [providerFilter, setProviderFilter] = useState<ProviderFilter>("all");
   const [state, setState] = useState<CatalogState>({ loading: true });
   const [copyStatus, setCopyStatus] = useState<string | undefined>();
+  // Only the newest answer is shown: a reload started after it wins.
+  const pluginsRequest = useRef(0);
 
   const load = useCallback(async (refreshPlugins: boolean): Promise<void> => {
     setState((current) => ({ ...current, loading: true, error: undefined }));
+    const request = ++pluginsRequest.current;
     try {
-      const request = {
-        repoPath: props.repoPath?.trim() || undefined,
-        limit: 100
-      };
+      const repoPath = props.repoPath?.trim() || undefined;
       const [skills, plugins] = await Promise.all([
-        window.consensus.listUserSkills(request),
-        refreshPlugins ? window.consensus.refreshPlugins(request) : window.consensus.listPlugins(request)
+        window.consensus.listUserSkills({ repoPath, limit: 100 }),
+        refreshPlugins
+          ? window.consensus.refreshPlugins({ repoPath, limit: 100, includeAvailable: true })
+          : window.consensus.listPlugins({ repoPath, limit: 100, includeAvailable: true })
       ]);
-      setState({ skills, plugins, loading: false });
+      setState((current) => ({ skills, plugins: request === pluginsRequest.current ? plugins : current.plugins, loading: false }));
     } catch (error) {
-      setState({
+      setState((current) => ({
+        ...current,
         loading: false,
         error: error instanceof Error ? error.message : String(error)
-      });
+      }));
     }
+  }, [props.repoPath]);
+
+  // Installed here, or a machine said where a plugin stands: the list is
+  // read again in place, without the loading line.
+  const reloadPlugins = useCallback(async (): Promise<void> => {
+    const request = ++pluginsRequest.current;
+    const plugins = await window.consensus.listPlugins({ repoPath: props.repoPath?.trim() || undefined, limit: 100, includeAvailable: true })
+      .catch(() => undefined);
+    if (plugins && request === pluginsRequest.current) setState((current) => ({ ...current, plugins }));
   }, [props.repoPath]);
 
   useEffect(() => {
     void load(false);
   }, [load]);
+
+  useEffect(() => window.consensus.onPluginsChanged(() => { void reloadPlugins(); }), [reloadPlugins]);
 
   useEffect(() => {
     props.onHeaderActionChange?.(
@@ -138,7 +152,7 @@ export function PluginsSettingsSection(props: {
           <span className="plugins-error">{state.error}</span>
         ) : (
           <span>
-            Provider status is local discovery only. Start a new chat after adding skills on disk.
+            Start a new chat after adding skills on disk.
           </span>
         )}
         {copyStatus && <span className="plugins-copy-status">{copyStatus}</span>}
@@ -149,8 +163,8 @@ export function PluginsSettingsSection(props: {
           plugins={visiblePlugins}
           loading={state.loading}
           diagnostics={state.plugins?.diagnostics.errors ?? []}
-          onCopy={copyText}
           onTryPluginInChat={props.onTryPluginInChat}
+          onChanged={() => void reloadPlugins()}
           showProviderChip={providerFilter === "all"}
         />
       ) : (

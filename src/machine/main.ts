@@ -48,6 +48,8 @@ import { assertAwsMachinePowerConfig, MACHINE_POWER_KEY_CHECK_MS, MACHINE_POWER_
 import { AwsMachinePowerClient, verifyMachinePowerKey } from "../shared/awsMachinePowerClient";
 import { assertCurrentAwsMachine } from "../main/services/awsMachineIdentity";
 import { PluginService } from "../main/services/plugins";
+import { MachinePluginMirror } from "../main/services/pluginMirror/machinePluginMirror";
+import { PluginCli, memberCommandEnvironment } from "../main/services/pluginMirror/pluginCli";
 import { SettingsService } from "../main/services/settings";
 import { StorageService } from "../main/services/storage";
 import { UserSkillsService } from "../main/services/userSkills";
@@ -291,6 +293,15 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
   const userSkillsService = new UserSkillsService({ internalSourceRoot: appSkillsSourceRoot(platform.appPath()) });
   const pluginService = new PluginService({ userSkills: userSkillsService });
   void pluginService;
+  // The plugins its computer has, installed here with the same CLIs' own
+  // commands (shared/pluginMirror.ts); the computer hears where they stand.
+  const pluginMirror = new MachinePluginMirror({
+    cli: new PluginCli({ environment: () => memberCommandEnvironment(() => settingsService.getManualAgentEnvironment()) }),
+    statePath: path.join(userDataPath(), "plugin-mirror.json"),
+    onReports: () => hostRef?.notePluginsChanged(),
+    onPluginsChanged: () => cliAgentRunner.pluginsChanged(),
+    log
+  });
   const appSkillsService = new AppSkillsService({
     sourceRoot: appSkillsSourceRoot(platform.appPath()),
     appVersion: platform.appVersion(),
@@ -468,7 +479,8 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
       handle: (operation) => handleScriptsOperation(scriptService, operation),
       keepsHostAwake: () => scriptService.keepsHostAwake(),
       scheduledCount: () => scriptService.scheduledCount(),
-    }
+    },
+    plugins: () => pluginMirror.currentReports()
   });
   goingDown = () => host.goingDown();
   hostRef = host;
@@ -554,6 +566,8 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
       chatService.setMachineProjects(document.projects);
       publishedProjects = { ...document.projects };
       cliMemorySync.projectsChanged();
+      // Installs take minutes: they run on their own, not before the turn.
+      void pluginMirror.setWanted(document.plugins);
     },
     onImported: async () => {
       cliAgentRunner.setRunTimeoutMs(await settingsService.getCliAgentRunTimeoutMs());
@@ -711,6 +725,7 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
     // An unreachable server gets what is left at the next start.
     await serverChatLink.stop();
     machineSettings.stop();
+    pluginMirror.close();
     stopLive();
     planUsageLink.stop();
     idlePower?.close();

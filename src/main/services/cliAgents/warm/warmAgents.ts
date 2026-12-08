@@ -13,6 +13,8 @@ import type { CliModules } from "../modules";
 import type { CliDependencies } from "../dependencies";
 
 const NATIVE_GOAL_IDLE_WARNING_MS = 5 * 60_000;
+/** How long a live CLI may take to load its plugins again before a turn. */
+const PLUGINS_RELOAD_TIMEOUT_MS = 30_000;
 
 /** clearWarmIdleTimer Members' CLI processes kept alive between turns. */
 export class WarmAgents {
@@ -30,6 +32,8 @@ export class WarmAgents {
   /** Member processes started with environment values members no longer
    *  get, replaced once they hold no work. */
   readonly environment: WarmEnvironment;
+  /** Counts changes of this device's plugins (pluginsChanged). */
+  private pluginsGeneration = 0;
 
   constructor(
     private readonly cli: Pick<CliModules, "cliRuns" | "warmAgentClose">,
@@ -179,6 +183,9 @@ export class WarmAgents {
     // The changes told before its environment was read (its turn says when
     // that was); without that, before this point.
     const environmentGeneration = agentEnvGeneration ?? this.environment.currentGeneration();
+    // A process reads its plugins as it starts: a change after this point
+    // is loaded before its next turn.
+    const pluginsGeneration = this.pluginsGeneration;
     const creating = (async () => {
       const refusal = await this.cli.cliRuns.hostRefusal("this native session");
       if (refusal || this.cli.cliRuns.nativeAdmissionsFenced || this.warmShutdown || this.conversationClosing(warmConversationId(key) ?? "")) {
@@ -191,11 +198,42 @@ export class WarmAgents {
         throw new Error("The native session shut down before this command started.");
       }
       entry.environmentGeneration = environmentGeneration;
+      entry.pluginsGeneration = pluginsGeneration;
       this.entries.set(key, entry);
       return entry;
     }).finally(() => this.warmAgentCreations.delete(key));
     this.warmAgentCreations.set(key, creating);
     return creating;
+  }
+
+  /** This device's plugins were installed or removed (Settings → Plugins,
+   *  or a machine following its computer). */
+  pluginsChanged(): void {
+    this.pluginsGeneration += 1;
+  }
+
+  /**
+   * Before a turn of a live member process that has not loaded the plugins
+   * as they are now: its CLI loads them again with its own request (Claude
+   * Code `reload_plugins`, as `/reload-plugins` does; Codex `plugin/reconcile`),
+   * keeping its session and background work. A CLI that cannot is told once
+   * and runs on; its next process starts with them.
+   */
+  async loadPlugins(entry: WarmAgentEntry, signal?: AbortSignal): Promise<void> {
+    const generation = this.pluginsGeneration;
+    if (entry.pluginsGeneration === undefined || entry.pluginsGeneration >= generation) return;
+    entry.pluginsGeneration = generation;
+    const control = entry.control;
+    const reload = entry.providerKind === "claude-code" && control
+      ? () => control({ subtype: "reload_plugins" }, PLUGINS_RELOAD_TIMEOUT_MS, signal).then(() => undefined)
+      : entry.reloadPlugins;
+    if (!reload) return;
+    try {
+      await reload(signal);
+      void this.cli.cliRuns.writeDebugLog("cli.plugins.reloaded", { providerKind: entry.providerKind, key: entry.key });
+    } catch (error) {
+      void this.cli.cliRuns.writeDebugLog("cli.plugins.reload-failed", { providerKind: entry.providerKind, key: entry.key, message: error instanceof Error ? error.message : String(error) });
+    }
   }
 
   async spawnResidentProcess(scope: string, command: string, args: string[], options: {

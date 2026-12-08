@@ -193,6 +193,7 @@ export class MachineConnections {
         deviceId: connection.machineDeviceId ?? connection.record.deviceId ?? undefined,
         lastSeenAt: connection.record.lastSeenAt,
         lastHello: hello,
+        ...(connection.record.plugins ? { plugins: connection.record.plugins } : {}),
         ...(warning ? { warning } : {})
       };
     });

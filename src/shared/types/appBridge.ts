@@ -229,6 +229,10 @@ export interface AppBridge {
   listUserSkills(request?: UserSkillListRequest): Promise<UserSkillListResult>;
   listPlugins(request?: PluginListRequest): Promise<PluginListResult>;
   refreshPlugins(request?: PluginListRequest): Promise<PluginListResult>;
+  installPlugin(request: import("./skills").PluginInstallRequest): Promise<import("./skills").PluginChangeResult>;
+  removePlugin(request: import("./skills").PluginRemoveRequest): Promise<import("./skills").PluginChangeResult>;
+  /** Where plugins stand changed (installed here, or a machine reported). */
+  onPluginsChanged(callback: () => void): () => void;
   listConversations(): Promise<ConversationSummary[]>;
   searchChats(request: ChatSearchRequest): Promise<ChatSearchResponse>;
   /** The User's own CLI threads on this computer (docs/design/cli-import/plan.md). */

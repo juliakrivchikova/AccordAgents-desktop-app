@@ -526,6 +526,8 @@ export class ClaudeRuns {
           return { ...this.cli.cliRuns.failed(participant, notSwitched.error), content: notSwitched.error.message };
         }
       }
+      // Plugins installed or removed since it loaded them: loaded first.
+      await this.cli.warmAgents.loadPlugins(claudeEntry, signal);
       // Whether the CLI took this message into a step: a fork's process that
       // ended before it did never made the copy (forkCopyFailed below).
       let replyStarted = false;
