@@ -222,12 +222,13 @@ export class WarmAgents {
   async loadPlugins(entry: WarmAgentEntry, signal?: AbortSignal): Promise<void> {
     const generation = this.pluginsGeneration;
     if (entry.pluginsGeneration === undefined || entry.pluginsGeneration >= generation) return;
-    entry.pluginsGeneration = generation;
     const control = entry.control;
     const reload = entry.providerKind === "claude-code" && control
       ? () => control({ subtype: "reload_plugins" }, PLUGINS_RELOAD_TIMEOUT_MS, signal).then(() => undefined)
       : entry.reloadPlugins;
+    // Not reloadable yet (a Codex thread not started): asked again next turn.
     if (!reload) return;
+    entry.pluginsGeneration = generation;
     try {
       await reload(signal);
       void this.cli.cliRuns.writeDebugLog("cli.plugins.reloaded", { providerKind: entry.providerKind, key: entry.key });

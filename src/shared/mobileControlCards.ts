@@ -263,7 +263,10 @@ function approvalCardBody(conversationId: string, approval: ChatAppToolApproval)
     const signIn = request.action === "sign-in" && Boolean(connectorSignInHost(request.authUrl));
     // Its sign-in returns to the member's computer, which a phone is not:
     // she pastes the address the browser landed on.
-    const returnTarget = signIn && request.callbackOnMemberComputer === true ? signInReturnTarget(request.authUrl) : undefined;
+    const remote = signIn && request.callbackOnMemberComputer === true;
+    const returnTarget = remote ? signInReturnTarget(request.authUrl) : undefined;
+    // Where it returns is not in its address (a pushed request): nothing to paste.
+    const unreachable = remote && !returnTarget;
     const title = request.action === "sign-in" ? `${requester} needs you to sign in to ${request.connector}` : `${requester} can't reach ${request.connector}`;
     const base = {
       id: approval.id,
@@ -283,7 +286,9 @@ function approvalCardBody(conversationId: string, approval: ChatAppToolApproval)
       ...base,
       summary: [
         request.reason,
-        returnTarget
+        unreachable
+          ? `Signing in to ${request.connector} finishes in a browser on the computer ${requester} runs on, so it cannot be done from this phone.`
+          : returnTarget
           ? `Sign in opens ${connectorSignInHost(request.authUrl)} in your browser. After signing in, the browser opens a page that does not load: copy its whole address, paste it here and tap Done.`
           : signIn
             ? `Sign in opens ${connectorSignInHost(request.authUrl)} in your browser. When you have finished, tap Done.`
@@ -291,7 +296,7 @@ function approvalCardBody(conversationId: string, approval: ChatAppToolApproval)
       ].filter(Boolean).join(" "),
       options: [{ id: "allow", label: signIn ? "Done" : "Reconnect" }, { id: "deny", label: "Not now" }],
       status: "pending",
-      ...(signIn ? { signInUrl: request.authUrl } : {}),
+      ...(signIn && !unreachable ? { signInUrl: request.authUrl } : {}),
       ...(returnTarget ? { signInReturnTo: `${returnTarget.origin}${returnTarget.pathname}` } : {})
     };
   }

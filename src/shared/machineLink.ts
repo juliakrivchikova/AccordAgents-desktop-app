@@ -16,7 +16,7 @@ import type { CliStartDefaultsByKind } from "./cliStartDefaults";
 import type { ChatBackgroundTask, ChatMessage, ChatProviderKind } from "./types";
 import type { MachineProgressFrame } from "./machineProgress";
 import type { TrustedDeviceRecord } from "./machineTrust";
-import { isPluginMirrorSet, type MachinePluginReport, type MachinePluginsStateBody, type PluginMirrorSet } from "./pluginMirror";
+import type { MachinePluginReport, MachinePluginsStateBody } from "./pluginMirror";
 
 export const MACHINE_LINK_PROTOCOL = "accord-machine-link-v1";
 
@@ -49,10 +49,11 @@ export interface MachineSettingsDocument {
    *  computer's path: the folder a member here works in for a chat whose
    *  project is that path. */
   projects: Record<string, string>;
-  /** The plugins the computer's CLIs have, for this machine's to have too
-   *  (shared/pluginMirror.ts). Absent from a computer from before: the
-   *  machine keeps its plugins as they are. */
-  plugins?: PluginMirrorSet;
+  /** The plugins the computer's CLIs have, for this machine's to have too:
+   *  a PluginMirrorSet, read with pluginMirrorSetFromWire so an entry the
+   *  machine cannot use never stops the rest of this document. Absent from a
+   *  computer from before: the machine keeps its plugins as they are. */
+  plugins?: unknown;
 }
 
 export function isMachineSettingsDocument(value: unknown): value is MachineSettingsDocument {
@@ -60,8 +61,7 @@ export function isMachineSettingsDocument(value: unknown): value is MachineSetti
   const document = value as Partial<MachineSettingsDocument>;
   return document.version === 1 && Boolean(document.settings) && typeof document.settings === "object" &&
     Boolean(document.projects) && typeof document.projects === "object" && !Array.isArray(document.projects) &&
-    Object.entries(document.projects as Record<string, unknown>).every(([source, local]) => typeof source === "string" && typeof local === "string" && local.startsWith("/")) &&
-    (document.plugins === undefined || isPluginMirrorSet(document.plugins));
+    Object.entries(document.projects as Record<string, unknown>).every(([source, local]) => typeof source === "string" && typeof local === "string" && local.startsWith("/"));
 }
 
 export interface MachineHelloBody {

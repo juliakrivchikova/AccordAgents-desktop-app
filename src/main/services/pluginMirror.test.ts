@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -9,7 +9,7 @@ import { MachinePluginMirror } from "./pluginMirror/machinePluginMirror";
 import { DesktopPluginMirror } from "./pluginMirror/desktopPluginMirror";
 import { withPluginInstalls } from "./pluginMirror/pluginCatalog";
 import { isMachineSettingsDocument, type MachineLinkStatus } from "../../shared/machineLink";
-import { isPluginMirrorSet, machinePluginReportsFromWire, type MirroredPlugin, type PluginMirrorProviderKind } from "../../shared/pluginMirror";
+import { machinePluginReportsFromWire, pluginMirrorSetFromWire, type MirroredPlugin, type PluginMirrorProviderKind } from "../../shared/pluginMirror";
 import type { PluginCatalogItem } from "../../shared/types";
 
 function result(args: string[], stdout: string, exitCode = 0, stderr = ""): CommandResult {
@@ -17,10 +17,10 @@ function result(args: string[], stdout: string, exitCode = 0, stderr = ""): Comm
 }
 
 /** A CLI that answers from a table of `args.join(" ")` and records each call. */
-function fakeCli(answers: Record<string, CommandResult | ((args: string[]) => CommandResult)>): { cli: PluginCli; calls: string[] } {
+function fakeCli(answers: Record<string, CommandResult | ((args: string[]) => CommandResult)>, env: NodeJS.ProcessEnv = { HOME: "/home/test" }): { cli: PluginCli; calls: string[] } {
   const calls: string[] = [];
   const cli = new PluginCli({
-    environment: async () => ({ HOME: "/home/test" }),
+    environment: async () => env,
     resolve: async (command) => `/bin/${command}`,
     run: async (command, args) => {
       const line = `${path.basename(command)} ${args.join(" ")}`;
@@ -83,7 +83,8 @@ test("Claude Code: an install from another computer's marketplace names its sour
 test("Codex: plugins are read one marketplace at a time; a missing marketplace is added from its source first", async () => {
   const marketplaces = { marketplaces: [
     { name: "openai-curated", root: "/x" },
-    { name: "openai-bundled", root: "/y", marketplaceSource: { sourceType: "local", source: "/Users/me/.codex/bundled" } }
+    { name: "openai-bundled", root: "/y", marketplaceSource: { sourceType: "local", source: "/Users/me/.codex/.tmp/bundled-marketplaces/openai-bundled" } },
+    { name: "mine", root: "/z", marketplaceSource: { sourceType: "local", source: "/Users/me/work/my-plugins" } }
   ] };
   let added = false;
   const { cli, calls } = fakeCli({
@@ -91,18 +92,55 @@ test("Codex: plugins are read one marketplace at a time; a missing marketplace i
       ? { marketplaces: [...marketplaces.marketplaces, { name: "sentry-plugin-marketplace", marketplaceSource: { sourceType: "git", source: "https://github.com/getsentry/plugin-codex.git" } }] }
       : marketplaces)),
     "codex plugin list --json -m openai-curated": result([], JSON.stringify({ installed: [{ pluginId: "github@openai-curated", installed: true, enabled: true }], available: [] })),
-    "codex plugin list --json -m openai-bundled": result([], JSON.stringify({ installed: [{ pluginId: "chrome@openai-bundled", installed: true, enabled: true, marketplaceSource: { sourceType: "local", source: "/Users/me/.codex/bundled" } }], available: [] })),
+    "codex plugin list --json -m openai-bundled": result([], JSON.stringify({ installed: [{ pluginId: "chrome@openai-bundled", installed: true, enabled: true }], available: [] })),
+    "codex plugin list --json -m mine": result([], JSON.stringify({ installed: [{ pluginId: "tool@mine", installed: true, enabled: true }], available: [] })),
     "codex plugin marketplace add https://github.com/getsentry/plugin-codex.git": () => { added = true; return result([], "Added marketplace"); },
     "codex plugin add sentry@sentry-plugin-marketplace --json": result([], JSON.stringify({ pluginId: "sentry@sentry-plugin-marketplace" })),
     "codex plugin add nope@openai-curated --json": result([], "", 1, "Error: plugin `nope` was not found in marketplace `openai-curated`")
   });
   assert.deepEqual(await cli.installed("codex-cli"), [
     { pluginId: "github@openai-curated", enabled: true },
-    { pluginId: "chrome@openai-bundled", enabled: true, localOnly: true }
+    // Codex brings its bundled marketplace everywhere; a folder of the User's is only here.
+    { pluginId: "chrome@openai-bundled", enabled: true },
+    { pluginId: "tool@mine", enabled: true, localOnly: true }
   ]);
   assert.deepEqual(await cli.install("codex-cli", { pluginId: "sentry@sentry-plugin-marketplace", marketplaceSource: "https://github.com/getsentry/plugin-codex.git" }), { ok: true });
   assert.ok(calls.indexOf("codex plugin marketplace add https://github.com/getsentry/plugin-codex.git") < calls.indexOf("codex plugin add sentry@sentry-plugin-marketplace --json"));
   assert.deepEqual(await cli.install("codex-cli", { pluginId: "nope@openai-curated" }), { ok: false, message: "plugin `nope` was not found in marketplace `openai-curated`" });
+});
+
+test("a git marketplace added with a ref and folders is added the same way on a machine", async (t) => {
+  const home = await mkdtemp(path.join(tmpdir(), "plugin-home-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  await mkdir(path.join(home, ".codex"), { recursive: true });
+  await mkdir(path.join(home, ".claude", "plugins"), { recursive: true });
+  const sentry = "https://github.com/getsentry/plugin-codex.git";
+  await writeFile(path.join(home, ".codex", "config.toml"), `[marketplaces.sentry-plugin-marketplace]\nsource_type = "git"\nsource = "${sentry}"\nref = "main"\nsparse_paths = ["plugins", ".agents"]\n`);
+  await writeFile(path.join(home, ".claude", "plugins", "known_marketplaces.json"), JSON.stringify({ mono: { source: { source: "github", repo: "o/mono", ref: "v2", sparsePaths: [".claude-plugin", "plugins"] } } }));
+  const { cli: here } = fakeCli({
+    "claude plugin list --json": result([], JSON.stringify([{ id: "tool@mono", scope: "user", enabled: true }])),
+    "claude plugin marketplace list --json": result([], JSON.stringify([{ name: "mono", source: "github", repo: "o/mono", ref: "v2" }])),
+    "codex plugin marketplace list --json": result([], JSON.stringify({ marketplaces: [{ name: "sentry-plugin-marketplace", marketplaceSource: { sourceType: "git", source: sentry } }] })),
+    "codex plugin list --json -m sentry-plugin-marketplace": result([], JSON.stringify({ installed: [{ pluginId: "sentry@sentry-plugin-marketplace", installed: true, enabled: true }] }))
+  }, { HOME: home });
+  const [claudeTool] = await here.installed("claude-code");
+  const [codexSentry] = await here.installed("codex-cli");
+  assert.deepEqual(claudeTool, { pluginId: "tool@mono", enabled: true, marketplaceSource: "o/mono", marketplaceRef: "v2", marketplaceSparsePaths: [".claude-plugin", "plugins"] });
+  assert.deepEqual(codexSentry, { pluginId: "sentry@sentry-plugin-marketplace", enabled: true, marketplaceSource: sentry, marketplaceRef: "main", marketplaceSparsePaths: ["plugins", ".agents"] });
+
+  const { cli: machine, calls } = fakeCli({
+    "claude plugin marketplace list --json": result([], "[]"),
+    "claude plugin marketplace add o/mono#v2 --json --sparse .claude-plugin plugins": result([], '{"command":"marketplace-add","outcome":"ok"}'),
+    "claude plugin install tool@mono --scope user --json": result([], '{"command":"install","outcome":"ok"}'),
+    "codex plugin marketplace list --json": result([], JSON.stringify({ marketplaces: [] })),
+    [`codex plugin marketplace add ${sentry} --ref main --sparse plugins --sparse .agents`]: result([], "Added marketplace"),
+    "codex plugin add sentry@sentry-plugin-marketplace --json": result([], "{}")
+  });
+  const { enabled: _claude, ...claudeWanted } = claudeTool;
+  const { enabled: _codex, ...codexWanted } = codexSentry;
+  assert.deepEqual(await machine.install("claude-code", claudeWanted), { ok: true });
+  assert.deepEqual(await machine.install("codex-cli", codexWanted), { ok: true });
+  assert.equal(calls.length, 6);
 });
 
 test("a CLI that cannot list its plugins is an error, never an empty list", async () => {
@@ -183,7 +221,12 @@ test("a machine installs what its computer has, removes only what it installed f
   assert.deepEqual(calls, ["remove claude-code context7@claude-plugins-official"]);
   assert.deepEqual(mirror.currentReports().map((report) => report.pluginId), ["already@claude-plugins-official"]);
   const kept = JSON.parse(await readFile(path.join(dir, "plugin-mirror.json"), "utf8")) as { owned: Record<string, string[]> };
-  assert.deepEqual(kept.owned["claude-code"], ["already@claude-plugins-official"]);
+  assert.deepEqual(kept.owned["claude-code"], []);
+  // One that was on the machine before the computer wanted it stays when
+  // the computer drops it too.
+  calls.length = 0;
+  await mirror.setWanted({ "claude-code": [] });
+  assert.deepEqual(calls, []);
 
   // A computer from before says nothing about plugins: nothing changes.
   calls.length = 0;
@@ -305,12 +348,15 @@ test("Settings → Plugins: installed ones get Remove and their places, offered 
 });
 
 test("the plugin set and the machine's reports are checked where they cross devices", () => {
-  assert.equal(isPluginMirrorSet({ "claude-code": [{ pluginId: "a@b" }] }), true);
-  assert.equal(isPluginMirrorSet({ "gemini-cli": [] }), false);
-  assert.equal(isPluginMirrorSet({ "claude-code": [{ pluginId: "../etc@b" }] }), false);
-  assert.equal(isPluginMirrorSet({ "claude-code": [{ pluginId: "a@b", acceptedCommandSha256: "nope" }] }), false);
-  assert.equal(isMachineSettingsDocument({ version: 1, settings: {}, projects: {}, plugins: { "codex-cli": [{ pluginId: "a@b" }] } }), true);
-  assert.equal(isMachineSettingsDocument({ version: 1, settings: {}, projects: {}, plugins: { "codex-cli": "all" } }), false);
+  assert.deepEqual(pluginMirrorSetFromWire({ "claude-code": [{ pluginId: "a@b" }] }), { "claude-code": [{ pluginId: "a@b" }] });
+  // One entry a machine cannot use is left out; the rest still applies.
+  assert.deepEqual(pluginMirrorSetFromWire({
+    "gemini-cli": [{ pluginId: "x@y" }],
+    "claude-code": [{ pluginId: "../etc@b" }, { pluginId: "a@b", acceptedCommandSha256: "nope", marketplaceSource: "o/r".repeat(1000) }]
+  }), { "claude-code": [{ pluginId: "a@b" }] });
+  assert.equal(pluginMirrorSetFromWire("all"), undefined);
+  // A document with an odd plugin set is still read: its settings apply.
+  assert.equal(isMachineSettingsDocument({ version: 1, settings: {}, projects: {}, plugins: { "codex-cli": "all" } }), true);
   assert.deepEqual(machinePluginReportsFromWire([
     { providerKind: "codex-cli", pluginId: "a@b", state: "installed" },
     { providerKind: "codex-cli", pluginId: "a@b", state: "exploded" },

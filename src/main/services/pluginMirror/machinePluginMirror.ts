@@ -92,7 +92,7 @@ export class MachinePluginMirror {
     let failed = false;
     for (const provider of PLUGIN_MIRROR_PROVIDERS) {
       const plugins = wanted[provider];
-      if (!plugins) continue;
+      if (!plugins || this.closed) continue;
       const wantedIds = new Set(plugins.map((plugin) => plugin.pluginId));
       for (const key of [...this.reports.keys()]) {
         const report = this.reports.get(key)!;
@@ -110,17 +110,22 @@ export class MachinePluginMirror {
       }
       const owned = new Set(state.owned[provider] ?? []);
       const enabled = new Set(installed.filter((plugin) => plugin.enabled).map((plugin) => plugin.pluginId));
+      const present = new Set(installed.map((plugin) => plugin.pluginId));
       for (const plugin of plugins) {
-        if (this.closed) return;
+        // Closing mid-pass still records what this pass installed (below).
+        if (this.closed) break;
         if (enabled.has(plugin.pluginId)) {
-          owned.add(plugin.pluginId);
+          // Already here (a member installed it, or an earlier pass did):
+          // it stays this computer's only if an earlier pass installed it.
           this.report({ providerKind: provider, pluginId: plugin.pluginId, state: "installed" });
           continue;
         }
         this.report({ providerKind: provider, pluginId: plugin.pluginId, state: "installing" });
         const outcome = await this.options.cli.install(provider, plugin);
         if (outcome.ok) {
-          owned.add(plugin.pluginId);
+          // What was on this machine before, enabled again, is not removed
+          // when the computer drops it.
+          if (!present.has(plugin.pluginId)) owned.add(plugin.pluginId);
           changed = true;
           this.report({ providerKind: provider, pluginId: plugin.pluginId, state: "installed" });
         } else {
@@ -129,7 +134,6 @@ export class MachinePluginMirror {
         }
         this.options.log("machine.plugins.install", { provider, pluginId: plugin.pluginId, ok: outcome.ok, ...(outcome.ok ? {} : { message: outcome.message }) });
       }
-      const present = new Set(installed.map((plugin) => plugin.pluginId));
       for (const pluginId of [...owned]) {
         if (wantedIds.has(pluginId) || this.closed) continue;
         if (!present.has(pluginId)) {

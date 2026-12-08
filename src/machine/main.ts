@@ -49,6 +49,7 @@ import { AwsMachinePowerClient, verifyMachinePowerKey } from "../shared/awsMachi
 import { assertCurrentAwsMachine } from "../main/services/awsMachineIdentity";
 import { PluginService } from "../main/services/plugins";
 import { MachinePluginMirror } from "../main/services/pluginMirror/machinePluginMirror";
+import { pluginMirrorSetFromWire } from "../shared/pluginMirror";
 import { PluginCli, memberCommandEnvironment } from "../main/services/pluginMirror/pluginCli";
 import { SettingsService } from "../main/services/settings";
 import { StorageService } from "../main/services/storage";
@@ -567,7 +568,7 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
       publishedProjects = { ...document.projects };
       cliMemorySync.projectsChanged();
       // Installs take minutes: they run on their own, not before the turn.
-      void pluginMirror.setWanted(document.plugins);
+      void pluginMirror.setWanted(pluginMirrorSetFromWire(document.plugins));
     },
     onImported: async () => {
       cliAgentRunner.setRunTimeoutMs(await settingsService.getCliAgentRunTimeoutMs());

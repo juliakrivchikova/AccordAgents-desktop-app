@@ -7,7 +7,7 @@ import type {
   ChatAppToolApproval, ChatAppToolApprovalRequest, ChatAppToolApprovalScope, ChatClaudePlanDecision, ChatConnectorSignInRequest, ChatParticipant,
   ChatUserQuestionAnswers
 } from "../../../shared/types";
-import { connectorSignInHost, signInReturnAddress } from "../../../shared/connectorSignIn";
+import { connectorSignInHost, signInReturnAddress, signInReturnTarget } from "../../../shared/connectorSignIn";
 import { avatarForParticipant } from "../avatar/avatar";
 import { chatParticipantDisplayName, chatParticipantReference } from "../conversation/conversation-display";
 import { useSessionsViewLabel, useSessionsViewText } from "./chat-sessions-links";
@@ -85,7 +85,11 @@ export function ChatConnectorSignInCard(props: {
   // A sign-in that returns to the member's computer: for a member on a
   // machine the browser here cannot bring it back, so the User pastes where
   // it landed.
-  const elsewhere = signIn && request.callbackOnMemberComputer === true && Boolean(approval.homeMachineId);
+  const remote = signIn && request.callbackOnMemberComputer === true && Boolean(approval.homeMachineId);
+  const elsewhere = remote && Boolean(signInReturnTarget(request.authUrl));
+  // Where it returns is not in its address (a pushed request): it can only be
+  // finished on the machine.
+  const unreachable = remote && !elsewhere;
   const [returnText, setReturnText] = useState("");
   const returnAddress = elsewhere ? signInReturnAddress(request.authUrl, returnText) : undefined;
   const returnWrong = elsewhere && returnText.trim() !== "" && !returnAddress;
@@ -151,7 +155,9 @@ export function ChatConnectorSignInCard(props: {
             ) : null}
             {request.reason && <p className="chat-connector-sign-in-reason">{request.reason}</p>}
             <p className="chat-connector-sign-in-hint">
-              {elsewhere
+              {unreachable
+                ? appText(`Signing in to ${request.connector} finishes in a browser on the computer ${chatParticipantReference(approval.requesterHandle)} runs on, so it cannot be done from here.`)
+                : elsewhere
                 ? appText(opened
                   ? "After signing in, the browser opens a page that does not load. Copy its whole address and paste it here, then press Done."
                   : `Sign in opens ${host ?? "the sign-in page"} in your browser. ${request.connector} then sends the browser back to ${chatParticipantReference(approval.requesterHandle)}'s machine, to a page that does not load here: copy its address into this card.`)
@@ -185,7 +191,7 @@ export function ChatConnectorSignInCard(props: {
             >
               Not now
             </button>
-            {signIn && opened && (
+            {signIn && opened && !unreachable && (
               <button type="button" className="chat-app-tool-review-cancel" disabled={props.submitting} onClick={() => void openSignIn()}>
                 Open again
               </button>
@@ -196,11 +202,11 @@ export function ChatConnectorSignInCard(props: {
               size="sm"
               className="chat-app-tool-review-submit"
               disabled={props.submitting || (elsewhere && opened && !returnAddress)}
-              onClick={() => signIn && !opened
+              onClick={() => signIn && !opened && !unreachable
                 ? void openSignIn()
                 : void props.onRespond(approval.id, true, undefined, undefined, undefined, undefined, undefined, returnAddress)}
             >
-              {signIn ? (opened ? "Done" : "Sign in") : "Reconnect"}
+              {signIn ? (opened || unreachable ? "Done" : "Sign in") : "Reconnect"}
             </Button>
             {props.footerAction}
           </div>

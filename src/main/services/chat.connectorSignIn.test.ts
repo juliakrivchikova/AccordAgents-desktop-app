@@ -177,6 +177,18 @@ test("a member removed while its card waits: the card closes and the call ends",
   assert.equal(approvals(storage)[0].status, "expired");
 });
 
+test("a sign-in whose return address is not in its link cannot be finished away from the member's computer", async () => {
+  const { service, storage, cli } = testService({ "github": "needs-auth" });
+  cli.callbackExpected = true;
+  cli.authUrl = "https://github.com/login/oauth/authorize?request_uri=urn%3Aietf%3Aparams%3Aoauth%3Arequest_uri%3Aabc&client_id=x";
+  void service.requestConnectorSignInFromTool(actor(), { connector: "github" });
+  const card = await waitForCard(storage);
+  const phone = controlCardFromApproval(CHAT_ID, card);
+  assert.match(phone.summary ?? "", /cannot be done from this phone/);
+  assert.equal(phone.signInUrl, undefined, "nothing to open that could come back here");
+  assert.equal(phone.signInReturnTo, undefined);
+});
+
 test("a sign-in that returns to the member's computer, finished elsewhere: the address the browser landed on goes to Claude Code", async () => {
   const { service, storage, cli } = testService({ "github": "needs-auth" });
   cli.callbackExpected = true;

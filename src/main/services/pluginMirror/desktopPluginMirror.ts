@@ -2,7 +2,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { MachineLinkStatus } from "../../../shared/machineLink";
 import {
-  PLUGIN_MIRROR_PROVIDERS, isPluginId, type MirroredPlugin, type PluginMirrorProviderKind, type PluginMirrorSet, type PluginPlace
+  PLUGIN_MIRROR_PROVIDERS, isPluginId, pluginMirrorSetFromWire, type MirroredPlugin, type PluginMirrorProviderKind, type PluginMirrorSet, type PluginPlace
 } from "../../../shared/pluginMirror";
 import type { AvailablePlugin, InstalledPlugin, PluginCli, PluginCliOutcome } from "./pluginCli";
 
@@ -74,11 +74,15 @@ export class DesktopPluginMirror {
         return {
           pluginId: plugin.pluginId,
           ...(plugin.marketplaceSource ? { marketplaceSource: plugin.marketplaceSource } : {}),
+          ...(plugin.marketplaceRef ? { marketplaceRef: plugin.marketplaceRef } : {}),
+          ...(plugin.marketplaceSparsePaths ? { marketplaceSparsePaths: plugin.marketplaceSparsePaths } : {}),
           ...(accepted ? { acceptedCommandSha256: accepted } : {})
         };
       });
     }
-    return Object.keys(set).length > 0 ? set : undefined;
+    // Exactly what a machine takes (pluginMirrorSetFromWire): no more than
+    // it reads, so the places shown match what it is given.
+    return Object.keys(set).length > 0 ? pluginMirrorSetFromWire(set) : undefined;
   }
 
   /** Reads this computer's plugins again (and, with `available`, what its

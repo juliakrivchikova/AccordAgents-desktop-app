@@ -1,7 +1,9 @@
 import { CommandError, commandEnvironment, ensureLoginShellEnvPrimed, resolveCommandPath, runCommand, type CommandResult } from "../command";
 import { CLAUDE_CODE_COMMAND_ENV_OPTIONS } from "../cliAgents/claude/commandEnvironment";
 import { filterAllowedAgentEnvironment } from "../../../shared/agentEnvironment";
+import type { PluginChangeResult } from "../../../shared/types";
 import { isPluginId, type MirroredPlugin, type PluginMirrorProviderKind } from "../../../shared/pluginMirror";
+import { claudeMarketplaceSparsePaths, codexMarketplaceGitOptions } from "./marketplaceOrigins";
 
 /** The environment members' CLIs get on this device (Settings → Environment
  *  included), so a plugin lands where a member's CLI looks for it. */
@@ -16,8 +18,10 @@ export interface InstalledPlugin {
   pluginId: string;
   enabled: boolean;
   /** Where its marketplace comes from, when the CLI says and another
-   *  computer can reach it (a repository, a URL). */
+   *  computer can reach it (a repository, a URL), and how it was added. */
   marketplaceSource?: string;
+  marketplaceRef?: string;
+  marketplaceSparsePaths?: string[];
   /** Its marketplace is a folder on this computer: no other one has it. */
   localOnly?: boolean;
 }
@@ -30,12 +34,11 @@ export interface AvailablePlugin {
   marketplaceName: string;
 }
 
-/** A CLI's answer to an install or a removal, in its own words. `review`:
- *  Claude Code installs this plugin by running a command the marketplace
- *  declares, which a person must see before it runs (`--accept-command`). */
-export type PluginCliOutcome =
-  | { ok: true }
-  | { ok: false; message: string; review?: { command: string; sha256: string } };
+/** A CLI's answer to an install or a removal, in its own words, as Settings
+ *  → Plugins gets it. `review`: Claude Code installs this plugin by running a
+ *  command the marketplace declares, which a person must see before it runs
+ *  (`--accept-command`). */
+export type PluginCliOutcome = PluginChangeResult;
 
 export interface PluginCliOptions {
   /** The environment members' CLIs get on this device (Settings → Environment
@@ -71,11 +74,12 @@ export class PluginCli {
    *  here or does not answer: the caller must not take that for "none". */
   async installed(provider: PluginMirrorProviderKind, signal?: AbortSignal): Promise<InstalledPlugin[]> {
     if (provider === "claude-code") {
-      const [list, marketplaces] = await Promise.all([
+      const [list, marketplaces, sparse] = await Promise.all([
         this.json(provider, ["plugin", "list", "--json"], LIST_TIMEOUT_MS, signal),
-        this.json(provider, ["plugin", "marketplace", "list", "--json"], LIST_TIMEOUT_MS, signal)
+        this.json(provider, ["plugin", "marketplace", "list", "--json"], LIST_TIMEOUT_MS, signal),
+        this.options.environment().then(claudeMarketplaceSparsePaths)
       ]);
-      const sources = claudeMarketplaceSources(marketplaces);
+      const sources = claudeMarketplaceSources(marketplaces, sparse);
       return records(Array.isArray(list) ? list : record(list)?.installed).flatMap((entry) => {
         const pluginId = text(entry.id);
         if (!isPluginId(pluginId) || entry.scope !== "user") return [];
@@ -86,12 +90,19 @@ export class PluginCli {
       });
     }
     const plugins: InstalledPlugin[] = [];
+    const gitOptions = await this.options.environment().then(codexMarketplaceGitOptions);
     for (const marketplace of await this.codexMarketplaces(signal)) {
       const list = record(await this.json(provider, ["plugin", "list", "--json", "-m", marketplace.name], LIST_TIMEOUT_MS, signal));
       for (const entry of records(list?.installed)) {
         const pluginId = text(entry.pluginId);
         if (!isPluginId(pluginId) || entry.installed === false) continue;
-        plugins.push({ pluginId, enabled: entry.enabled !== false, ...codexSource(record(entry.marketplaceSource) ?? marketplace.source) });
+        const origin = codexSource(record(entry.marketplaceSource) ?? marketplace.source);
+        const git = origin.marketplaceSource ? gitOptions.get(marketplace.name) : undefined;
+        plugins.push({
+          pluginId, enabled: entry.enabled !== false, ...origin,
+          ...(git?.ref ? { marketplaceRef: git.ref } : {}),
+          ...(git?.sparsePaths ? { marketplaceSparsePaths: git.sparsePaths } : {})
+        });
       }
     }
     return plugins;
@@ -116,18 +127,35 @@ export class PluginCli {
   /** Installs (or enables) one plugin with the CLI's own command. */
   async install(provider: PluginMirrorProviderKind, plugin: MirroredPlugin, signal?: AbortSignal): Promise<PluginCliOutcome> {
     const name = plugin.pluginId.slice(0, plugin.pluginId.indexOf("@"));
+    const marketplace = plugin.pluginId.slice(plugin.pluginId.indexOf("@") + 1);
+    const sparse = plugin.marketplaceSparsePaths ?? [];
     if (provider === "claude-code") {
-      const args = plugin.marketplaceSource
-        ? ["plugin", "install", name, "--marketplace", plugin.marketplaceSource]
-        : ["plugin", "install", plugin.pluginId];
+      // Claude Code's own source syntax carries the ref (`owner/repo#ref`).
+      const source = plugin.marketplaceSource && plugin.marketplaceRef ? `${plugin.marketplaceSource}#${plugin.marketplaceRef}` : plugin.marketplaceSource;
+      let args: string[];
+      if (source && sparse.length > 0) {
+        // `--marketplace` takes no folders: the marketplace is added first,
+        // the way it was on the computer.
+        const known = records(await this.json(provider, ["plugin", "marketplace", "list", "--json"], LIST_TIMEOUT_MS, signal).catch(() => []));
+        if (!known.some((entry) => entry.name === marketplace)) {
+          const added = await this.outcome(provider, ["plugin", "marketplace", "add", source, "--json", "--sparse", ...sparse], INSTALL_TIMEOUT_MS, signal);
+          if (!added.ok) return added;
+        }
+        args = ["plugin", "install", plugin.pluginId];
+      } else {
+        args = source ? ["plugin", "install", name, "--marketplace", source] : ["plugin", "install", plugin.pluginId];
+      }
       args.push("--scope", "user", "--json");
       if (plugin.acceptedCommandSha256) args.push("--accept-command", plugin.acceptedCommandSha256);
       // Claude Code switches on one it finds installed but off.
       return this.outcome(provider, args, INSTALL_TIMEOUT_MS, signal);
     }
-    const marketplace = plugin.pluginId.slice(plugin.pluginId.indexOf("@") + 1);
     if (plugin.marketplaceSource && !(await this.codexMarketplaces(signal)).some((known) => known.name === marketplace)) {
-      const added = await this.outcome(provider, ["plugin", "marketplace", "add", plugin.marketplaceSource], INSTALL_TIMEOUT_MS, signal);
+      const added = await this.outcome(provider, [
+        "plugin", "marketplace", "add", plugin.marketplaceSource,
+        ...(plugin.marketplaceRef ? ["--ref", plugin.marketplaceRef] : []),
+        ...sparse.flatMap((folder) => ["--sparse", folder])
+      ], INSTALL_TIMEOUT_MS, signal);
       if (!added.ok) return added;
     }
     return this.outcome(provider, ["plugin", "add", plugin.pluginId, "--json"], INSTALL_TIMEOUT_MS, signal);
@@ -200,24 +228,36 @@ function cliName(provider: PluginMirrorProviderKind): string {
   return provider === "claude-code" ? "Claude Code" : "Codex";
 }
 
-function claudeMarketplaceSources(value: unknown): Map<string, Pick<InstalledPlugin, "marketplaceSource" | "localOnly">> {
-  const sources = new Map<string, Pick<InstalledPlugin, "marketplaceSource" | "localOnly">>();
+type MarketplaceOrigin = Pick<InstalledPlugin, "marketplaceSource" | "marketplaceRef" | "marketplaceSparsePaths" | "localOnly">;
+
+function claudeMarketplaceSources(value: unknown, sparse: Map<string, string[]>): Map<string, MarketplaceOrigin> {
+  const sources = new Map<string, MarketplaceOrigin>();
   for (const entry of records(value)) {
     const name = text(entry.name);
     if (!name) continue;
     const repo = text(entry.repo);
     const url = text(entry.url);
-    if (entry.source === "github" && repo) sources.set(name, { marketplaceSource: repo });
-    else if (url && /^(https?|ssh|git):\/\/|^git@/.test(url)) sources.set(name, { marketplaceSource: url });
-    else sources.set(name, { localOnly: true });
+    const where = entry.source === "github" && repo ? repo : url && /^(https?|ssh|git):\/\/|^git@/.test(url) ? url : undefined;
+    if (!where) {
+      sources.set(name, { localOnly: true });
+      continue;
+    }
+    const ref = text(entry.ref);
+    const folders = sparse.get(name);
+    sources.set(name, { marketplaceSource: where, ...(ref ? { marketplaceRef: ref } : {}), ...(folders ? { marketplaceSparsePaths: folders } : {}) });
   }
   return sources;
 }
 
-function codexSource(source: Record<string, unknown> | undefined): Pick<InstalledPlugin, "marketplaceSource" | "localOnly"> {
+/** Marketplaces Codex fills itself in every install (its bundled ones and its
+ *  runtime's): another computer's Codex has them under its own folders. */
+const CODEX_OWN_MARKETPLACE_FOLDER = /[\\/](?:\.tmp[\\/]bundled-marketplaces|codex-runtimes)[\\/]/;
+
+function codexSource(source: Record<string, unknown> | undefined): MarketplaceOrigin {
   if (!source) return {};
   const where = text(source.source);
   if (source.sourceType === "git" && where) return { marketplaceSource: where };
+  if (where && CODEX_OWN_MARKETPLACE_FOLDER.test(where)) return {};
   return { localOnly: true };
 }
 

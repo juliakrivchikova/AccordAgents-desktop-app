@@ -28,6 +28,10 @@ export interface MirroredPlugin {
   /** Where its marketplace comes from (`owner/repo`, a git URL), for a CLI
    *  that does not have it yet; absent for a marketplace the CLI brings itself. */
   marketplaceSource?: string;
+  /** The branch or tag its git marketplace was added with, and the folders it
+   *  checks out (`--ref`, `--sparse`): added the same way elsewhere. */
+  marketplaceRef?: string;
+  marketplaceSparsePaths?: string[];
   /** The marketplace-declared command the User accepted for it in
    *  AccordAgents (Claude Code's `--accept-command`); valid only for that
    *  command of that plugin and catalog, as the CLI checks itself. */
@@ -45,17 +49,40 @@ export function isPluginId(value: unknown): value is string {
   return typeof value === "string" && PLUGIN_ID.test(value);
 }
 
-export function isPluginMirrorSet(value: unknown): value is PluginMirrorSet {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  return Object.entries(value as Record<string, unknown>).every(([provider, plugins]) =>
-    isPluginMirrorProviderKind(provider) && Array.isArray(plugins) && plugins.length <= MAX_PLUGINS_PER_PROVIDER &&
-    plugins.every((plugin) => {
-      if (!plugin || typeof plugin !== "object") return false;
+/** The set as a machine reads it from the computer's document: what it
+ *  cannot use is left out (an unknown CLI, an id that is not one, a source
+ *  too long to be one), the rest still applies, so one odd entry never stops
+ *  the machine's settings. Undefined when there is no set. */
+export function pluginMirrorSetFromWire(value: unknown): PluginMirrorSet | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const set: PluginMirrorSet = {};
+  for (const provider of PLUGIN_MIRROR_PROVIDERS) {
+    const plugins = (value as Record<string, unknown>)[provider];
+    if (!Array.isArray(plugins)) continue;
+    set[provider] = plugins.flatMap((plugin): MirroredPlugin[] => {
+      if (!plugin || typeof plugin !== "object") return [];
       const entry = plugin as Partial<MirroredPlugin>;
-      return isPluginId(entry.pluginId) &&
-        (entry.marketplaceSource === undefined || (typeof entry.marketplaceSource === "string" && entry.marketplaceSource.length <= 2048)) &&
-        (entry.acceptedCommandSha256 === undefined || (typeof entry.acceptedCommandSha256 === "string" && /^[a-f0-9]{64}$/.test(entry.acceptedCommandSha256)));
-    }));
+      if (!isPluginId(entry.pluginId)) return [];
+      return [{
+        pluginId: entry.pluginId,
+        ...(typeof entry.marketplaceSource === "string" && entry.marketplaceSource && entry.marketplaceSource.length <= 2048
+          ? { marketplaceSource: entry.marketplaceSource } : {}),
+        ...(isGitArgument(entry.marketplaceRef, 200) ? { marketplaceRef: entry.marketplaceRef } : {}),
+        ...(Array.isArray(entry.marketplaceSparsePaths) && entry.marketplaceSparsePaths.length > 0 && entry.marketplaceSparsePaths.length <= 32 &&
+          entry.marketplaceSparsePaths.every((folder) => isGitArgument(folder, 512))
+          ? { marketplaceSparsePaths: [...entry.marketplaceSparsePaths] } : {}),
+        ...(typeof entry.acceptedCommandSha256 === "string" && /^[a-f0-9]{64}$/.test(entry.acceptedCommandSha256)
+          ? { acceptedCommandSha256: entry.acceptedCommandSha256 } : {})
+      }];
+    }).slice(0, MAX_PLUGINS_PER_PROVIDER);
+  }
+  return set;
+}
+
+/** A ref or a folder handed to a CLI as an argument: never one it could take
+ *  for an option. */
+function isGitArgument(value: unknown, max: number): value is string {
+  return typeof value === "string" && value.length > 0 && value.length <= max && !value.startsWith("-") && !/[\0\r\n]/.test(value);
 }
 
 /** Where one plugin of the set stands on a machine. */
