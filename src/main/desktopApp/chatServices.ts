@@ -110,6 +110,17 @@ export function emitReviewProgress(desktopApp: DesktopApp, progress: ReviewProgr
   desktopApp.taskSync?.noteProgress(progress);
   // A local member's live text, for the phone to show from the server.
   desktopApp.hubPhonePublisher.noteProgress(progress, desktopApp.chatService.conversationIdForRun(progress.runId));
+  noteUsageProgress(desktopApp, progress);
+}
+
+/** Whether a first turn's member has shown anything yet: from a local run's
+ *  progress and from a machine member's. */
+export function noteUsageProgress(desktopApp: DesktopApp, progress: ReviewProgress): void {
+  try {
+    desktopApp.usageMilestones?.observeProgress(progress);
+  } catch {
+    // Usage signals never get in the way of a chat.
+  }
 }
 
 /** Phones paired with the User's server (the ones it admits). */

@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import path from "node:path";
 import { refuseWhenDataGoneSync } from "./databaseFileGuard";
 import { deriveAgentReadiness } from "../../shared/cliReadiness";
-import type { AgentHealth, ChatMessage, Conversation } from "../../shared/types";
+import type { AgentHealth, ChatMessage, Conversation, ReviewProgress } from "../../shared/types";
 import { chatViewFor, isChatViewMode } from "../../shared/mainSession";
 import {
   USAGE_EXISTING_INSTALL,
@@ -30,7 +30,8 @@ import {
   type UsageDailyActivity,
   type UsageWeeklySnapshot
 } from "../../shared/usageSignals";
-import { UsageDailySignals, readUsageDailyRecord, type UsageDailyRecord } from "./usageDailySignals";
+import { UsageDailySignals, readUsageDailyRecord, type UsageDailyRecord, type UsageQuitDelivery } from "./usageDailySignals";
+import { USAGE_FIRST_TURN_WAITING_MARK_MS, type UsageFirstTurnWaitingMark } from "../../shared/usageTurns";
 
 /** Which signals this installation has sent, so none is sent twice. Outside
  *  the SDK's own folder: turning reports off empties that folder, and the
@@ -121,6 +122,15 @@ export interface UsageMilestonesOptions {
   profileUsedBefore: boolean;
   /** Hands one signal to the reporting SDK; false when reports are off. */
   send(name: UsageSignalName, attributes: UsageSignalAttributes): boolean;
+  /** Waits until what was handed to the SDK has left the computer (or is
+   *  kept by the SDK to send later); false when not in time. None: never
+   *  known to have left. */
+  flush?(timeoutMs: number): Promise<boolean>;
+  /** A window of the app is the one in front (focused). */
+  windowInFront?(): boolean;
+  /** When a first turn still running is told, after its start: 2 and 10
+   *  minutes unless given (a test copy of the app shortens them). */
+  firstTurnWaitingMarksMs?: Readonly<Record<UsageFirstTurnWaitingMark, number>>;
   /** Read once the app is ready (the system language is known only then). */
   installFacts(): UsageInstallFacts;
   readHistory(): Promise<UsageHistory>;
@@ -360,6 +370,9 @@ export class UsageMilestones {
       countingSince: () => this.countingSince(),
       context: () => this.context(),
       send: (name, attributes) => this.options.send(name, attributes),
+      flush: (timeoutMs) => this.options.flush?.(timeoutMs) ?? Promise.resolve(false),
+      windowInFront: () => this.options.windowInFront?.() === true,
+      waitingMarksMs: () => this.options.firstTurnWaitingMarksMs ?? USAGE_FIRST_TURN_WAITING_MARK_MS,
       readDailyActivity: (since, until) => this.options.readDailyActivity(since, until),
       quitting: () => this.options.quitting?.() === true,
       now: () => this.options.now?.() ?? new Date(),
@@ -421,6 +434,27 @@ export class UsageMilestones {
     this.daily.noteTurnsAlive();
   }
 
+  /** A member's live progress: a first turn's member showed something. */
+  observeProgress(progress: Pick<ReviewProgress, "agentProgress">): void {
+    if (this.state) this.daily.observeProgress(progress);
+  }
+
+  /** The quit ended the turns: the first turns it saw end are sent now, and
+   *  it waits up to `timeoutMs` for them to leave (usageDailySignals.ts). */
+  deliverQuitSignals(timeoutMs: number): Promise<UsageQuitDelivery> {
+    return this.daily.deliverQuitSignals(timeoutMs);
+  }
+
+  /** A message could not be sent (not stopped by the User). */
+  noteSendFailed(conversationId: string, error: unknown): void {
+    this.daily.noteSendFailed(conversationId, error);
+  }
+
+  /** A chat with nothing said in it was put away (New chat's failed send). */
+  noteEmptyChatArchived(conversation: Pick<Conversation, "id" | "metadata">): void {
+    this.daily.noteEmptyChatArchived(conversation);
+  }
+
   /** Sends this week's snapshot once, if it has not gone yet (checked at
    *  start and then now and again while the app stays open). */
   async sendWeeklySnapshotIfDue(): Promise<void> {
@@ -447,6 +481,7 @@ export class UsageMilestones {
    *  launch, and what happens until they are back on never counts. */
   pause(): void {
     this.pending = undefined;
+    this.daily.stop();
     // The record is marked even when this launch had stopped looking at it
     // (its history could not be read).
     const stored = this.state ? undefined : this.readState();
@@ -505,7 +540,7 @@ export class UsageMilestones {
 
   /** A chat changed on this computer (made here, on the phone or on a
    *  machine): its members and the messages the change carries. */
-  observeConversation(conversation: Pick<Conversation, "kind" | "metadata" | "createdAt"> & { messages?: ReadonlyArray<ChatMessage> }, messages: ReadonlyArray<ChatMessage> | undefined): void {
+  observeConversation(conversation: Pick<Conversation, "kind" | "metadata" | "createdAt"> & { id?: string; messages?: ReadonlyArray<ChatMessage> }, messages: ReadonlyArray<ChatMessage> | undefined): void {
     if (!this.state || conversation.kind !== "chat") return;
     // Before the steps below: a first turn's outcome goes before first_reply.
     this.daily.observe(conversation, messages);

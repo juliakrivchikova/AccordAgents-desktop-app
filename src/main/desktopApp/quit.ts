@@ -14,6 +14,11 @@ const QUIT_TURNS_END_MS = 1_000;
 
 const QUIT_SERVER_SEND_MS = 1_500;
 
+/** How long a quit waits for the first turns it ended to be told
+ *  (first_turn_outcome) by the crash and usage reports, alongside the wait
+ *  for the User's server: at most that long, and only when it ended one. */
+const QUIT_USAGE_SEND_MS = 1_500;
+
 /** How long after its last quit call a quit that ran its steps may take to
  *  reach will-quit before it counts as cancelled. */
 const QUIT_CANCEL_DETECT_MS = 5_000;
@@ -169,8 +174,14 @@ async function stopMembersThenServerLink(desktopApp: DesktopApp): Promise<void> 
         return 0;
       });
     }
-    const queued = await desktopApp.serverChatLink.waitUntilSent(QUIT_SERVER_SEND_MS);
-    desktopApp.debugLogService.writeNow("app-quit.server-sent", { turnsEnded: ended, interrupted, queued: queued ?? null, ...(endError ? { endError } : {}) });
+    const [queued, usage] = await Promise.all([
+      desktopApp.serverChatLink.waitUntilSent(QUIT_SERVER_SEND_MS),
+      // The first turns the quit ended are told now, not at the next start.
+      desktopApp.usageMilestones?.deliverQuitSignals(QUIT_USAGE_SEND_MS).catch(() => undefined)
+    ]);
+    desktopApp.debugLogService.writeNow("app-quit.server-sent", {
+      turnsEnded: ended, interrupted, queued: queued ?? null, ...(endError ? { endError } : {}), ...(usage && usage.sent > 0 ? { usage } : {})
+    });
   } finally {
     desktopApp.desktopTasks?.stop();
     desktopApp.taskSync?.stop();

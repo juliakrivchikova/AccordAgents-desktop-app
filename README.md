@@ -242,7 +242,17 @@ the npm scripts directly: `npm run dev`, `npm run build`, `npm start`,
   document, a scheduled task, a memory note, a paired phone, the terminal,
   dictation, a file preview, a connector sign-in, urgent alerts, a skill),
   once a week the number of members, roles and roles of your own (in
-  ranges; only the app's own role ids are named, never a role you made), and
+  ranges; only the app's own role ids are named, never a role you made),
+  once per day of use what happened since the last one (messages, chats,
+  replies and failed, stopped or interrupted turns, in ranges, and the kinds
+  of failure), for the first three turns before the first reply how each
+  ended (`replied`, `failed` with the kind of failure, `stopped`,
+  `interrupted` with whether it waited on a card, or `not_started` when its
+  message could not be sent) and how long it ran, sent as the app closes for
+  a turn the closing ends, and for such a turn still running 2 and 10 minutes
+  after it began whether it waits for your answer on a card (a permission or
+  a question), whether its member has shown anything yet and whether the
+  app's window is in front, and
   each provider family it first uses (`claude-code`, `codex`, `antigravity`,
   `grok`, `glm`, `kimi`, `minimax`, `deepseek`, `anthropic-api`, `openai-api`,
   `gemini-api`, or `custom` for any endpoint of your own), with the system, the system

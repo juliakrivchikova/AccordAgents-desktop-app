@@ -1,4 +1,4 @@
-import { publishDesktopProgress } from "./chatServices";
+import { noteUsageProgress, publishDesktopProgress } from "./chatServices";
 import { ipcMain } from "electron";
 import { ChatImagePreviews } from "../services/chatImagePreviews";
 import path from "node:path";
@@ -366,6 +366,7 @@ export function startWhenReady(desktopApp: DesktopApp): void {
       desktopApp.machineLinkService.onProgress((progress) => {
         publishDesktopProgress(desktopApp, progress);
         desktopApp.taskSync?.noteProgress(progress);
+        noteUsageProgress(desktopApp, progress);
       });
       desktopApp.machineLinkService.setConversationLoader((conversationId) => desktopApp.storageService.getConversation(conversationId));
       // Machines update together with the desktop: a machine whose runtime is

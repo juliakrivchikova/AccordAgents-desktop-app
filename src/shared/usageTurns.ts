@@ -1,13 +1,17 @@
 // How a member's turn ended, as the usage signals count it (daily_active,
 // first_turn_outcome): replied, failed and why, stopped, or interrupted (the
-// app closed or went down before the turn ended). Worked out on the computer
-// from the reply the chat shows; only the outcome and the class of failure
-// leave it, never the text.
+// app closed or went down before the turn ended); and for a first turn, that
+// it never started (its message could not be sent), or what it was doing
+// while it still ran (first_turn_waiting). Worked out on the computer from
+// the reply the chat shows; only the outcome and the class of failure leave
+// it, never the text.
 
 // Types only: usageSignals.ts imports this file.
 import type { UsageCountBucket } from "./usageSignals";
 
-export const USAGE_TURN_OUTCOMES = ["replied", "failed", "stopped", "interrupted"] as const;
+/** `not_started` is only a first turn's: the chat was made, its message
+ *  could not be sent and the empty chat was put away. */
+export const USAGE_TURN_OUTCOMES = ["replied", "failed", "stopped", "interrupted", "not_started"] as const;
 
 export type UsageTurnOutcome = typeof USAGE_TURN_OUTCOMES[number];
 
@@ -33,6 +37,26 @@ export type UsageTurnDuration = typeof USAGE_TURN_DURATIONS[number];
 
 /** How many turns before the first reply each send their outcome. */
 export const USAGE_FIRST_TURN_ATTEMPTS = 3;
+
+/** How long after it started a first turn still running is told
+ *  (first_turn_waiting): once at each, so at most twice per turn. */
+export const USAGE_FIRST_TURN_WAITING_MARKS = ["2m", "10m"] as const;
+
+export type UsageFirstTurnWaitingMark = typeof USAGE_FIRST_TURN_WAITING_MARKS[number];
+
+export const USAGE_FIRST_TURN_WAITING_MARK_MS: Readonly<Record<UsageFirstTurnWaitingMark, number>> = { "2m": 2 * 60_000, "10m": 10 * 60_000 };
+
+/** A turn still running: working, or held up until the User answers a card. */
+export const USAGE_TURN_STATES = ["working", "waiting_for_user"] as const;
+
+export type UsageTurnState = typeof USAGE_TURN_STATES[number];
+
+/** What a turn waits for the User on: a card that asks her leave (a tool's
+ *  permission, a plan, a sign-in, bringing in members), or a question its
+ *  member asked; none when it waits for nothing. */
+export const USAGE_WAITING_FOR = ["permission", "choice", "none"] as const;
+
+export type UsageWaitingFor = typeof USAGE_WAITING_FOR[number];
 
 /** What a reply ended by the app's quit, or found still running by the next
  *  start, says when the member wrote nothing (chat/runs/interruptions.ts
