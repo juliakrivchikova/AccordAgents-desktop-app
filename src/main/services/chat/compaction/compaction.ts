@@ -1,5 +1,7 @@
 import { claudeMemberSessionName } from "../turns/promptSections";
 import { launchMemoryList } from "../turns/turnMemoryNotes";
+import { memoryAccessNow } from "../../memoryTools";
+import { memberSkillsLaunchDir } from "../../memberSkills";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { newOpId } from "../../chatServerOps";
@@ -201,9 +203,14 @@ export class Compaction {
       // Its access as its turns tell it (the User's Environment switch too).
       const saveEnvironmentWithoutAsking = await this.chat.environmentSaves.savesNewVariablesWithoutCard(conversation, participant);
       const runPath = runPathForParticipant(conversation, participant, workspacePath, agentMode, permissions);
+      // Its skills folder as its next turn would make it: a CLI launched for
+      // the compaction takes it, and the list below leaves out what it holds.
+      const memoryActor = { conversationId: conversation.id, participantId: participant.id };
+      await this.chat.memberSessions.memberSkills.sync(memoryAccessNow(this.chat.memberSessions.memoryAccess), memoryActor,
+        participant.kind, await this.chat.memberSessions.ownCliMemoryPlaces(participant.kind, runPath));
       // The list of notes its instructions carry, as its next turn's.
       const memoryList = session.roleRuntime === "prompt-fallback" ? undefined : await launchMemoryList(this.chat.memberSessions,
-        { conversationId: conversation.id, participantId: participant.id }, () => this.chat.memberSessions.ownCliMemoryPlaces(participant.kind, runPath));
+        memoryActor, () => this.chat.memberSessions.ownCliMemoryPlaces(participant.kind, runPath));
       const baseCliParticipant = cliParticipantForSession(participant, session);
       const agentEnvGeneration = this.deps.cliRunner.environmentGeneration?.();
       const agentEnvironment = await this.chat.agentEnvironment.agentEnvironmentForParticipant(participant, baseCliParticipant.model);
@@ -379,6 +386,7 @@ export class Compaction {
       persistSession: true,
       sessionId: session.sessionId,
       extraReadableDirs: [workspacePath],
+      memberSkillsDir: memberSkillsLaunchDir(conversation.id, participant.id),
       // The session's instructions, as its next turn gives them: Claude Code
       // renders its system prompt again from them once it has compacted. The
       // prompt fallback is never sent for a resumed session.

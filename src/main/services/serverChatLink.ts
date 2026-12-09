@@ -33,7 +33,7 @@ const MEMORY_COPY_INTERVAL_MS = 60_000;
 /** How long a link that ends waits for a last read of the notes. */
 const LAST_MEMORY_READ_MS = 5_000;
 /** What members ask of memory (the rest is the owner's, for the copy and Settings). */
-const MEMBER_MEMORY_ACTIONS = new Set<string>(["index", "tags", "search", "read", "write", "archive"]);
+const MEMBER_MEMORY_ACTIONS = new Set<string>(["index", "tags", "search", "read", "write", "archive", "skills"]);
 /** What waits while the computer's copy of the notes is put on a server:
  *  members' requests, and what the CLIs remember (which would stand beside a
  *  note about to arrive). */

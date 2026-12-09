@@ -51,9 +51,10 @@ export function grokPermissionPolicy(kind: ConversationKind, options: CliAgentRu
   };
 }
 
-/** `grok agent stdio`: one long-lived process per member (T3 Code's launch). */
-export function grokLaunchArgs(): string[] {
-  return ["agent", "stdio"];
+/** `grok agent stdio`: one long-lived process per member (T3 Code's
+ *  launch), with its skills from members' memory as a plugin of its own. */
+export function grokLaunchArgs(memberSkillsDir?: string): string[] {
+  return ["agent", ...(memberSkillsDir ? ["--plugin-dir", memberSkillsDir] : []), "stdio"];
 }
 
 /** What decides how the member's process runs (part of its warm key): a

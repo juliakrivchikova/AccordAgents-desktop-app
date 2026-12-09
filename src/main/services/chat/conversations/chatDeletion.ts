@@ -1,4 +1,5 @@
 import { readFile, readdir, rm } from "node:fs/promises";
+import { memberSkillsChatRoot } from "../../memberSkills";
 import path from "node:path";
 import { isSafeChatId } from "../../chatChanges";
 import { newOpId } from "../../chatServerOps";
@@ -108,6 +109,8 @@ export class ChatDeletion {
         recursive: true,
         force: true
       }),
+      // Its members' skills folders (MemberSkills).
+      rm(memberSkillsChatRoot(conversation.id), { recursive: true, force: true }),
       ...runIds.map((runId) => rm(path.join(chatUserDataPath(), "remote-runs", `${runId}.jsonl`), {
         force: true
       }))
@@ -141,6 +144,7 @@ export class ChatDeletion {
         await Promise.all([
           this.artifactCleanup?.(record.conversationId) ?? Promise.resolve(),
           rm(path.join(chatUserDataPath(), "chats", record.conversationId), { recursive: true, force: true }),
+          rm(memberSkillsChatRoot(record.conversationId), { recursive: true, force: true }),
           ...runIds.map((runId) => rm(path.join(chatUserDataPath(), "remote-runs", `${runId}.jsonl`), { force: true }))
         ]);
         await rm(marker, { force: true });

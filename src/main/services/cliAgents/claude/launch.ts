@@ -147,6 +147,8 @@ export function claudeLaunchArgs(
   if (extraReadableDirs.length > 0) {
     args.push("--add-dir", ...extraReadableDirs);
   }
+  // Its skills from members' memory: a plugin of this session only.
+  if (options.memberSkillsDir) args.push("--plugin-dir", options.memberSkillsDir);
   args.push(...claudeToolsArgs(kind, toolConfig, options));
   return args;
 }

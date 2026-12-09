@@ -106,8 +106,8 @@ export class ChatService {
     return this.modules.activeRuns.settledParticipantRunResult(run);
   }
 
-  setMemoryAccess(access: () => MemoryServerAccess | undefined, ownCliMemory?: OwnCliMemoryPlaces): void {
-    this.modules.memberSessions.setMemoryAccess(access, ownCliMemory);
+  setMemoryAccess(access: () => MemoryServerAccess | undefined, ownCliMemory?: OwnCliMemoryPlaces, skillsSourceRoot?: () => string | undefined): void {
+    this.modules.memberSessions.setMemoryAccess(access, ownCliMemory, skillsSourceRoot);
   }
 
   /** Machines transport, machine side: members whose home is this id are

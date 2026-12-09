@@ -76,7 +76,8 @@ export function antigravitySession(kind: ConversationKind, options: CliAgentRunO
 export function antigravityLaunchArgs(repoPath: string | undefined, kind: ConversationKind, options: CliAgentRunOptions): string[] {
   const args = ["acp"];
   if (antigravitySession(kind, options).skipsConfirmations) args.push("--dangerously-skip-permissions");
-  const dirs = new Set([repoPath, ...(options.extraReadableDirs ?? [])].map((dir) => dir?.trim()).filter((dir): dir is string => Boolean(dir)));
+  // Its skills from members' memory are in `.agents/skills` of the last one.
+  const dirs = new Set([repoPath, ...(options.extraReadableDirs ?? []), options.memberSkillsDir].map((dir) => dir?.trim()).filter((dir): dir is string => Boolean(dir)));
   for (const dir of dirs) args.push("--add-dir", dir);
   return args;
 }

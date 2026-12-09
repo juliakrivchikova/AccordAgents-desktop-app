@@ -23,6 +23,8 @@ function memoryServer() {
   ];
   const access = {
     async memory(request: any) {
+      // The member's skills (runbooks with a description): none here.
+      if (request.action === "skills") return { ok: true, value: { skills: [] } };
       state.asked.push(request);
       if (request.action === "pick") return { ok: true, value: { enabled: false, notes: [] } };
       if (state.down) return { ok: false, error: { code: "server_unavailable", message: "Your server did not answer." } };

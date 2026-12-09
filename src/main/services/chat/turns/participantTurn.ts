@@ -47,6 +47,7 @@ import {
 } from "./replyMessages";
 import { endQueuedReply } from "./takenBackMessages";
 import { memoryNotesBlock, startTurnMemoryNotes } from "./turnMemoryNotes";
+import { memberSkillsLaunchDir } from "../../memberSkills";
 import type { MessageWriteGate } from "./types";
 import type { ChatAppMcpTokenGrant, ChatMemberAccess, ChatPromptContextScope, ProgressCallback } from "../types";
 import type { ChatModules } from "../modules";
@@ -564,6 +565,7 @@ export class ParticipantTurn {
           ...(forkSource ? { forkFromSessionId: forkSource.sessionId, ...this.chat.forks.forkCutRunOption(conversation, participant, forkSource) } : {})
         }),
         extraReadableDirs: [workspacePath],
+        memberSkillsDir: memberSkillsLaunchDir(conversation.id, participant.id),
         resumeFallbackPrompt,
         ...(importNotTold ? { resumeOnly: true } : {}),
         ...(turnImages.images ? { images: turnImages.images } : {}),

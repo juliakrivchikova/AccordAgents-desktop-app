@@ -431,6 +431,11 @@ export class AppSkillsService {
       const raw = await readFile(skillPath, "utf8");
       const normalizedContent = ensureTrailingNewline(stripOuterMarkdownFence(raw));
       const parsed = parseSkillFrontmatter(normalizedContent);
+      // A skill each member gets in its own skills folder (MemberSkills), never
+      // in a CLI's own folders.
+      if (scalarFrontmatterValue(parsed.frontmatter, "delivery") === "member") {
+        continue;
+      }
       const sourceHash = hashText(normalizedContent);
       const visibility: AppSkillVisibility =
         scalarFrontmatterValue(parsed.frontmatter, "visibility") === "public" ? "public" : "internal";

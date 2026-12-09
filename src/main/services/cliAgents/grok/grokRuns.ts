@@ -11,7 +11,7 @@ const GROK_ACP: AcpRunsProvider = {
   runtime: "grok-acp",
   executable: "grok",
   display: "Grok",
-  launchArgs: () => grokLaunchArgs(),
+  launchArgs: (_repoPath, _kind, options) => grokLaunchArgs(options.memberSkillsDir),
   launchKey: grokLaunchKey,
   create: (launch) => new GrokAcpProcess(launch)
 };

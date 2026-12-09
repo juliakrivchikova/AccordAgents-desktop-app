@@ -76,8 +76,10 @@ export class AcpRuns {
       return this.cli.cliRuns.failed(participant, error);
     }
     const live = entry;
-    const runNow = (): Promise<ParticipantRunResult> => {
+    const runNow = async (): Promise<ParticipantRunResult> => {
       live.setTurnOptions?.(options);
+      // Its member's skills changed since it read them (Grok): loaded first.
+      await this.cli.warmAgents.loadPlugins(live, signal, options.memberSkillsDir);
       return live.run(prompt, signal, options.onOutput, options.onSessionId, options.timeoutMs, undefined, options.onCodexServerRequest, undefined, options.images?.items);
     };
     // Into the turn that runs, not behind it; with nothing to take it, it
@@ -197,7 +199,8 @@ export class AcpRuns {
         this.cli.warmAgents.entries.delete(key);
         await this.cli.warmAgentClose.closeWarmAgent(existing, existing.unusable ? "unusable" : "stale");
       }
-      const entry = await this.cli.warmAgents.createTrackedWarmAgent(key, () => this.spawn(key, scopeKey, participant, repoPath, kind, options), options.agentEnvGeneration);
+      const entry = await this.cli.warmAgents.createTrackedWarmAgent(key, () => this.spawn(key, scopeKey, participant, repoPath, kind, options), options.agentEnvGeneration,
+        options.memberSkillsDir);
       void this.deps.debugLogs?.write("cli-agent-warm-started", {
         providerKind: participant.kind, participantId: participant.id, conversationId: options.warm?.conversationId, runtime: this.provider.runtime
       });
