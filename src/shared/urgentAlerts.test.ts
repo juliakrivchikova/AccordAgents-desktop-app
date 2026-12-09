@@ -177,11 +177,11 @@ test("the countdown and the failure text", () => {
 });
 
 test("phone numbers are taken with their country code only", () => {
-  assert.equal(normalizePhoneNumber("+357 99 123 342"), "+35799123342");
+  assert.equal(normalizePhoneNumber("+357 99 000 222"), "+35799000222");
   assert.equal(normalizePhoneNumber("+1 (415) 555-0134"), "+14155550134");
-  assert.equal(normalizePhoneNumber("99 123 342"), undefined);
+  assert.equal(normalizePhoneNumber("99 000 222"), undefined);
   assert.equal(normalizePhoneNumber("+0123456789"), undefined);
-  assert.equal(maskedPhoneNumber("+35799123342"), "+357 ••• 342");
+  assert.equal(maskedPhoneNumber("+35799000222"), "+357 ••• 222");
 });
 
 test("the card is red until she presses Got it, whatever its state, closed or not; quiet once she did", () => {

@@ -12,7 +12,7 @@ later.
 
 | | |
 | --- | --- |
-| Cloudflare account | `Julia.krivchikova@gmail.com's Account` (`72a0b869752e9838a0b5b21b2e4558b0`) |
+| Cloudflare account | the project's account; its id is the `CLOUDFLARE_ACCOUNT_ID` repository secret |
 | Pages project | `accordagents-mobile-control-staging` |
 | Custom domain | `mobile.accordagents.com` |
 | **Production branch** | **`staging`** — despite the project name, this is what the custom domain serves |
@@ -27,8 +27,8 @@ the phone can see, because that lands as a *preview* deployment.
 Normally nobody runs this by hand: every beta and stable release through the
 GitHub Actions `Release` workflow also builds the phone app from the released
 commit, deploys it to the `staging` branch, and checks that
-`mobile.accordagents.com` serves exactly that build (job `Phone app`; secret
-`CLOUDFLARE_API_TOKEN`).
+`mobile.accordagents.com` serves exactly that build (job `Phone app`; secrets
+`CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`).
 
 A stable release comes from `main`, which can be behind `beta`, so it deploys
 only when that cannot take a newer phone app off the phone

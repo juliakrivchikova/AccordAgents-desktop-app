@@ -86,7 +86,7 @@ test("a card published by the desktop is answered on the phone and survives a re
     { deviceId: machine.originId, publicKeyDerBase64: machine.publicKeyDerBase64, role: "machine", name: "cloud-box", machineId: "m1" }
   ] });
   await hub.call("PUT", "/v1/machine-wake", { machines: [{
-    machineId: "m1", instanceId: "i-0943b28f7231ab93c", region: "us-east-1",
+    machineId: "m1", instanceId: "i-0abcdef1234567890", region: "us-east-1",
     credentials: { accessKeyId: "AKIAEXAMPLEWAKEKEY001", secretAccessKey: "syntheticSecretKeyForQaOnly00000", region: "us-east-1" }
   }] });
   const site = await serveMobileShell({ port: SITE_PORT, hubOrigins: [hub.base] });

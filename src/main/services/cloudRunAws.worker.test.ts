@@ -121,33 +121,33 @@ test("two device IDs isolate identical local project paths under distinct worker
 });
 
 // Reproduces what the running app did on 2026-08-20: the instance was at
-// 100.53.185.170, while stored session handles still carried 13.218.239.105 and
-// 18.215.177.157 from earlier stop/start cycles. Every reconcile pass dialled
+// 198.51.100.170, while stored session handles still carried 198.51.100.105 and
+// 198.51.100.157 from earlier stop/start cycles. Every reconcile pass dialled
 // those dead addresses and spent a 15s SSH timeout on each.
 test("a stored worker address from a previous stop/start resolves to the address the box has now", () => {
-  const alias = "accordagents-i-0943b28f7231ab93c";
+  const alias = "accordagents-i-0abcdef1234567890";
   const current = {
-    host: "100.53.185.170",
+    host: "198.51.100.170",
     user: "ubuntu",
     identityFile: "/keys/worker.pem",
     hostKeyAlias: alias,
     workerRoot: "~/.accordagents/remote-runs/devices/device-a"
   };
-  const stale = { ...current, host: "13.218.239.105" };
+  const stale = { ...current, host: "198.51.100.105" };
 
   const resolved = resolveCurrentWorkerAddress(stale, current);
-  assert.equal(resolved?.host, "100.53.185.170", "the live address must win over the recorded one");
+  assert.equal(resolved?.host, "198.51.100.170", "the live address must win over the recorded one");
   assert.equal(resolved?.workerRoot, stale.workerRoot, "the recorded worker root still points at that box's session dirs");
 });
 
 test("a worker we no longer manage is dropped instead of dialled", () => {
   const current = {
-    host: "100.53.185.170",
+    host: "198.51.100.170",
     user: "ubuntu",
-    hostKeyAlias: "accordagents-i-0943b28f7231ab93c",
+    hostKeyAlias: "accordagents-i-0abcdef1234567890",
     workerRoot: "~/.accordagents/remote-runs/devices/device-a"
   };
-  const otherMachine = { ...current, host: "18.215.177.157", hostKeyAlias: "accordagents-i-deadbeefdeadbeef" };
+  const otherMachine = { ...current, host: "198.51.100.157", hostKeyAlias: "accordagents-i-deadbeefdeadbeef" };
 
   assert.equal(
     resolveCurrentWorkerAddress(otherMachine, current),
@@ -166,8 +166,8 @@ test("the AWS handle records the address the box came back on after a stop/start
   // ensurePreparedRunning is the one path every cloud run goes through, so it is
   // where the app learns the live address. The coordinator then resolves stored
   // handles against it instead of dialling the address they were created with.
-  const handle = { instanceId: "i-0943b28f7231ab93c", lastKnownHost: "13.218.239.105" } as { instanceId: string; lastKnownHost?: string };
-  const cameBackOn = "100.53.185.170";
+  const handle = { instanceId: "i-0abcdef1234567890", lastKnownHost: "198.51.100.105" } as { instanceId: string; lastKnownHost?: string };
+  const cameBackOn = "198.51.100.170";
   const hostChanged = handle.lastKnownHost !== cameBackOn;
   assert.equal(hostChanged, true, "a new address must be persisted, not ignored");
   handle.lastKnownHost = cameBackOn;
@@ -178,7 +178,7 @@ test("the AWS handle records the address the box came back on after a stop/start
     hostKeyAlias: `accordagents-${handle.instanceId}`,
     workerRoot: "~/.accordagents/remote-runs/devices/device-a"
   };
-  const storedSessionHandleWorker = { ...current, host: "13.218.239.105" };
+  const storedSessionHandleWorker = { ...current, host: "198.51.100.105" };
   assert.equal(resolveCurrentWorkerAddress(storedSessionHandleWorker, current)?.host, cameBackOn);
 });
 

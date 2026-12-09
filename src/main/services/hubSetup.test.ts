@@ -19,7 +19,7 @@ function bashSyntax(script: string): void {
 }
 
 const NONCE = "abcdefghijklmnop1234";
-const HOST_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILJIJwb67mBYg22EJHJ2JtfmDHgQ8J+tkl+GD0TPyfjz";
+const HOST_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKyJTbX3aaUocYR9jPJLPfFbIvaO2HThgfCZ0q4I8mIC";
 
 function blobFor(ip: string, extra: { nonce?: string; hostKeys?: string[] } = {}): string {
   return `${HUB_SETUP_BLOB_PREFIX}${Buffer.from(JSON.stringify({ version: 1, region: "us-east-1", instanceName: "accordagents-hub", ip, user: "ubuntu", hostKeys: [HOST_KEY], ...extra })).toString("base64")}`;
@@ -298,7 +298,7 @@ case "$args" in
   *get-regions*) echo us-east-1a ;;
   *create-instances*) touch "$S/instance" ;;
   *get-instance-access-details*) n=$(( $(cat "$S/access" 2>/dev/null || echo 0) + 1 )); echo $n > "$S/access"
-    keys='{"algorithm":"ssh-ed25519","publicKey":"AAAAC3NzaC1lZDI1NTE5AAAAILJIJwb67mBYg22EJHJ2JtfmDHgQ8J+tkl+GD0TPyfjz"}'; [ -f "$S/nokeys" ] && keys=""
+    keys='{"algorithm":"ssh-ed25519","publicKey":"AAAAC3NzaC1lZDI1NTE5AAAAIKyJTbX3aaUocYR9jPJLPfFbIvaO2HThgfCZ0q4I8mIC"}'; [ -f "$S/nokeys" ] && keys=""
     printf '{"privateKey":"%s","certKey":"%s","hostKeys":[%s]}' "-----BEGIN KEY-----\\\\nPAIR-$n\\\\n-----END KEY-----\\\\n" "ssh-ed25519-cert-v01@openssh.com PAIR-$n" "$keys" ;;
   *start-instance*) rm -f "$S/stopped" ;;
   *get-instance*state.name*) [ -f "$S/instance" ] || exit 254

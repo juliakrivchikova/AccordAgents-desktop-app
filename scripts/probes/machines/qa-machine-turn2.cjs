@@ -49,7 +49,7 @@ async function latestConversation(client, knownIds) {
   }
   console.log(stamp(), "conversation:", JSON.stringify(conv, null, 1).slice(0, 1500));
   const ok = Boolean(conv?.messages.find((m) => m.role === "participant" && m.status === "done" && m.text.includes(marker)));
-  await client.screenshot?.("/Users/ysvetlichnaya/IdeaProjects/AccordAgents/screenshots/qa-machine-turn.png").catch(() => undefined);
+  await client.screenshot?.("screenshots/qa-machine-turn.png").catch(() => undefined);
   console.log(stamp(), ok ? "MACHINE TURN: PASS" : "MACHINE TURN: FAIL");
   process.exit(ok ? 0 : 1);
 })().catch((e) => { console.error("driver error", e); process.exit(3); });

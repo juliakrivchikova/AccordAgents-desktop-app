@@ -65,7 +65,7 @@ test("the phone wizard shows one step at a time, with the step's own action wher
     openExternal: async () => undefined,
     urgentAlertRequest: async (request: Record<string, unknown>) => {
       requests.push(request);
-      if (request.action === "phone.check") return { ok: true, value: { accountName: "My first account", trial: true, numbers: [], verified: ["+35799123342"] } };
+      if (request.action === "phone.check") return { ok: true, value: { accountName: "My first account", trial: true, numbers: [], verified: ["+35799000222"] } };
       if (request.action === "phone.buy") {
         buys += 1;
         return buys === 1 ? { ok: false, error: { code: "channel_failed", message: KYC } } : { ok: true, value: { number: "+14155550201" } };
@@ -121,7 +121,7 @@ test("the phone wizard shows one step at a time, with the step's own action wher
 
   // 3 · her phone, checked against the trial's verified numbers.
   assert.equal(currentStep(), "Your phone");
-  await type("[data-testid='alerts-phone-to']", "+357 99 123342");
+  await type("[data-testid='alerts-phone-to']", "+357 99 000222");
   assert.match(document.body.textContent ?? "", /Verified in Twilio/);
   await click("Next");
 
@@ -174,7 +174,7 @@ test("changing a working phone: the saved account, then a call that works and Sa
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
-  const settings: UrgentAlertSettingsView = { waitMinutes: 5, callMode: "keypad", phone: { from: "+14155550201", to: "+35799123342", trial: false } };
+  const settings: UrgentAlertSettingsView = { waitMinutes: 5, callMode: "keypad", phone: { from: "+14155550201", to: "+35799000222", trial: false } };
   await act(async () => {
     root.render(<PhoneConnectDialog open settings={settings} onSettings={() => undefined} onClose={() => { closed += 1; }} />);
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -211,7 +211,7 @@ test("a call made by answering passes, even if the page last read that calls ask
   document.body.append(host);
   const root = createRoot(host);
   // The page's settings still say keypad (the server changed since it read them).
-  const settings: UrgentAlertSettingsView = { waitMinutes: 5, callMode: "keypad", phone: { from: "+14155550201", to: "+35799123342", trial: false } };
+  const settings: UrgentAlertSettingsView = { waitMinutes: 5, callMode: "keypad", phone: { from: "+14155550201", to: "+35799000222", trial: false } };
   await act(async () => {
     root.render(<PhoneConnectDialog open settings={settings} onSettings={() => undefined} onClose={() => undefined} />);
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -302,7 +302,7 @@ test("an answered test call stops passing once her server asks for 1, as the pag
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
-  const settings: UrgentAlertSettingsView = { waitMinutes: 5, callMode: "answer", phone: { from: "+14155550201", to: "+35799123342", trial: false } };
+  const settings: UrgentAlertSettingsView = { waitMinutes: 5, callMode: "answer", phone: { from: "+14155550201", to: "+35799000222", trial: false } };
   await act(async () => {
     root.render(<PhoneConnectDialog open settings={settings} onSettings={() => undefined} onClose={() => undefined} />);
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -344,7 +344,7 @@ test("the page shows the status band only when something needs her, and no footn
     return { band: host.querySelector("[data-testid='alerts-band']")?.textContent ?? "", fresh };
   };
   const telegram = { botUsername: "svetlana_accord_bot", chatName: "Svetlana", connected: true };
-  const phone = { from: "+14155550201", to: "+35799123342", trial: false, lastTest: { state: "pressed" as const, at: new Date().toISOString() } };
+  const phone = { from: "+14155550201", to: "+35799000222", trial: false, lastTest: { state: "pressed" as const, at: new Date().toISOString() } };
 
   // Everything works: the flow and the Ready pills say it, no band.
   let shown = await show({ ...view, telegram, phone });

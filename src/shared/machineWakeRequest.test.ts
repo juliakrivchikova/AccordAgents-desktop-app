@@ -37,7 +37,7 @@ test("the signature is byte for byte the one the AWS SDK produces", async () => 
   // The phone cannot load the AWS SDK, so this builds the request itself. It
   // must be the SAME signature the desktop would send, not a lookalike.
   const request = await machineWakeRequest({
-    action: "start", instanceId: "i-0943b28f7231ab93c", credentials, crypto: nodeCrypto, now
+    action: "start", instanceId: "i-0abcdef1234567890", credentials, crypto: nodeCrypto, now
   });
   const signer = new SignatureV4({
     service: "ec2", region: credentials.region, sha256: NodeSha256 as never,
@@ -56,12 +56,12 @@ test("the signature is byte for byte the one the AWS SDK produces", async () => 
 });
 
 test("only the paired instance can be started, and only start or read", async () => {
-  const start = await machineWakeRequest({ action: "start", instanceId: "i-0943b28f7231ab93c", credentials, crypto: nodeCrypto, now });
+  const start = await machineWakeRequest({ action: "start", instanceId: "i-0abcdef1234567890", credentials, crypto: nodeCrypto, now });
   assert.match(start.body, /Action=StartInstances/);
-  assert.match(start.body, /InstanceId\.1=i-0943b28f7231ab93c/);
+  assert.match(start.body, /InstanceId\.1=i-0abcdef1234567890/);
   assert.equal(start.url, "https://ec2.us-east-1.amazonaws.com/");
 
-  const describe = await machineWakeRequest({ action: "describe", instanceId: "i-0943b28f7231ab93c", credentials, crypto: nodeCrypto, now });
+  const describe = await machineWakeRequest({ action: "describe", instanceId: "i-0abcdef1234567890", credentials, crypto: nodeCrypto, now });
   assert.match(describe.body, /Action=DescribeInstances/);
   // Nothing here can stop or terminate: the machine stops itself, because it
   // is the only party that can prove its own work has drained.
@@ -74,15 +74,15 @@ test("a malformed instance id or region is refused before anything is signed", a
     /instance id from its pairing/
   );
   await assert.rejects(
-    machineWakeRequest({ action: "start", instanceId: "i-0943b28f7231ab93c", credentials: { ...credentials, region: "moon-1" }, crypto: nodeCrypto, now }),
+    machineWakeRequest({ action: "start", instanceId: "i-0abcdef1234567890", credentials: { ...credentials, region: "moon-1" }, crypto: nodeCrypto, now }),
     /Invalid AWS region/
   );
 });
 
 test("the WebCrypto path the PWA uses produces the same request as Node's", async () => {
-  const viaNode = await machineWakeRequest({ action: "start", instanceId: "i-0943b28f7231ab93c", credentials, crypto: nodeCrypto, now });
+  const viaNode = await machineWakeRequest({ action: "start", instanceId: "i-0abcdef1234567890", credentials, crypto: nodeCrypto, now });
   const viaWebCrypto = await machineWakeRequest({
-    action: "start", instanceId: "i-0943b28f7231ab93c", credentials,
+    action: "start", instanceId: "i-0abcdef1234567890", credentials,
     crypto: webCryptoMachineWake(webcrypto.subtle as never), now
   });
   assert.deepEqual(viaWebCrypto, viaNode);

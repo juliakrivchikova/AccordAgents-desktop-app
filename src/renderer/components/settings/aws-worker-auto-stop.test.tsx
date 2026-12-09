@@ -14,8 +14,8 @@ declare global {
 const SETTINGS: CloudRunsSettings = { enabled: true, mode: "aws", worker: {}, hasAwsCredentials: true, awsInstanceType: "t3.small",
   awsRootVolumeSizeGb: 8, maxRuntimeMs: 86_400_000, pollIntervalMs: 2_500, awsRegion: "us-east-1" } as CloudRunsSettings;
 const OFF: AwsWorkerStatus = { configured: true, state: "running",
-  handle: { instanceId: "i-0943b28f7231ab93c", region: "eu-west-1" },
-  actualSpec: { instanceId: "i-0943b28f7231ab93c", region: "eu-west-1", instanceType: "t3.small", rootVolumeSizeGb: 16 },
+  handle: { instanceId: "i-0abcdef1234567890", region: "eu-west-1" },
+  actualSpec: { instanceId: "i-0abcdef1234567890", region: "eu-west-1", instanceType: "t3.small", rootVolumeSizeGb: 16 },
   autoStop: { enabled: false, needsSetup: true } } as AwsWorkerStatus;
 
 let mounted: ReturnType<typeof createRoot> | undefined;

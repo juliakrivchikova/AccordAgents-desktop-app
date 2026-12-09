@@ -202,7 +202,7 @@ def sidebar(proj_state="", menu_btn_on=False):
     for title, when, active in CHATS:
         rows.append(f'<div class="srow cr{" active" if active else ""}"><span class="lbl">{esc(title)}</span><span class="time">{when}</span></div>')
     rows.append('<div class="srow cr" style="color:var(--ui-text-3);font-size:12px">Show 12 more</div>')
-    for name in ("renameclick", "app-peers", "houndy"):
+    for name in ("notes-app", "weather-app", "budget-app"):
         rows.append(f'<div class="srow proj">{icon("FolderSimple", 14, "ic")}<span class="lbl" style="flex:0 1 auto">{name}</span>{icon("CaretRight", 14, "caret")}</div>')
     rows.append(f'<div class="srow proj">{icon("ChatCircle", 14, "ic")}<span class="lbl" style="flex:0 1 auto">No project</span>{icon("CaretRight", 14, "caret")}</div>')
     rows.append(f'<div class="sfoot"><div class="srow">{icon("GearSix", 14, "ic")}<span class="lbl">Settings</span></div></div>')
@@ -254,7 +254,7 @@ def cell(cap, how, body):
 
 
 # ---------------------------------------------------------------- panel parts
-PROJECT_PATH = "~/WebstormProjects/ai-consensus"
+PROJECT_PATH = "~/Projects/ai-consensus"
 
 
 def tree_head(title="ai-consensus", filter_on=False, back=False, close=True, extra_actions=""):
@@ -399,7 +399,7 @@ def mode_toolbar():
             f'<span class="ibtn on">{icon("Code", 14)}</span></span></div>')
 
 
-FILE_ABS = "~/WebstormProjects/ai-consensus/src/renderer/components/files/file-panel.tsx"
+FILE_ABS = "~/Projects/ai-consensus/src/renderer/components/files/file-panel.tsx"
 
 
 def file_panel(width, sub_html, back=True, status="Saved"):
@@ -573,7 +573,7 @@ def s06_tree_states():
     # binary file
     binary = (f'<div class="mini"><div class="ph-row with-back"><span class="ib">{icon("ArrowLeft", 16)}</span><span class="ph-title">app-icon.icns</span>'
               f'<span class="ib">{icon("ArrowSquareOut", 14)}</span><span class="ib">{icon("X", 14)}</span></div>'
-              f'<div class="sub"><span class="path"><bdi>~/WebstormProjects/ai-consensus/assets/app-icon.icns</bdi></span>{icon("Copy", 12)}</div>'
+              f'<div class="sub"><span class="path"><bdi>~/Projects/ai-consensus/assets/app-icon.icns</bdi></span>{icon("Copy", 12)}</div>'
               f'<div class="empty">{icon("File", 16, "ic")}<div class="h">This file cannot be shown here</div><div class="p">Binary file, 1.2 MB.</div><span class="btn">{icon("ArrowSquareOut", 14)}Open with default app</span></div></div>')
     c7 = cell("Binary file", "The file panel's own state for a kind it cannot show (unchanged). Images, PDF, Markdown, CSV and HTML open as today.", binary)
     # live updates
@@ -598,7 +598,7 @@ def s07_project_states():
     c2 = cell("Chat without a project", "The Project files button stays in its place, disabled, with the reason in its tooltip. The No project group in the sidebar has no folder menu.", bar)
     deleted = (f'<div class="mini"><div class="ph-row with-back"><span class="ib">{icon("ArrowLeft", 16)}</span><span class="ph-title">old-notes.md</span>'
                f'<span class="ib">{icon("ArrowSquareOut", 14)}</span><span class="ib">{icon("X", 14)}</span></div>'
-               f'<div class="sub"><span class="path"><bdi>~/WebstormProjects/ai-consensus/docs/old-notes.md</bdi></span>{icon("Copy", 12)}</div>'
+               f'<div class="sub"><span class="path"><bdi>~/Projects/ai-consensus/docs/old-notes.md</bdi></span>{icon("Copy", 12)}</div>'
                f'<div style="padding:10px 14px;color:var(--ui-text-3);font-size:12.5px">This file was deleted on disk.</div>'
                f'<div class="code" style="opacity:.55">{"".join(f"<div class=ln><span class=no>{i}</span><span class=bar></span><span class=txt>{t}</span></div>" for i, t in enumerate(["# Old notes", "", "- Keep the panel width shared", "- Filter covers the whole project"], 1))}</div></div>')
     c3 = cell("The open file was deleted", "The file panel's own notice (unchanged); unsaved edits stay with Copy text. Its row leaves the tree; Back still returns to the tree.", deleted)

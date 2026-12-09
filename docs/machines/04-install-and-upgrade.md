@@ -379,7 +379,7 @@ the machine record.
 ### Real machine, real relay, real UI — 2026-09-06/07
 
 Driven through the Settings → Machines panel of an isolated Electron instance
-(own profile, CDP port 9236) against the User's EC2 (`i-0943b28f7231ab93c`,
+(own profile, CDP port 9236) against the User's EC2 (`i-0abcdef1234567890`,
 Ubuntu 24.04, Linux x64, Node 22.23.1, systemd 255) over the public relay
 `wss://relay.accordagents.com/v1/relay`. Codex was already signed in on the
 machine as `ubuntu`; nothing was copied from the desktop. A separate install
@@ -456,7 +456,7 @@ contains no `dist/machine` entry.
 A **component check**, not Settings UI QA: the same rsync invocation
 `defaultBundleUpload` builds (same helpers, same flags) copying
 `AccordAgents.app/Contents/Resources/machine` to a scratch directory on the
-User's EC2 (`i-0943b28f7231ab93c`, `100.48.98.97`). 6,397,257 bytes in 8 files
+User's EC2. 6,397,257 bytes in 8 files
 arrived in 2.0 s; every file was re-hashed **on the machine** against
 `payload.json` with zero mismatches, and `find ! -type f ! -type d` found
 nothing. The scratch directory was removed afterwards. This proves the packaged
@@ -500,7 +500,7 @@ locally packaged build has a different code identity, so:
   item of its own, so a QA build cannot get a separate secret store this way.
 
 The unblock is a package signed with the same identity as the installed
-application (`Developer ID Application: … (VPQ8HUMJ2S)`, which is present in the
+application (`Developer ID Application: … (TEAMID)`, which is present in the
 keychain) and the same bundle identifier — that is, the real release path. That
 uses the User's signing key, so it is her call, not an engineer's. Everything on
 the installer side that does not need a secret is proven: the packaged app

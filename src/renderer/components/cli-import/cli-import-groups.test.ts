@@ -4,7 +4,7 @@ import test from "node:test";
 import type { CliImportThread } from "../../../shared/types";
 import { cliImportProjectSections, cliImportThreadRows } from "./cli-import-groups";
 
-const REPO = "/Users/me/WebstormProjects/ai-consensus";
+const REPO = "/Users/me/Projects/ai-consensus";
 
 const thread = (sessionId: string, at: string, fields: Partial<CliImportThread> = {}): CliImportThread => ({
   kind: "claude-code",

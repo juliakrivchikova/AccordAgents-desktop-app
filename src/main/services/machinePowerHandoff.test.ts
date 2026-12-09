@@ -6,7 +6,7 @@ import type { MachinePowerHandoffRecord } from "../../shared/machinePowerHandoff
 
 const config = {
   version: 1 as const,
-  instanceId: "i-0943b28f7231ab93c",
+  instanceId: "i-0abcdef1234567890",
   credentials: { accessKeyId: "AKIAEXAMPLEWAKEKEY001", secretAccessKey: "synthetic-power-secret", region: "us-east-1" }
 };
 

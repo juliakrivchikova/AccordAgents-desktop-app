@@ -97,16 +97,16 @@ test("Windows detection skips .cmd/.bat shims and finds real .exe launchers", as
   assert.equal(isWindowsCommandShim("C:\\Tools\\Code.exe"), false);
 
   const executables = new Set([
-    "C:\\Users\\oleg\\AppData\\Local\\Programs\\cursor\\Cursor.exe",
+    "C:\\Users\\dev\\AppData\\Local\\Programs\\cursor\\Cursor.exe",
     "C:\\Program Files\\JetBrains\\WebStorm 2025.3\\bin\\webstorm64.exe"
   ]);
 
   const launcher = new FileEditorLauncherService({
     platform: "win32",
-    homeDir: "C:\\Users\\oleg",
+    homeDir: "C:\\Users\\dev",
     env: {
       PATH: "C:\\Tools",
-      LOCALAPPDATA: "C:\\Users\\oleg\\AppData\\Local",
+      LOCALAPPDATA: "C:\\Users\\dev\\AppData\\Local",
       ProgramFiles: "C:\\Program Files"
     },
     primeLoginShellEnv: async () => ({}),
@@ -134,7 +134,7 @@ test("Linux detection skips OpenZFS /usr/sbin/zed while finding user editors", a
   const executables = new Set(["/usr/sbin/zed", "/usr/bin/code"]);
   const launcher = new FileEditorLauncherService({
     platform: "linux",
-    homeDir: "/home/oleg",
+    homeDir: "/home/dev",
     env: { PATH: "/usr/sbin:/usr/bin" },
     primeLoginShellEnv: async () => ({}),
     readdir: (async () => []) as any,

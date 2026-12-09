@@ -53,7 +53,7 @@ interface NameMatch {
 }
 
 /** Exact, prefix, word start, substring, then initials: every letter goes on
- *  from the previous one or starts a word ("ocgr" finds oleg-codex-gemini-review). */
+ *  from the previous one or starts a word ("tcgr" finds team-codex-gemini-review). */
 export function matchSlashName(name: string, query: string): NameMatch | undefined {
   const value = name.toLowerCase();
   if (!query) {

@@ -859,8 +859,8 @@ test("server startup migrates legacy untouched global CLI imports to unmatched w
   // 4) untouched Codex memory_summary -> must stay global
   await hubStorage.sqlExecutor().runSql(`
     insert into member_memory_notes(id, kind, title, title_key, tags_json, scope, scope_key, source, author, updated_by, version, created_at, updated_at, awaiting_repository, change_seq, body, search_text) values
-      ('11111111-1111-4111-8111-000000000001', 'article', 'Legacy Caudena note', 'legacy caudena note', '["cli-memory","claude-code"]', 'global', '', 'Claude Code memory: ~/.claude/projects/-Users-x-probe-sandbox/memory/caudena.md on Mac', 'claude-code-memory', 'claude-code-memory', 1, '${now}', '${now}', 0, 1, 'Internal Caudena detail.', 'legacy caudena note internal caudena detail'),
-      ('11111111-1111-4111-8111-000000000002', 'article', 'Edited legacy note', 'edited legacy note', '["cli-memory","claude-code"]', 'global', '', 'Claude Code memory: ~/.claude/projects/-Users-x-probe-sandbox/memory/edited.md on Mac', 'claude-code-memory', 'taylor', 2, '${now}', '${now}', 0, 2, 'Taylor kept this global.', 'edited legacy note taylor kept this global'),
+      ('11111111-1111-4111-8111-000000000001', 'article', 'Legacy Acme note', 'legacy acme note', '["cli-memory","claude-code"]', 'global', '', 'Claude Code memory: ~/.claude/projects/-Users-x-billing-api/memory/acme.md on Mac', 'claude-code-memory', 'claude-code-memory', 1, '${now}', '${now}', 0, 1, 'Internal Acme detail.', 'legacy acme note internal acme detail'),
+      ('11111111-1111-4111-8111-000000000002', 'article', 'Edited legacy note', 'edited legacy note', '["cli-memory","claude-code"]', 'global', '', 'Claude Code memory: ~/.claude/projects/-Users-x-billing-api/memory/edited.md on Mac', 'claude-code-memory', 'taylor', 2, '${now}', '${now}', 0, 2, 'Taylor kept this global.', 'edited legacy note taylor kept this global'),
       ('11111111-1111-4111-8111-000000000003', 'runbook', 'Legacy Codex cwd group', 'legacy codex cwd group', '["cli-memory","codex"]', 'global', '', 'Codex memory: ~/.codex/memories/MEMORY.md#Legacy on Mac', 'codex-memory', 'codex-memory', 1, '${now}', '${now}', 0, 3, '# Task Group: Legacy\napplies_to: cwd=/Users/x/other-repo\nSteps.', 'legacy codex cwd group steps'),
       ('11111111-1111-4111-8111-000000000004', 'article', 'Codex summary', 'codex summary', '["cli-memory","codex","preference"]', 'global', '', 'Codex memory: ~/.codex/memories/memory_summary.md on Mac', 'codex-memory', 'codex-memory', 1, '${now}', '${now}', 0, 4, 'User prefers concise replies.', 'codex summary user prefers concise replies');
     insert into member_memory_cli_notes(note_id, identity_key, synced_version) values
@@ -877,7 +877,7 @@ test("server startup migrates legacy untouched global CLI imports to unmatched w
   assert.deepEqual(
     listUnmatched.notes.map((item) => [item.id, item.scope, item.unmatchedFolder, item.version]).sort(),
     [
-      ["11111111-1111-4111-8111-000000000001", "unmatched", "-Users-x-probe-sandbox", 1],
+      ["11111111-1111-4111-8111-000000000001", "unmatched", "-Users-x-billing-api", 1],
       ["11111111-1111-4111-8111-000000000003", "unmatched", "/Users/x/other-repo", 1]
     ]
   );
@@ -886,7 +886,7 @@ test("server startup migrates legacy untouched global CLI imports to unmatched w
   assert.deepEqual(listGlobal.notes.map((item) => item.title).sort(), ["Codex summary", "Edited legacy note"]);
 
   // Members in CHAT_A cannot see or read the migrated unmatched notes.
-  const found = ok<MemorySearchValue>(await tool("desktop", CHAT_A, taylor, APP_MEMORY_SEARCH_TOOL, { query: "Caudena" }));
+  const found = ok<MemorySearchValue>(await tool("desktop", CHAT_A, taylor, APP_MEMORY_SEARCH_TOOL, { query: "Acme" }));
   assert.equal(found.notes.length, 0);
   const readById = await tool("desktop", CHAT_A, taylor, APP_MEMORY_READ_TOOL, { noteId: "11111111-1111-4111-8111-000000000001" }) as MemoryResult<MemoryNote>;
   assert.equal(readById.ok, false);

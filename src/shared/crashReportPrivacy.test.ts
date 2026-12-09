@@ -65,7 +65,7 @@ test("secrets are masked by shape and by the key they follow", () => {
   assert.equal(scrub("bad key sk-ant-api03-abcdefghijklmnopqrstuv"), "bad key [secret]");
   assert.equal(scrub("token ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ012345"), "token [secret]");
   assert.equal(scrub(`blob ${"a1B2".repeat(12)} end`), "blob [secret] end");
-  assert.equal(scrub("key AIzaSyD-9tSrke72PouQMnMX-a7eZSW0jkFMBWY rejected"), "key [secret] rejected");
+  assert.equal(scrub("key AIzaSyA-EXAMPLEexampleEXAMPLEexample123 rejected"), "key [secret] rejected");
   assert.equal(scrub("got 0123456789abcdef0123456789abcdef.AbCdEfGhIjKlMnOp back"), "got [secret] back");
   assert.equal(scrub("relay token 0123456789abcdef0123456789abcdef rejected"), "relay token [secret] rejected");
   assert.equal(scrub("Authorization: Bearer abc.def.ghi"), "Authorization: [secret]");

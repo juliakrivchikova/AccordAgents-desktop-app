@@ -223,7 +223,7 @@ export function harness(options: {
 
 export const POWER: AwsMachinePowerConfig = {
   version: 1,
-  instanceId: "i-0943b28f7231ab93c",
+  instanceId: "i-0abcdef1234567890",
   credentials: { accessKeyId: "AKIAPOWERKEY000000001", secretAccessKey: "POWER-SECRET-DO-NOT-LOG", region: "us-east-1" }
 };
 
