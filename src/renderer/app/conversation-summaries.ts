@@ -3,6 +3,7 @@ import { isPendingReply, isWaitingChoice } from "../../shared/chatActiveRuns";
 import { chatActivityTime, chatLastMessageAt } from "../../shared/chatLastMessage";
 import { chatWorkWaitsForUser } from "../../shared/chatWaitsForUser";
 import { conversationSummaryMainSessionKind, normalizeConversationSummaryChatParticipants } from "../../shared/conversationSummary";
+import { isOpenUrgentAlertMessage } from "../../shared/urgentAlerts";
 import type { ProjectSessionGroup } from "../components/shell";
 import { NO_PROJECT_GROUP_KEY } from "./constants";
 import { formatCompactRelativeTime } from "./compact-relative-time";
@@ -117,6 +118,7 @@ function sameVisibleSummary(left: ConversationSummary, right: ConversationSummar
     Boolean(left.waitingChoice) === Boolean(right.waitingChoice) &&
     left.lastMessageAt === right.lastMessageAt &&
     Boolean(left.waitsForUser) === Boolean(right.waitsForUser) &&
+    Boolean(left.openUrgentAlert) === Boolean(right.openUrgentAlert) &&
     left.mainSessionKind === right.mainSessionKind &&
     formatCompactRelativeTime(left.updatedAt) === formatCompactRelativeTime(right.updatedAt) &&
     sameChatParticipants(left.chatParticipants, right.chatParticipants)
@@ -128,11 +130,14 @@ export function upsertConversationSummary(summaries: ConversationSummary[], conv
   const existingIndex = summaries.findIndex((summary) => summary.id === conversation.id);
   const existing = existingIndex >= 0 ? summaries[existingIndex] : undefined;
   // An update that carries no message to tell it by (a chat saved without
-  // its messages) keeps the last message the list had; a delta says it for
-  // the whole chat, even that there is none.
+  // its messages) keeps the last message the list had, and its open urgent
+  // alert's bell; a delta says both for the whole chat, even that there is none.
   const carriesNone = !conversation.messageDelta && conversation.messages.length === 0;
   const previous = carriesNone ? existing?.lastMessageAt : undefined;
-  const nextSummary = previous ? { ...computed, lastMessageAt: previous } : computed;
+  const alertKept = carriesNone && existing?.openUrgentAlert === true;
+  const nextSummary = previous || alertKept
+    ? { ...computed, ...(previous ? { lastMessageAt: previous } : {}), ...(alertKept ? { openUrgentAlert: true } : {}) }
+    : computed;
   if (existing && sameVisibleSummary(existing, nextSummary)) {
     return summaries;
   }
@@ -191,6 +196,10 @@ function summaryFromConversation(conversation: ConversationUpdate): Conversation
   const waitsForUser = conversation.messageDelta
     ? conversation.messageDelta.waitsForUser === true
     : conversation.kind === "chat" && chatWorkWaitsForUser(conversation);
+  // And whether an urgent alert in it stands open.
+  const openUrgentAlert = conversation.messageDelta
+    ? conversation.messageDelta.openUrgentAlert === true
+    : conversation.messages.some(isOpenUrgentAlertMessage);
   const pinned = conversation.metadata?.pinned === true;
   const pinnedAt = typeof conversation.metadata?.pinnedAt === "string" ? conversation.metadata.pinnedAt : undefined;
   const chatParticipants = conversation.kind === "chat"
@@ -213,6 +222,7 @@ function summaryFromConversation(conversation: ConversationUpdate): Conversation
     ...(waitingChoice ? { waitingChoice: true } : {}),
     ...(lastMessageAt ? { lastMessageAt } : {}),
     ...(waitsForUser ? { waitsForUser: true } : {}),
+    ...(openUrgentAlert ? { openUrgentAlert: true } : {}),
     ...(chatParticipants ? { chatParticipants } : {}),
     ...(mainSessionKind ? { mainSessionKind } : {})
   };

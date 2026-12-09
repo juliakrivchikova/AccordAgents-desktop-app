@@ -9,6 +9,7 @@ import { MAIN_SESSION_ROLE_ID } from "../../shared/mainSession";
 import { chatWorkWaitsForUser } from "../../shared/chatWaitsForUser";
 import type { ChatMessage, Conversation } from "../../shared/types";
 import { chatLastMessageAt, LAST_MESSAGE_WINDOW } from "../../shared/chatLastMessage";
+import { URGENT_ALERT_SERVER_WRITER, type UrgentAlertView } from "../../shared/urgentAlerts";
 
 /**
  * What the chat list shows of a chat besides its title (the User,
@@ -326,6 +327,34 @@ test("the stored list says a member waiting in its call for a member who waits f
     const read = await storage.listRequestsAskedInCall("held", ["reply-victor-run-victor"]);
     assert.deepEqual(read.map((message) => [message.id, message.metadata?.participantRequest?.requesterRunId]), [["victor-asks", "run-victor"]]);
     assert.deepEqual(await storage.listRequestsAskedInCall("held", ["reply-main-run-main"]), [], "none after the main session's turn");
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("a chat with an urgent alert standing open is listed so until she presses Got it or closes it", async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), "accordagents-chat-alert-"));
+  const storage = new StorageService({ dbPath: path.join(directory, "accordagents.sqlite3") });
+  const alertCard = (alert: Partial<UrgentAlertView>, metadata: Record<string, unknown> = { serverWriter: URGENT_ALERT_SERVER_WRITER }): ChatMessage => ({
+    id: "alert", role: "participant", participantId: "victor", participantLabel: "@victor", content: "Prod is down.", status: "done", createdAt: "2026-11-01T10:00:02.000Z",
+    metadata: { ...metadata, urgentAlert: { id: "a1", state: "waiting", createdAt: "2026-11-01T10:00:02.000Z", calls: [], phone: true, callMode: "keypad", ...alert } } as ChatMessage["metadata"]
+  });
+  const listed = async () => Object.fromEntries((await storage.listConversations()).map((summary) => [summary.id, summary.openUrgentAlert === true]));
+  try {
+    await storage.saveConversation(chat("calls", [asked, alertCard({ state: "calling" })]));
+    await storage.saveConversation(chat("unanswered", [asked, alertCard({ state: "unanswered" })]));
+    // Never left the app: open until she closes it.
+    await storage.saveConversation(chat("not-set-up", [asked, alertCard({ state: "not_set_up" })]));
+    // Got it in Telegram: answered, though the card stands with its outcome.
+    await storage.saveConversation(chat("telegram", [asked, alertCard({ state: "acknowledged", ackSource: "telegram" })]));
+    // Not the server's card: a member cannot raise a bell by writing one.
+    await storage.saveConversation(chat("forged", [asked, alertCard({ state: "waiting" }, {})]));
+    // Her own words about an alert are no alert.
+    await storage.saveConversation(chat("words", [{ ...asked, content: '"urgentAlert": {"id":"x","state":"waiting"}' }]));
+    assert.deepEqual(await listed(), { calls: true, unanswered: true, "not-set-up": true, telegram: false, forged: false, words: false });
+    await storage.saveConversation(chat("calls", [asked, alertCard({ state: "acknowledged", ackSource: "app", closedAt: "2026-11-01T10:03:00.000Z" })]));
+    await storage.saveConversation(chat("not-set-up", [asked, alertCard({ state: "not_set_up", closedAt: "2026-11-01T10:03:00.000Z" })]));
+    assert.deepEqual(await listed(), { calls: false, unanswered: true, "not-set-up": false, telegram: false, forged: false, words: false });
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

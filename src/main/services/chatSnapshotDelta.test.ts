@@ -57,7 +57,7 @@ test("the next snapshot reuses unchanged rows and describes the delta", () => {
   assert.notEqual(built.snapshot.messages[1], first.snapshot.messages[1]);
   assert.deepEqual(built.changedMessageIds, ["m2", "m4"]);
   assert.deepEqual(built.removedMessageIds, ["m3"]);
-  assert.deepEqual(built.update.messageDelta, { changedIds: ["m2", "m4"], rowHashes: Object.fromEntries(built.rows.slice(-2).map(row => [row.id, row.hash])), totalMessages: 3, tailCount: 2, removedIds: ["m3"], replyPending: false, waitingChoice: false, waitsForUser: false, lastMessageAt: "2026-01-01T00:00:04.000Z" });
+  assert.deepEqual(built.update.messageDelta, { changedIds: ["m2", "m4"], rowHashes: Object.fromEntries(built.rows.slice(-2).map(row => [row.id, row.hash])), totalMessages: 3, tailCount: 2, removedIds: ["m3"], replyPending: false, waitingChoice: false, waitsForUser: false, openUrgentAlert: false, lastMessageAt: "2026-01-01T00:00:04.000Z" });
   assert.deepEqual(built.update.messages.map((item) => item.id), ["m2", "m4"]);
   assert.deepEqual(built.snapshot.messages.map((item) => item.id), ["m1", "m2", "m4"]);
 });
@@ -68,7 +68,7 @@ test("a changed message outside the newest window travels ahead of the window", 
   const next = conversation(messages.map((item) => item.id === "m1" ? { ...item, content: "text 1 edited" } : item));
   const built = buildConversationSnapshot(next, first.rows, 2);
   assert.deepEqual(built.update.messages.map((item) => item.id), ["m1", "m4", "m5"]);
-  assert.deepEqual(built.update.messageDelta, { changedIds: ["m1"], rowHashes: Object.fromEntries(built.rows.filter(row => ["m1", "m4", "m5"].includes(row.id)).map(row => [row.id, row.hash])), totalMessages: 5, tailCount: 2, removedIds: [], replyPending: false, waitingChoice: false, waitsForUser: false, lastMessageAt: "2026-01-01T00:00:05.000Z" });
+  assert.deepEqual(built.update.messageDelta, { changedIds: ["m1"], rowHashes: Object.fromEntries(built.rows.filter(row => ["m1", "m4", "m5"].includes(row.id)).map(row => [row.id, row.hash])), totalMessages: 5, tailCount: 2, removedIds: [], replyPending: false, waitingChoice: false, waitsForUser: false, openUrgentAlert: false, lastMessageAt: "2026-01-01T00:00:05.000Z" });
   assert.deepEqual(built.changedMessageIds, ["m1"]);
 });
 
@@ -121,10 +121,10 @@ test("edge cases: an empty conversation, an empty previous row set, and every me
   assert.deepEqual(empty.update.messages, []);
   assert.equal(empty.update.messageDelta, undefined);
   const fromEmptyRows = buildConversationSnapshot(conversation([message("m1", "one", 1)]), []);
-  assert.deepEqual(fromEmptyRows.update.messageDelta, { changedIds: ["m1"], rowHashes: { m1: fromEmptyRows.rows[0].hash }, totalMessages: 1, tailCount: 1, removedIds: [], replyPending: false, waitingChoice: false, waitsForUser: false, lastMessageAt: "2026-01-01T00:00:01.000Z" });
+  assert.deepEqual(fromEmptyRows.update.messageDelta, { changedIds: ["m1"], rowHashes: { m1: fromEmptyRows.rows[0].hash }, totalMessages: 1, tailCount: 1, removedIds: [], replyPending: false, waitingChoice: false, waitsForUser: false, openUrgentAlert: false, lastMessageAt: "2026-01-01T00:00:01.000Z" });
   assert.deepEqual(fromEmptyRows.changedMessageIds, ["m1"]);
   const allRemoved = buildConversationSnapshot(conversation([]), fromEmptyRows.rows);
-  assert.deepEqual(allRemoved.update.messageDelta, { changedIds: [], rowHashes: {}, totalMessages: 0, tailCount: 0, removedIds: ["m1"], replyPending: false, waitingChoice: false, waitsForUser: false });
+  assert.deepEqual(allRemoved.update.messageDelta, { changedIds: [], rowHashes: {}, totalMessages: 0, tailCount: 0, removedIds: ["m1"], replyPending: false, waitingChoice: false, waitsForUser: false, openUrgentAlert: false });
   assert.deepEqual(allRemoved.update.messages, []);
   assert.equal(snapshotRowsBytes(fromEmptyRows.rows), fromEmptyRows.rows[0].json.length);
   const body = cloneConversationBody(conversation([message("m1", "one", 1)]));

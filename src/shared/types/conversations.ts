@@ -36,6 +36,10 @@ export interface ConversationSummary {
    *  work): the chat list shows it waiting for her answer, not working.
    *  `running` still says a run is live (it cannot be deleted). */
   waitsForUser?: boolean;
+  /** An urgent alert's card in the chat stands open (`urgentAlertOpen`):
+   *  the chat list shows a bell in place of the row's other mark until she
+   *  presses Got it or closes it (the User, 2026-12-09, variant A). */
+  openUrgentAlert?: boolean;
   chatParticipants?: ConversationSummaryChatParticipant[];
   /** The provider of the chat's main session (shared/mainSession.ts): the
    *  chat list shows its glyph before the title (the User, 2026-11-26,
@@ -192,6 +196,9 @@ export interface ConversationMessageDelta {
   /** Whether the whole chat's work is held up by her cards
    *  (`chatWorkWaitsForUser`; `ConversationSummary.waitsForUser`). */
   waitsForUser?: boolean;
+  /** Whether an urgent alert anywhere in the chat stands open
+   *  (`isOpenUrgentAlertMessage`; `ConversationSummary.openUrgentAlert`). */
+  openUrgentAlert?: boolean;
 }
 
 /** Desktop window epoch and predecessor revision for incremental bodies and metadata. */

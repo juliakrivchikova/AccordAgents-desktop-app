@@ -315,6 +315,14 @@ export function urgentAlertAwaitsGotIt(alert: Pick<UrgentAlertView, "state">): b
   return URGENT_ALERT_ACKNOWLEDGEABLE_STATES.includes(alert.state) || alert.state === "unsent";
 }
 
+/** Whether the alert's card stands open and red in its chat: it waits for
+ *  her Got it, or it never got past the app and nobody closed it yet. The
+ *  chat list marks its chat with a bell meanwhile
+ *  (`ConversationSummary.openUrgentAlert`; the User, 2026-12-09, variant A). */
+export function urgentAlertOpen(alert: Pick<UrgentAlertView, "state" | "closedAt">): boolean {
+  return urgentAlertAwaitsGotIt(alert) || (urgentAlertAlarming(alert) && !alert.closedAt);
+}
+
 export function urgentAlertStatus(alert: UrgentAlertView, requester: string, now: number): UrgentAlertStatus {
   const calls = alert.calls ?? [];
   const telegramSent = Boolean(alert.telegram?.sentAt);
@@ -469,3 +477,10 @@ export function urgentAlertOfMessage(message: { role?: string; metadata?: { serv
     message.metadata.serverWriter === undefined && alert.id.startsWith(URGENT_ALERT_UNSENT_ID_PREFIX) && Boolean(alert.unsent);
   return unsentHere ? alert : undefined;
 }
+
+/** A message whose urgent alert stands open in its chat (`urgentAlertOpen`). */
+export function isOpenUrgentAlertMessage(message: Parameters<typeof urgentAlertOfMessage>[0]): boolean {
+  const alert = urgentAlertOfMessage(message);
+  return alert !== undefined && urgentAlertOpen(alert);
+}
+

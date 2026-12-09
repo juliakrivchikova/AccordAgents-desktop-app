@@ -33,7 +33,8 @@ export function registerConversationsIpc(desktopApp: DesktopApp, ipc: Pick<typeo
     windows.forget(id, baseline);
     return { ...conversation, ...(summary ? { messageDelta: {
       totalMessages: messagePage.totalMessages, tailCount: conversation.messages.length, removedIds: [],
-      waitingChoice: summary.waitingChoice, replyPending: summary.replyPending, waitsForUser: summary.waitsForUser, lastMessageAt: summary.lastMessageAt
+      waitingChoice: summary.waitingChoice, replyPending: summary.replyPending, waitsForUser: summary.waitsForUser, lastMessageAt: summary.lastMessageAt,
+      openUrgentAlert: summary.openUrgentAlert
     } } : {}), windowReset: messagePage };
   });
   let latestSelection = 0;

@@ -142,6 +142,21 @@ test("a live update says when the chat's work is all held up by her cards, and w
   assert.equal(upsertConversationSummary([], answered)[0].waitsForUser, undefined);
 });
 
+test("a live update rings the chat's bell while an urgent alert stands open, and a save without messages keeps it", () => {
+  const card = (state: string, closedAt?: string): ChatMessage => ({
+    id: "alert", role: "participant", participantId: "victor", content: "Prod is down.", createdAt: "2026-12-09T06:00:02.000Z", status: "done",
+    metadata: { serverWriter: "server", urgentAlert: { id: "a1", state, createdAt: "2026-12-09T06:00:02.000Z", calls: [], phone: true, callMode: "keypad", ...(closedAt ? { closedAt } : {}) } } as ChatMessage["metadata"]
+  });
+  let list = upsertConversationSummary([], chat([asked, card("calling")]));
+  assert.equal(list[0].openUrgentAlert, true);
+  list = upsertConversationSummary(list, { ...chat([asked]), messages: [] });
+  assert.equal(list[0].openUrgentAlert, true, "a save that carries no message keeps the bell");
+  const delta: ConversationUpdate = { ...chat([]), messageDelta: { totalMessages: 2, tailCount: 0, removedIds: [], openUrgentAlert: false } };
+  list = upsertConversationSummary(list, delta);
+  assert.equal(list[0].openUrgentAlert, undefined, "a delta speaks for the whole chat");
+  assert.equal(upsertConversationSummary([], chat([asked, card("acknowledged", "2026-12-09T06:03:00.000Z")]))[0].openUrgentAlert, undefined, "Got it");
+});
+
 test("a live update names the provider of the chat's main session, as the stored list does", () => {
   const member = (id: string, kind: string, roleConfigId: string) => ({ id, handle: id, kind, roleConfigId });
   const kindOf = (metadata: Record<string, unknown>) => upsertConversationSummary([], chat([asked], metadata))[0]?.mainSessionKind;
