@@ -2,7 +2,7 @@ import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { NATIVE_COMMAND_SCHEMA_SQL } from "../../nativeCommandStore";
 import { MACHINE_POWER_SCHEMA } from "../../machinePowerStore";
-import { inlineRequestRowHintSql, openRequestRowHint, pendingReplyRowHintSql, SQLITE_MIGRATION_TIMEOUT_MS } from "../constants";
+import { inlineRequestRowHintSql, openRequestRowHint, pendingReplyRowHintSql, SQLITE_MIGRATION_TIMEOUT_MS, urgentAlertRowHintSql } from "../constants";
 import {
   parseStorageSchemaVersion, STORAGE_SCHEMA_VERSION_META_KEY, SUPPORTED_STORAGE_SCHEMA_VERSION,
   UnsupportedStorageSchemaVersionError
@@ -118,6 +118,14 @@ export class Schema {
     await this.storage.sqlite.runSql(
       `create index if not exists idx_conversation_messages_inline_request on conversation_messages(conversation_id, sequence)
          where ${inlineRequestRowHintSql("payload_json")};`,
+      SQLITE_MIGRATION_TIMEOUT_MS
+    );
+    // The few rows that hold an urgent alert's card, so the chat list finds
+    // the chats with one still open without reading every message
+    // (ConversationLists.withOpenUrgentAlerts).
+    await this.storage.sqlite.runSql(
+      `create index if not exists idx_conversation_messages_urgent_alert on conversation_messages(conversation_id)
+         where ${urgentAlertRowHintSql("payload_json")};`,
       SQLITE_MIGRATION_TIMEOUT_MS
     );
     await this.storage.startupRepairs.backfillConversationBodiesAndMessages();

@@ -148,6 +148,7 @@ export const Sidebar = memo(function Sidebar({
         archived={archived}
         pinned={summary.pinned === true}
         waiting={summary.waitingChoice === true || summary.waitsForUser === true}
+        urgentAlert={summary.openUrgentAlert === true}
         relativeTime={formatCompactRelativeTime(summary.updatedAt, now)}
         selected={selected}
         pending={pending}

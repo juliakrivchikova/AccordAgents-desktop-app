@@ -9,6 +9,11 @@ export const SQLITE_MIGRATION_TIMEOUT_MS = 120_000;
  *  by name, so a change here needs a new index name as well. */
 export const pendingReplyRowHintSql = (column: string): string => `instr(${column}, '"status":"pending"') > 0`;
 
+/** A message row that may hold an urgent alert's card, the same way: a
+ *  superset the exact check (`isOpenUrgentAlertMessage`) then narrows, and
+ *  the condition of the partial index `idx_conversation_messages_urgent_alert`. */
+export const urgentAlertRowHintSql = (column: string): string => `instr(${column}, '"urgentAlert":') > 0`;
+
 /** A message row that may be a request asked to be answered within its
  *  requester's call (resumeRequester false), the same way: the condition of
  *  the partial index `idx_conversation_messages_inline_request`, used only
