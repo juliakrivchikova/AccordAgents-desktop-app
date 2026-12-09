@@ -88,21 +88,37 @@ export function runbookSkillName(note: Pick<MemorySkillNote, "id" | "title">): s
   return `${head}-${id}`;
 }
 
+/** Any member can write a runbook, and Claude Code runs a skill's
+ *  `` !`command` `` and ```` ```! ```` blocks as the skill loads, on the
+ *  machine of the member that calls it, unasked in a bypass session. It
+ *  fills `$ARGUMENTS` and the like in first, with nothing when the skill is
+ *  called without arguments, so `` !$ARGUMENTS`command` `` runs too. A space
+ *  keeps every `!` apart from a backtick and from a `$` placeholder next to
+ *  it, so no command forms whatever is filled in. */
+function inertSkillShell(text: string): string {
+  return text.replace(/!(?=[`$])/g, "! ").replace(/(`|\$[^\s`!]+)!/g, "$1 !");
+}
+
 /** A runbook as its member's CLI reads it: the description in the front
- *  matter (JSON's quoting is YAML's too), then who wrote it and how to change it. */
+ *  matter (JSON's quoting is YAML's too; Claude Code ends the front matter at
+ *  the first `---`, even inside a line, so the description escapes its
+ *  dashes), then who wrote it and how to change it, all of it inert. */
 export function runbookSkillText(note: MemorySkillNote & { body: string }): string {
-  return [
-    "---",
-    `name: ${runbookSkillName(note)}`,
-    `description: ${JSON.stringify(note.description)}`,
-    "---",
-    "",
+  const content = [
     `# ${note.title.replace(/\s+/g, " ").trim()}`,
     "",
     `A runbook from members' memory (note ${note.id}, version ${note.version}, by @${note.author}${note.updatedBy !== note.author ? `, last changed by @${note.updatedBy}` : ""}): members wrote it for each other. Follow it; when a step turns out wrong, missing or stale, fix the runbook at once with app_memory_write (noteId ${note.id}). This file is a copy the app writes from memory: an edit here is lost.`,
     "",
     note.body.trim(),
     ""
+  ].join("\n");
+  return [
+    "---",
+    `name: ${runbookSkillName(note)}`,
+    `description: ${JSON.stringify(note.description).replace(/---/g, "--\\u002d")}`,
+    "---",
+    "",
+    inertSkillShell(content)
   ].join("\n");
 }
 
