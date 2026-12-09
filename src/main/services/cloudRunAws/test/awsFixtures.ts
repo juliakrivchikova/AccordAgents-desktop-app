@@ -346,7 +346,7 @@ export async function waitFor(predicate: () => boolean, timeoutMs = 1_000): Prom
 
 // ---- automatic stop key ----------------------------------------------------
 
-export const POWER_HANDLE: AwsWorkerHandleInfo = { ...OLD_HANDLE, instanceId: "i-0943b28f7231ab93c" };
+export const POWER_HANDLE: AwsWorkerHandleInfo = { ...OLD_HANDLE, instanceId: "i-0abcdef1234567890" };
 
 export const POWER_KEY = { accessKeyId: "AKIAPOWERKEY000000001", secretAccessKey: "power-secret" };
 

@@ -1,5 +1,5 @@
 import { memo } from "react";
-import { ChatCircleIcon } from "@phosphor-icons/react";
+import { BellRingingIcon, ChatCircleIcon } from "@phosphor-icons/react";
 
 import { cn } from "@/lib/utils";
 import type { ChatProviderKind } from "../../../shared/types";
@@ -13,6 +13,8 @@ export interface SidebarSessionRowProps {
   archived: boolean;
   pinned: boolean;
   waiting: boolean;
+  /** An urgent alert's card in the chat stands open (`urgentAlertOpen`). */
+  urgentAlert: boolean;
   relativeTime: string;
   selected: boolean;
   pending: boolean;
@@ -27,16 +29,19 @@ export interface SidebarSessionRowProps {
   onSelect: (id: string) => void;
 }
 
-/** The one mark a chat row shows (the User, 2026-11-15): work in progress,
- *  else a member's question waiting for her, else something new, else none.
+/** The one mark a chat row shows (the User, 2026-11-15): an urgent alert
+ *  standing open, in place of any other (the User, 2026-12-09, variant A of
+ *  docs/design/sidebar-urgent-alert), else work in progress, else a
+ *  member's question waiting for her, else something new, else none.
  *  Work that is all held up by her cards (a member's question, permission or
  *  plan approval; `waitsForUser`) is a question waiting for her, not work in
  *  progress (the User, 2026-12-03). A member's background tasks show as work
  *  too (the User, 2026-11-30), but after a question or something new: a dev
  *  server or a watcher runs for hours and must not hide them. */
-export type SidebarSessionMark = "working" | "waiting" | "unread" | "none";
+export type SidebarSessionMark = "alert" | "working" | "waiting" | "unread" | "none";
 
-export function sidebarSessionMark(state: { working: boolean; waitingChoice: boolean; unread: boolean; backgroundWork?: boolean }): SidebarSessionMark {
+export function sidebarSessionMark(state: { urgentAlert?: boolean; working: boolean; waitingChoice: boolean; unread: boolean; backgroundWork?: boolean }): SidebarSessionMark {
+  if (state.urgentAlert) return "alert";
   if (state.working) return "working";
   if (state.waitingChoice) return "waiting";
   if (state.unread) return "unread";
@@ -51,6 +56,7 @@ export const SidebarSessionRow = memo(function SidebarSessionRow({
   archived,
   pinned,
   waiting,
+  urgentAlert,
   relativeTime,
   selected,
   pending,
@@ -63,7 +69,7 @@ export const SidebarSessionRow = memo(function SidebarSessionRow({
   // A chat being opened shows as selected at once and gets no spinner: one
   // for half a second pushed the title aside on every click (the User,
   // 2026-11-22). The spinner is for work only.
-  const mark = sidebarSessionMark({ working, waitingChoice: waiting, unread, backgroundWork });
+  const mark = sidebarSessionMark({ urgentAlert, working, waitingChoice: waiting, unread, backgroundWork });
   return (
     <button
       type="button"
@@ -72,6 +78,7 @@ export const SidebarSessionRow = memo(function SidebarSessionRow({
       data-running={mark === "working" ? "true" : undefined}
       data-unread={mark === "unread" ? "true" : undefined}
       data-waiting={mark === "waiting" ? "true" : undefined}
+      data-urgent-alert={mark === "alert" ? "true" : undefined}
       data-archived={archived ? "true" : undefined}
       data-pinned={pinned ? "true" : undefined}
       data-section={section}
@@ -100,7 +107,19 @@ export const SidebarSessionRow = memo(function SidebarSessionRow({
         )
         : <ChatCircleIcon className="size-3.5 shrink-0 text-ui-text-3" aria-hidden />}
       <span className="min-w-0 flex-1 truncate">{title}</span>
-      {/* Every mark sits after the title, so none moves it. */}
+      {/* Every mark sits after the title, so none moves it. The bell is the
+          alert card's own, in its red. */}
+      {mark === "alert" && (
+        <span
+          className="flex shrink-0 text-ui-danger"
+          data-testid="session-urgent-alert-mark"
+          role="img"
+          aria-label="Urgent alert waiting for you"
+          title="Urgent alert waiting for you"
+        >
+          <BellRingingIcon size={12} aria-hidden />
+        </span>
+      )}
       {mark === "working" && <Spinner size={12} className="shrink-0" />}
       {mark === "waiting" && (
         <span

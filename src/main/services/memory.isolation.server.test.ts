@@ -206,10 +206,10 @@ test("importNotes classifies legacy global CLI imports before semantic indexing,
     id: "aaaaaaaa-1111-4111-8111-000000000001",
     kind: "article",
     title: "Legacy mirror note",
-    body: "From Caudena.",
+    body: "From Acme.",
     tags: ["cli-memory", "claude-code"],
     scope: "global",
-    source: "Claude Code memory: ~/.claude/projects/-Users-x-probe-sandbox/memory/build steps.md on Mac",
+    source: "Claude Code memory: ~/.claude/projects/-Users-x-billing-api/memory/build steps.md on Mac",
     author: "claude-code-memory",
     updatedBy: "claude-code-memory",
     version: 1,
@@ -223,7 +223,7 @@ test("importNotes classifies legacy global CLI imports before semantic indexing,
   assert.deepEqual(embedded, [], "unmatched legacy import must never be queued for semantic embeddings");
   // Immediately classified as unmatched without requiring a restart.
   const read = ok<MemoryNote>(await hub.handle(ownerDevice, { action: "owner-read", noteId: legacyNote.id }));
-  assert.deepEqual([read.scope, read.unmatchedFolder], ["unmatched", "-Users-x-probe-sandbox"]);
+  assert.deepEqual([read.scope, read.unmatchedFolder], ["unmatched", "-Users-x-billing-api"]);
 
   // Seed legacy tracked identity_key as global (with space in filename), migrate, then sync identical file from second device -> no duplicate.
   await hubStorage.sqlExecutor().runSql(`
@@ -235,13 +235,13 @@ test("importNotes classifies legacy global CLI imports before semantic indexing,
     action: "cli-sync",
     entries: [{
       provider: "claude-code",
-      file: "~/.claude/projects/-Users-x-probe-sandbox/memory/build steps.md",
-      name: "-Users-x-probe-sandbox/build steps.md",
+      file: "~/.claude/projects/-Users-x-billing-api/memory/build steps.md",
+      name: "-Users-x-billing-api/build steps.md",
       kind: "article",
       title: "Legacy mirror note",
-      body: "From Caudena.",
+      body: "From Acme.",
       tags: [],
-      unmatchedFolder: "-Users-x-probe-sandbox"
+      unmatchedFolder: "-Users-x-billing-api"
     }]
   }));
   assert.equal(boxSync.results[0].outcome, "unchanged");
@@ -313,13 +313,13 @@ test("owner-set-scope clears retry keys, preserves Codex cwd on unmatched, shows
   const claudeNote = ok<CliMemorySyncValue>(await hub.handle(ownerDevice, {
     action: "cli-sync",
     entries: [{
-      provider: "claude-code", file: "~/.claude/projects/-Users-oleg-Apppeers/memory/legal.md", name: "-Users-oleg-Apppeers/legal.md",
-      kind: "article", title: "Legal setup", body: "Terms.", tags: [], unmatchedFolder: "-Users-oleg-Apppeers"
+      provider: "claude-code", file: "~/.claude/projects/-Users-dev-Weather/memory/legal.md", name: "-Users-dev-Weather/legal.md",
+      kind: "article", title: "Legal setup", body: "Terms.", tags: [], unmatchedFolder: "-Users-dev-Weather"
     }]
   }));
   const promoted = ok<MemoryNote>(await hub.handle(ownerDevice, { action: "owner-set-scope", noteId: claudeNote.results[0].noteId!, scope: "global" }));
-  assert.equal(promoted.sourceFolder, "Apppeers");
-  assert.match(memoryIndexLine(promoted, promoted.id.slice(0, 8)), /\(global, Apppeers · /);
+  assert.equal(promoted.sourceFolder, "Weather");
+  assert.match(memoryIndexLine(promoted, promoted.id.slice(0, 8)), /\(global, Weather · /);
 
   clock.now = new Date("2026-12-04T09:10:00.000Z");
   const firstNote = ok<MemoryNote>(await hub.handle(ownerDevice, {

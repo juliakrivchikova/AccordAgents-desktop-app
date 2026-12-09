@@ -11,12 +11,16 @@ import { claudeBypassKey, processExited, warmAgentKey, warmAgentScopeKey, warmCo
 import { WarmEnvironment } from "./warmEnvironment";
 import type { CliModules } from "../modules";
 import type { CliDependencies } from "../dependencies";
+import { memberSkillsGeneration } from "../../memberSkills";
 
 const NATIVE_GOAL_IDLE_WARNING_MS = 5 * 60_000;
 /** How long a live CLI may take to load its plugins again before a turn. */
 const PLUGINS_RELOAD_TIMEOUT_MS = 30_000;
 
 /** clearWarmIdleTimer Members' CLI processes kept alive between turns. */
+/** The CLIs whose live process reads its member's skills folder only when told to. */
+const RELOADS_MEMBER_SKILLS: ReadonlySet<string> = new Set(["claude-code", "grok-cli"]);
+
 export class WarmAgents {
   readonly entries = new Map<string, WarmAgentEntry>();
   /** Compactions each member's live Claude Code process ran (its own, when
@@ -174,7 +178,7 @@ export class WarmAgents {
     return run;
   }
 
-  createTrackedWarmAgent(key: string, construct: () => Promise<WarmAgentEntry>, agentEnvGeneration?: number): Promise<WarmAgentEntry> {
+  createTrackedWarmAgent(key: string, construct: () => Promise<WarmAgentEntry>, agentEnvGeneration?: number, memberSkillsDir?: string): Promise<WarmAgentEntry> {
     if (this.cli.cliRuns.nativeAdmissionsFenced) return Promise.reject(new Error("The machine is stopping after idle; this native session did not start."));
     if (this.warmShutdown) return Promise.reject(new Error("The native sessions are shutting down; this command did not start."));
     if (this.conversationClosing(warmConversationId(key) ?? "")) return Promise.reject(new Error("This chat's native sessions are closing; this command did not start."));
@@ -186,6 +190,7 @@ export class WarmAgents {
     // A process reads its plugins as it starts: a change after this point
     // is loaded before its next turn.
     const pluginsGeneration = this.pluginsGeneration;
+    const memberSkills = memberSkillsDir ? memberSkillsGeneration(memberSkillsDir) : undefined;
     const creating = (async () => {
       const refusal = await this.cli.cliRuns.hostRefusal("this native session");
       if (refusal || this.cli.cliRuns.nativeAdmissionsFenced || this.warmShutdown || this.conversationClosing(warmConversationId(key) ?? "")) {
@@ -199,6 +204,7 @@ export class WarmAgents {
       }
       entry.environmentGeneration = environmentGeneration;
       entry.pluginsGeneration = pluginsGeneration;
+      entry.memberSkillsGeneration = memberSkills;
       this.entries.set(key, entry);
       return entry;
     }).finally(() => this.warmAgentCreations.delete(key));
@@ -214,14 +220,20 @@ export class WarmAgents {
 
   /**
    * Before a turn of a live member process that has not loaded the plugins
-   * as they are now: its CLI loads them again with its own request (Claude
-   * Code `reload_plugins`, as `/reload-plugins` does; Codex `plugin/reconcile`),
-   * keeping its session and background work. A CLI that cannot is told once
-   * and runs on; its next process starts with them.
+   * as they are now, or its member's skills folder (MemberSkills; Claude
+   * Code and Grok only: Codex and Antigravity see a change by themselves):
+   * its CLI loads them again with its own request (Claude Code
+   * `reload_plugins`, as `/reload-plugins` does; Codex `plugin/reconcile`;
+   * Grok `_x.ai/plugins/reload`, as `/plugins reload` does), keeping its
+   * session and background work. A CLI that cannot is told once and runs
+   * on; its next process starts with them.
    */
-  async loadPlugins(entry: WarmAgentEntry, signal?: AbortSignal): Promise<void> {
+  async loadPlugins(entry: WarmAgentEntry, signal?: AbortSignal, memberSkillsDir?: string): Promise<void> {
     const generation = this.pluginsGeneration;
-    if (entry.pluginsGeneration === undefined || entry.pluginsGeneration >= generation) return;
+    const skills = memberSkillsDir && RELOADS_MEMBER_SKILLS.has(entry.providerKind) ? memberSkillsGeneration(memberSkillsDir) : undefined;
+    const pluginsStale = entry.pluginsGeneration !== undefined && entry.pluginsGeneration < generation;
+    const skillsStale = skills !== undefined && entry.memberSkillsGeneration !== undefined && entry.memberSkillsGeneration < skills;
+    if (!pluginsStale && !skillsStale) return;
     const control = entry.control;
     const reload = entry.providerKind === "claude-code" && control
       ? () => control({ subtype: "reload_plugins" }, PLUGINS_RELOAD_TIMEOUT_MS, signal).then(() => undefined)
@@ -229,6 +241,7 @@ export class WarmAgents {
     // Not reloadable yet (a Codex thread not started): asked again next turn.
     if (!reload) return;
     entry.pluginsGeneration = generation;
+    if (skills !== undefined) entry.memberSkillsGeneration = skills;
     try {
       await reload(signal);
       void this.cli.cliRuns.writeDebugLog("cli.plugins.reloaded", { providerKind: entry.providerKind, key: entry.key });

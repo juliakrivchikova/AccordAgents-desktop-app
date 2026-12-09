@@ -6,7 +6,6 @@ import type { ChatParticipant, Conversation } from "../shared/types";
 import {
   MEMORY_BODY_MAX_BYTES,
   MEMORY_EXPORT_PAGE,
-  MEMORY_FULL_NOTES_MAX_BYTES,
   MEMORY_INDEX_MAX_BYTES,
   MEMORY_INDEX_MAX_TAGS,
   MEMORY_LIST_MAX,
@@ -21,7 +20,6 @@ import {
   isMemoryMemberScope,
   isMemoryScope,
   isMemoryWrittenKind,
-  memoryFullNoteText,
   memoryIndexLine,
   memoryOwnCliPlaces,
   memoryProjectName,
@@ -32,7 +30,6 @@ import {
   type HubMemoryRequest,
   type MemoryError,
   type MemoryExportValue,
-  type MemoryFullNote,
   type MemoryFullNotesValue,
   type MemoryImportValue,
   type MemoryIndexValue,
@@ -42,6 +39,7 @@ import {
   type MemoryOwnerListValue,
   type MemoryPickValue,
   type MemoryResult,
+  type MemorySkillsValue,
   type MemorySearchHit,
   type MemorySearchValue,
   type MemoryTagCount,
@@ -52,6 +50,7 @@ import { homeDeviceId } from "./hubOps";
 import { HubCliMemory, legacyUnmatchedFolder } from "./hubCliMemory";
 import { nearFirst, pickedNearFirst, placedScore } from "./memoryRanking";
 import { BUMP_SQL, SEQ_SQL, SUMMARY_COLUMNS, noteOf, parseTags, quote, searchText, summaryOf, type Row } from "./memoryRows";
+import { fullNotesOf, isNear, listGroup, skillRows, skillsOf } from "./memorySessionNotes";
 import { NOTE_ID, noteIdMissing, noteNamed } from "./memoryNoteIds";
 import { ownerSetScope, type OwnerScopeDeps } from "./memoryOwnerScope";
 import {
@@ -92,6 +91,8 @@ const SCHEMA_SQL = `
     awaiting_repository integer not null default 0,
     -- Every session gets the note in full (loadFullContent).
     load_full_content integer not null default 0,
+    -- A runbook's description: with one it reaches members as a skill.
+    description text,
     archived_at text,
     -- The order of changes, for the owner's copy (export).
     change_seq integer not null default 0,
@@ -110,7 +111,8 @@ const SCHEMA_SQL = `
 /** Columns added after the table was first made (a server from an earlier build). */
 const ADDED_COLUMNS: Array<{ column: string; definition: string }> = [
   { column: "change_seq", definition: "integer not null default 0" },
-  { column: "load_full_content", definition: "integer not null default 0" }
+  { column: "load_full_content", definition: "integer not null default 0" },
+  { column: "description", definition: "text" }
 ];
 const CHANGE_INDEX_SQL = "create index if not exists member_memory_notes_changes on member_memory_notes(change_seq, id);";
 /** The order of changes only goes up (a delete never frees a number), and a
@@ -150,7 +152,6 @@ const SEARCH_PRINT_TIMEOUT_MS = 4_000;
 const REQUEST_ID = /^[A-Za-z0-9._:-]{1,128}$/;
 /** Notes copied from a CLI's own memory (the CLI memory sync) carry it:
  *  they come last in the list a session starts with. */
-const CLI_MEMORY_TAG = "cli-memory";
 /** The list apps before 2026-11-27 ask for (shortIndex). */
 const SHORT_INDEX_MAX_NOTES = 25;
 const SHORT_INDEX_STALE_DAYS = 60;
@@ -296,6 +297,7 @@ export class HubMemory {
         // moved on by a change in between.
         return this.serialize(() => this.cliMemory.sync(device, request.entries));
       case "index":
+      case "skills":
       case "full-notes":
       case "tags":
       case "search":
@@ -311,6 +313,7 @@ export class HubMemory {
         await this.serialize(() => this.sweepIfDue());
         if (request.action === "index") return this.index(member, request);
         if (request.action === "full-notes") return this.fullNotes(member, request);
+        if (request.action === "skills") return { ok: true, value: await this.skills(member, request) };
         if (request.action === "pick") return this.pick(member, request);
         if (request.action === "chat-search") {
           return searchProjectChats({ storage: this.storage, semantic: this.semantic, chatSearch: this.chatSearch, log: this.log }, member, request);
@@ -403,25 +406,28 @@ export class HubMemory {
    * memory, the project's first; each by activity), with short ids, cut
    * from the end only past those bytes. Only summaries are read, never bodies.
    */
-  private async index(member: MemberContext, request: { picks?: unknown; full?: unknown; ownCliMemory?: unknown }): Promise<MemoryResult<MemoryIndexValue>> {
+  private async index(member: MemberContext, request: { picks?: unknown; full?: unknown; ownCliMemory?: unknown; skills?: unknown }): Promise<MemoryResult<MemoryIndexValue>> {
     // An app older than the server (a machine runtime not upgraded yet) asks
     // without `full` and gets the list it knows how to show.
     if (request.full !== true) return this.shortIndex(member, request.picks === true);
     const picks = request.picks === true && Boolean(this.semantic?.ready());
-    const { rows, ordered, shortIds } = await this.listed(member, request.ownCliMemory);
+    const { ordered, shortIds } = await this.listed(member, request.ownCliMemory);
+    // The runbooks an app gives as skills are in the skill list instead (the User, 2026-12-08).
+    const skills = new Set(request.skills === true ? skillRows(ordered).map((row) => row.id) : []);
+    const listable = ordered.filter((row) => !skills.has(row.id));
     // Cut as the app writes it, so a server never sends far more than fits.
     const notes: Row[] = [];
     let bytes = 0;
-    for (const row of ordered) {
-      const size = Buffer.byteLength(memoryIndexLine(summaryOf(row), shortIds.get(row.id))) + 1;
+    for (const row of listable) {
+      const size = Buffer.byteLength(memoryIndexLine(summaryOf(row), shortIds.get(row.id), request.skills === true)) + 1;
       if (bytes + size > MEMORY_INDEX_MAX_BYTES) break;
       notes.push(row);
       bytes += size;
     }
     const tags = await this.tagsInUse(member, MEMORY_INDEX_MAX_TAGS);
-    const full = await this.fullNotesOf(ordered, shortIds);
-    return { ok: true, value: { notes: notes.map(summaryOf), more: rows.length - notes.length, ...(tags.length ? { tags } : {}), ...(picks ? { picks: true } : {}), full: true, shortIds: true,
-      fullNotes: full.notes, fullNotesMore: full.more } };
+    const full = await fullNotesOf((sql) => this.query(sql), ordered, shortIds);
+    return { ok: true, value: { notes: notes.map(summaryOf), more: listable.length - notes.length, ...(tags.length ? { tags } : {}), ...(picks ? { picks: true } : {}), full: true, shortIds: true,
+      fullNotes: full.notes, fullNotesMore: full.more, ...(request.skills === true ? { skills: true } : {}) } };
   }
 
   /** Every note the member sees but task statuses and its own CLI's memory,
@@ -438,37 +444,16 @@ export class HubMemory {
     return { rows, ordered, shortIds: memoryShortIds(ordered.map((row) => row.id)) };
   }
 
-  /** The notes marked to load in full, as many as fit
-   *  MEMORY_FULL_NOTES_MAX_BYTES (counted as the app writes them); a note
-   *  that does not fit leaves room for a smaller one after it. By the list's
-   *  groups (the User's preferences first), then the last changed first: not
-   *  by reads, so reading a note does not push another out and bring it back
-   *  to every session again. */
-  private async fullNotesOf(ordered: Row[], shortIds: Map<string, string>): Promise<MemoryFullNotesValue> {
-    const marked = ordered.filter((row) => Number(row.loadFullContent) === 1)
-      .sort((left, right) => listGroup(left) - listGroup(right) || (left.updatedAt < right.updatedAt ? 1 : left.updatedAt > right.updatedAt ? -1 : 0) ||
-        (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
-    if (!marked.length) return { notes: [], more: 0 };
-    const bodies = new Map((await this.query<{ id: string; body: string }>(
-      `select id, body from member_memory_notes where id in (${marked.map((row) => quote(row.id)).join(", ")});`)).map((row) => [row.id, row.body]));
-    const notes: MemoryFullNote[] = [];
-    let bytes = 0;
-    for (const row of marked) {
-      const body = bodies.get(row.id);
-      if (body === undefined) continue;
-      const note: MemoryFullNote = { ...summaryOf(row), body };
-      const size = Buffer.byteLength(memoryFullNoteText(note, shortIds.get(row.id))) + 2;
-      if (bytes + size > MEMORY_FULL_NOTES_MAX_BYTES) continue;
-      notes.push(note);
-      bytes += size;
-    }
-    return { notes, more: marked.length - notes.length };
+  /** The runbooks the member gets as skills (but its own CLI's memory). */
+  private async skills(member: MemberContext, request: { ownCliMemory?: unknown; known?: unknown }): Promise<MemorySkillsValue> {
+    const { ordered } = await this.listed(member, request.ownCliMemory);
+    return skillsOf((sql) => this.query(sql), ordered, request.known);
   }
 
   /** The notes the member's sessions get in full, as they are now. */
   private async fullNotes(member: MemberContext, request: { ownCliMemory?: unknown }): Promise<MemoryResult<MemoryFullNotesValue>> {
     const { ordered, shortIds } = await this.listed(member, request.ownCliMemory);
-    return { ok: true, value: await this.fullNotesOf(ordered, shortIds) };
+    return { ok: true, value: await fullNotesOf((sql) => this.query(sql), ordered, shortIds) };
   }
 
   /** The owner's switch (Settings → Memory): whether every session gets the
@@ -625,8 +610,9 @@ export class HubMemory {
     // sessions have in full already (one marked that does not fit is a line
     // of the list, and can be picked).
     const { ordered, shortIds } = await this.listed(member, request.ownCliMemory);
-    const whole = new Set((await this.fullNotesOf(ordered, shortIds)).notes.map((note) => note.id));
-    const visible = ordered.filter((row) => !whole.has(row.id));
+    const whole = new Set((await fullNotesOf((sql) => this.query(sql), ordered, shortIds)).notes.map((note) => note.id));
+    const skills = new Set(request.skills === true ? skillRows(ordered).map((row) => row.id) : []);
+    const visible = ordered.filter((row) => !whole.has(row.id) && !skills.has(row.id));
     const scores = this.semantic.noteCloseness(print, visible.map((row) => row.id));
     const englishScores = englishPrint ? this.semantic.noteCloseness(englishPrint, visible.map((row) => row.id)) : undefined;
     const scored = visible.flatMap((row) => {
@@ -729,7 +715,7 @@ export class HubMemory {
     const fields = validFields({
       kind: request.kind, scope: request.scope, title: request.title, body: request.body, tags: request.tags ?? [],
       source: request.source, awaitingRepository: request.awaitingRepository ?? false, loadFullContent: request.loadFullContent ?? false,
-      ...(project !== undefined ? { scopeKey: project } : {})
+      description: request.description, skills: request.skills === true, ...(project !== undefined ? { scopeKey: project } : {})
     }, member);
     if ("code" in fields) return { ok: false, error: fields };
     const duplicate = await this.duplicateOf(fields, undefined, member);
@@ -742,10 +728,11 @@ export class HubMemory {
     const id = randomUUID();
     const now = this.now().toISOString();
     await this.run(`${BUMP_SQL} insert into member_memory_notes(id, kind, title, title_key, tags_json, scope, scope_key, source, author, updated_by,
-      version, created_at, updated_at, verified_at, awaiting_repository, load_full_content, create_request_key, create_request_hash, last_request, change_seq, body, search_text) values (
+      version, created_at, updated_at, verified_at, awaiting_repository, load_full_content, description, create_request_key, create_request_hash, last_request, change_seq, body, search_text) values (
       ${quote(id)}, ${quote(fields.kind)}, ${quote(fields.title)}, ${quote(memoryTitleKey(fields.title))}, ${quote(JSON.stringify(fields.tags))},
       ${quote(fields.scope)}, ${quote(fields.scopeKey)}, ${fields.source ? quote(fields.source) : "null"}, ${quote(member.handle)}, ${quote(member.handle)},
-      1, ${quote(now)}, ${quote(now)}, ${quote(now)}, ${fields.awaitingRepository ? 1 : 0}, ${fields.loadFullContent ? 1 : 0}, ${quote(key)}, ${quote(hash)}, ${quote(`${key}:${hash}`)},
+      1, ${quote(now)}, ${quote(now)}, ${quote(now)}, ${fields.awaitingRepository ? 1 : 0}, ${fields.loadFullContent ? 1 : 0}, ${fields.description ? quote(fields.description) : "null"},
+      ${quote(key)}, ${quote(hash)}, ${quote(`${key}:${hash}`)},
       ${SEQ_SQL}, ${quote(fields.body)}, ${quote(searchText(fields))});`);
     this.log("hub.memory.created", { noteId: id, kind: fields.kind, scope: fields.scope, deviceId: device.deviceId, conversationId: member.conversationId });
     this.semantic?.noteChanged({ id, title: fields.title, tags: fields.tags, body: fields.body });
@@ -783,7 +770,9 @@ export class HubMemory {
       source: request.source !== undefined ? request.source : current.source,
       awaitingRepository: request.awaitingRepository ?? current.awaitingRepository,
       loadFullContent: request.loadFullContent ?? current.loadFullContent === true,
-      ...(scopeKey !== undefined ? { scopeKey } : {})
+      // Kept when not named, unless the note stops being a runbook.
+      description: request.description !== undefined ? request.description : (request.kind ?? current.kind) === "runbook" ? current.description : undefined,
+      skills: request.skills === true, ...(scopeKey !== undefined ? { scopeKey } : {})
     }, member);
     if ("code" in fields) return { ok: false, error: fields };
     const duplicate = await this.duplicateOf(fields, row.id, member);
@@ -792,7 +781,8 @@ export class HubMemory {
     await this.run(`${BUMP_SQL} update member_memory_notes set kind = ${quote(fields.kind)}, title = ${quote(fields.title)}, title_key = ${quote(memoryTitleKey(fields.title))},
       body = ${quote(fields.body)}, tags_json = ${quote(JSON.stringify(fields.tags))}, search_text = ${quote(searchText(fields))},
       scope = ${quote(fields.scope)}, scope_key = ${quote(fields.scopeKey)}, source = ${fields.source ? quote(fields.source) : "null"},
-      awaiting_repository = ${fields.awaitingRepository ? 1 : 0}, load_full_content = ${fields.loadFullContent ? 1 : 0}, updated_by = ${quote(member.handle)}, version = version + 1,
+      awaiting_repository = ${fields.awaitingRepository ? 1 : 0}, load_full_content = ${fields.loadFullContent ? 1 : 0},
+      description = ${fields.description ? quote(fields.description) : "null"}, updated_by = ${quote(member.handle)}, version = version + 1,
       updated_at = ${quote(now)}${request.verified === true ? `, verified_at = ${quote(now)}` : ""}, last_request = ${quote(done)},
       change_seq = ${SEQ_SQL} where id = ${quote(row.id)} and version = ${row.version};`);
     const after = await this.query<Row>(`select ${SUMMARY_COLUMNS}, body, last_request as lastRequest from member_memory_notes where id = ${quote(row.id)};`);
@@ -942,12 +932,13 @@ export class HubMemory {
       const effectiveScope = legacyUnmatched ? "unmatched" : note.scope;
       const effectiveScopeKey = legacyUnmatched ?? note.scopeKey;
       await this.run(`${BUMP_SQL} insert into member_memory_notes(id, kind, title, title_key, tags_json, scope, scope_key, source, author, updated_by,
-        version, created_at, updated_at, verified_at, last_read_at, awaiting_repository, load_full_content, archived_at, change_seq, body, search_text) values (
+        version, created_at, updated_at, verified_at, last_read_at, awaiting_repository, load_full_content, description, archived_at, change_seq, body, search_text) values (
         ${quote(note.id)}, ${quote(note.kind)}, ${quote(note.title)}, ${quote(memoryTitleKey(note.title))}, ${quote(JSON.stringify(note.tags))},
         ${quote(effectiveScope)}, ${quote(effectiveScopeKey)}, ${note.source ? quote(note.source) : "null"}, ${quote(note.author)}, ${quote(note.updatedBy)},
         ${note.version}, ${quote(note.createdAt)}, ${quote(note.updatedAt)}, ${note.verifiedAt ? quote(note.verifiedAt) : "null"},
         ${note.lastReadAt ? quote(note.lastReadAt) : "null"},
-        ${note.awaitingRepository && effectiveScope === "project" ? 1 : 0}, ${note.loadFullContent ? 1 : 0}, ${note.archivedAt ? quote(note.archivedAt) : "null"}, ${SEQ_SQL},
+        ${note.awaitingRepository && effectiveScope === "project" ? 1 : 0}, ${note.loadFullContent ? 1 : 0}, ${note.description ? quote(note.description) : "null"},
+        ${note.archivedAt ? quote(note.archivedAt) : "null"}, ${SEQ_SQL},
         ${quote(note.body)}, ${quote(searchText(note))});`);
       // A deferred unmatched import may arrive after a cli-sync already marked
       // this note as deleted before the move: the mark tracks it again.
@@ -980,20 +971,3 @@ function passageOf(body: string, part: number | undefined): string {
   const range = passageRanges(body, NOTE_PASSAGE_CHARS)[part];
   return range ? body.slice(range.start, range.end) : body;
 }
-
-/** A note of the asking chat's own (its project, the member's role, the
- *  chat): a member sees no other project's, role's or chat's notes, so any
- *  note it sees that is not global is its own. */
-function isNear(row: { scope: string }): boolean {
-  return row.scope !== "global";
-}
-
-/** A note's group in the list: the User's preferences, the chat's own notes,
- *  global ones, then copies of the CLIs' own memory (the chat's first). */
-function listGroup(row: Row): number {
-  const tags = parseTags(row.tagsJson);
-  if (tags.includes(CLI_MEMORY_TAG)) return isNear(row) ? 3 : 4;
-  if (tags.includes("preference")) return 0;
-  return isNear(row) ? 1 : 2;
-}
-

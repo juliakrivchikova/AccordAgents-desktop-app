@@ -101,6 +101,11 @@ export function projectLabelForPath(repoPath: string): string {
   return parts[parts.length - 1] ?? repoPath;
 }
 
+/** A path the way the User reads it: the home folder as `~`. */
+export function homeRelativePath(path: string): string {
+  return path.replace(/^\/(?:Users|home)\/[^/]+(?=\/|$)/, "~");
+}
+
 function timeValue(value: string): number {
   const parsed = Date.parse(value);
   return Number.isFinite(parsed) ? parsed : 0;

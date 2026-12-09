@@ -16,6 +16,8 @@ export interface EditorOpenRequest {
   filePath: string;
   line?: number;
   column?: number;
+  /** A folder: the editor opens it as a project, with no line to go to. */
+  folder?: boolean;
 }
 
 export type EditorOpenResult =
@@ -215,8 +217,9 @@ export class FileEditorLauncherService implements FileEditorLauncher {
 
   async openFile(editorId: FileEditorId, request: EditorOpenRequest): Promise<EditorOpenResult> {
     const label = FILE_EDITOR_LABELS[editorId];
+    const what = request.folder ? "folder" : "file";
     if (!isAbsoluteForPlatform(request.filePath, this.platform)) {
-      return { opened: false, message: `Could not open the file in ${label}: path must be absolute.` };
+      return { opened: false, message: `Could not open the ${what} in ${label}: path must be absolute.` };
     }
     await this.primeLoginShellEnv().catch(() => undefined);
     const env = { ...commandEnvironment(), ...this.deps.env };
@@ -235,7 +238,7 @@ export class FileEditorLauncherService implements FileEditorLauncher {
     } catch (error) {
       return {
         opened: false,
-        message: `Could not open the file in ${label}: ${error instanceof Error ? error.message : String(error)}`
+        message: `Could not open the ${what} in ${label}: ${error instanceof Error ? error.message : String(error)}`
       };
     }
   }
@@ -388,6 +391,9 @@ export function buildEditorLaunchArgs(
   request: EditorOpenRequest
 ): { args: string[]; lineNavigationSupported: boolean } {
   const family = EDITOR_SPECS[editorId].family;
+  if (request.folder) {
+    return { args: family === "cursor" ? ["--classic", request.filePath] : [request.filePath], lineNavigationSupported: false };
+  }
   const line = isPositiveInteger(request.line) ? request.line : undefined;
   const column = line && isPositiveInteger(request.column) ? request.column : undefined;
 

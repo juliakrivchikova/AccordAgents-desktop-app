@@ -16,7 +16,7 @@ import {
 // A real user's set (the mockup's): 2 commands, 6 prompts, 80 skills, 5 plugins.
 const SKILL_NAMES = [
   "implement-change", "renderer-ui-code", "electron-desktop-qa", "fix-with-e2e-repro", "release-beta",
-  "oleg-codex-gemini-review", "oleg-codex-review", "oleg-gemini-review", "review", "qa",
+  "team-codex-gemini-review", "team-codex-review", "team-gemini-review", "review", "qa",
   ...Array.from({ length: 70 }, (_, index) => `extra-skill-${index}`)
 ];
 const ITEMS: SlashMenuItem<string>[] = [
@@ -46,18 +46,18 @@ test("a group folds only when that hides at least two rows", () => {
 });
 
 const FILTER_CASES: Array<{ query: string; expected: string[]; why: string }> = [
-  { query: "ocgr", expected: ["# skill 1", "oleg-codex-gemini-review"], why: "initials across words" },
-  { query: "/OCGR", expected: ["# skill 1", "oleg-codex-gemini-review"], why: "a leading slash and case are ignored" },
-  { query: "oc", expected: [], why: "two letters are too few for initials" },
+  { query: "tcgr", expected: ["# skill 1", "team-codex-gemini-review"], why: "initials across words" },
+  { query: "/TCGR", expected: ["# skill 1", "team-codex-gemini-review"], why: "a leading slash and case are ignored" },
+  { query: "tc", expected: [], why: "two letters are too few for initials" },
   {
     query: "review",
-    expected: ["# skill 4", "review", "oleg-codex-review", "oleg-gemini-review", "oleg-codex-gemini-review"],
+    expected: ["# skill 4", "review", "team-codex-review", "team-gemini-review", "team-codex-gemini-review"],
     why: "exact before word start, nearer and shorter first"
   },
   {
     query: "re",
     expected: [
-      "# skill 7", "review", "release-beta", "renderer-ui-code", "oleg-codex-review", "oleg-gemini-review", "+ skill 7",
+      "# skill 7", "review", "release-beta", "renderer-ui-code", "team-codex-review", "team-gemini-review", "+ skill 7",
       "# plugin 1", "remotion",
       "# prompt 1", "release-notes"
     ],
@@ -96,7 +96,7 @@ test("an alias ranks the row; the shown name keeps its own highlight", () => {
 });
 
 test("matched letters and description spans are reported for highlighting", () => {
-  const menu = buildSlashMenu(ITEMS, "ocgr", NONE);
+  const menu = buildSlashMenu(ITEMS, "tcgr", NONE);
   const row = menu.nav[0];
   assert.deepEqual(row?.type === "item" && row.match.name, [0, 5, 11, 18]);
   const described = buildSlashMenu(ITEMS, "macos", NONE).nav[0];

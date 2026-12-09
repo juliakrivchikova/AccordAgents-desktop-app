@@ -99,6 +99,24 @@ test("a terminal opens in the chat's project, by its real path", async () => {
   }
 });
 
+test("a terminal asked for a folder of the project starts there, and in the project when the folder leads out of it", async () => {
+  const dir = await realpath(await mkdtemp(path.join(os.tmpdir(), "terminal-project-")));
+  const outside = await realpath(await mkdtemp(path.join(os.tmpdir(), "terminal-outside-")));
+  try {
+    await mkdir(path.join(dir, "src", "ui"), { recursive: true });
+    await symlink(outside, path.join(dir, "out"));
+    const { terminalService } = service();
+    const inside = await terminalService.create({ repoPath: dir, folder: "src/ui" });
+    assert.deepEqual([inside.cwd, inside.workspaceRoot, inside.title], [path.join(dir, "src", "ui"), dir, "ui"]);
+    for (const folder of ["out", "../", "missing", "/etc"]) {
+      assert.equal((await terminalService.create({ repoPath: dir, folder })).cwd, dir, folder);
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+    await rm(outside, { recursive: true, force: true });
+  }
+});
+
 test("a missing project opens at home with a notice, still belonging to that project", async () => {
   const home = await mkdtemp(path.join(os.tmpdir(), "terminal-home-"));
   try {

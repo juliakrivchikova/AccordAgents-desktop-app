@@ -45,7 +45,7 @@ This folder is the UI kit: domain-agnostic components built on shadcn and Radix 
 
 - Tooltips are the kit `Tooltip` (provider delay 600ms, 300ms between neighbours). Pass `tooltip` to `IconButton` when a label needs one.
 - No native `title` on interactive controls: it shows at once and looks foreign. Hover cards open after 500ms.
-- Every popup is delayed; nothing pops up on a pointer passing by.
+- Every hover-triggered popup is delayed, so nothing pops up on a pointer passing by; an explicit click or keyboard activation responds at once.
 
 ## Select
 

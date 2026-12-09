@@ -57,7 +57,8 @@ export class ClaudeProcess {
     options: CliAgentRunOptions,
     claudeExecutable: string
   ): Promise<WarmAgentEntry> {
-    return this.cli.warmAgents.createTrackedWarmAgent(key, () => this.constructClaudeWarmAgent(key, scopeKey, participant, repoPath, kind, options, claudeExecutable), options.agentEnvGeneration);
+    return this.cli.warmAgents.createTrackedWarmAgent(key, () => this.constructClaudeWarmAgent(key, scopeKey, participant, repoPath, kind, options, claudeExecutable), options.agentEnvGeneration,
+      options.memberSkillsDir);
   }
 
   private async constructClaudeWarmAgent(

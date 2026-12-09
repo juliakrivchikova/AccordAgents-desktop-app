@@ -100,7 +100,10 @@ export function wireMemoryToolHandler(
   onNoteWritten?: () => void,
   /** Where members' CLIs keep their own memory: their copies on the server
    *  are left out of their list of notes (CliMemorySync.ownMemoryPlaces). */
-  ownCliMemory?: OwnCliMemoryPlaces
+  ownCliMemory?: OwnCliMemoryPlaces,
+  /** The app's own skills (appSkillsSourceRoot): the `memory` skill each
+   *  member gets in its skills folder (MemberSkills). */
+  skillsSourceRoot?: () => string | undefined
 ): void {
   appMcpService.setMemoryToolHandler(async (actor, toolName, request) => {
     const result = await callMemoryTool(memoryAccessNow(access), actor, toolName, request);
@@ -113,7 +116,7 @@ export function wireMemoryToolHandler(
     }
     return result;
   });
-  chatService.setMemoryAccess(access, ownCliMemory);
+  chatService.setMemoryAccess(access, ownCliMemory, skillsSourceRoot);
 }
 
 /** Registers members' task tools (shared/tasks.ts). `access` is read at each

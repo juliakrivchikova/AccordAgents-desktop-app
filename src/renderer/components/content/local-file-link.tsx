@@ -32,6 +32,8 @@ export interface FileLinkRef {
   panelCannotShow?: boolean;
   /** Set when choosing how to open a verified chat attachment. */
   attachment?: ChatAttachmentOpenItem;
+  /** Opened from the project files tree: the side panel shows it there, in place of the tree. */
+  inProjectFiles?: boolean;
 }
 
 // Provided by the chat view so file links inside rendered markdown can request an open action.

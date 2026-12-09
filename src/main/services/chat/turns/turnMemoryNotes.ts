@@ -34,14 +34,15 @@ export function memoryNotesBlock(notes: TurnMemoryNotes, listElsewhere = false):
  *  else read now as a turn reads it, so the CLI starts as its next turn
  *  would start it. */
 export async function launchMemoryList(
-  sessions: Pick<MemberSessions, "memoryAccess" | "memoryPicksOffUntil" | "memoryInstructionsList">,
+  sessions: Pick<MemberSessions, "memoryAccess" | "memoryPicksOffUntil" | "memoryInstructionsList" | "memberSkills">,
   actor: { conversationId: string; participantId: string },
   ownCliMemory: () => Promise<string[]>
 ): Promise<string | undefined> {
   const memoryKey = memoryIndexKey(actor.conversationId, actor.participantId);
   const last = sessions.memoryInstructionsList.get(memoryKey);
   if (last) return last;
-  const read = await memoryIndex(memoryAccessNow(sessions.memoryAccess), actor, undefined, Date.now() >= sessions.memoryPicksOffUntil, await ownCliMemory());
+  const read = await memoryIndex(memoryAccessNow(sessions.memoryAccess), actor, undefined, Date.now() >= sessions.memoryPicksOffUntil, await ownCliMemory(),
+    await sessions.memberSkills.ready(actor));
   if (read.delivered) sessions.memoryInstructionsList.set(memoryKey, read.text);
   return read.text || undefined;
 }
@@ -55,7 +56,7 @@ export async function launchMemoryList(
  *  is asked as the turn starts, while the rest of the turn is prepared (it
  *  never fails), and `block()` waits for it where the prompt is built. */
 export function startTurnMemoryNotes(
-  sessions: Pick<MemberSessions, "memoryAccess" | "memoryIndexDue" | "memoryPicksOffUntil" | "memoryPicksShown" | "memoryInstructionsList" | "memoryIndexOffUntil">,
+  sessions: Pick<MemberSessions, "memoryAccess" | "memoryIndexDue" | "memoryPicksOffUntil" | "memoryPicksShown" | "memoryInstructionsList" | "memoryIndexOffUntil" | "memberSkills">,
   turn: {
     conversation: Conversation;
     participant: ChatParticipant;
@@ -85,8 +86,13 @@ export function startTurnMemoryNotes(
   const memoryIndexOff = Date.now() < sessions.memoryIndexOffUntil;
   const readList = memoryIndexIsDue || (turn.instructionsTakeList && !turn.continuation && !memoryIndexOff);
   const memoryActor = { conversationId: conversation.id, participantId: participant.id };
+  // Its runbooks as skills, in the folder its CLI is launched with: made
+  // before the CLI starts (block waits for it). Its list and picks leave
+  // them out once the folder holds them (the first time, after it does).
+  const skillsPending = ownCliMemory().then((places) => sessions.memberSkills.sync(memoryAccessNow(sessions.memoryAccess), memoryActor, participant.kind, places));
+  const skillsGiven = sessions.memberSkills.ready(memoryActor).then((ready) => ready || skillsPending);
   const memoryIndexPending = readList
-    ? ownCliMemory().then((places) => memoryIndex(memoryAccessNow(sessions.memoryAccess), memoryActor, undefined, !memoryPicksOff, places))
+    ? Promise.all([ownCliMemory(), skillsGiven]).then(([places, skills]) => memoryIndex(memoryAccessNow(sessions.memoryAccess), memoryActor, undefined, !memoryPicksOff, places, skills))
     : undefined;
   // The notes loaded in full, asked alone when no list is read.
   const fullNotesPending = !readList && !turn.continuation && turn.isResumingSession && !memoryIndexOff
@@ -98,19 +104,20 @@ export function startTurnMemoryNotes(
   // anew starts over.
   if (memoryIndexIsDue) sessions.memoryPicksShown.delete(memoryKey);
   const shownPicks = sessions.memoryPicksShown.get(memoryKey);
-  const memoryPicksPending = turn.continuation || memoryPicksOff ? undefined : ownCliMemory().then((places) => memoryPicks(
+  const memoryPicksPending = turn.continuation || memoryPicksOff ? undefined : Promise.all([ownCliMemory(), skillsGiven]).then(([places, skills]) => memoryPicks(
     memoryAccessNow(sessions.memoryAccess), memoryActor, turn.triggerContent,
-    [...(shownPicks ?? new Map<string, number>())].map(([id, version]) => ({ id, version })), undefined, places
+    [...(shownPicks ?? new Map<string, number>())].map(([id, version]) => ({ id, version })), undefined, places, skills
   ));
   return {
     block: async () => {
+      await skillsPending;
       let memoryIndexResult = await memoryIndexPending;
       const memoryPicksResult = await memoryPicksPending;
       let listDue = memoryIndexIsDue;
       // Told (now or before) that notes come with each message, and the server
       // said it picks none now: the list, in this turn.
       if (memoryPicksResult?.off && memoryPicksResult.answered && (listDue ? memoryIndexResult?.picks : session.memoryNotesPicked)) {
-        memoryIndexResult = await memoryIndex(memoryAccessNow(sessions.memoryAccess), memoryActor, undefined, false, await ownCliMemory());
+        memoryIndexResult = await memoryIndex(memoryAccessNow(sessions.memoryAccess), memoryActor, undefined, false, await ownCliMemory(), await skillsGiven);
         listDue = true;
       }
       if (memoryPicksResult?.off) sessions.memoryPicksOffUntil = Date.now() + MEMORY_PICKS_OFF_MS;

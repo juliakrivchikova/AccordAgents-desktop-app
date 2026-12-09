@@ -14,7 +14,7 @@ export interface ChatRunLocation {
 
 /** On a machine or in the cloud the member's CLI there runs it, so this
  *  computer's CLI does not matter. */
-function runsOnThisComputer(location: ChatRunLocation): boolean {
+export function runsOnThisComputer(location: ChatRunLocation): boolean {
   return !location.cloudRun && !location.homeMachineId && location.remoteExecution !== "remote";
 }
 

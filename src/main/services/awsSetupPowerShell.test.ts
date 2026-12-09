@@ -10,7 +10,7 @@ import { buildBootstrapCommand, buildScopedWorkerPolicy, parseWorkerBlob } from 
 import { buildHubSetupCommand } from "./hubProvisioning";
 
 const skip = process.platform !== "win32" && "Windows PowerShell runs only on Windows";
-const HOST_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILJIJwb67mBYg22EJHJ2JtfmDHgQ8J+tkl+GD0TPyfjz";
+const HOST_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKyJTbX3aaUocYR9jPJLPfFbIvaO2HThgfCZ0q4I8mIC";
 const KEY = `ssh-ed25519 ${"A".repeat(68)} accordagents-hub`;
 const NONCE = "nonce-for-this-command-1";
 

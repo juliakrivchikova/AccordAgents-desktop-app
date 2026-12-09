@@ -12,6 +12,7 @@ await build({
     "renderer/app/chat-creation.fork.test.tsx",
     "renderer/components/terminal/terminal-port.test.ts",
     "renderer/components/terminal/terminal-scope.test.ts",
+    "renderer/components/project-files/project-tree-rows.test.ts",
     "renderer/components/codex-device-auth.test.tsx",
     "renderer/components/files/file-edit-buffers.test.ts",
     "renderer/components/files/editor-text.test.ts",

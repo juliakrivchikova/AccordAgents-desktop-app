@@ -15,7 +15,7 @@ description: >
 
 # Writing renderer UI code
 
-The rules below come from the User's code style (`~/.agents/AGENTS.md`, "React / TypeScript code style") and from decisions made on this app. Read `src/components/ui/AGENTS.md` (the kit rules) before touching UI, and `docs/parity-requirements.md` before changing what a single participant shows. Project conventions win over generic advice; the User's decisions recorded here win over both.
+The rules below come from the User's code style and from decisions made on this app. Read `src/components/ui/AGENTS.md` (the kit rules) before touching UI, and `docs/parity-requirements.md` before changing what a single participant shows. Project conventions win over generic advice; the User's decisions recorded here win over both.
 
 ## 1. Find before you write (DRY)
 

@@ -1,7 +1,8 @@
 import type { ConversationSummary } from "../../../../shared/types";
 import { conversationSummaryMainSessionKind, normalizeConversationSummaryChatParticipants } from "../../../../shared/conversationSummary";
 import { LAST_MESSAGE_WINDOW } from "../../../../shared/chatLastMessage";
-import { pendingReplyRowHintSql } from "../constants";
+import { isOpenUrgentAlertMessage } from "../../../../shared/urgentAlerts";
+import { pendingReplyRowHintSql, urgentAlertRowHintSql } from "../constants";
 import { sqlString } from "../database/sqlText";
 import { chatsWorkWaitingForUser } from "./chatsWaitingForUser";
 import type { ChatActivityRow, ChatMemberProviderRow } from "../types";
@@ -113,7 +114,7 @@ export class ConversationLists {
         ...(mainSessionKind ? { mainSessionKind } : {})
       };
     });
-    return this.withWorkWaitingForUser(summaries);
+    return this.withOpenUrgentAlerts(await this.withWorkWaitingForUser(summaries));
   }
 
   /** The chats at work whose work is all held up by the User's cards say so
@@ -130,6 +131,29 @@ export class ConversationLists {
       return summaries;
     }
     return waiting.size === 0 ? summaries : summaries.map((summary) => waiting.has(summary.id) ? { ...summary, waitsForUser: true } : summary);
+  }
+
+  /** The chats with an urgent alert's card still open say so
+   *  (`ConversationSummary.openUrgentAlert`), as their live updates do. Only
+   *  the rows that may hold a card are read (a partial index keeps them); a
+   *  read that fails leaves the list without bells. */
+  private async withOpenUrgentAlerts(summaries: ConversationSummary[]): Promise<ConversationSummary[]> {
+    let rows: Array<{ conversationId: string; payload: string }>;
+    try {
+      rows = await this.storage.sqlite.queryJson<{ conversationId: string; payload: string }>(
+        `select conversation_id as conversationId, payload_json as payload
+           from conversation_messages
+          where ${urgentAlertRowHintSql("payload_json")};`
+      );
+    } catch (error) {
+      console.warn(`[StorageService] Could not read which chats have an urgent alert open: ${error instanceof Error ? error.message : String(error)}`);
+      return summaries;
+    }
+    const open = new Set<string>();
+    for (const row of rows) {
+      if (!open.has(row.conversationId) && openUrgentAlertRow(row.payload)) open.add(row.conversationId);
+    }
+    return open.size === 0 ? summaries : summaries.map((summary) => open.has(summary.id) ? { ...summary, openUrgentAlert: true } : summary);
   }
 
   /** The CLI sessions the chats already hold, by chat: every member's
@@ -398,4 +422,15 @@ function lastMessageAtSql(conversationIdColumn: string): string {
                  and coalesce(json_extract(m.payload_json, '$.status'), '') <> 'pending'
                  and not ${isTrue("$.metadata.serverPlaceholder")}))
            order by m.sequence desc limit ${LAST_MESSAGE_WINDOW}) t)`;
+}
+
+/** A stored message row whose urgent alert stands open; a row that does not
+ *  parse holds none. */
+function openUrgentAlertRow(payload: string): boolean {
+  try {
+    const message: unknown = JSON.parse(payload);
+    return typeof message === "object" && message !== null && isOpenUrgentAlertMessage(message);
+  } catch {
+    return false;
+  }
 }

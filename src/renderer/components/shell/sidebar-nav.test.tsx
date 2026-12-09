@@ -234,6 +234,8 @@ test("a chat row shows one mark: work, else a waiting question, else something n
   assert.equal(sidebarSessionMark({ working: false, waitingChoice: false, unread: false, backgroundWork: true }), "working");
   assert.equal(sidebarSessionMark({ working: false, waitingChoice: true, unread: false, backgroundWork: true }), "waiting");
   assert.equal(sidebarSessionMark({ working: false, waitingChoice: false, unread: true, backgroundWork: true }), "unread");
+  // An open urgent alert stands in place of any other mark (the User, 2026-12-09).
+  assert.equal(sidebarSessionMark({ urgentAlert: true, working: true, waitingChoice: true, unread: true, backgroundWork: true }), "alert");
 
   const rows = [
     { ...summary("busy", "Busy"), running: true, waitingChoice: true },

@@ -55,7 +55,7 @@ async function clickableButton(text: string): Promise<HTMLButtonElement> {
 // copy or revoke, so the section offers Generate alone.
 test("the untouched section shows no QR panel and no copy or revoke", async () => {
   (globalThis as unknown as { window: { consensus: unknown } }).window.consensus = {
-    getHubSetupState: async () => ({ status: "ready", url: "https://52.72.175.0", bundledVersion: "1.0.0" }),
+    getHubSetupState: async () => ({ status: "ready", url: "https://203.0.113.10", bundledVersion: "1.0.0" }),
     onHubSetupProgress: () => () => undefined,
     createPhoneInvite: async () => PAIRING,
     revokePhoneInvite: async () => undefined
@@ -93,7 +93,7 @@ test("the untouched section shows no QR panel and no copy or revoke", async () =
 test("device pairing does not revoke until the confirmation is accepted", async () => {
   const revokeCalls: unknown[] = [];
   (globalThis as unknown as { window: { consensus: unknown } }).window.consensus = {
-    getHubSetupState: async () => ({ status: "ready", url: "https://52.72.175.0", bundledVersion: "1.0.0" }),
+    getHubSetupState: async () => ({ status: "ready", url: "https://203.0.113.10", bundledVersion: "1.0.0" }),
     onHubSetupProgress: () => () => undefined,
     createPhoneInvite: async () => PAIRING,
     revokePhoneInvite: async (request: unknown) => {
@@ -144,7 +144,7 @@ test("device pairing does not revoke until the confirmation is accepted", async 
 // died with it, a paired phone could never be revoked from the UI again.
 test("the pairing survives leaving and reopening settings", async () => {
   (globalThis as unknown as { window: { consensus: unknown } }).window.consensus = {
-    getHubSetupState: async () => ({ status: "ready", url: "https://52.72.175.0", bundledVersion: "1.0.0" }),
+    getHubSetupState: async () => ({ status: "ready", url: "https://203.0.113.10", bundledVersion: "1.0.0" }),
     onHubSetupProgress: () => () => undefined,
     createPhoneInvite: async () => PAIRING,
     revokePhoneInvite: async () => undefined

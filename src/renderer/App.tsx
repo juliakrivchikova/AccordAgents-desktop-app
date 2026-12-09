@@ -59,6 +59,8 @@ import { useSidebarFocusSwitch } from "./app/use-sidebar-focus-switch";
 import { AppSettingsView } from "./app/app-settings-view";
 import { AppNewChatScreen } from "./app/app-new-chat-screen";
 import { AppRosterMenu } from "./app/app-roster-menu";
+import { useProjectFiles } from "./app/use-project-files";
+import { ProjectFilesAppContext } from "./components/project-files/project-files-actions";
 import "./styles/app.css";
 function App(): JSX.Element {
   const state = useAppState();
@@ -92,6 +94,7 @@ function App(): JSX.Element {
   const { newChatPrefill, tryPluginInNewChat } = usePluginNewChat(state, conversationActions);
 
   const navigation = useAppNavigation(state, conversationActions);
+  const projectFiles = useProjectFiles({ activeChat: view.activeChatConversation, projectGroups: view.projectSessionGroups, artifacts, terminal, openChat: navigation.openChat, enabled: state.railView === "chats" });
   useTaskChatOpens(navigation);
   useFileEditLifecycle({ conversationId: state.conversation?.id, artifacts, openChat: navigation.openChat });
   const { forkToNewChat, subagentActions, urgentAlertActions } = useAppChatContexts(state, chatActions, navigation);
@@ -190,6 +193,7 @@ function App(): JSX.Element {
       {topBarPlanUsage}
       {/* The open chat's view switch and members button (its chat view provides them). */}
       <ChatViewHeaderControls />
+      {projectFiles.toggle}
       {terminalToggle}
       {state.busy && (
         <Button variant="outline" size="sm" onClick={() => void conversationActions.cancelReview()}>
@@ -274,6 +278,7 @@ function App(): JSX.Element {
             onSelect={handleSidebarSelect}
             onNewSession={handleSidebarNewSession}
             onNewProjectSession={handleSidebarNewProjectSession}
+            projectActions={projectFiles.sidebarActions}
             onArchive={handleSidebarArchive}
             onUnarchive={handleSidebarUnarchive}
             onDelete={handleSidebarDelete}
@@ -359,7 +364,7 @@ function App(): JSX.Element {
       <ChatEnvironmentPendingContext.Provider value={view.participantEnvironmentPending}>
         <UrgentAlertActionsContext.Provider value={urgentAlertActions}>
           <SubagentProvidersContext.Provider value={subagentActions}>
-            {shell}
+            <ProjectFilesAppContext.Provider value={projectFiles.appActions}>{shell}</ProjectFilesAppContext.Provider>
           </SubagentProvidersContext.Provider>
         </UrgentAlertActionsContext.Provider>
       </ChatEnvironmentPendingContext.Provider>

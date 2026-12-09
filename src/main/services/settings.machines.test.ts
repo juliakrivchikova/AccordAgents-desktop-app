@@ -223,7 +223,7 @@ test("a machine's install record never travels to a machine and dies with the ma
     assert.equal((await instance().getMachineInstall("machine-1"))?.installedVersion, "1.10.4");
 
     await instance().saveMachinePowerHandoffs([{
-      handoffId: "handoff-1", machineId: "machine-1", instanceId: "i-0943b28f7231ab93c",
+      handoffId: "handoff-1", machineId: "machine-1", instanceId: "i-0abcdef1234567890",
       issuedTo: "phone-1", issuedAt: "2026-09-07T06:00:00.000Z"
     }]);
 
@@ -478,16 +478,16 @@ test("the hub this desktop uses and a machine's key from setup survive a fresh S
     return service;
   };
   try {
-    const server = { version: 1 as const, region: "us-east-1", instanceName: "accordagents-hub", ip: "52.72.175.0", user: "ubuntu", installedAt: "2026-10-18T19:28:02.800Z", installedVersion: "1.11.2" };
-    await instance().saveHubConfig({ url: "https://52.72.175.0", hubId: "hub-1", hubKey: "MCowBQYDK2VwAyEAhubkey", server });
+    const server = { version: 1 as const, region: "us-east-1", instanceName: "accordagents-hub", ip: "203.0.113.10", user: "ubuntu", installedAt: "2026-10-18T19:28:02.800Z", installedVersion: "1.11.2" };
+    await instance().saveHubConfig({ url: "https://203.0.113.10", hubId: "hub-1", hubKey: "MCowBQYDK2VwAyEAhubkey", server });
     await instance().saveMachine({ id: "machine-1", name: "Box", deviceId: "device-machine", pairingKey: "pairing-1", createdAt: "2026-10-18T00:00:00.000Z", devicePublicKeyDerBase64: "MCowBQYDK2VwAyEAkey" });
     const restarted = instance();
     // The server's own key is kept with it: every link checks the server proves it.
-    assert.deepEqual(await restarted.getHubConfig(), { url: "https://52.72.175.0", hubId: "hub-1", hubKey: "MCowBQYDK2VwAyEAhubkey", server });
+    assert.deepEqual(await restarted.getHubConfig(), { url: "https://203.0.113.10", hubId: "hub-1", hubKey: "MCowBQYDK2VwAyEAhubkey", server });
     assert.equal((await restarted.listMachines())[0].devicePublicKeyDerBase64, "MCowBQYDK2VwAyEAkey");
     // Another write keeps it too.
     await restarted.saveMachine({ id: "machine-2", name: "Box 2", deviceId: "", pairingKey: "pairing-2", createdAt: "2026-10-18T00:00:00.000Z" });
-    assert.equal((await instance().getHubConfig())?.url, "https://52.72.175.0");
+    assert.equal((await instance().getHubConfig())?.url, "https://203.0.113.10");
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -501,9 +501,9 @@ test("forgetting an AWS instance is one write that holds only for the saved inst
   const handle = (instanceId: string) => ({ instanceId, securityGroupId: "sg-1", keyName: "accordagents-worker-x", region: "us-east-1",
     instanceType: "t3.small", createdAt: "2026-10-22T11:00:00.000Z" });
   try {
-    const notice = { instanceId: "i-0943b28f7231ab93c", at: "2026-10-22T10:00:00.000Z" };
+    const notice = { instanceId: "i-0abcdef1234567890", at: "2026-10-22T10:00:00.000Z" };
     await make().saveAwsWorkerConnection(credentials, handle("i-0123456789abcdef0"));
-    assert.equal(await make().forgetAwsWorkerInstance("i-0943b28f7231ab93c", { keepCredentials: true, notice }), false,
+    assert.equal(await make().forgetAwsWorkerInstance("i-0abcdef1234567890", { keepCredentials: true, notice }), false,
       "a forget about another instance changes nothing");
     assert.equal((await make().getPublicSettings()).cloudRuns.awsHandle?.instanceId, "i-0123456789abcdef0");
 
@@ -534,8 +534,8 @@ test("machines leaving with a gone instance are recorded durably, cleared one by
   setHostPlatform(createHeadlessPlatform({ userDataDir: dir, appVersion: "test" }));
   try {
     const at = "2026-10-22T10:00:00.000Z";
-    await make().addLeavingMachines([{ machineId: "m1", instanceId: "i-0943b28f7231ab93c", at }, { machineId: "m2", instanceId: "i-0943b28f7231ab93c", at }]);
-    await make().addLeavingMachines([{ machineId: "m1", instanceId: "i-0943b28f7231ab93c", at }]);
+    await make().addLeavingMachines([{ machineId: "m1", instanceId: "i-0abcdef1234567890", at }, { machineId: "m2", instanceId: "i-0abcdef1234567890", at }]);
+    await make().addLeavingMachines([{ machineId: "m1", instanceId: "i-0abcdef1234567890", at }]);
     assert.deepEqual((await make().listLeavingMachines()).map((entry) => entry.machineId), ["m2", "m1"], "a machine is recorded once");
     const snapshot = await make().exportMachineSettingsSnapshot();
     assert.equal(snapshot.settingsJson.includes("leavingMachines"), false);
@@ -559,9 +559,9 @@ test("a leaving-machines write that fails leaves the settings in memory as the d
     await mkdir(settingsDir, { recursive: true });
     const at = "2026-10-22T10:00:00.000Z";
     const service = make();
-    await service.addLeavingMachines([{ machineId: "m1", instanceId: "i-0943b28f7231ab93c", at }]);
+    await service.addLeavingMachines([{ machineId: "m1", instanceId: "i-0abcdef1234567890", at }]);
     await chmod(settingsDir, 0o500);
-    await assert.rejects(service.addLeavingMachines([{ machineId: "m2", instanceId: "i-0943b28f7231ab93c", at }]));
+    await assert.rejects(service.addLeavingMachines([{ machineId: "m2", instanceId: "i-0abcdef1234567890", at }]));
     assert.deepEqual((await service.listLeavingMachines()).map((entry) => entry.machineId), ["m1"], "memory still matches the disk");
     await chmod(settingsDir, 0o700);
 
@@ -584,8 +584,8 @@ test("a machine already waiting for removal is never turned into one the app may
   setHostPlatform(createHeadlessPlatform({ userDataDir: dir, appVersion: "test" }));
   try {
     const at = "2026-10-22T10:00:00.000Z";
-    await make().addLeavingMachines([{ machineId: "m1", instanceId: "i-0943b28f7231ab93c", at }]);
-    await make().addLeavingMachines([{ machineId: "m1", instanceId: "i-0943b28f7231ab93c", at, unverified: "refused" }]);
+    await make().addLeavingMachines([{ machineId: "m1", instanceId: "i-0abcdef1234567890", at }]);
+    await make().addLeavingMachines([{ machineId: "m1", instanceId: "i-0abcdef1234567890", at, unverified: "refused" }]);
     assert.equal((await make().listLeavingMachines())[0].unverified, undefined);
     await make().addLeavingMachines([{ machineId: "m2", instanceId: "i-0123456789abcdef0", at, unverified: "refused" }]);
     await make().addLeavingMachines([{ machineId: "m2", instanceId: "i-0123456789abcdef0", at }]);
@@ -601,11 +601,11 @@ test("an unconfirmed leaving machine keeps where to look again and a well-formed
   try {
     const at = "2026-10-22T10:00:00.000Z";
     await make().addLeavingMachines([
-      { machineId: "m1", instanceId: "i-0943b28f7231ab93c", at, unverified: "refused", region: "us-east-1", accountId: "018089055817" },
-      { machineId: "m2", instanceId: "i-0943b28f7231ab93c", at, unverified: "unreadable", region: "us-east-1", accountId: "not-an-account" }
+      { machineId: "m1", instanceId: "i-0abcdef1234567890", at, unverified: "refused", region: "us-east-1", accountId: "210987654321" },
+      { machineId: "m2", instanceId: "i-0abcdef1234567890", at, unverified: "unreadable", region: "us-east-1", accountId: "not-an-account" }
     ]);
     assert.deepEqual((await make().listLeavingMachines()).map((entry) => [entry.machineId, entry.region, entry.accountId]),
-      [["m1", "us-east-1", "018089055817"], ["m2", "us-east-1", undefined]]);
+      [["m1", "us-east-1", "210987654321"], ["m2", "us-east-1", undefined]]);
   } finally { setHostPlatform(undefined); await rm(dir, { recursive: true, force: true }); }
 });
 
@@ -653,7 +653,7 @@ test("Claude reports progress every minute: on by default, off sets nothing, rea
     const desktop = at("desktop.json");
     const machine = at("machine.json");
     const on = await desktop.getManualAgentEnvironment();
-    assert.deepEqual(on.claudeDefaults, minute, "on unless she turned it off, as Oleg asked");
+    assert.deepEqual(on.claudeDefaults, minute, "on unless she turned it off, as a co-developer asked");
     assert.equal(on.env.CLAUDE_CODE_SILENT_TURN_REMINDER_SECONDS, undefined, "a default, never a value that wins over the computer's");
     assert.equal((await machine.getManualAgentEnvironment()).version, on.version);
 

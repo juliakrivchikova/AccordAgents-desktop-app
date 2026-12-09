@@ -181,12 +181,15 @@ test("a sign-in whose return address is not in its link cannot be finished away 
   const { service, storage, cli } = testService({ "github": "needs-auth" });
   cli.callbackExpected = true;
   cli.authUrl = "https://github.com/login/oauth/authorize?request_uri=urn%3Aietf%3Aparams%3Aoauth%3Arequest_uri%3Aabc&client_id=x";
-  void service.requestConnectorSignInFromTool(actor(), { connector: "github" });
+  const asking = service.requestConnectorSignInFromTool(actor(), { connector: "github" });
   const card = await waitForCard(storage);
   const phone = controlCardFromApproval(CHAT_ID, card);
   assert.match(phone.summary ?? "", /cannot be done from this phone/);
   assert.equal(phone.signInUrl, undefined, "nothing to open that could come back here");
   assert.equal(phone.signInReturnTo, undefined);
+  // An unanswered card keeps its call waiting for half an hour, and the test file with it.
+  await service.respondToAppToolApproval({ conversationId: CHAT_ID, approvalId: card.id, approve: false });
+  assert.equal((await asking).status, "declined");
 });
 
 test("a sign-in that returns to the member's computer, finished elsewhere: the address the browser landed on goes to Claude Code", async () => {

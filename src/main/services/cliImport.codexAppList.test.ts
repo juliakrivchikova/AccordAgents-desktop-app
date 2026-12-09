@@ -11,11 +11,11 @@ import type { CliThreadFound } from "./cliImport/types";
 // `.codex-global-state.json` in CODEX_HOME. Only the app-server is faked: it
 // serves `thread/list` and `project/list` records shaped as Codex 0.170's.
 
-const REPO = "/work/rename-app";
-const OTHER = "/work/probe";
+const REPO = "/work/notes-app";
+const OTHER = "/work/billing-api";
 const PROJECTS = [
-  { id: "01a05e33-1ce1-7ff3-8494-17d4f8b7df61", name: "rename-app", roots: [{ path: REPO }], metadata: {}, position: 0, createdAt: 1791046391, updatedAt: 1791046391, recencyAt: null },
-  { id: "01a04efe-5486-7093-9116-209d843b1b90", name: "Probe", roots: [{ path: OTHER }], metadata: {}, position: 1, createdAt: 1791046391, updatedAt: 1791046391, recencyAt: null }
+  { id: "01a05e33-1ce1-7ff3-8494-17d4f8b7df61", name: "notes-app", roots: [{ path: REPO }], metadata: {}, position: 0, createdAt: 1791046391, updatedAt: 1791046391, recencyAt: null },
+  { id: "01a04efe-5486-7093-9116-209d843b1b90", name: "Billing API", roots: [{ path: OTHER }], metadata: {}, position: 1, createdAt: 1791046391, updatedAt: 1791046391, recencyAt: null }
 ];
 const LOCAL_PROJECT = "local-334c5c53d2836a9c52f44b97b4d017b4";
 const LEGACY_PROJECT = "d6060be3-b835-45a3-a192-b90f97131d6a";
@@ -29,19 +29,19 @@ interface Row {
 }
 
 const rows: Row[] = [
-  { name: "in a project's folder: by its name", thread: { cwd: REPO, name: "Fix the build", preview: "Fix it" }, listed: { folder: REPO, title: "Fix the build", projectName: "rename-app" } },
-  { name: "in a project's subfolder: under the project's root, by its preview", thread: { cwd: `${REPO}/packages/web`, preview: "Check the page" }, listed: { folder: `${REPO}/packages/web`, project: REPO, title: "Check the page", projectName: "rename-app" } },
+  { name: "in a project's folder: by its name", thread: { cwd: REPO, name: "Fix the build", preview: "Fix it" }, listed: { folder: REPO, title: "Fix the build", projectName: "notes-app" } },
+  { name: "in a project's subfolder: under the project's root, by its preview", thread: { cwd: `${REPO}/packages/web`, preview: "Check the page" }, listed: { folder: `${REPO}/packages/web`, project: REPO, title: "Check the page", projectName: "notes-app" } },
   {
     name: "a Codex worktree she put in a project of the time before the app-server: under that project",
-    thread: { cwd: "/Users/me/.codex/worktrees/d334/rename-app", preview: "Ship it" },
+    thread: { cwd: "/Users/me/.codex/worktrees/d334/notes-app", preview: "Ship it" },
     app: { assignedTo: LOCAL_PROJECT },
-    listed: { folder: "/Users/me/.codex/worktrees/d334/rename-app", project: REPO, title: "Ship it", projectName: "rename-app" }
+    listed: { folder: "/Users/me/.codex/worktrees/d334/notes-app", project: REPO, title: "Ship it", projectName: "notes-app" }
   },
   {
     name: "put in a project by its old id: under the project that id became",
     thread: { cwd: "/Users/me/Documents/Codex/2026-08-18/g", preview: "Trace it" },
     app: { assignedTo: LEGACY_PROJECT },
-    listed: { folder: "/Users/me/Documents/Codex/2026-08-18/g", project: OTHER, title: "Trace it", projectName: "Probe" }
+    listed: { folder: "/Users/me/Documents/Codex/2026-08-18/g", project: OTHER, title: "Trace it", projectName: "Billing API" }
   },
   { name: "a chat outside every project: on its own", thread: { cwd: "/Users/me/Documents/Codex/2026-09-05/plan", preview: "Plan a trip" }, app: { projectless: true }, listed: { folder: "/Users/me/Documents/Codex/2026-09-05/plan", title: "Plan a trip" } },
   { name: "pinned outside every project: on its own", thread: { cwd: "/Users/me/notes", preview: "Notes" }, app: { pinned: true }, listed: { folder: "/Users/me/notes", title: "Notes" } },
@@ -88,7 +88,7 @@ test("Codex: the threads the Codex app lists, under the project it lists each in
     "thread-project-assignments": Object.fromEntries(rows.flatMap((row, index) => row.app?.assignedTo ? [[threadId(index), { projectKind: "local", projectId: row.app.assignedTo }]] : [])),
     "projectless-thread-ids": rows.flatMap((row, index) => row.app?.projectless ? [threadId(index)] : []),
     "pinned-thread-ids": rows.flatMap((row, index) => row.app?.pinned ? [threadId(index)] : []),
-    "local-projects": { [LOCAL_PROJECT]: { id: LOCAL_PROJECT, name: "rename-app", rootPaths: [REPO], createdAt: 1784277762708, updatedAt: 1784277762708 } },
+    "local-projects": { [LOCAL_PROJECT]: { id: LOCAL_PROJECT, name: "notes-app", rootPaths: [REPO], createdAt: 1784277762708, updatedAt: 1784277762708 } },
     "app-server-project-id-by-legacy-project-id-by-host": { [`local:${home}`]: { [LEGACY_PROJECT]: PROJECTS[1]!.id } }
   };
   await writeFile(path.join(home, ".codex-global-state.json"), JSON.stringify(appState));

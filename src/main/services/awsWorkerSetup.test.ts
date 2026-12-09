@@ -521,7 +521,7 @@ test("DescribeRegions authorization denial requests an AWS authorization refresh
 test("authorization denial records the active scoped worker IAM user", async () => {
   const aws = {
     prepareWorker: async () => {
-      throw new Error("You are not authorized to perform this operation. User: arn:aws:iam::018089055817:user/accordagents-worker-pna6gbah is not authorized to perform: ec2:DescribeInstanceTypes because no identity-based policy allows the ec2:DescribeInstanceTypes action");
+      throw new Error("You are not authorized to perform this operation. User: arn:aws:iam::210987654321:user/accordagents-worker-pna6gbah is not authorized to perform: ec2:DescribeInstanceTypes because no identity-based policy allows the ec2:DescribeInstanceTypes action");
     },
     status: async () => ({ configured: true, state: "running" })
   };
@@ -534,7 +534,7 @@ test("authorization denial records the active scoped worker IAM user", async () 
   const failed = await service.start({ operationId: "op-active-auth" });
 
   assert.equal(failed.operation.remediation, "refresh-aws-authorization");
-  assert.equal(failed.operation.awsPrincipalArn, "arn:aws:iam::018089055817:user/accordagents-worker-pna6gbah");
+  assert.equal(failed.operation.awsPrincipalArn, "arn:aws:iam::210987654321:user/accordagents-worker-pna6gbah");
   assert.equal(failed.operation.awsPrincipalUserName, "accordagents-worker-pna6gbah");
   assert.deepEqual(failed.operation.missingAwsActions, ["ec2:DescribeInstanceTypes"]);
 });

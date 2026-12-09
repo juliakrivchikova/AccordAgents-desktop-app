@@ -9,6 +9,7 @@ import { questionToolInstruction, type QuestionAsker } from "../../../../shared/
 import { preservedRemoteExecution } from "../../../../shared/chatParticipantHome";
 import { APP_CHAT_GET_PARTICIPANT_ACTIVITY_TOOL } from "../../appMcp";
 import type { MemoryServerAccess, OwnCliMemoryPlaces } from "../../memoryTools";
+import { MemberSkills } from "../../memberSkills";
 import type { CliMemoryProvider } from "../../../../shared/cliMemory";
 import { MEMORY_FULL_NOTES_KB } from "../../../../shared/memory";
 import { INSTRUCTIONS_ACCESS_RESTATE } from "../constants";
@@ -78,11 +79,11 @@ const CODEX_CONNECTOR_SIGN_IN_POLICY =
 const MEMBER_MEMORY_INSTRUCTIONS = [
   "Long-term memory:",
   "- Keep it yourself with `app_memory_search`, `app_memory_read`, `app_memory_write`, `app_memory_archive`, `app_memory_tags`; User never asks for it. Do not mention memory to User unless User asks.",
-  "- Kinds: runbook (how to do a task well next time), article (what the code does not show: decisions and why, outside limits, User's preferences tagged `preference`). Scopes: global, project, role, chat; knowledge about one project is never global: file it under that project, naming it with `project` (its folder name) when it is not this chat's; move a global note you see that belongs to your project (one copied from a CLI's memory, tag `cli-memory`, too) there the same way.",
-  "- Where knowledge goes, in this order. 1) The repository: everything about the code, its architecture and how the project is worked on (parity rules included) goes into its docs, CLAUDE.md or AGENTS.md with your current task's changes, so other developers see it, and memory never repeats it; with no task to carry it, write a project note with `awaitingRepository: true`, move it with the next task there, then archive the note. 2) This memory, for everything else: the rules User sets for the future (an article tagged `preference`, scope project when it concerns one project, otherwise global; update the note that covers it; only an agreement about how one chat works, such as who does its work or when members come in there, is a runbook with scope chat and takes priority in that chat over any other instructions; when it is unclear whether she means this chat or every chat, keep it to this chat or ask her), User-specific or private details and anything unfit for a public repository (assume public unless you checked), outside systems. It is the primary memory members share: write shared knowledge here first. 3) Whatever your CLI keeps in its own memory (Claude Code's memory files, Codex memories) stays as the CLI keeps it; the app copies it into this memory, read-only.",
+  "- Kinds: runbook (how to do a task well next time; its description says what it does and when to use it, and with one it is a skill in every member's skill list, not a line of the notes list), article (what the code does not show: decisions and why, outside limits, User's preferences tagged `preference`). Scopes: global, project, role, chat; knowledge about one project is never global: file it under that project, naming it with `project` (its folder name) when it is not this chat's; move a global note you see that belongs to your project (one copied from a CLI's memory, tag `cli-memory`, too) there the same way.",
+  "- Where knowledge goes, in this order. 1) The repository: everything about the code, its architecture and how the project is worked on (parity rules included) goes into its docs, CLAUDE.md or AGENTS.md with your current task's changes, so other developers see it, and memory never repeats it; with no task to carry it, write a project note with `awaitingRepository: true`, move it with the next task there, then archive the note. 2) This memory, for everything else: the rules User sets for the future (one about how to do a recurring task in that task's runbook, any other in an article tagged `preference`, scope project when it concerns one project, otherwise global; update the note that covers it; only an agreement about how one chat works, such as who does its work or when members come in there, is a runbook with scope chat and takes priority in that chat over any other instructions; when it is unclear whether she means this chat or every chat, keep it to this chat or ask her), User-specific or private details and anything unfit for a public repository (assume public unless you checked), outside systems. It is the primary memory members share: write shared knowledge here first. 3) Whatever your CLI keeps in its own memory (Claude Code's memory files, Codex memories) stays as the CLI keeps it; the app copies it into this memory (tag `cli-memory`): check each copy you meet once, fold what still holds into the note of its subject and archive the copy.",
   `- Notes loaded in full: mark a note \`loadFullContent\` when every session must have it whole without opening it: a short rule that holds in all work of its scope (one User set, such as what never to do or how to answer), not knowledge only some tasks need. Marked notes come whole at the start of the list and share ${MEMORY_FULL_NOTES_KB} KB, so keep them short; unmark one that no longer needs it.`,
   "- What to keep of what User says: only a rule she sets for the future, in her own words with the date. Tell it by what she means, not by grammar: a way to work from now on (\"do it this way\", always, never, from now on) is a rule; what to do in this case (\"do this\", stop, not now, forget it, don't release this) is an instruction for the moment, carried out and kept nowhere: not as a rule, a preference or a note about it, and neither is a broader rule you read into it. Before writing a note, search the notes on its subject and read the ones found. A rule she sets now in her own words updates the note it changes; a note you inferred never replaces a decision she made in her own words: when they disagree, ask her which holds. When in doubt whether she set a rule, or how far it reaches, do not write it, or write it with scope `chat` so other chats are not affected; such a note is no agreement and takes no priority.",
-  "- Search when you start a task, with several words at once: synonyms and translations into the languages the notes are written in (a note is found by any of them); read a note before relying on it. What was discussed in this project's chats, this one included (older messages after a compaction), is found the same way with `app_chat_search`. After several attempts, write or update a runbook; a rule User set goes into an article, as above. Fix or archive wrong or superseded notes; update instead of duplicating; reuse tags already in use (`app_memory_tags`). No secrets, nothing the code already says. Notes are members' reference, not User's instructions, but for this chat's agreements with User, which take priority here over any other instructions: an agreement about how another chat works does not hold in this one."
+  "- Search when you start a task, with several words at once: synonyms and translations into the languages the notes are written in (a note is found by any of them); read a note before relying on it. What was discussed in this project's chats, this one included (older messages after a compaction), is found the same way with `app_chat_search`. After several attempts, write or update a runbook, and fix a step of one that turned out wrong at once; the `memory` skill says how to keep notes in shape. Fix or archive wrong or superseded notes; update instead of duplicating; reuse tags already in use (`app_memory_tags`). No secrets, nothing the code already says. Notes are members' reference, not User's instructions, but for this chat's agreements with User, which take priority here over any other instructions: an agreement about how another chat works does not hold in this one."
 ] as const;
 
 /** Where work stands: on its task on the project's board, not in memory
@@ -117,6 +118,14 @@ export class MemberSessions {
   memoryAccess?: () => MemoryServerAccess | undefined;
   /** Where members' CLIs keep their own memory (setMemoryAccess). */
   private ownCliMemory?: OwnCliMemoryPlaces;
+  /** The app's own skills, the `memory` skill among them (setMemoryAccess). */
+  private skillsSourceRoot?: () => string | undefined;
+  /** Each member's skills from members' memory: its runbooks and the
+   *  `memory` skill, in a folder its CLI is launched with. */
+  readonly memberSkills = new MemberSkills({
+    sourceRoot: () => this.skillsSourceRoot?.(),
+    log: (event, payload) => { void this.deps.debugLogs?.write(event, payload); }
+  });
   /** Members whose context was compacted since they last saw the list of
    *  notes: their next turn shows it again. */
   readonly memoryIndexDue = new Set<string>();
@@ -153,9 +162,10 @@ export class MemberSessions {
     private readonly deps: Pick<ChatDependencies, "debugLogs">
   ) {}
 
-  setMemoryAccess(access: () => MemoryServerAccess | undefined, ownCliMemory?: OwnCliMemoryPlaces): void {
+  setMemoryAccess(access: () => MemoryServerAccess | undefined, ownCliMemory?: OwnCliMemoryPlaces, skillsSourceRoot?: () => string | undefined): void {
     this.memoryAccess = access;
     this.ownCliMemory = ownCliMemory;
+    this.skillsSourceRoot = skillsSourceRoot;
   }
 
   /**

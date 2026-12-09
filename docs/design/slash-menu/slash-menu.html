@@ -348,21 +348,21 @@ restart-the-app|cxg|P|Build and restart the desktop app so a main-process change
 release-beta|cxg|P|Issue and verify a macOS beta release: tag, DMG, signing, notarization and the update feed.
 design-diff|cxg|P|Compare a live component with its design handoff: computed-style deltas and side-by-side screenshots.
 design-diff-generic|cxg|P|Compare a design HTML file with any live web app and get a computed-style delta table.
-oleg-codex-gemini-review|cxg|H|Review a change or plan with Codex and Gemini in parallel, in rounds until nothing real remains.
-oleg-codex-review|cx|H|Review a change or plan with Codex alone as the independent read-only reviewer.
-oleg-gemini-review|cx|H|Review a change or plan with Gemini alone, through the Antigravity CLI.
-oleg-react-refactor|cx|H|Refactor React and TypeScript code to the house rules: audit, plan, small verified commits.
-oleg-electron-main|cx|H|Rules for Electron main, preload, IPC and worker code: small, one implementation per concern.
-oleg-sentry-triage|cx|H|Separate real customer bugs from noise in Sentry, with causes proven in code and proposed fixes.
-oleg-renameclick-support|cx|H|Read a customer letter, find out what is really going on and draft the reply.
-oleg-caudena-release|cx|H|Publish probe-sandbox and move frontend to the new version, with the checks and stops.
+team-codex-gemini-review|cxg|H|Review a change or plan with Codex and Gemini in parallel, in rounds until nothing real remains.
+team-codex-review|cx|H|Review a change or plan with Codex alone as the independent read-only reviewer.
+team-gemini-review|cx|H|Review a change or plan with Gemini alone, through the Antigravity CLI.
+react-refactor|cx|H|Refactor React and TypeScript code to the house rules: audit, plan, small verified commits.
+electron-main|cx|H|Rules for Electron main, preload, IPC and worker code: small, one implementation per concern.
+sentry-triage|cx|H|Separate real customer bugs from noise in Sentry, with causes proven in code and proposed fixes.
+support-reply|cx|H|Read a customer letter, find out what is really going on and draft the reply.
+sdk-release|cx|H|Publish the SDK and move the web app to the new version, with the checks and stops.
 security-audit|cxg|H|Security review of code, APIs and services, from a focused check to a full audit with a report.
 diagnosing-bugs|cxg|H|A diagnosis loop for hard bugs and performance regressions.
 fixing-accessibility|cx|H|Audit and fix ARIA labels, keyboard navigation, focus management and color contrast.
 swift-concurrency|cx|H|Diagnose Swift Concurrency issues and guide the Swift 6 migration.
 swiftui-expert-skill|cx|H|Write, review and refactor SwiftUI: state, layout, lists, performance and Liquid Glass.
 swift-testing-expert|cx|H|Swift Testing: #expect, traits, parameterized tests and migration from XCTest.
-renameclick-backend-sandbox-e2e|cx|H|End-to-end checkout and webhook checks against Polar Sandbox and Clerk dev auth.
+billing-sandbox-e2e|cx|H|End-to-end checkout and webhook checks against Polar Sandbox and Clerk dev auth.
 dataviz|cx|H|Charts, dashboards and palettes that read as one system in light and dark.
 linear-issue|cx|H|Turn a bug report or an idea into a Linear issue with acceptance criteria.
 commit-message|cxg|H|Write a Conventional Commits message from the staged diff.
@@ -372,7 +372,7 @@ perf-trace|c|H|Record a Chrome performance trace of the renderer and explain whe
 i18n-sync|cx|H|Find missing and unused locale keys and sync them across languages.
 pr-review-comments|cx|H|Answer the review comments on a pull request and push the fixes.
 ios-release|cx|H|Archive an iOS build, upload it and submit it in App Store Connect.
-renameclick-copy|cx|H|Write store text, release notes and emails in the RenameClick voice.
+brand-copy|cx|H|Write store text, release notes and emails in the product's voice.
 review|cx|G|Pre-landing review of the diff: SQL safety, trust boundaries, conditional side effects.
 ship|c|G|Run the tests, review, bump the version, commit, push and open a pull request.
 qa|c|G|Test a web app like a real user, fix the bugs it finds and verify each fix.
@@ -441,7 +441,7 @@ COMMANDS.forEach((it, i) => { it.order = i; });
 PROMPTS.forEach((it, i) => { it.order = i; });
 PLUGINS.forEach((it, i) => { it.order = i; });
 
-let RECENT = ["skill:review", "skill:implement-change", "command:goal", "skill:oleg-codex-gemini-review"];
+let RECENT = ["skill:review", "skill:implement-change", "command:goal", "skill:team-codex-gemini-review"];
 
 // ---------- State ----------
 const state = {
@@ -464,7 +464,7 @@ function nameMatch(n, q) {
   const at = n.indexOf(q);
   if (at >= 0) return { score: 3, idx: range(at, at + q.length), extra: at };
   if (q.length < 3) return null;
-  // Fuzzy: every letter continues the previous one or starts a word ("ocgr" finds oleg-codex-gemini-review).
+  // Fuzzy: every letter continues the previous one or starts a word ("tcgr" finds team-codex-gemini-review).
   const fuzzy = (qi, from, prev) => {
     if (qi === q.length) return [];
     for (let i = from; i < n.length; i++) {

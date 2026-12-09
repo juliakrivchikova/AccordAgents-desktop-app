@@ -1,4 +1,5 @@
 import type { AgentContextUsage } from "../../../../shared/types";
+import type { WarmAgentEntry } from "../types";
 import { asRecord, stringField } from "../runs/records";
 import { ACP_SESSION_TIMEOUT_MS, AcpAgentProcess, type AcpAgentNames, type AcpToolActivity, type AcpTurn, type AcpTurnTokens } from "../acp/acpAgentProcess";
 import type { AcpAutoAnswer } from "../acp/acpRights";
@@ -35,6 +36,9 @@ const GROK_NAMES: AcpAgentNames = {
  * come with its `_x.ai` updates. The protocol details follow T3 Code's Grok
  * provider (MIT).
  */
+/** How long Grok may take to read its plugins again. */
+const GROK_PLUGINS_RELOAD_TIMEOUT_MS = 30_000;
+
 export class GrokAcpProcess extends AcpAgentProcess {
   protected readonly names = GROK_NAMES;
   private model?: string;
@@ -52,6 +56,27 @@ export class GrokAcpProcess extends AcpAgentProcess {
 
   protected override initializeMeta(): Record<string, unknown> {
     return GROK_INITIALIZE_META;
+  }
+
+  /** Its plugins and its member's skills folder read again from disk, as
+   *  `/plugins reload` does, the session kept: `_x.ai/plugins/reload`
+   *  (probed on grok 1.0.106, 2026-12-09; a skill added to a `--plugin-dir`
+   *  is not seen before it; grok 1.0.92 has it and `--plugin-dir` too). A
+   *  process with no session yet reads them as it opens one. */
+  override start(): WarmAgentEntry {
+    const entry = super.start();
+    entry.reloadPlugins = async (signal) => {
+      if (!this.sessionId) return;
+      const reloading = this.request("_x.ai/plugins/reload", { sessionId: this.sessionId }, GROK_PLUGINS_RELOAD_TIMEOUT_MS);
+      // Stop does not wait for it (the turn it comes before ends).
+      await new Promise<void>((resolve, reject) => {
+        const stop = () => reject(new Error("Stopped before Grok read its plugins again."));
+        if (signal?.aborted) return stop();
+        signal?.addEventListener("abort", stop, { once: true });
+        reloading.then(() => resolve(), reject).finally(() => signal?.removeEventListener("abort", stop));
+      });
+    };
+    return entry;
   }
 
   /** `_x.ai/interject` with the message's text and pictures: Grok answers

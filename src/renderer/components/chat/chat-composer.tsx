@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { PaperclipIcon } from "@phosphor-icons/react";
 
 import { IconButton, ResizableTextarea } from "@/renderer/components/primitives";
@@ -25,7 +25,7 @@ import { useComposerNoticeClearance } from "./use-composer-notice-clearance";
 import { SpeechToTextButton, useComposerDictation } from "./speech-to-text-button";
 import { DICTATION_SESSION_ATTRIBUTE } from "./dictation-target";
 import { ComposerContextStrip, ComposerFooterSlot } from "./composer-context";
-import { onComposerFocusRequest, takeComposerFocusRequest } from "../../app/composer-focus-request";
+import { useComposerFocusRequests } from "./use-composer-focus-requests";
 import type { ChatComposerProps } from "./chat-composer-types";
 import { handleComposerKeyDown } from "./chat-composer-keyboard";
 import { useStoredPicks } from "./use-stored-composer-picks";
@@ -118,15 +118,7 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
   const activeRunCount = props.activeRunCount ?? 0;
   const activeRunParticipantRows = props.activeRunParticipantRows ?? [];
 
-  useEffect(() => {
-    if (!props.takesFocusRequests) return undefined;
-    const take = (): void => {
-      if (takeComposerFocusRequest(props.conversationId)) textareaRef.current?.focus();
-    };
-    take();
-    // Asked while this chat is already on screen (its fork's notice: Open).
-    return onComposerFocusRequest(take);
-  }, [props.conversationId, props.takesFocusRequests]);
+  useComposerFocusRequests(textareaRef, props.conversationId, props.takesFocusRequests);
 
   useLayoutEffect(() => {
     const pendingCaret = mentions.pendingCaretRef.current;

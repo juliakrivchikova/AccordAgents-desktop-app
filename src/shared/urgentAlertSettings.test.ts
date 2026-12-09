@@ -7,7 +7,7 @@ import type { UrgentAlertSettingsView } from "./urgentAlerts";
 
 const base: UrgentAlertSettingsView = { waitMinutes: 5, callMode: "keypad" };
 const telegram = { botUsername: "svetlana_accord_bot", chatName: "Svetlana", connected: true };
-const phone = { from: "+14155550134", to: "+35799123342", trial: false };
+const phone = { from: "+14155550134", to: "+35799000222", trial: false };
 const now = new Date(2026, 10, 15, 14, 30);
 const today = new Date(2026, 10, 15, 14, 2).toISOString();
 
@@ -107,8 +107,8 @@ test("the flow, the first sentence and the dialog's test line say what is true n
   assert.deepEqual(alertsFlowChannels({ telegram: { botUsername: "x", connected: false, step: "start" } }), { telegram: "not-finished", phone: "none" });
   assert.equal(alertsIntroCall({ callMode: "keypad" }), "press 1 on the call for Got it.");
   assert.equal(alertsIntroCall({ callMode: "answer" }), "answering the call counts as Got it.");
-  assert.equal(alertsDialogTestLine(undefined, "+35799123342", true), "We call your phone; press 1 when you hear it.");
-  assert.equal(alertsDialogTestLine({ state: "calling", at: today }, "+35799123342", false), "Calling +35799123342… Answer it.");
+  assert.equal(alertsDialogTestLine(undefined, "+35799000222", true), "We call your phone; press 1 when you hear it.");
+  assert.equal(alertsDialogTestLine({ state: "calling", at: today }, "+35799000222", false), "Calling +35799000222… Answer it.");
   assert.match(alertsDialogTestLine({ state: "pressed", at: today }, "x", true), /^You pressed 1 at .*\. Calls work\.$/);
   assert.equal(alertsDialogTestLine({ state: "failed", at: today, error: "Twilio: The number is unverified." }, "x", true), "The call didn't go through: Twilio: The number is unverified. Call again?");
   assert.equal(alertsDialogTestLine({ state: "no-answer", at: today }, "x", true), "Nobody answered. Call again?");
@@ -119,6 +119,6 @@ test("the flow, the first sentence and the dialog's test line say what is true n
 
 test("Twilio's identity check is recognised in its own words", () => {
   assert.equal(alertsTwilioNeedsIdentity("Twilio: Primary compliance profile is not approved. Please refer to documentation and complete the KYC process in Trust Hub to gain access."), true);
-  assert.equal(alertsTwilioNeedsIdentity("Twilio: The number +35799123342 is unverified."), false);
+  assert.equal(alertsTwilioNeedsIdentity("Twilio: The number +35799000222 is unverified."), false);
   assert.equal(alertsTwilioNeedsIdentity(undefined), false);
 });

@@ -1,19 +1,16 @@
 # Repository Guidelines
 
-> **Read `docs/parity-requirements.md` first. It is the most important document in this project.**
-> It states the two parity requirements every decision here must satisfy, and it is the only place an exception to them may exist — approved personally by the User, never by an engineer, a review, or an accord. Anything in this file or elsewhere that conflicts with it is wrong.
+> The parity requirements below are this product's invariants. `docs/parity-requirements.md` holds them in full, with the standing decisions and the only list of approved exceptions; an exception is approved by the User personally, never by an engineer, a review or an accord. Where this file or anything else conflicts with that document, the document is right. Before changing behavior that a requirement or standing decision covers (participants and what the user sees and controls for one, cloud runs and workers, data moving between devices and the server, git worktrees, the terminal panel, the project files tree), read that section of the document and its approved exceptions.
 
-## NON-NEGOTIABLE PRODUCT INVARIANTS: PARITY
+## Product invariants: parity
 
-**1. WORKING WITH ONE SPECIFIC PARTICIPANT IN ACCORDAGENTS CHAT MUST FEEL LIKE WORKING WITH THAT AGENT THROUGH ITS REGULAR, DEDICATED CLI.**
+**1. A participant that runs in the cloud must behave exactly like one that runs locally.** Same controls, same feedback, same capabilities, same consequences for the same action. Transport, provisioning and authentication may differ; what the user does, sees and gets must not.
 
-**2. FOR THE USER THERE MUST BE NO DIFFERENCE BETWEEN A PARTICIPANT THAT RUNS LOCALLY AND ONE THAT RUNS IN THE CLOUD.** Same controls, same feedback, same capabilities, same consequences for the same action. Transport, provisioning, and authentication may differ; what the user does, sees, and gets must not.
+**2. Working with one participant in AccordAgents Chat must feel like working with that agent through its own dedicated CLI.** AccordAgents mirrors the CLI's current behavior: output rendering and streaming, permissions and approvals, sandboxing, model selection, sessions and resume, compaction, goals, skills and rules, MCPs and tools, cancellation, errors, warnings and user controls. The user should not have to learn different single-agent behavior because the agent runs inside AccordAgents.
 
-Both are stated by the User. An unapproved divergence from either is a defect, not a design decision — fix it, or bring the proposed exception to the User for approval before listing it as an approved exception in `docs/parity-requirements.md`. Track an unresolved defect as a defect.
+Both are stated by the User. An unapproved divergence from either is a defect, not a design decision: fix it, or bring the proposed exception to the User for approval before listing it in `docs/parity-requirements.md`. Track an unresolved defect as a defect. A change that touches participant, cloud or sync behavior is checked against both requirements before it is done.
 
-Before every product, architecture, implementation, UI, and commit decision, explicitly check that this invariant still holds. AccordAgents must mirror the current CLI behavior at the time a feature is implemented, including output rendering and streaming, permissions and approvals, sandboxing, model selection, sessions and resume behavior, compaction, goals, skills and rules, MCPs and tools, cancellation, errors, warnings, and user controls. The user should not need to learn different single-agent behavior merely because the agent is running inside AccordAgents.
-
-Treat the dedicated CLI as the source of truth. Do not invent app-specific semantics for a single participant when the CLI already defines them. If multi-participant coordination inherently requires a difference, keep the divergence as narrow as possible, make it visible to the user, document why it exists, and add verification for both the parity path and the divergence. CLI behavior can evolve; verify the current behavior when implementing or revisiting a feature rather than relying on an old assumption. Any unexplained mismatch is a product correctness bug.
+The dedicated CLI is the source of truth: do not invent app-specific semantics for a single participant where the CLI already defines them. CLI behavior evolves, so check its current behavior when implementing or revisiting a feature. If multi-participant coordination really requires a difference, keep it as narrow as possible, make it visible to the user, document why it exists, and add verification for both the parity path and the divergence.
 
 **Approved exception — code delivery from the cloud.** A participant running in the cloud hands over code changes the way a remote colleague does: it pushes a branch and opens a GitHub pull request. It does not write into the user's working tree, and there is deliberately no automatic write-back from the worker mirror. Credentials for that come from the user's Settings environment variables, which apply to cloud participants exactly as they do to local ones. Recorded in `docs/parity-requirements.md`.
 
@@ -29,28 +26,38 @@ The project limit is 1000 lines per source file and 400 for TypeScript files und
 
 For chat role presets, saved participants, and runtime participant sessions, read `docs/chat-roles-and-participants.md` before changing role or participant behavior.
 
+`cliAgents.ts` and `cliAgents/`: how each CLI is run; read `docs/chat-roles-and-participants.md` before changing a provider.
+
 For chat concurrency and cancellation changes, treat `src/main/services/chat.ts` and its parts in `chat/`, `src/shared/chatRunState.ts`, chat storage summaries, and the renderer chat UI as one contract. Active chat runs are tracked with `metadata.activeRunIds`; `metadata.running` and `metadata.runId` are compatibility fields. Chat conversation mutations from concurrent runs must go through the `ChatService` mutation queue rather than direct stale snapshots.
+
+`AppBridge` in `src/shared/types/appBridge.ts` is the whole IPC surface. A new IPC route changes all three layers plus that type: its handler in `src/main/desktopApp/ipc/`, its method in `src/preload/index.ts` and the renderer call sites. The renderer reaches the main process only through `window.consensus` (typed by `src/preload/global.d.ts`) and has no Node access (`contextIsolation: true`, `sandbox: true`, `nodeIntegration: false`).
+
+Conversations are stored in a SQLite database at `userData/accordagents.sqlite3`. Storage shells out to the `sqlite3` CLI; there is no native binding.
+
+`src/shared/warnings.ts` is shared because the main process (writing warnings during a run) and storage (reading old conversations) must produce identical sanitized output. `sanitizeWarningText` summarizes raw CLI diagnostics in one line and drops obsolete warnings. A warning pushed into `conversation.metadata.warnings` is already a clean sentence; sanitization is the safety net, not the formatter.
+
+The rest of the architecture (processes and builds, the main-process services, the renderer, how conversations persist) is in `docs/code-structure.md`.
 
 ## Build, Test, and Development Commands
 
 Prefer the Makefile aliases when working locally:
 
 - `make install`: install Node dependencies with `npm install`.
-- `make dev`: run the Vite dev server and launch Electron.
+- `make dev`: run the Vite dev server and launch Electron. It builds main first (`npm run build:main`), because Electron loads the compiled main and preload from `dist/main` even in dev.
 - `make start`: build the app and run Electron from `dist`.
-- `make build`: compile the main process and build the renderer.
+- `make build`: `npm run build` (main process, renderer, phone app, machine, hub and whisper bundles).
 - `make typecheck`: run strict TypeScript checks.
 - `make clean`: remove `dist`.
 - `npm run signed:mac-arm64`: build the signed and notarized macOS arm64 DMG; follow `SIGN.md` when a user asks for a signed DMG.
-- `npm run test:permissions`: build the main process and run targeted service tests for chat permissions/cancellation, role archive behavior, repo file mentions, participant request threads, chat rename, git repo-file listing, CLI permission handling, and warnings.
-- `npm run test:app-skills`: build the main process and run app-skill service tests.
 - `npm run test:cloud-runs`: build the main process and renderer component harness, then run AWS worker tests followed by the full renderer component suite. Use this for cross-cutting changes to cloud runs.
 
 Equivalent npm scripts are in `package.json`, for example `npm run dev`, `npm run build`, and `npm run typecheck`.
 
+Debug logs (JSONL of progress events and raw provider and CLI output) go to Electron's `userData/debug-logs/<date>.jsonl`. `DebugLogService` turns them on when the app runs unpackaged; force them on or off with `ACCORD_AGENTS_DEBUG_LOGS=1` or `=0`.
+
 ## Coding Style & Naming Conventions
 
-Use strict TypeScript and keep types explicit at IPC, service, and shared boundaries. Match the existing style: 2-space indentation, double quotes, semicolons, and named imports. React components and service classes use `PascalCase`; functions, hooks, variables, and IPC handlers use `camelCase`. Keep shared contracts in `src/shared/types/`.
+Use strict TypeScript and keep types explicit at IPC, service, and shared boundaries. Match the existing style: 2-space indentation, double quotes, semicolons, and named imports. React components and service classes use `PascalCase`; functions, hooks, variables, and IPC handlers use `camelCase`. Keep shared contracts in their subject's file under `src/shared/types/` (`src/shared/types.ts` is the entry).
 
 ## Renderer UI code
 
@@ -85,6 +92,15 @@ The author reads the diff and verifies the result before handoff, merge or push.
 
 Report the checks performed, their results and any relevant gap. If a necessary live check is blocked, state which behavior is still unverified. The same criteria apply on `beta` and `main`.
 
+## The phone app is deployed separately
+
+The PWA the phone runs is not served by the desktop app. It is a Cloudflare Pages site at `mobile.accordagents.com`, and a change reaches the phone only after `npm run build:mobile && npm run deploy:mobile`. Every beta and stable release through the GitHub Actions `Release` workflow runs that deploy from the released commit (see the `release-beta` skill); a stable release skips it, with a warning, when `beta` has phone app changes the release lacks. Between releases it is done by hand. Merging and restarting the desktop does nothing for the phone. The project's production branch is called `staging`, so deploying to `main` publishes a preview that the phone never sees. See `docs/deploying-the-phone-app.md`, including the `ASSET_VERSION` bump that busts the phone's cache.
+
+## Skill routing
+
+- Use /fix-with-e2e-repro when the defect depends on a live interaction or integration. For isolated logic, exercise the failing input.
+- Restart the user's development app on request → invoke /restart-the-app. For QA, use the isolated instance in /electron-desktop-qa.
+
 ## Commit & Pull Request Guidelines
 
 Use a short imperative Conventional Commit subject, for example `fix: preserve thread creation order`.
@@ -93,4 +109,4 @@ PRs should include a concise description, validation commands run, linked issues
 
 ## Security & Configuration Tips
 
-Do not commit provider API keys, local paths, generated logs, `node_modules`, or `dist`. Treat settings and debug logs as sensitive when they include prompts, diffs, or model responses.
+Do not commit provider API keys, local paths, generated logs, `node_modules`, or `dist`. Treat settings, saved conversations and debug logs as sensitive when they include prompts, diffs, or model responses.
