@@ -38,12 +38,130 @@ Rules:
 - File names are camelCase and differ by more than case (macOS).
 - New code goes to the part whose subject it is; a new subject is a new part.
 
+## The processes and their builds
+
+AccordAgents Chat coordinates CLI participants (Claude Code, Codex CLI, Gemini
+through the Antigravity CLI `agy`, and Grok Build) in one project workspace,
+with roles, behavior rules, decisions, permissions and history kept together so
+context carries across sessions and providers.
+
+- `src/main` (CommonJS, Node target): the Electron main process, compiled into
+  `dist/main` by `tsconfig.main.json` together with `src/preload` and
+  `src/shared`. The Electron entrypoint is `dist/main/main/launcher.js`
+  (see `package.json#main`), which loads `./main`.
+- `src/preload`: exposes the IPC bridge to the renderer through `contextBridge`.
+- `src/renderer` (ESNext, DOM target): the React app, bundled by Vite into
+  `dist/renderer`.
+- `src/shared`: imported by all of them; the wire format lives here.
+
 ## The app itself
 
 `src/main/main.ts` starts the app step by step; each step is a file of
 `src/main/desktopApp/`. They share one object, `DesktopApp`
 (`desktopApp.ts`): its services, its window and what it is doing. The IPC
 handlers are in `desktopApp/ipc/`, one file per subject.
+
+Desktop IPC keeps the controller of every long chat request (creating a chat,
+sending, compacting or restarting a participant, starting an Accord, mention
+continuations) and of legacy review or plan requests in `activeReviews` while
+the request is open. `conversations:cancel-review` aborts that controller
+if there is one and otherwise calls `chatService.cancelRun(runId)`. Progress
+uses `conversations:review-progress`; chat changes reach the renderer as deltas
+on `conversations:updated`.
+
+## Main-process services
+
+In `src/main/services`, most of them a facade and a folder of parts:
+
+- `chat.ts`: the product's orchestration for the `chat` conversation kind.
+  Per-participant CLI sessions (`ChatParticipantSession`) keep a persistent
+  `sessionId`, so a CLI resumes its context across turns.
+  `resolveChatDeliveryTargets` selects the recipients of a user message. A send
+  stores the message, then runs its recipients in the background, each with its
+  own `runId` and `AbortController`. In the sessions view, a member asks another
+  member through a participant request or delegation; the classic view also
+  recognizes requests inferred from mentions. `metadata.activeRunIds` is the
+  source of truth for active runs (`metadata.running` and `metadata.runId` stay
+  for compatibility). Concurrent chat writes go through `withChatMutation`,
+  which waits for queued saves and merges storage before it mutates;
+  long-running turn code does not emit `queueSnapshot` or call
+  `saveConversation` directly. Turns of one participant run in order
+  (`participantTurnQueues`); different participants run at once. Resume flows
+  can share a run ID: active runs are reference-counted globally and per
+  conversation, and `cancelRun(runId)` aborts every local controller registered
+  for that ID.
+- `consensus.ts`: the legacy review, consensus and implementation-plan
+  orchestration. It still backs stored non-chat conversations and some IPC
+  paths, but it is not the current product surface; `general`, `code-review`
+  and `implementation-plan` data may still exist in storage, so take care around
+  `ConversationKind` branches.
+- `providers.ts`: defines `ParticipantRunResult`. Hosted API providers are not
+  supported; its runner only refuses and points to the CLIs.
+- `cliAgents.ts` and `cliAgents/`: how each CLI is run, one folder per provider.
+  CLI readiness locates executables with `which` on Unix and `where.exe` on
+  Windows. Codex runs through a resident `codex app-server`
+  (`codex/codexRuns.ts`), with a one-shot `codex exec` path that refuses
+  actions requiring native approval; `src/main/services/codexExec.ts` builds
+  fresh and resumed invocations, selects the sandbox and repository flags, and
+  requests JSON events plus a last-message file. Antigravity and Grok Build
+  share one ACP client (`acp/`); they try to pass the member's instructions at
+  `session/new` and use the first message if the CLI lacks support or refuses
+  the parameters (`acp/acpSystemPrompt.ts`). Antigravity runs one live
+  `agy acp` process per member (`gemini/antigravityAcp.ts`) and reaches the
+  app's MCP tools through `geminiMcpProxy` registered in
+  `~/.gemini/config/mcp_config.json`. Ordinary turns on a Gemini API key use
+  agy's print mode (`src/main/services/geminiExec.ts`); a native `/goal` on that
+  route requires the macOS Expect terminal transport. Grok Build runs one live
+  `grok agent stdio` process per member (`grok/`): Always-approve and
+  Auto-review use session metadata (`_meta.yoloMode`, `_meta.autoMode`), Plan
+  uses `session/set_mode plan`, and Grok's permission and exit-plan requests use
+  its own approval choices (`grok/grokLaunch.ts`, `grok/grokAcpProcess.ts`,
+  `acp/acpRights.ts`). Read `docs/chat-roles-and-participants.md` before
+  changing a provider. See "Known unapproved divergences (defects)" in
+  `docs/parity-requirements.md` for the limits on Antigravity approval prompts
+  with a Gemini API key and on Grok shell deny rules.
+- `settings.ts`: JSON settings under Electron `userData`. Saved CLI provider
+  keys use the OS secret store when available and local base64 obfuscation
+  otherwise; public settings expose only `hasApiKey` for the key. It owns
+  `chatRoleConfigs`, `chatBehaviorRules` and `chatParticipantConfigs`; read
+  `docs/chat-roles-and-participants.md` before changing them.
+- `storage.ts`: conversations in SQLite at `userData/accordagents.sqlite3`,
+  through the `sqlite3` CLI. A reusable `SqliteSession`
+  (`src/main/services/sqliteSession.ts`) runs commands with a default timeout
+  of 45 s (`storage/database/sqlite.ts`). Summaries and payloads are in
+  `conversations`, paginated message rows in `conversation_messages`. At
+  startup, `clearInterruptedRuns` preserves nonterminal remote runs.
+  `RunOwners.recoverStaleChatRun` reconciles stale local state and adds an
+  interrupted-run warning when it marks pending replies interrupted.
+- `git.ts`: wraps `git` for repository inspection and the `GitDiffMode` values;
+  `pasted` mode bypasses git.
+- `command.ts`: `runCommand`, the helper many subprocess callers use (others
+  call `spawnCommand` directly). It honors an `AbortSignal` and enforces
+  `timeoutMs`, escalating from SIGTERM to SIGKILL. CLI runs use the
+  configurable `cliAgentRunTimeoutMs` (`src/shared/cliAgentRunSettings.ts`):
+  24 hours by default, from 1 hour to 7 days, so an agent turn is not capped at
+  minutes.
+
+## The renderer
+
+`src/renderer/App.tsx` is the composition root for the shell, settings, chat and
+legacy review views; most behavior lives in `src/renderer/app/*` hooks and
+`src/renderer/components/**`. State is local React state plus the
+`onReviewProgress` and `onConversationUpdated` subscriptions. Sending to an
+existing chat leaves the global `busy` flag alone; starting a new chat sets it
+while the chat is created. A pending reply's Stop uses its run ID. Stop all
+uses `activeRunSummaryForConversation` to select supported active IDs and
+pending reply IDs, and also stops members waiting on requests.
+
+## How conversations persist
+
+Conversations are append-mostly. A chat conversation stores timeline messages
+plus `metadata.participants`, `metadata.participantSessions`, run state,
+warnings, app-tool approvals and participant-request state; `findings` is
+usually empty for chat. Legacy review and plan conversations still use
+`findings`, embedded `rounds` and plan-decision metadata. A new long-running
+flow follows the existing pattern: emit progress, mutate through the owning
+service, queue a save, and push a snapshot through `onConversationSnapshot`.
 
 ## The phone app
 
