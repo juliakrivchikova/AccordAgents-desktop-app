@@ -153,6 +153,7 @@ export function MemoryNoteDialog(props: {
           <div className="roles-editor-body">
             <div className="memory-note-meta">{meta.join(", ")}</div>
             {shown && shown.tags.length > 0 && <div className="memory-note-meta">{shown.tags.map((tag) => `#${tag}`).join(" ")}</div>}
+            {shown?.description && <div className="memory-note-meta" data-testid="memory-note-description">Description: {shown.description}</div>}
             {canMoveScope && (
               <div className="memory-note-scope-row">
                 <AppSelect

@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import {
   MEMORY_BODY_MAX_BYTES,
+  MEMORY_DESCRIPTION_MAX_CHARS,
+  MEMORY_RUNBOOK_NEEDS_DESCRIPTION,
   MEMORY_NO_STATUS_NOTES,
   MEMORY_SOURCE_MAX_CHARS,
   MEMORY_TAG_MAX_CHARS,
@@ -10,6 +12,7 @@ import {
   isMemoryNoteKind,
   isMemoryScope,
   isMemoryWrittenKind,
+  memoryDescriptionText,
   normalizeMemoryTags,
   type MemoryError,
   type MemoryNote,
@@ -31,10 +34,15 @@ export interface ValidFields {
   source?: string;
   awaitingRepository: boolean;
   loadFullContent: boolean;
+  /** Only a runbook's. */
+  description?: string;
 }
 
+/** `skills`: the asking app gives runbooks with a description as skills, so
+ *  a runbook it writes must have one; an older app's keeps none. */
 export function validFields(
-  input: { kind: unknown; scope: unknown; title: unknown; body: unknown; tags: unknown; source?: unknown; awaitingRepository: unknown; loadFullContent: unknown; scopeKey?: string },
+  input: { kind: unknown; scope: unknown; title: unknown; body: unknown; tags: unknown; source?: unknown; awaitingRepository: unknown; loadFullContent: unknown;
+    description?: unknown; skills?: boolean; scopeKey?: string },
   member: MemberContext
 ): ValidFields | MemoryError {
   // Checked on every path (a change as well as a new note): a tool's schema
@@ -59,7 +67,17 @@ export function validFields(
     if (typeof input.source !== "string" || [...input.source].length > MEMORY_SOURCE_MAX_CHARS) return { code: "invalid_request", message: `Keep the source under ${MEMORY_SOURCE_MAX_CHARS} characters.` };
     source = input.source.trim() || undefined;
   }
-  if ([title, body, ...tags, source ?? ""].some((text) => text.includes("\u0000"))) return { code: "invalid_request", message: "The note has a NUL character." };
+  if (input.description !== undefined && input.description !== null && typeof input.description !== "string") {
+    return { code: "invalid_request", message: "description is text." };
+  }
+  // An article has none: a description given with one is a mistake to say.
+  const description = input.kind === "runbook" ? memoryDescriptionText(input.description) : undefined;
+  if (input.kind !== "runbook" && memoryDescriptionText(input.description)) return { code: "invalid_request", message: "Only a runbook has a description." };
+  if (description && [...description].length > MEMORY_DESCRIPTION_MAX_CHARS) {
+    return { code: "invalid_request", message: `Keep the description under ${MEMORY_DESCRIPTION_MAX_CHARS} characters.` };
+  }
+  if (input.kind === "runbook" && !description && input.skills === true) return { code: "invalid_request", message: MEMORY_RUNBOOK_NEEDS_DESCRIPTION };
+  if ([title, body, ...tags, source ?? "", description ?? ""].some((text) => text.includes("\u0000"))) return { code: "invalid_request", message: "The note has a NUL character." };
   if (input.awaitingRepository && input.scope !== "project") {
     return { code: "invalid_request", message: "Only a project note waits for the repository." };
   }
@@ -76,7 +94,7 @@ export function validFields(
     }
   }
   return { kind: input.kind, scope: input.scope, scopeKey, title, body, tags, ...(source ? { source } : {}), awaitingRepository: input.awaitingRepository,
-    loadFullContent: input.loadFullContent };
+    loadFullContent: input.loadFullContent, ...(description ? { description } : {}) };
 }
 
 /** A note from the owner's copy, checked as strictly as a member's write
@@ -95,6 +113,8 @@ export function importableNote(item: Partial<MemoryNote> | undefined): (MemoryNo
   const tags = normalizeMemoryTags(Array.isArray(item.tags) ? item.tags : []);
   if (tags.length > MEMORY_TAGS_MAX || tags.some((tag) => [...tag].length > MEMORY_TAG_MAX_CHARS)) return undefined;
   if (item.source !== undefined && (typeof item.source !== "string" || [...item.source].length > MEMORY_SOURCE_MAX_CHARS)) return undefined;
+  const description = item.kind === "runbook" ? memoryDescriptionText(item.description) : undefined;
+  if (description && [...description].length > MEMORY_DESCRIPTION_MAX_CHARS) return undefined;
   const scopeKey = item.scope === "project" ? item.projectPath
     : item.scope === "role" ? item.roleId
     : item.scope === "chat" ? item.conversationId
@@ -103,7 +123,7 @@ export function importableNote(item: Partial<MemoryNote> | undefined): (MemoryNo
   if (typeof scopeKey !== "string" || (item.scope !== "global" && !scopeKey)) return undefined;
   const texts = [
     item.id, item.title, item.body, item.author, item.updatedBy, item.createdAt, item.updatedAt, scopeKey,
-    item.source ?? "", item.verifiedAt ?? "", item.lastReadAt ?? "", item.archivedAt ?? "", ...tags
+    item.source ?? "", item.verifiedAt ?? "", item.lastReadAt ?? "", item.archivedAt ?? "", description ?? "", ...tags
   ];
   if (texts.some((text) => typeof text !== "string" || text.includes("\u0000"))) return undefined;
   return {
@@ -111,6 +131,7 @@ export function importableNote(item: Partial<MemoryNote> | undefined): (MemoryNo
     author: item.author, updatedBy: item.updatedBy, version: Number(item.version), createdAt: item.createdAt, updatedAt: item.updatedAt,
     awaitingRepository: item.awaitingRepository === true && item.scope === "project",
     ...(item.loadFullContent === true ? { loadFullContent: true } : {}),
+    ...(description ? { description } : {}),
     ...(typeof item.source === "string" && item.source ? { source: item.source } : {}),
     ...(typeof item.verifiedAt === "string" ? { verifiedAt: item.verifiedAt } : {}),
     ...(typeof item.lastReadAt === "string" ? { lastReadAt: item.lastReadAt } : {}),
@@ -137,5 +158,6 @@ export function requestHash(request: object): string {
   // Only when named: a request without it keeps the hash it had before.
   if (fields.project !== undefined) asked.push(["project", fields.project]);
   if (fields.loadFullContent !== undefined) asked.push(["loadFullContent", fields.loadFullContent]);
+  if (fields.description !== undefined) asked.push(["description", fields.description]);
   return createHash("sha256").update(JSON.stringify(asked)).digest("hex").slice(0, 32);
 }

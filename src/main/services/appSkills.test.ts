@@ -109,6 +109,20 @@ test("syncs multiple bundled skills to Codex and Claude", async () => {
   });
 });
 
+test("a skill delivered to each member (delivery: member) never goes into a CLI's own skills folder", async () => {
+  await withTempWorkspace(async ({ homeDir, sourceRoot }) => {
+    await writeSkill(sourceRoot, "app-chat-reply", skillText("reply body"));
+    await writeSkill(sourceRoot, "memory", "---\nname: memory\ndelivery: member\ndescription: How members keep memory.\n---\n\nBody.\n");
+    const result = await serviceFor(sourceRoot, homeDir).reconcileAgents([CODEX_AGENT, CLAUDE_AGENT]);
+
+    assert.equal(result.find((agent) => agent.kind === "claude-code")?.appSkillSync?.skillCount, 1);
+    assert.equal(await exists(path.join(homeDir, ".claude/skills/accordagents-app-chat-reply/SKILL.md")), true);
+    for (const folder of [".claude/skills/accordagents-memory", ".codex/skills/accordagents-memory", ".claude/skills/memory", ".codex/skills/memory"]) {
+      assert.equal(await exists(path.join(homeDir, folder)), false, folder);
+    }
+  });
+});
+
 test("Codex rendering uses name and description frontmatter plus openai metadata", async () => {
   await withTempWorkspace(async ({ homeDir, sourceRoot }) => {
     await writeSkill(sourceRoot, "app-chat-reply", skillText("codex body"));

@@ -12,6 +12,7 @@ import { asRecord, stringField } from "../../runs/records";
 import type { CodexAppServerThreadStartResult } from "./types";
 import type { AppServerModules } from "./modules";
 import type { AppServerLaunch } from "./launch";
+import { memberSkillsFolder, memberSkillsTaken } from "../../../memberSkills";
 
 // Fork to new chat from a reply from before its turn id was recorded: the
 // source thread's turns are read newest first, a page at a time (the reply
@@ -65,6 +66,18 @@ export class AppServerThread {
         optOutNotificationMethods: []
       }
     }, timeoutMs);
+    // Its skills from members' memory, for this process only (Codex watches
+    // the folder). A Codex without extra skill roots (older than 2026-05)
+    // runs without them, and its member's list has its runbooks again.
+    const skills = this.launch.options.memberSkillsDir;
+    if (skills) {
+      const taken = await this.server.connection.sendRequest("skills/extraRoots/set", { extraRoots: [memberSkillsFolder(skills, "codex-cli")] }, timeoutMs)
+        .then(() => true, (error: unknown) => {
+          void this.launch.cli.cliRuns.writeDebugLog("cli-agent-codex-skills-refused", { participantId: this.launch.participant.id, error: errorText(error) });
+          return false;
+        });
+      memberSkillsTaken(skills, taken);
+    }
     this.initialized = true;
   }
 

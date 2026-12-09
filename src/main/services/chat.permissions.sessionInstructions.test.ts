@@ -218,6 +218,8 @@ test("members' memory: every member is told how to keep it, every launch's instr
   chatParts(service).chatHistory.ensureHistoryFiles = async () => tempRoot;
   service.setMemoryAccess(() => ({
     async memory(request: any) {
+      // The member's skills (runbooks with a description): none here.
+      if (request.action === "skills") return { ok: true, value: { skills: [] } } as any;
       // No OpenAI key on this server: nothing is picked for a message.
       if (request.action === "pick") {
         picksAsked += 1;
@@ -254,7 +256,7 @@ test("members' memory: every member is told how to keep it, every launch's instr
   // Where knowledge goes, in order: the repository, this memory first; a CLI's own memory is left as it is.
   assert.match(roles[0], /Where knowledge goes, in this order\. 1\) The repository: everything about the code, its architecture and how the project is worked on \(parity rules included\) goes into its docs, CLAUDE\.md or AGENTS\.md with your current task's changes/);
   assert.match(roles[0], /write a project note with `awaitingRepository: true`, move it with the next task there, then archive the note/);
-  assert.match(roles[0], /2\) This memory, for everything else: the rules User sets for the future \(an article tagged `preference`/);
+  assert.match(roles[0], /2\) This memory, for everything else: the rules User sets for the future \(one about how to do a recurring task in that task's runbook, any other in an article tagged `preference`/);
   assert.match(roles[0], /when it is unclear whether she means this chat or every chat, keep it to this chat or ask her\)/);
   // Of what User says only a rule for the future is kept; an instruction for the moment
   // is carried out and kept nowhere; a note is checked against its subject's notes, and
@@ -264,10 +266,11 @@ test("members' memory: every member is told how to keep it, every launch's instr
   assert.match(roles[0], /Before writing a note, search the notes on its subject and read the ones found\. A rule she sets now in her own words updates the note it changes; a note you inferred never replaces a decision she made in her own words: when they disagree, ask her which holds\./);
   assert.match(roles[0], /When in doubt whether she set a rule, or how far it reaches, do not write it, or write it with scope `chat` so other chats are not affected; such a note is no agreement and takes no priority\./);
   assert.doesNotMatch(roles[0], /imperfective|perfective|[А-Яа-яЁё]/);
-  assert.match(roles[0], /After several attempts, write or update a runbook; a rule User set goes into an article, as above\./);
+  assert.match(roles[0], /After several attempts, write or update a runbook, and fix a step of one that turned out wrong at once; the `memory` skill says how to keep notes in shape\./);
   assert.doesNotMatch(roles[0], /preferences and corrections|a stated preference/);
   assert.match(roles[0], /anything unfit for a public repository \(assume public unless you checked\), outside systems\. It is the primary memory members share: write shared knowledge here first\./);
-  assert.match(roles[0], /3\) Whatever your CLI keeps in its own memory \(Claude Code's memory files, Codex memories\) stays as the CLI keeps it; the app copies it into this memory, read-only\./);
+  // Its copies here are checked once, folded where they belong and archived (the User, 2026-12-08).
+  assert.match(roles[0], /3\) Whatever your CLI keeps in its own memory \(Claude Code's memory files, Codex memories\) stays as the CLI keeps it; the app copies it into this memory \(tag `cli-memory`\): check each copy you meet once, fold what still holds into the note of its subject and archive the copy\./);
   assert.doesNotMatch(roles[0], /in addition to what your CLI keeps itself|Never your CLI's own memory/);
   // Where work stands goes on its task on the board, never into a status
   // note (the User, 2026-12-03); own work with a result to follow not on the board becomes a task, a question none.
@@ -331,6 +334,7 @@ test("members' memory leaves out what the member's own CLI loads by itself: wher
         asked.push(request);
         return request.action === "pick"
           ? { ok: true, value: { enabled: true, notes: [], shortIds: true } } as any
+          : request.action === "skills" ? { ok: true, value: { skills: [] } } as any
           : { ok: true, value: { more: 0, notes: [], shortIds: true } } as any;
       }
     }), async (provider, cwd) => {
@@ -345,7 +349,8 @@ test("members' memory leaves out what the member's own CLI loads by itself: wher
     assert.deepEqual(placesAsked, provider ? [`${provider}:${tempRoot}`] : [], kind);
     const places = provider === "codex" ? ["~/.codex/memories/memory_summary.md"]
       : provider ? [`~/.claude/projects/${tempRoot.replace(/[^a-zA-Z0-9]/g, "-")}/memory/`] : undefined;
-    assert.deepEqual(asked.map((request) => [request.action, request.ownCliMemory]).sort(), [["index", places], ["pick", places]], kind);
+    // The member's skills leave the same copies out.
+    assert.deepEqual(asked.map((request) => [request.action, request.ownCliMemory]).sort(), [["index", places], ["pick", places], ["skills", places]], kind);
   }
 });
 
@@ -372,6 +377,8 @@ test("members' memory with search by meaning on an older server: the notes that 
   let picking = true;
   service.setMemoryAccess(() => ({
     async memory(request: any) {
+      // The member's skills (runbooks with a description): none here.
+      if (request.action === "skills") return { ok: true, value: { skills: [] } } as any;
       asked.push(request);
       if (request.action === "index") {
         return request.picks && picking
@@ -397,7 +404,7 @@ test("members' memory with search by meaning on an older server: the notes that 
   // after what User wrote).
   assert.match(roles[0], /- Notes that fit a message come with it, picked by meaning; find others \(7 you can see\) with app_memory_search\./);
   assert.doesNotMatch(prompts[0], /Notes that fit a message come with it/);
-  assert.match(prompts[0], /<<<END CHAT [0-9a-f]{8}>>>\n\n@codex Let's release the beta today\.\n\n<<<MEMORY ([0-9a-f]{8})>>>\nMemory notes that may fit this message \(picked by meaning; open one with app_memory_read before relying on it\):\n- \[runbook\] Release the beta[^\n]*\n<<<END MEMORY \1>>>$/);
+  assert.match(prompts[0], /<<<END CHAT [0-9a-f]{8}>>>\n\n@codex Let's release the beta today\.\n\n<<<MEMORY ([0-9a-f]{8})>>>\nMemory notes that may fit this message \(picked by meaning; open one with app_memory_read before relying on it\):\n- \[runbook, no description\] Release the beta[^\n]*\n<<<END MEMORY \1>>>$/);
   const picks = asked.filter((request) => request.action === "pick");
   assert.equal(picks[0].text, "@codex Let's release the beta today.");
   assert.deepEqual(picks[0].shown, []);
@@ -412,12 +419,12 @@ test("members' memory with search by meaning on an older server: the notes that 
   // Changed since: given again.
   version = 2;
   await send("picks-run-4", "@codex Давай выпустим.", 4);
-  assert.match(prompts[3], /- \[runbook\] Release the beta/);
+  assert.match(prompts[3], /- \[runbook, no description\] Release the beta/);
   // After a compaction the member starts over.
   chatParts(service).memberSessions.memoryIndexDue.add(memoryIndexKey(conversation.id, codex.id));
   await send("picks-run-5", "@codex Release again.", 5);
   assert.match(prompts[4], /Notes that fit a message come with it/);
-  assert.match(prompts[4], /- \[runbook\] Release the beta/);
+  assert.match(prompts[4], /- \[runbook, no description\] Release the beta/);
   assert.deepEqual(asked.filter((request) => request.action === "pick")[4].shown, []);
 
   // What the session was told is kept with it: a restart of the app does
@@ -464,6 +471,8 @@ test("members' memory with search by meaning: a session starts with every note i
   let picking = true;
   service.setMemoryAccess(() => ({
     async memory(request: any) {
+      // The member's skills (runbooks with a description): none here.
+      if (request.action === "skills") return { ok: true, value: { skills: [] } } as any;
       asked.push(request);
       if (request.action === "index") {
         return { ok: true, value: { notes: [note("n-own", "Release the beta", "project"), note("n-global", "Reply in Russian", "global")], more: 3, ...(request.picks && picking ? { picks: true } : {}) } } as any;
@@ -481,7 +490,7 @@ test("members' memory with search by meaning: a session starts with every note i
   await send("full-run-1", "@codex Let's release the beta today.", 1);
   assert.match(roles[0], /Every note you can see, one per line[^\n]*\n- \[runbook\] Release the beta \(project · n-own\)\n- \[runbook\] Reply in Russian \(global · n-global\)\n- 3 more are left out of this list; app_memory_search finds them\.\n- Notes that fit a message also come with it, picked by meaning\./);
   assert.doesNotMatch(prompts[0], /Every note you can see/);
-  assert.match(prompts[0], /\n\n@codex Let's release the beta today\.\n\n<<<MEMORY ([0-9a-f]{8})>>>\nMemory notes that may fit this message[^\n]*\n- \[runbook\] Release the beta[^\n]*\n<<<END MEMORY \1>>>$/);
+  assert.match(prompts[0], /\n\n@codex Let's release the beta today\.\n\n<<<MEMORY ([0-9a-f]{8})>>>\nMemory notes that may fit this message[^\n]*\n- \[runbook, no description\] Release the beta[^\n]*\n<<<END MEMORY \1>>>$/);
   // The session has the list: it is not told notes come instead of it.
   const told = (storage.current.metadata.participantSessions as any[]).find((item) => item.participantId === codex.id);
   assert.equal(told.memoryNotesPicked, undefined);

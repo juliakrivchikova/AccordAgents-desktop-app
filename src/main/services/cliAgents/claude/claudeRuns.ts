@@ -402,6 +402,7 @@ export class ClaudeRuns {
           {
             persistSession: options.persistSession,
             extraReadableDirs: options.extraReadableDirs,
+            memberSkillsDir: options.memberSkillsDir,
             resumeFallbackPrompt: options.resumeFallbackPrompt,
             images: options.images,
             agentMode: options.agentMode,
@@ -434,6 +435,7 @@ export class ClaudeRuns {
         const restarted = await this.runClaudeOneShot(participant, options.resumeFallbackPrompt ?? prompt, repoPath, kind, signal, {
           persistSession: options.persistSession,
           extraReadableDirs: options.extraReadableDirs,
+          memberSkillsDir: options.memberSkillsDir,
           images: options.images,
           role: options.role,
           agentMode: options.agentMode,
@@ -526,8 +528,9 @@ export class ClaudeRuns {
           return { ...this.cli.cliRuns.failed(participant, notSwitched.error), content: notSwitched.error.message };
         }
       }
-      // Plugins installed or removed since it loaded them: loaded first.
-      await this.cli.warmAgents.loadPlugins(claudeEntry, signal);
+      // Plugins installed or removed since it loaded them, or its member's
+      // skills changed: loaded first.
+      await this.cli.warmAgents.loadPlugins(claudeEntry, signal, options.memberSkillsDir);
       // Whether the CLI took this message into a step: a fork's process that
       // ended before it did never made the copy (forkCopyFailed below).
       let replyStarted = false;

@@ -117,7 +117,13 @@ Decided by the User on 2026-11-27; members are told it in this order
    keeps it, so working with the CLI directly is as before. Members are not
    told to stop using or to clean it; the app copies it into members' memory
    read-only (a separate sync, which files each copy under the project its
-   CLI folder belongs to with `project`, below).
+   CLI folder belongs to with `project`, below). The copies in members'
+   memory are another matter (the User, 2026-12-08: Codex leaves too many
+   throwaway notes): a member checks each copy it meets once, folds what
+   still holds into the note it belongs to (a runbook's step, a preference
+   article) and archives the copy, or archives it when nothing holds; the
+   CLI's own file stays as it is, and a copy a member changed or archived is
+   never made again by the sync.
 
 ## Where it lives and who sees what
 
@@ -263,6 +269,9 @@ not there yet.
   session was told is kept with it (`ChatParticipantSession.memoryNotesPicked`),
   so an app restart does not forget it; a session given the list is not
   marked.
+- **Runbooks are skills** (below): a runbook with a description is in the
+  member's skill list, not in the notes list, and is not picked for a
+  message.
 - `app_chat_search` finds messages in the chats of the member's project
   (a chat with no project searches the chats with no project; the User,
   2026-11-26: "в других чатах этого проекта"), its own chat included (the
@@ -274,6 +283,83 @@ not there yet.
   `repoPath`), and by meaning when it is on, the two taking turns. With neither answering it says so rather than finding nothing. It returns the chat's title, the author, the time and the
   passage, never whole messages. It goes through the memory route, so the
   server checks the member as for memory.
+
+## Runbooks are skills
+
+Decided by the User on 2026-12-08 (chat plan "Ранбуки как скилы"): runbooks
+work like skills that members create and improve, instead of notes scattered
+around a task.
+
+- **Description.** A runbook has a description (`description`, at most 1024
+  characters, one line): what it does, then when to use it, the way a skill's
+  description is written. An app that knows descriptions writes with
+  `skills: true`, and the server then refuses a runbook left without one
+  (`MEMORY_RUNBOOK_NEEDS_DESCRIPTION`): a new runbook, and a change to an
+  old one that gives none, so an old runbook gets its description the first
+  time a member changes it. A change that does not name the description
+  keeps it. An article has none (refused). A server older than the app
+  drops the description, and the tool says so.
+- **Where a runbook goes.** A runbook with a description is a skill in the
+  skill list of every member who sees it, and leaves that member's notes
+  list and picks (the app asks the list with `skills: true`; an older server
+  ignores it and lists them all, as it has no descriptions). Only the
+  runbooks given as skills leave them: past the first 200 (in the list's
+  order, the chat's own first), a runbook stays a line of the list. A
+  runbook without one stays in the list, marked `[runbook, no description]`,
+  until a member gives it one. Bodies still reach a session only when the
+  CLI opens the skill.
+- **The member's skills folder.** Each member has its own folder outside the
+  project and outside every CLI's own configuration:
+  `<userData>/member-skills/<chatId>/<participantId>/accordagents`
+  (`src/main/services/memberSkills.ts`), removed with the chat. It holds the
+  `memory` skill and one skill per runbook with a description the member
+  sees (`runbook-<title>-<id>`, at most 200): the description, the title, a
+  line naming the note, its version and author and saying that a wrong step
+  is fixed at once in the note with `app_memory_write` (the file is a copy
+  the app writes; an edit there is lost), then the body. As every turn
+  starts (and before a compaction) the app asks the server (`skills`,
+  sending the versions of the bodies it keeps, at most 800, so only changed
+  bodies come), writes what changed (each file through a temporary one,
+  untouched when the same), removes skills no longer there and marks the
+  folder synced; the CLI is launched after that. The member's list leaves
+  runbooks out once its folder is synced. The turn waits for the server at
+  most 4 s and starts with the folder as it was; for the next minute turns
+  do not wait at all, and the late answer still fills the folder, which the
+  CLI reads before its next turn (below). A body the device named as known
+  but no longer has keeps that skill as the folder has it. While the
+  computer's notes are first moved to a server, `skills` waits like the
+  other members' requests. A server older than the app (no `skills` action)
+  leaves the folder without runbooks and unmarked, so they stay in the list.
+- **How each CLI gets it**, by its own mechanism: Claude Code
+  `--plugin-dir <folder>` (the skills are `accordagents:<name>`); Codex
+  app-server `skills/extraRoots/set` with `<folder>/skills` right after
+  `initialize`; Antigravity `--add-dir <folder>`, which reads
+  `<folder>/.agents/skills` (over ACP and in print mode); Grok Build
+  `grok agent --plugin-dir <folder> stdio` (grok 1.0.92, the version Grok
+  support was built on, has the flag). A Codex that refuses the extra root
+  (older than 2026-05) runs without it, and its member's list and picks have
+  the runbooks again until a process of it takes the folder. A run that
+  starts over (its session gone, a role's prompt fallback) keeps the folder.
+  A cloud machine runs the same code and keeps the folder in its own data
+  (parity requirement 2).
+- **A change during a session** (probed 2026-12-09 on Claude Code 2.1.337,
+  Codex 0.174.0, agy 1.5.26, grok 1.0.106): Codex watches its extra root
+  (`skills/changed`) and Antigravity reads its skills again for each prompt,
+  so they see a changed folder by themselves. A live Claude Code or Grok
+  process does not: the app counts each member's folder changes
+  (`memberSkillsGeneration`), and before the next turn of a process that
+  read an older folder it asks the CLI to load its plugins again, as for a
+  plugin installed in Settings (`WarmAgents.loadPlugins`: Claude Code
+  `reload_plugins`, Grok `_x.ai/plugins/reload`), keeping the session. A
+  message delivered into a running turn waits for no reload.
+- **The `memory` skill** (`src/main/appSkills/memory/SKILL.md`, the User's
+  text of 2026-12-08) says how members keep memory in shape: a runbook
+  without a description is put in shape once, a wrong step is fixed at once,
+  a rule about a recurring task goes into that task's runbook, copies of a
+  CLI's own memory are checked first, with examples of good and bad notes
+  and descriptions. It is marked `delivery: member`: the app does not install
+  it into the CLIs' own skill folders like its other skills, only into each
+  member's folder. `MEMBER_MEMORY_INSTRUCTIONS` names it.
 
 ## Search by words (without a key)
 

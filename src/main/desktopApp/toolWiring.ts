@@ -5,6 +5,7 @@ import { NATIVE_PROCESS_REGISTRY_FILE, usesNativeProcessRegistry } from "../serv
 import { quitStep } from "../terminal/quitConfirmation";
 import { createArtifactToolDispatcher, urgentAlertOutboxStore, wireArtifactToolHandler, wireMemoryToolHandler, wireTaskToolHandler, wireUrgentAlertToolHandler } from "../appToolWiring";
 import { DesktopTasks } from "../services/desktopTasks";
+import { appSkillsSourceRoot } from "./agentDetection";
 import { TaskSync } from "../services/taskSync";
 import { memoryProjectName, type MemoryOwnerListValue, type MemorySettingsListRequest, type MemorySettingsListResult } from "../../shared/memory";
 import { MachineApprovalExecutor } from "../services/machineApprovalExecutor";
@@ -44,7 +45,7 @@ export function wireAppTools(desktopApp: DesktopApp): void {
 
   // Members' memory lives on the User's server only (shared/memory.ts).
   wireMemoryToolHandler(desktopApp.appMcpService, desktopApp.chatService, () => desktopApp.serverChatLink, () => desktopApp.usageMilestones?.reach("memory_note_written"),
-    (provider, cwd) => desktopApp.cliMemorySync.ownMemoryPlaces(provider, cwd));
+    (provider, cwd) => desktopApp.cliMemorySync.ownMemoryPlaces(provider, cwd), appSkillsSourceRoot);
 
   // Tasks and boards live on the User's server only (shared/tasks.ts); the
   // windows showing them are told when they change.

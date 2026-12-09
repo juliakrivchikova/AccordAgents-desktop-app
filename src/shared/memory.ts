@@ -37,6 +37,12 @@ export const MEMORY_SCOPES = ["global", "project", "role", "chat", "unmatched"] 
 export type MemoryScope = typeof MEMORY_SCOPES[number];
 
 export const MEMORY_TITLE_MAX_CHARS = 160;
+/** A runbook's description: what it does and when to use it, the way a
+ *  skill's description is (the CLIs take up to 1024 characters there). A
+ *  runbook with one reaches members as a skill (the User, 2026-12-08). */
+export const MEMORY_DESCRIPTION_MAX_CHARS = 1024;
+/** Said to a member whose runbook has no description, or an article one. */
+export const MEMORY_RUNBOOK_NEEDS_DESCRIPTION = "A runbook needs a description: what it does, then when to use it, in the third person, one or two sentences under 1024 characters. With it the runbook is a skill in every member's skill list.";
 /** A note's body, runbook or article alike (the User, 2026-12-07: raised
  *  from 16 KB for every note). A member reads a note whole through
  *  app_memory_read, and what that returns for a 32 KB body (about 38 KB for
@@ -139,6 +145,10 @@ export interface MemoryNoteSummary {
    *  the member works (a member decides; the User sees and switches it in
    *  Settings → Memory). Absent: false. */
   loadFullContent?: boolean;
+  /** A runbook's description (MEMORY_DESCRIPTION_MAX_CHARS): with one the
+   *  runbook reaches members as a skill, not a line of the notes list;
+   *  absent on an article and on a runbook written before descriptions. */
+  description?: string;
   archivedAt?: string;
 }
 
@@ -199,6 +209,12 @@ export interface MemoryWriteRequest {
   awaitingRepository?: boolean;
   /** Every session gets the note in full (MemoryNoteSummary.loadFullContent). */
   loadFullContent?: boolean;
+  /** A runbook's description (MemoryNoteSummary.description); omitted on a
+   *  change, it stays. */
+  description?: string;
+  /** The asking app gives runbooks with a description as skills: a runbook
+   *  it writes must have one (an older app knows no description). */
+  skills?: boolean;
   /** The member checked the note still holds. */
   verified?: boolean;
   /** The same request sent again (a retry) changes nothing twice. */
@@ -236,7 +252,14 @@ export type HubMemoryRequest =
   // `ownCliMemory`: where the asking member's own CLI keeps the memory it
   // loads by itself on this device (MemoryOwnCliPlaces): the notes copied
   // from there are not listed or picked again (an older server ignores it).
-  | ({ action: "index"; picks?: boolean; full?: boolean; ownCliMemory?: string[] } & MemoryMemberRef)
+  // `skills`: the asking app gives the runbooks with a description as
+  // skills (action `skills`), so they are not listed or picked (an older
+  // server ignores it).
+  | ({ action: "index"; picks?: boolean; full?: boolean; ownCliMemory?: string[]; skills?: boolean } & MemoryMemberRef)
+  // The runbooks with a description the member sees, as skills; the body
+  // only of those not `known` at their version (an older server answers
+  // with an unknown action: it has no descriptions).
+  | ({ action: "skills"; known?: MemoryShownNote[]; ownCliMemory?: string[] } & MemoryMemberRef)
   // The notes the member's sessions get in full, as they are now (a
   // session told of a change to one in its next message).
   | ({ action: "full-notes"; ownCliMemory?: string[] } & MemoryMemberRef)
@@ -246,7 +269,7 @@ export type HubMemoryRequest =
   | ({ action: "write" } & MemoryMemberRef & MemoryWriteRequest)
   | ({ action: "archive" } & MemoryMemberRef & MemoryArchiveRequest)
   // Notes that fit a message, by meaning (only with the User's OpenAI key).
-  | ({ action: "pick"; text: string; shown?: MemoryShownNote[]; ownCliMemory?: string[] } & MemoryMemberRef)
+  | ({ action: "pick"; text: string; shown?: MemoryShownNote[]; ownCliMemory?: string[]; skills?: boolean } & MemoryMemberRef)
   // Messages of the chats of this chat's project.
   | ({ action: "chat-search"; query: string; limit?: number } & MemoryMemberRef)
   // The owner only: the OpenAI key for search by meaning (Settings → General).
@@ -341,6 +364,9 @@ export interface MemoryIndexValue {
   fullNotes?: MemoryFullNote[];
   /** Notes marked to load in full that did not fit the bytes. */
   fullNotesMore?: number;
+  /** The runbooks with a description were left out (`skills` asked): they
+   *  are skills; absent from an older server, which lists them. */
+  skills?: boolean;
 }
 
 /** A tag in use, with how many notes (not archived) carry it. */
@@ -395,6 +421,26 @@ export interface MemoryPickValue {
   /** As MemoryIndexValue.shortIds. */
   shortIds?: boolean;
 }
+
+/** A runbook given as a skill: its body only when the asking app did not
+ *  know it at this version. */
+export interface MemorySkillNote extends MemoryNoteSummary {
+  description: string;
+  body?: string;
+}
+
+export interface MemorySkillsValue {
+  /** Every runbook with a description the member sees (but its own CLI's
+   *  memory), at most MEMORY_SKILLS_MAX, the chat's own first. */
+  skills: MemorySkillNote[];
+}
+
+/** At most this many runbooks reach a member as skills; past them, a
+ *  runbook stays a line of the member's notes list. */
+export const MEMORY_SKILLS_MAX = 200;
+/** At most this many runbook bodies a device keeps and names as known when it
+ *  asks for skills (the server reads no more of them). */
+export const MEMORY_SKILLS_KNOWN_MAX = 4 * MEMORY_SKILLS_MAX;
 
 export const CHAT_SEARCH_DEFAULT_LIMIT = 10;
 export const CHAT_SEARCH_MAX_LIMIT = 30;
@@ -571,12 +617,25 @@ export function isMemoryPostAction(action: string): boolean {
 /** One note in the list a session starts with: kind, title, scope, id
  *  (the server and the app count and write it alike). `id`: the id it is
  *  shown with (memoryShortIds), the note's whole id without it. */
-export function memoryIndexLine(note: Pick<MemoryNoteSummary, "id" | "kind" | "title" | "scope" | "awaitingRepository" | "sourceFolder">, id = note.id): string {
+export function memoryIndexLine(note: Pick<MemoryNoteSummary, "id" | "kind" | "title" | "scope" | "awaitingRepository" | "sourceFolder" | "description">, id = note.id,
+  /** The member's runbooks with a description are its skills (the server
+   *  keeps descriptions): one without is marked, for the memory skill has it
+   *  put in shape once. On an older server none has one, and none is marked. */
+  skills = false): string {
   const where = note.scope === "project" ? "project"
     : note.scope === "role" ? "your role"
     : note.scope === "chat" ? "this chat"
     : note.sourceFolder ? `global, ${oneLineText(note.sourceFolder, 60)}` : "global";
-  return `- [${oneLineText(note.kind, 20)}] ${oneLineText(note.title, 160)} (${where}${note.awaitingRepository ? ", waits for the repository" : ""} · ${id})`;
+  const kind = skills && note.kind === "runbook" && !note.description ? "runbook, no description" : oneLineText(note.kind, 20);
+  return `- [${kind}] ${oneLineText(note.title, 160)} (${where}${note.awaitingRepository ? ", waits for the repository" : ""} · ${id})`;
+}
+
+/** A runbook's description as stored: one line, within MEMORY_DESCRIPTION_MAX_CHARS;
+ *  undefined when there is none. */
+export function memoryDescriptionText(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const flat = value.replace(/\s+/g, " ").trim();
+  return flat || undefined;
 }
 
 /** A note given in full with a session's instructions: its list line as a

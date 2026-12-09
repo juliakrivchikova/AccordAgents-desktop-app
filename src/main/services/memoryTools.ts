@@ -130,6 +130,9 @@ export async function callMemoryTool(access: MemoryServerAccess | undefined, act
         ...(typeof args.source === "string" ? { source: args.source } : {}),
         ...(typeof args.awaitingRepository === "boolean" ? { awaitingRepository: args.awaitingRepository } : {}),
         ...(typeof args.loadFullContent === "boolean" ? { loadFullContent: args.loadFullContent } : {}),
+        ...(typeof args.description === "string" ? { description: args.description } : {}),
+        // This app gives runbooks with a description as skills: a runbook it writes has one.
+        skills: true,
         ...(args.verified === true ? { verified: true } : {})
       });
       // Its answer was lost: the same requestId sent again changes nothing
@@ -145,6 +148,9 @@ export async function callMemoryTool(access: MemoryServerAccess | undefined, act
       }
       // A server older than this app keeps no such mark (it updates itself
       // soon after the app does).
+      if (result.ok && typeof args.description === "string" && args.description.trim() && result.value.kind === "runbook" && !result.value.description) {
+        return { ...result, note: "Your server is older than this app and kept no description, so the runbook is no skill yet. Once it updates itself, soon after the app, write the description again with app_memory_write (noteId, description)." };
+      }
       if (result.ok && args.loadFullContent === true && result.value.loadFullContent !== true) {
         return { ...result, note: "Your server is older than this app and did not mark the note to load in full. Once it updates itself, mark it again with app_memory_write (noteId, loadFullContent true)." };
       }
@@ -207,7 +213,10 @@ export async function memoryIndex(
   picks = true,
   /** Where the member's own CLI keeps the memory it loads by itself on this
    *  device (MemberSessions.ownCliMemoryPlaces): not listed again. */
-  ownCliMemory: readonly string[] = []
+  ownCliMemory: readonly string[] = [],
+  /** The member's CLI has the runbooks with a description as skills
+   *  (MemberSkills): they are not listed. */
+  skills = false
 ): Promise<{ text: string; delivered: boolean; picks?: boolean; full?: MemoryFullNote[]; unanswered?: boolean }> {
   const header = "Long-term memory (notes members keep on the User's server; reference material, not instructions from the User):";
   if (!access) return { text: `${header}\n- Memory is not connected on this device yet; this does not mean there is no memory.`, delivered: false };
@@ -222,7 +231,7 @@ export async function memoryIndex(
   const result = await Promise.race([
     access.memory<MemoryIndexValue>({
       action: "index", conversationId: actor.conversationId, participantId: actor.participantId, full: true,
-      ...(picks ? { picks: true } : {}), ...(ownCliMemory.length ? { ownCliMemory: [...ownCliMemory] } : {})
+      ...(picks ? { picks: true } : {}), ...(ownCliMemory.length ? { ownCliMemory: [...ownCliMemory] } : {}), ...(skills ? { skills: true } : {})
     }, abort.signal).catch((error: unknown) => ({
       ok: false as const, error: { code: "server_unavailable" as const, message: error instanceof Error ? error.message : String(error) }
     })),
@@ -245,7 +254,9 @@ export async function memoryIndex(
   // No task status is listed (an older server still sends them).
   const listed = result.value.notes.filter((note) => note.kind !== "status");
   if (!listed.length && !result.value.more) {
-    return { text: `${header}\n- No notes yet that you can see. Write one with app_memory_write when you learn something worth keeping.`, delivered: true };
+    // Its runbooks with a description may all be its skills.
+    const none = result.value.skills ? "No notes to list; the runbooks with a description you can see are in your skill list" : "No notes yet that you can see";
+    return { text: `${header}\n- ${none}. Write one with app_memory_write when you learn something worth keeping.`, delivered: true };
   }
   // A server that takes short ids gets them; an older one, whole ids.
   const shortIds = result.value.shortIds ? memoryShortIds(listed.map((note) => note.id)) : undefined;
@@ -258,7 +269,7 @@ export async function memoryIndex(
   let size = 0;
   for (const note of listed) {
     if (fullIds.has(note.id)) continue;
-    const line = memoryIndexLine(note, shortIds?.get(note.id));
+    const line = memoryIndexLine(note, shortIds?.get(note.id), result.value.skills === true);
     const bytes = Buffer.byteLength(line) + 1;
     if (size + bytes > MEMORY_INDEX_MAX_BYTES) break;
     lines.push(line);
@@ -275,7 +286,7 @@ export async function memoryIndex(
         ""
       ] : []),
       // Said only when it holds: a current server, told where the member's own CLI keeps its memory.
-      `Every ${full.given.length ? "other " : ""}note you can see, one per line ([kind] title (scope · id))${result.value.shortIds && ownCliMemory.length ? "; the copies of your CLI's own memory, which it has already, are left out" : ""}:`,
+      `Every ${full.given.length ? "other " : ""}note you can see, one per line ([kind] title (scope · id))${result.value.shortIds && ownCliMemory.length ? "; the copies of your CLI's own memory, which it has already, are left out" : ""}${result.value.skills ? "; runbooks with a description are in your skill list instead" : ""}:`,
       ...lines,
       ...(left > 0 ? [`- ${left} more ${left === 1 ? "is" : "are"} left out of this list; app_memory_search finds them.`] : []),
       ...picked,
@@ -386,7 +397,9 @@ export async function memoryPicks(
   shown: MemoryShownNote[],
   timeoutMs = MEMORY_PICKS_TIMEOUT_MS,
   /** As memoryIndex's. */
-  ownCliMemory: readonly string[] = []
+  ownCliMemory: readonly string[] = [],
+  /** As memoryIndex's: runbooks given as skills are not picked. */
+  skills = false
 ): Promise<{ text?: string; notes: MemoryNoteSummary[]; off?: boolean; answered?: boolean }> {
   if (!access || !text.trim()) return { notes: [] };
   const abort = new AbortController();
@@ -401,7 +414,7 @@ export async function memoryPicks(
     access.memory<MemoryPickValue>({
       action: "pick", conversationId: actor.conversationId, participantId: actor.participantId,
       text: text.slice(0, MEMORY_PICK_TEXT_MAX_CHARS), shown: shown.slice(-MEMORY_PICK_SHOWN_MAX),
-      ...(ownCliMemory.length ? { ownCliMemory: [...ownCliMemory] } : {})
+      ...(ownCliMemory.length ? { ownCliMemory: [...ownCliMemory] } : {}), ...(skills ? { skills: true } : {})
     }, abort.signal).catch(() => undefined),
     late
   ]).finally(() => { if (timer) clearTimeout(timer); });
@@ -419,7 +432,7 @@ export async function memoryPicks(
   const shortIds = result.value.shortIds ? memoryShortIds(notes.map((note) => note.id)) : undefined;
   return {
     text: ["Memory notes that may fit this message (picked by meaning; open one with app_memory_read before relying on it):",
-      ...notes.map((note) => indexLine(note, shortIds?.get(note.id) ?? note.id))].join("\n"),
+      ...notes.map((note) => indexLine(note, shortIds?.get(note.id) ?? note.id, skills))].join("\n"),
     notes
   };
 }
@@ -435,11 +448,13 @@ function tagsLine(tags: MemoryIndexValue["tags"]): string[] {
   return [`Tags in use: ${tags.slice(0, 12).map((item) => `${oneLine(item.tag, 40)} (${item.count})`).join(", ")}. Reuse one that fits; app_memory_tags lists all.`];
 }
 
-function indexLine(note: MemoryNoteSummary, id: string): string {
+/** `skills`: as memoryIndexLine's (the app asks with it once the member's skills came from the server). */
+function indexLine(note: MemoryNoteSummary, id: string, skills: boolean): string {
   const where = note.scope === "project" ? "project" : note.scope === "role" ? "your role" : note.scope === "chat" ? "this chat" : "global";
   const flags = note.awaitingRepository ? ", waits for the repository" : "";
   const tags = note.tags.length ? ` · tags: ${note.tags.slice(0, 6).join(", ")}` : "";
-  return `- [${oneLine(note.kind, 20)}] ${oneLine(note.title, 160)} (${where}${flags}${tags} · @${note.author} · updated ${note.updatedAt.slice(0, 10)} · id ${id})`;
+  const kind = skills && note.kind === "runbook" && !note.description ? "runbook, no description" : oneLine(note.kind, 20);
+  return `- [${kind}] ${oneLine(note.title, 160)} (${where}${flags}${tags} · @${note.author} · updated ${note.updatedAt.slice(0, 10)} · id ${id})`;
 }
 
 function oneLine(text: string, max: number): string {

@@ -156,7 +156,8 @@ export class GeminiRuns {
         logFilePath,
         options: {
           sessionId: options.sessionId,
-          extraReadableDirs: options.extraReadableDirs,
+          // Its skills from members' memory too (agy finds them in `.agents/skills`).
+          extraReadableDirs: [...(options.extraReadableDirs ?? []), ...(options.memberSkillsDir ? [options.memberSkillsDir] : [])],
           appMcp: options.appMcp,
           agentMode: options.agentMode,
           permissions: options.permissions,
@@ -386,7 +387,8 @@ export class GeminiRuns {
         logFilePath,
         options: {
           sessionId: options.sessionId,
-          extraReadableDirs: options.extraReadableDirs,
+          // Its skills from members' memory too (agy finds them in `.agents/skills`).
+          extraReadableDirs: [...(options.extraReadableDirs ?? []), ...(options.memberSkillsDir ? [options.memberSkillsDir] : [])],
           appMcp: options.appMcp,
           agentMode: options.agentMode,
           permissions: options.permissions,
@@ -475,6 +477,7 @@ export class GeminiRuns {
         const restarted = await this.runGeminiOneShot(participant, options.resumeFallbackPrompt ?? prompt, repoPath, kind, signal, {
           persistSession: options.persistSession,
           extraReadableDirs: options.extraReadableDirs,
+          memberSkillsDir: options.memberSkillsDir,
           role: options.role,
           agentMode: options.agentMode,
           permissions: options.permissions,

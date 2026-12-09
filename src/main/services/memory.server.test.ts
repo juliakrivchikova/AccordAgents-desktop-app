@@ -28,7 +28,7 @@ import { CHAT_A, CHAT_B, CHAT_C, CHAT_D, SemanticStub, chat, chatService, drew, 
 test("a note is seen by the members its scope names and by nobody else, on the computer and on a machine alike", async (t) => {
   const { tool, titles } = await setup(t);
   const write = (title: string, scope: string, extra: Record<string, unknown> = {}) =>
-    tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "runbook", title, body: `How: ${title}.`, scope, tags: ["Release", "#beta"], ...extra });
+    tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "runbook", ...(extra.kind === undefined ? { description: "Does the task; use it when the task comes up." } : {}), title, body: `How: ${title}.`, scope, tags: ["Release", "#beta"], ...extra });
   ok(await write("Release the beta", "project"));
   ok(await write("Engineer review checklist", "role"));
   ok(await write("This chat's QA stand", "chat"));
@@ -66,15 +66,15 @@ test("a device acts only for the members that run on it", async (t) => {
 test("a duplicate is refused with the note to update, a stale change is refused with the current version, and a retry changes nothing twice", async (t) => {
   const { tool } = await setup(t);
   const created = ok<MemoryNote>(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL,
-    { kind: "runbook", title: "Release the beta", body: "Step one.", scope: "project", requestId: "request-create-1" }));
+    { kind: "runbook", description: "Does the task; use it when the task comes up.", title: "Release the beta", body: "Step one.", scope: "project", requestId: "request-create-1" }));
   assert.equal(created.version, 1);
   // The same create sent again (its answer was lost) is the same note.
   const again = ok<MemoryNote>(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL,
-    { kind: "runbook", title: "Release the beta", body: "Step one.", scope: "project", requestId: "request-create-1" }));
+    { kind: "runbook", description: "Does the task; use it when the task comes up.", title: "Release the beta", body: "Step one.", scope: "project", requestId: "request-create-1" }));
   assert.equal(again.id, created.id);
   // Another member writing the same title in the same place is pointed at it.
   const duplicate = refused(await tool("machine", CHAT_A, drew, APP_MEMORY_WRITE_TOOL,
-    { kind: "runbook", title: "release  the BETA!", body: "Other steps.", scope: "project" }), "duplicate");
+    { kind: "runbook", description: "Does the task; use it when the task comes up.", title: "release  the BETA!", body: "Other steps.", scope: "project" }), "duplicate");
   assert.equal(duplicate.current?.id, created.id);
 
   const updated = ok<MemoryNote>(await tool("machine", CHAT_A, drew, APP_MEMORY_WRITE_TOOL,
@@ -112,12 +112,12 @@ test("what a note may be is checked: no task status, only project notes wait for
   refused(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "article", title: "Decision", body: "Why.", scope: "chat", awaitingRepository: true }), "invalid_request");
   // A note of up to 32 KB is kept whole (the User, 2026-12-07: 16 KB before).
   const steps = "шаг\n".repeat(4000).trim();
-  const longer = ok<MemoryNote>(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "runbook", title: "Long runbook", body: steps, scope: "chat" }));
+  const longer = ok<MemoryNote>(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "runbook", description: "Does the task; use it when the task comes up.", title: "Long runbook", body: steps, scope: "chat" }));
   assert.equal(ok<MemoryNote>(await tool("machine", CHAT_A, drew, APP_MEMORY_READ_TOOL, { noteId: longer.id })).body, steps);
   refused(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "article", title: "Big", body: "x".repeat(MEMORY_BODY_MAX_BYTES + 1), scope: "chat" }), "invalid_request");
   refused(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "article", title: "", body: "x", scope: "chat" }), "invalid_request");
   // Quotes and other languages are kept as written and found in any case.
-  ok(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "runbook", title: "Релиз беты: 'как'", body: "Шаги O'Reilly; DROP TABLE x;", scope: "project" }));
+  ok(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "runbook", description: "Does the task; use it when the task comes up.", title: "Релиз беты: 'как'", body: "Шаги O'Reilly; DROP TABLE x;", scope: "project" }));
   const found = ok<MemorySearchValue>(await tool("desktop", CHAT_A, taylor, APP_MEMORY_SEARCH_TOOL, { query: "РЕЛИЗ o'reilly" })).notes;
   assert.deepEqual(found.map((note) => note.title), ["Релиз беты: 'как'"]);
 });
@@ -210,7 +210,7 @@ test("a server older than this app cannot search the archive: the member is told
 
 test("the owner lists every note but old task statuses and deletes one; members no longer find it", async (t) => {
   const { tool, desktopLink, titles, memory, clock } = await setup(t);
-  const note = ok<MemoryNote>(await tool("desktop", CHAT_C, taylor, APP_MEMORY_WRITE_TOOL, { kind: "runbook", title: "Other project QA", body: "x", scope: "project" }));
+  const note = ok<MemoryNote>(await tool("desktop", CHAT_C, taylor, APP_MEMORY_WRITE_TOOL, { kind: "runbook", description: "Does the task; use it when the task comes up.", title: "Other project QA", body: "x", scope: "project" }));
   const task = ok<MemoryNote>(await tool("machine", CHAT_A, drew, APP_MEMORY_WRITE_TOOL, { kind: "article", title: "Drew's task", body: "y", scope: "chat" }));
   ok(await tool("machine", CHAT_A, drew, APP_MEMORY_WRITE_TOOL, { kind: "article", title: "Drew's fact", body: "z", scope: "chat" }));
   // A status of before (2026-12-03): in no list of Settings, live or archived.
@@ -245,7 +245,7 @@ test("a server without memory, or none reached, is said so and never reads as em
 test("a requestId is the member's own: reused by another member or for another change it never hands out a note or drops a change", async (t) => {
   const { tool } = await setup(t);
   const secret = ok<MemoryNote>(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL,
-    { kind: "runbook", title: "Chat A stand", body: "only for chat A", scope: "chat", requestId: "1" }));
+    { kind: "runbook", description: "Does the task; use it when the task comes up.", title: "Chat A stand", body: "only for chat A", scope: "chat", requestId: "1" }));
   // Another chat's member using the same requestId makes its own note.
   const other = ok<MemoryNote>(await tool("desktop", CHAT_C, taylor, APP_MEMORY_WRITE_TOOL,
     { kind: "article", title: "Chat C fact", body: "c", scope: "chat", requestId: "1" }));
@@ -362,11 +362,11 @@ test("a member of a chat with a main session sees no role notes and cannot write
   const sessions = chat(CHAT_SESSIONS, "/work/accord", [main, taylor], "Sessions");
   sessions.metadata.mainSessionParticipantId = main.id;
   const { tool, titles } = await setup(t, { extraChats: [sessions] });
-  ok(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "runbook", title: "Engineer review checklist", body: "x", scope: "role" }));
-  ok(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "runbook", title: "Release the beta", body: "x", scope: "project" }));
+  ok(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "runbook", description: "Does the task; use it when the task comes up.", title: "Engineer review checklist", body: "x", scope: "role" }));
+  ok(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "runbook", description: "Does the task; use it when the task comes up.", title: "Release the beta", body: "x", scope: "project" }));
   assert.deepEqual(await titles("desktop", CHAT_A, taylor), ["Engineer review checklist", "Release the beta"]);
   assert.deepEqual(await titles("desktop", CHAT_SESSIONS, taylor), ["Release the beta"]);
-  refused(await tool("desktop", CHAT_SESSIONS, taylor, APP_MEMORY_WRITE_TOOL, { kind: "runbook", title: "Main role note", body: "x", scope: "role" }), "invalid_request");
+  refused(await tool("desktop", CHAT_SESSIONS, taylor, APP_MEMORY_WRITE_TOOL, { kind: "runbook", description: "Does the task; use it when the task comes up.", title: "Main role note", body: "x", scope: "role" }), "invalid_request");
 });
 
 /** Two servers of the User's and her computer moving from one to the other
@@ -417,7 +417,7 @@ async function twoServers(t: test.TestContext) {
 test("notes move with the chats to another server, as they were; a note the User deleted never comes back", async (t) => {
   const { link, mirror, linkTo, tool, servers } = await twoServers(t);
   await linkTo(0);
-  const kept = ok<MemoryNote>(await tool(APP_MEMORY_WRITE_TOOL, { kind: "runbook", title: "Release the beta", body: "Step one.", scope: "project", tags: ["release"] }));
+  const kept = ok<MemoryNote>(await tool(APP_MEMORY_WRITE_TOOL, { kind: "runbook", description: "Does the task; use it when the task comes up.", title: "Release the beta", body: "Step one.", scope: "project", tags: ["release"] }));
   ok(await tool(APP_MEMORY_WRITE_TOOL, { noteId: kept.id, baseVersion: 1, body: "Step one. Step two.", verified: true }));
   const archived = ok<MemoryNote>(await tool(APP_MEMORY_WRITE_TOOL, { kind: "article", title: "Old fact", body: "Done.", scope: "chat" }));
   ok(await tool(APP_MEMORY_ARCHIVE_TOOL, { noteId: archived.id }));
@@ -448,7 +448,7 @@ test("notes move with the chats to another server, as they were; a note the User
   assert.equal(ok<MemoryNote>(await tool(APP_MEMORY_READ_TOOL, { noteId: status.id })).body, "Open: QA.");
   refused(await tool(APP_MEMORY_READ_TOOL, { noteId: deleted.id }), "not_found");
   // Members go on writing there; a duplicate of a moved note is refused as before.
-  refused(await tool(APP_MEMORY_WRITE_TOOL, { kind: "runbook", title: "Release the beta", body: "Again.", scope: "project" }), "duplicate");
+  refused(await tool(APP_MEMORY_WRITE_TOOL, { kind: "runbook", description: "Does the task; use it when the task comes up.", title: "Release the beta", body: "Again.", scope: "project" }), "duplicate");
 
   // Linking again does not move the copy a second time: a note deleted on
   // the new server stays deleted.
@@ -576,7 +576,7 @@ test("Settings names the chats of notes kept in several chats (and none of a del
 test("a search by words finds a note with any of them, in any form, best first, with the passage; only notes the member sees", async (t) => {
   const { tool } = await setup(t);
   const write = (title: string, body: string, scope = "project", tags: string[] = []) =>
-    tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "runbook", title, body, scope, tags });
+    tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "runbook", description: "Does the task; use it when the task comes up.", title, body, scope, tags });
   ok(await write("Выпуск беты", "Релиз беты идёт через GitHub Actions. Перед выпуском закройте открытые вопросы к пользователю."));
   ok(await write("Deploying the bot", "To deploy the bot to production, push the image and roll the ECS service. Releases are tagged first."));
   ok(await write("Lunch places", "Where the team eats on Fridays."));
@@ -629,7 +629,7 @@ const CHAT_E = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
 test("a note about another of the User's projects is filed under it, by name or path, and seen in that project's chats only", async (t) => {
   const { tool, titles, desktopLink } = await setup(t, { extraChats: [chat(CHAT_E, "/elsewhere/twin", [taylor], "Twin project")] });
   const write = (conversationId: string, args: Record<string, unknown>) =>
-    tool("desktop", conversationId, taylor, APP_MEMORY_WRITE_TOOL, { kind: "runbook", body: "Steps.", scope: "project", ...args });
+    tool("desktop", conversationId, taylor, APP_MEMORY_WRITE_TOOL, { kind: "runbook", ...(args.kind === undefined ? { description: "Does the task; use it when the task comes up." } : {}), body: "Steps.", scope: "project", ...args });
 
   // From a chat of another project, by the folder's name (any case).
   const named = await write(CHAT_A, { title: "Release the other bot", project: "Other" }) as { ok: true; value: MemoryNote; note: string };
@@ -668,7 +668,7 @@ test("a note about another of the User's projects is filed under it, by name or 
 
 test("two projects of one name are told apart by path", async (t) => {
   const { tool } = await setup(t, { extraChats: [chat(CHAT_E, "/elsewhere/other", [taylor], "Same name")] });
-  const write = (project: string) => tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "runbook", title: `Note for ${project}`, body: "x", scope: "project", project });
+  const write = (project: string) => tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "runbook", description: "Does the task; use it when the task comes up.", title: `Note for ${project}`, body: "x", scope: "project", project });
   assert.match(refused(await write("other"), "invalid_request").message, /Several of the User's projects are called "other": other \(\/elsewhere\/other\), other \(\/work\/other\)/);
   assert.equal(ok<MemoryNote>(await write("/elsewhere/other")).projectPath, "/elsewhere/other");
 });
@@ -676,7 +676,7 @@ test("two projects of one name are told apart by path", async (t) => {
 test("a global note moves to the project it concerns; a retry of the move is done, not lost", async (t) => {
   const { tool, titles } = await setup(t);
   const global = ok<MemoryNote>(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL,
-    { kind: "runbook", title: "Other bot: how to release", body: "Steps.", scope: "global", tags: ["release"] }));
+    { kind: "runbook", description: "Does the task; use it when the task comes up.", title: "Other bot: how to release", body: "Steps.", scope: "global", tags: ["release"] }));
   const move = { noteId: global.id, baseVersion: 1, scope: "project", project: "other", requestId: "move-1" };
   const moved = ok<MemoryNote>(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, move));
   assert.deepEqual([moved.scope, moved.projectPath, moved.version, moved.body], ["project", "/work/other", 2, "Steps."]);
@@ -696,7 +696,7 @@ test("an older server keeps a note named for another project under this chat's, 
   const actor = { conversationId: CHAT_A, participantId: taylor.id };
   const older = (answer: unknown) => ({ memory: async <T>() => answer as MemoryResult<T> });
   const write = async (answer: unknown) => (await callMemoryTool(older(answer), actor, APP_MEMORY_WRITE_TOOL,
-    { kind: "runbook", title: "x", body: "y", scope: "project", project: "other" }) as { note?: string }).note ?? "";
+    { kind: "runbook", description: "Does the task; use it when the task comes up.", title: "x", body: "y", scope: "project", project: "other" }) as { note?: string }).note ?? "";
   assert.match(await write({ ok: true, value: { id: "n1", scope: "project", projectPath: "/work/accord" } }),
     /older than this app and kept the note under this chat's project \(\/work\/accord\), not under other/);
   assert.match(await write({ ok: true, value: { id: "n1", scope: "global" } }), /older than this app and kept the note as a global note, not under other/);
@@ -731,7 +731,7 @@ test("search and picks put the chat's own notes before global ones of similar re
 test("by words, the chat's own notes come first at similar scores; a global note matching far better still leads", async (t) => {
   const { tool } = await setup(t);
   const write = async (title: string, body: string, scope: string) =>
-    ok<MemoryNote>(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "runbook", title, body, scope }));
+    ok<MemoryNote>(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "runbook", description: "Does the task; use it when the task comes up.", title, body, scope }));
   await write("Bot release", "How the bot is released and deployed.", "global");
   // Alone by its words "release" fits the global note a little better (a shorter text).
   await write("Beta release", "How the beta is released, checked and announced to everyone.", "project");

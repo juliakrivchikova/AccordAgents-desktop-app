@@ -27,6 +27,7 @@ export interface Row {
   lastReadAt: string | null;
   awaitingRepository: number;
   loadFullContent?: number;
+  description?: string | null;
   archivedAt: string | null;
   lastRequest?: string | null;
   createRequestHash?: string | null;
@@ -34,7 +35,7 @@ export interface Row {
 
 export const SUMMARY_COLUMNS = `id, kind, title, tags_json as tagsJson, scope, scope_key as scopeKey, source, author, updated_by as updatedBy, version,
   created_at as createdAt, updated_at as updatedAt, verified_at as verifiedAt, last_read_at as lastReadAt, awaiting_repository as awaitingRepository,
-  load_full_content as loadFullContent, archived_at as archivedAt`;
+  load_full_content as loadFullContent, description, archived_at as archivedAt`;
 
 export function summaryOf(row: Row): MemoryNoteSummary {
   const scope = row.scope as MemoryScope;
@@ -59,6 +60,7 @@ export function summaryOf(row: Row): MemoryNoteSummary {
     ...(row.lastReadAt ? { lastReadAt: row.lastReadAt } : {}),
     awaitingRepository: Number(row.awaitingRepository) === 1,
     ...(Number(row.loadFullContent) === 1 ? { loadFullContent: true } : {}),
+    ...(row.kind === "runbook" && row.description ? { description: row.description } : {}),
     ...(row.archivedAt ? { archivedAt: row.archivedAt } : {})
   };
 }

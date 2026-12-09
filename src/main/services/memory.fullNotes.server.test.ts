@@ -18,9 +18,9 @@ test("a marked note comes whole with the list and alone on request; a change kee
   const write = async (args: Record<string, unknown>) => ok<MemoryNote>(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, args));
   const rule = await write({ kind: "article", title: "Never push to main", body: "Branch from main.", scope: "global", tags: ["preference"], loadFullContent: true });
   assert.equal(rule.loadFullContent, true);
-  const plain = await write({ kind: "runbook", title: "Release the beta", body: "Steps.", scope: "project" });
+  const plain = await write({ kind: "runbook", description: "Does the task; use it when the task comes up.", title: "Release the beta", body: "Steps.", scope: "project" });
   assert.equal(plain.loadFullContent, undefined);
-  const project = await write({ kind: "runbook", title: "Run the tests", body: "npm test.", scope: "project", loadFullContent: true });
+  const project = await write({ kind: "runbook", description: "Does the task; use it when the task comes up.", title: "Run the tests", body: "npm test.", scope: "project", loadFullContent: true });
 
   const index = async (conversationId = CHAT_A) => ok<MemoryIndexValue>(await desktopLink.memory({ action: "index", conversationId, participantId: taylor.id, full: true }));
   const listed = await index();
@@ -63,7 +63,7 @@ test("marked notes share their bytes, the last changed first: one that does not 
   const { tool, desktopLink, clock } = await setup(t, { semantic });
   const write = async (title: string, body: string) => {
     clock.now = new Date(clock.now.getTime() + 60_000);
-    return ok<MemoryNote>(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "runbook", title, body, scope: "project", loadFullContent: true }));
+    return ok<MemoryNote>(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "runbook", description: "Does the task; use it when the task comes up.", title, body, scope: "project", loadFullContent: true }));
   };
   const big = "x".repeat(Math.floor(MEMORY_FULL_NOTES_MAX_BYTES * 0.43));
   await write("Small rule", "Short.");
@@ -92,7 +92,7 @@ test("they share 32 KB: a note of the largest body and longest title comes whole
   const { tool, desktopLink, clock } = await setup(t);
   const write = async (args: Record<string, unknown>) => {
     clock.now = new Date(clock.now.getTime() + 60_000);
-    return ok<MemoryNote>(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "runbook", scope: "project", loadFullContent: true, ...args }));
+    return ok<MemoryNote>(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "runbook", ...(args.kind === undefined ? { description: "Does the task; use it when the task comes up." } : {}), scope: "project", loadFullContent: true, ...args }));
   };
   const listText = async () => (await memoryIndex(desktopLink, { conversationId: CHAT_A, participantId: taylor.id })).text;
   const index = async () => ok<MemoryIndexValue>(await desktopLink.memory({ action: "index", conversationId: CHAT_A, participantId: taylor.id, full: true }));
@@ -128,7 +128,7 @@ test("a note every session has whole is not picked for a message again", async (
   const { tool, desktopLink } = await setup(t, { semantic });
   const write = async (args: Record<string, unknown>) => ok<MemoryNote>(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, args));
   await write({ kind: "article", title: "Never push to main", body: "Branch from main.", scope: "global", loadFullContent: true });
-  await write({ kind: "runbook", title: "Release the beta", body: "Steps.", scope: "project" });
+  await write({ kind: "runbook", description: "Does the task; use it when the task comes up.", title: "Release the beta", body: "Steps.", scope: "project" });
   semantic.closeness.set("Never push to main", 0.9).set("Release the beta", 0.6);
   const picked = ok<MemoryPickValue>(await desktopLink.memory({ action: "pick", conversationId: CHAT_A, participantId: taylor.id, text: "push the release" }));
   assert.deepEqual(picked.notes.map((note) => note.title), ["Release the beta"]);

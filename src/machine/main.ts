@@ -346,7 +346,8 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
   chatService.setArtifactCleanup((conversationId) => artifactService.deleteConversationArtifacts(conversationId));
   wireArtifactToolHandler(appMcpService, chatService, createArtifactToolDispatcher(artifactService));
   // Members' memory: straight to the User's server, like documents.
-  wireMemoryToolHandler(appMcpService, chatService, () => serverChatLink, undefined, (provider, cwd) => cliMemorySync.ownMemoryPlaces(provider, cwd));
+  wireMemoryToolHandler(appMcpService, chatService, () => serverChatLink, undefined, (provider, cwd) => cliMemorySync.ownMemoryPlaces(provider, cwd),
+    () => appSkillsSourceRoot(platform.appPath()));
   // Tasks: the same, through this machine's own device key.
   wireTaskToolHandler(appMcpService, () => serverChatLink);
   // A main session here puts its delegated tasks on the board through it too.

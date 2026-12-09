@@ -174,8 +174,11 @@ test("buildPromptParts: a resumed session's message is User's text alone; its in
     // checklist and plan of steps on the board, provider reviews go through
     // chat members, and memory keeps only the rules User sets, never one-off
     // instructions (2026-12-03 to 2026-12-06); 17,250 (measured 17,015): a
-    // note marked to load in full, when and how (2026-12-06).
-    assert.ok(parts.sections.staticEnvelope < 17250, `staticEnvelope too large: ${parts.sections.staticEnvelope}`);
+    // note marked to load in full, when and how (2026-12-06); 17,800
+    // (measured 17,533): runbooks are skills with a description, a rule about
+    // a recurring task goes into its runbook, copies of a CLI's memory are
+    // folded and archived, the memory skill (2026-12-08).
+    assert.ok(parts.sections.staticEnvelope < 17800, `staticEnvelope too large: ${parts.sections.staticEnvelope}`);
   }
   assert.match(fullRepoRead.prompt, /Repository: \/repo \(repoRead allowed\)/);
   assert.match(fullNoRepoRead.prompt, /Repository: \/repo \(repoRead blocked\)/);
