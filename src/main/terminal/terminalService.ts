@@ -8,7 +8,6 @@ import {
   TERMINAL_DEFAULT_ROWS,
   TERMINAL_HOST_STATE_CHANNEL,
   TERMINAL_PORT_CHANNEL,
-  terminalTitleForCwd,
   type CreateTerminalRequest,
   type TerminalHostState,
   type TerminalListResult,
@@ -101,7 +100,8 @@ export class TerminalService {
       terminalId: randomUUID(),
       cwd: folder.cwd,
       workspaceRoot: folder.workspaceRoot,
-      title: terminalTitleForCwd(folder.cwd),
+      // The folder's name by this system's separators ("\" on Windows); the root is named by itself.
+      title: path.basename(folder.cwd) || folder.cwd,
       shell,
       args
     };
