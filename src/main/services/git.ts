@@ -1,6 +1,7 @@
 import { CommandError, firstCommandLookupPath, runCommand } from "./command";
 import { stat } from "node:fs/promises";
 import path from "node:path";
+import { projectFileQuery } from "../../shared/projectTree";
 import type { GitDiffRequest, GitDiffResult, GitRepoInfo, RepoFileSearchResult } from "../../shared/types";
 
 function cleanLines(value: string): string[] {
@@ -267,7 +268,7 @@ export class GitService {
 
   async searchRepoFiles(repoPath: string, query: string, limit = 50): Promise<RepoFileSearchResult[]> {
     const normalizedLimit = Math.max(1, Math.min(100, Math.floor(limit)));
-    const normalizedQuery = query.trim().toLowerCase();
+    const normalizedQuery = projectFileQuery(query, process.platform).trim().toLowerCase();
     const paths = await this.listRepoFiles(repoPath).catch((): string[] => []);
     const ranked = paths
       .map((filePath) => ({ path: filePath, score: this.repoFileSearchScore(filePath, normalizedQuery) }))

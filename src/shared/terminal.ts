@@ -98,12 +98,3 @@ function normalizeRoot(root: string | null | undefined): string | null {
   if (!trimmed) return null;
   return trimmed.length > 1 ? trimmed.replace(/\/+$/, "") : trimmed;
 }
-
-/** The tab title: the last segment of the folder, or the folder itself for
- *  the root. */
-export function terminalTitleForCwd(cwd: string): string {
-  const trimmed = cwd.replace(/\/+$/, "");
-  if (!trimmed) return "/";
-  const segment = trimmed.split("/").pop();
-  return segment || trimmed;
-}

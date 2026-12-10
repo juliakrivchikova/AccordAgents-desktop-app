@@ -121,6 +121,15 @@ export function normalizeProjectRelativePath(raw: unknown): string | undefined {
   return parts.join("/");
 }
 
+/**
+ * A search for project files in the spelling of the file list, whose paths
+ * have "/" between parts. On Windows "\" separates them too, as File Explorer,
+ * the CLIs and the app's own panels show paths there.
+ */
+export function projectFileQuery(query: string, platform: string): string {
+  return platform === "win32" ? query.replace(/\\/g, "/") : query;
+}
+
 /** A path's own git status: its entry, or an untracked folder it is in. */
 export function projectPathStatus(
   path: string,

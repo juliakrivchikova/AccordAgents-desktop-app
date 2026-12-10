@@ -8,7 +8,6 @@ import {
   TERMINAL_HOST_STATE_CHANNEL,
   TERMINAL_PORT_CHANNEL,
   TERMINAL_PORT_WINDOW_MESSAGE,
-  terminalTitleForCwd,
   terminalWorkspaceMatches
 } from "../../shared/terminal";
 import { ensureSpawnHelperExecutable } from "./spawnHelper";
@@ -355,8 +354,6 @@ test("Codex's rule for whether a terminal belongs to the open chat", () => {
   assert.equal(terminalWorkspaceMatches("/a", null), false);
   assert.equal(terminalWorkspaceMatches("/a/", "/a"), true);
   assert.equal(terminalWorkspaceMatches("/a", "/b"), false);
-  assert.equal(terminalTitleForCwd("/Users/me/mctb-all"), "mctb-all");
-  assert.equal(terminalTitleForCwd("/"), "/");
 });
 
 test("a shell that ends before its start is confirmed is not listed", async () => {

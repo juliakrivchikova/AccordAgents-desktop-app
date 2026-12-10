@@ -1,7 +1,7 @@
 import { realpath, stat } from "node:fs/promises";
 import path from "node:path";
 
-import { normalizeProjectRelativePath, PROJECT_TREE_FILTER_LIMIT, PROJECT_TREE_PAGE_SIZE } from "../../shared/projectTree";
+import { normalizeProjectRelativePath, PROJECT_TREE_FILTER_LIMIT, PROJECT_TREE_PAGE_SIZE, projectFileQuery } from "../../shared/projectTree";
 import type {
   ProjectTreeCloseRequest,
   ProjectTreeEvent,
@@ -162,7 +162,7 @@ export class ProjectTreeService {
       this.deps.forgetRepoFiles(root);
       this.filterRuns.forget(root);
     }
-    const outcome = await this.filterRuns.filter(root, query, limit);
+    const outcome = await this.filterRuns.filter(root, projectFileQuery(query, process.platform), limit);
     return { root, query, ...outcome };
   }
 
