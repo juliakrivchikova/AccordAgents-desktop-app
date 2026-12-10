@@ -6,6 +6,7 @@ import {
   compareProjectTreeEntries,
   diffProjectTreeEntries,
   normalizeProjectRelativePath,
+  projectFileQuery,
   projectFolderMarks,
   projectPathStatus
 } from "./projectTree";
@@ -44,6 +45,12 @@ test("only paths inside the project pass", () => {
   for (const bad of ["../etc", "src/../../x", "/etc/passwd", "C:/Windows", "a\0b", 7]) {
     assert.equal(normalizeProjectRelativePath(bad), undefined, String(bad));
   }
+});
+
+test("a file search typed with Windows separators reads them as the list's on Windows only", () => {
+  assert.equal(projectFileQuery("src\\utils\\math", "win32"), "src/utils/math");
+  assert.equal(projectFileQuery("docs\\Заметки\\", "win32"), "docs/Заметки/");
+  assert.equal(projectFileQuery("a\\b", "darwin"), "a\\b");
 });
 
 test("a file inside an untracked folder is untracked; folders above a change get its dot, modified over untracked", () => {
