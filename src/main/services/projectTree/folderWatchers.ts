@@ -1,4 +1,5 @@
 import { watch as fsWatch } from "node:fs";
+import path from "node:path";
 
 import { diffProjectTreeEntries } from "../../../shared/projectTree";
 import type { ProjectTreeEntry } from "../../../shared/types";
@@ -47,8 +48,17 @@ interface WatchedFolder {
   gone?: boolean;
 }
 
+/**
+ * A folder that is removed ends its watch, reported once. Node 20 reports it as
+ * an error and closes the watch; newer Node on Windows names the folder itself
+ * by its absolute path about 100,000 times a second, without end, so the watch
+ * is closed at the first such name.
+ */
 export const watchFolderWithNode: WatchFolder = (absoluteDir, onEvent) => {
-  const watcher = fsWatch(absoluteDir, { persistent: false }, () => onEvent());
+  const watcher = fsWatch(absoluteDir, { persistent: false }, (_event, name) => {
+    if (name && path.isAbsolute(name)) watcher.close();
+    onEvent();
+  });
   watcher.on("error", () => onEvent());
   return watcher;
 };
