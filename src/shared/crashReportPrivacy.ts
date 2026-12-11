@@ -21,6 +21,7 @@ import {
   USAGE_LOCALE_PATTERN,
   USAGE_SIGNAL_ATTRIBUTE_KEYS,
   USAGE_SIGNAL_NAMES,
+  isUsageFailurePairs,
   isUsageInstallCohort,
   isUsageOs,
   isUsageProviderFamily,
@@ -349,6 +350,7 @@ function usageLogAttributeAllowed(key: string, value: unknown, signal?: unknown)
     // Lists of known values only, each once and sorted: nothing else fits.
     case "failure_kinds": return isUsageValueList(USAGE_FAILURE_KINDS, value);
     case "providers_replied": return isUsageValueList(USAGE_PROVIDER_FAMILIES, value);
+    case "failures_by_provider": return isUsageFailurePairs(value);
     case "turn_outcome": return isOneOfValues(USAGE_TURN_OUTCOMES, value);
     case "failure_kind": return isOneOfValues(USAGE_FAILURE_KINDS, value);
     case "turn_duration": return isOneOfValues(USAGE_TURN_DURATIONS, value);

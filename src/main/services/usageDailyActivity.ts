@@ -1,6 +1,6 @@
 import type { ChatActivityRow } from "./storage/types";
 import {
-  USAGE_PROVIDER_FAMILIES, usageCountBucket, usageProviderFamily, type UsageDailyActivity, type UsageProviderFamily
+  USAGE_PROVIDER_FAMILIES, usageCountBucket, usageFailurePairs, usageProviderFamily, type UsageDailyActivity, type UsageProviderFamily
 } from "../../shared/usageSignals";
 import { USAGE_FAILURE_KINDS, usageTurnResult, usageValueList, type UsageFailureKind } from "../../shared/usageTurns";
 
@@ -56,6 +56,7 @@ export function usageDailyActivity(rows: ReadonlyArray<ChatActivityRow>, since: 
   let interrupted = 0;
   const failureKinds = new Set<UsageFailureKind>();
   const families = new Set<UsageProviderFamily>();
+  const failuresByFamily = new Map<UsageProviderFamily, Map<UsageFailureKind, number>>();
   for (const row of rows) {
     if (row.role === "user") {
       if (row.hidden === true || row.hidden === 1 || !inPeriod(moment(row.createdAt))) continue;
@@ -75,13 +76,21 @@ export function usageDailyActivity(rows: ReadonlyArray<ChatActivityRow>, since: 
       recovered: row.recovered
     });
     if (!result || !inPeriod(turnEndedAt(row))) continue;
+    const family = usageProviderFamily({ kind: row.memberKind, hostId: row.memberHostId, hostVendor: row.memberHostVendor });
     if (result.outcome === "replied") {
       replies += 1;
-      const family = usageProviderFamily({ kind: row.memberKind, hostId: row.memberHostId, hostVendor: row.memberHostVendor });
       if (family) families.add(family);
     } else if (result.outcome === "failed") {
       failed += 1;
-      if (result.failureKind) failureKinds.add(result.failureKind);
+      if (result.failureKind) {
+        failureKinds.add(result.failureKind);
+        // A member removed from its chat has no family left: counted above only.
+        if (family) {
+          const kinds = failuresByFamily.get(family) ?? new Map<UsageFailureKind, number>();
+          kinds.set(result.failureKind, (kinds.get(result.failureKind) ?? 0) + 1);
+          failuresByFamily.set(family, kinds);
+        }
+      }
     } else if (result.outcome === "stopped") {
       stopped += 1;
     } else {
@@ -96,6 +105,7 @@ export function usageDailyActivity(rows: ReadonlyArray<ChatActivityRow>, since: 
     turns_stopped: usageCountBucket(stopped),
     turns_interrupted: usageCountBucket(interrupted),
     failure_kinds: usageValueList(USAGE_FAILURE_KINDS, failureKinds),
-    providers_replied: usageValueList(USAGE_PROVIDER_FAMILIES, families)
+    providers_replied: usageValueList(USAGE_PROVIDER_FAMILIES, families),
+    failures_by_provider: usageFailurePairs(failuresByFamily)
   };
 }
