@@ -65,6 +65,13 @@ test("a failed turn's class comes from what its reply says, as the chat shows it
     // The app's own MCP proxy for Antigravity is no network.
     ["@iuliia: MCP server accordagents (node geminiMcpProxy.js --accordagents-gemini-mcp-proxy) failed to start", "other"],
     ["@main: tunneling socket could not be established, cause=connect to proxy", "network"],
+    // Review of 2026-12-11: what each rule must not take from another.
+    ["@main: API Error: 429 Too many tokens, please wait before trying again.", "limit"],
+    ["@main: Error: EINVAL: invalid argument, read", "cli_exit"],
+    ["@mia remote run failed: HTTP 503 from your server", "machine"],
+    ["@x: Claude Code exited with code 143 (request cancelled by SIGTERM)", "cli_exit"],
+    ["@codex: Could not resolve proxy: corp-proxy.local", "network"],
+    ["@x did not start on this request: codex exited with code 127", "cli_exit"],
     ["", "other"]
   ];
   for (const [text, kind] of cases) {

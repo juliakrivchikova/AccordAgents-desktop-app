@@ -83,22 +83,28 @@ const FAILURE_PATTERNS: ReadonlyArray<readonly [UsageFailureKind, RegExp]> = [
   // The app's own readiness check, and a program that is not there.
   ["not_ready", /cannot start on this computer|\bis not ready\b|is not installed|not found on PATH|executable is unavailable|executable lookup failed|\bspawn\b[^\n]*\bENOENT\b|command not found/i],
   ["sign_in", /needs authorization|AuthRequired|not logged in|not signed in|please (?:run \/login|log ?in|sign ?in)|\/login\b|log ?in again|sign ?in again|invalid (?:api|x-api) key|api key|authenticat|unauthori[sz]ed|\b401\b|\b403\b|forbidden|oauth|token (?:has )?expired|expired token|credentials/i],
-  // Before limit: "token limit exceeded" is a full context, not a usage limit.
-  ["context_full", /prompt is too long|context[ _-]length[ _-]exceeded|maximum context length|context window|context limit|exceeds? the (?:maximum )?context|(?:input|conversation|request) is too long|too many (?:input )?tokens|token limit exceeded|maximum number of tokens/i],
-  ["limit", /usage limit|rate limit|(?:reached|hit) your [^\n.]{0,40}\blimit\b|spend limit|rate_limit|\b429\b|too many requests|quota|RESOURCE_EXHAUSTED|credit balance|out of credits|insufficient (?:credits|balance|funds)|limit (?:reached|exceeded)|overloaded|\b529\b/i],
-  // A proxy only as the network's: the app's own MCP proxy for Antigravity
-  // (geminiMcpProxy.ts) is named in its errors and is no network.
-  ["network", /ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|socket hang up|fetch failed|getaddrinfo|network|connection (?:error|refused|reset|closed|lost)|ConnectionRefused|unable to connect|could not connect|offline|stream disconnected|\breconnecting\b|proxy (?:error|authentication|connect)|(?:https?|socks5?) proxy|https?_proxy|tunneling socket|certificate|\bTLS\b|\bSSL\b/i],
+  // Before limit ("context limit"); "too many tokens" alone is a rate limit
+  // on some providers, so it is not here.
+  ["context_full", /prompt is too long|context[ _-]length[ _-]exceeded|maximum context length|context window|context limit|exceeds? the (?:maximum )?context|(?:input|conversation) is too long|maximum number of tokens/i],
+  ["limit", /usage limit|rate limit|(?:reached|hit) your [^\n.]{0,40}\blimit\b|spend limit|rate_limit|\b429\b|too many requests|too many tokens|quota|RESOURCE_EXHAUSTED|credit balance|out of credits|insufficient (?:credits|balance|funds)|limit (?:reached|exceeded)|overloaded|\b529\b/i],
+  // The app's own: before the provider's network and status codes, which
+  // these texts can carry about the app's server or machine link.
   ["session_busy", /owned by another running app instance|process identity could not be recorded|already working on a turn in this process/i],
+  ["machine", /machine runtime|has not connected|on its machine|AWS instance|Cloud Runs? is disabled|remote run failed|remote execution/i],
+  // A proxy, but not the app's own MCP proxy for Antigravity
+  // (geminiMcpProxy.ts), which is named in its errors and is no network.
+  ["network", /ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|socket hang up|fetch failed|getaddrinfo|network|connection (?:error|refused|reset|closed|lost)|ConnectionRefused|unable to connect|could not connect|offline|stream disconnected|\breconnecting\b|(?<!mcp[- ])\bproxy\b|certificate|\bTLS\b|\bSSL\b/i],
   // Upper case only: gRPC's statuses, not the word in a sentence.
   ["server_error", /(?:API Error|HTTP|[Ss]tatus)[: ]+5\d\d\b|\bapi_error\b|\b(?:UNAVAILABLE|INTERNAL)\b/],
   ["server_error", /internal server error|server[- ]side (?:issue|error)|bad gateway|service unavailable|gateway time-?out|internal error|upstream (?:error|connect)/i],
   ["timeout", /timed out|timeout/i],
-  ["refused", /was not sent|did not start|is not available for|cannot start: |no machine to run on|has no chat session|is not a CLI agent|choose another mode/i],
-  ["bad_request", /(?:API Error|HTTP|[Ss]tatus)[: ]+4\d\d\b|invalid_request_error|not_found_error|invalid request|bad request|issue with the selected model|\bmodel\b[^\n]{0,60}\b(?:not found|does not exist|is not supported|not available)|unsupported (?:model|parameter|value)|invalid (?:model|parameter|argument)/i],
-  ["machine", /machine runtime|has not connected|on its machine|AWS instance|Cloud Runs? is disabled|remote run failed|remote execution/i],
-  ["cancelled", /\bcancell?ed\b|stopped by user/i],
+  // A process that could not start or ended is told before the app's
+  // refusals and cancels, whose words its text can also carry.
   ["cli_exit", /stopped before it returned a response|ended the turn without a reply|exited with code|process exited|after signal|crash|SIGSEGV|SIGABRT|SIGKILL|command line is too long|ENAMETOOLONG|EINVAL|EPIPE|transport channel closed|stdin is closed|process is not running|could not be read|run was interrupted before a response/i],
+  ["refused", /was not sent|did not start|is not available for|cannot start: |no machine to run on|has no chat session|is not a CLI agent|choose another mode/i],
+  ["bad_request", /(?:API Error|HTTP|[Ss]tatus)[: ]+4\d\d\b|invalid_request_error|not_found_error|invalid request|bad request|issue with the selected model|\bmodel\b[^\n]{0,60}\b(?:not found|does not exist|is not supported|not available)|unsupported (?:model|parameter|value)|invalid (?:model|parameter)\b/i],
+  // The app's own words for a cancel it did not record as the User's Stop.
+  ["cancelled", /(?:was|run|turn|process) (?:was )?cancell?ed\b|stopped by user/i],
   // The reply says only that it failed: no reason after the sentence.
   ["no_reason", /failed before it returned a response\.|run failed before a response was produced\.|reported an error without saying what it was|see debug logs/i]
 ];
