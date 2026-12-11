@@ -176,7 +176,7 @@ export class ArtifactDatabase {
   async queryJson<T>(sql: string): Promise<T[]> {
     if (this.deps.executor) return this.deps.executor.queryJson<T>(sql);
     const result = await this.fileGuard.run(() => runCommand(this.deps.sqliteExecutable, this.sqliteArgs(["-json", this.deps.dbPath]), {
-      input: sql,
+      input: withSessionPragmas(sql),
       timeoutMs: SQLITE_COMMAND_TIMEOUT_MS,
       primeLoginShellEnv: false
     }));
@@ -187,7 +187,7 @@ export class ArtifactDatabase {
   async queryText(sql: string): Promise<string> {
     if (this.deps.executor) return (await this.deps.executor.queryText(sql)).trim();
     const result = await this.fileGuard.run(() => runCommand(this.deps.sqliteExecutable, this.sqliteArgs(["-batch", "-noheader", this.deps.dbPath]), {
-      input: sql,
+      input: withSessionPragmas(sql),
       timeoutMs: SQLITE_COMMAND_TIMEOUT_MS,
       primeLoginShellEnv: false
     }));
@@ -197,7 +197,7 @@ export class ArtifactDatabase {
   async runSql(sql: string): Promise<void> {
     if (this.deps.executor) return this.deps.executor.runSql(sql);
     await this.fileGuard.run(() => runCommand(this.deps.sqliteExecutable, this.sqliteArgs([this.deps.dbPath]), {
-      input: sql,
+      input: withSessionPragmas(sql),
       timeoutMs: SQLITE_COMMAND_TIMEOUT_MS,
       primeLoginShellEnv: false
     }));
@@ -209,6 +209,16 @@ export class ArtifactDatabase {
     // insert failed, making an apparently rejected mutation partially durable.
     // Bail closes the connection with the transaction still open, so SQLite
     // rolls the whole transaction back.
-    return ["-bail", "-cmd", `.timeout ${SQLITE_BUSY_TIMEOUT_MS}`, "-cmd", "pragma synchronous = FULL;", ...args];
+    return ["-bail", "-cmd", `.timeout ${SQLITE_BUSY_TIMEOUT_MS}`, ...args];
   }
+}
+
+/** The statements every session runs first, sent at the start of its input.
+ *  Not as a `-cmd`: the sqlite3 3.54 that macOS ships runs nothing from
+ *  standard input, and still exits 0, when `-bail` is combined with an SQL
+ *  statement given as `-cmd`, so the documents' tables were never created and
+ *  every read answered "not found" (a large input failed with EPIPE). A dot
+ *  command such as `.timeout` given as `-cmd` is not affected. */
+export function withSessionPragmas(sql: string): string {
+  return `pragma synchronous = FULL;\n${sql}`;
 }
