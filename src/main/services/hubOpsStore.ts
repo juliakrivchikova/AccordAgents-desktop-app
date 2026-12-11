@@ -34,6 +34,7 @@ export const HUB_OPS_SCHEMA_SQL = `
     executor_device_id text,
     claimed_at text,
     stop_requested_at text,
+    member_stop integer,
     finished_at text,
     outcome text
   );
@@ -126,6 +127,7 @@ interface TurnRow {
   executorDeviceId: string | null;
   claimedAt: string | null;
   stopRequestedAt: string | null;
+  memberStop: number | null;
   finishedAt: string | null;
   outcome: HubTurnOutcome | null;
 }
@@ -133,7 +135,7 @@ interface TurnRow {
 const TURN_COLUMNS = `run_id as runId, conversation_id as conversationId, message_id as messageId, participant_id as participantId,
   state, requested_at as requestedAt, requested_by as requestedBy, pending_message_id as pendingMessageId, request_json as requestJson,
   executor_device_id as executorDeviceId, claimed_at as claimedAt, stop_requested_at as stopRequestedAt,
-  finished_at as finishedAt, outcome`;
+  member_stop as memberStop, finished_at as finishedAt, outcome`;
 
 // Longer than any turn but an open-ended goal: a turn claimed before that
 // was left open by a device that never came back to end it.
@@ -156,6 +158,13 @@ export class HubOpsStore {
         await this.database.execute(`alter table hub_cards add column answer_op_id text;`).catch(async (error: unknown) => {
           const again = await this.database.query<{ name: string }>(`select name from pragma_table_info('hub_cards');`);
           if (!again.some((column) => column.name === "answer_op_id")) throw error;
+        });
+      }
+      const turnColumns = await this.database.query<{ name: string }>(`select name from pragma_table_info('hub_turns');`);
+      if (!turnColumns.some((column) => column.name === "member_stop")) {
+        await this.database.execute(`alter table hub_turns add column member_stop integer;`).catch(async (error: unknown) => {
+          const again = await this.database.query<{ name: string }>(`select name from pragma_table_info('hub_turns');`);
+          if (!again.some((column) => column.name === "member_stop")) throw error;
         });
       }
     })();
@@ -296,14 +305,15 @@ export class HubOpsStore {
    *  the turn answers, never without it). */
   turnSql(turn: HubTurn, condition?: string): string {
     const value = (text: string | undefined) => text === undefined ? "null" : quote(text);
+    const memberStop = turn.memberStop === true ? "1" : "null";
     return `insert into hub_turns(run_id, conversation_id, message_id, participant_id, state, requested_at, requested_by, pending_message_id, request_json,
-        executor_device_id, claimed_at, stop_requested_at, finished_at, outcome)
+        executor_device_id, claimed_at, stop_requested_at, member_stop, finished_at, outcome)
       select ${quote(turn.runId)}, ${quote(turn.conversationId)}, ${quote(turn.messageId)}, ${quote(turn.participantId)}, ${quote(turn.state)},
         ${value(turn.requestedAt)}, ${value(turn.requestedBy)}, ${value(turn.pendingMessageId)}, ${turn.request ? quote(JSON.stringify(turn.request)) : "null"},
-        ${value(turn.executorDeviceId)}, ${value(turn.claimedAt)}, ${value(turn.stopRequestedAt)}, ${value(turn.finishedAt)}, ${value(turn.outcome)}
+        ${value(turn.executorDeviceId)}, ${value(turn.claimedAt)}, ${value(turn.stopRequestedAt)}, ${memberStop}, ${value(turn.finishedAt)}, ${value(turn.outcome)}
       where ${condition ?? "1"}
       on conflict(run_id) do update set state = excluded.state, executor_device_id = excluded.executor_device_id,
-        claimed_at = excluded.claimed_at, stop_requested_at = excluded.stop_requested_at, finished_at = excluded.finished_at,
+        claimed_at = excluded.claimed_at, stop_requested_at = excluded.stop_requested_at, member_stop = excluded.member_stop, finished_at = excluded.finished_at,
         outcome = excluded.outcome;`;
   }
 
@@ -521,6 +531,7 @@ function turnFromRow(row: TurnRow): HubTurn {
     ...(row.executorDeviceId ? { executorDeviceId: row.executorDeviceId } : {}),
     ...(row.claimedAt ? { claimedAt: row.claimedAt } : {}),
     ...(row.stopRequestedAt ? { stopRequestedAt: row.stopRequestedAt } : {}),
+    ...(row.memberStop === 1 ? { memberStop: true } : {}),
     ...(row.finishedAt ? { finishedAt: row.finishedAt } : {}),
     ...(row.outcome ? { outcome: row.outcome } : {})
   };

@@ -800,8 +800,8 @@ export class ChatService {
     return this.modules.attachments.putServerPictures(ops, put, alreadyPut);
   }
 
-  cancelRun(runId: string): boolean {
-    return this.modules.runCancel.cancelRun(runId);
+  cancelRun(runId: string, options?: { memberStop?: boolean }): boolean {
+    return this.modules.runCancel.cancelRun(runId, options);
   }
 
   /** Send now on a message waiting behind a member's running reply (RunCancel.sendNow). */

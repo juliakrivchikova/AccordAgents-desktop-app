@@ -98,7 +98,7 @@ export interface ChatConversationViewProps {
     signInCallbackUrl?: string
   ) => Promise<void>;
   onCompactParticipant: ParticipantCompactHandler;
-  onStopRun?: (runId: string) => void;
+  onStopRun?: (runId: string, options?: import("../../../shared/types").CancelReviewOptions) => void;
   /** Send now on a message waiting behind the running reply `runId` (the
    *  CLI's send-now), the one waiting as `waitingRunId`, or every one. */
   onSendNow?: (runId: string, waitingRunId?: string) => void;

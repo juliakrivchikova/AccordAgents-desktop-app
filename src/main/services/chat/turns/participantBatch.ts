@@ -3,7 +3,7 @@ import type { ChatMessage, ChatParticipant, ChatParticipantRequestBatch, Convers
 import { formatHandleList } from "../members/identity";
 import { participantTurnMode } from "../members/roleRuntime";
 import { mainSessionParticipantId } from "../../../../shared/mainSession";
-import { ARCHIVE_STOP, isRequestWithdrawal } from "../requests/requestAnswers";
+import { ARCHIVE_STOP, isRequestWithdrawal, MEMBER_STOP } from "../requests/requestAnswers";
 import { turnShown } from "../runs/runOwnerRecords";
 import { RemoteTurnNotStartedError } from "../server/remoteTurnErrors";
 import { recordLastMessageByParticipant, repairLastMessagePointerAfterRemoval } from "../store/lastMessages";
@@ -279,11 +279,13 @@ export class ParticipantBatch {
     stopReason?: unknown
   ): Promise<void> {
     const withdrawn = isRequestWithdrawal(stopReason);
-    // Not by the archive, nor by a quit (each says so): its message is not
+    const memberStop = stopReason === MEMBER_STOP;
+    // Not by the archive, a member Stop, nor by a quit: its message is not
     // given to the member's later turns, and if it was taken back as it
     // waited (ActiveRuns.takenBackRunIds) nothing says it was stopped.
-    const marks = stopReason !== ARCHIVE_STOP && !this.chat.appQuit.endsByQuit(runId);
+    const marks = stopReason !== ARCHIVE_STOP && !memberStop && !this.chat.appQuit.endsByQuit(runId);
     const takesBack = marks && this.chat.activeRuns.takenBackRunIds.has(runId);
+    let droppedWaitingByMemberStop = memberStop && this.chat.activeRuns.memberStoppedWaitingRunIds.has(runId);
     const meta = this.chat.activeRuns.chatRunMeta.get(runId);
     const pendingMessageId = pendingMessageIdOverride ?? meta?.pendingMessageId;
     await this.chat.store.withChatMutation(conversation, async () => {
@@ -299,6 +301,9 @@ export class ParticipantBatch {
           chatThreadRootId = pending.metadata?.chatThreadRootId;
           if (marks) takenBack = takenBackMark(pending);
           if (pending.role === "participant" && pending.status === "pending") {
+            if (memberStop && (pending.metadata?.queuedBehind || pending.metadata?.turnQueued)) {
+              droppedWaitingByMemberStop = true;
+            }
             conversation.messages.splice(idx, 1);
             markChatMessageRemoved(conversation, pendingMessageId);
             // The pending bubble was recorded as this participant's last-message pointer when
@@ -330,10 +335,11 @@ export class ParticipantBatch {
       );
       // Send now stopped it for the message waiting behind it: its reply ends
       // as a turn that goes on, not as a Stop.
-      if (!keptStoppedParticipantMessage && !withdrawn && !this.chat.activeRuns.sentNowRunIds.has(runId)) {
-        // A message taken back before its member took it (its ×, or a Stop of
-        // what waits) leaves the queue and nothing else, as in the member's
-        // own CLI (takenBackLine).
+      if (!keptStoppedParticipantMessage && !withdrawn && !droppedWaitingByMemberStop && !this.chat.activeRuns.sentNowRunIds.has(runId)) {
+        // A message taken back by its × before its member took it leaves the
+        // queue and nothing else, as in the member's own CLI (takenBackLine).
+        // A waiting run cancelled by a member Stop is dropped above without
+        // writing a takenBack mark or a duplicate "stopped" line.
         conversation.messages.push(takesBack && takenBack?.takenBack
           ? takenBackLine(participant.handle, takenBack.takenBack, { threadId, chatThreadRootId })
           : createChatMessage("system", memberStoppedText(participant.handle, conversation.metadata.archived === true), undefined, { threadId, chatThreadRootId, ...takenBack }));

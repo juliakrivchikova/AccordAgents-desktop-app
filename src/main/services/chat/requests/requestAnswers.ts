@@ -30,6 +30,11 @@ import { isOpenParticipantRequestStatus, participantRequestHasUnfinishedItems, r
 /** The abort reason of runs the archiving of their chat stopped. */
 export const ARCHIVE_STOP = "chat-archived";
 
+/** The abort reason of a Stop of a member (or Stop all), as opposed to taking
+ *  one waiting message back by its ×: waiting runs are cancelled so they do
+ *  not start next, without marking the User's messages taken back. */
+export const MEMBER_STOP = "member-stop";
+
 /** The abort reasons of a request's waiting run its requester withdrew
  *  (app_chat_change_request): withdrawn, or withdrawn to be delivered now. */
 export const REQUEST_WITHDRAWN = "request-withdrawn";

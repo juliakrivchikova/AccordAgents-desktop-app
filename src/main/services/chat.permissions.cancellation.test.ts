@@ -725,3 +725,159 @@ test("a cancelled quit drops the members' app tool connections, so the next turn
   assert.equal(chatParts(service).appMcpGrants.appMcpTokens.has(key), false);
   assert.equal(chatParts(service).appMcpGrants.appMcpConnections.has(key), false);
 });
+
+test("member Stop cancels waiting messages without marking them taken back so the next turn still sees them, while explicit Take back still excludes them", async () => {
+  const participant = chatParticipant("gemini-cli");
+  const conversation = chatConversation([participant]);
+  const prompts: string[] = [];
+  let releaseRunning: (() => void) | undefined;
+  let runningAborted = false;
+  const { service, storage, tempRoot } = testService({
+    conversation,
+    run: async (runParticipant: ParticipantConfig, prompt: string, _path: string, _unused: unknown, _kind: string, signal: AbortSignal) => {
+      prompts.push(prompt);
+      if (prompts.length === 1) {
+        await new Promise<void>((resolve) => {
+          releaseRunning = resolve;
+          signal.addEventListener("abort", () => { runningAborted = true; resolve(); }, { once: true });
+        });
+        return { participant: runParticipant, ok: false, content: "interrupted", error: "stopped", durationMs: 1 };
+      }
+      if (/hold for take back/.test(prompt)) {
+        await new Promise<void>((resolve) => {
+          releaseRunning = resolve;
+          signal.addEventListener("abort", () => resolve(), { once: true });
+        });
+        return { participant: runParticipant, ok: true, content: "Done holding.", durationMs: 1 };
+      }
+      return { participant: runParticipant, ok: true, content: "Answered.", durationMs: 1 };
+    }
+  });
+  chatParts(service).chatHistory.ensureHistoryFiles = async () => tempRoot;
+
+  await service.sendMessage({ conversationId: conversation.id, runId: "r-running", content: `@${participant.handle} start long job` });
+  await waitFor(() => prompts.length === 1, 5_000);
+  await service.sendMessage({ conversationId: conversation.id, runId: "r-wait-1", content: `@${participant.handle} first missing question` });
+  await service.sendMessage({ conversationId: conversation.id, runId: "r-wait-2", content: `@${participant.handle} second missing question` });
+  await waitFor(() => activeRunIdsForConversation(storage.current).length === 3, 5_000);
+
+  // Composer / member Stop cancels all runs of the member with memberStop: true.
+  for (const runId of activeRunIdsForConversation(storage.current)) {
+    service.cancelRun(runId, { memberStop: true });
+  }
+  await waitFor(() => runningAborted && storage.current.metadata.running === false, 5_000);
+  assert.equal(prompts.length, 1, "waiting runs do not start after member Stop");
+  assert.equal(
+    storage.current.messages.some((message: ChatMessage) => Boolean(message.metadata?.takenBack)),
+    false,
+    "member Stop must not mark waiting User messages as takenBack"
+  );
+  assert.equal(
+    storage.current.messages.filter((message: ChatMessage) => message.role === "system" && /stopped by user/i.test(message.content)).length,
+    0,
+    "member Stop does not spam duplicate stopped system lines for waiting messages"
+  );
+
+  // Follow-up message must receive both earlier User messages in unseen chat context.
+  await service.sendMessage({ conversationId: conversation.id, runId: "r-followup", content: `@${participant.handle} why did you not reply?` });
+  await waitFor(() => prompts.length === 2 && storage.current.metadata.running === false, 5_000);
+  assert.match(prompts[1], /first missing question/, "first waiting User message stays visible after member Stop");
+  assert.match(prompts[1], /second missing question/, "second waiting User message stays visible after member Stop");
+
+  // Explicit Take back (×, no memberStop) still excludes the taken-back message.
+  await service.sendMessage({ conversationId: conversation.id, runId: "r-hold", content: `@${participant.handle} hold for take back` });
+  await waitFor(() => prompts.length === 3, 5_000);
+  await service.sendMessage({ conversationId: conversation.id, runId: "r-takeback", content: `@${participant.handle} withdrawn by user` });
+  const waitingRunId = (): string | undefined => storage.current.messages
+    .find((message: ChatMessage) => message.role === "participant" && message.status === "pending" && message.metadata?.turnQueued)?.metadata?.runId;
+  await waitFor(() => Boolean(waitingRunId()), 5_000);
+  service.cancelRun(waitingRunId()!);
+  await waitFor(() => !waitingRunId(), 5_000);
+  releaseRunning?.();
+  await waitFor(() => storage.current.metadata.running === false, 5_000);
+
+  await service.sendMessage({ conversationId: conversation.id, runId: "r-after-takeback", content: `@${participant.handle} check context` });
+  await waitFor(() => prompts.length === 4 && storage.current.metadata.running === false, 5_000);
+  assert.doesNotMatch(prompts[3], /withdrawn by user/, "explicit × Take back still excludes the taken-back message");
+});
+
+test("app_chat_stop_participant cancels waiting messages without marking them taken back", async () => {
+  const main = { ...chatParticipant("gemini-cli"), handle: "main" };
+  const worker = { ...chatParticipant("codex-cli"), handle: "worker" };
+  const conversation = chatConversation([main, worker]);
+  conversation.metadata.mainSessionParticipantId = main.id;
+  const prompts: string[] = [];
+  const { service, storage, tempRoot } = testService({
+    conversation,
+    run: async (runParticipant: ParticipantConfig, prompt: string, _path: string, _unused: unknown, _kind: string, signal: AbortSignal) => {
+      prompts.push(prompt);
+      if (prompts.length === 1) {
+        await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));
+        return { participant: runParticipant, ok: false, content: "interrupted", error: "stopped", durationMs: 1 };
+      }
+      return { participant: runParticipant, ok: true, content: "Done.", durationMs: 1 };
+    }
+  });
+  chatParts(service).chatHistory.ensureHistoryFiles = async () => tempRoot;
+
+  await service.sendMessage({ conversationId: conversation.id, runId: "r-ms-1", content: `@${worker.handle} long work` });
+  await waitFor(() => prompts.length === 1, 5_000);
+  await service.sendMessage({ conversationId: conversation.id, runId: "r-ms-2", content: `@${worker.handle} queued question for worker` });
+  await waitFor(() => activeRunIdsForConversation(storage.current).length === 2, 5_000);
+
+  const res = await chatParts(service).memberStop.stopParticipantFromTool(
+    { conversationId: conversation.id, participantId: main.id, participantHandle: main.handle, capabilities: ["participants.control"] },
+    { target: worker.handle }
+  );
+  assert.equal(res.stopped, true);
+  assert.equal(storage.current.messages.some((message: ChatMessage) => Boolean(message.metadata?.takenBack)), false);
+
+  await service.sendMessage({ conversationId: conversation.id, runId: "r-ms-3", content: `@${worker.handle} continue` });
+  await waitFor(() => prompts.length === 2 && storage.current.metadata.running === false, 5_000);
+  assert.match(prompts[1], /queued question for worker/, "waiting message stays visible after app_chat_stop_participant");
+});
+
+test("member Stop on a Claude Code member drops messages waiting in its live CLI without extra visible stopped bubbles or takenBack marks", async () => {
+  const participant = chatParticipant("claude-code");
+  const conversation = chatConversation([participant]);
+  const prompts: string[] = [];
+  const { service, storage, tempRoot } = testService({
+    conversation,
+    run: async (runParticipant: ParticipantConfig, prompt: string, _path: string, _unused: unknown, _kind: string, signal: AbortSignal,
+      options: { warm?: { onMessageWritten?: () => void; onReplyStarted?: () => void } }) => {
+      prompts.push(prompt);
+      options.warm?.onMessageWritten?.();
+      if (prompts.length === 1) {
+        options.warm?.onReplyStarted?.();
+        await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));
+        return { participant: runParticipant, ok: false, content: "interrupted", error: "stopped", durationMs: 1 };
+      }
+      if (prompts.length === 2) {
+        // Still waiting inside the live CLI (onReplyStarted not called yet).
+        await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));
+        return { participant: runParticipant, ok: false, content: "", error: "stopped", durationMs: 1 };
+      }
+      return { participant: runParticipant, ok: true, content: "Answered.", durationMs: 1 };
+    }
+  });
+  chatParts(service).chatHistory.ensureHistoryFiles = async () => tempRoot;
+
+  await service.sendMessage({ conversationId: conversation.id, runId: "r-cc-1", content: `@${participant.handle} first turn` });
+  await waitFor(() => prompts.length === 1, 5_000);
+  await service.sendMessage({ conversationId: conversation.id, runId: "r-cc-2", content: `@${participant.handle} queued in claude cli` });
+  await waitFor(() => prompts.length === 2, 5_000);
+  await waitFor(() => activeRunIdsForConversation(storage.current).length === 2, 5_000);
+
+  for (const runId of activeRunIdsForConversation(storage.current)) {
+    service.cancelRun(runId, { memberStop: true });
+  }
+  await waitFor(() => storage.current.metadata.running === false, 5_000);
+  const stoppedReplies = storage.current.messages.filter((message: ChatMessage) =>
+    message.role === "participant" && message.status === "error" && message.metadata?.terminalReason === "user-stopped");
+  assert.equal(stoppedReplies.length, 1, "only the running turn keeps a visible stopped reply; waiting-in-CLI reply is removed");
+  assert.equal(storage.current.messages.some((message: ChatMessage) => Boolean(message.metadata?.takenBack)), false);
+
+  await service.sendMessage({ conversationId: conversation.id, runId: "r-cc-3", content: `@${participant.handle} follow up` });
+  await waitFor(() => prompts.length === 3 && storage.current.metadata.running === false, 5_000);
+  assert.match(prompts[2], /queued in claude cli/, "next Claude Code turn still sees the waiting message after member Stop");
+});

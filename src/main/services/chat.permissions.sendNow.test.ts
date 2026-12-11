@@ -200,3 +200,98 @@ test("Send now on a message already taken back does nothing", async () => {
   assert.equal(state.longAborted, undefined);
   assert.equal(state.joinedOptions.length, 0);
 });
+
+test("after Send now steers a running Antigravity turn and it hands over, an earlier queued turn stays queued until the steered turn finishes and does not deadlock a later Send now", async () => {
+  const state: {
+    prompts: string[];
+    activeNonSteer: number;
+    steerHold?: () => void;
+    secondSteerHold?: () => void;
+    finishFirst?: () => void;
+    finishSteer?: () => void;
+  } = { prompts: [], activeNonSteer: 0 };
+  // Mimic AcpRuns live.queue: a non-steered turn waits behind the steered
+  // turn on the warm process before writing its prompt (so it holds its
+  // writeGate open if TurnQueue leaks it out early).
+  let warmQueue = Promise.resolve();
+  const chat = selfCompactingChat({
+    participant: { id: "worker", handle: "worker", kind: "gemini-cli" },
+    turn: async ({ prompt, options }) => {
+      const steer = options.steerIntoRunningTurn as ((outcome: "steered" | "not-steered") => void) | undefined;
+      const onPromptSent = options.onPromptSent as (() => void) | undefined;
+      if (/first task/.test(prompt)) {
+        state.prompts.push("first");
+        onPromptSent?.();
+        let releaseWarm!: () => void;
+        warmQueue = new Promise<void>((resolve) => { releaseWarm = resolve; });
+        try {
+          await new Promise<void>((resolve) => { state.finishFirst = resolve; });
+          return { content: "First half.", turnContinues: true };
+        } finally {
+          releaseWarm();
+        }
+      }
+      if (/steer one/.test(prompt)) {
+        state.prompts.push("steer-1");
+        onPromptSent?.();
+        let releaseSteer!: () => void;
+        const done = new Promise<void>((resolve) => { releaseSteer = resolve; });
+        warmQueue = warmQueue.then(() => done);
+        steer?.("steered");
+        state.finishFirst?.();
+        try {
+          await new Promise<void>((resolve) => { state.finishSteer = resolve; });
+          return { content: "Steer one half.", turnContinues: true };
+        } finally {
+          releaseSteer();
+        }
+      }
+      if (/steer two/.test(prompt)) {
+        state.prompts.push("steer-2");
+        onPromptSent?.();
+        steer?.("steered");
+        state.finishSteer?.();
+        return "Steer two done.";
+      }
+      // Queued turn 2: if TurnQueue leaks it out while steer-1 runs, it blocks
+      // on warmQueue before calling onPromptSent (holding its placedGate open).
+      state.activeNonSteer += 1;
+      await warmQueue;
+      state.prompts.push("queued-2");
+      onPromptSent?.();
+      return "Queued two done.";
+    }
+  });
+  const pendingOf = (): any[] => chat.storage.current.messages.filter((message: any) => message.role === "participant" && message.participantId === "worker" && message.status === "pending");
+  const runningRun = (): string => pendingOf().find((message) => !message.metadata?.turnQueued)?.metadata?.runId;
+  const waitingRuns = (): string[] => pendingOf().filter((message) => message.metadata?.turnQueued).map((message) => message.metadata.runId);
+
+  await chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "r-first", content: "@worker first task" });
+  await waitFor(() => state.prompts.includes("first"), 5_000);
+  await chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "r-queued", content: "@worker queued earlier" });
+  await waitFor(() => waitingRuns().length === 1, 5_000);
+  const queuedRunId = waitingRuns()[0];
+  await chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "r-steer-1", content: "@worker steer one" });
+  await waitFor(() => waitingRuns().length === 2, 5_000);
+  const steerOneRunId = waitingRuns().find((id) => id !== queuedRunId)!;
+
+  await chat.service.sendNow(runningRun(), steerOneRunId);
+  await waitFor(() => state.prompts.includes("steer-1"), 5_000);
+  // Give the queue a moment after turn 1 finishes and releases its chained slot.
+  await new Promise((resolve) => setTimeout(resolve, 150));
+
+  assert.equal(state.activeNonSteer, 0, "earlier queued turn must not leak out while the steered turn is still running");
+  assert.deepEqual(waitingRuns(), [queuedRunId], "earlier queued turn stays marked queued while the steered turn runs");
+  assert.equal(chatParts(chat.service).activeRuns.messageWaits(queuedRunId), true);
+
+  // A second Send now while steer-1 runs must not deadlock on a leaked turn's placedGate.
+  await chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "r-steer-2", content: "@worker steer two" });
+  await waitFor(() => waitingRuns().length === 2, 5_000);
+  const steerTwoRunId = waitingRuns().find((id) => id !== queuedRunId)!;
+  await chat.service.sendNow(steerOneRunId, steerTwoRunId);
+  await waitFor(() => state.prompts.includes("steer-2"), 3_000);
+  await waitFor(() => chat.storage.current.metadata.running === false, 8_000);
+
+  assert.deepEqual(state.prompts, ["first", "steer-1", "steer-2", "queued-2"]);
+  assert.equal(chat.storage.current.messages.some((message: any) => message.content === "Queued two done." && message.status === "done"), true);
+});

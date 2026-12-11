@@ -67,14 +67,15 @@ export class Turns {
       return place_({ ...current, sendNowRequestedAt: acceptedAt, ...(waitingRunId ? { sendNowWaitingRunId: waitingRunId } : {}) });
     }
     if (op.kind === "turn.stop") {
+      const memberStop = op.memberStop === true ? { memberStop: true } : {};
       if (!current) {
         return place_({ runId: op.runId, conversationId: op.conversationId, messageId: op.messageId, participantId: op.participantId,
-          state: "stopped", finishedAt: acceptedAt, outcome: "stopped" });
+          state: "stopped", finishedAt: acceptedAt, outcome: "stopped", ...memberStop });
       }
       // Asked for and not taken yet: nobody ever takes it.
-      if (current.state === "requested") return place_({ ...current, state: "stopped", finishedAt: acceptedAt, outcome: "stopped" });
+      if (current.state === "requested") return place_({ ...current, state: "stopped", finishedAt: acceptedAt, outcome: "stopped", ...memberStop });
       if (current.state !== "claimed" || current.stopRequestedAt) return unchanged();
-      return place_({ ...current, stopRequestedAt: acceptedAt });
+      return place_({ ...current, stopRequestedAt: acceptedAt, ...memberStop });
     }
 
     if (op.kind === "turn.withdraw") {

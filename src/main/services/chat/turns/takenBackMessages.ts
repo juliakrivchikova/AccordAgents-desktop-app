@@ -3,10 +3,12 @@ import { createChatMessage } from "../store/messages";
 
 /**
  * The User takes a message back while it waits behind its member's turn (the
- * × on it, desktop and phone, or a Stop of everything that waits): as in the
- * member's own CLI, where a message taken out of the queue is never read, no
- * turn after it is given that message as chat it has not seen. It stays in the
- * chat as she wrote it.
+ * × on it, desktop and phone): as in the member's own CLI, where a message
+ * taken out of the queue is never read, no turn after it is given that
+ * message as chat it has not seen. It stays in the chat as she wrote it.
+ * Stopping the member itself (composer Stop, member Stop, Stop all,
+ * app_chat_stop_participant) cancels waiting runs without taking their
+ * messages back, so later turns still see them.
  */
 
 /** The mark of a reply that is ending before its turn began. */
@@ -36,13 +38,14 @@ export function hasTakenBackLine(messages: readonly ChatMessage[], participantId
 }
 
 /** A reply ending before its CLI started it is not left queued. `how`:
- *  "taken-back", the User took its message back while it waited (its run
- *  stopped then: ActiveRuns.takenBackRunIds), so it shows nowhere
- *  (isTakenBackReply); "stopped", its run was stopped otherwise (not by the
+ *  "taken-back", the User took its message back while it waited (its ×:
+ *  ActiveRuns.takenBackRunIds), so it shows nowhere (isTakenBackReply);
+ *  "stopped", its run was stopped otherwise (not by a member Stop, the
  *  archive or a quit): its "stopped" shows, and its message is not given to
- *  later turns either (takenBackMark); "ended": it only ends. Applied before
- *  the reply is stored: a finished reply's queue marks are dropped as it is
- *  merged. */
+ *  later turns either (takenBackMark); "ended", it only ends (member Stop,
+ *  archive, quit, or Send now) without marking its message taken back.
+ *  Applied before the reply is stored: a finished reply's queue marks are
+ *  dropped as it is merged. */
 export function endQueuedReply(reply: ChatMessage, how: "taken-back" | "stopped" | "ended"): void {
   if (!reply.metadata?.queuedBehind && !reply.metadata?.turnQueued) return;
   const mark = how === "ended" ? undefined : takenBackMark(reply);

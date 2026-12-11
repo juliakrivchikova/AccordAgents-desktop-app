@@ -4,6 +4,7 @@ import type { MainSessionActions } from "../chat/chat-view-switch";
 import { SlackView } from "../review/review-view";
 import { LoadingBar } from "@/components/ui/loading-bar";
 import { planDecisionReplies } from "../review/review-conversation-data";
+import type { CancelReviewOptions } from "../../../shared/types";
 import type { AppState } from "../../app/app-state";
 import type { ConversationActions } from "../../app/use-conversation-actions";
 import type { ChatActions } from "../../app/use-chat-actions";
@@ -18,7 +19,7 @@ type AppViewModel = ReturnType<typeof useAppViewModel>;
 
 /** React 18 has no typed `inert`; the attribute is passed through as is. */
 const INERT = { inert: "" } as Record<string, string>;
-const stopChatRun = (runId: string): void => { void window.consensus.cancelReview(runId); };
+const stopChatRun = (runId: string, options?: CancelReviewOptions): void => { void window.consensus.cancelReview(runId, options); };
 const sendNowChatRun = (runId: string, waitingRunId?: string): void => { void window.consensus.sendNowChatRun(runId, waitingRunId); };
 
 export interface ConversationPanelProps {

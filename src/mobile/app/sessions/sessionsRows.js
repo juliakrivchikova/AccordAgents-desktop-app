@@ -257,7 +257,7 @@ export async function stopMembersFromPhone(participantIds) {
       });
       continue;
     }
-    await enqueueTurnStop({ conversationId: conversationId, runId: turn.runId, rowRunId: turn.rowRunId, messageId: turn.messageId, participantId: turn.participantId });
+    await enqueueTurnStop({ conversationId: conversationId, runId: turn.runId, rowRunId: turn.rowRunId, messageId: turn.messageId, participantId: turn.participantId, memberStop: true });
   }
   await sendNow();
 }

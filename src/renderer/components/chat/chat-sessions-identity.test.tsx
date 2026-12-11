@@ -156,18 +156,18 @@ test("the sessions view's composer writes to the main session: no members to men
 });
 
 test("the sessions view's main composer has no active-runs pill; its button stops the main session while it runs and nothing is typed, and with text typed Stop stands beside Send", () => {
-  const stopped: string[] = [];
-  const idle = sessionsComposerProps(MAIN.id, undefined, { runIds: [], onStopRun: (runId) => stopped.push(runId) });
+  const stopped: Array<[string, boolean]> = [];
+  const idle = sessionsComposerProps(MAIN.id, undefined, { runIds: [], onStopRun: (runId, options) => stopped.push([runId, Boolean(options?.memberStop)]) });
   assert.equal(idle.activeRunCount, 0, "no 'N active runs' pill: the reply's task rows and the side panel name the members");
   assert.ok("onStopAllRuns" in idle && idle.onStopAllRuns === undefined);
   assert.equal(idle.stop, undefined, "nothing to stop while the main session is idle");
-  const busy = sessionsComposerProps(MAIN.id, undefined, { runIds: ["run-main", "run-main-queued"], onStopRun: (runId) => stopped.push(runId) });
+  const busy = sessionsComposerProps(MAIN.id, undefined, { runIds: ["run-main", "run-main-queued"], onStopRun: (runId, options) => stopped.push([runId, Boolean(options?.memberStop)]) });
   assert.equal(busy.stop?.label, "Stop");
   busy.stop?.onStop();
-  assert.deepEqual(stopped, ["run-main", "run-main-queued"], "the main session's runs only");
+  assert.deepEqual(stopped, [["run-main", true], ["run-main-queued", true]], "the main session's runs only, marked as member Stop");
 
   const button = (canSend: boolean, draftEmpty = !canSend) =>
-    renderIn(true, <ChatComposerSendButton canSend={canSend} draftEmpty={draftEmpty} isRunning={false} onSend={() => stopped.push("sent")} stop={busy.stop} />);
+    renderIn(true, <ChatComposerSendButton canSend={canSend} draftEmpty={draftEmpty} isRunning={false} onSend={() => stopped.push(["sent", false])} stop={busy.stop} />);
   const empty = button(false);
   const stop = empty.root.find((node) => node.type === "button");
   assert.equal(stop.props["data-testid"], "chat-composer-stop");
@@ -180,9 +180,9 @@ test("the sessions view's main composer has no active-runs pill; its button stop
     "typing keeps a way to stop, as a CLI interrupts whatever is in its prompt; Send stays the main button");
   assert.ok(buttons[0]!.props.className.includes("is-beside-send"), "the secondary Stop");
   act(() => buttons[1]!.props.onClick());
-  assert.equal(stopped.at(-1), "sent");
+  assert.deepEqual(stopped.at(-1), ["sent", false]);
   act(() => buttons[0]!.props.onClick());
-  assert.deepEqual(stopped.slice(-2), ["run-main", "run-main-queued"], "Stop with text typed stops the main session's runs");
+  assert.deepEqual(stopped.slice(-2), [["run-main", true], ["run-main-queued", true]], "Stop with text typed stops the main session's runs");
   typed.unmount();
   // A picture still loading (nothing sendable yet) is not an empty draft: a disabled Send, Stop beside it.
   const loading = button(false, false);

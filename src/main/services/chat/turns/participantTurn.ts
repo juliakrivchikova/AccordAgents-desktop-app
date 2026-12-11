@@ -1,7 +1,7 @@
 import { claudeMemberSessionName } from "./promptSections";
 import { memberPlanSeed, settleReplyFileChanges } from "./pendingReplies";
 import { applyChatAccessOptionById } from "../../../../shared/chatAccessModes";
-import { ARCHIVE_STOP } from "../requests/requestAnswers";
+import { ARCHIVE_STOP, MEMBER_STOP } from "../requests/requestAnswers";
 import { memberMovedNote } from "../../../../shared/memberSessionMove";
 import { isMainSessionChat, mainSessionParticipantId } from "../../../../shared/mainSession";
 import type {
@@ -159,8 +159,9 @@ export class ParticipantTurn {
     const queuedReplyEnd = (): "taken-back" | "stopped" | "ended" => {
       if (!signal?.aborted || this.chat.appQuit.endsByQuit(runId) || this.chat.activeRuns.sentNowRunIds.has(runId)) return "ended";
       if (this.chat.activeRuns.takenBackRunIds.has(runId)) return "taken-back";
-      return signal.reason === ARCHIVE_STOP ? "ended" : "stopped";
+      return signal.reason === ARCHIVE_STOP || signal.reason === MEMBER_STOP ? "ended" : "stopped";
     };
+    const droppedWaitingByMemberStop = (): boolean => Boolean(signal?.aborted) && !this.chat.activeRuns.sentNowRunIds.has(runId) && signal?.reason === MEMBER_STOP && this.chat.activeRuns.memberStoppedWaitingRunIds.has(runId);
     // One nonce for everything this message carries (buildPromptParts).
     const turnNonce = newMessageNonce();
     const requestDepth = combinedRequestDepth(options.participantRequestDepth, options.combinedTriggers);
@@ -803,7 +804,7 @@ export class ParticipantTurn {
           pendingMessage.content = writtenBeforeEnd.trim() ? writtenBeforeEnd : progressSink.processingTranscript(now)?.content ?? "";
         }
         markParticipantMessageSentNow(pendingMessage);
-      } else if (signal?.aborted) {
+      } else if (droppedWaitingByMemberStop() && !(result.ok && result.content.trim().length > 0)) { /* discardStoppedTargetRun removes it cleanly */ } else if (signal?.aborted) {
         // A Stop that lands as the reply finishes keeps the reply the member
         // already delivered, as the CLI does.
         markParticipantMessageStoppedByUser(pendingMessage, participant, {
@@ -820,7 +821,7 @@ export class ParticipantTurn {
       }
       // A reply its CLI never started (it failed or stopped while queued)
       // is not left queued.
-      endQueuedReply(pendingMessage, queuedReplyEnd());
+      if (!(droppedWaitingByMemberStop() && pendingMessage.status === "pending")) endQueuedReply(pendingMessage, queuedReplyEnd());
       const endedByQuit = !signal?.aborted && !result.ok && this.chat.appQuit.endsByQuit(runId) && closedByQuit(result.error);
       const notReady = !signal?.aborted && !result.ok && !endedByQuit && firstTurnHere ? await this.chat.agentEnvironment.firstTurnProviderProblem(participant) : undefined;
       if (notReady) {
@@ -930,7 +931,7 @@ export class ParticipantTurn {
           this.chat.permissionRequests.oneTimeApprovalClaims.delete(approvalId);
         }
       }
-      if (pendingMessage.status === "pending") {
+      if (pendingMessage.status === "pending" && !droppedWaitingByMemberStop()) {
         const sentNow = Boolean(signal?.aborted) && this.chat.activeRuns.sentNowRunIds.has(runId);
         if (sentNow) {
           markParticipantMessageSentNow(pendingMessage);
@@ -946,7 +947,7 @@ export class ParticipantTurn {
           pendingMessage.content = `@${participant.handle} run was interrupted before a response was produced.`;
         }
         // Stopped while its message waited in the member's live CLI (behind
-        // earlier messages there): taken back, as one stopped in the queue.
+        // earlier messages there): taken back unless cancelled by member Stop.
         endQueuedReply(pendingMessage, queuedReplyEnd());
       }
       // A turn that failed or was stopped: what it changed is on disk all the same.

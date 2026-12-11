@@ -1,5 +1,5 @@
 import { newOpId, serverSeqOf } from "../../chatServerOps";
-import { ARCHIVE_STOP, isRequestWithdrawal, REQUEST_WITHDRAWN } from "../requests/requestAnswers";
+import { ARCHIVE_STOP, isRequestWithdrawal, MEMBER_STOP, REQUEST_WITHDRAWN } from "../requests/requestAnswers";
 import { hubTurnRunId, isHubTurnRunId, type HubOp, type HubTurn } from "../../../../shared/hubOps";
 import { isMemberSessionExportTurnRequest } from "../../../../shared/memberSessionMove";
 import { participantRequestVisibleRootId } from "../../../../shared/chatParticipantRequestThreads";
@@ -158,7 +158,10 @@ export class ServerTurns {
     if (turn.state === "claimed" && turn.stopRequestedAt && turn.executorDeviceId === me) {
       // Asked by the device that archived the chat: its reply says so.
       const archived = this.chat.store.lastSavedSnapshots.get(turn.conversationId)?.snapshot.metadata.archived === true;
-      this.chat.runCancel.cancelRun(this.localRunOfServer.get(turn.runId) ?? turn.runId, archived ? ARCHIVE_STOP : undefined);
+      this.chat.runCancel.cancelRun(
+        this.localRunOfServer.get(turn.runId) ?? turn.runId,
+        archived ? ARCHIVE_STOP : turn.memberStop ? MEMBER_STOP : undefined
+      );
       return;
     }
     // Withdrawn by its requester before anyone took it: a start waiting here
@@ -172,7 +175,7 @@ export class ServerTurns {
       this.chat.selfCompactionResumes.noteMemberStopped(turn.conversationId, turn.participantId, Date.parse(turn.finishedAt ?? ""));
       // Stopped before anyone took it: a start waiting here never begins, and
       // the member's own device says so in the chat, once.
-      this.pendingServerTurns.get(turn.runId)?.abort();
+      this.pendingServerTurns.get(turn.runId)?.abort(turn.memberStop ? MEMBER_STOP : undefined);
       void this.noteServerTurnStoppedBeforeStart(turn).catch(() => undefined);
     }
   }

@@ -12,6 +12,7 @@ import type { ChatMessage, Conversation } from "../../../../shared/types";
 import { readActiveRunIds, withParticipantCompactionsForRunRemoved } from "../../../../shared/chatRunState";
 import { chatParticipants } from "../members/identity";
 import { memberDeliveryWay, type DeliveryWay } from "../members/roleRuntime";
+import { MEMBER_STOP } from "../requests/requestAnswers";
 import { chatRunId, markStoredParticipantRunStoppedByUser } from "./runOwnerRecords";
 import type { ChatModules } from "../modules";
 import type { ChatDependencies } from "../dependencies";
@@ -206,8 +207,10 @@ export class RunCancel {
   }
 
   /** `reason`: why it stops, as its run reads it (ARCHIVE_STOP: the
-   *  archiving of the chat). */
-  cancelRun(runId: string, reason?: string): boolean {
+   *  archiving of the chat; MEMBER_STOP or `{ memberStop: true }`: stopping
+   *  the member rather than taking one waiting message back by its ×). */
+  cancelRun(runId: string, reason?: string | { memberStop?: boolean }): boolean {
+    const resolvedReason = typeof reason === "string" ? reason : reason?.memberStop ? MEMBER_STOP : undefined;
     const targetRunId = runId.trim();
     if (!targetRunId) {
       return false;
@@ -221,7 +224,7 @@ export class RunCancel {
     // have. Any other run of the member stops it (a turn it resumed itself
     // included).
     if (stopped && !this.chat.activeRuns.sentNowRunIds.has(targetRunId) && !this.chat.turnQueue.isJoinedRun(targetRunId) &&
-        !this.chat.activeRuns.messageWaits(targetRunId)) {
+        (resolvedReason === MEMBER_STOP || !this.chat.activeRuns.messageWaits(targetRunId))) {
       this.chat.selfCompactionResumes.noteMemberStopped(stopped.conversationId, stopped.participantId);
     }
     void this.deps.debugLogs.write("chat.cancel.requested", {
@@ -231,12 +234,12 @@ export class RunCancel {
     let cancelled = false;
     if (controllers && controllers.size > 0) {
       for (const controller of controllers) {
-        controller.abort(reason);
+        controller.abort(resolvedReason);
       }
       cancelled = true;
     }
     if (!cancelled) {
-      void this.cancelStoredRun(targetRunId).catch((error) => {
+      void this.cancelStoredRun(targetRunId, resolvedReason === MEMBER_STOP ? { memberStop: true } : undefined).catch((error) => {
         void this.deps.debugLogs.write("chat.cancel-stored-run.error", {
           runId: targetRunId,
           message: error instanceof Error ? error.message : String(error)
@@ -247,7 +250,7 @@ export class RunCancel {
     return true;
   }
 
-  private async cancelStoredRun(runId: string, options: { sendNow?: boolean; waitingRunId?: string } = {}): Promise<boolean> {
+  private async cancelStoredRun(runId: string, options: { sendNow?: boolean; waitingRunId?: string; memberStop?: boolean } = {}): Promise<boolean> {
     const targetRunId = runId.trim();
     if (!targetRunId) {
       return false;
@@ -286,7 +289,7 @@ export class RunCancel {
       // server, which the member's own device obeys (Д2, Д4).
       if (knownHere && !runRow?.metadata?.cloudRunPreparation && this.chat.serverLink.current &&
           (participant ? !this.chat.host.runsHere(participant) : Boolean(homeMachineId && homeMachineId !== this.chat.host.hostMachineId)) &&
-          await this.requestServerStop(conversation, targetRunId, runRow, options.sendNow === true, options.waitingRunId)) {
+          await this.requestServerStop(conversation, targetRunId, runRow, options.sendNow === true, options.waitingRunId, options.memberStop === true)) {
         return true;
       }
       // A copied pending row is not evidence that this process owns its
@@ -330,7 +333,7 @@ export class RunCancel {
    * name the turn.
    */
   private async requestServerStop(
-    conversation: Conversation, runId: string, row: ChatMessage | undefined, sendNow = false, waitingRunId?: string
+    conversation: Conversation, runId: string, row: ChatMessage | undefined, sendNow = false, waitingRunId?: string, memberStop = false
   ): Promise<boolean> {
     const link = this.chat.serverLink.current;
     if (!link) return false;
@@ -352,7 +355,7 @@ export class RunCancel {
       // A Send now stops nothing: its bubble does not wait for a stop.
       return true;
     }
-    await link.enqueue([{ opId: newOpId(), kind: "turn.stop", ...named }]);
+    await link.enqueue([{ opId: newOpId(), kind: "turn.stop", ...named, ...(memberStop ? { memberStop: true } : {}) }]);
     void this.deps.debugLogs.write("chat.cancel.server-stop", { conversationId: conversation.id, runId: turn.runId, participantId: turn.participantId });
     const member = chatParticipants(conversation).find((item) => item.id === turn.participantId);
     const machineName = member?.homeMachineId ? link.machineName(member.homeMachineId) ?? "the machine" : "this computer";

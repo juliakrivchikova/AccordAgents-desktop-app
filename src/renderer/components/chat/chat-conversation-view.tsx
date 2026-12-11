@@ -90,7 +90,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
 
   function stopRuns(runIds: readonly string[]): void {
     for (const runId of runIds) {
-      props.onStopRun?.(runId);
+      props.onStopRun?.(runId, { memberStop: true });
     }
   }
 

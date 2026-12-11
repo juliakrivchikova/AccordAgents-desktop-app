@@ -9,6 +9,7 @@ import { CliAgentRunner } from "../../cliAgents";
 import { participantForMentionHandle } from "../choices/mentions";
 import { compactionAnchor } from "../compaction/compactionText";
 import { chatParticipants } from "./identity";
+import { MEMBER_STOP } from "../requests/requestAnswers";
 import { createChatMessage } from "../store/messages";
 import type { ChatAppMcpActor } from "../types";
 import type { ChatModules } from "../modules";
@@ -117,7 +118,7 @@ export class MemberStop {
    */
   async stopHere(conversationId: string, target: Pick<ChatParticipant, "id" | "handle">, force: boolean): Promise<MemberStopResult> {
     const runIds = this.memberRuns(conversationId, target.id);
-    for (const runId of runIds) this.chat.runCancel.cancelRun(runId);
+    for (const runId of runIds) this.chat.runCancel.cancelRun(runId, MEMBER_STOP);
     const notStopped: string[] = [];
     await this.chat.requestSettling.stopWaitingTasks({ conversationId, participantId: target.id }).catch((error) => {
       notStopped.push(`its waiting tasks could not be stopped (${error instanceof Error ? error.message : String(error)})`);
@@ -204,10 +205,10 @@ export class MemberStop {
       turn.conversationId === conversation.id && turn.participantId === target.id && (turn.state === "claimed" || turn.state === "requested"));
     if (claimed.length > 0) {
       await link.enqueue(claimed.map((turn) => ({
-        opId: newOpId(), kind: "turn.stop" as const, conversationId: conversation.id, runId: turn.runId, messageId: turn.messageId, participantId: turn.participantId
+        opId: newOpId(), kind: "turn.stop" as const, conversationId: conversation.id, runId: turn.runId, messageId: turn.messageId, participantId: turn.participantId, memberStop: true
       }))).catch(() => undefined);
     }
-    for (const runId of this.memberRuns(conversation.id, target.id)) this.chat.runCancel.cancelRun(runId);
+    for (const runId of this.memberRuns(conversation.id, target.id)) this.chat.runCancel.cancelRun(runId, MEMBER_STOP);
     const notStopped: string[] = [];
     await this.chat.requestSettling.stopWaitingTasks({ conversationId: conversation.id, participantId: target.id }).catch((error) => {
       notStopped.push(`its waiting tasks could not be stopped (${error instanceof Error ? error.message : String(error)})`);

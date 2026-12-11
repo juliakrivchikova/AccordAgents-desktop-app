@@ -3,7 +3,7 @@ import {
   readActiveRunIds, readActiveRunParticipants, withParticipantCompactionStarted, withParticipantCompactionsForRunRemoved
 } from "../../../../shared/chatRunState";
 import { agentContextUsageByParticipant } from "../compaction/contextUsage";
-import { ARCHIVE_STOP, isRequestWithdrawal } from "../requests/requestAnswers";
+import { ARCHIVE_STOP, isRequestWithdrawal, MEMBER_STOP } from "../requests/requestAnswers";
 import { ACTIVE_RUN_OWNERS_KEY } from "./constants";
 import { chatRunId, chatRunOwners, clearedChatRunMetadata } from "./runOwnerRecords";
 import type { ChatRunOwner } from "./types";
@@ -52,10 +52,14 @@ export class ActiveRuns {
    *  TurnQueue.waitsForPlace: messageWaits. Until the run unregisters. */
   readonly waitingRunIds = new Set<string>();
   /** Runs stopped while their message waited (messageWaits, as they stopped,
-   *  not by the archive): the message was taken back, which stops nothing
-   *  (RunCancel.cancelRun) and leaves no "stopped" line (takenBackLine,
-   *  endQueuedReply). Until the run unregisters. */
+   *  not by the archive or a member Stop): the message was taken back, which
+   *  stops nothing (RunCancel.cancelRun) and leaves no "stopped" line
+   *  (takenBackLine, endQueuedReply). Until the run unregisters. */
   readonly takenBackRunIds = new Set<string>();
+  /** Waiting runs cancelled by a Stop of their member (MEMBER_STOP): dropped
+   *  from the queue without a "stopped" line and without marking the User's
+   *  message taken back, so later turns still see it. Until the run unregisters. */
+  readonly memberStoppedWaitingRunIds = new Set<string>();
   /** Cuts asked for a message the member takes now while the run's prompt
    *  had not gone to its CLI yet: made as it goes (RunCancel.cutForMessageTakenNow),
    *  so the member is never cut out of a prompt it was not given; or, if it
@@ -164,13 +168,16 @@ export class ActiveRuns {
   registerTargetRun(runId: string, controller: AbortController, meta: { conversationId: string; participantId: string; participantHandle: string }): void {
     this.registerRunController(runId, controller);
     this.chatRunMeta.set(runId, { ...meta });
-    // Decided as it stops, however it is stopped (its ×, Stop all, a Stop
-    // from another device), from where its turn is then: the reply's queue
-    // marks may still show for a moment after its turn began.
+    // Decided as it stops (its × takes a waiting message back; a member Stop
+    // removes it from the queue without taking it back), from where its turn
+    // is then: the reply's queue marks may still show for a moment after its
+    // turn began.
     if (!controller.signal.aborted) {
       controller.signal.addEventListener("abort", () => {
         const reason = controller.signal.reason;
-        if (reason !== ARCHIVE_STOP && !isRequestWithdrawal(reason) && !this.sentNowRunIds.has(runId) && this.messageWaits(runId)) this.takenBackRunIds.add(runId);
+        if (reason === ARCHIVE_STOP || isRequestWithdrawal(reason) || this.sentNowRunIds.has(runId) || !this.messageWaits(runId)) return;
+        if (reason === MEMBER_STOP) this.memberStoppedWaitingRunIds.add(runId);
+        else this.takenBackRunIds.add(runId);
       }, { once: true });
     }
   }
@@ -238,6 +245,7 @@ export class ActiveRuns {
     this.promptSentRunIds.delete(runId);
     this.waitingRunIds.delete(runId);
     this.takenBackRunIds.delete(runId);
+    this.memberStoppedWaitingRunIds.delete(runId);
     clearTimeout(this.cutsWhenSent.get(runId)?.limit);
     this.cutsWhenSent.delete(runId);
     this.chat.chatPostTools.appSendMessageCountsByRun.delete(runId);

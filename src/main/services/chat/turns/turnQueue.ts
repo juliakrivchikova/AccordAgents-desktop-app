@@ -332,8 +332,11 @@ export class TurnQueue {
       if (steersHere || (options.writeGateWhenPlaced && participant.kind === "claude-code")) {
         placedGate = this.chat.promptContext.openMessageWriteGate(conversation.id, participant.id, steersHere);
         if (steersHere) {
-          const earlierRun = continuesRunIds.find((id) => this.runningTurnRuns.get(runKey)?.has(id));
-          if (earlierRun) this.chat.runCancel.cutIfPromptStalls(earlierRun, turnController.signal);
+          for (const earlierRun of continuesRunIds) {
+            if (this.runningTurnRuns.get(runKey)?.has(earlierRun)) {
+              this.chat.runCancel.cutIfPromptStalls(earlierRun, turnController.signal);
+            }
+          }
           await abortableWait(placedGate.previous, turnController.signal);
         }
         options = { ...options, writeGate: placedGate };
@@ -767,6 +770,21 @@ export class TurnQueue {
       if (self.byUser && self.mode === "shared" && turn.userFirst && turn.mode === "following") continue;
       blocking.push(turn);
     }
+    if (self.mode !== "shared") {
+      // A message sent now (joinRunningTurn) jumped ahead of the queue into
+      // the running turn: when that earlier turn finishes and releases its
+      // chained slot, exclusive turns behind it still wait for the joined
+      // turn to finish instead of starting concurrently and holding its
+      // writeGate open behind it.
+      const seen = new Set(blocking);
+      for (const map of [this.runningTurns, this.readyTurns, this.pendingTurns]) {
+        for (const turn of map.get(key) ?? []) {
+          if (turn === self || !turn.joinNow || turn.ended || seen.has(turn)) continue;
+          seen.add(turn);
+          blocking.push(turn);
+        }
+      }
+    }
     return blocking;
   }
 
@@ -817,7 +835,7 @@ export class TurnQueue {
     let chars = lead.combinable.chars;
     for (const turn of this.pendingTurns.get(key) ?? []) {
       if (turn === lead) continue;
-      if (!turn.combinable || turn.combinedInto || turn.running || taken.length + 1 >= COMBINED_REQUESTS_MAX) break;
+      if (!turn.combinable || turn.combinedInto || turn.running || turn.joinNow || taken.length + 1 >= COMBINED_REQUESTS_MAX) break;
       if (chars + turn.combinable.chars > maxChars) break;
       chars += turn.combinable.chars;
       taken.push(turn);

@@ -179,15 +179,17 @@ export function registerReviewsIpc(desktopApp: DesktopApp): void {
     }
   });
 
-  ipcMain.handle("conversations:cancel-review", (_event, runId: string) => {
+  ipcMain.handle("conversations:cancel-review", (_event, runId: string, options?: unknown) => {
     // Stop is unconditional and idempotent. A member running on another
     // device is stopped through the User's server (its turn there).
+    if (typeof runId !== "string") return;
     const controller = desktopApp.activeReviews.get(runId);
     if (controller) {
       controller.abort();
       return;
     }
-    desktopApp.chatService.cancelRun(runId);
+    const memberStop = Boolean(options && typeof options === "object" && (options as { memberStop?: unknown }).memberStop === true);
+    desktopApp.chatService.cancelRun(runId, memberStop ? { memberStop: true } : undefined);
   });
 
   ipcMain.handle("chat:send-now", async (_event, runId: string, waitingRunId?: string) => {
