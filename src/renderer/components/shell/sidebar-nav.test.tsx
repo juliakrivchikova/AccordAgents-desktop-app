@@ -291,21 +291,17 @@ test("a chat row shows the time of its last message wherever no mark takes the p
   const realNow = Date.now;
   Date.now = () => Date.parse("2026-12-13T12:00:00.000Z");
   try {
-    const saved = "2026-12-13T11:59:00.000Z";
+    const [saved, last] = ["2026-12-13T11:59:00.000Z", "2026-12-13T10:00:00.000Z"];
     const rows = [
-      // Saved a minute ago (a heartbeat, a rename), its last message was two hours ago.
-      { ...summary("idle", "Idle"), updatedAt: saved, lastMessageAt: "2026-12-13T10:00:00.000Z" },
-      // No message yet: it stands by its creation.
+      { ...summary("idle", "Idle"), updatedAt: saved, lastMessageAt: last },
       { ...summary("empty", "Empty"), createdAt: "2026-12-13T09:00:00.000Z", updatedAt: saved },
-      { ...summary("news", "News"), updatedAt: saved, lastMessageAt: "2026-12-13T10:00:00.000Z" }
+      { ...summary("news", "News"), updatedAt: saved, lastMessageAt: last }
     ];
     const renderer = renderSidebar({ recentSessions: rows, unreadIds: new Set(["news"]) });
-    const row = (id: string) => renderer.root.find((node) => typeof node.type === "string" && node.props["data-section"] === "recent" && node.props["data-conversation-id"] === id);
-    const time = (id: string) => row(id).findAll((node) => node.props["data-testid"] === "session-time");
-    assert.equal(textOf(time("idle")[0]!), "2h");
-    assert.equal(textOf(time("empty")[0]!), "3h");
-    assert.doesNotMatch(String(time("idle")[0]!.props.className), /\bhidden\b/, "on the row with no mark, always");
-    assert.match(String(time("news")[0]!.props.className), /\bhidden\b/, "a mark takes the place: the time shows on hover only");
+    const time = (id: string) => renderer.root.find((n) => typeof n.type === "string" && n.props["data-section"] === "recent" && n.props["data-conversation-id"] === id).findAll((n) => n.props["data-testid"] === "session-time")[0]!;
+    assert.deepEqual([textOf(time("idle")), textOf(time("empty"))], ["2h", "3h"]);
+    assert.doesNotMatch(String(time("idle").props.className), /\bhidden\b/);
+    assert.match(String(time("news").props.className), /\bhidden\b/);
   } finally {
     Date.now = realNow;
   }
