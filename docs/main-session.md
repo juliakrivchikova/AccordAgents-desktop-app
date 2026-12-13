@@ -571,6 +571,16 @@ when they are an Accord resolution (`accordResolution`), go to another thread
 or parent, or arrive after the turn ended (or once the reply's posts are
 full).
 
+A turn that answers a member's request writes its reply for the requester
+only: the main timeline shows the main session's such reply as a "Replied"
+row. Something the member has for User in that turn goes to her as a message
+of its own, posted into her thread (`threadId` and `parentMessageId`: her
+latest message's id), which the main timeline shows as the member's message
+(the User, 2026-12-13, checked live in her chat: «нахера в ответ участнику
+писать что-то для меня?»). Every member's instructions say so (the response
+rules in `memberSessions.ts`, the `app_chat_send_message` description and the
+`app-chat-reply` skill).
+
 - The tool returns the reply's `messageId` with the post's own `postId`
   (`postedInto: "running-reply"`) and says that `app_chat_react` with that
   id reacts to the whole reply.

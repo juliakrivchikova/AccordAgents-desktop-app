@@ -121,6 +121,9 @@ test("static chat instructions include structured participant request and reply 
   assert.match(instructions, /Reaction MCP tool: `app_chat_react` adds or toggles an emoji reaction on a specific message/);
   assert.match(instructions, /When replying to a participant request addressed to you, answer in the active thread/);
   assert.match(instructions, /if request matching is ambiguous, ask for clarification rather than guessing/);
+  // A reply to a member is the member's; what is for User goes to her thread
+  // as a message of its own (the User, 2026-12-13).
+  assert.match(instructions, /Only the requester reads it: post anything for User to her thread \(`app_chat_send_message`, `threadId` = her message's id\)/);
   assert.match(instructions, /end your turn unless User explicitly asked you to continue without that answer or an active skill gives you work that does not need it/,
     "a skill such as Accord may finish independent work after a member request starts running");
   assert.doesNotMatch(instructions, /app_chat_reply_to_participant_request/);

@@ -41,6 +41,24 @@ Write the answer directly in the current chat thread. If the requester asked
 for an exact format, output only that required content. If you cannot answer,
 state the blocker clearly in the reply.
 
+## Something for User in the same turn
+
+Your reply goes to the requester only. User may never read it: the main
+timeline folds the main session's reply to a member into a "Replied" row.
+Keep in it only what the requester needs.
+
+When you also have something for User in this turn (a status, an
+explanation, a decision she must make), post it to her as a message of its
+own:
+
+1. Find her latest message with `app_chat_read_messages`.
+2. Call `app_chat_send_message` with that message's id as both `threadId`
+   and `parentMessageId`. The post then stands in her thread as a message of
+   its own, not inside your reply.
+
+Ask her a question with your CLI's own question tool, as in any turn. Then
+end with the reply the requester is waiting for.
+
 ## Reading context
 
 Use this order when deciding what to answer:

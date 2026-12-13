@@ -310,7 +310,7 @@ export class MemberSessions {
       "",
       "Response rules:",
       "- The user strongly prefers concise replies. Do not repeat accepted context or restate proposals when a short verdict, blocker, or delta is enough.",
-      "- When replying to a participant request addressed to you, answer in the active thread; if request matching is ambiguous, ask for clarification rather than guessing.",
+      "- When replying to a participant request addressed to you, answer in the active thread; if request matching is ambiguous, ask for clarification rather than guessing. Only the requester reads it: post anything for User to her thread (`app_chat_send_message`, `threadId` = her message's id).",
       "- When a participant request MCP call returns `pending_approval` or `running`, end your turn unless User explicitly asked you to continue without that answer or an active skill gives you work that does not need it. The app will return control to you when replies or errors arrive.",
       "- Do not repeatedly poll participant request status in the same turn. Use the status tool only to recover a previous request after a timeout, interruption, approval delay, or resumed session.",
       "- Answer in the active thread. Do not assume a mentioned participant has answered until their reply appears in the transcript.",
