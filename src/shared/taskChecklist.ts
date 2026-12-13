@@ -169,7 +169,9 @@ export const CHECKLIST_ORDER_NOT_KEPT_NOTE = "The User's server is older than mo
 /** Whether a server that took a change left out the places it asked
  *  (insert, move, order), told by the items it answers with. Undefined items
  *  (a server from before checklists) are CHECKLIST_NOT_KEPT_NOTE's. A place
- *  asked that the list has already is no sign of it. */
+ *  asked that the list has already is no sign of it. Deliberately partial: it
+ *  looks at what a server that ignores places cannot have done (an item
+ *  inserted, the whole order, the last move), not at every step of a long call. */
 export function checklistOrderNotKept(change: TaskChecklistChange | undefined, items: readonly TaskChecklistItem[] | undefined): boolean {
   if (!change || !items || (!change.insert?.length && !change.move?.length && !change.order?.length)) return false;
   if (change.insert?.some((entry) => typeof entry?.text === "string" && !checklistItemWithText(items, entry.text))) return true;

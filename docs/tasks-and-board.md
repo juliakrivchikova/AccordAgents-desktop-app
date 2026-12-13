@@ -425,7 +425,18 @@ machines and members reach them through it; nothing keeps a copy.
   its main session's first message, `taskStartMessage`),
   reword, tick, untick and remove them (`checklist` of `app_tasks_update`,
   items named by id or text, applied to the list as it stands, so no
-  `baseVersion`). Nothing adds items by itself. One checklist per task, a
+  `baseVersion`). The server owns the order (the User, 2026-12-13): `insert`
+  puts a new item at a place, `move` moves one, `order` sets the whole order
+  (a place is `at` from 1, `before` or `after` an item), applied in the order
+  add, rename, check, uncheck, remove, insert, move, order, each to the list
+  as the step before left it; each makes a history line saying what moved
+  (`src/hub/taskChecklistOrder.ts`). The User drags an item by its handle in
+  the task view (or moves it with the arrow keys on the handle); it goes
+  through the same `move`, named by the item it lands next to. The tool
+  descriptions tell agents to edit items in place by id, never to remove and
+  re-add them. A server from before places ignores them: a member's tool
+  answer says so (`checklistOrderNotKept`), and so does the task view.
+  Nothing adds items by itself. One checklist per task, a
   split task included; any member of it ticks. The server refuses any move
   into a done column from a column that is not one while an item is open,
   whoever asks (`src/hub/taskChecklist.ts`, in `HubTasks.applied`), and

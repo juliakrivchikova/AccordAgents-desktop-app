@@ -19,6 +19,7 @@ export interface ChecklistDrag {
 export function useChecklistDrag(ids: readonly string[], onMove: (id: string, gap: number) => void) {
   const [drag, setDrag] = useState<ChecklistDrag>();
   const list = useRef<HTMLUListElement>(null);
+  const pointer = useRef<number>();
   const gapAt = (y: number): number => {
     const rows = Array.from(list.current?.children ?? []);
     return rows.filter((row) => {
@@ -28,11 +29,16 @@ export function useChecklistDrag(ids: readonly string[], onMove: (id: string, ga
   };
   useEffect(() => {
     if (!drag) return undefined;
+    // First in line (capture) and not passed on: the Escape that cancels a drag does not also close the panel the list is in.
     const cancel = (event: globalThis.KeyboardEvent): void => {
-      if (event.key === "Escape") setDrag(undefined);
+      if (event.key !== "Escape") return;
+      event.stopPropagation();
+      event.preventDefault();
+      if (pointer.current !== undefined && list.current?.hasPointerCapture(pointer.current)) list.current.releasePointerCapture(pointer.current);
+      setDrag(undefined);
     };
-    window.addEventListener("keydown", cancel);
-    return () => window.removeEventListener("keydown", cancel);
+    window.addEventListener("keydown", cancel, true);
+    return () => window.removeEventListener("keydown", cancel, true);
   }, [drag?.id]);
   const handle = (id: string) => ({
     onPointerDown: (event: PointerEvent<HTMLElement>) => {
@@ -40,6 +46,7 @@ export function useChecklistDrag(ids: readonly string[], onMove: (id: string, ga
       event.preventDefault();
       // The list holds the pointer, not the handle: a handle may be seated again while it is dragged (its tooltip), the list is not.
       list.current?.setPointerCapture(event.pointerId);
+      pointer.current = event.pointerId;
       setDrag({ id, gap: gapAt(event.clientY) });
     },
     onKeyDown: (event: KeyboardEvent<HTMLElement>) => {

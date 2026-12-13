@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { checklistOrderNotKept } from "../../../shared/taskChecklist";
 import type {
   HubTasksRequest, TaskListQuery, TaskListValue, TaskRecord, TaskResult, TaskUpdateRequest, TasksUpdatedEvent
 } from "../../../shared/tasks";
@@ -125,7 +126,8 @@ export function useTaskRecord(taskId: string | undefined): TaskRecordState {
     const result = await tasksRequest<TaskRecord>({ action: "update", requestId: crypto.randomUUID(), taskId, ...change });
     if (result.ok) {
       set(result.value);
-      return undefined;
+      // A server from before places for items took the change and left them out.
+      return checklistOrderNotKept(change.checklist, result.value.checklist) ? "Your server is older than moving checklist items; it keeps them once it updates." : undefined;
     }
     const current = result.error.current;
     if (current && "id" in current && current.id === taskId) set(current);
