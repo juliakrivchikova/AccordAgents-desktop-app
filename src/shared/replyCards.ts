@@ -1,7 +1,10 @@
 import { accordLaunchCardForMessage } from "./accordLaunchCard";
 import { isEmptyFinishedReply } from "./turnContinues";
 import { APP_CHAT_ASK_USER_TOOL } from "./appMcpToolContracts";
-import type { ChatAgentActivityEvent, ChatAppToolApproval, ChatMessage } from "./types";
+import type { ChatAgentActivityEvent, ChatAppToolApproval, ChatMessage, Conversation } from "./types";
+import { chatViewFor, mainSessionParticipantId } from "./mainSession";
+import { isMainSessionDelegationRosterCard } from "./mainSessionView";
+import { usedApprovalInTimeline } from "./usedCardView";
 import { CLAUDE_ASK_USER_QUESTION_TOOL } from "./userQuestions";
 
 /**
@@ -95,20 +98,22 @@ export function withoutQuestionBlocks<T>(items: T[], stepsOf: (item: T) => reado
   });
 }
 
-const placementCache = new WeakMap<readonly ChatMessage[], { approvals: readonly ChatAppToolApproval[]; byMessageId: Map<string, ChatAppToolApproval[]> }>();
+const placementCache = new WeakMap<readonly ChatMessage[], { approvals: readonly unknown[]; byMessageId: Map<string, ChatAppToolApproval[]> }>();
 
-/** The answered cards one reply holds (chatReplyCardPlacement), for a server
- *  that makes a chat's rows one by one: placed once per list of messages. */
-export function replyCardsOfMessage(
-  messages: readonly ChatMessage[],
-  approvals: readonly ChatAppToolApproval[] | undefined,
-  messageId: string
-): ChatAppToolApproval[] | undefined {
-  if (!approvals?.length) return undefined;
-  let cached = placementCache.get(messages);
+/** The answered cards one reply holds, for a server that makes a chat's rows
+ *  one by one: the cards the computer's timeline draws (usedApprovalInTimeline,
+ *  and in the sessions view not the main session's own member additions), placed
+ *  as it places them (chatReplyCardPlacement), once per list of messages. */
+export function replyCardsOfMessage(conversation: Pick<Conversation, "messages" | "metadata">, messageId: string): ChatAppToolApproval[] | undefined {
+  const approvals = conversation.metadata.pendingAppToolApprovals;
+  if (!Array.isArray(approvals) || approvals.length === 0) return undefined;
+  let cached = placementCache.get(conversation.messages);
   if (!cached || cached.approvals !== approvals) {
-    cached = { approvals, byMessageId: chatReplyCardPlacement(messages, approvals).byMessageId };
-    placementCache.set(messages, cached);
+    const mainId = chatViewFor(conversation.metadata) === "sessions" ? mainSessionParticipantId(conversation.metadata) : undefined;
+    const shown = (approvals as ChatAppToolApproval[]).filter((approval) =>
+      usedApprovalInTimeline(approval) && !(mainId && isMainSessionDelegationRosterCard(approval, mainId)));
+    cached = { approvals, byMessageId: chatReplyCardPlacement(conversation.messages, shown).byMessageId };
+    placementCache.set(conversation.messages, cached);
   }
   return cached.byMessageId.get(messageId);
 }
@@ -133,7 +138,8 @@ export function withReplyCardEvents(
     }
     // Where the turn had come when it asked (recorded with the card), else
     // right after the newest step made before it.
-    const sequence = card.afterActivitySequence ?? anchor?.sequence;
+    const recorded = recordedPositionHolds(card, events);
+    const sequence = recorded ? card.afterActivitySequence : anchor?.sequence;
     return {
       id: `${REPLY_CARD_EVENT_PREFIX}${card.id}`,
       // After its step; before the next one, whose sequence is higher.
@@ -143,8 +149,23 @@ export function withReplyCardEvents(
       createdAt: card.createdAt,
       status: "completed",
       // After the words written before it, not only those before its step.
-      afterContentLength: card.afterContentLength ?? anchor?.afterContentLength ?? 0
+      afterContentLength: (recorded ? card.afterContentLength : undefined) ?? anchor?.afterContentLength ?? 0
     };
   });
   return [...events, ...placed];
+}
+
+/** Whether where a card says its turn stood still holds for the reply's steps:
+ *  its step is there, made before it, and no step made after it stood before
+ *  its words. A retry starts the reply again, and a card the failed attempt
+ *  asked is placed by its time instead. */
+function recordedPositionHolds(card: ChatAppToolApproval, events: readonly ChatAgentActivityEvent[]): boolean {
+  const sequence = card.afterActivitySequence;
+  if (sequence === undefined) return false;
+  if (sequence > 0) {
+    const step = events.find((event) => event.sequence === sequence);
+    if (!step || step.createdAt > card.createdAt) return false;
+  }
+  const words = card.afterContentLength ?? 0;
+  return !events.some((event) => event.createdAt > card.createdAt && (event.afterContentLength ?? 0) < words);
 }

@@ -60,7 +60,7 @@ test("a running reply's answered card stands where its turn asked it, by the app
   const approval = { id: "card-size", conversationId: "c1", requesterParticipantId: "main", requesterHandle: "main", toolName: "app_tool_permission",
     capability: "permissions.request", status: "approved", summary: "Size", createdAt: "2026-12-14T10:00:05Z", updatedAt: "2026-12-14T10:00:07Z",
     request: { kind: "toolPermission", agentMode: "default", toolName: "AskUserQuestion",
-      userQuestion: { questions: [{ id: "q1", header: "Size", question: "Pick a size", options: [{ label: "Small" }], multiSelect: false }] } },
+      userQuestion: { questions: [{ id: "q1", header: "Size", question: "Pick a size", options: [{ label: "Small" }, { label: "Large" }], multiSelect: false, allowsOther: true }] } },
     questionAnswers: { q1: { selected: ["Small"] } }, resumeContext: { runId: "run-1", triggerMessageId: "u1" } };
   const settled = [{ cardId: "card-size", conversationId: "c1", cardKind: "permission", state: "settled", outcome: { result: "applied", approval } }] as unknown as HubCard[];
   const progress = { runId: "run-1", phase: "initial", message: "Running", createdAt: "2026-12-14T10:00:08Z",

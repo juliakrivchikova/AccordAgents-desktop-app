@@ -137,8 +137,7 @@ export function liveTimelineEvents(conversation: Conversation, runs: ReviewProgr
     // the text it sends: the newest part of a long reply, without the
     // whitespace around it.
     // Its answered cards among them, each where its turn asked it (replyCards.ts).
-    const approvals = conversation.metadata.pendingAppToolApprovals;
-    const cards = replyCardsOfMessage(conversation.messages, Array.isArray(approvals) ? approvals as ChatAppToolApproval[] : undefined, message.id);
+    const cards = replyCardsOfMessage(conversation, message.id);
     const order = phoneLiveOrder(sent, withReplyCardEvents(steps ?? [], cards), chatInterimPostsOf(message),
       { claude, offset: sent ? rawPartial.length - rawPartial.trimStart().length + partial.length - sent.length : 0 });
     events.push({

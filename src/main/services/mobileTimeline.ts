@@ -501,8 +501,7 @@ function timelineEventFromMessage(
         claude: isClaudeMember(conversation!.metadata.participants, message.participantId), live: message.status === "pending"
       }) : undefined;
   // Its answered cards, each where its turn asked it (replyCards.ts).
-  const approvals = conversation!.metadata.pendingAppToolApprovals;
-  const turnCards = activity && Array.isArray(approvals) ? replyCardsOfMessage(conversation!.messages, approvals as ChatAppToolApproval[], message.id) : undefined;
+  const turnCards = activity ? replyCardsOfMessage(conversation!, message.id) : undefined;
   // Its words and steps in the order they came, where it is still written.
   // The phone trims the row's text: the offsets are in the trimmed text.
   const liveText = message.content.trim();

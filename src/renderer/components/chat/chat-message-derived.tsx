@@ -97,9 +97,9 @@ export function deriveChatMessage(
   const placedStreamedActivityEvents = placedReplyCardEvents(streamedActivityEvents, props.replyCards);
   // An answer to a member while it is written: its turn's words and steps
   // are drawn like any reply's, and its row's line is the first line of what
-  // has streamed since its newest step or card (replyAnswerSplit).
+  // has streamed since its newest step, card or post (replyAnswerSplit).
   const liveSplit = props.sessionsReplied && isStreaming
-    ? replyAnswerSplit(streamedContent ?? "", liveActivityEvents)
+    ? replyAnswerSplit(streamedContent ?? "", [...liveActivityEvents, ...interimPosts])
     : undefined;
   const replied = props.sessionsReplied && liveSplit
     ? withLiveReplyLine(props.sessionsReplied, liveSplit.answer, (text) => sessionsNames ? sessionsMentionText(text, sessionsNames) : text)

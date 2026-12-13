@@ -103,19 +103,19 @@ export function sessionsMainRows(state) {
   return rows;
 }
 
+/** A running answer's words its "Replied" row's line is read from: those
+ *  after its newest step or card (repliedAnswerStart; none yet: no line, its
+ *  earlier words are the turn's), else all it has streamed. */
+function runningAnswerText(row) {
+  const order = liveOrderOf({ ...row, author: "agent", status: "Running" });
+  return order ? order.text.slice(repliedAnswerStart(order)) : sessionsRunningText(row);
+}
+
 /** The main session's answer to a member as its "Replied" row (shared
  *  sessionsReplyEntry): the member's title and logo (a member removed since
  *  by the provider its tasks named), the answer's state, line and time, and
  *  the answer its session opens at. A phone app on rules from before has
  *  none, and its main timeline does not hold the answer either. */
-/** A running answer's words its "Replied" row's line is read from: those
- *  after its newest step (repliedAnswerStart), else all it has streamed. */
-function runningAnswerText(row) {
-  const order = liveOrderOf({ ...row, author: "agent", status: "Running" });
-  const answer = order ? order.text.slice(repliedAnswerStart(order)) : "";
-  return answer.trim() ? answer : sessionsRunningText(row);
-}
-
 function sessionsRepliedOf(state, message) {
   const shared = sessionsRules();
   if (typeof shared.sessionsAnsweredMemberOf !== "function" || typeof shared.sessionsReplyEntry !== "function") return undefined;

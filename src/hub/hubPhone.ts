@@ -56,6 +56,9 @@ const LIVE_PROGRESS_WINDOW = 40;
 const LIVE_PROGRESS_FAR_RUNS_MAX = 8;
 /** Chats whose newest messages are held between phone requests. */
 const OPENED_CACHE_MAX = 4;
+/** How long the live poll reuses a chat's settled approvals (it asks every
+ *  second or two; a card settled since stands by its time until then). */
+const LIVE_SETTLED_CARDS_TTL_MS = 5_000;
 /** A body this large or larger is compressed for a phone that accepts it. */
 const GZIP_MIN_BYTES = 4_096;
 
@@ -186,6 +189,8 @@ export class HubPhoneApi {
    *  composer on every keystroke, and the hub's copy of a big chat is
    *  megabytes to read each time. */
   private readonly openedCache = new Map<string, { stamp: number; limit: number; opened: ConversationOpenResult }>();
+  /** The settled approvals the live poll read last, by chat (withSettledApprovals). */
+  private readonly liveSettledCache = new Map<string, { oldest: string; at: number; cards: HubCard[] }>();
   private readonly farMessageCache = new Map<string, { stamp: number; messages: Map<string, ChatMessage | undefined> }>();
   private catalogCache?: { at: number; catalog: HubComposerCatalog | undefined };
   /** Counts catalog publications: a read older than the last one is not cached. */
@@ -447,10 +452,19 @@ export class HubPhoneApi {
   /** The chat with the approvals settled on the server since its oldest
    *  message (withSettledApprovals): its used cards, and the answered cards
    *  each turn shows where it asked them. */
-  private async withSettledApprovals(conversation: Conversation): Promise<Conversation> {
+  private async withSettledApprovals(conversation: Conversation, options: { live?: boolean } = {}): Promise<Conversation> {
     const oldest = conversation.messages[0]?.createdAt;
     if (!oldest) return conversation;
-    return withSettledApprovals(conversation, await this.options.store.hubOps().settledApprovalCards(conversation.id, oldest, PHONE_USED_CARDS_MAX));
+    const now = Date.now();
+    const kept = options.live ? this.liveSettledCache.get(conversation.id) : undefined;
+    if (kept && kept.oldest === oldest && now - kept.at < LIVE_SETTLED_CARDS_TTL_MS) return withSettledApprovals(conversation, kept.cards);
+    const cards = await this.options.store.hubOps().settledApprovalCards(conversation.id, oldest, PHONE_USED_CARDS_MAX);
+    if (options.live) {
+      this.liveSettledCache.delete(conversation.id);
+      this.liveSettledCache.set(conversation.id, { oldest, at: now, cards });
+      while (this.liveSettledCache.size > OPENED_CACHE_MAX) this.liveSettledCache.delete(this.liveSettledCache.keys().next().value!);
+    }
+    return withSettledApprovals(conversation, cards);
   }
 
   /** A chat's cards: the cards on the server not settled yet (waiting for
@@ -560,7 +574,7 @@ export class HubPhoneApi {
       .filter((id): id is string => typeof id === "string" && Boolean(id) && !held.has(id)))].slice(0, LIVE_PROGRESS_FAR_RUNS_MAX);
     const far = await this.farMessages(conversationId, missing);
     const conversation = far.length > 0 ? { ...opened.conversation, messages: [...far, ...opened.conversation.messages] } : opened.conversation;
-    const events = liveTimelineEvents(runs.length > 0 ? await this.withSettledApprovals(conversation) : conversation, runs);
+    const events = liveTimelineEvents(runs.length > 0 ? await this.withSettledApprovals(conversation, { live: true }) : conversation, runs);
     return { status: 200, body: { ok: true, type: "mobile.timeline.events", conversationId, events, live: true } };
   }
 

@@ -5,8 +5,8 @@ import test from "node:test";
 
 import { chatLiveReplyPieces, finishedTurnBlocks, phoneLiveOrder, phoneWorkedOrder, replyAnswerSplit } from "./liveReplyOrder";
 import { chatProcessingTranscriptView } from "./processingTranscript";
-import { chatReplyCardPlacement, isReplyCardEvent, replyCardApprovalId, withReplyCardEvents } from "./replyCards";
-import type { ChatAgentActivityEvent, ChatAppToolApproval, ChatMessage } from "./types";
+import { chatReplyCardPlacement, isReplyCardEvent, replyCardApprovalId, replyCardsOfMessage, withReplyCardEvents } from "./replyCards";
+import type { ChatAgentActivityEvent, ChatAppToolApproval, ChatMessage, Conversation } from "./types";
 
 const at = (second: number): string => `2026-12-13T10:00:${String(second).padStart(2, "0")}.000Z`;
 let sequence = 0;
@@ -113,4 +113,25 @@ test("a running answer to a member: the words before its newest step or card are
   assert.deepEqual(replyAnswerSplit("Checked.\n\nUse staging.", [{ afterContentLength: 8 }]), { turn: "Checked.", answer: "\n\nUse staging." });
   assert.deepEqual(replyAnswerSplit("Use staging.", []), { turn: "", answer: "Use staging." });
   assert.deepEqual(replyAnswerSplit("Short", [{ afterContentLength: 99 }]), { turn: "Short", answer: "" });
+});
+
+test("a card a failed attempt asked is placed by its time: a retry starts the reply again", () => {
+  const retried = [step("echo again", 5, 30), step("deploy", 12, 31)];
+  const placed = withReplyCardEvents(retried, [card("q1", 10, { afterContentLength: 500, afterActivitySequence: 10 })]);
+  assert.equal(kindsOf(chatLiveReplyPieces("Again.\n\nDone.", placed, []))[0], "card:q1", "before the new attempt's steps, not after all of them");
+  // Its step there but a step made after it stood before its words: the same.
+  const restarted = [step("echo one", 6, 1), step("echo two", 3, 30)];
+  const stale = withReplyCardEvents(restarted, [card("q2", 10, { afterContentLength: 400, afterActivitySequence: restarted[0]!.sequence })]);
+  assert.equal(stale.find((event) => isReplyCardEvent(event))?.afterContentLength, 6, "by the step made before it");
+});
+
+test("the server places the cards the computer's timeline draws, no others", () => {
+  const drawn = card("asked", 5, { toolName: "app_tool_permission", answeredBy: { participantId: "main", handle: "main" } });
+  const notDrawn = card("cancelled", 6, { toolName: "app_tool_permission", status: "denied" });
+  const conversation = { messages: [reply("r1", 1)], metadata: { pendingAppToolApprovals: [drawn, notDrawn] } } as unknown as Conversation;
+  assert.deepEqual(replyCardsOfMessage(conversation, "r1")?.map((placed) => placed.id), ["asked"]);
+});
+
+test("a running answer to a member is cut at a post too", () => {
+  assert.deepEqual(replyAnswerSplit("Ran it.\n\nI'll tell her.\n\nUse staging.", [{ afterContentLength: 7 }, { afterContentLength: 23 }]).answer, "\n\nUse staging.");
 });

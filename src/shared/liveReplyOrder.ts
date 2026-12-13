@@ -142,7 +142,7 @@ export const PHONE_LIVE_HEAD_KEPT = 12;
 export const PHONE_LIVE_ROWS_MAX = 36;
 
 /**
- * A running answer to a member, cut at its newest step or card: the words its
+ * A running answer to a member, cut at its newest step, card or post: the words its
  * turn wrote before them, drawn in the turn like any reply's, and the answer
  * after them, which its "Replied" row stands for (the User, 2026-12-13:
  * «нахера в ответ участнику писать что-то для меня?»).
