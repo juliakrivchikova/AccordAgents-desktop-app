@@ -7,8 +7,16 @@
   background: var(--app-surface);
 }
 
+/* With no cards it only holds the Accord and the jump to the latest, as it
+   stood before: no layer or surface of its own. */
+.chat-awaiting-dock-wrap.is-empty {
+  position: static;
+  z-index: auto;
+  background: none;
+}
+
 /* The jump to the latest message keeps to the timeline, above the cards. */
-.chat-awaiting-dock-wrap > .chat-jump-to-latest {
+.chat-awaiting-dock-wrap:not(.is-empty) > .chat-jump-to-latest {
   bottom: calc(100% + 12px);
 }
 

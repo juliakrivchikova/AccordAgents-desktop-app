@@ -387,6 +387,8 @@ export async function handleRelayTimelinePayload(payload, fallbackConversationId
       ...(compaction ? { compaction: compaction } : {}),
       // A task's notice: the sessions view shows it in the session of the member it woke.
       ...(taskNotice ? { taskNotice: taskNotice } : {}),
+      // A scheduled task's post: its members take it as the User's message.
+      ...(role === "participant" && event.script === true ? { script: true } : {}),
       // Who leads that Accord and who is in it: its card without its launch.
       ...(role === "system" && event.accordLaunch && typeof event.accordLaunch.facilitator === "string" && Array.isArray(event.accordLaunch.members)
         ? { accordLaunch: { facilitator: event.accordLaunch.facilitator, members: event.accordLaunch.members.filter(function (member) { return typeof member === "string"; }) } }

@@ -2,7 +2,7 @@ import { useCallback, useMemo, useRef } from "react";
 import { draftKey, isEmptyDraftText, threadDraftKey, useStoredDraft } from "../../app/composer-draft-store";
 import type { ChatThreadSummary } from "./chat-thread-data";
 import { activeRunSummaryForConversation } from "../../../shared/chatActiveRuns";
-import { chatUserQuestionSet } from "../../../shared/userQuestions";
+import { usedApprovalInTimeline } from "../../../shared/usedCardView";
 import { sessionsMembersWaitingOnOwnRequests, sessionsOwnRequestWaitLabel } from "../../../shared/mainSessionView";
 import { useTaskChatFocus } from "../tasks/use-task-chat-opens";
 import { buildChatTimelineRows, chatAppToolApprovals, chatContinuedMentionRequestIds, chatContextUsageByParticipant, chatInferredParticipantRequestBatchesByTrigger, chatMentionDirectory, chatParticipants, chatSessionsByParticipant, chatThinkingRows, chatThreadSummaryMap, chatTopLevelMessages, latestNonMessageProgress, liveMessageProgressById } from "./chat-conversation-data";
@@ -55,24 +55,7 @@ export function useChatViewModel(props: ChatConversationViewProps) {
   );
   const pendingAppToolApprovals = useStableJsonValue(rawPendingApprovals, JSON.stringify(rawPendingApprovals));
   const rawResolvedTimelineApprovals = useMemo(
-    () =>
-      chatAppToolApprovals(props.conversation).filter(
-        (approval) =>
-          approval.status !== "pending" &&
-          (
-            approval.toolName === "app_roles_request_change" ||
-            approval.toolName === "app_participants_request_change" ||
-            approval.toolName === "app_scripts_request_change" ||
-            approval.toolName === "app_connector_sign_in" ||
-            approval.toolName === "app_chat_request_compaction" ||
-            approval.toolName === "codex_auto_review_approval" ||
-            approval.toolName === "app_chat_ask_user" ||
-            // A Claude Code permission the main session answered: the User
-            // sees what it decided for her member. A question card of any
-            // CLI keeps its one line, whoever answered it.
-            (approval.toolName === "app_tool_permission" && (Boolean(approval.answeredBy) || chatUserQuestionSet(approval.request) !== undefined))
-          )
-      ),
+    () => chatAppToolApprovals(props.conversation).filter(usedApprovalInTimeline),
     [props.conversation.metadata.pendingAppToolApprovals]
   );
   const resolvedTimelineApprovals = useStableJsonValue(

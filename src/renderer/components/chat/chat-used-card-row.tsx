@@ -1,18 +1,22 @@
-import type { Icon as PhosphorIcon } from "@phosphor-icons/react";
+import { useMemo, useState } from "react";
+import { CaretDownIcon, type Icon as PhosphorIcon } from "@phosphor-icons/react";
 
 import type { ChatAppToolApproval } from "../../../shared/types";
 import { chatParticipantReference } from "../conversation/conversation-display";
 import { formatChatTime } from "./chat-format";
 import { useSessionsViewLabel, useSessionsViewNames, useSessionsViewText } from "./chat-sessions-links";
 import { sessionsViewSummaryText } from "../../../shared/sessionsViewText";
+import { usedApprovalView } from "../../../shared/usedCardView";
+import { ChatUsedCardBody } from "./chat-used-card-body";
 
 /**
  * A used approval card in one line, like a folded urgent alert or choice (the
  * User, 2026-11-16 and 2026-11-18): its icon, what it was about, then who
- * asked, how it ended and when. It opens nothing; the whole of a cut-off line,
- * and why it ended so, are its tooltip and its accessible name. It stands
- * aligned with the messages' text and is found by its id (Activity's Open in
- * chat).
+ * asked, how it ended and when. A click opens it (the User, 2026-12-13): the
+ * card as it asked, read-only, with the answer given (ChatUsedCardBody);
+ * folded again by the same line. Open or folded is this window's own state.
+ * It stands aligned with the messages' text and is found by its id
+ * (Activity's Open in chat).
  */
 export function ChatUsedApprovalLine(props: {
   approval: ChatAppToolApproval;
@@ -46,19 +50,30 @@ export function ChatUsedApprovalLine(props: {
   // "the main session", not its handle, which the sessions view leaves out.
   const ended = by ? `${props.ended} by the main session${by.forRequestMessageId ? " for its request" : ""}` : props.ended;
   const outcome = `${requester ? `${requester} · ` : ""}${appText(ended)}${when ? ` ${when}` : ""}`;
+  const [open, setOpen] = useState(false);
+  const view = useMemo(() => (open ? usedApprovalView(props.approval) : undefined), [open, props.approval]);
   const Icon = props.icon;
   return (
     <section
-      className={`chat-used-approval is-${props.approval.status}`}
+      className={`chat-used-approval is-${props.approval.status}${open ? " is-open" : ""}`}
       aria-label={[props.kind, `${preview}: ${outcome}`, detail].filter(Boolean).join(". ")}
       data-app-tool-approval-id={props.approval.id}
       tabIndex={-1}
     >
-      <div className="chat-card-row" title={[preview, outcome, detail].filter(Boolean).join("\n")}>
+      <button type="button" className="chat-card-row" aria-expanded={open} onClick={() => setOpen((current) => !current)}>
         <Icon className="chat-card-row-icon" size={14} aria-hidden="true" />
         <span className="chat-card-row-preview">{preview}</span>
         <span className="chat-card-row-outcome">{outcome}</span>
-      </div>
+        <CaretDownIcon className="chat-card-row-chevron" size={14} aria-hidden="true" />
+      </button>
+      {view && (
+        <ChatUsedCardBody
+          view={view}
+          ended={props.ended}
+          // A question card's answers are shown above: not said again.
+          reason={view.questions && props.approval.status === "approved" && !props.approval.error ? undefined : props.detail}
+        />
+      )}
     </section>
   );
 }

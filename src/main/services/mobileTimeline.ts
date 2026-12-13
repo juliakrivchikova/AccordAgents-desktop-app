@@ -127,6 +127,10 @@ export interface MobileTimelineAttachment {
 export interface MobileTimelineEvent {
   id: string;
   role: "you" | "participant" | "system";
+  /** A scheduled task's post (shown as a participant named after its
+   *  task): the shared rules read it as the desktop does, a message its
+   *  members take (shared/waitingMessages.ts isTakeableMessage). */
+  script?: true;
   participantLabel?: string;
   content: string;
   attachments?: MobileTimelineAttachment[];
@@ -539,6 +543,7 @@ function timelineEventFromMessage(
     // A scheduled script's message is not the User's: the phone has no script
     // author, so it shows as an author named after the script.
     role: message.role === "participant" || message.role === "script" ? "participant" : message.role === "system" ? "system" : "you",
+    ...(message.role === "script" ? { script: true as const } : {}),
     ...(message.participantLabel ? { participantLabel: message.participantLabel } : {}),
     ...(message.role === "participant" && message.participantId ? { participantId: message.participantId } : {}),
     ...(typeof message.metadata?.threadId === "string" && message.metadata.threadId !== message.id ? { threadId: message.metadata.threadId } : {}),

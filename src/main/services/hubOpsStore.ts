@@ -371,6 +371,17 @@ export class HubOpsStore {
     return rows.map(cardFromRow);
   }
 
+  /** A chat's settled approval cards raised since a moment, newest first:
+   *  each holds the approval as its device left it (its outcome), for the
+   *  phone's used cards (usedApprovalCard). */
+  async settledApprovalCards(conversationId: string, since: string, limit: number): Promise<HubCard[]> {
+    await this.init();
+    const rows = await this.database.query<CardRow>(`select ${CARD_COLUMNS} from hub_cards where conversation_id = ${quote(conversationId)}
+      and state = 'settled' and card_kind in ('permission', 'roster') and raised_at >= ${quote(since)}
+      order by raised_at desc, card_id desc limit ${Math.max(1, Math.floor(limit))};`);
+    return rows.map(cardFromRow);
+  }
+
   /** Removes a deleted chat's cards (committed with the deletion), and what
    *  the User approved on them. */
   deleteCardsSql(conversationId: string): string {

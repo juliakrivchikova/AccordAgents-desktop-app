@@ -6,7 +6,7 @@ import type { HubOp } from "../../../../shared/hubOps";
 import type { ChatMessage, Conversation } from "../../../../shared/types";
 import { recordClosedAccords } from "../../../../shared/accordProgress";
 import { sanitizeWarningList, sanitizeWarningText } from "../../../../shared/warnings";
-import { withoutAnsweredPlans } from "../approvals/approvalRecords";
+import { withAnsweredPlansCapped } from "../approvals/approvalRecords";
 import { clearLegacyAccordState } from "../choices/mentions";
 import { applyRemovedChatMessageTombstones, mergeStoredChatMessages, mergeStoredChatTitle } from "./mergeStoredChat";
 import { mergeStoredChatMetadata } from "./mergeStoredMetadata";
@@ -544,7 +544,7 @@ export class ChatStore {
       await pending.catch(() => undefined);
     }
     this.chat.serverPlaceholders.withoutGoneServerPlaceholders(conversation);
-    withoutAnsweredPlans(conversation);
+    withAnsweredPlansCapped(conversation);
     if (this.chat.selfCompactionResumes.selfCompactionMarks.has(conversation.id)) this.chat.selfCompactionResumes.withSelfCompactionMarks(conversation);
     const grants = this.chat.requestGrants.pendingRequestPermissionGrants(conversation);
     const built = this.buildSnapshot(conversation);

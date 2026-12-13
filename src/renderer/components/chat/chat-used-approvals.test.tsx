@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { create, type ReactTestInstance } from "react-test-renderer";
+import { act, create, type ReactTestInstance } from "react-test-renderer";
 
 import type { ChatAppToolApproval, ChatParticipant, ChatParticipantConfig } from "../../../shared/types";
 import { ChatAppToolApprovalCard } from "./chat-app-tool-approval-card";
@@ -47,7 +47,15 @@ function line(item: ChatAppToolApproval) {
     rows: rows.length,
     preview: rows[0] ? textOf(rows[0].find((node) => node.props?.className === "chat-card-row-preview")) : undefined,
     outcome: rows[0] ? textOf(rows[0].find((node) => node.props?.className === "chat-card-row-outcome")) : undefined,
-    title: rows[0]?.props.title as string | undefined,
+    // Opened (the User, 2026-12-13): the card as it asked and how it ended,
+    // the whole of a cut-off line and why it ended so.
+    get title(): string | undefined {
+      const row = root.findAll((node) => node.type === "button" && node.props?.className === "chat-card-row")[0];
+      if (!row) return undefined;
+      if (row.props["aria-expanded"] !== true) act(() => row.props.onClick());
+      const body = root.findAll((node) => node.props?.className === "chat-used-card-body")[0];
+      return body ? textOf(body) : undefined;
+    },
     label: section?.props["aria-label"] as string | undefined,
     section: section?.props.className as string | undefined,
     id: section?.props["data-app-tool-approval-id"] as string | undefined,
@@ -88,7 +96,7 @@ test("a used member, role, task, sign-in or Codex card is one line: what it was,
     assert.equal(shown.rows, 1, `${name}: one line`);
     assert.equal(shown.preview, preview, `${name}: what it was`);
     assert.equal(shown.outcome, outcome, `${name}: who asked, how it ended, when`);
-    assert.equal(shown.buttons, 0, `${name}: nothing to press`);
+    assert.equal(shown.buttons, 1, `${name}: the line itself opens it, nothing else to press`);
     assert.match(shown.section ?? "", /chat-used-approval/, `${name}: placed as a folded alert`);
     assert.equal(shown.id, item.id, `${name}: found by its id (Activity's Open in chat)`);
     assert.match(shown.label ?? "", /^(Member change|Member removal|Role change|Scheduled task|Connector sign-in|Codex approval)\. /, `${name}: its kind first`);

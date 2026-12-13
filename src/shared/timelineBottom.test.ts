@@ -73,17 +73,37 @@ test("a reply taken at once stays under its message; a joined step's earlier sta
   assert.deepEqual(order(messages), ["x", "u1", "a1", "note"]);
 });
 
-test("a message to two members waits at the bottom until both took it, then stands where the first took it", () => {
+test("a message to two members stands where the first took it; the other's waiting reply stays under it, never below its answer", () => {
   const waiting = [
     message("u1", "user", 1), reply("a1", "main", "u1", 1, { takenAt: at(3) }, "pending"), reply("d1", "drew", "u1", 1, { turnQueued: true }, "pending"),
     message("note", "system", 2)
   ];
-  assert.deepEqual(order(waiting), ["note", "a1", "u1", "d1"]);
+  assert.deepEqual(order(waiting), ["note", "u1", "d1", "a1"]);
+  const answered = [
+    message("u1", "user", 1), reply("a1", "main", "u1", 1, { takenAt: at(3) }), reply("d1", "drew", "u1", 1, { turnQueued: true }, "pending"),
+    message("note", "system", 2), message("later", "system", 4)
+  ];
+  assert.deepEqual(order(answered), ["note", "u1", "d1", "a1", "later"]);
   const taken = [
     message("u1", "user", 1), reply("a1", "main", "u1", 1, { takenAt: at(3) }), reply("d1", "drew", "u1", 1, { takenAt: at(4) }),
     message("note", "system", 2)
   ];
   assert.deepEqual(order(taken), ["note", "u1", "a1", "d1"]);
+  // Not taken by either yet: at the bottom with both waiting replies.
+  const neither = [
+    message("u1", "user", 1), reply("a1", "main", "u1", 1, { turnQueued: true }, "pending"), reply("d1", "drew", "u1", 1, { turnQueued: true }, "pending"),
+    message("note", "system", 2)
+  ];
+  assert.deepEqual(order(neither), ["note", "u1", "a1", "d1"]);
+});
+
+test("a waiting reply to a member's request stays with the request; one whose message is not loaded keeps its time", () => {
+  const request = message("r1", "participant", 1, { participantId: "main", metadata: { participantRequest: { id: "b" } } });
+  const messages = [request, reply("y1", "yan", "r1", 1, { turnQueued: true }, "pending"), message("note", "system", 2),
+    reply("m1", "main", "u9", 3, {}, "pending")];
+  assert.deepEqual(order(messages), ["r1", "y1", "note", "m1"]);
+  const orphan = [reply("y2", "yan", "gone", 1, { turnQueued: true }, "pending"), message("note", "system", 2), reply("m1", "main", "u9", 3, {}, "pending")];
+  assert.deepEqual(order(orphan), ["y2", "note", "m1"]);
 });
 
 test("a member's request is not her message: it stays where it was made", () => {
@@ -104,4 +124,11 @@ test("a reply a crash left running stays where it was; one her message overtook 
     message("u2", "user", 2), reply("a2", "main", "u2", 2), message("note", "system", 5)
   ];
   assert.deepEqual(order(overtaken), ["u2", "a2", "s1", "note", "p1"]);
+  // A reply made while the stale one waited, taken after it was taken and
+  // finished, ends it all the same.
+  const later = [
+    message("u1", "user", 1), reply("a1", "main", "u1", 1, { takenAt: at(5) }, "pending"),
+    message("u2", "user", 3), reply("a2", "main", "u2", 3, { takenAt: at(6) }), message("note", "system", 7)
+  ];
+  assert.deepEqual(order(later), ["u1", "a1", "u2", "a2", "note"]);
 });

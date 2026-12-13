@@ -31,6 +31,17 @@ test("an empty pending participant is visible before output and after reconnect"
   assert.equal(terminal.content, "Interrupted before completion.");
 });
 
+test("a scheduled task's post is drawn as a member's but marked, so the phone orders it as the desktop does", () => {
+  const conversation = {
+    id: "script-chat", kind: "chat", title: "Script", createdAt: "2026-12-13T10:00:00Z", updatedAt: "2026-12-13T10:00:00Z", findings: [], metadata: {},
+    messages: [{ id: "post", role: "script", participantLabel: "Nightly check", content: "Found 2 issues", status: "done", createdAt: "2026-12-13T10:00:00Z",
+      metadata: { scriptId: "s1", scriptName: "Nightly check" } }]
+  } as unknown as Conversation;
+  const [event] = timelineEventsFromSnapshot(conversation);
+  assert.equal(event.role, "participant");
+  assert.equal(event.script, true);
+});
+
 test("the phone timeline carries image attachments as metadata, and a caption-less image is not dropped", () => {
   const conversation = {
     id: "conversation-attachments",

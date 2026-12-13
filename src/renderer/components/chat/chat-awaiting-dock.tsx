@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import type { AppSettings, ChatAppToolApproval, ChatParticipant } from "../../../shared/types";
+import { authorForMessage } from "../conversation/conversation-display";
 import { ChatAppToolApprovalList } from "./chat-app-tool-approvals";
 import { ChatChoiceCard } from "./chat-choice-card";
 import type { ChatMessageItemProps } from "./chat-message-item-props";
@@ -48,17 +49,20 @@ export const ChatAwaitingDockSlot = (props: ChatAwaitingDockSlotProps): JSX.Elem
     observer.observe(wrap);
     return () => observer.disconnect();
   }, [pinned]);
-  if (!pinned) return <>{props.children}</>;
+  // The same wrapper with or without cards, so the Accord and the jump to
+  // the latest message under it are not made again as cards come and go.
   return (
-    <div className="chat-awaiting-dock-wrap" ref={wrapRef}>
+    <div className={`chat-awaiting-dock-wrap${pinned ? "" : " is-empty"}`} ref={wrapRef}>
       {props.children}
-      <div className="chat-awaiting-dock" role="region" aria-label="Waiting for your answer" data-testid="chat-awaiting-dock">
-        {props.items.map((item) => (
-          <div key={item.id} className="chat-awaiting-dock-item" data-awaiting-kind={item.kind}>
-            <ChatAwaitingCard item={item} {...props} />
-          </div>
-        ))}
-      </div>
+      {pinned && (
+        <div className="chat-awaiting-dock" role="region" aria-label="Waiting for your answer" data-testid="chat-awaiting-dock">
+          {props.items.map((item) => (
+            <div key={item.id} className="chat-awaiting-dock-item" data-awaiting-kind={item.kind}>
+              <ChatAwaitingCard item={item} {...props} />
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 };
@@ -95,7 +99,7 @@ const ChatAwaitingCard = (props: ChatAwaitingDockSlotProps & { item: ChatAwaitin
       return (
         <ChatChoiceCard
           choice={choice}
-          requesterLabel={message.participantLabel ?? "A member"}
+          requesterLabel={authorForMessage(message, "chat")}
           submitting={props.submittingChoiceIds.has(choice.id)}
           onConfirm={(response) => props.onRespondToChoice(message.id, choice.id, response)}
         />

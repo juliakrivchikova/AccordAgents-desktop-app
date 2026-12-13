@@ -10,7 +10,11 @@ import { isTakeableMessage, isWaitingReply } from "./waitingMessages";
  * - the User's messages a member has not taken yet (Send now / ×) stand
  *   below them, at the very bottom, until taken;
  * - once taken, such a message stands where it was taken, and its reply
- *   where its turn took it: a finished reply stands where its turn started.
+ *   where its turn took it: a finished reply stands where its turn started;
+ * - a reply still waiting in its member's queue has no place of its own: it
+ *   stays with the message it answers (a message to two members that one
+ *   took stands where that one took it, the other's waiting reply under it;
+ *   the main session, 2026-12-13).
  *
  * Before, the timeline was in the order messages were made, and a reply is
  * made when its message comes in, even while it waits in its member's queue:
@@ -50,7 +54,9 @@ export function overRunningReplies(messages: readonly Pick<ChatMessage, "id" | "
     const runId = message.metadata?.runId;
     if (message.role !== "participant" || !message.participantId || message.status !== "done" || !runId) continue;
     const list = finished.get(message.participantId) ?? [];
-    list.push({ at: message.createdAt, runId });
+    // Where it stands, not when it was made: a reply made while this one
+    // waited and taken after it was taken still ends it.
+    list.push({ at: timelinePlacedAt(message), runId });
     finished.set(message.participantId, list);
   }
   const over = new Set<string>();
@@ -96,20 +102,24 @@ export function orderTimelineBottom<T>(
     if (replies) replies.push(message);
     else repliesBySource.set(sourceId, [message]);
   }
-  const isWaitingSource = (message: OrderMessage): boolean =>
-    (repliesBySource.get(message.id) ?? []).some((reply) => isWaitingReply(reply) && isTakeableMessage(message, reply.participantId!));
+  // Not taken by any member it asked yet: one member that took it places it
+  // where it took it (placedAtOf), while another's reply still waits below.
+  const isWaitingSource = (message: OrderMessage): boolean => {
+    const replies = (repliesBySource.get(message.id) ?? []).filter((reply) => isTakeableMessage(message, reply.participantId!));
+    return replies.length > 0 && replies.every(isWaitingReply);
+  };
   const over = overRunningReplies(messages);
   const rest: Array<{ row: T; at: string }> = [];
   const running: Array<{ row: T; message: OrderMessage }> = [];
   const waitingSources: T[] = [];
   const waitingReplies = new Map<string, T[]>();
-  const strayWaitingReplies: T[] = [];
   const waitingSourceIds = new Set<string>();
+  const shownIds = new Set<string>();
   for (const row of rows) {
     const message = messageOf(row);
-    if (message && isWaitingSource(message)) {
-      waitingSourceIds.add(message.id);
-    }
+    if (!message) continue;
+    shownIds.add(message.id);
+    if (isWaitingSource(message)) waitingSourceIds.add(message.id);
   }
   for (const row of rows) {
     const message = messageOf(row);
@@ -119,10 +129,11 @@ export function orderTimelineBottom<T>(
     }
     if (isWaitingReply(message)) {
       const sourceId = message.metadata?.sourceMessageId;
-      if (sourceId && waitingSourceIds.has(sourceId)) {
+      if (sourceId && sourceId !== message.id && shownIds.has(sourceId)) {
         waitingReplies.set(sourceId, [...(waitingReplies.get(sourceId) ?? []), row]);
       } else {
-        strayWaitingReplies.push(row);
+        // Its message is not here (an older page, a thread): it keeps its time.
+        rest.push({ row, at: timeOf(row) });
       }
       continue;
     }
@@ -140,11 +151,14 @@ export function orderTimelineBottom<T>(
   // reply placed at the same moment stay in the order they were made.
   rest.sort((left, right) => left.at.localeCompare(right.at));
   running.sort((left, right) => turnStartOf(left.message).localeCompare(turnStartOf(right.message)));
+  const withWaiting = (row: T): T[] => {
+    const message = messageOf(row);
+    return message ? [row, ...(waitingReplies.get(message.id) ?? [])] : [row];
+  };
   return [
-    ...rest.map((entry) => entry.row),
-    ...running.map((entry) => entry.row),
-    ...waitingSources.flatMap((row) => [row, ...(waitingReplies.get(messageOf(row)!.id) ?? [])]),
-    ...strayWaitingReplies
+    ...rest.flatMap((entry) => withWaiting(entry.row)),
+    ...running.flatMap((entry) => withWaiting(entry.row)),
+    ...waitingSources.flatMap(withWaiting)
   ];
 }
 
@@ -156,7 +170,8 @@ function placedAtOf(message: OrderMessage, repliesBySource: ReadonlyMap<string, 
     const placed = timelinePlacedAt(message);
     return placed === message.createdAt ? undefined : placed;
   }
-  const replies = (repliesBySource.get(message.id) ?? []).filter((reply) => isTakeableMessage(message, reply.participantId!));
+  // A member still waiting has not taken it: only those that took it count.
+  const replies = (repliesBySource.get(message.id) ?? []).filter((reply) => isTakeableMessage(message, reply.participantId!) && !isWaitingReply(reply));
   if (replies.length === 0) return undefined;
   const first = replies.map(timelinePlacedAt).reduce((earliest, at) => (at < earliest ? at : earliest));
   return first > message.createdAt ? first : undefined;

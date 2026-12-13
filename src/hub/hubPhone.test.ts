@@ -196,7 +196,10 @@ test("a member's choice raised on the server stands under its message, and its a
     message: { ...asking, metadata: { pendingChoice: { ...choice, status: "selected", selectedOptionId: "b" } } as ChatMessage["metadata"] } });
   await write(h.owner, { opId: opId(), kind: "card.settle", conversationId: "chat-1", cardId: choice.id, outcome: { applied: true } });
   timeline = await client.getJson("/v1/phone/timeline", { conversationId: "chat-1" });
-  assert.deepEqual(timeline.cards.map((card) => [card.id, card.status, card.outcome]), [["choice-1", "answered", "Main"]], "the record under its message");
+  // Opened, as on the desktop: the question, the options, the one picked.
+  const record = (timeline.cards[0] as { used?: { summary?: string; options?: Array<{ id: string; picked?: boolean; recommended?: boolean }> } }).used;
+  assert.equal(record?.summary, "Where should it go?");
+  assert.deepEqual(record?.options?.map((option) => [option.id, Boolean(option.recommended), Boolean(option.picked)]), [["a", true, false], ["b", false, true]]);
 });
 
 test("an approved removal on the server waits on the phone, however many cards come after it, until its device settles it", async (t) => {

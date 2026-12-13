@@ -298,6 +298,8 @@ export class CodexApprovals {
         // Recorded with what the call has not taken yet (questionUndeliveredAt).
         ...(question && answers ? { questionAnswers: keptUserQuestionAnswers(question, answers), questionUndeliveredAt: now } : {}),
         ...(question && request.declinedByMessageId ? { declinedByMessageId: request.declinedByMessageId } : {}),
+        // The CLI's choice given, for the opened card.
+        ...(question ? {} : { codexDecision: { id: cancelGuardian ? CHAT_CODEX_APPROVAL_CANCEL_DECISION_ID : option.id, label: option.label } }),
         ...(request.answeredBy ? { answeredBy: request.answeredBy } : {}),
         updatedAt: now
       };

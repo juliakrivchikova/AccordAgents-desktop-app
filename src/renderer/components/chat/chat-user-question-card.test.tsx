@@ -88,15 +88,30 @@ test("a CLI's questions are one card: every question with its options, own words
 });
 
 test("an answered question card folds to one line: what she answered, a secret hidden; a closed one says it was not answered", () => {
-  const answered = render(questionCard({ status: "approved", questionAnswers: { q1: { selected: ["Blue"] }, token: { selected: [], hidden: true } } }));
+  const answered = render(questionCard({ status: "approved", questionAnswers: { q1: { selected: ["Blue"], note: "A darker one" },
+    q2: { selected: ["Banana"], other: "Mango" }, token: { selected: [], hidden: true } }, answeredBy: { participantId: "p-main", handle: "main" } }));
   assert.match(answered.text(), /Answered/);
   assert.doesNotMatch(answered.text(), /Submit/);
+  // Opened (the User, 2026-12-13): every question as it asked, what was picked,
+  // the words typed, a secret's left out, and who answered.
+  const line = answered.root.find((node) => node.type === "button" && node.props.className === "chat-card-row");
+  act(() => line.props.onClick());
+  const body = textOf(answered.root.find((node) => node.props.className === "chat-used-card-body"));
+  for (const asked of ["Which color do you prefer?", "Calm", "Which fruits do you like?", "Apple", "Paste the API token"]) assert.ok(body.includes(asked), asked);
+  const picked = answered.root.findAll((node) => node.props.className === "is-picked").map((node) => textOf(node.find((child) => child.type === "strong")));
+  assert.deepEqual(picked, ["Blue", "Banana"]);
+  assert.match(body, /NoteA darker one/);
+  assert.match(body, /Your answerMango/);
+  assert.match(body, /Hidden: a secret answer is not kept\./);
+  assert.match(body, /Answered by the main session/);
+  assert.equal(answered.root.find((node) => node.props.className === "chat-used-card-body").findAll((node) => node.type === "input" || node.type === "textarea").length, 0, "read-only");
   answered.unmount();
   // Recorded, but its call ended and it could not be sent on: said on the card.
   const undelivered = render(questionCard({ status: "approved", questionAnswers: { q1: { selected: ["Blue"] } }, questionDetachedAt: "2026-12-01T00:00:00.000Z",
     error: "Your answer did not reach @drew: the chat was archived." }));
-  const row = undelivered.root.find((node) => node.props.className === "chat-card-row");
-  assert.match(String(row.props.title), /did not reach @drew: the chat was archived/, "in the line's tooltip, as every folded card's detail");
+  const row = undelivered.root.find((node) => node.type === "button" && node.props.className === "chat-card-row");
+  act(() => row.props.onClick());
+  assert.match(textOf(undelivered.root.find((node) => node.props.className === "chat-used-card-body")), /did not reach @drew: the chat was archived/, "said when opened");
   undelivered.unmount();
   const closed = render(questionCard({ status: "expired", error: "Claude Code stopped waiting for this answer before it was given." }));
   assert.match(closed.text(), /Not answered/);

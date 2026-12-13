@@ -543,7 +543,9 @@ function createMessageRow(entry) {
  *  was asked or what was chosen (the User, 2026-09-20). */
 export function answeredCardsForMessage(entry) {
   return cardsForMessage(entry).filter(function (card) {
-    return card.status !== "pending" && card.kind === "choice";
+    // A used choice, or an approval that leaves its line (the server sends
+    // it opened: `used`); one approved and still waiting stands at the end.
+    return card.status !== "pending" && (card.kind === "choice" || (Boolean(card.used) && card.waiting !== true));
   });
 }
 

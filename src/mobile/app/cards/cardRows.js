@@ -5,6 +5,7 @@ import { artifactNoteCardForEntry } from "../chat/artifactNotes.js";
 import { answeredCardsForMessage, formatClockTime } from "../chat/messageRows.js";
 import { renderRevision } from "../chat/render.js";
 import { URGENT_ALERT_CHEVRON_PATHS } from "../chat/urgentAlerts.js";
+import { usedCardBodyElement } from "./usedCardBody.js";
 import { selectedConversationId } from "../chats/openChat.js";
 import { mobileSharedRules } from "../members/avatars.js";
 
@@ -105,20 +106,56 @@ export function cardRowElement(tag, icon, previewText, outcomeText, opens) {
   return row;
 }
 
-/** An answered, cancelled or expired choice: one line, like a folded
- *  urgent alert (the User, 2026-11-16) -- what was asked, then who asked
- *  and how it ended. It opens nothing. */
+// Phosphor's chat-circle-dots, clipboard-text, terminal-window and
+// cards: the used approval's line icon, as on the desktop.
+const USED_ICON_PATHS = {
+  question: ["M8 12h.01", "M12 12h.01", "M16 12h.01", "M7.9 20A9 9 0 1 0 4 16.1L2 22Z"],
+  plan: ["M9 2h6a1 1 0 0 1 1 1v1H8V3a1 1 0 0 1 1-1Z", "M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2", "M9 12h6", "M9 16h6"],
+  terminal: ["m7 11 2-2-2-2", "M11 13h4", "M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"],
+  card: ["M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z", "M7 9h10", "M7 13h6"]
+};
+
+/** The used cards open on this page, by id: opened stays opened through
+ *  redraws, as the desktop's line does while the chat is open. */
+const openUsedCards = new Set();
+
+/** A used card's line: an answered, cancelled or expired choice, or an
+ *  approval that leaves one (like a folded urgent alert, the User,
+ *  2026-11-16) -- what was asked, then who asked and how it ended. A tap
+ *  opens the card as it asked, read-only, with the answer given (the User,
+ *  2026-12-13). */
 function answeredCardElement(card) {
   const outcome = cardAppText(card, card.outcome) || "Answered";
   const when = card.decidedAt ? formatClockTime(card.decidedAt) : "";
-  const row = cardRowElement("article", lineIcon(CHOICE_ROW_PATHS, 14), card.title || "Choice",
-    [cardRequesterLabel(card), outcome + (when ? " " + when : "")].filter(Boolean).join(" · "), false);
-  row.classList.add("control-card-answered");
-  row.querySelector(".card-row-outcome").title = outcome;
-  row.dataset.cardId = card.id;
-  row.dataset.cardKind = card.kind;
-  row.setAttribute("aria-label", (card.title || "Choice") + ": " + outcome);
-  return row;
+  const title = card.title || (card.kind === "choice" ? "Choice" : "Card");
+  const icon = lineIcon(card.kind === "choice" ? CHOICE_ROW_PATHS : USED_ICON_PATHS[card.usedIcon] || USED_ICON_PATHS.card, 14);
+  const opens = Boolean(card.used);
+  const wrap = document.createElement("article");
+  wrap.className = "control-card-answered used-card";
+  wrap.dataset.cardId = card.id;
+  wrap.dataset.cardKind = card.kind;
+  const row = cardRowElement(opens ? "button" : "div", icon, title,
+    [cardRequesterLabel(card), outcome + (when ? " " + when : "")].filter(Boolean).join(" · "), opens);
+  row.setAttribute("aria-label", title + ": " + outcome);
+  wrap.append(row);
+  if (opens) {
+    // A choice's line says the option picked; opened, it says it was answered.
+    const ended = card.kind === "choice" && card.outcome !== "Cancelled" && card.outcome !== "Expired" ? "Answered" : card.outcome || "Answered";
+    const show = function (open) {
+      row.setAttribute("aria-expanded", open ? "true" : "false");
+      const drawn = wrap.querySelector(".used-card-body");
+      if (drawn) drawn.remove();
+      if (open) wrap.append(usedCardBodyElement(card, ended));
+    };
+    show(openUsedCards.has(card.id));
+    // Opened and folded in place: the line stays under the finger.
+    row.addEventListener("click", function () {
+      if (openUsedCards.has(card.id)) openUsedCards.delete(card.id);
+      else openUsedCards.add(card.id);
+      show(openUsedCards.has(card.id));
+    });
+  }
+  return wrap;
 }
 
 /** A card folded to what was answered while it is not done yet: one
@@ -156,7 +193,9 @@ export function compactCardElement(card, outcome, className, label) {
  *  itself changed. */
 export function syncAnsweredCards(container, entry) {
   const cards = answeredCardsForMessage(entry);
-  const signature = cards.map(function (card) { return card.id + ":" + (card.outcome || "") + ":" + (card.decidedAt || ""); }).join("|");
+  const signature = cards.map(function (card) {
+    return card.id + ":" + (card.outcome || "") + ":" + (card.decidedAt || "") + ":" + (card.used ? JSON.stringify(card.used).length : 0);
+  }).join("|");
   if (container.dataset.answeredCards === signature) return;
   container.dataset.answeredCards = signature;
   for (const node of container.querySelectorAll(".control-card-answered")) {

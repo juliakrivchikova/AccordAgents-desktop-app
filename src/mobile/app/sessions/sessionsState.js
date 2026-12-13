@@ -160,7 +160,9 @@ export function openMemberSession(participantId, focusMessageId) {
  *  User's was for, what it answers, its request, whether a choice under it
  *  waits, and what kind of note or launch it is. */
 export function sessionsMessageOf(row) {
-  const role = row.author === "you" ? "user" : row.author === "agent" ? "participant" : "system";
+  // A scheduled task's post is drawn as a member's but read as the desktop
+  // holds it (role "script"): a message its members take.
+  const role = row.author === "you" ? "user" : row.script ? "script" : row.author === "agent" ? "participant" : "system";
   const waitingChoice = role === "participant" && !row.scaffolding && pendingCardsForMessage(row).length > 0;
   return {
     id: row.sourceId || row.id,
@@ -169,7 +171,7 @@ export function sessionsMessageOf(row) {
     createdAt: row.createdAt,
     status: row.status === "Running" ? "pending" : row.status === "Error" || row.status === "Stopped" ? "error" : "done",
     ...(row.participantId ? { participantId: row.participantId } : {}),
-    ...(role === "participant" && row.participantLabel ? { participantLabel: row.participantLabel } : {}),
+    ...((role === "participant" || role === "script") && row.participantLabel ? { participantLabel: row.participantLabel } : {}),
     metadata: {
       // As the computer holds it: a reply a Stop or a quit ended, a part of
       // a turn a "send now" cut.

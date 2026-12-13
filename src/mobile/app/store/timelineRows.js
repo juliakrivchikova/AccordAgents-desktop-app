@@ -127,6 +127,7 @@ function sameTimelineEntryContent(left, right) {
     (left.accordLaunchMessageId || "") === (right.accordLaunchMessageId || "") &&
     // A task's notice is placed in the session of the member it woke.
     ((left.taskNotice && left.taskNotice.participantId) || "") === ((right.taskNotice && right.taskNotice.participantId) || "") &&
+    Boolean(left.script) === Boolean(right.script) &&
     JSON.stringify(left.accordLaunch || null) === JSON.stringify(right.accordLaunch || null) &&
     // The sessions view places a message by whom it was for, and draws a
     // request's card from where each task stands.

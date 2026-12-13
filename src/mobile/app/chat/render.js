@@ -295,6 +295,7 @@ export async function render(connectionStatus) {
       ...(entry.accordClosed ? { accordClosed: entry.accordClosed } : {}),
       ...(entry.compaction ? { compaction: entry.compaction } : {}),
       ...(entry.taskNotice ? { taskNotice: entry.taskNotice } : {}),
+      ...(entry.script ? { script: true } : {}),
       // The desktop publishes the in-progress row the moment it accepts the
       // message, before routing has picked anyone, and can only guess a
       // handle from an explicit @mention in the text. With no mention there

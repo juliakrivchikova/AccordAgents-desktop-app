@@ -1,4 +1,5 @@
 import { isClaudePlanApprovalRequest } from "../../../../shared/claudePlanApproval";
+import { CLAUDE_PLAN_KEPT_CHARS } from "../../../../shared/usedCards";
 import { chatUserQuestionSet, userQuestionSummary } from "../../../../shared/userQuestions";
 import { createHash, randomUUID } from "node:crypto";
 import { isHubTurnRunId } from "../../../../shared/hubOps";
@@ -624,19 +625,22 @@ function isChatAppToolApprovalPolicy(item: unknown): item is ChatAppToolApproval
 }
 
 /** A plan approval no longer asking (answered, expired, closed with its
- *  turn) keeps only what it asked and what she picked: the plan itself
- *  stays in the CLI's session, so plans do not pile up in the chat. */
-export function withoutAnsweredPlans(conversation: Conversation): void {
+ *  turn) keeps what it asked, what she picked and its plan only up to
+ *  CLAUDE_PLAN_KEPT_CHARS (the User via @main, 2026-12-13): the opened card
+ *  shows it, the rest stays in the plan file, so plans do not pile up in
+ *  the chat. */
+export function withAnsweredPlansCapped(conversation: Conversation): void {
   const approvals = conversation.metadata?.pendingAppToolApprovals;
-  const answered = (approval: ChatAppToolApproval): boolean => approval.status !== "pending" &&
-    isClaudePlanApprovalRequest(approval.request) && approval.request.planApproval.plan !== undefined;
-  if (!Array.isArray(approvals) || !approvals.some(answered)) return;
+  const overLong = (approval: ChatAppToolApproval): boolean => approval.status !== "pending" &&
+    isClaudePlanApprovalRequest(approval.request) && (approval.request.planApproval.plan?.length ?? 0) > CLAUDE_PLAN_KEPT_CHARS;
+  if (!Array.isArray(approvals) || !approvals.some(overLong)) return;
   conversation.metadata = {
     ...conversation.metadata,
     pendingAppToolApprovals: approvals.map((approval) => {
-      if (!answered(approval) || !isClaudePlanApprovalRequest(approval.request)) return approval;
-      const { plan: _plan, ...asked } = approval.request.planApproval;
-      return { ...approval, request: { ...approval.request, planApproval: asked } };
+      if (!overLong(approval) || !isClaudePlanApprovalRequest(approval.request)) return approval;
+      const planApproval = approval.request.planApproval;
+      const kept = { ...planApproval, plan: planApproval.plan?.slice(0, CLAUDE_PLAN_KEPT_CHARS), planCut: true };
+      return { ...approval, request: { ...approval.request, planApproval: kept } };
     })
   };
 }

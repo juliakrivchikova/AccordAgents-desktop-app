@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { ListChecksIcon, PencilLineIcon } from "@phosphor-icons/react";
+import { CaretDownIcon, ListChecksIcon, PencilLineIcon } from "@phosphor-icons/react";
 
 import type { ChatPendingChoice } from "../../../shared/types";
-import { choiceOutcome } from "../../../shared/usedCards";
+import { choiceOutcome, usedChoiceView } from "../../../shared/usedCards";
+import { ChatUsedCardBody } from "./chat-used-card-body";
 import { ChatCardField } from "./chat-card-field";
 import { CHAT_CUSTOM_CHOICE_OPTION_ID } from "./chat-conversation-data";
 import { formatChatTime } from "./chat-format";
@@ -22,6 +23,9 @@ export function ChatChoiceCard(props: {
   const [draftSelection, setDraftSelection] = useState(choice.selectedOptionId ?? choice.recommendedOptionId ?? "");
   const [customAnswer, setCustomAnswer] = useState(choice.customAnswer ?? "");
   const [note, setNote] = useState(choice.note ?? "");
+  // A used choice opened to what it asked and what was answered (the User,
+  // 2026-12-13); this window's own state.
+  const [open, setOpen] = useState(false);
   const selectedOptionId = draftSelection;
   const isCustomSelected = selectedOptionId === CHAT_CUSTOM_CHOICE_OPTION_ID;
   const selectedOption = choice.options.find((option) => option.id === selectedOptionId);
@@ -36,18 +40,21 @@ export function ChatChoiceCard(props: {
   }, [choice.id, choice.status, choice.selectedOptionId, choice.recommendedOptionId, choice.customAnswer, choice.note]);
 
   // Answered, cancelled or expired: one line, like a folded urgent alert
-  // (the User, 2026-11-16) -- what was asked, then who asked and how it ended.
+  // (the User, 2026-11-16) -- what was asked, then who asked and how it
+  // ended; a click opens the card as it asked, read-only, with the answer.
   const outcome = choiceOutcome(choice);
   if (outcome) {
     return (
-      <section className="chat-choice-card is-folded" aria-label={`${choice.title}: ${outcome.text}`}>
-        <div className="chat-card-row">
+      <section className={`chat-choice-card is-folded${open ? " is-open" : ""}`} aria-label={`${choice.title}: ${outcome.text}`}>
+        <button type="button" className="chat-card-row" aria-expanded={open} onClick={() => setOpen((current) => !current)}>
           <ListChecksIcon className="chat-card-row-icon" size={14} aria-hidden="true" />
           <span className="chat-card-row-preview">{choice.title}</span>
-          <span className="chat-card-row-outcome" title={outcome.text}>
+          <span className="chat-card-row-outcome">
             {requesterLabel ? `${requesterLabel} · ` : ""}{outcome.text}{outcome.at ? ` ${formatChatTime(outcome.at)}` : ""}
           </span>
-        </div>
+          <CaretDownIcon className="chat-card-row-chevron" size={14} aria-hidden="true" />
+        </button>
+        {open && <ChatUsedCardBody view={usedChoiceView(choice)} ended={choice.status === "selected" ? "Answered" : outcome.text} />}
       </section>
     );
   }

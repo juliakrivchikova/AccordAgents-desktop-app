@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { randomUUID } from "node:crypto";
 import { gzipSync } from "node:zlib";
-import type { ChatMessage, ChatParticipant, ChatSavedPromptConfig, Conversation, ConversationOpenResult, ConversationSummary } from "../shared/types";
+import type { ChatAppToolApproval, ChatMessage, ChatParticipant, ChatSavedPromptConfig, Conversation, ConversationOpenResult, ConversationSummary } from "../shared/types";
 import { CHAT_DELIVERY_POLICY_OPTIONS, resolveChatDeliveryTargets } from "../shared/chatDeliveryPolicy";
 import { matchingChatSavedPrompts } from "../shared/chatSavedPrompts";
 import { compactsByHerAnswer } from "../shared/forkToNewChat";
@@ -11,6 +11,7 @@ import type { HubComposerCatalog, HubDevice, HubPhoneDisplay, HubPhoneForkSource
 import { mainSessionParticipantId } from "../shared/mainSession";
 import type { HubCard } from "../shared/hubOps";
 import { controlCardFromChoiceMessage, controlCardFromHubCard, type MobileControlCard } from "../shared/mobileControlCards";
+import { usedApprovalCard } from "../shared/usedCardView";
 import { buildMobileChatList, buildMobileTimelinePage, mobileChatMembers, mobileListedChats } from "../main/services/mobileChatCatalog";
 import { timelineEventsFromSnapshot, type MobileChatListItem, type MobileTimelineEvent, type MobileTimelineTurn } from "../main/services/mobileTimeline";
 import { TURN_FINISHED_NOTE_ID_PREFIX, TURN_FINISHED_NOTE_REMOVALS_PER_PAGE } from "../shared/turnFinishedNote";
@@ -136,6 +137,9 @@ type Answer = { status: number; body: unknown };
 const PHONE_ATTACHMENT_MAX_BYTES = 4 * 1024 * 1024;
 /** The cards a chat's page carries at most. */
 const PHONE_CARDS_MAX = 30;
+/** Cards a page carries at most, used ones included (a page's messages and
+ *  the approvals asked in them). */
+const PHONE_USED_CARDS_MAX = 40;
 /** Open cards read for the chat list at once; a read that fills it states
  *  no chat's set (the phone keeps what it holds). */
 const OPEN_CARDS_READ_MAX = 1_000;
@@ -439,14 +443,26 @@ export class HubPhoneApi {
   }
 
   /** A chat's cards: the cards on the server not settled yet (waiting for
-   *  the User, or answered and waiting for the member's device), and the
-   *  choices the page's messages asked that were answered (the record under
-   *  each message). Only the server's card says a choice still waits. */
+   *  the User, or answered and waiting for the member's device), and the used
+   *  cards of the page's messages: the choices they asked that were answered
+   *  (the record under each message) and the approvals that leave a line
+   *  (usedApprovalCard), each opened as on the desktop. Only the server's
+   *  card says a card still waits. */
   private async cards(conversationId: string, conversation: Conversation): Promise<MobileControlCard[]> {
-    const cards = new Map<string, MobileControlCard>();
+    const used = new Map<string, MobileControlCard>();
     for (const message of conversation.messages) {
       const card = controlCardFromChoiceMessage(conversationId, message);
-      if (card && card.status !== "pending") cards.set(card.id, card);
+      if (card && card.status !== "pending") used.set(card.id, card);
+    }
+    // An approval's final state is the outcome its device settled it with
+    // (hubCardOutcomeFrom): the server keeps no chat's approvals otherwise.
+    const oldest = conversation.messages[0]?.createdAt;
+    const settled = oldest ? await this.options.store.hubOps().settledApprovalCards(conversationId, oldest, PHONE_USED_CARDS_MAX) : [];
+    for (const settledCard of settled) {
+      const approval = (settledCard.outcome as { approval?: unknown } | undefined)?.approval;
+      if (!approval || typeof approval !== "object") continue;
+      const card = usedApprovalCard({ ...(approval as ChatAppToolApproval), conversationId }, conversation.messages);
+      if (card) used.set(card.id, card);
     }
     // A machine member's roster change the computer has made (it says so in
     // the chat) waits for nothing more, even while that machine, which
@@ -458,8 +474,12 @@ export class HubPhoneApi {
     const open = (await this.options.store.hubOps().openCards(conversationId, PHONE_CARDS_MAX, { newestFirst: true, exceptKinds: ["mention"] }))
       .filter((card) => !(card.state === "answered" && card.cardKind === "roster" && made.has(card.cardId)));
     const machineNames = await this.options.machineNames().catch(() => new Map<string, string>());
-    for (const card of phoneCards(open, conversation, machineNames)) cards.set(card.id, card);
-    return [...cards.values()].sort((left, right) => left.createdAt.localeCompare(right.createdAt)).slice(-PHONE_CARDS_MAX);
+    const asking = phoneCards(open, conversation, machineNames);
+    for (const card of asking) used.delete(card.id);
+    // Used cards never push out one that still waits: they fill what is left.
+    const newestUsed = [...used.values()].sort((left, right) => left.createdAt.localeCompare(right.createdAt))
+      .slice(-Math.max(0, PHONE_USED_CARDS_MAX - asking.length));
+    return [...newestUsed, ...asking].sort((left, right) => left.createdAt.localeCompare(right.createdAt));
   }
 
   /** Each of the User's messages with the turns it asked for, as the server
