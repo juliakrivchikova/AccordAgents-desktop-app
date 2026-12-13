@@ -1,7 +1,7 @@
 import type { ChatAccordResolutionMetadata, ChatMessage, ChatMessageReactions, Conversation } from "../../../../shared/types";
 import { normalizeChatReactionEmoji } from "../../../../shared/chatReactions";
 import { normalizeChatImageMimeType } from "../attachments/imageRecords";
-import { CHAT_CONTEXT_READ_DEFAULT_LIMIT, CHAT_IMAGE_MAX_ATTACHMENTS } from "../constants";
+import { CHAT_CONTEXT_READ_DEFAULT_LIMIT, CHAT_FILE_MAX_ATTACHMENTS } from "../constants";
 import { messageAuthor } from "../members/identity";
 import { messageContentPreview, normalizedChatMessageReactions } from "../store/messages";
 import { CHAT_CONTEXT_READ_MAX_LIMIT } from "./constants";
@@ -86,8 +86,8 @@ function normalizeChatSendMessageAttachments(raw: unknown): ChatToolImageAttachm
   if (!Array.isArray(raw)) {
     throw new Error("Send-message attachments must be an array.");
   }
-  if (raw.length > CHAT_IMAGE_MAX_ATTACHMENTS) {
-    throw new Error(`Too many images. Attach at most ${CHAT_IMAGE_MAX_ATTACHMENTS} images per message.`);
+  if (raw.length > CHAT_FILE_MAX_ATTACHMENTS) {
+    throw new Error(`Too many images. Attach at most ${CHAT_FILE_MAX_ATTACHMENTS} images per message.`);
   }
   return raw.map((item, index): ChatToolImageAttachmentInput => {
     if (!item || typeof item !== "object" || Array.isArray(item)) {

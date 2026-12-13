@@ -18,6 +18,7 @@ import { chatParts } from "./chat/test/chatParts";
 import { chatConversation, chatParticipant, testService } from "./chat/test/permissionFixtures";
 import { historyMarkdown, chatMessageForTool } from "./chat/store/historyText";
 import { promptContextBlock } from "./chat/turns/promptContextRecords";
+import { normalizeChatSendMessageRequest } from "./chat/tools/toolInputs";
 import { timelineAttachmentsFromMessage } from "./mobileTimeline";
 
 const ONE_BY_ONE_PNG_BASE64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=";
@@ -263,6 +264,45 @@ test("prepareFileAttachments enforces file count limit and rolls back written fi
       const remaining = await import("node:fs/promises").then((fs) => fs.readdir(path.join(storageRoot, "attachments")));
       assert.deepEqual(remaining, []);
     }
+  } finally {
+    await rm(tempRoot, { recursive: true, force: true });
+  }
+});
+
+test("pictures count against the message's attachment limit only, with no smaller limit of their own", async () => {
+  const tempRoot = await mkdtemp(path.join(tmpdir(), "accordagents-image-count-"));
+  const storageRoot = path.join(tempRoot, "storage");
+  const participant = chatParticipant("claude-code");
+  const conversation = chatConversation([participant]);
+  const { service } = testService({ conversation });
+  (chatParts(service).attachments as unknown as { attachmentPath: (c: string, k: string) => string }).attachmentPath =
+    (_c: string, k: string) => path.join(storageRoot, k);
+  const pictures = (count: number) => Array.from({ length: count }, (_, i) => ({
+    filename: `shot-${i}.png`,
+    mimeType: "image/png" as const,
+    dataBase64: ONE_BY_ONE_PNG_BASE64
+  }));
+
+  try {
+    const nine = await chatParts(service).attachments.prepareImageAttachments(conversation.id, pictures(9));
+    assert.equal(nine.attachments.length, 9);
+    await assert.rejects(
+      () => chatParts(service).attachments.prepareImageAttachments(conversation.id, pictures(11)),
+      /Attach at most 10 files per message/
+    );
+
+    const posted = normalizeChatSendMessageRequest({
+      content: "nine pictures",
+      attachments: Array.from({ length: 9 }, (_, i) => ({ kind: "image", sourcePath: `shot-${i}.png` }))
+    });
+    assert.equal(posted.attachments.length, 9);
+    assert.throws(
+      () => normalizeChatSendMessageRequest({
+        content: "eleven pictures",
+        attachments: Array.from({ length: 11 }, (_, i) => ({ kind: "image", sourcePath: `shot-${i}.png` }))
+      }),
+      /Attach at most 10 images per message/
+    );
   } finally {
     await rm(tempRoot, { recursive: true, force: true });
   }

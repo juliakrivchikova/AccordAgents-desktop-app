@@ -33,7 +33,7 @@ import {
 } from "./imageRecords";
 import type { ChatAttachmentImportSource } from "./types";
 import { isPathInside } from "../choices/mentions";
-import { CHAT_IMAGE_MAX_ATTACHMENTS, CHAT_IMAGE_MAX_BYTES } from "../constants";
+import { CHAT_IMAGE_MAX_BYTES } from "../constants";
 import { chatParticipants, messageAuthor } from "../members/identity";
 import { chatAppFilePath } from "../store/chatFolder";
 import { antigravityPrintMode, appNotesBlock, newMessageNonce } from "../turns/promptSections";
@@ -592,8 +592,8 @@ export class ChatAttachments {
     if (!Array.isArray(inputs)) {
       throw new Error("Image attachments must be an array.");
     }
-    if (inputs.length > CHAT_IMAGE_MAX_ATTACHMENTS) {
-      throw new Error(`Too many images. Attach at most ${CHAT_IMAGE_MAX_ATTACHMENTS} images per message.`);
+    if (inputs.length > CHAT_FILE_MAX_ATTACHMENTS) {
+      throw new Error(`Too many attachments. Attach at most ${CHAT_FILE_MAX_ATTACHMENTS} files per message.`);
     }
 
     const prepared: PreparedImageAttachments = { attachments: [], writtenPaths: [] };

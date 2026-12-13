@@ -4,7 +4,6 @@ import {
   CHAT_ATTACHMENTS_MAX_TOTAL_BYTES,
   CHAT_FILE_MAX_ATTACHMENTS,
   CHAT_FILE_MAX_BYTES,
-  CHAT_IMAGE_MAX_ATTACHMENTS,
   CHAT_IMAGE_MAX_BYTES,
   inferChatAttachmentMimeType,
   isRasterChatImageMimeType
@@ -136,7 +135,6 @@ export function useChatComposerImages(
     }
     const acceptedFiles = files.slice(0, availableSlots);
     const overflow = files.length - acceptedFiles.length;
-    let imageCount = existingValid.filter((item) => isPendingChatImage(item)).length;
     let totalBytes = existingValid.reduce((sum, item) => sum + item.sizeBytes, 0);
 
     const placeholders = acceptedFiles.map((file): PendingChatImage => {
@@ -144,14 +142,10 @@ export function useChatComposerImages(
       const isImage = isRasterChatImageMimeType(inferredMime);
       const kind: "image" | "file" = isImage ? "image" : "file";
       let validationError = pendingAttachmentValidationError(file, kind);
-      if (!validationError && isImage && imageCount >= CHAT_IMAGE_MAX_ATTACHMENTS) {
-        validationError = `Attach at most ${CHAT_IMAGE_MAX_ATTACHMENTS} images.`;
-      }
       if (!validationError && totalBytes + file.size > CHAT_ATTACHMENTS_MAX_TOTAL_BYTES) {
         validationError = `Total attachments must stay under ${formatBytes(CHAT_ATTACHMENTS_MAX_TOTAL_BYTES)}.`;
       }
       if (!validationError) {
-        if (isImage) imageCount += 1;
         totalBytes += file.size;
       }
       const filename = file.name || (isImage ? defaultImageFilename(inferredMime) : "attachment");
