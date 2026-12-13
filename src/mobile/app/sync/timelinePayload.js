@@ -92,7 +92,7 @@ function liveRowOf(row) {
     : undefined;
 }
 
-function livePieceOf(piece, len) {
+function livePieceOf(piece, len, rowsMax) {
   if (!piece || typeof piece !== "object") return undefined;
   if (Array.isArray(piece.text)) {
     const from = piece.text[0];
@@ -100,7 +100,7 @@ function livePieceOf(piece, len) {
     return Number.isInteger(from) && Number.isInteger(to) && from >= 0 && from < to && to <= len ? { text: [from, to] } : undefined;
   }
   if (Number.isInteger(piece.steps) && piece.steps > 0 && Number.isFinite(piece.key)) {
-    const rows = (Array.isArray(piece.rows) ? piece.rows : []).slice(-12).map(liveRowOf).filter(Boolean);
+    const rows = (Array.isArray(piece.rows) ? piece.rows : []).slice(-(rowsMax || 12)).map(liveRowOf).filter(Boolean);
     return {
       steps: piece.steps, key: piece.key, rows: rows,
       ...(Number.isInteger(piece.more) && piece.more > 0 ? { more: piece.more } : {}),
@@ -121,7 +121,7 @@ function workedPieceOf(piece) {
   if (!piece || typeof piece !== "object") return undefined;
   if (typeof piece.words === "string") return piece.words.trim() ? { words: piece.words.slice(0, 30000) } : undefined;
   if (Number.isInteger(piece.earlier) && piece.earlier > 0) return { earlier: piece.earlier };
-  const live = livePieceOf(piece, 0);
+  const live = livePieceOf(piece, 0, 36);
   return live && !live.text && !live.post ? live : undefined;
 }
 

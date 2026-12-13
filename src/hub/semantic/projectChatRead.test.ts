@@ -150,3 +150,20 @@ test("a long chat is read within bounds: an answer holds at most the budget arou
   const storage2 = await storageWith(t, [chat("here", "Here", "/work/a", [message("h0", 0, "hello")]), chat("one", "One", "/work/a", [huge])]);
   assert.deepEqual(ids(valueOf(await readProjectChat({ storage: storage2 }, member, { chatId: "one", messageId: "huge" }))), ["huge"]);
 });
+
+test("a turn-finished note after the last readable message is not 'more', and another chat's attachments carry no read hint", async (t) => {
+  const note = { id: "end-note", role: "system", content: "", createdAt: at(5), status: "done",
+    metadata: { appMessageSource: TURN_FINISHED_NOTE_SOURCE, turnFinishedNote: { messageId: "a1", participantId: "p1", participantLabel: "@taylor" } } } as ChatMessage;
+  const withPicture = message("a1", 2, "see the picture", { metadata: { imageAttachments: [{ id: "img-1", filename: "shot.png", mimeType: "image/png", sizeBytes: 10, width: 1, height: 1, storageKey: "k", createdAt: at(2) }] } } as Partial<ChatMessage>);
+  const storage = await storageWith(t, [chat("here", "Here", "/work/a", [message("h0", 0, "hello")]),
+    chat("there", "Releases", "/work/a", [message("a0", 1, "question"), withPicture, note])]);
+  const member = { conversationId: "here", projectPath: "/work/a" };
+  const newest = valueOf(await readProjectChat({ storage }, member, { chatId: "there", limit: 10 }));
+  assert.deepEqual(ids(newest), ["a0", "a1"]);
+  assert.equal(newest.page.hasMoreAfter, false, "only the note lies after it, and it is not the member's to read");
+  const hit = valueOf(await readProjectChat({ storage }, member, { chatId: "there", messageId: "a1", messagesAfter: 3 }));
+  assert.equal(hit.page.hasMoreAfter, false);
+  const text = JSON.stringify(hit.messages);
+  assert.ok(text.includes("shot.png"), "the picture is named");
+  assert.ok(!text.includes("readTool") && !text.includes("readArguments"), "but no hint to read it with a tool that cannot");
+});

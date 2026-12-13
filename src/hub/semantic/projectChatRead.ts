@@ -121,7 +121,7 @@ export async function readProjectChat(
   // Never more than a server should send in one answer: the messages nearest
   // the one asked for are kept first (the newest of a page, the oldest after
   // a bound), and the answer says how many were left out.
-  const shown = candidates.map((row) => chatMessageForTool(row.message, row.sequence, detail));
+  const shown = candidates.map((row) => withoutAttachmentReadHints(chatMessageForTool(row.message, row.sequence, detail)));
   const sizes = shown.map((item) => JSON.stringify(item).length);
   let low = Math.max(0, anchor);
   let high = low;
@@ -134,9 +134,13 @@ export async function readProjectChat(
   const kept = candidates.slice(low, high + 1);
   const oldest = kept[0]?.sequence;
   const newest = kept[kept.length - 1]?.sequence;
+  // Whether a readable message lies beyond the page (a turn-finished note
+  // is not one). A run of unreadable rows as long as the spare rows counts as
+  // "more": the answer must not say there is nothing when it did not look on.
   const more = async (comparison: string): Promise<boolean> => {
     const where = messageId ? "1 = 1" : filters;
-    return (await sql.queryJson<{ found: number }>(`select exists(select 1 from conversation_messages where ${inChat} and ${where} and ${comparison}) as found;`))[0]?.found === 1;
+    const rows = await rowsWhere(`${where} and ${comparison}`, comparison.includes("<") ? "desc" : "asc", SPARE_ROWS);
+    return readable(rows).length > 0 || rows.length >= SPARE_ROWS;
   };
   const leftOut = candidates.length - kept.length;
   return {
@@ -159,6 +163,23 @@ export async function readProjectChat(
         ...(leftOut > 0 ? { leftOutForSize: leftOut } : {})
       }
     }
+  };
+}
+
+/** Another chat's attachments are not readable by app_chat_read_attachment
+ *  (it reads the member's own chat): their hints would point at a call that
+ *  fails. */
+function withoutAttachmentReadHints(item: Record<string, unknown>): Record<string, unknown> {
+  const strip = (list: unknown): unknown => Array.isArray(list)
+    ? list.map((entry) => {
+        const { readTool: _tool, readArguments: _arguments, ...rest } = entry as Record<string, unknown>;
+        return rest;
+      })
+    : list;
+  return {
+    ...item,
+    ...(item.imageAttachments ? { imageAttachments: strip(item.imageAttachments) } : {}),
+    ...(item.fileAttachments ? { fileAttachments: strip(item.fileAttachments) } : {})
   };
 }
 
