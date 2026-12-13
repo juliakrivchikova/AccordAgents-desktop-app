@@ -33,7 +33,8 @@ function exactBase64ByteLength(value) {
   return Math.max(0, Math.floor((value.length * 3) / 4) - padding);
 }
 
-const MOBILE_UPLOAD_MAX_IMAGES = 5;
+// As many as the desktop takes in one message.
+const MOBILE_UPLOAD_MAX_ATTACHMENTS = 10;
 const MOBILE_UPLOAD_MAX_BYTES = 4 * 1024 * 1024;
 const MOBILE_UPLOAD_MAX_TOTAL_BYTES = 8 * 1024 * 1024;
 
@@ -154,7 +155,7 @@ export async function addPendingAttachments(files, target) {
   const rejected = [];
   const currentList = function () { return target ? target() : pendingAttachments; };
   for (const file of Array.from(files || [])) {
-    if (currentList().length >= MOBILE_UPLOAD_MAX_IMAGES) {
+    if (currentList().length >= MOBILE_UPLOAD_MAX_ATTACHMENTS) {
       rejected.push(file.name + ": too many attachments");
       continue;
     }
@@ -194,10 +195,10 @@ export async function addPendingAttachments(files, target) {
         rejected.push(file.name + ": larger than 4 MB");
         continue;
       }
-      // Five 4 MB attachments would be a 27 MB base64 payload in IndexedDB and
-      // one relay frame. The batch is bounded as well as each attachment.
+      // Ten 4 MB attachments would be a 53 MB base64 payload in IndexedDB and
+      // one server frame. The batch is bounded as well as each attachment.
       const list = currentList();
-      if (list.length >= MOBILE_UPLOAD_MAX_IMAGES) {
+      if (list.length >= MOBILE_UPLOAD_MAX_ATTACHMENTS) {
         rejected.push(file.name + ": too many attachments");
         continue;
       }

@@ -1,7 +1,6 @@
 import type { ChatFileAttachment, ChatImageAttachment, ChatImageMimeType } from "./types/messages";
 import type { ChatListedAttachment } from "./types/chatRequests";
 
-export const CHAT_IMAGE_MAX_ATTACHMENTS = 5;
 export const CHAT_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
 export const CHAT_FILE_MAX_ATTACHMENTS = 10;
 export const CHAT_FILE_MAX_BYTES = 25 * 1024 * 1024;
