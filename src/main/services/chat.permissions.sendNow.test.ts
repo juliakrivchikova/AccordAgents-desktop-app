@@ -152,20 +152,15 @@ test("a message sent with send-now as it is written (Cmd+Enter) joins once it ta
   assert.equal(state.most, 2, "it joined the running turn");
 });
 
-test("Send now on the User's message waiting for a busy Claude Code member puts it into the member's live CLI now, beside the running turn; nothing is cut", async () => {
+test("the User's message to a Claude Code member busy with another member's request goes into its live CLI at once, beside the running turn, as one typed there mid-turn; nothing is cut (the User, 2026-12-13)", async () => {
   const worker = busyWorker("claude-code");
   const { chat, state } = worker;
-  // The member works on another member's request (a turn of its own, which
-  // the User's message waits for before it goes into the CLI).
+  // The member works on another member's request (a turn of its own).
   await chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "ask-run", content: "@asker ask worker" });
   await waitFor(() => worker.workerPrompts().length === 1, 5_000);
   await chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "second-run", content: "@worker also add tests" });
-  await waitFor(() => worker.waitingRuns().length === 1, 5_000);
-  await new Promise((resolve) => setTimeout(resolve, 100));
-  assert.equal(worker.workerPrompts().length, 1, "the message waits for the running turn");
-  await chat.service.sendNow(worker.runningRun(), worker.waitingRuns()[0]);
   await waitFor(() => worker.workerPrompts().length === 2, 5_000);
-  assert.equal(state.most, 2, "written into the live CLI while the turn runs");
+  assert.equal(state.most, 2, "written into the live CLI while the turn runs, without Send now");
   assert.equal(state.joinedOptions[0]?.steerIntoRunningTurn, undefined, "the CLI's own queue takes it, at the next tool result");
   worker.releaseLong();
   await waitFor(() => chat.storage.current.metadata.running === false, 8_000);

@@ -473,7 +473,7 @@ test(`permission resume waits behind an in-flight same-participant ${kind === "c
   // Simulate an in-flight turn for the same participant holding the per-participant
   // serialization queue; the resume must serialize behind it. A Claude Code
   // member takes messages while it works (as its CLI does), so for it only an
-  // exclusive operation such as compaction holds the resume back.
+  // operation on its session such as compaction holds the resume back.
   const queueKey = `${conversation.id}:${participant.id}`;
   let releaseInFlight!: () => void;
   const inFlight = new Promise<void>((resolve) => {
@@ -481,7 +481,7 @@ test(`permission resume waits behind an in-flight same-participant ${kind === "c
   });
   chatParts(service).turnQueue.participantTurnQueues.set(queueKey, inFlight);
   if (kind === "claude-code") {
-    chatParts(service).turnQueue.participantExclusiveTurnQueues.set(queueKey, inFlight);
+    chatParts(service).turnQueue.participantOperationTurnQueues.set(queueKey, inFlight);
   }
 
   const resume = chatParts(service).permissionRequests.autoResumePermissionApproval(conversation.id, approval.id);

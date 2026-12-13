@@ -63,6 +63,12 @@ interface HeldTurn {
   /** A turn of the member ran as it began (joinNow): its message waits in
    *  the member's CLI behind the running step. */
   joinedBehind?: boolean;
+  /** The User's own message into the member's live CLI (a Claude Code
+   *  member): it goes into the turn that runs, as one typed there mid-turn,
+   *  and waits only for operations on the member's session asked before it
+   *  (chainedReservation); turns that wait go after it. Its Send now takes it past
+   *  those operations too (joinRunningTurn). */
+  userLive?: boolean;
 }
 
 /** At most this many requests go out in one turn. */
@@ -155,8 +161,9 @@ async function abortableReply(reply: Promise<CombinedReply>, signal: AbortSignal
 /** The order of one member's turns, and where each runs. */
 export class TurnQueue {
   private readonly participantTurnQueues = new Map<string, Promise<void>>();
-  /** Exclusive same-participant operations only (see reserveParticipantTurn). */
-  private readonly participantExclusiveTurnQueues = new Map<string, Promise<void>>();
+  /** Operations on a member's session only (a compaction, a restart, a move,
+   *  a native goal): the User's message into its live CLI waits for these. */
+  private readonly participantOperationTurnQueues = new Map<string, Promise<void>>();
   /** Reserved turns that have not started, by member. */
   private readonly pendingTurns = new Map<string, Set<HeldTurn>>();
   /** Turns whose place in the line has come, waiting only for turns put
@@ -511,6 +518,8 @@ export class TurnQueue {
       deliveredNow?: boolean;
       /** It runs already (a reply the member's CLI began on its own). */
       startsNow?: boolean;
+      /** The User's own message into the member's live CLI (HeldTurn.userLive). */
+      userLive?: boolean;
     } = {}
   ): ParticipantTurnReservation {
     const key = `${conversationId}:${participantId}`;
@@ -525,7 +534,9 @@ export class TurnQueue {
       running: false,
       ended: false,
       after: [],
-      ...(options.priority ? { priority: options.priority } : {})
+      ...(options.priority ? { priority: options.priority } : {}),
+      // Into the turn that runs from the start, as a message sent now is.
+      ...(options.userLive && mode === "shared" && !options.priority ? { userLive: true, joinNow: true } : {})
     };
     let ended = false;
     const begin = (): void => {
@@ -536,7 +547,7 @@ export class TurnQueue {
     };
     // A turn put first is not in the chains: the turns waiting wait for it
     // through blockingPriorityTurns.
-    const base = options.priority ? undefined : this.chainedReservation(key, mode);
+    const base = options.priority ? undefined : this.chainedReservation(key, mode, held.operation);
     const release = (): void => {
       base?.release();
       if (ended) return;
@@ -605,7 +616,9 @@ export class TurnQueue {
         // Its wait ends as it is taken into another turn, or sent now
         // (joinRunningTurn): then it does not wait for the turn it joins.
         let woken = new Promise<void>((resolve) => { held.wake = resolve; });
-        if (!held.combinedInto && !held.joinNow) await Promise.race([chained.wait(), woken]);
+        // The User's message into a live CLI waits in the chain only for the
+        // operations asked before it (chainedReservation).
+        if (!held.combinedInto && (!held.joinNow || held.userLive)) await Promise.race([chained.wait(), woken]);
         if (ended || held.running || held.combinedInto) return;
         setOf(this.readyTurns, key).add(held);
         const first = (): HeldTurn[] => held.joinNow ? this.joinWaitsFor(key, held) : this.blockingPriorityTurns(key, held);
@@ -621,7 +634,12 @@ export class TurnQueue {
       release
     };
     Object.defineProperty(reservation, "behindMemberTurn", {
-      enumerable: true, get: () => held.joinNow ? held.joinedBehind : chained.behindMemberTurn
+      enumerable: true,
+      // The User's message into a live CLI, before it begins: behind whatever
+      // of the member runs, or an operation asked before it.
+      get: () => held.joinNow
+        ? held.joinedBehind ?? (held.userLive && !held.running ? (this.runningTurns.get(key)?.size ?? 0) > 0 || chained.queued : undefined)
+        : chained.behindMemberTurn
     });
     return this.heldReservation(held, reservation);
   }
@@ -658,6 +676,14 @@ export class TurnQueue {
       if (waitingRunId ? runId !== waitingRunId : !entry.sendable) continue;
       const held = entry.held;
       if (held.ended || held.combinedInto || held.operation) continue;
+      // The User's message into a live CLI that waits for an operation asked
+      // before it: sent now, it waits for that no longer.
+      if (held.userLive && !held.running) {
+        held.userLive = false;
+        held.wake?.();
+        joined.push(runId);
+        continue;
+      }
       // Running already (the member's running turn itself, or a message in
       // its live CLI), or delivered into it: a message named is there.
       if (held.running || held.joinNow || held.priority === "live") {
@@ -780,6 +806,9 @@ export class TurnQueue {
       for (const map of [this.runningTurns, this.readyTurns, this.pendingTurns]) {
         for (const turn of map.get(key) ?? []) {
           if (turn === self || !turn.joinNow || turn.ended || seen.has(turn)) continue;
+          // The User's message still waiting for an operation asked before
+          // it (which may wait for this turn): nothing waits for it yet.
+          if (turn.userLive && !turn.running && !this.readyTurns.get(key)?.has(turn)) continue;
           seen.add(turn);
           blocking.push(turn);
         }
@@ -871,6 +900,12 @@ export class TurnQueue {
     const taskNotice = takesTaskNoticeMidTurn(participant, triggerMessage);
     return this.reserveParticipantTurn(conversation.id, participant.id, mode, {
       ...(priority ? { priority } : {}),
+      // The User's own message to a Claude Code member goes into its live CLI
+      // at once, as one typed there mid-turn (taken at the next tool result):
+      // it never waits for a turn that waits (a scheduled task's post, another
+      // member's request or answer), which goes after it, as the CLI runs its
+      // own scheduled prompts only once it is free (the User, 2026-12-13).
+      ...(mode === "shared" && triggerMessage.role === "user" && !priority ? { userLive: true } : {}),
       ...((priority === "live" || priority === "next") && !taskNotice ? { deliveredNow: true } : {}),
       ...(triggerMessage.role === "user" ? { byUser: true } : {}),
       // A native goal runs in a process of its own: a message delivered now
@@ -924,26 +959,29 @@ export class TurnQueue {
     return [...(this.pendingTurns.get(`${conversationId}:${participantId}`) ?? [])].some((turn) => turn !== exceptHeld);
   }
 
-  private chainedReservation(key: string, mode: "exclusive" | "shared" | "following"): ParticipantTurnReservation {
+  private chainedReservation(key: string, mode: "exclusive" | "shared" | "following", operation = false): ParticipantTurnReservation {
     if (mode === "following") {
       const all = chainParticipantTurn(this.participantTurnQueues, key);
       return { queued: all.queued, wait: async () => { await all.previousReady; }, release: all.release };
     }
     if (mode === "shared") {
-      const exclusiveTail = this.participantExclusiveTurnQueues.get(key);
-      const exclusiveReady = (exclusiveTail ?? Promise.resolve()).catch(() => undefined);
+      // A shared turn (the User's message into a live CLI, a reply the CLI
+      // began on its own) waits only for the operations on the member's
+      // session asked before it; the turns that wait do not hold it.
+      const operationTail = this.participantOperationTurnQueues.get(key);
+      const operationsReady = (operationTail ?? Promise.resolve()).catch(() => undefined);
       const all = chainParticipantTurn(this.participantTurnQueues, key);
       return {
-        queued: Boolean(exclusiveTail),
+        queued: Boolean(operationTail),
         behindMemberTurn: all.queued,
         wait: async () => {
-          await exclusiveReady;
+          await operationsReady;
         },
         release: all.release
       };
     }
     const all = chainParticipantTurn(this.participantTurnQueues, key);
-    const exclusive = chainParticipantTurn(this.participantExclusiveTurnQueues, key);
+    const operations = operation ? chainParticipantTurn(this.participantOperationTurnQueues, key) : undefined;
     return {
       queued: all.queued,
       wait: async () => {
@@ -951,7 +989,7 @@ export class TurnQueue {
       },
       release: () => {
         all.release();
-        exclusive.release();
+        operations?.release();
       }
     };
   }
