@@ -18,11 +18,11 @@ export function sessionsMemberChoiceOf(state, participantId, participantLabel) {
 }
 
 /** What can be done under a message for each member that has not taken it
- *  yet, saying who when it went to several members: its title, "" for the
+ *  yet, saying who when it went to several members or several wait: its title, "" for the
  *  main session (named by nothing), as the desktop's chatWaitingLines. */
 function waitingLinesOf(state, row, members) {
   if (!members || members.length === 0) return undefined;
-  const several = Array.isArray(row.addressees) && row.addressees.length > 1;
+  const several = members.length > 1 || (Array.isArray(row.addressees) && row.addressees.length > 1);
   return members.map(function (waiting) {
     return several ? { ...waiting, notTakenBy: waiting.participantId === state.mainId ? "" : sessionsMemberTitleOf(state, waiting.participantId) } : waiting;
   });

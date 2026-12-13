@@ -160,9 +160,13 @@
 
 /* Who has not taken a message to several members yet. */
 .chat-waiting-who {
+  max-width: 220px;
+  overflow: hidden;
   padding: 0 4px;
   color: var(--ui-text-3);
   font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Provider marks at row size */

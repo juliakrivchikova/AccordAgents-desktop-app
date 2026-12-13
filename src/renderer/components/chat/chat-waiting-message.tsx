@@ -40,7 +40,9 @@ export const ChatWaitingMessageActions = ({ runId, behindRunId, notTakenBy, onTa
   return (
     <div className="chat-waiting-message" data-testid="chat-waiting-message">
       {notTakenBy !== undefined && (
-        <span className="chat-waiting-who" data-testid="chat-waiting-who">{notTakenBy ? `${notTakenBy} hasn't taken it yet` : "Not taken yet"}</span>
+        <span className="chat-waiting-who" data-testid="chat-waiting-who" title={notTakenBy ? `Not taken yet by ${notTakenBy}` : undefined}>
+          {notTakenBy ? `Not taken yet by ${notTakenBy}` : "Not taken yet"}
+        </span>
       )}
       {behindRunId && onSendNow && (
         <Button
@@ -68,8 +70,8 @@ export const ChatWaitingMessageActions = ({ runId, behindRunId, notTakenBy, onTa
 };
 
 /** The lines under each waiting message: one for every member that has not
- *  taken it yet, saying who when the message went to several members
- *  (the User via @main, 2026-12-13). */
+ *  taken it yet, saying who when the message went to several members or
+ *  several wait (the User via @main, 2026-12-13). */
 export function chatWaitingLines(
   waiting: ReadonlyMap<string, readonly WaitingMessage[]>,
   messageOf: (messageId: string) => Pick<ChatMessage, "metadata"> | undefined,
@@ -79,7 +81,7 @@ export function chatWaitingLines(
   const lines = new Map<string, readonly ChatWaitingLine[]>();
   for (const [messageId, members] of waiting) {
     const message = messageOf(messageId);
-    const several = message !== undefined && chatMessageAddressees(message).length > 1;
+    const several = members.length > 1 || (message !== undefined && chatMessageAddressees(message).length > 1);
     lines.set(messageId, members.map((member) => ({
       runId: member.runId,
       ...(member.behind ? { behindRunId: member.behind.runId } : {}),

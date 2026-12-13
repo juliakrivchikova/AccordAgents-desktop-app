@@ -56,7 +56,7 @@ function isPressed(waiting) {
 export function syncWaitingActions(item, entry) {
   const shown = Array.from(item.children).filter(function (child) { return child.classList.contains("message-waiting"); });
   const signature = waitingSignature(entry);
-  if (shown.length > 0 && shown[0].dataset.waiting === signature) return;
+  if (shown.length > 0 && shown.length === (entry.waiting || []).length && shown[0].dataset.waiting === signature) return;
   for (const line of shown) line.remove();
   if (!signature) return;
   for (const waiting of entry.waiting) {
@@ -72,7 +72,7 @@ function waitingLine(entry, waiting) {
   if (waiting.notTakenBy !== undefined) {
     const who = document.createElement("span");
     who.className = "message-waiting-who";
-    who.textContent = waiting.notTakenBy ? waiting.notTakenBy + " hasn't taken it yet" : "Not taken yet";
+    who.textContent = waiting.notTakenBy ? "Not taken yet by " + waiting.notTakenBy : "Not taken yet";
     line.append(who);
   }
   if (waiting.behind) {

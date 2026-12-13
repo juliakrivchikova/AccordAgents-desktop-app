@@ -431,7 +431,7 @@ test("a message its member has not taken yet is sent now or taken back from the 
   assert.equal(await app.evaluate(`${row("u1")}.querySelectorAll(".message-waiting").length`), 0, "a message being answered waits for nothing");
   // A message to several members: a line for each one that has not taken it, saying who.
   assert.deepEqual(await app.evaluate(`[...${row("u4")}.querySelectorAll(".message-waiting")].map((line) => [line.querySelector(".message-waiting-who")?.textContent, [...line.querySelectorAll("button")].map((button) => button.textContent)])`),
-    [["Not taken yet", ["Send now", "×"]], ["Agent hasn't taken it yet", ["Send now", "×"]]]);
+    [["Not taken yet", ["Send now", "×"]], ["Not taken yet by Agent", ["Send now", "×"]]]);
   assert.equal(await app.evaluate(`${row("u2")}.querySelectorAll(".message-waiting-who").length`), 0, "a message to one member names nobody");
   assert.equal(await app.evaluate(`${row("r1")}.querySelectorAll(".message-stop").length`), 0, "the running reply still has no Stop of its own (the composer stops it)");
   await app.evaluate(`${row("u2")}.querySelector(".message-waiting .is-send-now").click()`);

@@ -234,9 +234,13 @@ test("a message to several members keeps under it what can be done for each one 
   };
   assert.deepEqual(lines([mainRunning, both, drewTook, mainWaits]), [["Not taken yet", "Send now,"]], "drew took it: the main session's line alone, named by nothing");
   const drewWaits = { ...drewTook, metadata: { ...drewTook.metadata, turnQueued: true } };
-  assert.deepEqual(lines([mainRunning, both, mainWaits, drewWaits]).map(([who]) => who), ["Not taken yet", "Task for drew: fix the drew part hasn't taken it yet"], "a line for each one, by its title");
+  assert.deepEqual(lines([mainRunning, both, mainWaits, drewWaits]).map(([who]) => who), ["Not taken yet", "Not taken yet by Task for drew: fix the drew part"], "a line for each one, by its title");
   const mainTook = { ...mainWaits, metadata: { ...mainWaits.metadata, turnQueued: undefined } };
   assert.deepEqual(lines([both, drewTook, mainTook]), [], "taken by all: nothing under it");
+  const untargeted = { ...both, metadata: {} };
+  const renderedFor = (messages: ChatMessage[]) => renderSessionsRow(untargeted, sessionsOf({ ...base, messages: [...base.messages, ...messages] }), { onStopRun: noop, onSendNow: noop } as Partial<Parameters<typeof ChatMessageItem>[0]>)
+    .findAll((node) => node.props?.["data-testid"] === "chat-waiting-who").map(textOf);
+  assert.equal(renderedFor([mainRunning, untargeted, mainWaits, drewWaits]).length, 2, "two wait with no addressees recorded: each still named");
 });
 
 
