@@ -5,6 +5,7 @@ import { isUserOnlyMessage } from "../../main/services/chat/members/identity";
 import { chatMessageForTool, type ChatMessageToolDetail } from "../../main/services/chat/store/historyText";
 import { CHAT_READ_AROUND_MAX, CHAT_READ_BYTES_MAX, type ChatReadRequest, type ChatReadValue, type MemoryResult } from "../../shared/memory";
 import type { ChatMessage } from "../../shared/types";
+import { projectChatNotFound, projectChatOf, quote } from "./projectChatScope";
 
 export interface ProjectChatReadDeps {
   storage: StorageService;
@@ -60,12 +61,8 @@ export async function readProjectChat(
   if (messageId?.includes("\u0000") || threadId?.includes("\u0000")) return invalid("A value with a NUL character cannot be read.");
 
   const sql = deps.storage.sqlExecutor();
-  const chat = (await sql.queryJson<{ title: string; project: string }>(
-    `select title, coalesce(repo_path, '') as project from conversations where kind = 'chat' and id = ${quote(chatId)};`))[0];
-  // The same words for a chat that does not exist and one of another project.
-  if (!chat || chat.project !== (member.projectPath ?? "")) {
-    return { ok: false, error: { code: "access_denied", message: "There is no such chat in this chat's project. Search finds the project's chats and their ids." } };
-  }
+  const chat = await projectChatOf(sql, member, chatId);
+  if (!chat) return projectChatNotFound();
   const inChat = `conversation_id = ${quote(chatId)}`;
   // A message's steps and changed files are not in what a member reads
   // unless it asks for everything: they are most of a long reply's bytes.
@@ -121,7 +118,7 @@ export async function readProjectChat(
   // Never more than a server should send in one answer: the messages nearest
   // the one asked for are kept first (the newest of a page, the oldest after
   // a bound), and the answer says how many were left out.
-  const shown = candidates.map((row) => withoutAttachmentReadHints(chatMessageForTool(row.message, row.sequence, detail)));
+  const shown = candidates.map((row) => withAttachmentReadHints(chatMessageForTool(row.message, row.sequence, detail), chatId));
   const sizes = shown.map((item) => JSON.stringify(item).length);
   let low = Math.max(0, anchor);
   let high = low;
@@ -166,20 +163,22 @@ export async function readProjectChat(
   };
 }
 
-/** Another chat's attachments are not readable by app_chat_read_attachment
- *  (it reads the member's own chat): their hints would point at a call that
- *  fails. */
-function withoutAttachmentReadHints(item: Record<string, unknown>): Record<string, unknown> {
-  const strip = (list: unknown): unknown => Array.isArray(list)
+/** The hints to read a message's pictures and files name the chat they are
+ *  in, as the attachment tools take it (`conversationId`): they read another
+ *  chat of the project as they read the member's own. */
+function withAttachmentReadHints(item: Record<string, unknown>, chatId: string): Record<string, unknown> {
+  const hint = (list: unknown): unknown => Array.isArray(list)
     ? list.map((entry) => {
-        const { readTool: _tool, readArguments: _arguments, ...rest } = entry as Record<string, unknown>;
-        return rest;
+        const record = entry as Record<string, unknown>;
+        return record.readArguments && typeof record.readArguments === "object"
+          ? { ...record, readArguments: { ...(record.readArguments as Record<string, unknown>), conversationId: chatId } }
+          : record;
       })
     : list;
   return {
     ...item,
-    ...(item.imageAttachments ? { imageAttachments: strip(item.imageAttachments) } : {}),
-    ...(item.fileAttachments ? { fileAttachments: strip(item.fileAttachments) } : {})
+    ...(item.imageAttachments ? { imageAttachments: hint(item.imageAttachments) } : {}),
+    ...(item.fileAttachments ? { fileAttachments: hint(item.fileAttachments) } : {})
   };
 }
 
@@ -187,7 +186,3 @@ function wantsAround(before: number | undefined, after: number | undefined): boo
   return (before ?? 0) > 0 || (after ?? 0) > 0;
 }
 
-function quote(value: string): string {
-  if (value.includes("\u0000")) throw new Error("A value with a NUL character cannot be read.");
-  return `'${value.replace(/'/g, "''")}'`;
-}

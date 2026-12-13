@@ -151,7 +151,7 @@ test("a long chat is read within bounds: an answer holds at most the budget arou
   assert.deepEqual(ids(valueOf(await readProjectChat({ storage: storage2 }, member, { chatId: "one", messageId: "huge" }))), ["huge"]);
 });
 
-test("a turn-finished note after the last readable message is not 'more', and another chat's attachments carry no read hint", async (t) => {
+test("a turn-finished note after the last readable message is not 'more', and another chat's attachments carry the hint that reads them from that chat", async (t) => {
   const note = { id: "end-note", role: "system", content: "", createdAt: at(5), status: "done",
     metadata: { appMessageSource: TURN_FINISHED_NOTE_SOURCE, turnFinishedNote: { messageId: "a1", participantId: "p1", participantLabel: "@taylor" } } } as ChatMessage;
   const withPicture = message("a1", 2, "see the picture", { metadata: { imageAttachments: [{ id: "img-1", filename: "shot.png", mimeType: "image/png", sizeBytes: 10, width: 1, height: 1, storageKey: "k", createdAt: at(2) }] } } as Partial<ChatMessage>);
@@ -165,5 +165,7 @@ test("a turn-finished note after the last readable message is not 'more', and an
   assert.equal(hit.page.hasMoreAfter, false);
   const text = JSON.stringify(hit.messages);
   assert.ok(text.includes("shot.png"), "the picture is named");
-  assert.ok(!text.includes("readTool") && !text.includes("readArguments"), "but no hint to read it with a tool that cannot");
+  const picture = (hit.messages[0] as { imageAttachments: { readTool: string; readArguments: Record<string, string> }[] }).imageAttachments[0]!;
+  assert.equal(picture.readTool, "app_chat_read_attachment");
+  assert.deepEqual(picture.readArguments, { attachmentId: "img-1", conversationId: "there" }, "the hint names the chat the picture is in");
 });

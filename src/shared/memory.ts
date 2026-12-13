@@ -276,6 +276,8 @@ export type HubMemoryRequest =
   // app_chat_read_messages reads it (the User, 2026-12-13: no ban on reading
   // the project's chats).
   | ({ action: "chat-read" } & MemoryMemberRef & ChatReadRequest)
+  | ({ action: "chat-attachments" } & MemoryMemberRef & ChatAttachmentsRequest)
+  | ({ action: "chat-artifacts" } & MemoryMemberRef & ChatArtifactsRequest)
   // The owner only: the OpenAI key for search by meaning (Settings → General).
   | { action: "semantic-settings" }
   | { action: "semantic-key"; key?: string; remove?: boolean }
@@ -513,6 +515,56 @@ export interface ChatReadValue {
     leftOutForSize?: number;
   };
 }
+
+/** What a member asks of another chat's pictures and files (the attachment
+ *  tools with `conversationId`): the chat's attachments with where each sits,
+ *  or one by its id. The answer carries each attachment's whole record (where
+ *  its bytes are), which the member's device reads the bytes with. */
+export interface ChatAttachmentsRequest {
+  chatId: string;
+  messageId?: string;
+  threadId?: string;
+  attachmentId?: string;
+  limit?: number;
+}
+
+/** At most this many attachments in one answer. */
+export const CHAT_ATTACHMENTS_LIST_MAX = 50;
+
+/** One attachment of another chat: the message it came with and its record. */
+export interface ChatAttachmentEntry {
+  messageId: string;
+  sequence: number;
+  author: string;
+  threadId?: string;
+  /** The attachment's record as the chat keeps it (storageKey, hubBlob...). */
+  attachment: Record<string, unknown>;
+  kind: "image" | "file";
+}
+
+export interface ChatAttachmentsValue {
+  conversationId: string;
+  chatTitle: string;
+  attachments: ChatAttachmentEntry[];
+  /** More attachments than the answer holds. */
+  more: boolean;
+}
+
+/** What a member asks of another chat's documents (the artifact tools with
+ *  `conversationId`): reading only. */
+export interface ChatArtifactsRequest {
+  chatId: string;
+  op: "list" | "read" | "diff";
+  artifactId?: string;
+  name?: string;
+  version?: number;
+  includeHistory?: boolean;
+  fromVersion?: number;
+  toVersion?: number;
+}
+
+/** The most a server gives of one document's text, in characters. */
+export const CHAT_ARTIFACT_TEXT_MAX = 300_000;
 
 /** What Settings shows of search by meaning: never the key itself. */
 export interface SemanticSettingsView {

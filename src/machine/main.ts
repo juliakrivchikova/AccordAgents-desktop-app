@@ -344,7 +344,7 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
     logger: log
   });
   chatService.setArtifactCleanup((conversationId) => artifactService.deleteConversationArtifacts(conversationId));
-  wireArtifactToolHandler(appMcpService, chatService, createArtifactToolDispatcher(artifactService));
+  wireArtifactToolHandler(appMcpService, chatService, createArtifactToolDispatcher(artifactService), () => serverChatLink);
   // Members' memory: straight to the User's server, like documents.
   wireMemoryToolHandler(appMcpService, chatService, () => serverChatLink, undefined, (provider, cwd) => cliMemorySync.ownMemoryPlaces(provider, cwd),
     () => appSkillsSourceRoot(platform.appPath()));

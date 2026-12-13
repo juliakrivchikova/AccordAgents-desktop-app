@@ -68,6 +68,8 @@ import { candidateAnchors, rankCounted, searchWords as wordsAsked, snippetOf, wo
 import type { HubSemantic, PrintableNote } from "./semantic/hubSemantic";
 import { searchProjectChats } from "./semantic/projectChatSearch";
 import { readProjectChat } from "./semantic/projectChatRead";
+import { readProjectChatAttachments } from "./semantic/projectChatAttachments";
+import { readProjectChatArtifacts } from "./semantic/projectChatArtifacts";
 import { NOTE_PASSAGE_CHARS, QUERY_MAX_CHARS, passageRanges, takeTurns } from "./semantic/semanticVectors";
 
 export type { MemberContext };
@@ -305,6 +307,8 @@ export class HubMemory {
       case "pick":
       case "chat-search":
       case "chat-read":
+      case "chat-attachments":
+      case "chat-artifacts":
       case "read":
       case "write":
       case "archive": {
@@ -321,6 +325,8 @@ export class HubMemory {
           return searchProjectChats({ storage: this.storage, semantic: this.semantic, chatSearch: this.chatSearch, log: this.log }, member, request);
         }
         if (request.action === "chat-read") return readProjectChat({ storage: this.storage }, member, request);
+        if (request.action === "chat-attachments") return readProjectChatAttachments({ storage: this.storage }, member, request);
+        if (request.action === "chat-artifacts") return readProjectChatArtifacts({ storage: this.storage }, member, request);
         if (request.action === "tags") return { ok: true, value: { tags: await this.tagsInUse(member, MEMORY_TAGS_MAX_LISTED) } satisfies MemoryTagsValue };
         if (request.action === "search") return this.search(member, request);
         // A note named by its short id (the list's) is the one it starts; for a retry, the one it was made on.
