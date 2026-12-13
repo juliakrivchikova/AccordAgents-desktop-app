@@ -37,7 +37,9 @@ type ReplyMessage = Pick<ChatMessage, "id" | "role" | "participantId" | "created
  */
 export function chatReplyCardPlacement(
   messages: readonly ReplyMessage[],
-  approvals: readonly ChatAppToolApproval[]
+  approvals: readonly ChatAppToolApproval[],
+  /** Replies whose cards stay under them: a "Replied" row hides its words. */
+  keepsCardsUnder?: ReadonlySet<string> | ReadonlyMap<string, unknown>
 ): { byMessageId: Map<string, ChatAppToolApproval[]>; unplaced: ChatAppToolApproval[] } {
   const byRun = new Map<string, ReplyMessage[]>();
   for (const message of messages) {
@@ -59,6 +61,10 @@ export function chatReplyCardPlacement(
     const sorted = [...parts].sort((left, right) => left.createdAt.localeCompare(right.createdAt));
     const begun = sorted.filter((message) => message.createdAt <= approval.createdAt);
     const owner = begun[begun.length - 1] ?? sorted[0]!;
+    if (keepsCardsUnder?.has(owner.id)) {
+      unplaced.push(approval);
+      continue;
+    }
     const cards = byMessageId.get(owner.id);
     if (cards) cards.push(approval);
     else byMessageId.set(owner.id, [approval]);

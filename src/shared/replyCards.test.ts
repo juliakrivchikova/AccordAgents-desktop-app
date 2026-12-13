@@ -32,6 +32,14 @@ test("a card goes to the reply whose run asked it; of a turn's parts, the newest
   assert.deepEqual(unplaced.map((item) => item.id), ["q-drew", "q-lost", "q-waiting"]);
 });
 
+test("a \"Replied\" row keeps its cards under it, as before, while it hides its turn's words", () => {
+  const { byMessageId, unplaced } = chatReplyCardPlacement([reply("r1", 0), reply("r2", 0, "run-2")],
+    [card("q1", 10), card("q2", 10, { resumeContext: { runId: "run-2", triggerMessageId: "u2" } })], new Map([["r1", {}]]));
+  assert.equal(byMessageId.has("r1"), false);
+  assert.deepEqual(byMessageId.get("r2")?.map((item) => item.id), ["q2"]);
+  assert.deepEqual(unplaced.map((item) => item.id), ["q1"]);
+});
+
 test("in a running reply the card stands after the step it was asked in, and the work goes on under it", () => {
   const text = "First.\n\nSecond.";
   const events = [step("echo one", 6, 1), step("AskUserQuestion", 6, 2, "AskUserQuestion"), step("echo two", text.length, 20)];

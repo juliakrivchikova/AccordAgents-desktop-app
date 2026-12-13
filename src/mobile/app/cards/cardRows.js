@@ -208,8 +208,11 @@ export function answeredCardsSignature(cards) {
  * computer.
  */
 
-/** A row's answered cards its turn asked. */
+/** A row's answered cards its turn asked. A "Replied" row (the main
+ *  session's answer to a member) hides its words, so its cards stay under
+ *  it, as before (@main, 2026-12-13, until the User decides). */
 export function turnCardsOf(entry) {
+  if (entry.presentation === "sessions" && entry.replied) return [];
   return answeredCardsForMessage(entry).filter(function (card) {
     return card.kind === "permission" && typeof card.createdAt === "string" && card.createdAt;
   });

@@ -273,8 +273,9 @@ export function useChatViewModel(props: ChatConversationViewProps) {
     () => (sessions ? resolvedTimelineApprovals.filter((approval) => !sessions.hidesApproval(approval)) : resolvedTimelineApprovals),
     [resolvedTimelineApprovals, sessions]
   );
-  // An answered card stands inside the reply whose turn asked it (shared/replyCards.ts).
-  const replyCards = useReplyCardPlacement(timelineMessages, timelineApprovals);
+  // An answered card stands inside the reply whose turn asked it (shared/replyCards.ts);
+  // under a "Replied" row, as before, while that row hides the turn's words.
+  const replyCards = useReplyCardPlacement(timelineMessages, timelineApprovals, sessions?.repliedByMessageId);
   const chatTimelineRows = useMemo(() => buildChatTimelineRows({
     hasOlderMessages: props.hasOlderMessages,
     olderMessagesLoading: props.olderMessagesLoading,
