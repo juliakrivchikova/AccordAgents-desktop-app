@@ -308,6 +308,8 @@ export function putTimelineEntryDeduped(entry, options) {
           ...(stored.accordLaunchByMainSession && !entry.accordLaunchByMainSession ? { accordLaunchByMainSession: true } : {}),
           ...(typeof stored.workedMs === "number" && typeof entry.workedMs !== "number" && !entry.turnContinues ? { workedMs: stored.workedMs } : {}),
           ...(stored.turnContinues && !entry.turnContinues ? { turnContinues: true } : {}),
+          // Nor one without the words its turn wrote before its final text.
+          ...(Array.isArray(stored.workedOrder) && !Array.isArray(entry.workedOrder) && entry.status !== "pending" ? { workedOrder: stored.workedOrder } : {}),
           // Nor one without the reply's mark (live progress carries none).
           ...(stored.requestAnswer && !entry.requestAnswer ? { requestAnswer: stored.requestAnswer } : {}),
           // Nor one without the reply's steps (a live copy from a server

@@ -69,6 +69,8 @@ export function sessionsMainRows(state) {
         // (while it runs they are under its "Working for …").
         ...(!live && Array.isArray(row.activity) && row.activity.length
           ? { activity: row.activity, activityMore: row.activityMore || 0, ...(row.activitySteps ? { activitySteps: row.activitySteps } : {}) } : {}),
+        // The words its turn wrote before its final text (closed, they stay).
+        ...(!live && Array.isArray(row.workedOrder) ? { workedOrder: row.workedOrder, author: row.author } : {}),
         summary: shared.sessionsDelegationSummary(tasks.reduce(function (count, task) {
           return count + (task.metadata.participantRequest ? task.metadata.participantRequest.items.length : 0);
         }, 0)),

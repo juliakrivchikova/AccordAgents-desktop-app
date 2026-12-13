@@ -27,6 +27,7 @@ import {
 } from "../sessions/sessionsStatus.js";
 import { hubMachines } from "../settings/machineWake.js";
 import { activitySignature, interimPostsSignature, syncInterimPosts } from "../sync/timelinePayload.js";
+import { hasWorkedOrder } from "../sessions/workedOrder.js";
 import { renderMessageContentIfChanged } from "../text/messageText.js";
 
 // Held so a second bootstrap replaces the ticker instead of stacking another
@@ -55,6 +56,8 @@ export function messageRowSignature(entry) {
     // whether it is open).
     activity: sessionsView && activitySignature(entry)
       ? activitySignature(entry) + (openWorkedFolds.has(entry.rowKey || entry.id) ? ":open" : "") : undefined,
+    // The words its turn wrote before its final text, among its steps.
+    workedOrder: sessionsView && hasWorkedOrder(entry) ? JSON.stringify(entry.workedOrder) : undefined,
     liveStatus: entry.liveStatus ? true : undefined,
     // A running reply's live step line, in either view: its steps and
     // whether it is open (liveSteps.js).

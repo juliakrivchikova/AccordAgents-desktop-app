@@ -166,7 +166,8 @@ export function renderChatList() {
         pinned: chat.pinned === true ? chat.pinnedAt || true : false,
         waitingChoice: chat.waitingChoice === true,
         waitsForUser: chat.waitsForUser === true,
-        updatedAt: chat.updatedAt
+        updatedAt: chat.updatedAt,
+        lastMessageAt: chat.lastMessageAt
       };
     })
   });
@@ -325,7 +326,9 @@ function chatListRow(chat, activeId, unreadIds) {
   copy.append(titleLine, snippet);
   const when = document.createElement("div");
   when.className = "mobile-chat-time";
-  when.textContent = relativeTime(chat.updatedAt);
+  // The last message's time, not updatedAt, which every save moves (the
+  // User, 2026-12-13).
+  when.textContent = relativeTime(chat.lastMessageAt || chat.updatedAt);
   row.append(copy, when);
   return row;
 }

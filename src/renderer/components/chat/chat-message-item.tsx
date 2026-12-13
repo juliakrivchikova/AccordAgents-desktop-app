@@ -114,7 +114,7 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: ChatMessageI
     processingTranscriptOpen, author, isStreaming, heldForUser, displayContent, repliedRows,
     streamingStartedAt, participant, participantStatus, choice, choiceAnswered, participantRequest,
     activityEvents, queuedBehind, workedMs, showWorkedRow, showThreadActions, avatar, replyCount,
-    replyPreviewAvatars, canCopy, canReact, compactContext, hasProcessingTranscript, sessionsFoldActivity,
+    replyPreviewAvatars, canCopy, canReact, compactContext, hasProcessingTranscript, sessionsFoldActivity, sessionsFoldWords,
     continued, delivery, sessions
   } = d;
   if (isEmptyFinishedReply(message) && !props.sessionsWork?.length && !props.replyCount) return null;
@@ -204,11 +204,11 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: ChatMessageI
           {/* One quiet "Worked for …" for every reply of the sessions view (a part its turn went on from: "N steps ›", and its tasks). */}
           {sessions && continued ? (sessionsFoldActivity || props.sessionsWork?.length ? (
             <div className="chat-turn-continues" data-testid="chat-turn-continues">
-              {sessionsFoldActivity && <ChatStepsFold count={activityEvents.length}>{sessionsFoldActivity}</ChatStepsFold>}
+              {sessionsFoldActivity && <ChatStepsFold count={activityEvents.length} folded={sessionsFoldWords}>{sessionsFoldActivity}</ChatStepsFold>}
               {props.sessionsWork?.length ? <ChatDelegationRows entries={props.sessionsWork} participants={props.participants} onOpenTask={props.onOpenTask} /> : null}</div>) : null)
           : (props.sessionsWork?.length || (sessions && (showWorkedRow || sessionsFoldActivity))) && !isStreaming
             ? <ChatWorkedFold workedMs={workedMs ?? undefined} entries={props.sessionsWork ?? NO_SESSIONS_WORK} participants={props.participants} onOpenTask={props.onOpenTask}
-                activity={sessionsFoldActivity}
+                activity={sessionsFoldActivity} words={sessionsFoldWords}
                 stream={(hasProcessingTranscript && !repliedRows) || sessionsFoldActivity ? { open: processingTranscriptOpen, toggle: () => props.activityDisclosure.toggleProcessingTranscript(message.id) } : undefined} />
             : showWorkedRow && <WorkedRow workedMs={workedMs!} />}
           {/* Every rendering of the content (streaming, transcript, final) knows its author. */}

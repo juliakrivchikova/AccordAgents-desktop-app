@@ -7,6 +7,7 @@ import { memberKindLabel } from "../members/membersSheet.js";
 import { sessionsDelegationsElement } from "./sessionsCards.js";
 import { openWorkedFolds, sessionsRules } from "./sessionsState.js";
 import { activitySignature } from "../sync/timelinePayload.js";
+import { hasWorkedOrder, workedPiecesElement, workedWordsElement } from "./workedOrder.js";
 
 /** A desktop-style running time: 12s, 3m 4s, 1h 2m. */
 export function formatWorked(startedAt) {
@@ -186,7 +187,7 @@ export function sessionsWorkedSignature(entry) {
   if (entry.presentation !== "sessions") return "";
   if (entry.delegations && !entry.delegations.standalone) return "delegations:" + JSON.stringify(entry.delegations);
   if (entry.delegations || entry.status !== "Done") return "";
-  const steps = activitySignature(entry);
+  const steps = activitySignature(entry) + (hasWorkedOrder(entry) ? JSON.stringify(entry.workedOrder) : "");
   if (typeof entry.workedMs !== "number" && !steps) return "";
   if (entry.turnContinues) return "continued:" + steps + (openWorkedFolds.has(entry.rowKey || entry.id) ? ":open" : "");
   return "worked:" + (typeof entry.workedMs === "number" ? entry.workedMs : "") +
@@ -317,7 +318,7 @@ export function syncSessionsWorked(copy, meta, content, entry) {
 /** "Worked for 44s" above a finished reply of the sessions view that gave
  *  no tasks: muted text, as the fold of one that did. */
 export function sessionsWorkedElement(entry) {
-  const steps = Array.isArray(entry.activity) && entry.activity.length > 0;
+  const steps = (Array.isArray(entry.activity) && entry.activity.length > 0) || hasWorkedOrder(entry);
   if (entry.presentation === "sessions" && !entry.delegations && entry.status === "Done" && entry.turnContinues) {
     // A part its turn went on from (her next message joined it): no "Worked
     // for" of its own; its steps fold into "N steps ›" (the User, 2026-11-27).
@@ -369,8 +370,11 @@ function foldElement(entry, label, className) {
   if (open) {
     const body = document.createElement("div");
     body.className = "sessions-worked-body";
-    body.append(sessionsActivityElement(entry, false));
+    body.append(hasWorkedOrder(entry) ? workedPiecesElement(entry) : sessionsActivityElement(entry, false));
     wrap.append(body);
+  } else if (hasWorkedOrder(entry)) {
+    // Closed, only its tool calls are folded: every text of the turn stays.
+    wrap.append(workedWordsElement(entry));
   }
   return wrap;
 }

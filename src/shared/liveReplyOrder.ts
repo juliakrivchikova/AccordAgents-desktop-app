@@ -8,7 +8,10 @@
 // the phone gets them made, short (phoneLiveOrder), and draws the same.
 
 import { splitLiveContentAtInterimPosts } from "./interimPosts";
-import { chatActivityStandsAlone, chatInlineTranscriptSpans } from "./processingTranscript";
+import {
+  chatActivityEventsForSegment, chatActivityStandsAlone, chatInlineTranscriptBlocks, chatInlineTranscriptParts, chatInlineTranscriptSpans,
+  type ChatProcessingTranscriptView
+} from "./processingTranscript";
 import { PHONE_ACTIVITY_ROW_CHARS, phoneActivityRow, phoneSessionsActivity, type PhoneActivityRow } from "./sessionsActivity";
 import type { ChatAgentActivityEvent, ChatInterimPost } from "./types";
 
@@ -193,4 +196,100 @@ export function phoneLiveOrder(
 
 function shortRow(row: PhoneActivityRow): PhoneActivityRow {
   return row.text.length > PHONE_ACTIVITY_ROW_CHARS ? { ...row, text: `${row.text.slice(0, PHONE_ACTIVITY_ROW_CHARS - 1).trimEnd()}…` } : row;
+}
+
+/** A finished reply's turn as the phone gets it, in the order it came (the
+ *  User, 2026-12-13): the words it wrote before its final text, and between
+ *  them its steps. The fold on the phone, as on the computer, closes only the
+ *  steps: every text stays in view. The final text is the row's own. */
+export type PhoneWorkedPiece =
+  | { words: string }
+  | { steps: number; key: number; rows: PhoneActivityRow[]; more?: number }
+  | { notice: PhoneActivityRow; key: number }
+  /** How many earlier pieces a long turn's newest ones left out. */
+  | { earlier: number };
+
+/** The words of one reply the phone gets at most (the newest), its pieces,
+ *  and its step rows in all (the newest runs first). */
+export const PHONE_WORKED_WORDS_MAX = 24_000;
+export const PHONE_WORKED_PIECES_MAX = 80;
+export const PHONE_WORKED_ROWS_MAX = 36;
+
+/**
+ * The pieces of a finished reply's turn: what the computer's fold draws
+ * (ChatSessionsFinishedActivity) from the same view. Nothing when the turn
+ * wrote no words before its final text: its flat step rows do.
+ */
+export function phoneWorkedOrder(
+  view: ChatProcessingTranscriptView | undefined,
+  events: readonly ChatAgentActivityEvent[] | undefined,
+  options: { claude?: boolean } = {}
+): PhoneWorkedPiece[] | undefined {
+  if (!view || !view.leadingSegments.some((segment) => segment.content.trim())) return undefined;
+  const all = [...(events ?? [])];
+  type Block = ReturnType<typeof chatInlineTranscriptBlocks>[number];
+  const blocks: Block[] = [];
+  for (const segment of view.leadingSegments) {
+    blocks.push(...chatInlineTranscriptBlocks(chatInlineTranscriptParts(segment.content, all, segment)));
+  }
+  // The steps made after its last words, before the final text.
+  if (view.finalSegment) {
+    const tail = chatActivityEventsForSegment(all, view.finalSegment).map((event) => ({ kind: "activity" as const, event }));
+    const tailBlocks = chatInlineTranscriptBlocks(tail);
+    // They continue the last run of steps, if that is what came before.
+    const last = blocks[blocks.length - 1];
+    const first = tailBlocks[0];
+    if (last?.kind === "activity-group" && first?.kind === "activity-group") {
+      last.events.push(...first.events);
+      tailBlocks.shift();
+    }
+    blocks.push(...tailBlocks);
+  }
+  let kept = blocks;
+  let earlier = 0;
+  let partial = false;
+  let words = 0;
+  let from = blocks.length;
+  while (from > 0 && blocks.length - from < PHONE_WORKED_PIECES_MAX) {
+    const block = blocks[from - 1]!;
+    if (block.kind === "text") {
+      if (words + block.text.length > PHONE_WORKED_WORDS_MAX) {
+        // One text longer than all the phone gets: its newest part, cut at a
+        // paragraph.
+        if (words === 0) {
+          const tail = block.text.slice(-PHONE_WORKED_WORDS_MAX);
+          const cut = tail.indexOf("\n\n");
+          blocks[from - 1] = { kind: "text", text: cut >= 0 && cut < tail.length / 2 ? tail.slice(cut + 2) : tail };
+          partial = true;
+          from -= 1;
+        }
+        break;
+      }
+      words += block.text.length;
+    }
+    from -= 1;
+  }
+  if (from > 0 || partial) {
+    earlier = blocks.slice(0, from).filter((block) => block.kind === "text").length + (partial ? 1 : 0);
+    kept = blocks.slice(from);
+  }
+  let budget = PHONE_WORKED_ROWS_MAX;
+  const pieces: PhoneWorkedPiece[] = [];
+  for (let index = kept.length - 1; index >= 0; index -= 1) {
+    const block = kept[index]!;
+    if (block.kind === "text") {
+      pieces.unshift({ words: block.text.trim() });
+    } else if (block.kind === "activity") {
+      pieces.unshift({ notice: shortRow(phoneActivityRow(block.event)), key: block.event.sequence });
+    } else {
+      const made = phoneSessionsActivity(block.events, { claude: options.claude });
+      const rows = made?.activity ?? [];
+      const rowsKept = rows.slice(rows.length - Math.min(rows.length, budget));
+      budget -= rowsKept.length;
+      const more = (made?.activityMore ?? 0) + rows.length - rowsKept.length;
+      pieces.unshift({ steps: block.events.length, key: block.events[0]!.sequence, rows: rowsKept, ...(more > 0 ? { more } : {}) });
+    }
+  }
+  if (!pieces.some((piece) => "words" in piece)) return undefined;
+  return earlier > 0 ? [{ earlier }, ...pieces] : pieces;
 }

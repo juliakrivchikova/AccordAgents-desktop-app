@@ -30,6 +30,10 @@ export const ChatWorkedFold = memo(function ChatWorkedFold(props: {
   /** The rows its turn showed while it ran (ChatSessionsFinishedActivity),
    *  shown inside the fold, above its tasks, while it is open. */
   activity?: ReactNode;
+  /** Every text of the turn without its steps, shown while the fold is
+   *  closed (the User, 2026-12-13: only the tool calls between the texts
+   *  fold; see ChatSessionsFinishedActivity `wordsOnly`). */
+  words?: ReactNode;
 }): JSX.Element {
   const [tasksOpen, setTasksOpen] = useState(false);
   const label = props.workedMs !== undefined ? `Worked for ${formatWorkedDuration(props.workedMs)}` : "Worked";
@@ -48,6 +52,7 @@ export const ChatWorkedFold = memo(function ChatWorkedFold(props: {
         <span className="chat-worked-fold-toggle is-static">{label}</span>
       )}
       {open && stream && props.activity}
+      {!open && props.words}
       {hasTasks && open && <ChatDelegationRows entries={props.entries} participants={props.participants} onOpenTask={props.onOpenTask} />}
     </div>
   );

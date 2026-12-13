@@ -15,7 +15,8 @@ import { remoteRunStreamingStartedAt } from "../../shared/remoteRunStreaming";
 import { firstTextLine, sessionsTaskTitle } from "../../shared/mainSessionView";
 import { APP_CHAT_SEND_MESSAGE_TOOL } from "../../shared/appMcpToolContracts";
 import { chatInterimPostsOf } from "../../shared/interimPosts";
-import { phoneLiveOrder, type PhoneLiveOrder } from "../../shared/liveReplyOrder";
+import { phoneLiveOrder, phoneWorkedOrder, type PhoneLiveOrder, type PhoneWorkedPiece } from "../../shared/liveReplyOrder";
+import { chatProcessingTranscriptView } from "../../shared/processingTranscript";
 import { isClaudeMember, phoneSessionsActivity, type PhoneActivityRow } from "../../shared/sessionsActivity";
 import { turnFinishedNoteOf } from "../../shared/turnFinishedNoteSource";
 import { accordClosedLaunchId, accordClosedLineTitle } from "../../shared/accordProgress";
@@ -44,6 +45,8 @@ export interface MobileChatListItem {
   snippet: string;
   who?: string;
   updatedAt: string;
+  /** Its last message (else its creation): the time the list shows. */
+  lastMessageAt?: string;
   running: boolean;
   participants: string[];
   members?: MobileChatMember[];
@@ -226,6 +229,11 @@ export interface MobileTimelineEvent {
    *  came (shared/liveReplyOrder.ts): each run folded where it was made, the
    *  newest the live line at the bottom (the User, 2026-11-28). */
   activityOrder?: PhoneLiveOrder;
+  /** A finished member's reply: the words it wrote before its final text,
+   *  and between them its steps, in the order they came
+   *  (shared/liveReplyOrder.ts phoneWorkedOrder): its fold closes the steps
+   *  only (the User, 2026-12-13). Absent when it wrote none before it. */
+  workedOrder?: PhoneWorkedPiece[];
 }
 
 export interface MobileInterimPost {
@@ -326,7 +334,7 @@ export function phoneActivityEvents(conversation: Conversation, now = Date.now()
     // posts made during the turn (the chat's page carries them), and no
     // Accord launch mark or working time.
     const { attachments: _attachments, participantRequest: _request, addressees: _addressees, interimPosts: _posts, accordLaunchByMainSession: _launch, workedMs: _worked, turnContinues: _continues,
-      activity: _activity, activityMore: _activityMore, activitySteps: _activitySteps, activityLiveSummary: _activityLiveSummary, activityOrder: _order, ...event } =
+      activity: _activity, activityMore: _activityMore, activitySteps: _activitySteps, activityLiveSummary: _activityLiveSummary, activityOrder: _order, workedOrder: _workedOrder, ...event } =
       timelineEventFromMessage(message, message.id, conversation, threadRoots);
     const short = { ...event, content: event.content.slice(0, PHONE_ACTIVITY_CONTENT_CHARS) };
     // Messages are oldest first: a later one of the same run or member wins.
@@ -488,6 +496,15 @@ function timelineEventFromMessage(
         claude: isClaudeMember(conversation!.metadata.participants, message.participantId),
         offset: liveText ? message.content.length - message.content.trimStart().length : 0
       }) : undefined;
+  // A finished reply's words before its final text, and its steps between
+  // them: its fold closes the steps only (the User, 2026-12-13).
+  const transcript = message.metadata?.processingTranscript;
+  const worked = activity && message.role === "participant" && message.status !== "pending" && showsSteps && transcript
+    ? phoneWorkedOrder(chatProcessingTranscriptView(transcript.content, message.content, {
+        retainedStart: transcript.retainedStart,
+        truncated: transcript.truncated,
+        omittedActivityEventCount: transcript.omittedActivityEventCount
+      }), message.metadata?.activityEvents, { claude: isClaudeMember(conversation!.metadata.participants, message.participantId) }) : undefined;
   const turnTiming = message.role === "participant" && message.status === "pending" ? phoneTurnTiming(message) : {};
   return {
     id: message.id,
@@ -530,6 +547,7 @@ function timelineEventFromMessage(
     ...(interimPosts.length > 0 ? { interimPosts } : {}),
     ...(activity ?? {}),
     ...(order ? { activityOrder: order } : {}),
+    ...(worked ? { workedOrder: worked } : {}),
     ...turnTiming,
     status: message.status ?? "done",
     ...(message.role === "participant" && message.status === "error" && message.metadata?.terminalReason === "user-stopped" ? { stopped: true as const } : {}),

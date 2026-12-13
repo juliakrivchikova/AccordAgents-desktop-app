@@ -130,12 +130,17 @@ export const SidebarSessionRow = memo(function SidebarSessionRow({
         />
       )}
       {mark === "unread" && <span className="size-1.5 shrink-0 rounded-full bg-ui-primary" aria-label="New activity" title="New activity" />}
+      {/* The time of the chat's last message stands on every row no mark
+          takes the place of (the User, 2026-12-13): before, it showed on
+          hover only. A mark takes the place; hovering a marked row shows
+          the time beside the mark, as before. */}
       {relativeTime && (
         <span
           className={cn(
-            "hidden shrink-0 text-ui-11 tabular-nums group-hover:inline group-focus-visible:inline",
-            "text-ui-text-3"
+            "shrink-0 text-ui-11 tabular-nums text-ui-text-3",
+            mark !== "none" && "hidden group-hover:inline group-focus-visible:inline"
           )}
+          data-testid="session-time"
         >
           {relativeTime}
         </span>

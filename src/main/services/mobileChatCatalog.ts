@@ -6,6 +6,7 @@ import { accordClosedLaunchId } from "../../shared/accordProgress";
 import { taskNoticeOfMessage, taskNoticeUserText } from "../../shared/tasks";
 import { mobileChatGroupLabel, mobileSnippet } from "../../shared/mobileChatRow";
 import type { MobileControlCard } from "../../shared/mobileControlCards";
+import { chatActivityIso, chatLastMessageAt } from "../../shared/chatLastMessage";
 import { chatWorkWaitsForUser } from "../../shared/chatWaitsForUser";
 import { phoneActivityEvents, timelineEventsFromSnapshot, type MobileChatListItem, type MobileTimelinePage } from "./mobileTimeline";
 
@@ -105,6 +106,12 @@ export async function buildMobileChatList(store: MobileCatalogStore, options: Mo
       snippet: mobileSnippet(lastMessage && taskNoticeOfMessage(lastMessage) ? taskNoticeUserText(taskNoticeOfMessage(lastMessage)!) : lastMessage?.content),
       who: mobileWhoLabel(lastMessage),
       updatedAt: summary.updatedAt,
+      // The time the list shows (the User, 2026-12-13): the last message,
+      // not updatedAt, which every save moves.
+      lastMessageAt: chatActivityIso({
+        lastMessageAt: summary.lastMessageAt ?? (conversation ? chatLastMessageAt(conversation.messages) : undefined),
+        createdAt: summary.createdAt
+      }),
       running,
       participants: (summary.chatParticipants ?? [])
         .map((participant) => participant.handle.startsWith("@") ? participant.handle : `@${participant.handle}`)

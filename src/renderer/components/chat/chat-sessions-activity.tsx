@@ -78,12 +78,15 @@ export const ChatSessionsTranscript = memo(function ChatSessionsTranscript(props
   maxSteps?: number;
   expandable?: boolean;
   foldSteps?: boolean;
+  /** Only the words, in order: the steps between them are left out (a
+   *  finished reply's fold while closed). */
+  wordsOnly?: boolean;
 }): JSX.Element | null {
   const [expanded, setExpanded] = useState(false);
-  const allBlocks = useMemo(
-    () => chatInlineTranscriptBlocks(chatInlineTranscriptParts(props.content, props.activityEvents as ChatAgentActivityEvent[], props.segment)),
-    [props.content, props.activityEvents, props.segment]
-  );
+  const allBlocks = useMemo(() => {
+    const blocks = chatInlineTranscriptBlocks(chatInlineTranscriptParts(props.content, props.activityEvents as ChatAgentActivityEvent[], props.segment));
+    return props.wordsOnly ? blocks.filter((block) => block.kind === "text") : blocks;
+  }, [props.content, props.activityEvents, props.segment, props.wordsOnly]);
   const { blocks, hidden } = useMemo(
     () => props.maxSteps && !expanded ? newestActivityBlocks(allBlocks, props.maxSteps, props.foldSteps) : { blocks: allBlocks, hidden: 0 },
     [allBlocks, expanded, props.foldSteps, props.maxSteps]
@@ -119,8 +122,28 @@ export function ChatSessionsFinishedActivity(props: {
   view?: ChatProcessingTranscriptView;
   activityEvents: ChatAgentActivityEvent[];
   foldSteps?: boolean;
-}): JSX.Element {
+  /** The fold closed: every text of the turn, in order, and none of the
+   *  steps between them. */
+  wordsOnly?: boolean;
+}): JSX.Element | null {
   const { view, activityEvents, foldSteps } = props;
+  if (props.wordsOnly) {
+    // The User, 2026-12-13 (her words): «текст схлопывается и когда ход
+    // закончен — виден только самый последний кусок, так быть не должно,
+    // схлопываться должны вызовы инструментов между текстами». A finished
+    // turn's closed fold hides only its tool calls: every text stays, in
+    // order, for every provider. The last text is the message's own content,
+    // drawn under the fold.
+    const segments = view?.leadingSegments.filter((segment) => segment.content.trim()) ?? [];
+    if (segments.length === 0) return null;
+    return (
+      <div className="chat-sessions-activity is-finished is-words-only" data-testid="chat-sessions-finished-words">
+        {segments.map((segment) => (
+          <ChatSessionsTranscript content={segment.content} activityEvents={activityEvents} segment={segment} key={segment.key} wordsOnly />
+        ))}
+      </div>
+    );
+  }
   return (
     <div className="chat-sessions-activity is-finished" data-testid="chat-sessions-finished-activity">
       {view ? (

@@ -66,6 +66,32 @@ test("a finished reply of the sessions view folds the same rows into its Worked 
   act(() => renderer!.unmount());
 });
 
+test("a finished turn's closed fold keeps every text in view and folds only the tool calls between them (the User, 2026-12-13); opened, they stand between the texts", () => {
+  const sessions = sessionsOf(sessionsConversation());
+  const transcript = "First text.\n\nSecond text.\n\nFinal answer.";
+  const done = chatMessage("main-texts", "participant", 14, {
+    participantId: MAIN.id, content: "Final answer.", metadata: {
+      workedMs: 163_000,
+      processingTranscript: { content: transcript, capturedAt: new Date().toISOString(), originalLength: transcript.length },
+      activityEvents: [activity("a1", "command", "Running command", 11, "npm test"), activity("a2", "tool", "Reading file", 25, "src/login.ts")]
+    }
+  } as Partial<ChatMessage>);
+  const opened = new Set<string>();
+  const toggles = { ...disclosure(), expandedProcessingTranscriptMessageIds: opened, toggleProcessingTranscript: (id: string) => { opened.add(id); } };
+  const closed = renderSessionsRow(done, sessions, { activityDisclosure: toggles });
+  const words = closed.findAll((node) => hasClass("chat-sessions-activity-words")(node)).map((node) => textOf(node));
+  assert.deepEqual(words, ["First text.", "Second text."], "every earlier text stays, in order");
+  assert.equal(rowsOf(closed).length, 0, "the tool calls between them are folded");
+  assert.match(textOf(closed), /Final answer\./, "and the last text, as before");
+  act(() => closed.find((node) => node.props?.["data-testid"] === "chat-worked-fold").find((node) => node.type === "button").props.onClick());
+  const open = renderSessionsRow(done, sessions, { activityDisclosure: toggles });
+  const order = open.find((node) => node.props?.["data-testid"] === "chat-worked-fold").findAll((node) => typeof node.type === "string" && (
+    node.props["data-testid"] === "chat-sessions-activity-row" || hasClass("chat-sessions-activity-words")(node)))
+    .map((node) => node.props["data-testid"] === "chat-sessions-activity-row" ? "row" : textOf(node));
+  assert.deepEqual(order, ["First text.", "row", "Second text.", "row"], "opened: the same texts with the tool calls between them, shown once");
+  assert.equal(open.findAll((node) => node.props?.["data-testid"] === "chat-sessions-finished-words").length, 0, "no second copy of the texts");
+});
+
 test("a part of a turn the User's next message joined folds its steps into 'N steps' with no Worked for of its own; with nothing in it, it is not drawn", () => {
   const sessions = sessionsOf(sessionsConversation());
   const part = chatMessage("main-part", "participant", 14, {

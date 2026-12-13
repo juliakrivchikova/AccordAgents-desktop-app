@@ -113,6 +113,7 @@ export function saveChats(chats) {
       snippet: typeof chat.snippet === "string" && chat.snippet.trim() ? chat.snippet : "No messages yet",
       who: typeof chat.who === "string" ? chat.who : undefined,
       updatedAt: typeof chat.updatedAt === "string" ? chat.updatedAt : nowIso(),
+      ...(typeof chat.lastMessageAt === "string" && chat.lastMessageAt ? { lastMessageAt: chat.lastMessageAt } : {}),
       running: chat.running === true,
       ...(chat.pinned === true ? { pinned: true, ...(typeof chat.pinnedAt === "string" ? { pinnedAt: chat.pinnedAt } : {}) } : {}),
       ...(chat.waitingChoice === true ? { waitingChoice: true } : {}),

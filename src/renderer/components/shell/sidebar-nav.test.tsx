@@ -287,6 +287,30 @@ test("a chat stays working while any member's background tasks run, by the first
   assert.deepEqual([...chatsWithBackgroundWork(read, changes(["b", "main", false], ["c", "main", true]))], ["a", "c"]);
 });
 
+test("a chat row shows the time of its last message wherever no mark takes the place, never on a save's time (the User, 2026-12-13)", () => {
+  const realNow = Date.now;
+  Date.now = () => Date.parse("2026-12-13T12:00:00.000Z");
+  try {
+    const saved = "2026-12-13T11:59:00.000Z";
+    const rows = [
+      // Saved a minute ago (a heartbeat, a rename), its last message was two hours ago.
+      { ...summary("idle", "Idle"), updatedAt: saved, lastMessageAt: "2026-12-13T10:00:00.000Z" },
+      // No message yet: it stands by its creation.
+      { ...summary("empty", "Empty"), createdAt: "2026-12-13T09:00:00.000Z", updatedAt: saved },
+      { ...summary("news", "News"), updatedAt: saved, lastMessageAt: "2026-12-13T10:00:00.000Z" }
+    ];
+    const renderer = renderSidebar({ recentSessions: rows, unreadIds: new Set(["news"]) });
+    const row = (id: string) => renderer.root.find((node) => typeof node.type === "string" && node.props["data-section"] === "recent" && node.props["data-conversation-id"] === id);
+    const time = (id: string) => row(id).findAll((node) => node.props["data-testid"] === "session-time");
+    assert.equal(textOf(time("idle")[0]!), "2h");
+    assert.equal(textOf(time("empty")[0]!), "3h");
+    assert.doesNotMatch(String(time("idle")[0]!.props.className), /\bhidden\b/, "on the row with no mark, always");
+    assert.match(String(time("news")[0]!.props.className), /\bhidden\b/, "a mark takes the place: the time shows on hover only");
+  } finally {
+    Date.now = realNow;
+  }
+});
+
 test("Sidebar refreshes row relative time on its 60s clock without new props", () => {
   const realNow = Date.now;
   const realSetInterval = window.setInterval;
@@ -301,7 +325,7 @@ test("Sidebar refreshes row relative time on its 60s clock without new props", (
   }) as unknown as typeof window.setInterval;
   window.clearInterval = ((id?: number) => { if (id === 42) cleared += 1; }) as typeof window.clearInterval;
   try {
-    const recent = { ...summary("c-fresh", "Fresh"), updatedAt: "2026-12-07T12:00:00.000Z" };
+    const recent = { ...summary("c-fresh", "Fresh"), updatedAt: "2026-12-07T12:00:00.000Z", lastMessageAt: "2026-12-07T12:00:00.000Z" };
     const renderer = renderSidebar({ recentSessions: [recent] });
     const rowText = () => textOf(
       renderer.root.find((node) => typeof node.type === "string" && node.props["data-section"] === "recent" && node.props["data-conversation-id"] === "c-fresh")

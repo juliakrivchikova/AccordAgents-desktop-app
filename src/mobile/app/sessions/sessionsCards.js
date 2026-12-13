@@ -3,6 +3,7 @@ import { lineIcon } from "../base/icons.js";
 import { syncPendingCards } from "../cards/tailCards.js";
 import { mobileSharedRules } from "../members/avatars.js";
 import { sessionsActivityElement } from "./activityRows.js";
+import { hasWorkedOrder, workedPiecesElement, workedWordsElement } from "./workedOrder.js";
 import {
   formatWorkedMs, providerLogoElement, sessionsDelegationRowElement, sessionsElapsedElement, sessionsStatusElement, sessionsStopButton,
   stepsCountLabel, stepsFoldToggle
@@ -52,12 +53,16 @@ export function sessionsDelegationsElement(delegations) {
     // A finished turn's steps first, as they came, then its tasks; a part
     // its turn went on from folds them into "N steps ›" (the User,
     // 2026-11-27), its tasks stay in view.
-    if (!delegations.live && Array.isArray(delegations.activity) && delegations.activity.length) {
+    if (!delegations.live && ((Array.isArray(delegations.activity) && delegations.activity.length) || hasWorkedOrder(delegations))) {
       if (delegations.continued) body.append(stepsFoldToggle(delegations.key, stepsCountLabel(delegations), delegations.stepsOpen === true));
-      if (!delegations.continued || delegations.stepsOpen) body.append(sessionsActivityElement(delegations, false));
+      if (!delegations.continued || delegations.stepsOpen) body.append(hasWorkedOrder(delegations) ? workedPiecesElement(delegations) : sessionsActivityElement(delegations, false));
+      else if (hasWorkedOrder(delegations)) body.append(workedWordsElement(delegations));
     }
     body.append(summary, ...rows);
     wrap.append(body);
+  } else if (!delegations.live && hasWorkedOrder(delegations)) {
+    // Closed, only its tool calls are folded: every text of the turn stays.
+    wrap.append(workedWordsElement(delegations));
   }
   return wrap;
 }

@@ -115,6 +115,22 @@ function livePieceOf(piece, len) {
   return typeof piece.post === "string" && piece.post ? { post: piece.post } : undefined;
 }
 
+// A finished reply's turn in the order it came (phoneWorkedOrder): its words
+// before the final text and its steps between them. Only what is well formed.
+function workedPieceOf(piece) {
+  if (!piece || typeof piece !== "object") return undefined;
+  if (typeof piece.words === "string") return piece.words.trim() ? { words: piece.words.slice(0, 30000) } : undefined;
+  if (Number.isInteger(piece.earlier) && piece.earlier > 0) return { earlier: piece.earlier };
+  const live = livePieceOf(piece, 0);
+  return live && !live.text && !live.post ? live : undefined;
+}
+
+function workedOrderOfEvent(event) {
+  const pieces = event && event.status !== "pending" && Array.isArray(event.workedOrder)
+    ? event.workedOrder.slice(0, 100).map(workedPieceOf).filter(Boolean) : [];
+  return pieces.some(function (piece) { return typeof piece.words === "string"; }) ? { workedOrder: pieces } : {};
+}
+
 function activityOrderOfEvent(event) {
   const order = event && event.status === "pending" ? event.activityOrder : undefined;
   if (!order || typeof order !== "object" || !Number.isInteger(order.len) || order.len < 0 || !Array.isArray(order.pieces)) return {};
@@ -267,7 +283,7 @@ export async function handleRelayTimelinePayload(payload, fallbackConversationId
     const content = typeof event.content === "string" ? event.content.trim() : "";
     const attachments = timelineAttachmentsFromEvent(event);
     const interimPosts = event.role === "participant" ? interimPostsOfEvent(event) : {};
-    const activity = event.role === "participant" ? { ...activityOfEvent(event), ...activityOrderOfEvent(event) } : {};
+    const activity = event.role === "participant" ? { ...activityOfEvent(event), ...activityOrderOfEvent(event), ...workedOrderOfEvent(event) } : {};
     const compaction = compactionOfEvent(event);
     const taskNotice = taskNoticeOfEvent(event);
     // A picture with no caption is still a message. Requiring text dropped it.

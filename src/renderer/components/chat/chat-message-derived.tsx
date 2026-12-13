@@ -134,6 +134,11 @@ export function deriveChatMessage(
   const sessionsFoldActivity = props.presentation === "sessions" && !isStreaming && sessionsReplyHasActivity(activityEvents, sessionsFoldView)
     ? <ChatSessionsFinishedActivity view={sessionsFoldView} activityEvents={activityEvents} foldSteps={foldSteps} />
     : undefined;
+  // The same fold closed: every text of the turn, none of its steps (the
+  // User, 2026-12-13).
+  const sessionsFoldWords = sessionsFoldActivity
+    ? <ChatSessionsFinishedActivity view={sessionsFoldView} activityEvents={activityEvents} wordsOnly />
+    : undefined;
   // A part of a turn the User's next message joined (turnContinues): no
   // "Worked for" of its own, its steps folded into "N steps ›" (the User,
   // 2026-11-27), and a part with nothing in it is not drawn at all.
@@ -149,7 +154,7 @@ export function deriveChatMessage(
     processingTranscript, activityEvents, processingTranscriptView, queuedBehind, stopPending, workedMs,
     showWorkedRow, showThreadActions, avatar, replyCount, replyPreviewAvatars, canCopy,
     canReact, compactContext, reactionEntries, hasProcessingTranscript, sessionsFoldView, foldSteps,
-    sessionsFoldActivity, continued, delivery, sessions
+    sessionsFoldActivity, sessionsFoldWords, continued, delivery, sessions
   };
 }
 

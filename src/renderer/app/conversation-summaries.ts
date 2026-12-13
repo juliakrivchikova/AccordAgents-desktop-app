@@ -1,6 +1,6 @@
 import type { ConversationSummary, ConversationUpdate } from "../../shared/types";
 import { isPendingReply, isWaitingChoice } from "../../shared/chatActiveRuns";
-import { chatActivityTime, chatLastMessageAt } from "../../shared/chatLastMessage";
+import { chatActivityIso, chatActivityTime, chatLastMessageAt } from "../../shared/chatLastMessage";
 import { chatWorkWaitsForUser } from "../../shared/chatWaitsForUser";
 import { conversationSummaryMainSessionKind, normalizeConversationSummaryChatParticipants } from "../../shared/conversationSummary";
 import { isOpenUrgentAlertMessage } from "../../shared/urgentAlerts";
@@ -120,7 +120,7 @@ function sameVisibleSummary(left: ConversationSummary, right: ConversationSummar
     Boolean(left.waitsForUser) === Boolean(right.waitsForUser) &&
     Boolean(left.openUrgentAlert) === Boolean(right.openUrgentAlert) &&
     left.mainSessionKind === right.mainSessionKind &&
-    formatCompactRelativeTime(left.updatedAt) === formatCompactRelativeTime(right.updatedAt) &&
+    formatCompactRelativeTime(chatActivityIso(left)) === formatCompactRelativeTime(chatActivityIso(right)) &&
     sameChatParticipants(left.chatParticipants, right.chatParticipants)
   );
 }
