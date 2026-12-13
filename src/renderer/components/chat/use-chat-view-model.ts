@@ -33,6 +33,7 @@ import type { ChatConversationViewProps } from "./chat-conversation-types";
 import type { AgentRunProgress } from "../../../shared/types";
 import { conversationRelevantRunIds } from "../review/review-conversation-data";
 import { useChatThinkingRows } from "../../app/progress-store";
+import { useReplyCardPlacement } from "./chat-reply-cards";
 
 const NO_CLOSED_ACCORDS: readonly string[] = [];
 const NO_THREADS = new Map<string, ChatThreadSummary>();
@@ -268,15 +269,21 @@ export function useChatViewModel(props: ChatConversationViewProps) {
     () => (pinnedRowIds.size > 0 ? topLevelMessages.filter((message) => !pinnedRowIds.has(message.id)) : topLevelMessages),
     [pinnedRowIds, topLevelMessages]
   );
+  const timelineApprovals = useMemo(
+    () => (sessions ? resolvedTimelineApprovals.filter((approval) => !sessions.hidesApproval(approval)) : resolvedTimelineApprovals),
+    [resolvedTimelineApprovals, sessions]
+  );
+  // An answered card stands inside the reply whose turn asked it (shared/replyCards.ts).
+  const replyCards = useReplyCardPlacement(timelineMessages, timelineApprovals);
   const chatTimelineRows = useMemo(() => buildChatTimelineRows({
     hasOlderMessages: props.hasOlderMessages,
     olderMessagesLoading: props.olderMessagesLoading,
     isRunning: props.isRunning,
     loadedMessages: props.conversation.messages,
     topLevelMessages: timelineMessages,
-    resolvedApprovals: sessions ? resolvedTimelineApprovals.filter((approval) => !sessions.hidesApproval(approval)) : resolvedTimelineApprovals,
+    resolvedApprovals: replyCards.unplaced,
     thinkingRows
-  }), [props.conversation.messages, props.hasOlderMessages, props.isRunning, props.olderMessagesLoading, resolvedTimelineApprovals, sessions, thinkingRows, timelineMessages]);
+  }), [props.conversation.messages, props.hasOlderMessages, props.isRunning, props.olderMessagesLoading, replyCards.unplaced, thinkingRows, timelineMessages]);
   const sessionsChrome = useChatSessionsChrome({
     sessions,
     view,
@@ -354,7 +361,7 @@ export function useChatViewModel(props: ChatConversationViewProps) {
     threadTextKey, selectedThreadDraft, setSelectedThreadDraft, approvalSubmission, choiceSubmission, activityDisclosure,
     chatMessageActions, chatRoot, sidePanel, localFileOpen, attachmentPanelContext, latestComposerProgress, hasPendingParticipantMessage,
     relevantRunIds, liveProgressById, selectedThreadRoot, loadingRestoredThread, selectedThreadSummary, panel, sessionsPanelOpen,
-    sideFiles, hasThread, awaitingItems, chatTimelineRows, sessionsChrome, openAgentsToAdd,
+    sideFiles, hasThread, awaitingItems, chatTimelineRows, replyCardsByMessageId: replyCards.byMessageId, sessionsChrome, openAgentsToAdd,
     sessionsNames, headerState, mainSendNow, viewport
   };
 }

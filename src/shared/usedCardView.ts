@@ -179,12 +179,15 @@ export function usedApprovalCard(approval: ChatAppToolApproval, messages: readon
   };
 }
 
-/** The reply of the turn that asked: by its run, else the asking member's
- *  last reply before it was asked, else the last reply before it. */
+/** The reply of the turn that asked: by its run (of the parts one turn was
+ *  split into, the newest begun when it was asked, as on the computer:
+ *  replyCards.ts), else the asking member's last reply before it was asked,
+ *  else the last reply before it. */
 function askingReply(approval: ChatAppToolApproval, messages: readonly ChatMessage[]): ChatMessage | undefined {
   const runId = approval.resumeContext?.runId;
   const replies = messages.filter((message) => message.role === "participant");
-  const byRun = runId ? replies.find((message) => message.metadata?.runId === runId && message.participantId === approval.requesterParticipantId) : undefined;
+  const parts = runId ? replies.filter((message) => message.metadata?.runId === runId && message.participantId === approval.requesterParticipantId) : [];
+  const byRun = parts.filter((message) => message.createdAt <= approval.createdAt).at(-1) ?? parts[0];
   if (byRun) return byRun;
   const before = replies.filter((message) => message.createdAt <= approval.createdAt);
   return before.filter((message) => message.participantId === approval.requesterParticipantId).at(-1) ?? before.at(-1);

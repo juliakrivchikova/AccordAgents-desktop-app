@@ -58,11 +58,11 @@ test("the phone gets the same pieces: words as where they sit in its text, runs 
   const order = phoneLiveOrder(FIRST, events, [post])!;
   assert.equal(order.len, FIRST.length);
   assert.deepEqual(order.pieces, [
-    { steps: 1, key: events[0]!.sequence, rows: [{ kind: "shell", text: "npm test" }] },
-    { notice: { kind: "status", text: "@main has produced no provider output for 5 minutes.", notice: true }, key: events[1]!.sequence },
-    { steps: 1, key: events[2]!.sequence, rows: [{ kind: "shell", text: "npm run lint" }] },
+    { steps: 1, key: events[0]!.sequence, rows: [{ kind: "shell", text: "npm test" }], at: "2026-11-28T10:00:00.000Z" },
+    { notice: { kind: "status", text: "@main has produced no provider output for 5 minutes.", notice: true }, key: events[1]!.sequence, at: "2026-11-28T10:00:00.000Z" },
+    { steps: 1, key: events[2]!.sequence, rows: [{ kind: "shell", text: "npm run lint" }], at: "2026-11-28T10:00:00.000Z" },
     { text: [0, FIRST.length] },
-    { steps: 1, key: events[3]!.sequence, rows: [{ kind: "shell", text: "npm run build" }], live: true },
+    { steps: 1, key: events[3]!.sequence, rows: [{ kind: "shell", text: "npm run build" }], at: "2026-11-28T10:00:00.000Z", live: true },
     { post: "p1" }
   ] satisfies PhoneLivePiece[]);
   assert.equal(phoneLiveOrder("", [notice("stalled", 0)], []), undefined, "nothing to place: the phone draws the reply as before");
@@ -70,7 +70,7 @@ test("the phone gets the same pieces: words as where they sit in its text, runs 
   // A Claude Code member's run folds as its CLI folds it; the live one says
   // what it came to so far beside its current step.
   const claude = phoneLiveOrder("", [step("npm test", 0), step("npm run lint", 0)], [], { claude: true })!;
-  assert.deepEqual(claude.pieces, [{ steps: 2, key: sequence - 1, rows: [{ kind: "shell", text: "npm run lint", folded: true }], live: true, summary: "Ran 2 shell commands" }]);
+  assert.deepEqual(claude.pieces, [{ steps: 2, key: sequence - 1, rows: [{ kind: "shell", text: "npm run lint", folded: true }], at: "2026-11-28T10:00:00.000Z", live: true, summary: "Ran 2 shell commands" }]);
 });
 
 test("the newest part of a long reply: what was made before it comes first, the offsets are in the text the phone has", () => {
@@ -98,7 +98,7 @@ test("a reply of hundreds of runs stays a few kilobytes: the newest pieces, the 
   assert.ok(lead.text[1] > 0 && lead.text[1] <= nextWords.text[0]);
   const runs = order.pieces.filter((piece): piece is Extract<PhoneLivePiece, { steps: number }> => "steps" in piece);
   assert.ok(runs.reduce((total, run) => total + run.rows.length, 0) <= PHONE_LIVE_ROWS_MAX);
-  assert.deepEqual(runs.at(-1), { steps: 1, key: sequence, rows: [{ kind: "shell", text: "npm run build" }], live: true });
+  assert.deepEqual(runs.at(-1), { steps: 1, key: sequence, rows: [{ kind: "shell", text: "npm run build" }], at: "2026-11-28T10:00:00.000Z", live: true });
   assert.equal(runs[0]!.rows.length, 0, "an old run keeps its count, not its rows");
   assert.equal(runs[0]!.more, 2);
   assert.ok(runs.every((run) => run.rows.every((row) => row.text.length <= 120)));
@@ -118,7 +118,7 @@ test("a long reply's early posts and notices stay on the phone: kept before the 
     afterContentLength: "Paragraph 0.\n\n".length, afterActivitySequence: firstStep.sequence };
   const order = phoneLiveOrder(text, events, [early])!;
   assert.deepEqual(order.pieces.slice(0, 4).map((piece) => Object.keys(piece)[0]), ["notice", "text", "post", "text"]);
-  assert.deepEqual(order.pieces[0], { notice: { kind: "status", text: "@main has produced no provider output for 5 minutes.", notice: true }, key: events[0]!.sequence });
+  assert.deepEqual(order.pieces[0], { notice: { kind: "status", text: "@main has produced no provider output for 5 minutes.", notice: true }, key: events[0]!.sequence, at: "2026-11-28T10:00:00.000Z" });
   assert.equal(order.pieces.length, PHONE_LIVE_PIECES_MAX + 4);
 
   // Many of them: the newest are kept, so the list stays short.

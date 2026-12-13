@@ -7,6 +7,7 @@ import { accordLaunchCardForMessage } from "./chat-accord-launch-card";
 import { chatMessageCards } from "./chat-server-card";
 import { chatMessageFileAttachments } from "./chat-message-metadata";
 import { chatReplyPictures } from "./chat-interim-posts";
+import { placedReplyCardEvents } from "./chat-reply-cards";
 import { chatReplyPreviewAvatars } from "./chat-reply-preview";
 import { avatarForMessage } from "../avatar/avatar";
 import { type ParticipantCompactContext } from "../content/participant-hover-card";
@@ -94,6 +95,13 @@ export function deriveChatMessage(
   const fileAttachments = chatMessageFileAttachments(message);
   const processingTranscript = message.metadata?.processingTranscript;
   const activityEvents = message.metadata?.activityEvents ?? NO_ACTIVITY_EVENTS;
+  // Its steps as drawn: with the answered cards its turn asked among them.
+  const placedActivityEvents = placedReplyCardEvents(activityEvents, props.replyCards);
+  const liveActivityEvents = placedReplyCardEvents(
+    props.liveProgress?.activityEvents ?? (streamedActivityEvents.length > 0 ? streamedActivityEvents : activityEvents),
+    props.replyCards
+  );
+  const placedStreamedActivityEvents = placedReplyCardEvents(streamedActivityEvents, props.replyCards);
   const processingTranscriptView = !isStreaming && processingTranscript ? chatProcessingTranscriptView(processingTranscript.content, displayContent, {
     retainedStart: processingTranscript.retainedStart,
     truncated: processingTranscript.truncated,
@@ -131,13 +139,13 @@ export function deriveChatMessage(
   // of its text.
   const sessionsFoldView = hasProcessingTranscript ? processingTranscriptView : undefined;
   const foldSteps = participant?.kind === "claude-code";
-  const sessionsFoldActivity = props.presentation === "sessions" && !isStreaming && sessionsReplyHasActivity(activityEvents, sessionsFoldView)
-    ? <ChatSessionsFinishedActivity view={sessionsFoldView} activityEvents={activityEvents} foldSteps={foldSteps} />
+  const sessionsFoldActivity = props.presentation === "sessions" && !isStreaming && sessionsReplyHasActivity(placedActivityEvents, sessionsFoldView)
+    ? <ChatSessionsFinishedActivity view={sessionsFoldView} activityEvents={placedActivityEvents} foldSteps={foldSteps} />
     : undefined;
   // The same fold closed: every text of the turn, none of its steps (the
   // User, 2026-12-13).
   const sessionsFoldWords = sessionsFoldActivity
-    ? <ChatSessionsFinishedActivity view={sessionsFoldView} activityEvents={activityEvents} wordsOnly />
+    ? <ChatSessionsFinishedActivity view={sessionsFoldView} activityEvents={placedActivityEvents} wordsOnly />
     : undefined;
   // A part of a turn the User's next message joined (turnContinues): no
   // "Worked for" of its own, its steps folded into "N steps ›" (the User,
@@ -151,7 +159,7 @@ export function deriveChatMessage(
     streamingStartedAt, streamedActivity, streamedActivityEvents, livePlan, finishedPlan, participant,
     participantStatus, choice, choiceAnswered, mentionAnswered, participantRequest, participantRequests,
     skillMentions, repoFileMentions, interimPosts, allImageAttachments, imageAttachments, fileAttachments,
-    processingTranscript, activityEvents, processingTranscriptView, queuedBehind, stopPending, workedMs,
+    processingTranscript, activityEvents, placedActivityEvents, liveActivityEvents, placedStreamedActivityEvents, processingTranscriptView, queuedBehind, stopPending, workedMs,
     showWorkedRow, showThreadActions, avatar, replyCount, replyPreviewAvatars, canCopy,
     canReact, compactContext, reactionEntries, hasProcessingTranscript, sessionsFoldView, foldSteps,
     sessionsFoldActivity, sessionsFoldWords, continued, delivery, sessions

@@ -8,6 +8,7 @@
 // the phone gets them made, short (phoneLiveOrder), and draws the same.
 
 import { splitLiveContentAtInterimPosts } from "./interimPosts";
+import { isReplyCardEvent } from "./replyCards";
 import {
   chatActivityEventsForSegment, chatActivityStandsAlone, chatInlineTranscriptBlocks, chatInlineTranscriptParts, chatInlineTranscriptSpans,
   type ChatProcessingTranscriptView
@@ -71,7 +72,8 @@ export function chatLiveReplyPieces(
   let lastRun = -1;
   for (let index = pieces.length - 1; index >= 0; index -= 1) {
     const piece = pieces[index]!;
-    if (piece.kind === "text") break;
+    // An answered card after the newest run: the turn went on past it.
+    if (piece.kind === "text" || (piece.kind === "notice" && isReplyCardEvent(piece.event))) break;
     if (piece.kind === "steps") {
       lastRun = index;
       break;
@@ -108,8 +110,8 @@ function newestStep(events: readonly ChatAgentActivityEvent[]): ChatAgentActivit
  *  many of its rows were left out, notices as their rows, posts by id. */
 export type PhoneLivePiece =
   | { text: [number, number] }
-  | { steps: number; key: number; rows: PhoneActivityRow[]; more?: number; live?: true; summary?: string }
-  | { notice: PhoneActivityRow; key: number }
+  | { steps: number; key: number; rows: PhoneActivityRow[]; more?: number; live?: true; summary?: string; at?: string }
+  | { notice: PhoneActivityRow; key: number; at?: string }
   | { post: string };
 
 export interface PhoneLiveOrder {
@@ -178,6 +180,7 @@ export function phoneLiveOrder(
       steps: piece.events.length,
       key: piece.events[0]!.sequence,
       rows: kept,
+      ...madeAt(piece.events[0]!),
       ...(more > 0 ? { more } : {}),
       ...(piece.live ? { live: true as const } : {}),
       ...(made?.activityLiveSummary ? { summary: made.activityLiveSummary } : {})
@@ -187,11 +190,17 @@ export function phoneLiveOrder(
     switch (piece.kind) {
       case "text": return { text: [piece.from, piece.to] };
       case "steps": return runs.get(piece)!;
-      case "notice": return { notice: shortRow(phoneActivityRow(piece.event)), key: piece.event.sequence };
+      case "notice": return { notice: shortRow(phoneActivityRow(piece.event)), key: piece.event.sequence, ...madeAt(piece.event) };
       case "post": return { post: piece.post.id };
     }
   });
   return { len: text.replace(/\r\n/g, "\n").length, pieces: order };
+}
+
+/** When a run of steps or a notice began: the phone puts an answered card
+ *  its turn asked after the last piece begun by then (replyCards.ts). */
+function madeAt(event: Pick<ChatAgentActivityEvent, "createdAt">): { at?: string } {
+  return typeof event.createdAt === "string" && event.createdAt ? { at: event.createdAt } : {};
 }
 
 function shortRow(row: PhoneActivityRow): PhoneActivityRow {
@@ -204,8 +213,8 @@ function shortRow(row: PhoneActivityRow): PhoneActivityRow {
  *  steps: every text stays in view. The final text is the row's own. */
 export type PhoneWorkedPiece =
   | { words: string }
-  | { steps: number; key: number; rows: PhoneActivityRow[]; more?: number }
-  | { notice: PhoneActivityRow; key: number }
+  | { steps: number; key: number; rows: PhoneActivityRow[]; more?: number; at?: string }
+  | { notice: PhoneActivityRow; key: number; at?: string }
   /** How many earlier pieces a long turn's newest ones left out. */
   | { earlier: number };
 
@@ -280,14 +289,14 @@ export function phoneWorkedOrder(
     if (block.kind === "text") {
       pieces.unshift({ words: block.text.trim() });
     } else if (block.kind === "activity") {
-      pieces.unshift({ notice: shortRow(phoneActivityRow(block.event)), key: block.event.sequence });
+      pieces.unshift({ notice: shortRow(phoneActivityRow(block.event)), key: block.event.sequence, ...madeAt(block.event) });
     } else {
       const made = phoneSessionsActivity(block.events, { claude: options.claude });
       const rows = made?.activity ?? [];
       const rowsKept = rows.slice(rows.length - Math.min(rows.length, budget));
       budget -= rowsKept.length;
       const more = (made?.activityMore ?? 0) + rows.length - rowsKept.length;
-      pieces.unshift({ steps: block.events.length, key: block.events[0]!.sequence, rows: rowsKept, ...(more > 0 ? { more } : {}) });
+      pieces.unshift({ steps: block.events.length, key: block.events[0]!.sequence, rows: rowsKept, ...(more > 0 ? { more } : {}), ...madeAt(block.events[0]!) });
     }
   }
   if (!pieces.some((piece) => "words" in piece)) return undefined;

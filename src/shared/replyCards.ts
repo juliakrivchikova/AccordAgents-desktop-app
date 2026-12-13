@@ -1,0 +1,102 @@
+import type { ChatAgentActivityEvent, ChatAppToolApproval, ChatMessage } from "./types";
+
+/**
+ * A card a member's turn asked and the User has answered stays inside that
+ * turn, where it was asked, and the turn's work goes on under it, as Claude
+ * Code keeps an answered question in the turn's history (the User,
+ * 2026-12-13: «почему отвеченные карточки внизу таймлайна?»). Only a card no
+ * longer asking is placed so: one still asking is pinned above the composer
+ * (chatAwaitingItems).
+ *
+ * A placed card goes into its reply as one more step of it (replyCardEvent):
+ * a step that stands alone, after the step it was asked in (for Claude Code,
+ * its AskUserQuestion), so every drawing of a reply's words and steps, live
+ * or finished, desktop or phone, puts it where it came; the view draws the
+ * card itself in that step's place.
+ */
+
+const REPLY_CARD_EVENT_PREFIX = "reply-card:";
+
+/** Whether a reply's step is a card placed in it (replyCardEvents). */
+export function isReplyCardEvent(event: Pick<ChatAgentActivityEvent, "id">): boolean {
+  return event.id.startsWith(REPLY_CARD_EVENT_PREFIX);
+}
+
+/** The card a placed step stands for. */
+export function replyCardApprovalId(event: Pick<ChatAgentActivityEvent, "id">): string | undefined {
+  return isReplyCardEvent(event) ? event.id.slice(REPLY_CARD_EVENT_PREFIX.length) : undefined;
+}
+
+type ReplyMessage = Pick<ChatMessage, "id" | "role" | "participantId" | "createdAt" | "metadata">;
+
+/**
+ * The answered cards each reply asked, by the reply's id, and the cards no
+ * reply here holds (they stay rows of their own, as before). A card belongs
+ * to the reply of its member whose run asked it; of the parts one turn was
+ * split into (turnContinues), to the newest part begun when it was asked.
+ */
+export function chatReplyCardPlacement(
+  messages: readonly ReplyMessage[],
+  approvals: readonly ChatAppToolApproval[]
+): { byMessageId: Map<string, ChatAppToolApproval[]>; unplaced: ChatAppToolApproval[] } {
+  const byRun = new Map<string, ReplyMessage[]>();
+  for (const message of messages) {
+    const runId = message.role === "participant" ? message.metadata?.runId : undefined;
+    if (!runId || !message.participantId) continue;
+    const parts = byRun.get(runId);
+    if (parts) parts.push(message);
+    else byRun.set(runId, [message]);
+  }
+  const byMessageId = new Map<string, ChatAppToolApproval[]>();
+  const unplaced: ChatAppToolApproval[] = [];
+  for (const approval of approvals) {
+    const runId = approval.resumeContext?.runId;
+    const parts = runId ? byRun.get(runId)?.filter((message) => message.participantId === approval.requesterParticipantId) : undefined;
+    if (approval.status === "pending" || !parts || parts.length === 0) {
+      unplaced.push(approval);
+      continue;
+    }
+    const sorted = [...parts].sort((left, right) => left.createdAt.localeCompare(right.createdAt));
+    const begun = sorted.filter((message) => message.createdAt <= approval.createdAt);
+    const owner = begun[begun.length - 1] ?? sorted[0]!;
+    const cards = byMessageId.get(owner.id);
+    if (cards) cards.push(approval);
+    else byMessageId.set(owner.id, [approval]);
+  }
+  for (const cards of byMessageId.values()) {
+    cards.sort((left, right) => left.createdAt.localeCompare(right.createdAt));
+  }
+  return { byMessageId, unplaced };
+}
+
+/**
+ * A reply's steps with its placed cards among them: each card a step right
+ * after the newest step made by the time it was asked (where the reply's
+ * text stood then), or at the very start when it came before any.
+ */
+export function withReplyCardEvents(
+  events: readonly ChatAgentActivityEvent[],
+  cards: readonly ChatAppToolApproval[] | undefined
+): ChatAgentActivityEvent[] {
+  if (!cards || cards.length === 0) return events as ChatAgentActivityEvent[];
+  const placed = cards.map((card): ChatAgentActivityEvent => {
+    let anchor: ChatAgentActivityEvent | undefined;
+    for (const event of events) {
+      if (event.createdAt > card.createdAt) continue;
+      if (!anchor || event.createdAt > anchor.createdAt || (event.createdAt === anchor.createdAt && event.sequence > anchor.sequence)) {
+        anchor = event;
+      }
+    }
+    return {
+      id: `${REPLY_CARD_EVENT_PREFIX}${card.id}`,
+      // Right after its step; before the next one, whose sequence is higher.
+      sequence: anchor ? anchor.sequence + 0.5 : -0.5,
+      kind: "approval",
+      label: card.toolName,
+      createdAt: card.createdAt,
+      status: "completed",
+      afterContentLength: anchor?.afterContentLength ?? 0
+    };
+  });
+  return [...events, ...placed];
+}

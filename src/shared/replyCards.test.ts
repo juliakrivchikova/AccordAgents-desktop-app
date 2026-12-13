@@ -1,0 +1,65 @@
+// An answered card stays inside the turn that asked it, where it was asked
+// (the User, 2026-12-13), on the computer and on the phone.
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { chatLiveReplyPieces, phoneLiveOrder, phoneWorkedOrder } from "./liveReplyOrder";
+import { chatProcessingTranscriptView } from "./processingTranscript";
+import { chatReplyCardPlacement, isReplyCardEvent, replyCardApprovalId, withReplyCardEvents } from "./replyCards";
+import type { ChatAgentActivityEvent, ChatAppToolApproval, ChatMessage } from "./types";
+
+const at = (second: number): string => `2026-12-13T10:00:${String(second).padStart(2, "0")}.000Z`;
+let sequence = 0;
+const step = (detail: string, offset: number, second: number, label = "Running command"): ChatAgentActivityEvent =>
+  ({ id: `e${++sequence}`, sequence, kind: "command", label, detail, createdAt: at(second), afterContentLength: offset });
+const card = (id: string, second: number, extra: Partial<ChatAppToolApproval> = {}): ChatAppToolApproval => ({
+  id, conversationId: "c1", requesterParticipantId: "main", requesterHandle: "main", requesterRoleConfigId: "role", toolName: "claude_tool_permission",
+  status: "approved", request: {} as ChatAppToolApproval["request"], createdAt: at(second), updatedAt: at(second + 5),
+  resumeContext: { runId: "run-1", triggerMessageId: "u1" }, ...extra
+}) as ChatAppToolApproval;
+const reply = (id: string, second: number, runId = "run-1", participantId = "main"): ChatMessage =>
+  ({ id, role: "participant", participantId, content: "", createdAt: at(second), status: "done", metadata: { runId } }) as ChatMessage;
+
+test("a card goes to the reply whose run asked it; of a turn's parts, the newest begun by then", () => {
+  const messages = [reply("r1", 0), reply("r1b", 30), reply("other", 1, "run-2", "drew")];
+  const { byMessageId, unplaced } = chatReplyCardPlacement(messages, [
+    card("q1", 10), card("q2", 40), card("q-drew", 12, { requesterParticipantId: "drew" }), card("q-lost", 12, { resumeContext: undefined }),
+    card("q-waiting", 50, { status: "pending" })
+  ]);
+  assert.deepEqual(byMessageId.get("r1")?.map((item) => item.id), ["q1"]);
+  assert.deepEqual(byMessageId.get("r1b")?.map((item) => item.id), ["q2"]);
+  assert.equal(byMessageId.has("other"), false, "another member's card is not put in a reply of a run it did not ask in");
+  assert.deepEqual(unplaced.map((item) => item.id), ["q-drew", "q-lost", "q-waiting"]);
+});
+
+test("in a running reply the card stands after the step it was asked in, and the work goes on under it", () => {
+  const text = "First.\n\nSecond.";
+  const events = [step("echo one", 6, 1), step("AskUserQuestion", 6, 2, "AskUserQuestion"), step("echo two", text.length, 20)];
+  const placed = withReplyCardEvents(events, [card("q1", 3)]);
+  const pieces = chatLiveReplyPieces(text, placed, []);
+  const kinds = pieces.map((piece) => piece.kind === "notice" ? `card:${replyCardApprovalId(piece.event)}` : piece.kind === "steps" ? `steps:${piece.events.length}${piece.live ? ":live" : ""}` : piece.kind);
+  assert.deepEqual(kinds, ["text", "steps:2", "card:q1", "text", "steps:1:live"]);
+
+  // Answered and nothing after it yet: the run before it is not the live step.
+  const waiting = chatLiveReplyPieces("First.", withReplyCardEvents(events.slice(0, 2), [card("q1", 3)]), []);
+  assert.equal(waiting.some((piece) => piece.kind === "steps" && piece.live), false);
+  assert.equal(isReplyCardEvent(waiting.at(-1)!.kind === "notice" ? (waiting.at(-1) as { event: ChatAgentActivityEvent }).event : { id: "" }), true);
+});
+
+test("a card asked before any step stands first", () => {
+  const placed = withReplyCardEvents([step("echo late", 0, 30)], [card("q1", 3)]);
+  const pieces = chatLiveReplyPieces("", placed, []);
+  assert.equal(pieces[0]?.kind === "notice" && replyCardApprovalId(pieces[0].event), "q1");
+});
+
+test("the phone gets when each run began, to put its cards where they were asked", () => {
+  const text = "First.\n\nSecond.";
+  const events = [step("echo one", 6, 1), step("echo two", text.length, 20)];
+  const order = phoneLiveOrder(text, events, []);
+  const runs = order?.pieces.filter((piece) => "steps" in piece) as Array<{ at?: string }>;
+  assert.deepEqual(runs.map((run) => run.at), [at(1), at(20)]);
+  const transcript = "Before.\n\nDone.";
+  const worked = phoneWorkedOrder(chatProcessingTranscriptView(transcript, "Done."), [step("echo x", 7, 4), step("echo y", 7, 9)]);
+  const steps = worked?.filter((piece) => "steps" in piece) as Array<{ at?: string }>;
+  assert.equal(steps[0]?.at, at(4));
+});

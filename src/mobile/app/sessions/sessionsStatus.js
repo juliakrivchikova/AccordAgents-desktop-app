@@ -8,6 +8,7 @@ import { sessionsDelegationsElement } from "./sessionsCards.js";
 import { openWorkedFolds, sessionsRules } from "./sessionsState.js";
 import { activitySignature } from "../sync/timelinePayload.js";
 import { hasWorkedOrder, workedPiecesElement, workedWordsElement } from "./workedOrder.js";
+import { answeredCardsSignature, turnCardsOf } from "../cards/cardRows.js";
 
 /** A desktop-style running time: 12s, 3m 4s, 1h 2m. */
 export function formatWorked(startedAt) {
@@ -185,9 +186,11 @@ export function sessionsDelegationRowElement(view) {
  *  empty when it shows none. */
 export function sessionsWorkedSignature(entry) {
   if (entry.presentation !== "sessions") return "";
-  if (entry.delegations && !entry.delegations.standalone) return "delegations:" + JSON.stringify(entry.delegations);
+  // Her answered cards of the turn stand in its fold (workedOrder.js).
+  const cards = answeredCardsSignature(turnCardsOf(entry));
+  if (entry.delegations && !entry.delegations.standalone) return "delegations:" + JSON.stringify(entry.delegations) + cards;
   if (entry.delegations || entry.status !== "Done") return "";
-  const steps = activitySignature(entry) + (hasWorkedOrder(entry) ? JSON.stringify(entry.workedOrder) : "");
+  const steps = activitySignature(entry) + (hasWorkedOrder(entry) ? JSON.stringify(entry.workedOrder) + cards : "");
   if (typeof entry.workedMs !== "number" && !steps) return "";
   if (entry.turnContinues) return "continued:" + steps + (openWorkedFolds.has(entry.rowKey || entry.id) ? ":open" : "");
   return "worked:" + (typeof entry.workedMs === "number" ? entry.workedMs : "") +
@@ -298,7 +301,7 @@ export function syncSessionsWorked(copy, meta, content, entry) {
   }
   let node = existing;
   if (!node || node.dataset.workedSignature !== signature) {
-    node = entry.delegations ? sessionsDelegationsElement(entry.delegations) : sessionsWorkedElement(entry);
+    node = entry.delegations ? sessionsDelegationsElement(entry.delegations, turnCardsOf(entry)) : sessionsWorkedElement(entry);
     if (!node) {
       existing?.remove();
       return;
@@ -370,11 +373,11 @@ function foldElement(entry, label, className) {
   if (open) {
     const body = document.createElement("div");
     body.className = "sessions-worked-body";
-    body.append(hasWorkedOrder(entry) ? workedPiecesElement(entry) : sessionsActivityElement(entry, false));
+    body.append(hasWorkedOrder(entry) ? workedPiecesElement(entry, turnCardsOf(entry)) : sessionsActivityElement(entry, false));
     wrap.append(body);
   } else if (hasWorkedOrder(entry)) {
     // Closed, only its tool calls are folded: every text of the turn stays.
-    wrap.append(workedWordsElement(entry));
+    wrap.append(workedWordsElement(entry, turnCardsOf(entry)));
   }
   return wrap;
 }

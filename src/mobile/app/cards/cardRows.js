@@ -8,6 +8,8 @@ import { URGENT_ALERT_CHEVRON_PATHS } from "../chat/urgentAlerts.js";
 import { usedCardBodyElement } from "./usedCardBody.js";
 import { selectedConversationId } from "../chats/openChat.js";
 import { mobileSharedRules } from "../members/avatars.js";
+import { liveOrderOf } from "../chat/liveSteps.js";
+import { hasWorkedOrder } from "../sessions/workedOrder.js";
 
 export const cardRowsState = {
   // The chat's cards by the message they belong to, read once per render: a
@@ -189,17 +191,80 @@ export function compactCardElement(card, outcome, className, label) {
   return wrap;
 }
 
+/** What answered cards show, to tell whether to draw them again. */
+export function answeredCardsSignature(cards) {
+  return cards.map(function (card) {
+    return card.id + ":" + (card.outcome || "") + ":" + (card.decidedAt || "") + ":" + (card.used ? JSON.stringify(card.used).length : 0);
+  }).join("|");
+}
+
+/*
+ * A card a member's turn asked and she answered stays inside that turn,
+ * where it was asked, and the turn's work goes on under it, as on the
+ * computer (shared/replyCards.ts; the User, 2026-12-13): among a running
+ * reply's pieces (liveOrder.js) and a finished one's "Worked for" fold
+ * (workedOrder.js), after the last piece begun by the time it was asked
+ * (each piece's `at`). A choice stands under its message, as on the
+ * computer.
+ */
+
+/** A row's answered cards its turn asked. */
+export function turnCardsOf(entry) {
+  return answeredCardsForMessage(entry).filter(function (card) {
+    return card.kind === "permission" && typeof card.createdAt === "string" && card.createdAt;
+  });
+}
+
+/** Whether pieces say when they began (a server from before sends no `at`:
+ *  its cards stay under the row, as before). */
+function piecesTimed(pieces) {
+  return Array.isArray(pieces) && pieces.some(function (piece) { return piece && typeof piece.at === "string"; });
+}
+
+/** Where each card goes among the pieces, by the index of the piece it
+ *  follows (-1: before them all); nothing when the pieces are not timed. */
+export function cardPlaces(pieces, cards) {
+  const places = new Map();
+  if (cards.length === 0 || !piecesTimed(pieces)) return places;
+  for (const card of cards) {
+    let place = -1;
+    pieces.forEach(function (piece, index) {
+      if (piece && typeof piece.at === "string" && piece.at <= card.createdAt) place = index;
+    });
+    const list = places.get(place);
+    if (list) list.push(card);
+    else places.set(place, [card]);
+  }
+  return places;
+}
+
+/** The card's line, as under a row (opened as it was). */
+export function turnCardElement(card) {
+  return answeredCardElement(card);
+}
+
+/** Whether a row draws its turn's cards among its pieces: a running reply
+ *  drawn in order, a finished one of the sessions view with its turn's
+ *  words in its fold. */
+function drawsTurnCards(entry) {
+  const order = liveOrderOf(entry);
+  if (order) return piecesTimed(order.pieces);
+  if (entry.presentation !== "sessions" || entry.status !== "Done") return false;
+  const worked = entry.delegations && !entry.delegations.standalone ? entry.delegations : entry;
+  return hasWorkedOrder(worked) && piecesTimed(worked.workedOrder);
+}
+
 /** Idempotent: the same message redrawn keeps its node unless the answer
  *  itself changed. */
 export function syncAnsweredCards(container, entry) {
-  const cards = answeredCardsForMessage(entry);
-  const signature = cards.map(function (card) {
-    return card.id + ":" + (card.outcome || "") + ":" + (card.decidedAt || "") + ":" + (card.used ? JSON.stringify(card.used).length : 0);
-  }).join("|");
+  const inTurn = drawsTurnCards(entry) ? new Set(turnCardsOf(entry)) : undefined;
+  const cards = answeredCardsForMessage(entry).filter(function (card) { return !inTurn || !inTurn.has(card); });
+  const signature = answeredCardsSignature(cards);
   if (container.dataset.answeredCards === signature) return;
   container.dataset.answeredCards = signature;
-  for (const node of container.querySelectorAll(".control-card-answered")) {
-    node.remove();
+  // Only the row's own cards: those drawn inside the turn are its content's.
+  for (const node of Array.from(container.children)) {
+    if (node.classList.contains("control-card-answered")) node.remove();
   }
   for (const card of cards) {
     container.append(answeredCardElement(card));

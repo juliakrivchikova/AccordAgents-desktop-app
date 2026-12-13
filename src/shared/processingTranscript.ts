@@ -1,4 +1,5 @@
 import { endsAtSentenceOrParagraph, lowerBound, nextSentenceOrParagraphEnd, sentenceBreaks, type SentenceBreaks } from "./sentenceBreaks";
+import { isReplyCardEvent } from "./replyCards";
 import type { ChatAgentActivityEvent } from "./types";
 
 export interface ChatTranscriptSegment {
@@ -57,8 +58,9 @@ export function chatInlineTranscriptBlocks(parts: ChatInlineTranscriptPart[]): C
  *  stalled provider, a re-sign-in, a background task running or finished):
  *  shown as its own row where it came, never folded into a running reply's
  *  one live step line (the User, 2026-11-27). */
-export function chatActivityStandsAlone(event: Pick<ChatAgentActivityEvent, "kind" | "status">): boolean {
-  return event.kind === "status" || (event.kind === "approval" && event.status === "failed");
+export function chatActivityStandsAlone(event: Pick<ChatAgentActivityEvent, "kind" | "status"> & { id?: string }): boolean {
+  // An answered card placed in its reply stands where it was asked too (replyCards.ts).
+  return event.kind === "status" || (event.kind === "approval" && event.status === "failed") || (event.id !== undefined && isReplyCardEvent({ id: event.id }));
 }
 
 export function chatActivityGroupSummary(count: number): string {

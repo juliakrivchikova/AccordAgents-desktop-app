@@ -32,6 +32,7 @@ import { type SessionsTaskEntry } from "../../../shared/mainSessionView";
 import { useSessionsViewLabel, useSessionsViewNames, useSessionsViewText } from "./chat-sessions-links";
 import type { ChatMessageItemProps } from "./chat-message-item-props";
 import { deriveChatMessage } from "./chat-message-derived";
+import { ChatReplyCardsProvider } from "./chat-reply-cards";
 import { ChatMessageActionsBar } from "./chat-message-actions-bar";
 import { ChatMessageContent } from "./chat-message-content";
 import { ChatMessageFooter } from "./chat-message-footer";
@@ -151,7 +152,7 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: ChatMessageI
   }
 
   return (
-    <>
+    <ChatReplyCardsProvider item={effectiveProps}>
       {/* The toolbar's tooltips and picker mount when the pointer or focus comes to the row. */}
       <DeferredPopups>
       <article data-message-id={message.id} data-presentation={props.presentation} className={`message chat-message ${choice ? "has-choice" : ""} ${message.role} ${props.selected ? "selected-thread-root" : ""} ${props.inThread ? "in-thread" : ""} ${isStreaming ? "is-running" : ""} ${delivery?.state === "unsent" ? "is-unsent" : ""} ${sessions ? "is-sessions" : ""}`}
@@ -235,6 +236,6 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: ChatMessageI
           </div>
         </div>
       )}
-    </>
+    </ChatReplyCardsProvider>
   );
 });

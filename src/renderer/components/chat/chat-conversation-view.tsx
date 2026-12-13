@@ -40,7 +40,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
     artifactNoteProgress, dockedAccord, accordLines, rightPanel, setSelectedThreadRootId, approvalSubmission,
     choiceSubmission, activityDisclosure, chatMessageActions, chatRoot, sidePanel, localFileOpen, attachmentPanelContext,
     liveProgressById, selectedThreadRoot, panel, sessionsPanelOpen, hasThread, awaitingItems,
-    chatTimelineRows, sessionsChrome, sessionsNames, headerState, viewport
+    chatTimelineRows, replyCardsByMessageId, sessionsChrome, sessionsNames, headerState, viewport
   } = model;
   const { sendDraft, sendThreadDraft, handleAppToolApproval } = createChatViewSends(props, model);
 
@@ -220,6 +220,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
               participantStatusById={participantStatusById}
               participants={participants}
               rows={chatTimelineRows}
+              replyCardsByMessageId={replyCardsByMessageId}
               sessions={sessionsChrome.timeline}
               selectedThreadRootId={selectedThreadRoot?.id}
               sessionsByParticipant={sessionsByParticipant}

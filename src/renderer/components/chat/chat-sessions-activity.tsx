@@ -2,6 +2,7 @@ import { memo, useMemo, useState, type ReactNode } from "react";
 
 import { MarkdownText } from "../content/markdown-text";
 import { chatLiveReplyPieces } from "../../../shared/liveReplyOrder";
+import { isReplyCardEvent } from "../../../shared/replyCards";
 import { SESSIONS_WORK_STATUS_LABELS } from "../../../shared/mainSessionView";
 import {
   chatActivityEventsForSegment,
@@ -18,6 +19,7 @@ import {
 import { ChatInterimPostBlock } from "./chat-interim-posts";
 import { ChatLiveReplyPieces, ChatLiveSteps } from "./chat-live-steps";
 import { ChatPlanCard } from "./chat-plan-card";
+import { ChatReplyCard } from "./chat-reply-cards";
 import { useStreamingElapsedSeconds } from "./chat-streaming";
 import { formatWorkedDuration } from "./chat-worked-row";
 
@@ -85,7 +87,8 @@ export const ChatSessionsTranscript = memo(function ChatSessionsTranscript(props
   const [expanded, setExpanded] = useState(false);
   const allBlocks = useMemo(() => {
     const blocks = chatInlineTranscriptBlocks(chatInlineTranscriptParts(props.content, props.activityEvents as ChatAgentActivityEvent[], props.segment));
-    return props.wordsOnly ? blocks.filter((block) => block.kind === "text") : blocks;
+    // The answered cards stay with the words (replyCards.ts).
+    return props.wordsOnly ? blocks.filter((block) => block.kind === "text" || (block.kind === "activity" && isReplyCardEvent(block.event))) : blocks;
   }, [props.content, props.activityEvents, props.segment, props.wordsOnly]);
   const { blocks, hidden } = useMemo(
     () => props.maxSteps && !expanded ? newestActivityBlocks(allBlocks, props.maxSteps, props.foldSteps) : { blocks: allBlocks, hidden: 0 },
@@ -134,13 +137,17 @@ export function ChatSessionsFinishedActivity(props: {
     // turn's closed fold hides only its tool calls: every text stays, in
     // order, for every provider. The last text is the message's own content,
     // drawn under the fold.
-    const segments = view?.leadingSegments.filter((segment) => segment.content.trim()) ?? [];
-    if (segments.length === 0) return null;
+    // Its answered cards stay in view too, where they were asked; those
+    // after its last words come right above its final text.
+    const segments = view?.leadingSegments.filter((segment) => segment.content.trim() || chatActivityEventsForSegment(activityEvents, segment).some(isReplyCardEvent)) ?? [];
+    const lastCards = (view ? (view.finalSegment ? chatActivityEventsForSegment(activityEvents, view.finalSegment) : []) : activityEvents).filter(isReplyCardEvent);
+    if (segments.length === 0 && lastCards.length === 0) return null;
     return (
       <div className="chat-sessions-activity is-finished is-words-only" data-testid="chat-sessions-finished-words">
         {segments.map((segment) => (
           <ChatSessionsTranscript content={segment.content} activityEvents={activityEvents} segment={segment} key={segment.key} wordsOnly />
         ))}
+        {lastCards.map((event) => <ChatReplyCard event={event} key={event.id} />)}
       </div>
     );
   }

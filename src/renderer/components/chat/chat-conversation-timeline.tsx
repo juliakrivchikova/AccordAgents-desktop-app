@@ -4,6 +4,7 @@ import type {
   AgentContextUsage,
   AgentRunProgress,
   AppSettings,
+  ChatAppToolApproval,
   ChatAppToolApprovalRequest,
   ChatClaudePlanDecision,
   ChatUserQuestionAnswers,
@@ -37,7 +38,7 @@ type ChatMessageItemProps = ComponentProps<typeof ChatMessageItem>;
 /** What every message row of the timeline gets alike. */
 type ChatRowShared = Omit<ChatMessageItemProps,
   "message" | "contextUsage" | "sessionId" | "selected" | "replyCount" | "replyPreviewMessages" | "latestReplyAt" |
-  "hasContinuationReply" | "inferredParticipantRequests" | "liveProgress">;
+  "hasContinuationReply" | "inferredParticipantRequests" | "liveProgress" | "replyCards">;
 
 // The virtualizer's state lives here, not in the chat view: a scroll step draws
 // the timeline and the rows it brings into view, not the whole view.
@@ -76,6 +77,8 @@ export const ChatConversationTimeline = memo(function ChatConversationTimeline(p
   participantStatusById: ReadonlyMap<string, ChatParticipantRosterStatus>;
   participants: ChatParticipant[];
   rows: ChatTimelineRow[];
+  /** The answered cards each reply's turn asked, drawn inside it. */
+  replyCardsByMessageId: ReadonlyMap<string, readonly ChatAppToolApproval[]>;
   /** The sessions view: rows without avatars or threads, task cards. */
   sessions?: ChatSessionsTimelineContext;
   selectedThreadRootId?: string;
@@ -184,6 +187,7 @@ export const ChatConversationTimeline = memo(function ChatConversationTimeline(p
                   hasContinuationReply={props.continuedMentionRequestIds.has(row.message.id)}
                   inferredParticipantRequests={props.inferredParticipantRequestsByTrigger.get(row.message.id)}
                   liveProgress={props.liveProgressById.get(row.message.id)}
+                  replyCards={props.replyCardsByMessageId.get(row.message.id)}
                 />
               )}
             </div>
@@ -206,6 +210,7 @@ interface ChatMessageRowProps {
   hasContinuationReply: boolean;
   inferredParticipantRequests?: ChatParticipantRequestBatch[];
   liveProgress?: AgentRunProgress;
+  replyCards?: readonly ChatAppToolApproval[];
 }
 
 // Drawn again only when its own message or what it shows of the chat changes.

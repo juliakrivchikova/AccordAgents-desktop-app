@@ -3,8 +3,10 @@ import { CaretRightIcon, PulseIcon, BrainIcon, FileTextIcon, GlobeIcon, PencilSi
 import type { Icon as PhosphorIcon } from "@phosphor-icons/react";
 
 import { claudeStepBlocks, claudeStepSummary } from "../../../shared/claudeStepFold";
+import { isReplyCardEvent } from "../../../shared/replyCards";
 import { sessionsActivityRow, type SessionsActivityKind } from "../../../shared/sessionsActivity";
 import type { ChatAgentActivityEvent } from "../../../shared/types";
+import { ChatReplyCard } from "./chat-reply-cards";
 
 /*
  * A reply's steps as rows (chat-sessions-activity.tsx, chat-live-steps.tsx):
@@ -89,7 +91,7 @@ export function newestActivityBlocks<T extends { kind: string; event?: ChatAgent
 ): { blocks: T[]; hidden: number } {
   const counted = blocks.map((block) => ({
     block,
-    lines: block.kind === "activity" ? [[block.event!]] : block.kind === "activity-group" ? stepLines(block.events ?? [], foldSteps) : []
+    lines: block.kind === "activity" ? (isReplyCardEvent(block.event!) ? [] : [[block.event!]]) : block.kind === "activity-group" ? stepLines(block.events ?? [], foldSteps) : []
   }));
   let toHide = counted.reduce((sum, { lines }) => sum + lines.length, 0) - max;
   if (toHide <= 0) return { blocks: [...blocks], hidden: 0 };
@@ -138,6 +140,35 @@ function ChatSessionsStepFold(props: { events: readonly ChatAgentActivityEvent[]
 /** Each step one row, or folded as Claude Code folds them; the last one is
  *  the current step while `live`. */
 export function ChatSessionsActivityRows(props: { events: readonly ChatAgentActivityEvent[]; live?: boolean; foldSteps?: boolean }): JSX.Element | null {
+  // The answered cards among them, each where it was asked (replyCards.ts):
+  // the steps on either side are rows of their own.
+  const runs = useMemo(() => cardRuns(props.events), [props.events]);
+  if (!runs) return <ChatSessionsStepRows {...props} />;
+  return (
+    <>
+      {runs.map((run, index) => run.card
+        ? <ChatReplyCard event={run.card} key={run.card.id} />
+        : <ChatSessionsStepRows events={run.events} live={props.live && index === runs.length - 1} foldSteps={props.foldSteps} key={run.events[0]!.id} />)}
+    </>
+  );
+}
+
+type CardRun = { card: ChatAgentActivityEvent; events?: undefined } | { card?: undefined; events: ChatAgentActivityEvent[] };
+
+/** Steps cut at the cards among them; nothing when there are none. */
+function cardRuns(events: readonly ChatAgentActivityEvent[]): CardRun[] | undefined {
+  if (!events.some(isReplyCardEvent)) return undefined;
+  const runs: CardRun[] = [];
+  for (const event of events) {
+    const last = runs[runs.length - 1];
+    if (isReplyCardEvent(event)) runs.push({ card: event });
+    else if (last && !last.card) last.events.push(event);
+    else runs.push({ events: [event] });
+  }
+  return runs;
+}
+
+function ChatSessionsStepRows(props: { events: readonly ChatAgentActivityEvent[]; live?: boolean; foldSteps?: boolean }): JSX.Element | null {
   const { events, live, foldSteps } = props;
   const blocks = useMemo(() => (foldSteps ? claudeStepBlocks(events) : undefined), [events, foldSteps]);
   if (events.length === 0) {

@@ -26,9 +26,9 @@ test("a long running reply's live copy: its pieces are in the text it is sent, t
   assert.equal(content.length, 12_000, "the newest part of it");
   assert.ok(content.endsWith("The file is fine."));
   assert.deepEqual(row!.activityOrder, { len: 12_000, pieces: [
-    { steps: 1, key: 1, rows: [{ kind: "shell", text: "npm test" }] },
+    { steps: 1, key: 1, rows: [{ kind: "shell", text: "npm test" }], at: "2026-11-28T10:00:01Z" },
     { text: [0, 12_000] },
-    { steps: 1, key: 2, rows: [{ kind: "shell", text: "npm run build" }], live: true }
+    { steps: 1, key: 2, rows: [{ kind: "shell", text: "npm run build" }], at: "2026-11-28T10:00:01Z", live: true }
   ] });
 
   // Cut where a paragraph starts: the phone trims the "\n\n", and the
@@ -39,8 +39,8 @@ test("a long running reply's live copy: its pieces are in the text it is sent, t
   const [trimmed] = liveTimelineEvents(conversation, [progress]);
   assert.equal((trimmed!.content as string).length, 11_998);
   assert.deepEqual(trimmed!.activityOrder, { len: 11_998, pieces: [
-    { steps: 1, key: 1, rows: [{ kind: "shell", text: "npm test" }] },
+    { steps: 1, key: 1, rows: [{ kind: "shell", text: "npm test" }], at: "2026-11-28T10:00:01Z" },
     { text: [0, 11_998] },
-    { steps: 1, key: 2, rows: [{ kind: "shell", text: "npm run build" }], live: true }
+    { steps: 1, key: 2, rows: [{ kind: "shell", text: "npm run build" }], at: "2026-11-28T10:00:01Z", live: true }
   ] });
 });

@@ -92,6 +92,12 @@ function liveRowOf(row) {
     : undefined;
 }
 
+// When a run or a notice began: an answered card its turn asked is drawn
+// after the last piece begun by then (cards/cardRows.js cardPlaces).
+function pieceAt(piece) {
+  return typeof piece.at === "string" && piece.at.length <= 40 && Number.isFinite(Date.parse(piece.at)) ? { at: piece.at } : {};
+}
+
 function livePieceOf(piece, len, rowsMax) {
   if (!piece || typeof piece !== "object") return undefined;
   if (Array.isArray(piece.text)) {
@@ -105,12 +111,13 @@ function livePieceOf(piece, len, rowsMax) {
       steps: piece.steps, key: piece.key, rows: rows,
       ...(Number.isInteger(piece.more) && piece.more > 0 ? { more: piece.more } : {}),
       ...(piece.live === true ? { live: true } : {}),
-      ...(typeof piece.summary === "string" && piece.summary.trim() ? { summary: piece.summary.slice(0, 200) } : {})
+      ...(typeof piece.summary === "string" && piece.summary.trim() ? { summary: piece.summary.slice(0, 200) } : {}),
+      ...pieceAt(piece)
     };
   }
   if (piece.notice) {
     const row = liveRowOf(piece.notice);
-    return row ? { notice: row, ...(Number.isFinite(piece.key) ? { key: piece.key } : {}) } : undefined;
+    return row ? { notice: row, ...(Number.isFinite(piece.key) ? { key: piece.key } : {}), ...pieceAt(piece) } : undefined;
   }
   return typeof piece.post === "string" && piece.post ? { post: piece.post } : undefined;
 }

@@ -6,6 +6,7 @@
 // posts where they came. The server sends the pieces (activityOrder) by the
 // text it sends (liveOrderOf); a row holding other text is drawn as before.
 import { lineIcon } from "../base/icons.js";
+import { answeredCardsSignature, cardPlaces, turnCardElement, turnCardsOf } from "../cards/cardRows.js";
 import { sessionsActivityElement } from "../sessions/activityRows.js";
 import { openLiveSteps } from "../sessions/sessionsState.js";
 import { renderMessageContentIfChanged } from "../text/messageText.js";
@@ -102,9 +103,29 @@ export function renderLiveOrderInto(content, entry, order) {
   const existing = new Map();
   for (const child of Array.from(content.children)) existing.set(child.dataset.piece, child);
   const nodes = [];
+  // Her answered cards of this turn, each where it was asked (cardRows.js).
+  const places = cardPlaces(order.pieces, turnCardsOf(entry));
+  const addCards = function (place) {
+    for (const card of places.get(place) || []) {
+      const id = "c" + card.id;
+      const signature = answeredCardsSignature([card]);
+      let node = existing.get(id);
+      if (!node || node.dataset.pieceSignature !== signature) {
+        node = turnCardElement(card);
+        node.dataset.pieceSignature = signature;
+      }
+      node.dataset.piece = id;
+      existing.delete(id);
+      nodes.push(node);
+    }
+  };
+  addCards(-1);
   order.pieces.forEach(function (piece, index) {
     const made = pieceOf(entry, piece, index);
-    if (!made) return;
+    if (!made) {
+      addCards(index);
+      return;
+    }
     let node = existing.get(made.id);
     if (Array.isArray(piece.text)) {
       if (!node) {
@@ -119,6 +140,7 @@ export function renderLiveOrderInto(content, entry, order) {
     node.dataset.piece = made.id;
     existing.delete(made.id);
     nodes.push(node);
+    addCards(index);
   });
   nodes.forEach(function (node, index) {
     if (content.children[index] !== node) content.insertBefore(node, content.children[index] || null);

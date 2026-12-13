@@ -19,7 +19,7 @@ const HAMMER_ICON_PATHS = ["m15 12-8.373 8.373a1 1 0 1 1-3-3L12 9", "m18 15 4-4"
  *  reply's "Worked for …" fold (open while the reply is still written),
  *  a summary line, then a row per task. A task no reply holds is its rows
  *  alone. */
-export function sessionsDelegationsElement(delegations) {
+export function sessionsDelegationsElement(delegations, cards) {
   const rows = delegations.entries.map(sessionsDelegationRowElement);
   if (delegations.standalone) {
     const wrap = document.createElement("div");
@@ -54,14 +54,14 @@ export function sessionsDelegationsElement(delegations) {
     // 2026-11-27), its tasks stay in view.
     if (!delegations.live && ((Array.isArray(delegations.activity) && delegations.activity.length) || hasWorkedOrder(delegations))) {
       if (delegations.continued) body.append(stepsFoldToggle(delegations.key, stepsCountLabel(delegations), delegations.stepsOpen === true));
-      if (!delegations.continued || delegations.stepsOpen) body.append(hasWorkedOrder(delegations) ? workedPiecesElement(delegations) : sessionsActivityElement(delegations, false));
-      else if (hasWorkedOrder(delegations)) body.append(workedWordsElement(delegations));
+      if (!delegations.continued || delegations.stepsOpen) body.append(hasWorkedOrder(delegations) ? workedPiecesElement(delegations, cards) : sessionsActivityElement(delegations, false));
+      else if (hasWorkedOrder(delegations)) body.append(workedWordsElement(delegations, cards));
     }
     body.append(summary, ...rows);
     wrap.append(body);
   } else if (!delegations.live && hasWorkedOrder(delegations)) {
     // Closed, only its tool calls are folded: every text of the turn stays.
-    wrap.append(workedWordsElement(delegations));
+    wrap.append(workedWordsElement(delegations, cards));
   }
   return wrap;
 }

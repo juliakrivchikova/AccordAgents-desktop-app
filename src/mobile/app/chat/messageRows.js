@@ -1,7 +1,7 @@
 import { accordLaunchAvatarSignature, accordLaunchCardElement, accordLaunchCardForEntry } from "../accord/accordCards.js";
 import { accordClosedLaunchOf, accordLineElement, accordLineSignatureOf } from "../accord/accordLines.js";
 import { nowIso } from "../base/bytes.js";
-import { cardsForMessage, noteProgressOf, syncAnsweredCards } from "../cards/cardRows.js";
+import { cardsForMessage, noteProgressOf, syncAnsweredCards, turnCardsOf } from "../cards/cardRows.js";
 import { artifactNoteCardElement, artifactNoteCardForEntry } from "./artifactNotes.js";
 import { setOpenThreadRootId } from "./chatScroll.js";
 import { finishedNoteCardElement, finishedNoteOfEntry } from "./finishedNoteCard.js";
@@ -503,7 +503,7 @@ function createMessageRow(entry) {
     // Any other finished reply of the sessions view says how long it worked
     // the same quiet way.
     const delegations = entry.presentation === "sessions" && entry.delegations && !entry.delegations.standalone
-      ? sessionsDelegationsElement(entry.delegations) : sessionsWorkedElement(entry);
+      ? sessionsDelegationsElement(entry.delegations, turnCardsOf(entry)) : sessionsWorkedElement(entry);
     if (delegations) delegations.dataset.workedSignature = sessionsWorkedSignature(entry);
     if (delegations && entry.delegations && entry.delegations.live) copy.append(meta, content, delegations);
     else if (delegations) copy.append(meta, delegations, content);
