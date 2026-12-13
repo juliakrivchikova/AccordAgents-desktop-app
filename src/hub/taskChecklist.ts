@@ -4,6 +4,7 @@ import {
   type TaskChecklistItem
 } from "../shared/taskChecklist";
 import type { TaskBoard, TaskError } from "../shared/tasks";
+import { askedPlaces, inserted, moved, ordered } from "./taskChecklistOrder";
 import type { TaskRow } from "./taskRows";
 
 /**
@@ -51,7 +52,7 @@ export function checklistApplied(row: TaskRow, current: TaskRow, change: { check
 /** The items after a change, or why it is refused. Each kind of change
  *  makes one history line. */
 function changedChecklist(before: readonly TaskChecklistItem[], raw: unknown, note: (text: string) => void): TaskChecklistItem[] | string {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return "checklist is { add, rename, check, uncheck, remove }.";
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return "checklist is { add, insert, rename, check, uncheck, remove, move, order }.";
   const change = raw as Record<string, unknown>;
   const lists: Record<"add" | "check" | "uncheck" | "remove", string[]> = { add: [], check: [], uncheck: [], remove: [] };
   for (const key of ["add", "check", "uncheck", "remove"] as const) {
@@ -66,6 +67,10 @@ function changedChecklist(before: readonly TaskChecklistItem[], raw: unknown, no
     renames.some((entry) => typeof (entry as { item?: unknown })?.item !== "string" || typeof (entry as { text?: unknown })?.text !== "string")) {
     return `checklist.rename is a list of { item, text }, at most ${TASK_CHECKLIST_MAX}.`;
   }
+  const inserts = askedPlaces<{ text: string }>("insert", change.insert, "text");
+  if (typeof inserts === "string") return inserts;
+  const moves = askedPlaces<{ item: string }>("move", change.move, "item");
+  if (typeof moves === "string") return moves;
   const items = before.map((item) => ({ ...item }));
   const missing = (asked: string) => `The checklist has no item “${checklistText(asked).slice(0, 80)}”. Its items: ${items.map((item) => `“${checklistShownText(item.text)}” (${item.id})`).join(", ") || "none"}.`;
   const text = (value: string): string | { error: string } => {
@@ -120,6 +125,9 @@ function changedChecklist(before: readonly TaskChecklistItem[], raw: unknown, no
     removed.push(item.text);
   }
   if (removed.length) note(`Checklist: removed ${quoted(removed)}`);
+  // Places last: they count the list as the steps above left it.
+  const refusal = inserted(items, inserts, (kept) => newItemId(kept), missing, note) ?? moved(items, moves, missing, note) ?? ordered(items, change.order, missing, note);
+  if (refusal) return refusal;
   if (items.length > TASK_CHECKLIST_MAX) return `A task's checklist keeps at most ${TASK_CHECKLIST_MAX} items.`;
   return items;
 }

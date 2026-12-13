@@ -19,6 +19,7 @@
 }
 
 .task-checklist-item {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -83,4 +84,44 @@
   .task-checklist-tools {
     opacity: 1;
   }
+}
+
+/* Dragging by the handle: the rows stay where they are, an insertion line
+   shows the place (a line in the gap between rows, so nothing moves), the
+   dragged row dims. */
+.task-checklist-handle {
+  cursor: grab;
+  touch-action: none;
+}
+
+.task-checklist-item.is-dragging {
+  opacity: 0.5;
+}
+
+.task-checklist-item.is-dragging .task-checklist-tools {
+  opacity: 1;
+}
+
+.task-checklist-item.is-dragging .task-checklist-handle {
+  cursor: grabbing;
+}
+
+.task-checklist-item.is-before::before,
+.task-checklist-item.is-after::after {
+  content: "";
+  position: absolute;
+  right: 6px;
+  left: 6px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--ui-primary);
+  pointer-events: none;
+}
+
+.task-checklist-item.is-before::before {
+  top: -2px;
+}
+
+.task-checklist-item.is-after::after {
+  bottom: -2px;
 }

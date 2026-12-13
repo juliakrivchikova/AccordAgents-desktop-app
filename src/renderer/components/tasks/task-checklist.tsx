@@ -1,15 +1,17 @@
-import { useRef, useState } from "react";
-import { PencilSimpleIcon, PlusIcon, XIcon } from "@phosphor-icons/react";
+import { useLayoutEffect, useRef, useState, type ComponentProps } from "react";
+import { DotsSixVerticalIcon, PencilSimpleIcon, PlusIcon, XIcon } from "@phosphor-icons/react";
 
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import {
-  TASK_CHECKLIST_ITEM_MAX_SOURCE_CHARS, TASK_CHECKLIST_MAX, checklistItemWithText, checklistShownText, checklistText, checklistTextRefusal, type TaskChecklistItem
+  TASK_CHECKLIST_ITEM_MAX_SOURCE_CHARS, TASK_CHECKLIST_MAX, checklistDropMove, checklistItemWithText, checklistOrderAfterDrop, checklistShownText, checklistText,
+  checklistTextRefusal, type TaskChecklistItem
 } from "../../../shared/taskChecklist";
 import { MarkdownInline } from "../content/markdown-inline";
 import { IconButton } from "../primitives";
 import type { TaskUpdate } from "./task-fields";
 import { TaskSectionHead } from "./task-sections";
+import { useChecklistDrag } from "./use-checklist-drag";
 
 /** What a change of an item shows until the server answers: its tick, its
  *  new text, or that it is gone. */
@@ -19,13 +21,20 @@ type Pending = { done?: boolean; text?: string; removed?: true };
  * The task's checklist (mockup v7, 10; the User, 2026-12-03): what must be
  * done before the task is done, as agents passed it. She ticks and unticks
  * an item with its square box, rewords or removes it from the buttons that
- * show on hover, and adds one at the bottom, as agents do with their tools.
+ * show on hover, drags an item by its handle (or moves it with the arrow keys
+ * on the handle) to another place, and adds one at the bottom, as agents do
+ * with their tools.
  * A change shows at once and stays once the server keeps it; one it refuses
  * goes back, the task view saying why.
  */
 export const TaskChecklist = (props: { items: readonly TaskChecklistItem[]; update: TaskUpdate }): JSX.Element => {
   const [pending, setPending] = useState<ReadonlyMap<string, Pending>>(new Map());
   const [adding, setAdding] = useState(false);
+  // The order a drag has just made, until the server answers.
+  const [pendingOrder, setPendingOrder] = useState<readonly string[]>();
+  const ordering = useRef(0);
+  // The handle that moved its item with a key keeps the focus (the row is re-seated).
+  const refocus = useRef<string>();
   // Changes of an item still waiting for the server: what it shows stays
   // until the last of them is answered (a quick tick and untick included).
   const waiting = useRef(new Map<string, number>());
@@ -50,10 +59,30 @@ export const TaskChecklist = (props: { items: readonly TaskChecklistItem[]; upda
       });
     });
   };
-  const items = props.items.flatMap((item) => {
+  const shownItems = props.items.flatMap((item) => {
     const shown = pending.get(item.id);
     return shown?.removed ? [] : [{ ...item, done: shown?.done ?? item.done, text: shown?.text ?? item.text }];
   });
+  const items = pendingOrder
+    ? [...shownItems].sort((a, b) => (pendingOrder.indexOf(a.id) + 1 || Infinity) - (pendingOrder.indexOf(b.id) + 1 || Infinity))
+    : shownItems;
+  const ids = items.map((item) => item.id);
+  const move = (id: string, gap: number): void => {
+    const change = checklistDropMove(ids, id, gap);
+    if (!change) return;
+    ordering.current += 1;
+    setPendingOrder(checklistOrderAfterDrop(ids, id, gap));
+    void props.update({ checklist: { move: [change] } }).finally(() => {
+      ordering.current -= 1;
+      if (ordering.current === 0) setPendingOrder(undefined);
+    });
+  };
+  const dragging = useChecklistDrag(ids, move);
+  useLayoutEffect(() => {
+    if (!refocus.current) return;
+    dragging.list.current?.querySelector<HTMLElement>(`[data-checklist-handle="${refocus.current}"]`)?.focus();
+    refocus.current = undefined;
+  }, [ids.join(",")]);
   const add = (
     <TaskChecklistAdd items={items} full={full} adding={adding} onAdding={setAdding}
       onAdd={(text) => props.update({ checklist: { add: [text] } })} />
@@ -65,9 +94,18 @@ export const TaskChecklist = (props: { items: readonly TaskChecklistItem[]; upda
       </TaskSectionHead>
       {items.length > 0 || adding ? (
         <div className="task-checklist">
-          <ul className="task-checklist-list">
-            {items.map((item) => (
+          <ul className="task-checklist-list" ref={dragging.list} {...dragging.listProps}>
+            {items.map((item, index) => (
               <TaskChecklistRow key={item.id} item={item} items={items}
+                handle={{
+                  ...dragging.handle(item.id),
+                  onKeyDown: (event) => {
+                    dragging.handle(item.id).onKeyDown?.(event);
+                    // Only a key that moved it: the focus follows the item to its new row.
+                    if (event.defaultPrevented) refocus.current = item.id;
+                  }
+                }}
+                dragState={dragging.drag?.id === item.id ? "dragging" : dragging.line === index ? "before" : dragging.line === items.length && index === items.length - 1 ? "after" : undefined}
                 onTick={(done) => send(item.id, { done }, done ? { check: [item.id] } : { uncheck: [item.id] })}
                 onRename={(text) => send(item.id, { text }, { rename: [{ item: item.id, text }] })}
                 onRemove={() => send(item.id, { removed: true }, { remove: [item.id] })} />
@@ -86,11 +124,16 @@ const TaskChecklistRow = (props: {
   onTick: (done: boolean) => void;
   onRename: (text: string) => void;
   onRemove: () => void;
+  /** Pointer and key handlers of the drag handle (useChecklistDrag). */
+  handle: Pick<ComponentProps<"button">, "onPointerDown" | "onKeyDown">;
+  /** Dragged now, or where the dragged item would land: above this row or below it. */
+  dragState?: "dragging" | "before" | "after";
 }): JSX.Element => {
   const [editing, setEditing] = useState(false);
   const { item } = props;
   return (
-    <li className={`task-checklist-item${item.done ? " is-done" : ""}`} data-testid="task-checklist-item" data-done={item.done}>
+    <li className={`task-checklist-item${item.done ? " is-done" : ""}${props.dragState ? ` is-${props.dragState}` : ""}`} data-testid="task-checklist-item" data-done={item.done}
+      data-item-id={item.id}>
       <Checkbox tone="neutral" checked={item.done} aria-label={checklistShownText(item.text)} onChange={(event) => props.onTick(event.target.checked)} />
       {editing ? (
         <TaskChecklistInput
@@ -108,6 +151,8 @@ const TaskChecklistRow = (props: {
           {/* Written as markdown: a link [text](url) shows its text (the User, 2026-12-04). */}
           <span className="task-checklist-text"><MarkdownInline text={item.text} /></span>
           <span className="task-checklist-tools">
+            <IconButton icon={DotsSixVerticalIcon} size="xs" label="Move item" tooltip="Drag to move" aria-keyshortcuts="ArrowUp ArrowDown" className="task-checklist-handle"
+              data-checklist-handle={item.id} {...props.handle} />
             <IconButton icon={PencilSimpleIcon} size="xs" label="Rename item" tooltip="Rename" onClick={() => setEditing(true)} />
             <IconButton icon={XIcon} size="xs" label="Remove item" tooltip="Remove" onClick={props.onRemove} />
           </span>

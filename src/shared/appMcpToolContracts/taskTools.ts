@@ -28,24 +28,56 @@ export const CHECKLIST_ITEMS = (description: string) => ({ "type": "array", "ite
 /** How an item is written, in every tool that takes new ones. */
 export const CHECKLIST_ITEM_TEXT = `at most ${TASK_CHECKLIST_ITEM_MAX_CHARS} characters shown each; write a link as [text](url): the task shows the text as the link, and it counts by its text`;
 
+/** Where an item goes, in insert and move: one of the three. */
+const CHECKLIST_PLACE = {
+  "at": { "type": "integer", "minimum": 1, "description": "Its place in the list, counted from 1 (1 is the top)." },
+  "before": { "type": "string", "description": "Put it right before this item (id or text)." },
+  "after": { "type": "string", "description": "Put it right after this item (id or text)." }
+};
+
 const CHECKLIST_CHANGE = {
   "type": "object",
   "additionalProperties": false,
-  "description": "Change the task's checklist: what must be done before it can go to a done column. Tick each item as you do it (check); add, reword (rename) or remove items as the work changes. Items are named by their id or their text; app_tasks_read gives them.",
+  "description": "Change the task's checklist: what must be done before it can go to a done column. Tick each item as you do it (check). " +
+    "Edit items IN PLACE: read the list with app_tasks_read, then name each item by its id (rename to reword, move or order to reorder, remove for one that is no longer needed, insert for a new one between others, add for one at the end). " +
+    "Never remove items and add them again to update or reorder a list: that loses the ticks, the ids and the User's view of the list. " +
+    "A call applies add, rename, check, uncheck, remove, insert, move, order in that order, each to the list as the steps before it left it.",
   "properties": {
-    "add": CHECKLIST_ITEMS(`New items, open, at the end; ${CHECKLIST_ITEM_TEXT}.`),
+    "add": CHECKLIST_ITEMS(`New items, open, at the end; ${CHECKLIST_ITEM_TEXT}. An item already on the list is not added twice.`),
+    "insert": {
+      "type": "array",
+      "maxItems": TASK_CHECKLIST_MAX,
+      "description": "New items, open, each at a place (at, before or after: one of them; none puts it at the end). An item already on the list is not added again: move it.",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "properties": { "text": { "type": "string", "description": `The new item; ${CHECKLIST_ITEM_TEXT}.` }, ...CHECKLIST_PLACE },
+        "required": ["text"]
+      }
+    },
     "check": CHECKLIST_ITEMS("Items done."),
     "uncheck": CHECKLIST_ITEMS("Items not done after all."),
     "rename": {
       "type": "array",
       "maxItems": TASK_CHECKLIST_MAX,
+      "description": "Reword items in place (keeps the id and the tick).",
       "items": {
         "type": "object", "additionalProperties": false,
         "properties": { "item": { "type": "string", "description": "Its id or text." }, "text": { "type": "string", "description": `Its new text; ${CHECKLIST_ITEM_TEXT}.` } },
         "required": ["item", "text"]
       }
     },
-    "remove": CHECKLIST_ITEMS("Items taken off.")
+    "remove": CHECKLIST_ITEMS("Items taken off (only those no longer needed)."),
+    "move": {
+      "type": "array",
+      "maxItems": TASK_CHECKLIST_MAX,
+      "description": "Move items to a place (at, before or after: one of them; none puts it at the end); the others keep their order. Applied in the order given.",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "properties": { "item": { "type": "string", "description": "Its id or text." }, ...CHECKLIST_PLACE },
+        "required": ["item"]
+      }
+    },
+    "order": CHECKLIST_ITEMS("The whole new order: the id (or text) of every item on the list, each once. Use it to reorder several items in one call; to move one, use move.")
   }
 };
 
@@ -130,7 +162,7 @@ export const TASK_TOOLS: readonly AppMcpToolContract[] = [
     effect: "app-managed",
     desktop: {
       "title": "Update Task",
-      "description": "Change a task on this chat's project board; fields you omit stay. Move it with column (a column's name or id; app_tasks_list gives each column's kind; on a task split among members, a member that is not its assignee moves only its own part with column, by the same kinds, and its part in the working column puts the task there too), set type, priority, custom fields or assignee (a member of the task's chat; an empty string unassigns; a task split among members keeps the chat's main session as its assignee), add links with addLinks (a PR, a branch, a Jira issue), keep its checklist with checklist (tick each item as you do it; a task with an item open cannot go to a done column, whoever moves it). The board is read by its columns, and a task's assignee keeps its column true itself, by the columns' kinds: the working column (In progress) as it starts on it (rework included) and only while it works on it; the paused one (Paused) when it switches to another of its tasks; a blocked one while it waits for another member or the main session, saying why with reason (required there: one short line its card shows, e.g. \"Waits for @main: which API to use\"); a done one when nothing is left; when it hands the work back, the column for that (In review, kind other). The project's own rules about its columns (its skills, CLAUDE.md or AGENTS.md, docs), such as a review column to park a task in while a background task waits for the result, come first; these moves apply where they say nothing. When your work is a task, keep it current instead of a status memory note: its column, notes (its description: what and why on top, then where it stands: branch, what is done, what is open) and links. Changing the title, the notes or all links (links) needs baseVersion from app_tasks_read; a stale one is refused with the task as it stands: redo the change on top of it.",
+      "description": "Change a task on this chat's project board; fields you omit stay. Move it with column (a column's name or id; app_tasks_list gives each column's kind; on a task split among members, a member that is not its assignee moves only its own part with column, by the same kinds, and its part in the working column puts the task there too), set type, priority, custom fields or assignee (a member of the task's chat; an empty string unassigns; a task split among members keeps the chat's main session as its assignee), add links with addLinks (a PR, a branch, a Jira issue), keep its checklist with checklist (tick each item as you do it; a task with an item open cannot go to a done column, whoever moves it; edit its items in place by id — rename, move, order, insert, remove — never remove them all and add them again). The board is read by its columns, and a task's assignee keeps its column true itself, by the columns' kinds: the working column (In progress) as it starts on it (rework included) and only while it works on it; the paused one (Paused) when it switches to another of its tasks; a blocked one while it waits for another member or the main session, saying why with reason (required there: one short line its card shows, e.g. \"Waits for @main: which API to use\"); a done one when nothing is left; when it hands the work back, the column for that (In review, kind other). The project's own rules about its columns (its skills, CLAUDE.md or AGENTS.md, docs), such as a review column to park a task in while a background task waits for the result, come first; these moves apply where they say nothing. When your work is a task, keep it current instead of a status memory note: its column, notes (its description: what and why on top, then where it stands: branch, what is done, what is open) and links. Changing the title, the notes or all links (links) needs baseVersion from app_tasks_read; a stale one is refused with the task as it stands: redo the change on top of it.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,

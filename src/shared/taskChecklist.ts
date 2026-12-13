@@ -32,11 +32,27 @@ export interface TaskChecklistProgress {
   total: number;
 }
 
+/** Where an item goes: its place counted from 1 (`at`), or next to another
+ *  item (named by id or text). None given: at the end. */
+export interface TaskChecklistPosition {
+  at?: number;
+  before?: string;
+  after?: string;
+}
+
 /** A change of a task's checklist, applied to the items as they stand when
- *  it arrives (no baseVersion needed): items named by id or by their text. */
+ *  it arrives (no baseVersion needed): items named by id or by their text.
+ *  Applied in this order: add, rename, check, uncheck, remove, insert, move,
+ *  order (a place counts the list as the steps before it left it). */
 export interface TaskChecklistChange {
   /** New items, open, at the end (one already on the list is not added twice). */
   add?: string[];
+  /** New items, open, each at a place (one already on the list is not added twice: move it). */
+  insert?: Array<{ text: string } & TaskChecklistPosition>;
+  /** Items moved to a place, the others keeping their order. */
+  move?: Array<{ item: string } & TaskChecklistPosition>;
+  /** The whole order: every item once, by id or text. */
+  order?: string[];
   /** Items reworded: the item (id or text) and its new text. */
   rename?: Array<{ item: string; text: string }>;
   /** Items ticked, and unticked. */
@@ -62,6 +78,24 @@ export function parsedChecklist(json: string | null | undefined): TaskChecklistI
 
 export function checklistProgress(items: readonly TaskChecklistItem[]): TaskChecklistProgress | undefined {
   return items.length ? { done: items.filter((item) => item.done).length, total: items.length } : undefined;
+}
+
+/** Where a drag drops an item: `gap` counts the places between the rows as
+ *  they stand (0 above the first, the row count below the last). The move
+ *  that puts it there, named by the item it lands next to (so an item an
+ *  agent added meanwhile is not lost), or undefined when it stays where it is. */
+export function checklistDropMove(ids: readonly string[], id: string, gap: number): { item: string; before: string } | { item: string; after: string } | undefined {
+  const index = ids.indexOf(id);
+  if (index < 0 || !Number.isInteger(gap) || gap < 0 || gap > ids.length || gap === index || gap === index + 1) return undefined;
+  return gap < ids.length ? { item: id, before: ids[gap] } : { item: id, after: ids[ids.length - 1] };
+}
+
+/** The ids in the order a move of `id` to `gap` leaves them (checklistDropMove's gap). */
+export function checklistOrderAfterDrop(ids: readonly string[], id: string, gap: number): string[] {
+  if (!checklistDropMove(ids, id, gap)) return [...ids];
+  const rest = ids.filter((other) => other !== id);
+  rest.splice(gap > ids.indexOf(id) ? gap - 1 : gap, 0, id);
+  return rest;
 }
 
 /** Items not done yet. */
@@ -125,6 +159,32 @@ export function askedChecklist(value: unknown): string[] | string {
   if (value.length > TASK_CHECKLIST_MAX) return `A task's checklist keeps at most ${TASK_CHECKLIST_MAX} items.`;
   const items = (value as string[]).map(checklistText);
   return items.map(checklistTextRefusal).find((refusal) => refusal !== undefined) ?? items;
+}
+
+/** A member's answer when the User's server took a change but not its
+ *  new places for items (a server from before them ignores insert, move and
+ *  order, and answers with the list as it was). */
+export const CHECKLIST_ORDER_NOT_KEPT_NOTE = "The User's server is older than moving checklist items: the places asked (insert, move, order) were not kept (the rest of the change was). It keeps them once it is updated.";
+
+/** Whether a server that took a change left out the places it asked
+ *  (insert, move, order), told by the items it answers with. Undefined items
+ *  (a server from before checklists) are CHECKLIST_NOT_KEPT_NOTE's. A place
+ *  asked that the list has already is no sign of it. */
+export function checklistOrderNotKept(change: TaskChecklistChange | undefined, items: readonly TaskChecklistItem[] | undefined): boolean {
+  if (!change || !items || (!change.insert?.length && !change.move?.length && !change.order?.length)) return false;
+  if (change.insert?.some((entry) => typeof entry?.text === "string" && !checklistItemWithText(items, entry.text))) return true;
+  if (change.order?.length) {
+    const named = change.order.map((asked) => typeof asked === "string" ? checklistItem(items, asked) : undefined);
+    return named.every(Boolean) && named.some((item, index) => item !== items[index]);
+  }
+  const last = change.move?.at(-1);
+  const moved = typeof last?.item === "string" ? checklistItem(items, last.item) : undefined;
+  if (!last || !moved) return false;
+  const index = items.indexOf(moved);
+  if (typeof last.at === "number") return index !== last.at - 1;
+  const anchor = typeof last.before === "string" ? checklistItem(items, last.before) : typeof last.after === "string" ? checklistItem(items, last.after) : undefined;
+  if (!anchor) return false;
+  return typeof last.before === "string" ? index !== items.indexOf(anchor) - 1 : index !== items.indexOf(anchor) + 1;
 }
 
 /** A member's answer when the User's server took a change but not its
