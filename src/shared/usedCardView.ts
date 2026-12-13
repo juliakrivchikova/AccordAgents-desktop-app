@@ -186,7 +186,8 @@ export function usedApprovalCard(approval: ChatAppToolApproval, messages: readon
 function askingReply(approval: ChatAppToolApproval, messages: readonly ChatMessage[]): ChatMessage | undefined {
   const runId = approval.resumeContext?.runId;
   const replies = messages.filter((message) => message.role === "participant");
-  const parts = runId ? replies.filter((message) => message.metadata?.runId === runId && message.participantId === approval.requesterParticipantId) : [];
+  const parts = runId ? replies.filter((message) => message.metadata?.runId === runId && message.participantId === approval.requesterParticipantId)
+    .sort((left, right) => left.createdAt.localeCompare(right.createdAt)) : [];
   const byRun = parts.filter((message) => message.createdAt <= approval.createdAt).at(-1) ?? parts[0];
   if (byRun) return byRun;
   const before = replies.filter((message) => message.createdAt <= approval.createdAt);

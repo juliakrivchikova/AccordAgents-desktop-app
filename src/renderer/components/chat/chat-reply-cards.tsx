@@ -67,7 +67,7 @@ export function ChatReplyCardList(props: { events: readonly ChatAgentActivityEve
 
 // One placed list per list of steps and its cards: what draws it compares
 // it between renders and sees no change while there is none.
-const placedCache = new WeakMap<readonly ChatAgentActivityEvent[], { cards: readonly ChatAppToolApproval[]; placed: ChatAgentActivityEvent[] }>();
+const placedCache = new WeakMap<readonly ChatAppToolApproval[], WeakMap<readonly ChatAgentActivityEvent[], ChatAgentActivityEvent[]>>();
 
 /** A reply's steps with its cards among them (withReplyCardEvents), the
  *  same list while neither changed. */
@@ -76,10 +76,12 @@ export function placedReplyCardEvents(
   cards: readonly ChatAppToolApproval[] | undefined
 ): ChatAgentActivityEvent[] {
   if (!cards?.length) return events as ChatAgentActivityEvent[];
-  const cached = placedCache.get(events);
-  if (cached?.cards === cards) return cached.placed;
+  let byEvents = placedCache.get(cards);
+  if (!byEvents) placedCache.set(cards, byEvents = new WeakMap());
+  const cached = byEvents.get(events);
+  if (cached) return cached;
   const placed = withReplyCardEvents(events, cards);
-  placedCache.set(events, { cards, placed });
+  byEvents.set(events, placed);
   return placed;
 }
 

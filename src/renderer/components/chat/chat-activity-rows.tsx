@@ -102,6 +102,8 @@ export function newestActivityBlocks<T extends { kind: string; event?: ChatAgent
       kept.push(block);
       continue;
     }
+    // An answered card stays, where it was asked; words before the cut go.
+    if (block.kind === "activity" && isReplyCardEvent(block.event!)) kept.push(block);
     if (lines.length === 0) continue;
     const rest = withoutFirstLines(lines, Math.min(toHide, lines.length));
     if (rest.events.length > 0) kept.push({ ...block, events: rest.events });
@@ -199,10 +201,13 @@ function ChatSessionsStepRows(props: { events: readonly ChatAgentActivityEvent[]
  *  earlier ones behind "N earlier steps", which opens them. */
 export function ChatSessionsCappedRows(props: { events: readonly ChatAgentActivityEvent[]; foldSteps?: boolean }): JSX.Element | null {
   const [expanded, setExpanded] = useState(false);
-  const lines = useMemo(() => stepLines(props.events, props.foldSteps), [props.events, props.foldSteps]);
-  const { events, hidden } = expanded || lines.length <= SESSIONS_ACTIVITY_ROWS_MAX
-    ? { events: props.events, hidden: 0 }
-    : withoutFirstLines(lines, lines.length - SESSIONS_ACTIVITY_ROWS_MAX);
+  // Answered cards are no step lines and never hidden behind "N earlier".
+  const lines = useMemo(() => stepLines(props.events.filter((event) => !isReplyCardEvent(event)), props.foldSteps), [props.events, props.foldSteps]);
+  const { events, hidden } = useMemo(() => {
+    if (expanded || lines.length <= SESSIONS_ACTIVITY_ROWS_MAX) return { events: props.events, hidden: 0 };
+    const earlier = new Set(lines.slice(0, lines.length - SESSIONS_ACTIVITY_ROWS_MAX).flat());
+    return { events: props.events.filter((event) => !earlier.has(event)), hidden: earlier.size };
+  }, [expanded, lines, props.events]);
   return (
     <>
       {hidden > 0 && <ChatSessionsEarlierSteps count={hidden} onOpen={() => setExpanded(true)} />}

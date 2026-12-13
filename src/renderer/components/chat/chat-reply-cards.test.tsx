@@ -7,7 +7,10 @@ import { act, create, type ReactTestInstance } from "react-test-renderer";
 
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { ChatAgentActivityEvent, ChatAppToolApproval, ChatMessage } from "../../../shared/types";
+import { withReplyCardEvents } from "../../../shared/replyCards";
+import { ChatSessionsCappedRows, newestActivityBlocks, SESSIONS_ACTIVITY_ROWS_MAX } from "./chat-activity-rows";
 import { ChatMessageItem } from "./chat-message-item";
+import { ChatReplyCardsProvider } from "./chat-reply-cards";
 import { ChatSessionsPresentationContext } from "./chat-member-mark";
 import { ChatSessionsTimelineRow } from "./chat-sessions-timeline-row";
 import { MAIN, chatMessage, sessionsConversation } from "./chat-sessions-fixtures.test";
@@ -87,5 +90,20 @@ test("classic view, done: the card above the final text, which came after it", (
   const renderer = create(classicTree(done("d-classic"), false));
   const order = orderOf(renderer.root);
   assert.deepEqual(order.slice(-2), ["card", "text:Done."]);
+  act(() => renderer.unmount());
+});
+
+test("a card asked early in a long reply is never hidden behind \"N earlier steps\" nor counted among them", () => {
+  const many = Array.from({ length: SESSIONS_ACTIVITY_ROWS_MAX + 10 }, (_, index) => step(`m${index + 1}`, `echo ${index}`, 0, 2 + index));
+  const early = { ...card("run-long"), createdAt: at(3) };
+  const placed = withReplyCardEvents(many, [early]).sort((left, right) => left.sequence - right.sequence);
+  const blocks = newestActivityBlocks(placed.map((event) => ({ kind: "activity", event })), SESSIONS_ACTIVITY_ROWS_MAX);
+  assert.equal(blocks.blocks.filter((block) => block.event.id.startsWith("reply-card:")).length, 1);
+  assert.equal(blocks.hidden, 10);
+  const renderer = create(
+    <TooltipProvider><ChatReplyCardsProvider item={itemProps(done("d-long"), { replyCards: [early] })}><ChatSessionsCappedRows events={placed} /></ChatReplyCardsProvider></TooltipProvider>
+  );
+  assert.equal(renderer.root.findAll((node) => node.props["data-testid"] === "chat-reply-card" && typeof node.type === "string").length, 1);
+  assert.match(textOf(renderer.root.find((node) => node.props["data-testid"] === "chat-sessions-activity-earlier" && typeof node.type === "string")), /10 earlier steps/);
   act(() => renderer.unmount());
 });

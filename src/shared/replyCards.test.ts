@@ -18,7 +18,7 @@ const card = (id: string, second: number, extra: Partial<ChatAppToolApproval> = 
   resumeContext: { runId: "run-1", triggerMessageId: "u1" }, ...extra
 }) as ChatAppToolApproval;
 const reply = (id: string, second: number, runId = "run-1", participantId = "main"): ChatMessage =>
-  ({ id, role: "participant", participantId, content: "", createdAt: at(second), status: "done", metadata: { runId } }) as ChatMessage;
+  ({ id, role: "participant", participantId, content: "Some words.", createdAt: at(second), status: "done", metadata: { runId } }) as ChatMessage;
 
 test("a card goes to the reply whose run asked it; of a turn's parts, the newest begun by then", () => {
   const messages = [reply("r1", 0), reply("r1b", 30), reply("other", 1, "run-2", "drew")];
@@ -38,6 +38,15 @@ test("a \"Replied\" row keeps its cards under it, as before, while it hides its 
   assert.equal(byMessageId.has("r1"), false);
   assert.deepEqual(byMessageId.get("r2")?.map((item) => item.id), ["q2"]);
   assert.deepEqual(unplaced.map((item) => item.id), ["q1"]);
+});
+
+test("an empty finished reply, drawn as no row, draws no card: the turn's other part takes it, else it stays a row", () => {
+  const empty = { ...reply("r-empty", 20), content: "" } as ChatMessage;
+  const { byMessageId, unplaced } = chatReplyCardPlacement([reply("r1", 0), empty, { ...reply("r3", 0, "run-3"), content: "" } as ChatMessage],
+    [card("q1", 25), card("q3", 5, { resumeContext: { runId: "run-3", triggerMessageId: "u3" } })]);
+  assert.deepEqual(byMessageId.get("r1")?.map((item) => item.id), ["q1"]);
+  assert.equal(byMessageId.has("r-empty"), false);
+  assert.deepEqual(unplaced.map((item) => item.id), ["q3"]);
 });
 
 test("in a running reply the card stands after the step it was asked in, and the work goes on under it", () => {

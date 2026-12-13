@@ -1,3 +1,5 @@
+import { accordLaunchCardForMessage } from "./accordLaunchCard";
+import { isEmptyFinishedReply } from "./turnContinues";
 import type { ChatAgentActivityEvent, ChatAppToolApproval, ChatMessage } from "./types";
 
 /**
@@ -27,7 +29,6 @@ export function replyCardApprovalId(event: Pick<ChatAgentActivityEvent, "id">): 
   return isReplyCardEvent(event) ? event.id.slice(REPLY_CARD_EVENT_PREFIX.length) : undefined;
 }
 
-type ReplyMessage = Pick<ChatMessage, "id" | "role" | "participantId" | "createdAt" | "metadata">;
 
 /**
  * The answered cards each reply asked, by the reply's id, and the cards no
@@ -36,15 +37,18 @@ type ReplyMessage = Pick<ChatMessage, "id" | "role" | "participantId" | "created
  * split into (turnContinues), to the newest part begun when it was asked.
  */
 export function chatReplyCardPlacement(
-  messages: readonly ReplyMessage[],
+  messages: readonly ChatMessage[],
   approvals: readonly ChatAppToolApproval[],
   /** Replies whose cards stay under them: a "Replied" row hides its words. */
   keepsCardsUnder?: ReadonlySet<string> | ReadonlyMap<string, unknown>
 ): { byMessageId: Map<string, ChatAppToolApproval[]>; unplaced: ChatAppToolApproval[] } {
-  const byRun = new Map<string, ReplyMessage[]>();
+  const byRun = new Map<string, ChatMessage[]>();
   for (const message of messages) {
     const runId = message.role === "participant" ? message.metadata?.runId : undefined;
     if (!runId || !message.participantId) continue;
+    // A reply drawn as no row of its own (empty) or as a launch card draws no
+    // cards: its turn's other part takes them, else they stay rows.
+    if (isEmptyFinishedReply(message) || accordLaunchCardForMessage(message)) continue;
     const parts = byRun.get(runId);
     if (parts) parts.push(message);
     else byRun.set(runId, [message]);

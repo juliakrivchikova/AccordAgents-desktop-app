@@ -254,7 +254,8 @@ function drawsTurnCards(entry) {
   if (order) return piecesTimed(order.pieces);
   if (entry.presentation !== "sessions" || entry.status !== "Done") return false;
   const worked = entry.delegations && !entry.delegations.standalone ? entry.delegations : entry;
-  return hasWorkedOrder(worked) && piecesTimed(worked.workedOrder);
+  // Tasks still running: the fold that would draw them is not drawn yet.
+  return !worked.live && hasWorkedOrder(worked) && piecesTimed(worked.workedOrder);
 }
 
 /** Idempotent: the same message redrawn keeps its node unless the answer
