@@ -514,10 +514,25 @@ test("a resume is due until it went out: an answered task whose resume went out 
   assert.equal(taskResume(conversation, "main-id", { ...task, movedBy: "@other", labels: { column: "Blocked", columnKind: "blocked" } }), "none", "Blocked: told at once");
   assert.equal(taskResume(conversation, "main-id", { ...task, movedBy: "User", labels: { column: "Done", columnKind: "done" } }), "none", "another's move: told at once");
   assert.equal(taskResume(conversation, "main-id", { ...task, movedBy: "@other", labels: { column: "Done", columnKind: "done" } }), "late", "its own Done: left to its resume for a while");
+  assert.equal(taskResume(conversation, "main-id", { ...task, movedBy: "@Other", labels: { column: "Done", columnKind: "done" } }), "late", "the mover's case does not matter");
   const batch = request.metadata!.participantRequest!;
   batch.items[0].status = "answered";
   assert.equal(taskResume(conversation, "main-id", task), "due", "answered, its resume not out yet");
   assert.equal(taskResume(conversation, "main-id", { ...task, movedBy: "User", labels: { column: "Blocked", columnKind: "blocked" } }), "due", "its reply is in: the resume carries it");
+  // Another task of the same turn still at work: the group's resume waits for it, hours maybe.
+  const sibling = structuredClone(request) as ChatMessage;
+  sibling.id = "request-2";
+  sibling.metadata!.participantRequest!.id = "batch-2";
+  sibling.metadata!.participantRequest!.items[0] = { ...sibling.metadata!.participantRequest!.items[0], taskId: "task-0002", targetHandle: "third", status: "running" };
+  (batch as { delegation?: unknown }).delegation = { turnId: "turn-1" };
+  (sibling.metadata!.participantRequest as { delegation?: unknown }).delegation = { turnId: "turn-1" };
+  conversation.messages.push(sibling);
+  assert.equal(taskResume(conversation, "main-id", { ...task, movedBy: "User", labels: { column: "Blocked", columnKind: "blocked" } }), "none", "answered, but the group waits for another task");
+  sibling.metadata!.participantRequest!.items[0].status = "answered";
+  assert.equal(taskResume(conversation, "main-id", { ...task, movedBy: "User", labels: { column: "Blocked", columnKind: "blocked" } }), "due", "all of the group answered");
+  conversation.messages.pop();
+  (batch as { delegation?: unknown }).delegation = undefined;
+  assert.equal(taskResume(conversation, "main-id", { ...task, movedBy: "@Other", labels: { column: "Done", columnKind: "done" } }), "due", "answered: due whatever the case of the mover");
   // QA 2026-12-02: the item stays "answered" after its batch resumed the main session.
   conversation.messages.push({ id: "resume-1", role: "system", content: "Auto-resumed", createdAt: "2026-11-20T12:06:00.000Z", status: "done" } as ChatMessage);
   batch.autoResumeMessageId = "resume-1";

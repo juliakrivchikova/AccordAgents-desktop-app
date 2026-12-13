@@ -279,7 +279,9 @@ machines and members reach them through it; nothing keeps a copy.
   main session's resume of the task's request (`delegationGroupResumeText`)
   names where the task went too, but it comes when the member's whole turn
   ends, which may be hours, so it carries the line only when it is about to go
-  out: the item is `answered`/`resuming_requester` → no wake of its own. While
+  out: the item is `answered`/`resuming_requester` and no other task of its
+  turn is still at work (the group resumes once, when all ended) → no wake of
+  its own. While
   the member is still at work: a move to **Blocked** wakes at once (the member
   waits for someone); a **Done** move by the request's own member (it is just
   finishing) waits `TASK_MOVE_GRACE_MS` (150 s), one timer per move,

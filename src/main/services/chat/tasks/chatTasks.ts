@@ -21,6 +21,7 @@ const LEFT_IN_WORK_SHOWN = 5;
 import type { ChatMessage, ChatParticipant, ChatParticipantRequestBatch, ChatParticipantRequestItem, Conversation } from "../../../../shared/types";
 import type { TaskServerAccess } from "../../taskTools";
 import { chatParticipants } from "../members/identity";
+import { delegationTurnGroup } from "../requests/delegationGroups";
 import { createChatMessage } from "../store/messages";
 import { emitChatRunFailure } from "../turns/replyMessages";
 import type { ChatModules } from "../modules";
@@ -454,21 +455,25 @@ export function taskWakeText(task: Pick<TaskSummary, "id" | "title" | "movedBy">
  *  existed, so it told nothing of it: an item still "answered" after its
  *  batch resumed the main session (QA 2026-12-02) is "none". */
 export function taskResume(conversation: Conversation, mainId: string, task: Pick<TaskSummary, "id"> & Partial<Pick<TaskSummary, "movedBy" | "labels">>): "due" | "late" | "none" {
-  let latest: { batch: ChatParticipantRequestBatch; item: ChatParticipantRequestItem } | undefined;
+  let latest: { message: ChatMessage; batch: ChatParticipantRequestBatch; item: ChatParticipantRequestItem } | undefined;
   for (const message of conversation.messages) {
     const batch = message.metadata?.participantRequest;
     if (!batch || batch.requesterParticipantId !== mainId) continue;
     const item = batch.items.find((candidate) => candidate.taskId === task.id);
-    if (item) latest = { batch, item };
+    if (item) latest = { message, batch, item };
   }
   if (!latest) return "none";
-  const { batch, item } = latest;
+  const { message: requestMessage, batch, item } = latest;
   const resumes = batch.resumeRequester && !batch.completedInToolCall && !batch.requesterResumeEnded && !batch.autoResumeMessageId;
   if (!resumes || !RESUME_DUE.has(item.status)) return "none";
-  // Its reply is in: the resume goes out now.
-  if (item.status === "answered" || item.status === "resuming_requester") return "due";
+  // Its reply is in and no other task of its turn is still at work: the
+  // resume goes out now. One that is waits for all of them (hours maybe),
+  // so this one is judged as if its own turn went on.
+  const othersAtWork = delegationTurnGroup(conversation, requestMessage, batch).some((entry) => entry.batch.items
+    .some((other) => other !== item && (other.status === "running" || other.status === "pending_approval")));
+  if ((item.status === "answered" || item.status === "resuming_requester") && !othersAtWork) return "due";
   // Its turn goes on.
-  return task.labels?.columnKind === "done" && task.movedBy === `@${item.targetHandle.toLowerCase()}` ? "late" : "none";
+  return task.labels?.columnKind === "done" && task.movedBy?.toLowerCase() === `@${item.targetHandle.toLowerCase()}` ? "late" : "none";
 }
 
 /** Where a request's task went while its member worked on it, for the
