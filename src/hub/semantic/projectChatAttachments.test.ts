@@ -80,6 +80,13 @@ test("a member lists and finds the pictures and files of another chat of its pro
   assert.ok(!(await readProjectChatAttachments(deps, member, { chatId: "there", limit: CHAT_ATTACHMENTS_LIST_MAX + 1 })).ok);
 });
 
+test("one attachment is found by its id however far back it is", async (t) => {
+  const messages = Array.from({ length: 2_100 }, (_, n) => message(`m${n}`, n + 1, `message ${n}`, { imageAttachments: [picture(`img-${n}`)] }));
+  const storage = await storageWith(t, [chat("here", "Here", "/work/a", [message("h0", 0, "hello")]), chat("there", "Many", "/work/a", messages)]);
+  const value = valueOf(await readProjectChatAttachments({ storage }, { conversationId: "here", projectPath: "/work/a" }, { chatId: "there", attachmentId: "img-3" }));
+  assert.deepEqual(value.attachments.map((entry) => entry.messageId), ["m3"]);
+});
+
 test("a chat of a project is as long as it likes: the answer holds only the newest attachments", async (t) => {
   const messages = Array.from({ length: 70 }, (_, n) => message(`m${n}`, n + 1, `message ${n}`, { imageAttachments: [picture(`img-${n}`)] }));
   const storage = await storageWith(t, [chat("here", "Here", "/work/a", [message("h0", 0, "hello")]), chat("there", "Many", "/work/a", messages)]);

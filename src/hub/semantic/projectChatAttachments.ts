@@ -50,6 +50,9 @@ export async function readProjectChatAttachments(
     `(json_array_length(coalesce(json_extract(payload_json, '$.metadata.imageAttachments'), '[]')) > 0
       or json_array_length(coalesce(json_extract(payload_json, '$.metadata.fileAttachments'), '[]')) > 0)`,
     ...(messageId ? [`message_id = ${quote(messageId)}`] : []),
+    // One attachment by its id is found in the database, however far back it is.
+    ...(attachmentId ? [`(exists(select 1 from json_each(coalesce(json_extract(payload_json, '$.metadata.imageAttachments'), '[]')) where json_extract(value, '$.id') = ${quote(attachmentId)})
+      or exists(select 1 from json_each(coalesce(json_extract(payload_json, '$.metadata.fileAttachments'), '[]')) where json_extract(value, '$.id') = ${quote(attachmentId)}))`] : []),
     ...(threadId ? [`json_extract(payload_json, '$.metadata.threadId') = ${quote(threadId)}`] : [])
   ].join(" and ");
   // Only what is needed is cut out of each message: its attachments and who wrote it.

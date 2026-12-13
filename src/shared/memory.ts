@@ -563,7 +563,7 @@ export interface ChatArtifactsRequest {
   toVersion?: number;
 }
 
-/** The most a server gives of one document's text, in characters. */
+/** The most a server gives of one document's text, in bytes. */
 export const CHAT_ARTIFACT_TEXT_MAX = 300_000;
 
 /** What Settings shows of search by meaning: never the key itself. */

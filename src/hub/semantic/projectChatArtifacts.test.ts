@@ -83,9 +83,12 @@ test("a member lists, reads and compares the published documents of another chat
 
 test("a long document is given up to the limit and says it was cut", async (t) => {
   const { storage, rules } = await setup(t);
-  const long = `${"x".repeat(CHAT_ARTIFACT_TEXT_MAX)}END`;
+  // Two bytes a character: the cut is by bytes, and never in half a character.
+  const long = `${"д".repeat(160_000)}END`;
   assert.ok((await rules.create("gera", { conversationId: "there", name: "Big", content: long })).ok);
   const read = valueOf(await readProjectChatArtifacts({ storage }, { conversationId: "here", projectPath: "/work/a" }, { chatId: "there", op: "read", name: "Big" }));
-  assert.equal(read.result.version.content.length, CHAT_ARTIFACT_TEXT_MAX);
-  assert.deepEqual(read.result.truncated, { characters: long.length, kept: CHAT_ARTIFACT_TEXT_MAX });
+  assert.ok(long.length < CHAT_ARTIFACT_TEXT_MAX && Buffer.byteLength(long) > CHAT_ARTIFACT_TEXT_MAX, "more bytes than the limit, fewer characters");
+  assert.equal(Buffer.byteLength(read.result.version.content), CHAT_ARTIFACT_TEXT_MAX);
+  assert.ok(!read.result.version.content.includes("\uFFFD"));
+  assert.deepEqual(read.result.truncated, { bytes: Buffer.byteLength(long), kept: CHAT_ARTIFACT_TEXT_MAX });
 });

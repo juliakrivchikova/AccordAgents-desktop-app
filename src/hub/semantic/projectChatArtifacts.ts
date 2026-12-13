@@ -23,8 +23,37 @@ export const PROJECT_READER = "~project-reader";
  * documents' own (ArtifactService), applied to a reader who is no member of
  * the chat, so a draft collected for the chat's members is not opened to the
  * project, and the User's own access to everything is not lent to a member.
- * One document's text is given up to CHAT_ARTIFACT_TEXT_MAX characters.
+ * One document's text is given up to CHAT_ARTIFACT_TEXT_MAX bytes.
  */
+interface Reader {
+  rules: ArtifactService;
+  ready: Promise<void>;
+}
+
+/** One reader per server storage: its tables are set up once, not on every read. */
+const readers = new WeakMap<StorageService, Reader>();
+
+function readerFor(storage: StorageService): Reader {
+  let reader = readers.get(storage);
+  if (!reader) {
+    const sql = storage.sqlExecutor();
+    const store = new ArtifactStore(sql.path, "sqlite3", sql);
+    const rules = new ArtifactService({
+      store,
+      getMembers: async (conversationId) => {
+        const opened = await storage.openConversation(conversationId, 1);
+        const conversation: Conversation | undefined = opened?.conversation.kind === "chat" ? opened.conversation : undefined;
+        return conversation ? [...artifactMembersForConversation(conversation), PROJECT_READER] : undefined;
+      }
+    });
+    const made = { rules, ready: store.init() };
+    reader = made;
+    readers.set(storage, made);
+    made.ready.catch(() => readers.delete(storage));
+  }
+  return reader;
+}
+
 export async function readProjectChatArtifacts(
   deps: ProjectChatArtifactsDeps,
   member: { conversationId: string; projectPath?: string },
@@ -37,19 +66,10 @@ export async function readProjectChatArtifacts(
   if (request.op !== "list" && request.op !== "read" && request.op !== "diff") {
     return { ok: false, error: { code: "invalid_request", message: "op must be list, read or diff." } };
   }
-  const sql = deps.storage.sqlExecutor();
-  const chat = await projectChatOf(sql, member, chatId);
+  const chat = await projectChatOf(deps.storage.sqlExecutor(), member, chatId);
   if (!chat) return projectChatNotFound();
-  const store = new ArtifactStore(sql.path, "sqlite3", sql);
-  await store.init();
-  const rules = new ArtifactService({
-    store,
-    getMembers: async (conversationId) => {
-      const opened = await deps.storage.openConversation(conversationId, 1);
-      const conversation: Conversation | undefined = opened?.conversation.kind === "chat" ? opened.conversation : undefined;
-      return conversation ? [...artifactMembersForConversation(conversation), PROJECT_READER] : undefined;
-    }
-  });
+  const { rules, ready } = readerFor(deps.storage);
+  await ready;
   const text = (value: unknown): string | undefined => typeof value === "string" && value.trim() ? value.trim().slice(0, 300) : undefined;
   const ref = { conversationId: chatId, artifactId: text(request.artifactId), name: text(request.name) };
   const asResult = (result: ArtifactResult<unknown>): MemoryResult<unknown> => result.ok
@@ -58,8 +78,8 @@ export async function readProjectChatArtifacts(
   if (request.op === "list") return asResult(await rules.list(PROJECT_READER, chatId));
   if (request.op === "diff") {
     const diff = await rules.diff(PROJECT_READER, { ...ref, fromVersion: Number(request.fromVersion), toVersion: Number(request.toVersion) });
-    return asResult(diff.ok && diff.value.diff.length > CHAT_ARTIFACT_TEXT_MAX
-      ? { ok: true as const, value: { ...diff.value, diff: diff.value.diff.slice(0, CHAT_ARTIFACT_TEXT_MAX), truncated: { characters: diff.value.diff.length, kept: CHAT_ARTIFACT_TEXT_MAX } } }
+    return asResult(diff.ok && Buffer.byteLength(diff.value.diff) > CHAT_ARTIFACT_TEXT_MAX
+      ? { ok: true as const, value: { ...diff.value, diff: cutToBytes(diff.value.diff), truncated: { bytes: Buffer.byteLength(diff.value.diff), kept: CHAT_ARTIFACT_TEXT_MAX } } }
       : diff);
   }
   const read = await rules.read(PROJECT_READER, {
@@ -68,12 +88,17 @@ export async function readProjectChatArtifacts(
   return asResult(read.ok ? { ok: true as const, value: boundedText(read.value) } : read);
 }
 
-/** A version's text cut to what one answer holds, saying so. */
+/** A version's text cut to what one answer holds (in bytes, as a read of messages is), saying so. */
 function boundedText(read: ArtifactReadResult): ArtifactReadResult {
-  if (read.lifecycle !== "published" || read.version.content.length <= CHAT_ARTIFACT_TEXT_MAX) return read;
+  if (read.lifecycle !== "published" || Buffer.byteLength(read.version.content) <= CHAT_ARTIFACT_TEXT_MAX) return read;
   return {
     ...read,
-    version: { ...read.version, content: read.version.content.slice(0, CHAT_ARTIFACT_TEXT_MAX) },
-    truncated: { characters: read.version.content.length, kept: CHAT_ARTIFACT_TEXT_MAX }
+    version: { ...read.version, content: cutToBytes(read.version.content) },
+    truncated: { bytes: Buffer.byteLength(read.version.content), kept: CHAT_ARTIFACT_TEXT_MAX }
   } as ArtifactReadResult;
+}
+
+/** The start of a text within CHAT_ARTIFACT_TEXT_MAX bytes, never ending in half a character. */
+function cutToBytes(text: string): string {
+  return Buffer.from(text).subarray(0, CHAT_ARTIFACT_TEXT_MAX).toString("utf8").replace(/\uFFFD$/, "");
 }
