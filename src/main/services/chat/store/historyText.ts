@@ -3,7 +3,7 @@ import { isMainSessionChat, isMainSessionParticipant } from "../../../../shared/
 import { userDataPath } from "../../../platform";
 import type { ChatMessage, Conversation } from "../../../../shared/types";
 import { chatInterimPostsOf, chatMessageMemberText, chatMessageTurnText } from "../../../../shared/interimPosts";
-import { APP_CHAT_READ_ATTACHMENT_TOOL } from "../../appMcp";
+import { APP_CHAT_READ_ATTACHMENT_TOOL } from "../../../../shared/appMcpToolContracts";
 import { chatImageAttachmentForTool, formatBytes, imageAttachments } from "../attachments/imageRecords";
 import { chatFileAttachmentForTool, fileAttachments } from "../attachments/fileRecords";
 import { chatSkillMentions, repoFileMentions } from "../choices/mentions";

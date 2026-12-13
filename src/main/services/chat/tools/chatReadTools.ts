@@ -23,6 +23,8 @@ import { rosterParticipantSummary, rosterParticipantWithoutRoles } from "../memb
 import { chatMessageForTool, historyFilePaths } from "../store/historyText";
 import { CHAT_CONTEXT_READ_MAX_LIMIT } from "./constants";
 import { normalizeChatMessageReadRequest } from "./toolInputs";
+import { chatMessagesAround, chatMessagesPage, readFilters } from "./chatMessageWindow";
+import { readOtherChatViaServer } from "../../memoryTools";
 import { appMcpToolNamesFor, appToolCapabilitiesForRolePolicy, memberToolCapabilities } from "../turns/promptSections";
 import { accordFromAnySessionOn, compactWithoutAskingOn } from "../../../../shared/newChatDefaults";
 import { memberCompactionRightNow } from "../compaction/compactionRight";
@@ -33,7 +35,7 @@ import type { ChatDependencies } from "../dependencies";
 /** Members' app tools that read the chat. */
 export class ChatReadTools {
   constructor(
-    private readonly chat: Pick<ChatModules, "attachments" | "backgroundTasks" | "store">,
+    private readonly chat: Pick<ChatModules, "attachments" | "backgroundTasks" | "memberSessions" | "store">,
     private readonly deps: Pick<ChatDependencies, "cliRunner" | "debugLogs" | "settings">
   ) {}
 
@@ -196,37 +198,24 @@ export class ChatReadTools {
     }
 
     const request = normalizeChatMessageReadRequest(rawRequest);
+    // Another chat of this chat's project: the User's server holds them all,
+    // so a member on a machine reads them as one here does (the User,
+    // 2026-12-13: no ban on reading the project's chats).
+    if (request.conversationId && request.conversationId !== conversation.id) {
+      return this.readOtherChatForTool(actor, request);
+    }
     const sequencedMessages = conversation.messages.map((message, sequence) => ({ message, sequence }));
-    const filteredMessages = sequencedMessages.filter(({ message, sequence }) => {
-      if (typeof actor.snapshotMaxSequence === "number" && sequence > actor.snapshotMaxSequence) {
-        return false;
-      }
-      // A turn-finished note is the User's pointer back to a reply members
-      // can read in full, and a closed Accord's line is her own view of the
-      // chat: neither is part of the chat they read.
-      if (isUserOnlyMessage(message)) {
-        return false;
-      }
-      // Read the exact canonical message by id. Snapshot visibility still applies, so a
-      // message newer than this turn (or from another conversation) returns nothing. Other
-      // filters are ignored when messageId is set.
-      if (request.messageId) {
-        return message.id === request.messageId;
-      }
-      if (request.threadId && message.metadata?.threadId !== request.threadId) {
-        return false;
-      }
-      if (typeof request.beforeSequence === "number" && sequence >= request.beforeSequence) {
-        return false;
-      }
-      if (typeof request.afterSequence === "number" && sequence <= request.afterSequence) {
-        return false;
-      }
-      return true;
-    });
-    const selectedMessages = typeof request.afterSequence === "number"
-      ? filteredMessages.slice(0, request.limit)
-      : filteredMessages.slice(Math.max(0, filteredMessages.length - request.limit));
+    // What this member may read: nothing newer than its turn's snapshot, and
+    // not a turn-finished note (the User's pointer back to a reply members
+    // can read in full) or a closed Accord's line (her own view of the chat).
+    const readable = sequencedMessages.filter(({ message, sequence }) =>
+      !(typeof actor.snapshotMaxSequence === "number" && sequence > actor.snapshotMaxSequence) && !isUserOnlyMessage(message));
+    const window = request.messageId
+      // The exact canonical message by id, with the messages around it when
+      // asked: the neighbours of a search hit. Other filters are ignored.
+      ? chatMessagesAround(readable, request.messageId, request.messagesBefore ?? 0, request.messagesAfter ?? 0)
+      : chatMessagesPage(readable, request);
+    const { selected: selectedMessages, matching: filteredMessages } = window;
     const oldestSequence = selectedMessages[0]?.sequence;
     const newestSequence = selectedMessages[selectedMessages.length - 1]?.sequence;
     const readableTotalMessages = typeof actor.snapshotMaxSequence === "number"
@@ -235,15 +224,9 @@ export class ChatReadTools {
 
     return {
       conversationId: conversation.id,
+      chatTitle: conversation.title,
       requesterParticipantId: requester.id,
-      filters: {
-        messageId: request.messageId,
-        threadId: request.threadId,
-        beforeSequence: request.beforeSequence,
-        afterSequence: request.afterSequence,
-        limit: request.limit,
-        detail: request.detail
-      },
+      filters: readFilters(request),
       messages: selectedMessages.map(({ message, sequence }) => chatMessageForTool(message, sequence, request.detail)),
       page: {
         oldestSequence,
@@ -258,6 +241,13 @@ export class ChatReadTools {
         totalMatchingMessages: filteredMessages.length
       }
     };
+  }
+
+  /** A chat of this chat's project other than this one, from the User's
+   *  server: the same filters, the same answer, with the chat's title. */
+  private async readOtherChatForTool(actor: ChatAppMcpActor, request: ReturnType<typeof normalizeChatMessageReadRequest>): Promise<Record<string, unknown>> {
+    const result = await readOtherChatViaServer(this.chat.memberSessions.memoryAccess?.(), actor, request);
+    return result;
   }
 
   async listChatAttachmentsForTool(actor: ChatAppMcpActor, rawRequest: unknown): Promise<Record<string, unknown>> {
