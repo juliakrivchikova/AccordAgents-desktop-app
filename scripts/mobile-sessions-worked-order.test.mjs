@@ -1,9 +1,10 @@
 /**
- * A finished reply's "Worked for …" fold on the phone (the User, 2026-12-13,
- * in her words: «схлопываться должны вызовы инструментов между текстами»):
- * closed, every text of the turn stays in view, in order, and only the tool
- * calls are folded; opened, the steps stand between the texts. And the chat
- * list's time is the last message's, not the time of the last save.
+ * A finished reply's turn on the phone (the User, 2026-12-13, in her words:
+ * «свернуть/развернуть должно относиться к конкретному блоку вызовов
+ * инструментов между текстами»): every text stays in view, in order, and each
+ * block of tool calls between them is one folded line of its own, which opens
+ * and closes alone; "Worked for …" is only the duration. And the chat list's
+ * time is the last message's, not the time of the last save.
  *
  * Through the real PWA against a real hub; desktop Chrome, not the installed
  * phone: supporting evidence for the phone check, not a stand-in for it.
@@ -33,7 +34,7 @@ const messages = () => [
       activityEvents: [step(1, "Running npm test", "npm test", 11), step(2, "Running npm run build", "npm run build", 25)] } }
 ];
 
-test("a finished reply's closed fold keeps every text and folds only the tool calls; opened, the steps stand between the texts; the chat list shows the last message's time", { timeout: 240_000 }, async (t) => {
+test("a finished reply keeps every text and folds each block of tool calls on its own; a block opens and closes alone; the chat list shows the last message's time", { timeout: 240_000 }, async (t) => {
   const hub = await startMobileHub();
   const site = await serveMobileShell({ port: 8398, hubOrigins: [hub.base] });
   const profile = await tempProfile("aa-mobile-worked-order-");
@@ -65,24 +66,30 @@ test("a finished reply's closed fold keeps every text and folds only the tool ca
   assert.match(await app.evaluate(timeOf("conv-order")), /^(\d+m)$/, "a chat with a recent message shows its minutes");
 
   await openChat(app, "conv-order");
-  await app.waitFor(`Boolean(${row("r0")}?.querySelector(".sessions-worked-toggle"))`, "the finished reply's Worked for");
-  const texts = `[...${row("r0")}.querySelectorAll(".sessions-worked-words .message-live-words")].map((node) => node.textContent.trim())`;
+  await app.waitFor(`Boolean(${row("r0")}?.querySelector(".sessions-worked-label"))`, "the finished reply's Worked for");
+  assert.match(await app.evaluate(`${row("r0")}.querySelector(".sessions-worked-label").textContent`), /^Worked for /);
+  const pieces = `[...${row("r0")}.querySelectorAll(".sessions-worked-pieces > *")].map((node) =>
+    node.classList.contains("message-live-words") ? "words:" + node.textContent.trim()
+      : node.classList.contains("live-steps-run") ? "fold:" + node.querySelector(".sessions-worked-toggle").textContent.trim() + (node.classList.contains("is-open") ? ":open" : "") : "?")`;
   const stepRows = `${row("r0")}.querySelectorAll(".sessions-activity-row").length`;
+  const runToggle = (index) => `${row("r0")}.querySelectorAll(".live-steps-run > .sessions-worked-toggle")[${index}].click()`;
 
-  // --- closed: every text, no tool call -----------------------------------------
-  await app.waitFor(`${texts}.length === 2`, "the closed fold's texts");
-  assert.deepEqual(await app.evaluate(texts), ["First text.", "Second text."], "every text before the final one, in order");
+  // --- closed: every text, each block one folded line, no tool call row -------
+  await app.waitFor(`${pieces}.length === 4`, "the turn's texts and blocks");
+  assert.deepEqual(await app.evaluate(pieces), ["words:First text.", "fold:Ran 1 shell command", "words:Second text.", "fold:Ran 1 shell command"], "every text, each block folded in its place");
   assert.equal(await app.evaluate(stepRows), 0, "no tool call row while closed");
+  assert.equal(await app.evaluate(`${row("r0")}.querySelectorAll(".sessions-worked-toggle:not(.live-steps-run > .sessions-worked-toggle)").length`), 0, "Worked for opens nothing");
   assert.equal(await app.evaluate(`${row("r0")}.querySelector(".message-copy > .message-content")?.textContent.includes("The rate is 1.08.")`), true, "the final text is the reply's own");
 
-  // --- opened: the steps stand between the texts --------------------------------
-  await app.evaluate(`${row("r0")}.querySelector(".sessions-worked-toggle").click()`);
-  await app.waitFor(`${stepRows} === 2`, "the opened fold's steps");
-  assert.deepEqual(await app.evaluate(`[...${row("r0")}.querySelectorAll(".sessions-worked-pieces > *")].map((node) =>
-    node.classList.contains("message-live-words") ? "words:" + node.textContent.trim() : node.classList.contains("sessions-activity") ? "steps:" + node.querySelectorAll(".sessions-activity-row").length : "?")`),
-  ["words:First text.", "steps:1", "words:Second text.", "steps:1"], "texts and steps interleaved, as they came");
+  // --- one block opened: only that one ------------------------------------------
+  await app.evaluate(runToggle(0));
+  await app.waitFor(`${stepRows} === 1`, "the first block's step");
+  assert.deepEqual(await app.evaluate(pieces), ["words:First text.", "fold:Ran 1 shell command:open", "words:Second text.", "fold:Ran 1 shell command"], "the other block stays folded");
 
-  // --- closed again ------------------------------------------------------------
-  await app.evaluate(`${row("r0")}.querySelector(".sessions-worked-toggle").click()`);
-  await app.waitFor(`${stepRows} === 0 && ${texts}.length === 2`, "closed again: the texts stay, the steps go");
+  // --- both, then each closed alone ----------------------------------------------
+  await app.evaluate(runToggle(1));
+  await app.waitFor(`${stepRows} === 2`, "both blocks open");
+  await app.evaluate(runToggle(0));
+  await app.waitFor(`${stepRows} === 1 && ${pieces}.length === 4`, "the first closed alone");
+  assert.deepEqual(await app.evaluate(pieces), ["words:First text.", "fold:Ran 1 shell command", "words:Second text.", "fold:Ran 1 shell command:open"]);
 });

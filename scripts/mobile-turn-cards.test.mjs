@@ -96,21 +96,23 @@ test("an answered card stands inside its turn where it was asked, running and fi
   await app.evaluate(`${row("r1")}.scrollIntoView({ block: "end" })`);
   await shot("phone-running.png");
 
-  // --- finished, closed: its words, and the card where it was asked ---------------
-  const closed = `[...${row("r0")}.querySelectorAll(".sessions-worked-words > *")].map((node) =>
-    node.classList.contains("control-card-answered") ? "card:" + node.dataset.cardId : "words:" + node.textContent.trim())`;
-  await app.waitFor(`${closed}.includes("card:card-color")`, "the finished reply's card in its fold", 30_000);
-  assert.deepEqual(await app.evaluate(closed), ["words:First text.", "card:card-color", "words:Second text."]);
+  // --- finished, closed: its words, each block folded, the card where it was asked --
+  const piecesOf = `[...${row("r0")}.querySelectorAll(".sessions-worked-pieces > *")].map((node) =>
+    node.classList.contains("control-card-answered") ? "card:" + node.dataset.cardId : node.classList.contains("message-live-words") ? "words:" + node.textContent.trim()
+      : node.classList.contains("live-steps-run") ? "fold:" + node.querySelector(".sessions-worked-toggle").textContent.trim() + (node.classList.contains("is-open") ? ":open" : "")
+      : node.classList.contains("sessions-activity") ? "steps:" + [...node.querySelectorAll(".sessions-activity-row")].map((line) => line.textContent.trim()).join("|") : "?")`;
+  await app.waitFor(`${piecesOf}.includes("card:card-color")`, "the finished reply's card in its turn", 30_000);
+  assert.deepEqual(await app.evaluate(piecesOf), ["words:First text.", "fold:Ran 2 shell commands", "card:card-color", "words:Second text.", "fold:Ran 1 shell command"],
+    "the card stays visible where it was asked, never inside a folded block");
   assert.equal(await app.evaluate(`${row("r0")}.querySelectorAll('[data-card-id="card-color"]').length`), 1, "not also at the end of the row");
   await app.evaluate(`${row("r0")}.scrollIntoView({ block: "start" })`);
   await shot("phone-finished.png");
 
-  // --- finished, opened: the card after the step it was asked in --------------------
-  await app.evaluate(`${row("r0")}.querySelector(".sessions-worked-toggle").click()`);
-  const opened = `[...${row("r0")}.querySelectorAll(".sessions-worked-pieces > *")].map((node) =>
-    node.classList.contains("control-card-answered") ? "card:" + node.dataset.cardId : node.classList.contains("message-live-words") ? "words:" + node.textContent.trim()
-      : node.classList.contains("sessions-activity") ? "steps:" + [...node.querySelectorAll(".sessions-activity-row")].map((line) => line.textContent.trim()).join("|") : "?")`;
-  await app.waitFor(`${opened}.includes("card:card-color")`, "the opened fold's card");
-  assert.deepEqual(await app.evaluate(opened), ["words:First text.", "steps:Ran 2 shell commands", "card:card-color", "words:Second text.", "steps:Ran 1 shell command"]);
+  // --- finished, one block opened: only that block ------------------------------------
+  await app.evaluate(`${row("r0")}.querySelector(".live-steps-run > .sessions-worked-toggle").click()`);
+  await app.waitFor(`${piecesOf}.some((piece) => piece.endsWith(":open"))`, "the first block opened");
+  assert.deepEqual(await app.evaluate(piecesOf), ["words:First text.", "fold:Ran 2 shell commands:open", "card:card-color", "words:Second text.", "fold:Ran 1 shell command"]);
+  assert.equal(await app.evaluate(`${row("r0")}.querySelectorAll(".live-steps-run.is-open .sessions-activity-row").length`) > 0, true, "its rows stand under its line, in place");
+  assert.equal(await app.evaluate(`${row("r0")}.querySelectorAll(".live-steps-run:not(.is-open) .sessions-activity-row").length`), 0, "the other block has none");
   await shot("phone-finished-open.png");
 });

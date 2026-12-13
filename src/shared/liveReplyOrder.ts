@@ -13,7 +13,7 @@ import {
   chatActivityEventsForSegment, chatActivityStandsAlone, chatInlineTranscriptBlocks, chatInlineTranscriptParts, chatInlineTranscriptSpans,
   type ChatProcessingTranscriptView
 } from "./processingTranscript";
-import { PHONE_ACTIVITY_ROW_CHARS, phoneActivityRow, phoneSessionsActivity, type PhoneActivityRow } from "./sessionsActivity";
+import { PHONE_ACTIVITY_ROW_CHARS, phoneActivityRow, phoneSessionsActivity, stepRunLabel, type PhoneActivityRow } from "./sessionsActivity";
 import type { ChatAgentActivityEvent, ChatInterimPost } from "./types";
 
 export type ChatLiveReplyPiece =
@@ -213,7 +213,8 @@ function shortRow(row: PhoneActivityRow): PhoneActivityRow {
  *  steps: every text stays in view. The final text is the row's own. */
 export type PhoneWorkedPiece =
   | { words: string }
-  | { steps: number; key: number; rows: PhoneActivityRow[]; more?: number; at?: string }
+  /** `label`: the closed block's one line (stepRunLabel); an older server sends none. */
+  | { steps: number; key: number; label?: string; rows: PhoneActivityRow[]; more?: number; at?: string }
   | { notice: PhoneActivityRow; key: number; at?: string }
   /** How many earlier pieces a long turn's newest ones left out. */
   | { earlier: number };
@@ -224,36 +225,47 @@ export const PHONE_WORKED_WORDS_MAX = 24_000;
 export const PHONE_WORKED_PIECES_MAX = 80;
 export const PHONE_WORKED_ROWS_MAX = 36;
 
+type TurnBlock = ReturnType<typeof chatInlineTranscriptBlocks>[number];
+
+/**
+ * A finished reply's turn before its final text, in the order it came: the
+ * words it wrote, each block of steps between them (before the first words
+ * and after the last too) and its notices and answered cards, each where it
+ * was made. The computer and the phone draw the same blocks.
+ */
+export function finishedTurnBlocks(view: ChatProcessingTranscriptView | undefined, events: readonly ChatAgentActivityEvent[] | undefined): TurnBlock[] {
+  const all = [...(events ?? [])];
+  const blocks: TurnBlock[] = [];
+  for (const segment of view?.leadingSegments ?? []) {
+    blocks.push(...chatInlineTranscriptBlocks(chatInlineTranscriptParts(segment.content, all, segment)));
+  }
+  // The steps made after its last words, before the final text (a reply with
+  // no words before it: all of them).
+  const tail = view ? (view.finalSegment ? chatActivityEventsForSegment(all, view.finalSegment) : []) : all;
+  const tailBlocks = chatInlineTranscriptBlocks(tail.map((event) => ({ kind: "activity" as const, event })));
+  // They continue the last block of steps, if that is what came before.
+  const last = blocks[blocks.length - 1];
+  const first = tailBlocks[0];
+  if (last?.kind === "activity-group" && first?.kind === "activity-group") {
+    last.events.push(...first.events);
+    tailBlocks.shift();
+  }
+  blocks.push(...tailBlocks);
+  return blocks;
+}
+
 /**
  * The pieces of a finished reply's turn: what the computer's fold draws
- * (ChatSessionsFinishedActivity) from the same view. Nothing when the turn
- * wrote no words before its final text: its flat step rows do.
+ * (ChatSessionsFinishedTurn) from the same blocks. Nothing when the turn made
+ * no steps and wrote no words before its final text.
  */
 export function phoneWorkedOrder(
   view: ChatProcessingTranscriptView | undefined,
   events: readonly ChatAgentActivityEvent[] | undefined,
   options: { claude?: boolean } = {}
 ): PhoneWorkedPiece[] | undefined {
-  if (!view || !view.leadingSegments.some((segment) => segment.content.trim())) return undefined;
-  const all = [...(events ?? [])];
-  type Block = ReturnType<typeof chatInlineTranscriptBlocks>[number];
-  const blocks: Block[] = [];
-  for (const segment of view.leadingSegments) {
-    blocks.push(...chatInlineTranscriptBlocks(chatInlineTranscriptParts(segment.content, all, segment)));
-  }
-  // The steps made after its last words, before the final text.
-  if (view.finalSegment) {
-    const tail = chatActivityEventsForSegment(all, view.finalSegment).map((event) => ({ kind: "activity" as const, event }));
-    const tailBlocks = chatInlineTranscriptBlocks(tail);
-    // They continue the last run of steps, if that is what came before.
-    const last = blocks[blocks.length - 1];
-    const first = tailBlocks[0];
-    if (last?.kind === "activity-group" && first?.kind === "activity-group") {
-      last.events.push(...first.events);
-      tailBlocks.shift();
-    }
-    blocks.push(...tailBlocks);
-  }
+  const blocks = finishedTurnBlocks(view, events);
+  if (blocks.length === 0) return undefined;
   let kept = blocks;
   let earlier = 0;
   let partial = false;
@@ -296,9 +308,8 @@ export function phoneWorkedOrder(
       const rowsKept = rows.slice(rows.length - Math.min(rows.length, budget));
       budget -= rowsKept.length;
       const more = (made?.activityMore ?? 0) + rows.length - rowsKept.length;
-      pieces.unshift({ steps: block.events.length, key: block.events[0]!.sequence, rows: rowsKept, ...(more > 0 ? { more } : {}), ...madeAt(block.events[0]!) });
+      pieces.unshift({ steps: block.events.length, key: block.events[0]!.sequence, label: shortRow({ kind: "status", text: stepRunLabel(block.events, options.claude) }).text, rows: rowsKept, ...(more > 0 ? { more } : {}), ...madeAt(block.events[0]!) });
     }
   }
-  if (!pieces.some((piece) => "words" in piece)) return undefined;
   return earlier > 0 ? [{ earlier }, ...pieces] : pieces;
 }

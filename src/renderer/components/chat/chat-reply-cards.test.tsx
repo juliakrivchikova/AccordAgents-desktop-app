@@ -41,7 +41,7 @@ function orderOf(root: ReactTestInstance): string[] {
     const testId = typeof node.type === "string" ? node.props["data-testid"] : undefined;
     const className = typeof node.type === "string" && typeof node.props.className === "string" ? node.props.className.split(/\s+/) : [];
     if (testId === "chat-reply-card") return void found.push("card");
-    if (testId === "chat-steps-fold" || testId === "chat-sessions-step-fold") return void found.push("steps");
+    if (testId === "chat-steps-fold" || testId === "chat-sessions-step-fold" || testId === "chat-sessions-run-fold") return void found.push("steps");
     if (testId === "chat-live-step") return void found.push("live");
     if (testId === "chat-live-steps-rows") return;
     if (className.includes("chat-sessions-activity-words") || className.includes("markdown-text") || className.includes("streaming-message-text")) {
@@ -80,9 +80,9 @@ for (const [view, tree] of [["sessions", sessionsTree], ["classic", classicTree]
   });
 }
 
-test("sessions view, done: the closed fold keeps the card among the words, the final text last", () => {
+test("sessions view, done: each block of steps its own folded line, the card visible where it was asked, the final text last", () => {
   const renderer = create(sessionsTree(done("d-sessions"), false));
-  assert.deepEqual(orderOf(renderer.root), [`text:${FIRST}`, "card", "text:You picked Red.", "text:Done."]);
+  assert.deepEqual(orderOf(renderer.root), [`text:${FIRST}`, "steps", "card", "text:You picked Red.", "steps", "text:Done."]);
   act(() => renderer.unmount());
 });
 

@@ -26,7 +26,6 @@ import { FileChangesCard } from "../files/file-changes-card";
 import { AgentAvatarWithDetails } from "../content/participant-hover-card";
 import { WorkedRow } from "./chat-worked-row";
 import { ChatDelegationRows, ChatWorkedFold } from "./chat-delegation-fold";
-import { ChatStepsFold } from "./chat-live-steps";
 import { sessionsCompactionLineOf } from "../../../shared/mainSession";
 import { type SessionsTaskEntry } from "../../../shared/mainSessionView";
 import { useSessionsViewLabel, useSessionsViewNames, useSessionsViewText } from "./chat-sessions-links";
@@ -108,8 +107,8 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: ChatMessageI
   const {
     processingTranscriptOpen, author, isStreaming, heldForUser, displayContent, repliedRows,
     streamingStartedAt, participant, participantStatus, choice: choiceOfMessage, choiceAnswered, participantRequest,
-    activityEvents, queuedBehind, workedMs, showWorkedRow, showThreadActions, avatar, replyCount,
-    replyPreviewAvatars, canCopy, canReact, compactContext, hasProcessingTranscript, sessionsFoldActivity, sessionsFoldWords,
+    queuedBehind, workedMs, showWorkedRow, showThreadActions, avatar, replyCount,
+    replyPreviewAvatars, canCopy, canReact, compactContext, hasProcessingTranscript, sessionsTurn,
     continued, delivery, sessions
   } = d;
   // A choice still waiting for her answer is pinned above the composer
@@ -199,15 +198,15 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: ChatMessageI
             authorMark={props.authorMark}
             inThread={props.inThread}
           />
-          {/* One quiet "Worked for …" for every reply of the sessions view (a part its turn went on from: "N steps ›", and its tasks). */}
-          {sessions && continued ? (sessionsFoldActivity || props.sessionsWork?.length ? (
+          {/* One quiet "Worked for …" for every reply of the sessions view, then its turn in place: its words and each block of its steps as a folded line of its own (a part its turn went on from has no "Worked for"). */}
+          {sessions && continued ? (sessionsTurn || props.sessionsWork?.length ? (
             <div className="chat-turn-continues" data-testid="chat-turn-continues">
-              {sessionsFoldActivity && <ChatStepsFold count={activityEvents.length} folded={sessionsFoldWords}>{sessionsFoldActivity}</ChatStepsFold>}
+              {sessionsTurn}
               {props.sessionsWork?.length ? <ChatDelegationRows entries={props.sessionsWork} participants={props.participants} onOpenTask={props.onOpenTask} /> : null}</div>) : null)
-          : (props.sessionsWork?.length || (sessions && (showWorkedRow || sessionsFoldActivity))) && !isStreaming
+          : (props.sessionsWork?.length || (sessions && (showWorkedRow || sessionsTurn))) && !isStreaming
             ? <ChatWorkedFold workedMs={workedMs ?? undefined} entries={props.sessionsWork ?? NO_SESSIONS_WORK} participants={props.participants} onOpenTask={props.onOpenTask}
-                activity={sessionsFoldActivity} words={sessionsFoldWords}
-                stream={(hasProcessingTranscript && !repliedRows) || sessionsFoldActivity ? { open: processingTranscriptOpen, toggle: () => props.activityDisclosure.toggleProcessingTranscript(message.id) } : undefined} />
+                turn={sessionsTurn}
+                stream={hasProcessingTranscript && !repliedRows && !sessionsTurn ? { open: processingTranscriptOpen, toggle: () => props.activityDisclosure.toggleProcessingTranscript(message.id) } : undefined} />
             : showWorkedRow && <WorkedRow workedMs={workedMs!} />}
           {/* Every rendering of the content (streaming, transcript, final) knows its author. */}
           <FileLinkAuthorContext.Provider value={participant?.cloudRun || participant?.homeMachineId ? CLOUD_AUTHOR : LOCAL_AUTHOR}>

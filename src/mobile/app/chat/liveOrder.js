@@ -14,7 +14,7 @@ import { liveOrderOf, liveStepsElement } from "./liveSteps.js";
 
 /** Where whether a run is open is kept (openLiveSteps): the same key while
  *  it is the live line and once words follow it, so it stays open. */
-function runKey(entry, piece) {
+export function runKey(entry, piece) {
   return (entry.rowKey || entry.id) + "#" + piece.key;
 }
 
@@ -30,7 +30,7 @@ export function liveOrderSignature(entry) {
 
 /** A run of steps with no words after it: the live line; else "N steps ›",
  *  which opens to its rows. */
-function runElement(entry, piece) {
+export function runElement(entry, piece) {
   const key = runKey(entry, piece);
   const rows = Array.isArray(piece.rows) ? piece.rows : [];
   if (piece.live) {
@@ -38,7 +38,8 @@ function runElement(entry, piece) {
   }
   const wrap = document.createElement("div");
   const label = document.createElement("span");
-  label.textContent = piece.steps === 1 ? "1 step" : piece.steps + " steps";
+  // A finished turn's run is named as the desktop names it ("Read 1 file").
+  label.textContent = typeof piece.label === "string" && piece.label ? piece.label : piece.steps === 1 ? "1 step" : piece.steps + " steps";
   // An old run of a long reply comes with its count only: nothing to open.
   if (rows.length === 0) {
     wrap.className = "sessions-worked is-continued live-steps-run";

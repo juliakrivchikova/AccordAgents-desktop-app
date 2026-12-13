@@ -4,7 +4,7 @@ import type { Icon as PhosphorIcon } from "@phosphor-icons/react";
 
 import { claudeStepBlocks, claudeStepSummary } from "../../../shared/claudeStepFold";
 import { isReplyCardEvent } from "../../../shared/replyCards";
-import { sessionsActivityRow, type SessionsActivityKind } from "../../../shared/sessionsActivity";
+import { sessionsActivityRow, stepRunLabel, type SessionsActivityKind } from "../../../shared/sessionsActivity";
 import type { ChatAgentActivityEvent } from "../../../shared/types";
 import { ChatReplyCard } from "./chat-reply-cards";
 
@@ -135,6 +135,29 @@ function ChatSessionsStepFold(props: { events: readonly ChatAgentActivityEvent[]
         <CaretRightIcon className="chat-sessions-step-fold-caret" size={12} aria-hidden />
       </button>
       {open && <div className="chat-sessions-step-fold-rows">{props.events.map((event) => <ChatSessionsActivityRow event={event} key={event.id} />)}</div>}
+    </>
+  );
+}
+
+/** A finished turn's block of steps, closed to one line in the app's step
+ *  words ("Read 1 file ›", "3 steps ›"); pressed, its rows under it, in place;
+ *  pressed again, it folds. Each block opens and closes alone. */
+export function ChatSessionsRunFold(props: { events: readonly ChatAgentActivityEvent[]; foldSteps?: boolean }): JSX.Element {
+  const [open, setOpen] = useState(false);
+  const label = useMemo(() => stepRunLabel(props.events, props.foldSteps), [props.events, props.foldSteps]);
+  return (
+    <>
+      <button
+        type="button"
+        className="chat-sessions-activity-row chat-sessions-step-fold"
+        data-testid="chat-sessions-run-fold"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        <span className="chat-sessions-activity-text">{label}</span>
+        <CaretRightIcon className="chat-sessions-step-fold-caret" size={12} aria-hidden />
+      </button>
+      {open && <div className="chat-sessions-step-fold-rows" data-testid="chat-sessions-run-fold-rows"><ChatSessionsCappedRows events={props.events} /></div>}
     </>
   );
 }

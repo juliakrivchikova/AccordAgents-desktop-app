@@ -254,14 +254,11 @@ test("every finished reply of the sessions view says how long it worked the quie
   assert.equal(textOf(fold), "Worked for 44s");
   assert.equal(fold.findAll(hasClass("is-static")).length, 1, "nothing to unfold: the muted text alone");
 
-  // A reply with a full stream unfolds it.
-  const toggled: string[] = [];
+  // A reply with earlier texts shows them in place: no toggle, "Worked for" is the duration only.
   const streamed = { ...plain, id: "main-streamed", metadata: { workedMs: 44_000, processingTranscript: { content: "Let me check the atlas first.\n\nRome." } } } as ChatMessage;
-  const withStream = renderSessionsRow(streamed, sessions, { activityDisclosure: { ...disclosure(), toggleProcessingTranscript: (id: string) => toggled.push(id) } });
-  const button = withStream.find((node) => node.props?.["data-testid"] === "chat-worked-fold").find((node) => node.type === "button");
-  assert.equal(button.props["aria-expanded"], false);
-  act(() => button.props.onClick());
-  assert.deepEqual(toggled, ["main-streamed"]);
+  const withStream = renderSessionsRow(streamed, sessions);
+  assert.match(textOf(withStream), /Let me check the atlas first\./);
+  assert.equal(withStream.find((node) => node.props?.["data-testid"] === "chat-worked-fold").findAll((node) => node.type === "button").length, 0, "nothing to open");
 
   // A member's reply in its session reads the same.
   const memberReply = chatMessage("gera-done", "participant", 11, { participantId: GERA.id, participantLabel: "gera", content: "Fixed.", metadata: { workedMs: 3_000 } });

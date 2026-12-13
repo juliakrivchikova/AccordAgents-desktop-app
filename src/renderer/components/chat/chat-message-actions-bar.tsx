@@ -18,7 +18,7 @@ export function ChatMessageActionsBar({ props, d, copied, copyMessage, reactionP
   toggleReaction: (emoji: string) => void;
 }): JSX.Element {
   const { message } = props;
-  const { accordLaunch, processingTranscriptOpen, isStreaming, repliedRows, showThreadActions, canCopy, canReact, hasProcessingTranscript, sessionsFoldActivity, sessions } = d;
+  const { accordLaunch, processingTranscriptOpen, isStreaming, repliedRows, showThreadActions, canCopy, canReact, hasProcessingTranscript, sessionsTurn, sessions } = d;
   const reactAndReplyActions = (
     <>
       {canReact && <ChatReactionPicker open={reactionPickerOpen} onOpenChange={setReactionPickerOpen} onPick={toggleReaction} />}
@@ -48,7 +48,7 @@ export function ChatMessageActionsBar({ props, d, copied, copyMessage, reactionP
                 onClick={() => props.onStopRun?.(message.metadata!.runId!)}
               />
             )}
-            {hasProcessingTranscript && !sessionsFoldActivity && !repliedRows && (
+            {hasProcessingTranscript && !sessionsTurn && !repliedRows && (
               <IconButton
                 size="xs"
                 icon={processingTranscriptOpen ? CaretUpIcon : CaretDownIcon}

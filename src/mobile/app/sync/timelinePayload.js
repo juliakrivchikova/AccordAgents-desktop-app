@@ -112,6 +112,7 @@ function livePieceOf(piece, len, rowsMax) {
       ...(Number.isInteger(piece.more) && piece.more > 0 ? { more: piece.more } : {}),
       ...(piece.live === true ? { live: true } : {}),
       ...(typeof piece.summary === "string" && piece.summary.trim() ? { summary: piece.summary.slice(0, 200) } : {}),
+      ...(typeof piece.label === "string" && piece.label.trim() ? { label: piece.label.slice(0, 200) } : {}),
       ...pieceAt(piece)
     };
   }
@@ -123,7 +124,7 @@ function livePieceOf(piece, len, rowsMax) {
 }
 
 // A finished reply's turn in the order it came (phoneWorkedOrder): its words
-// before the final text and its steps between them. Only what is well formed.
+// before the final text and each block of its steps between them. Only what is well formed.
 function workedPieceOf(piece) {
   if (!piece || typeof piece !== "object") return undefined;
   if (typeof piece.words === "string") return piece.words.trim() ? { words: piece.words.slice(0, 30000) } : undefined;
@@ -135,7 +136,7 @@ function workedPieceOf(piece) {
 function workedOrderOfEvent(event) {
   const pieces = event && event.status !== "pending" && Array.isArray(event.workedOrder)
     ? event.workedOrder.slice(0, 100).map(workedPieceOf).filter(Boolean) : [];
-  return pieces.some(function (piece) { return typeof piece.words === "string"; }) ? { workedOrder: pieces } : {};
+  return pieces.some(function (piece) { return typeof piece.words === "string" || typeof piece.steps === "number" || piece.notice; }) ? { workedOrder: pieces } : {};
 }
 
 function activityOrderOfEvent(event) {

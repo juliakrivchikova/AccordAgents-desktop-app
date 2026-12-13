@@ -748,8 +748,8 @@ test("a reply's step rows travel to the phone for a chat in the sessions view, a
   // Its words and steps in the order they came (the User, 2026-11-28): the
   // steps before its words fold above them, the notice where it came.
   assert.deepEqual(noticed?.activityOrder, { len: 5, pieces: [
-    { steps: 2, key: 1, rows: [{ kind: "status", folded: true, text: "Read 1 file, ran 1 shell command" }] },
-    { notice: { kind: "status", text: "Background task finished: tests", notice: true }, key: 3 },
+    { steps: 2, key: 1, rows: [{ kind: "status", folded: true, text: "Read 1 file, ran 1 shell command" }], at: "2026-11-20T10:03:00Z" },
+    { notice: { kind: "status", text: "Background task finished: tests", notice: true }, key: 3, at: "2026-11-20T10:03:20Z" },
     { text: [0, 5] }
   ] });
   assert.equal(folded?.activityOrder, undefined, "a finished reply is drawn as before");
@@ -762,7 +762,7 @@ test("a reply's step rows travel to the phone for a chat in the sessions view, a
   assert.equal(old?.activity, undefined, "a chat without a main session is always classic");
 });
 
-test("a finished reply carries the words its turn wrote before its final text, and its steps between them, so the phone's closed fold keeps every text", () => {
+test("a finished reply carries the words its turn wrote before its final text, and its steps between them, so the phone keeps every text and folds each block of steps on its own", () => {
   const conversation = requestConversation("Task", 1);
   conversation.metadata = { ...conversation.metadata, chatView: "sessions" };
   const transcript = "First text.\n\nSecond text.\n\nFinal answer.";
@@ -780,12 +780,12 @@ test("a finished reply carries the words its turn wrote before its final text, a
   const pieces = row?.workedOrder ?? [];
   assert.deepEqual(pieces.map((piece) => "words" in piece ? piece.words : "steps" in piece ? `steps:${piece.steps}` : "other"),
     ["First text.", "steps:1", "Second text.", "steps:1"], "every text, in order, with the steps between them");
-  // A turn with no words before its final text sends none: its flat rows do.
+  // A turn with no words before its final text sends its steps as one block, folded on its own.
   const plain = requestConversation("Task", 1);
   plain.metadata = { ...plain.metadata, chatView: "sessions" };
   plain.messages.push({ id: "plain", role: "participant", participantId: "main", participantLabel: "@main", content: "Done.",
     createdAt: "2026-11-20T10:04:00Z", status: "done", metadata: { activityEvents: [{ id: "s1", sequence: 1, kind: "command", label: "Running command", detail: "ls", createdAt: "2026-11-20T10:03:00Z" }] } } as ChatMessage);
-  assert.equal(timelineEventsFromSnapshot(plain).find((event) => event.id === "plain")?.workedOrder, undefined);
+  assert.deepEqual(timelineEventsFromSnapshot(plain).find((event) => event.id === "plain")?.workedOrder?.map((piece) => "steps" in piece ? [piece.steps, piece.label] : "other"), [[1, "Listed 1 directory"]]);
   // Its words stay bounded however long the turn.
   const long = "x".repeat(10_000);
   const big = requestConversation("Task", 1);

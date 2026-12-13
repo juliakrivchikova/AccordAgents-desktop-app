@@ -21,7 +21,7 @@ export function ChatMessageContent({ props, d }: {
     streamedRemoteRunStatus, streamedContent, repliedRows, streamingStartedAt, streamedActivity,
     livePlan, finishedPlan, interimPosts, allImageAttachments, activityEvents, placedActivityEvents, liveActivityEvents,
     placedStreamedActivityEvents,
-    processingTranscriptView, queuedBehind, hasProcessingTranscript, foldSteps, sessionsFoldActivity,
+    processingTranscriptView, queuedBehind, hasProcessingTranscript, foldSteps, sessionsTurn,
     continued, sessions
   } = d;
   const runningTasks = useMemo(
@@ -66,7 +66,7 @@ export function ChatMessageContent({ props, d }: {
               <>
                 {!repliedRows && !accordLaunch && finishedPlan && finishedPlan.length > 0 && <ChatPlanCard plan={finishedPlan} />}
                 <ChatInterimPostList conversationId={props.conversationId} posts={interimPosts} attachments={allImageAttachments} />
-                {hasProcessingTranscript && processingTranscriptOpen && processingTranscriptView && !sessionsFoldActivity && !repliedRows ? (
+                {hasProcessingTranscript && processingTranscriptOpen && processingTranscriptView && !sessionsTurn && !repliedRows ? (
                   <ChatExpandedProcessingTranscript
                     activityDisclosure={props.activityDisclosure}
                     view={processingTranscriptView}

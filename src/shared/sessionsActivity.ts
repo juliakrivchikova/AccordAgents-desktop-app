@@ -145,6 +145,25 @@ export function phoneSessionsActivity(
   return more > 0 ? { activity: kept, activityMore: more, ...steps, ...live } : { activity: kept, ...steps, ...live };
 }
 
+/**
+ * The one line a finished turn's block of steps (no words between them)
+ * stands as while it is closed, in the app's own step words (the User,
+ * 2026-12-13: each block of tool calls between texts folds on its own): what
+ * Claude Code says of steps it folds ("Read 1 file", "Read 2 files, ran 1
+ * shell command") when they are all one fold, the step's own row when it is
+ * one step, else "N steps".
+ */
+export function stepRunLabel(events: readonly Pick<ChatAgentActivityEvent, "kind" | "label" | "detail">[], claude: boolean | undefined): string {
+  const count = events.length;
+  const many = `${count} ${count === 1 ? "step" : "steps"}`;
+  if (count === 0) return many;
+  if (claude) {
+    const blocks = claudeStepBlocks(events);
+    if (blocks.length === 1 && blocks[0]!.fold) return claudeStepSummary(blocks[0]!.events) || many;
+  }
+  return count === 1 ? sessionsActivityRow(events[0]!).text || many : many;
+}
+
 /** Whether a reply's member runs on Claude Code (its steps are folded). */
 export function isClaudeMember(participants: unknown, participantId: string | undefined): boolean {
   return Boolean(participantId) && Array.isArray(participants) &&

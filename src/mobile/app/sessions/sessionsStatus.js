@@ -7,7 +7,7 @@ import { memberKindLabel } from "../members/membersSheet.js";
 import { sessionsDelegationsElement } from "./sessionsCards.js";
 import { openWorkedFolds, sessionsRules } from "./sessionsState.js";
 import { activitySignature } from "../sync/timelinePayload.js";
-import { hasWorkedOrder, workedPiecesElement, workedWordsElement } from "./workedOrder.js";
+import { hasWorkedOrder, workedOpenSignature, workedPiecesElement } from "./workedOrder.js";
 import { answeredCardsSignature, turnCardsOf } from "../cards/cardRows.js";
 
 /** A desktop-style running time: 12s, 3m 4s, 1h 2m. */
@@ -188,13 +188,13 @@ export function sessionsWorkedSignature(entry) {
   if (entry.presentation !== "sessions") return "";
   // Her answered cards of the turn stand in its fold (workedOrder.js).
   const cards = answeredCardsSignature(turnCardsOf(entry));
-  if (entry.delegations && !entry.delegations.standalone) return "delegations:" + JSON.stringify(entry.delegations) + cards;
+  if (entry.delegations && !entry.delegations.standalone) return "delegations:" + JSON.stringify(entry.delegations) + cards + workedOpenSignature(entry.delegations);
   if (entry.delegations || entry.status !== "Done") return "";
   const steps = activitySignature(entry) + (hasWorkedOrder(entry) ? JSON.stringify(entry.workedOrder) + cards : "");
   if (typeof entry.workedMs !== "number" && !steps) return "";
-  if (entry.turnContinues) return "continued:" + steps + (openWorkedFolds.has(entry.rowKey || entry.id) ? ":open" : "");
-  return "worked:" + (typeof entry.workedMs === "number" ? entry.workedMs : "") +
-    (steps ? ":" + steps + (openWorkedFolds.has(entry.rowKey || entry.id) ? ":open" : "") : "");
+  const open = hasWorkedOrder(entry) ? ":" + workedOpenSignature(entry) : openWorkedFolds.has(entry.rowKey || entry.id) ? ":open" : "";
+  if (entry.turnContinues) return "continued:" + steps + open;
+  return "worked:" + (typeof entry.workedMs === "number" ? entry.workedMs : "") + (steps ? ":" + steps + open : "");
 }
 
 // --- a running reply's work (T3 Code's turn in progress) --------------------
@@ -326,6 +326,7 @@ export function sessionsWorkedElement(entry) {
     // A part its turn went on from (her next message joined it): no "Worked
     // for" of its own; its steps fold into "N steps ›" (the User, 2026-11-27).
     if (!steps) return undefined;
+    if (hasWorkedOrder(entry)) return turnElement(entry, undefined);
     return foldElement(entry, stepsCountLabel(entry), "is-continued");
   }
   if (entry.presentation !== "sessions" || entry.delegations || entry.status !== "Done" || (typeof entry.workedMs !== "number" && !steps)) return undefined;
@@ -339,7 +340,9 @@ export function sessionsWorkedElement(entry) {
     wrap.append(text);
     return wrap;
   }
-  // Its steps: the fold opens to the rows its turn showed while it ran.
+  // Its turn in order: each block of steps a folded line of its own.
+  if (hasWorkedOrder(entry)) return turnElement(entry, label);
+  // A server from before: the fold opens to the rows its turn showed while it ran.
   return foldElement(entry, label, "");
 }
 
@@ -363,6 +366,22 @@ export function stepsFoldToggle(key, label, open) {
   return toggle;
 }
 
+/** A finished reply's turn in order (workedOrder.js): "Worked for …" over it
+ *  as the duration only, then its words and each block of its steps as a
+ *  folded line that opens and closes alone. */
+function turnElement(entry, label) {
+  const wrap = document.createElement("div");
+  wrap.className = "sessions-worked is-plain is-turn";
+  if (label) {
+    const text = document.createElement("span");
+    text.className = "sessions-worked-label";
+    text.textContent = label;
+    wrap.append(text);
+  }
+  wrap.append(workedPiecesElement(entry, turnCardsOf(entry)));
+  return wrap;
+}
+
 /** A fold of a reply's steps: its label and a chevron, opening to its rows. */
 function foldElement(entry, label, className) {
   const wrap = document.createElement("div");
@@ -373,11 +392,8 @@ function foldElement(entry, label, className) {
   if (open) {
     const body = document.createElement("div");
     body.className = "sessions-worked-body";
-    body.append(hasWorkedOrder(entry) ? workedPiecesElement(entry, turnCardsOf(entry)) : sessionsActivityElement(entry, false));
+    body.append(sessionsActivityElement(entry, false));
     wrap.append(body);
-  } else if (hasWorkedOrder(entry)) {
-    // Closed, only its tool calls are folded: every text of the turn stays.
-    wrap.append(workedWordsElement(entry, turnCardsOf(entry)));
   }
   return wrap;
 }

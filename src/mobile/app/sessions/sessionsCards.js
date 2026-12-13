@@ -2,7 +2,7 @@ import { accordDockElement, closeAccordScreen } from "../accord/accordDock.js";
 import { lineIcon } from "../base/icons.js";
 import { mobileSharedRules } from "../members/avatars.js";
 import { sessionsActivityElement } from "./activityRows.js";
-import { hasWorkedOrder, workedPiecesElement, workedWordsElement } from "./workedOrder.js";
+import { hasWorkedOrder, workedPiecesElement } from "./workedOrder.js";
 import {
   formatWorkedMs, providerLogoElement, sessionsDelegationRowElement, sessionsElapsedElement, sessionsStatusElement, sessionsStopButton,
   stepsCountLabel, stepsFoldToggle
@@ -41,6 +41,8 @@ export function sessionsDelegationsElement(delegations, cards) {
     toggle.append(label, lineIcon([delegations.open ? "m6 9 6 6 6-6" : "m9 18 6-6-6-6"], 14));
     wrap.append(toggle);
   }
+  // The turn in order, each block of its steps folded on its own.
+  if (!delegations.live && hasWorkedOrder(delegations)) wrap.append(workedPiecesElement(delegations, cards));
   if (delegations.open) {
     const summary = document.createElement("div");
     summary.className = "sessions-worked-summary";
@@ -49,19 +51,15 @@ export function sessionsDelegationsElement(delegations, cards) {
     summary.append(lineIcon(HAMMER_ICON_PATHS, 14), text);
     const body = document.createElement("div");
     body.className = "sessions-worked-body";
-    // A finished turn's steps first, as they came, then its tasks; a part
-    // its turn went on from folds them into "N steps ›" (the User,
-    // 2026-11-27), its tasks stay in view.
-    if (!delegations.live && ((Array.isArray(delegations.activity) && delegations.activity.length) || hasWorkedOrder(delegations))) {
+    // A finished turn's steps first (a server from before: as they came),
+    // then its tasks; a part its turn went on from folds them into "N steps
+    // ›" (the User, 2026-11-27), its tasks stay in view.
+    if (!delegations.live && !hasWorkedOrder(delegations) && Array.isArray(delegations.activity) && delegations.activity.length) {
       if (delegations.continued) body.append(stepsFoldToggle(delegations.key, stepsCountLabel(delegations), delegations.stepsOpen === true));
-      if (!delegations.continued || delegations.stepsOpen) body.append(hasWorkedOrder(delegations) ? workedPiecesElement(delegations, cards) : sessionsActivityElement(delegations, false));
-      else if (hasWorkedOrder(delegations)) body.append(workedWordsElement(delegations, cards));
+      if (!delegations.continued || delegations.stepsOpen) body.append(sessionsActivityElement(delegations, false));
     }
     body.append(summary, ...rows);
     wrap.append(body);
-  } else if (!delegations.live && hasWorkedOrder(delegations)) {
-    // Closed, only its tool calls are folded: every text of the turn stays.
-    wrap.append(workedWordsElement(delegations, cards));
   }
   return wrap;
 }

@@ -24,23 +24,19 @@ export const ChatWorkedFold = memo(function ChatWorkedFold(props: {
   entries: readonly SessionsTaskEntry[];
   participants?: readonly ChatParticipant[];
   onOpenTask?: (entry: SessionsTaskEntry) => void;
-  /** The reply's full stream, shown in place of its text while open; with
-   *  `activity`, whether the fold is open. */
+  /** The classic view's full stream, shown in place of the reply's text
+   *  while open: the label then opens it. */
   stream?: { open: boolean; toggle: () => void };
-  /** The rows its turn showed while it ran (ChatSessionsFinishedActivity),
-   *  shown inside the fold, above its tasks, while it is open. */
-  activity?: ReactNode;
-  /** Every text of the turn without its steps, shown while the fold is
-   *  closed (the User, 2026-12-13: only the tool calls between the texts
-   *  fold; see ChatSessionsFinishedActivity `wordsOnly`). */
-  words?: ReactNode;
+  /** A finished reply's turn of the sessions view (ChatSessionsFinishedTurn):
+   *  its words and each block of steps as a folded line of its own, always
+   *  shown under the label; the label only says how long it worked. */
+  turn?: ReactNode;
 }): JSX.Element {
   const [tasksOpen, setTasksOpen] = useState(false);
   const label = props.workedMs !== undefined ? `Worked for ${formatWorkedDuration(props.workedMs)}` : "Worked";
   const hasTasks = props.entries.length > 0;
-  const stream = props.activity ? props.stream : undefined;
-  const open = stream ? stream.open : hasTasks ? tasksOpen : Boolean(props.stream?.open);
-  const toggle = stream ? stream.toggle : hasTasks ? () => setTasksOpen((current) => !current) : props.stream?.toggle;
+  const open = hasTasks ? tasksOpen : Boolean(props.stream?.open);
+  const toggle = hasTasks ? () => setTasksOpen((current) => !current) : props.stream?.toggle;
   return (
     <div className={`chat-worked-fold ${open ? "is-open" : ""}`} data-testid="chat-worked-fold">
       {toggle ? (
@@ -51,8 +47,7 @@ export const ChatWorkedFold = memo(function ChatWorkedFold(props: {
       ) : (
         <span className="chat-worked-fold-toggle is-static">{label}</span>
       )}
-      {open && stream && props.activity}
-      {!open && props.words}
+      {props.turn}
       {hasTasks && open && <ChatDelegationRows entries={props.entries} participants={props.participants} onOpenTask={props.onOpenTask} />}
     </div>
   );

@@ -14,7 +14,7 @@ import { type ParticipantCompactContext } from "../content/participant-hover-car
 import { CHAT_ASSISTANT_ROLE_ID, authorForMessage } from "../conversation/conversation-display";
 import type { ChatParticipantRosterStatus } from "./chat-participant-menu";
 import { ChatRepliedRows } from "./chat-delegation-fold";
-import { ChatSessionsFinishedActivity, sessionsReplyHasActivity } from "./chat-sessions-activity";
+import { ChatSessionsFinishedTurn, sessionsReplyHasActivity } from "./chat-sessions-activity";
 import { mainSessionMemberOf, withoutLeadingMention } from "../../../shared/mainSession";
 import { firstTextLine, type SessionsReplyEntry } from "../../../shared/mainSessionView";
 import { sessionsMentionText, sessionsViewReplyText } from "../../../shared/sessionsViewText";
@@ -134,18 +134,13 @@ export function deriveChatMessage(
     }))
     .filter((entry) => entry.reactors.length > 0);
   const hasProcessingTranscript = Boolean(processingTranscriptView && chatProcessingTranscriptViewHasHidden(processingTranscriptView, activityEvents));
-  // The sessions view: a finished reply's "Worked for …" opens to the rows
-  // its turn showed while it ran, in place, not to the full stream instead
-  // of its text.
   const sessionsFoldView = hasProcessingTranscript ? processingTranscriptView : undefined;
   const foldSteps = participant?.kind === "claude-code";
-  const sessionsFoldActivity = props.presentation === "sessions" && !isStreaming && sessionsReplyHasActivity(placedActivityEvents, sessionsFoldView)
-    ? <ChatSessionsFinishedActivity view={sessionsFoldView} activityEvents={placedActivityEvents} foldSteps={foldSteps} />
-    : undefined;
-  // The same fold closed: every text of the turn, none of its steps (the
-  // User, 2026-12-13).
-  const sessionsFoldWords = sessionsFoldActivity
-    ? <ChatSessionsFinishedActivity view={sessionsFoldView} activityEvents={placedActivityEvents} wordsOnly />
+  // A finished reply of the sessions view draws its turn before its final
+  // text in place: its words, and each block of steps between them as one
+  // folded line that opens alone (the User, 2026-12-13).
+  const sessionsTurn = props.presentation === "sessions" && !isStreaming && sessionsReplyHasActivity(placedActivityEvents, sessionsFoldView)
+    ? <ChatSessionsFinishedTurn view={sessionsFoldView} activityEvents={placedActivityEvents} foldSteps={foldSteps} />
     : undefined;
   // A part of a turn the User's next message joined (turnContinues): no
   // "Worked for" of its own, its steps folded into "N steps ›" (the User,
@@ -162,7 +157,7 @@ export function deriveChatMessage(
     processingTranscript, activityEvents, placedActivityEvents, liveActivityEvents, placedStreamedActivityEvents, processingTranscriptView, queuedBehind, stopPending, workedMs,
     showWorkedRow, showThreadActions, avatar, replyCount, replyPreviewAvatars, canCopy,
     canReact, compactContext, reactionEntries, hasProcessingTranscript, sessionsFoldView, foldSteps,
-    sessionsFoldActivity, sessionsFoldWords, continued, delivery, sessions
+    sessionsTurn, continued, delivery, sessions
   };
 }
 

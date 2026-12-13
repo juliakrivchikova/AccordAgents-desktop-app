@@ -16,7 +16,7 @@ import { firstTextLine, sessionsTaskTitle } from "../../shared/mainSessionView";
 import { APP_CHAT_SEND_MESSAGE_TOOL } from "../../shared/appMcpToolContracts";
 import { chatInterimPostsOf } from "../../shared/interimPosts";
 import { phoneLiveOrder, phoneWorkedOrder, type PhoneLiveOrder, type PhoneWorkedPiece } from "../../shared/liveReplyOrder";
-import { chatProcessingTranscriptView } from "../../shared/processingTranscript";
+import { chatProcessingTranscriptView, chatProcessingTranscriptViewHasHidden } from "../../shared/processingTranscript";
 import { isClaudeMember, phoneSessionsActivity, type PhoneActivityRow } from "../../shared/sessionsActivity";
 import { turnFinishedNoteOf } from "../../shared/turnFinishedNoteSource";
 import { timelinePlacedAt } from "../../shared/timelineBottom";
@@ -240,8 +240,9 @@ export interface MobileTimelineEvent {
   activityOrder?: PhoneLiveOrder;
   /** A finished member's reply: the words it wrote before its final text,
    *  and between them its steps, in the order they came
-   *  (shared/liveReplyOrder.ts phoneWorkedOrder): its fold closes the steps
-   *  only (the User, 2026-12-13). Absent when it wrote none before it. */
+   *  (shared/liveReplyOrder.ts phoneWorkedOrder): each block of steps is one
+   *  folded row of its own (the User, 2026-12-13). Absent when it made none
+   *  and wrote none before its final text. */
   workedOrder?: PhoneWorkedPiece[];
 }
 
@@ -505,15 +506,20 @@ function timelineEventFromMessage(
         claude: isClaudeMember(conversation!.metadata.participants, message.participantId),
         offset: liveText ? message.content.length - message.content.trimStart().length : 0
       }) : undefined;
-  // A finished reply's words before its final text, and its steps between
-  // them: its fold closes the steps only (the User, 2026-12-13).
+  // A finished reply's words before its final text, and each block of its
+  // steps between them, in the order they came: each block is one folded row
+  // of its own on the phone, as on the computer (the User, 2026-12-13).
   const transcript = message.metadata?.processingTranscript;
-  const worked = activity && message.role === "participant" && message.status !== "pending" && showsSteps && transcript
-    ? phoneWorkedOrder(chatProcessingTranscriptView(transcript.content, message.content, {
-        retainedStart: transcript.retainedStart,
-        truncated: transcript.truncated,
-        omittedActivityEventCount: transcript.omittedActivityEventCount
-      }), message.metadata?.activityEvents, { claude: isClaudeMember(conversation!.metadata.participants, message.participantId) }) : undefined;
+  const workedView = transcript ? chatProcessingTranscriptView(transcript.content, message.content, {
+    retainedStart: transcript.retainedStart,
+    truncated: transcript.truncated,
+    omittedActivityEventCount: transcript.omittedActivityEventCount
+  }) : undefined;
+  const workedEvents = message.metadata?.activityEvents;
+  const worked = activity && message.role === "participant" && message.status !== "pending" && showsSteps
+    ? phoneWorkedOrder(workedView && chatProcessingTranscriptViewHasHidden(workedView, workedEvents ?? []) ? workedView : undefined, workedEvents, {
+        claude: isClaudeMember(conversation!.metadata.participants, message.participantId)
+      }) : undefined;
   const turnTiming = message.role === "participant" && message.status === "pending" ? phoneTurnTiming(message) : {};
   return {
     id: message.id,

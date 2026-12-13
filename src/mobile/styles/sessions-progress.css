@@ -178,8 +178,12 @@
   display: none;
 }
 
-/* A finished turn's words before its final text: the closed fold keeps them
-   in view (the User, 2026-12-13); opened, its steps stand between them. */
+/* A finished turn in order (the User, 2026-12-13): its words and each block
+   of its tool calls as a folded line of its own, which opens alone. */
+.sessions-worked-pieces > .sessions-worked {
+  margin: 0;
+}
+
 .sessions-worked-words,
 .sessions-worked-pieces {
   display: flex;
