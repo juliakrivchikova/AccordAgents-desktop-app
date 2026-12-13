@@ -597,11 +597,14 @@ export class ChatAttachments {
     }
 
     const prepared: PreparedImageAttachments = { attachments: [], writtenPaths: [] };
+    let totalBytes = 0;
     try {
       for (let index = 0; index < inputs.length; index += 1) {
         const persisted = await this.prepareImageAttachment(conversationId, inputs[index], index);
         prepared.attachments.push(persisted.attachment);
         prepared.writtenPaths.push(persisted.filePath);
+        totalBytes += persisted.attachment.sizeBytes;
+        assertPicturesWithinMessageTotal(totalBytes);
       }
       return prepared;
     } catch (error) {
@@ -651,6 +654,7 @@ export class ChatAttachments {
         prepared.attachments.push(persisted.attachment);
         prepared.writtenPaths.push(persisted.filePath);
         prepared.totalBytes += persisted.attachment.sizeBytes;
+        assertPicturesWithinMessageTotal(prepared.totalBytes);
         prepared.summaries.push({
           attachment: chatImageAttachmentForTool(persisted.attachment),
           sourceRoot: source.root
@@ -932,5 +936,13 @@ export class ChatAttachments {
       throw new Error("Attachment storage key is invalid.");
     }
     return chatAppFilePath(userDataPath(), conversationId, storageKey);
+  }
+}
+
+/** Pictures share the message's byte total with its files: ten 10 MB
+ *  pictures would be twice what a message holds. */
+function assertPicturesWithinMessageTotal(totalBytes: number): void {
+  if (totalBytes > CHAT_ATTACHMENTS_MAX_TOTAL_BYTES) {
+    throw new Error(`AttachmentsTooLarge. Problem: attached pictures total ${formatBytes(totalBytes)}. Cause: a message accepts up to ${formatBytes(CHAT_ATTACHMENTS_MAX_TOTAL_BYTES)} of attachments. Fix: attach fewer or smaller pictures.`);
   }
 }

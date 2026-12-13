@@ -5,6 +5,7 @@ import {
   APP_CHAT_SET_TITLE_TOOL
 } from "./toolNames";
 import type { AppMcpToolContract } from "./types";
+import { CHAT_FILE_MAX_ATTACHMENTS } from "../chatAttachments";
 
 /** Reading the chat and posting into it. */
 export const CHAT_TOOLS: readonly AppMcpToolContract[] = [
@@ -426,7 +427,7 @@ export const CHAT_TOOLS: readonly AppMcpToolContract[] = [
           "attachments": {
             "type": "array",
             "minItems": 1,
-            "maxItems": 5,
+            "maxItems": CHAT_FILE_MAX_ATTACHMENTS,
             "description": "Optional image attachments to import from files visible to this run. V1 accepts PNG, JPEG, and WebP only.",
             "items": {
               "type": "object",

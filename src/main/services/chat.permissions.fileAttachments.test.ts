@@ -19,6 +19,8 @@ import { chatConversation, chatParticipant, testService } from "./chat/test/perm
 import { historyMarkdown, chatMessageForTool } from "./chat/store/historyText";
 import { promptContextBlock } from "./chat/turns/promptContextRecords";
 import { normalizeChatSendMessageRequest } from "./chat/tools/toolInputs";
+import { CHAT_TOOLS } from "../../shared/appMcpToolContracts/chatTools";
+import { APP_CHAT_SEND_MESSAGE_TOOL } from "../../shared/appMcpToolContracts/toolNames";
 import { timelineAttachmentsFromMessage } from "./mobileTimeline";
 
 const ONE_BY_ONE_PNG_BASE64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=";
@@ -302,6 +304,18 @@ test("pictures count against the message's attachment limit only, with no smalle
         attachments: Array.from({ length: 11 }, (_, i) => ({ kind: "image", sourcePath: `shot-${i}.png` }))
       }),
       /Attach at most 10 images per message/
+    );
+    const sendTool = CHAT_TOOLS.find((tool) => tool.name === APP_CHAT_SEND_MESSAGE_TOOL);
+    const schema = sendTool?.desktop.inputSchema as { properties?: { attachments?: { maxItems?: number } } } | undefined;
+    assert.equal(schema?.properties?.attachments?.maxItems, 10);
+
+    // Ten pictures may not carry more than the message's 50 MB: six of 9.5 MB stop at the sixth.
+    const padded = Buffer.concat([Buffer.from(ONE_BY_ONE_PNG_BASE64, "base64"), Buffer.alloc(9.5 * 1024 * 1024)]).toString("base64");
+    await assert.rejects(
+      () => chatParts(service).attachments.prepareImageAttachments(conversation.id, Array.from({ length: 6 }, (_, i) => ({
+        filename: `big-${i}.png`, mimeType: "image/png" as const, dataBase64: padded
+      }))),
+      /AttachmentsTooLarge/
     );
   } finally {
     await rm(tempRoot, { recursive: true, force: true });
