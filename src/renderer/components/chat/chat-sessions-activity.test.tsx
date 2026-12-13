@@ -13,7 +13,7 @@ import { ChatMessageItem } from "./chat-message-item";
 import { newestActivityBlocks } from "./chat-activity-rows";
 import { ChatWaitingMessageActions } from "./chat-waiting-message";
 import { chatTopLevelMessages } from "./chat-thread-data";
-import { MAIN, PARTICIPANTS, chatMessage, disclosure, sessionsConversation, sessionsMessages } from "./chat-sessions-fixtures.test";
+import { DREW, MAIN, PARTICIPANTS, chatMessage, disclosure, sessionsConversation, sessionsMessages } from "./chat-sessions-fixtures.test";
 
 import { WORK_ROWS, activity, hasClass, itemProps, liveLineOf, manySteps, noop, pressLiveLine, renderSessionsRow, rowsOf, sessionsOf, textOf, workEvents } from "./chat-sessions-activity-fixtures.test";
 
@@ -218,6 +218,25 @@ test("a message its member has not taken yet is sent now or taken back from the 
   press(row(waiting), "chat-waiting-take-back");
   assert.deepEqual(stopped, ["run-queued"]);
   assert.equal(row(running).findAll((node) => node.props?.["data-testid"] === "chat-waiting-message").length, 0);
+});
+
+test("a message to several members keeps under it what can be done for each one that has not taken it yet, saying who; one taken by all names nobody", () => {
+  const base = sessionsConversation();
+  const both = chatMessage("u-both", "user", 13, { content: "Both of you: the footer", metadata: { deliveryTargets: [MAIN.id, DREW.id] } } as Partial<ChatMessage>);
+  const drewTook = chatMessage("drew-both", "participant", 13, { participantId: DREW.id, status: "pending", content: "", metadata: { runId: "run-drew", sourceMessageId: "u-both" } } as Partial<ChatMessage>);
+  const mainRunning = chatMessage("main-running", "participant", 12, { participantId: MAIN.id, status: "pending", content: "", metadata: { runId: "run-main", sourceMessageId: "u-first" } } as Partial<ChatMessage>);
+  const mainWaits = chatMessage("main-both", "participant", 14, { participantId: MAIN.id, status: "pending", content: "", metadata: { runId: "run-main-both", sourceMessageId: "u-both", turnQueued: true } } as Partial<ChatMessage>);
+  const lines = (messages: ChatMessage[]) => {
+    const sessions = sessionsOf({ ...base, messages: [...base.messages, ...messages] });
+    return renderSessionsRow(both, sessions, { onStopRun: noop, onSendNow: noop } as Partial<Parameters<typeof ChatMessageItem>[0]>)
+      .findAll((node) => node.props?.["data-testid"] === "chat-waiting-message")
+      .map((line) => [line.findAll((node) => node.props?.["data-testid"] === "chat-waiting-who").map(textOf).join(""), line.findAll((node) => node.type === "button").map(textOf).join(",")]);
+  };
+  assert.deepEqual(lines([mainRunning, both, drewTook, mainWaits]), [["Not taken yet", "Send now,"]], "drew took it: the main session's line alone, named by nothing");
+  const drewWaits = { ...drewTook, metadata: { ...drewTook.metadata, turnQueued: true } };
+  assert.deepEqual(lines([mainRunning, both, mainWaits, drewWaits]).map(([who]) => who), ["Not taken yet", "Task for drew: fix the drew part hasn't taken it yet"], "a line for each one, by its title");
+  const mainTook = { ...mainWaits, metadata: { ...mainWaits.metadata, turnQueued: undefined } };
+  assert.deepEqual(lines([both, drewTook, mainTook]), [], "taken by all: nothing under it");
 });
 
 

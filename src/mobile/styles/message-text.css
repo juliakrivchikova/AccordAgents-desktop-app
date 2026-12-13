@@ -78,6 +78,14 @@
   margin-top: 2px;
 }
 
+/* Who has not taken a message to several members yet. */
+.message-waiting-who {
+  align-self: center;
+  margin-right: auto;
+  color: var(--mut);
+  font: 400 12px var(--sans);
+}
+
 .message-waiting-action {
   min-width: 36px;
   height: 36px;

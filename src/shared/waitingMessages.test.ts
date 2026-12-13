@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { isChatMessageHiddenFromTimeline } from "./chatTimelineVisibility";
-import { hasReplyBeingWritten, isTakenBackReply, isWaitingReply, runningReplyOf, waitingMessages } from "./waitingMessages";
+import { hasReplyBeingWritten, isTakenBackReply, isWaitingReply, runningReplyOf, waitingMessages, waitingMessagesOfAll } from "./waitingMessages";
 import type { ChatMessage } from "./types";
 
 const message = (id: string, role: ChatMessage["role"], extra: Record<string, unknown> = {}): ChatMessage =>
@@ -63,4 +63,20 @@ test("a reply whose message was taken back is on no timeline; one that was stopp
   assert.equal(isTakenBackReply(stoppedQueued), false);
   assert.equal(isChatMessageHiddenFromTimeline({ ...stoppedQueued, content: "@main stopped by user." }), false);
   assert.equal(isChatMessageHiddenFromTimeline({ ...reply("a3", "main", "u3", { terminalReason: "user-stopped" }, "error"), content: "@main stopped by user." }), false);
+});
+
+test("the main timeline knows every member that has not taken a message yet, and nobody once all took it", () => {
+  const messages = [
+    message("u0", "user"), reply("a0", "main", "u0"),
+    message("u1", "user", { metadata: { deliveryTargets: ["main", "drew", "kim"] } }),
+    reply("d1", "drew", "u1"), reply("a1", "main", "u1", { turnQueued: true }), reply("k1", "kim", "u1", { queuedBehind: { handle: "kim" } }),
+    message("u2", "user"), reply("a2", "main", "u2", { turnQueued: true })
+  ];
+  const all = waitingMessagesOfAll(messages);
+  assert.deepEqual(all.get("u1")?.map((waiting) => waiting.participantId), ["main", "kim"], "drew took it: only those who have not");
+  assert.deepEqual(all.get("u1")?.[0], { participantId: "main", runId: "run-a1", behind: { runId: "run-a0", messageId: "u0" } });
+  assert.deepEqual(all.get("u1")?.[1], { participantId: "kim", runId: "run-k1" });
+  assert.deepEqual(all.get("u2")?.map((waiting) => waiting.participantId), ["main"]);
+  const taken = messages.map((one) => one.id === "a1" || one.id === "k1" ? { ...one, metadata: { ...one.metadata, turnQueued: undefined, queuedBehind: undefined } } : one);
+  assert.equal(waitingMessagesOfAll(taken).has("u1"), false);
 });

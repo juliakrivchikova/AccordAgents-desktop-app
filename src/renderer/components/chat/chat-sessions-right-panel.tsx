@@ -18,7 +18,7 @@ import { ChatBackgroundTasksContext, type ChatParticipantRosterStatus } from "./
 import { isWaitingReply, waitingMessages } from "../../../shared/waitingMessages";
 import { orderTimelineBottom } from "../../../shared/timelineBottom";
 import { isChatMessageHiddenInSessions } from "./chat-thread-data";
-import { composerSendNow } from "./chat-waiting-message";
+import { chatWaitingLines, composerSendNow } from "./chat-waiting-message";
 import type { ChatRightPanelState } from "./use-chat-right-panel";
 import type { ChatSessionsView } from "./use-chat-sessions-view";
 import type { ChatSideFilesState } from "./use-chat-side-files";
@@ -121,7 +121,10 @@ export function ChatSessionsRightPanel(props: {
       : NO_MESSAGES,
     [conversation.messages, memberId, sessions.index]
   );
-  const waiting = useMemo(() => memberId ? waitingMessages(conversation.messages, memberId) : undefined, [conversation.messages, memberId]);
+  // Its own session: what can be done for it alone, naming nobody.
+  const waiting = useMemo(() => memberId
+    ? chatWaitingLines(new Map([...waitingMessages(conversation.messages, memberId)].map(([id, one]) => [id, [one]])), () => undefined, () => "")
+    : undefined, [conversation.messages, memberId]);
   const ownCount = useMemo(() => messages.filter((message) => message.participantId === memberId).length, [messages, memberId]);
   const loadOlder = useLoadOlderUntilMember(ownCount, props.hasOlderMessages, props.olderMessagesLoading, props.onLoadOlderMessages);
   const messagePropsForPanel = useCallback(

@@ -3,15 +3,14 @@ import { ArrowsLeftRightIcon, ChatTextIcon } from "@phosphor-icons/react";
 import { taskNoticeFrom, type TaskNotice } from "../../../shared/tasks";
 import type { ChatMessage } from "../../../shared/types";
 import { MarkdownText } from "../content/markdown-text";
-import { ChatWaitingMessageActions } from "./chat-waiting-message";
+import { ChatWaitingMessageActions, type ChatWaitingLine } from "./chat-waiting-message";
 
 interface ChatTaskNoticeCardProps {
   message: Pick<ChatMessage, "id">;
   notice: TaskNotice;
   /** It waits for its member (one that cannot take it mid-turn): send it
    *  now or take it back, as the User's own waiting message. */
-  waitingRunId?: string;
-  waitingBehindRunId?: string;
+  waiting?: readonly ChatWaitingLine[];
   onStopRun?: (runId: string) => void;
   onSendNow?: (runId: string, waitingRunId?: string) => void;
 }
@@ -26,8 +25,9 @@ export const ChatTaskNoticeCard = (props: ChatTaskNoticeCardProps): JSX.Element 
     void window.consensus?.openTasksBoard?.({ project: notice.project, taskId: notice.taskId }).catch(() => undefined);
   };
   const from = taskNoticeFrom(notice);
-  const waiting = props.waitingRunId && props.onStopRun
-    ? <ChatWaitingMessageActions runId={props.waitingRunId} behindRunId={props.waitingBehindRunId} onTakeBack={props.onStopRun} onSendNow={props.onSendNow} />
+  const onTakeBack = props.onStopRun;
+  const waiting = onTakeBack
+    ? props.waiting?.map((line) => <ChatWaitingMessageActions key={line.runId} {...line} onTakeBack={onTakeBack} onSendNow={props.onSendNow} />)
     : null;
   if (notice.kind === "moved") {
     return (

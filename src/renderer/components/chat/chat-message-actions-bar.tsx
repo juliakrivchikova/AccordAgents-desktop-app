@@ -35,7 +35,7 @@ export function ChatMessageActionsBar({ props, d, copied, copyMessage, reactionP
   );
 
   return (
-          <div className={props.waitingRunId ? "message-actions is-waiting" : "message-actions"}>
+          <div className={props.waiting?.length ? "message-actions is-waiting" : "message-actions"}>
             {sessions && !isStreaming && <ChatMessageHoverWhen createdAt={message.createdAt} />}
             {isStreaming && message.metadata?.runId && props.onStopRun && (
               <IconButton
@@ -70,14 +70,9 @@ export function ChatMessageActionsBar({ props, d, copied, copyMessage, reactionP
               />
             )}
             {reactAndReplyActions}
-            {props.waitingRunId && props.onStopRun && (
-              <ChatWaitingMessageActions
-                runId={props.waitingRunId}
-                behindRunId={props.waitingBehindRunId}
-                onTakeBack={props.onStopRun}
-                onSendNow={props.onSendNow}
-              />
-            )}
+            {props.onStopRun && props.waiting?.map((line) => (
+              <ChatWaitingMessageActions key={line.runId} {...line} onTakeBack={props.onStopRun!} onSendNow={props.onSendNow} />
+            ))}
           </div>
   );
 }

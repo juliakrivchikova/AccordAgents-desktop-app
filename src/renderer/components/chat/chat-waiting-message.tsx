@@ -2,16 +2,24 @@ import { useState } from "react";
 import { XIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
-import { runningReplyOf, waitingMessages } from "../../../shared/waitingMessages";
+import { chatMessageAddressees } from "../../../shared/mainSession";
+import { runningReplyOf, waitingMessages, type WaitingMessage } from "../../../shared/waitingMessages";
 import type { ChatMessage } from "../../../shared/types";
 import { IconButton } from "../primitives";
 import type { ChatComposerSendNow } from "./chat-composer";
 
-interface ChatWaitingMessageActionsProps {
+/** What can be done for one member that has not taken a message yet. */
+export interface ChatWaitingLine {
   /** The run the message waits as: taking it back stops it. */
   runId: string;
   /** The member's reply being written now, which Send now cuts short. */
   behindRunId?: string;
+  /** Who has not taken it, said only when the message went to several
+   *  members: the member's title, "" for the main session (named by nothing). */
+  notTakenBy?: string;
+}
+
+interface ChatWaitingMessageActionsProps extends ChatWaitingLine {
   onTakeBack: (runId: string) => void;
   onSendNow?: (runId: string, waitingRunId?: string) => void;
 }
@@ -20,7 +28,7 @@ interface ChatWaitingMessageActionsProps {
  *  own line under a waiting message (the User, 2026-11-25): send it now, as
  *  the CLI's send-now (the member takes it at once, and its reply so far is
  *  not stopped), or take it back. Left alone, the member takes it itself. */
-export const ChatWaitingMessageActions = ({ runId, behindRunId, onTakeBack, onSendNow }: ChatWaitingMessageActionsProps): JSX.Element => {
+export const ChatWaitingMessageActions = ({ runId, behindRunId, notTakenBy, onTakeBack, onSendNow }: ChatWaitingMessageActionsProps): JSX.Element => {
   // The run the last press acted on: what waits behind another reply later
   // can be sent now again.
   const [pressedRunId, setPressedRunId] = useState<string>();
@@ -31,6 +39,9 @@ export const ChatWaitingMessageActions = ({ runId, behindRunId, onTakeBack, onSe
   };
   return (
     <div className="chat-waiting-message" data-testid="chat-waiting-message">
+      {notTakenBy !== undefined && (
+        <span className="chat-waiting-who" data-testid="chat-waiting-who">{notTakenBy ? `${notTakenBy} hasn't taken it yet` : "Not taken yet"}</span>
+      )}
       {behindRunId && onSendNow && (
         <Button
           variant="ghost"
@@ -55,6 +66,28 @@ export const ChatWaitingMessageActions = ({ runId, behindRunId, onTakeBack, onSe
     </div>
   );
 };
+
+/** The lines under each waiting message: one for every member that has not
+ *  taken it yet, saying who when the message went to several members
+ *  (the User via @main, 2026-12-13). */
+export function chatWaitingLines(
+  waiting: ReadonlyMap<string, readonly WaitingMessage[]>,
+  messageOf: (messageId: string) => Pick<ChatMessage, "metadata"> | undefined,
+  titleOf: (participantId: string) => string,
+  mainId?: string
+): ReadonlyMap<string, readonly ChatWaitingLine[]> {
+  const lines = new Map<string, readonly ChatWaitingLine[]>();
+  for (const [messageId, members] of waiting) {
+    const message = messageOf(messageId);
+    const several = message !== undefined && chatMessageAddressees(message).length > 1;
+    lines.set(messageId, members.map((member) => ({
+      runId: member.runId,
+      ...(member.behind ? { behindRunId: member.behind.runId } : {}),
+      ...(several ? { notTakenBy: member.participantId === mainId ? "" : titleOf(member.participantId) } : {})
+    })));
+  }
+  return lines;
+}
 
 /** The composer's "send now" for one member (ChatComposerSendNow): while it
  *  writes a reply, and whether a message already waits behind it. */

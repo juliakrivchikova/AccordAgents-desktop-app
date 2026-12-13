@@ -1,5 +1,5 @@
 import { render } from "../chat/render.js";
-import { isWaitingReplyRow, waitingMessagesOf } from "../chat/waitingMessage.js";
+import { isWaitingReplyRow, waitingMessagesOf, waitingMessagesOfAllOf } from "../chat/waitingMessage.js";
 import { selectedConversationId } from "../chats/openChat.js";
 import { memberLocationLabel } from "../members/membersSheet.js";
 import { enqueueRequestStop, enqueueTurnStop, sendNow, stopRequestedRunIds, turnOfRun } from "../outbox/sending.js";
@@ -17,6 +17,17 @@ export function sessionsMemberChoiceOf(state, participantId, participantLabel) {
   return { participantId: participantId || "", name: sessionsMemberName(member, participantLabel), kind: member ? member.kind : "" };
 }
 
+/** What can be done under a message for each member that has not taken it
+ *  yet, saying who when it went to several members: its title, "" for the
+ *  main session (named by nothing), as the desktop's chatWaitingLines. */
+function waitingLinesOf(state, row, members) {
+  if (!members || members.length === 0) return undefined;
+  const several = Array.isArray(row.addressees) && row.addressees.length > 1;
+  return members.map(function (waiting) {
+    return several ? { ...waiting, notTakenBy: waiting.participantId === state.mainId ? "" : sessionsMemberTitleOf(state, waiting.participantId) } : waiting;
+  });
+}
+
 /** The rows of the main timeline (shared/mainSession.ts mainTimelineMessages):
  *  the User's messages to the main session, the main session's replies
  *  with the tasks each turn gave inside its "Worked for …" (its answers to
@@ -26,11 +37,11 @@ export function sessionsMemberChoiceOf(state, participantId, participantLabel) {
 export function sessionsMainRows(state) {
   const shared = sessionsRules();
   const rows = [];
-  const waiting = waitingMessagesOf(state.messages, state.mainId);
+  const waiting = waitingMessagesOfAllOf(state.messages);
   state.rows.forEach(function (row, position) {
     const message = state.messages[position];
     if (isWaitingReplyRow(message)) return;
-    const base = { ...row, presentation: "sessions", replyCount: undefined, waiting: waiting.get(message.id) };
+    const base = { ...row, presentation: "sessions", replyCount: undefined, waiting: waitingLinesOf(state, row, waiting.get(message.id)) };
     if (state.openCardIds.has(message.id)) {
       // A member's choice waiting for her is pinned above the composer
       // (awaitingDock.js): no row of it here meanwhile.
@@ -171,7 +182,7 @@ export function sessionsMemberSessionRows(state, member) {
     // desktop: the main session is named by nothing.
     const asksMain = batch && batch.requesterParticipantId === participantId && typeof shared.withoutLeadingMention === "function";
     const base = { ...drawn, presentation: "sessions", replyCount: undefined,
-      waiting: waiting.get(message.id),
+      waiting: waiting.has(message.id) ? [waiting.get(message.id)] : undefined,
       ...(asksMain ? { content: shared.withoutLeadingMention(String(drawn.content || ""), state.mainHandle) } : {}) };
     if (given) {
       const key = drawn.rowKey || drawn.id;

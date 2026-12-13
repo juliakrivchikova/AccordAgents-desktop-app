@@ -79,7 +79,7 @@ export {
   SESSIONS_REPLIED_SUMMARY, sessionsReplyEntry
 } from "./mainSessionView";
 // The User's messages a member has not taken yet, by the desktop's rule.
-export { isWaitingReply, waitingMessages } from "./waitingMessages";
+export { isWaitingReply, waitingMessages, waitingMessagesOfAll } from "./waitingMessages";
 // A member's handle in a message, in code and outside it: which `@handle`
 // is the member's chip and what stays as written, by the desktop's rule.
 export { sessionsMentionPieces } from "./mainSessionView";

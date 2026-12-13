@@ -38,7 +38,8 @@ import {
 import { sessionsMentionText, sessionsViewNames, sessionsViewText } from "../../../shared/sessionsViewText";
 import type { ChatAppToolApproval, ChatMessage, ChatParticipant, ChatViewMode, Conversation } from "../../../shared/types";
 import type { ChatParticipantRosterStatus } from "./chat-roster-status";
-import { isWaitingReply, waitingMessages, type WaitingMessage } from "../../../shared/waitingMessages";
+import { isWaitingReply, waitingMessagesOfAll } from "../../../shared/waitingMessages";
+import { chatWaitingLines, type ChatWaitingLine } from "./chat-waiting-message";
 import { isChatMessageHiddenInSessions } from "./chat-thread-data";
 
 export { useChatSessionsChrome } from "./use-chat-sessions-chrome";
@@ -91,8 +92,9 @@ export interface ChatSessionsView {
   memberTitle: (participantId: string) => string;
   isFormerMember: (participantId: string) => boolean;
   laneOf: (message: ChatMessage) => SessionsViewLane;
-  /** The User's messages the main session has not taken yet, by message id. */
-  waiting: ReadonlyMap<string, WaitingMessage>;
+  /** The messages not taken yet, by message id: a line for each member that
+   *  has not taken one, saying who when it went to several. */
+  waiting: ReadonlyMap<string, readonly ChatWaitingLine[]>;
   /** A card the sessions view does not show: the member a delegation added. */
   hidesApproval: (approval: ChatAppToolApproval) => boolean;
 }
@@ -218,7 +220,7 @@ export function useChatSessionsView(input: {
       openCardMessageIds,
       changesMessageIds,
       answeredMemberById,
-      waiting: waitingMessages(messages, mainId),
+      waiting: waitingMessagesOfAll(messages),
       messagesById,
       tasksByMember: latestTaskByMember(messages),
       titleTasksByMember: titleTaskByMember(messages),
@@ -309,7 +311,7 @@ export function useChatSessionsView(input: {
       openCardMessageIds: placement.openCardMessageIds,
       changesMessageIds: placement.changesMessageIds,
       repliedByMessageId,
-      waiting: placement.waiting,
+      waiting: chatWaitingLines(placement.waiting, (messageId) => placement.messagesById.get(messageId), memberTitle, mainId),
       messagesById: placement.messagesById,
       tasksByMember: placement.tasksByMember,
       waitingForUser,

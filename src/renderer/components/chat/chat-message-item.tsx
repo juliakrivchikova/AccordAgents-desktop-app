@@ -75,7 +75,7 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: ChatMessageI
   const taskNotice = taskNoticeOfMessage(message);
   if (taskNotice) {
     return (
-      <ChatTaskNoticeCard message={message} notice={taskNotice} waitingRunId={props.waitingRunId} waitingBehindRunId={props.waitingBehindRunId}
+      <ChatTaskNoticeCard message={message} notice={taskNotice} waiting={props.waiting}
         onStopRun={props.onStopRun} onSendNow={props.onSendNow} />
     );
   }

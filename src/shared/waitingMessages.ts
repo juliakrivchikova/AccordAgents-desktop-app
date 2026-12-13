@@ -77,3 +77,23 @@ export function waitingMessages(messages: readonly WaitingSource[], participantI
   }
   return waiting;
 }
+
+/** Every member's waiting messages, by the message's id, in the order of the
+ *  members' waiting replies: a message to several members waits in each one's
+ *  session on its own, and the main timeline keeps under the message what can
+ *  be done for each one that has not taken it yet, wherever the message
+ *  stands (the User via @main, 2026-12-13: no row of its own for a waiting
+ *  reply, the controls stay with the message, with who has not taken it). */
+export function waitingMessagesOfAll(messages: readonly WaitingSource[]): ReadonlyMap<string, readonly WaitingMessage[]> {
+  const all = new Map<string, WaitingMessage[]>();
+  const members: string[] = [];
+  for (const message of messages) {
+    if (message.participantId && isWaitingReply(message) && !members.includes(message.participantId)) members.push(message.participantId);
+  }
+  for (const participantId of members) {
+    for (const [messageId, waiting] of waitingMessages(messages, participantId)) {
+      all.set(messageId, [...(all.get(messageId) ?? []), waiting]);
+    }
+  }
+  return all;
+}

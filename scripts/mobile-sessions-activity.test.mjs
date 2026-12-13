@@ -395,7 +395,13 @@ test("a message its member has not taken yet is sent now or taken back from the 
         metadata: { runId: "run-queued", sourceMessageId: "u2", turnQueued: true } },
       { id: "u3", role: "user", content: "Check the tests", status: "done", createdAt: at(0.8), metadata: { deliveryTargets: [DREW.id] } },
       { id: "d1", role: "participant", participantId: DREW.id, participantLabel: "@drew", content: "", status: "pending", createdAt: at(0.7),
-        metadata: { runId: "run-drew", sourceMessageId: "u3" } }
+        metadata: { runId: "run-drew", sourceMessageId: "u3" } },
+      // A message to both, neither has taken it yet.
+      { id: "u4", role: "user", content: "Both of you: the footer", status: "done", createdAt: at(0.6), metadata: { deliveryTargets: [MAIN.id, DREW.id] } },
+      { id: "q4", role: "participant", participantId: MAIN.id, participantLabel: "@main", content: "", status: "pending", createdAt: at(0.5),
+        metadata: { runId: "run-queued-main-4", sourceMessageId: "u4", turnQueued: true } },
+      { id: "d4", role: "participant", participantId: DREW.id, participantLabel: "@drew", content: "", status: "pending", createdAt: at(0.5),
+        metadata: { runId: "run-queued-drew-4", sourceMessageId: "u4", turnQueued: true } }
     ]
   });
   app = await attachApp({ port: 9546 });
@@ -423,6 +429,10 @@ test("a message its member has not taken yet is sent now or taken back from the 
     ["×", "Take this message back", false, true, true, true]
   ] });
   assert.equal(await app.evaluate(`${row("u1")}.querySelectorAll(".message-waiting").length`), 0, "a message being answered waits for nothing");
+  // A message to several members: a line for each one that has not taken it, saying who.
+  assert.deepEqual(await app.evaluate(`[...${row("u4")}.querySelectorAll(".message-waiting")].map((line) => [line.querySelector(".message-waiting-who")?.textContent, [...line.querySelectorAll("button")].map((button) => button.textContent)])`),
+    [["Not taken yet", ["Send now", "×"]], ["Agent hasn't taken it yet", ["Send now", "×"]]]);
+  assert.equal(await app.evaluate(`${row("u2")}.querySelectorAll(".message-waiting-who").length`), 0, "a message to one member names nobody");
   assert.equal(await app.evaluate(`${row("r1")}.querySelectorAll(".message-stop").length`), 0, "the running reply still has no Stop of its own (the composer stops it)");
   await app.evaluate(`${row("u2")}.querySelector(".message-waiting .is-send-now").click()`);
   // Send now is a command of its own, never a Stop: the waiting message joins the running turn.

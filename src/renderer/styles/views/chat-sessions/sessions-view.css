@@ -158,6 +158,13 @@
   align-items: center;
 }
 
+/* Who has not taken a message to several members yet. */
+.chat-waiting-who {
+  padding: 0 4px;
+  color: var(--ui-text-3);
+  font-size: 11px;
+}
+
 /* Provider marks at row size */
 
 /* Provider marks: the sessions view's only mark for a member, the tiles of
