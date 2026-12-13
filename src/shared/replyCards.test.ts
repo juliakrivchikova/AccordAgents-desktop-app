@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { chatLiveReplyPieces, phoneLiveOrder, phoneWorkedOrder } from "./liveReplyOrder";
+import { chatLiveReplyPieces, finishedTurnBlocks, phoneLiveOrder, phoneWorkedOrder, replyAnswerSplit } from "./liveReplyOrder";
 import { chatProcessingTranscriptView } from "./processingTranscript";
 import { chatReplyCardPlacement, isReplyCardEvent, replyCardApprovalId, withReplyCardEvents } from "./replyCards";
 import type { ChatAgentActivityEvent, ChatAppToolApproval, ChatMessage } from "./types";
@@ -30,14 +30,6 @@ test("a card goes to the reply whose run asked it; of a turn's parts, the newest
   assert.deepEqual(byMessageId.get("r1b")?.map((item) => item.id), ["q2"]);
   assert.equal(byMessageId.has("other"), false, "another member's card is not put in a reply of a run it did not ask in");
   assert.deepEqual(unplaced.map((item) => item.id), ["q-drew", "q-lost", "q-waiting"]);
-});
-
-test("a \"Replied\" row keeps its cards under it, as before, while it hides its turn's words", () => {
-  const { byMessageId, unplaced } = chatReplyCardPlacement([reply("r1", 0), reply("r2", 0, "run-2")],
-    [card("q1", 10), card("q2", 10, { resumeContext: { runId: "run-2", triggerMessageId: "u2" } })], new Map([["r1", {}]]));
-  assert.equal(byMessageId.has("r1"), false);
-  assert.deepEqual(byMessageId.get("r2")?.map((item) => item.id), ["q2"]);
-  assert.deepEqual(unplaced.map((item) => item.id), ["q1"]);
 });
 
 test("an empty finished reply, drawn as no row, draws no card: the turn's other part takes it, else it stays a row", () => {
@@ -79,4 +71,46 @@ test("the phone gets when each run began, to put its cards where they were asked
   const worked = phoneWorkedOrder(chatProcessingTranscriptView(transcript, "Done."), [step("echo x", 7, 4), step("echo y", 7, 9)]);
   const steps = worked?.filter((piece) => "steps" in piece) as Array<{ at?: string }>;
   assert.equal(steps[0]?.at, at(4));
+});
+
+const kindsOf = (pieces: ReturnType<typeof chatLiveReplyPieces>): string[] =>
+  pieces.map((piece) => piece.kind === "notice" ? `card:${replyCardApprovalId(piece.event)}` : piece.kind === "steps" ? `steps:${piece.events.length}` : piece.kind === "text" ? `text:${piece.text.trim()}` : piece.kind);
+
+test("a card stands after the words written before it was asked (where the turn had come, recorded with the card)", () => {
+  const text = "First.\n\nI'll run the deploy.\n\nDeployed.";
+  const asked = "First.\n\nI'll run the deploy.".length;
+  const events = [step("echo one", 6, 1), step("deploy", asked, 20)];
+  // A Codex or app-tool card: the tool's own step comes only after the answer.
+  const withPosition = withReplyCardEvents(events, [card("q1", 10, { afterContentLength: asked, afterActivitySequence: events[0]!.sequence })]);
+  assert.deepEqual(kindsOf(chatLiveReplyPieces(text, withPosition, [])), ["text:First.", "steps:1", "text:I'll run the deploy.", "card:q1", "steps:1", "text:Deployed."]);
+  // A card from before the position was recorded: after its newest step, as before.
+  const without = withReplyCardEvents(events, [card("q1", 10)]);
+  assert.deepEqual(kindsOf(chatLiveReplyPieces(text, without, [])).slice(0, 3), ["text:First.", "steps:1", "card:q1"]);
+  // The phone gets the card as a piece of its own, where it was asked.
+  const order = phoneLiveOrder(text, withPosition, []);
+  assert.deepEqual(order?.pieces.map((piece) => "card" in piece ? `card:${piece.card}` : "text" in piece ? "text" : "steps" in piece ? "steps" : "?"),
+    ["text", "steps", "text", "card:q1", "steps", "text"]);
+});
+
+test("a block made only of the question is not drawn above its answered card; a block with other steps keeps its line", () => {
+  const text = "First.\n\nThanks.";
+  const only = [step("Pick a color", 6, 2, "AskUserQuestion"), step("echo after", text.length, 20)];
+  only[0]!.kind = "tool";
+  const placed = withReplyCardEvents(only, [card("q1", 3, { afterContentLength: 6, afterActivitySequence: only[0]!.sequence })]);
+  assert.deepEqual(kindsOf(chatLiveReplyPieces(text, placed, [])), ["text:First.", "card:q1", "text:Thanks.", "steps:1"]);
+  const blocks = finishedTurnBlocks(chatProcessingTranscriptView(`${text}\n\nDone.`, "Done."), placed);
+  assert.deepEqual(blocks.map((block) => block.kind === "activity-group" ? `steps:${block.events.length}` : block.kind), ["text", "activity", "text", "steps:1"]);
+  const mixed = [step("echo one", 6, 1), step("Pick a color", 6, 2, "AskUserQuestion"), step("echo after", text.length, 20)];
+  mixed[1]!.kind = "tool";
+  const kept = withReplyCardEvents(mixed, [card("q1", 3, { afterContentLength: 6, afterActivitySequence: mixed[1]!.sequence })]);
+  assert.deepEqual(kindsOf(chatLiveReplyPieces(text, kept, [])), ["text:First.", "steps:2", "card:q1", "text:Thanks.", "steps:1"]);
+  // Still waiting for her answer (no card yet): the question is the live line.
+  const waiting = chatLiveReplyPieces("First.", only.slice(0, 1), []);
+  assert.equal(waiting.some((piece) => piece.kind === "steps" && piece.live), true);
+});
+
+test("a running answer to a member: the words before its newest step or card are its turn's, the rest its Replied row's", () => {
+  assert.deepEqual(replyAnswerSplit("Checked.\n\nUse staging.", [{ afterContentLength: 8 }]), { turn: "Checked.", answer: "\n\nUse staging." });
+  assert.deepEqual(replyAnswerSplit("Use staging.", []), { turn: "", answer: "Use staging." });
+  assert.deepEqual(replyAnswerSplit("Short", [{ afterContentLength: 99 }]), { turn: "Short", answer: "" });
 });

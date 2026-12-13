@@ -9,6 +9,7 @@ import { mobileInterimPosts, phoneTurnTiming, timelineAttachmentsFromMessage } f
 import { timelinePlacedAt } from "../shared/timelineBottom";
 import { chatInterimPostsOf } from "../shared/interimPosts";
 import { phoneLiveOrder } from "../shared/liveReplyOrder";
+import { replyCardsOfMessage, withReplyCardEvents } from "../shared/replyCards";
 import { chatMessageVisualThreadRootId } from "../shared/chatParticipantRequestThreads";
 import { isClaudeMember, phoneSessionsActivity } from "../shared/sessionsActivity";
 
@@ -119,7 +120,10 @@ export function liveTimelineEvents(conversation: Conversation, runs: ReviewProgr
     // Its words and steps in the order they came (the User, 2026-11-28), by
     // the text it sends: the newest part of a long reply, without the
     // whitespace around it.
-    const order = phoneLiveOrder(sent, steps, chatInterimPostsOf(message),
+    // Its answered cards among them, each where its turn asked it (replyCards.ts).
+    const approvals = conversation.metadata.pendingAppToolApprovals;
+    const cards = replyCardsOfMessage(conversation.messages, Array.isArray(approvals) ? approvals as ChatAppToolApproval[] : undefined, message.id);
+    const order = phoneLiveOrder(sent, withReplyCardEvents(steps ?? [], cards), chatInterimPostsOf(message),
       { claude, offset: sent ? rawPartial.length - rawPartial.trimStart().length + partial.length - sent.length : 0 });
     events.push({
       id: message.id,

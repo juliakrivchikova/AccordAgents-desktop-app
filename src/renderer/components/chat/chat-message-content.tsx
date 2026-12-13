@@ -18,7 +18,7 @@ export function ChatMessageContent({ props, d }: {
   const { message } = props;
   const {
     accordLaunch, processingTranscriptOpen, isStreaming, heldForUser, displayContent,
-    streamedRemoteRunStatus, streamedContent, repliedRows, streamingStartedAt, streamedActivity,
+    streamedRemoteRunStatus, streamedContent, repliedRows, liveSplit, streamingStartedAt, streamedActivity,
     livePlan, finishedPlan, interimPosts, allImageAttachments, activityEvents, placedActivityEvents, liveActivityEvents,
     placedStreamedActivityEvents,
     processingTranscriptView, queuedBehind, hasProcessingTranscript, foldSteps, sessionsTurn,
@@ -38,7 +38,7 @@ export function ChatMessageContent({ props, d }: {
             {isStreaming && sessions ? (
               <ChatSessionsRunningReply
                 since={queuedBehind ? undefined : streamingStartedAt}
-                content={repliedRows ? "" : streamedContent}
+                content={liveSplit ? liveSplit.turn : streamedContent}
                 activityEvents={liveActivityEvents}
                 statusLabel={repliedRows && streamedContent?.trim() ? undefined : streamedRemoteRunStatus?.label}
                 posts={interimPosts}
@@ -46,7 +46,7 @@ export function ChatMessageContent({ props, d }: {
                 conversationId={props.conversationId}
                 foldSteps={foldSteps}
                 waitingForUser={heldForUser}
-                plan={repliedRows ? undefined : livePlan}
+                plan={livePlan}
                 tasks={runningTasks}
               />
             ) : isStreaming ? (

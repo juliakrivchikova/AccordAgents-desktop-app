@@ -480,11 +480,12 @@ function createMessageRow(entry) {
     const content = document.createElement("div");
     content.className = "message-content";
     const order = liveOrderOf(entry);
-    if (syncRepliedContent(content, entry)) {
-      // The main session's answer to a member: its "Replied" row.
-    } else if (order) {
-      // Its words and steps in the order they came (liveOrder.js).
+    if (order) {
+      // Its words and steps in the order they came (liveOrder.js); the main
+      // session's answer to a member ends in its "Replied" row there.
       renderLiveOrderInto(content, entry, order);
+    } else if (syncRepliedContent(content, entry)) {
+      // The main session's answer to a member: its "Replied" row.
     } else if (isSessionsRunningEntry(entry)) {
       // No "Thinking" word: its "Working for …" and its steps say it.
       renderMessageContentIfChanged(content, sessionsRunningText(entry), entry.author);
@@ -666,10 +667,10 @@ export function updateMessageRow(item, entry) {
     // as a new row draws it, not the placeholder sentence.
     const order = liveOrderOf(entry);
     if (!order) leaveLiveOrder(content);
-    if (syncRepliedContent(content, entry)) {
-      // The main session's answer to a member: its "Replied" row.
-    } else if (order) {
+    if (order) {
       renderLiveOrderInto(content, entry, order);
+    } else if (syncRepliedContent(content, entry)) {
+      // The main session's answer to a member: its "Replied" row.
     } else if ((isThinkingEntry(entry) || classicThinking(entry)) && !isSessionsRunningEntry(entry) && !classicLineOnly(entry)) {
       delete content.dataset.markdownRaw;
       delete content.dataset.markdownSource;

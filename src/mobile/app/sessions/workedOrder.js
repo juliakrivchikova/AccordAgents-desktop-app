@@ -7,7 +7,7 @@
 // "Worked for …" is only the duration.
 import { renderMessageContentIfChanged } from "../text/messageText.js";
 import { sessionsActivityElement } from "./activityRows.js";
-import { cardPlaces, turnCardElement } from "../cards/cardRows.js";
+import { cardPlaces, piecedCard, turnCardElement } from "../cards/cardRows.js";
 import { openLiveSteps } from "./sessionsState.js";
 import { runElement, runKey } from "../chat/liveOrder.js";
 
@@ -60,6 +60,7 @@ export function workedPiecesElement(entry, cards) {
     else if (typeof piece.words === "string") wrap.append(wordsElement(piece.words, entry.author));
     else if (typeof piece.steps === "number") wrap.append(runElement(ownerOf(entry), piece));
     else if (piece.notice) wrap.append(sessionsActivityElement({ activity: [piece.notice] }, false));
+    else if (piecedCard(piece, cards)) wrap.append(turnCardElement(piecedCard(piece, cards)));
     appendCards(wrap, places, index);
   });
   return wrap;

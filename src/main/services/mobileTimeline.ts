@@ -16,6 +16,8 @@ import { firstTextLine, sessionsTaskTitle } from "../../shared/mainSessionView";
 import { APP_CHAT_SEND_MESSAGE_TOOL } from "../../shared/appMcpToolContracts";
 import { chatInterimPostsOf } from "../../shared/interimPosts";
 import { phoneLiveOrder, phoneWorkedOrder, type PhoneLiveOrder, type PhoneWorkedPiece } from "../../shared/liveReplyOrder";
+import { replyCardsOfMessage, withReplyCardEvents } from "../../shared/replyCards";
+import type { ChatAppToolApproval } from "../../shared/types";
 import { chatProcessingTranscriptView, chatProcessingTranscriptViewHasHidden } from "../../shared/processingTranscript";
 import { isClaudeMember, phoneSessionsActivity, type PhoneActivityRow } from "../../shared/sessionsActivity";
 import { turnFinishedNoteOf } from "../../shared/turnFinishedNoteSource";
@@ -498,11 +500,14 @@ function timelineEventFromMessage(
     ? phoneSessionsActivity(message.metadata?.activityEvents, {
         claude: isClaudeMember(conversation!.metadata.participants, message.participantId), live: message.status === "pending"
       }) : undefined;
+  // Its answered cards, each where its turn asked it (replyCards.ts).
+  const approvals = conversation!.metadata.pendingAppToolApprovals;
+  const turnCards = activity && Array.isArray(approvals) ? replyCardsOfMessage(conversation!.messages, approvals as ChatAppToolApproval[], message.id) : undefined;
   // Its words and steps in the order they came, where it is still written.
   // The phone trims the row's text: the offsets are in the trimmed text.
   const liveText = message.content.trim();
   const order = activity && message.status === "pending"
-    ? phoneLiveOrder(liveText, message.metadata?.activityEvents, chatInterimPostsOf(message), {
+    ? phoneLiveOrder(liveText, withReplyCardEvents(message.metadata?.activityEvents ?? [], turnCards), chatInterimPostsOf(message), {
         claude: isClaudeMember(conversation!.metadata.participants, message.participantId),
         offset: liveText ? message.content.length - message.content.trimStart().length : 0
       }) : undefined;
@@ -517,7 +522,7 @@ function timelineEventFromMessage(
   }) : undefined;
   const workedEvents = message.metadata?.activityEvents;
   const worked = activity && message.role === "participant" && message.status !== "pending" && showsSteps
-    ? phoneWorkedOrder(workedView && chatProcessingTranscriptViewHasHidden(workedView, workedEvents ?? []) ? workedView : undefined, workedEvents, {
+    ? phoneWorkedOrder(workedView && chatProcessingTranscriptViewHasHidden(workedView, workedEvents ?? []) ? workedView : undefined, withReplyCardEvents(workedEvents ?? [], turnCards), {
         claude: isClaudeMember(conversation!.metadata.participants, message.participantId)
       }) : undefined;
   const turnTiming = message.role === "participant" && message.status === "pending" ? phoneTurnTiming(message) : {};

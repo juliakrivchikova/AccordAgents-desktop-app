@@ -9,6 +9,7 @@ import {
   ownRequestWaitTasks, sessionsMemberSince, sessionsMemberTitleOf, sessionsRules, sessionsStateState, sessionsStopping, stopRequestedWaits
 } from "./sessionsState.js";
 import { sessionsRunningText } from "./sessionsStatus.js";
+import { liveOrderOf, repliedAnswerStart } from "../chat/liveSteps.js";
 
 /** Who asks a member's card on the main timeline: its member's id, name
  *  (its task, else Agent) and provider, for "… asks" over the card. */
@@ -69,7 +70,7 @@ export function sessionsMainRows(state) {
     // session).
     // While it is written, its line is what it has streamed so far, never
     // the placeholder a running row carries until then.
-    const replied = row.author === "agent" ? sessionsRepliedOf(state, row.status === "Running" ? { ...message, content: sessionsRunningText(row) } : message) : undefined;
+    const replied = row.author === "agent" ? sessionsRepliedOf(state, row.status === "Running" ? { ...message, content: runningAnswerText(row) } : message) : undefined;
     if (replied) base.replied = replied;
     const tasks = state.placement.tasksByReplyId.get(message.id);
     // A part of a turn her next message joined, with nothing in it, is not
@@ -107,6 +108,14 @@ export function sessionsMainRows(state) {
  *  by the provider its tasks named), the answer's state, line and time, and
  *  the answer its session opens at. A phone app on rules from before has
  *  none, and its main timeline does not hold the answer either. */
+/** A running answer's words its "Replied" row's line is read from: those
+ *  after its newest step (repliedAnswerStart), else all it has streamed. */
+function runningAnswerText(row) {
+  const order = liveOrderOf({ ...row, author: "agent", status: "Running" });
+  const answer = order ? order.text.slice(repliedAnswerStart(order)) : "";
+  return answer.trim() ? answer : sessionsRunningText(row);
+}
+
 function sessionsRepliedOf(state, message) {
   const shared = sessionsRules();
   if (typeof shared.sessionsAnsweredMemberOf !== "function" || typeof shared.sessionsReplyEntry !== "function") return undefined;

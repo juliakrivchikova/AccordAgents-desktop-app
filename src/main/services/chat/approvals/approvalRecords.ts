@@ -27,6 +27,7 @@ import { isChatEnvironmentSaveRequest } from "../../../../shared/environmentSave
 import { CHAT_GITHUB_APP_PERMISSION_MAX_LENGTH, CHAT_GITHUB_APP_PERMISSION_PATTERN, CHAT_GITHUB_APP_REPOSITORY_PATTERN } from "./constants";
 import { withoutFencedCode } from "../choices/mentions";
 import type { ChatAppMcpActor } from "../types";
+import { liveRunPositions } from "../turns/liveRunPositions";
 
 /** The run a permission approval resumes its member in. It is a turn of its
  *  own on the User's server: the turn that asked for the permission has ended
@@ -241,12 +242,30 @@ export function newAppToolApproval(
 
 export function upsertAppToolApproval(conversation: Conversation, approval: ChatAppToolApproval): void {
   const approvals = chatAppToolApprovals(conversation);
+  const existing = approvals.find((item) => item.id === approval.id);
+  if (!existing) stampLiveRunPosition(approval);
+  // Where it was asked stays with the card through every change of it.
+  const next = existing?.afterContentLength !== undefined && approval.afterContentLength === undefined
+    ? { ...approval, afterContentLength: existing.afterContentLength, afterActivitySequence: existing.afterActivitySequence }
+    : approval;
   conversation.metadata = {
     ...conversation.metadata,
-    pendingAppToolApprovals: approvals.some((item) => item.id === approval.id)
-      ? approvals.map((item) => (item.id === approval.id ? approval : item))
-      : [...approvals, approval]
+    pendingAppToolApprovals: existing
+      ? approvals.map((item) => (item.id === approval.id ? next : item))
+      : [...approvals, next]
   };
+}
+
+/** A card a running turn asks notes how far the turn's words and steps had
+ *  come (on the card the caller holds too), so it stands after the words
+ *  written before it, inside the turn (shared/replyCards.ts). */
+function stampLiveRunPosition(approval: ChatAppToolApproval): void {
+  const runId = approval.resumeContext?.runId;
+  if (!runId || approval.afterContentLength !== undefined) return;
+  const position = liveRunPositions.get(runId)?.();
+  if (!position) return;
+  approval.afterContentLength = position.contentLength;
+  approval.afterActivitySequence = position.activitySequence;
 }
 
 function appToolApprovalPolicyMatches(

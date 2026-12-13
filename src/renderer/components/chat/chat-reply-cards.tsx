@@ -93,12 +93,11 @@ export function placedReplyCardEvents(
  */
 export function useReplyCardPlacement(
   messages: readonly ChatMessage[],
-  approvals: readonly ChatAppToolApproval[],
-  keepsCardsUnder?: ReadonlyMap<string, unknown>
+  approvals: readonly ChatAppToolApproval[]
 ): { byMessageId: ReadonlyMap<string, readonly ChatAppToolApproval[]>; unplaced: readonly ChatAppToolApproval[] } {
   const previous = useRef<Map<string, { signature: string; cards: ChatAppToolApproval[] }>>(new Map());
   return useMemo(() => {
-    const { byMessageId, unplaced } = chatReplyCardPlacement(messages, approvals, keepsCardsUnder);
+    const { byMessageId, unplaced } = chatReplyCardPlacement(messages, approvals);
     const kept = new Map<string, { signature: string; cards: ChatAppToolApproval[] }>();
     const stable = new Map<string, readonly ChatAppToolApproval[]>();
     for (const [messageId, cards] of byMessageId) {
@@ -110,5 +109,5 @@ export function useReplyCardPlacement(
     }
     previous.current = kept;
     return { byMessageId: stable, unplaced: unplaced.length === approvals.length ? approvals : unplaced };
-  }, [approvals, keepsCardsUnder, messages]);
+  }, [approvals, messages]);
 }

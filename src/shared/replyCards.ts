@@ -1,6 +1,8 @@
 import { accordLaunchCardForMessage } from "./accordLaunchCard";
 import { isEmptyFinishedReply } from "./turnContinues";
+import { APP_CHAT_ASK_USER_TOOL } from "./appMcpToolContracts";
 import type { ChatAgentActivityEvent, ChatAppToolApproval, ChatMessage } from "./types";
+import { CLAUDE_ASK_USER_QUESTION_TOOL } from "./userQuestions";
 
 /**
  * A card a member's turn asked and the User has answered stays inside that
@@ -38,9 +40,7 @@ export function replyCardApprovalId(event: Pick<ChatAgentActivityEvent, "id">): 
  */
 export function chatReplyCardPlacement(
   messages: readonly ChatMessage[],
-  approvals: readonly ChatAppToolApproval[],
-  /** Replies whose cards stay under them: a "Replied" row hides its words. */
-  keepsCardsUnder?: ReadonlySet<string> | ReadonlyMap<string, unknown>
+  approvals: readonly ChatAppToolApproval[]
 ): { byMessageId: Map<string, ChatAppToolApproval[]>; unplaced: ChatAppToolApproval[] } {
   const byRun = new Map<string, ChatMessage[]>();
   for (const message of messages) {
@@ -65,10 +65,6 @@ export function chatReplyCardPlacement(
     const sorted = [...parts].sort((left, right) => left.createdAt.localeCompare(right.createdAt));
     const begun = sorted.filter((message) => message.createdAt <= approval.createdAt);
     const owner = begun[begun.length - 1] ?? sorted[0]!;
-    if (keepsCardsUnder?.has(owner.id)) {
-      unplaced.push(approval);
-      continue;
-    }
     const cards = byMessageId.get(owner.id);
     if (cards) cards.push(approval);
     else byMessageId.set(owner.id, [approval]);
@@ -77,6 +73,44 @@ export function chatReplyCardPlacement(
     cards.sort((left, right) => left.createdAt.localeCompare(right.createdAt));
   }
   return { byMessageId, unplaced };
+}
+
+/** A step that asks the User (Claude Code's AskUserQuestion, the app's
+ *  ask-user tool): its answered card stands for it. */
+export function isQuestionStep(event: Pick<ChatAgentActivityEvent, "kind" | "label">): boolean {
+  return event.kind === "tool" && (event.label === CLAUDE_ASK_USER_QUESTION_TOOL || event.label.endsWith(` - ${APP_CHAT_ASK_USER_TOOL} (MCP)`));
+}
+
+/**
+ * Without each block made only of question steps right before the card that
+ * answers them: the card stands for that step, as Claude Code shows a
+ * question once (the User, 2026-12-14). A block with other steps keeps its
+ * line.
+ */
+export function withoutQuestionBlocks<T>(items: T[], stepsOf: (item: T) => readonly ChatAgentActivityEvent[] | undefined, isCard: (item: T) => boolean): T[] {
+  return items.filter((item, index) => {
+    const steps = stepsOf(item);
+    const next = items[index + 1];
+    return !(steps && steps.length > 0 && steps.every(isQuestionStep) && next !== undefined && isCard(next));
+  });
+}
+
+const placementCache = new WeakMap<readonly ChatMessage[], { approvals: readonly ChatAppToolApproval[]; byMessageId: Map<string, ChatAppToolApproval[]> }>();
+
+/** The answered cards one reply holds (chatReplyCardPlacement), for a server
+ *  that makes a chat's rows one by one: placed once per list of messages. */
+export function replyCardsOfMessage(
+  messages: readonly ChatMessage[],
+  approvals: readonly ChatAppToolApproval[] | undefined,
+  messageId: string
+): ChatAppToolApproval[] | undefined {
+  if (!approvals?.length) return undefined;
+  let cached = placementCache.get(messages);
+  if (!cached || cached.approvals !== approvals) {
+    cached = { approvals, byMessageId: chatReplyCardPlacement(messages, approvals).byMessageId };
+    placementCache.set(messages, cached);
+  }
+  return cached.byMessageId.get(messageId);
 }
 
 /**
@@ -97,15 +131,19 @@ export function withReplyCardEvents(
         anchor = event;
       }
     }
+    // Where the turn had come when it asked (recorded with the card), else
+    // right after the newest step made before it.
+    const sequence = card.afterActivitySequence ?? anchor?.sequence;
     return {
       id: `${REPLY_CARD_EVENT_PREFIX}${card.id}`,
-      // Right after its step; before the next one, whose sequence is higher.
-      sequence: anchor ? anchor.sequence + 0.5 : -0.5,
+      // After its step; before the next one, whose sequence is higher.
+      sequence: sequence !== undefined ? sequence + 0.5 : -0.5,
       kind: "approval",
       label: card.toolName,
       createdAt: card.createdAt,
       status: "completed",
-      afterContentLength: anchor?.afterContentLength ?? 0
+      // After the words written before it, not only those before its step.
+      afterContentLength: card.afterContentLength ?? anchor?.afterContentLength ?? 0
     };
   });
   return [...events, ...placed];

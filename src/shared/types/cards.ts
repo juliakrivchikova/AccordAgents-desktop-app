@@ -296,6 +296,11 @@ export interface ChatAppToolApproval {
   summary: string;
   createdAt: string;
   updatedAt: string;
+  /** How far the asking turn's words and steps had come when it asked (its
+   *  reply's text length and step sequence): it stands there inside the turn
+   *  once answered (shared/replyCards.ts). */
+  afterContentLength?: number;
+  afterActivitySequence?: number;
   approvalScope?: ChatAppToolApprovalScope;
   appliedParticipantIds?: string[];
   resumeContext?: {

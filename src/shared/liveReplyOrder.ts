@@ -8,7 +8,7 @@
 // the phone gets them made, short (phoneLiveOrder), and draws the same.
 
 import { splitLiveContentAtInterimPosts } from "./interimPosts";
-import { isReplyCardEvent } from "./replyCards";
+import { isReplyCardEvent, replyCardApprovalId, withoutQuestionBlocks } from "./replyCards";
 import {
   chatActivityEventsForSegment, chatActivityStandsAlone, chatInlineTranscriptBlocks, chatInlineTranscriptParts, chatInlineTranscriptSpans,
   type ChatProcessingTranscriptView
@@ -69,11 +69,20 @@ export function chatLiveReplyPieces(
     }
     add(split.tail.content, split.tail.activityEvents, base);
   }
+  return liveRunMarked(withoutQuestionBlocks(pieces, (piece) => piece.kind === "steps" ? piece.events : undefined, isCardPiece), events, content);
+}
+
+function isCardPiece(piece: ChatLiveReplyPiece): boolean {
+  return piece.kind === "notice" && isReplyCardEvent(piece.event);
+}
+
+/** The newest run, with no words after it, marked the live line. */
+function liveRunMarked(pieces: ChatLiveReplyPiece[], events: readonly ChatAgentActivityEvent[], content: string): ChatLiveReplyPiece[] {
   let lastRun = -1;
   for (let index = pieces.length - 1; index >= 0; index -= 1) {
     const piece = pieces[index]!;
     // An answered card after the newest run: the turn went on past it.
-    if (piece.kind === "text" || (piece.kind === "notice" && isReplyCardEvent(piece.event))) break;
+    if (piece.kind === "text" || isCardPiece(piece)) break;
     if (piece.kind === "steps") {
       lastRun = index;
       break;
@@ -112,6 +121,9 @@ export type PhoneLivePiece =
   | { text: [number, number] }
   | { steps: number; key: number; rows: PhoneActivityRow[]; more?: number; live?: true; summary?: string; at?: string }
   | { notice: PhoneActivityRow; key: number; at?: string }
+  /** An answered card the turn asked, by its id, where it was asked
+   *  (replyCards.ts); an older phone places it by `at` instead. */
+  | { card: string; at?: string }
   | { post: string };
 
 export interface PhoneLiveOrder {
@@ -128,6 +140,17 @@ export interface PhoneLiveOrder {
 export const PHONE_LIVE_PIECES_MAX = 100;
 export const PHONE_LIVE_HEAD_KEPT = 12;
 export const PHONE_LIVE_ROWS_MAX = 36;
+
+/**
+ * A running answer to a member, cut at its newest step or card: the words its
+ * turn wrote before them, drawn in the turn like any reply's, and the answer
+ * after them, which its "Replied" row stands for (the User, 2026-12-13:
+ * «нахера в ответ участнику писать что-то для меня?»).
+ */
+export function replyAnswerSplit(text: string, events: readonly { afterContentLength?: number }[] | undefined): { turn: string; answer: string } {
+  const at = Math.min(text.length, Math.max(0, ...(events ?? []).map((event) => event.afterContentLength ?? 0)));
+  return { turn: text.slice(0, at), answer: text.slice(at) };
+}
 
 /**
  * The pieces of a running reply the phone draws it in, by its text as the
@@ -190,7 +213,7 @@ export function phoneLiveOrder(
     switch (piece.kind) {
       case "text": return { text: [piece.from, piece.to] };
       case "steps": return runs.get(piece)!;
-      case "notice": return { notice: shortRow(phoneActivityRow(piece.event)), key: piece.event.sequence, ...madeAt(piece.event) };
+      case "notice": return phoneNotice(piece.event);
       case "post": return { post: piece.post.id };
     }
   });
@@ -201,6 +224,12 @@ export function phoneLiveOrder(
  *  its turn asked after the last piece begun by then (replyCards.ts). */
 function madeAt(event: Pick<ChatAgentActivityEvent, "createdAt">): { at?: string } {
   return typeof event.createdAt === "string" && event.createdAt ? { at: event.createdAt } : {};
+}
+
+/** A notice about the run, or an answered card the turn asked. */
+function phoneNotice(event: ChatAgentActivityEvent): { notice: PhoneActivityRow; key: number; at?: string } | { card: string; at?: string } {
+  const card = replyCardApprovalId(event);
+  return card ? { card, ...madeAt(event) } : { notice: shortRow(phoneActivityRow(event)), key: event.sequence, ...madeAt(event) };
 }
 
 function shortRow(row: PhoneActivityRow): PhoneActivityRow {
@@ -216,6 +245,7 @@ export type PhoneWorkedPiece =
   /** `label`: the closed block's one line (stepRunLabel); an older server sends none. */
   | { steps: number; key: number; label?: string; rows: PhoneActivityRow[]; more?: number; at?: string }
   | { notice: PhoneActivityRow; key: number; at?: string }
+  | { card: string; at?: string }
   /** How many earlier pieces a long turn's newest ones left out. */
   | { earlier: number };
 
@@ -251,7 +281,8 @@ export function finishedTurnBlocks(view: ChatProcessingTranscriptView | undefine
     tailBlocks.shift();
   }
   blocks.push(...tailBlocks);
-  return blocks;
+  return withoutQuestionBlocks(blocks, (block) => block.kind === "activity-group" ? block.events : undefined,
+    (block) => block.kind === "activity" && isReplyCardEvent(block.event));
 }
 
 /**
@@ -301,7 +332,7 @@ export function phoneWorkedOrder(
     if (block.kind === "text") {
       pieces.unshift({ words: block.text.trim() });
     } else if (block.kind === "activity") {
-      pieces.unshift({ notice: shortRow(phoneActivityRow(block.event)), key: block.event.sequence, ...madeAt(block.event) });
+      pieces.unshift(phoneNotice(block.event));
     } else {
       const made = phoneSessionsActivity(block.events, { claude: options.claude });
       const rows = made?.activity ?? [];

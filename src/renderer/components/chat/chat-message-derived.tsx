@@ -1,6 +1,7 @@
 import { messageDelivery } from "../../../shared/messageDelivery";
 import { CHAT_REACTION_EMOJIS } from "../../../shared/chatReactions";
 import { chatProcessingTranscriptView, chatProcessingTranscriptViewHasHidden } from "../../../shared/processingTranscript";
+import { replyAnswerSplit } from "../../../shared/liveReplyOrder";
 import { remoteRunStreamingActivityEvents, remoteRunStreamingContent, remoteRunStreamingStartedAt } from "../../../shared/remoteRunStreaming";
 import { chatDisplayContent, chatMessageRepoFileMentions, chatMessageSkillMentions } from "./chat-conversation-data";
 import { accordLaunchCardForMessage } from "./chat-accord-launch-card";
@@ -55,14 +56,6 @@ export function deriveChatMessage(
     livePartialContent: props.liveProgress?.partialContent,
     displayContent
   });
-  // An answer to a member while it is written: its row's line is the first
-  // line of what has streamed so far.
-  const replied = props.sessionsReplied && isStreaming
-    ? withLiveReplyLine(props.sessionsReplied, streamedContent ?? "", (text) => sessionsNames ? sessionsMentionText(text, sessionsNames) : text)
-    : props.sessionsReplied;
-  const repliedRows = replied && props.presentation === "sessions"
-    ? <ChatRepliedRows entries={[replied]} participants={props.participants} onOpen={props.onOpenReply} />
-    : undefined;
   // A reply that waited in the queue works from when its own turn began.
   const streamingStartedAt = remoteRunStreamingStartedAt(message.metadata?.turnStartedAt ?? message.createdAt, streamedRemoteRunStatus);
   const streamedActivity = props.liveProgress?.activity;
@@ -102,6 +95,18 @@ export function deriveChatMessage(
     props.replyCards
   );
   const placedStreamedActivityEvents = placedReplyCardEvents(streamedActivityEvents, props.replyCards);
+  // An answer to a member while it is written: its turn's words and steps
+  // are drawn like any reply's, and its row's line is the first line of what
+  // has streamed since its newest step or card (replyAnswerSplit).
+  const liveSplit = props.sessionsReplied && isStreaming
+    ? replyAnswerSplit(streamedContent ?? "", liveActivityEvents)
+    : undefined;
+  const replied = props.sessionsReplied && liveSplit
+    ? withLiveReplyLine(props.sessionsReplied, liveSplit.answer, (text) => sessionsNames ? sessionsMentionText(text, sessionsNames) : text)
+    : props.sessionsReplied;
+  const repliedRows = replied && props.presentation === "sessions"
+    ? <ChatRepliedRows entries={[replied]} participants={props.participants} onOpen={props.onOpenReply} />
+    : undefined;
   const processingTranscriptView = !isStreaming && processingTranscript ? chatProcessingTranscriptView(processingTranscript.content, displayContent, {
     retainedStart: processingTranscript.retainedStart,
     truncated: processingTranscript.truncated,
@@ -150,7 +155,7 @@ export function deriveChatMessage(
   const sessions = props.presentation === "sessions";
   return {
     accordLaunch, processingTranscriptOpen, author, isStreaming, heldForUser, mainSessionHandle,
-    rawDisplayContent, displayContent, streamedRemoteRunStatus, streamedContent, replied, repliedRows,
+    rawDisplayContent, displayContent, streamedRemoteRunStatus, streamedContent, replied, repliedRows, liveSplit,
     streamingStartedAt, streamedActivity, streamedActivityEvents, livePlan, finishedPlan, participant,
     participantStatus, choice, choiceAnswered, mentionAnswered, participantRequest, participantRequests,
     skillMentions, repoFileMentions, interimPosts, allImageAttachments, imageAttachments, fileAttachments,

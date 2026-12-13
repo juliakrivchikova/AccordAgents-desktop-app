@@ -208,11 +208,8 @@ export function answeredCardsSignature(cards) {
  * computer.
  */
 
-/** A row's answered cards its turn asked. A "Replied" row (the main
- *  session's answer to a member) hides its words, so its cards stay under
- *  it, as before (@main, 2026-12-13, until the User decides). */
+/** A row's answered cards its turn asked. */
 export function turnCardsOf(entry) {
-  if (entry.presentation === "sessions" && entry.replied) return [];
   return answeredCardsForMessage(entry).filter(function (card) {
     return card.kind === "permission" && typeof card.createdAt === "string" && card.createdAt;
   });
@@ -227,6 +224,10 @@ function piecesTimed(pieces) {
 /** Where each card goes among the pieces, by the index of the piece it
  *  follows (-1: before them all); nothing when the pieces are not timed. */
 export function cardPlaces(pieces, cards) {
+  // A card the server put among the pieces (`card`, where its turn asked it)
+  // stands there; the others after the last piece begun by then.
+  const pieced = new Set((pieces || []).map(function (piece) { return piece && piece.card; }).filter(Boolean));
+  cards = cards.filter(function (card) { return !pieced.has(card.id); });
   const places = new Map();
   if (cards.length === 0 || !piecesTimed(pieces)) return places;
   for (const card of cards) {
@@ -239,6 +240,11 @@ export function cardPlaces(pieces, cards) {
     else places.set(place, [card]);
   }
   return places;
+}
+
+/** The card a piece stands for (`card`), of a row's turn's answered cards. */
+export function piecedCard(piece, cards) {
+  return piece && typeof piece.card === "string" ? (cards || []).find(function (card) { return card.id === piece.card; }) : undefined;
 }
 
 /** The card's line, as under a row (opened as it was). */

@@ -6,11 +6,12 @@
 // posts where they came. The server sends the pieces (activityOrder) by the
 // text it sends (liveOrderOf); a row holding other text is drawn as before.
 import { lineIcon } from "../base/icons.js";
-import { answeredCardsSignature, cardPlaces, turnCardElement, turnCardsOf } from "../cards/cardRows.js";
+import { answeredCardsSignature, cardPlaces, piecedCard, turnCardElement, turnCardsOf } from "../cards/cardRows.js";
 import { sessionsActivityElement } from "../sessions/activityRows.js";
 import { openLiveSteps } from "../sessions/sessionsState.js";
 import { renderMessageContentIfChanged } from "../text/messageText.js";
-import { liveOrderOf, liveStepsElement } from "./liveSteps.js";
+import { sessionsRepliedElement } from "../sessions/sessionsCards.js";
+import { liveOrderOf, liveStepsElement, repliedAnswerStart } from "./liveSteps.js";
 
 /** Where whether a run is open is kept (openLiveSteps): the same key while
  *  it is the live line and once words follow it, so it stays open. */
@@ -76,7 +77,12 @@ function postElement(entry, id) {
 }
 
 /** One piece's place and what it shows (its words are drawn in place). */
-function pieceOf(entry, piece, index) {
+function pieceOf(entry, piece, index, cards) {
+  const card = piecedCard(piece, cards);
+  if (card) {
+    const signature = answeredCardsSignature([card]);
+    return { id: "c" + card.id, signature: signature, make: function () { return turnCardElement(card); } };
+  }
   if (Array.isArray(piece.text)) return { id: "t" + piece.text[0] };
   if (typeof piece.steps === "number") {
     return { id: "s" + piece.key, signature: JSON.stringify(piece) + (openLiveSteps.has(runKey(entry, piece)) ? "|open" : ""), make: function () { return runElement(entry, piece); } };
@@ -99,13 +105,18 @@ export function renderLiveOrderInto(content, entry, order) {
     delete content.dataset.markdownRaw;
     delete content.dataset.markdownSource;
     delete content.dataset.thinking;
+    delete content.dataset.replied;
     content.dataset.liveOrder = "1";
   }
+  // The main session's answer to a member: its turn as any reply's, and its
+  // answer, after its newest step, the "Replied" row at the end.
+  const answerStart = entry.presentation === "sessions" && entry.replied ? repliedAnswerStart(order) : undefined;
   const existing = new Map();
   for (const child of Array.from(content.children)) existing.set(child.dataset.piece, child);
   const nodes = [];
   // Her answered cards of this turn, each where it was asked (cardRows.js).
-  const places = cardPlaces(order.pieces, turnCardsOf(entry));
+  const cards = turnCardsOf(entry);
+  const places = cardPlaces(order.pieces, cards);
   const addCards = function (place) {
     for (const card of places.get(place) || []) {
       const id = "c" + card.id;
@@ -122,11 +133,12 @@ export function renderLiveOrderInto(content, entry, order) {
   };
   addCards(-1);
   order.pieces.forEach(function (piece, index) {
-    const made = pieceOf(entry, piece, index);
+    const made = pieceOf(entry, piece, index, cards);
     if (!made) {
       addCards(index);
       return;
     }
+    if (answerStart !== undefined && Array.isArray(piece.text) && piece.text[0] >= answerStart) return;
     let node = existing.get(made.id);
     if (Array.isArray(piece.text)) {
       if (!node) {
@@ -143,6 +155,16 @@ export function renderLiveOrderInto(content, entry, order) {
     nodes.push(node);
     addCards(index);
   });
+  if (answerStart !== undefined) {
+    const signature = JSON.stringify(entry.replied);
+    let node = existing.get("replied");
+    if (!node || node.dataset.pieceSignature !== signature) {
+      node = sessionsRepliedElement(entry.replied);
+      node.dataset.pieceSignature = signature;
+    }
+    node.dataset.piece = "replied";
+    nodes.push(node);
+  }
   nodes.forEach(function (node, index) {
     if (content.children[index] !== node) content.insertBefore(node, content.children[index] || null);
   });
