@@ -20,19 +20,6 @@
   max-width: min(680px, 100%);
 }
 
-.chat-message-embedded-approvals {
-  margin-top: 10px;
-}
-
-.chat-message-embedded-approvals .chat-app-tool-approval-card.is-embedded {
-  grid-template-columns: minmax(0, 1fr);
-  max-width: 100%;
-}
-
-.chat-message-embedded-approvals .chat-app-tool-approval-card.is-embedded > .chat-app-tool-approval-avatar,
-.chat-message-embedded-approvals .chat-app-tool-approval-card.is-embedded .chat-app-tool-approval-meta {
-  display: none;
-}
 
 .chat-app-tool-approval-card:focus-visible {
   outline: none;

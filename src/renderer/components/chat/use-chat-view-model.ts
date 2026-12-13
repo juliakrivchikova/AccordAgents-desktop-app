@@ -5,7 +5,8 @@ import { activeRunSummaryForConversation } from "../../../shared/chatActiveRuns"
 import { chatUserQuestionSet } from "../../../shared/userQuestions";
 import { sessionsMembersWaitingOnOwnRequests, sessionsOwnRequestWaitLabel } from "../../../shared/mainSessionView";
 import { useTaskChatFocus } from "../tasks/use-task-chat-opens";
-import { buildChatTimelineRows, chatAppToolApprovals, chatApprovalPlacement, chatContinuedMentionRequestIds, chatContextUsageByParticipant, chatInferredParticipantRequestBatchesByTrigger, chatMentionDirectory, chatParticipants, chatSessionsByParticipant, chatThinkingRows, chatThreadSummaryMap, chatTopLevelMessages, latestNonMessageProgress, liveMessageProgressById } from "./chat-conversation-data";
+import { buildChatTimelineRows, chatAppToolApprovals, chatContinuedMentionRequestIds, chatContextUsageByParticipant, chatInferredParticipantRequestBatchesByTrigger, chatMentionDirectory, chatParticipants, chatSessionsByParticipant, chatThinkingRows, chatThreadSummaryMap, chatTopLevelMessages, latestNonMessageProgress, liveMessageProgressById } from "./chat-conversation-data";
+import { chatAwaitingItems, chatPinnedRowIds } from "./chat-awaiting-items";
 import { useChatCompactionRightOf } from "./chat-compaction-right";
 import { artifactNoteProgressById } from "../../../shared/artifactNoteProgress";
 import { useDockedAccord } from "./use-accord-progress";
@@ -273,23 +274,26 @@ export function useChatViewModel(props: ChatConversationViewProps) {
     Boolean(sessions) && (sessionsPanelOpen || artifacts.panelOpen)
   );
   const hasThread = Boolean(selectedThreadRoot) || loadingRestoredThread || sessionsPanelOpen;
-  const visibleApprovalMessages = useMemo(
-    () => [...topLevelMessages, ...(selectedThreadSummary?.replies ?? [])],
-    [selectedThreadSummary?.replies, topLevelMessages]
+  // Every pending card is pinned above the composer (chatAwaitingItems):
+  // none stands in the timeline, under its message or at its end.
+  const awaitingItems = useMemo(
+    () => chatAwaitingItems(props.conversation.messages, pendingAppToolApprovals),
+    [pendingAppToolApprovals, props.conversation.messages]
   );
-  const approvalPlacement = useMemo(
-    () => chatApprovalPlacement(pendingAppToolApprovals, visibleApprovalMessages),
-    [pendingAppToolApprovals, visibleApprovalMessages]
+  const pinnedRowIds = useMemo(() => chatPinnedRowIds(awaitingItems, sessions?.openCardMessageIds), [awaitingItems, sessions?.openCardMessageIds]);
+  const timelineMessages = useMemo(
+    () => (pinnedRowIds.size > 0 ? topLevelMessages.filter((message) => !pinnedRowIds.has(message.id)) : topLevelMessages),
+    [pinnedRowIds, topLevelMessages]
   );
   const chatTimelineRows = useMemo(() => buildChatTimelineRows({
     hasOlderMessages: props.hasOlderMessages,
     olderMessagesLoading: props.olderMessagesLoading,
     isRunning: props.isRunning,
     loadedMessages: props.conversation.messages,
-    topLevelMessages,
+    topLevelMessages: timelineMessages,
     resolvedApprovals: sessions ? resolvedTimelineApprovals.filter((approval) => !sessions.hidesApproval(approval)) : resolvedTimelineApprovals,
     thinkingRows
-  }), [props.conversation.messages, props.hasOlderMessages, props.isRunning, props.olderMessagesLoading, resolvedTimelineApprovals, sessions, thinkingRows, topLevelMessages]);
+  }), [props.conversation.messages, props.hasOlderMessages, props.isRunning, props.olderMessagesLoading, resolvedTimelineApprovals, sessions, thinkingRows, timelineMessages]);
   const sessionsChrome = useChatSessionsChrome({
     sessions,
     view,
@@ -367,7 +371,7 @@ export function useChatViewModel(props: ChatConversationViewProps) {
     threadTextKey, selectedThreadDraft, setSelectedThreadDraft, approvalSubmission, choiceSubmission, activityDisclosure,
     chatMessageActions, chatRoot, sidePanel, localFileOpen, attachmentPanelContext, latestComposerProgress, hasPendingParticipantMessage,
     relevantRunIds, liveProgressById, selectedThreadRoot, loadingRestoredThread, selectedThreadSummary, panel, sessionsPanelOpen,
-    sideFiles, hasThread, approvalPlacement, chatTimelineRows, sessionsChrome, openAgentsToAdd,
+    sideFiles, hasThread, awaitingItems, chatTimelineRows, sessionsChrome, openAgentsToAdd,
     sessionsNames, headerState, mainSendNow, viewport
   };
 }

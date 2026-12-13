@@ -10,6 +10,13 @@ import {
 } from "./sessionsState.js";
 import { sessionsRunningText } from "./sessionsStatus.js";
 
+/** Who asks a member's card on the main timeline: its member's id, name
+ *  (its task, else Agent) and provider, for "… asks" over the card. */
+export function sessionsMemberChoiceOf(state, participantId, participantLabel) {
+  const member = state.members.find(function (candidate) { return candidate.id === participantId; });
+  return { participantId: participantId || "", name: sessionsMemberName(member, participantLabel), kind: member ? member.kind : "" };
+}
+
 /** The rows of the main timeline (shared/mainSession.ts mainTimelineMessages):
  *  the User's messages to the main session, the main session's replies
  *  with the tasks each turn gave inside its "Worked for …" (its answers to
@@ -25,8 +32,10 @@ export function sessionsMainRows(state) {
     if (isWaitingReplyRow(message)) return;
     const base = { ...row, presentation: "sessions", replyCount: undefined, waiting: waiting.get(message.id) };
     if (state.openCardIds.has(message.id)) {
-      const member = state.members.find(function (candidate) { return candidate.id === row.participantId; });
-      rows.push({ ...base, memberChoice: { participantId: row.participantId || "", name: sessionsMemberName(member, row.participantLabel), kind: member ? member.kind : "" } });
+      // A member's choice waiting for her is pinned above the composer
+      // (awaitingDock.js): no row of it here meanwhile.
+      if (message.metadata.pendingChoice) return;
+      rows.push({ ...base, memberChoice: sessionsMemberChoiceOf(state, row.participantId, row.participantLabel) });
       return;
     }
     if (!state.mainIds.has(message.id) || state.placement.placedTaskIds.has(message.id)) return;

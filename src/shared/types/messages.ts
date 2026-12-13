@@ -261,6 +261,12 @@ export interface ChatMessageMetadata {
    *  own turn: its "Working for …" counts from here, not from when it was
    *  queued (desktop and phone). */
   turnStartedAt?: string;
+  /** When its member took the message a queued reply answers: the moment a
+   *  Claude Code member took it mid-turn (its turnStartedAt is then that
+   *  turn's start, earlier), or its own turn began. The reply, and a message
+   *  of the User's it answers, stand there in the timeline
+   *  (shared/timelineBottom.ts). */
+  takenAt?: string;
   appMessageSource?: string;
   /** Set on messages a scheduled script posted. */
   scriptId?: string;

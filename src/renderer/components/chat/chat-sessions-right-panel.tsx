@@ -16,6 +16,7 @@ import { ChatMemberSessionPanel, type ChatMemberSendRequest } from "./chat-membe
 import { chatRoleLabel, participantProviderLabel } from "./chat-mention-directory";
 import { ChatBackgroundTasksContext, type ChatParticipantRosterStatus } from "./chat-roster-status";
 import { isWaitingReply, waitingMessages } from "../../../shared/waitingMessages";
+import { orderTimelineBottom } from "../../../shared/timelineBottom";
 import { isChatMessageHiddenInSessions } from "./chat-thread-data";
 import { composerSendNow } from "./chat-waiting-message";
 import type { ChatRightPanelState } from "./use-chat-right-panel";
@@ -111,7 +112,12 @@ export function ChatSessionsRightPanel(props: {
   const former = memberId && !participant ? sessions.formerRows.find((row) => row.member.id === memberId) : undefined;
   const messages = useMemo(
     () => memberId
-      ? memberSessionMessages(conversation.messages, memberId, sessions.index).filter((message) => !isChatMessageHiddenInSessions(conversation, message) && !isWaitingReply(message))
+      ? orderTimelineBottom(
+        memberSessionMessages(conversation.messages, memberId, sessions.index).filter((message) => !isChatMessageHiddenInSessions(conversation, message) && !isWaitingReply(message)),
+        (message) => message,
+        (message) => message.createdAt,
+        conversation.messages
+      )
       : NO_MESSAGES,
     [conversation.messages, memberId, sessions.index]
   );

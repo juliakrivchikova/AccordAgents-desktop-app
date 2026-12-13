@@ -166,10 +166,10 @@ test("a sessions-view chat's cards name its members by their kept task title, el
   await hub.raiseApproval("conv-closed", permission("conv-closed", named, "card-named"), { participantId: named.id });
   app = await attachApp({ port: 9553 });
   await pairPage(app, { hub, siteOrigin: site.origin, query: "qa=1" });
-  // The chat opened for the first time on this phone: its cards wait at its end.
+  // The chat opened for the first time on this phone: its cards are pinned above the composer.
   await openChat(app, "conv-closed");
-  await app.waitFor(`document.querySelectorAll("#control-cards [data-card-id]").length >= 3`, "the chat's cards");
-  const rows = await app.evaluate(`Object.fromEntries([...document.querySelectorAll("#control-cards [data-card-id]")].map((card) => [card.dataset.cardId, card.innerText.replace(/\\s+/g, " ").trim()]))`);
+  await app.waitFor(`document.querySelectorAll("#awaiting-dock [data-card-id]").length >= 3`, "the chat's cards");
+  const rows = await app.evaluate(`Object.fromEntries([...document.querySelectorAll("#awaiting-dock [data-card-id]")].map((card) => [card.dataset.cardId, card.innerText.replace(/\\s+/g, " ").trim()]))`);
   t.diagnostic(`cards: ${JSON.stringify(rows)}`);
   assert.match(rows["card-titled"], /Fix the footer/, rows["card-titled"]);
   assert.match(rows["card-untitled"], /\bAgent\b/, rows["card-untitled"]);

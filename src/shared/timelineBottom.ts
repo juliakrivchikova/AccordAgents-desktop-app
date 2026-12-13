@@ -1,0 +1,163 @@
+import type { ChatMessage } from "./types";
+import { isTakeableMessage, isWaitingReply } from "./waitingMessages";
+
+/**
+ * The bottom of a chat's timeline, the same on the desktop (both views) and
+ * the phone (the User, 2026-12-13, through the main session):
+ *
+ * - a reply being written is always last; with several members writing, the
+ *   running replies are at the bottom in the order their turns started;
+ * - the User's messages a member has not taken yet (Send now / ×) stand
+ *   below them, at the very bottom, until taken;
+ * - once taken, such a message stands where it was taken, and its reply
+ *   where its turn took it: a finished reply stands where its turn started.
+ *
+ * Before, the timeline was in the order messages were made, and a reply is
+ * made when its message comes in, even while it waits in its member's queue:
+ * everything that came later (another member's reply, a scheduled task's
+ * post, a notice) stood under the live "Working" row.
+ */
+
+type OrderMessage = Pick<ChatMessage, "id" | "role" | "status" | "participantId" | "createdAt" | "metadata">;
+
+/** Where a member's reply stands: when its member took its message (a
+ *  Claude Code member takes one mid-turn: takenAt), else when its own turn
+ *  began once it waited behind its member's turn before it, else when it
+ *  was made. */
+export function timelinePlacedAt(message: Pick<ChatMessage, "role" | "createdAt" | "metadata">): string {
+  if (message.role !== "participant") return message.createdAt;
+  const taken = message.metadata?.takenAt;
+  if (typeof taken === "string" && taken > message.createdAt) return taken;
+  const started = message.metadata?.turnStartedAt;
+  return typeof started === "string" && started > message.createdAt ? started : message.createdAt;
+}
+
+/** A reply its member is writing now (not one that waits in the queue). */
+export function isReplyBeingWritten(message: Pick<ChatMessage, "role" | "status" | "metadata">): boolean {
+  return message.role === "participant" && message.status === "pending" &&
+    !message.metadata?.queuedBehind && !message.metadata?.turnQueued;
+}
+
+/** Replies still marked running that are over: their member has since
+ *  finished a reply of another run made after this one was taken (a crash
+ *  or a lost copy left it running). One its member's later message
+ *  overtook, which finished first, still runs: that reply was made before
+ *  this one was taken (the User's message is not held behind a queued post,
+ *  the User, 2026-12-13). */
+export function overRunningReplies(messages: readonly Pick<ChatMessage, "id" | "role" | "status" | "participantId" | "createdAt" | "metadata">[]): Set<string> {
+  const finished = new Map<string, Array<{ at: string; runId: string }>>();
+  for (const message of messages) {
+    const runId = message.metadata?.runId;
+    if (message.role !== "participant" || !message.participantId || message.status !== "done" || !runId) continue;
+    const list = finished.get(message.participantId) ?? [];
+    list.push({ at: message.createdAt, runId });
+    finished.set(message.participantId, list);
+  }
+  const over = new Set<string>();
+  for (const message of messages) {
+    if (!isReplyBeingWritten(message) || !message.participantId) continue;
+    const placed = timelinePlacedAt(message);
+    const runId = message.metadata?.runId;
+    if ((finished.get(message.participantId) ?? []).some((done) => done.at > placed && done.runId !== runId)) over.add(message.id);
+  }
+  return over;
+}
+
+function turnStartOf(message: OrderMessage): string {
+  const started = message.metadata?.turnStartedAt;
+  return typeof started === "string" && started ? started : message.createdAt;
+}
+
+/** A member's reply to a message (not a request it made in that turn). */
+function isReplyTo(message: OrderMessage): message is OrderMessage & { participantId: string } {
+  return message.role === "participant" && Boolean(message.participantId) && typeof message.metadata?.sourceMessageId === "string" &&
+    !message.metadata?.participantRequest;
+}
+
+/**
+ * The rows of a timeline, given in the order they were made, in the order
+ * they are shown (see above). `messages` is the whole chat as this copy
+ * holds it: a row's replies may be elsewhere (a member's session, a
+ * thread), and whether a message waits is read from them. Rows that are no
+ * message (`messageOf` gives none: an approval card, a load-older row) keep
+ * their time.
+ */
+export function orderTimelineBottom<T>(
+  rows: readonly T[],
+  messageOf: (row: T) => OrderMessage | undefined,
+  timeOf: (row: T) => string,
+  messages: readonly OrderMessage[]
+): T[] {
+  const repliesBySource = new Map<string, OrderMessage[]>();
+  for (const message of messages) {
+    if (!isReplyTo(message)) continue;
+    const sourceId = message.metadata!.sourceMessageId!;
+    const replies = repliesBySource.get(sourceId);
+    if (replies) replies.push(message);
+    else repliesBySource.set(sourceId, [message]);
+  }
+  const isWaitingSource = (message: OrderMessage): boolean =>
+    (repliesBySource.get(message.id) ?? []).some((reply) => isWaitingReply(reply) && isTakeableMessage(message, reply.participantId!));
+  const over = overRunningReplies(messages);
+  const rest: Array<{ row: T; at: string }> = [];
+  const running: Array<{ row: T; message: OrderMessage }> = [];
+  const waitingSources: T[] = [];
+  const waitingReplies = new Map<string, T[]>();
+  const strayWaitingReplies: T[] = [];
+  const waitingSourceIds = new Set<string>();
+  for (const row of rows) {
+    const message = messageOf(row);
+    if (message && isWaitingSource(message)) {
+      waitingSourceIds.add(message.id);
+    }
+  }
+  for (const row of rows) {
+    const message = messageOf(row);
+    if (!message) {
+      rest.push({ row, at: timeOf(row) });
+      continue;
+    }
+    if (isWaitingReply(message)) {
+      const sourceId = message.metadata?.sourceMessageId;
+      if (sourceId && waitingSourceIds.has(sourceId)) {
+        waitingReplies.set(sourceId, [...(waitingReplies.get(sourceId) ?? []), row]);
+      } else {
+        strayWaitingReplies.push(row);
+      }
+      continue;
+    }
+    if (waitingSourceIds.has(message.id)) {
+      waitingSources.push(row);
+      continue;
+    }
+    if (isReplyBeingWritten(message) && !over.has(message.id)) {
+      running.push({ row, message });
+      continue;
+    }
+    rest.push({ row, at: placedAtOf(message, repliesBySource) ?? timeOf(row) });
+  }
+  // Stable: rows that keep their time keep their order; a source and its
+  // reply placed at the same moment stay in the order they were made.
+  rest.sort((left, right) => left.at.localeCompare(right.at));
+  running.sort((left, right) => turnStartOf(left.message).localeCompare(turnStartOf(right.message)));
+  return [
+    ...rest.map((entry) => entry.row),
+    ...running.map((entry) => entry.row),
+    ...waitingSources.flatMap((row) => [row, ...(waitingReplies.get(messageOf(row)!.id) ?? [])]),
+    ...strayWaitingReplies
+  ];
+}
+
+/** A row's place when it is not when it was made: a reply's (timelinePlacedAt),
+ *  or a message the User could take back, once its members took it, where
+ *  the first of them took it. */
+function placedAtOf(message: OrderMessage, repliesBySource: ReadonlyMap<string, OrderMessage[]>): string | undefined {
+  if (message.role === "participant") {
+    const placed = timelinePlacedAt(message);
+    return placed === message.createdAt ? undefined : placed;
+  }
+  const replies = (repliesBySource.get(message.id) ?? []).filter((reply) => isTakeableMessage(message, reply.participantId!));
+  if (replies.length === 0) return undefined;
+  const first = replies.map(timelinePlacedAt).reduce((earliest, at) => (at < earliest ? at : earliest));
+  return first > message.createdAt ? first : undefined;
+}

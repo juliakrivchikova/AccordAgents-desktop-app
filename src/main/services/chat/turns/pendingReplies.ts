@@ -89,6 +89,7 @@ export class PendingReplies {
         if (metadata.queuedBehind || metadata.turnQueued) {
           // It waited behind the member's turn before it: its own turn starts now.
           metadata.turnStartedAt = new Date().toISOString();
+          metadata.takenAt ??= metadata.turnStartedAt;
         }
         delete metadata.queuedBehind;
         delete metadata.turnQueued;

@@ -159,7 +159,7 @@ export function openMemberSession(participantId, focusMessageId) {
 /** A drawn row as the shared rules read a message: who wrote it, whom the
  *  User's was for, what it answers, its request, whether a choice under it
  *  waits, and what kind of note or launch it is. */
-function sessionsMessageOf(row) {
+export function sessionsMessageOf(row) {
   const role = row.author === "you" ? "user" : row.author === "agent" ? "participant" : "system";
   const waitingChoice = role === "participant" && !row.scaffolding && pendingCardsForMessage(row).length > 0;
   return {
@@ -203,7 +203,9 @@ function sessionsMessageOf(row) {
       // turn began: which reply runs, and from when (sessionsMemberActivity).
       ...(row.queued ? { turnQueued: true } : {}),
       ...(row.runId ? { runId: row.runId } : {}),
-      ...(typeof row.startedAt === "string" && row.startedAt ? { turnStartedAt: row.startedAt } : {})
+      ...(typeof row.startedAt === "string" && row.startedAt ? { turnStartedAt: row.startedAt } : {}),
+      // Taken after it was made: where it stands (shared/timelineBottom.ts).
+      ...(typeof row.placedAt === "string" && row.placedAt ? { takenAt: row.placedAt } : {})
     }
   };
 }

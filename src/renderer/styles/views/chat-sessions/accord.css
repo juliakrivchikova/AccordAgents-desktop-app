@@ -49,12 +49,8 @@
   padding-inline: 0;
 }
 
-.chat-view.is-sessions-view .chat-main .chat-app-tool-approval-slot {
+.chat-view.is-sessions-view .chat-main .chat-awaiting-dock {
   padding-inline: max(28px, var(--chat-reading-inset));
-}
-
-.chat-view.is-sessions-view .chat-main .chat-app-tool-approval-slot.has-approvals {
-  border-top: 0;
 }
 
 /* No avatars in the main timeline: the asking member is named above its card. */

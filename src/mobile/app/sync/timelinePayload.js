@@ -417,6 +417,8 @@ export async function handleRelayTimelinePayload(payload, fallbackConversationId
       // How long the turn worked: the sessions view's "Worked for …".
       ...(role === "participant" && typeof event.workedMs === "number" && Number.isFinite(event.workedMs) && event.workedMs >= 0
         ? { workedMs: event.workedMs } : {}),
+      // Taken after it was made: where it stands (shared/timelineBottom.ts).
+      ...(role === "participant" && typeof event.placedAt === "string" && !Number.isNaN(Date.parse(event.placedAt)) ? { placedAt: event.placedAt } : {}),
       // A part of a turn her next message joined: no Worked for, its steps open.
       ...(role === "participant" && event.turnContinues === true ? { turnContinues: true } : {}),
       // How it stands to the request its turn answered: "Waiting for @y".

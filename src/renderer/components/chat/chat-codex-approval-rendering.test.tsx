@@ -5,7 +5,6 @@ import { create } from "react-test-renderer";
 import type { ChatAppToolApproval, ChatCodexApprovalRequest, ChatMessage } from "../../../shared/types";
 import {
   chatApprovalKeyboardAction,
-  chatApprovalPlacement,
   chatApprovalShowsGenericSkip,
   chatCodexApprovalShowsCancel,
   chatCodexApprovalShowsCompactResult,
@@ -15,35 +14,23 @@ import { ChatCodexApprovalOperation } from "./chat-codex-approval-operation";
 import { ChatCodexApprovalResult } from "./chat-codex-approval-result";
 import { chatToolPermissionAllowsChatScope, chatToolPermissionRequest } from "./chat-app-tool-data";
 import { formatChatTime } from "./chat-format";
+import { chatAwaitingItems, chatPinnedRowIds } from "./chat-awaiting-items";
 
 const NOW = "2026-08-01T05:00:00.000Z";
 
-test("concurrent Codex cards anchor by participant and run while the shared slot keeps other approvals", () => {
-  const messages: ChatMessage[] = [
-    participantMessage("message-a", "participant-a", "run-a"),
-    participantMessage("message-b", "participant-b", "run-b")
-  ];
-  const approvalA = codexApproval("approval-a", "participant-a", "run-a");
-  const approvalB = codexApproval("approval-b", "participant-b", "run-b");
-  const wrongParticipant = codexApproval("approval-wrong", "participant-b", "run-a");
-  const ordinaryApproval: ChatAppToolApproval = {
-    ...approvalA,
-    id: "ordinary",
-    requesterParticipantId: "participant-a",
-    toolName: "app_chat_request_compaction",
-    capability: "compaction.request",
-    request: { type: "self_compaction" },
-    summary: "Compact context"
+test("every card waiting for the User is pinned in the order asked; an answered one is not", () => {
+  const approval = { ...codexApproval("approval-a", "participant-a", "run-a"), createdAt: "2026-08-01T05:00:02.000Z" };
+  const choice: ChatMessage = {
+    ...participantMessage("choice-msg", "participant-b", "run-b"), status: "done", createdAt: "2026-08-01T05:00:01.000Z",
+    metadata: { runId: "run-b", pendingChoice: { id: "c1", title: "Pick", question: "Which?", options: [], status: "pending" } }
   };
-
-  const placement = chatApprovalPlacement(
-    [approvalA, approvalB, wrongParticipant, ordinaryApproval],
-    messages
-  );
-
-  assert.deepEqual(placement.byMessageId.get("message-a")?.map((item) => item.id), ["approval-a"]);
-  assert.deepEqual(placement.byMessageId.get("message-b")?.map((item) => item.id), ["approval-b"]);
-  assert.deepEqual(placement.unanchored.map((item) => item.id), ["approval-wrong", "ordinary"]);
+  const answered: ChatMessage = {
+    ...choice, id: "answered-msg", metadata: { runId: "run-c", pendingChoice: { id: "c2", title: "Pick", question: "Which?", options: [], status: "selected" } }
+  };
+  const items = chatAwaitingItems([choice, answered], [approval]);
+  assert.deepEqual(items.map((item) => item.id), ["choice:choice-msg", "approval-a"]);
+  assert.deepEqual([...chatPinnedRowIds(items, undefined)], [], "the main session's choice keeps its message in the timeline");
+  assert.deepEqual([...chatPinnedRowIds(items, new Set(["choice-msg"]))], ["choice-msg"], "a member's lifted choice is only its card");
 });
 
 test("Standard Codex presentation exposes only provider decisions and never adds generic controls", () => {

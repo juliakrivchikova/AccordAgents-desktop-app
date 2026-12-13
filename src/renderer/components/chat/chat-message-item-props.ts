@@ -1,5 +1,5 @@
 import { type ReactNode } from "react";
-import type { AgentContextUsage, AgentRunProgress, ChatAppToolApproval, ChatAppToolApprovalRequest, ChatClaudePlanDecision, ChatUserQuestionAnswers, ChatAppToolApprovalScope, ChatParticipant, ChatParticipantConfig, CliProviderHost, ChatParticipantRequestBatch, ChatRoleConfig, Conversation } from "../../../shared/types";
+import type { AgentContextUsage, AgentRunProgress, ChatAppToolApprovalRequest, ChatClaudePlanDecision, ChatUserQuestionAnswers, ChatAppToolApprovalScope, ChatParticipant, ChatParticipantConfig, CliProviderHost, ChatParticipantRequestBatch, ChatRoleConfig, Conversation } from "../../../shared/types";
 import { type ParticipantCompactHandler } from "../content/participant-hover-card";
 import type { ChatParticipantRosterStatus } from "./chat-participant-menu";
 import { type SessionsReplyEntry, type SessionsTaskEntry } from "../../../shared/mainSessionView";
@@ -52,7 +52,6 @@ export interface ChatMessageItemProps {
   hasContinuationReply?: boolean;
   inferredParticipantRequests?: ChatParticipantRequestBatch[];
   liveProgress?: AgentRunProgress;
-  appToolApprovals?: ChatAppToolApproval[];
   savedParticipants?: ChatParticipantConfig[];
   cliProviderHosts?: CliProviderHost[];
   roles?: ChatRoleConfig[];

@@ -7,9 +7,10 @@
 // in progress was gone from the chat and nothing could open it.
 //
 // Played on a real hub (the User's own server) with the real PWA paired to it:
-// the turn's row stays while the posts arrive, the running member in the
-// members list opens the chat on that row (not at its end, where the posts
-// are), and a turn that ends with nothing to say still ends on the phone.
+// the turn's row stays while the posts arrive, as the chat's last row (the
+// reply being written is always last, shared/timelineBottom.ts), the running
+// member in the members list opens the chat on that row, and a turn that ends
+// with nothing to say still ends on the phone.
 import assert from "node:assert/strict";
 import test from "node:test";
 import { rm } from "node:fs/promises";
@@ -88,9 +89,12 @@ test("a turn stays running through its own posts, opens from the members list, a
     await hub.progress(CONVERSATION, RUN_ID, "Reading the first file, then the second", { participantLabel: "@taylor" });
     await app.waitFor(`${storedTurnText}.then((text) => text === "Reading the first file, then the second")`, "the turn's live text keeps coming after the posts");
 
+    // The reply being written is the chat's last row, under the posts that
+    // came after it was made (shared/timelineBottom.ts), as on the desktop.
+    assert.equal(await evaluate(`(() => { const rows = [...document.querySelectorAll("#message-list .message-row")]; return rows[rows.length - 1] === ${turnRow}; })()`), true,
+      "the turn in progress is the chat's last row");
     // In the chat, the members list says who is running, and a tap on a
-    // running member lands on its turn in progress (not at the chat's end,
-    // where the posts are), as on the desktop.
+    // running member lands on its turn in progress, as on the desktop.
     await evaluate(`document.querySelector("#timeline-screen .thread-surface").scrollTo({ top: document.querySelector("#timeline-screen .thread-surface").scrollHeight }); true`);
     await sleep(700);
     await evaluate(`document.getElementById("chat-members-toggle").click()`);
@@ -106,8 +110,7 @@ test("a turn stays running through its own posts, opens from the members list, a
       const box = surface.getBoundingClientRect();
       return { top: Math.round(row.top - box.top), height: Math.round(box.height), fromEnd: Math.round(surface.scrollHeight - surface.scrollTop - surface.clientHeight) };
     })()`);
-    assert.ok(fromMembers.top >= 0 && fromMembers.top < fromMembers.height / 2, `the turn is in view at the top: ${JSON.stringify(fromMembers)}`);
-    assert.ok(fromMembers.fromEnd > 0, `the chat is not left at its end: ${JSON.stringify(fromMembers)}`);
+    assert.ok(fromMembers.top >= 0 && fromMembers.top < fromMembers.height, `the turn is in view: ${JSON.stringify(fromMembers)}`);
     assert.equal(await evaluate(`document.querySelectorAll("#message-list .message-row.message-focused").length`), 1, "one message is marked at a time");
 
     // A turn whose own message ends empty (everything went out as posts)
@@ -162,7 +165,7 @@ test("a long turn buried under a busy chat stays running on the phone and opens 
     await hub.addMessages(CHAT, [dead, longTurn].sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
     const chatter = Array.from({ length: 95 }, (_, i) => ({
       id: `d${String(i).padStart(3, "0")}`, role: "participant", participantId: DREW.id, participantLabel: "@drew",
-      content: `Drew's note ${i}.`, status: "done", createdAt: minutesAgo(59 - i * 0.5)
+      content: `Drew's note ${i}.`, status: "done", createdAt: minutesAgo(59 - i * 0.5), metadata: { runId: `run-d${i}` }
     }));
     for (let start = 0; start < chatter.length; start += 25) await hub.addMessages(CHAT, chatter.slice(start, start + 25));
 
@@ -187,7 +190,11 @@ test("a long turn buried under a busy chat stays running on the phone and opens 
       const box = surface.getBoundingClientRect();
       return { top: Math.round(row.top - box.top), height: Math.round(box.height) };
     })()`);
-    assert.ok(placed.top >= 0 && placed.top < placed.height / 2, `the turn is at the top of the chat: ${JSON.stringify(placed)}`);
+    assert.ok(placed.top >= 0 && placed.top < placed.height, `the turn is in view: ${JSON.stringify(placed)}`);
+    // Being written, it is the chat's last row; the message a crash left
+    // running stays where it was (its member finished later turns).
+    assert.equal(await evaluate(`(() => { const rows = [...document.querySelectorAll("#message-list .message-row")]; return rows[rows.length - 1] === ${turnRow}; })()`), true,
+      "the turn in progress is the chat's last row");
     // The chat has no hole: the notes between the turn and the newest page are there.
     assert.equal(await evaluate(`document.getElementById("message-list").textContent.includes("Drew's note 0.")`), true);
 

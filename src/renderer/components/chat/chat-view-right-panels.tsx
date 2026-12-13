@@ -3,7 +3,7 @@ import { XIcon } from "@phosphor-icons/react";
 
 import { Delayed } from "@/components/ui/delayed";
 import type { DockedAccord } from "../../../shared/accordProgress";
-import type { ArtifactSummary, ChatAppToolApproval, ChatFileInput, ChatImageInput, ChatSkillMention, Conversation, RepoFileMention } from "../../../shared/types";
+import type { ArtifactSummary, ChatFileInput, ChatImageInput, ChatSkillMention, Conversation, RepoFileMention } from "../../../shared/types";
 import { IconButton, SidePanelResizer } from "../primitives";
 import type { ChatMemberSendRequest } from "./chat-member-session-panel";
 import { ChatSessionsRightPanel, type ChatPanelMessageContext } from "./chat-sessions-right-panel";
@@ -32,7 +32,6 @@ export function ChatViewRightPanels(props: {
     draft: string;
     focus?: ChatVirtualPanelFocus;
     restoreAnchor?: ChatVirtualPanelAnchor;
-    approvalsByMessageId: ReadonlyMap<string, ChatAppToolApproval[]>;
     onDraftChange: (value: string) => void;
     onSend: (repoFileMentions?: RepoFileMention[], imageAttachments?: ChatImageInput[], skillMentions?: ChatSkillMention[], content?: string, fileAttachments?: ChatFileInput[]) => Promise<boolean>;
     onClose: () => void;
@@ -103,7 +102,6 @@ export function ChatViewRightPanels(props: {
           onSendNow={context.onSendNow}
           continuedMentionRequestIds={context.continuedMentionRequestIds}
           inferredParticipantRequestsByTrigger={context.inferredParticipantRequestsByTrigger}
-          approvalsByMessageId={thread.approvalsByMessageId}
           submittingApprovalIds={context.submittingApprovalIds}
           onRespondToAppToolApproval={context.onRespondToAppToolApproval}
         />

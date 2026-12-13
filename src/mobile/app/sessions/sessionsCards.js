@@ -1,6 +1,5 @@
 import { accordDockElement, closeAccordScreen } from "../accord/accordDock.js";
 import { lineIcon } from "../base/icons.js";
-import { syncPendingCards } from "../cards/tailCards.js";
 import { mobileSharedRules } from "../members/avatars.js";
 import { sessionsActivityElement } from "./activityRows.js";
 import { hasWorkedOrder, workedPiecesElement, workedWordsElement } from "./workedOrder.js";
@@ -69,7 +68,7 @@ export function sessionsDelegationsElement(delegations) {
 
 /** A member's choice still waiting for the User, on the main timeline:
  *  who asks (its logo and task; opens its session) and the card itself. */
-function sessionsChoiceElement(entry) {
+export function sessionsChoiceElement(entry) {
   const wrap = document.createElement("div");
   wrap.className = "message-copy sessions-member-choice";
   const from = document.createElement("button");
@@ -81,7 +80,6 @@ function sessionsChoiceElement(entry) {
   name.textContent = entry.memberChoice.name;
   from.append(providerLogoElement(entry.memberChoice.kind, "is-small"), name, document.createTextNode(" asks"), lineIcon(["m9 18 6-6-6-6"], 14));
   wrap.append(from);
-  syncPendingCards(wrap, entry);
   return wrap;
 }
 

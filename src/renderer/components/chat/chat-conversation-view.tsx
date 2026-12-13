@@ -11,6 +11,7 @@ import { ChatCompactionRightContext } from "./chat-compaction-right";
 import { ArtifactsContext } from "../artifacts/artifacts-context";
 import { ArtifactNoteProgressContext } from "./chat-artifact-note-card";
 import { ChatAccordDockSlot } from "./chat-accord-dock";
+import { ChatAwaitingDockSlot } from "./chat-awaiting-dock";
 import { AccordLinesContext } from "./chat-accord-closed-line";
 import { AttachmentPanelContext, FileChangesPanelContext } from "../files/file-panel-context";
 import { ChatConversationTimeline } from "./chat-conversation-timeline";
@@ -38,7 +39,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
     contextUsageByParticipant, sessionsByParticipant, compactionRight, mentionDirectory, artifacts,
     artifactNoteProgress, dockedAccord, accordLines, rightPanel, setSelectedThreadRootId, approvalSubmission,
     choiceSubmission, activityDisclosure, chatMessageActions, chatRoot, sidePanel, localFileOpen, attachmentPanelContext,
-    liveProgressById, selectedThreadRoot, panel, sessionsPanelOpen, hasThread, approvalPlacement,
+    liveProgressById, selectedThreadRoot, panel, sessionsPanelOpen, hasThread, awaitingItems,
     chatTimelineRows, sessionsChrome, sessionsNames, headerState, viewport
   } = model;
   const { sendDraft, sendThreadDraft, handleAppToolApproval } = createChatViewSends(props, model);
@@ -113,6 +114,10 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
     (...args: Parameters<typeof handleAppToolApproval>) => rowHandlersRef.current.handleAppToolApproval(...args),
     []
   );
+  // The reader at the latest message stays there as a pinned area grows or goes.
+  const keepAtLatest = (): void => {
+    if (viewport.isStuckToBottom) viewport.scrollToChatBottom();
+  };
   const stableSendDraft = useCallback(
     (...args: Parameters<typeof sendDraft>) => rowHandlersRef.current.sendDraft(...args),
     []
@@ -214,8 +219,6 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
               onDismissTurnFinishedNote={props.onDismissTurnFinishedNote ? chatMessageActions.onDismissTurnFinishedNote : undefined}
               participantStatusById={participantStatusById}
               participants={participants}
-              approvalsByMessageId={approvalPlacement.byMessageId}
-              pendingApprovalRows={approvalPlacement.unanchored}
               rows={chatTimelineRows}
               sessions={sessionsChrome.timeline}
               selectedThreadRootId={selectedThreadRoot?.id}
@@ -226,18 +229,31 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
               threadSummaries={threadSummaries}
               viewport={viewport.timeline}
             />
-            <ChatAccordDockSlot
-              docked={dockedAccord}
+            <ChatAwaitingDockSlot
+              items={awaitingItems}
               conversationId={props.conversation.id}
               participants={participants}
-              keepAtLatest={() => { if (viewport.isStuckToBottom) viewport.scrollToChatBottom(); }}
-              onOpenInPanel={sessionsChrome.openAccord}
-              panelLaunchId={panel?.kind === "accord" ? panel.launchId : undefined}
+              settings={props.settings}
+              submittingApprovalIds={approvalSubmission.submittingIds}
+              submittingChoiceIds={choiceSubmission.submittingIds}
+              onRespondToAppToolApproval={stableAppToolApproval}
+              onRespondToChoice={chatMessageActions.onRespondToChoice}
+              sessions={sessionsChrome.timeline}
+              keepAtLatest={keepAtLatest}
             >
-              {!viewport.isStuckToBottom && topLevelMessages.length > 0 && (
-                <IconButton className="chat-jump-to-latest" floating label="Jump to latest" icon={ArrowDownIcon} onClick={viewport.scrollToChatBottom} />
-              )}
-            </ChatAccordDockSlot>
+              <ChatAccordDockSlot
+                docked={dockedAccord}
+                conversationId={props.conversation.id}
+                participants={participants}
+                keepAtLatest={keepAtLatest}
+                onOpenInPanel={sessionsChrome.openAccord}
+                panelLaunchId={panel?.kind === "accord" ? panel.launchId : undefined}
+              >
+                {!viewport.isStuckToBottom && topLevelMessages.length > 0 && (
+                  <IconButton className="chat-jump-to-latest" floating label="Jump to latest" icon={ArrowDownIcon} onClick={viewport.scrollToChatBottom} />
+                )}
+              </ChatAccordDockSlot>
+            </ChatAwaitingDockSlot>
             <ChatViewMainComposer
               conversationId={props.conversation.id}
               repoPath={props.conversation.repoPath}

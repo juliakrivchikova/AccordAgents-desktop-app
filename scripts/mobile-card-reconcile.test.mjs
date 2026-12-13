@@ -83,11 +83,11 @@ test("the phone drops cards the desktop closed, keeps its sent marks across a la
       await sleep(800);
       await waitFor(`document.readyState === "complete" && Boolean(globalThis.AccordAgentsMobile) ? true : null`, "the reloaded page");
     };
-    // The permission as its chat draws it at the chat's end, the one place
-    // it waits for the User now that Activity is gone.
+    // The permission as its chat draws it, pinned above the composer, the
+    // one place it waits for the User (the User, 2026-12-13).
     const permCard = `(() => {
       if (!document.getElementById("timeline-screen").classList.contains("is-active")) return null;
-      const card = document.querySelector('#control-cards [data-card-id="perm-bash"]');
+      const card = document.querySelector('#awaiting-dock [data-card-id="perm-bash"]');
       if (!card) return { shown: false };
       return {
         shown: true, text: card.innerText.replace(/\\s+/g, " ").trim(),
@@ -112,14 +112,14 @@ test("the phone drops cards the desktop closed, keeps its sent marks across a la
     await pairPage(app, { hub, siteOrigin: site.origin });
     await waitFor(`${heldCards(CHAT_A)}.some((card) => card.id === "choice-stale" && card.status === "pending") ? true : null`, "chat A's choice held");
     await openChat(CHAT_B);
-    let perm = await waitFor(`(() => { const card = ${permCard}; return card && card.shown && !card.onItsWay ? card : null; })()`, "the permission at chat B's end");
+    let perm = await waitFor(`(() => { const card = ${permCard}; return card && card.shown && !card.onItsWay ? card : null; })()`, "the permission pinned in chat B");
     t.diagnostic(`permission before: ${perm.text}`);
 
     // The server takes nothing for now: the answer waits on the phone.
     hub.setGate(async (request) => request.method === "POST" && request.path === "/v3/ops" ? { status: 503, body: { ok: false, error: "Not now." } } : undefined);
     // The permission is allowed in its chat. The answer is queued and the
     // card folds to it.
-    await evaluate(`document.querySelector('#control-cards [data-card-id="perm-bash"] .control-card-option[data-option-id="allow"]').click()`);
+    await evaluate(`document.querySelector('#awaiting-dock [data-card-id="perm-bash"] .control-card-option[data-option-id="allow"]').click()`);
     await waitFor(`(() => {
       const card = ${permCard};
       return card && card.shown && card.onItsWay && card.disabled.every(Boolean) ? true : null;
@@ -154,7 +154,7 @@ test("the phone drops cards the desktop closed, keeps its sent marks across a la
         card.disabled.length > 0 && card.disabled.every((dead) => !dead) ? true : null;
     })()`, "the stale answer to unlock the card");
     assert.equal(await evaluate(`globalThis.AccordAgentsMobile.isCardLocked("perm-bash")`), false);
-    await evaluate(`document.querySelector('#control-cards [data-card-id="perm-bash"] .control-card-option[data-option-id="deny"]').click()`);
+    await evaluate(`document.querySelector('#awaiting-dock [data-card-id="perm-bash"] .control-card-option[data-option-id="deny"]').click()`);
     await waitFor(`(() => {
       const card = ${permCard};
       return card && card.shown && card.onItsWay && card.disabled.every(Boolean) ? true : null;

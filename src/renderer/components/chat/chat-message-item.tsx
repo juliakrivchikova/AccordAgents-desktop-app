@@ -1,7 +1,6 @@
 import { memo, useContext, useState } from "react";
 import { DeferredPopups } from "@/components/ui/deferred-popups";
 import { useMessageLiveProgress } from "../../app/progress-store";
-import type { ChatParticipant, ChatParticipantConfig, ChatRoleConfig, CliProviderHost } from "../../../shared/types";
 import { isEmptyFinishedReply } from "../../../shared/turnContinues";
 import { canCompactParticipant } from "../../../shared/chatParticipantStatus";
 import { machineAnswerPendingText } from "../../../shared/machineWaitingText";
@@ -18,6 +17,7 @@ import { turnFinishedNoteOf } from "../../../shared/turnFinishedNoteSource";
 import { ChatMemberStopLine } from "./chat-member-stop-line";
 import { ChatCompactionLine } from "./chat-compaction-line";
 import { ChatChoiceCard } from "./chat-choice-card";
+import { isWaitingChoice } from "../../../shared/chatActiveRuns";
 import { ChatMessageMeta } from "./chat-message-meta";
 import { ChatMembersWaitingForUserContext } from "./use-chat-work-held";
 import { Avatar } from "../avatar/avatar";
@@ -29,7 +29,6 @@ import { ChatDelegationRows, ChatWorkedFold } from "./chat-delegation-fold";
 import { ChatStepsFold } from "./chat-live-steps";
 import { sessionsCompactionLineOf } from "../../../shared/mainSession";
 import { type SessionsTaskEntry } from "../../../shared/mainSessionView";
-import { ChatAppToolApprovalList } from "./chat-app-tool-approvals";
 import { useSessionsViewLabel, useSessionsViewNames, useSessionsViewText } from "./chat-sessions-links";
 import type { ChatMessageItemProps } from "./chat-message-item-props";
 import { deriveChatMessage } from "./chat-message-derived";
@@ -50,11 +49,6 @@ export type { ChatChoiceResponse } from "./chat-message-item-props";
 const CLOUD_AUTHOR = { cloud: true };
 const LOCAL_AUTHOR = { cloud: false };
 const NO_SESSIONS_WORK: readonly SessionsTaskEntry[] = [];
-const NO_PARTICIPANTS: ChatParticipant[] = [];
-const NO_SAVED_PARTICIPANTS: ChatParticipantConfig[] = [];
-const NO_CLI_HOSTS: CliProviderHost[] = [];
-const NO_ROLES: ChatRoleConfig[] = [];
-const NO_SUBMITTING_IDS: ReadonlySet<string> = new Set();
 
 export const ChatMessageItem = memo(function ChatMessageItem(props: ChatMessageItemProps): JSX.Element | null {
   const { message } = props;
@@ -112,11 +106,14 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: ChatMessageI
   const d = deriveChatMessage(effectiveProps, membersHeld, sessionsNames);
   const {
     processingTranscriptOpen, author, isStreaming, heldForUser, displayContent, repliedRows,
-    streamingStartedAt, participant, participantStatus, choice, choiceAnswered, participantRequest,
+    streamingStartedAt, participant, participantStatus, choice: choiceOfMessage, choiceAnswered, participantRequest,
     activityEvents, queuedBehind, workedMs, showWorkedRow, showThreadActions, avatar, replyCount,
     replyPreviewAvatars, canCopy, canReact, compactContext, hasProcessingTranscript, sessionsFoldActivity, sessionsFoldWords,
     continued, delivery, sessions
   } = d;
+  // A choice still waiting for her answer is pinned above the composer
+  // (chat-awaiting-items.ts): nothing stands here until it is answered.
+  const choice = choiceOfMessage && !isWaitingChoice(message) ? choiceOfMessage : undefined;
   if (isEmptyFinishedReply(message) && !props.sessionsWork?.length && !props.replyCount) return null;
 
   async function copyMessage(): Promise<void> {
@@ -217,20 +214,6 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: ChatMessageI
           {isStreaming && !sessions && props.sessionsWork?.length ? <ChatDelegationRows entries={props.sessionsWork} participants={props.participants} onOpenTask={props.onOpenTask} /> : null}
           {!isStreaming && message.metadata?.fileChanges?.files.length ? <FileChangesCard messageId={message.id} changes={message.metadata.fileChanges} /> : null}
           </FileLinkAuthorContext.Provider>
-          {props.appToolApprovals && props.appToolApprovals.length > 0 && props.onRespondToAppToolApproval && (
-            <div className="chat-message-embedded-approvals">
-              <ChatAppToolApprovalList
-                approvals={props.appToolApprovals}
-                participants={props.participants ?? NO_PARTICIPANTS}
-                savedParticipants={props.savedParticipants ?? NO_SAVED_PARTICIPANTS}
-                cliProviderHosts={props.cliProviderHosts ?? NO_CLI_HOSTS}
-                roles={props.roles ?? NO_ROLES}
-                submittingIds={props.submittingApprovalIds ?? NO_SUBMITTING_IDS}
-                embedded
-                onRespond={props.onRespondToAppToolApproval}
-              />
-            </div>
-          )}
           <ChatMessageFooter props={effectiveProps} d={d} appText={appText} toggleReaction={toggleReaction} />
           <ChatMessageMentionApprovals props={effectiveProps} d={d} appText={appText} authorName={nameOf(author)} />
           {!choice && threadActions}

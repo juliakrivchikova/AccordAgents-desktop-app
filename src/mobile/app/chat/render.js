@@ -3,6 +3,7 @@ import { accordFoldedRow, accordLinesState, accordProgressFor } from "../accord/
 import { pendingControlCards } from "../cards/cardAnswers.js";
 import { buildCardIndex, cardRowsState, noteProgressFor, typingInChatCard } from "../cards/cardRows.js";
 import { controlCardSignature, renderTailCards } from "../cards/tailCards.js";
+import { awaitingDockItems, isAwaitingAlertRow, renderAwaitingDock } from "../cards/awaitingDock.js";
 import {
   chatScrollState, groupRowsIntoThreads, isNearBottom, openThreadRootId, renderThreadHeader, renderThreadReplyAction,
   scrollToLatestWhenSettled, setJumpToLatestVisible, setOpenStreamRunId, setOpenThreadRootId, threadSurface
@@ -10,6 +11,7 @@ import {
 import { renderLoadEarlier } from "./loadEarlier.js";
 import { messageRowSignature, reconcileMessageRows, routedRows } from "./messageRows.js";
 import { renderStreamView } from "./streamView.js";
+import { orderTimelineBottomRows } from "./waitingMessage.js";
 import { renderChatList } from "../chats/chatListView.js";
 import { loadChats, markConversationRead } from "../chats/chatStore.js";
 import {
@@ -27,7 +29,7 @@ import { loadPairing, oldPairingCleared } from "../pairing/pairing.js";
 import { renderPairingPrompt, renderUnpairedNotice } from "../pairing/pairingScreens.js";
 import { enableMessageAlerts, pushEndpointRejected } from "../push/messageAlerts.js";
 import { renderChatHeaderMenu } from "../sessions/chatTitleMenu.js";
-import { sessionsMainRows, sessionsMemberSessionRows } from "../sessions/sessionsRows.js";
+import { sessionsMainRows, sessionsMemberChoiceOf, sessionsMemberSessionRows } from "../sessions/sessionsRows.js";
 import {
   chatViewOf, openMemberSessionId, openMemberSessionMember, openSessionsTarget, ownRequestWaitsOfRows, sessionsMemberName, sessionsStateFor,
   sessionsStateState, setOpenMemberSessionId
@@ -325,6 +327,7 @@ export async function render(connectionStatus) {
       ...(entry.accordLaunchByMainSession ? { accordLaunchByMainSession: true } : {}),
       ...(typeof entry.workedMs === "number" ? { workedMs: entry.workedMs } : {}),
       ...(entry.turnContinues ? { turnContinues: true } : {}),
+      ...(typeof entry.placedAt === "string" && entry.placedAt ? { placedAt: entry.placedAt } : {}),
       ...(entry.requestAnswer ? { requestAnswer: entry.requestAnswer } : {}),
       ...(Array.isArray(entry.activity) && entry.activity.length ? { activity: entry.activity } : {}),
       ...(entry.activityMore ? { activityMore: entry.activityMore } : {}),
@@ -372,6 +375,11 @@ export async function render(connectionStatus) {
   rows = dedupeRenderRowsByKey(rows).sort(function (left, right) {
     return left.createdAt.localeCompare(right.createdAt) || left.id.localeCompare(right.id);
   });
+  rows = orderTimelineBottomRows(rows);
+  // An urgent alert whose Got it is not pressed yet is pinned above the
+  // composer (awaitingDock.js): no row of it in the chat meanwhile.
+  const pinnedAlertRows = rows.filter(isAwaitingAlertRow);
+  if (pinnedAlertRows.length > 0) rows = rows.filter(function (row) { return !isAwaitingAlertRow(row); });
   // One card per Accord: its progress from the notes filed under its
   // launch, and those notes leave the timeline (accordProgress.ts).
   accordLinesState.renderAccordProgress = accordProgressFor(rows);
@@ -416,6 +424,10 @@ export async function render(connectionStatus) {
   // The desktop pins it above the chat's own composer only, not a thread's;
   // the sessions view keeps a quiet line of it there.
   renderAccordDock(activeId, openThreadRootId() || sessionMember || accordScreen ? null : accordLinesState.renderAccordProgress.docked, Boolean(sessions));
+  renderAwaitingDock(awaitingDockItems(pendingControlCards(activeId), pinnedAlertRows, sessions ? function (card) {
+    const asked = card.sourceMessageId && sessions.openCardIds.has(card.sourceMessageId) ? sessions.messagesById.get(card.sourceMessageId) : undefined;
+    return asked ? sessionsMemberChoiceOf(sessions, asked.participantId, asked.participantLabel) : undefined;
+  } : undefined));
   renderStreamView(rows, connectionStatus);
   const openThread = sessions ? undefined : openThreadRootId();
   if (sessions) {
@@ -460,11 +472,9 @@ export async function render(connectionStatus) {
   } else if (!sameChat || !sameView) {
     chatScrollState.mainListScrollTop = undefined;
   }
-  // Approved changes still waiting come first: the last card, next to the
-  // composer, is one that needs an answer.
-  const tailCards = (cardRowsState.renderCardIndex.waiting || []).concat(pendingControlCards(activeId).filter(function (card) {
-    return card.kind !== "choice" || !card.sourceMessageId;
-  }));
+  // Approved changes still waiting: shown where they were asked, without
+  // buttons. Every card that waits for an answer is pinned (awaitingDock.js).
+  const tailCards = cardRowsState.renderCardIndex.waiting || [];
   // Each row's change check is worked out once per redraw and used twice:
   // for whether anything changed, and for which rows to patch.
   cardRowsState.renderNoteProgress = noteProgressFor(rows);

@@ -5,7 +5,6 @@ import type {
   AgentContextUsage,
   AgentRunProgress,
   AppSettings,
-  ChatAppToolApproval,
   ChatAppToolApprovalRequest,
   ChatClaudePlanDecision,
   ChatUserQuestionAnswers,
@@ -85,7 +84,6 @@ export function ChatThreadPanel(props: {
   onSendNow?: (runId: string, waitingRunId?: string) => void;
   continuedMentionRequestIds: Set<string>;
   inferredParticipantRequestsByTrigger: Map<string, ChatParticipantRequestBatch[]>;
-  approvalsByMessageId: ReadonlyMap<string, ChatAppToolApproval[]>;
   submittingApprovalIds: ReadonlySet<string>;
   onRespondToAppToolApproval: (
     approvalId: string,
@@ -144,7 +142,6 @@ export function ChatThreadPanel(props: {
         hasContinuationReply={props.continuedMentionRequestIds.has(message.id)}
         inferredParticipantRequests={props.inferredParticipantRequestsByTrigger.get(message.id)}
         liveProgress={props.liveProgressById.get(message.id)}
-        appToolApprovals={props.approvalsByMessageId.get(message.id)}
         savedParticipants={props.settings.chatParticipantConfigs}
         roles={props.settings.chatRoleConfigs}
         submittingApprovalIds={props.submittingApprovalIds}

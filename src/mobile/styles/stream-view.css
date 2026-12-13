@@ -58,23 +58,35 @@
 
 
 /* Cards a member is waiting on: the phone shows the same question the desktop
-   does, and answering here has the same effect. In the chat itself, scrolling
-   with it: a choice under the message that asked it, wherever that is, and what
-   has no message, a permission, as the chat's last item. A strip of their own
-   above the composer cut the cards off against the chat (the User, 2026-09-24). */
-.control-cards,
-.message-cards {
+   does, and answering here has the same effect. Pinned above the composer, under
+   the Accord, in the order asked (the User, 2026-12-13); the area is
+   height-limited and scrolls, so it never covers the chat (why the strip was
+   taken away on 2026-09-24). An approved change still waiting stays the chat's
+   last item. */
+.awaiting-dock,
+.control-cards {
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
 
-.message-cards {
-  margin-top: 8px;
+.awaiting-dock {
+  flex-shrink: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* The usable height, which the keyboard shrinks, not the screen's. */
+  max-height: calc(var(--app-h, 100dvh) * 0.36);
+  padding: 8px 12px 0;
 }
 
-.control-cards[hidden],
-.message-cards[hidden] {
+.awaiting-dock > .awaiting-alert,
+.awaiting-dock > .awaiting-member-choice {
+  display: block;
+}
+
+.awaiting-dock[hidden],
+.control-cards[hidden] {
   display: none;
 }
 

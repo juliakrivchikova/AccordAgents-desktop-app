@@ -19,6 +19,7 @@ import { phoneLiveOrder, phoneWorkedOrder, type PhoneLiveOrder, type PhoneWorked
 import { chatProcessingTranscriptView } from "../../shared/processingTranscript";
 import { isClaudeMember, phoneSessionsActivity, type PhoneActivityRow } from "../../shared/sessionsActivity";
 import { turnFinishedNoteOf } from "../../shared/turnFinishedNoteSource";
+import { timelinePlacedAt } from "../../shared/timelineBottom";
 import { accordClosedLaunchId, accordClosedLineTitle } from "../../shared/accordProgress";
 import {
   chatMessageHiddenFromTimeline,
@@ -207,6 +208,10 @@ export interface MobileTimelineEvent {
   /** A part of a turn the User's next message joined: no "Worked for" of its
    *  own, its steps open (ChatMessageMetadata.turnContinues). */
   turnContinues?: true;
+  /** A member's reply its member took after it was made (it waited in the
+   *  queue): where it stands in the timeline, and the User's message it
+   *  answers with it (shared/timelineBottom.ts timelinePlacedAt). */
+  placedAt?: string;
   /** A member's reply: how it stands to the request its turn answered
    *  (ChatMessageMetadata.requestAnswer): the sessions view's "Waiting for
    *  @y" and a task's follow-up line read it, as the desktop does. */
@@ -529,6 +534,7 @@ function timelineEventFromMessage(
     ...(message.role === "participant" && message.status !== "pending" && typeof message.metadata?.workedMs === "number" &&
       Number.isFinite(message.metadata.workedMs) && message.metadata.workedMs >= 0 ? { workedMs: Math.round(message.metadata.workedMs) } : {}),
     ...(message.role === "participant" && message.status === "done" && message.metadata?.turnContinues === true ? { turnContinues: true as const } : {}),
+    ...(message.role === "participant" && timelinePlacedAt(message) !== message.createdAt ? { placedAt: timelinePlacedAt(message) } : {}),
     ...(message.role === "participant" && message.metadata?.requestAnswer ? { requestAnswer: mobileRequestAnswer(message.metadata.requestAnswer) } : {}),
     // A scheduled script's message is not the User's: the phone has no script
     // author, so it shows as an author named after the script.

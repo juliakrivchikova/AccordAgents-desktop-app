@@ -1,8 +1,7 @@
 import { accordLaunchAvatarSignature, accordLaunchCardElement, accordLaunchCardForEntry } from "../accord/accordCards.js";
 import { accordClosedLaunchOf, accordLineElement, accordLineSignatureOf } from "../accord/accordLines.js";
 import { nowIso } from "../base/bytes.js";
-import { cardsForMessage, noteProgressOf, pendingCardsForMessage, syncAnsweredCards } from "../cards/cardRows.js";
-import { controlCardSignature, syncPendingCards } from "../cards/tailCards.js";
+import { cardsForMessage, noteProgressOf, syncAnsweredCards } from "../cards/cardRows.js";
 import { artifactNoteCardElement, artifactNoteCardForEntry } from "./artifactNotes.js";
 import { setOpenThreadRootId } from "./chatScroll.js";
 import { finishedNoteCardElement, finishedNoteOfEntry } from "./finishedNoteCard.js";
@@ -82,7 +81,6 @@ export function messageRowSignature(entry) {
     answered: answeredCardsForMessage(entry).map(function (card) {
       return card.id + ":" + (card.outcome || "") + ":" + (card.decidedAt || "");
     }),
-    pending: pendingCardsForMessage(entry).map(controlCardSignature),
     attachments: Array.isArray(entry.attachments)
       ? entry.attachments.map(function (attachment) { return attachment.id; })
       : undefined,
@@ -518,7 +516,6 @@ function createMessageRow(entry) {
     syncLiveSteps(copy, meta, entry);
     renderAttachmentsInto(attachmentsNodeFor(copy), entry);
     syncAnsweredCards(copy, entry);
-    syncPendingCards(copy, entry);
     item.append(avatar, copy);
   } else {
     item.classList.toggle("is-on-its-way", Boolean(entry.onItsWay));
@@ -601,7 +598,6 @@ export function updateMessageRow(item, entry) {
     if (!copy) return false;
     item.dataset.rowSignature = messageRowSignature(entry);
     item.dataset.status = entry.status;
-    syncPendingCards(copy, entry);
     return true;
   }
   // The tasks a reply's turn gave are drawn with the reply and kept in
@@ -690,7 +686,6 @@ export function updateMessageRow(item, entry) {
     renderAttachmentsInto(attachmentsNodeFor(content.parentElement || item), entry);
     // A question answered while its row is on screen keeps its card there.
     syncAnsweredCards(content.parentElement || item, entry);
-    syncPendingCards(content.parentElement || item, entry);
     syncThreadChip(item, entry);
     return true;
   }

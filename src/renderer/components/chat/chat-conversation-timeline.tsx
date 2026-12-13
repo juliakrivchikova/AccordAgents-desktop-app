@@ -4,7 +4,6 @@ import type {
   AgentContextUsage,
   AgentRunProgress,
   AppSettings,
-  ChatAppToolApproval,
   ChatAppToolApprovalRequest,
   ChatClaudePlanDecision,
   ChatUserQuestionAnswers,
@@ -38,7 +37,7 @@ type ChatMessageItemProps = ComponentProps<typeof ChatMessageItem>;
 /** What every message row of the timeline gets alike. */
 type ChatRowShared = Omit<ChatMessageItemProps,
   "message" | "contextUsage" | "sessionId" | "selected" | "replyCount" | "replyPreviewMessages" | "latestReplyAt" |
-  "hasContinuationReply" | "inferredParticipantRequests" | "liveProgress" | "appToolApprovals">;
+  "hasContinuationReply" | "inferredParticipantRequests" | "liveProgress">;
 
 // The virtualizer's state lives here, not in the chat view: a scroll step draws
 // the timeline and the rows it brings into view, not the whole view.
@@ -76,8 +75,6 @@ export const ChatConversationTimeline = memo(function ChatConversationTimeline(p
   onDismissTurnFinishedNote?: (messageId: string) => void;
   participantStatusById: ReadonlyMap<string, ChatParticipantRosterStatus>;
   participants: ChatParticipant[];
-  approvalsByMessageId: ReadonlyMap<string, ChatAppToolApproval[]>;
-  pendingApprovalRows: ChatAppToolApproval[];
   rows: ChatTimelineRow[];
   /** The sessions view: rows without avatars or threads, task cards. */
   sessions?: ChatSessionsTimelineContext;
@@ -121,7 +118,7 @@ export const ChatConversationTimeline = memo(function ChatConversationTimeline(p
   ]);
   return (
     <div
-      className={`chat-timeline virtual-timeline ${props.pendingApprovalRows.length > 0 ? "has-approvals" : ""}`}
+      className="chat-timeline virtual-timeline"
       ref={props.viewport.timelineRef}
       onKeyDown={(event) => {
         if (isScrollKey(event.key)) {
@@ -187,25 +184,11 @@ export const ChatConversationTimeline = memo(function ChatConversationTimeline(p
                   hasContinuationReply={props.continuedMentionRequestIds.has(row.message.id)}
                   inferredParticipantRequests={props.inferredParticipantRequestsByTrigger.get(row.message.id)}
                   liveProgress={props.liveProgressById.get(row.message.id)}
-                  appToolApprovals={props.approvalsByMessageId.get(row.message.id)}
                 />
               )}
             </div>
           );
         })}
-      </div>
-      <div className={`chat-app-tool-approval-slot ${props.pendingApprovalRows.length > 0 ? "has-approvals" : ""}`}>
-        {props.pendingApprovalRows.length > 0 && (
-          <ChatAppToolApprovalList
-            approvals={props.pendingApprovalRows}
-            participants={props.participants}
-            savedParticipants={props.settings.chatParticipantConfigs}
-            cliProviderHosts={props.settings.cliProviderHosts}
-            roles={props.settings.chatRoleConfigs}
-            submittingIds={props.submittingApprovalIds}
-            onRespond={props.onRespondToAppToolApproval}
-          />
-        )}
       </div>
     </div>
   );
@@ -223,7 +206,6 @@ interface ChatMessageRowProps {
   hasContinuationReply: boolean;
   inferredParticipantRequests?: ChatParticipantRequestBatch[];
   liveProgress?: AgentRunProgress;
-  appToolApprovals?: ChatAppToolApproval[];
 }
 
 // Drawn again only when its own message or what it shows of the chat changes.

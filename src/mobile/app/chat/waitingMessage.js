@@ -1,11 +1,22 @@
 import { sendNowPressedRunIds, stopRequestedRunIds, stopRunFromPhone } from "../outbox/sending.js";
-import { sessionsRules } from "../sessions/sessionsState.js";
+import { sessionsMessageOf, sessionsRules } from "../sessions/sessionsState.js";
 
 /** The User's messages a member has not taken yet, by message id, by the
  *  desktop's rule (shared/waitingMessages.ts). */
 export function waitingMessagesOf(messages, participantId) {
   const shared = sessionsRules();
   return shared && typeof shared.waitingMessages === "function" ? shared.waitingMessages(messages, participantId) : new Map();
+}
+
+/** The rows in the order the desktop shows them (shared/timelineBottom.ts):
+ *  the replies being written last, the User's messages not taken yet under
+ *  them, a taken one where it was taken. */
+export function orderTimelineBottomRows(rows) {
+  const shared = sessionsRules();
+  if (!shared || typeof shared.orderTimelineBottom !== "function") return rows;
+  const messages = rows.map(sessionsMessageOf);
+  const messageByRow = new Map(rows.map(function (row, index) { return [row, messages[index]]; }));
+  return shared.orderTimelineBottom(rows, function (row) { return messageByRow.get(row); }, function (row) { return row.createdAt; }, messages);
 }
 
 /** A reply that has not started: the sessions view draws no row for it, the

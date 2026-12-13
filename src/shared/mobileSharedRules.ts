@@ -102,3 +102,6 @@ export {
   ALERT_CALL_CONTACT_FILE_NAME, ALERT_CALL_CONTACT_MIME, ALERT_CALL_CONTACT_PHONE_HINT, ALERT_CALL_LOGO_FILE_NAME, alertCallContactCard
 } from "./alertCallContact";
 export { ALERT_CALL_CONTACT_PHOTO_PNG_BASE64 } from "./alertCallContactPhoto";
+// The bottom of the timeline: replies being written last, the User's
+// messages not taken yet under them, a taken one where it was taken.
+export { orderTimelineBottom, timelinePlacedAt } from "./timelineBottom";

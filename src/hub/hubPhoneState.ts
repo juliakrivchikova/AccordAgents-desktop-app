@@ -6,6 +6,7 @@ import type { ChatAppToolApproval, ChatMessage, ChatParticipant, Conversation, R
 import type { HubNotice } from "../main/services/hubStorage";
 import type { StorageService } from "../main/services/storage";
 import { mobileInterimPosts, phoneTurnTiming, timelineAttachmentsFromMessage } from "../main/services/mobileTimeline";
+import { timelinePlacedAt } from "../shared/timelineBottom";
 import { chatInterimPostsOf } from "../shared/interimPosts";
 import { phoneLiveOrder } from "../shared/liveReplyOrder";
 import { chatMessageVisualThreadRootId } from "../shared/chatParticipantRequestThreads";
@@ -138,6 +139,7 @@ export function liveTimelineEvents(conversation: Conversation, runs: ReviewProgr
       ...(!partial ? { liveStatus: true } : {}),
       // Queued behind the member's turn before it, or when its own run began.
       ...phoneTurnTiming(message, agent?.remoteRunStatus ?? message.metadata?.remoteRunStatus),
+      ...(timelinePlacedAt(message) !== message.createdAt ? { placedAt: timelinePlacedAt(message) } : {}),
       status: "pending",
       createdAt: message.createdAt,
       ...(runId ? { runId } : {}),
