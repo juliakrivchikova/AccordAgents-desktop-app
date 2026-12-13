@@ -4,7 +4,7 @@ import { claudeContextWindowFromResult, claudeMainThreadContext } from "../../cl
 import type { ParticipantRunResult } from "../../providers";
 import { CLAUDE_WARM_CANCELLED_MESSAGE, COMPACTION_CANCELLED } from "./constants";
 import {
-  claudeAssistantMessageUuid, claudeWarmTextBlockStarted, emitClaudeToolRows, isClaudeWarmResult, noteClaudeToolContext
+  claudeAssistantMessageUuid, claudeMessageCallsTool, claudeWarmTextBlockStarted, emitClaudeToolRows, isClaudeWarmResult, noteClaudeToolContext
 } from "./replies";
 import type { ClaudeOneShotStreamState, ClaudePermissionDenialDiagnostic } from "./types";
 import { findModelId } from "../models/modelLists";
@@ -12,7 +12,8 @@ import { failedCompact, reportSessionId, truncateText } from "../runs/outputText
 import { asRecord, findSessionId, stringField, uuidText } from "../runs/records";
 import type { ClaudePermissionDenialLayer, CliAgentCompactResult, CliAgentRunOptions, WarmAgentEntry } from "../types";
 import {
-  appendClaudeTextDelta, applyClaudeNarration, extractClaudeStreamEventTextDelta, extractClaudeWarmAssistantText, noteClaudeAssistantText
+  appendClaudeTextDelta, applyClaudeNarration, extractClaudeStreamEventTextDelta, extractClaudeWarmAssistantText, markClaudeTextAfterToolCall,
+  noteClaudeAssistantText
 } from "./streamText";
 
 export async function compactClaudeThroughProcess(
@@ -122,6 +123,7 @@ export function handleClaudeOneShotStreamLine(
     noteClaudeToolContext(record, state.toolContext);
   }
   emitClaudeToolRows(options.onOutput, event, state.toolContext);
+  if (claudeMessageCallsTool(event)) markClaudeTextAfterToolCall(state);
   if (claudeWarmTextBlockStarted(event) && state.streamedText.trim()) {
     state.nextTextBlockStartsBlock = true;
   }

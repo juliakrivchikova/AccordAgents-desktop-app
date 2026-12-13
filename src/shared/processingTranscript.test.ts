@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { phoneWorkedOrder } from "./liveReplyOrder";
 import { chatActivityEventsForSegment, chatInlineTranscriptSpans, chatProcessingTranscriptView, chatTextEndsAtSentenceOrParagraphBoundary, type ChatTranscriptSegment } from "./processingTranscript";
 import type { ChatAgentActivityEvent } from "./types";
 
@@ -288,4 +289,20 @@ test("placing steps on those texts takes about twice as long for twice the text,
 test("without steps the text is one part, and nothing for no text", () => {
   assert.deepStrictEqual(chatInlineTranscriptSpans("a\r\nb", []), { normalized: "a\nb", spans: [{ kind: "text", from: 0, to: 3 }] });
   assert.deepStrictEqual(chatInlineTranscriptSpans("", []), { normalized: "", spans: [] });
+});
+
+test("a turn of labelled steps: each text stays its own paragraph where it was written, on the computer's fold and the phone's", () => {
+  const first = "Шаг 1: читаю a.txt";
+  const second = "Шаг 2: читаю b.txt";
+  const final = "Готово: в файлах one и two";
+  // The member's texts join as paragraphs (a text written after a tool call), so a
+  // step that stands after a label with no full stop is placed at that paragraph's end.
+  const transcript = `${first}\n\n${second}\n\n${final}`;
+  const events = [event(first.length, 1), event(first.length + 2 + second.length, 2)];
+  const view = chatProcessingTranscriptView(transcript, final);
+  const texts = view.leadingSegments.flatMap((segment) => chatInlineTranscriptSpans(segment.content, chatActivityEventsForSegment(events, segment))
+    .spans.filter((span) => span.kind === "text").map((span) => segment.content.slice(span.from, span.to).trim()));
+  assert.deepStrictEqual(texts, [first, second]);
+  const phone = phoneWorkedOrder(view, events)!;
+  assert.deepStrictEqual(phone.filter((piece) => "words" in piece).map((piece) => (piece as { words: string }).words), [first, second]);
 });
