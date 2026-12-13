@@ -86,6 +86,22 @@ export class HubProgress {
   }
 }
 
+/** The chat with the approvals its devices settled on the server (each
+ *  card's outcome): the server keeps no chat's approvals otherwise, and a
+ *  turn's answered cards stand among its words and steps by them
+ *  (replyCardsOfMessage). A copy; the chat's own approvals win. */
+export function withSettledApprovals(conversation: Conversation, settled: readonly HubCard[]): Conversation {
+  const own = Array.isArray(conversation.metadata.pendingAppToolApprovals) ? conversation.metadata.pendingAppToolApprovals as ChatAppToolApproval[] : [];
+  const held = new Set(own.map((approval) => approval.id));
+  const added = settled.flatMap((card) => {
+    const approval = (card.outcome as { approval?: unknown } | undefined)?.approval;
+    if (!approval || typeof approval !== "object" || held.has(card.cardId)) return [];
+    return [{ ...(approval as ChatAppToolApproval), conversationId: conversation.id }];
+  });
+  if (added.length === 0) return conversation;
+  return { ...conversation, metadata: { ...conversation.metadata, pendingAppToolApprovals: [...own, ...added] } };
+}
+
 /** The pending row a live run shows on the phone, built from the hub's copy
  *  and the progress the desktop and the machines report. */
 export function liveTimelineEvents(conversation: Conversation, runs: ReviewProgress[]): Array<Record<string, unknown>> {

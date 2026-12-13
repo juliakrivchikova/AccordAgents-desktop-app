@@ -220,21 +220,27 @@ async function withPendingMessages(
  *  already holds. The cursor is the oldest stored message of the page, not
  *  the oldest visible row: a page of rows the phone does not show would
  *  otherwise be asked for again and again. */
-export async function buildMobileTimelinePage(store: MobileCatalogStore, conversationId: string, options: { beforeMessageId?: string } = {}): Promise<MobileTimelinePage & { conversation?: Conversation }> {
+export async function buildMobileTimelinePage(
+  store: MobileCatalogStore,
+  conversationId: string,
+  // `prepare`: what a reader adds to the page's chat first (the server: the approvals it keeps).
+  options: { beforeMessageId?: string; prepare?: (conversation: Conversation) => Promise<Conversation> } = {}
+): Promise<MobileTimelinePage & { conversation?: Conversation }> {
   const opened = await store.openConversation(conversationId, MOBILE_TIMELINE_PAGE_SIZE, options.beforeMessageId
     ? { beforeMessageId: options.beforeMessageId }
     : undefined);
   if (!opened) {
     return { events: [], hasMoreBefore: false };
   }
-  const oldest = opened.conversation.messages[0];
+  const conversation = options.prepare ? await options.prepare(opened.conversation) : opened.conversation;
+  const oldest = conversation.messages[0];
   return {
-    events: timelineEventsFromSnapshot(opened.conversation, MOBILE_TIMELINE_PAGE_SIZE),
+    events: timelineEventsFromSnapshot(conversation, MOBILE_TIMELINE_PAGE_SIZE),
     hasMoreBefore: opened.messagePage.hasMoreBefore,
     ...(oldest ? { beforeMessageId: oldest.id } : {}),
     // The page itself, for a reader that needs more of it than the events
     // (the server's cards); never sent as it is.
-    conversation: opened.conversation
+    conversation
   };
 }
 

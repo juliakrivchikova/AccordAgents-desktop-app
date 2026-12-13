@@ -16,7 +16,7 @@ import { buildMobileChatList, buildMobileTimelinePage, mobileChatMembers, mobile
 import { timelineEventsFromSnapshot, type MobileChatListItem, type MobileTimelineEvent, type MobileTimelineTurn } from "../main/services/mobileTimeline";
 import { TURN_FINISHED_NOTE_ID_PREFIX, TURN_FINISHED_NOTE_REMOVALS_PER_PAGE } from "../shared/turnFinishedNote";
 import type { StorageService } from "../main/services/storage";
-import { liveTimelineEvents, scopeCovers, type HubProgress, type HubWaker } from "./hubPhoneState";
+import { liveTimelineEvents, scopeCovers, withSettledApprovals, type HubProgress, type HubWaker } from "./hubPhoneState";
 /**
  * The phone reads the User's chats from her own server: the chat list, a
  * chat's pages and what changed, from the server's copy of every chat, and
@@ -388,7 +388,7 @@ export class HubPhoneApi {
         type: "mobile.timeline.events",
         conversationId,
         message: messageId,
-        events: message ? timelineEventsFromSnapshot({ ...conversation, messages: [message] }, 1) : []
+        events: message ? timelineEventsFromSnapshot(await this.withSettledApprovals({ ...conversation, messages: [message] }), 1) : []
       }
     };
   }
@@ -409,7 +409,9 @@ export class HubPhoneApi {
     const before = beforeRaw && beforeRaw.length <= 200 && !/[\u0000-\u001f\u007f]/.test(beforeRaw) ? beforeRaw : undefined;
     const presence = await this.options.store.conversationPresence(conversationId);
     if (!presence || presence.kind !== "chat") return { status: 404, body: { ok: false, error: PHONE_ERROR_CHAT_NOT_FOUND } };
-    const page = await buildMobileTimelinePage(this.options.store, conversationId, before ? { beforeMessageId: before } : {});
+    const page = await buildMobileTimelinePage(this.options.store, conversationId, {
+      ...(before ? { beforeMessageId: before } : {}), prepare: (opened) => this.withSettledApprovals(opened)
+    });
     const conversation = page.conversation;
     if (!conversation) {
       return { status: 404, body: { ok: false, error: PHONE_ERROR_CHAT_NOT_FOUND } };
@@ -442,6 +444,15 @@ export class HubPhoneApi {
     };
   }
 
+  /** The chat with the approvals settled on the server since its oldest
+   *  message (withSettledApprovals): its used cards, and the answered cards
+   *  each turn shows where it asked them. */
+  private async withSettledApprovals(conversation: Conversation): Promise<Conversation> {
+    const oldest = conversation.messages[0]?.createdAt;
+    if (!oldest) return conversation;
+    return withSettledApprovals(conversation, await this.options.store.hubOps().settledApprovalCards(conversation.id, oldest, PHONE_USED_CARDS_MAX));
+  }
+
   /** A chat's cards: the cards on the server not settled yet (waiting for
    *  the User, or answered and waiting for the member's device), and the used
    *  cards of the page's messages: the choices they asked that were answered
@@ -455,13 +466,10 @@ export class HubPhoneApi {
       if (card && card.status !== "pending") used.set(card.id, card);
     }
     // An approval's final state is the outcome its device settled it with
-    // (hubCardOutcomeFrom): the server keeps no chat's approvals otherwise.
-    const oldest = conversation.messages[0]?.createdAt;
-    const settled = oldest ? await this.options.store.hubOps().settledApprovalCards(conversationId, oldest, PHONE_USED_CARDS_MAX) : [];
-    for (const settledCard of settled) {
-      const approval = (settledCard.outcome as { approval?: unknown } | undefined)?.approval;
-      if (!approval || typeof approval !== "object") continue;
-      const card = usedApprovalCard({ ...(approval as ChatAppToolApproval), conversationId }, conversation.messages);
+    // (hubCardOutcomeFrom), put in the page's chat (withSettledApprovals).
+    const approvals = conversation.metadata.pendingAppToolApprovals;
+    for (const approval of Array.isArray(approvals) ? approvals as ChatAppToolApproval[] : []) {
+      const card = usedApprovalCard({ ...approval, conversationId }, conversation.messages);
       if (card) used.set(card.id, card);
     }
     // A machine member's roster change the computer has made (it says so in
@@ -552,7 +560,7 @@ export class HubPhoneApi {
       .filter((id): id is string => typeof id === "string" && Boolean(id) && !held.has(id)))].slice(0, LIVE_PROGRESS_FAR_RUNS_MAX);
     const far = await this.farMessages(conversationId, missing);
     const conversation = far.length > 0 ? { ...opened.conversation, messages: [...far, ...opened.conversation.messages] } : opened.conversation;
-    const events = liveTimelineEvents(conversation, runs);
+    const events = liveTimelineEvents(runs.length > 0 ? await this.withSettledApprovals(conversation) : conversation, runs);
     return { status: 200, body: { ok: true, type: "mobile.timeline.events", conversationId, events, live: true } };
   }
 

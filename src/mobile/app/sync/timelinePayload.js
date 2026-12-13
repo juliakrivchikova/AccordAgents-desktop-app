@@ -120,6 +120,8 @@ function livePieceOf(piece, len, rowsMax) {
     const row = liveRowOf(piece.notice);
     return row ? { notice: row, ...(Number.isFinite(piece.key) ? { key: piece.key } : {}), ...pieceAt(piece) } : undefined;
   }
+  // An answered card of the turn, where its turn asked it (cards/cardRows.js piecedCard).
+  if (typeof piece.card === "string" && piece.card && piece.card.length <= 200) return { card: piece.card, ...pieceAt(piece) };
   return typeof piece.post === "string" && piece.post ? { post: piece.post } : undefined;
 }
 
