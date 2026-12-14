@@ -7,14 +7,15 @@ export interface DeviceIdentityRecord {
   createdAt: string;
 }
 
-/** A message as storage writes it: its position, id, creation time, the JSON
- *  that goes into the row and the sha1 of that JSON, which is what decides
- *  whether the row changed since the last save. */
+/** A message as storage writes it: its position, id, creation time, the sha1
+ *  of its JSON, which is what decides whether the row changed since the last
+ *  save, and that JSON when the caller still has it. A row without `json` is
+ *  serialized again from the message at its index when it must be written. */
 export interface SavedMessageRow {
   index: number;
   id: string;
   createdAt: string;
-  json: string;
+  json?: string;
   hash: string;
 }
 

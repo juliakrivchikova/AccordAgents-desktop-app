@@ -114,37 +114,6 @@
   font-size: 13px;
 }
 
-.chat-app-tool-inline-check {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 9px;
-  border-radius: 8px;
-  font-size: 13px;
-  cursor: pointer;
-}
-
-.chat-app-tool-inline-check:hover {
-  background: var(--ui-row-hover);
-}
-
-.chat-app-tool-inline-check input {
-  width: 15px;
-  height: 15px;
-}
-
-.chat-app-tool-inline-select {
-  display: grid;
-  gap: 6px;
-  padding: 7px 9px 9px;
-}
-
-.chat-app-tool-inline-select > span {
-  color: var(--app-muted);
-  font-size: 12px;
-  font-weight: 600;
-}
-
 .chat-app-tool-inline-manual {
   display: flex;
   gap: 6px;
@@ -270,18 +239,6 @@
   background: var(--app-surface);
   outline: none;
 }
-.chat-app-tool-review-instructions {
-  max-height: 7.6em;
-  overflow: hidden;
-  padding: 11px 13px;
-  border: 1px solid var(--app-border);
-  border-radius: 8px;
-  background: var(--app-surface-subtle);
-  color: var(--app-text);
-  font-size: 13px;
-  line-height: 1.6;
-  white-space: pre-wrap;
-}
 
 .chat-app-tool-review-warning {
   display: flex;
@@ -308,8 +265,7 @@
   min-width: 0;
 }
 
-.chat-app-tool-review-field span,
-.chat-app-tool-review-check span {
+.chat-app-tool-review-field span {
   color: var(--app-muted);
   font-size: 12px;
   font-weight: 600;
@@ -457,18 +413,6 @@
   font-size: 13px;
   line-height: 1.6;
   white-space: pre-wrap;
-}
-
-.chat-app-tool-review-check {
-  display: inline-flex;
-  gap: 7px;
-  align-items: center;
-}
-
-.chat-app-tool-review-check input {
-  width: 14px;
-  height: 14px;
-  margin: 0;
 }
 
 .chat-app-tool-review-toggle {
@@ -630,7 +574,6 @@
   box-shadow: var(--focus-ring);
 }
 
-.chat-app-tool-review-edit,
 .chat-app-tool-review-submit {
   gap: 6px;
 }
@@ -644,12 +587,6 @@
   font-size: 12px !important;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.chat-app-tool-approval-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
 }
 
 .chat-codex-approval-operation {

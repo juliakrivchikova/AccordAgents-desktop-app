@@ -13,6 +13,7 @@ import { headHasReleaseTag, readBuildInfo, verifyReleaseBuildInfo, verifyRuntime
 const root = process.cwd();
 const require = createRequire(path.join(root, "forge.config.ts"));
 const { userPathFilter, populateIgnoredPaths } = require("@electron/packager/dist/copy-filter.js");
+const mainBundle = require("./scripts/main-bundle.cjs");
 const source = await readFile(path.join(root, "forge.config.ts"), "utf8");
 
 function forgeConfigFor(platform, dirname = root) {
@@ -31,12 +32,28 @@ function configFor(platform) {
   return forgeConfigFor(platform).packagerConfig;
 }
 
+/** A checkout with a source file for every bundle entry (the terminal host
+ *  requires node-pty, as the real one does) and the copied directories. */
+async function writeBundleSources(checkout) {
+  for (const entry of mainBundle.MAIN_BUNDLE_ENTRIES) {
+    const file = path.join(checkout, entry.source);
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, entry.output === "main/terminal/terminalHost.js" ? "require(\"node-pty\");\n" : `export const entry = ${JSON.stringify(entry.output)};\n`);
+  }
+  await mkdir(path.join(checkout, "src/main/prompts"), { recursive: true });
+  await mkdir(path.join(checkout, "src/main/appSkills/accord"), { recursive: true });
+  await writeFile(path.join(checkout, "src/main/prompts/example.md"), "prompt");
+  await writeFile(path.join(checkout, "src/main/appSkills/accord/SKILL.md"), "skill");
+}
+
 test("packaging stamps whether the build is made from its release tag", async () => {
   const temporary = await mkdtemp(path.join(os.tmpdir(), "accord-release-stamp-"));
   try {
     const checkout = path.join(temporary, "checkout");
     const buildPath = path.join(temporary, "build");
     await mkdir(checkout);
+    await writeBundleSources(checkout);
+    await mainBundle.writeMainBundle(checkout);
     await mkdir(path.join(buildPath, "dist", "main"), { recursive: true });
     await writeFile(path.join(buildPath, "package.json"), JSON.stringify({ version: "1.2.3" }));
     let packed = 0;
@@ -68,6 +85,109 @@ test("packaging stamps whether the build is made from its release tag", async ()
     assert.equal(headHasReleaseTag(checkout, "1.2.3"), true);
     git("commit", "-q", "--allow-empty", "-m", "two");
     assert.deepEqual(await stampOf(checkout), { fromReleaseTag: false }, "a commit after the release");
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+});
+
+test("the package step ships only a fresh and complete main-process bundle", async () => {
+  const temporary = await mkdtemp(path.join(os.tmpdir(), "accord-main-bundle-"));
+  try {
+    const checkout = path.join(temporary, "checkout");
+    const target = path.join(temporary, "build", "dist", "main");
+    await writeBundleSources(checkout);
+    const install = () => mainBundle.installMainBundle(checkout, target);
+    await assert.rejects(install(), /bundle dist\/main-bundle is missing/);
+
+    const { files, sourcemaps } = await mainBundle.writeMainBundle(checkout);
+    assert.deepEqual([...files.keys()].filter((file) => file.endsWith(".map")), [], "no source map inside the bundle");
+    assert.deepEqual([...sourcemaps.keys()], ["main/main.js.map"]);
+    assert.equal(await readFile(path.join(checkout, "dist/main-bundle-sourcemaps/main/main.js.map"), "utf8") !== "", true);
+    await mkdir(path.join(target, "main", "services"), { recursive: true });
+    await writeFile(path.join(target, "main", "services", "appUpdater.js"), "tsc output");
+    await install();
+    for (const entry of mainBundle.MAIN_BUNDLE_ENTRIES) {
+      assert.equal((await readFile(path.join(target, entry.output))).equals(files.get(entry.output)), true, entry.output);
+    }
+    assert.equal(await readFile(path.join(target, "main/appSkills/accord/SKILL.md"), "utf8"), "skill");
+    await assert.rejects(readFile(path.join(target, "main/services/appUpdater.js")), { code: "ENOENT" }, "tsc's output is replaced");
+
+    await writeFile(path.join(checkout, "src/main/services/geminiMcpProxy.ts"), "export const changed = true;\n");
+    await assert.rejects(install(), /stale: the sources now build main\/services\/geminiMcpProxy\.js/);
+    await writeFile(path.join(checkout, "src/main/prompts/example.md"), "edited prompt");
+    await assert.rejects(install(), /stale: the sources now build .*main\/prompts\/example\.md/);
+
+    await mainBundle.writeMainBundle(checkout);
+    await rm(path.join(checkout, "dist/main-bundle/main/terminal/terminalHost.js"));
+    await assert.rejects(install(), /incomplete: main\/terminal\/terminalHost\.js/);
+
+    await mainBundle.writeMainBundle(checkout);
+    await writeFile(path.join(checkout, "dist/main-bundle/main/old.js"), "left from another build");
+    await assert.rejects(install(), /files its build does not make: main\/old\.js/);
+    await mainBundle.writeMainBundle(checkout);
+    await assert.doesNotReject(install());
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+});
+
+test("a release refuses a packaged main process that is not the bundle or cannot load", async () => {
+  const temporary = await mkdtemp(path.join(os.tmpdir(), "accord-packaged-bundle-"));
+  try {
+    const checkout = path.join(temporary, "checkout");
+    await writeBundleSources(checkout);
+    const { files } = await mainBundle.writeMainBundle(checkout);
+    const nativeFile = "node_modules/node-pty/prebuilds/test-arch/pty.node";
+    await mkdir(path.dirname(path.join(checkout, nativeFile)), { recursive: true });
+    await writeFile(path.join(checkout, nativeFile), "native");
+    let packed = 0;
+    const problemsOf = async (change = async () => undefined, options = {}) => {
+      packed += 1;
+      const input = path.join(temporary, `input-${packed}`);
+      await cp(path.join(checkout, "dist/main-bundle"), path.join(input, "dist/main"), { recursive: true });
+      const fixture = {
+        "package.json": JSON.stringify({ version: "1.2.3" }),
+        "dist/main/build-info.json": "{}",
+        "node_modules/node-pty/package.json": JSON.stringify({ main: "./lib/index.js" }),
+        "node_modules/node-pty/lib/index.js": "require(\"./utils\"); require(\"path\");",
+        "node_modules/node-pty/lib/utils.js": "module.exports = {};"
+      };
+      for (const [file, text] of Object.entries(fixture)) {
+        await mkdir(path.dirname(path.join(input, file)), { recursive: true });
+        await writeFile(path.join(input, file), text);
+      }
+      const resources = path.join(temporary, `resources-${packed}`);
+      await change(input, resources);
+      await mkdir(resources, { recursive: true });
+      await createPackage(input, path.join(resources, "app.asar"));
+      return mainBundle.packagedMainBundleProblems(resources, { repoRoot: checkout, nativeFiles: false, ...options });
+    };
+    assert.deepEqual(await problemsOf(), []);
+    assert.match((await problemsOf(async (input) => {
+      await writeFile(path.join(input, "dist/main/main/services/appUpdater.js"), "tsc output");
+    })).join("\n"), /dist\/main holds files that are not the bundle's: \/dist\/main\/main\/services\/appUpdater\.js/);
+    assert.match((await problemsOf(async (input) => {
+      await writeFile(path.join(input, "dist/main/main/main.js"), `${files.get("main/main.js")}\n// older`);
+    })).join("\n"), /\/dist\/main\/main\/main\.js is not what the sources build now/);
+    assert.match((await problemsOf(async (input) => {
+      await rm(path.join(input, "dist/main/preload/index.js"));
+    })).join("\n"), /\/dist\/main\/preload\/index\.js is missing/);
+    assert.match((await problemsOf(async (input) => {
+      await mkdir(path.join(input, "node_modules/ws"), { recursive: true });
+      await writeFile(path.join(input, "node_modules/ws/package.json"), "{}");
+    })).join("\n"), /packages the app does not load: ws/);
+    assert.match((await problemsOf(async (input) => {
+      await writeFile(path.join(input, "node_modules/node-pty/lib/utils.js"), "require(\"./conout\");");
+    })).join("\n"), /\/node_modules\/node-pty\/lib\/utils\.js requires \.\/conout, which is not in the package/);
+    assert.match((await problemsOf(async (input) => {
+      await rm(path.join(input, "node_modules"), { recursive: true });
+    })).join("\n"), /\/dist\/main\/main\/terminal\/terminalHost\.js requires node-pty, which is not in the package/);
+    const native = { nativeFiles: true, platform: "test", arch: "arch" };
+    assert.match((await problemsOf(undefined, native)).join("\n"), /prebuilds\/test-arch\/pty\.node is not unpacked beside the asar/);
+    assert.deepEqual(await problemsOf(async (_input, resources) => {
+      await mkdir(path.join(resources, "app.asar.unpacked/node_modules/node-pty/prebuilds/test-arch"), { recursive: true });
+      await writeFile(path.join(resources, "app.asar.unpacked/node_modules/node-pty/prebuilds/test-arch/pty.node"), "native");
+    }, native), []);
   } finally {
     await rm(temporary, { recursive: true, force: true });
   }
@@ -155,7 +275,8 @@ for (const platform of ["darwin", "win32"]) {
         ".env.local", ".env.production", "future-local-folder/private.txt",
         "dist-backup/chat.sqlite3", "node_modules-backup/data", "package.json.bak",
         "docs/example.md", "assets/icon.icns", "src/main/main.ts",
-        "dist/renderer-tests/example.js", "dist/main/main/services/chat.test.js"
+        "dist/renderer-tests/example.js", "dist/main/main/services/chat.test.js",
+        "dist/main-bundle/main/main.js", "dist/main-bundle-sourcemaps/main/main.js.map"
       ];
       const nodePty = [
         "node_modules/node-pty/package.json", "node_modules/node-pty/lib/index.js",

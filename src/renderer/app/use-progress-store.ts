@@ -8,20 +8,15 @@ import {
   type ChatThinkingRow
 } from "../components/chat/chat-conversation-progress";
 import {
-  getLogVersion,
   getMessageLiveProgress,
   getNonMessageItemsForRuns,
   getNonMessageVersion,
-  getProgressForRuns,
-  getProgressLog,
   getRestartingMembers,
-  subscribeLog,
   subscribeMessageProgress,
   subscribeNonMessageRunProgress,
   subscribeRestartingMembers
 } from "./progress-store";
 
-const NO_PROGRESS: ReviewProgress[] = [];
 const NO_THINKING_ROWS: ChatThinkingRow[] = [];
 const EMPTY_LIVE_MAP: ReadonlyMap<string, AgentRunProgress> = new Map();
 const NOOP_UNSUBSCRIBE = (): void => undefined;
@@ -158,27 +153,4 @@ export function useLatestComposerProgress(
 
 export function useRestartingMembers(): ReadonlyMap<string, MemberRestartInProgress> {
   return useSyncExternalStore(subscribeRestartingMembers, getRestartingMembers);
-}
-
-export function useRunProgressLog(relevantRunIds: ReadonlySet<string> | undefined): ReviewProgress[] {
-  const runKey = relevantRunIds ? [...relevantRunIds].sort().join("\0") : "*";
-  const runIdsRef = useRef(relevantRunIds);
-  runIdsRef.current = relevantRunIds;
-  const cacheRef = useRef<{ version: number; runKey: string; items: ReviewProgress[] }>({
-    version: -1,
-    runKey: "",
-    items: NO_PROGRESS
-  });
-  return useSyncExternalStore(subscribeLog, () => {
-    const version = getLogVersion();
-    const cache = cacheRef.current;
-    if (cache.version === version && cache.runKey === runKey) return cache.items;
-    const ids = runIdsRef.current;
-    const log = getProgressLog();
-    const items = ids === undefined
-      ? (log.length === 0 ? NO_PROGRESS : [...log])
-      : getProgressForRuns(ids);
-    cacheRef.current = { version, runKey, items };
-    return items;
-  });
 }

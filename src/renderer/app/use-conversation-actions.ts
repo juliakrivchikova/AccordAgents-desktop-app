@@ -4,7 +4,7 @@ import type { ConversationUpdate } from "../../shared/types";
 import type { AgentDetectionRequest, AgentHealth, ChatSearchMessageMatch, Conversation, ConversationSummary } from "../../shared/types";
 import { reconcileConversationSummaryRefresh } from "../../shared/conversationSummary";
 import { CONVERSATION_MESSAGE_PAGE_SIZE } from "../lib/conversation-message-pages";
-import { errorText, firstPendingPlanItemReview, pendingDecisionResolutions, pendingDecisionSelections, pendingPlanDecisions } from "../components/review/review-conversation-data";
+import { errorText } from "./conversation-helpers";
 import type { AppState } from "./app-state";
 import { compareConversationSummaries } from "./conversation-summaries";
 import { dropComposerFocusRequestsExcept } from "./composer-focus-request";
@@ -155,8 +155,6 @@ export function useConversationActions(state: AppState): ConversationActions {
           page = messagePageAfterUpdate(page, applied);
         }
       }
-      const nextPendingDecisions = pendingPlanDecisions(next);
-      const nextPendingItem = firstPendingPlanItemReview(next);
       state.setConversation(next);
       state.setMessagePage(page);
       state.setOlderMessagesLoading(false);
@@ -164,14 +162,6 @@ export function useConversationActions(state: AppState): ConversationActions {
         state.setKind(next.kind);
         markConversationViewed(next);
       }
-      state.setSelectedThreadId(nextPendingDecisions[0]?.id ?? nextPendingItem?.id);
-      state.setFocusedThreadId(undefined);
-      state.setDecisionAnswers(pendingDecisionSelections(next));
-      state.setResolvedDecisionThreads(pendingDecisionResolutions(next));
-      state.setClarificationDrafts({});
-      state.setPendingClarifications({});
-      state.setPlanItemReviewDrafts({});
-      state.setPlanCorrectionDraft("");
       return next;
     } catch (caught) {
       if (requestId === state.openConversationRequestRef.current) {

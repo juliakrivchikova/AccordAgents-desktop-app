@@ -22,9 +22,9 @@ A service that outgrew one file is a facade and a folder of the same name:
 - `chat/types.ts`, `chat/constants.ts` — what several parts share; what one
   folder shares is in that folder.
 
-`cliAgents`, `settings`, `storage`, `consensus`, `artifacts`, `artifactStore`,
-`cloudRunAws`, `scripts`, `machineLink`, `machineInstaller`, `appMcp` and, in
-`src/hub`, `hubOps`, `hubServer` and `hubAlerts` are built the same way.
+`cliAgents`, `settings`, `storage`, `artifacts`, `artifactStore`, `cloudRunAws`,
+`scripts`, `machineLink`, `machineInstaller`, `appMcp` and, in `src/hub`,
+`hubOps`, `hubServer` and `hubAlerts` are built the same way.
 `codexApprovals`, `remoteAgentSetup`, `hubMachineScope`, `shared/types` and
 `shared/appMcpToolContracts` are folders of functions or types behind an entry
 file: import them from the entry.
@@ -48,7 +48,18 @@ context carries across sessions and providers.
 - `src/main` (CommonJS, Node target): the Electron main process, compiled into
   `dist/main` by `tsconfig.main.json` together with `src/preload` and
   `src/shared`. The Electron entrypoint is `dist/main/main/launcher.js`
-  (see `package.json#main`), which loads `./main`.
+  (see `package.json#main`), which loads `./main`. The tests and the
+  development app run this output. The packaged app runs the main-process
+  bundle instead: `scripts/build-main-bundle.mjs` bundles each file the app
+  starts (launcher, main, native process supervisor, agy's MCP bridge,
+  terminal host, project file filter, preload) with esbuild into
+  `dist/main-bundle`, and packaging puts it in as `dist/main` and keeps only
+  `node-pty` in `node_modules`. Packaging refuses a bundle that is missing,
+  stale or short of an entry, and the release check runs each entry from the
+  package (`scripts/main-bundle.cjs`, `scripts/verify-packaged-entries.mjs`).
+  A file the app starts from must be one of those entries, and code finds the
+  files beside it through `MAIN_DIRECTORY` (`src/main/mainDirectory.ts`), not
+  its own `__dirname`.
 - `src/preload`: exposes the IPC bridge to the renderer through `contextBridge`.
 - `src/renderer` (ESNext, DOM target): the React app, bundled by Vite into
   `dist/renderer`.
@@ -63,11 +74,12 @@ handlers are in `desktopApp/ipc/`, one file per subject.
 
 Desktop IPC keeps the controller of every long chat request (creating a chat,
 sending, compacting or restarting a participant, starting an Accord, mention
-continuations) and of legacy review or plan requests in `activeReviews` while
-the request is open. `conversations:cancel-review` aborts that controller
-if there is one and otherwise calls `chatService.cancelRun(runId)`. Progress
-uses `conversations:review-progress`; chat changes reach the renderer as deltas
-on `conversations:updated`.
+continuations) in `activeReviews` while the request is open.
+`conversations:cancel-review` (Stop, in `ipc/chatIpc.ts`) aborts that
+controller if there is one and otherwise calls `chatService.cancelRun(runId)`;
+`chat:send-now` leaves a run held there alone. Progress uses
+`conversations:review-progress`; chat changes reach the renderer as deltas on
+`conversations:updated`.
 
 ## Main-process services
 
@@ -90,11 +102,6 @@ In `src/main/services`, most of them a facade and a folder of parts:
   can share a run ID: active runs are reference-counted globally and per
   conversation, and `cancelRun(runId)` aborts every local controller registered
   for that ID.
-- `consensus.ts`: the legacy review, consensus and implementation-plan
-  orchestration. It still backs stored non-chat conversations and some IPC
-  paths, but it is not the current product surface; `general`, `code-review`
-  and `implementation-plan` data may still exist in storage, so take care around
-  `ConversationKind` branches.
 - `providers.ts`: defines `ParticipantRunResult`. Hosted API providers are not
   supported; its runner only refuses and points to the CLIs.
 - `cliAgents.ts` and `cliAgents/`: how each CLI is run, one folder per provider.
@@ -108,10 +115,13 @@ In `src/main/services`, most of them a facade and a folder of parts:
   `session/new` and use the first message if the CLI lacks support or refuses
   the parameters (`acp/acpSystemPrompt.ts`). Antigravity runs one live
   `agy acp` process per member (`gemini/antigravityAcp.ts`) and reaches the
-  app's MCP tools through `geminiMcpProxy` registered in
-  `~/.gemini/config/mcp_config.json`. Ordinary turns on a Gemini API key use
-  agy's print mode (`src/main/services/geminiExec.ts`); a native `/goal` on that
-  route requires the macOS Expect terminal transport. Grok Build runs one live
+  app's MCP tools through a stdio proxy registered in
+  `~/.gemini/config/mcp_config.json`: the native one
+  (`native/gemini-mcp-proxy`) when it answers its self-check, else
+  `geminiMcpProxy` in the app's Electron binary (`gemini/mcpProxyConfig.ts`).
+  Ordinary turns on a Gemini API key use agy's print mode
+  (`src/main/services/geminiExec.ts`); a native `/goal` on that route requires
+  the macOS Expect terminal transport. Grok Build runs one live
   `grok agent stdio` process per member (`grok/`): Always-approve and
   Auto-review use session metadata (`_meta.yoloMode`, `_meta.autoMode`), Plan
   uses `session/set_mode plan`, and Grok's permission and exit-plan requests use
@@ -145,23 +155,28 @@ In `src/main/services`, most of them a facade and a folder of parts:
 ## The renderer
 
 `src/renderer/App.tsx` is the composition root for the shell, settings, chat and
-legacy review views; most behavior lives in `src/renderer/app/*` hooks and
-`src/renderer/components/**`. State is local React state plus the
-`onReviewProgress` and `onConversationUpdated` subscriptions. Sending to an
-existing chat leaves the global `busy` flag alone; starting a new chat sets it
-while the chat is created. A pending reply's Stop uses its run ID. Stop all
-uses `activeRunSummaryForConversation` to select supported active IDs and
-pending reply IDs, and also stops members waiting on requests.
+the read-only view of legacy records; most behavior lives in
+`src/renderer/app/*` hooks and `src/renderer/components/**`. State is local
+React state plus the `onReviewProgress` and `onConversationUpdated`
+subscriptions. Sending to an existing chat leaves the global `busy` flag alone;
+starting a new chat sets it while the chat is created. A pending reply's Stop
+uses its run ID. Stop all uses `activeRunSummaryForConversation` to select
+supported active IDs and pending reply IDs, and also stops members waiting on
+requests.
 
 ## How conversations persist
 
 Conversations are append-mostly. A chat conversation stores timeline messages
 plus `metadata.participants`, `metadata.participantSessions`, run state,
 warnings, app-tool approvals and participant-request state; `findings` is
-usually empty for chat. Legacy review and plan conversations still use
-`findings`, embedded `rounds` and plan-decision metadata. A new long-running
-flow follows the existing pattern: emit progress, mutate through the owning
-service, queue a save, and push a snapshot through `onConversationSnapshot`.
+usually empty for chat. The old review and plan modes are gone, but their
+records (`general`, `code-review`, `implementation-plan`) may still be in
+storage with `findings`, embedded `rounds` and plan-decision metadata, often
+only partly filled. Nothing starts or writes them; the renderer opens them
+read-only in `components/conversation/archived-conversation-view.tsx`, so take
+care around `ConversationKind` branches. A new long-running flow follows the
+existing pattern: emit progress, mutate through the owning service, queue a
+save, and push a snapshot through `onConversationSnapshot`.
 
 ## The phone app
 

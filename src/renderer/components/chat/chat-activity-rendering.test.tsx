@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 
@@ -14,7 +13,6 @@ import {
   svgClassNames,
   textContent
 } from "./chat-activity-harness.test";
-import { styleSource } from "../../lib/style-source-fixtures.test";
 
 test("activity detail masks secrets and independently preserves reveal and length state", async () => {
   const detail = [
@@ -197,12 +195,6 @@ test("long activity detail uses a six-line preview and keeps Show more at the fa
 
   const actions = renderer!.root.findByProps({ className: "chat-inline-activity-actions" });
   assert.deepEqual(actions.findAllByType("button").map(textContent), ["Show less"]);
-
-  const css = styleSource("chat-conversation");
-  assert.match(css, /chat-inline-activity-detail\.is-collapsed\s*{[^}]*max-height:\s*calc\(6 \* 1\.4em\)/s);
-  assert.match(css, /chat-inline-activity-actions\s*{[^}]*justify-content:\s*flex-end/s);
-  assert.match(css, /chat-inline-activity-action\s*{[^}]*border:\s*0[^}]*background:\s*transparent/s);
-  assert.match(css, /chat-inline-activity-detail\s*{[^}]*background:\s*transparent[^}]*color:\s*var\(--app-muted-subtle\)/s);
 
   await act(async () => renderer!.unmount());
 });

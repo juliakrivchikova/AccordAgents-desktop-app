@@ -3,7 +3,7 @@ import type { SubagentProviderChange, ChatParticipantConfig } from "../../shared
 import { chatParticipants } from "../components/chat/chat-conversation-data";
 import { type ChatParticipantDraft, activeChatRoleConfigs, chatParticipantConfigToDraft, defaultChatParticipantDraft, normalizedChatDrafts, validateChatCliAgents, validateChatParticipantDrafts } from "../components/chat/chat-participant-drafts";
 import { runtimePatchFields, type ChatParticipantRuntimePatch } from "./chat-action-helpers";
-import { errorText, mergeProgressIntoConversation } from "../components/review/review-conversation-data";
+import { errorText, mergeProgressIntoConversation } from "./conversation-helpers";
 import { cleanIpcError } from "../lib/ipc-error";
 import type { AppState } from "./app-state";
 import type { ConversationActions } from "./use-conversation-actions";

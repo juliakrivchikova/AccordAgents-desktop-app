@@ -9,6 +9,7 @@ import {
 import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
+import { packagedGeminiMcpProxyProblem } from "../../../../scripts/verify-packaged-gemini-mcp-proxy.mjs";
 
 const rootDir = process.cwd();
 const packageJsonPath = path.join(rootDir, "package.json");
@@ -36,15 +37,6 @@ function dependencyPath(nodeModulesPath, dependency) {
 function isInside(parentPath, childPath) {
   const relative = path.relative(parentPath, childPath);
   return relative !== "" && !relative.startsWith(`..${path.sep}`) && relative !== ".." && !path.isAbsolute(relative);
-}
-
-function packagedRuntimeDependencies(packageJson) {
-  const dependencies = Object.keys(packageJson.dependencies || {});
-  // node-pty is loaded only by the Windows Claude model-picker path and is
-  // intentionally excluded from non-Windows packages in forge.config.ts.
-  return process.platform === "win32"
-    ? dependencies
-    : dependencies.filter((dependency) => dependency !== "node-pty");
 }
 
 // Each release platform is built on its own native machine and architecture.
@@ -147,14 +139,7 @@ async function verifyPackagedApp(appArgument) {
   pass("app.asar holds only runtime files");
 
   const { extractFile } = await import("@electron/asar");
-  const requiredFiles = [
-    "/package.json",
-    "/dist/main/main/main.js",
-    "/dist/main/main/services/appUpdater.js"
-  ];
-  for (const dependency of packagedRuntimeDependencies(packageJson)) {
-    requiredFiles.push(`/node_modules/${dependency}/package.json`);
-  }
+  const requiredFiles = ["/package.json"];
   for (const requiredFile of requiredFiles) {
     if (!packagedFiles.has(requiredFile)) {
       fail(`Packaged app is missing ${requiredFile}`);
@@ -166,8 +151,25 @@ async function verifyPackagedApp(appArgument) {
     fail(`Packaged version ${packagedPackageJson.version} does not match checkout version ${packageJson.version}`);
   }
 
-  pass(`app.asar contains all ${requiredFiles.length} required runtime entries`);
   pass(`packaged version matches ${packageJson.version}`);
+
+  // Only the main-process bundle this checkout builds is accepted: no tsc
+  // output, nothing stale or missing, and every require it and node-pty make
+  // resolves inside the package. Then each file the app starts is run.
+  const { default: mainBundle } = await import(pathToFileURL(path.join(rootDir, "scripts", "main-bundle.cjs")).href);
+  const { runPackagedEntries } = await import(pathToFileURL(path.join(rootDir, "scripts", "verify-packaged-entries.mjs")).href);
+  try {
+    await mainBundle.verifyPackagedMainBundle(path.dirname(asarPath), { repoRoot: rootDir });
+  } catch (error) {
+    fail(error.message);
+  }
+  pass("app.asar runs this checkout's main-process bundle, and every runtime require resolves inside the package");
+  try {
+    await runPackagedEntries(appPath);
+  } catch (error) {
+    fail(error.message);
+  }
+  pass("the packaged terminal host, file filter, preload and agy MCP bridge run");
 
   // A build of the release tag must say so, or every installation of it
   // reports as a team device. The release names its tag
@@ -203,6 +205,16 @@ async function verifyPackagedApp(appArgument) {
     }
     pass("speech-to-text engine is packaged");
   }
+
+  verifyGeminiMcpProxy(appPath);
+}
+
+function verifyGeminiMcpProxy(appPath) {
+  const problem = packagedGeminiMcpProxyProblem(appPath);
+  if (problem) {
+    fail(problem);
+  }
+  pass("native Antigravity MCP proxy is packaged and answers its self-check");
 }
 
 const [command, argument] = process.argv.slice(2);

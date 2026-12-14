@@ -206,8 +206,6 @@ test("useAppEffects keeps an in-flight optimistic bubble at the end and preserve
     railViewRef: { current: "chats" },
     sidebarCollapsed: false,
     clearChatMessageDraft: noop,
-    setSelectedThreadId: noop,
-    setFocusedThreadId: noop,
     setChatAddParticipantDraft: noop,
     setSelectedChatParticipantConfigIds: noop,
     settings: { providers: [], chatParticipantConfigs: [] }

@@ -151,7 +151,7 @@ export class ConversationSaves {
         ${row.index},
         ${sqlString(row.id)},
         ${sqlString(row.createdAt)},
-        ${sqlString(row.json)}
+        ${sqlString(rowJson(conversation, row))}
       );
     `).join("\n");
     await this.storage.sqlite.runSql(`
@@ -230,7 +230,7 @@ export class ConversationSaves {
       statements.push(`
         insert into conversation_messages (conversation_id, sequence, message_id, created_at, payload_json)
         select ${sqlString(conversation.id)}, ${row.index}, ${sqlString(row.id)},
-          ${sqlString(row.createdAt)}, ${sqlString(row.json)}
+          ${sqlString(row.createdAt)}, ${sqlString(rowJson(conversation, row))}
         where ${owned}
         on conflict(conversation_id, sequence) do update set
           message_id = excluded.message_id,
@@ -318,4 +318,13 @@ export class ConversationSaves {
     this.savedMessageState.delete(id);
     return true;
   }
+}
+
+/** The JSON a row writes: the caller's when it kept it, otherwise its message
+ *  serialized again. `rows` line up with the messages one to one, and callers
+ *  that keep only the hash never change a hashed message in place (ChatStore's
+ *  snapshot messages are parsed copies; the server replaces a message it
+ *  changes), so this is the text the hash describes. */
+function rowJson(conversation: Conversation, row: SavedMessageRow): string {
+  return row.json ?? JSON.stringify(conversation.messages[row.index]);
 }

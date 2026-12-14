@@ -7,7 +7,7 @@ import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import test from "node:test";
-import { buildConversationSnapshot, cloneConversationBody, snapshotRowsBytes } from "./chatSnapshotDelta";
+import { buildConversationSnapshot, cloneConversationBody, retainedSnapshotRow, snapshotRowsBytes } from "./chatSnapshotDelta";
 import type { AppBridge, ChatMessage, Conversation, ConversationUpdate } from "../../shared/types";
 
 function message(id: string, content: string, index: number): ChatMessage {
@@ -92,6 +92,45 @@ test("rows carry the json and sha1 storage would compute itself", () => {
   assert.equal(JSON.stringify(built.snapshot.messages[0]), json, "the parsed copy re-serializes identically");
 });
 
+test("a kept row drops only its JSON: the parsed copy gives back the same text and hash, and its size still counts", () => {
+  const texts = ["plain", "emoji 😀 and 漢字", "lone \ud800 surrogate", "line\u2028separator \"quoted\" back\\slash", "nul \u0000 tab \t"];
+  const built = buildConversationSnapshot(conversation(texts.map((text, index) => message(`m${index}`, text, index))), undefined);
+  const kept = built.rows.map(retainedSnapshotRow);
+  for (const [index, row] of kept.entries()) {
+    const json = built.rows[index].json;
+    assert.ok(json);
+    assert.equal("json" in row, false);
+    assert.equal(row.message, built.rows[index].message);
+    assert.equal(JSON.stringify(row.message), json, `message ${index} serializes again to the same text`);
+    assert.equal(createHash("sha1").update(JSON.stringify(row.message)).digest("hex"), row.hash);
+    assert.equal(row.bytes, Buffer.byteLength(json));
+  }
+  assert.notEqual(kept[1].bytes, built.rows[1].json?.length, "bytes, not UTF-16 length");
+  assert.equal(snapshotRowsBytes(kept), snapshotRowsBytes(built.rows));
+  assert.equal(retainedSnapshotRow(kept[0]), kept[0], "a row without JSON is kept as it is");
+});
+
+test("the next snapshot reuses kept rows by their hash, shifts their index, and serializes only what changed", () => {
+  const messages = [message("m1", "one 😀", 1), message("m2", "two", 2), message("m3", "three", 3)];
+  const first = buildConversationSnapshot(conversation(messages), undefined, 5);
+  const kept = first.rows.map(retainedSnapshotRow);
+  // Equal as JSON but not as an object (a key left undefined): only the hash
+  // can tell it is the same message.
+  const sameText = { ...messages[0], status: undefined };
+  const next = conversation([message("m0", "zero", 0), sameText, { ...messages[1], content: "two changed" }]);
+  const built = buildConversationSnapshot(next, kept, 5);
+  assert.deepEqual(built.changedMessageIds, ["m0", "m2"]);
+  assert.deepEqual(built.removedMessageIds, ["m3"]);
+  assert.deepEqual(built.rows.map((row) => [row.id, row.index, row.json !== undefined]), [["m0", 0, true], ["m1", 1, false], ["m2", 2, true]]);
+  assert.equal(built.rows[1].hash, kept[0].hash);
+  assert.equal(built.rows[1].message, kept[0].message, "the unchanged parsed message is shared");
+  assert.deepEqual(built.update.messageDelta?.rowHashes, Object.fromEntries(built.rows.map((row) =>
+    [row.id, createHash("sha1").update(JSON.stringify(built.snapshot.messages[row.index])).digest("hex")])));
+  const unchanged = buildConversationSnapshot(built.snapshot, built.rows.map(retainedSnapshotRow), 5);
+  assert.deepEqual(unchanged.changedMessageIds, []);
+  assert.ok(unchanged.rows.every((row) => row.json === undefined), "nothing changed, nothing serialized for storage");
+});
+
 test("an insertion ahead of unchanged messages shifts their index but keeps their rows", () => {
   const first = buildConversationSnapshot(conversation([message("m1", "one", 1), message("m2", "two", 2)]), undefined, 5);
   const next = conversation([message("m0", "zero", 0), message("m1", "one", 1), message("m2", "two", 2)]);
@@ -126,6 +165,7 @@ test("edge cases: an empty conversation, an empty previous row set, and every me
   const allRemoved = buildConversationSnapshot(conversation([]), fromEmptyRows.rows);
   assert.deepEqual(allRemoved.update.messageDelta, { changedIds: [], rowHashes: {}, totalMessages: 0, tailCount: 0, removedIds: ["m1"], replyPending: false, waitingChoice: false, waitsForUser: false, openUrgentAlert: false });
   assert.deepEqual(allRemoved.update.messages, []);
+  assert.ok(fromEmptyRows.rows[0].json);
   assert.equal(snapshotRowsBytes(fromEmptyRows.rows), fromEmptyRows.rows[0].json.length);
   const body = cloneConversationBody(conversation([message("m1", "one", 1)]));
   assert.deepEqual(body.messages, []);

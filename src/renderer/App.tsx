@@ -29,8 +29,6 @@ import { useAppState } from "./app/app-state";
 import { useConversationActions } from "./app/use-conversation-actions";
 import { useAppEffects } from "./app/use-app-effects";
 import { useChatActions } from "./app/use-chat-actions";
-import { useReviewDecisionActions } from "./app/use-review-decision-actions";
-import { useReviewPlanActions } from "./app/use-review-plan-actions";
 import { useSettingsActions } from "./app/use-settings-actions";
 import { useAppViewModel } from "./app/use-app-view-model";
 import { useChatsWithBackgroundWork } from "./app/use-chats-with-background-work";
@@ -75,8 +73,6 @@ function App(): JSX.Element {
   const conversationActions = useConversationActions(state);
   const chatSearch = useChatSearch(searchOpen);
   const chatActions = useChatActions(state, conversationActions);
-  const reviewDecisionActions = useReviewDecisionActions(state, conversationActions);
-  const reviewPlanActions = useReviewPlanActions(state, conversationActions);
   const settingsActions = useSettingsActions(state);
   useAppEffects(state, conversationActions.refreshAll, conversationActions.refreshAgents);
   const view = useAppViewModel(state);
@@ -226,8 +222,6 @@ function App(): JSX.Element {
       view={view}
       conversationActions={conversationActions}
       chatActions={chatActions}
-      reviewDecisionActions={reviewDecisionActions}
-      reviewPlanActions={reviewPlanActions}
       settingsActions={settingsActions}
       accordDisabledReason={accordDisabledReason}
       accordNeedsAgent={accordState?.kind === "add-agent"}

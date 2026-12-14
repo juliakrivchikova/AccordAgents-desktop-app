@@ -10,9 +10,8 @@ import { getProgressForRuns, getProgressLog, recordProgress } from "./progress-s
 import {
   conversationMatchesSnapshot,
   conversationRelevantRunIds,
-  mergeProgressIntoConversation,
-  threadExistsInConversation
-} from "../components/review/review-conversation-data";
+  mergeProgressIntoConversation
+} from "./conversation-helpers";
 import {
   fullConversationMessagePageInfo
 } from "../lib/conversation-message-pages";
@@ -85,8 +84,6 @@ export function useAppEffects(
     if (state.conversation?.id === conversationId) {
       state.setConversation(undefined);
       state.setMessagePage(undefined);
-      state.setSelectedThreadId(undefined);
-      state.setFocusedThreadId(undefined);
     }
   }), [state.conversation?.id]);
 
@@ -191,8 +188,6 @@ export function useAppEffects(
           cachedResult = current;
           return current;
         }
-        state.setSelectedThreadId((selected) => (selected && !threadExistsInConversation(updated, selected) ? undefined : selected));
-        state.setFocusedThreadId((focused) => (focused && !threadExistsInConversation(updated, focused) ? undefined : focused));
         const relevantRunIds = conversationRelevantRunIds(updated);
         const remainingOptimistic = pruneCommittedOptimisticMessages(state.optimisticMessagesRef?.current, update.id, applied.conversation.messages);
         const relevantProgress = relevantRunIds.size > 0 ? getProgressForRuns(relevantRunIds) : [];

@@ -44,8 +44,7 @@
   background: var(--ui-row-hover);
 }
 
-.participant-pill.selected,
-.decision-option.selected {
+.participant-pill.selected {
   border-color: var(--app-accent);
   background: var(--app-accent-soft);
 }
@@ -58,10 +57,6 @@
   color: var(--accent-foreground);
 }
 
-.slack-timeline {
-  padding: 20px 24px;
-}
-
 /* Canonical settings content box — one max-width + padding for every pane so
    the title, toolbar, and content start at the same x on all settings screens.
    No top padding: the head is a 52px band flush with the top so its title lines
@@ -72,21 +67,14 @@
   padding: 0 24px 32px;
 }
 
-.view-heading {
-  margin-bottom: 12px;
-}
-
-.view-heading h2,
 .settings-view h1 {
   color: var(--app-text-strong);
   font-size: 16px;
   line-height: 1.3;
 }
 
-.view-heading span,
 .message-meta,
-.message-meta span,
-.point-message small {
+.message-meta span {
   color: var(--app-muted);
 }
 
@@ -103,8 +91,6 @@
 }
 
 .message-body,
-.plan-source-support,
-.plan-source-detail-card,
 .markdown-table-wrap,
 .markdown-code {
   border-color: var(--app-border);
@@ -124,7 +110,6 @@
 
 .message-meta strong,
 .thread-panel-head h2,
-.point-message h3,
 .markdown-text strong {
   color: var(--app-text-strong);
 }
@@ -174,156 +159,19 @@
   border-color: var(--app-border);
 }
 
-.decision-option-body small {
-  background: var(--app-success-soft);
-  color: var(--app-success);
-}
-
-.message-copy-button {
-  opacity: 0;
-  pointer-events: none;
-  transform: translateY(-2px);
-  transition:
-    opacity 120ms ease,
-    transform 120ms ease,
-    background 120ms ease,
-    color 120ms ease;
-}
-
-.message-body:hover .message-copy-button,
-.message-copy-button:focus-visible {
-  opacity: 1;
-  pointer-events: auto;
-  transform: translateY(0);
-}
-
-@media (hover: none) {
-  .message-copy-button {
-    opacity: 1;
-    pointer-events: auto;
-    transform: none;
-  }
-}
-
-.message-copy-button,
-.chat-message .message-copy-button {
-  border-color: var(--app-border);
-  background: var(--app-surface);
-  color: var(--app-muted);
-}
-
-.message-copy-button:hover,
-.chat-message .message-copy-button:hover {
-  background: var(--ui-row-hover);
-  color: var(--app-text-strong);
-}
-
-.slack-action-bar {
-  min-height: 54px;
-  border-top-color: var(--app-border);
-  background: color-mix(in srgb, var(--app-surface) 96%, transparent);
-}
-
-.slack-action-bar.with-composer {
-  align-items: stretch;
-  gap: 8px;
-  padding: 10px 18px 14px;
-}
-
 .run-status-line {
   color: var(--app-muted);
   font-size: 13px;
-}
-
-.typing-dots i,
-.progress-active .message-body::before {
-  background: var(--app-accent);
-}
-
-.progress-active .message-body,
-.point-message.selected .message-body,
-.point-message:hover .message-body {
-  border-color: var(--app-accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--app-accent) 14%, transparent);
-}
-
-.progress-active .message-body::after {
-  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--app-accent) 10%, transparent), transparent);
-}
-
-.plan-correction-composer {
-  display: grid;
-  width: min(100%, 960px);
-  gap: 8px;
-  margin: 0 auto;
-}
-
-.plan-correction-status {
-  display: flex;
-  min-height: 24px;
-  align-items: center;
-  padding: 0 2px;
-}
-
-.plan-correction-input-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 40px;
-  align-items: end;
-  gap: 8px;
-}
-
-.plan-correction-input-row textarea {
-  min-height: 52px;
-  max-height: 160px;
-  border-radius: var(--radius-control);
-}
-
-.plan-correction-submit {
-  width: 40px;
-  height: 40px;
-  align-self: end;
-  border-color: var(--app-border-strong);
-  border-radius: var(--radius-control);
-  background: var(--app-surface);
-  color: var(--app-muted);
-  box-shadow:
-    0 1px 1px color-mix(in srgb, var(--shadow-color) 6%, transparent),
-    inset 0 1px 0 color-mix(in srgb, var(--highlight-color) 20%, transparent);
-}
-
-.plan-correction-submit:not(:disabled) {
-  border-color: var(--app-accent-border);
-  background: color-mix(in srgb, var(--app-accent-soft) 72%, var(--app-surface));
-  color: var(--ui-link);
-}
-
-.plan-correction-submit:not(:disabled):hover {
-  border-color: var(--app-accent);
-  background: var(--app-accent);
-  color: var(--ui-primary-fg);
-}
-
-.plan-correction-submit:disabled {
-  opacity: 1;
-  background: var(--app-surface-subtle);
-  color: var(--app-muted-subtle);
 }
 
 .thread-resizer {
   background: var(--app-bg);
 }
 
-.thread-resizer::before,
-.chat-menu-divider {
+.thread-resizer::before {
   background: var(--app-border);
 }
 
-.thread-replies,
-.plan-source-details {
-  border-color: var(--app-border);
-}
-
-.slack-thread-panel,
 .chat-thread-panel,
 .chat-composer,
 .chat-thread-head {
@@ -512,7 +360,6 @@ img.chat-draft-plugin-token-icon {
   color: var(--app-muted);
 }
 
-.role-config-card,
 .chat-participant-row {
   border: 1px solid var(--app-border);
   background: var(--app-surface);
@@ -526,29 +373,20 @@ img.chat-draft-plugin-token-icon {
 }
 
 .message-avatar,
-.thread-avatar,
 .message.user .message-avatar.avatar-user,
 .message-avatar.avatar-user,
-.thread-avatar.avatar-user,
 .message-avatar.avatar-arbiter,
-.thread-avatar.avatar-arbiter,
 .message-avatar.avatar-anthropic,
-.thread-avatar.avatar-anthropic,
 .message-avatar.avatar-codex,
-.thread-avatar.avatar-codex,
 .message-avatar.avatar-custom,
-.thread-avatar.avatar-custom,
 .message-avatar.avatar-gemini,
-.thread-avatar.avatar-gemini,
 .message-avatar.avatar-generic,
-.thread-avatar.avatar-generic,
 .message.summary .message-avatar,
 .message.system .message-avatar,
 .message.summary .message-avatar.avatar-arbiter,
 .message.system .message-avatar.avatar-arbiter,
 .message.summary .message-avatar.avatar-codex,
-.message.system .message-avatar.avatar-codex,
-.thread-avatar.typing-avatar {
+.message.system .message-avatar.avatar-codex {
   border: 0;
   background: var(--app-avatar-bg);
   color: var(--app-text-strong);
@@ -556,53 +394,37 @@ img.chat-draft-plugin-token-icon {
 }
 
 .message.user .message-avatar.avatar-user,
-.message-avatar.avatar-user,
-.thread-avatar.avatar-user {
+.message-avatar.avatar-user {
   color: var(--app-muted);
 }
 
 .message-avatar.avatar-arbiter,
-.thread-avatar.avatar-arbiter,
 .message.summary .message-avatar.avatar-arbiter,
 .message.system .message-avatar.avatar-arbiter {
   background: color-mix(in srgb, var(--app-success-soft) 62%, var(--app-avatar-bg));
   color: var(--app-success);
 }
 
-.message-avatar.avatar-anthropic,
-.thread-avatar.avatar-anthropic {
+.message-avatar.avatar-anthropic {
   background: var(--brand-anthropic);
   color: var(--app-surface);
 }
 
 .message-avatar.avatar-codex,
-.thread-avatar.avatar-codex,
 .message.summary .message-avatar.avatar-codex,
 .message.system .message-avatar.avatar-codex {
   background: color-mix(in srgb, var(--app-accent-soft) 72%, var(--app-avatar-bg));
   color: var(--brand-codex);
 }
 
-.message-avatar.avatar-generic,
-.thread-avatar.avatar-generic,
-.thread-avatar.typing-avatar {
+.message-avatar.avatar-generic {
   background: color-mix(in srgb, var(--app-accent-soft) 58%, var(--app-avatar-bg));
   color: var(--ui-link);
 }
 
-.message-avatar.avatar-gemini,
-.thread-avatar.avatar-gemini {
+.message-avatar.avatar-gemini {
   background: var(--app-info-soft);
   color: var(--brand-gemini);
-}
-
-.role-config-card [data-slot="form-row"] {
-  gap: 6px;
-}
-
-.role-config-card [data-slot="textarea"] {
-  font-size: 13px;
-  line-height: 1.45;
 }
 
 .repo-status.ok {
@@ -643,8 +465,7 @@ img.chat-draft-plugin-token-icon {
 .message-meta .status-badge,
 .message-meta span.status-badge,
 .thread-panel-head .status-badge,
-.thread-panel-head span.status-badge,
-.view-heading span.status-badge {
+.thread-panel-head span.status-badge {
   border-color: var(--status-badge-border);
   background: var(--status-badge-bg);
   color: var(--status-badge-text);
@@ -701,21 +522,14 @@ img.chat-draft-plugin-token-icon {
   background: transparent;
 }
 
-.message-meta .status-badge.chat-stopped-status-badge {
-  border: 0;
-  box-shadow: none;
-}
-
 /* ============================================================
    Typography — design language (display family on titles / mono on file tokens)
    ============================================================ */
 
 /* Display family on brand wordmark + primary titles */
-.view-heading h2,
 .settings-view h1,
 .thread-panel-head h2,
-.chat-thread-head h2,
-.point-message h3 {
+.chat-thread-head h2 {
   font-family: var(--font-display);
   letter-spacing: -0.01em;
 }

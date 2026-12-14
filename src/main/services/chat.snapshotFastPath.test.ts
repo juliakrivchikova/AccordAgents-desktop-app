@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { EventEmitter } from "node:events";
@@ -15,6 +16,7 @@ import { storageParts } from "./storage/test/storageParts";
 import { resolveSqliteExecutable } from "./sqliteCli";
 import { ChatService } from "./chat";
 import { chatParts } from "./chat/test/chatParts";
+import type { SnapshotMessageRow } from "./chatSnapshotDelta";
 import type {
   AppBridge, AgentContextUsage,
   ChatParticipant,
@@ -271,6 +273,87 @@ test("open retries an optimistic save once under its original token and can alwa
     const window = await handlers.get("conversations:resync-update")!({}, history.id, [history.messages.slice(-245).map(row => row.id)]) as ConversationUpdate;
     assert.deepEqual(window.messages.map(row => row.id), history.messages.slice(-245).map(row => row.id));
     assert.deepEqual(window.windowReset, { totalMessages: 310, oldestSequence: 65, newestSequence: 309, hasMoreBefore: true });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("the chat store keeps each message's hash and size, not its JSON; saves that rewrite those rows write the same text, and the deltas are unchanged", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "chat-kept-rows-"));
+  const dbPath = path.join(dir, "test.sqlite3");
+  const sqliteExecutable = resolveSqliteExecutable({ appPath: process.cwd() });
+  const db = new StorageService({ dbPath, sqliteExecutable });
+  try {
+    const { service, updates } = testService([], db);
+    const store = chatParts(service).store;
+    const sql = storageParts(db).sqlite;
+    const chat = chatConversation();
+    chat.messages.push(
+      { id: "message-3", role: "user", content: "emoji 😀 漢字, line\u2028separator, \"quoted\" back\\slash, lone \ud800", createdAt: NOW, status: "done" },
+      { id: "message-4", role: "user", content: "four", createdAt: NOW, status: "done" }
+    );
+    const sha1 = (text: string) => createHash("sha1").update(text).digest("hex");
+    const assertSaved = async (label: string) => {
+      assert.equal(await service.waitForConversationSave(chat.id), true, label);
+      const kept: SnapshotMessageRow[] = store.snapshotRowStates.get(chat.id) ?? [];
+      assert.ok(kept.every((row) => !("json" in row)), `${label}: no JSON kept`);
+      const stored = await sql.queryJson(`select message_id as messageId, payload_json as payload from conversation_messages
+        where conversation_id = '${chat.id}' order by sequence;`) as Array<{ messageId: string; payload: string }>;
+      assert.deepEqual(stored.map((row) => row.messageId), chat.messages.map((item) => item.id), label);
+      for (const [index, row] of stored.entries()) {
+        assert.equal(row.payload, JSON.stringify(chat.messages[index]), `${label}: ${row.messageId}`);
+        assert.equal(sha1(row.payload), kept[index].hash, `${label}: ${row.messageId} hash`);
+        assert.equal(Buffer.byteLength(row.payload), kept[index].bytes, `${label}: ${row.messageId} size`);
+      }
+      return kept;
+    };
+    await store.saveConversation(chat);
+    await assertSaved("first save");
+
+    chat.messages.push({ id: "message-5", role: "user", content: "appended ✓", createdAt: NOW, status: "done" });
+    store.queueSnapshot(chat);
+    let kept = await assertSaved("append");
+    assert.deepEqual(updates.at(-1)?.messageDelta?.changedIds, ["message-5"]);
+    assert.deepEqual(updates.at(-1)?.messageDelta?.rowHashes, Object.fromEntries(kept.map((row) => [row.id, row.hash])));
+
+    chat.messages = [chat.messages[0], chat.messages[4], ...chat.messages.slice(1, 4)];
+    store.queueSnapshot(chat);
+    kept = await assertSaved("reorder");
+    assert.deepEqual(updates.at(-1)?.messageDelta?.changedIds, [], "a move changes no message");
+    assert.deepEqual(updates.at(-1)?.messages.map((item) => item.id), chat.messages.map((item) => item.id));
+    assert.deepEqual(updates.at(-1)?.messageDelta?.rowHashes, Object.fromEntries(kept.map((row) => [row.id, row.hash])));
+
+    chat.messages = chat.messages.filter((item) => item.id !== "message-3");
+    store.queueSnapshot(chat);
+    await assertSaved("removal");
+    assert.deepEqual(updates.at(-1)?.messageDelta?.removedIds, ["message-3"]);
+
+    chat.messages = chat.messages.map((item) => item.id === "message-2" ? { ...item, content: "edited 🚀" } : item);
+    store.queueSnapshot(chat);
+    await assertSaved("edit");
+    assert.deepEqual(updates.at(-1)?.messageDelta?.changedIds, ["message-2"]);
+
+    // A write that failed is retried under its token: this process no longer
+    // knows what the rows hold, so every row, none with JSON, is written.
+    await sql.runSql("create trigger fail_chat before update on conversations begin select raise(abort, 'write failed'); end;");
+    chat.title = "Retried";
+    store.queueSnapshot(chat);
+    assert.equal(await service.waitForConversationSave(chat.id), false);
+    await sql.runSql("drop trigger fail_chat;");
+    await store.settleForRead(chat.id);
+    await assertSaved("a retried write");
+    assert.equal((await db.getConversation(chat.id))?.title, "Retried");
+
+    await sql.runSql(`update conversations set save_token = 'another-instance' where id = '${chat.id}';`);
+    chat.title = "After another writer";
+    store.queueSnapshot(chat);
+    await assertSaved("token changed: a full rewrite of rows kept without JSON");
+    assert.deepEqual(updates.at(-1)?.messageDelta?.changedIds, []);
+
+    const restarted = new StorageService({ dbPath, sqliteExecutable });
+    const reread = await restarted.getConversation(chat.id);
+    assert.equal(reread?.title, "After another writer");
+    assert.deepEqual(reread?.messages, cloneConversation(chat).messages, "read back the same after a restart");
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

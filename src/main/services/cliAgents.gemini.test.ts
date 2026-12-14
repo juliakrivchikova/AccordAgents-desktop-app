@@ -603,6 +603,29 @@ test("syncGeminiMcpConfig: a test or development instance keeps a working entry 
   }
 });
 
+test("syncGeminiMcpConfig: a test instance never keeps an entry starting its own native proxy that failed its self-check", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "accordagents-gemini-config-unusable-"));
+  const configPath = path.join(dir, "mcp_config.json");
+  const ownNative = path.join(dir, "accordagents-gemini-mcp-proxy");
+  const otherInstall = path.join(dir, "Installed.app-binary");
+  const electronEntry = { command: process.execPath, args: ["--accordagents-gemini-mcp-proxy"] };
+  try {
+    await writeFile(ownNative, "#!/bin/sh\nexit 127\n", { mode: 0o755 });
+    await writeFile(otherInstall, "#!/bin/sh\n", { mode: 0o755 });
+    await writeFile(configPath, JSON.stringify({ mcpServers: { accord_agents: { command: ownNative, args: [] } } }), "utf8");
+    await syncGeminiMcpConfig(configPath, electronEntry, { keepUsableEntry: true, unusableCommand: ownNative });
+    assert.deepEqual(JSON.parse(await readFile(configPath, "utf8")).mcpServers.accord_agents, electronEntry);
+
+    // Another installation's working entry is still left as it is.
+    const otherEntry = { command: otherInstall, args: ["--accordagents-gemini-mcp-proxy"] };
+    await writeFile(configPath, JSON.stringify({ mcpServers: { accord_agents: otherEntry } }), "utf8");
+    await syncGeminiMcpConfig(configPath, electronEntry, { keepUsableEntry: true, unusableCommand: ownNative });
+    assert.deepEqual(JSON.parse(await readFile(configPath, "utf8")).mcpServers.accord_agents, otherEntry);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("geminiMcpProxyLaunchArgs: packaged and default-app launches use the dedicated proxy mode", () => {
   assert.deepEqual(geminiMcpProxyLaunchArgs(false, "/repo"), ["--accordagents-gemini-mcp-proxy"]);
   assert.deepEqual(geminiMcpProxyLaunchArgs(true, "/repo"), [path.resolve("/repo"), "--accordagents-gemini-mcp-proxy"]);

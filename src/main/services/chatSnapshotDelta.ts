@@ -8,10 +8,13 @@ import { chatWorkWaitsForUser } from "../../shared/chatWaitsForUser";
 import { CONVERSATION_UPDATE_TAIL_SIZE } from "../../shared/conversationUpdates";
 import type { SavedMessageRow } from "./storage";
 
-/** One message of an emitted snapshot in serialized form. `json` and `hash` are
- *  what storage writes and compares; `message` is the parsed copy the snapshot
- *  holds. Rows are shared between consecutive snapshots while the message is
- *  unchanged, so nothing may mutate `message`. */
+/** One message of an emitted snapshot in serialized form. `hash` is what
+ *  storage compares, `bytes` the size of its JSON; `message` is the parsed copy
+ *  the snapshot holds. `json` is there only on a row serialized for this
+ *  snapshot: a row kept for the next one drops it (retainedSnapshotRow), and
+ *  storage serializes `message` again if it must write the row. Rows are shared
+ *  between consecutive snapshots while the message is unchanged, so nothing may
+ *  mutate `message`. */
 export interface SnapshotMessageRow extends SavedMessageRow {
   bytes: number;
   message: ChatMessage;
@@ -68,7 +71,9 @@ export function buildConversationSnapshot(
       return previous.index === index ? previous : { ...previous, index };
     }
     const json = JSON.stringify(message);
-    if (previous && previous.json === json) {
+    // A kept row has no JSON to compare: its hash stands for it.
+    const hash = createHash("sha1").update(json).digest("hex");
+    if (previous && previous.hash === hash) {
       return previous.index === index ? previous : { ...previous, index };
     }
     changedMessageIds.push(message.id);
@@ -78,7 +83,7 @@ export function buildConversationSnapshot(
       createdAt: message.createdAt,
       json,
       bytes: Buffer.byteLength(json),
-      hash: createHash("sha1").update(json).digest("hex"),
+      hash,
       message: snapshotMessage(json)
     };
   });
@@ -136,7 +141,17 @@ function withLastMessageAt(lastMessageAt: string | undefined): { lastMessageAt?:
   return lastMessageAt ? { lastMessageAt } : {};
 }
 
-/** Bytes of serialized message JSON a row set retains. */
+/** A row as it is kept for the next snapshot: everything but its JSON, which
+ *  storage can serialize again from `message`. The row itself when it has no
+ *  JSON already. */
+export function retainedSnapshotRow(row: SnapshotMessageRow): SnapshotMessageRow {
+  if (row.json === undefined) return row;
+  const { json: _json, ...retained } = row;
+  return retained;
+}
+
+/** Bytes of serialized message JSON a row set stands for, whether or not its
+ *  rows still hold that JSON. */
 export function snapshotRowsBytes(rows: SnapshotMessageRow[]): number {
   let total = 0;
   for (const row of rows) {

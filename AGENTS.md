@@ -45,7 +45,7 @@ Prefer the Makefile aliases when working locally:
 - `make install`: install Node dependencies with `npm install`.
 - `make dev`: run the Vite dev server and launch Electron. It builds main first (`npm run build:main`), because Electron loads the compiled main and preload from `dist/main` even in dev.
 - `make start`: build the app and run Electron from `dist`.
-- `make build`: `npm run build` (main process, renderer, phone app, machine, hub and whisper bundles).
+- `make build`: `npm run build` (main process and its esbuild bundle, the native Antigravity MCP proxy, renderer, phone app, machine, hub and whisper bundles). The proxy needs `rustc` and whisper needs `cmake`; without them a local build skips them, while CI and release builds fail (`scripts/build-gemini-mcp-proxy.mjs`, `scripts/build-whisper.mjs`).
 - `make typecheck`: run strict TypeScript checks.
 - `make clean`: remove `dist`.
 - `npm run signed:mac-arm64`: build the signed and notarized macOS arm64 DMG; follow `SIGN.md` when a user asks for a signed DMG.
@@ -65,7 +65,7 @@ Before writing or changing anything under `src/renderer` or `src/components`, re
 
 ## Testing Guidelines
 
-There is no full test suite or single full-project lint runner, but targeted Node service tests and renderer lint guardrails exist. Run `make typecheck` and `make build` before submitting broad changes. Use `make lint-colors`, `make lint-lines`, and `make lint-unused` for renderer style, line-count, and unused/orphan checks. Choose the smallest relevant `test:*` command in `package.json`. To exercise a single main-process test, build main if stale and run `node --test dist/main/main/services/<name>.test.js`. The broader `test:permissions` and `test:cloud-runs` scripts suit changes crossing their component boundaries. For behavior that touches Electron IPC, provider integrations, git diff handling, conversation storage, or chat concurrency, include manual verification notes in the PR. If adding tests, colocate them near the code under test or use `*.test.ts` / `*.test.tsx`, and add the command to `package.json`.
+There is no full test suite or single full-project lint runner, but targeted Node service tests and renderer lint guardrails exist. Run `make typecheck` and `make build` before submitting broad changes. Use `make lint-colors`, `make lint-lines` (file length, renderer line counts, per-subsystem line ratchets in `scripts/line-ratchets.json`), and `make lint-unused` for renderer style, line-count, and unused/orphan checks. Choose the smallest relevant `test:*` command in `package.json`. To exercise a single main-process test, build main if stale and run `node --test dist/main/main/services/<name>.test.js`. The broader `test:permissions` and `test:cloud-runs` scripts suit changes crossing their component boundaries. For behavior that touches Electron IPC, provider integrations, git diff handling, conversation storage, or chat concurrency, include manual verification notes in the PR. If adding tests, colocate them near the code under test or use `*.test.ts` / `*.test.tsx`, and add the command to `package.json`.
 
 ## Inspecting the running desktop app
 

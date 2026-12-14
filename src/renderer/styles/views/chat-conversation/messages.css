@@ -38,57 +38,6 @@
   outline-offset: 0;
 }
 
-.agent-avatar-details {
-  z-index: var(--z-popover);
-  display: grid;
-  gap: 8px;
-  min-width: 320px;
-  max-width: min(360px, calc(100vw - 48px));
-  padding: 10px;
-  border: 1px solid var(--app-border);
-  border-radius: var(--radius-control);
-  background: var(--app-surface);
-  box-shadow: var(--shadow-md);
-  color: var(--app-text);
-}
-
-.agent-avatar-detail-row {
-  display: grid;
-  grid-template-columns: 72px minmax(0, 1fr);
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  font-size: 12px;
-  line-height: 1.25;
-}
-
-.agent-avatar-detail-row.session {
-  grid-template-columns: 72px minmax(0, 1fr) 28px;
-}
-
-.agent-avatar-detail-row span {
-  color: var(--app-muted);
-}
-
-.agent-avatar-detail-row strong {
-  min-width: 0;
-  color: var(--app-text-strong);
-  font-weight: 700;
-}
-
-.agent-avatar-detail-row code {
-  min-width: 0;
-  overflow: hidden;
-  padding: 3px 5px;
-  border-radius: 6px;
-  background: var(--app-surface-subtle);
-  color: var(--app-text-strong);
-  font-family: var(--font-code, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace);
-  font-size: 11px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .chat-message.selected-thread-root .message-body {
   background: transparent;
 }

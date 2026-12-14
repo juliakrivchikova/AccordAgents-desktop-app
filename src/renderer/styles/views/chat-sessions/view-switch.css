@@ -44,10 +44,6 @@
   color: var(--app-text-strong);
 }
 
-.chat-members-button-count {
-  display: none;
-}
-
 /* The chat's header keeps its title when a right panel narrows it: the
    title side keeps a readable width and truncates with an ellipsis, and
    the members button compacts first, to its icon and how many run. */
@@ -66,17 +62,7 @@
     gap: 4px;
     padding: 0 8px;
   }
-
-  .chat-members-button-label {
-    display: none;
-  }
-
-  .chat-members-button-count {
-    display: inline;
-    font-variant-numeric: tabular-nums;
-  }
 }
-
 
 /* Main timeline: no avatars; the User's messages are bubbles on the right */
 

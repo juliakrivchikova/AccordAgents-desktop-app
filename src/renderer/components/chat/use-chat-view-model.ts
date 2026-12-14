@@ -31,7 +31,7 @@ import { composerSendNow } from "./chat-waiting-message";
 import { useRepoInfo } from "./composer-context";
 import type { ChatConversationViewProps } from "./chat-conversation-types";
 import type { AgentRunProgress } from "../../../shared/types";
-import { conversationRelevantRunIds } from "../review/review-conversation-data";
+import { conversationRelevantRunIds } from "../../app/conversation-helpers";
 import { useChatThinkingRows } from "../../app/progress-store";
 import { useReplyCardPlacement } from "./chat-reply-cards";
 
