@@ -3,6 +3,7 @@ import path from "node:path";
 import { Worker } from "node:worker_threads";
 
 import { joinProjectPath } from "../../../shared/projectTree";
+import { MAIN_DIRECTORY } from "../../mainDirectory";
 import type { ProjectTreeFilterMatch } from "../../../shared/types";
 import type { FilterWorkerReply, FilterWorkerRequest } from "./filterWorker";
 
@@ -74,7 +75,7 @@ export class ProjectFilter {
 
   constructor(
     private readonly source: FilterIndexSource,
-    private readonly workerPath = path.join(__dirname, "filterWorker.js")
+    private readonly workerPath = path.join(MAIN_DIRECTORY, "services", "projectTree", "filterWorker.js")
   ) {}
 
   async filter(root: string, query: string, limit: number): Promise<FilterOutcome> {

@@ -146,6 +146,9 @@ const config = {
       /^\/dist\/machine(?:\/|$)/,
       /^\/dist\/hub(?:\/|$)/,
       /^\/dist\/whisper(?:\/|$)/,
+      // The package step puts the bundle in as dist/main; its source map stays
+      // outside the app (postPackage below).
+      /^\/dist\/main-bundle(?:-sourcemaps)?(?:\/|$)/,
       /^\/dist\/renderer-tests(?:-|\/|$)/,
       /^\/dist\/codex-approval-renderer-test(?:\/|$)/,
       /^\/dist\/.*\.d\.ts$/,
@@ -160,6 +163,10 @@ const config = {
   hooks: {
     packageAfterCopy: async (_config: unknown, buildPath: string) => {
       const { readFile, writeFile } = await import("node:fs/promises");
+      // The app runs the main-process bundle, never tsc's output; a bundle
+      // that is missing, stale or short of an entry stops the build.
+      const { installMainBundle } = await import("./scripts/main-bundle.cjs");
+      await installMainBundle(__dirname, path.join(buildPath, "dist", "main"));
       const { version } = JSON.parse(await readFile(path.join(buildPath, "package.json"), "utf8")) as { version: string };
       const fromReleaseTag = builtFromReleaseTag(version);
       await writeFile(
@@ -171,12 +178,24 @@ const config = {
     // terminal fails to start without it. Set before signing and before the
     // asar step copies it out unpacked.
     packageAfterPrune: async (_config: unknown, buildPath: string, _electronVersion: string, platform: string) => {
+      // Everything else the main process uses is inside its bundle.
+      const { pruneRuntimeNodeModules } = await import("./scripts/main-bundle.cjs");
+      await pruneRuntimeNodeModules(buildPath);
       if (platform !== "darwin") return;
       const { chmod, readdir } = await import("node:fs/promises");
       const prebuilds = path.join(buildPath, "node_modules", "node-pty", "prebuilds");
       for (const entry of await readdir(prebuilds).catch(() => [] as string[])) {
         if (!entry.startsWith("darwin-")) continue;
         await chmod(path.join(prebuilds, entry, "spawn-helper"), 0o755);
+      }
+    },
+    // The main process's source map, kept out of the app: beside it, as
+    // <package>-main.js.map.
+    postPackage: async (_config: unknown, { outputPaths }: { outputPaths: string[] }) => {
+      const { copyFile } = await import("node:fs/promises");
+      const { SOURCEMAP_DIR } = await import("./scripts/main-bundle.cjs");
+      for (const outputPath of outputPaths) {
+        await copyFile(path.join(__dirname, SOURCEMAP_DIR, "main", "main.js.map"), `${outputPath}-main.js.map`);
       }
     }
   },

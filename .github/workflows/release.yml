@@ -279,6 +279,23 @@ jobs:
             security delete-keychain "$SIGNING_KEYCHAIN" || true
           fi
 
+      # The main process's source map, for reading its crash stacks: kept with
+      # the run, never in the release, since it holds the app's full source.
+      # Kept too when the release step fails after the build.
+      - name: Name the main-process source map
+        id: sourcemap
+        if: success() || hashFiles('out/*-main.js.map') != ''
+        run: echo "name=main-process-sourcemap-$(node -p 'require("./package.json").version')-darwin-arm64-$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Keep the main-process source map
+        if: success() || hashFiles('out/*-main.js.map') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.sourcemap.outputs.name }}
+          path: out/*-main.js.map
+          retention-days: 90
+          if-no-files-found: error
+
       - name: Check the published download
         id: published
         if: inputs.target != 'build-only'

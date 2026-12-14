@@ -16,6 +16,8 @@ import path from "node:path";
 import process from "node:process";
 import { verifyRuntimeArchive, verifyUpdaterZip } from "./packaging-boundary.mjs";
 import { verifyPackagedNativeProcess } from "./verify-packaged-native-process.mjs";
+import { runPackagedEntries } from "./verify-packaged-entries.mjs";
+import mainBundle from "./main-bundle.cjs";
 
 const rootDir = process.cwd();
 const envPath = path.join(rootDir, ".env.local");
@@ -375,6 +377,8 @@ log("Verifying signed and notarized app bundle");
 verifyRuntimeArchive(path.join(appPath, "Contents", "Resources", "app.asar"));
 verifySignedApp();
 await verifyPackagedNativeProcess(appPath);
+await mainBundle.verifyPackagedMainBundle(path.join(appPath, "Contents", "Resources"), { repoRoot: rootDir });
+await runPackagedEntries(appPath);
 
 log("Creating signed ZIP for macOS auto-updates");
 const { signedZipPath, checksumPath: zipChecksumPath } = createSignedZip();

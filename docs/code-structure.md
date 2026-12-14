@@ -48,7 +48,18 @@ context carries across sessions and providers.
 - `src/main` (CommonJS, Node target): the Electron main process, compiled into
   `dist/main` by `tsconfig.main.json` together with `src/preload` and
   `src/shared`. The Electron entrypoint is `dist/main/main/launcher.js`
-  (see `package.json#main`), which loads `./main`.
+  (see `package.json#main`), which loads `./main`. The tests and the
+  development app run this output. The packaged app runs the main-process
+  bundle instead: `scripts/build-main-bundle.mjs` bundles each file the app
+  starts (launcher, main, native process supervisor, agy's MCP bridge,
+  terminal host, project file filter, preload) with esbuild into
+  `dist/main-bundle`, and packaging puts it in as `dist/main` and keeps only
+  `node-pty` in `node_modules`. Packaging refuses a bundle that is missing,
+  stale or short of an entry, and the release check runs each entry from the
+  package (`scripts/main-bundle.cjs`, `scripts/verify-packaged-entries.mjs`).
+  A file the app starts from must be one of those entries, and code finds the
+  files beside it through `MAIN_DIRECTORY` (`src/main/mainDirectory.ts`), not
+  its own `__dirname`.
 - `src/preload`: exposes the IPC bridge to the renderer through `contextBridge`.
 - `src/renderer` (ESNext, DOM target): the React app, bundled by Vite into
   `dist/renderer`.

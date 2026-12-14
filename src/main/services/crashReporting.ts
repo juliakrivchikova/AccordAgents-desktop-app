@@ -105,6 +105,10 @@ export function startCrashReporting(installId: string, options: CrashReportingOp
     }
     sdk.init({
       dsn: CRASH_REPORT_DSN,
+      // The window reports through the SDK's protocol. Its other way needs
+      // the SDK's own preload file from node_modules, which the packaged
+      // app, its main process bundled, does not have (scripts/main-bundle.cjs).
+      ipcMode: sdk.IPCMode.Protocol,
       environment: crashReportEnvironment(app.isPackaged, app.getVersion()),
       // The system is part of the release so active installs can be counted
       // per system: Sentry groups sessions only by release and environment.
