@@ -1158,7 +1158,11 @@ once, in the main session's text, which every CLI's main session gets.
     (a server of an older program, which does not know it, gets `turn.stop`
     with `sendNow`, which it also never took for a Stop); the server's feed
     carries it in the form every program reads (a `turn.stop` entry whose turn
-    says `sendNowRequestedAt`), so a machine not upgraded yet hears it too. A Stop of a Claude Code member sends `spare_background_tasks`,
+    says `sendNowRequestedAt`), so a machine not upgraded yet hears it too.
+    A scheduled task's post is sent now by itself (the User, 2026-12-14):
+    it goes into a busy member's running turn at once, Claude Code's too;
+    only Antigravity on a Gemini API key keeps it waiting, with Send now
+    under it (`scriptPostJoinsRunningTurn`). A Stop of a Claude Code member sends `spare_background_tasks`,
     so its background agents keep running, as with Esc in the CLI (since
     2.1.329 a plain interrupt from a client ends them). In the
     composer Enter sends and waits, Cmd or Ctrl with Enter sends now, and

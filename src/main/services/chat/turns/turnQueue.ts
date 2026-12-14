@@ -520,6 +520,8 @@ export class TurnQueue {
       startsNow?: boolean;
       /** The User's own message into the member's live CLI (HeldTurn.userLive). */
       userLive?: boolean;
+      /** Sent now as it is asked (HeldTurn.joinNow): a scheduled task's post. */
+      joinNow?: boolean;
     } = {}
   ): ParticipantTurnReservation {
     const key = `${conversationId}:${participantId}`;
@@ -536,7 +538,7 @@ export class TurnQueue {
       after: [],
       ...(options.priority ? { priority: options.priority } : {}),
       // Into the turn that runs from the start, as a message sent now is.
-      ...(options.userLive && mode === "shared" && !options.priority ? { userLive: true, joinNow: true } : {})
+      ...(options.userLive && mode === "shared" && !options.priority ? { userLive: true, joinNow: true } : options.joinNow && !options.priority ? { joinNow: true } : {})
     };
     let ended = false;
     const begin = (): void => {
@@ -889,8 +891,9 @@ export class TurnQueue {
   }
 
   /** The turn this run took, wherever it runs, by the reservation's order:
-   *  a turn delivered now goes before the waiting ones (deliveryPriority). */
-  reserveTurnFor(conversation: Conversation, participant: ChatParticipant, triggerMessage: ChatMessage): ParticipantTurnReservation {
+   *  a turn delivered now goes before the waiting ones (deliveryPriority).
+   *  `sentNow`: into the member's running turn, if one runs (scriptPostJoinsRunningTurn). */
+  reserveTurnFor(conversation: Conversation, participant: ChatParticipant, triggerMessage: ChatMessage, sentNow = false): ParticipantTurnReservation {
     const mode = participantTurnMode(participant, triggerMessage, mainSessionParticipantId(conversation.metadata) ?? "");
     const priority = this.deliveryPriority(participant, triggerMessage, conversation);
     // A comment under a task goes into a Claude Code member's running turn
@@ -908,6 +911,7 @@ export class TurnQueue {
       ...(mode === "shared" && triggerMessage.role === "user" && !priority ? { userLive: true } : {}),
       ...((priority === "live" || priority === "next") && !taskNotice ? { deliveredNow: true } : {}),
       ...(triggerMessage.role === "user" ? { byUser: true } : {}),
+      ...(sentNow && this.memberTurnRuns(`${conversation.id}:${participant.id}`) ? { joinNow: true } : {}),
       // A native goal runs in a process of its own: a message delivered now
       // waits for it.
       ...(triggerMessage.metadata?.nativeCommand?.name === "goal" ? { operation: true } : {})

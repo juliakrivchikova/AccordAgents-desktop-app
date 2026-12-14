@@ -387,6 +387,17 @@ export function memberDeliveryWay(participant: Pick<ChatParticipant, "kind" | "h
   return "interrupt-and-restart";
 }
 
+/** A scheduled task's post to a member at work goes into its running turn at
+ *  once, as her Send now takes a message there (the User, 2026-12-14), for
+ *  every CLI that takes one mid-turn; Claude Code too, whose own scheduled
+ *  prompts wait until it is free (an approved exception,
+ *  `docs/parity-requirements.md`). A CLI that cannot (Antigravity on a Gemini
+ *  API key) is not cut for it: the post waits for the end of the turn, with
+ *  Send now under it. */
+export function scriptPostJoinsRunningTurn(participant: Pick<ChatParticipant, "kind" | "hostId">, triggerMessage: ChatMessage): boolean {
+  return triggerMessage.role === "script" && memberDeliveryWay(participant) === "into-running-turn";
+}
+
 /** A comment under a task the member works on or follows reaches it as the
  *  User's plain send does (the User, 2026-12-02): a busy member takes it
  *  after its running turn, where the User may press Send now on it, which
