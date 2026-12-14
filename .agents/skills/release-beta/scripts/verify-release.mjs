@@ -9,6 +9,7 @@ import {
 import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
+import { packagedGeminiMcpProxyProblem } from "../../../../scripts/verify-packaged-gemini-mcp-proxy.mjs";
 
 const rootDir = process.cwd();
 const packageJsonPath = path.join(rootDir, "package.json");
@@ -204,6 +205,16 @@ async function verifyPackagedApp(appArgument) {
     }
     pass("speech-to-text engine is packaged");
   }
+
+  verifyGeminiMcpProxy(appPath);
+}
+
+function verifyGeminiMcpProxy(appPath) {
+  const problem = packagedGeminiMcpProxyProblem(appPath);
+  if (problem) {
+    fail(problem);
+  }
+  pass("native Antigravity MCP proxy is packaged and answers its self-check");
 }
 
 const [command, argument] = process.argv.slice(2);

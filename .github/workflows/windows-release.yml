@@ -98,11 +98,56 @@ jobs:
       - name: Check the dependency tree
         run: node .agents/skills/release-beta/scripts/verify-release.mjs preflight
 
+      # Antigravity's native MCP proxy (scripts/build-gemini-mcp-proxy.mjs) is
+      # compiled with rustc, and a release build fails without it. The runner
+      # image ships rustup; a missing toolchain is installed with it.
+      - name: Check the Rust compiler
+        run: |
+          set -euo pipefail
+          if ! rustc -vV > /dev/null 2>&1; then
+            if ! command -v rustup > /dev/null; then
+              echo "::error::Neither rustc nor rustup is on this runner, so the native Antigravity MCP proxy cannot be built."
+              exit 1
+            fi
+            rustup toolchain install stable --profile minimal
+            rustup default stable
+          fi
+          rustc -vV
+
       - name: Build and check the unsigned app
         env:
           # A release build must be stamped as built from its tag.
           ACCORDAGENTS_RELEASE_TAG: ${{ inputs.tag }}
         run: npm run release:windows-x64 -- --package-only
+
+      # rustc links the C runtime into the proxy (+crt-static). Linked from
+      # VCRUNTIME140.dll instead, it would pass every check on this runner,
+      # which has Visual C++ installed, and not start on a clean Windows PC.
+      - name: Check the native MCP proxy needs no Visual C++ runtime
+        run: |
+          set -euo pipefail
+          proxy="$(ls out/*-win32-x64/resources/gemini-mcp-proxy/accordagents-gemini-mcp-proxy.exe 2> /dev/null || true)"
+          if [ -z "$proxy" ]; then
+            echo "::error::The packaged app has no native Antigravity MCP proxy."
+            exit 1
+          fi
+          vswhere="/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe"
+          dumpbin="$("$vswhere" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 \
+            -find 'VC/Tools/MSVC/**/bin/Hostx64/x64/dumpbin.exe' | tr -d '\r' | head -n 1)"
+          if [ -z "$dumpbin" ]; then
+            echo "::error::vswhere found no dumpbin.exe."
+            exit 1
+          fi
+          dependents="$("$(cygpath -u "$dumpbin")" -nologo -dependents "$(cygpath -w "$proxy")")"
+          echo "$dependents"
+          if ! grep -qi 'kernel32\.dll' <<< "$dependents"; then
+            echo "::error::dumpbin listed no imports for $proxy."
+            exit 1
+          fi
+          if grep -qi 'vcruntime140' <<< "$dependents"; then
+            echo "::error::$proxy imports the Visual C++ runtime, which a clean Windows PC does not have."
+            exit 1
+          fi
 
       - name: Keep the unsigned app
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -251,8 +296,11 @@ jobs:
           taskkill //IM "$exe" //T //F > /dev/null 2>&1 || true
           # The installer and every binary it installed, as Windows sees them,
           # with Squirrel's Update.exe and the launcher every shortcut starts.
+          # The native Antigravity MCP proxy is named too: in the app folder
+          # any valid signature passes, a named file must carry ours.
           node scripts/sign-windows-x64.mjs --check "$(cygpath -w "$setup")" "$(cygpath -w "$app")" \
-            "$(cygpath -w "$root/Update.exe")" "$(cygpath -w "$root/$exe")"
+            "$(cygpath -w "$root/Update.exe")" "$(cygpath -w "$root/$exe")" \
+            "$(cygpath -w "$app/resources/gemini-mcp-proxy/accordagents-gemini-mcp-proxy.exe")"
           # The update files existing installs download must be the ones inside
           # the signed installer, which Squirrel just unpacked into packages/.
           entry() { sed 's/^\xEF\xBB\xBF//' | tr -d '\r' | awk '{ print $1, $2, $3 }'; }

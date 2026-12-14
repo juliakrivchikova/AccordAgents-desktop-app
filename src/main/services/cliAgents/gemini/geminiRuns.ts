@@ -18,7 +18,7 @@ import {
   ANTIGRAVITY_GOAL_CANCEL_GRACE_MS, ANTIGRAVITY_GOAL_ENV, antigravityInteractiveGoalAtPrompt,
   antigravityInteractivePermissionPrompt
 } from "./goalTerminal";
-import { CliGeminiResumeMissError, geminiMcpProxyLaunchArgs, syncGeminiMcpConfig } from "./mcpProxyConfig";
+import { CliGeminiResumeMissError, geminiMcpProxyEntry, nativeGeminiMcpProxyPath, syncGeminiMcpConfig } from "./mcpProxyConfig";
 import {
   antigravityDescendantPids, antigravityToolDescendantPids, completeLineCount, geminiContextUsage, readGeminiUserSettings,
   startGeminiGoalRunTail, startGeminiRunTail, writeGeminiSessionSettings
@@ -612,9 +612,11 @@ export class GeminiRuns {
   }
 
   // agy discovers MCP servers only from the global config file, so the app owns
-  // exactly one entry (`accord_agents`) that launches the bundled stdio proxy.
-  // The proxy resolves the per-run bridge URL/token from the environment agy
-  // inherits, keeping the file content static across runs and participants.
+  // exactly one entry (`accord_agents`) that launches the bundled stdio proxy:
+  // the native one when it answers its self-check, else the Electron one
+  // (geminiMcpProxyEntry). The proxy resolves the per-run bridge URL/token
+  // from the environment agy inherits, keeping the file content static across
+  // runs and participants.
   async ensureGeminiMcpConfig(): Promise<string | undefined> {
     if (this.geminiMcpConfigSyncing) {
       return this.geminiMcpConfigSyncing;
@@ -623,10 +625,25 @@ export class GeminiRuns {
       try {
         const configDir = path.join(homedir(), ".gemini", "config");
         const configPath = path.join(configDir, "mcp_config.json");
-        await syncGeminiMcpConfig(configPath, {
-          command: process.execPath,
-          args: geminiMcpProxyLaunchArgs(Boolean(process.defaultApp), this.deps.electronAppPath)
-        }, { keepUsableEntry: Boolean(process.defaultApp) || Boolean(process.env.ACCORDAGENTS_USER_DATA_DIR?.trim()) });
+        const isPackaged = !process.defaultApp && Boolean(process.resourcesPath);
+        const ownNativeProxy = nativeGeminiMcpProxyPath({ isPackaged, resourcesPath: process.resourcesPath, appPath: this.deps.electronAppPath });
+        const entry = await geminiMcpProxyEntry({
+          isPackaged,
+          resourcesPath: process.resourcesPath,
+          appPath: this.deps.electronAppPath,
+          execPath: process.execPath,
+          defaultApp: Boolean(process.defaultApp),
+          defaultAppPath: this.deps.electronAppPath,
+          onNativeUnavailable: (binary, reason) => {
+            console.warn(`Antigravity MCP: the native proxy ${binary} failed its self-check (${reason}); agy uses the Electron proxy.`);
+            void this.deps.debugLogs?.write("cli.gemini.mcp-proxy-native-unavailable", { binary, reason }).catch(() => undefined);
+          }
+        });
+        await syncGeminiMcpConfig(configPath, entry, {
+          keepUsableEntry: Boolean(process.defaultApp) || Boolean(process.env.ACCORDAGENTS_USER_DATA_DIR?.trim()),
+          // Ours was not chosen, so it failed its self-check (or is not built).
+          unusableCommand: ownNativeProxy && entry.command !== ownNativeProxy ? ownNativeProxy : undefined
+        });
         return undefined;
       } catch (error) {
         return errorText(error);

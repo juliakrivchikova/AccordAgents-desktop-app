@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { MakerDMG } from "@electron-forge/maker-dmg";
 import { MakerSquirrel } from "@electron-forge/maker-squirrel";
@@ -22,6 +23,11 @@ const hubPayloadPath = path.resolve(__dirname, "dist", "hub");
 // The speech-to-text engine (scripts/build-whisper.mjs): a program the app
 // runs, so it ships as a real file beside the asar. macOS only.
 const whisperPayloadPath = path.resolve(__dirname, "dist", "whisper");
+// The native stdio<->HTTP MCP bridge Antigravity CLI (`agy`) starts for the
+// app's tools (scripts/build-gemini-mcp-proxy.mjs), so an agy run does not
+// start a whole Electron process. A program, so a real file beside the asar.
+const geminiMcpProxyPayloadPath = path.resolve(__dirname, "dist", "gemini-mcp-proxy");
+const geminiMcpProxyTarget = verifiedGeminiMcpProxyTarget();
 const dmgBackgroundPath = path.join(assetsDir, "dmg-background.png");
 const entitlementsPath = path.resolve(__dirname, "entitlements.mac.plist");
 const entitlementsInheritPath = path.resolve(__dirname, "entitlements.mac.inherit.plist");
@@ -36,6 +42,30 @@ const looseResourceSignSkipPattern = /\.(?:asar|bin|dat|icns|nib|pak)$/i;
 
 function shouldSkipLooseResourceSigning(filePath: string): boolean {
   return looseResourceSignSkipPattern.test(filePath);
+}
+
+// Only the proxy the build verified ships: its stamp, written after it passed
+// its self-check, names this source and this machine's platform and
+// architecture. Anything else (a checkout without rustc, a stale build) ships
+// without it, and the app runs the Electron proxy instead. Returns the
+// stamp's platform-arch.
+function verifiedGeminiMcpProxyTarget(): string | undefined {
+  const binary = path.join(
+    geminiMcpProxyPayloadPath,
+    process.platform === "win32" ? "accordagents-gemini-mcp-proxy.exe" : "accordagents-gemini-mcp-proxy"
+  );
+  try {
+    const stamp = JSON.parse(readFileSync(`${binary}.stamp`, "utf8")) as { source?: unknown; platform?: unknown; arch?: unknown };
+    const source = createHash("sha256")
+      .update(readFileSync(path.resolve(__dirname, "native", "gemini-mcp-proxy", "main.rs")))
+      .digest("hex");
+    if (!existsSync(binary) || stamp.source !== source || stamp.platform !== process.platform || stamp.arch !== process.arch) {
+      return undefined;
+    }
+    return `${stamp.platform}-${stamp.arch}`;
+  } catch {
+    return undefined;
+  }
 }
 
 // Whether this build is made from its own release tag; the app counts any
@@ -115,7 +145,8 @@ const config = {
       path.resolve(__dirname, "THIRD-PARTY-THEMES.md"),
       // A checkout without cmake builds no engine (and the release check
       // refuses such an app); packaging it anyway must not fail here.
-      ...(process.platform === "darwin" && existsSync(whisperPayloadPath) ? [whisperPayloadPath] : [])
+      ...(process.platform === "darwin" && existsSync(whisperPayloadPath) ? [whisperPayloadPath] : []),
+      ...(geminiMcpProxyTarget ? [geminiMcpProxyPayloadPath] : [])
     ],
     extendInfo: {
       CFBundleDisplayName: productName,
@@ -149,6 +180,7 @@ const config = {
       // The package step puts the bundle in as dist/main; its source map stays
       // outside the app (postPackage below).
       /^\/dist\/main-bundle(?:-sourcemaps)?(?:\/|$)/,
+      /^\/dist\/gemini-mcp-proxy(?:\/|$)/,
       /^\/dist\/renderer-tests(?:-|\/|$)/,
       /^\/dist\/codex-approval-renderer-test(?:\/|$)/,
       /^\/dist\/.*\.d\.ts$/,
@@ -161,7 +193,12 @@ const config = {
     ...(osxNotarizeOptions ? { osxNotarize: osxNotarizeOptions } : {})
   },
   hooks: {
-    packageAfterCopy: async (_config: unknown, buildPath: string) => {
+    packageAfterCopy: async (_config: unknown, buildPath: string, _electronVersion: string, platform: string, arch: string) => {
+      // The proxy was built for this machine; another target would get a
+      // program it cannot run.
+      if (geminiMcpProxyTarget && geminiMcpProxyTarget !== `${platform}-${arch}`) {
+        throw new Error(`dist/gemini-mcp-proxy was built for ${geminiMcpProxyTarget}, not ${platform}-${arch}: package on a ${platform}-${arch} machine, or remove dist/gemini-mcp-proxy to package without it.`);
+      }
       const { readFile, writeFile } = await import("node:fs/promises");
       // The app runs the main-process bundle, never tsc's output; a bundle
       // that is missing, stale or short of an entry stops the build.

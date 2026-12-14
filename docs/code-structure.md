@@ -115,10 +115,13 @@ In `src/main/services`, most of them a facade and a folder of parts:
   `session/new` and use the first message if the CLI lacks support or refuses
   the parameters (`acp/acpSystemPrompt.ts`). Antigravity runs one live
   `agy acp` process per member (`gemini/antigravityAcp.ts`) and reaches the
-  app's MCP tools through `geminiMcpProxy` registered in
-  `~/.gemini/config/mcp_config.json`. Ordinary turns on a Gemini API key use
-  agy's print mode (`src/main/services/geminiExec.ts`); a native `/goal` on that
-  route requires the macOS Expect terminal transport. Grok Build runs one live
+  app's MCP tools through a stdio proxy registered in
+  `~/.gemini/config/mcp_config.json`: the native one
+  (`native/gemini-mcp-proxy`) when it answers its self-check, else
+  `geminiMcpProxy` in the app's Electron binary (`gemini/mcpProxyConfig.ts`).
+  Ordinary turns on a Gemini API key use agy's print mode
+  (`src/main/services/geminiExec.ts`); a native `/goal` on that route requires
+  the macOS Expect terminal transport. Grok Build runs one live
   `grok agent stdio` process per member (`grok/`): Always-approve and
   Auto-review use session metadata (`_meta.yoloMode`, `_meta.autoMode`), Plan
   uses `session/set_mode plan`, and Grok's permission and exit-plan requests use

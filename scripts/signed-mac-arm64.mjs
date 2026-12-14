@@ -16,6 +16,7 @@ import path from "node:path";
 import process from "node:process";
 import { verifyRuntimeArchive, verifyUpdaterZip } from "./packaging-boundary.mjs";
 import { verifyPackagedNativeProcess } from "./verify-packaged-native-process.mjs";
+import { packagedGeminiMcpProxyProblem } from "./verify-packaged-gemini-mcp-proxy.mjs";
 import { runPackagedEntries } from "./verify-packaged-entries.mjs";
 import mainBundle from "./main-bundle.cjs";
 
@@ -371,11 +372,18 @@ log("Building macOS arm64 distributables with Electron Forge");
 // A release never ships without the speech-to-text engine: its build fails
 // instead of skipping when cmake is missing or the source cannot be fetched.
 process.env.ACCORDAGENTS_REQUIRE_WHISPER = "1";
+// Nor without Antigravity's native MCP proxy: its build fails instead of
+// skipping when rustc is missing or the built program fails its self-check.
+process.env.ACCORDAGENTS_REQUIRE_GEMINI_MCP_PROXY = "1";
 run("npm", ["run", "make", "--", "--platform=darwin", "--arch=arm64"]);
 
 log("Verifying signed and notarized app bundle");
 verifyRuntimeArchive(path.join(appPath, "Contents", "Resources", "app.asar"));
 verifySignedApp();
+const geminiMcpProxyProblem = packagedGeminiMcpProxyProblem(appPath);
+if (geminiMcpProxyProblem) {
+  throw new Error(geminiMcpProxyProblem);
+}
 await verifyPackagedNativeProcess(appPath);
 await mainBundle.verifyPackagedMainBundle(path.join(appPath, "Contents", "Resources"), { repoRoot: rootDir });
 await runPackagedEntries(appPath);

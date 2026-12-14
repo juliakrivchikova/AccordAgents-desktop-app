@@ -128,10 +128,17 @@ export function signatureProblems(entries, { thumbprint, ours, keptUnsigned }) {
 }
 
 // `others` are more files that must carry our signature, such as the Update.exe
-// and the launcher Squirrel installs next to the app's folder.
+// and the launcher Squirrel installs next to the app's folder. The app's own
+// native Antigravity MCP proxy must carry it too, not just any valid one.
 function checkSignatures(setupPath, appDir, others = []) {
-  const ours = [...(appDir ? [path.join(appDir, `${productName()}.exe`)] : []), setupPath, ...others];
-  const problems = signatureProblems(readSignatures([...(appDir ? binaries(appDir) : []), setupPath, ...others]), {
+  const ownProxy = appDir ? path.join(appDir, "resources", "gemini-mcp-proxy", "accordagents-gemini-mcp-proxy.exe") : undefined;
+  const ours = [...new Set([
+    ...(appDir ? [path.join(appDir, `${productName()}.exe`)] : []),
+    ...(ownProxy && existsSync(ownProxy) ? [ownProxy] : []),
+    setupPath,
+    ...others
+  ])];
+  const problems = signatureProblems(readSignatures([...new Set([...(appDir ? binaries(appDir) : []), setupPath, ...others])]), {
     thumbprint: certificateThumbprint(),
     ours,
     keptUnsigned: require(hookModulePath).keptUnsigned

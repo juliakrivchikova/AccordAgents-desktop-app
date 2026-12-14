@@ -108,6 +108,22 @@ jobs:
       - name: Check the dependency tree
         run: node .agents/skills/release-beta/scripts/verify-release.mjs preflight
 
+      # Antigravity's native MCP proxy (scripts/build-gemini-mcp-proxy.mjs) is
+      # compiled with rustc, and a release build fails without it. The runner
+      # image ships rustup; a missing toolchain is installed with it.
+      - name: Check the Rust compiler
+        run: |
+          set -euo pipefail
+          if ! rustc -vV > /dev/null 2>&1; then
+            if ! command -v rustup > /dev/null; then
+              echo "::error::Neither rustc nor rustup is on this runner, so the native Antigravity MCP proxy cannot be built."
+              exit 1
+            fi
+            rustup toolchain install stable --profile minimal
+            rustup default stable
+          fi
+          rustc -vV
+
       - name: Find the release repo
         if: inputs.target != 'build-only'
         run: |

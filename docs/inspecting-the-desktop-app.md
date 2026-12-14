@@ -346,7 +346,8 @@ exist. A test or development instance (its own `ACCORDAGENTS_USER_DATA_DIR`,
 or the app run from source) leaves a working `accord_agents` entry in
 `~/.gemini/config/mcp_config.json` as it is: every proxy is the same bridge, so
 the User's installed app keeps its entry. Its Antigravity members then reach
-the app through the installed app's `geminiMcpProxy.js`, not the worktree's:
+the app through the installed app's proxy (its native `gemini-mcp-proxy`, or
+`geminiMcpProxy.js` when that fails its self-check), not the worktree's:
 to QA a change to that proxy itself, point the entry at the worktree's build
 by hand for the QA and put the installed form back after it.
 
