@@ -112,7 +112,7 @@ same feedback as a member running on your computer.
   Their setup commands need the AWS CLI, run in Terminal with an AWS
   administrator account.
 
-To run from source you also need Node.js 22.12+ and npm.
+To run from source you also need Node.js 24.15+ (or 22.22.2+) and npm.
 
 ## Install
 

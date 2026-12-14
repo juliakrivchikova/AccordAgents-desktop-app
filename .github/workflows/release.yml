@@ -105,6 +105,14 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
+      # Since Electron 42 npm no longer downloads the development Electron at
+      # install. The release's packaged checks run under it
+      # (verify-packaged-native-process.mjs, verify-packaged-entries.mjs), so
+      # it is downloaded here, before any version is used, not after
+      # notarization.
+      - name: Download the development Electron
+        run: node node_modules/electron/install.js
+
       - name: Check the dependency tree
         run: node .agents/skills/release-beta/scripts/verify-release.mjs preflight
 

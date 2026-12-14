@@ -23,8 +23,10 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const installer = path.join(root, "node_modules", "electron", "install.js");
 const app = path.join(root, "node_modules", "electron", "dist", "Electron.app");
 
+// The installer itself skips the download when the installed copy matches
+// the package version, and finishes a copy left half-installed.
 function download() {
-  if (existsSync(app) || !existsSync(installer)) return;
+  if (!existsSync(installer)) return;
   try {
     execFileSync(process.execPath, [installer], { stdio: ["ignore", "inherit", "inherit"] });
   } catch {
