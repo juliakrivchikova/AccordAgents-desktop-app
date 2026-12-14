@@ -178,3 +178,16 @@
   align-items: center;
   gap: 10px;
 }
+
+/* A scheduled task's post in the sessions view (scriptPost.js): the line
+   takes its row's whole width, its first line cut short at the end. */
+.control-card-answered.used-card.script-post {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+/* Its Send now and take back under the line's start, as on the desktop
+   (her own message's sit under its bubble, on the right). */
+.message-row[data-sessions-kind="script-post"] .message-waiting {
+  justify-content: flex-start;
+}

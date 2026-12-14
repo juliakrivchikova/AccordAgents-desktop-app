@@ -44,3 +44,36 @@ test("a paragraph still ends where a list or code block starts", () => {
     "<p>Intro</p><ul><li>a</li></ul><p>Text</p><ol><li>b</li></ol><p>More</p><pre><code data-language=\"js\">code</code></pre>"
   );
 });
+
+// A scheduled task's post quotes what it found ("> " lines with a heading or a
+// list inside, 2026-12-14): drawn as a quote, as on the desktop, not as raw
+// "> " text.
+test("a quote holds its own blocks and ends the paragraph before it", () => {
+  assert.equal(
+    rendered(["Found:", "> - one", "> - two", ">", "> said `x`", "", "After"].join("\n")),
+    "<p>Found:</p><blockquote class=\"markdown-quote\"><ul><li>one</li><li>two</li></ul><p>said <code>x</code></p></blockquote><p>After</p>"
+  );
+  assert.equal(rendered("> > deep"), "<blockquote class=\"markdown-quote\"><blockquote class=\"markdown-quote\"><p>deep</p></blockquote></blockquote>");
+  for (const markdown of [">", "> ", ">>", "   > a\r> b", "> - ", "> ```", "Plan:\n>"]) {
+    assert.doesNotMatch(rendered(markdown), /<p><\/p>/, JSON.stringify(markdown));
+  }
+});
+
+test("a line without \">\" goes on a quoted paragraph, as on the desktop; a list or code ends the quote", () => {
+  assert.equal(rendered("> first\nsecond\n\nAfter"), "<blockquote class=\"markdown-quote\"><p>first<br>second</p></blockquote><p>After</p>");
+  assert.equal(rendered("> a\n- item"), "<blockquote class=\"markdown-quote\"><p>a</p></blockquote><ul><li>item</li></ul>");
+  assert.equal(rendered("> ```\n> code\nplain"), "<blockquote class=\"markdown-quote\"><pre><code>code</code></pre></blockquote><p>plain</p>");
+});
+
+test("quotes nested past the limit stay as written instead of running out of stack", () => {
+  const container = document.createElement("div");
+  renderMessageContent(container, ">".repeat(10_000) + " x");
+  let depth = 0;
+  let node = container.firstElementChild;
+  while (node && node.tagName === "BLOCKQUOTE") {
+    depth += 1;
+    node = node.firstElementChild;
+  }
+  assert.ok(depth > 1 && depth <= 16, `depth ${depth}`);
+  assert.equal(node.tagName, "P");
+});

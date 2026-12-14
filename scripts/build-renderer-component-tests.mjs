@@ -29,6 +29,7 @@ await build({
     "renderer/components/chat/chat-top-bar-title.test.tsx",
     "renderer/components/chat/chat-script-approval-card.test.tsx",
     "renderer/components/chat/chat-used-approvals.test.tsx",
+    "renderer/components/chat/chat-script-post-line.test.tsx",
     "renderer/components/chat/chat-claude-plan-approval-card.test.tsx",
     "renderer/components/chat/chat-user-question-card.test.tsx",
     "renderer/components/chat/chat-turn-finished-note.test.tsx",
