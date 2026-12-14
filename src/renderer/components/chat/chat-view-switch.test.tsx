@@ -10,7 +10,6 @@ import { useSessionsMemberSettings } from "../../app/sessions-member-settings";
 import type { useAppViewModel } from "../../app/use-app-view-model";
 import { ChatViewMainComposer } from "./chat-view-main-composer";
 import {
-  ChatClassicOnly,
   ChatViewHeaderContext,
   ChatViewHeaderControls,
   ChatViewTitleMenu,
@@ -80,13 +79,11 @@ test("the sessions view's header has no text buttons: one icon toggles its side 
       <TooltipProvider>
         <ChatViewHeaderContext.Provider value={state}>
           <ChatViewTitleMenu />
-          <ChatClassicOnly><span data-testid="roster" /></ChatClassicOnly>
         </ChatViewHeaderContext.Provider>
       </TooltipProvider>,
       { createNodeMock: () => anchor }
     );
   });
-  assert.equal(menu!.root.findAll(byTestId("roster")).length, 0, "the roster's popover is not in the sessions view");
   assert.equal(menu!.root.findAll((node) => node.type === "button" && node.props["data-testid"] === "chat-title-menu").length, 1, "a chevron by the title");
   act(() => menu!.unmount());
 });

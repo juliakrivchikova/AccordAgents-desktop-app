@@ -24,14 +24,13 @@ import { useChatRightPanel } from "./use-chat-right-panel";
 import { useChatSideFiles } from "./use-chat-side-files";
 import { useChatSessionsChrome, useChatSessionsView } from "./use-chat-sessions-view";
 import { useChatWorkHeld } from "./use-chat-work-held";
-import { chatViewFor } from "../../../shared/mainSession";
 import { hasReplyBeingWritten } from "../../../shared/waitingMessages";
 import { useStableJsonValue, useStableMap, useStableSessionsViewNames } from "./chat-sessions-links";
 import { composerSendNow } from "./chat-waiting-message";
 import { useRepoInfo } from "./composer-context";
 import type { ChatConversationViewProps } from "./chat-conversation-types";
 import type { AgentRunProgress } from "../../../shared/types";
-import { conversationRelevantRunIds } from "../review/review-conversation-data";
+import { conversationRelevantRunIds } from "../../app/conversation-helpers";
 import { useChatThinkingRows } from "../../app/progress-store";
 import { useReplyCardPlacement } from "./chat-reply-cards";
 
@@ -104,7 +103,7 @@ export function useChatViewModel(props: ChatConversationViewProps) {
     [waitingTaskRows]
   );
   const memberWaitLabels = useStableMap(rawMemberWaitLabels);
-  const view = chatViewFor(props.conversation.metadata);
+  const view = "sessions" as const;
   // The sessions view (docs/main-session.md): the main timeline holds the User
   // and the main session; each other member's session is in the right panel.
   const sessions = useChatSessionsView({
@@ -307,7 +306,7 @@ export function useChatViewModel(props: ChatConversationViewProps) {
   const sessionsNames = useStableSessionsViewNames(sessionsChrome.links);
   // The main session's … actions go into the chat title's menu.
   const mainSessionActions = props.mainSessionActions;
-  const headerState = useMemo(() => sessions && mainSessionActions
+  const headerState = useMemo(() => sessions && sessions.mainSessionId && mainSessionActions
     ? { ...sessionsChrome.header, mainSession: { id: sessions.mainSessionId, actions: mainSessionActions } }
     : sessionsChrome.header, [mainSessionActions, sessions, sessionsChrome.header]);
   const rawMainSendNow = useMemo(

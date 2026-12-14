@@ -79,8 +79,6 @@ import type {
   RestartChatParticipantRequest,
   ChatParticipantConfigUpdate,
   ChatRoleConfigUpdate,
-  ComposeImplementationPlanRequest,
-  ContinueReviewRequest,
   ConversationMessagePageRequest,
   Conversation,
   ConversationUpdate,
@@ -94,8 +92,6 @@ import type {
   GitDiffRequest,
   InspectLocalFileRequest,
   OpenLocalFileRequest,
-  PlanDecisionClarificationRequest,
-  PlanItemReviewRequest,
   PluginListRequest,
   ProviderSettingsUpdate,
   ReadChatAttachmentRequest,
@@ -108,10 +104,6 @@ import type {
   RespondToChatAppToolApprovalRequest,
   RespondToChatChoiceRequest,
   RespondToChatMentionsRequest,
-  RecoverImplementationPlanRequest,
-  ReviseImplementationPlanRequest,
-  RetryImplementationPlanSynthesisRequest,
-  ReviewRequest,
   SaveAgentEnvironmentVariableRequest,
   SendChatMessageRequest,
   StartChatAccordRequest,
@@ -528,11 +520,6 @@ const bridge: AppBridge = {
   acknowledgeConversationPage,
   findRunningParticipantMessage: (conversationId: string, participantId: string) =>
     ipcRenderer.invoke("conversations:find-running-participant-message", conversationId, participantId),
-  saveDecisionSelections: (conversationId: string, selections: Record<string, string>) =>
-    ipcRenderer.invoke("conversations:save-decision-selections", conversationId, selections),
-  saveDecisionResolutions: (conversationId: string, resolutions: Record<string, boolean>) =>
-    ipcRenderer.invoke("conversations:save-decision-resolutions", conversationId, resolutions),
-  savePlanItemReview: (request: PlanItemReviewRequest) => ipcRenderer.invoke("conversations:save-plan-item-review", request),
   createChatConversation: (request: CreateChatConversationRequest) => ipcRenderer.invoke("chat:create", request),
   renameChatConversation: (request: RenameChatConversationRequest) => ipcRenderer.invoke("chat:rename", request),
   setChatArchived: (request: SetChatArchivedRequest) => ipcRenderer.invoke("chat:set-archived", request),
@@ -586,16 +573,6 @@ const bridge: AppBridge = {
     ipcRenderer.on("speech:state", listener);
     return () => ipcRenderer.removeListener("speech:state", listener);
   },
-  startReview: (request: ReviewRequest) => ipcRenderer.invoke("conversations:start-review", request),
-  continueReview: (request: ContinueReviewRequest) => ipcRenderer.invoke("conversations:continue-review", request),
-  askPlanDecisionClarification: (request: PlanDecisionClarificationRequest) => ipcRenderer.invoke("conversations:ask-plan-decision-clarification", request),
-  composeImplementationPlan: (request: ComposeImplementationPlanRequest) => ipcRenderer.invoke("conversations:compose-implementation-plan", request),
-  retryImplementationPlanSynthesis: (request: RetryImplementationPlanSynthesisRequest) =>
-    ipcRenderer.invoke("conversations:retry-implementation-plan-synthesis", request),
-  recoverImplementationPlan: (request: RecoverImplementationPlanRequest) =>
-    ipcRenderer.invoke("conversations:recover-implementation-plan", request),
-  reviseImplementationPlan: (request: ReviseImplementationPlanRequest) =>
-    ipcRenderer.invoke("conversations:revise-implementation-plan", request),
   cancelReview: (runId: string, options?: CancelReviewOptions) => ipcRenderer.invoke("conversations:cancel-review", runId, options),
   sendNowChatRun: (runId: string, waitingRunId?: string) => ipcRenderer.invoke("chat:send-now", runId, waitingRunId),
   listArtifacts: (request: ListArtifactsRequest) => ipcRenderer.invoke("artifacts:list", request),

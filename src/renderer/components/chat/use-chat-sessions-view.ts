@@ -2,9 +2,9 @@ import { useMemo, useRef } from "react";
 
 import {
   buildSessionsViewIndex,
+  desktopMainSessionParticipantId,
   isMainTimelineMemberChanges,
   isMainTimelineMessage,
-  mainSessionParticipantId,
   sessionsAnsweredMemberOf,
   sessionsFormerMembers,
   sessionsTaskPlacement,
@@ -166,13 +166,13 @@ export function useChatSessionsView(input: {
   liveRunIds?: readonly string[];
 }): ChatSessionsView | undefined {
   const { conversation, view, participants, participantStatusById } = input;
-  const mainId = view === "sessions" ? mainSessionParticipantId(conversation.metadata) : undefined;
+  const mainId = view === "sessions" ? (desktopMainSessionParticipantId(conversation.metadata) ?? "") : undefined;
   const cached = useSignatureCache<readonly SessionsTaskEntry[]>();
   const cachedReply = useSignatureCache<SessionsReplyEntry>();
   const cachedWaiting = useSignatureCache<readonly ChatWaitingLine[]>();
 
   const placement = useMemo(() => {
-    if (!mainId) return undefined;
+    if (mainId === undefined) return undefined;
     const messages = conversation.messages;
     const index = buildSessionsViewIndex(messages, mainId);
     // A reply that has not started has no row: the message it answers says so.
@@ -239,26 +239,26 @@ export function useChatSessionsView(input: {
     [liveRunKey]
   );
   const activity = useMemo(
-    () => (mainId ? sessionsMemberActivity(conversation.messages, liveRunIds) : undefined),
+    () => (mainId !== undefined ? sessionsMemberActivity(conversation.messages, liveRunIds) : undefined),
     [conversation.messages, liveRunIds, mainId]
   );
   const waitingSince = useMemo(
-    () => (mainId ? sessionsMembersWaitingSince(conversation.messages, Array.isArray(approvals) ? approvals as ChatAppToolApproval[] : undefined, liveRunIds) : NO_WAITING),
+    () => (mainId !== undefined ? sessionsMembersWaitingSince(conversation.messages, Array.isArray(approvals) ? approvals as ChatAppToolApproval[] : undefined, liveRunIds) : NO_WAITING),
     [approvals, conversation.messages, liveRunIds, mainId]
   );
   const waitingForUser = useMemo(() => new Set(waitingSince.keys()), [waitingSince]);
   const ownRequestWaits = useMemo(
-    () => (mainId ? sessionsMembersWaitingOnOwnRequests(conversation.messages) : NO_OWN_REQUEST_WAITS),
+    () => (mainId !== undefined ? sessionsMembersWaitingOnOwnRequests(conversation.messages) : NO_OWN_REQUEST_WAITS),
     [conversation.messages, mainId]
   );
 
   const former = useMemo(
-    () => (mainId ? sessionsFormerMembers(conversation.messages, participants, mainId) : []),
+    () => (mainId !== undefined ? sessionsFormerMembers(conversation.messages, participants, mainId) : []),
     [conversation.messages, mainId, participants]
   );
 
   return useMemo(() => {
-    if (!mainId || !placement || !activity) {
+    if (mainId === undefined || !placement || !activity) {
       cached.clear();
       cachedReply.clear();
       cachedWaiting.clear();

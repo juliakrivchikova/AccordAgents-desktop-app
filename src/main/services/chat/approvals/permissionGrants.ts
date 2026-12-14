@@ -646,21 +646,3 @@ export function findReplayablePermissionApproval(
     );
   });
 }
-
-export function hasPendingPermissionApproval(
-  conversation: Conversation,
-  participant: ChatParticipant,
-  request: ChatPermissionChangeRequest
-): boolean {
-  return chatAppToolApprovals(conversation).some((approval) => {
-    if (
-      approval.status !== "pending" ||
-      approval.toolName !== APP_PERMISSIONS_REQUEST_CHANGE_TOOL ||
-      approval.requesterParticipantId !== participant.id ||
-      !isPermissionChangeRequest(approval.request)
-    ) {
-      return false;
-    }
-    return permissionChangeRequestCovers(approval.request as ChatPermissionChangeRequest, request);
-  });
-}

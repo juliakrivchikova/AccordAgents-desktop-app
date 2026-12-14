@@ -140,3 +140,33 @@
   display: none;
 }
 
+
+.chat-model-picker {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.avatar-choice {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 52px;
+  height: 52px;
+  padding: 3px;
+  border: 1px solid var(--app-border-strong);
+  border-radius: var(--radius-control);
+  background: transparent;
+  cursor: pointer;
+}
+
+.avatar-choice:hover {
+  border-color: var(--app-border-strong);
+  background: color-mix(in srgb, var(--app-surface-hover) 58%, transparent);
+}
+
+.avatar-choice.selected {
+  border-color: var(--app-success);
+  background: var(--app-success-soft);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--app-success) 14%, transparent);
+}

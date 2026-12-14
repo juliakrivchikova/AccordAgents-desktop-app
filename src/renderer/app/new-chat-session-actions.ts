@@ -1,4 +1,3 @@
-import { defaultChatParticipantDraft } from "../components/chat/chat-participant-drafts";
 import { conversationTimeValue, normalizeProjectPath } from "./conversation-summaries";
 import { dropComposerFocusRequestsExcept } from "./composer-focus-request";
 import { newChatDraftFolder } from "./new-chat-draft";
@@ -43,8 +42,6 @@ export function createNewChatSessionActions(state: AppState, deps: { clearChatMe
     state.setConversation(undefined);
     state.setMessagePage(undefined);
     state.setOlderMessagesLoading(false);
-    state.setSelectedThreadId(undefined);
-    state.setFocusedThreadId(undefined);
     state.setWarnings([]);
     state.setKind("chat");
   }
@@ -53,15 +50,8 @@ export function createNewChatSessionActions(state: AppState, deps: { clearChatMe
     dropLoadedConversation();
     state.progressLogRef.current = [];
     state.setProgressLog([]);
-    state.setDecisionAnswers({});
-    state.setResolvedDecisionThreads({});
-    state.setClarificationDrafts({});
-    state.setPendingClarifications({});
-    state.setPlanItemReviewDrafts({});
-    state.setPlanCorrectionDraft("");
     // Unsent text stays with its chat, and the New chat screen's own unsent
     // draft stays for the next New chat (composer-draft-store.ts).
-    state.setChatAddParticipantDraft(defaultChatParticipantDraft(state.settings));
     state.setSelectedChatParticipantConfigIds(defaultSelectedChatParticipantConfigIds());
     state.setRepoPath("");
     state.setRepoInfo(undefined);

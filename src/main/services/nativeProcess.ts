@@ -172,14 +172,28 @@ class NativeProcessGuardian {
     timer: NodeJS.Timeout;
   }>();
   constructor(private readonly key: string) {
-    const script = [path.join(__dirname, "nativeProcessSupervisor.js"), path.join(__dirname, "nativeProcessSupervisor.cjs")].find(existsSync);
+    const script = [
+      path.join(__dirname, "nativeProcessSupervisor.js"),
+      path.join(__dirname, "nativeProcessSupervisor.cjs"),
+      path.join(__dirname, "services", "nativeProcessSupervisor.js")
+    ].find(existsSync);
     if (!script) throw new NativeProcessUnavailableError("The native process supervisor is missing from this app build.");
     // Electron's RunAsNode fuse is deliberately disabled in releases. Enter
     // the same detached supervisor through the signed launcher instead. Plain
     // Node on machines (and in tests) keeps its standalone script entrypoint.
     const electronMain = process.type === "browser";
+    const launcherPath = [
+      path.resolve(__dirname, "../launcher.js"),
+      path.join(__dirname, "launcher.js")
+    ].find(existsSync) ?? path.resolve(__dirname, "../launcher.js");
     const args = electronMain
-      ? [...(process.defaultApp ? [path.resolve(__dirname, "../launcher.js")] : []), "--accordagents-native-supervisor"]
+      ? [
+        ...(process.defaultApp ? [launcherPath] : []),
+        "--accordagents-native-supervisor",
+        "--in-process-gpu",
+        "--disable-gpu",
+        "--disable-software-rasterizer"
+      ]
       : [script];
     const env = { ...process.env };
     if (electronMain) delete env.ELECTRON_RUN_AS_NODE;

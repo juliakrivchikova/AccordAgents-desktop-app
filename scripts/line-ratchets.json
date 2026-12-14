@@ -1,0 +1,21 @@
+{
+  "maxTestToProdRatio": 0.54,
+  "subsystems": {
+    "src/main/services/chat": 42800,
+    "src/main/services/cliAgents": 16650,
+    "src/main/services/settings": 5550,
+    "src/main/services/storage": 3750,
+    "src/main/desktopApp": 5850,
+    "src/main/terminal": 1150,
+    "src/hub": 16750,
+    "src/machine": 800,
+    "src/shared": 39850,
+    "src/renderer/components/chat": 29450,
+    "src/renderer/components/settings": 10000,
+    "src/renderer/components/review": 150,
+    "src/renderer/styles": 22250,
+    "src/components": 1820,
+    "src/mobile": 24250,
+    "native": 650
+  }
+}

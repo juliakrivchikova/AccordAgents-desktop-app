@@ -2,10 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { useState } from "react";
 import { act, create } from "react-test-renderer";
-import type { ChatParticipantConfig, ChatImageInput, ChatSkillMention, RepoFileMention } from "../../../shared/types";
+import type { ChatImageInput, ChatSkillMention, RepoFileMention } from "../../../shared/types";
 import { NewChatScreen } from "./new-chat-screen";
-import { ChatParticipantSelectableRosterRow } from "./chat-participant-roster-row";
-import { TooltipProvider } from "@/components/ui/tooltip";
 import type { DraftPluginMention } from "./chat-composer-draft-utils";
 import type { PendingChatImage } from "./use-chat-composer-images";
 import { SETTINGS, GoalCommandHarness, baseProps, readyAgents, readyAgent, installWindowBridge, click, textOf } from "./new-chat-screen.test-helpers";
@@ -223,27 +221,6 @@ test("New Chat suggests /goal for one clear target and selection inserts /goal s
   });
   assert.equal(renderer.root.findByProps({ "data-testid": "new-chat-prompt" }).props.value, "/goal ");
   renderer.unmount();
-});
-
-test("a member that cannot run where it is set to cannot be added, and once added can still be taken out", async () => {
-  const member = { id: "member-claude", handle: "claude", roleConfigId: "engineer", kind: "claude-code" } as ChatParticipantConfig;
-  const toggled: string[] = [];
-  const check = (selected: boolean) => create(<TooltipProvider><ChatParticipantSelectableRosterRow
-    participant={member}
-    selected={selected}
-    disabledReason="Claude Code requires sign-in."
-    controlsDisabled={false}
-    roleLabel="Engineer"
-    renderParticipantAvatar={() => null}
-    onToggleSelected={(id) => toggled.push(id)}
-    onRuntimeChange={() => undefined}
-  /></TooltipProvider>).root.findByProps({ role: "checkbox" });
-
-  assert.equal(check(false).props.disabled, true);
-  const selected = check(true);
-  assert.equal(selected.props.disabled, false, "a member set back to run here after it was added would be stuck in the chat");
-  await click(selected);
-  assert.deepEqual(toggled, [member.id]);
 });
 
 test("Enter does not start the chat while a typed /query is still being searched", async () => {

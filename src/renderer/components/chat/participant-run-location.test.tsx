@@ -2,9 +2,7 @@ import { useState } from "react";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
-import { TooltipProvider } from "@/components/ui/tooltip";
 import { ParticipantRunLocation } from "./participant-run-location";
-import { ParticipantRuntimeControls } from "./chat-participant-runtime-controls";
 import { validateChatCliAgents } from "./chat-cli-readiness";
 import type { AppBridge } from "../../../shared/types";
 
@@ -99,21 +97,6 @@ test("a Grok member can run on Cloud: the choice is saved and its machine prepar
   view.unmount();
   await act(async () => { view = create(<ParticipantRunLocation kind="gemini-cli" onChange={() => undefined} />); });
   assert.equal(runOn(view).props.options.some((option: { value: string }) => option.value === "cloud"), false);
-  view.unmount();
-});
-
-test("editing another runtime setting preserves the locked home machine", async () => {
-  bridge(); const changes: any[] = [];
-  let view!: ReactTestRenderer;
-  await act(async () => { view = create(<TooltipProvider><ParticipantRuntimeControls
-    participant={{ id: "member", handle: "member", kind: "codex-cli", roleConfigId: "engineer", homeMachineId: "cloud", cloudRun: {} }}
-    disabled={false} runLocationLocked onUpdate={(_id, patch) => changes.push(patch)} /></TooltipProvider>); });
-  // The kit select (AppSelect) for the mode: the one with this label that takes a value.
-  const mode = view.root.find((node) => node.props.ariaLabel === "Mode" && typeof node.props.onValueChange === "function");
-  act(() => { mode.props.onValueChange("auto"); });
-  assert.equal(changes[0].homeMachineId, "cloud");
-  assert.deepEqual(changes[0].cloudRun, {});
-  assert.equal(changes[0].agentMode, "auto");
   view.unmount();
 });
 

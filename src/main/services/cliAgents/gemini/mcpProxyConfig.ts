@@ -1,9 +1,11 @@
-import { constants as fsConstants } from "node:fs";
+import { accessSync, constants as fsConstants } from "node:fs";
 import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { GEMINI_APP_MCP_SERVER } from "../../geminiExec";
 
 const GEMINI_MCP_PROXY_ARG = "--accordagents-gemini-mcp-proxy";
+const GEMINI_MCP_PROXY_DIR = "gemini-mcp-proxy";
+const GEMINI_MCP_PROXY_BINARY = "accordagents-gemini-mcp-proxy";
 
 export class CliGeminiResumeMissError extends Error {
   constructor(status: string, response: string | undefined) {
@@ -94,4 +96,48 @@ export function geminiMcpProxyLaunchArgs(
     ? path.resolve(defaultAppPath.trim())
     : undefined;
   return [...(appPath ? [appPath] : []), GEMINI_MCP_PROXY_ARG];
+}
+
+export interface GeminiMcpProxyEntryOptions {
+  isPackaged: boolean;
+  resourcesPath?: string;
+  appPath?: string;
+  execPath?: string;
+  defaultApp?: boolean;
+  defaultAppPath?: string;
+  platform?: NodeJS.Platform;
+  isExecutable?: (candidate: string) => boolean;
+}
+
+function defaultIsExecutable(candidate: string, platform: NodeJS.Platform): boolean {
+  try {
+    accessSync(candidate, platform === "win32" ? fsConstants.F_OK : fsConstants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Resolves the desktop MCP bridge command for Antigravity CLI (`agy`):
+ *  prefers the native Rust binary shipped in `gemini-mcp-proxy/` (~2 MB RSS)
+ *  and falls back to the Electron launcher flag when absent. */
+export function geminiMcpProxyEntry(options: GeminiMcpProxyEntryOptions): GeminiMcpConfigEntry {
+  const platform = options.platform ?? process.platform;
+  const binaryName = platform === "win32" ? `${GEMINI_MCP_PROXY_BINARY}.exe` : GEMINI_MCP_PROXY_BINARY;
+  const baseDir = options.isPackaged
+    ? options.resourcesPath?.trim()
+    : options.appPath?.trim()
+      ? path.join(path.resolve(options.appPath.trim()), "dist")
+      : undefined;
+  if (baseDir) {
+    const candidate = path.join(baseDir, GEMINI_MCP_PROXY_DIR, binaryName);
+    const check = options.isExecutable ?? ((file) => defaultIsExecutable(file, platform));
+    if (check(candidate)) {
+      return { command: candidate, args: [] };
+    }
+  }
+  return {
+    command: options.execPath ?? process.execPath,
+    args: geminiMcpProxyLaunchArgs(options.defaultApp ?? Boolean(process.defaultApp), options.defaultAppPath)
+  };
 }
