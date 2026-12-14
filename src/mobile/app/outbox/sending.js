@@ -71,7 +71,8 @@ export function enqueueTurnStop(input) {
       runId: input.runId, messageId: input.messageId, participantId: input.participantId,
       ...(input.rowRunId ? { rowRunId: input.rowRunId } : {}),
       ...(input.sendNow ? { sendNow: true } : {}),
-      ...(input.sendNow && input.waitingRunId ? { waitingRunId: input.waitingRunId } : {})
+      ...(input.sendNow && input.waitingRunId ? { waitingRunId: input.waitingRunId } : {}),
+      ...(!input.sendNow && input.memberStop ? { memberStop: true } : {})
     }
   }).then(persistOutboundEvent);
 }

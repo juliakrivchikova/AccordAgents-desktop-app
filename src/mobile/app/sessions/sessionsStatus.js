@@ -7,6 +7,8 @@ import { memberKindLabel } from "../members/membersSheet.js";
 import { sessionsDelegationsElement } from "./sessionsCards.js";
 import { openWorkedFolds, sessionsRules } from "./sessionsState.js";
 import { activitySignature } from "../sync/timelinePayload.js";
+import { hasWorkedOrder, workedOpenSignature, workedPiecesElement } from "./workedOrder.js";
+import { answeredCardsSignature, turnCardsOf } from "../cards/cardRows.js";
 
 /** A desktop-style running time: 12s, 3m 4s, 1h 2m. */
 export function formatWorked(startedAt) {
@@ -184,13 +186,15 @@ export function sessionsDelegationRowElement(view) {
  *  empty when it shows none. */
 export function sessionsWorkedSignature(entry) {
   if (entry.presentation !== "sessions") return "";
-  if (entry.delegations && !entry.delegations.standalone) return "delegations:" + JSON.stringify(entry.delegations);
+  // Her answered cards of the turn stand in its fold (workedOrder.js).
+  const cards = answeredCardsSignature(turnCardsOf(entry));
+  if (entry.delegations && !entry.delegations.standalone) return "delegations:" + JSON.stringify(entry.delegations) + cards + workedOpenSignature(entry.delegations);
   if (entry.delegations || entry.status !== "Done") return "";
-  const steps = activitySignature(entry);
+  const steps = activitySignature(entry) + (hasWorkedOrder(entry) ? JSON.stringify(entry.workedOrder) + cards : "");
   if (typeof entry.workedMs !== "number" && !steps) return "";
-  if (entry.turnContinues) return "continued:" + steps + (openWorkedFolds.has(entry.rowKey || entry.id) ? ":open" : "");
-  return "worked:" + (typeof entry.workedMs === "number" ? entry.workedMs : "") +
-    (steps ? ":" + steps + (openWorkedFolds.has(entry.rowKey || entry.id) ? ":open" : "") : "");
+  const open = hasWorkedOrder(entry) ? ":" + workedOpenSignature(entry) : openWorkedFolds.has(entry.rowKey || entry.id) ? ":open" : "";
+  if (entry.turnContinues) return "continued:" + steps + open;
+  return "worked:" + (typeof entry.workedMs === "number" ? entry.workedMs : "") + (steps ? ":" + steps + open : "");
 }
 
 // --- a running reply's work (T3 Code's turn in progress) --------------------
@@ -297,7 +301,7 @@ export function syncSessionsWorked(copy, meta, content, entry) {
   }
   let node = existing;
   if (!node || node.dataset.workedSignature !== signature) {
-    node = entry.delegations ? sessionsDelegationsElement(entry.delegations) : sessionsWorkedElement(entry);
+    node = entry.delegations ? sessionsDelegationsElement(entry.delegations, turnCardsOf(entry)) : sessionsWorkedElement(entry);
     if (!node) {
       existing?.remove();
       return;
@@ -317,11 +321,12 @@ export function syncSessionsWorked(copy, meta, content, entry) {
 /** "Worked for 44s" above a finished reply of the sessions view that gave
  *  no tasks: muted text, as the fold of one that did. */
 export function sessionsWorkedElement(entry) {
-  const steps = Array.isArray(entry.activity) && entry.activity.length > 0;
+  const steps = (Array.isArray(entry.activity) && entry.activity.length > 0) || hasWorkedOrder(entry);
   if (entry.presentation === "sessions" && !entry.delegations && entry.status === "Done" && entry.turnContinues) {
     // A part its turn went on from (her next message joined it): no "Worked
     // for" of its own; its steps fold into "N steps ›" (the User, 2026-11-27).
     if (!steps) return undefined;
+    if (hasWorkedOrder(entry)) return turnElement(entry, undefined);
     return foldElement(entry, stepsCountLabel(entry), "is-continued");
   }
   if (entry.presentation !== "sessions" || entry.delegations || entry.status !== "Done" || (typeof entry.workedMs !== "number" && !steps)) return undefined;
@@ -335,7 +340,9 @@ export function sessionsWorkedElement(entry) {
     wrap.append(text);
     return wrap;
   }
-  // Its steps: the fold opens to the rows its turn showed while it ran.
+  // Its turn in order: each block of steps a folded line of its own.
+  if (hasWorkedOrder(entry)) return turnElement(entry, label);
+  // A server from before: the fold opens to the rows its turn showed while it ran.
   return foldElement(entry, label, "");
 }
 
@@ -357,6 +364,22 @@ export function stepsFoldToggle(key, label, open) {
   text.textContent = label;
   toggle.append(text, lineIcon([open ? "m6 9 6 6 6-6" : "m9 18 6-6-6-6"], 14));
   return toggle;
+}
+
+/** A finished reply's turn in order (workedOrder.js): "Worked for …" over it
+ *  as the duration only, then its words and each block of its steps as a
+ *  folded line that opens and closes alone. */
+function turnElement(entry, label) {
+  const wrap = document.createElement("div");
+  wrap.className = "sessions-worked is-plain is-turn";
+  if (label) {
+    const text = document.createElement("span");
+    text.className = "sessions-worked-label";
+    text.textContent = label;
+    wrap.append(text);
+  }
+  wrap.append(workedPiecesElement(entry, turnCardsOf(entry)));
+  return wrap;
 }
 
 /** A fold of a reply's steps: its label and a chevron, opening to its rows. */

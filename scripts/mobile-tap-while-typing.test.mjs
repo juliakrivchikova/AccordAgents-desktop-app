@@ -32,8 +32,8 @@ let rejectPushes = false;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// No message of its own unless a test gives it one: drawn at the chat's end,
-// where what a card's fields do is the same as under a message.
+// No message of its own unless a test gives it one: pinned above the
+// composer, as every card that waits for her answer is.
 function card(id, overrides = {}) {
   return {
     id,
@@ -102,7 +102,7 @@ test("a tap above the composer while the keyboard is up lands the first time", {
     const row = `document.querySelector('.mobile-chat-row[data-conversation-id=${JSON.stringify(CHAT)}]')`;
     await waitFor(`Boolean(${row})`, "the chat in the list");
     await evaluate(`${row}.click()`);
-    await waitFor(`Boolean(globalThis.AccordAgentsMobile && document.querySelector("#control-cards .control-card"))`, "the chat came up with its card");
+    await waitFor(`Boolean(globalThis.AccordAgentsMobile && document.querySelector("#awaiting-dock .control-card"))`, "the chat came up with its card");
   };
   // Which of a card's fields get focused from script, and how. A note opened
   // by a link and focused from script came up behind the iPhone's keyboard
@@ -154,12 +154,12 @@ test("a tap above the composer while the keyboard is up lands the first time", {
       ]
     })]);
     const laidOut = await evaluate(`(() => {
-      const rows = Array.from(document.querySelectorAll('#control-cards .control-card-choice'));
+      const rows = Array.from(document.querySelectorAll('#awaiting-dock .control-card-choice'));
       return {
         rows: rows.map((row) => row.dataset.optionId + ":" + row.getAttribute("aria-checked")),
-        recommended: Array.from(document.querySelectorAll('#control-cards .control-card-recommended')).map((chip) => chip.closest(".control-card-choice").dataset.optionId),
-        descriptions: Array.from(document.querySelectorAll('#control-cards .control-card-choice-description')).map((node) => node.textContent),
-        submitEnabled: !document.querySelector('#control-cards .control-card-submit').disabled
+        recommended: Array.from(document.querySelectorAll('#awaiting-dock .control-card-recommended')).map((chip) => chip.closest(".control-card-choice").dataset.optionId),
+        descriptions: Array.from(document.querySelectorAll('#awaiting-dock .control-card-choice-description')).map((node) => node.textContent),
+        submitEnabled: !document.querySelector('#awaiting-dock .control-card-submit').disabled
       };
     })()`);
     assert.deepEqual(laidOut.rows, ["yes:false", "no:true", "custom:false"], "the recommended option is picked up front");
@@ -169,13 +169,13 @@ test("a tap above the composer while the keyboard is up lands the first time", {
     // The note is open under the pick, for the finger to tap: nothing opens
     // it behind a link or focuses it from script.
     await evaluate(watchFieldFocus);
-    await evaluate(`document.querySelector('#control-cards .control-card-choice[data-option-id="yes"]').click()`);
+    await evaluate(`document.querySelector('#awaiting-dock .control-card-choice[data-option-id="yes"]').click()`);
     const noteOpen = await evaluate(`(() => {
-      const panel = document.querySelector('#control-cards .control-card-note');
+      const panel = document.querySelector('#awaiting-dock .control-card-note');
       return {
         shown: !panel.hidden,
         under: panel.previousElementSibling && panel.previousElementSibling.dataset.optionId,
-        link: document.querySelectorAll('#control-cards .control-card-add-note').length,
+        link: document.querySelectorAll('#awaiting-dock .control-card-add-note').length,
         focusedFromScript: window.__fieldFocus
       };
     })()`);
@@ -183,37 +183,37 @@ test("a tap above the composer while the keyboard is up lands the first time", {
       "the note box opens right under the picked option, and is taken by a tap");
     // It moves with the pick, and what is typed in it goes along.
     await evaluate(`(() => {
-      const field = document.querySelector('#control-cards .control-card-note textarea');
+      const field = document.querySelector('#awaiting-dock .control-card-note textarea');
       field.value = "moving";
       field.dispatchEvent(new Event("input"));
-      document.querySelector('#control-cards .control-card-choice[data-option-id="no"]').click();
+      document.querySelector('#awaiting-dock .control-card-choice[data-option-id="no"]').click();
       return true;
     })()`);
     const moved = await evaluate(`(() => {
-      const panel = document.querySelector('#control-cards .control-card-note');
+      const panel = document.querySelector('#awaiting-dock .control-card-note');
       return { under: panel.previousElementSibling && panel.previousElementSibling.dataset.optionId, text: panel.querySelector("textarea").value };
     })()`);
     assert.deepEqual(moved, { under: "no", text: "moving" }, "the note moves under the new pick with its text");
     await evaluate(`(() => {
-      document.querySelector('#control-cards .control-card-choice[data-option-id="yes"]').click();
-      const field = document.querySelector('#control-cards .control-card-note textarea');
+      document.querySelector('#awaiting-dock .control-card-choice[data-option-id="yes"]').click();
+      const field = document.querySelector('#awaiting-dock .control-card-note textarea');
       field.value = "";
       field.dispatchEvent(new Event("input"));
       return true;
     })()`);
     // A pick and a note being typed survive a redraw of the chat.
     await evaluate(`(() => {
-      const field = document.querySelector('#control-cards .control-card-note textarea');
+      const field = document.querySelector('#awaiting-dock .control-card-note textarea');
       field.focus();
       field.value = "after lunch";
       field.dispatchEvent(new Event("input"));
-      window.__cardNode = document.querySelector('#control-cards .control-card');
+      window.__cardNode = document.querySelector('#awaiting-dock .control-card');
       document.dispatchEvent(new Event("visibilitychange"));
       return true;
     })()`);
     await sleep(1500);
     const survived = await evaluate(`(() => {
-      const node = document.querySelector('#control-cards .control-card');
+      const node = document.querySelector('#awaiting-dock .control-card');
       const field = node.querySelector('.control-card-note textarea');
       return { same: node === window.__cardNode, value: field.value, focused: document.activeElement === field,
         picked: node.querySelector('.control-card-choice[aria-checked="true"]').dataset.optionId };
@@ -221,7 +221,7 @@ test("a tap above the composer while the keyboard is up lands the first time", {
     assert.deepEqual(survived, { same: true, value: "after lunch", focused: true, picked: "yes" }, "the card is not drawn again under the typing");
     // Picking alone answers nothing; Submit, tapped once with the keyboard up, does.
     assert.equal(await evaluate(`AccordAgentsMobile.isCardLocked("card-recommended")`), false, "a pick is not an answer");
-    await tapAt(await center("#control-cards .control-card-submit"));
+    await tapAt(await center("#awaiting-dock .control-card-submit"));
     await waitFor(`AccordAgentsMobile.isCardLocked("card-recommended")`, "Submit to be taken on the first tap", 3_000);
     const sentChoice = await evaluate(`AccordAgentsMobile.listOutboxEntries().then((entries) => entries.filter((entry) => entry.kind === "card.answer").map((entry) => entry.payload.answer))`);
     assert.deepEqual(sentChoice.map((answer) => [answer.selectedOptionId, answer.note]), [["yes", "after lunch"]], "the pick goes with its note");
@@ -229,10 +229,10 @@ test("a tap above the composer while the keyboard is up lands the first time", {
 
     // --- Cancel on the card cancels the choice --------------------------------
     await seed([card("card-cancel", { allowsCancel: true, recommendedOptionId: "yes" })]);
-    await evaluate(`(() => { const field = document.querySelector('#control-cards .control-card-note textarea'); field.value = "never mind"; field.dispatchEvent(new Event("input")); return true; })()`);
-    await tapAt(await center("#control-cards .control-card-cancel"));
+    await evaluate(`(() => { const field = document.querySelector('#awaiting-dock .control-card-note textarea'); field.value = "never mind"; field.dispatchEvent(new Event("input")); return true; })()`);
+    await tapAt(await center("#awaiting-dock .control-card-cancel"));
     await waitFor(`AccordAgentsMobile.isCardLocked("card-cancel")`, "Cancel to be taken on the first tap", 3_000);
-    await waitFor(`(() => { const panel = document.querySelector('#control-cards [data-card-id="card-cancel"] .control-card-note'); return !panel || panel.hidden; })()`,
+    await waitFor(`(() => { const panel = document.querySelector('#awaiting-dock [data-card-id="card-cancel"] .control-card-note'); return !panel || panel.hidden; })()`,
       "a note typed before Cancel not to be shown as if it went with it", 3_000);
     const cancelled = await evaluate(`AccordAgentsMobile.listOutboxEntries().then((entries) => entries.filter((entry) => entry.kind === "card.answer" && entry.payload.cardId === "card-cancel").map((entry) => entry.payload.answer.cancel))`);
     assert.deepEqual(cancelled, [true], "the choice is answered as cancelled");
@@ -240,28 +240,28 @@ test("a tap above the composer while the keyboard is up lands the first time", {
     // --- a card's own answer, sent with one tap -----------------------------
     await seed([card("card-custom")]);
     const unpicked = await evaluate(`({
-      picked: document.querySelectorAll('#control-cards .control-card-choice[aria-checked="true"]').length,
-      submitDisabled: document.querySelector('#control-cards .control-card-submit').disabled
+      picked: document.querySelectorAll('#awaiting-dock .control-card-choice[aria-checked="true"]').length,
+      submitDisabled: document.querySelector('#awaiting-dock .control-card-submit').disabled
     })`);
     assert.deepEqual(unpicked, { picked: 0, submitDisabled: true }, "with no recommendation nothing is picked and Submit waits for a pick");
     await evaluate(watchFieldFocus);
-    await evaluate(`document.querySelector('#control-cards .control-card-choice[data-option-id="custom"]').click()`);
-    assert.deepEqual(await evaluate(`({ open: !document.querySelector('#control-cards .control-card-answer').hidden, focusedFromScript: window.__fieldFocus })`),
+    await evaluate(`document.querySelector('#awaiting-dock .control-card-choice[data-option-id="custom"]').click()`);
+    assert.deepEqual(await evaluate(`({ open: !document.querySelector('#awaiting-dock .control-card-answer').hidden, focusedFromScript: window.__fieldFocus })`),
       { open: true, focusedFromScript: [] }, "picking your own answer opens its field for the finger to tap; nothing focuses it from script");
     const emptyAnswer = await evaluate(`({
-      submitDisabled: document.querySelector('#control-cards .control-card-submit').disabled,
-      hint: !document.querySelector('#control-cards .control-card-hint').hidden
+      submitDisabled: document.querySelector('#awaiting-dock .control-card-submit').disabled,
+      hint: !document.querySelector('#awaiting-dock .control-card-hint').hidden
     })`);
     assert.deepEqual(emptyAnswer, { submitDisabled: true, hint: true }, "an empty own answer cannot be sent, and the card says why");
     await evaluate(`(() => {
-      const field = document.querySelector('#control-cards .control-card-answer textarea');
+      const field = document.querySelector('#awaiting-dock .control-card-answer textarea');
       field.focus();
       field.value = "the third one";
       field.dispatchEvent(new Event("input"));
       return true;
     })()`);
     await waitFor(`document.getElementById("home-dock").hidden`, "the bar to leave while typing");
-    await tapAt(await center("#control-cards .control-card-submit"));
+    await tapAt(await center("#awaiting-dock .control-card-submit"));
     await waitFor(`AccordAgentsMobile.isCardLocked("card-custom")`, "the answer to be taken on the first tap", 3_000);
     await waitFor(dockShown, "the bar to come back once the tap has landed");
     // Marked as an own answer the way the desktop marks one: without it the
@@ -280,7 +280,7 @@ test("a tap above the composer while the keyboard is up lands the first time", {
       cards: [{ ...card("card-custom"), refusedAnswers: [{ operationId, reason: "Selected option was not found." }] }]
     })}, ${JSON.stringify(CHAT)}).then(() => true)`);
     const cardState = `(() => {
-      const node = document.querySelector('#message-list [data-card-id="card-custom"]');
+      const node = document.querySelector('#awaiting-dock [data-card-id="card-custom"]');
       const state = node && node.querySelector(".control-card-state");
       return { locked: AccordAgentsMobile.isCardLocked("card-custom"), folded: Boolean(node && node.classList.contains("control-card-folded")),
         state: state && !state.hidden ? state.textContent : "" };
@@ -289,18 +289,18 @@ test("a tap above the composer while the keyboard is up lands the first time", {
     assert.deepEqual(await evaluate(cardState), { locked: true, folded: true, state: "Your answer: the third one" },
       "a refusal of some other answer leaves this phone's answer on its way");
     await refuse(sentOperation);
-    await waitFor(`!AccordAgentsMobile.isCardLocked("card-custom") && !document.querySelector('#message-list [data-card-id="card-custom"]').classList.contains("control-card-folded")`, "the refused card to open again");
+    await waitFor(`!AccordAgentsMobile.isCardLocked("card-custom") && !document.querySelector('#awaiting-dock [data-card-id="card-custom"]').classList.contains("control-card-folded")`, "the refused card to open again");
     assert.deepEqual(await evaluate(cardState), { locked: false, folded: false, state: "Selected option was not found." },
       "the refused answer's card opens again and says why");
     assert.deepEqual(await evaluate(`({
-      picked: document.querySelector('#message-list [data-card-id="card-custom"] .control-card-choice[aria-checked="true"]').dataset.optionId,
-      typed: document.querySelector('#message-list [data-card-id="card-custom"] .control-card-answer textarea').value
+      picked: document.querySelector('#awaiting-dock [data-card-id="card-custom"] .control-card-choice[aria-checked="true"]').dataset.optionId,
+      typed: document.querySelector('#awaiting-dock [data-card-id="card-custom"] .control-card-answer textarea').value
     })`), { picked: "custom", typed: "the third one" }, "it opens with what was picked and typed, not the recommendation and an empty box");
     // Answered again: folded at the tap, the old reason gone with it, though
     // the queue entry is written after the tap.
     assert.deepEqual(await evaluate(`(() => {
-      document.querySelector('#message-list [data-card-id="card-custom"] .control-card-submit').click();
-      const node = document.querySelector('#message-list [data-card-id="card-custom"]');
+      document.querySelector('#awaiting-dock [data-card-id="card-custom"] .control-card-submit').click();
+      const node = document.querySelector('#awaiting-dock [data-card-id="card-custom"]');
       return { folded: node.classList.contains("control-card-folded"), state: node.querySelector(".control-card-state").textContent };
     })()`), { folded: true, state: "Your answer: the third one" }, "an answer given again folds at the tap, without the old reason");
     await waitFor(`AccordAgentsMobile.isCardLocked("card-custom")`, "the answer given again to be taken");
@@ -310,14 +310,14 @@ test("a tap above the composer while the keyboard is up lands the first time", {
     assert.notEqual(againOperation, sentOperation, "an answer given again is a new operation");
     // The same answer is refused again under the card the phone already holds.
     await refuse(againOperation);
-    await waitFor(`!AccordAgentsMobile.isCardLocked("card-custom") && !document.querySelector('#message-list [data-card-id="card-custom"]').classList.contains("control-card-folded")`,
+    await waitFor(`!AccordAgentsMobile.isCardLocked("card-custom") && !document.querySelector('#awaiting-dock [data-card-id="card-custom"]').classList.contains("control-card-folded")`,
       "the same answer, refused again under an unchanged card, to open the card again");
     // A refusal that gives no reason, from the member's home or from the
     // server, says the same plain thing; neither is "the desktop" any more.
     const refusedText = "This answer was not accepted. You can answer again.";
-    const cardOpenAgain = `(() => { const node = document.querySelector('#message-list [data-card-id="card-custom"]'); return Boolean(node) && !AccordAgentsMobile.isCardLocked("card-custom") && !node.classList.contains("control-card-folded"); })()`;
-    const submitCustom = `document.querySelector('#message-list [data-card-id="card-custom"] .control-card-submit').click()`;
-    const submitReady = `!document.querySelector('#message-list [data-card-id="card-custom"] .control-card-submit').disabled`;
+    const cardOpenAgain = `(() => { const node = document.querySelector('#awaiting-dock [data-card-id="card-custom"]'); return Boolean(node) && !AccordAgentsMobile.isCardLocked("card-custom") && !node.classList.contains("control-card-folded"); })()`;
+    const submitCustom = `document.querySelector('#awaiting-dock [data-card-id="card-custom"] .control-card-submit').click()`;
+    const submitReady = `!document.querySelector('#awaiting-dock [data-card-id="card-custom"] .control-card-submit').disabled`;
     await waitFor(submitReady, "the reopened card to take an answer");
     await evaluate(submitCustom);
     await waitFor(`AccordAgentsMobile.isCardLocked("card-custom")`, "the answer given after a refusal to be taken");
@@ -340,35 +340,36 @@ test("a tap above the composer while the keyboard is up lands the first time", {
     // "on its way" until the User left the chat and came back. The server's
     // own reason is said (agreement Д3).
     const serverRefusedText = "Not taken by your server: Not taken in this test. You can answer again.";
-    await waitFor(`(${cardOpenAgain}) && document.querySelector('#message-list [data-card-id="card-custom"] .control-card-state').textContent === ${JSON.stringify(serverRefusedText)}`,
+    await waitFor(`(${cardOpenAgain}) && document.querySelector('#awaiting-dock [data-card-id="card-custom"] .control-card-state').textContent === ${JSON.stringify(serverRefusedText)}`,
       "an answer the server refused to open the card and say why", 3_000);
     const logged = await evaluate(`AccordAgentsMobile.listSendFailures()`);
     assert.ok(logged.some((row) => row.kind === "card.answer" && row.cause === "refused" && /Not taken in this test\./.test(row.reason)), "the refusal is in the send log");
 
-    // --- a field a pick opens comes into sight in the chat -------------------
+    // --- a field a pick opens comes into sight in the pinned area ------------
     // Picking "Write your own answer" at the bottom edge opened its box below
-    // the fold, with nothing to say so. It is scrolled into sight in the chat,
-    // without focus (a field focused from script came up behind the iPhone's
-    // keyboard) and without moving the page (the User, 2026-09-24).
+    // the fold, with nothing to say so. It is scrolled into sight in the area
+    // pinned above the composer, without focus (a field focused from script
+    // came up behind the iPhone's keyboard) and without moving the page (the
+    // User, 2026-09-24).
     const longOptions = [1, 2, 3, 4].map((index) => ({ id: "long-" + index, label: "Option " + index,
       description: "A long description, so the card grows past the height it is allowed and has to scroll." }));
     await seed([card("card-long", { options: longOptions })]);
     await evaluate(watchFieldFocus);
     const revealed = await evaluate(`(() => {
-      const surface = document.getElementById("message-list").closest(".thread-surface");
-      const row = document.querySelector('#control-cards .control-card-choice[data-option-id="custom"]');
+      const surface = document.getElementById("awaiting-dock");
+      const row = document.querySelector('#awaiting-dock .control-card-choice[data-option-id="custom"]');
       // The finger has scrolled just far enough to see the row at the bottom edge.
       surface.scrollTop += row.getBoundingClientRect().top - surface.getBoundingClientRect().bottom + 40;
       const pageBefore = document.scrollingElement.scrollTop;
       row.click();
       const box = surface.getBoundingClientRect();
-      const field = document.querySelector('#control-cards .control-card-answer textarea').getBoundingClientRect();
+      const field = document.querySelector('#awaiting-dock .control-card-answer textarea').getBoundingClientRect();
       return { scrolls: surface.scrollHeight > surface.clientHeight, inSight: field.bottom <= box.bottom + 1 && field.top >= box.top,
         pageMoved: document.scrollingElement.scrollTop !== pageBefore, focusedFromScript: window.__fieldFocus };
     })()`);
     assert.deepEqual({ scrolls: revealed.scrolls, inSight: revealed.inSight, pageMoved: revealed.pageMoved, focusedFromScript: revealed.focusedFromScript },
       { scrolls: true, inSight: true, pageMoved: false, focusedFromScript: [] },
-      "the box a pick opens is brought into sight in the chat, not focused and without moving the page");
+      "the box a pick opens is brought into sight in the pinned area, not focused and without moving the page");
 
     // --- an option picked beside a draft in the composer, with one tap ------
     await seed([card("card-option", { allowsCustomAnswer: false })]);
@@ -380,11 +381,11 @@ test("a tap above the composer while the keyboard is up lands the first time", {
       return true;
     })()`);
     await waitFor(`document.getElementById("home-dock").hidden`, "the bar to leave while typing in the composer");
-    await tapAt(await center('#control-cards .control-card-choice[data-option-id="yes"]'));
-    await waitFor(`document.querySelector('#control-cards .control-card-choice[data-option-id="yes"]').getAttribute("aria-checked") === "true"`, "the option to be picked on the first tap", 3_000);
-    await tapAt(await center("#control-cards .control-card-submit"));
+    await tapAt(await center('#awaiting-dock .control-card-choice[data-option-id="yes"]'));
+    await waitFor(`document.querySelector('#awaiting-dock .control-card-choice[data-option-id="yes"]').getAttribute("aria-checked") === "true"`, "the option to be picked on the first tap", 3_000);
+    await tapAt(await center("#awaiting-dock .control-card-submit"));
     await waitFor(`AccordAgentsMobile.isCardLocked("card-option")`, "the answer to be sent", 3_000);
-    await waitFor(`(() => { const panel = document.querySelector('#control-cards [data-card-id="card-option"] .control-card-note'); return !panel || panel.hidden; })()`,
+    await waitFor(`(() => { const panel = document.querySelector('#awaiting-dock [data-card-id="card-option"] .control-card-note'); return !panel || panel.hidden; })()`,
       "a card sent without a note not to keep an empty note box open", 3_000);
     assert.equal(await evaluate(`document.getElementById("composer-input").value`), "a draft", "the draft is left alone");
 
@@ -509,14 +510,16 @@ test("a tap above the composer while the keyboard is up lands the first time", {
     await evaluate(`document.getElementById("back-to-timeline").click()`);
     await waitFor(`document.getElementById("chat-title").textContent === "Tap test"`, "the chat's name back on its main list");
 
-    // --- waiting cards are in the chat, not in a strip of their own ---------
-    // A strip above the composer cut the cards off against the chat and read
-    // as a card going under the text (the User, 2026-09-24). A choice stands
-    // under the message that asked it, as on the desktop; what has no message
-    // on screen is the chat's last item. Both scroll with the chat.
-    const askedCard = card("card-asked", { recommendedOptionId: "yes", sourceMessageId: "asked-message" });
+    // --- waiting cards are pinned above the composer ----------------------
+    // Everything that waits for her answer is pinned above the composer, under
+    // the Accord, in the order asked (the User, 2026-12-13): a choice under
+    // its message and a permission with none alike. The area is height-limited
+    // and scrolls, so it never covers the chat (why the strip was taken away
+    // on 2026-09-24), and nothing of the cards stands in the chat meanwhile.
+    const askedCard = card("card-asked", { recommendedOptionId: "yes", sourceMessageId: "asked-message", createdAt: new Date(Date.now() - 30 * 60_000).toISOString() });
     const loneCard = card("card-lone", { kind: "permission", title: "Run a command", summary: "npm test",
-      options: [{ id: "allow", label: "Allow" }, { id: "deny", label: "Deny" }], allowsCustomAnswer: false, sourceMessageId: undefined });
+      options: [{ id: "allow", label: "Allow" }, { id: "deny", label: "Deny" }], allowsCustomAnswer: false, sourceMessageId: undefined,
+      createdAt: new Date(Date.now() - 25 * 60_000).toISOString() });
     await seed([askedCard, loneCard]);
     const history = Array.from({ length: 12 }, (_, index) => ({
       id: "history-" + index, messageId: "history-" + index, role: "participant", participantLabel: "@drew",
@@ -529,21 +532,21 @@ test("a tap above the composer while the keyboard is up lands the first time", {
       content: "A message after the question.", status: "done", createdAt: new Date(Date.now() - 20 * 60_000).toISOString() });
     await evaluate(`AccordAgentsMobile.handleRelayTimelinePayload(${JSON.stringify({ type: "mobile.timeline.events", conversationId: CHAT, cards: [askedCard, loneCard], events: history })}, ${JSON.stringify(CHAT)})`);
     await waitFor(`document.getElementById("message-list").innerText.includes("A message after the question.")`, "the history on screen");
-    await waitFor(`Boolean(document.querySelector('#message-list [data-card-id="card-asked"]'))`, "the choice in the chat");
+    await waitFor(`Boolean(document.querySelector('#awaiting-dock [data-card-id="card-asked"]'))`, "the choice pinned");
     const placed = await evaluate(`(() => {
-      const list = document.getElementById("message-list");
-      const asked = list.querySelector('[data-card-id="card-asked"]');
-      const askedRow = asked.closest(".message-row");
-      const lone = list.querySelector('[data-card-id="card-lone"]');
+      const dock = document.getElementById("awaiting-dock");
+      const ids = [...dock.querySelectorAll("[data-card-id]")].map((node) => node.dataset.cardId).filter((id) => id === "card-asked" || id === "card-lone");
+      const style = getComputedStyle(dock);
       return {
-        underItsMessage: Boolean(askedRow) && askedRow.innerText.includes("Which one should we take?"),
-        loneLast: Boolean(lone) && list.lastElementChild.contains(lone),
-        inChatScroll: Boolean(asked.closest(".thread-surface")) && Boolean(lone.closest(".thread-surface")),
-        strip: Boolean(document.querySelector("#timeline-screen > .control-cards"))
+        order: ids,
+        inChat: document.querySelectorAll('#message-list [data-card-id="card-asked"], #message-list [data-card-id="card-lone"]').length,
+        aboveComposer: dock.compareDocumentPosition(document.getElementById("composer-form")) === Node.DOCUMENT_POSITION_FOLLOWING,
+        underAccord: document.getElementById("accord-dock").compareDocumentPosition(dock) === Node.DOCUMENT_POSITION_FOLLOWING,
+        scrolls: style.overflowY === "auto" && style.maxHeight !== "none"
       };
     })()`);
-    assert.deepEqual(placed, { underItsMessage: true, loneLast: true, inChatScroll: true, strip: false },
-      "the choice stands under its message, the permission ends the chat, both scroll with it");
+    assert.deepEqual(placed, { order: ["card-asked", "card-lone"], inChat: 0, aboveComposer: true, underAccord: true, scrolls: true },
+      "both cards pinned above the composer in the order asked, height-limited, none in the chat");
     // Cancel and Submit end the card and scroll with it: pinned to the foot of
     // a long choice, they lay on top of the options (the User, 2026-09-24).
     const actions = await evaluate(`(() => {
@@ -554,10 +557,8 @@ test("a tap above the composer while the keyboard is up lands the first time", {
       return { position: getComputedStyle(row).position, afterOptions, clear: Math.round(row.getBoundingClientRect().top) >= Math.round(before.bottom) };
     })()`);
     assert.deepEqual(actions, { position: "static", afterOptions: true, clear: true }, "Cancel and Submit come after the options, not over them");
-    // A row leaving above the question does not take the keyboard from its
-    // card: the rows below it used to be moved one by one before the leaver
-    // was removed, and a moved row loses the focus inside it (review,
-    // 2026-09-24).
+    // Rows coming and going in the chat do not take the keyboard from a
+    // pinned card's field.
     await evaluate(`(() => {
       document.querySelector('[data-card-id="card-asked"] .control-card-note textarea').focus();
       const list = document.getElementById("message-list");
@@ -572,16 +573,14 @@ test("a tap above the composer while the keyboard is up lands the first time", {
     ] })}, ${JSON.stringify(CHAT)})`);
     await waitFor(`!document.querySelector('[data-row-key="a-row-no-longer-there"]') && document.getElementById("message-list").innerText.includes("Another member writing.")`, "the next render");
     assert.equal(await evaluate(`document.activeElement === document.querySelector('[data-card-id="card-asked"] .control-card-note textarea')`), true,
-      "the note under its message keeps the focus while a row above leaves");
+      "the pinned card's note keeps the focus while rows change in the chat");
     await evaluate(`document.activeElement.blur()`);
-    // Answering it from under its message sends it, and the row keeps the card.
+    // Answering it sends it; it stays pinned, folded to its answer and faded,
+    // until the server settles it (how far the answer has got is not spelled
+    // out: the User, 2026-09-24).
     await evaluate(`document.querySelector('[data-card-id="card-asked"] .control-card-submit').click()`);
-    await waitFor(`AccordAgentsMobile.isCardLocked("card-asked")`, "the answer from under its message", 3_000);
-    assert.equal(await evaluate(`Boolean(document.querySelector('[data-card-id="card-asked"]').closest(".message-row"))`), true,
-      "the sent card stays under its message");
-    // On its way, the card folds at once to what was answered and fades;
-    // how far the answer has got is not spelled out (the User, 2026-09-24).
-    await waitFor(`Boolean(document.querySelector('[data-card-id="card-asked"].control-card-folded'))`, "the card folded", 3_000);
+    await waitFor(`AccordAgentsMobile.isCardLocked("card-asked")`, "the answer from the pinned card", 3_000);
+    await waitFor(`Boolean(document.querySelector('#awaiting-dock [data-card-id="card-asked"].control-card-folded'))`, "the card folded", 3_000);
     assert.deepEqual(await evaluate(`(() => {
       const card = document.querySelector('[data-card-id="card-asked"]');
       const state = card.querySelector(".control-card-state");
@@ -591,32 +590,23 @@ test("a tap above the composer while the keyboard is up lands the first time", {
     })()`), { folded: true, onItsWay: true, opacity: "0.6", text: "Your answer: Yes", options: 0 },
       "a sent card folds to its answer and fades");
 
-    // A question stands under the message that asked it and nowhere else, as
-    // on the desktop: not at the chat's end before that message arrives, and
-    // in the thread, not the main chat, when it was asked in a thread (the
-    // User, 2026-10-01: a question asked in a thread stood at the bottom).
-    const lateCard = card("card-late", { recommendedOptionId: "yes", sourceMessageId: "late-message" });
-    const threadCard = card("card-in-thread", { recommendedOptionId: "yes", sourceMessageId: "thread-question" });
+    // A question whose message has not come yet, and one asked in a thread,
+    // wait for her too: pinned, in the main chat and in the thread alike.
+    const lateCard = card("card-late", { recommendedOptionId: "yes", sourceMessageId: "late-message", createdAt: new Date(Date.now() - 2 * 60_000).toISOString() });
+    const threadCard = card("card-in-thread", { recommendedOptionId: "yes", sourceMessageId: "thread-question", createdAt: new Date(Date.now() - 60_000).toISOString() });
     const at = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
     await evaluate(`AccordAgentsMobile.handleRelayTimelinePayload(${JSON.stringify({ type: "mobile.timeline.events", conversationId: CHAT, cards: [lateCard, threadCard], events: [
       { id: "q-root", messageId: "q-root", role: "participant", participantLabel: "@drew", content: "A message with a question in its thread.", status: "done", createdAt: at(2) },
       { id: "thread-question", messageId: "thread-question", role: "participant", participantLabel: "@drew", content: "The question, asked in the thread.", status: "done", createdAt: at(1), threadRootId: "q-root" }
     ] })}, ${JSON.stringify(CHAT)})`);
     await waitFor(`document.getElementById("message-list").innerText.includes("A message with a question in its thread.")`, "the thread's first message");
-    assert.deepEqual(await evaluate(`({ late: Boolean(document.querySelector('#message-list [data-card-id="card-late"]')),
-      thread: Boolean(document.querySelector('#message-list [data-card-id="card-in-thread"]')) })`), { late: false, thread: false },
-      "neither question stands in the main chat: one's message has not come, the other's is in a thread");
-    await evaluate(`AccordAgentsMobile.handleRelayTimelinePayload(${JSON.stringify({ type: "mobile.timeline.events", conversationId: CHAT, cards: [lateCard, threadCard], events: [
-      { id: "late-message", messageId: "late-message", role: "participant", participantLabel: "@drew", content: "The question, arriving late.", status: "done", createdAt: at(0) }
-    ] })}, ${JSON.stringify(CHAT)})`);
-    await waitFor(`Boolean(document.querySelector('#message-list .message-row [data-card-id="card-late"]'))`, "the late question under its message once that arrives");
-    assert.equal(await evaluate(`document.querySelector('#message-list [data-card-id="card-late"]').closest(".message-row").innerText.includes("The question, arriving late.")`), true,
-      "the late question stands under its own message");
+    await waitFor(`Boolean(document.querySelector('#awaiting-dock [data-card-id="card-late"]')) && Boolean(document.querySelector('#awaiting-dock [data-card-id="card-in-thread"]'))`,
+      "both questions pinned");
+    assert.equal(await evaluate(`document.querySelectorAll('#message-list [data-card-id="card-late"], #message-list [data-card-id="card-in-thread"]').length`), 0,
+      "neither stands in the chat while pinned");
     await evaluate(`[...document.querySelectorAll('#message-list .message-row')].find((row) => row.innerText.includes("A message with a question in its thread.")).querySelector('.thread-chip').click()`);
     await waitFor(`document.getElementById("chat-title").textContent === "Thread"`, "the thread to open");
-    await waitFor(`Boolean(document.querySelector('#message-list .message-row [data-card-id="card-in-thread"]'))`, "the thread's question in the thread");
-    assert.equal(await evaluate(`document.querySelector('#message-list [data-card-id="card-in-thread"]').closest(".message-row").innerText.includes("The question, asked in the thread.")`), true,
-      "the question asked in a thread stands under its message in the thread");
+    assert.equal(await evaluate(`Boolean(document.querySelector('#awaiting-dock [data-card-id="card-in-thread"]'))`), true, "the thread's question is pinned in the thread too");
     await evaluate(`document.getElementById("back-to-timeline").click()`);
     await waitFor(`document.getElementById("chat-title").textContent === "Tap test"`, "the chat's main list again");
 
@@ -644,9 +634,9 @@ test("a tap above the composer while the keyboard is up lands the first time", {
     // --- a field being typed in stays put while a message lands above it ----
     // Chrome anchors the scroll itself; Safari on the iPhone does not, and the
     // field slid down under the keyboard mid-word. Anchoring is turned off here
-    // to see what the iPhone sees (review, 2026-10-01). The question stands
-    // under its message, the chat's last; a message from a longer run is
-    // sorted in right above it, as one finished late with an earlier start is.
+    // to see what the iPhone sees (review, 2026-10-01). The question is
+    // pinned above the composer; a message from a longer run is sorted into
+    // the chat above it, as one finished late with an earlier start is.
     const typingCard = card("card-typing", { recommendedOptionId: "yes", sourceMessageId: "typing-question" });
     const earlier = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
     const typingRows = Array.from({ length: 30 }, (_, index) => ({ id: "filler-" + index, messageId: "filler-" + index, role: "participant", participantLabel: "@drew",
@@ -654,8 +644,8 @@ test("a tap above the composer while the keyboard is up lands the first time", {
     typingRows.push({ id: "typing-question", messageId: "typing-question", role: "participant", participantLabel: "@drew",
       content: "The question being answered.", status: "done", createdAt: new Date(Date.now() + 60_000).toISOString() });
     await evaluate(`AccordAgentsMobile.handleRelayTimelinePayload(${JSON.stringify({ type: "mobile.timeline.events", conversationId: CHAT, cards: [typingCard], events: typingRows })}, ${JSON.stringify(CHAT)})`);
-    const typingField = `document.querySelector('#message-list .message-row [data-card-id="card-typing"] .control-card-note textarea')`;
-    await waitFor(`Boolean(${typingField})`, "the question's card under its message");
+    const typingField = `document.querySelector('#awaiting-dock [data-card-id="card-typing"] .control-card-note textarea')`;
+    await waitFor(`Boolean(${typingField})`, "the question's card pinned");
     await evaluate(`(() => {
       const style = document.createElement("style");
       style.textContent = "* { overflow-anchor: none !important; }";

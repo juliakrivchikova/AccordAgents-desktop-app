@@ -18,7 +18,7 @@ export function ChatMessageActionsBar({ props, d, copied, copyMessage, reactionP
   toggleReaction: (emoji: string) => void;
 }): JSX.Element {
   const { message } = props;
-  const { accordLaunch, processingTranscriptOpen, isStreaming, repliedRows, showThreadActions, canCopy, canReact, hasProcessingTranscript, sessionsFoldActivity, sessions } = d;
+  const { accordLaunch, processingTranscriptOpen, isStreaming, repliedRows, showThreadActions, canCopy, canReact, hasProcessingTranscript, sessionsTurn, sessions } = d;
   const reactAndReplyActions = (
     <>
       {canReact && <ChatReactionPicker open={reactionPickerOpen} onOpenChange={setReactionPickerOpen} onPick={toggleReaction} />}
@@ -35,7 +35,7 @@ export function ChatMessageActionsBar({ props, d, copied, copyMessage, reactionP
   );
 
   return (
-          <div className={props.waitingRunId ? "message-actions is-waiting" : "message-actions"}>
+          <div className={props.waiting?.length ? "message-actions is-waiting" : "message-actions"}>
             {sessions && !isStreaming && <ChatMessageHoverWhen createdAt={message.createdAt} />}
             {isStreaming && message.metadata?.runId && props.onStopRun && (
               <IconButton
@@ -48,7 +48,7 @@ export function ChatMessageActionsBar({ props, d, copied, copyMessage, reactionP
                 onClick={() => props.onStopRun?.(message.metadata!.runId!)}
               />
             )}
-            {hasProcessingTranscript && !sessionsFoldActivity && !repliedRows && (
+            {hasProcessingTranscript && !sessionsTurn && !repliedRows && (
               <IconButton
                 size="xs"
                 icon={processingTranscriptOpen ? CaretUpIcon : CaretDownIcon}
@@ -70,14 +70,9 @@ export function ChatMessageActionsBar({ props, d, copied, copyMessage, reactionP
               />
             )}
             {reactAndReplyActions}
-            {props.waitingRunId && props.onStopRun && (
-              <ChatWaitingMessageActions
-                runId={props.waitingRunId}
-                behindRunId={props.waitingBehindRunId}
-                onTakeBack={props.onStopRun}
-                onSendNow={props.onSendNow}
-              />
-            )}
+            {props.onStopRun && props.waiting?.map((line) => (
+              <ChatWaitingMessageActions key={line.runId} {...line} onTakeBack={props.onStopRun!} onSendNow={props.onSendNow} />
+            ))}
           </div>
   );
 }

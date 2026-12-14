@@ -4,6 +4,8 @@ import type { Icon as PhosphorIcon } from "@phosphor-icons/react";
 
 import type { ChatAgentActivityEvent, ChatAgentActivityKind } from "../../../shared/types";
 import { chatActivityGroupSummary } from "../../../shared/processingTranscript";
+import { isReplyCardEvent } from "../../../shared/replyCards";
+import { ChatReplyCard } from "./chat-reply-cards";
 import type { ChatActivityDisclosureState } from "./use-chat-activity-disclosure";
 
 /**
@@ -74,6 +76,15 @@ function activityGroupDisclosureKey(eventId: string): string {
 }
 
 export function ChatInlineActivityEvent(props: {
+  activityDisclosure: ChatActivityDisclosureState;
+  event: ChatAgentActivityEvent;
+  live?: boolean;
+}): JSX.Element | null {
+  // An answered card its turn asked, where it was asked (replyCards.ts).
+  return isReplyCardEvent(props.event) ? <ChatReplyCard event={props.event} /> : <ChatInlineActivityStep {...props} />;
+}
+
+function ChatInlineActivityStep(props: {
   activityDisclosure: ChatActivityDisclosureState;
   event: ChatAgentActivityEvent;
   live?: boolean;

@@ -360,7 +360,8 @@ test("a day of use leaves with its day and counts, never anything a person wrote
     turns_stopped: "0",
     turns_interrupted: "0",
     failure_kinds: "cli_exit",
-    providers_replied: "claude-code,codex"
+    providers_replied: "claude-code,codex",
+    failures_by_provider: "antigravity:network:1,claude-code:no_reason:6-10"
   });
   assert.equal(daily.team_device, false);
   assert.deepEqual(scrubUsageLog({ level: "info", message: "daily_active", attributes: daily })?.attributes, daily);
@@ -372,9 +373,10 @@ test("a day of use leaves with its day and counts, never anything a person wrote
     replies: "lots",
     failure_kinds: "The command line is too long",
     providers_replied: "codex,claude-code",
+    failures_by_provider: "claude-code:The command line is too long:1",
     chat_title: "Payroll for Acme"
   };
-  const { day: _day, days_since_last_active: _days, user_messages: _messages, replies: _replies, failure_kinds: _kinds, providers_replied: _providers, ...kept } = daily;
+  const { day: _day, days_since_last_active: _days, user_messages: _messages, replies: _replies, failure_kinds: _kinds, providers_replied: _providers, failures_by_provider: _pairs, ...kept } = daily;
   assert.deepEqual(scrubUsageLog({ level: "info", message: "daily_active", attributes: leaking })?.attributes, kept);
   assert.deepEqual(scrubSerializedUsageLogs([{ body: "daily_active", attributes: {
     milestone: { value: "daily_active", type: "string" },

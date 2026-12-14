@@ -1,13 +1,10 @@
 import { cardOutcome, cardSentText, controlCardAnswering, controlCardErrors, isCardLocked } from "./cardAnswers.js";
-import { pendingCardsForMessage } from "./cardRows.js";
 import { cardRequesterLabel } from "./cardText.js";
 import { controlCardElement } from "./controlCard.js";
 
-/** The chat's own last item: what waits for the User and has no message of
- *  its own, a permission. A choice stands only under its message. It
- *  scrolls with the chat, as the desktop's does. A strip of its own above
- *  the composer cut the cards off against the chat and read as a card going
- *  under the text (the User, 2026-09-24). */
+/** The chat's own last item: an approved change still waiting to be made,
+ *  shown without buttons. What waits for her answer is pinned above the
+ *  composer instead (awaitingDock.js). */
 export function renderTailCards(list, cards) {
   let host = document.getElementById("control-cards");
   if (!host && cards.length === 0) return;
@@ -18,23 +15,6 @@ export function renderTailCards(list, cards) {
     host.setAttribute("aria-label", "Waiting for you");
   }
   if (host.parentElement !== list || list.lastElementChild !== host) list.append(host);
-  host.hidden = cards.length === 0;
-  syncCardNodes(host, cards);
-}
-
-/** A choice under the message that asked it, as on the desktop. */
-export function syncPendingCards(container, entry) {
-  const cards = pendingCardsForMessage(entry);
-  let host = null;
-  for (const child of Array.from(container.children)) {
-    if (child.classList.contains("message-cards")) host = child;
-  }
-  if (!host && cards.length === 0) return;
-  if (!host) {
-    host = document.createElement("div");
-    host.className = "message-cards";
-    container.append(host);
-  }
   host.hidden = cards.length === 0;
   syncCardNodes(host, cards);
 }

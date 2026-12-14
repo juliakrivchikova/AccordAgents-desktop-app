@@ -6,6 +6,7 @@ import type { ChatMessage, Conversation, ConversationSummary, ConversationUpdate
 import { RECENT_CHAT_LIMIT, archivedChatSummaries, buildProjectSessionGroups, pinnedChatSummaries, projectChatSummaries, recentChatSummaries, upsertConversationSummary, withPinnedState } from "./conversation-summaries";
 import { flushLastViewedAt, persistLastViewedAt, readLastViewedAtFromStorage, schedulePersistLastViewedAt } from "./storage";
 import { MAIN_SESSION_ROLE_ID } from "../../shared/mainSession";
+import { chatActivityIso } from "../../shared/chatLastMessage";
 
 // The chat list row shows work while a run of this device is in the chat, and
 // also while a member's reply has not ended anywhere — a machine member's turn
@@ -220,6 +221,16 @@ test("upsertConversationSummary keeps array identity when no visible sidebar fie
   const renamed = upsertConversationSummary(initial, { ...chat([asked]), title: "Renamed" });
   assert.notEqual(renamed, initial);
   assert.equal(renamed[0]?.title, "Renamed");
+});
+
+test("a save of a chat does not change the time its row shows: that is its last message's (the User, 2026-12-13)", () => {
+  const initial = upsertConversationSummary([], { ...chat([asked, replying]), id: "t", updatedAt: "2026-11-01T10:00:00.000Z" });
+  const shown = chatActivityIso(initial[0]!);
+  // A heartbeat hours later, the same messages.
+  const saved = upsertConversationSummary(initial, { ...chat([asked, replying]), id: "t", updatedAt: "2026-11-01T14:00:00.000Z", messages: [], messageDelta: { totalMessages: 2, tailCount: 0, removedIds: [], replyPending: true, lastMessageAt: initial[0]!.lastMessageAt } });
+  assert.equal(chatActivityIso(saved[0]!), shown);
+  assert.equal(saved, initial, "and nothing is drawn again");
+  assert.equal(chatActivityIso({ createdAt: "2026-11-01T09:00:00.000Z" }), "2026-11-01T09:00:00.000Z", "a chat with no message stands by its creation");
 });
 
 test("debounced lastViewedAt persistence coalesces writes, flushes cleanly, and yields to immediate persist", () => {

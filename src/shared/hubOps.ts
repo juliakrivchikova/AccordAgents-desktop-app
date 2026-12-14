@@ -161,8 +161,10 @@ export type HubOpBody =
   | { kind: "turn.request"; runId: string; messageId: string; participantId: string; pendingMessageId?: string; request?: Record<string, unknown> }
   | { kind: "turn.claim"; runId: string; messageId: string; participantId: string }
   /** The User's Stop. `sendNow` (with `waitingRunId`) is how a device of an
-   *  older program asks for Send now: read as `turn.sendNow`, never a Stop. */
-  | { kind: "turn.stop"; runId: string; messageId: string; participantId: string; sendNow?: boolean; waitingRunId?: string }
+   *  older program asks for Send now: read as `turn.sendNow`, never a Stop.
+   *  `memberStop`: stopping the member (composer Stop, member Stop, Stop all)
+   *  rather than taking one waiting message back by its ×. */
+  | { kind: "turn.stop"; runId: string; messageId: string; participantId: string; sendNow?: boolean; waitingRunId?: string; memberStop?: boolean }
   /** The requester of a member's request withdraws it before the member
    *  started on it (app_chat_change_request): a turn nobody took ends at
    *  once, withdrawn, and nobody ever takes it; one its member's device took
@@ -264,6 +266,11 @@ export interface HubTurn {
   claimedAt?: string;
   /** Asked to stop while it was taken: its executor stops it. */
   stopRequestedAt?: string;
+  /** Stopped as part of stopping the member (rather than taking one waiting
+   *  message back by its ×): stored with the turn so the executor drops
+   *  waiting runs without marking the User's messages taken back, even after
+   *  learning about the stop from a page read. */
+  memberStop?: boolean;
   /** The User's Send now on a message waiting behind it (`turn.sendNow`,
    *  in the feed as a `turn.stop` effect every program reads): its executor
    *  takes that message into the member's running turn (the one waiting as
@@ -680,6 +687,8 @@ export function hubOpShapeProblem(value: unknown): string | undefined {
     case "turn.stop":
     case "turn.sendNow":
       if (value.kind === "turn.stop" && ((value.sendNow !== undefined && value.sendNow !== true) ||
+        (value.memberStop !== undefined && value.memberStop !== true) ||
+        (value.memberStop === true && value.sendNow === true) ||
         (value.waitingRunId !== undefined && (value.sendNow !== true || !isHubTurnRunId(value.waitingRunId))))) return "Invalid turn.";
       if (value.kind === "turn.sendNow" && value.waitingRunId !== undefined && !isHubTurnRunId(value.waitingRunId)) return "Invalid turn.";
       return isHubTurnRunId(value.runId) && isHubOpId(value.messageId) && isName(value.participantId) ? undefined : "Invalid turn.";

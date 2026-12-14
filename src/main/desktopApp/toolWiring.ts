@@ -41,7 +41,7 @@ export function wireAppTools(desktopApp: DesktopApp): void {
   }));
 
   desktopApp.dispatchArtifactTool = createArtifactToolDispatcher(desktopApp.artifactService);
-  wireArtifactToolHandler(desktopApp.appMcpService, desktopApp.chatService, desktopApp.dispatchArtifactTool);
+  wireArtifactToolHandler(desktopApp.appMcpService, desktopApp.chatService, desktopApp.dispatchArtifactTool, () => desktopApp.serverChatLink);
 
   // Members' memory lives on the User's server only (shared/memory.ts).
   wireMemoryToolHandler(desktopApp.appMcpService, desktopApp.chatService, () => desktopApp.serverChatLink, () => desktopApp.usageMilestones?.reach("memory_note_written"),

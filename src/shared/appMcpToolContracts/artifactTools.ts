@@ -12,11 +12,16 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
     effect: "app-managed",
     desktop: {
       "title": "List Artifacts",
-      "description": "List this chat's artifacts as lightweight summaries (id, name, current version, approval state, owner/contributors, last-updated) WITHOUT contents. Artifacts are durable shared work products (plans, QA checklists, specs, todo lists — any name works). Reference one in chat as [name](#artifact:<id>); the link always shows the artifact's current name and never embeds its body.",
+      "description": "List this chat's artifacts as lightweight summaries (id, name, current version, approval state, owner/contributors, last-updated) WITHOUT contents. Artifacts are durable shared work products (plans, QA checklists, specs, todo lists — any name works). Reference one in chat as [name](#artifact:<id>); the link always shows the artifact's current name and never embeds its body. Pass conversationId to list the artifacts of another chat of this chat's project (a search hit's conversationId): reading only.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
-        "properties": {}
+        "properties": {
+          "conversationId": {
+            "type": "string",
+            "description": "Optional id of another chat of this chat's project (a search hit's conversationId; this chat when omitted). Reading only: what was published there is read; a draft its members keep among themselves is not."
+          }
+        }
       },
       "annotations": {
         "readOnlyHint": true,
@@ -32,11 +37,15 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
     effect: "app-managed",
     desktop: {
       "title": "Read Artifact",
-      "description": "Read one artifact. Published artifacts return the current version by default; collecting artifacts return only drafts visible to the caller plus durable draft progress. Set includeHistory for published version metadata.",
+      "description": "Read one artifact. Published artifacts return the current version by default; collecting artifacts return only drafts visible to the caller plus durable draft progress. Set includeHistory for published version metadata. Pass conversationId to read an artifact of another chat of this chat's project (a published one, as its members agreed it; a text beyond about 300 KB is cut, and says so): reading only.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "conversationId": {
+            "type": "string",
+            "description": "Optional id of another chat of this chat's project (a search hit's conversationId; this chat when omitted). Reading only: what was published there is read; a draft its members keep among themselves is not."
+          },
           "artifactId": {
             "type": "string",
             "description": "Stable artifact id. Preferred: it survives renames."
@@ -70,11 +79,15 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
     effect: "app-managed",
     desktop: {
       "title": "Compare Artifact Versions",
-      "description": "Return a unified line diff between two versions of an artifact instead of both full bodies.",
+      "description": "Return a unified line diff between two versions of an artifact instead of both full bodies. Pass conversationId for an artifact of another chat of this chat's project: reading only.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "conversationId": {
+            "type": "string",
+            "description": "Optional id of another chat of this chat's project (a search hit's conversationId; this chat when omitted). Reading only: what was published there is read; a draft its members keep among themselves is not."
+          },
           "artifactId": {
             "type": "string",
             "description": "Stable artifact id. Preferred: it survives renames."

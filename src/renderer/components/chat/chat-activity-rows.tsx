@@ -3,8 +3,10 @@ import { CaretRightIcon, PulseIcon, BrainIcon, FileTextIcon, GlobeIcon, PencilSi
 import type { Icon as PhosphorIcon } from "@phosphor-icons/react";
 
 import { claudeStepBlocks, claudeStepSummary } from "../../../shared/claudeStepFold";
-import { sessionsActivityRow, type SessionsActivityKind } from "../../../shared/sessionsActivity";
+import { isReplyCardEvent } from "../../../shared/replyCards";
+import { sessionsActivityRow, stepRunLabel, type SessionsActivityKind } from "../../../shared/sessionsActivity";
 import type { ChatAgentActivityEvent } from "../../../shared/types";
+import { ChatReplyCard } from "./chat-reply-cards";
 
 /*
  * A reply's steps as rows (chat-sessions-activity.tsx, chat-live-steps.tsx):
@@ -89,7 +91,7 @@ export function newestActivityBlocks<T extends { kind: string; event?: ChatAgent
 ): { blocks: T[]; hidden: number } {
   const counted = blocks.map((block) => ({
     block,
-    lines: block.kind === "activity" ? [[block.event!]] : block.kind === "activity-group" ? stepLines(block.events ?? [], foldSteps) : []
+    lines: block.kind === "activity" ? (isReplyCardEvent(block.event!) ? [] : [[block.event!]]) : block.kind === "activity-group" ? stepLines(block.events ?? [], foldSteps) : []
   }));
   let toHide = counted.reduce((sum, { lines }) => sum + lines.length, 0) - max;
   if (toHide <= 0) return { blocks: [...blocks], hidden: 0 };
@@ -100,6 +102,8 @@ export function newestActivityBlocks<T extends { kind: string; event?: ChatAgent
       kept.push(block);
       continue;
     }
+    // An answered card stays, where it was asked; words before the cut go.
+    if (block.kind === "activity" && isReplyCardEvent(block.event!)) kept.push(block);
     if (lines.length === 0) continue;
     const rest = withoutFirstLines(lines, Math.min(toHide, lines.length));
     if (rest.events.length > 0) kept.push({ ...block, events: rest.events });
@@ -135,9 +139,61 @@ function ChatSessionsStepFold(props: { events: readonly ChatAgentActivityEvent[]
   );
 }
 
+/** A finished turn's block of steps, closed to one line in the app's step
+ *  words ("Read 1 file ›", "3 steps ›"); pressed, its rows under it, in place;
+ *  pressed again, it folds. Each block opens and closes alone. */
+export function ChatSessionsRunFold(props: { events: readonly ChatAgentActivityEvent[]; foldSteps?: boolean }): JSX.Element {
+  const [open, setOpen] = useState(false);
+  const label = useMemo(() => stepRunLabel(props.events, props.foldSteps), [props.events, props.foldSteps]);
+  return (
+    <>
+      <button
+        type="button"
+        className="chat-sessions-activity-row chat-sessions-step-fold"
+        data-testid="chat-sessions-run-fold"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        <span className="chat-sessions-activity-text">{label}</span>
+        <CaretRightIcon className="chat-sessions-step-fold-caret" size={12} aria-hidden />
+      </button>
+      {open && <div className="chat-sessions-step-fold-rows" data-testid="chat-sessions-run-fold-rows"><ChatSessionsCappedRows events={props.events} /></div>}
+    </>
+  );
+}
+
 /** Each step one row, or folded as Claude Code folds them; the last one is
  *  the current step while `live`. */
 export function ChatSessionsActivityRows(props: { events: readonly ChatAgentActivityEvent[]; live?: boolean; foldSteps?: boolean }): JSX.Element | null {
+  // The answered cards among them, each where it was asked (replyCards.ts):
+  // the steps on either side are rows of their own.
+  const runs = useMemo(() => cardRuns(props.events), [props.events]);
+  if (!runs) return <ChatSessionsStepRows {...props} />;
+  return (
+    <>
+      {runs.map((run, index) => run.card
+        ? <ChatReplyCard event={run.card} key={run.card.id} />
+        : <ChatSessionsStepRows events={run.events} live={props.live && index === runs.length - 1} foldSteps={props.foldSteps} key={run.events[0]!.id} />)}
+    </>
+  );
+}
+
+type CardRun = { card: ChatAgentActivityEvent; events?: undefined } | { card?: undefined; events: ChatAgentActivityEvent[] };
+
+/** Steps cut at the cards among them; nothing when there are none. */
+function cardRuns(events: readonly ChatAgentActivityEvent[]): CardRun[] | undefined {
+  if (!events.some(isReplyCardEvent)) return undefined;
+  const runs: CardRun[] = [];
+  for (const event of events) {
+    const last = runs[runs.length - 1];
+    if (isReplyCardEvent(event)) runs.push({ card: event });
+    else if (last && !last.card) last.events.push(event);
+    else runs.push({ events: [event] });
+  }
+  return runs;
+}
+
+function ChatSessionsStepRows(props: { events: readonly ChatAgentActivityEvent[]; live?: boolean; foldSteps?: boolean }): JSX.Element | null {
   const { events, live, foldSteps } = props;
   const blocks = useMemo(() => (foldSteps ? claudeStepBlocks(events) : undefined), [events, foldSteps]);
   if (events.length === 0) {
@@ -168,10 +224,13 @@ export function ChatSessionsActivityRows(props: { events: readonly ChatAgentActi
  *  earlier ones behind "N earlier steps", which opens them. */
 export function ChatSessionsCappedRows(props: { events: readonly ChatAgentActivityEvent[]; foldSteps?: boolean }): JSX.Element | null {
   const [expanded, setExpanded] = useState(false);
-  const lines = useMemo(() => stepLines(props.events, props.foldSteps), [props.events, props.foldSteps]);
-  const { events, hidden } = expanded || lines.length <= SESSIONS_ACTIVITY_ROWS_MAX
-    ? { events: props.events, hidden: 0 }
-    : withoutFirstLines(lines, lines.length - SESSIONS_ACTIVITY_ROWS_MAX);
+  // Answered cards are no step lines and never hidden behind "N earlier".
+  const lines = useMemo(() => stepLines(props.events.filter((event) => !isReplyCardEvent(event)), props.foldSteps), [props.events, props.foldSteps]);
+  const { events, hidden } = useMemo(() => {
+    if (expanded || lines.length <= SESSIONS_ACTIVITY_ROWS_MAX) return { events: props.events, hidden: 0 };
+    const earlier = new Set(lines.slice(0, lines.length - SESSIONS_ACTIVITY_ROWS_MAX).flat());
+    return { events: props.events.filter((event) => !earlier.has(event)), hidden: earlier.size };
+  }, [expanded, lines, props.events]);
   return (
     <>
       {hidden > 0 && <ChatSessionsEarlierSteps count={hidden} onOpen={() => setExpanded(true)} />}

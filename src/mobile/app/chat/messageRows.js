@@ -1,8 +1,7 @@
 import { accordLaunchAvatarSignature, accordLaunchCardElement, accordLaunchCardForEntry } from "../accord/accordCards.js";
 import { accordClosedLaunchOf, accordLineElement, accordLineSignatureOf } from "../accord/accordLines.js";
 import { nowIso } from "../base/bytes.js";
-import { cardsForMessage, noteProgressOf, pendingCardsForMessage, syncAnsweredCards } from "../cards/cardRows.js";
-import { controlCardSignature, syncPendingCards } from "../cards/tailCards.js";
+import { cardsForMessage, noteProgressOf, syncAnsweredCards, turnCardsOf } from "../cards/cardRows.js";
 import { artifactNoteCardElement, artifactNoteCardForEntry } from "./artifactNotes.js";
 import { setOpenThreadRootId } from "./chatScroll.js";
 import { finishedNoteCardElement, finishedNoteOfEntry } from "./finishedNoteCard.js";
@@ -27,6 +26,7 @@ import {
 } from "../sessions/sessionsStatus.js";
 import { hubMachines } from "../settings/machineWake.js";
 import { activitySignature, interimPostsSignature, syncInterimPosts } from "../sync/timelinePayload.js";
+import { hasWorkedOrder, workedOpenSignature } from "../sessions/workedOrder.js";
 import { renderMessageContentIfChanged } from "../text/messageText.js";
 
 // Held so a second bootstrap replaces the ticker instead of stacking another
@@ -55,6 +55,8 @@ export function messageRowSignature(entry) {
     // whether it is open).
     activity: sessionsView && activitySignature(entry)
       ? activitySignature(entry) + (openWorkedFolds.has(entry.rowKey || entry.id) ? ":open" : "") : undefined,
+    // The words its turn wrote before its final text, among its steps.
+    workedOrder: sessionsView && hasWorkedOrder(entry) ? JSON.stringify(entry.workedOrder) + workedOpenSignature(entry) : undefined,
     liveStatus: entry.liveStatus ? true : undefined,
     // A running reply's live step line, in either view: its steps and
     // whether it is open (liveSteps.js).
@@ -79,7 +81,6 @@ export function messageRowSignature(entry) {
     answered: answeredCardsForMessage(entry).map(function (card) {
       return card.id + ":" + (card.outcome || "") + ":" + (card.decidedAt || "");
     }),
-    pending: pendingCardsForMessage(entry).map(controlCardSignature),
     attachments: Array.isArray(entry.attachments)
       ? entry.attachments.map(function (attachment) { return attachment.id; })
       : undefined,
@@ -479,11 +480,12 @@ function createMessageRow(entry) {
     const content = document.createElement("div");
     content.className = "message-content";
     const order = liveOrderOf(entry);
-    if (syncRepliedContent(content, entry)) {
-      // The main session's answer to a member: its "Replied" row.
-    } else if (order) {
-      // Its words and steps in the order they came (liveOrder.js).
+    if (order) {
+      // Its words and steps in the order they came (liveOrder.js); the main
+      // session's answer to a member ends in its "Replied" row there.
       renderLiveOrderInto(content, entry, order);
+    } else if (syncRepliedContent(content, entry)) {
+      // The main session's answer to a member: its "Replied" row.
     } else if (isSessionsRunningEntry(entry)) {
       // No "Thinking" word: its "Working for …" and its steps say it.
       renderMessageContentIfChanged(content, sessionsRunningText(entry), entry.author);
@@ -502,7 +504,7 @@ function createMessageRow(entry) {
     // Any other finished reply of the sessions view says how long it worked
     // the same quiet way.
     const delegations = entry.presentation === "sessions" && entry.delegations && !entry.delegations.standalone
-      ? sessionsDelegationsElement(entry.delegations) : sessionsWorkedElement(entry);
+      ? sessionsDelegationsElement(entry.delegations, turnCardsOf(entry)) : sessionsWorkedElement(entry);
     if (delegations) delegations.dataset.workedSignature = sessionsWorkedSignature(entry);
     if (delegations && entry.delegations && entry.delegations.live) copy.append(meta, content, delegations);
     else if (delegations) copy.append(meta, delegations, content);
@@ -515,7 +517,6 @@ function createMessageRow(entry) {
     syncLiveSteps(copy, meta, entry);
     renderAttachmentsInto(attachmentsNodeFor(copy), entry);
     syncAnsweredCards(copy, entry);
-    syncPendingCards(copy, entry);
     item.append(avatar, copy);
   } else {
     item.classList.toggle("is-on-its-way", Boolean(entry.onItsWay));
@@ -543,7 +544,9 @@ function createMessageRow(entry) {
  *  was asked or what was chosen (the User, 2026-09-20). */
 export function answeredCardsForMessage(entry) {
   return cardsForMessage(entry).filter(function (card) {
-    return card.status !== "pending" && card.kind === "choice";
+    // A used choice, or an approval that leaves its line (the server sends
+    // it opened: `used`); one approved and still waiting stands at the end.
+    return card.status !== "pending" && (card.kind === "choice" || (Boolean(card.used) && card.waiting !== true));
   });
 }
 
@@ -598,7 +601,6 @@ export function updateMessageRow(item, entry) {
     if (!copy) return false;
     item.dataset.rowSignature = messageRowSignature(entry);
     item.dataset.status = entry.status;
-    syncPendingCards(copy, entry);
     return true;
   }
   // The tasks a reply's turn gave are drawn with the reply and kept in
@@ -665,10 +667,10 @@ export function updateMessageRow(item, entry) {
     // as a new row draws it, not the placeholder sentence.
     const order = liveOrderOf(entry);
     if (!order) leaveLiveOrder(content);
-    if (syncRepliedContent(content, entry)) {
-      // The main session's answer to a member: its "Replied" row.
-    } else if (order) {
+    if (order) {
       renderLiveOrderInto(content, entry, order);
+    } else if (syncRepliedContent(content, entry)) {
+      // The main session's answer to a member: its "Replied" row.
     } else if ((isThinkingEntry(entry) || classicThinking(entry)) && !isSessionsRunningEntry(entry) && !classicLineOnly(entry)) {
       delete content.dataset.markdownRaw;
       delete content.dataset.markdownSource;
@@ -687,7 +689,6 @@ export function updateMessageRow(item, entry) {
     renderAttachmentsInto(attachmentsNodeFor(content.parentElement || item), entry);
     // A question answered while its row is on screen keeps its card there.
     syncAnsweredCards(content.parentElement || item, entry);
-    syncPendingCards(content.parentElement || item, entry);
     syncThreadChip(item, entry);
     return true;
   }

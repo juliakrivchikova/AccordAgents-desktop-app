@@ -11,6 +11,7 @@ import { HubOps } from "../../hub/hubOps";
 import { HubServer } from "../../hub/hubServer";
 import { ChatService, REPLIES_REPAIRED_KEY } from "./chat";
 import { endAbortedServerTurn } from "./chat/runs/runOwnerRecords";
+import { takenBackMessageIds } from "./chat/turns/takenBackMessages";
 import { chatParts } from "./chat/test/chatParts";
 import { MAIN_ROLE } from "./chat/test/forkFixtures";
 import { DeviceIdentityService, createDeviceIdentity } from "./deviceIdentity";
@@ -256,6 +257,35 @@ test("a turn taken on the server and stopped while it waits behind the member's 
   h.release();
   const firstId = ended.messages.find((message) => message.content === "@taylor first")!.id;
   await until(() => h.page("chat-d"), (page) => page.turns.some((turn) => turn.runId === hubTurnRunId(firstId, desk.id) && turn.state === "finished"));
+});
+
+test("a member Stop from another device (turn.stop memberStop: true) cancels a waiting claimed turn without marking its message taken back", async (t) => {
+  const h = await setup(t);
+  const chat = localChat("chat-ms");
+  chat.metadata = { ...chat.metadata, participants: [{ ...desk, kind: "codex-cli" }] } as Conversation["metadata"];
+  await save(h.chat, chat);
+  await h.link.start();
+  await until(async () => (await h.link.status())?.ready ?? false, (ready) => ready);
+  h.hold();
+  await h.chat.sendMessage({ conversationId: "chat-ms", content: "@taylor first" } as never);
+  await until(async () => h.turns.length, (count) => count === 1);
+  await h.chat.sendMessage({ conversationId: "chat-ms", content: "@taylor waiting message" } as never);
+  const second = await until(() => h.page("chat-ms"), (page) => page.messages.some((message) => message.content === "@taylor waiting message") &&
+    page.turns.some((turn) => turn.messageId === page.messages.find((message) => message.content === "@taylor waiting message")?.id && turn.state === "claimed"));
+  const firstId = second.messages.find((message) => message.content === "@taylor first")!.id;
+  const secondId = second.messages.find((message) => message.content === "@taylor waiting message")!.id;
+  const firstRunId = hubTurnRunId(firstId, desk.id);
+  const secondRunId = hubTurnRunId(secondId, desk.id);
+  await h.phoneWrite({ opId: "op-ms-stop-1", kind: "turn.stop", conversationId: "chat-ms", runId: firstRunId, messageId: firstId, participantId: desk.id, memberStop: true });
+  await h.phoneWrite({ opId: "op-ms-stop-2", kind: "turn.stop", conversationId: "chat-ms", runId: secondRunId, messageId: secondId, participantId: desk.id, memberStop: true });
+  h.release();
+  await until(() => h.page("chat-ms"), (page) =>
+    page.turns.some((turn) => turn.runId === firstRunId && turn.state === "finished") &&
+    page.turns.some((turn) => turn.runId === secondRunId && turn.state === "finished"));
+  const afterStop = await h.page("chat-ms");
+  assert.equal(afterStop.turns.find((turn) => turn.runId === secondRunId)?.memberStop, true, "memberStop is stored on hub_turns and returned on page reads");
+  assert.equal(afterStop.messages.some((message) => Boolean(message.metadata?.takenBack)), false, "memberStop does not write takenBack");
+  assert.deepEqual([...takenBackMessageIds(afterStop.messages, desk.id)], [], "waiting message is not excluded from later turns after remote memberStop");
 });
 
 test("a turn withdrawn while it waits here behind the member's previous turn ends withdrawn, never ran and is not a Stop; one that runs goes on", async (t) => {

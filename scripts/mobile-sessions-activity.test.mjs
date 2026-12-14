@@ -103,7 +103,7 @@ const orderOf = (selector) => `[...${selector}.querySelector(".message-copy > .m
 const liveLineOf = (selector) => `(() => { const line = ${selector}.querySelector(".live-step");
   return line ? [line.dataset.activityKind, line.textContent, line.classList.contains("is-current") ? "current" : "", line.getAttribute("aria-expanded")] : []; })()`;
 
-test("a running reply on the phone: Working for, one shimmering live line naming the step in progress, which a tap opens to every step; finished, its Worked for opens to the same rows", { timeout: 240_000 }, async (t) => {
+test("a running reply on the phone: Working for, one shimmering live line naming the step in progress, which a tap opens to every step; finished, each block of its steps is one folded line that opens to the same rows", { timeout: 240_000 }, async (t) => {
   const hub = await startMobileHub();
   const site = await serveMobileShell({ port: 8395, hubOrigins: [hub.base] });
   const profile = await tempProfile("aa-mobile-sessions-activity-");
@@ -221,35 +221,35 @@ test("a running reply on the phone: Working for, one shimmering live line naming
   await hub.updateMessages("conv-work", [running({ status: "done", content: "The login form is fixed.", metadata: { workedMs: 12_000, activityEvents: WORK } })]);
   await app.waitFor(`${row("r1")}?.dataset.status === "Done"`, "the reply is done");
   const done = await app.evaluate(`(() => { const node = ${row("r1")};
-    return { working: node.querySelectorAll(".sessions-working").length, toggle: node.querySelector(".sessions-worked-toggle")?.textContent || "",
+    return { working: node.querySelectorAll(".sessions-working").length, label: node.querySelector(".sessions-worked-label")?.textContent || "", toggle: node.querySelector(".live-steps-run > .sessions-worked-toggle")?.textContent || "",
       rows: node.querySelectorAll(".sessions-activity-row").length }; })()`);
-  assert.deepEqual(done, { working: 0, toggle: "Worked for 12s", rows: 0 }, "folded once it is done");
-  await app.evaluate(`${row("r1")}.querySelector(".sessions-worked-toggle").click()`);
+  assert.deepEqual(done, { working: 0, label: "Worked for 12s", toggle: "6 steps", rows: 0 }, "once it is done: the duration, and its steps folded in one line of their own");
+  await app.evaluate(`${row("r1")}.querySelector(".live-steps-run > .sessions-worked-toggle").click()`);
   await app.waitFor(`${row("r1")}.querySelectorAll(".sessions-activity-row").length === 6`, "the fold open");
   assert.deepEqual(await app.evaluate(rowsOf(row("r1"))), WORK_ROWS.map((entry) => [...entry, ""]), "the same rows, none shimmering");
 
   // --- an earlier finished reply reads the same, from the page --------------
-  await app.evaluate(`${row("r0")}.querySelector(".sessions-worked-toggle").click()`);
+  await app.evaluate(`${row("r0")}.querySelector(".live-steps-run > .sessions-worked-toggle").click()`);
   await app.waitFor(`${row("r0")}.querySelectorAll(".sessions-activity-row").length === 6`, "the earlier reply's fold");
-  assert.equal(await app.evaluate(`${row("r0")}.querySelector(".sessions-worked-toggle").textContent`), "Worked for 4s");
+  assert.equal(await app.evaluate(`${row("r0")}.querySelector(".sessions-worked-label").textContent`), "Worked for 4s");
 
   // --- a part of a turn her next message joined: "N steps", no Worked for --
-  await app.evaluate(`${row("r0")}.querySelector(".sessions-worked-toggle").click()`);
+  await app.evaluate(`${row("r0")}.querySelector(".live-steps-run > .sessions-worked-toggle").click()`);
   await app.waitFor(`${row("r0")}.querySelectorAll(".sessions-activity-row").length === 0`, "the earlier reply's fold closed again");
   await hub.updateMessages("conv-work", [{ ...messages()[1], metadata: { sourceMessageId: "u0", turnContinues: true, activityEvents: WORK } }]);
-  await app.waitFor(`${row("r0")}.querySelector(".sessions-worked.is-continued") !== null`, "the earlier reply as a part its turn went on from");
+  await app.waitFor(`${row("r0")}.querySelector(".sessions-worked.is-turn") !== null && !${row("r0")}.querySelector(".sessions-worked-label")`, "the earlier reply as a part its turn went on from");
   const part = await app.evaluate(`(() => { const node = ${row("r0")};
-    return { toggle: node.querySelector(".sessions-worked-toggle")?.textContent || "", rows: node.querySelectorAll(".sessions-activity-row").length,
+    return { toggle: node.querySelector(".live-steps-run > .sessions-worked-toggle")?.textContent || "", rows: node.querySelectorAll(".sessions-activity-row").length,
       text: node.querySelector(".message-copy > .message-content")?.textContent || "" }; })()`);
   assert.deepEqual(part, { toggle: "6 steps", rows: 0, text: "The rate is 1.08." }, "its steps folded into one quiet line, no Worked for of its own (the turn's is on its last part)");
-  await app.evaluate(`${row("r0")}.querySelector(".sessions-worked-toggle").click()`);
+  await app.evaluate(`${row("r0")}.querySelector(".live-steps-run > .sessions-worked-toggle").click()`);
   await app.waitFor(`${row("r0")}.querySelectorAll(".sessions-activity-row").length === 6`, "a tap opens its steps");
 
   // --- such a part with no words of its own: its steps still fold ----------
   await hub.addMessages("conv-work", [{ id: "r0b", role: "participant", participantId: MAIN.id, participantLabel: "@main", content: "", status: "done", createdAt: at(28.5),
     metadata: { runId: "run-r0b", sourceMessageId: "u0", turnContinues: true, activityEvents: WORK } }]);
-  await app.waitFor(`Boolean(${row("r0b")}?.querySelector(".sessions-worked.is-continued"))`, "a part with steps and no words");
-  assert.equal(await app.evaluate(`${row("r0b")}.querySelector(".sessions-worked-toggle").textContent`), "6 steps", "its steps, folded");
+  await app.waitFor(`Boolean(${row("r0b")}?.querySelector(".sessions-worked.is-turn"))`, "a part with steps and no words");
+  assert.equal(await app.evaluate(`${row("r0b")}.querySelector(".live-steps-run > .sessions-worked-toggle").textContent`), "6 steps", "its steps, folded");
 
   // --- such a part that gave tasks: its steps fold, its tasks stay in view -
   const task = { targetParticipantId: "p-olga", targetHandle: "olga", prompt: "Summarise the report", status: "running", createdAt: at(27.5), updatedAt: at(27.5) };
@@ -263,10 +263,10 @@ test("a running reply on the phone: Working for, one shimmering live line naming
   ]);
   await app.waitFor(`Boolean(${row("r4")}?.querySelector(".sessions-delegation"))`, "the part with its task");
   const withTasks = await app.evaluate(`(() => { const node = ${row("r4")};
-    return { toggle: node.querySelector(".sessions-worked-toggle")?.textContent || "", rows: node.querySelectorAll(".sessions-activity-row").length,
+    return { toggle: node.querySelector(".live-steps-run > .sessions-worked-toggle")?.textContent || "", rows: node.querySelectorAll(".sessions-activity-row").length,
       tasks: node.querySelectorAll(".sessions-delegation").length }; })()`);
   assert.deepEqual(withTasks, { toggle: "6 steps", rows: 0, tasks: 1 }, "its steps folded as on the computer, its task in view");
-  await app.evaluate(`${row("r4")}.querySelector(".sessions-worked-toggle").click()`);
+  await app.evaluate(`${row("r4")}.querySelector(".live-steps-run > .sessions-worked-toggle").click()`);
   await app.waitFor(`${row("r4")}.querySelectorAll(".sessions-activity-row").length === 6`, "a tap opens its steps");
   assert.equal(await app.evaluate(`${row("r4")}.querySelectorAll(".sessions-delegation").length`), 1, "its task still there");
 });
@@ -395,7 +395,13 @@ test("a message its member has not taken yet is sent now or taken back from the 
         metadata: { runId: "run-queued", sourceMessageId: "u2", turnQueued: true } },
       { id: "u3", role: "user", content: "Check the tests", status: "done", createdAt: at(0.8), metadata: { deliveryTargets: [DREW.id] } },
       { id: "d1", role: "participant", participantId: DREW.id, participantLabel: "@drew", content: "", status: "pending", createdAt: at(0.7),
-        metadata: { runId: "run-drew", sourceMessageId: "u3" } }
+        metadata: { runId: "run-drew", sourceMessageId: "u3" } },
+      // A message to both, neither has taken it yet.
+      { id: "u4", role: "user", content: "Both of you: the footer", status: "done", createdAt: at(0.6), metadata: { deliveryTargets: [MAIN.id, DREW.id] } },
+      { id: "q4", role: "participant", participantId: MAIN.id, participantLabel: "@main", content: "", status: "pending", createdAt: at(0.5),
+        metadata: { runId: "run-queued-main-4", sourceMessageId: "u4", turnQueued: true } },
+      { id: "d4", role: "participant", participantId: DREW.id, participantLabel: "@drew", content: "", status: "pending", createdAt: at(0.5),
+        metadata: { runId: "run-queued-drew-4", sourceMessageId: "u4", turnQueued: true } }
     ]
   });
   app = await attachApp({ port: 9546 });
@@ -404,8 +410,8 @@ test("a message its member has not taken yet is sent now or taken back from the 
   await app.waitFor(`Boolean(${row("r1")}?.querySelector(".sessions-working")) && Boolean(${row("u2")}?.querySelector(".message-waiting"))`, "the running reply and the waiting message");
 
   // --- a Claude Code member's steps: one line, no icon; an edit on its own
-  await app.evaluate(`${row("r0")}.querySelector(".sessions-worked-toggle").click()`);
-  await app.waitFor(`${row("r0")}.querySelectorAll(".sessions-activity-row").length === 2`, "its Worked for, opened");
+  await app.evaluate(`${row("r0")}.querySelector(".live-steps-run > .sessions-worked-toggle").click()`);
+  await app.waitFor(`${row("r0")}.querySelectorAll(".sessions-activity-row").length === 2`, "its block of steps, opened");
   assert.deepEqual(await app.evaluate(`[...${row("r0")}.querySelectorAll(".sessions-activity-row")].map((node) => [node.dataset.activityKind, node.textContent, node.querySelectorAll("svg").length])`),
     [["status", "Read 1 file, ran 1 shell command", 0], ["edit", "Update(src/login.css)", 1]]);
 
@@ -423,6 +429,10 @@ test("a message its member has not taken yet is sent now or taken back from the 
     ["×", "Take this message back", false, true, true, true]
   ] });
   assert.equal(await app.evaluate(`${row("u1")}.querySelectorAll(".message-waiting").length`), 0, "a message being answered waits for nothing");
+  // A message to several members: a line for each one that has not taken it, saying who.
+  assert.deepEqual(await app.evaluate(`[...${row("u4")}.querySelectorAll(".message-waiting")].map((line) => [line.querySelector(".message-waiting-who")?.textContent, [...line.querySelectorAll("button")].map((button) => button.textContent)])`),
+    [["Not taken yet", ["Send now", "×"]], ["Not taken yet by Agent", ["Send now", "×"]]]);
+  assert.equal(await app.evaluate(`${row("u2")}.querySelectorAll(".message-waiting-who").length`), 0, "a message to one member names nobody");
   assert.equal(await app.evaluate(`${row("r1")}.querySelectorAll(".message-stop").length`), 0, "the running reply still has no Stop of its own (the composer stops it)");
   await app.evaluate(`${row("u2")}.querySelector(".message-waiting .is-send-now").click()`);
   // Send now is a command of its own, never a Stop: the waiting message joins the running turn.

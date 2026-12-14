@@ -198,6 +198,8 @@ export class RequesterResumes {
         }
         const first = group[0]!.message;
         const participantRequestRootId = participantRequestVisibleRootId(conversation.messages, first);
+        // The line of a task's move is in this resume (taskMoveNote): no wake of its own.
+        this.chat.tasks.resumeCarried(group.flatMap((entry) => entry.batch.items.flatMap((item) => item.taskId ? [item.taskId] : [])));
         const trigger = createChatMessage(
           "system",
           // The main session's tasks always come back as a list of each task

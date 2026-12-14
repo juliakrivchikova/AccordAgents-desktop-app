@@ -11,11 +11,17 @@ const STILL_IN_WORK_WAIT_MS = 3000;
 /** How long a member's turn waits for the board's word on the tasks it left
  *  In progress (its turn is not held up longer for a reminder). */
 const LEFT_IN_WORK_WAIT_MS = 1500;
+/** How long a Done move by the member that owns the running request is left
+ *  to that member's own resume before the main session is told (the User's
+ *  decision through @main, 2026-12-13: about 2-3 minutes; a member that goes
+ *  on working must not hide a Done move). */
+export const TASK_MOVE_GRACE_MS = 150_000;
 /** Tasks named in one reminder, at most. */
 const LEFT_IN_WORK_SHOWN = 5;
 import type { ChatMessage, ChatParticipant, ChatParticipantRequestBatch, ChatParticipantRequestItem, Conversation } from "../../../../shared/types";
 import type { TaskServerAccess } from "../../taskTools";
 import { chatParticipants } from "../members/identity";
+import { delegationTurnGroup } from "../requests/delegationGroups";
 import { createChatMessage } from "../store/messages";
 import { emitChatRunFailure } from "../turns/replyMessages";
 import type { ChatModules } from "../modules";
@@ -56,6 +62,11 @@ export class ChatTasks {
   private onChanged?: () => void;
   /** Moves this run of the app is telling the main session about. */
   private readonly waking = new Set<string>();
+  /** A Done move left to its resume for a while: the timer per move
+   *  (`taskId:columnSeq`), cancelled when the resume carries the line. */
+  private readonly graceTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** TASK_MOVE_GRACE_MS; a test shortens it. */
+  moveGraceMs = TASK_MOVE_GRACE_MS;
 
   constructor(
     private readonly chat: Pick<ChatModules, "activeRuns" | "appQuit" | "backgroundTasks" | "participantRequests" | "pendingReplies" | "store" | "turnQueue">,
@@ -323,13 +334,56 @@ export class ChatTasks {
       return line;
     });
     if (!trigger) return;
-    // A resume of the task's request is still due (its member is still at
-    // it): it carries the line (delegationGroupResumeText); the main session
-    // is not woken twice for one move.
+    // A resume of the task's request that is about to go out carries the
+    // line (delegationGroupResumeText), and so does one a Done move by the
+    // request's own member waits for a while: the main session is not woken
+    // twice for one move. A member still at work whose task is Blocked, or
+    // that another one moved, is not waited for: its resume comes when its
+    // whole turn ends, which may be hours (the User, 2026-12-13).
     const resume = taskResume(conversation, main.id, task);
     void this.deps.debugLogs.write("chat.tasks.reached", { conversationId: conversation.id, taskId: task.id, columnKind: task.labels.columnKind, resume });
-    if (resume !== "none") return;
+    if (resume === "due") return;
+    if (resume === "late") {
+      this.holdForResume(key, conversation.id, main.id, task, trigger.id);
+      return;
+    }
     void this.runMainTurn(conversation, main, trigger).catch(() => undefined);
+  }
+
+  /** The resume of a task's request carried its move's line: the main
+   *  session needs no wake of its own for it. */
+  resumeCarried(taskIds: readonly string[]): void {
+    for (const [key, timer] of this.graceTimers) {
+      if (!taskIds.some((id) => key.startsWith(`${id}:`))) continue;
+      clearTimeout(timer);
+      this.graceTimers.delete(key);
+    }
+  }
+
+  private holdForResume(key: string, conversationId: string, mainId: string, task: TaskSummary, triggerId: string): void {
+    const timer = setTimeout(() => {
+      this.graceTimers.delete(key);
+      void this.graceEnded(conversationId, mainId, task, triggerId).catch((error: unknown) => {
+        void this.deps.debugLogs.write("chat.tasks.wake-error", { taskId: task.id, message: error instanceof Error ? error.message.slice(0, 200) : String(error) });
+      });
+    }, this.moveGraceMs);
+    timer.unref?.();
+    this.graceTimers.set(key, timer);
+  }
+
+  /** The member did not answer within the grace: the main session is told
+   *  now, unless its resume is about to go out after all. */
+  private async graceEnded(conversationId: string, mainId: string, task: TaskSummary, triggerId: string): Promise<void> {
+    if (this.chat.appQuit.quitting) return;
+    const conversation = await this.chat.store.requireChat(conversationId).catch(() => undefined);
+    if (!conversation || conversation.kind !== "chat" || conversation.metadata.archived === true) return;
+    const main = chatParticipants(conversation).find((participant) => participant.id === mainId);
+    const trigger = conversation.messages.find((message) => message.id === triggerId);
+    if (!main || !trigger) return;
+    const resume = taskResume(conversation, mainId, task);
+    void this.deps.debugLogs.write("chat.tasks.grace-ended", { conversationId, taskId: task.id, resume });
+    if (resume === "due") return;
+    await this.runMainTurn(conversation, main, trigger);
   }
 
   private async runMainTurn(conversation: Conversation, main: ChatParticipant, trigger: ChatMessage): Promise<void> {
@@ -387,23 +441,39 @@ export function taskWakeText(task: Pick<TaskSummary, "id" | "title" | "movedBy">
   ].join("\n");
 }
 
-/** Whether the main session's resume for a task's latest request is still
- *  due (it will carry the move's line, taskMoveNote) or not. A resume that
- *  already went out was written before this move's line existed, so it told
- *  nothing of it: an item still "answered" after its batch resumed the main
- *  session (QA 2026-12-02) is not due. */
-export function taskResume(conversation: Conversation, mainId: string, task: Pick<TaskSummary, "id">): "due" | "none" {
-  let latest: { batch: ChatParticipantRequestBatch; item: ChatParticipantRequestItem } | undefined;
+/** Whether the main session's resume for a task's latest request carries
+ *  the move's line (taskMoveNote), so no wake of its own is needed:
+ *  - "due": the member's reply is in and the resume is about to go out;
+ *  - "late": the member is still at work, and a Done move by the member
+ *    itself (it is finishing) is left to its resume for a grace period;
+ *  - "none": no resume to wait for, or it comes when the member's whole turn
+ *    ends, which may be hours, so a Blocked move (the member waits for
+ *    someone) or another one's move wakes the main session at once (the
+ *    User, 2026-12-13: a Blocked move sat unseen for eight minutes behind a
+ *    request still running).
+ *  A resume that already went out was written before this move's line
+ *  existed, so it told nothing of it: an item still "answered" after its
+ *  batch resumed the main session (QA 2026-12-02) is "none". */
+export function taskResume(conversation: Conversation, mainId: string, task: Pick<TaskSummary, "id"> & Partial<Pick<TaskSummary, "movedBy" | "labels">>): "due" | "late" | "none" {
+  let latest: { message: ChatMessage; batch: ChatParticipantRequestBatch; item: ChatParticipantRequestItem } | undefined;
   for (const message of conversation.messages) {
     const batch = message.metadata?.participantRequest;
     if (!batch || batch.requesterParticipantId !== mainId) continue;
     const item = batch.items.find((candidate) => candidate.taskId === task.id);
-    if (item) latest = { batch, item };
+    if (item) latest = { message, batch, item };
   }
   if (!latest) return "none";
-  const { batch, item } = latest;
+  const { message: requestMessage, batch, item } = latest;
   const resumes = batch.resumeRequester && !batch.completedInToolCall && !batch.requesterResumeEnded && !batch.autoResumeMessageId;
-  return resumes && RESUME_DUE.has(item.status) ? "due" : "none";
+  if (!resumes || !RESUME_DUE.has(item.status)) return "none";
+  // Its reply is in and no other task of its turn is still at work: the
+  // resume goes out now. One that is waits for all of them (hours maybe),
+  // so this one is judged as if its own turn went on.
+  const othersAtWork = delegationTurnGroup(conversation, requestMessage, batch).some((entry) => entry.batch.items
+    .some((other) => other !== item && (other.status === "running" || other.status === "pending_approval")));
+  if ((item.status === "answered" || item.status === "resuming_requester") && !othersAtWork) return "due";
+  // Its turn goes on.
+  return task.labels?.columnKind === "done" && task.movedBy?.toLowerCase() === `@${item.targetHandle.toLowerCase()}` ? "late" : "none";
 }
 
 /** Where a request's task went while its member worked on it, for the

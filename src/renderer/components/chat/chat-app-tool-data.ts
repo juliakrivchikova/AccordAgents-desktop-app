@@ -32,12 +32,11 @@ export { CHAT_CODEX_APPROVAL_CANCEL_DECISION_ID } from "../../../shared/codexApp
 export {
   CODEX_APPROVAL_TOOL_NAME,
   chatApprovalKeyboardAction,
-  chatApprovalPlacement,
   chatApprovalShowsGenericSkip,
   chatCodexApprovalShowsCancel,
   chatCodexApprovalRequest
 } from "./chat-codex-approval-presentation";
-export type { ChatApprovalKeyboardAction, ChatApprovalPlacement } from "./chat-codex-approval-presentation";
+export type { ChatApprovalKeyboardAction } from "./chat-codex-approval-presentation";
 
 export const APP_PERMISSIONS_REQUEST_CHANGE_TOOL = "app_permissions_request_change";
 export const APP_TOOL_PERMISSION_TOOL = "app_tool_permission";

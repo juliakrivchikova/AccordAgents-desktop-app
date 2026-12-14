@@ -159,8 +159,10 @@ export function openMemberSession(participantId, focusMessageId) {
 /** A drawn row as the shared rules read a message: who wrote it, whom the
  *  User's was for, what it answers, its request, whether a choice under it
  *  waits, and what kind of note or launch it is. */
-function sessionsMessageOf(row) {
-  const role = row.author === "you" ? "user" : row.author === "agent" ? "participant" : "system";
+export function sessionsMessageOf(row) {
+  // A scheduled task's post is drawn as a member's but read as the desktop
+  // holds it (role "script"): a message its members take.
+  const role = row.author === "you" ? "user" : row.script ? "script" : row.author === "agent" ? "participant" : "system";
   const waitingChoice = role === "participant" && !row.scaffolding && pendingCardsForMessage(row).length > 0;
   return {
     id: row.sourceId || row.id,
@@ -169,7 +171,7 @@ function sessionsMessageOf(row) {
     createdAt: row.createdAt,
     status: row.status === "Running" ? "pending" : row.status === "Error" || row.status === "Stopped" ? "error" : "done",
     ...(row.participantId ? { participantId: row.participantId } : {}),
-    ...(role === "participant" && row.participantLabel ? { participantLabel: row.participantLabel } : {}),
+    ...((role === "participant" || role === "script") && row.participantLabel ? { participantLabel: row.participantLabel } : {}),
     metadata: {
       // As the computer holds it: a reply a Stop or a quit ended, a part of
       // a turn a "send now" cut.
@@ -203,7 +205,9 @@ function sessionsMessageOf(row) {
       // turn began: which reply runs, and from when (sessionsMemberActivity).
       ...(row.queued ? { turnQueued: true } : {}),
       ...(row.runId ? { runId: row.runId } : {}),
-      ...(typeof row.startedAt === "string" && row.startedAt ? { turnStartedAt: row.startedAt } : {})
+      ...(typeof row.startedAt === "string" && row.startedAt ? { turnStartedAt: row.startedAt } : {}),
+      // Taken after it was made: where it stands (shared/timelineBottom.ts).
+      ...(typeof row.placedAt === "string" && row.placedAt ? { takenAt: row.placedAt } : {})
     }
   };
 }

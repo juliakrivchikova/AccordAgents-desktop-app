@@ -92,7 +92,13 @@ function liveRowOf(row) {
     : undefined;
 }
 
-function livePieceOf(piece, len) {
+// When a run or a notice began: an answered card its turn asked is drawn
+// after the last piece begun by then (cards/cardRows.js cardPlaces).
+function pieceAt(piece) {
+  return typeof piece.at === "string" && piece.at.length <= 40 && Number.isFinite(Date.parse(piece.at)) ? { at: piece.at } : {};
+}
+
+function livePieceOf(piece, len, rowsMax) {
   if (!piece || typeof piece !== "object") return undefined;
   if (Array.isArray(piece.text)) {
     const from = piece.text[0];
@@ -100,19 +106,39 @@ function livePieceOf(piece, len) {
     return Number.isInteger(from) && Number.isInteger(to) && from >= 0 && from < to && to <= len ? { text: [from, to] } : undefined;
   }
   if (Number.isInteger(piece.steps) && piece.steps > 0 && Number.isFinite(piece.key)) {
-    const rows = (Array.isArray(piece.rows) ? piece.rows : []).slice(-12).map(liveRowOf).filter(Boolean);
+    const rows = (Array.isArray(piece.rows) ? piece.rows : []).slice(-(rowsMax || 12)).map(liveRowOf).filter(Boolean);
     return {
       steps: piece.steps, key: piece.key, rows: rows,
       ...(Number.isInteger(piece.more) && piece.more > 0 ? { more: piece.more } : {}),
       ...(piece.live === true ? { live: true } : {}),
-      ...(typeof piece.summary === "string" && piece.summary.trim() ? { summary: piece.summary.slice(0, 200) } : {})
+      ...(typeof piece.summary === "string" && piece.summary.trim() ? { summary: piece.summary.slice(0, 200) } : {}),
+      ...(typeof piece.label === "string" && piece.label.trim() ? { label: piece.label.slice(0, 200) } : {}),
+      ...pieceAt(piece)
     };
   }
   if (piece.notice) {
     const row = liveRowOf(piece.notice);
-    return row ? { notice: row, ...(Number.isFinite(piece.key) ? { key: piece.key } : {}) } : undefined;
+    return row ? { notice: row, ...(Number.isFinite(piece.key) ? { key: piece.key } : {}), ...pieceAt(piece) } : undefined;
   }
+  // An answered card of the turn, where its turn asked it (cards/cardRows.js piecedCard).
+  if (typeof piece.card === "string" && piece.card && piece.card.length <= 200) return { card: piece.card, ...pieceAt(piece) };
   return typeof piece.post === "string" && piece.post ? { post: piece.post } : undefined;
+}
+
+// A finished reply's turn in the order it came (phoneWorkedOrder): its words
+// before the final text and each block of its steps between them. Only what is well formed.
+function workedPieceOf(piece) {
+  if (!piece || typeof piece !== "object") return undefined;
+  if (typeof piece.words === "string") return piece.words.trim() ? { words: piece.words.slice(0, 30000) } : undefined;
+  if (Number.isInteger(piece.earlier) && piece.earlier > 0) return { earlier: piece.earlier };
+  const live = livePieceOf(piece, 0, 36);
+  return live && !live.text && !live.post ? live : undefined;
+}
+
+function workedOrderOfEvent(event) {
+  const pieces = event && event.status !== "pending" && Array.isArray(event.workedOrder)
+    ? event.workedOrder.slice(0, 100).map(workedPieceOf).filter(Boolean) : [];
+  return pieces.some(function (piece) { return typeof piece.words === "string" || typeof piece.steps === "number" || piece.notice; }) ? { workedOrder: pieces } : {};
 }
 
 function activityOrderOfEvent(event) {
@@ -267,7 +293,7 @@ export async function handleRelayTimelinePayload(payload, fallbackConversationId
     const content = typeof event.content === "string" ? event.content.trim() : "";
     const attachments = timelineAttachmentsFromEvent(event);
     const interimPosts = event.role === "participant" ? interimPostsOfEvent(event) : {};
-    const activity = event.role === "participant" ? { ...activityOfEvent(event), ...activityOrderOfEvent(event) } : {};
+    const activity = event.role === "participant" ? { ...activityOfEvent(event), ...activityOrderOfEvent(event), ...workedOrderOfEvent(event) } : {};
     const compaction = compactionOfEvent(event);
     const taskNotice = taskNoticeOfEvent(event);
     // A picture with no caption is still a message. Requiring text dropped it.
@@ -371,6 +397,8 @@ export async function handleRelayTimelinePayload(payload, fallbackConversationId
       ...(compaction ? { compaction: compaction } : {}),
       // A task's notice: the sessions view shows it in the session of the member it woke.
       ...(taskNotice ? { taskNotice: taskNotice } : {}),
+      // A scheduled task's post: its members take it as the User's message.
+      ...(role === "participant" && event.script === true ? { script: true } : {}),
       // Who leads that Accord and who is in it: its card without its launch.
       ...(role === "system" && event.accordLaunch && typeof event.accordLaunch.facilitator === "string" && Array.isArray(event.accordLaunch.members)
         ? { accordLaunch: { facilitator: event.accordLaunch.facilitator, members: event.accordLaunch.members.filter(function (member) { return typeof member === "string"; }) } }
@@ -401,6 +429,8 @@ export async function handleRelayTimelinePayload(payload, fallbackConversationId
       // How long the turn worked: the sessions view's "Worked for …".
       ...(role === "participant" && typeof event.workedMs === "number" && Number.isFinite(event.workedMs) && event.workedMs >= 0
         ? { workedMs: event.workedMs } : {}),
+      // Taken after it was made: where it stands (shared/timelineBottom.ts).
+      ...(role === "participant" && typeof event.placedAt === "string" && !Number.isNaN(Date.parse(event.placedAt)) ? { placedAt: event.placedAt } : {}),
       // A part of a turn her next message joined: no Worked for, its steps open.
       ...(role === "participant" && event.turnContinues === true ? { turnContinues: true } : {}),
       // How it stands to the request its turn answered: "Waiting for @y".

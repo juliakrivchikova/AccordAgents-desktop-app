@@ -177,3 +177,18 @@
 .message-row.is-sessions[data-status="Running"] .message-meta:not(:has(> :not(:empty))) {
   display: none;
 }
+
+/* A finished turn in order (the User, 2026-12-13): its words and each block
+   of its tool calls as a folded line of its own, which opens alone. */
+.sessions-worked-pieces > .sessions-worked {
+  margin: 0;
+}
+
+.sessions-worked-words,
+.sessions-worked-pieces {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 4px;
+  min-width: 0;
+}

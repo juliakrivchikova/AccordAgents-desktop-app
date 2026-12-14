@@ -83,9 +83,10 @@ export function liveStepsElement(entry, status) {
  *  they came (the User, 2026-11-28; shared/liveReplyOrder.ts, liveOrder.js),
  *  by the text the server made them for: `{ text, pieces }`, or nothing for
  *  a row drawn as before (a server from before them, a row holding other
- *  text, the Replied row of a main session's answer). */
+ *  text). The main session's answer to a member is drawn so too, its answer
+ *  after its newest step its "Replied" row (repliedAnswerStart). */
 export function liveOrderOf(entry) {
-  if (!entry || entry.author !== "agent" || entry.status !== "Running" || entry.scaffolding || entry.replied) return undefined;
+  if (!entry || entry.author !== "agent" || entry.status !== "Running" || entry.scaffolding) return undefined;
   const order = entry.activityOrder;
   if (!order || !Array.isArray(order.pieces) || order.pieces.length === 0) return undefined;
   const text = entry.liveStatus || isPlaceholderTimelineContent(entry.content) ? "" : String(entry.content || "").replace(/\r\n/g, "\n");
@@ -150,4 +151,18 @@ export function classicThinking(entry) {
     const shown = String(row.text || "").replace(/…$/, "").trim();
     return Boolean(shown) && text.indexOf(shown) === 0;
   });
+}
+
+/** Where a running answer to a member's words after its newest step, card,
+ *  notice or post begin: what its "Replied" row stands for (the User,
+ *  2026-12-13: «нахера в ответ участнику писать что-то для меня?»); the
+ *  words before are its turn's, drawn like any reply's. */
+export function repliedAnswerStart(order) {
+  let start = order.text.length;
+  for (let index = order.pieces.length - 1; index >= 0; index -= 1) {
+    const piece = order.pieces[index];
+    if (!Array.isArray(piece.text)) break;
+    start = piece.text[0];
+  }
+  return start;
 }

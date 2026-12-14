@@ -6,8 +6,10 @@ import type { ChatAppToolApproval, ChatMessage, ChatParticipant, Conversation, R
 import type { HubNotice } from "../main/services/hubStorage";
 import type { StorageService } from "../main/services/storage";
 import { mobileInterimPosts, phoneTurnTiming, timelineAttachmentsFromMessage } from "../main/services/mobileTimeline";
+import { timelinePlacedAt } from "../shared/timelineBottom";
 import { chatInterimPostsOf } from "../shared/interimPosts";
 import { phoneLiveOrder } from "../shared/liveReplyOrder";
+import { replyCardsOfMessage, withReplyCardEvents } from "../shared/replyCards";
 import { chatMessageVisualThreadRootId } from "../shared/chatParticipantRequestThreads";
 import { isClaudeMember, phoneSessionsActivity } from "../shared/sessionsActivity";
 
@@ -84,6 +86,22 @@ export class HubProgress {
   }
 }
 
+/** The chat with the approvals its devices settled on the server (each
+ *  card's outcome): the server keeps no chat's approvals otherwise, and a
+ *  turn's answered cards stand among its words and steps by them
+ *  (replyCardsOfMessage). A copy; the chat's own approvals win. */
+export function withSettledApprovals(conversation: Conversation, settled: readonly HubCard[]): Conversation {
+  const own = Array.isArray(conversation.metadata.pendingAppToolApprovals) ? conversation.metadata.pendingAppToolApprovals as ChatAppToolApproval[] : [];
+  const held = new Set(own.map((approval) => approval.id));
+  const added = settled.flatMap((card) => {
+    const approval = (card.outcome as { approval?: unknown } | undefined)?.approval;
+    if (!approval || typeof approval !== "object" || held.has(card.cardId)) return [];
+    return [{ ...(approval as ChatAppToolApproval), conversationId: conversation.id }];
+  });
+  if (added.length === 0) return conversation;
+  return { ...conversation, metadata: { ...conversation.metadata, pendingAppToolApprovals: [...own, ...added] } };
+}
+
 /** The pending row a live run shows on the phone, built from the hub's copy
  *  and the progress the desktop and the machines report. */
 export function liveTimelineEvents(conversation: Conversation, runs: ReviewProgress[]): Array<Record<string, unknown>> {
@@ -118,7 +136,9 @@ export function liveTimelineEvents(conversation: Conversation, runs: ReviewProgr
     // Its words and steps in the order they came (the User, 2026-11-28), by
     // the text it sends: the newest part of a long reply, without the
     // whitespace around it.
-    const order = phoneLiveOrder(sent, steps, chatInterimPostsOf(message),
+    // Its answered cards among them, each where its turn asked it (replyCards.ts).
+    const cards = replyCardsOfMessage(conversation, message.id);
+    const order = phoneLiveOrder(sent, withReplyCardEvents(steps ?? [], cards), chatInterimPostsOf(message),
       { claude, offset: sent ? rawPartial.length - rawPartial.trimStart().length + partial.length - sent.length : 0 });
     events.push({
       id: message.id,
@@ -138,6 +158,7 @@ export function liveTimelineEvents(conversation: Conversation, runs: ReviewProgr
       ...(!partial ? { liveStatus: true } : {}),
       // Queued behind the member's turn before it, or when its own run began.
       ...phoneTurnTiming(message, agent?.remoteRunStatus ?? message.metadata?.remoteRunStatus),
+      ...(timelinePlacedAt(message) !== message.createdAt ? { placedAt: timelinePlacedAt(message) } : {}),
       status: "pending",
       createdAt: message.createdAt,
       ...(runId ? { runId } : {}),

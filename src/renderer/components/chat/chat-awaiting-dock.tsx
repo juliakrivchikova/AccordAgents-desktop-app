@@ -1,0 +1,121 @@
+import { useEffect, useRef, type ReactNode } from "react";
+import type { AppSettings, ChatAppToolApproval, ChatParticipant } from "../../../shared/types";
+import { authorForMessage } from "../conversation/conversation-display";
+import { ChatAppToolApprovalList } from "./chat-app-tool-approvals";
+import { ChatChoiceCard } from "./chat-choice-card";
+import type { ChatMessageItemProps } from "./chat-message-item-props";
+import { ChatSessionsChoiceRow, type ChatSessionsTimelineContext } from "./chat-sessions-timeline-row";
+import { ChatUrgentAlertCard } from "./chat-urgent-alert-card";
+import type { ChatAwaitingItem } from "./chat-awaiting-items";
+
+interface ChatAwaitingDockSlotProps {
+  items: readonly ChatAwaitingItem[];
+  conversationId: string;
+  participants: ChatParticipant[];
+  settings: Pick<AppSettings, "chatParticipantConfigs" | "cliProviderHosts" | "chatRoleConfigs">;
+  submittingApprovalIds: ReadonlySet<string>;
+  submittingChoiceIds: ReadonlySet<string>;
+  onRespondToAppToolApproval: NonNullable<ChatMessageItemProps["onRespondToAppToolApproval"]>;
+  onRespondToChoice: ChatMessageItemProps["onRespondToChoice"];
+  /** The sessions view: a member's choice names the member and opens its session. */
+  sessions?: ChatSessionsTimelineContext;
+  /** The reader is at the latest message: keep her there as the dock's height changes. */
+  keepAtLatest?: () => void;
+  children?: ReactNode;
+}
+
+/**
+ * The cards that wait for the User's answer, right above the composer (the
+ * Accord above them), in the order they were asked: chatAwaitingItems. The
+ * area is height-limited and scrolls, so cards never cover the chat (why the
+ * phone's strip was removed on 2026-09-24), and nothing in it is focused
+ * from script (that raised the phone's keyboard over its fields).
+ */
+export const ChatAwaitingDockSlot = (props: ChatAwaitingDockSlotProps): JSX.Element => {
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const keepAtLatest = useRef(props.keepAtLatest);
+  keepAtLatest.current = props.keepAtLatest;
+  const pinned = props.items.length > 0;
+  useEffect(() => {
+    const wrap = wrapRef.current;
+    if (!wrap || typeof ResizeObserver === "undefined") return undefined;
+    let height = wrap.offsetHeight;
+    keepAtLatest.current?.();
+    const observer = new ResizeObserver(() => {
+      if (wrap.offsetHeight === height) return;
+      height = wrap.offsetHeight;
+      keepAtLatest.current?.();
+    });
+    observer.observe(wrap);
+    return () => observer.disconnect();
+  }, [pinned]);
+  // The same wrapper with or without cards, so the Accord and the jump to
+  // the latest message under it are not made again as cards come and go.
+  return (
+    <div className={`chat-awaiting-dock-wrap${pinned ? "" : " is-empty"}`} ref={wrapRef}>
+      {props.children}
+      {pinned && (
+        <div className="chat-awaiting-dock" role="region" aria-label="Waiting for your answer" data-testid="chat-awaiting-dock">
+          {props.items.map((item) => (
+            <div key={item.id} className="chat-awaiting-dock-item" data-awaiting-kind={item.kind}>
+              <ChatAwaitingCard item={item} {...props} />
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
+
+const ChatAwaitingCard = (props: ChatAwaitingDockSlotProps & { item: ChatAwaitingItem }): JSX.Element => {
+  const { item } = props;
+  switch (item.kind) {
+    case "approval":
+      return <ChatAwaitingApproval approval={item.approval} {...props} />;
+    case "alert":
+      return (
+        <ChatUrgentAlertCard
+          conversationId={props.conversationId}
+          message={item.message}
+          alert={item.alert}
+          participant={props.participants.find((participant) => participant.id === item.message.participantId)}
+        />
+      );
+    case "choice": {
+      const { message, choice } = item;
+      const sessions = props.sessions;
+      if (sessions && message.participantId && message.participantId !== sessions.sessions.mainSessionId) {
+        return (
+          <ChatSessionsChoiceRow
+            message={message}
+            title={sessions.sessions.memberTitle(message.participantId)}
+            participant={props.participants.find((participant) => participant.id === message.participantId)}
+            submittingChoiceIds={props.submittingChoiceIds}
+            onRespondToChoice={props.onRespondToChoice}
+            onOpenMember={sessions.onOpenMember}
+          />
+        );
+      }
+      return (
+        <ChatChoiceCard
+          choice={choice}
+          requesterLabel={authorForMessage(message, "chat")}
+          submitting={props.submittingChoiceIds.has(choice.id)}
+          onConfirm={(response) => props.onRespondToChoice(message.id, choice.id, response)}
+        />
+      );
+    }
+  }
+};
+
+const ChatAwaitingApproval = (props: ChatAwaitingDockSlotProps & { approval: ChatAppToolApproval }): JSX.Element => (
+  <ChatAppToolApprovalList
+    approvals={[props.approval]}
+    participants={props.participants}
+    savedParticipants={props.settings.chatParticipantConfigs}
+    cliProviderHosts={props.settings.cliProviderHosts}
+    roles={props.settings.chatRoleConfigs}
+    submittingIds={props.submittingApprovalIds}
+    onRespond={props.onRespondToAppToolApproval}
+  />
+);

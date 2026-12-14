@@ -22,7 +22,7 @@ interface Sent {
 const FACTS = { os: "win" as const, appVersion: "1.11.19", locale: "en-IN", teamDevice: false };
 const EMPTY_DAILY: UsageDailyActivity = {
   user_messages: "0", chats_active: "0", replies: "0", turns_failed: "0", turns_stopped: "0", turns_interrupted: "0",
-  failure_kinds: "none", providers_replied: "none"
+  failure_kinds: "none", providers_replied: "none", failures_by_provider: "none"
 };
 const INSTALL = "2026-12-04T12:59:57.000Z";
 
@@ -699,7 +699,8 @@ test("the period's activity is read from the chats, each turn counted in the per
       turns_stopped: "1",
       turns_interrupted: "2",
       failure_kinds: "cli_exit,timeout",
-      providers_replied: "claude-code,codex"
+      providers_replied: "claude-code,codex",
+      failures_by_provider: "claude-code:cli_exit:1,codex:timeout:1"
     });
   } finally {
     await rm(directory, { recursive: true, force: true });

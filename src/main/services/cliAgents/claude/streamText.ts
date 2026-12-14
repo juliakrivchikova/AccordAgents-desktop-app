@@ -98,6 +98,14 @@ export interface ClaudeStreamedWords {
   paragraphBeforeNextText?: boolean;
 }
 
+/** A tool call was made: the words the model writes after it are a paragraph
+ *  of their own, whatever the words before it end with (a step label such as
+ *  "Step 1: reading a.txt" has no full stop). Only a block that follows
+ *  another with no step between may continue its sentence. */
+export function markClaudeTextAfterToolCall(words: ClaudeStreamedWords): void {
+  words.paragraphBeforeNextText = true;
+}
+
 /** A text delta of the reply's stream, after its block's boundary. */
 export function appendClaudeTextDelta(words: ClaudeStreamedWords, delta: string, onOutput: CliAgentOutputCallback | undefined): void {
   if (words.paragraphBeforeNextText && words.streamedText.trim()) {

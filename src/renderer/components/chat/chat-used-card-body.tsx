@@ -1,0 +1,101 @@
+import { CheckIcon } from "@phosphor-icons/react";
+
+import type { UsedCardOption, UsedCardView } from "../../../shared/usedCards";
+import { MarkdownText } from "../content/markdown-text";
+import { formatChatTime } from "./chat-format";
+import { useSessionsViewText } from "./chat-sessions-links";
+
+/**
+ * An answered card, opened (the User, 2026-12-13): the card as it asked,
+ * read-only, what was picked marked, the words typed beside it, then how it
+ * ended, who answered and when. Built from shared/usedCards.ts, which the
+ * phone draws the same way.
+ */
+export function ChatUsedCardBody(props: {
+  view: UsedCardView;
+  /** How it ended, as its line says it. */
+  ended: string;
+  /** Why it ended so, when the line has more to say. */
+  reason?: string;
+}): JSX.Element {
+  const { view } = props;
+  const appText = useSessionsViewText();
+  const by = view.by === "main" ? "by the main session" : view.by === "you" ? "by you" : "";
+  const reason = props.reason && !view.words?.some((word) => word.text === props.reason) ? props.reason : undefined;
+  // A question left out of an answer says so; a card nobody answered does not
+  // repeat it under each question.
+  const answered = view.questions?.some((question) => question.own || question.ownHidden || question.options.some((option) => option.picked));
+  return (
+    <div className="chat-used-card-body">
+      {view.summary && <p className="chat-used-card-summary">{appText(view.summary)}</p>}
+      {view.details && view.details.length > 0 && <pre className="chat-used-card-code">{view.details.join("\n")}</pre>}
+      {view.plan && <UsedPlan plan={view.plan} />}
+      {view.questions?.map((question) => (
+        <div className="chat-used-card-question" key={question.id}>
+          {question.header && <span className="chat-used-card-chip">{question.header}</span>}
+          <p className="chat-used-card-summary">{question.question}</p>
+          {question.options.length > 0 && <UsedOptions options={question.options} />}
+          {question.ownHidden && <UsedWords label="Your answer" text="Hidden: a secret answer is not kept." muted />}
+          {question.own && <UsedWords label="Your answer" text={question.own} />}
+          {question.note && <UsedWords label="Note" text={question.note} />}
+          {answered && !question.ownHidden && !question.own && question.options.every((option) => !option.picked) && (
+            <p className="chat-used-card-muted">Not answered</p>
+          )}
+        </div>
+      ))}
+      {view.options && view.options.length > 0 && <UsedOptions options={view.options} />}
+      {view.words?.map((word) => <UsedWords key={word.label} label={word.label} text={word.text} />)}
+      <p className="chat-used-card-ended">
+        {appText([view.ended ?? props.ended, by].filter(Boolean).join(" "))}
+        {view.at ? ` · ${formatChatTime(view.at)}` : ""}
+      </p>
+      {reason && <p className="chat-used-card-muted">{appText(reason)}</p>}
+    </div>
+  );
+}
+
+function UsedOptions(props: { options: UsedCardOption[] }): JSX.Element {
+  return (
+    <ol className="chat-used-card-options">
+      {props.options.map((option, index) => (
+        <li key={option.id} className={option.picked ? "is-picked" : undefined}>
+          <span className="chat-used-card-mark" aria-hidden="true">
+            {option.picked ? <CheckIcon size={12} weight="bold" /> : `${index + 1}.`}
+          </span>
+          <span className="chat-used-card-option">
+            <span className="chat-used-card-option-title">
+              {option.picked && <span className="sr-only">Picked: </span>}
+              <strong>{option.label}</strong>
+              {option.recommended && <small className="chat-used-card-chip">Recommended</small>}
+            </span>
+            {option.description && <span className="chat-used-card-muted">{option.description}</span>}
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function UsedWords(props: { label: string; text: string; muted?: boolean }): JSX.Element {
+  return (
+    <div className="chat-used-card-words">
+      <span className="chat-used-card-words-label">{props.label}</span>
+      <p className={props.muted ? "chat-used-card-muted" : undefined}>{props.text}</p>
+    </div>
+  );
+}
+
+function UsedPlan(props: { plan: NonNullable<UsedCardView["plan"]> }): JSX.Element {
+  const { plan } = props;
+  return (
+    <div className="chat-used-card-plan">
+      {plan.text ? <MarkdownText content={plan.text} /> : <p className="chat-used-card-muted">The plan was not kept with this card.</p>}
+      {(plan.cut || plan.path) && (
+        <p className="chat-used-card-muted">
+          {plan.cut ? "The plan is cut here. " : ""}
+          {plan.path ? `Plan file: ${plan.path}` : ""}
+        </p>
+      )}
+    </div>
+  );
+}

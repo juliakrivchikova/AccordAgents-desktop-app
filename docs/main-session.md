@@ -571,6 +571,16 @@ when they are an Accord resolution (`accordResolution`), go to another thread
 or parent, or arrive after the turn ended (or once the reply's posts are
 full).
 
+A turn that answers a member's request writes its reply for the requester
+only: the main timeline shows the main session's such reply as a "Replied"
+row. Something the member has for User in that turn goes to her as a message
+of its own, posted into her thread (`threadId` and `parentMessageId`: her
+latest message's id), which the main timeline shows as the member's message
+(the User, 2026-12-13, checked live in her chat: «нахера в ответ участнику
+писать что-то для меня?»). Every member's instructions say so (the response
+rules in `memberSessions.ts`, the `app_chat_send_message` description and the
+`app-chat-reply` skill).
+
 - The tool returns the reply's `messageId` with the post's own `postId`
   (`postedInto: "running-reply"`) and says that `app_chat_react` with that
   id reacts to the whole reply.
@@ -1148,7 +1158,12 @@ once, in the main session's text, which every CLI's main session gets.
     (a server of an older program, which does not know it, gets `turn.stop`
     with `sendNow`, which it also never took for a Stop); the server's feed
     carries it in the form every program reads (a `turn.stop` entry whose turn
-    says `sendNowRequestedAt`), so a machine not upgraded yet hears it too. A Stop of a Claude Code member sends `spare_background_tasks`,
+    says `sendNowRequestedAt`), so a machine not upgraded yet hears it too.
+    A scheduled task's post is sent now by itself (the User, 2026-12-14):
+    it goes into a busy member's running turn at once, Claude Code's too,
+    and never cuts a turn: a CLI that does not take it there runs it after
+    that turn (always Antigravity on a Gemini API key), with Send now under
+    it (`scriptPostJoinsRunningTurn`). A Stop of a Claude Code member sends `spare_background_tasks`,
     so its background agents keep running, as with Esc in the CLI (since
     2.1.329 a plain interrupt from a client ends them). In the
     composer Enter sends and waits, Cmd or Ctrl with Enter sends now, and

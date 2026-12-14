@@ -201,7 +201,8 @@ export const USAGE_DAILY_ACTIVE_KEYS = [
   "turns_stopped",
   "turns_interrupted",
   "failure_kinds",
-  "providers_replied"
+  "providers_replied",
+  "failures_by_provider"
 ] as const;
 
 /** What happened since the daily signal before (none before: since this
@@ -221,6 +222,9 @@ export interface UsageDailyActivity {
   failure_kinds: string;
   /** The provider families of the members that replied, sorted; "none". */
   providers_replied: string;
+  /** Which provider family failed how and how often: "family:kind:bucket"
+   *  for each family and kind of failure, sorted; "none" (usageFailurePairs). */
+  failures_by_provider: string;
 }
 
 export interface UsageDailyActive extends UsageDailyActivity {
@@ -331,6 +335,40 @@ export const USAGE_PROVIDER_FAMILIES = [
 ] as const;
 
 export type UsageProviderFamily = typeof USAGE_PROVIDER_FAMILIES[number];
+
+/** Failures counted by the member's provider family and the kind of failure,
+ *  as `failures_by_provider` carries them: "antigravity:network:1,
+ *  claude-code:other:3-5" (no spaces), sorted; "none" when nothing failed.
+ *  Only known families, kinds and buckets, each pair once. */
+export function usageFailurePairs(counts: ReadonlyMap<UsageProviderFamily, ReadonlyMap<UsageFailureKind, number>>): string {
+  const items: string[] = [];
+  for (const family of USAGE_PROVIDER_FAMILIES) {
+    for (const kind of USAGE_FAILURE_KINDS) {
+      const count = counts.get(family)?.get(kind) ?? 0;
+      if (count > 0) items.push(`${family}:${kind}:${usageCountBucket(count)}`);
+    }
+  }
+  return items.length > 0 ? items.sort().join(",") : "none";
+}
+
+/** Whether a value is such a list: nothing else can leave in it. */
+export function isUsageFailurePairs(value: unknown): boolean {
+  if (typeof value !== "string") return false;
+  if (value === "none") return true;
+  const items = value.split(",");
+  if (items.length > USAGE_PROVIDER_FAMILIES.length * USAGE_FAILURE_KINDS.length) return false;
+  const pairs = new Set<string>();
+  return items.every((item, index) => {
+    const [family, kind, bucket, ...rest] = item.split(":");
+    if (rest.length > 0 || !family || !kind || !bucket) return false;
+    if (!(USAGE_PROVIDER_FAMILIES as readonly string[]).includes(family) || !(USAGE_FAILURE_KINDS as readonly string[]).includes(kind)) return false;
+    if (bucket === "0" || !(USAGE_COUNT_BUCKETS as readonly string[]).includes(bucket)) return false;
+    const pair = `${family}:${kind}`;
+    if (pairs.has(pair)) return false;
+    pairs.add(pair);
+    return index === 0 || items[index - 1]! < item;
+  });
+}
 
 export const USAGE_INSTALL_COHORTS = ["new", "existing"] as const;
 

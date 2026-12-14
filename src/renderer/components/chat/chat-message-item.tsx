@@ -1,7 +1,6 @@
 import { memo, useContext, useState } from "react";
 import { DeferredPopups } from "@/components/ui/deferred-popups";
 import { useMessageLiveProgress } from "../../app/progress-store";
-import type { ChatParticipant, ChatParticipantConfig, ChatRoleConfig, CliProviderHost } from "../../../shared/types";
 import { isEmptyFinishedReply } from "../../../shared/turnContinues";
 import { canCompactParticipant } from "../../../shared/chatParticipantStatus";
 import { machineAnswerPendingText } from "../../../shared/machineWaitingText";
@@ -12,12 +11,14 @@ import { ChatUrgentAlertCard } from "./chat-urgent-alert-card";
 import { urgentAlertOfMessage } from "../../../shared/urgentAlerts";
 import { taskNoticeOfMessage } from "../../../shared/tasks";
 import { ChatTaskNoticeCard } from "./chat-task-notice-card";
+import { ChatScriptPostLine } from "./chat-script-post-line";
 import { ChatAccordClosedLine } from "./chat-accord-closed-line";
 import { accordClosedLaunchId } from "../../../shared/accordProgress";
 import { turnFinishedNoteOf } from "../../../shared/turnFinishedNoteSource";
 import { ChatMemberStopLine } from "./chat-member-stop-line";
 import { ChatCompactionLine } from "./chat-compaction-line";
 import { ChatChoiceCard } from "./chat-choice-card";
+import { isWaitingChoice } from "../../../shared/chatActiveRuns";
 import { ChatMessageMeta } from "./chat-message-meta";
 import { ChatMembersWaitingForUserContext } from "./use-chat-work-held";
 import { Avatar } from "../avatar/avatar";
@@ -26,13 +27,12 @@ import { FileChangesCard } from "../files/file-changes-card";
 import { AgentAvatarWithDetails } from "../content/participant-hover-card";
 import { WorkedRow } from "./chat-worked-row";
 import { ChatDelegationRows, ChatWorkedFold } from "./chat-delegation-fold";
-import { ChatStepsFold } from "./chat-live-steps";
-import { sessionsCompactionLineOf } from "../../../shared/mainSession";
+import { mainSessionMemberOf, sessionsCompactionLineOf } from "../../../shared/mainSession";
 import { type SessionsTaskEntry } from "../../../shared/mainSessionView";
-import { ChatAppToolApprovalList } from "./chat-app-tool-approvals";
 import { useSessionsViewLabel, useSessionsViewNames, useSessionsViewText } from "./chat-sessions-links";
 import type { ChatMessageItemProps } from "./chat-message-item-props";
 import { deriveChatMessage } from "./chat-message-derived";
+import { ChatReplyCardsProvider } from "./chat-reply-cards";
 import { ChatMessageActionsBar } from "./chat-message-actions-bar";
 import { ChatMessageContent } from "./chat-message-content";
 import { ChatMessageFooter } from "./chat-message-footer";
@@ -50,11 +50,6 @@ export type { ChatChoiceResponse } from "./chat-message-item-props";
 const CLOUD_AUTHOR = { cloud: true };
 const LOCAL_AUTHOR = { cloud: false };
 const NO_SESSIONS_WORK: readonly SessionsTaskEntry[] = [];
-const NO_PARTICIPANTS: ChatParticipant[] = [];
-const NO_SAVED_PARTICIPANTS: ChatParticipantConfig[] = [];
-const NO_CLI_HOSTS: CliProviderHost[] = [];
-const NO_ROLES: ChatRoleConfig[] = [];
-const NO_SUBMITTING_IDS: ReadonlySet<string> = new Set();
 
 export const ChatMessageItem = memo(function ChatMessageItem(props: ChatMessageItemProps): JSX.Element | null {
   const { message } = props;
@@ -81,8 +76,14 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: ChatMessageI
   const taskNotice = taskNoticeOfMessage(message);
   if (taskNotice) {
     return (
-      <ChatTaskNoticeCard message={message} notice={taskNotice} waitingRunId={props.waitingRunId} waitingBehindRunId={props.waitingBehindRunId}
+      <ChatTaskNoticeCard message={message} notice={taskNotice} waiting={props.waiting}
         onStopRun={props.onStopRun} onSendNow={props.onSendNow} />
+    );
+  }
+  if (props.presentation === "sessions" && message.role === "script") {
+    return (
+      <ChatScriptPostLine message={message} mainSessionHandle={mainSessionMemberOf(props.participants ?? [])?.handle}
+        waiting={props.waiting} onStopRun={props.onStopRun} onSendNow={props.onSendNow} />
     );
   }
   if (accordClosedLaunchId(message)) {
@@ -112,11 +113,14 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: ChatMessageI
   const d = deriveChatMessage(effectiveProps, membersHeld, sessionsNames);
   const {
     processingTranscriptOpen, author, isStreaming, heldForUser, displayContent, repliedRows,
-    streamingStartedAt, participant, participantStatus, choice, choiceAnswered, participantRequest,
-    activityEvents, queuedBehind, workedMs, showWorkedRow, showThreadActions, avatar, replyCount,
-    replyPreviewAvatars, canCopy, canReact, compactContext, hasProcessingTranscript, sessionsFoldActivity,
+    streamingStartedAt, participant, participantStatus, choice: choiceOfMessage, choiceAnswered, participantRequest,
+    queuedBehind, workedMs, showWorkedRow, showThreadActions, avatar, replyCount,
+    replyPreviewAvatars, canCopy, canReact, compactContext, hasProcessingTranscript, sessionsTurn,
     continued, delivery, sessions
   } = d;
+  // A choice still waiting for her answer is pinned above the composer
+  // (chat-awaiting-items.ts): nothing stands here until it is answered.
+  const choice = choiceOfMessage && !isWaitingChoice(message) ? choiceOfMessage : undefined;
   if (isEmptyFinishedReply(message) && !props.sessionsWork?.length && !props.replyCount) return null;
 
   async function copyMessage(): Promise<void> {
@@ -154,7 +158,7 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: ChatMessageI
   }
 
   return (
-    <>
+    <ChatReplyCardsProvider item={effectiveProps}>
       {/* The toolbar's tooltips and picker mount when the pointer or focus comes to the row. */}
       <DeferredPopups>
       <article data-message-id={message.id} data-presentation={props.presentation} className={`message chat-message ${choice ? "has-choice" : ""} ${message.role} ${props.selected ? "selected-thread-root" : ""} ${props.inThread ? "in-thread" : ""} ${isStreaming ? "is-running" : ""} ${delivery?.state === "unsent" ? "is-unsent" : ""} ${sessions ? "is-sessions" : ""}`}
@@ -201,15 +205,15 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: ChatMessageI
             authorMark={props.authorMark}
             inThread={props.inThread}
           />
-          {/* One quiet "Worked for …" for every reply of the sessions view (a part its turn went on from: "N steps ›", and its tasks). */}
-          {sessions && continued ? (sessionsFoldActivity || props.sessionsWork?.length ? (
+          {/* One quiet "Worked for …" for every reply of the sessions view, then its turn in place: its words and each block of its steps as a folded line of its own (a part its turn went on from has no "Worked for"). */}
+          {sessions && continued ? (sessionsTurn || props.sessionsWork?.length ? (
             <div className="chat-turn-continues" data-testid="chat-turn-continues">
-              {sessionsFoldActivity && <ChatStepsFold count={activityEvents.length}>{sessionsFoldActivity}</ChatStepsFold>}
+              {sessionsTurn}
               {props.sessionsWork?.length ? <ChatDelegationRows entries={props.sessionsWork} participants={props.participants} onOpenTask={props.onOpenTask} /> : null}</div>) : null)
-          : (props.sessionsWork?.length || (sessions && (showWorkedRow || sessionsFoldActivity))) && !isStreaming
+          : (props.sessionsWork?.length || (sessions && (showWorkedRow || sessionsTurn))) && !isStreaming
             ? <ChatWorkedFold workedMs={workedMs ?? undefined} entries={props.sessionsWork ?? NO_SESSIONS_WORK} participants={props.participants} onOpenTask={props.onOpenTask}
-                activity={sessionsFoldActivity}
-                stream={(hasProcessingTranscript && !repliedRows) || sessionsFoldActivity ? { open: processingTranscriptOpen, toggle: () => props.activityDisclosure.toggleProcessingTranscript(message.id) } : undefined} />
+                turn={sessionsTurn}
+                stream={hasProcessingTranscript && !repliedRows && !sessionsTurn ? { open: processingTranscriptOpen, toggle: () => props.activityDisclosure.toggleProcessingTranscript(message.id) } : undefined} />
             : showWorkedRow && <WorkedRow workedMs={workedMs!} />}
           {/* Every rendering of the content (streaming, transcript, final) knows its author. */}
           <FileLinkAuthorContext.Provider value={participant?.cloudRun || participant?.homeMachineId ? CLOUD_AUTHOR : LOCAL_AUTHOR}>
@@ -217,20 +221,6 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: ChatMessageI
           {isStreaming && !sessions && props.sessionsWork?.length ? <ChatDelegationRows entries={props.sessionsWork} participants={props.participants} onOpenTask={props.onOpenTask} /> : null}
           {!isStreaming && message.metadata?.fileChanges?.files.length ? <FileChangesCard messageId={message.id} changes={message.metadata.fileChanges} /> : null}
           </FileLinkAuthorContext.Provider>
-          {props.appToolApprovals && props.appToolApprovals.length > 0 && props.onRespondToAppToolApproval && (
-            <div className="chat-message-embedded-approvals">
-              <ChatAppToolApprovalList
-                approvals={props.appToolApprovals}
-                participants={props.participants ?? NO_PARTICIPANTS}
-                savedParticipants={props.savedParticipants ?? NO_SAVED_PARTICIPANTS}
-                cliProviderHosts={props.cliProviderHosts ?? NO_CLI_HOSTS}
-                roles={props.roles ?? NO_ROLES}
-                submittingIds={props.submittingApprovalIds ?? NO_SUBMITTING_IDS}
-                embedded
-                onRespond={props.onRespondToAppToolApproval}
-              />
-            </div>
-          )}
           <ChatMessageFooter props={effectiveProps} d={d} appText={appText} toggleReaction={toggleReaction} />
           <ChatMessageMentionApprovals props={effectiveProps} d={d} appText={appText} authorName={nameOf(author)} />
           {!choice && threadActions}
@@ -252,6 +242,6 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: ChatMessageI
           </div>
         </div>
       )}
-    </>
+    </ChatReplyCardsProvider>
   );
 });

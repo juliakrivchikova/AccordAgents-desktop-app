@@ -58,6 +58,60 @@ test("claude warm stream rejoins mid-sentence text blocks", () => {
   assert.equal(outputs.filter((event) => event.kind === "text").at(-1)?.cumulative, "Current EUR/RUB is about 1 EUR = 89.88 RUB.");
 });
 
+test("claude warm stream: a text written after a tool call is a paragraph of its own, whatever the text before it ends with", () => {
+  const runner = makeRunner() as any;
+  const harness = makeClaudeWarmHarness(runner);
+  const reply = harness.addReply();
+  const { send } = harness;
+  const text = (value: string): void => {
+    send({ type: "stream_event", event: { type: "content_block_start", content_block: { type: "text" } } });
+    send({ type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text: value } } });
+  };
+  text("Шаг 1: читаю a.txt");
+  send({ type: "assistant", message: { role: "assistant", content: [{ type: "tool_use", id: "toolu_a", name: "Read", input: { file_path: "/w/a.txt" } }] } });
+  text("Шаг 2: читаю b.txt");
+  send({ type: "assistant", message: { role: "assistant", content: [{ type: "tool_use", id: "toolu_b", name: "Read", input: { file_path: "/w/b.txt" } }] } });
+  text("Готово: в файлах one и two");
+  const streamed = reply.outputs.filter((event) => event.kind === "text").at(-1)?.cumulative;
+  assert.equal(streamed, "Шаг 1: читаю a.txt\n\nШаг 2: читаю b.txt\n\nГотово: в файлах one и two");
+});
+
+test("claude warm stream: a tool with no row of its own also ends the paragraph; a subagent's tool call does not split the member's sentence", () => {
+  const runner = makeRunner() as any;
+  const harness = makeClaudeWarmHarness(runner);
+  const reply = harness.addReply();
+  const { send } = harness;
+  const block = (): void => { send({ type: "stream_event", event: { type: "content_block_start", content_block: { type: "text" } } }); };
+  const delta = (value: string): void => { send({ type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text: value } } }); };
+  const cumulative = (): string | undefined => reply.outputs.filter((event) => event.kind === "text").at(-1)?.cumulative;
+  block();
+  delta("Шаг 1: записываю план");
+  send({ type: "assistant", message: { role: "assistant", content: [{ type: "tool_use", id: "toolu_t", name: "TodoWrite", input: { todos: [] } }] } });
+  block();
+  delta("Шаг 2: читаю b.txt");
+  assert.equal(cumulative(), "Шаг 1: записываю план\n\nШаг 2: читаю b.txt");
+  // A subagent's call, made while the member's own sentence streams, leaves it whole.
+  block();
+  delta("Сейчас смотрю");
+  send({ type: "assistant", parent_tool_use_id: "toolu_agent", message: { role: "assistant", content: [{ type: "tool_use", id: "toolu_s", name: "Read", input: { file_path: "/w/s.txt" } }] } });
+  delta(" файлы");
+  assert.equal(cumulative(), "Шаг 1: записываю план\n\nШаг 2: читаю b.txt Сейчас смотрю файлы");
+});
+
+test("claude /goal run: a text written after a tool call is a paragraph of its own", () => {
+  const outputs: Array<{ kind: string; cumulative?: string }> = [];
+  const state = { buffer: "", streamedText: "", toolContext: { cwd: "/w", mcpServers: [] } as never, messages: [] as string[], nextTextBlockStartsBlock: false };
+  const options = { onOutput: (event: { kind: string; cumulative?: string }) => outputs.push(event) } as never;
+  const participant = { id: "p", kind: "claude-code", model: "opus" } as never;
+  const line = (value: unknown): void => handleClaudeOneShotStreamLine(JSON.stringify(value), state, participant, options);
+  line({ type: "stream_event", event: { type: "content_block_start", content_block: { type: "text" } } });
+  line({ type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text: "Шаг 1: читаю a.txt" } } });
+  line({ type: "assistant", message: { role: "assistant", content: [{ type: "tool_use", id: "toolu_a", name: "Read", input: { file_path: "/w/a.txt" } }] } });
+  line({ type: "stream_event", event: { type: "content_block_start", content_block: { type: "text" } } });
+  line({ type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text: "Шаг 2: читаю b.txt" } } });
+  assert.equal(outputs.filter((event) => event.kind === "text").at(-1)?.cumulative, "Шаг 1: читаю a.txt\n\nШаг 2: читаю b.txt");
+});
+
 test("claude warm fallback excludes paragraph-separated preamble from final content", () => {
   const runner = makeRunner() as any;
   const resolved: unknown[] = [];

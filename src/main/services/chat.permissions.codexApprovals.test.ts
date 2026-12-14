@@ -64,6 +64,9 @@ test("Codex session approval resolves the blocked callback without creating a ch
 
   assert.deepEqual(await decision, { decision: "acceptForSession" });
   assert.equal(storage.current.metadata.pendingAppToolApprovals[0].status, "approved");
+  // The CLI's choice given is kept, for the opened card.
+  const offered = (pending.request as { options: Array<{ id: string; label: string }> }).options.find((option) => option.id === "acceptForSession")!;
+  assert.deepEqual(storage.current.metadata.pendingAppToolApprovals[0].codexDecision, { id: "acceptForSession", label: offered.label });
   assert.deepEqual(storage.current.metadata.appToolApprovalPolicies ?? [], []);
   assert.equal(storage.current.messages.length, 1);
 });

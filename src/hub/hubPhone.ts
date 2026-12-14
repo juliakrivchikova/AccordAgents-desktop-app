@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { randomUUID } from "node:crypto";
 import { gzipSync } from "node:zlib";
-import type { ChatMessage, ChatParticipant, ChatSavedPromptConfig, Conversation, ConversationOpenResult, ConversationSummary } from "../shared/types";
+import type { ChatAppToolApproval, ChatMessage, ChatParticipant, ChatSavedPromptConfig, Conversation, ConversationOpenResult, ConversationSummary } from "../shared/types";
 import { CHAT_DELIVERY_POLICY_OPTIONS, resolveChatDeliveryTargets } from "../shared/chatDeliveryPolicy";
 import { matchingChatSavedPrompts } from "../shared/chatSavedPrompts";
 import { compactsByHerAnswer } from "../shared/forkToNewChat";
@@ -11,11 +11,12 @@ import type { HubComposerCatalog, HubDevice, HubPhoneDisplay, HubPhoneForkSource
 import { mainSessionParticipantId } from "../shared/mainSession";
 import type { HubCard } from "../shared/hubOps";
 import { controlCardFromChoiceMessage, controlCardFromHubCard, type MobileControlCard } from "../shared/mobileControlCards";
+import { usedApprovalCard } from "../shared/usedCardView";
 import { buildMobileChatList, buildMobileTimelinePage, mobileChatMembers, mobileListedChats } from "../main/services/mobileChatCatalog";
 import { timelineEventsFromSnapshot, type MobileChatListItem, type MobileTimelineEvent, type MobileTimelineTurn } from "../main/services/mobileTimeline";
 import { TURN_FINISHED_NOTE_ID_PREFIX, TURN_FINISHED_NOTE_REMOVALS_PER_PAGE } from "../shared/turnFinishedNote";
 import type { StorageService } from "../main/services/storage";
-import { liveTimelineEvents, scopeCovers, type HubProgress, type HubWaker } from "./hubPhoneState";
+import { liveTimelineEvents, scopeCovers, withSettledApprovals, type HubProgress, type HubWaker } from "./hubPhoneState";
 /**
  * The phone reads the User's chats from her own server: the chat list, a
  * chat's pages and what changed, from the server's copy of every chat, and
@@ -55,6 +56,9 @@ const LIVE_PROGRESS_WINDOW = 40;
 const LIVE_PROGRESS_FAR_RUNS_MAX = 8;
 /** Chats whose newest messages are held between phone requests. */
 const OPENED_CACHE_MAX = 4;
+/** How long the live poll reuses a chat's settled approvals (it asks every
+ *  second or two; a card settled since stands by its time until then). */
+const LIVE_SETTLED_CARDS_TTL_MS = 5_000;
 /** A body this large or larger is compressed for a phone that accepts it. */
 const GZIP_MIN_BYTES = 4_096;
 
@@ -136,6 +140,9 @@ type Answer = { status: number; body: unknown };
 const PHONE_ATTACHMENT_MAX_BYTES = 4 * 1024 * 1024;
 /** The cards a chat's page carries at most. */
 const PHONE_CARDS_MAX = 30;
+/** Cards a page carries at most, used ones included (a page's messages and
+ *  the approvals asked in them). */
+const PHONE_USED_CARDS_MAX = 40;
 /** Open cards read for the chat list at once; a read that fills it states
  *  no chat's set (the phone keeps what it holds). */
 const OPEN_CARDS_READ_MAX = 1_000;
@@ -182,6 +189,8 @@ export class HubPhoneApi {
    *  composer on every keystroke, and the hub's copy of a big chat is
    *  megabytes to read each time. */
   private readonly openedCache = new Map<string, { stamp: number; limit: number; opened: ConversationOpenResult }>();
+  /** The settled approvals the live poll read last, by chat (withSettledApprovals). */
+  private readonly liveSettledCache = new Map<string, { oldest: string; at: number; cards: HubCard[] }>();
   private readonly farMessageCache = new Map<string, { stamp: number; messages: Map<string, ChatMessage | undefined> }>();
   private catalogCache?: { at: number; catalog: HubComposerCatalog | undefined };
   /** Counts catalog publications: a read older than the last one is not cached. */
@@ -384,7 +393,7 @@ export class HubPhoneApi {
         type: "mobile.timeline.events",
         conversationId,
         message: messageId,
-        events: message ? timelineEventsFromSnapshot({ ...conversation, messages: [message] }, 1) : []
+        events: message ? timelineEventsFromSnapshot(await this.withSettledApprovals({ ...conversation, messages: [message] }), 1) : []
       }
     };
   }
@@ -405,7 +414,9 @@ export class HubPhoneApi {
     const before = beforeRaw && beforeRaw.length <= 200 && !/[\u0000-\u001f\u007f]/.test(beforeRaw) ? beforeRaw : undefined;
     const presence = await this.options.store.conversationPresence(conversationId);
     if (!presence || presence.kind !== "chat") return { status: 404, body: { ok: false, error: PHONE_ERROR_CHAT_NOT_FOUND } };
-    const page = await buildMobileTimelinePage(this.options.store, conversationId, before ? { beforeMessageId: before } : {});
+    const page = await buildMobileTimelinePage(this.options.store, conversationId, {
+      ...(before ? { beforeMessageId: before } : {}), prepare: (opened) => this.withSettledApprovals(opened)
+    });
     const conversation = page.conversation;
     if (!conversation) {
       return { status: 404, body: { ok: false, error: PHONE_ERROR_CHAT_NOT_FOUND } };
@@ -438,15 +449,42 @@ export class HubPhoneApi {
     };
   }
 
+  /** The chat with the approvals settled on the server since its oldest
+   *  message (withSettledApprovals): its used cards, and the answered cards
+   *  each turn shows where it asked them. */
+  private async withSettledApprovals(conversation: Conversation, options: { live?: boolean } = {}): Promise<Conversation> {
+    const oldest = conversation.messages[0]?.createdAt;
+    if (!oldest) return conversation;
+    const now = Date.now();
+    const kept = options.live ? this.liveSettledCache.get(conversation.id) : undefined;
+    if (kept && kept.oldest === oldest && now - kept.at < LIVE_SETTLED_CARDS_TTL_MS) return withSettledApprovals(conversation, kept.cards);
+    const cards = await this.options.store.hubOps().settledApprovalCards(conversation.id, oldest, PHONE_USED_CARDS_MAX);
+    if (options.live) {
+      this.liveSettledCache.delete(conversation.id);
+      this.liveSettledCache.set(conversation.id, { oldest, at: now, cards });
+      while (this.liveSettledCache.size > OPENED_CACHE_MAX) this.liveSettledCache.delete(this.liveSettledCache.keys().next().value!);
+    }
+    return withSettledApprovals(conversation, cards);
+  }
+
   /** A chat's cards: the cards on the server not settled yet (waiting for
-   *  the User, or answered and waiting for the member's device), and the
-   *  choices the page's messages asked that were answered (the record under
-   *  each message). Only the server's card says a choice still waits. */
+   *  the User, or answered and waiting for the member's device), and the used
+   *  cards of the page's messages: the choices they asked that were answered
+   *  (the record under each message) and the approvals that leave a line
+   *  (usedApprovalCard), each opened as on the desktop. Only the server's
+   *  card says a card still waits. */
   private async cards(conversationId: string, conversation: Conversation): Promise<MobileControlCard[]> {
-    const cards = new Map<string, MobileControlCard>();
+    const used = new Map<string, MobileControlCard>();
     for (const message of conversation.messages) {
       const card = controlCardFromChoiceMessage(conversationId, message);
-      if (card && card.status !== "pending") cards.set(card.id, card);
+      if (card && card.status !== "pending") used.set(card.id, card);
+    }
+    // An approval's final state is the outcome its device settled it with
+    // (hubCardOutcomeFrom), put in the page's chat (withSettledApprovals).
+    const approvals = conversation.metadata.pendingAppToolApprovals;
+    for (const approval of Array.isArray(approvals) ? approvals as ChatAppToolApproval[] : []) {
+      const card = usedApprovalCard({ ...approval, conversationId }, conversation.messages);
+      if (card) used.set(card.id, card);
     }
     // A machine member's roster change the computer has made (it says so in
     // the chat) waits for nothing more, even while that machine, which
@@ -458,8 +496,12 @@ export class HubPhoneApi {
     const open = (await this.options.store.hubOps().openCards(conversationId, PHONE_CARDS_MAX, { newestFirst: true, exceptKinds: ["mention"] }))
       .filter((card) => !(card.state === "answered" && card.cardKind === "roster" && made.has(card.cardId)));
     const machineNames = await this.options.machineNames().catch(() => new Map<string, string>());
-    for (const card of phoneCards(open, conversation, machineNames)) cards.set(card.id, card);
-    return [...cards.values()].sort((left, right) => left.createdAt.localeCompare(right.createdAt)).slice(-PHONE_CARDS_MAX);
+    const asking = phoneCards(open, conversation, machineNames);
+    for (const card of asking) used.delete(card.id);
+    // Used cards never push out one that still waits: they fill what is left.
+    const newestUsed = [...used.values()].sort((left, right) => left.createdAt.localeCompare(right.createdAt))
+      .slice(-Math.max(0, PHONE_USED_CARDS_MAX - asking.length));
+    return [...newestUsed, ...asking].sort((left, right) => left.createdAt.localeCompare(right.createdAt));
   }
 
   /** Each of the User's messages with the turns it asked for, as the server
@@ -532,7 +574,7 @@ export class HubPhoneApi {
       .filter((id): id is string => typeof id === "string" && Boolean(id) && !held.has(id)))].slice(0, LIVE_PROGRESS_FAR_RUNS_MAX);
     const far = await this.farMessages(conversationId, missing);
     const conversation = far.length > 0 ? { ...opened.conversation, messages: [...far, ...opened.conversation.messages] } : opened.conversation;
-    const events = liveTimelineEvents(conversation, runs);
+    const events = liveTimelineEvents(runs.length > 0 ? await this.withSettledApprovals(conversation, { live: true }) : conversation, runs);
     return { status: 200, body: { ok: true, type: "mobile.timeline.events", conversationId, events, live: true } };
   }
 

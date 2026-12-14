@@ -4,6 +4,7 @@ import { type ParticipantCompactHandler } from "../content/participant-hover-car
 import type { ChatParticipantRosterStatus } from "./chat-participant-menu";
 import { type SessionsReplyEntry, type SessionsTaskEntry } from "../../../shared/mainSessionView";
 import type { ChatActivityDisclosureState } from "./use-chat-activity-disclosure";
+import type { ChatWaitingLine } from "./chat-waiting-message";
 
 export type ChatChoiceResponse = {
   cancel?: boolean;
@@ -41,10 +42,9 @@ export interface ChatMessageItemProps {
    *  the member's session), live from its first token. */
   sessionsReplied?: SessionsReplyEntry;
   onOpenReply?: (entry: SessionsReplyEntry) => void;
-  /** The sessions view: the User's message its member has not taken yet (the
-   *  run it waits as), and the reply being written meanwhile. */
-  waitingRunId?: string;
-  waitingBehindRunId?: string;
+  /** The sessions view: the User's message not taken yet, what can be done
+   *  for each member that has not taken it (chatWaitingLines). */
+  waiting?: readonly ChatWaitingLine[];
   onOpenTask?: (entry: SessionsTaskEntry) => void;
   replyCount?: number;
   replyPreviewMessages?: Conversation["messages"];
@@ -52,7 +52,9 @@ export interface ChatMessageItemProps {
   hasContinuationReply?: boolean;
   inferredParticipantRequests?: ChatParticipantRequestBatch[];
   liveProgress?: AgentRunProgress;
-  appToolApprovals?: ChatAppToolApproval[];
+  /** The answered cards this reply's turn asked, drawn inside it where they
+   *  were asked (shared/replyCards.ts). */
+  replyCards?: readonly ChatAppToolApproval[];
   savedParticipants?: ChatParticipantConfig[];
   cliProviderHosts?: CliProviderHost[];
   roles?: ChatRoleConfig[];

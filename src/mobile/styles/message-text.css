@@ -78,6 +78,14 @@
   margin-top: 2px;
 }
 
+/* Who has not taken a message to several members yet. */
+.message-waiting-who {
+  align-self: center;
+  margin-right: auto;
+  color: var(--mut);
+  font: 400 12px var(--sans);
+}
+
 .message-waiting-action {
   min-width: 36px;
   height: 36px;
@@ -129,6 +137,85 @@
 .message-content.markdown-text ol + p,
 .message-content.markdown-text pre + p,
 .message-content.markdown-text p + pre {
+  margin-top: 8px;
+}
+
+/* A quote, "> text": a bar on its left, as on the desktop (.markdown-quote). */
+.message-content.markdown-text .markdown-quote {
+  margin: 0;
+  padding-left: 10px;
+  border-left: 2px solid var(--bd);
+  color: var(--fg);
+}
+
+.message-content.markdown-text * + .markdown-quote,
+.message-content.markdown-text .markdown-quote + * {
+  margin-top: 8px;
+}
+
+/* A heading, "# Title": the text's own size in bold, every level alike, as
+   the desktop draws one in a chat (.markdown-text h4). */
+.message-content.markdown-text .markdown-heading {
+  margin: 0;
+  font-size: inherit;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--fg1);
+}
+
+/* A table, as the desktop's .markdown-table: framed, its header row on the
+   subtle surface.
+   Each column keeps a readable width, so a wide table scrolls sideways
+   instead of squeezing its words one per line. */
+.message-content.markdown-text .markdown-table-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--bd);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.message-content.markdown-text .markdown-table {
+  width: 100%;
+  border-collapse: collapse;
+  overflow-wrap: normal;
+  font: 400 13px/1.35 var(--sans);
+}
+
+.message-content.markdown-text .markdown-table th,
+.message-content.markdown-text .markdown-table td {
+  min-width: 112px;
+  padding: 8px 9px;
+  border-bottom: 1px solid var(--bd);
+  border-right: 1px solid var(--bd);
+  text-align: left;
+  vertical-align: top;
+}
+
+.message-content.markdown-text .markdown-table th:last-child,
+.message-content.markdown-text .markdown-table td:last-child {
+  border-right: 0;
+}
+
+.message-content.markdown-text .markdown-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.message-content.markdown-text .markdown-table th {
+  background: var(--s2);
+  color: var(--fg);
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.message-content.markdown-text .markdown-table td code {
+  white-space: nowrap;
+}
+
+.message-content.markdown-text * + .markdown-heading,
+.message-content.markdown-text .markdown-heading + *,
+.message-content.markdown-text * + .markdown-table-wrap,
+.message-content.markdown-text .markdown-table-wrap + * {
   margin-top: 8px;
 }
 

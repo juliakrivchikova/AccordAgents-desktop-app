@@ -1,0 +1,153 @@
+/* A used card opened (the User, 2026-12-13): under its line, quiet as the
+   line itself, the card as it asked with the answer marked. Read-only. */
+.chat-card-row[aria-expanded="true"] .chat-card-row-chevron {
+  transform: rotate(180deg);
+}
+
+.chat-used-card-body {
+  display: grid;
+  gap: 8px;
+  max-width: 624px;
+  margin-top: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-8);
+  color: var(--ui-text);
+  font-size: 13px;
+  line-height: 19px;
+}
+
+.chat-used-card-body p {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.chat-used-card-summary {
+  color: var(--ui-text);
+}
+
+.chat-used-card-muted,
+.chat-used-card-ended {
+  color: var(--ui-text-3);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.chat-used-card-ended {
+  font-variant-numeric: tabular-nums;
+}
+
+.chat-used-card-code {
+  max-height: 240px;
+  margin: 0;
+  padding: 8px 10px;
+  overflow: auto;
+  border-radius: var(--ui-radius-8);
+  background: var(--ui-code-bg);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.chat-used-card-plan {
+  display: grid;
+  gap: 6px;
+  max-height: 360px;
+  padding: 8px 10px;
+  overflow: auto;
+  border-radius: var(--ui-radius-8);
+  background: var(--ui-bg-subtle);
+}
+
+.chat-used-card-question {
+  display: grid;
+  gap: 6px;
+}
+
+.chat-used-card-question + .chat-used-card-question {
+  padding-top: 8px;
+  border-top: 1px solid var(--ui-border-subtle);
+}
+
+.chat-used-card-chip {
+  justify-self: start;
+  color: var(--ui-text-3);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.chat-used-card-options {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chat-used-card-options li {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: var(--ui-radius-8);
+  color: var(--ui-text-2);
+}
+
+.chat-used-card-options li.is-picked {
+  background: var(--ui-row-active);
+  color: var(--ui-select-fg);
+}
+
+.chat-used-card-mark {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  color: var(--ui-text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.chat-used-card-options li.is-picked .chat-used-card-mark {
+  color: inherit;
+}
+
+.chat-used-card-option {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.chat-used-card-option-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  line-height: 20px;
+}
+
+.chat-used-card-option-title strong {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.chat-used-card-option-title .chat-used-card-chip {
+  font-size: 10px;
+}
+
+.chat-used-card-words {
+  display: grid;
+  gap: 2px;
+}
+
+.chat-used-card-words-label {
+  color: var(--ui-text-3);
+  font-size: 12px;
+}
+
+.chat-view.is-sessions-view .chat-used-card-body {
+  max-width: none;
+}

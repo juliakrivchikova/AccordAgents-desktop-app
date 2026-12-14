@@ -178,8 +178,34 @@ test("a card published by the desktop is answered on the phone and survives a re
     assert.match(answered, /Where to fix/, "what was asked");
     assert.match(answered, /In the relay \d{1,2}:\d{2}/, "what was chosen is shown, and when");
     assert.doesNotMatch(answered, /Which fix should I build\?/, "the question itself is not repeated");
-    assert.equal(await evaluate(`document.querySelector("#message-list .control-card-answered").classList.contains("card-row")`), true, "a single line");
-    assert.equal(await evaluate(`document.querySelectorAll("#message-list .control-card-answered button").length`), 0, "the line opens nothing");
+    assert.equal(await evaluate(`document.querySelectorAll("#message-list .control-card-answered .card-row").length`), 1, "a single line");
+    // A tap opens it (the User, 2026-12-13): the card as it asked, read-only,
+    // the option picked marked; a second tap folds it.
+    const opened = await evaluate(`(() => {
+      const row = document.querySelector("#message-list .control-card-answered button.card-row");
+      if (!row || row.getAttribute("aria-expanded") !== "false") return null;
+      row.click();
+      const body = document.querySelector("#message-list .control-card-answered .used-card-body");
+      return body ? {
+        expanded: row.getAttribute("aria-expanded"),
+        text: body.innerText,
+        picked: [...body.querySelectorAll(".used-card-options li.is-picked strong")].map((node) => node.textContent),
+        controls: body.querySelectorAll("input, textarea, button").length,
+        focused: document.activeElement && document.activeElement.tagName
+      } : null;
+    })()`);
+    assert.ok(opened, "the line opens");
+    assert.equal(opened.expanded, "true");
+    assert.match(opened.text, /Which fix should I build\?/, "the question as it was asked");
+    assert.match(opened.text, /On the phone/, "every option it offered");
+    assert.deepEqual(opened.picked, ["In the relay"], "the one picked, marked");
+    assert.match(opened.text, /Answered by you/, "who answered");
+    assert.equal(opened.controls, 0, "read-only");
+    assert.notEqual(opened.focused, "TEXTAREA", "nothing focused from script");
+    assert.equal(await evaluate(`(() => {
+      document.querySelector("#message-list .control-card-answered button.card-row").click();
+      return document.querySelectorAll("#message-list .control-card-answered .used-card-body").length;
+    })()`), 0, "a second tap folds it");
     assert.equal(await evaluate(`document.querySelectorAll('#message-list .control-card:not(.control-card-answered)[data-card-id="choice-answered"]').length`), 0,
       "an answered question is not offered for answering again");
 

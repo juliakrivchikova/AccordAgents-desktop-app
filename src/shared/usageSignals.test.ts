@@ -3,7 +3,9 @@ import test from "node:test";
 import {
   USAGE_BUILTIN_ROLE_IDS,
   crashReportReleaseName,
+  isUsageFailurePairs,
   usageCountBucket,
+  usageFailurePairs,
   usageIsoWeek,
   usageLocale,
   usageMultiRoleChat,
@@ -114,4 +116,25 @@ test("the main session is the app's own member, as the Assistant was: its role i
 
 test("every built-in role id is a plain app id", () => {
   for (const id of USAGE_BUILTIN_ROLE_IDS) assert.match(id, /^[a-z]+(?:-[a-z]+)*$/);
+});
+
+test("failures by provider: family, kind and a bucket each, sorted, nothing else", () => {
+  const counts = new Map([
+    ["claude-code", new Map([["no_reason", 7], ["network", 1]])],
+    ["antigravity", new Map([["network", 2]])],
+    ["codex", new Map([["timeout", 0]])]
+  ] as const);
+  assert.equal(usageFailurePairs(counts as never), "antigravity:network:2,claude-code:network:1,claude-code:no_reason:6-10");
+  assert.equal(usageFailurePairs(new Map()), "none");
+  assert.equal(isUsageFailurePairs("antigravity:network:2,claude-code:network:1,claude-code:no_reason:6-10"), true);
+  assert.equal(isUsageFailurePairs("none"), true);
+  assert.equal(isUsageFailurePairs("claude-code:network:1,antigravity:network:2"), false, "not sorted");
+  assert.equal(isUsageFailurePairs("claude-code:network:1,claude-code:network:2"), false, "a pair twice");
+  assert.equal(isUsageFailurePairs("claude-code:network:0"), false, "nothing failed is not listed");
+  assert.equal(isUsageFailurePairs("claude-code:network:4"), false, "a count, not a bucket");
+  assert.equal(isUsageFailurePairs("my-provider:network:1"), false, "a family the app does not know");
+  assert.equal(isUsageFailurePairs("claude-code:ECONNRESET at 10.0.0.1:1"), false, "an error's text");
+  assert.equal(isUsageFailurePairs("claude-code:network:1:extra"), false);
+  assert.equal(isUsageFailurePairs(""), false);
+  assert.equal(isUsageFailurePairs(3), false);
 });

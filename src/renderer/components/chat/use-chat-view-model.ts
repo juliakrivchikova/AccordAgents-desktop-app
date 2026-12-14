@@ -2,10 +2,11 @@ import { useCallback, useMemo, useRef } from "react";
 import { draftKey, isEmptyDraftText, threadDraftKey, useStoredDraft } from "../../app/composer-draft-store";
 import type { ChatThreadSummary } from "./chat-thread-data";
 import { activeRunSummaryForConversation } from "../../../shared/chatActiveRuns";
-import { chatUserQuestionSet } from "../../../shared/userQuestions";
+import { usedApprovalInTimeline } from "../../../shared/usedCardView";
 import { sessionsMembersWaitingOnOwnRequests, sessionsOwnRequestWaitLabel } from "../../../shared/mainSessionView";
 import { useTaskChatFocus } from "../tasks/use-task-chat-opens";
-import { buildChatTimelineRows, chatAppToolApprovals, chatApprovalPlacement, chatContinuedMentionRequestIds, chatContextUsageByParticipant, chatInferredParticipantRequestBatchesByTrigger, chatMentionDirectory, chatParticipants, chatSessionsByParticipant, chatThinkingRows, chatThreadSummaryMap, chatTopLevelMessages, latestNonMessageProgress, liveMessageProgressById } from "./chat-conversation-data";
+import { buildChatTimelineRows, chatAppToolApprovals, chatContinuedMentionRequestIds, chatContextUsageByParticipant, chatInferredParticipantRequestBatchesByTrigger, chatMentionDirectory, chatParticipants, chatSessionsByParticipant, chatThinkingRows, chatThreadSummaryMap, chatTopLevelMessages, latestNonMessageProgress, liveMessageProgressById } from "./chat-conversation-data";
+import { chatAwaitingItems, chatPinnedRowIds } from "./chat-awaiting-items";
 import { useChatCompactionRightOf } from "./chat-compaction-right";
 import { artifactNoteProgressById } from "../../../shared/artifactNoteProgress";
 import { useDockedAccord } from "./use-accord-progress";
@@ -32,6 +33,7 @@ import type { ChatConversationViewProps } from "./chat-conversation-types";
 import type { AgentRunProgress } from "../../../shared/types";
 import { conversationRelevantRunIds } from "../review/review-conversation-data";
 import { useChatThinkingRows } from "../../app/progress-store";
+import { useReplyCardPlacement } from "./chat-reply-cards";
 
 const NO_CLOSED_ACCORDS: readonly string[] = [];
 const NO_THREADS = new Map<string, ChatThreadSummary>();
@@ -54,24 +56,7 @@ export function useChatViewModel(props: ChatConversationViewProps) {
   );
   const pendingAppToolApprovals = useStableJsonValue(rawPendingApprovals, JSON.stringify(rawPendingApprovals));
   const rawResolvedTimelineApprovals = useMemo(
-    () =>
-      chatAppToolApprovals(props.conversation).filter(
-        (approval) =>
-          approval.status !== "pending" &&
-          (
-            approval.toolName === "app_roles_request_change" ||
-            approval.toolName === "app_participants_request_change" ||
-            approval.toolName === "app_scripts_request_change" ||
-            approval.toolName === "app_connector_sign_in" ||
-            approval.toolName === "app_chat_request_compaction" ||
-            approval.toolName === "codex_auto_review_approval" ||
-            approval.toolName === "app_chat_ask_user" ||
-            // A Claude Code permission the main session answered: the User
-            // sees what it decided for her member. A question card of any
-            // CLI keeps its one line, whoever answered it.
-            (approval.toolName === "app_tool_permission" && (Boolean(approval.answeredBy) || chatUserQuestionSet(approval.request) !== undefined))
-          )
-      ),
+    () => chatAppToolApprovals(props.conversation).filter(usedApprovalInTimeline),
     [props.conversation.metadata.pendingAppToolApprovals]
   );
   const resolvedTimelineApprovals = useStableJsonValue(
@@ -273,23 +258,32 @@ export function useChatViewModel(props: ChatConversationViewProps) {
     Boolean(sessions) && (sessionsPanelOpen || artifacts.panelOpen)
   );
   const hasThread = Boolean(selectedThreadRoot) || loadingRestoredThread || sessionsPanelOpen;
-  const visibleApprovalMessages = useMemo(
-    () => [...topLevelMessages, ...(selectedThreadSummary?.replies ?? [])],
-    [selectedThreadSummary?.replies, topLevelMessages]
+  // Every pending card is pinned above the composer (chatAwaitingItems):
+  // none stands in the timeline, under its message or at its end.
+  const awaitingItems = useMemo(
+    () => chatAwaitingItems(props.conversation.messages, pendingAppToolApprovals),
+    [pendingAppToolApprovals, props.conversation.messages]
   );
-  const approvalPlacement = useMemo(
-    () => chatApprovalPlacement(pendingAppToolApprovals, visibleApprovalMessages),
-    [pendingAppToolApprovals, visibleApprovalMessages]
+  const pinnedRowIds = useMemo(() => chatPinnedRowIds(awaitingItems, sessions?.openCardMessageIds), [awaitingItems, sessions?.openCardMessageIds]);
+  const timelineMessages = useMemo(
+    () => (pinnedRowIds.size > 0 ? topLevelMessages.filter((message) => !pinnedRowIds.has(message.id)) : topLevelMessages),
+    [pinnedRowIds, topLevelMessages]
   );
+  const timelineApprovals = useMemo(
+    () => (sessions ? resolvedTimelineApprovals.filter((approval) => !sessions.hidesApproval(approval)) : resolvedTimelineApprovals),
+    [resolvedTimelineApprovals, sessions]
+  );
+  // An answered card stands inside the reply whose turn asked it (shared/replyCards.ts).
+  const replyCards = useReplyCardPlacement(timelineMessages, timelineApprovals);
   const chatTimelineRows = useMemo(() => buildChatTimelineRows({
     hasOlderMessages: props.hasOlderMessages,
     olderMessagesLoading: props.olderMessagesLoading,
     isRunning: props.isRunning,
     loadedMessages: props.conversation.messages,
-    topLevelMessages,
-    resolvedApprovals: sessions ? resolvedTimelineApprovals.filter((approval) => !sessions.hidesApproval(approval)) : resolvedTimelineApprovals,
+    topLevelMessages: timelineMessages,
+    resolvedApprovals: replyCards.unplaced,
     thinkingRows
-  }), [props.conversation.messages, props.hasOlderMessages, props.isRunning, props.olderMessagesLoading, resolvedTimelineApprovals, sessions, thinkingRows, topLevelMessages]);
+  }), [props.conversation.messages, props.hasOlderMessages, props.isRunning, props.olderMessagesLoading, replyCards.unplaced, thinkingRows, timelineMessages]);
   const sessionsChrome = useChatSessionsChrome({
     sessions,
     view,
@@ -367,7 +361,7 @@ export function useChatViewModel(props: ChatConversationViewProps) {
     threadTextKey, selectedThreadDraft, setSelectedThreadDraft, approvalSubmission, choiceSubmission, activityDisclosure,
     chatMessageActions, chatRoot, sidePanel, localFileOpen, attachmentPanelContext, latestComposerProgress, hasPendingParticipantMessage,
     relevantRunIds, liveProgressById, selectedThreadRoot, loadingRestoredThread, selectedThreadSummary, panel, sessionsPanelOpen,
-    sideFiles, hasThread, approvalPlacement, chatTimelineRows, sessionsChrome, openAgentsToAdd,
+    sideFiles, hasThread, awaitingItems, chatTimelineRows, replyCardsByMessageId: replyCards.byMessageId, sessionsChrome, openAgentsToAdd,
     sessionsNames, headerState, mainSendNow, viewport
   };
 }

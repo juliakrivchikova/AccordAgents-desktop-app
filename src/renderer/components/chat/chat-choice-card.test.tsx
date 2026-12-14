@@ -38,8 +38,22 @@ test("a used choice is one line: its title, then who asked, the answer and when 
   assert.equal(textOf(answered.byClass("chat-card-row-preview")[0]!), "Where to keep folds");
   assert.equal(textOf(answered.byClass("chat-card-row-outcome")[0]!), `@taylor · Every device ${formatChatTime(at)}`);
   assert.equal(answered.byClass("chat-choice-option").length, 0, "no options, no question, no buttons");
-  assert.equal(answered.root.findAll((node) => node.type === "button").length, 0, "the line opens nothing");
   assert.doesNotMatch(textOf(answered.root), /Should a folded card|And old cards too|Cancel|Submit/);
+  // A click opens it (the User, 2026-12-13): the card as it asked, read-only,
+  // the option picked and the recommended one marked, her note, who answered.
+  const line = answered.root.find((node) => node.type === "button" && node.props.className === "chat-card-row");
+  assert.equal(line.props["aria-expanded"], false);
+  act(() => line.props.onClick());
+  const body = answered.byClass("chat-used-card-body")[0]!;
+  assert.match(textOf(body), /Should a folded card stay folded on every device\?/);
+  assert.match(textOf(body), /Folded on the computer, folded on the phone\./, "each option with its description");
+  assert.deepEqual(answered.byClass("is-picked").map((node) => textOf(node.find((child) => child.type === "strong"))), ["Every device"]);
+  assert.match(textOf(body), /Recommended/);
+  assert.match(textOf(body), /NoteAnd old cards too\./, "the note she typed");
+  assert.match(textOf(body), new RegExp(`Answered by you · ${formatChatTime(at)}`));
+  assert.equal(body.findAll((node) => node.type === "input" || node.type === "textarea" || node.type === "button").length, 0, "read-only");
+  act(() => line.props.onClick());
+  assert.equal(answered.byClass("chat-used-card-body").length, 0, "a second click folds it");
 
   const own = rendered({ ...ASKED, status: "selected", selectedOptionId: "__custom__", customAnswer: "  Only\n the phone ", selectedAt: at });
   assert.equal(textOf(own.byClass("chat-card-row-outcome")[0]!), `@taylor · Only the phone ${formatChatTime(at)}`, "her own words, on one line");

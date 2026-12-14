@@ -13,7 +13,7 @@ import { ChatMessageItem } from "./chat-message-item";
 import { newestActivityBlocks } from "./chat-activity-rows";
 import { ChatWaitingMessageActions } from "./chat-waiting-message";
 import { chatTopLevelMessages } from "./chat-thread-data";
-import { MAIN, PARTICIPANTS, chatMessage, disclosure, sessionsConversation, sessionsMessages } from "./chat-sessions-fixtures.test";
+import { DREW, MAIN, PARTICIPANTS, chatMessage, disclosure, sessionsConversation, sessionsMessages } from "./chat-sessions-fixtures.test";
 
 import { WORK_ROWS, activity, hasClass, itemProps, liveLineOf, manySteps, noop, pressLiveLine, renderSessionsRow, rowsOf, sessionsOf, textOf, workEvents } from "./chat-sessions-activity-fixtures.test";
 
@@ -36,26 +36,25 @@ test("a running reply keeps its steps, its words and its posts in the order they
     "words written after its newest step: no live line");
 });
 
-test("a finished reply of the sessions view folds the same rows into its Worked for; the classic view keeps its pill and its stream", () => {
+test("a finished reply of the sessions view shows its run of steps in place as one folded line that opens alone; the classic view keeps its pill and its stream", () => {
   const sessions = sessionsOf(sessionsConversation());
   const done = chatMessage("main-done", "participant", 14, {
     participantId: MAIN.id, content: "The rate is 1.08.", metadata: { workedMs: 4_000, activityEvents: workEvents() }
   } as Partial<ChatMessage>);
-  const opened = new Set<string>();
-  const toggles = { ...disclosure(), expandedProcessingTranscriptMessageIds: opened, toggleProcessingTranscript: (id: string) => { opened.add(id); } };
-  const closed = renderSessionsRow(done, sessions, { activityDisclosure: toggles });
+  const closed = renderSessionsRow(done, sessions);
   const fold = closed.find((node) => node.props?.["data-testid"] === "chat-worked-fold");
-  const toggle = fold.find((node) => node.type === "button");
-  assert.equal(textOf(toggle), "Worked for 4s");
-  assert.equal(toggle.props["aria-expanded"], false);
+  assert.equal(textOf(fold.find((node) => hasClass("chat-worked-fold-toggle")(node))), "Worked for 4s", "the duration line only");
+  assert.equal(fold.findAll((node) => node.type === "button" && hasClass("chat-worked-fold-toggle")(node)).length, 0, "it opens nothing");
+  const run = closed.find((node) => node.type === "button" && node.props["data-testid"] === "chat-sessions-run-fold");
+  assert.equal(textOf(run), "6 steps");
+  assert.equal(run.props["aria-expanded"], false);
   assert.equal(rowsOf(closed).length, 0, "folded once it is done");
-  act(() => toggle.props.onClick());
-  assert.deepEqual([...opened], ["main-done"]);
-  const open = renderSessionsRow(done, sessions, { activityDisclosure: toggles });
-  assert.deepEqual(rowsOf(open), WORK_ROWS.map((row) => [...row, ""]), "the same rows, none shimmering");
-  assert.ok(open.find((node) => node.props?.["data-testid"] === "chat-worked-fold").findAll((node) => node.props?.["data-testid"] === "chat-sessions-finished-activity").length === 1);
-  assert.match(textOf(open), /The rate is 1\.08\./, "its text stays under the fold");
-  assert.equal(open.findAll((node) => node.props?.label === "Show full stream" || node.props?.label === "Hide full stream").length, 0, "the fold is the one control");
+  act(() => run.props.onClick());
+  assert.deepEqual(rowsOf(closed), WORK_ROWS.map((row) => [...row, ""]), "the same rows, none shimmering");
+  assert.match(textOf(closed), /The rate is 1\.08\./, "its text stays");
+  assert.equal(closed.findAll((node) => node.props?.label === "Show full stream" || node.props?.label === "Hide full stream").length, 0, "the fold is the one control");
+  act(() => run.props.onClick());
+  assert.equal(rowsOf(closed).length, 0, "pressed again, folded");
 
   let renderer: ReturnType<typeof create> | undefined;
   act(() => {
@@ -66,7 +65,32 @@ test("a finished reply of the sessions view folds the same rows into its Worked 
   act(() => renderer!.unmount());
 });
 
-test("a part of a turn the User's next message joined folds its steps into 'N steps' with no Worked for of its own; with nothing in it, it is not drawn", () => {
+test("a finished turn keeps every text in view and folds each block of tool calls between them on its own (the User, 2026-12-13)", () => {
+  const sessions = sessionsOf(sessionsConversation());
+  const transcript = "First text.\n\nSecond text.\n\nFinal answer.";
+  const done = chatMessage("main-texts", "participant", 14, {
+    participantId: MAIN.id, content: "Final answer.", metadata: {
+      workedMs: 163_000,
+      processingTranscript: { content: transcript, capturedAt: new Date().toISOString(), originalLength: transcript.length },
+      activityEvents: [activity("a1", "command", "Running command", 11, "npm test"), activity("a2", "tool", "Reading file", 25, "src/login.ts")]
+    }
+  } as Partial<ChatMessage>);
+  const root = renderSessionsRow(done, sessions);
+  const order = () => root.find((node) => node.props?.["data-testid"] === "chat-worked-fold").findAll((node) => typeof node.type === "string" && (
+    node.props["data-testid"] === "chat-sessions-run-fold" || node.props["data-testid"] === "chat-sessions-activity-row" || hasClass("chat-sessions-activity-words")(node)))
+    .map((node) => node.props["data-testid"] === "chat-sessions-run-fold" ? `fold:${textOf(node)}` : node.props["data-testid"] === "chat-sessions-activity-row" ? "row" : textOf(node));
+  assert.deepEqual(order(), ["First text.", "fold:npm test", "Second text.", "fold:src/login.ts"], "closed: every text, each block folded in its place");
+  assert.match(textOf(root), /Final answer\./, "and the last text, as before");
+  const folds = () => root.findAll((node) => node.type === "button" && node.props["data-testid"] === "chat-sessions-run-fold");
+  act(() => folds()[0]!.props.onClick());
+  assert.deepEqual(order(), ["First text.", "fold:npm test", "row", "Second text.", "fold:src/login.ts"], "only that block opened");
+  act(() => folds()[1]!.props.onClick());
+  act(() => folds()[0]!.props.onClick());
+  assert.deepEqual(order(), ["First text.", "fold:npm test", "Second text.", "fold:src/login.ts", "row"], "each block opens and closes alone");
+  assert.equal(root.findAll((node) => node.props?.["data-testid"] === "chat-sessions-finished-words").length, 0, "no second copy of the texts");
+});
+
+test("a part of a turn the User's next message joined shows its steps as 'N steps' with no Worked for of its own; with nothing in it, it is not drawn", () => {
   const sessions = sessionsOf(sessionsConversation());
   const part = chatMessage("main-part", "participant", 14, {
     participantId: MAIN.id, content: "Checking the rate first.", metadata: { turnContinues: true, activityEvents: workEvents() }
@@ -74,7 +98,7 @@ test("a part of a turn the User's next message joined folds its steps into 'N st
   const root = renderSessionsRow(part, sessions);
   assert.equal(root.findAll((node) => node.props?.["data-testid"] === "chat-worked-fold").length, 0, "no Worked for: the turn's one is on its last part");
   assert.equal(root.findAll((node) => typeof node.type === "string" && node.props["data-testid"] === "chat-turn-continues").length, 1);
-  const fold = root.find((node) => node.type === "button" && node.props["data-testid"] === "chat-steps-fold");
+  const fold = root.find((node) => node.type === "button" && node.props["data-testid"] === "chat-sessions-run-fold");
   assert.equal(textOf(fold), "6 steps");
   assert.equal(rowsOf(root).length, 0, "its steps folded into one quiet line");
   act(() => fold.props.onClick());
@@ -156,13 +180,11 @@ test("a Claude Code member's live line names the step it is at; opened, its step
     "opened, its steps as its CLI folds them");
 
   const done = chatMessage("main-claude-done", "participant", 14, { participantId: MAIN.id, content: "Done.", metadata: { workedMs: 4_000, activityEvents: steps } } as Partial<ChatMessage>);
-  const root = renderSessionsRow(done, sessions, { participants: PARTICIPANTS, activityDisclosure: { ...disclosure(), expandedProcessingTranscriptMessageIds: new Set(["main-claude-done"]) } });
-  assert.deepEqual(lines(root), ["fold: Read 1 file, called accord_agents, ran 1 shell command", "row: Update(/tmp/known-issues.md)", "fold: Ran 1 shell command"]);
-  const fold = root.findAll((node) => node.type === "button" && node.props["data-testid"] === "chat-sessions-step-fold")[0]!;
-  act(() => fold.props.onClick());
-  assert.deepEqual(lines(root).slice(0, 4), [
-    "fold: Read 1 file, called accord_agents, ran 1 shell command", "row: accord_agents - app_artifact_read (MCP)", "row: Listing the old chat's artifacts", "row: Reading /tmp/known-issues.md"
-  ]);
+  const root = renderSessionsRow(done, sessions, { participants: PARTICIPANTS });
+  const run = root.find((node) => node.type === "button" && node.props["data-testid"] === "chat-sessions-run-fold");
+  assert.equal(textOf(run), "5 steps", "a run of several kinds of steps: its count");
+  act(() => run.props.onClick());
+  assert.equal(rowsOf(root).length, 5, "opened, its rows");
 });
 
 test("a message its member has not taken yet is sent now or taken back from the message itself; its reply has no row", () => {
@@ -194,12 +216,35 @@ test("a message its member has not taken yet is sent now or taken back from the 
   assert.equal(row(running).findAll((node) => node.props?.["data-testid"] === "chat-waiting-message").length, 0);
 });
 
+test("a message to several members keeps under it what can be done for each one that has not taken it yet, saying who; one taken by all names nobody", () => {
+  const base = sessionsConversation();
+  const both = chatMessage("u-both", "user", 13, { content: "Both of you: the footer", metadata: { deliveryTargets: [MAIN.id, DREW.id] } } as Partial<ChatMessage>);
+  const drewTook = chatMessage("drew-both", "participant", 13, { participantId: DREW.id, status: "pending", content: "", metadata: { runId: "run-drew", sourceMessageId: "u-both" } } as Partial<ChatMessage>);
+  const mainRunning = chatMessage("main-running", "participant", 12, { participantId: MAIN.id, status: "pending", content: "", metadata: { runId: "run-main", sourceMessageId: "u-first" } } as Partial<ChatMessage>);
+  const mainWaits = chatMessage("main-both", "participant", 14, { participantId: MAIN.id, status: "pending", content: "", metadata: { runId: "run-main-both", sourceMessageId: "u-both", turnQueued: true } } as Partial<ChatMessage>);
+  const lines = (messages: ChatMessage[]) => {
+    const sessions = sessionsOf({ ...base, messages: [...base.messages, ...messages] });
+    return renderSessionsRow(both, sessions, { onStopRun: noop, onSendNow: noop } as Partial<Parameters<typeof ChatMessageItem>[0]>)
+      .findAll((node) => node.props?.["data-testid"] === "chat-waiting-message")
+      .map((line) => [line.findAll((node) => node.props?.["data-testid"] === "chat-waiting-who").map(textOf).join(""), line.findAll((node) => node.type === "button").map(textOf).join(",")]);
+  };
+  assert.deepEqual(lines([mainRunning, both, drewTook, mainWaits]), [["Not taken yet", "Send now,"]], "drew took it: the main session's line alone, named by nothing");
+  const drewWaits = { ...drewTook, metadata: { ...drewTook.metadata, turnQueued: true } };
+  assert.deepEqual(lines([mainRunning, both, mainWaits, drewWaits]).map(([who]) => who), ["Not taken yet", "Not taken yet by Task for drew: fix the drew part"], "a line for each one, by its title");
+  const mainTook = { ...mainWaits, metadata: { ...mainWaits.metadata, turnQueued: undefined } };
+  assert.deepEqual(lines([both, drewTook, mainTook]), [], "taken by all: nothing under it");
+  const untargeted = { ...both, metadata: {} };
+  const renderedFor = (messages: ChatMessage[]) => renderSessionsRow(untargeted, sessionsOf({ ...base, messages: [...base.messages, ...messages] }), { onStopRun: noop, onSendNow: noop } as Partial<Parameters<typeof ChatMessageItem>[0]>)
+    .findAll((node) => node.props?.["data-testid"] === "chat-waiting-who").map(textOf);
+  assert.equal(renderedFor([mainRunning, untargeted, mainWaits, drewWaits]).length, 2, "two wait with no addressees recorded: each still named");
+});
 
-test("a finished long turn's fold opens to its newest 50 steps, and 'N earlier steps' opens the rest", () => {
+
+test("a finished long run opens to its newest 50 steps, and 'N earlier steps' opens the rest", () => {
   const sessions = sessionsOf(sessionsConversation());
   const done = chatMessage("main-long-done", "participant", 14, { participantId: MAIN.id, content: "Done.", metadata: { workedMs: 60_000, activityEvents: manySteps(70) } } as Partial<ChatMessage>);
-  const toggles = { ...disclosure(), expandedProcessingTranscriptMessageIds: new Set(["main-long-done"]), toggleProcessingTranscript: noop };
-  const root = renderSessionsRow(done, sessions, { activityDisclosure: toggles });
+  const root = renderSessionsRow(done, sessions);
+  act(() => root.find((node) => node.type === "button" && node.props["data-testid"] === "chat-sessions-run-fold").props.onClick());
   assert.equal(rowsOf(root).length, 50);
   const earlier = root.find((node) => typeof node.type === "string" && node.props?.["data-testid"] === "chat-sessions-activity-earlier");
   assert.equal(earlier.type, "button");

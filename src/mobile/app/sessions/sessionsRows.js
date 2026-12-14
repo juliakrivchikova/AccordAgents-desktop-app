@@ -1,5 +1,5 @@
 import { render } from "../chat/render.js";
-import { isWaitingReplyRow, waitingMessagesOf } from "../chat/waitingMessage.js";
+import { isWaitingReplyRow, waitingMessagesOf, waitingMessagesOfAllOf } from "../chat/waitingMessage.js";
 import { selectedConversationId } from "../chats/openChat.js";
 import { memberLocationLabel } from "../members/membersSheet.js";
 import { enqueueRequestStop, enqueueTurnStop, sendNow, stopRequestedRunIds, turnOfRun } from "../outbox/sending.js";
@@ -9,6 +9,25 @@ import {
   ownRequestWaitTasks, sessionsMemberSince, sessionsMemberTitleOf, sessionsRules, sessionsStateState, sessionsStopping, stopRequestedWaits
 } from "./sessionsState.js";
 import { sessionsRunningText } from "./sessionsStatus.js";
+import { liveOrderOf, repliedAnswerStart } from "../chat/liveSteps.js";
+
+/** Who asks a member's card on the main timeline: its member's id, name
+ *  (its task, else Agent) and provider, for "… asks" over the card. */
+export function sessionsMemberChoiceOf(state, participantId, participantLabel) {
+  const member = state.members.find(function (candidate) { return candidate.id === participantId; });
+  return { participantId: participantId || "", name: sessionsMemberName(member, participantLabel), kind: member ? member.kind : "" };
+}
+
+/** What can be done under a message for each member that has not taken it
+ *  yet, saying who when it went to several members or several wait: its title, "" for the
+ *  main session (named by nothing), as the desktop's chatWaitingLines. */
+function waitingLinesOf(state, row, members) {
+  if (!members || members.length === 0) return undefined;
+  const several = members.length > 1 || (Array.isArray(row.addressees) && row.addressees.length > 1);
+  return members.map(function (waiting) {
+    return several ? { ...waiting, notTakenBy: waiting.participantId === state.mainId ? "" : sessionsMemberTitleOf(state, waiting.participantId) } : waiting;
+  });
+}
 
 /** The rows of the main timeline (shared/mainSession.ts mainTimelineMessages):
  *  the User's messages to the main session, the main session's replies
@@ -19,14 +38,16 @@ import { sessionsRunningText } from "./sessionsStatus.js";
 export function sessionsMainRows(state) {
   const shared = sessionsRules();
   const rows = [];
-  const waiting = waitingMessagesOf(state.messages, state.mainId);
+  const waiting = waitingMessagesOfAllOf(state.messages);
   state.rows.forEach(function (row, position) {
     const message = state.messages[position];
     if (isWaitingReplyRow(message)) return;
-    const base = { ...row, presentation: "sessions", replyCount: undefined, waiting: waiting.get(message.id) };
+    const base = { ...row, presentation: "sessions", replyCount: undefined, waiting: waitingLinesOf(state, row, waiting.get(message.id)) };
     if (state.openCardIds.has(message.id)) {
-      const member = state.members.find(function (candidate) { return candidate.id === row.participantId; });
-      rows.push({ ...base, memberChoice: { participantId: row.participantId || "", name: sessionsMemberName(member, row.participantLabel), kind: member ? member.kind : "" } });
+      // A member's choice waiting for her is pinned above the composer
+      // (awaitingDock.js): no row of it here meanwhile.
+      if (message.metadata.pendingChoice) return;
+      rows.push({ ...base, memberChoice: sessionsMemberChoiceOf(state, row.participantId, row.participantLabel) });
       return;
     }
     if (!state.mainIds.has(message.id) || state.placement.placedTaskIds.has(message.id)) return;
@@ -41,6 +62,11 @@ export function sessionsMainRows(state) {
       rows.push({ ...base, delegations: { standalone: true, entries: sessionsDelegationsOf(state, message) } });
       return;
     }
+    // A scheduled task's post: its folded line, as on the desktop.
+    if (row.script) {
+      rows.push({ ...base, scriptPost: scriptPostOf(state, row) });
+      return;
+    }
     if (row.author === "you") {
       base.content = shared.withoutLeadingMention(String(row.content || ""), state.mainHandle);
     }
@@ -49,7 +75,7 @@ export function sessionsMainRows(state) {
     // session).
     // While it is written, its line is what it has streamed so far, never
     // the placeholder a running row carries until then.
-    const replied = row.author === "agent" ? sessionsRepliedOf(state, row.status === "Running" ? { ...message, content: sessionsRunningText(row) } : message) : undefined;
+    const replied = row.author === "agent" ? sessionsRepliedOf(state, row.status === "Running" ? { ...message, content: runningAnswerText(row) } : message) : undefined;
     if (replied) base.replied = replied;
     const tasks = state.placement.tasksByReplyId.get(message.id);
     // A part of a turn her next message joined, with nothing in it, is not
@@ -69,6 +95,8 @@ export function sessionsMainRows(state) {
         // (while it runs they are under its "Working for …").
         ...(!live && Array.isArray(row.activity) && row.activity.length
           ? { activity: row.activity, activityMore: row.activityMore || 0, ...(row.activitySteps ? { activitySteps: row.activitySteps } : {}) } : {}),
+        // The words its turn wrote before its final text (closed, they stay).
+        ...(!live && Array.isArray(row.workedOrder) ? { workedOrder: row.workedOrder, author: row.author } : {}),
         summary: shared.sessionsDelegationSummary(tasks.reduce(function (count, task) {
           return count + (task.metadata.participantRequest ? task.metadata.participantRequest.items.length : 0);
         }, 0)),
@@ -78,6 +106,14 @@ export function sessionsMainRows(state) {
     rows.push(base);
   });
   return rows;
+}
+
+/** A running answer's words its "Replied" row's line is read from: those
+ *  after its newest step or card (repliedAnswerStart; none yet: no line, its
+ *  earlier words are the turn's), else all it has streamed. */
+function runningAnswerText(row) {
+  const order = liveOrderOf({ ...row, author: "agent", status: "Running" });
+  return order ? order.text.slice(repliedAnswerStart(order)) : sessionsRunningText(row);
 }
 
 /** The main session's answer to a member as its "Replied" row (shared
@@ -160,8 +196,12 @@ export function sessionsMemberSessionRows(state, member) {
     // desktop: the main session is named by nothing.
     const asksMain = batch && batch.requesterParticipantId === participantId && typeof shared.withoutLeadingMention === "function";
     const base = { ...drawn, presentation: "sessions", replyCount: undefined,
-      waiting: waiting.get(message.id),
+      waiting: waiting.has(message.id) ? [waiting.get(message.id)] : undefined,
       ...(asksMain ? { content: shared.withoutLeadingMention(String(drawn.content || ""), state.mainHandle) } : {}) };
+    if (drawn.script) {
+      rows.push({ ...base, scriptPost: scriptPostOf(state, drawn) });
+      return;
+    }
     if (given) {
       const key = drawn.rowKey || drawn.id;
       rows.push({ ...base, taskFold: {
@@ -182,6 +222,21 @@ export function sessionsMemberSessionRows(state, member) {
       status: "Done", content: "", createdAt: "", presentation: "sessions", sessionsEmpty: "Nothing in this session yet." });
   }
   return rows;
+}
+
+/** A scheduled task's post as its folded line (scriptPost.js): its words
+ *  without a leading mention of the main session, as her own messages read,
+ *  its first line by the view's mention rule, and the task's name. */
+function scriptPostOf(state, row) {
+  const shared = sessionsRules();
+  const content = String(row.content || "");
+  const text = typeof shared.withoutLeadingMention === "function" ? shared.withoutLeadingMention(content, state.mainHandle) : content;
+  const first = typeof shared.firstTextLine === "function" ? shared.firstTextLine(text) : text.trim().split("\n")[0];
+  return {
+    text: text,
+    preview: state.viewNames && typeof shared.sessionsMentionText === "function" ? shared.sessionsMentionText(first, state.viewNames) : first,
+    name: row.identified !== false && row.participantLabel ? row.participantLabel : "Scheduled task"
+  };
 }
 
 /** A compaction line's words, as the desktop words it (shared
@@ -257,7 +312,7 @@ export async function stopMembersFromPhone(participantIds) {
       });
       continue;
     }
-    await enqueueTurnStop({ conversationId: conversationId, runId: turn.runId, rowRunId: turn.rowRunId, messageId: turn.messageId, participantId: turn.participantId });
+    await enqueueTurnStop({ conversationId: conversationId, runId: turn.runId, rowRunId: turn.rowRunId, messageId: turn.messageId, participantId: turn.participantId, memberStop: true });
   }
   await sendNow();
 }

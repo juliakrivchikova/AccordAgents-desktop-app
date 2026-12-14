@@ -334,7 +334,7 @@ test("D1: member session panel and thread panel virtualize 150-message histories
             liveProgressById={new Map()} onDraftChange={noop} onSend={async () => true} onClose={noop}
             onApproveMentions={noop} onRejectMentions={noop} onRespondToChoice={noop} onToggleReaction={noop}
             onCompactParticipant={async () => undefined} continuedMentionRequestIds={new Set()}
-            inferredParticipantRequestsByTrigger={new Map()} approvalsByMessageId={new Map()}
+            inferredParticipantRequestsByTrigger={new Map()}
             submittingApprovalIds={new Set()} onRespondToAppToolApproval={async () => undefined}
           />
         </TooltipProvider>

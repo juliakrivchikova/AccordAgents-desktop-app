@@ -127,6 +127,7 @@ function sameTimelineEntryContent(left, right) {
     (left.accordLaunchMessageId || "") === (right.accordLaunchMessageId || "") &&
     // A task's notice is placed in the session of the member it woke.
     ((left.taskNotice && left.taskNotice.participantId) || "") === ((right.taskNotice && right.taskNotice.participantId) || "") &&
+    Boolean(left.script) === Boolean(right.script) &&
     JSON.stringify(left.accordLaunch || null) === JSON.stringify(right.accordLaunch || null) &&
     // The sessions view places a message by whom it was for, and draws a
     // request's card from where each task stands.
@@ -308,6 +309,8 @@ export function putTimelineEntryDeduped(entry, options) {
           ...(stored.accordLaunchByMainSession && !entry.accordLaunchByMainSession ? { accordLaunchByMainSession: true } : {}),
           ...(typeof stored.workedMs === "number" && typeof entry.workedMs !== "number" && !entry.turnContinues ? { workedMs: stored.workedMs } : {}),
           ...(stored.turnContinues && !entry.turnContinues ? { turnContinues: true } : {}),
+          // Nor one without the words its turn wrote before its final text.
+          ...(Array.isArray(stored.workedOrder) && !Array.isArray(entry.workedOrder) && entry.status !== "pending" ? { workedOrder: stored.workedOrder } : {}),
           // Nor one without the reply's mark (live progress carries none).
           ...(stored.requestAnswer && !entry.requestAnswer ? { requestAnswer: stored.requestAnswer } : {}),
           // Nor one without the reply's steps (a live copy from a server

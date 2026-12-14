@@ -272,6 +272,12 @@ export type HubMemoryRequest =
   | ({ action: "pick"; text: string; shown?: MemoryShownNote[]; ownCliMemory?: string[]; skills?: boolean } & MemoryMemberRef)
   // Messages of the chats of this chat's project.
   | ({ action: "chat-search"; query: string; limit?: number } & MemoryMemberRef)
+  // Another chat of this chat's project, read as the chat's own
+  // app_chat_read_messages reads it (the User, 2026-12-13: no ban on reading
+  // the project's chats).
+  | ({ action: "chat-read" } & MemoryMemberRef & ChatReadRequest)
+  | ({ action: "chat-attachments" } & MemoryMemberRef & ChatAttachmentsRequest)
+  | ({ action: "chat-artifacts" } & MemoryMemberRef & ChatArtifactsRequest)
   // The owner only: the OpenAI key for search by meaning (Settings → General).
   | { action: "semantic-settings" }
   | { action: "semantic-key"; key?: string; remove?: boolean }
@@ -468,6 +474,97 @@ export interface ChatSearchValue {
   /** Old messages are still being printed: some are found by words only. */
   catchingUp?: boolean;
 }
+
+/** What a member asks of another chat of its project (app_chat_read_messages
+ *  with `conversationId`): the same filters as for its own chat. */
+export interface ChatReadRequest {
+  /** The chat to read: one of this chat's project. */
+  chatId: string;
+  messageId?: string;
+  /** With `messageId`: how many messages before and after it to give too. */
+  messagesBefore?: number;
+  messagesAfter?: number;
+  threadId?: string;
+  beforeSequence?: number;
+  afterSequence?: number;
+  limit?: number;
+  detail?: "text" | "turn" | "full";
+}
+
+/** At most this many messages around one, each side. */
+export const CHAT_READ_AROUND_MAX = 100;
+/** The most a server gives of one read, in bytes of its messages (one
+ *  message is always given whole). Long chats hold replies of 150 KB. */
+export const CHAT_READ_BYTES_MAX = 300_000;
+
+/** A page of another chat's messages, shaped as the tool gives its own
+ *  chat's, with the chat's title. */
+export interface ChatReadValue {
+  conversationId: string;
+  chatTitle: string;
+  filters: Record<string, unknown>;
+  messages: Record<string, unknown>[];
+  page: {
+    oldestSequence?: number;
+    newestSequence?: number;
+    hasMoreBefore: boolean;
+    hasMoreAfter: boolean;
+    totalMessages: number;
+    totalMatchingMessages: number;
+    /** Messages left out to keep the answer small: ask for fewer, or page. */
+    leftOutForSize?: number;
+  };
+}
+
+/** What a member asks of another chat's pictures and files (the attachment
+ *  tools with `conversationId`): the chat's attachments with where each sits,
+ *  or one by its id. The answer carries each attachment's whole record (where
+ *  its bytes are), which the member's device reads the bytes with. */
+export interface ChatAttachmentsRequest {
+  chatId: string;
+  messageId?: string;
+  threadId?: string;
+  attachmentId?: string;
+  limit?: number;
+}
+
+/** At most this many attachments in one answer. */
+export const CHAT_ATTACHMENTS_LIST_MAX = 50;
+
+/** One attachment of another chat: the message it came with and its record. */
+export interface ChatAttachmentEntry {
+  messageId: string;
+  sequence: number;
+  author: string;
+  threadId?: string;
+  /** The attachment's record as the chat keeps it (storageKey, hubBlob...). */
+  attachment: Record<string, unknown>;
+  kind: "image" | "file";
+}
+
+export interface ChatAttachmentsValue {
+  conversationId: string;
+  chatTitle: string;
+  attachments: ChatAttachmentEntry[];
+  /** More attachments than the answer holds. */
+  more: boolean;
+}
+
+/** What a member asks of another chat's documents (the artifact tools with
+ *  `conversationId`): reading only. */
+export interface ChatArtifactsRequest {
+  chatId: string;
+  op: "list" | "read" | "diff";
+  artifactId?: string;
+  name?: string;
+  version?: number;
+  includeHistory?: boolean;
+  fromVersion?: number;
+  toVersion?: number;
+}
+
+/** The most a server gives of one document's text, in bytes. */
+export const CHAT_ARTIFACT_TEXT_MAX = 300_000;
 
 /** What Settings shows of search by meaning: never the key itself. */
 export interface SemanticSettingsView {

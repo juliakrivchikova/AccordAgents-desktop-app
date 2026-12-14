@@ -38,7 +38,8 @@ import {
 import { sessionsMentionText, sessionsViewNames, sessionsViewText } from "../../../shared/sessionsViewText";
 import type { ChatAppToolApproval, ChatMessage, ChatParticipant, ChatViewMode, Conversation } from "../../../shared/types";
 import type { ChatParticipantRosterStatus } from "./chat-roster-status";
-import { isWaitingReply, waitingMessages, type WaitingMessage } from "../../../shared/waitingMessages";
+import { isWaitingReply, waitingMessagesOfAll } from "../../../shared/waitingMessages";
+import { chatWaitingLines, type ChatWaitingLine } from "./chat-waiting-message";
 import { isChatMessageHiddenInSessions } from "./chat-thread-data";
 
 export { useChatSessionsChrome } from "./use-chat-sessions-chrome";
@@ -91,8 +92,9 @@ export interface ChatSessionsView {
   memberTitle: (participantId: string) => string;
   isFormerMember: (participantId: string) => boolean;
   laneOf: (message: ChatMessage) => SessionsViewLane;
-  /** The User's messages the main session has not taken yet, by message id. */
-  waiting: ReadonlyMap<string, WaitingMessage>;
+  /** The messages not taken yet, by message id: a line for each member that
+   *  has not taken one, saying who when it went to several. */
+  waiting: ReadonlyMap<string, readonly ChatWaitingLine[]>;
   /** A card the sessions view does not show: the member a delegation added. */
   hidesApproval: (approval: ChatAppToolApproval) => boolean;
 }
@@ -167,6 +169,7 @@ export function useChatSessionsView(input: {
   const mainId = view === "sessions" ? mainSessionParticipantId(conversation.metadata) : undefined;
   const cached = useSignatureCache<readonly SessionsTaskEntry[]>();
   const cachedReply = useSignatureCache<SessionsReplyEntry>();
+  const cachedWaiting = useSignatureCache<readonly ChatWaitingLine[]>();
 
   const placement = useMemo(() => {
     if (!mainId) return undefined;
@@ -218,7 +221,7 @@ export function useChatSessionsView(input: {
       openCardMessageIds,
       changesMessageIds,
       answeredMemberById,
-      waiting: waitingMessages(messages, mainId),
+      waiting: waitingMessagesOfAll(messages),
       messagesById,
       tasksByMember: latestTaskByMember(messages),
       titleTasksByMember: titleTaskByMember(messages),
@@ -258,6 +261,7 @@ export function useChatSessionsView(input: {
     if (!mainId || !placement || !activity) {
       cached.clear();
       cachedReply.clear();
+      cachedWaiting.clear();
       return undefined;
     }
     const byId = new Map(participants.map((participant) => [participant.id, participant]));
@@ -300,6 +304,13 @@ export function useChatSessionsView(input: {
     }
     cached.retain(usedTaskKeys);
     cachedReply.retain(usedReplyKeys);
+    // The same lines keep their identity, so a waiting message's row is not
+    // drawn again on every update while members work.
+    const waiting = new Map<string, readonly ChatWaitingLine[]>();
+    for (const [messageId, lines] of chatWaitingLines(placement.waiting, (id) => placement.messagesById.get(id), memberTitle, mainId)) {
+      waiting.set(messageId, cachedWaiting.getOrCompute(messageId, JSON.stringify(lines), () => lines));
+    }
+    cachedWaiting.retain(new Set(waiting.keys()));
     const index = placement.index;
     const memberRows = sessionsMemberRows(participants, mainId, participantStatusById, placement.tasksByMember, activity.finishedAt, waitingForUser, ownRequestWaits);
     return {
@@ -309,7 +320,7 @@ export function useChatSessionsView(input: {
       openCardMessageIds: placement.openCardMessageIds,
       changesMessageIds: placement.changesMessageIds,
       repliedByMessageId,
-      waiting: placement.waiting,
+      waiting,
       messagesById: placement.messagesById,
       tasksByMember: placement.tasksByMember,
       waitingForUser,

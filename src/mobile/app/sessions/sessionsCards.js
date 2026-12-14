@@ -1,13 +1,15 @@
 import { accordDockElement, closeAccordScreen } from "../accord/accordDock.js";
 import { lineIcon } from "../base/icons.js";
-import { syncPendingCards } from "../cards/tailCards.js";
 import { mobileSharedRules } from "../members/avatars.js";
 import { sessionsActivityElement } from "./activityRows.js";
+import { hasWorkedOrder, workedPiecesElement } from "./workedOrder.js";
 import {
   formatWorkedMs, providerLogoElement, sessionsDelegationRowElement, sessionsElapsedElement, sessionsStatusElement, sessionsStopButton,
   stepsCountLabel, stepsFoldToggle
 } from "./sessionsStatus.js";
 import { renderMessageContentIfChanged } from "../text/messageText.js";
+import { syncWaitingActions } from "../chat/waitingMessage.js";
+import { scriptPostElement } from "./scriptPost.js";
 
 // The compaction icon (the desktop draws Phosphor's ArrowsInSimple).
 const COMPACTION_ICON_PATHS = ["M4 14h6v6", "M20 10h-6V4", "m14 10 7-7", "m3 21 7-7"];
@@ -19,7 +21,7 @@ const HAMMER_ICON_PATHS = ["m15 12-8.373 8.373a1 1 0 1 1-3-3L12 9", "m18 15 4-4"
  *  reply's "Worked for …" fold (open while the reply is still written),
  *  a summary line, then a row per task. A task no reply holds is its rows
  *  alone. */
-export function sessionsDelegationsElement(delegations) {
+export function sessionsDelegationsElement(delegations, cards) {
   const rows = delegations.entries.map(sessionsDelegationRowElement);
   if (delegations.standalone) {
     const wrap = document.createElement("div");
@@ -41,6 +43,8 @@ export function sessionsDelegationsElement(delegations) {
     toggle.append(label, lineIcon([delegations.open ? "m6 9 6 6 6-6" : "m9 18 6-6-6-6"], 14));
     wrap.append(toggle);
   }
+  // The turn in order, each block of its steps folded on its own.
+  if (!delegations.live && hasWorkedOrder(delegations)) wrap.append(workedPiecesElement(delegations, cards));
   if (delegations.open) {
     const summary = document.createElement("div");
     summary.className = "sessions-worked-summary";
@@ -49,10 +53,10 @@ export function sessionsDelegationsElement(delegations) {
     summary.append(lineIcon(HAMMER_ICON_PATHS, 14), text);
     const body = document.createElement("div");
     body.className = "sessions-worked-body";
-    // A finished turn's steps first, as they came, then its tasks; a part
-    // its turn went on from folds them into "N steps ›" (the User,
-    // 2026-11-27), its tasks stay in view.
-    if (!delegations.live && Array.isArray(delegations.activity) && delegations.activity.length) {
+    // A finished turn's steps first (a server from before: as they came),
+    // then its tasks; a part its turn went on from folds them into "N steps
+    // ›" (the User, 2026-11-27), its tasks stay in view.
+    if (!delegations.live && !hasWorkedOrder(delegations) && Array.isArray(delegations.activity) && delegations.activity.length) {
       if (delegations.continued) body.append(stepsFoldToggle(delegations.key, stepsCountLabel(delegations), delegations.stepsOpen === true));
       if (!delegations.continued || delegations.stepsOpen) body.append(sessionsActivityElement(delegations, false));
     }
@@ -64,7 +68,7 @@ export function sessionsDelegationsElement(delegations) {
 
 /** A member's choice still waiting for the User, on the main timeline:
  *  who asks (its logo and task; opens its session) and the card itself. */
-function sessionsChoiceElement(entry) {
+export function sessionsChoiceElement(entry) {
   const wrap = document.createElement("div");
   wrap.className = "message-copy sessions-member-choice";
   const from = document.createElement("button");
@@ -76,7 +80,6 @@ function sessionsChoiceElement(entry) {
   name.textContent = entry.memberChoice.name;
   from.append(providerLogoElement(entry.memberChoice.kind, "is-small"), name, document.createTextNode(" asks"), lineIcon(["m9 18 6-6-6-6"], 14));
   wrap.append(from);
-  syncPendingCards(wrap, entry);
   return wrap;
 }
 
@@ -170,6 +173,7 @@ export function sessionsSpecialSignature(entry) {
   if (entry.memberChoice) return "choice:" + JSON.stringify(entry.memberChoice);
   if (entry.accordScreen) return "accord:" + JSON.stringify([entry.accordScreen.launchId, entry.accordScreen.progress]);
   if (entry.compactionLine) return "compaction:" + entry.compactionLine;
+  if (entry.scriptPost) return "script:" + JSON.stringify(entry.scriptPost);
   return undefined;
 }
 
@@ -212,6 +216,13 @@ export function appendSessionsSpecial(item, entry) {
   if (entry.compactionLine) {
     item.dataset.sessionsKind = "compaction";
     item.append(sessionsCompactionLineElement(entry.compactionLine));
+    return true;
+  }
+  if (entry.scriptPost) {
+    item.dataset.sessionsKind = "script-post";
+    item.append(scriptPostElement(entry));
+    // It waits for its member as her own message does: send now, take back.
+    syncWaitingActions(item, entry);
     return true;
   }
   return false;

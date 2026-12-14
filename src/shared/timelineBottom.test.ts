@@ -1,0 +1,134 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { orderTimelineBottom, timelinePlacedAt } from "./timelineBottom";
+import type { ChatMessage } from "./types";
+
+const at = (minute: number): string => `2026-12-13T10:${String(minute).padStart(2, "0")}:00.000Z`;
+const message = (id: string, role: ChatMessage["role"], minute: number, extra: Record<string, unknown> = {}): ChatMessage =>
+  ({ id, role, content: "", createdAt: at(minute), status: "done", ...extra }) as ChatMessage;
+const reply = (id: string, participantId: string, source: string, minute: number, metadata: Record<string, unknown> = {}, status = "done"): ChatMessage =>
+  message(id, "participant", minute, { participantId, status, metadata: { runId: `run-${id}`, sourceMessageId: source, ...metadata } });
+
+const order = (messages: ChatMessage[], shown: readonly ChatMessage[] = messages): string[] =>
+  orderTimelineBottom(shown, (row) => row, (row) => row.createdAt, messages).map((row) => row.id);
+
+test("the reply being written is last, whatever came after it was made", () => {
+  // Her message's reply was made at 1 and waited; a post and another
+  // member's reply came later; now it runs.
+  const messages = [
+    message("u1", "user", 1), reply("a1", "main", "u1", 1, { turnStartedAt: at(1) }, "pending"),
+    message("s1", "script", 2), reply("d1", "drew", "s1", 2), message("note", "system", 3)
+  ];
+  assert.deepEqual(order(messages), ["u1", "s1", "d1", "note", "a1"]);
+});
+
+test("several replies being written stand in the order their turns started", () => {
+  const messages = [
+    message("u1", "user", 1), reply("a1", "main", "u1", 1, { turnStartedAt: at(5) }, "pending"),
+    message("u2", "user", 2), reply("d2", "drew", "u2", 2, {}, "pending"),
+    message("u3", "user", 3), reply("t3", "taylor", "u3", 3, { turnStartedAt: at(4) }, "pending")
+  ];
+  // Each message where its member took it: u3 at 4, u1 at 5.
+  assert.deepEqual(order(messages), ["u2", "u3", "u1", "d2", "t3", "a1"]);
+});
+
+test("her messages not taken yet stand under the replies being written, with their queued replies", () => {
+  const messages = [
+    message("u1", "user", 1), reply("a1", "main", "u1", 1, {}, "pending"),
+    message("u2", "user", 2), reply("a2", "main", "u2", 2, { turnQueued: true }, "pending"),
+    message("u3", "user", 3), reply("a3", "main", "u3", 3, { queuedBehind: { handle: "main" } }, "pending"),
+    message("note", "system", 4)
+  ];
+  assert.deepEqual(order(messages), ["u1", "note", "a1", "u2", "a2", "u3", "a3"]);
+  // The sessions view shows no row for a queued reply: her message still
+  // waits at the bottom, read from the whole chat.
+  const shown = messages.filter((row) => !["a2", "a3"].includes(row.id));
+  assert.deepEqual(order(messages, shown), ["u1", "note", "a1", "u2", "u3"]);
+});
+
+test("once taken, her message and its reply stand where it was taken; a finished reply stays there", () => {
+  // Taken at 4 by a Claude Code member mid-turn: its turn began at 0.
+  const running = [
+    message("u0", "user", 0), reply("a0", "main", "u0", 0, {}, "done"),
+    message("u1", "user", 1), message("s2", "script", 2), reply("d2", "drew", "s2", 2), message("note", "system", 5),
+    reply("a1", "main", "u1", 1, { turnStartedAt: at(0), takenAt: at(4) }, "pending")
+  ];
+  assert.deepEqual(order(running), ["u0", "a0", "s2", "d2", "u1", "note", "a1"]);
+  const finished = running.map((row) => (row.id === "a1" ? { ...row, status: "done" as const } : row));
+  assert.deepEqual(order(finished), ["u0", "a0", "s2", "d2", "u1", "a1", "note"]);
+});
+
+test("a reply that waited and then began its own turn stands where that turn began", () => {
+  const messages = [
+    message("u1", "user", 1), message("s2", "script", 2), reply("d2", "drew", "s2", 2),
+    reply("a1", "main", "u1", 1, { turnStartedAt: at(3) }), message("note", "system", 4)
+  ];
+  assert.deepEqual(order(messages), ["s2", "d2", "u1", "a1", "note"]);
+});
+
+test("a reply taken at once stays under its message; a joined step's earlier start does not lift it", () => {
+  const joined = reply("a1", "main", "u1", 2, { turnStartedAt: at(0) });
+  assert.equal(timelinePlacedAt(joined), at(2));
+  const messages = [message("x", "system", 1), message("u1", "user", 2), joined, message("note", "system", 3)];
+  assert.deepEqual(order(messages), ["x", "u1", "a1", "note"]);
+});
+
+test("a message to two members stands where the first took it; the other's waiting reply stays under it, never below its answer", () => {
+  const waiting = [
+    message("u1", "user", 1), reply("a1", "main", "u1", 1, { takenAt: at(3) }, "pending"), reply("d1", "drew", "u1", 1, { turnQueued: true }, "pending"),
+    message("note", "system", 2)
+  ];
+  assert.deepEqual(order(waiting), ["note", "u1", "d1", "a1"]);
+  const answered = [
+    message("u1", "user", 1), reply("a1", "main", "u1", 1, { takenAt: at(3) }), reply("d1", "drew", "u1", 1, { turnQueued: true }, "pending"),
+    message("note", "system", 2), message("later", "system", 4)
+  ];
+  assert.deepEqual(order(answered), ["note", "u1", "d1", "a1", "later"]);
+  const taken = [
+    message("u1", "user", 1), reply("a1", "main", "u1", 1, { takenAt: at(3) }), reply("d1", "drew", "u1", 1, { takenAt: at(4) }),
+    message("note", "system", 2)
+  ];
+  assert.deepEqual(order(taken), ["note", "u1", "a1", "d1"]);
+  // Not taken by either yet: at the bottom with both waiting replies.
+  const neither = [
+    message("u1", "user", 1), reply("a1", "main", "u1", 1, { turnQueued: true }, "pending"), reply("d1", "drew", "u1", 1, { turnQueued: true }, "pending"),
+    message("note", "system", 2)
+  ];
+  assert.deepEqual(order(neither), ["note", "u1", "a1", "d1"]);
+});
+
+test("a waiting reply to a member's request stays with the request; one whose message is not loaded keeps its time", () => {
+  const request = message("r1", "participant", 1, { participantId: "main", metadata: { participantRequest: { id: "b" } } });
+  const messages = [request, reply("y1", "yan", "r1", 1, { turnQueued: true }, "pending"), message("note", "system", 2),
+    reply("m1", "main", "u9", 3, {}, "pending")];
+  assert.deepEqual(order(messages), ["r1", "y1", "note", "m1"]);
+  const orphan = [reply("y2", "yan", "gone", 1, { turnQueued: true }, "pending"), message("note", "system", 2), reply("m1", "main", "u9", 3, {}, "pending")];
+  assert.deepEqual(order(orphan), ["y2", "note", "m1"]);
+});
+
+test("a member's request is not her message: it stays where it was made", () => {
+  const request = message("r1", "participant", 1, { participantId: "main", metadata: { participantRequest: { id: "b" } } });
+  const messages = [request, message("note", "system", 2), reply("d1", "drew", "r1", 1, { turnStartedAt: at(3) })];
+  assert.deepEqual(order(messages), ["r1", "note", "d1"]);
+});
+
+test("a reply a crash left running stays where it was; one her message overtook still runs", () => {
+  const dead = [
+    message("u1", "user", 1), reply("a1", "main", "u1", 1, {}, "pending"),
+    message("u2", "user", 2), reply("a2", "main", "u2", 2), message("note", "system", 3)
+  ];
+  assert.deepEqual(order(dead), ["u1", "a1", "u2", "a2", "note"]);
+  // Her message went past the queued post and finished; the post's turn runs now.
+  const overtaken = [
+    message("s1", "script", 1), reply("p1", "main", "s1", 1, { turnStartedAt: at(4) }, "pending"),
+    message("u2", "user", 2), reply("a2", "main", "u2", 2), message("note", "system", 5)
+  ];
+  assert.deepEqual(order(overtaken), ["u2", "a2", "s1", "note", "p1"]);
+  // A reply made while the stale one waited, taken after it was taken and
+  // finished, ends it all the same.
+  const later = [
+    message("u1", "user", 1), reply("a1", "main", "u1", 1, { takenAt: at(5) }, "pending"),
+    message("u2", "user", 3), reply("a2", "main", "u2", 3, { takenAt: at(6) }), message("note", "system", 7)
+  ];
+  assert.deepEqual(order(later), ["u1", "a1", "u2", "a2", "note"]);
+});

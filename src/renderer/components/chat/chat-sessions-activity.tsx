@@ -1,20 +1,12 @@
-import { memo, useMemo, useState, type ReactNode } from "react";
+import { memo, useMemo, type ReactNode } from "react";
 
 import { MarkdownText } from "../content/markdown-text";
-import { chatLiveReplyPieces } from "../../../shared/liveReplyOrder";
+import { chatLiveReplyPieces, finishedTurnBlocks } from "../../../shared/liveReplyOrder";
 import { SESSIONS_WORK_STATUS_LABELS } from "../../../shared/mainSessionView";
-import {
-  chatActivityEventsForSegment,
-  chatInlineTranscriptBlocks,
-  chatInlineTranscriptParts,
-  type ChatProcessingTranscriptView,
-  type ChatTranscriptSegment
-} from "../../../shared/processingTranscript";
+import type { ChatProcessingTranscriptView } from "../../../shared/processingTranscript";
 import type { TaskPlanStep } from "../../../shared/tasks";
 import type { ChatAgentActivityEvent, ChatImageAttachment, ChatInterimPost } from "../../../shared/types";
-import {
-  ChatSessionsActivityRows, ChatSessionsCappedRows, ChatSessionsEarlierSteps, newestActivityBlocks, SESSIONS_ACTIVITY_ROWS_MAX
-} from "./chat-activity-rows";
+import { ChatSessionsActivityRows, ChatSessionsRunFold } from "./chat-activity-rows";
 import { ChatInterimPostBlock } from "./chat-interim-posts";
 import { ChatLiveReplyPieces, ChatLiveSteps } from "./chat-live-steps";
 import { ChatPlanCard } from "./chat-plan-card";
@@ -32,8 +24,8 @@ import { formatWorkedDuration } from "./chat-worked-row";
  * about in muted text (the thinking, the search query, the command, the
  * file). What it posts during its turn and its notices about the run stay
  * where they came. No status label, no "Thinking" word, no boxed groups.
- * Once the reply is done the same rows, with the words between them, are
- * what its "Worked for …" opens to.
+ * Once the reply is done its words stay and each block of steps between them
+ * is one folded line of its own (ChatSessionsFinishedTurn).
  *
  * A Claude Code member's reads, searches and commands are folded as its CLI
  * folds them (`foldSteps`, claudeStepFold.ts; the User, 2026-11-25): one line
@@ -63,81 +55,44 @@ function ChatSessionsWorkingClock(props: { since: string }): JSX.Element {
 }
 
 /**
- * Streamed text and steps in the order they came: the text as the member's
- * words, each step a row (a run of steps is rows, never a group). While
- * `live`, a step at the very end is the current one.
+ * A finished reply's turn before its final text, in the order it came (the
+ * User, 2026-12-13: «свернуть/развернуть должно относиться к конкретному
+ * блоку вызовов инструментов между текстами»): every text it wrote, and each
+ * block of tool calls between them (before the first text and after the last
+ * too) as one folded line of its own, in the app's step words ("Read 1 file
+ * ›", "3 steps ›"), which opens and closes in place, alone. Its answered
+ * cards and its notices stand where they came, never folded into a block.
+ * "Worked for …" above it is only the duration.
  */
-export const ChatSessionsTranscript = memo(function ChatSessionsTranscript(props: {
-  content: string;
-  activityEvents: readonly ChatAgentActivityEvent[];
-  segment?: ChatTranscriptSegment;
-  live?: boolean;
-  /** Draw only the newest lines of steps this many
-   *  (SESSIONS_ACTIVITY_ROWS_MAX); the finished fold lets the earlier ones be
-   *  opened. */
-  maxSteps?: number;
-  expandable?: boolean;
-  foldSteps?: boolean;
-}): JSX.Element | null {
-  const [expanded, setExpanded] = useState(false);
-  const allBlocks = useMemo(
-    () => chatInlineTranscriptBlocks(chatInlineTranscriptParts(props.content, props.activityEvents as ChatAgentActivityEvent[], props.segment)),
-    [props.content, props.activityEvents, props.segment]
-  );
-  const { blocks, hidden } = useMemo(
-    () => props.maxSteps && !expanded ? newestActivityBlocks(allBlocks, props.maxSteps, props.foldSteps) : { blocks: allBlocks, hidden: 0 },
-    [allBlocks, expanded, props.foldSteps, props.maxSteps]
-  );
-  if (blocks.length === 0) {
-    return null;
-  }
-  return (
-    <>
-      {hidden > 0 && <ChatSessionsEarlierSteps count={hidden} onOpen={props.expandable ? () => setExpanded(true) : undefined} />}
-      {blocks.map((block, index) => {
-        const last = index === blocks.length - 1;
-        if (block.kind === "text") {
-          // Keyed by the step before it, so dropping the oldest steps does
-          // not redraw every paragraph after them.
-          const before = blocks[index - 1];
-          const anchor = before && before.kind !== "text" ? (before.kind === "activity" ? before.event.id : before.events[before.events.length - 1]?.id) : undefined;
-          return <div className="chat-sessions-activity-words" key={`text-${anchor ?? `start-${index}`}`}><MarkdownText content={block.text} /></div>;
-        }
-        const events = block.kind === "activity" ? [block.event] : block.events;
-        return <ChatSessionsActivityRows events={events} live={props.live && last} foldSteps={props.foldSteps} key={events[0]?.id ?? `steps-${index}`} />;
-      })}
-    </>
-  );
-});
-
-/**
- * What a finished reply's "Worked for …" opens to: the same rows its turn
- * showed while it ran (and the words it wrote between them, which its final
- * text does not repeat), its tasks after them.
- */
-export function ChatSessionsFinishedActivity(props: {
+export const ChatSessionsFinishedTurn = memo(function ChatSessionsFinishedTurn(props: {
   view?: ChatProcessingTranscriptView;
   activityEvents: ChatAgentActivityEvent[];
   foldSteps?: boolean;
-}): JSX.Element {
+}): JSX.Element | null {
   const { view, activityEvents, foldSteps } = props;
+  const blocks = useMemo(() => finishedTurnBlocks(view, activityEvents), [view, activityEvents]);
+  const notices = view?.notices ?? [];
+  if (blocks.length === 0 && notices.length === 0) {
+    return null;
+  }
   return (
-    <div className="chat-sessions-activity is-finished" data-testid="chat-sessions-finished-activity">
-      {view ? (
-        <>
-          {view.notices.map((notice) => <div className="chat-sessions-activity-notice" key={notice}>{notice}</div>)}
-          {view.leadingSegments.map((segment) => (
-            <ChatSessionsTranscript content={segment.content} activityEvents={activityEvents} segment={segment} key={segment.key}
-              maxSteps={SESSIONS_ACTIVITY_ROWS_MAX} expandable foldSteps={foldSteps} />
-          ))}
-          {view.finalSegment && <ChatSessionsCappedRows events={chatActivityEventsForSegment(activityEvents, view.finalSegment)} foldSteps={foldSteps} />}
-        </>
-      ) : (
-        <ChatSessionsCappedRows events={activityEvents} foldSteps={foldSteps} />
-      )}
+    <div className="chat-sessions-activity is-finished" data-testid="chat-sessions-finished-turn">
+      {notices.map((notice) => <div className="chat-sessions-activity-notice" key={notice}>{notice}</div>)}
+      {blocks.map((block, index) => {
+        if (block.kind === "text") {
+          // Keyed by the block before it, so a block opening does not redraw every paragraph.
+          const before = blocks[index - 1];
+          const anchor = before && before.kind !== "text" ? (before.kind === "activity" ? before.event.id : before.events[0]?.id) : undefined;
+          return <div className="chat-sessions-activity-words" key={`text-${anchor ?? `start-${index}`}`}><MarkdownText content={block.text} /></div>;
+        }
+        if (block.kind === "activity") {
+          return <ChatSessionsActivityRows events={[block.event]} key={block.event.id} />;
+        }
+        return <ChatSessionsRunFold events={block.events} foldSteps={foldSteps} key={block.events[0]?.id ?? `steps-${index}`} />;
+      })}
     </div>
   );
-}
+});
 
 /** Whether a finished reply has steps or earlier words for its fold. */
 export function sessionsReplyHasActivity(activityEvents: readonly ChatAgentActivityEvent[], view: ChatProcessingTranscriptView | undefined): boolean {

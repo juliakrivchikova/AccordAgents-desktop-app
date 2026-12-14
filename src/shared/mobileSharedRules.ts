@@ -79,7 +79,7 @@ export {
   SESSIONS_REPLIED_SUMMARY, sessionsReplyEntry
 } from "./mainSessionView";
 // The User's messages a member has not taken yet, by the desktop's rule.
-export { isWaitingReply, waitingMessages } from "./waitingMessages";
+export { isWaitingReply, waitingMessages, waitingMessagesOfAll } from "./waitingMessages";
 // A member's handle in a message, in code and outside it: which `@handle`
 // is the member's chip and what stays as written, by the desktop's rule.
 export { sessionsMentionPieces } from "./mainSessionView";
@@ -102,3 +102,6 @@ export {
   ALERT_CALL_CONTACT_FILE_NAME, ALERT_CALL_CONTACT_MIME, ALERT_CALL_CONTACT_PHONE_HINT, ALERT_CALL_LOGO_FILE_NAME, alertCallContactCard
 } from "./alertCallContact";
 export { ALERT_CALL_CONTACT_PHOTO_PNG_BASE64 } from "./alertCallContactPhoto";
+// The bottom of the timeline: replies being written last, the User's
+// messages not taken yet under them, a taken one where it was taken.
+export { orderTimelineBottom, timelinePlacedAt } from "./timelineBottom";

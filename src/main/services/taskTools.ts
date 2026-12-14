@@ -7,7 +7,7 @@ import {
   TASK_SUBSCRIBERS_MAX, taskFollowLabel, type HubTasksRequest, type TaskBoard, type TaskBoardChange, type TaskComment, type TaskFieldsChange, type TaskLink,
   type TaskListValue, type TaskPlanStep, type TaskPlanWritten, type TaskRecord, type TaskResult, type TaskSubscriber, type TaskSummary
 } from "../../shared/tasks";
-import { CHECKLIST_NOT_KEPT_NOTE, type TaskChecklistChange } from "../../shared/taskChecklist";
+import { CHECKLIST_NOT_KEPT_NOTE, CHECKLIST_ORDER_NOT_KEPT_NOTE, checklistOrderNotKept, type TaskChecklistChange } from "../../shared/taskChecklist";
 
 /** The one way to tasks: the User's server (ServerChatLink.tasks). */
 export interface TaskServerAccess {
@@ -173,8 +173,10 @@ function changeAnswer(result: TaskResult<TaskRecord>, requestId: string, convers
   if (result.ok) {
     // A server from before checklists takes the rest of the change and leaves the checklist out.
     const unkept = change.checklist && result.value.checklist === undefined;
+    // A server from before places for items ignores insert, move and order.
+    const unplaced = !unkept && checklistOrderNotKept(change.checklist, result.value.checklist);
     return { ok: true, value: taskForMember(result.value, conversationId),
-      ...(unkept ? { note: CHECKLIST_NOT_KEPT_NOTE } : {}) };
+      ...(unkept ? { note: CHECKLIST_NOT_KEPT_NOTE } : unplaced ? { note: CHECKLIST_ORDER_NOT_KEPT_NOTE } : {}) };
   }
   if (result.error.code === "server_unavailable") return lostAnswer(result, requestId);
   if (result.error.code === "conflict" && result.error.current && "title" in result.error.current) {

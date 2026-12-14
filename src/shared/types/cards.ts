@@ -166,8 +166,9 @@ export interface ChatUserQuestionAnswer {
 /** Her answers to a question card, by question id. */
 export type ChatUserQuestionAnswers = Record<string, ChatUserQuestionAnswer>;
 
-/** What Claude Code's plan approval shows and offers. Only a pending card
- *  holds the plan: it is dropped once the User answered. */
+/** What Claude Code's plan approval shows and offers. Answered, it keeps
+ *  the plan only up to CLAUDE_PLAN_KEPT_CHARS (until 2026-12-13 it was
+ *  dropped), for the opened card. */
 export interface ChatClaudePlanApproval {
   /** The plan as Claude wrote it (empty: the CLI's "No plan found"). */
   plan?: string;
@@ -179,6 +180,9 @@ export interface ChatClaudePlanApproval {
   /** Too large to show (over the CLI's 200,000 characters): only "No, keep
    *  planning" is offered, as in the CLI. */
   withheld?: boolean;
+  /** Answered, the plan is kept only up to CLAUDE_PLAN_KEPT_CHARS
+   *  (src/shared/usedCards.ts): this one was cut there. */
+  planCut?: boolean;
 }
 
 /** The User's pick on Claude Code's plan approval: the CLI's own value for
@@ -292,6 +296,11 @@ export interface ChatAppToolApproval {
   summary: string;
   createdAt: string;
   updatedAt: string;
+  /** How far the asking turn's words and steps had come when it asked (its
+   *  reply's text length and step sequence): it stands there inside the turn
+   *  once answered (shared/replyCards.ts). */
+  afterContentLength?: number;
+  afterActivitySequence?: number;
   approvalScope?: ChatAppToolApprovalScope;
   appliedParticipantIds?: string[];
   resumeContext?: {
@@ -335,6 +344,10 @@ export interface ChatAppToolApproval {
   cardRefusals?: ChatCardRefusal[];
   /** Claude Code's plan approval, answered: the row she picked. */
   planDecision?: ChatClaudePlanDecision;
+  /** A Codex, Grok or Antigravity approval, answered: the CLI's choice
+   *  given, by its decision id and words (kept from 2026-12-13 on, so the
+   *  opened card shows it). */
+  codexDecision?: { id: string; label: string };
   /** A question card, answered: her answers (a secret question's words
    *  are never kept). */
   questionAnswers?: ChatUserQuestionAnswers;

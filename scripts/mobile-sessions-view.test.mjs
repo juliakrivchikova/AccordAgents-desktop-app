@@ -458,16 +458,16 @@ test("the sessions view (T3 Code's way): tasks inside the turn's Worked fold, ch
   await app.waitFor(`document.querySelector('#message-list .sessions-delegation[data-open-member="p-drew"]')?.dataset.taskStatus === "done"`, "drew's task is done");
   assert.equal(await app.evaluate(`document.querySelector('#message-list .sessions-delegation[data-open-member="p-drew"] .sessions-delegation-result').textContent`), "Restyled the button.");
 
-  // --- a member's question waits on the main timeline, named by its task ----
+  // --- a member's question is pinned above the composer, named by its task -
   const asking = { id: "drew-asks", role: "participant", participantId: DREW.id, participantLabel: "@drew", content: "Which shade of blue?", status: "done", createdAt: at(0.2),
     metadata: { pendingChoice: { id: "choice-shade", title: "Shade", question: "Which shade of blue?", status: "pending", askedAt: at(0.2),
       options: [{ id: "a", label: "Navy" }, { id: "b", label: "Sky" }] } } };
   await hub.writeMessage("conv-main", asking);
   await hub.raiseChoice("conv-main", asking);
-  await app.waitFor(`(() => { const row = document.querySelector('#message-list .message-row[data-sessions-kind="choice"]');
+  await app.waitFor(`(() => { const row = document.querySelector('#awaiting-dock .message-row[data-sessions-kind="choice"]');
     return Boolean(row && row.querySelector(".sessions-choice-from").textContent === "Restyle the login button asks" &&
       row.querySelector('.sessions-choice-from .provider-logo[data-provider-kind="claude-code"]') && row.querySelector('.control-card[data-card-id="choice-shade"]')); })()`,
-  "drew's question with its card, on the main timeline, by its task and logo");
+  "drew's question with its card, pinned above the composer, by its task and logo");
 
   // --- a member's reply reached from a tapped notification opens its session
   await app.evaluate(`AccordAgentsMobile.openChatFromNotification({ conversationId: "conv-main", messageId: "taylor-reply" })`);

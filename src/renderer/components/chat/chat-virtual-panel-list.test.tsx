@@ -123,7 +123,6 @@ test("#1: jumping to an early or late reply in a 40-reply thread opens ChatThrea
               draft: "",
               focus: panel.focus,
               restoreAnchor: panel.restoreAnchor,
-              approvalsByMessageId: new Map(),
               onDraftChange: noop,
               onSend: async () => true,
               onClose: rightPanel.close
@@ -246,7 +245,7 @@ test("#3 & #6: thread panel opens at root, does not pin on send/new replies, res
           onClose={noop} onApproveMentions={noop} onRejectMentions={noop} onRespondToChoice={noop}
           onToggleReaction={noop} onCompactParticipant={async () => undefined}
           continuedMentionRequestIds={new Set()} inferredParticipantRequestsByTrigger={new Map()}
-          approvalsByMessageId={new Map()} submittingApprovalIds={new Set()}
+          submittingApprovalIds={new Set()}
           onRespondToAppToolApproval={async () => undefined}
         />
       </TooltipProvider>

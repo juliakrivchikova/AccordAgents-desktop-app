@@ -7,6 +7,7 @@ import { ChatDelegationRows } from "./chat-delegation-fold";
 import { ChatSessionsRunningReply } from "./chat-sessions-activity";
 import { ChatPlanCard } from "./chat-plan-card";
 import { ChatStepsFold } from "./chat-live-steps";
+import { ChatReplyCardList } from "./chat-reply-cards";
 import type { ChatMessageItemProps } from "./chat-message-item-props";
 import type { ChatMessageDerived } from "./chat-message-derived";
 
@@ -17,9 +18,10 @@ export function ChatMessageContent({ props, d }: {
   const { message } = props;
   const {
     accordLaunch, processingTranscriptOpen, isStreaming, heldForUser, displayContent,
-    streamedRemoteRunStatus, streamedContent, repliedRows, streamingStartedAt, streamedActivity,
-    streamedActivityEvents, livePlan, finishedPlan, interimPosts, allImageAttachments, activityEvents,
-    processingTranscriptView, queuedBehind, hasProcessingTranscript, foldSteps, sessionsFoldActivity,
+    streamedRemoteRunStatus, streamedContent, repliedRows, liveSplit, streamingStartedAt, streamedActivity,
+    livePlan, finishedPlan, interimPosts, allImageAttachments, activityEvents, placedActivityEvents, liveActivityEvents,
+    placedStreamedActivityEvents,
+    processingTranscriptView, queuedBehind, hasProcessingTranscript, foldSteps, sessionsTurn,
     continued, sessions
   } = d;
   const runningTasks = useMemo(
@@ -36,15 +38,15 @@ export function ChatMessageContent({ props, d }: {
             {isStreaming && sessions ? (
               <ChatSessionsRunningReply
                 since={queuedBehind ? undefined : streamingStartedAt}
-                content={repliedRows ? "" : streamedContent}
-                activityEvents={props.liveProgress?.activityEvents ?? (streamedActivityEvents.length > 0 ? streamedActivityEvents : activityEvents)}
+                content={liveSplit ? liveSplit.turn : streamedContent}
+                activityEvents={liveActivityEvents}
                 statusLabel={repliedRows && streamedContent?.trim() ? undefined : streamedRemoteRunStatus?.label}
                 posts={interimPosts}
                 attachments={allImageAttachments}
                 conversationId={props.conversationId}
                 foldSteps={foldSteps}
                 waitingForUser={heldForUser}
-                plan={repliedRows ? undefined : livePlan}
+                plan={livePlan}
                 tasks={runningTasks}
               />
             ) : isStreaming ? (
@@ -52,7 +54,7 @@ export function ChatMessageContent({ props, d }: {
                 activityDisclosure={props.activityDisclosure}
                 content={streamedContent}
                 activity={streamedActivity}
-                activityEvents={streamedActivityEvents}
+                activityEvents={placedStreamedActivityEvents}
                 statusLabel={streamedRemoteRunStatus?.label}
                 conversationId={props.conversationId}
                 posts={interimPosts}
@@ -64,24 +66,28 @@ export function ChatMessageContent({ props, d }: {
               <>
                 {!repliedRows && !accordLaunch && finishedPlan && finishedPlan.length > 0 && <ChatPlanCard plan={finishedPlan} />}
                 <ChatInterimPostList conversationId={props.conversationId} posts={interimPosts} attachments={allImageAttachments} />
-                {hasProcessingTranscript && processingTranscriptOpen && processingTranscriptView && !sessionsFoldActivity && !repliedRows ? (
+                {hasProcessingTranscript && processingTranscriptOpen && processingTranscriptView && !sessionsTurn && !repliedRows ? (
                   <ChatExpandedProcessingTranscript
                     activityDisclosure={props.activityDisclosure}
                     view={processingTranscriptView}
-                    activityEvents={activityEvents}
+                    activityEvents={placedActivityEvents}
                   />
                 ) : accordLaunch ? (
                   <ChatAccordLaunchCard card={accordLaunch} participants={props.participants} />
                 ) : continued && !sessions && activityEvents.length > 0 ? (
                   // The classic view's part its turn went on from: "N steps ›", which opens to its steps between its words.
-                  <ChatStepsFold count={activityEvents.length} folded={<MarkdownText content={displayContent} />}>
-                    <ChatInlineTranscript activityDisclosure={props.activityDisclosure} content={displayContent} activityEvents={activityEvents} />
+                  <ChatStepsFold count={activityEvents.length} folded={<><ChatReplyCardList events={placedActivityEvents} /><MarkdownText content={displayContent} /></>}>
+                    <ChatInlineTranscript activityDisclosure={props.activityDisclosure} content={displayContent} activityEvents={placedActivityEvents} />
                   </ChatStepsFold>
                 ) : repliedRows ?? (
-                  <MarkdownText
-                    content={displayContent}
-                    recognizedCommand={message.role === "user" ? message.metadata?.nativeCommand?.name : undefined}
-                  />
+                  <>
+                    {/* The classic view: its answered cards above its final text, which came after them (the sessions view has them in its fold). */}
+                    {!sessions && <ChatReplyCardList events={placedActivityEvents} />}
+                    <MarkdownText
+                      content={displayContent}
+                      recognizedCommand={message.role === "user" ? message.metadata?.nativeCommand?.name : undefined}
+                    />
+                  </>
                 )}
               </>
             )}

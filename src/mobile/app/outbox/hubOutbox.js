@@ -339,7 +339,7 @@ async function operationOf(entry, client) {
     // Send now is a command of its own, never a Stop (turn.sendNow); a
     // server of an older program takes it as a mark on a Stop (flushOutboxToServer).
     if (payload.sendNow && !entry.olderSendNow) return { ...named, kind: "turn.sendNow", ...waiting };
-    return { ...named, kind: "turn.stop", ...(payload.sendNow ? { sendNow: true, ...waiting } : {}) };
+    return { ...named, kind: "turn.stop", ...(payload.sendNow ? { sendNow: true, ...waiting } : payload.memberStop ? { memberStop: true } : {}) };
   }
   // The User's Stop of a member waiting on its own requests in a task: the
   // device that wrote the task ends it.

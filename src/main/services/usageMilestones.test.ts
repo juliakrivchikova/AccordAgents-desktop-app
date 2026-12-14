@@ -25,7 +25,7 @@ const EMPTY_SNAPSHOT: UsageWeeklySnapshot = {
 };
 const EMPTY_DAILY: UsageDailyActivity = {
   user_messages: "0", chats_active: "0", replies: "0", turns_failed: "0", turns_stopped: "0", turns_interrupted: "0",
-  failure_kinds: "none", providers_replied: "none"
+  failure_kinds: "none", providers_replied: "none", failures_by_provider: "none"
 };
 const NO_HISTORY: UsageHistory = { hasChat: false, families: [], mixedFamilies: false, accordStarted: false, accordSigned: false, hasMachine: false };
 

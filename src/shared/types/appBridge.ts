@@ -78,6 +78,12 @@ import type {
 import type { AppUpdateState } from "./appUpdate";
 import type { DisableSpeechToTextRequest, SpeechToTextState, TranscribeSpeechRequest, TranscribeSpeechResult } from "./speechToText";
 
+export interface CancelReviewOptions {
+  /** True when stopping the member (composer Stop, member panel Stop, Stop all)
+   *  rather than taking one waiting message back by its ×. */
+  memberStop?: boolean;
+}
+
 export interface AppBridge {
   getAppVersion(): Promise<string>;
   /** Whether the window is in full screen, where macOS hides its traffic lights. */
@@ -345,7 +351,7 @@ export interface AppBridge {
   retryImplementationPlanSynthesis(request: RetryImplementationPlanSynthesisRequest): Promise<StartReviewResult>;
   recoverImplementationPlan(request: RecoverImplementationPlanRequest): Promise<StartReviewResult>;
   reviseImplementationPlan(request: ReviseImplementationPlanRequest): Promise<StartReviewResult>;
-  cancelReview(runId: string): Promise<void>;
+  cancelReview(runId: string, options?: CancelReviewOptions): Promise<void>;
   /** Send now on a message waiting behind the member's running reply `runId`
    *  (the CLI's send-now): the one waiting as `waitingRunId`, or every one. */
   sendNowChatRun(runId: string, waitingRunId?: string): Promise<void>;

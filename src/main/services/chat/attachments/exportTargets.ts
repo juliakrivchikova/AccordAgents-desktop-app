@@ -7,25 +7,37 @@ import { isChatImageAttachment } from "./fileRecords";
 import { isPathInside } from "../choices/mentions";
 import { CHAT_CONTEXT_READ_DEFAULT_LIMIT } from "../constants";
 
-export function normalizeChatAttachmentListRequest(raw: unknown): { messageId?: string; threadId?: string; limit: number } {
+/** The chat a request names when it is not the member's own (the attachment
+ *  tools' `conversationId`): used in a path on this device, so only a plain id. */
+function otherChatId(record: Record<string, unknown>): string | undefined {
+  const value = typeof record.conversationId === "string" ? record.conversationId.trim() : "";
+  if (!value) return undefined;
+  if (!/^[A-Za-z0-9._-]{1,200}$/.test(value) || value === "." || value === "..") {
+    throw new Error("AttachmentReadDenied. Problem: conversationId is not a chat id. Fix: pass the conversationId a search hit or app_chat_read_messages gave.");
+  }
+  return value;
+}
+
+export function normalizeChatAttachmentListRequest(raw: unknown): { conversationId?: string; messageId?: string; threadId?: string; limit: number } {
   const record = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
   const messageId = typeof record.messageId === "string" && record.messageId.trim() ? record.messageId.trim() : undefined;
   const threadId = typeof record.threadId === "string" && record.threadId.trim() ? record.threadId.trim() : undefined;
   const rawLimit = typeof record.limit === "number" ? record.limit : CHAT_CONTEXT_READ_DEFAULT_LIMIT;
   return {
+    conversationId: otherChatId(record),
     messageId,
     threadId,
     limit: Math.min(100, Math.max(1, Math.floor(rawLimit)))
   };
 }
 
-export function normalizeChatAttachmentReadRequest(raw: unknown): { attachmentId: string } {
+export function normalizeChatAttachmentReadRequest(raw: unknown): { attachmentId: string; conversationId?: string } {
   const record = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
   const attachmentId = typeof record.attachmentId === "string" ? record.attachmentId.trim() : "";
   if (!attachmentId) {
     throw new Error("AttachmentReadDenied. Problem: attachmentId is required. Cause: the read request did not include an attachmentId. Fix: call app_chat_list_attachments and pass one returned attachmentId.");
   }
-  return { attachmentId };
+  return { attachmentId, conversationId: otherChatId(record) };
 }
 
 export function normalizeChatAttachmentExportRequest(raw: unknown): ExportChatAttachmentRequest & { overwrite: boolean } {

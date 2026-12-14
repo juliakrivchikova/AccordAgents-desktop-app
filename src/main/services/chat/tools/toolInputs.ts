@@ -1,7 +1,8 @@
 import type { ChatAccordResolutionMetadata, ChatMessage, ChatMessageReactions, Conversation } from "../../../../shared/types";
 import { normalizeChatReactionEmoji } from "../../../../shared/chatReactions";
+import { CHAT_READ_AROUND_MAX } from "../../../../shared/memory";
 import { normalizeChatImageMimeType } from "../attachments/imageRecords";
-import { CHAT_CONTEXT_READ_DEFAULT_LIMIT, CHAT_IMAGE_MAX_ATTACHMENTS } from "../constants";
+import { CHAT_CONTEXT_READ_DEFAULT_LIMIT, CHAT_FILE_MAX_ATTACHMENTS } from "../constants";
 import { messageAuthor } from "../members/identity";
 import { messageContentPreview, normalizedChatMessageReactions } from "../store/messages";
 import { CHAT_CONTEXT_READ_MAX_LIMIT } from "./constants";
@@ -86,8 +87,8 @@ function normalizeChatSendMessageAttachments(raw: unknown): ChatToolImageAttachm
   if (!Array.isArray(raw)) {
     throw new Error("Send-message attachments must be an array.");
   }
-  if (raw.length > CHAT_IMAGE_MAX_ATTACHMENTS) {
-    throw new Error(`Too many images. Attach at most ${CHAT_IMAGE_MAX_ATTACHMENTS} images per message.`);
+  if (raw.length > CHAT_FILE_MAX_ATTACHMENTS) {
+    throw new Error(`Too many images. Attach at most ${CHAT_FILE_MAX_ATTACHMENTS} images per message.`);
   }
   return raw.map((item, index): ChatToolImageAttachmentInput => {
     if (!item || typeof item !== "object" || Array.isArray(item)) {
@@ -212,7 +213,12 @@ export function toggleReactionOnMessage(
 }
 
 export function normalizeChatMessageReadRequest(raw: unknown): {
+  /** Another chat of this chat's project (the User, 2026-12-13). */
+  conversationId?: string;
   messageId?: string;
+  /** With `messageId`: how many messages before and after it to give too. */
+  messagesBefore?: number;
+  messagesAfter?: number;
   threadId?: string;
   beforeSequence?: number;
   afterSequence?: number;
@@ -232,8 +238,17 @@ export function normalizeChatMessageReadRequest(raw: unknown): {
   if (record.detail !== undefined && record.detail !== null && record.detail !== "text" && record.detail !== "turn" && record.detail !== "full") {
     throw new Error("detail must be \"text\", \"turn\" or \"full\".");
   }
+  const conversationId = typeof record.conversationId === "string" ? record.conversationId.trim().slice(0, 200) || undefined : undefined;
+  const messagesBefore = optionalBoundedNonNegativeInteger(record.messagesBefore, "messagesBefore", CHAT_READ_AROUND_MAX);
+  const messagesAfter = optionalBoundedNonNegativeInteger(record.messagesAfter, "messagesAfter", CHAT_READ_AROUND_MAX);
+  if ((messagesBefore !== undefined || messagesAfter !== undefined) && !messageId) {
+    throw new Error("messagesBefore and messagesAfter go with messageId: the messages around that one.");
+  }
   return {
+    ...(conversationId ? { conversationId } : {}),
     messageId,
+    ...(messagesBefore !== undefined ? { messagesBefore } : {}),
+    ...(messagesAfter !== undefined ? { messagesAfter } : {}),
     threadId,
     detail: record.detail === "turn" || record.detail === "full" ? record.detail : "text",
     beforeSequence: optionalNonNegativeInteger(record.beforeSequence, "beforeSequence"),
@@ -245,6 +260,12 @@ export function normalizeChatMessageReadRequest(raw: unknown): {
       CHAT_CONTEXT_READ_MAX_LIMIT
     )
   };
+}
+
+function optionalBoundedNonNegativeInteger(value: unknown, field: string, max: number): number | undefined {
+  const number = optionalNonNegativeInteger(value, field);
+  if (number !== undefined && number > max) throw new Error(`${field} must be at most ${max}.`);
+  return number;
 }
 
 function optionalNonNegativeInteger(value: unknown, field: string): number | undefined {

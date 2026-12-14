@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import type { ChatParticipant } from "../../../shared/types";
+import type { CancelReviewOptions, ChatParticipant } from "../../../shared/types";
 import type { ChatComposerProps } from "./chat-composer";
 
 const NO_MENTIONS: ChatParticipant[] = [];
@@ -33,7 +33,7 @@ export function mainComposerTargetIds(sessionsMainId: string | undefined): strin
 export function sessionsComposerProps(
   mainSessionId: string | undefined,
   renderMemberChip?: (participantId: string) => ReactNode,
-  main?: { runIds: readonly string[]; onStopRun?: (runId: string) => void }
+  main?: { runIds: readonly string[]; onStopRun?: (runId: string, options?: CancelReviewOptions) => void }
 ): Partial<Pick<ChatComposerProps, "participants" | "placeholder" | "footerChip" | "activeRunCount" | "onStopAllRuns" | "stop">> {
   if (!mainSessionId) {
     return {};
@@ -47,7 +47,7 @@ export function sessionsComposerProps(
     activeRunCount: 0,
     onStopAllRuns: undefined,
     stop: runIds.length > 0 && onStopRun
-      ? { label: "Stop", onStop: () => runIds.forEach((runId) => onStopRun(runId)) }
+      ? { label: "Stop", onStop: () => runIds.forEach((runId) => onStopRun(runId, { memberStop: true })) }
       : undefined
   };
 }

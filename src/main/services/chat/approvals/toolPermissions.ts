@@ -403,12 +403,11 @@ export class ToolPermissions {
         }
         await execution?.beforeApply(approval);
         const feedback = option.mode ? undefined : request.planDecision?.feedback?.trim().slice(0, CLAUDE_PLAN_FEEDBACK_MAX_CHARS) || undefined;
-        // The plan stays in the CLI's session: the answered card keeps only
-        // what she picked, so answered plans do not pile up in the chat.
-        const { plan: _plan, ...asked } = plan;
+        // The answered card keeps its plan up to CLAUDE_PLAN_KEPT_CHARS for
+        // the opened card (the save caps it: withAnsweredPlansCapped), and
+        // what she picked.
         decidedApproval = {
           ...approval,
-          request: { ...approval.request, planApproval: asked },
           status: option.mode ? "approved" : "denied",
           ...(option.mode ? { approvalScope: "once" as const } : {}),
           planDecision: { optionId: option.id, ...(feedback ? { feedback } : {}) },

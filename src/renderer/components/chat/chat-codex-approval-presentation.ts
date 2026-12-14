@@ -1,15 +1,10 @@
-import type { ChatAppToolApproval, ChatCodexApprovalRequest, Conversation } from "../../../shared/types";
+import type { ChatAppToolApproval, ChatCodexApprovalRequest } from "../../../shared/types";
 import {
   isCodexGuardianDeniedApprovalMethod,
   isCodexGuardianTimedOutApprovalMethod
 } from "../../../shared/codexApproval";
 
 export const CODEX_APPROVAL_TOOL_NAME = "codex_auto_review_approval";
-
-export interface ChatApprovalPlacement {
-  byMessageId: Map<string, ChatAppToolApproval[]>;
-  unanchored: ChatAppToolApproval[];
-}
 
 export function chatApprovalShowsGenericSkip(codexRequest: ChatCodexApprovalRequest | undefined): boolean {
   return codexRequest === undefined;
@@ -42,38 +37,6 @@ export function chatApprovalKeyboardAction(
     return index < optionCount ? { type: "select", index } : undefined;
   }
   return undefined;
-}
-
-/** Keep non-Codex approvals in the shared sticky slot and bind Codex cards to
- * the visible provider-output bubble with the same participant and run. */
-export function chatApprovalPlacement(
-  approvals: ChatAppToolApproval[],
-  visibleMessages: Conversation["messages"]
-): ChatApprovalPlacement {
-  const messageByRunAndParticipant = new Map<string, Conversation["messages"][number]>();
-  for (const message of visibleMessages) {
-    const runId = message.metadata?.runId;
-    if (message.role !== "participant" || !runId || !message.participantId) continue;
-    messageByRunAndParticipant.set(`${message.participantId}:${runId}`, message);
-  }
-  const byMessageId = new Map<string, ChatAppToolApproval[]>();
-  const unanchored: ChatAppToolApproval[] = [];
-  for (const approval of approvals) {
-    if (approval.toolName !== CODEX_APPROVAL_TOOL_NAME) {
-      unanchored.push(approval);
-      continue;
-    }
-    const runId = approval.resumeContext?.runId;
-    const message = runId
-      ? messageByRunAndParticipant.get(`${approval.requesterParticipantId}:${runId}`)
-      : undefined;
-    if (!message) {
-      unanchored.push(approval);
-      continue;
-    }
-    byMessageId.set(message.id, [...(byMessageId.get(message.id) ?? []), approval]);
-  }
-  return { byMessageId, unanchored };
 }
 
 export function chatCodexApprovalRequest(approval: ChatAppToolApproval): ChatCodexApprovalRequest | undefined {

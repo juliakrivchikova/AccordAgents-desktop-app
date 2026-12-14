@@ -6,6 +6,7 @@ import { ACCORD_NEEDS_AGENT_TOOLTIP } from "../../../shared/accordCandidates";
 import type { ActiveChatRunSummary } from "../../../shared/chatActiveRuns";
 import type {
   AgentContextUsage,
+  CancelReviewOptions,
   ChatParticipant,
   ChatRoleConfig,
   ChatSavedPromptConfig,
@@ -57,7 +58,7 @@ export interface ChatViewMainComposerProps {
   onOpenAccord?: () => void;
   renderMemberChip?: ChatConversationViewProps["renderMemberChip"];
   isRunning: boolean;
-  onStopRun?: (runId: string) => void;
+  onStopRun?: (runId: string, options?: CancelReviewOptions) => void;
   sendNow?: ChatComposerSendNow;
   onJumpToParticipantLastMessage: (participantId: string) => void;
   participants: ChatParticipant[];
@@ -110,7 +111,7 @@ export const ChatViewMainComposer = memo(function ChatViewMainComposer(props: Ch
     onStopRun
       ? () => {
           for (const runId of activeRunSummary.runIds) {
-            onStopRun(runId);
+            onStopRun(runId, { memberStop: true });
           }
           // And the tasks whose members wait on their own requests (no run).
           stopWaiting({});
@@ -121,7 +122,7 @@ export const ChatViewMainComposer = memo(function ChatViewMainComposer(props: Ch
     onStopRun
       ? (runIds: readonly string[]) => {
           for (const runId of runIds) {
-            onStopRun(runId);
+            onStopRun(runId, { memberStop: true });
           }
         }
       : undefined

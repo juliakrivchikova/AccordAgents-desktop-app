@@ -74,14 +74,12 @@ export function ChatSessionsTimelineRow(props: {
       />
     );
   }
-  const waiting = sessions.waiting.get(message.id);
   return (
     <ChatMessageItem
       {...itemProps}
       presentation="sessions"
       onOpenThread={undefined}
-      waitingRunId={waiting?.runId}
-      waitingBehindRunId={waiting?.behind?.runId}
+      waiting={sessions.waiting.get(message.id)}
       sessionsWork={sessions.workByReplyId.get(message.id)}
       sessionsReplied={sessions.repliedByMessageId.get(message.id)}
       onOpenTask={context.onOpenTask}

@@ -19,8 +19,8 @@ machines and members reach them through it; nothing keeps a copy.
   and how it shares a task or a part with its CLI's list (Plans, below).
 - `src/main/services/chat/tasks/chatTasks.ts` — the task a delegation makes or
   gives again, the main session's wake when someone else moves one of its
-  tasks to a blocked or done column (once per move, folded into a resume that
-  is due anyway), and the note an assignee gets about tasks its turns left In
+  tasks to a blocked or done column (once per move; see "The main session's
+  wake" below), and the note an assignee gets about tasks its turns left In
   progress (`leftInWork`).
 - `src/hub/taskTurnEnds.ts` — which ends of a task's request the server moves
   the task for (`HubTasks.turnsEnded`).
@@ -268,6 +268,31 @@ machines and members reach them through it; nothing keeps a copy.
   still runs on (`ChatTasks.backgroundWorkOn`; background work alone keeps a
   task In progress): the resume line says that work goes on, so the main
   session leaves it. The app does not move it itself.
+- **The main session's wake** (`ChatTasks.tasksChanged`, `taskResume`; the User
+  through @main, 2026-12-13, after a move to Blocked sat unseen for eight
+  minutes behind a request still running): when someone other than the main
+  session moves one of its chat's tasks to a blocked or done column, the app
+  writes one line for it (`taskWake`, once per move) and starts a turn of the
+  main session with it; a main session in a turn of its own takes that turn
+  after it (same-member turns queue). System lines are never part of the
+  "unseen chat messages" a turn reads, so this turn is the only carrier. The
+  main session's resume of the task's request (`delegationGroupResumeText`)
+  names where the task went too, but it comes when the member's whole turn
+  ends, which may be hours, so it carries the line only when it is about to go
+  out: the item is `answered`/`resuming_requester` and no other task of its
+  turn is still at work (the group resumes once, when all ended) → no wake of
+  its own. While
+  the member is still at work: a move to **Blocked** wakes at once (the member
+  waits for someone); a **Done** move by the request's own member (it is just
+  finishing) waits `TASK_MOVE_GRACE_MS` (150 s), one timer per move,
+  cancelled when the resume carries the line (`resumeCarried`), and wakes the
+  main session when it runs out with the member still at work; a move by
+  anyone else, or when the request is no longer running with a resume ahead
+  (failed, stopped, or the app's own move after a stopped turn), wakes at
+  once. The app's Blocked while its member waits for an answer
+  (`taskWaits`) wakes nobody here: the member's card does. The grace timer
+  lives in memory: a restart interrupts the running request, whose resume
+  then carries the line.
 - **Status words on a card**: Running · step (with "· 2 background tasks"
   when its CLI has background work beside the turn, Claude Code's words);
   "Background · 2 tasks" in a neutral colour when only its CLI's background
@@ -425,7 +450,18 @@ machines and members reach them through it; nothing keeps a copy.
   its main session's first message, `taskStartMessage`),
   reword, tick, untick and remove them (`checklist` of `app_tasks_update`,
   items named by id or text, applied to the list as it stands, so no
-  `baseVersion`). Nothing adds items by itself. One checklist per task, a
+  `baseVersion`). The server owns the order (the User, 2026-12-13): `insert`
+  puts a new item at a place, `move` moves one, `order` sets the whole order
+  (a place is `at` from 1, `before` or `after` an item), applied in the order
+  add, rename, check, uncheck, remove, insert, move, order, each to the list
+  as the step before left it; each makes a history line saying what moved
+  (`src/hub/taskChecklistOrder.ts`). The User drags an item by its handle in
+  the task view (or moves it with the arrow keys on the handle); it goes
+  through the same `move`, named by the item it lands next to. The tool
+  descriptions tell agents to edit items in place by id, never to remove and
+  re-add them. A server from before places ignores them: a member's tool
+  answer says so (`checklistOrderNotKept`), and so does the task view.
+  Nothing adds items by itself. One checklist per task, a
   split task included; any member of it ticks. The server refuses any move
   into a done column from a column that is not one while an item is open,
   whoever asks (`src/hub/taskChecklist.ts`, in `HubTasks.applied`), and

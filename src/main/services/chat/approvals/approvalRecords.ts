@@ -1,4 +1,5 @@
 import { isClaudePlanApprovalRequest } from "../../../../shared/claudePlanApproval";
+import { CLAUDE_PLAN_KEPT_CHARS } from "../../../../shared/usedCards";
 import { chatUserQuestionSet, userQuestionSummary } from "../../../../shared/userQuestions";
 import { createHash, randomUUID } from "node:crypto";
 import { isHubTurnRunId } from "../../../../shared/hubOps";
@@ -26,6 +27,7 @@ import { isChatEnvironmentSaveRequest } from "../../../../shared/environmentSave
 import { CHAT_GITHUB_APP_PERMISSION_MAX_LENGTH, CHAT_GITHUB_APP_PERMISSION_PATTERN, CHAT_GITHUB_APP_REPOSITORY_PATTERN } from "./constants";
 import { withoutFencedCode } from "../choices/mentions";
 import type { ChatAppMcpActor } from "../types";
+import { liveRunPositions } from "../turns/liveRunPositions";
 
 /** The run a permission approval resumes its member in. It is a turn of its
  *  own on the User's server: the turn that asked for the permission has ended
@@ -240,12 +242,30 @@ export function newAppToolApproval(
 
 export function upsertAppToolApproval(conversation: Conversation, approval: ChatAppToolApproval): void {
   const approvals = chatAppToolApprovals(conversation);
+  const existing = approvals.find((item) => item.id === approval.id);
+  if (!existing) stampLiveRunPosition(approval);
+  // Where it was asked stays with the card through every change of it.
+  const next = existing?.afterContentLength !== undefined && approval.afterContentLength === undefined
+    ? { ...approval, afterContentLength: existing.afterContentLength, afterActivitySequence: existing.afterActivitySequence }
+    : approval;
   conversation.metadata = {
     ...conversation.metadata,
-    pendingAppToolApprovals: approvals.some((item) => item.id === approval.id)
-      ? approvals.map((item) => (item.id === approval.id ? approval : item))
-      : [...approvals, approval]
+    pendingAppToolApprovals: existing
+      ? approvals.map((item) => (item.id === approval.id ? next : item))
+      : [...approvals, next]
   };
+}
+
+/** A card a running turn asks notes how far the turn's words and steps had
+ *  come (on the card the caller holds too), so it stands after the words
+ *  written before it, inside the turn (shared/replyCards.ts). */
+function stampLiveRunPosition(approval: ChatAppToolApproval): void {
+  const runId = approval.resumeContext?.runId;
+  if (!runId || approval.afterContentLength !== undefined) return;
+  const position = liveRunPositions.get(runId)?.();
+  if (!position) return;
+  approval.afterContentLength = position.contentLength;
+  approval.afterActivitySequence = position.activitySequence;
 }
 
 function appToolApprovalPolicyMatches(
@@ -624,19 +644,22 @@ function isChatAppToolApprovalPolicy(item: unknown): item is ChatAppToolApproval
 }
 
 /** A plan approval no longer asking (answered, expired, closed with its
- *  turn) keeps only what it asked and what she picked: the plan itself
- *  stays in the CLI's session, so plans do not pile up in the chat. */
-export function withoutAnsweredPlans(conversation: Conversation): void {
+ *  turn) keeps what it asked, what she picked and its plan only up to
+ *  CLAUDE_PLAN_KEPT_CHARS (the User via @main, 2026-12-13): the opened card
+ *  shows it, the rest stays in the plan file, so plans do not pile up in
+ *  the chat. */
+export function withAnsweredPlansCapped(conversation: Conversation): void {
   const approvals = conversation.metadata?.pendingAppToolApprovals;
-  const answered = (approval: ChatAppToolApproval): boolean => approval.status !== "pending" &&
-    isClaudePlanApprovalRequest(approval.request) && approval.request.planApproval.plan !== undefined;
-  if (!Array.isArray(approvals) || !approvals.some(answered)) return;
+  const overLong = (approval: ChatAppToolApproval): boolean => approval.status !== "pending" &&
+    isClaudePlanApprovalRequest(approval.request) && (approval.request.planApproval.plan?.length ?? 0) > CLAUDE_PLAN_KEPT_CHARS;
+  if (!Array.isArray(approvals) || !approvals.some(overLong)) return;
   conversation.metadata = {
     ...conversation.metadata,
     pendingAppToolApprovals: approvals.map((approval) => {
-      if (!answered(approval) || !isClaudePlanApprovalRequest(approval.request)) return approval;
-      const { plan: _plan, ...asked } = approval.request.planApproval;
-      return { ...approval, request: { ...approval.request, planApproval: asked } };
+      if (!overLong(approval) || !isClaudePlanApprovalRequest(approval.request)) return approval;
+      const planApproval = approval.request.planApproval;
+      const kept = { ...planApproval, plan: planApproval.plan?.slice(0, CLAUDE_PLAN_KEPT_CHARS), planCut: true };
+      return { ...approval, request: { ...approval.request, planApproval: kept } };
     })
   };
 }

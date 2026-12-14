@@ -102,7 +102,7 @@ function renderMarkdownBlock(block: MarkdownBlock, index: number, inline: Inline
             <tr>
               {block.headers.map((header, headerIndex) => (
                 <th key={headerIndex} scope="col">
-                  {renderInlineWithBreaks(header, `t-${index}-h-${headerIndex}`, inline)}
+                  {renderInlineWithBreaks(tableCellText(header), `t-${index}-h-${headerIndex}`, inline)}
                 </th>
               ))}
             </tr>
@@ -111,7 +111,7 @@ function renderMarkdownBlock(block: MarkdownBlock, index: number, inline: Inline
             {block.rows.map((row, rowIndex) => (
               <tr key={rowIndex}>
                 {block.headers.map((_, cellIndex) => (
-                  <td key={cellIndex}>{renderInlineWithBreaks(row[cellIndex] ?? "", `t-${index}-${rowIndex}-${cellIndex}`, inline)}</td>
+                  <td key={cellIndex}>{renderInlineWithBreaks(tableCellText(row[cellIndex] ?? ""), `t-${index}-${rowIndex}-${cellIndex}`, inline)}</td>
                 ))}
               </tr>
             ))}
@@ -123,7 +123,20 @@ function renderMarkdownBlock(block: MarkdownBlock, index: number, inline: Inline
   if (block.type === "paragraph") {
     return <p key={index}>{renderInlineWithBreaks(block.lines.join("\n"), `p-${index}`, inline)}</p>;
   }
+  if (block.type === "quote") {
+    return (
+      <blockquote className="markdown-quote" key={index}>
+        {block.blocks.map((inner, innerIndex) => renderMarkdownBlock(inner, innerIndex, inline))}
+      </blockquote>
+    );
+  }
   return null;
+}
+
+/** A table cell's text with its "<br>" as a line break: a cell has no other
+ *  way to hold one (GitHub draws it so). Inside code it stays as written. */
+function tableCellText(text: string): string {
+  return text.split(/(`[^`]*`)/).map((part, index) => (index % 2 === 1 ? part : part.replace(/<br\s*\/?>/gi, "\n"))).join("");
 }
 
 function renderInlineWithBreaks(text: string, keyPrefix: string, inline: InlineOptions): ReactNode[] {

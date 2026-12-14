@@ -48,6 +48,8 @@ export function cliStartedReplyStart(conversation: Conversation, reply: ChatMess
 
 export function withCliStartedReplyStart(metadata: ChatMessageMetadata | undefined, started: { turnStartedAt?: string }): ChatMessageMetadata {
   const next: ChatMessageMetadata = { ...metadata };
+  // It waited in the queue: it is taken now, and stands here in the timeline.
+  if ((next.queuedBehind || next.turnQueued) && !next.takenAt) next.takenAt = new Date().toISOString();
   delete next.queuedBehind;
   delete next.turnQueued;
   if (started.turnStartedAt) next.turnStartedAt = started.turnStartedAt;

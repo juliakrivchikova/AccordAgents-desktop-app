@@ -31,6 +31,17 @@ test("an empty pending participant is visible before output and after reconnect"
   assert.equal(terminal.content, "Interrupted before completion.");
 });
 
+test("a scheduled task's post is drawn as a member's but marked, so the phone orders it as the desktop does", () => {
+  const conversation = {
+    id: "script-chat", kind: "chat", title: "Script", createdAt: "2026-12-13T10:00:00Z", updatedAt: "2026-12-13T10:00:00Z", findings: [], metadata: {},
+    messages: [{ id: "post", role: "script", participantLabel: "Nightly check", content: "Found 2 issues", status: "done", createdAt: "2026-12-13T10:00:00Z",
+      metadata: { scriptId: "s1", scriptName: "Nightly check" } }]
+  } as unknown as Conversation;
+  const [event] = timelineEventsFromSnapshot(conversation);
+  assert.equal(event.role, "participant");
+  assert.equal(event.script, true);
+});
+
 test("the phone timeline carries image attachments as metadata, and a caption-less image is not dropped", () => {
   const conversation = {
     id: "conversation-attachments",
@@ -737,8 +748,8 @@ test("a reply's step rows travel to the phone for a chat in the sessions view, a
   // Its words and steps in the order they came (the User, 2026-11-28): the
   // steps before its words fold above them, the notice where it came.
   assert.deepEqual(noticed?.activityOrder, { len: 5, pieces: [
-    { steps: 2, key: 1, rows: [{ kind: "status", folded: true, text: "Read 1 file, ran 1 shell command" }] },
-    { notice: { kind: "status", text: "Background task finished: tests", notice: true }, key: 3 },
+    { steps: 2, key: 1, rows: [{ kind: "status", folded: true, text: "Read 1 file, ran 1 shell command" }], at: "2026-11-20T10:03:00Z" },
+    { notice: { kind: "status", text: "Background task finished: tests", notice: true }, key: 3, at: "2026-11-20T10:03:20Z" },
     { text: [0, 5] }
   ] });
   assert.equal(folded?.activityOrder, undefined, "a finished reply is drawn as before");
@@ -749,6 +760,44 @@ test("a reply's step rows travel to the phone for a chat in the sessions view, a
   reply.content = "Done.";
   const old = rowsOf(withReply({ mainSessionParticipantId: undefined, participants: [{ id: "admin", handle: "admin", kind: "claude-code", roleConfigId: "administrator" }] }));
   assert.equal(old?.activity, undefined, "a chat without a main session is always classic");
+});
+
+test("a finished reply carries the words its turn wrote before its final text, and its steps between them, so the phone keeps every text and folds each block of steps on its own", () => {
+  const conversation = requestConversation("Task", 1);
+  conversation.metadata = { ...conversation.metadata, chatView: "sessions" };
+  const transcript = "First text.\n\nSecond text.\n\nFinal answer.";
+  conversation.messages.push({ id: "worked", role: "participant", participantId: "main", participantLabel: "@main", content: "Final answer.",
+    createdAt: "2026-11-20T10:04:00Z", status: "done", metadata: {
+      workedMs: 9_000,
+      processingTranscript: { content: transcript, capturedAt: "2026-11-20T10:04:00Z" },
+      activityEvents: [
+        { id: "s1", sequence: 1, kind: "command", label: "Running command", detail: "npm test", createdAt: "2026-11-20T10:03:00Z", afterContentLength: 11 },
+        { id: "s2", sequence: 2, kind: "command", label: "Running command", detail: "npm run build", createdAt: "2026-11-20T10:03:30Z", afterContentLength: 25 }
+      ]
+    } } as ChatMessage);
+  const row = timelineEventsFromSnapshot(conversation).find((event) => event.id === "worked");
+  assert.equal(row?.content, "Final answer.", "the final text is the row's own");
+  const pieces = row?.workedOrder ?? [];
+  assert.deepEqual(pieces.map((piece) => "words" in piece ? piece.words : "steps" in piece ? `steps:${piece.steps}` : "other"),
+    ["First text.", "steps:1", "Second text.", "steps:1"], "every text, in order, with the steps between them");
+  // A turn with no words before its final text sends its steps as one block, folded on its own.
+  const plain = requestConversation("Task", 1);
+  plain.metadata = { ...plain.metadata, chatView: "sessions" };
+  plain.messages.push({ id: "plain", role: "participant", participantId: "main", participantLabel: "@main", content: "Done.",
+    createdAt: "2026-11-20T10:04:00Z", status: "done", metadata: { activityEvents: [{ id: "s1", sequence: 1, kind: "command", label: "Running command", detail: "ls", createdAt: "2026-11-20T10:03:00Z" }] } } as ChatMessage);
+  assert.deepEqual(timelineEventsFromSnapshot(plain).find((event) => event.id === "plain")?.workedOrder?.map((piece) => "steps" in piece ? [piece.steps, piece.label] : "other"), [[1, "Listed 1 directory"]]);
+  // Its words stay bounded however long the turn.
+  const long = "x".repeat(10_000);
+  const big = requestConversation("Task", 1);
+  big.metadata = { ...big.metadata, chatView: "sessions" };
+  const bigTranscript = [long, long, long, long, "Final answer."].join("\n\n");
+  big.messages.push({ id: "big", role: "participant", participantId: "main", participantLabel: "@main", content: "Final answer.",
+    createdAt: "2026-11-20T10:04:00Z", status: "done", metadata: { processingTranscript: { content: bigTranscript, capturedAt: "2026-11-20T10:04:00Z" },
+      activityEvents: [{ id: "s1", sequence: 1, kind: "command", label: "Running command", detail: "ls", createdAt: "2026-11-20T10:03:00Z", afterContentLength: 10_000 }] } } as ChatMessage);
+  const bigPieces = timelineEventsFromSnapshot(big).find((event) => event.id === "big")?.workedOrder ?? [];
+  const sent = bigPieces.reduce((total, piece) => total + ("words" in piece ? piece.words.length : 0), 0);
+  assert.ok(sent <= 24_000 + 12, `bounded (${sent})`);
+  assert.ok(bigPieces.some((piece) => "earlier" in piece), "and says that earlier texts were left out");
 });
 
 test("a running reply waiting behind its member's turn travels as queued; a machine's run with when its own run began", () => {

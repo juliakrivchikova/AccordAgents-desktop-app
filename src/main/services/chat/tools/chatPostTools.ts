@@ -10,7 +10,6 @@ import { turnFinishedNoteOf } from "../../../../shared/turnFinishedNoteSource";
 import { normalizeChatReactionEmoji } from "../../../../shared/chatReactions";
 import { APP_CHAT_SEND_MESSAGE_TOOL } from "../../appMcp";
 import { formatBytes } from "../attachments/imageRecords";
-import { CHAT_IMAGE_MAX_ATTACHMENTS, CHAT_IMAGE_MAX_BYTES } from "../constants";
 import { chatParticipants } from "../members/identity";
 import { recordLastMessageByParticipant } from "../store/lastMessages";
 import { markChatMessageRemoved } from "../store/mergeStoredChat";
@@ -22,7 +21,7 @@ import type { ChatModules } from "../modules";
 import type { ChatDependencies } from "../dependencies";
 
 const CHAT_SEND_MESSAGE_MAX_PER_RUN = 12;
-const CHAT_SEND_MESSAGE_MAX_IMAGE_BYTES_PER_RUN = CHAT_IMAGE_MAX_ATTACHMENTS * CHAT_IMAGE_MAX_BYTES;
+const CHAT_SEND_MESSAGE_MAX_IMAGE_BYTES_PER_RUN = 50 * 1024 * 1024;
 
 /** Posts and reactions: members' app tools and the User's own. */
 export class ChatPostTools {

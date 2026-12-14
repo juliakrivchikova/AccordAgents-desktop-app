@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { CLAUDE_PLAN_KEPT_CHARS } from "../../shared/usedCards";
+import { withAnsweredPlansCapped } from "./chat/approvals/approvalRecords";
 import { APP_PERMISSIONS_REQUEST_CHANGE_TOOL, APP_TOOL_PERMISSION_TOOL } from "./appMcp";
 import { ChatService } from "./chat";
 import { chatDependencies, chatParts } from "./chat/test/chatParts";
@@ -595,7 +597,9 @@ test("Claude Code's plan approval: ExitPlanMode raises the CLI's own card; a Yes
   const answered = ((storage.current.metadata.pendingAppToolApprovals ?? []) as ChatAppToolApproval[]).find((item) => item.id === card.id)!;
   assert.equal(answered.status, "approved");
   assert.deepEqual(answered.planDecision, { optionId: "yes-accept-edits-keep-context" });
-  assert.deepEqual((answered.request as { planApproval?: unknown }).planApproval, { planFilePath: "/home/user/.claude/plans/plan.md" }, "the answered card keeps no plan");
+  // The opened card shows the plan as it asked (the User via @main, 2026-12-13).
+  assert.deepEqual((answered.request as { planApproval?: unknown }).planApproval,
+    { plan: "# Plan\n\n1. Write hello.txt with hi.", planFilePath: "/home/user/.claude/plans/plan.md" }, "the answered card keeps its plan");
   assert.ok(storage.current.messages.some((message: ChatMessage) => message.content === "@drew: Yes, auto-accept edits."));
 
   // Manual: setMode default.
@@ -831,4 +835,22 @@ test("agent modes do not promote participant request permission", () => {
   assert.equal(effectiveChatAgentPermissionsForProvider("codex-cli", "auto", ask).requestParticipants, "ask");
   assert.equal(effectiveChatAgentPermissionsForProvider("codex-cli", "plan", ask).requestParticipants, "ask");
   assert.equal(effectiveChatAgentPermissionsForProvider("codex-cli", "auto", deny).requestParticipants, "deny");
+});
+
+test("an answered plan is kept up to CLAUDE_PLAN_KEPT_CHARS, cut and marked past it; an asking one whole", () => {
+  const plan = (status: ChatAppToolApproval["status"], text: string): ChatAppToolApproval => ({
+    id: `plan-${status}`, conversationId: "chat-1", requesterParticipantId: "drew", requesterHandle: "drew", requesterRoleConfigId: "role",
+    toolName: APP_TOOL_PERMISSION_TOOL, capability: "permissions.request" as ChatAppToolApproval["capability"], status,
+    request: { kind: "toolPermission", toolName: "ExitPlanMode", planApproval: { plan: text, planFilePath: "/tmp/plan.md" } },
+    summary: "Ready to code?", createdAt: "2026-12-13T10:00:00.000Z", updatedAt: "2026-12-13T10:01:00.000Z"
+  });
+  const long = "p".repeat(CLAUDE_PLAN_KEPT_CHARS + 10);
+  const conversation = { metadata: { pendingAppToolApprovals: [plan("approved", long), plan("pending", long), plan("denied", "short")] } } as unknown as Conversation;
+  withAnsweredPlansCapped(conversation);
+  const [answered, asking, short] = conversation.metadata.pendingAppToolApprovals as ChatAppToolApproval[];
+  const kept = (answered.request as { planApproval: { plan?: string; planCut?: boolean } }).planApproval;
+  assert.equal(kept.plan?.length, CLAUDE_PLAN_KEPT_CHARS);
+  assert.equal(kept.planCut, true);
+  assert.equal((asking.request as { planApproval: { plan?: string } }).planApproval.plan?.length, CLAUDE_PLAN_KEPT_CHARS + 10, "a plan still asking is whole");
+  assert.deepEqual((short.request as { planApproval: unknown }).planApproval, { plan: "short", planFilePath: "/tmp/plan.md" });
 });

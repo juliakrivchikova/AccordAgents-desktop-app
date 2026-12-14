@@ -8,7 +8,6 @@ import type { AppSettings, ChatFileInput, ChatImageInput, ChatMessage, ChatParti
 import { MarkdownText } from "../content/markdown-text";
 import { TimelineLoadMoreRow } from "../conversation/timeline-primitives";
 import { IconButton } from "../primitives";
-import type { WaitingMessage } from "../../../shared/waitingMessages";
 import { ChatBackgroundTasksLine } from "./chat-background-tasks-line";
 import { ChatComposer, type ChatComposerSendNow } from "./chat-composer";
 import { LOAD_OLDER_ROW_ID } from "./chat-conversation-progress";
@@ -16,6 +15,7 @@ import { ChatProviderMark, renderComposerMemberMark } from "./chat-member-mark";
 import { useSessionsViewNames, useSessionsViewText } from "./chat-sessions-links";
 import { sessionsMentionText } from "../../../shared/sessionsViewText";
 import { ChatMessageItem } from "./chat-message-item";
+import type { ChatWaitingLine } from "./chat-waiting-message";
 import { ChatVirtualPanelList, type ChatVirtualPanelListHandle } from "./chat-virtual-panel-list";
 import { draftKey, isEmptyDraftText, memberDraftKey, useStoredDraft } from "../../app/composer-draft-store";
 
@@ -110,8 +110,9 @@ export function ChatMemberSessionPanel(props: {
   onStopRuns?: (runIds: readonly string[]) => void;
   /** Its task waits on requests it made: Stop ends the task. */
   onStopWaiting?: () => void;
-  /** The User's messages to it that it has not taken yet, by message id. */
-  waiting?: ReadonlyMap<string, WaitingMessage>;
+  /** The User's messages to it that it has not taken yet, by message id
+   *  (chatWaitingLines: its own session names nobody). */
+  waiting?: ReadonlyMap<string, readonly ChatWaitingLine[]>;
   sendNow?: ChatComposerSendNow;
   onBack: () => void;
   onClose: () => void;
@@ -199,8 +200,7 @@ export function ChatMemberSessionPanel(props: {
         {...itemProps}
         presentation="sessions"
         authorMark={mainSession ? mainSessionMark(mainSession) : undefined}
-        waitingRunId={props.waiting?.get(message.id)?.runId}
-        waitingBehindRunId={props.waiting?.get(message.id)?.behind?.runId}
+        waiting={props.waiting?.get(message.id)}
         onOpenThread={undefined}
       />
     );

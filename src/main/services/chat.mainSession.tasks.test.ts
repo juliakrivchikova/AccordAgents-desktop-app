@@ -306,16 +306,16 @@ test("someone else closing a task wakes the main session once; its own move, or 
   assert.equal(storage.current.messages.filter((message) => message.metadata?.taskWake).length, 1);
 });
 
-test("a move while the task's member still works is folded into the resume that is due anyway", async () => {
+test("a move while the task's member still works is folded into its resume when the member finishes: its own Done move", async () => {
   const main = mainSession();
   const other = member("other-id", "other");
   const { service, storage, runs } = testService({
     conversation: mainSessionChat([main, other], { participantSessions: [sessionRecord(main, "s")] }),
-    // The member moves its task to Blocked while it works, then answers.
+    // The member moves its task to Done as it finishes, then answers.
     run: async (participant, prompt) => {
       if (participant.id === other.id) {
-        server.columns.set(taskId, "blocked");
-        await service.tasks.tasksChanged({ tasks: [summary({ id: taskId, movedBy: "@other", labels: { column: "Blocked", columnKind: "blocked" }, columnAt: new Date().toISOString() })], deleted: [], boards: [], head: 12 }, 11);
+        server.columns.set(taskId, "done");
+        await service.tasks.tasksChanged({ tasks: [summary({ id: taskId, movedBy: "@other", labels: { column: "Done", columnKind: "done" }, columnAt: new Date().toISOString() })], deleted: [], boards: [], head: 12 }, 11);
       }
       return { participant, ok: true, content: participant.id === other.id ? "Blocked on the server." : `Done: ${prompt.slice(0, 20)}`, durationMs: 1 };
     }
@@ -331,8 +331,128 @@ test("a move while the task's member still works is folded into the resume that 
   await new Promise((resolve) => setTimeout(resolve, 100));
   const mainTurns = runs.filter((run) => run.participant.id === main.id);
   assert.equal(mainTurns.length, 1, mainTurns.map((run) => run.prompt.slice(0, 120)).join(" | "));
-  assert.match(mainTurns[0].prompt, /its task is now in Blocked \(moved by @other\)/);
+  assert.match(mainTurns[0].prompt, /its task is now in Done \(moved by @other\)/);
   assert.ok(storage.current.messages.some((message) => message.metadata?.taskWake?.taskId === taskId));
+});
+
+test("a move while the task's member goes on working for long wakes the idle main session now: its resume is not due until the member's turn ends", async () => {
+  const main = mainSession();
+  const other = member("other-id", "other");
+  let release: () => void = () => undefined;
+  const memberTurn = new Promise<void>((resolve) => { release = resolve; });
+  const { service, storage, runs } = testService({
+    conversation: mainSessionChat([main, other], { participantSessions: [sessionRecord(main, "s")] }),
+    run: async (participant, prompt) => {
+      // The member keeps working on its task; its request stays running.
+      if (participant.id === other.id) await memberTurn;
+      return { participant, ok: true, content: participant.id === other.id ? "Finished." : `Noted: ${prompt.slice(0, 20)}`, durationMs: 1 };
+    }
+  });
+  const server = fakeServer();
+  service.tasks.setAccess(() => server.access);
+  const given = await service.delegateTaskFromTool(mainActor(), { title: "Fix the stop path", description: "What and why.", task: "Fix it.", assignee: "other", type: "Bug" });
+  const taskId = String(given.taskId);
+  await waitFor(() => runs.some((run) => run.participant.id === other.id), 5000);
+  // The member moves its task to Blocked, waiting for the main session, and goes on working.
+  await service.tasks.tasksChanged({ tasks: [summary({ id: taskId, movedBy: "@other", labels: { column: "Blocked", columnKind: "blocked" },
+    columnNote: "Waits for @main: which API" })], deleted: [], boards: [], head: 12 }, 11);
+  try {
+    await waitFor(() => runs.some((run) => run.participant.id === main.id && run.prompt.includes("is now in Blocked")), 3000);
+  } finally {
+    release();
+  }
+  assert.ok(storage.current.messages.some((message) => message.metadata?.taskWake?.taskId === taskId));
+});
+
+/** A member that keeps its request running until `release`, and a main session that records its turns. */
+function longWorkingMember(withBusyMain?: { release: () => void; started: () => void }) {
+  const main = mainSession();
+  const other = member("other-id", "other");
+  let release: () => void = () => undefined;
+  const memberTurn = new Promise<void>((resolve) => { release = resolve; });
+  const made = testService({
+    conversation: mainSessionChat([main, other], { participantSessions: [sessionRecord(main, "s")] }),
+    run: async (participant, prompt) => {
+      if (participant.id === other.id) await memberTurn;
+      else if (withBusyMain && prompt.includes("busy")) {
+        withBusyMain.started();
+        await new Promise<void>((resolve) => { withBusyMain.release = resolve; });
+      }
+      return { participant, ok: true, content: participant.id === other.id ? "Finished." : `Noted: ${prompt.slice(0, 20)}`, durationMs: 1 };
+    }
+  });
+  const server = fakeServer();
+  made.service.tasks.setAccess(() => server.access);
+  return { ...made, main, other, release: () => release(), server };
+}
+
+test("a Done move by the request's own member waits a grace period for its resume; if the member is still at work then, the main session is told", async () => {
+  const { service, storage, runs, other, release } = longWorkingMember();
+  service.tasks.moveGraceMs = 150;
+  const given = await service.delegateTaskFromTool(mainActor(), { title: "Fix the stop path", description: "What and why.", task: "Fix it.", assignee: "other", type: "Bug" });
+  const taskId = String(given.taskId);
+  await waitFor(() => runs.some((run) => run.participant.id === other.id), 5000);
+  const done = summary({ id: taskId, movedBy: "@other", labels: { column: "Done", columnKind: "done" } });
+  await service.tasks.tasksChanged({ tasks: [done], deleted: [], boards: [], head: 12 }, 11);
+  const wakes = () => runs.filter((run) => run.participant.id !== other.id && run.prompt.includes("is now in Done"));
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  assert.equal(wakes().length, 0, "not told within the grace");
+  try {
+    await waitFor(() => wakes().length === 1, 3000);
+  } finally {
+    release();
+  }
+  assert.equal(storage.current.messages.filter((message) => message.metadata?.taskWake?.taskId === taskId).length, 1);
+});
+
+test("a Done move left to its resume is not told twice: the resume that carries the line cancels the grace", async () => {
+  const { service, runs, other, release } = longWorkingMember();
+  service.tasks.moveGraceMs = 300;
+  const given = await service.delegateTaskFromTool(mainActor(), { title: "Fix the stop path", description: "What and why.", task: "Fix it.", assignee: "other", type: "Bug" });
+  const taskId = String(given.taskId);
+  await waitFor(() => runs.some((run) => run.participant.id === other.id), 5000);
+  await service.tasks.tasksChanged({ tasks: [summary({ id: taskId, movedBy: "@other", labels: { column: "Done", columnKind: "done" } })], deleted: [], boards: [], head: 12 }, 11);
+  // The member finishes within the grace: its resume carries the line.
+  release();
+  await waitFor(() => runs.some((run) => run.participant.id !== other.id && run.prompt.includes("Auto-resumed @main")), 5000);
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  const mainTurns = runs.filter((run) => run.participant.id !== other.id);
+  assert.equal(mainTurns.length, 1, mainTurns.map((run) => run.prompt.slice(0, 100)).join(" | "));
+  assert.match(mainTurns[0].prompt, /its task is now in Done \(moved by @other\)/);
+});
+
+test("a Done move by anyone but the request's member wakes the idle main session at once, while its request runs", async () => {
+  const { service, runs, other, release } = longWorkingMember();
+  const given = await service.delegateTaskFromTool(mainActor(), { title: "Fix the stop path", description: "What and why.", task: "Fix it.", assignee: "other", type: "Bug" });
+  await waitFor(() => runs.some((run) => run.participant.id === other.id), 5000);
+  try {
+    await service.tasks.tasksChanged({ tasks: [summary({ id: String(given.taskId), movedBy: "User", labels: { column: "Done", columnKind: "done" } })], deleted: [], boards: [], head: 12 }, 11);
+    await waitFor(() => runs.some((run) => run.participant.id !== other.id && run.prompt.includes("is now in Done, moved by User")), 3000);
+  } finally {
+    release();
+  }
+});
+
+test("a Blocked move while the main session is busy waits for its turn, then tells it", async () => {
+  let release = (): void => undefined;
+  const busy = { release, started: () => undefined };
+  const { service, storage, runs, main, other, release: releaseMember } = longWorkingMember(busy);
+  const given = await service.delegateTaskFromTool(mainActor(), { title: "Fix the stop path", description: "What and why.", task: "Fix it.", assignee: "other", type: "Bug" });
+  const taskId = String(given.taskId);
+  await waitFor(() => runs.some((run) => run.participant.id === other.id), 5000);
+  // The main session is in a turn of its own.
+  let mainStarted = false;
+  busy.started = () => { mainStarted = true; };
+  void service.tasks.tasksChanged({ tasks: [summary({ id: "task-9999", title: "busy work", movedBy: "@other", labels: { column: "Blocked", columnKind: "blocked" } })], deleted: [], boards: [], head: 11 }, 10);
+  await waitFor(() => mainStarted, 3000);
+  const before = runs.filter((run) => run.participant.id === main.id).length;
+  await service.tasks.tasksChanged({ tasks: [summary({ id: taskId, movedBy: "@other", columnSeq: 20, labels: { column: "Blocked", columnKind: "blocked" } })], deleted: [], boards: [], head: 20 }, 19);
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  assert.equal(runs.filter((run) => run.participant.id === main.id).length, before, "queued behind its turn");
+  assert.ok(storage.current.messages.some((message) => message.metadata?.taskWake?.taskId === taskId), "the line is kept");
+  busy.release();
+  await waitFor(() => runs.filter((run) => run.participant.id === main.id).length === before + 1, 3000);
+  releaseMember();
 });
 
 test("finished work nobody moved: a task answered while still In progress has its resume ask the main session to move it", async () => {
@@ -389,10 +509,30 @@ test("a resume is due until it went out: an answered task whose resume went out 
   } as unknown as ChatMessage;
   conversation.messages.push(request);
   const task = { id: "task-0001", columnAt: "2026-11-20T12:05:00.000Z" };
-  assert.equal(taskResume(conversation, "main-id", task), "due");
+  // Its member still at work: its resume comes when its whole turn ends (the User, 2026-12-13).
+  assert.equal(taskResume(conversation, "main-id", task), "none");
+  assert.equal(taskResume(conversation, "main-id", { ...task, movedBy: "@other", labels: { column: "Blocked", columnKind: "blocked" } }), "none", "Blocked: told at once");
+  assert.equal(taskResume(conversation, "main-id", { ...task, movedBy: "User", labels: { column: "Done", columnKind: "done" } }), "none", "another's move: told at once");
+  assert.equal(taskResume(conversation, "main-id", { ...task, movedBy: "@other", labels: { column: "Done", columnKind: "done" } }), "late", "its own Done: left to its resume for a while");
+  assert.equal(taskResume(conversation, "main-id", { ...task, movedBy: "@Other", labels: { column: "Done", columnKind: "done" } }), "late", "the mover's case does not matter");
   const batch = request.metadata!.participantRequest!;
   batch.items[0].status = "answered";
   assert.equal(taskResume(conversation, "main-id", task), "due", "answered, its resume not out yet");
+  assert.equal(taskResume(conversation, "main-id", { ...task, movedBy: "User", labels: { column: "Blocked", columnKind: "blocked" } }), "due", "its reply is in: the resume carries it");
+  // Another task of the same turn still at work: the group's resume waits for it, hours maybe.
+  const sibling = structuredClone(request) as ChatMessage;
+  sibling.id = "request-2";
+  sibling.metadata!.participantRequest!.id = "batch-2";
+  sibling.metadata!.participantRequest!.items[0] = { ...sibling.metadata!.participantRequest!.items[0], taskId: "task-0002", targetHandle: "third", status: "running" };
+  (batch as { delegation?: unknown }).delegation = { turnId: "turn-1" };
+  (sibling.metadata!.participantRequest as { delegation?: unknown }).delegation = { turnId: "turn-1" };
+  conversation.messages.push(sibling);
+  assert.equal(taskResume(conversation, "main-id", { ...task, movedBy: "User", labels: { column: "Blocked", columnKind: "blocked" } }), "none", "answered, but the group waits for another task");
+  sibling.metadata!.participantRequest!.items[0].status = "answered";
+  assert.equal(taskResume(conversation, "main-id", { ...task, movedBy: "User", labels: { column: "Blocked", columnKind: "blocked" } }), "due", "all of the group answered");
+  conversation.messages.pop();
+  (batch as { delegation?: unknown }).delegation = undefined;
+  assert.equal(taskResume(conversation, "main-id", { ...task, movedBy: "@Other", labels: { column: "Done", columnKind: "done" } }), "due", "answered: due whatever the case of the mover");
   // QA 2026-12-02: the item stays "answered" after its batch resumed the main session.
   conversation.messages.push({ id: "resume-1", role: "system", content: "Auto-resumed", createdAt: "2026-11-20T12:06:00.000Z", status: "done" } as ChatMessage);
   batch.autoResumeMessageId = "resume-1";

@@ -62,6 +62,13 @@ export function chatActivityTime(chat: { lastMessageAt?: string; createdAt: stri
   return timeValue(chat.lastMessageAt ?? "") ?? timeValue(chat.createdAt) ?? 0;
 }
 
+/** The moment a chat's row shows as its time (the User, 2026-12-13): its last
+ *  message, else its creation while it has none (`chatActivityTime`), as an
+ *  ISO string. Not `updatedAt`, which every save moves. */
+export function chatActivityIso(chat: { lastMessageAt?: string; createdAt: string }): string {
+  return timeValue(chat.lastMessageAt ?? "") !== undefined ? chat.lastMessageAt! : chat.createdAt;
+}
+
 function timeValue(value: string): number | undefined {
   const parsed = Date.parse(value);
   return Number.isFinite(parsed) ? parsed : undefined;

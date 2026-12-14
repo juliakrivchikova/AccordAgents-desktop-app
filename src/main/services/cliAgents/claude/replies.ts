@@ -14,7 +14,7 @@ import { asRecord, stringField } from "../runs/records";
 import type { ClaudeWarmReply, CliAgentOutputCallback, CliAgentReplyStart, CliAgentWarmOptions } from "../types";
 import {
   appendClaudeTextDelta, applyClaudeNarration, claudeFinalText, extractClaudeStreamEventTextDelta, extractClaudeWarmAssistantText,
-  extractClaudeWarmResultText, noteClaudeAssistantText
+  extractClaudeWarmResultText, markClaudeTextAfterToolCall, noteClaudeAssistantText
 } from "./streamText";
 
 // Claude background tasks (Agent/Bash `run_in_background`) on the warm transport.
@@ -47,6 +47,7 @@ export function noteClaudeWarmReplyIdentity(reply: ClaudeWarmReply, event: unkno
 export function applyClaudeWarmReplyEvent(reply: ClaudeWarmReply, event: unknown, toolContext: ClaudeToolActivityContext): void {
   const onOutput = claudeWarmReplyOutput(reply);
   emitClaudeToolRows(onOutput, event, toolContext);
+  if (claudeMessageCallsTool(event)) markClaudeTextAfterToolCall(reply);
   if (claudeWarmTextBlockStarted(event) && reply.streamedText.trim()) {
     reply.nextTextBlockStartsBlock = true;
   }
@@ -250,6 +251,17 @@ export function emitClaudeToolRows(onOutput: CliAgentOutputCallback | undefined,
       ...(call.id ? { activityItemId: call.id } : {})
     });
   }
+}
+
+/** The member's own message calls a tool (a subagent's calls are its own
+ *  steps, and a tool with no row of its own counts too): the words it writes
+ *  after it are a new block. */
+export function claudeMessageCallsTool(event: unknown): boolean {
+  const record = asRecord(event);
+  if (!record || stringField(record, "type") !== "assistant") return false;
+  if (record.parent_tool_use_id !== undefined && record.parent_tool_use_id !== null) return false;
+  const content = (asRecord(record.message) ?? record).content;
+  return Array.isArray(content) && content.some((block) => stringField(asRecord(block) ?? {}, "type") === "tool_use");
 }
 
 /** The member's own task list changes (not a subagent's): its task tool

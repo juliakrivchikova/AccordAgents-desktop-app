@@ -15,9 +15,13 @@ import { remoteRunStreamingStartedAt } from "../../shared/remoteRunStreaming";
 import { firstTextLine, sessionsTaskTitle } from "../../shared/mainSessionView";
 import { APP_CHAT_SEND_MESSAGE_TOOL } from "../../shared/appMcpToolContracts";
 import { chatInterimPostsOf } from "../../shared/interimPosts";
-import { phoneLiveOrder, type PhoneLiveOrder } from "../../shared/liveReplyOrder";
+import { phoneLiveOrder, phoneWorkedOrder, type PhoneLiveOrder, type PhoneWorkedPiece } from "../../shared/liveReplyOrder";
+import { replyCardsOfMessage, withReplyCardEvents } from "../../shared/replyCards";
+import type { ChatAppToolApproval } from "../../shared/types";
+import { chatProcessingTranscriptView, chatProcessingTranscriptViewHasHidden } from "../../shared/processingTranscript";
 import { isClaudeMember, phoneSessionsActivity, type PhoneActivityRow } from "../../shared/sessionsActivity";
 import { turnFinishedNoteOf } from "../../shared/turnFinishedNoteSource";
+import { timelinePlacedAt } from "../../shared/timelineBottom";
 import { accordClosedLaunchId, accordClosedLineTitle } from "../../shared/accordProgress";
 import {
   chatMessageHiddenFromTimeline,
@@ -44,6 +48,8 @@ export interface MobileChatListItem {
   snippet: string;
   who?: string;
   updatedAt: string;
+  /** Its last message (else its creation): the time the list shows. */
+  lastMessageAt?: string;
   running: boolean;
   participants: string[];
   members?: MobileChatMember[];
@@ -123,6 +129,10 @@ export interface MobileTimelineAttachment {
 export interface MobileTimelineEvent {
   id: string;
   role: "you" | "participant" | "system";
+  /** A scheduled task's post (shown as a participant named after its
+   *  task): the shared rules read it as the desktop does, a message its
+   *  members take (shared/waitingMessages.ts isTakeableMessage). */
+  script?: true;
   participantLabel?: string;
   content: string;
   attachments?: MobileTimelineAttachment[];
@@ -204,6 +214,10 @@ export interface MobileTimelineEvent {
   /** A part of a turn the User's next message joined: no "Worked for" of its
    *  own, its steps open (ChatMessageMetadata.turnContinues). */
   turnContinues?: true;
+  /** A member's reply its member took after it was made (it waited in the
+   *  queue): where it stands in the timeline, and the User's message it
+   *  answers with it (shared/timelineBottom.ts timelinePlacedAt). */
+  placedAt?: string;
   /** A member's reply: how it stands to the request its turn answered
    *  (ChatMessageMetadata.requestAnswer): the sessions view's "Waiting for
    *  @y" and a task's follow-up line read it, as the desktop does. */
@@ -226,6 +240,12 @@ export interface MobileTimelineEvent {
    *  came (shared/liveReplyOrder.ts): each run folded where it was made, the
    *  newest the live line at the bottom (the User, 2026-11-28). */
   activityOrder?: PhoneLiveOrder;
+  /** A finished member's reply: the words it wrote before its final text,
+   *  and between them its steps, in the order they came
+   *  (shared/liveReplyOrder.ts phoneWorkedOrder): each block of steps is one
+   *  folded row of its own (the User, 2026-12-13). Absent when it made none
+   *  and wrote none before its final text. */
+  workedOrder?: PhoneWorkedPiece[];
 }
 
 export interface MobileInterimPost {
@@ -326,7 +346,7 @@ export function phoneActivityEvents(conversation: Conversation, now = Date.now()
     // posts made during the turn (the chat's page carries them), and no
     // Accord launch mark or working time.
     const { attachments: _attachments, participantRequest: _request, addressees: _addressees, interimPosts: _posts, accordLaunchByMainSession: _launch, workedMs: _worked, turnContinues: _continues,
-      activity: _activity, activityMore: _activityMore, activitySteps: _activitySteps, activityLiveSummary: _activityLiveSummary, activityOrder: _order, ...event } =
+      activity: _activity, activityMore: _activityMore, activitySteps: _activitySteps, activityLiveSummary: _activityLiveSummary, activityOrder: _order, workedOrder: _workedOrder, ...event } =
       timelineEventFromMessage(message, message.id, conversation, threadRoots);
     const short = { ...event, content: event.content.slice(0, PHONE_ACTIVITY_CONTENT_CHARS) };
     // Messages are oldest first: a later one of the same run or member wins.
@@ -480,13 +500,29 @@ function timelineEventFromMessage(
     ? phoneSessionsActivity(message.metadata?.activityEvents, {
         claude: isClaudeMember(conversation!.metadata.participants, message.participantId), live: message.status === "pending"
       }) : undefined;
+  // Its answered cards, each where its turn asked it (replyCards.ts).
+  const turnCards = activity ? replyCardsOfMessage(conversation!, message.id) : undefined;
   // Its words and steps in the order they came, where it is still written.
   // The phone trims the row's text: the offsets are in the trimmed text.
   const liveText = message.content.trim();
   const order = activity && message.status === "pending"
-    ? phoneLiveOrder(liveText, message.metadata?.activityEvents, chatInterimPostsOf(message), {
+    ? phoneLiveOrder(liveText, withReplyCardEvents(message.metadata?.activityEvents ?? [], turnCards), chatInterimPostsOf(message), {
         claude: isClaudeMember(conversation!.metadata.participants, message.participantId),
         offset: liveText ? message.content.length - message.content.trimStart().length : 0
+      }) : undefined;
+  // A finished reply's words before its final text, and each block of its
+  // steps between them, in the order they came: each block is one folded row
+  // of its own on the phone, as on the computer (the User, 2026-12-13).
+  const transcript = message.metadata?.processingTranscript;
+  const workedView = transcript ? chatProcessingTranscriptView(transcript.content, message.content, {
+    retainedStart: transcript.retainedStart,
+    truncated: transcript.truncated,
+    omittedActivityEventCount: transcript.omittedActivityEventCount
+  }) : undefined;
+  const workedEvents = message.metadata?.activityEvents;
+  const worked = activity && message.role === "participant" && message.status !== "pending" && showsSteps
+    ? phoneWorkedOrder(workedView && chatProcessingTranscriptViewHasHidden(workedView, workedEvents ?? []) ? workedView : undefined, withReplyCardEvents(workedEvents ?? [], turnCards), {
+        claude: isClaudeMember(conversation!.metadata.participants, message.participantId)
       }) : undefined;
   const turnTiming = message.role === "participant" && message.status === "pending" ? phoneTurnTiming(message) : {};
   return {
@@ -512,10 +548,12 @@ function timelineEventFromMessage(
     ...(message.role === "participant" && message.status !== "pending" && typeof message.metadata?.workedMs === "number" &&
       Number.isFinite(message.metadata.workedMs) && message.metadata.workedMs >= 0 ? { workedMs: Math.round(message.metadata.workedMs) } : {}),
     ...(message.role === "participant" && message.status === "done" && message.metadata?.turnContinues === true ? { turnContinues: true as const } : {}),
+    ...(message.role === "participant" && timelinePlacedAt(message) !== message.createdAt ? { placedAt: timelinePlacedAt(message) } : {}),
     ...(message.role === "participant" && message.metadata?.requestAnswer ? { requestAnswer: mobileRequestAnswer(message.metadata.requestAnswer) } : {}),
     // A scheduled script's message is not the User's: the phone has no script
     // author, so it shows as an author named after the script.
     role: message.role === "participant" || message.role === "script" ? "participant" : message.role === "system" ? "system" : "you",
+    ...(message.role === "script" ? { script: true as const } : {}),
     ...(message.participantLabel ? { participantLabel: message.participantLabel } : {}),
     ...(message.role === "participant" && message.participantId ? { participantId: message.participantId } : {}),
     ...(typeof message.metadata?.threadId === "string" && message.metadata.threadId !== message.id ? { threadId: message.metadata.threadId } : {}),
@@ -530,6 +568,7 @@ function timelineEventFromMessage(
     ...(interimPosts.length > 0 ? { interimPosts } : {}),
     ...(activity ?? {}),
     ...(order ? { activityOrder: order } : {}),
+    ...(worked ? { workedOrder: worked } : {}),
     ...turnTiming,
     status: message.status ?? "done",
     ...(message.role === "participant" && message.status === "error" && message.metadata?.terminalReason === "user-stopped" ? { stopped: true as const } : {}),

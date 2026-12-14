@@ -324,3 +324,39 @@ test("an item that would show more than it may is not sent: its line stays open 
     await view.done();
   }
 });
+
+test("an item moves with the arrow keys on its handle: at once, by the item it lands next to, the focus stays on it, and a refused move goes back", async () => {
+  const view = await mounted(task());
+  try {
+    const handle = () => view.rows()[0].querySelector<HTMLElement>("[aria-label='Move item']")!;
+    await act(async () => handle().focus());
+    await key(handle(), "ArrowDown");
+    assert.deepEqual(view.sent, [{ checklist: { move: [{ item: "c1", before: "c3" }] } }]);
+    assert.deepEqual(view.rows().map((row) => row.dataset.itemId), ["c2", "c1", "c3"], "moved before the server answers");
+    assert.equal(document.activeElement, view.rows()[1].querySelector("[aria-label='Move item']"), "the focus follows the item");
+    await view.answer("The checklist has no item “Remove the worktree”.");
+    assert.deepEqual(view.rows().map((row) => row.dataset.itemId), ["c1", "c2", "c3"], "refused: back in its place");
+    // The top item goes no higher; the bottom one no lower.
+    await key(handle(), "ArrowUp");
+    assert.equal(view.sent.length, 1);
+    await key(view.rows()[2].querySelector("[aria-label='Move item']")!, "ArrowDown");
+    assert.equal(view.sent.length, 1);
+  } finally {
+    await view.done();
+  }
+});
+
+test("two quick moves both show until both are answered", async () => {
+  const view = await mounted(task());
+  try {
+    await key(view.rows()[0].querySelector("[aria-label='Move item']")!, "ArrowDown");
+    await key(view.rows()[1].querySelector("[aria-label='Move item']")!, "ArrowDown");
+    assert.deepEqual(view.rows().map((row) => row.dataset.itemId), ["c2", "c3", "c1"]);
+    assert.equal(view.sent.length, 2);
+    await view.answer();
+    assert.deepEqual(view.rows().map((row) => row.dataset.itemId), ["c2", "c3", "c1"], "the first answer does not undo the second");
+    await view.answer();
+  } finally {
+    await view.done();
+  }
+});

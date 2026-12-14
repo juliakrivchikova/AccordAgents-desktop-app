@@ -15,7 +15,8 @@ import type {
 import type { ArtifactOperations } from "./services/artifactClient";
 import { validateArtifactCreateToolRequest } from "./services/artifactToolRequest";
 import type { ChatService } from "./services/chat";
-import { callMemoryTool, memoryAccessNow, type MemoryServerAccess, type OwnCliMemoryPlaces } from "./services/memoryTools";
+import { callMemoryTool, memoryAccessNow, OtherChatReadError, readOtherChatArtifactsViaServer, type MemoryServerAccess, type OwnCliMemoryPlaces } from "./services/memoryTools";
+import type { ChatArtifactsRequest } from "../shared/memory";
 import { callTaskTool, isTaskChangeTool, taskAccessNow, type TaskServerAccess } from "./services/taskTools";
 import { APP_MEMORY_WRITE_TOOL } from "../shared/appMcpToolContracts";
 import {
@@ -178,7 +179,10 @@ const URGENT_ALERT_OUTBOX_KEY = "urgent-alerts.unsent";
 export function wireArtifactToolHandler(
   appMcpService: AppMcpService,
   chatService: ChatService,
-  dispatch: ArtifactToolDispatcher
+  dispatch: ArtifactToolDispatcher,
+  /** The User's server, for reading the documents of another chat of the
+   *  project (read each call: the link may start after the tools are wired). */
+  access?: () => MemoryServerAccess | undefined
 ): void {
   appMcpService.setArtifactToolHandler(async (actor, toolName, request) => {
     let member: string;
@@ -189,6 +193,18 @@ export function wireArtifactToolHandler(
         ok: false,
         error: { code: "access_denied", message: error instanceof Error ? error.message : String(error) }
       };
+    }
+    // Another chat of this chat's project: its documents are read from the
+    // User's server, which holds them all (the User, 2026-12-13); every other
+    // action stays with the member's own chat.
+    const other = otherChatArtifactRead(toolName, request, actor.conversationId);
+    if (other) {
+      try {
+        return { ok: true, value: await readOtherChatArtifactsViaServer(memoryAccessNow(access), actor, other) };
+      } catch (error) {
+        const code = error instanceof OtherChatReadError ? error.code : "server_unavailable";
+        return { ok: false, error: { code: code === "not_found" || code === "access_denied" || code === "invalid_request" ? code : "server_unavailable", message: error instanceof Error ? error.message : String(error) } };
+      }
     }
     // Only a new draft collection records where it was started: an Accord's
     // launch, when the member leads that Accord (its card shows the progress).
@@ -201,6 +217,24 @@ export function wireArtifactToolHandler(
     const originMessageId = origin.originMessageId;
     return dispatch(member, actor.conversationId, toolName, request, originMessageId ? { originMessageId } : undefined);
   });
+}
+
+/** A list, read or compare that names a chat other than the member's own. */
+function otherChatArtifactRead(
+  toolName: string,
+  request: unknown,
+  ownConversationId: string
+): (Omit<ChatArtifactsRequest, "chatId"> & { conversationId: string }) | undefined {
+  const op = toolName === APP_ARTIFACT_LIST_TOOL ? "list" : toolName === APP_ARTIFACT_READ_TOOL ? "read" : toolName === APP_ARTIFACT_DIFF_TOOL ? "diff" : undefined;
+  const args = request && typeof request === "object" && !Array.isArray(request) ? request as Record<string, unknown> : {};
+  const conversationId = typeof args.conversationId === "string" ? args.conversationId.trim() : "";
+  if (!op || !conversationId || conversationId === ownConversationId) return undefined;
+  return {
+    conversationId, op,
+    artifactId: artifactToolString(args.artifactId), name: artifactToolString(args.name),
+    version: artifactToolOptionalNumber(args.version), includeHistory: args.includeHistory === true,
+    fromVersion: artifactToolOptionalNumber(args.fromVersion), toVersion: artifactToolOptionalNumber(args.toVersion)
+  };
 }
 
 function isCollectingCreate(request: unknown): boolean {

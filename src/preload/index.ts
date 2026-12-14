@@ -5,7 +5,7 @@ import type { CreateTerminalRequest, TerminalHostStateEvent } from "../shared/te
 import type { WindowAppearanceSync } from "../shared/appearance";
 import type { AvatarStudioTurnRequest, SaveCustomAvatarRequest } from "../shared/avatarStudio";
 import type { HubInstallRequest, HubSetupCommandRequest, HubSetupState } from "../shared/hubSetup";
-import type { AppUpdateState, CliImportRequest, DisableSpeechToTextRequest, SpeechToTextState, StopWaitingTaskRequest, TranscribeSpeechRequest } from "../shared/types";
+import type { AppUpdateState, CancelReviewOptions, CliImportRequest, DisableSpeechToTextRequest, SpeechToTextState, StopWaitingTaskRequest, TranscribeSpeechRequest } from "../shared/types";
 import type { SpeechHoldKey } from "../shared/speechToText";
 import type {
   CreateMachineRequest,
@@ -596,7 +596,7 @@ const bridge: AppBridge = {
     ipcRenderer.invoke("conversations:recover-implementation-plan", request),
   reviseImplementationPlan: (request: ReviseImplementationPlanRequest) =>
     ipcRenderer.invoke("conversations:revise-implementation-plan", request),
-  cancelReview: (runId: string) => ipcRenderer.invoke("conversations:cancel-review", runId),
+  cancelReview: (runId: string, options?: CancelReviewOptions) => ipcRenderer.invoke("conversations:cancel-review", runId, options),
   sendNowChatRun: (runId: string, waitingRunId?: string) => ipcRenderer.invoke("chat:send-now", runId, waitingRunId),
   listArtifacts: (request: ListArtifactsRequest) => ipcRenderer.invoke("artifacts:list", request),
   readArtifact: (request: ReadArtifactRequest) => ipcRenderer.invoke("artifacts:read", request),

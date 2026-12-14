@@ -9,6 +9,7 @@ import type { ChatParticipantRosterStatus } from "./chatParticipantStatus";
 import { sessionsViewLane, type SessionsViewIndex } from "./mainSession";
 import { isChatMessageHiddenFromTimeline } from "./chatTimelineVisibility";
 import { remoteRunStreamingStartedAt } from "./remoteRunStreaming";
+import { overRunningReplies } from "./timelineBottom";
 import {
   APP_CHAT_ASK_USER_TOOL, APP_CHAT_REQUEST_COMPACTION_TOOL, APP_CONNECTOR_SIGN_IN_TOOL, APP_PARTICIPANTS_REQUEST_CHANGE_TOOL, APP_TOOL_PERMISSION_TOOL
 } from "./appMcpToolContracts";
@@ -191,22 +192,19 @@ function runningRepliesByMember(
   liveRunIds?: ReadonlySet<string>
 ): Map<string, ChatMessage> {
   const running = new Map<string, ChatMessage>();
-  // The runs each member finished, read from replies later in the chat.
-  const finishedLater = new Map<string, Set<string>>();
+  // A reply still marked running is over once its member finished a later
+  // turn (the phone's Activity reads it so), whatever this copy missed; one
+  // her message overtook, which finished first, still runs.
+  const over = overRunningReplies(messages);
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index]!;
     if (message.role !== "participant" || !message.participantId || (participantId !== undefined && message.participantId !== participantId)) continue;
     const runId = typeof message.metadata?.runId === "string" ? message.metadata.runId.trim() : "";
-    if (!isPendingReply(message)) {
-      if (message.status === "done" && runId) finishedLater.set(message.participantId, (finishedLater.get(message.participantId) ?? new Set<string>()).add(runId));
-      continue;
-    }
+    if (!isPendingReply(message)) continue;
     if (message.metadata?.queuedBehind || message.metadata?.turnQueued) continue;
     if (liveRunIds && (!runId || !liveRunIds.has(runId))) continue;
     if (isChatMessageHiddenFromTimeline(message)) continue;
-    // A reply still marked running is over once its member finished a later
-    // turn (the phone's Activity reads it so), whatever this copy missed.
-    if ([...(finishedLater.get(message.participantId) ?? [])].some((finished) => finished !== runId)) continue;
+    if (over.has(message.id)) continue;
     const current = running.get(message.participantId);
     // Read newest first: a reply earlier in the chat started no later.
     if (!current || startedNoLater(message, current)) running.set(message.participantId, message);
@@ -237,7 +235,8 @@ export function firstTextLine(text: string | undefined, maxLength = 160): string
   const lines = stripChatControlBlocks(text ?? "").split("\n");
   for (const raw of lines) {
     const line = raw
-      .replace(/^\s*(?:#{1,6}\s+|>\s*|[-*+]\s+|\d+[.)]\s+)/, "")
+      // Every quote mark, then a heading's or an item's ("> ## Review" reads "Review").
+      .replace(/^\s*(?:>\s*)*(?:#{1,6}\s+|[-*+]\s+|\d+[.)]\s+)?/, "")
       // A markdown link or image shows its text only ("[the resolution](#artifact:…)").
       .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
       .replace(/\*\*|__|`/g, "")

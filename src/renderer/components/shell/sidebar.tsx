@@ -22,6 +22,7 @@ import { SidebarNavItem } from "./sidebar-nav-item";
 import { updateSidebarSections, useSidebarSections, withKeyToggled } from "./sidebar-sections";
 import { chatSearchShortcutAria, chatSearchShortcutLabel } from "../../app/chat-search-shortcut";
 import { formatCompactRelativeTime } from "../../app/compact-relative-time";
+import { chatActivityIso } from "../../../shared/chatLastMessage";
 import { isMacPlatform } from "../../lib/platform";
 
 const INITIAL_PROJECT_SESSION_LIMIT = 5;
@@ -149,7 +150,7 @@ export const Sidebar = memo(function Sidebar({
         pinned={summary.pinned === true}
         waiting={summary.waitingChoice === true || summary.waitsForUser === true}
         urgentAlert={summary.openUrgentAlert === true}
-        relativeTime={formatCompactRelativeTime(summary.updatedAt, now)}
+        relativeTime={formatCompactRelativeTime(chatActivityIso(summary), now)}
         selected={selected}
         pending={pending}
         working={working}

@@ -13,87 +13,13 @@ import { abortableWait } from "../runs/abortableWait";
 import { turnShown } from "../runs/runOwnerRecords";
 import { chainParticipantTurn, offersPromptSuggestionAfter, waitForParticipantTurnReservation } from "./turnOrder";
 import type { MessageWriteGate } from "./types";
+import { goOnTurn, ownCompaction, setOf, wentIntoRunningTurn, type CombinedReply, type HeldTurn, type TurnPriority } from "./heldTurn";
 import type { ChatPromptContextScope, ParticipantTurnReservation, ProgressCallback, ServerTurnOpen } from "../types";
 import type { ChatModules } from "../modules";
-
-/** Where a turn goes among the member's turns (reserveParticipantTurn):
- *  `next` right after what runs now, before every turn already waiting (a
- *  member's own compaction and the turn it goes on in, a request delivered now
- *  to a member whose CLI cannot take it mid-turn, once its running turn is
- *  cut); `live` into the member's live CLI at once, as a message typed there
- *  mid-turn (it waits only for an operation on its session); `elsewhere` for
- *  a member on another device, which orders its turns there: nothing here
- *  waits for it, and the turns waiting here wait for it.
- *
- *  A member's own compaction goes before a request delivered now that has not
- *  begun (asked before it or while it waits), and such a request goes right
- *  after the compaction, before the turn the member goes on in (as the User's
- *  own message does): nothing delivered now waits for that turn to end, and
- *  that turn never waits for something that waits for it. A member whose CLI
- *  takes a message mid-turn takes it into the turn that runs while its own
- *  compaction waits for that turn to end (the turn that asked for it goes on
- *  working): the compaction begins once nothing of the member runs. */
-export type TurnPriority = "next" | "live" | "elsewhere";
-
-interface HeldTurn {
-  /** Settled once the turn is released. */
-  done: Promise<void>;
-  operation: boolean;
-  mode: "exclusive" | "shared" | "following";
-  byUser: boolean;
-  userFirst: boolean;
-  /** A request the chat's main session delivered now (deliveryPriority). */
-  deliveredNow: boolean;
-  running: boolean;
-  ended: boolean;
-  /** What a turn put first waits for as it was asked (priorityWaitsFor). */
-  after: HeldTurn[];
-  priority?: TurnPriority;
-  /** A request from another member that may go out with the ones waiting
-   *  next to it (takeCombinableTurns). */
-  combinable?: { trigger: ChatMessage; chars: number; runId: string };
-  /** Taken into the turn of the request before it: its reply answers it
-   *  (`stopped`: that reply was stopped before the member started). */
-  combinedInto?: Promise<CombinedReply>;
-  /** Ends its wait once it is taken into another turn, or sent now. */
-  wake?: () => void;
-  /** Sent now (joinRunningTurn): it goes into the member's running turn, as
-   *  a message delivered now does (`live`). */
-  joinNow?: boolean;
-  /** A turn of the member ran as it began (joinNow): its message waits in
-   *  the member's CLI behind the running step. */
-  joinedBehind?: boolean;
-}
 
 /** At most this many requests go out in one turn. */
 const COMBINED_REQUESTS_MAX = 8;
 
-/** A member's own compaction (SelfCompaction). */
-function ownCompaction(turn: HeldTurn): boolean {
-  return turn.priority === "next" && turn.operation && !turn.deliveredNow;
-}
-
-/** The turn a member goes on in after its own compaction
- *  (SelfCompactionResumes.holdGoOnTurn). */
-function goOnTurn(turn: HeldTurn): boolean {
-  return turn.priority === "next" && turn.userFirst && !turn.operation;
-}
-
-/** A message into the member's live CLI (a request delivered now, the User's
- *  own message to a Claude Code member): it may go into the member's running
- *  turn while the member's own compaction waits for that turn. */
-function wentIntoRunningTurn(turn: HeldTurn): boolean {
-  return turn.priority === "live" || turn.joinNow === true || (turn.byUser && turn.mode === "shared" && !turn.priority);
-}
-
-function setOf<T>(map: Map<string, Set<T>>, key: string): Set<T> {
-  let set = map.get(key);
-  if (!set) {
-    set = new Set();
-    map.set(key, set);
-  }
-  return set;
-}
 
 /** How a member's turn runs (runParticipantTurnSerialized). */
 interface SerializedTurnOptions {
@@ -130,11 +56,6 @@ interface SerializedTurnOptions {
   combinedTriggers?: ChatMessage[];
 }
 
-/** What the turn a request went out in ended with: its messages (none: it
- *  did not run), or `stopped` when the User stopped it before the member
- *  started. */
-type CombinedReply = ChatMessage[] | "stopped";
-
 /** A request taken into another's turn that did not answer it. */
 class NotAnsweredTogether extends Error {}
 
@@ -155,8 +76,9 @@ async function abortableReply(reply: Promise<CombinedReply>, signal: AbortSignal
 /** The order of one member's turns, and where each runs. */
 export class TurnQueue {
   private readonly participantTurnQueues = new Map<string, Promise<void>>();
-  /** Exclusive same-participant operations only (see reserveParticipantTurn). */
-  private readonly participantExclusiveTurnQueues = new Map<string, Promise<void>>();
+  /** Operations on a member's session only (a compaction, a restart, a move,
+   *  a native goal): the User's message into its live CLI waits for these. */
+  private readonly participantOperationTurnQueues = new Map<string, Promise<void>>();
   /** Reserved turns that have not started, by member. */
   private readonly pendingTurns = new Map<string, Set<HeldTurn>>();
   /** Turns whose place in the line has come, waiting only for turns put
@@ -332,8 +254,11 @@ export class TurnQueue {
       if (steersHere || (options.writeGateWhenPlaced && participant.kind === "claude-code")) {
         placedGate = this.chat.promptContext.openMessageWriteGate(conversation.id, participant.id, steersHere);
         if (steersHere) {
-          const earlierRun = continuesRunIds.find((id) => this.runningTurnRuns.get(runKey)?.has(id));
-          if (earlierRun) this.chat.runCancel.cutIfPromptStalls(earlierRun, turnController.signal);
+          for (const earlierRun of continuesRunIds) {
+            if (this.runningTurnRuns.get(runKey)?.has(earlierRun) && !held?.postJoin) {
+              this.chat.runCancel.cutIfPromptStalls(earlierRun, turnController.signal);
+            }
+          }
           await abortableWait(placedGate.previous, turnController.signal);
         }
         options = { ...options, writeGate: placedGate };
@@ -408,7 +333,13 @@ export class TurnQueue {
               // the CLI cannot take it there, its running turn is cut and this
               // one runs next, in its session: Send now always takes effect
               // (the User, 2026-12-02).
+              // A scheduled task's post is never a reason to cut: not taken,
+              // it runs after that turn, unless she presses Send now on it.
               steerIntoRunningTurn: (outcome: "steered" | "not-steered" | "after-turn") => {
+                if (outcome === "not-steered" && held?.postJoin) {
+                  held.cutForSendNow = () => void this.chat.runCancel.deliverNow(conversation.id, participant.id, runId, "interrupt-and-restart").catch(() => undefined);
+                  return;
+                }
                 const way = outcome === "not-steered" ? "interrupt-and-restart" : outcome;
                 void this.chat.runCancel.deliverNow(conversation.id, participant.id, runId, way, requestId).catch(() => undefined);
               }
@@ -508,6 +439,10 @@ export class TurnQueue {
       deliveredNow?: boolean;
       /** It runs already (a reply the member's CLI began on its own). */
       startsNow?: boolean;
+      /** The User's own message into the member's live CLI (HeldTurn.userLive). */
+      userLive?: boolean;
+      /** Sent now as it is asked: a scheduled task's post (HeldTurn.postJoin). */
+      joinNow?: boolean;
     } = {}
   ): ParticipantTurnReservation {
     const key = `${conversationId}:${participantId}`;
@@ -522,7 +457,9 @@ export class TurnQueue {
       running: false,
       ended: false,
       after: [],
-      ...(options.priority ? { priority: options.priority } : {})
+      ...(options.priority ? { priority: options.priority } : {}),
+      // Into the turn that runs from the start, as a message sent now is.
+      ...(options.userLive && mode === "shared" && !options.priority ? { userLive: true, joinNow: true } : options.joinNow && !options.priority ? { joinNow: true, postJoin: true } : {})
     };
     let ended = false;
     const begin = (): void => {
@@ -533,7 +470,7 @@ export class TurnQueue {
     };
     // A turn put first is not in the chains: the turns waiting wait for it
     // through blockingPriorityTurns.
-    const base = options.priority ? undefined : this.chainedReservation(key, mode);
+    const base = options.priority ? undefined : this.chainedReservation(key, mode, held.operation);
     const release = (): void => {
       base?.release();
       if (ended) return;
@@ -602,7 +539,11 @@ export class TurnQueue {
         // Its wait ends as it is taken into another turn, or sent now
         // (joinRunningTurn): then it does not wait for the turn it joins.
         let woken = new Promise<void>((resolve) => { held.wake = resolve; });
-        if (!held.combinedInto && !held.joinNow) await Promise.race([chained.wait(), woken]);
+        // A post whose member's turn ended meanwhile has nothing to join: it waits in line.
+        if (held.postJoin && !this.memberTurnRuns(key)) held.joinNow = held.postJoin = false;
+        // The User's message into a live CLI waits in the chain only for the
+        // operations asked before it (chainedReservation).
+        if (!held.combinedInto && (!held.joinNow || held.userLive)) await Promise.race([chained.wait(), woken]);
         if (ended || held.running || held.combinedInto) return;
         setOf(this.readyTurns, key).add(held);
         const first = (): HeldTurn[] => held.joinNow ? this.joinWaitsFor(key, held) : this.blockingPriorityTurns(key, held);
@@ -618,7 +559,12 @@ export class TurnQueue {
       release
     };
     Object.defineProperty(reservation, "behindMemberTurn", {
-      enumerable: true, get: () => held.joinNow ? held.joinedBehind : chained.behindMemberTurn
+      enumerable: true,
+      // The User's message into a live CLI, before it begins: behind whatever
+      // of the member runs, or an operation asked before it.
+      get: () => held.joinNow
+        ? held.joinedBehind ?? (held.userLive && !held.running ? (this.runningTurns.get(key)?.size ?? 0) > 0 || chained.queued : undefined)
+        : chained.behindMemberTurn
     });
     return this.heldReservation(held, reservation);
   }
@@ -655,10 +601,20 @@ export class TurnQueue {
       if (waitingRunId ? runId !== waitingRunId : !entry.sendable) continue;
       const held = entry.held;
       if (held.ended || held.combinedInto || held.operation) continue;
+      // The User's message into a live CLI that waits for an operation asked
+      // before it: sent now, it waits for that no longer.
+      if (held.userLive && !held.running) {
+        held.userLive = false;
+        held.wake?.();
+        joined.push(runId);
+        continue;
+      }
       // Running already (the member's running turn itself, or a message in
       // its live CLI), or delivered into it: a message named is there.
       if (held.running || held.joinNow || held.priority === "live") {
         if (waitingRunId) joined.push(runId);
+        held.cutForSendNow?.();
+        held.cutForSendNow = undefined;
         continue;
       }
       // Put first as it was asked (after the member's own compaction, or on
@@ -767,6 +723,24 @@ export class TurnQueue {
       if (self.byUser && self.mode === "shared" && turn.userFirst && turn.mode === "following") continue;
       blocking.push(turn);
     }
+    if (self.mode !== "shared") {
+      // A message sent now (joinRunningTurn) jumped ahead of the queue into
+      // the running turn: when that earlier turn finishes and releases its
+      // chained slot, exclusive turns behind it still wait for the joined
+      // turn to finish instead of starting concurrently and holding its
+      // writeGate open behind it.
+      const seen = new Set(blocking);
+      for (const map of [this.runningTurns, this.readyTurns, this.pendingTurns]) {
+        for (const turn of map.get(key) ?? []) {
+          if (turn === self || !turn.joinNow || turn.ended || seen.has(turn)) continue;
+          // The User's message still waiting for an operation asked before
+          // it (which may wait for this turn): nothing waits for it yet.
+          if (turn.userLive && !turn.running && !this.readyTurns.get(key)?.has(turn)) continue;
+          seen.add(turn);
+          blocking.push(turn);
+        }
+      }
+    }
     return blocking;
   }
 
@@ -817,7 +791,7 @@ export class TurnQueue {
     let chars = lead.combinable.chars;
     for (const turn of this.pendingTurns.get(key) ?? []) {
       if (turn === lead) continue;
-      if (!turn.combinable || turn.combinedInto || turn.running || taken.length + 1 >= COMBINED_REQUESTS_MAX) break;
+      if (!turn.combinable || turn.combinedInto || turn.running || turn.joinNow || taken.length + 1 >= COMBINED_REQUESTS_MAX) break;
       if (chars + turn.combinable.chars > maxChars) break;
       chars += turn.combinable.chars;
       taken.push(turn);
@@ -842,8 +816,9 @@ export class TurnQueue {
   }
 
   /** The turn this run took, wherever it runs, by the reservation's order:
-   *  a turn delivered now goes before the waiting ones (deliveryPriority). */
-  reserveTurnFor(conversation: Conversation, participant: ChatParticipant, triggerMessage: ChatMessage): ParticipantTurnReservation {
+   *  a turn delivered now goes before the waiting ones (deliveryPriority).
+   *  `sentNow`: into the member's running turn, if one runs here (scriptPostJoinsRunningTurn). */
+  reserveTurnFor(conversation: Conversation, participant: ChatParticipant, triggerMessage: ChatMessage, sentNow = false): ParticipantTurnReservation {
     const mode = participantTurnMode(participant, triggerMessage, mainSessionParticipantId(conversation.metadata) ?? "");
     const priority = this.deliveryPriority(participant, triggerMessage, conversation);
     // A comment under a task goes into a Claude Code member's running turn
@@ -853,8 +828,17 @@ export class TurnQueue {
     const taskNotice = takesTaskNoticeMidTurn(participant, triggerMessage);
     return this.reserveParticipantTurn(conversation.id, participant.id, mode, {
       ...(priority ? { priority } : {}),
+      // The User's own message to a Claude Code member goes into its live CLI
+      // at once, as one typed there mid-turn (taken at the next tool result):
+      // it never waits for a turn that waits (another member's request or
+      // answer), which goes after it (the User, 2026-12-13). A scheduled
+      // task's post goes there the same way (participantTurnMode, 2026-12-14).
+      ...(mode === "shared" && triggerMessage.role === "user" && !priority ? { userLive: true } : {}),
       ...((priority === "live" || priority === "next") && !taskNotice ? { deliveredNow: true } : {}),
       ...(triggerMessage.role === "user" ? { byUser: true } : {}),
+      // A post joins the turn that runs where the member runs; its device decides for a member elsewhere.
+      ...(sentNow && mode === "exclusive" && this.chat.host.runsHere(participant) && this.memberTurnRuns(`${conversation.id}:${participant.id}`)
+        ? { joinNow: true } : {}),
       // A native goal runs in a process of its own: a message delivered now
       // waits for it.
       ...(triggerMessage.metadata?.nativeCommand?.name === "goal" ? { operation: true } : {})
@@ -906,26 +890,29 @@ export class TurnQueue {
     return [...(this.pendingTurns.get(`${conversationId}:${participantId}`) ?? [])].some((turn) => turn !== exceptHeld);
   }
 
-  private chainedReservation(key: string, mode: "exclusive" | "shared" | "following"): ParticipantTurnReservation {
+  private chainedReservation(key: string, mode: "exclusive" | "shared" | "following", operation = false): ParticipantTurnReservation {
     if (mode === "following") {
       const all = chainParticipantTurn(this.participantTurnQueues, key);
       return { queued: all.queued, wait: async () => { await all.previousReady; }, release: all.release };
     }
     if (mode === "shared") {
-      const exclusiveTail = this.participantExclusiveTurnQueues.get(key);
-      const exclusiveReady = (exclusiveTail ?? Promise.resolve()).catch(() => undefined);
+      // A shared turn (the User's message into a live CLI, a reply the CLI
+      // began on its own) waits only for the operations on the member's
+      // session asked before it; the turns that wait do not hold it.
+      const operationTail = this.participantOperationTurnQueues.get(key);
+      const operationsReady = (operationTail ?? Promise.resolve()).catch(() => undefined);
       const all = chainParticipantTurn(this.participantTurnQueues, key);
       return {
-        queued: Boolean(exclusiveTail),
+        queued: Boolean(operationTail),
         behindMemberTurn: all.queued,
         wait: async () => {
-          await exclusiveReady;
+          await operationsReady;
         },
         release: all.release
       };
     }
     const all = chainParticipantTurn(this.participantTurnQueues, key);
-    const exclusive = chainParticipantTurn(this.participantExclusiveTurnQueues, key);
+    const operations = operation ? chainParticipantTurn(this.participantOperationTurnQueues, key) : undefined;
     return {
       queued: all.queued,
       wait: async () => {
@@ -933,7 +920,7 @@ export class TurnQueue {
       },
       release: () => {
         all.release();
-        exclusive.release();
+        operations?.release();
       }
     };
   }

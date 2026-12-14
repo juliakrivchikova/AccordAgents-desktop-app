@@ -41,7 +41,7 @@ import { acpApprovalCli, codexApprovalFacts, isCodexGuardianDeniedApprovalMethod
 import type { HubCard } from "./hubOps";
 import { MEMBER_CLI_CODEX_APPROVAL_TOOL, memberApprovalAnswer, memberApprovalChoices } from "./memberApprovalChoices";
 import { approvalInstallsScriptCode, isChatScriptChangeRequest, scriptChangeTakesKeys } from "./scripts";
-import { choiceOutcome } from "./usedCards";
+import { choiceOutcome, usedChoiceView, type UsedCardView } from "./usedCards";
 import { approvalHoldsTurn } from "./mainSessionView";
 
 export type MobileControlCardKind = "permission" | "choice";
@@ -116,6 +116,11 @@ export interface MobileControlCard {
   /** A member's CLI asking with its own question tool: its questions,
    *  answered together as the answer's questionAnswers, or cancelled. */
   questions?: ChatUserQuestion[];
+  /** A used card, opened: what it asked and the answer given, as the
+   *  desktop's opened line shows it (src/shared/usedCards.ts). */
+  used?: UsedCardView;
+  /** A used approval's line icon, as the desktop's. */
+  usedIcon?: "question" | "plan" | "terminal" | "card";
 }
 
 /** What one of a CLI's choices answers its card with: the CLI's own
@@ -465,8 +470,9 @@ export function controlCardFromChoiceMessage(conversationId: string, message: Ch
     allowsCustomAnswer: true,
     allowsCancel: true,
     status: choice.status === "pending" ? "pending" : "answered",
-    // Worded as the desktop's one line says it (usedCards.ts).
-    ...(outcome ? { outcome: outcome.text, ...(outcome.at ? { decidedAt: outcome.at } : {}) } : {}),
+    // Worded as the desktop's one line says it (usedCards.ts), and opened
+    // as the desktop's.
+    ...(outcome ? { outcome: outcome.text, ...(outcome.at ? { decidedAt: outcome.at } : {}), used: usedChoiceView({ ...choice, options: choice.options ?? [] }) } : {}),
     createdAt: message.createdAt,
     sourceMessageId: message.id,
     ...(choice.status === "pending" && choice.refusals?.length
@@ -577,15 +583,20 @@ export function controlCardFromHubCard(
     if (card.state === "pending") return base;
     const answer = card.answer ?? {};
     // Worded as the desktop's one line says it (usedCards.ts).
-    const outcome = choiceOutcome({
-      status: answer.cancel === true ? "cancelled" : "selected",
+    const decided = {
+      status: answer.cancel === true ? "cancelled" as const : "selected" as const,
       options: base.options,
       ...(typeof answer.selectedOptionId === "string" ? { selectedOptionId: answer.selectedOptionId } : {}),
       ...(typeof answer.customAnswer === "string" ? { customAnswer: answer.customAnswer } : {}),
+      ...(typeof answer.note === "string" ? { note: answer.note } : {}),
       ...(card.answeredAt ? { selectedAt: card.answeredAt, cancelledAt: card.answeredAt } : {})
-    });
+    };
+    const outcome = choiceOutcome(decided);
     const { refusedAnswers: _refused, ...shown } = base;
-    return { ...shown, status: "answered", outcome: outcome?.text ?? "Answered", ...(outcome?.at ? { decidedAt: outcome.at } : {}) };
+    return {
+      ...shown, status: "answered", outcome: outcome?.text ?? "Answered", ...(outcome?.at ? { decidedAt: outcome.at } : {}),
+      used: usedChoiceView({ ...decided, question: base.summary, ...(base.recommendedOptionId ? { recommendedOptionId: base.recommendedOptionId } : {}) })
+    };
   }
   return undefined;
 }

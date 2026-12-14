@@ -5,6 +5,7 @@ import type {
   ChatMessage,
   ReviewProgress
 } from "../../../shared/types";
+import { orderTimelineBottom } from "../../../shared/timelineBottom";
 
 export interface ChatThinkingRow {
   key: string;
@@ -28,8 +29,9 @@ export type ChatTimelineRow =
 
 /**
  * The rows of the main timeline: messages and resolved approval cards in time
- * order, the "Load older messages" row first while older messages exist, and the
- * thinking rows last while a run is active.
+ * order (the bottom as orderTimelineBottom places it), the "Load older
+ * messages" row first while older messages exist, and the thinking rows last
+ * while a run is active.
  *
  * Approvals come from chat metadata, which holds all of them, while messages are
  * a window of the newest pages. An approval older than the oldest loaded message
@@ -67,7 +69,15 @@ export function buildChatTimelineRows(input: {
       .map((approval) => ({ createdAt: approval.createdAt, row: { type: "approval" as const, id: approval.id, approval } }))
   ];
   entries.sort((left, right) => left.createdAt.localeCompare(right.createdAt));
-  rows.push(...entries.map((entry) => entry.row));
+  // The replies being written last, the User's messages not taken yet under
+  // them, a taken one where it was taken (shared/timelineBottom.ts).
+  const ordered = orderTimelineBottom(
+    entries,
+    (entry) => (entry.row.type === "message" ? entry.row.message : undefined),
+    (entry) => entry.createdAt,
+    input.loadedMessages
+  );
+  rows.push(...ordered.map((entry) => entry.row));
   if (input.isRunning) {
     rows.push(...input.thinkingRows.map((row) => ({ type: "thinking" as const, id: row.key, row })));
   }

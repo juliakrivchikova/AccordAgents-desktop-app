@@ -2,6 +2,7 @@ import type {
   ChatAgentActivityEvent, ChatFileChanges, ChatMessage, ChatMessageMetadata, ChatParticipant, ChatParticipantRequestBatch, ChatParticipantSession,
   ChatProcessingTranscript, Conversation, ParticipantConfig
 } from "../../../../shared/types";
+import { liveRunPositions } from "./liveRunPositions";
 import { applyPlanOp, planSteps, type PlanStep } from "../../../../shared/taskPlan";
 import type { CliAgentOutputEvent } from "../../cliAgents";
 import { claudeTaskListPlan } from "../../cliAgents/claude/claudeTaskList";
@@ -30,8 +31,9 @@ const CONTINUING_TURN_EDITS_KEPT = 50;
 /** The reply bubble of a running turn: made, filled while the member works, finished. */
 export class PendingReplies {
   /** Where each live run's streamed text and activity stand now, so a post
-   *  made during the turn is placed in order with them (interimPosts.ts). */
-  readonly liveRunPositions = new Map<string, () => { contentLength: number; activitySequence: number }>();
+   *  or a card made during the turn is placed in order with them
+   *  (interimPosts.ts, replyCards.ts). */
+  readonly liveRunPositions = liveRunPositions;
   /** The edits of replies whose turn goes on in another reply (turnContinues),
    *  by their run: the reply that ends the turn takes them (TurnFileEdits.continueFrom). */
   private readonly continuingTurnEdits = new Map<string, TurnFileEdits>();
@@ -89,6 +91,7 @@ export class PendingReplies {
         if (metadata.queuedBehind || metadata.turnQueued) {
           // It waited behind the member's turn before it: its own turn starts now.
           metadata.turnStartedAt = new Date().toISOString();
+          metadata.takenAt ??= metadata.turnStartedAt;
         }
         delete metadata.queuedBehind;
         delete metadata.turnQueued;
