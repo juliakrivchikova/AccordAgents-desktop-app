@@ -116,7 +116,7 @@
 
 ## 6. Риски и что соблюдать
 
-- Тесты на классы и разметку: 34 из 62 файлов `.test.tsx`, контрактные `scripts/avatar-contract.test.mjs`, `toggle-policy-contract.test.mjs`, `activity-focus-contract.test.mjs`, `member-copy-guard.test.mjs`, `scheduled-tasks-copy-guard.test.mjs`, сборщики `build-renderer-component-tests.mjs`, `build-new-chat-screen-test.mjs`, `build-chat-progress-renderer-test.mjs`, `tsconfig.renderer-tests.json`. Утверждения переносятся вместе с экраном в том же коммите, покрытые взаимодействия сохраняются.
+- Тесты на классы и разметку: 34 из 62 файлов `.test.tsx`, контрактные скрипты, читающие исходники и CSS как текст (удалены: avatar, chat-focus, toggle-policy, member-copy, scheduled-tasks-copy), сборщики `build-renderer-component-tests.mjs`, `build-new-chat-screen-test.mjs`, `build-chat-progress-renderer-test.mjs`, `tsconfig.renderer-tests.json`. Утверждения переносятся вместе с экраном в том же коммите, покрытые взаимодействия сохраняются.
 - Стрим токенов не вызывает замеров композера (`chat-composer-controls.test.tsx`); тултипы Radix не вешаем на каждый обрезанный текст в виртуализированной ленте.
 - PWA: не двигаем и не удаляем PNG провайдеров, знак приложения и аватары.
 - Паритет с CLI: меняется вид, не содержание.

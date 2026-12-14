@@ -119,21 +119,6 @@
   padding: 24px;
 }
 
-.role-config-list {
-  display: grid;
-  gap: 12px;
-  margin-bottom: 20px;
-}
-
-.role-config-card {
-  display: grid;
-  gap: 12px;
-  padding: 14px;
-  border: 1px solid var(--app-border);
-  border-radius: var(--radius-card);
-  background: var(--app-surface);
-}
-
 /* One segmented control for every hand-made tab list (artifact status and edit mode, the plugin catalog, the Roles, Memory and
    Environment filters): a quiet track, the
    chosen tab raised on it. */

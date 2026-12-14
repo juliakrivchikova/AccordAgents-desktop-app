@@ -184,7 +184,6 @@
   margin: 0;
 }
 
-.sessions-worked-words,
 .sessions-worked-pieces {
   display: flex;
   flex-direction: column;

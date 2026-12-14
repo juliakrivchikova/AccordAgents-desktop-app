@@ -40,12 +40,6 @@
   font-family: var(--font-body);
 }
 
-.chat-menu-divider {
-  height: 1px;
-  margin: 10px 0;
-  background: var(--app-border);
-}
-
 .chat-participant-popover-list {
   display: flex;
   flex-direction: column;

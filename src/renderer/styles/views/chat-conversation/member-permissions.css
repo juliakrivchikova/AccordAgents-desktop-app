@@ -288,11 +288,6 @@
   letter-spacing: 0.01em;
 }
 
-.chat-saved-participants {
-  display: grid;
-  gap: 8px;
-}
-
 .chat-saved-participant-list {
   display: flex;
   flex-direction: column;

@@ -89,21 +89,9 @@
   justify-content: center;
 }
 
-
-.chat-setup,
-.chat-roster-editor {
+.chat-setup {
   display: grid;
   gap: 12px;
-}
-
-.chat-setup-actions {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 2px;
-}
-
-.chat-setup-start {
-  min-width: 168px;
 }
 
 .chat-participant-row {

@@ -168,8 +168,7 @@
   background: var(--app-bg);
 }
 
-.thread-resizer::before,
-.chat-menu-divider {
+.thread-resizer::before {
   background: var(--app-border);
 }
 
@@ -361,7 +360,6 @@ img.chat-draft-plugin-token-icon {
   color: var(--app-muted);
 }
 
-.role-config-card,
 .chat-participant-row {
   border: 1px solid var(--app-border);
   background: var(--app-surface);
@@ -427,15 +425,6 @@ img.chat-draft-plugin-token-icon {
 .message-avatar.avatar-gemini {
   background: var(--app-info-soft);
   color: var(--brand-gemini);
-}
-
-.role-config-card [data-slot="form-row"] {
-  gap: 6px;
-}
-
-.role-config-card [data-slot="textarea"] {
-  font-size: 13px;
-  line-height: 1.45;
 }
 
 .repo-status.ok {
@@ -531,11 +520,6 @@ img.chat-draft-plugin-token-icon {
 
 .status-badge[data-status-emphasis="outline"] {
   background: transparent;
-}
-
-.message-meta .status-badge.chat-stopped-status-badge {
-  border: 0;
-  box-shadow: none;
 }
 
 /* ============================================================

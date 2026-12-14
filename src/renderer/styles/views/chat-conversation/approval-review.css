@@ -46,12 +46,6 @@
   white-space: nowrap;
 }
 
-.chat-app-tool-review-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-}
-
 .chat-app-tool-review-chip {
   display: inline-flex;
   align-items: center;
@@ -132,48 +126,6 @@
   font-size: 12px;
 }
 
-.chat-app-tool-review-role-head {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  min-width: 0;
-}
-
-.chat-app-tool-review-role-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  flex: 0 0 auto;
-  border: 1px solid var(--app-border);
-  border-radius: 8px;
-  background: var(--app-surface-subtle);
-  color: var(--ui-link);
-}
-
-.chat-app-tool-review-role-head > div:last-child {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-}
-
-.chat-app-tool-review-role-head strong {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--app-text-strong);
-  font-family: var(--font-code);
-  font-size: 14px;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.chat-app-tool-review-role-head span {
-  color: var(--app-muted);
-  font-size: 12px;
-}
-
 .chat-app-tool-review-spec {
   display: grid;
   overflow: hidden;
@@ -207,13 +159,6 @@
   font-weight: 400;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.chat-app-tool-review-grants {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  min-width: 0;
 }
 
 .chat-app-tool-inline-edit {
