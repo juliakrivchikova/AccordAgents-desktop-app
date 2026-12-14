@@ -8,6 +8,8 @@ import {
   stepsCountLabel, stepsFoldToggle
 } from "./sessionsStatus.js";
 import { renderMessageContentIfChanged } from "../text/messageText.js";
+import { syncWaitingActions } from "../chat/waitingMessage.js";
+import { scriptPostElement } from "./scriptPost.js";
 
 // The compaction icon (the desktop draws Phosphor's ArrowsInSimple).
 const COMPACTION_ICON_PATHS = ["M4 14h6v6", "M20 10h-6V4", "m14 10 7-7", "m3 21 7-7"];
@@ -171,6 +173,7 @@ export function sessionsSpecialSignature(entry) {
   if (entry.memberChoice) return "choice:" + JSON.stringify(entry.memberChoice);
   if (entry.accordScreen) return "accord:" + JSON.stringify([entry.accordScreen.launchId, entry.accordScreen.progress]);
   if (entry.compactionLine) return "compaction:" + entry.compactionLine;
+  if (entry.scriptPost) return "script:" + JSON.stringify(entry.scriptPost);
   return undefined;
 }
 
@@ -213,6 +216,13 @@ export function appendSessionsSpecial(item, entry) {
   if (entry.compactionLine) {
     item.dataset.sessionsKind = "compaction";
     item.append(sessionsCompactionLineElement(entry.compactionLine));
+    return true;
+  }
+  if (entry.scriptPost) {
+    item.dataset.sessionsKind = "script-post";
+    item.append(scriptPostElement(entry));
+    // It waits for its member as her own message does: send now, take back.
+    syncWaitingActions(item, entry);
     return true;
   }
   return false;

@@ -1,0 +1,23 @@
+import { CaretDownIcon, type Icon as PhosphorIcon } from "@phosphor-icons/react";
+
+interface ChatCardRowProps {
+  icon: PhosphorIcon;
+  /** What the card is about. */
+  preview: string;
+  /** Who and when, how it ended. */
+  outcome: string;
+  open: boolean;
+  onToggle: () => void;
+}
+
+/** A folded card's one line (a used approval, an answered choice, a
+ *  scheduled task's post): its icon, what it is about, then who and when; a
+ *  click opens the card under it and folds it again. */
+export const ChatCardRow = ({ icon: Icon, preview, outcome, open, onToggle }: ChatCardRowProps): JSX.Element => (
+  <button type="button" className="chat-card-row" aria-expanded={open} onClick={onToggle}>
+    <Icon className="chat-card-row-icon" size={14} aria-hidden="true" />
+    <span className="chat-card-row-preview">{preview}</span>
+    <span className="chat-card-row-outcome">{outcome}</span>
+    <CaretDownIcon className="chat-card-row-chevron" size={14} aria-hidden="true" />
+  </button>
+);

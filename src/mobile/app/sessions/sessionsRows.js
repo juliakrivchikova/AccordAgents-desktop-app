@@ -62,6 +62,11 @@ export function sessionsMainRows(state) {
       rows.push({ ...base, delegations: { standalone: true, entries: sessionsDelegationsOf(state, message) } });
       return;
     }
+    // A scheduled task's post: its folded line, as on the desktop.
+    if (row.script) {
+      rows.push({ ...base, scriptPost: scriptPostOf(state, row) });
+      return;
+    }
     if (row.author === "you") {
       base.content = shared.withoutLeadingMention(String(row.content || ""), state.mainHandle);
     }
@@ -193,6 +198,10 @@ export function sessionsMemberSessionRows(state, member) {
     const base = { ...drawn, presentation: "sessions", replyCount: undefined,
       waiting: waiting.has(message.id) ? [waiting.get(message.id)] : undefined,
       ...(asksMain ? { content: shared.withoutLeadingMention(String(drawn.content || ""), state.mainHandle) } : {}) };
+    if (drawn.script) {
+      rows.push({ ...base, scriptPost: scriptPostOf(state, drawn) });
+      return;
+    }
     if (given) {
       const key = drawn.rowKey || drawn.id;
       rows.push({ ...base, taskFold: {
@@ -213,6 +222,21 @@ export function sessionsMemberSessionRows(state, member) {
       status: "Done", content: "", createdAt: "", presentation: "sessions", sessionsEmpty: "Nothing in this session yet." });
   }
   return rows;
+}
+
+/** A scheduled task's post as its folded line (scriptPost.js): its words
+ *  without a leading mention of the main session, as her own messages read,
+ *  its first line by the view's mention rule, and the task's name. */
+function scriptPostOf(state, row) {
+  const shared = sessionsRules();
+  const content = String(row.content || "");
+  const text = typeof shared.withoutLeadingMention === "function" ? shared.withoutLeadingMention(content, state.mainHandle) : content;
+  const first = typeof shared.firstTextLine === "function" ? shared.firstTextLine(text) : text.trim().split("\n")[0];
+  return {
+    text: text,
+    preview: state.viewNames && typeof shared.sessionsMentionText === "function" ? shared.sessionsMentionText(first, state.viewNames) : first,
+    name: row.identified !== false && row.participantLabel ? row.participantLabel : "Scheduled task"
+  };
 }
 
 /** A compaction line's words, as the desktop words it (shared

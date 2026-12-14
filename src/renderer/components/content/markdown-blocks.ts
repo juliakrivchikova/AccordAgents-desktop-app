@@ -4,7 +4,9 @@ export type MarkdownBlock =
   | { type: "code"; content: string; language?: string }
   | { type: "ul"; items: string[]; indent: number }
   | { type: "ol"; items: string[]; start?: number; indent: number }
-  | { type: "table"; headers: string[]; rows: string[][] };
+  | { type: "table"; headers: string[]; rows: string[][] }
+  /** A quote: lines that start with ">", their text parsed again as blocks. */
+  | { type: "quote"; blocks: MarkdownBlock[] };
 
 export type MarkdownHeadingLevel = 1 | 2 | 3;
 
@@ -13,8 +15,14 @@ export type MarkdownHeadingLevel = 1 | 2 | 3;
 // parse always moves on. `s` lets an item or heading hold a line separator.
 const HEADING_RE = /^(#{1,3})\s+(.+)$/s;
 const LIST_ITEM_RE = /^(\s*)(?:([-*])|(\d+)[.)])\s+(.+)$/s;
+// Up to three spaces before the ">", and one space after it, as in CommonMark.
+const QUOTE_LINE_RE = /^ {0,3}> ?(.*)$/s;
+// Quotes nested deeper stay as written: each level parses its text again, so
+// a line of thousands of ">" would run out of stack and blank the window.
+const MAX_QUOTE_DEPTH = 16;
 
-export function markdownBlocks(content: string): MarkdownBlock[] {
+export function markdownBlocks(content: string, depth = 0): MarkdownBlock[] {
+  const quotes = depth < MAX_QUOTE_DEPTH;
   // A lone carriage return ends a line too, as in CommonMark.
   const lines = content.replace(/\r\n?/g, "\n").split("\n");
   const blocks: MarkdownBlock[] = [];
@@ -40,6 +48,21 @@ export function markdownBlocks(content: string): MarkdownBlock[] {
         index += 1;
       }
       blocks.push({ type: "code", language: fence[1] || undefined, content: codeLines.join("\n") });
+      continue;
+    }
+
+    if (quotes && QUOTE_LINE_RE.test(line)) {
+      const quoted: string[] = [];
+      while (index < lines.length) {
+        const match = lines[index].match(QUOTE_LINE_RE);
+        if (match) quoted.push(match[1]);
+        // A line without ">" goes on the quote's paragraph, as CommonMark's
+        // lazy continuation ("> " + a comment of several lines).
+        else if (continuesQuotedParagraph(quoted, lines, index)) quoted.push(lines[index]);
+        else break;
+        index += 1;
+      }
+      blocks.push({ type: "quote", blocks: markdownBlocks(quoted.join("\n"), depth + 1) });
       continue;
     }
 
@@ -85,7 +108,7 @@ export function markdownBlocks(content: string): MarkdownBlock[] {
     // until a blank line or the start of another block.
     const paragraphLines = [line];
     index += 1;
-    while (index < lines.length && !endsParagraph(lines, index)) {
+    while (index < lines.length && !endsParagraph(lines, index, quotes)) {
       paragraphLines.push(lines[index]);
       index += 1;
     }
@@ -124,11 +147,22 @@ function normalizeOrderedListStarts(blocks: MarkdownBlock[]): MarkdownBlock[] {
   });
 }
 
-/** A blank line, or a line that starts a code block, heading, table or list. */
-function endsParagraph(lines: string[], index: number): boolean {
+/** A blank line, or a line that starts a code block, quote, heading, table or list. */
+function endsParagraph(lines: string[], index: number, quotes = true): boolean {
   const line = lines[index];
   const trimmed = line.trim();
-  return !trimmed || trimmed.startsWith("```") || HEADING_RE.test(trimmed) || isMarkdownTableStart(lines, index) || LIST_ITEM_RE.test(line);
+  return !trimmed || trimmed.startsWith("```") || (quotes && QUOTE_LINE_RE.test(line)) || HEADING_RE.test(trimmed) || isMarkdownTableStart(lines, index) || LIST_ITEM_RE.test(line);
+}
+
+/** Whether a line without ">" still belongs to the quote above it: the
+ *  quote's last line is text (not a heading, a table row or code) and this
+ *  line starts no block of its own. */
+function continuesQuotedParagraph(quoted: string[], lines: string[], index: number): boolean {
+  const last = (quoted[quoted.length - 1] ?? "").replace(/^(?: {0,3}> ?)+/, "");
+  if (!last.trim() || !lines[index].trim()) return false;
+  // Inside a quoted code block a line without ">" ends the quote.
+  if (quoted.filter((entry) => entry.replace(/^(?: {0,3}> ?)+/, "").trim().startsWith("```")).length % 2 === 1) return false;
+  return !last.trim().startsWith("```") && !HEADING_RE.test(last.trim()) && !isMarkdownTableRow(last) && !endsParagraph(lines, index);
 }
 
 function markdownIndent(value: string): number {
@@ -204,6 +238,9 @@ export function sameMarkdownBlock(before: MarkdownBlock, after: MarkdownBlock): 
     case "table":
       return after.type === "table" && sameStrings(before.headers, after.headers) && before.rows.length === after.rows.length
         && before.rows.every((row, index) => sameStrings(row, after.rows[index]!));
+    case "quote":
+      return after.type === "quote" && before.blocks.length === after.blocks.length
+        && before.blocks.every((block, index) => sameMarkdownBlock(block, after.blocks[index]!));
   }
 }
 

@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { CaretDownIcon, type Icon as PhosphorIcon } from "@phosphor-icons/react";
+import type { Icon as PhosphorIcon } from "@phosphor-icons/react";
 
 import type { ChatAppToolApproval } from "../../../shared/types";
 import { chatParticipantReference } from "../conversation/conversation-display";
@@ -8,6 +8,7 @@ import { useSessionsViewLabel, useSessionsViewNames, useSessionsViewText } from 
 import { sessionsViewSummaryText } from "../../../shared/sessionsViewText";
 import { usedApprovalView } from "../../../shared/usedCardView";
 import { ChatUsedCardBody } from "./chat-used-card-body";
+import { ChatCardRow } from "./chat-card-row";
 
 /**
  * A used approval card in one line, like a folded urgent alert or choice (the
@@ -52,7 +53,6 @@ export function ChatUsedApprovalLine(props: {
   const outcome = `${requester ? `${requester} · ` : ""}${appText(ended)}${when ? ` ${when}` : ""}`;
   const [open, setOpen] = useState(false);
   const view = useMemo(() => (open ? usedApprovalView(props.approval) : undefined), [open, props.approval]);
-  const Icon = props.icon;
   return (
     <section
       className={`chat-used-approval is-${props.approval.status}${open ? " is-open" : ""}`}
@@ -60,12 +60,7 @@ export function ChatUsedApprovalLine(props: {
       data-app-tool-approval-id={props.approval.id}
       tabIndex={-1}
     >
-      <button type="button" className="chat-card-row" aria-expanded={open} onClick={() => setOpen((current) => !current)}>
-        <Icon className="chat-card-row-icon" size={14} aria-hidden="true" />
-        <span className="chat-card-row-preview">{preview}</span>
-        <span className="chat-card-row-outcome">{outcome}</span>
-        <CaretDownIcon className="chat-card-row-chevron" size={14} aria-hidden="true" />
-      </button>
+      <ChatCardRow icon={props.icon} preview={preview} outcome={outcome} open={open} onToggle={() => setOpen((current) => !current)} />
       {view && (
         <ChatUsedCardBody
           view={view}

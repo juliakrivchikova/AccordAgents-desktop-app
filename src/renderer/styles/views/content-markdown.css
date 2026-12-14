@@ -351,6 +351,18 @@
   font-weight: 800;
 }
 
+/* A quote (">" lines): its blocks behind a bar, in the secondary text color,
+   as Claude and GitHub draw one. */
+.markdown-quote {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding-left: 12px;
+  border-left: 2px solid var(--ui-border-strong);
+  color: var(--ui-text-2);
+}
+
 /* Markdown previews inside editors (artifact create form, role instructions):
    headings keep their level at the preview's compact scale. */
 .markdown-preview .markdown-heading {

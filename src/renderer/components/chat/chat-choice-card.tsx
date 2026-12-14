@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
-import { CaretDownIcon, ListChecksIcon, PencilLineIcon } from "@phosphor-icons/react";
+import { ListChecksIcon, PencilLineIcon } from "@phosphor-icons/react";
 
 import type { ChatPendingChoice } from "../../../shared/types";
 import { choiceOutcome, usedChoiceView } from "../../../shared/usedCards";
 import { ChatUsedCardBody } from "./chat-used-card-body";
+import { ChatCardRow } from "./chat-card-row";
 import { ChatCardField } from "./chat-card-field";
 import { CHAT_CUSTOM_CHOICE_OPTION_ID } from "./chat-conversation-data";
 import { formatChatTime } from "./chat-format";
@@ -46,14 +47,8 @@ export function ChatChoiceCard(props: {
   if (outcome) {
     return (
       <section className={`chat-choice-card is-folded${open ? " is-open" : ""}`} aria-label={`${choice.title}: ${outcome.text}`}>
-        <button type="button" className="chat-card-row" aria-expanded={open} onClick={() => setOpen((current) => !current)}>
-          <ListChecksIcon className="chat-card-row-icon" size={14} aria-hidden="true" />
-          <span className="chat-card-row-preview">{choice.title}</span>
-          <span className="chat-card-row-outcome">
-            {requesterLabel ? `${requesterLabel} · ` : ""}{outcome.text}{outcome.at ? ` ${formatChatTime(outcome.at)}` : ""}
-          </span>
-          <CaretDownIcon className="chat-card-row-chevron" size={14} aria-hidden="true" />
-        </button>
+        <ChatCardRow icon={ListChecksIcon} preview={choice.title} open={open} onToggle={() => setOpen((current) => !current)}
+          outcome={`${requesterLabel ? `${requesterLabel} · ` : ""}${outcome.text}${outcome.at ? ` ${formatChatTime(outcome.at)}` : ""}`} />
         {open && <ChatUsedCardBody view={usedChoiceView(choice)} ended={choice.status === "selected" ? "Answered" : outcome.text} />}
       </section>
     );

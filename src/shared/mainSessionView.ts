@@ -235,7 +235,8 @@ export function firstTextLine(text: string | undefined, maxLength = 160): string
   const lines = stripChatControlBlocks(text ?? "").split("\n");
   for (const raw of lines) {
     const line = raw
-      .replace(/^\s*(?:#{1,6}\s+|>\s*|[-*+]\s+|\d+[.)]\s+)/, "")
+      // Every quote mark, then a heading's or an item's ("> ## Review" reads "Review").
+      .replace(/^\s*(?:>\s*)*(?:#{1,6}\s+|[-*+]\s+|\d+[.)]\s+)?/, "")
       // A markdown link or image shows its text only ("[the resolution](#artifact:…)").
       .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
       .replace(/\*\*|__|`/g, "")

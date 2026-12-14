@@ -140,6 +140,19 @@
   margin-top: 8px;
 }
 
+/* A quote, "> text": a bar on its left, as on the desktop (.markdown-quote). */
+.message-content.markdown-text .markdown-quote {
+  margin: 0;
+  padding-left: 10px;
+  border-left: 2px solid var(--bd);
+  color: var(--fg);
+}
+
+.message-content.markdown-text * + .markdown-quote,
+.message-content.markdown-text .markdown-quote + * {
+  margin-top: 8px;
+}
+
 .message-content.markdown-text ul,
 .message-content.markdown-text ol {
   padding-left: 20px;

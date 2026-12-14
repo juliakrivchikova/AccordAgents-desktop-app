@@ -11,6 +11,7 @@ import { ChatUrgentAlertCard } from "./chat-urgent-alert-card";
 import { urgentAlertOfMessage } from "../../../shared/urgentAlerts";
 import { taskNoticeOfMessage } from "../../../shared/tasks";
 import { ChatTaskNoticeCard } from "./chat-task-notice-card";
+import { ChatScriptPostLine } from "./chat-script-post-line";
 import { ChatAccordClosedLine } from "./chat-accord-closed-line";
 import { accordClosedLaunchId } from "../../../shared/accordProgress";
 import { turnFinishedNoteOf } from "../../../shared/turnFinishedNoteSource";
@@ -26,7 +27,7 @@ import { FileChangesCard } from "../files/file-changes-card";
 import { AgentAvatarWithDetails } from "../content/participant-hover-card";
 import { WorkedRow } from "./chat-worked-row";
 import { ChatDelegationRows, ChatWorkedFold } from "./chat-delegation-fold";
-import { sessionsCompactionLineOf } from "../../../shared/mainSession";
+import { mainSessionMemberOf, sessionsCompactionLineOf } from "../../../shared/mainSession";
 import { type SessionsTaskEntry } from "../../../shared/mainSessionView";
 import { useSessionsViewLabel, useSessionsViewNames, useSessionsViewText } from "./chat-sessions-links";
 import type { ChatMessageItemProps } from "./chat-message-item-props";
@@ -77,6 +78,12 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: ChatMessageI
     return (
       <ChatTaskNoticeCard message={message} notice={taskNotice} waiting={props.waiting}
         onStopRun={props.onStopRun} onSendNow={props.onSendNow} />
+    );
+  }
+  if (props.presentation === "sessions" && message.role === "script") {
+    return (
+      <ChatScriptPostLine message={message} mainSessionHandle={mainSessionMemberOf(props.participants ?? [])?.handle}
+        waiting={props.waiting} onStopRun={props.onStopRun} onSendNow={props.onSendNow} />
     );
   }
   if (accordClosedLaunchId(message)) {

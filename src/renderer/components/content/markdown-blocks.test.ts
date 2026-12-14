@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { markdownBlocks } from "./markdown-blocks";
+import { markdownBlocks, type MarkdownBlock } from "./markdown-blocks";
 
 // Each of these lines once made markdownBlocks add empty paragraphs forever, so
 // the window hung and its renderer ran out of memory (Sentry
@@ -48,4 +48,50 @@ test("a paragraph still ends where a list, heading, table or code block starts",
   assert.deepEqual(markdownBlocks(content).map((block) => block.type), [
     "paragraph", "ul", "paragraph", "heading", "paragraph", "table", "paragraph", "code"
   ]);
+});
+
+// A scheduled task's post quoted an automated review as "> " lines, and the
+// heading and table inside showed as raw text (the User, 2026-12-14).
+test("a quote holds its own blocks: a heading and a table inside \">\" lines", () => {
+  const content = "Cobra PR 2015: comment:\n> ## AUTO review\n>\n> | # | Severity |\n> |---|---|\n> | 1 | [Blocker] |\nAfter.";
+  assert.deepEqual(markdownBlocks(content), [
+    { type: "paragraph", lines: ["Cobra PR 2015: comment:"] },
+    { type: "quote", blocks: [
+      { type: "heading", level: 2, text: "AUTO review" },
+      { type: "table", headers: ["#", "Severity"], rows: [["1", "[Blocker]"]] }
+    ] },
+    { type: "paragraph", lines: ["After."] }
+  ]);
+});
+
+test("quote lines of any shape are parsed to the end", () => {
+  for (const content of [">", "> ", ">>", "> > a", ">\r> b", "a\n>", "> - ", "> 1. ", "> # a\rb", "   > a", "> ```\n> code"]) {
+    const blocks = markdownBlocks(content);
+    assert.ok(blocks.length > 0, JSON.stringify(content));
+  }
+  assert.deepEqual(markdownBlocks("> > a"), [{ type: "quote", blocks: [{ type: "quote", blocks: [{ type: "paragraph", lines: ["a"] }] }] }]);
+});
+
+test("a line without \">\" goes on a quoted paragraph, as in CommonMark, but not after a heading, a table or code", () => {
+  assert.deepEqual(markdownBlocks("> first line\nsecond line\n\nAfter"), [
+    { type: "quote", blocks: [{ type: "paragraph", lines: ["first line", "second line"] }] },
+    { type: "paragraph", lines: ["After"] }
+  ]);
+  assert.deepEqual(markdownBlocks("> # H\nb").map((block) => block.type), ["quote", "paragraph"]);
+  assert.deepEqual(markdownBlocks("> ```\n> code\nplain").map((block) => block.type), ["quote", "paragraph"]);
+  assert.deepEqual(markdownBlocks("> a\n- item").map((block) => block.type), ["quote", "ul"], "a line that starts a block ends the quote");
+});
+
+// Each level parses its text again: thousands of ">" once ran out of stack,
+// which blanks the window for good (the message is saved).
+test("quotes nested past the limit stay as written instead of running out of stack", () => {
+  const blocks = markdownBlocks(">".repeat(10_000) + " x");
+  let depth = 0;
+  let current: MarkdownBlock | undefined = blocks[0];
+  while (current?.type === "quote") {
+    depth += 1;
+    current = current.blocks[0];
+  }
+  assert.ok(depth > 1 && depth <= 16, `depth ${depth}`);
+  assert.equal(current?.type, "paragraph");
 });

@@ -7,10 +7,20 @@ import { sessionsStateState } from "../sessions/sessionsState.js";
 // item hold a line separator.
 const UNORDERED_ITEM_RE = /^\s*[-*]\s+(.+)$/s;
 const ORDERED_ITEM_RE = /^\s*\d+[.)]\s+(.+)$/s;
+// A quoted line, "> text", as the desktop's QUOTE_LINE_RE.
+const QUOTE_LINE_RE = /^ {0,3}> ?(.*)$/s;
+// Quotes nested deeper stay as written, as on the desktop (MAX_QUOTE_DEPTH):
+// each level reads its text again, so thousands of ">" would run out of stack.
+const MAX_QUOTE_DEPTH = 16;
 
 export function renderMessageContent(container, markdown) {
   container.textContent = "";
   container.classList.add("markdown-text");
+  appendMarkdownBlocks(container, markdown);
+}
+
+function appendMarkdownBlocks(container, markdown, depth) {
+  const quotes = (depth || 0) < MAX_QUOTE_DEPTH;
   // A lone carriage return ends a line too, as in CommonMark.
   const lines = String(markdown || "").replace(/\r\n?/g, "\n").split("\n");
   let index = 0;
@@ -18,6 +28,29 @@ export function renderMessageContent(container, markdown) {
     const line = lines[index];
     if (!line.trim()) {
       index += 1;
+      continue;
+    }
+    // A quote: its lines without their ">", drawn as blocks of their own
+    // inside it (a list or code in a quote stays one).
+    if (quotes && QUOTE_LINE_RE.test(line)) {
+      const quoted = [];
+      while (index < lines.length) {
+        const match = lines[index].match(QUOTE_LINE_RE);
+        if (match) {
+          quoted.push(match[1]);
+        } else if (continuesQuotedParagraph(quoted, lines[index])) {
+          // A line without ">" goes on the quote's paragraph, as CommonMark's
+          // lazy continuation (the desktop's continuesQuotedParagraph).
+          quoted.push(lines[index]);
+        } else {
+          break;
+        }
+        index += 1;
+      }
+      const quote = document.createElement("blockquote");
+      quote.className = "markdown-quote";
+      appendMarkdownBlocks(quote, quoted.join("\n"), (depth || 0) + 1);
+      container.append(quote);
       continue;
     }
     if (line.trim().startsWith("```")) {
@@ -74,11 +107,12 @@ export function renderMessageContent(container, markdown) {
       continue;
     }
     // No other block starts here, so this line opens a paragraph that runs
-    // until a blank line or the start of a code block or list.
+    // until a blank line or the start of a code block, quote or list.
     const paragraphLines = [line];
     index += 1;
     while (index < lines.length && lines[index].trim() &&
       !lines[index].trim().startsWith("```") &&
+      !(quotes && QUOTE_LINE_RE.test(lines[index])) &&
       !UNORDERED_ITEM_RE.test(lines[index]) &&
       !ORDERED_ITEM_RE.test(lines[index])) {
       paragraphLines.push(lines[index]);
@@ -88,6 +122,18 @@ export function renderMessageContent(container, markdown) {
     appendInlineMarkdown(paragraph, paragraphLines.join("\n"));
     container.append(paragraph);
   }
+}
+
+/** Whether a line without ">" still belongs to the quote above it: the
+ *  quote's last line is text, not code, and this line starts no block. */
+function continuesQuotedParagraph(quoted, line) {
+  const innermost = function (entry) { return entry.replace(/^(?: {0,3}> ?)+/, ""); };
+  const last = innermost(quoted[quoted.length - 1] || "");
+  const trimmed = line.trim();
+  if (!last.trim() || !trimmed || last.trim().startsWith("```")) return false;
+  // Inside a quoted code block a line without ">" ends the quote.
+  if (quoted.filter(function (entry) { return innermost(entry).trim().startsWith("```"); }).length % 2 === 1) return false;
+  return !trimmed.startsWith("```") && !UNORDERED_ITEM_RE.test(line) && !ORDERED_ITEM_RE.test(line);
 }
 
 function appendInlineMarkdown(parent, text) {
