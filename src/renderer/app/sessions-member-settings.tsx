@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef } from "react";
 import type { ChatParticipant } from "../../shared/types";
-import { mainSessionParticipantId } from "../../shared/mainSession";
+import { desktopMainSessionParticipantId } from "../../shared/mainSession";
 import { memberSessionMoves } from "../../shared/memberSessionMove";
 import { getRestartingMembers, useRestartingMembers } from "./progress-store";
 import { ChatMemberActionsMenu, ChatMemberComposerSettings, memberSettingsActions } from "../components/chat/chat-member-model-access";
@@ -35,7 +35,7 @@ export function sessionsMemberSettings(input: SessionsMemberSettingsInput): {
 } {
   const { view, chatActions } = input;
   const conversation = view.activeChatConversation;
-  const mainId = conversation ? mainSessionParticipantId(conversation.metadata) : undefined;
+  const mainId = conversation ? desktopMainSessionParticipantId(conversation.metadata) : undefined;
   const memberOf = (memberId: string): ChatParticipant | undefined => view.activeChatParticipants.find((candidate) => candidate.id === memberId);
   const actionProps = (memberId: string, participant: ChatParticipant) => ({
     status: view.participantStatusById.get(memberId),
@@ -96,7 +96,7 @@ export function useSessionsMemberSettings(input: SessionsMemberSettingsInput): {
 } {
   const { view } = input;
   const conversation = view.activeChatConversation;
-  const mainId = conversation ? mainSessionParticipantId(conversation.metadata) : undefined;
+  const mainId = conversation ? desktopMainSessionParticipantId(conversation.metadata) : undefined;
   const contextUsageById = useMemo(
     () => (conversation ? chatContextUsageByParticipant(conversation) : undefined),
     [conversation?.id, conversation?.metadata.agentContextUsageByParticipant]

@@ -83,6 +83,13 @@ export function mainSessionParticipantId(metadata: ChatMetadataLike | undefined)
   return participantsOf(metadata).some((participant) => participant.id === id) ? id : undefined;
 }
 
+/** The participant shown as the main session in the desktop Sessions view:
+ *  the chat's explicit main session when present, else the first remaining
+ *  participant for legacy chats created before the main session existed. */
+export function desktopMainSessionParticipantId(metadata: ChatMetadataLike | undefined): string | undefined {
+  return mainSessionParticipantId(metadata) ?? participantsOf(metadata)[0]?.id;
+}
+
 /** When the chat's main session came in from a CLI thread of the User's own
  *  (ChatParticipant.importOrigin), in ms: anything older is that thread's
  *  history, not work done in the app. 0 for any other chat. */

@@ -27,7 +27,7 @@ const entries = [
     name: "launcher",
     entry: "src/main/launcher.ts",
     outfile: "main/launcher.js",
-    external: ["electron", "./main", "./services/nativeProcessSupervisor"]
+    external: ["electron", "./main", "./services/nativeProcessSupervisor", "./services/geminiMcpProxy"]
   },
   {
     name: "main",
@@ -40,6 +40,12 @@ const entries = [
     name: "nativeProcessSupervisor",
     entry: "src/main/services/nativeProcessSupervisor.ts",
     outfile: "main/services/nativeProcessSupervisor.js",
+    external: ["electron"]
+  },
+  {
+    name: "geminiMcpProxy",
+    entry: "src/main/services/geminiMcpProxy.ts",
+    outfile: "main/services/geminiMcpProxy.js",
     external: ["electron"]
   },
   {

@@ -224,7 +224,7 @@ export function ChatSessionsRightPanel(props: {
         subagents={{
           defaults: settings.subagentDefaults,
           thread: chatSubagentProvidersOf(conversation.metadata),
-          main: props.participants.find((member) => member.id === conversation.metadata.mainSessionParticipantId),
+          main: props.participants.find((member) => member.id === sessions.mainSessionId),
           ...(panel.addAgent !== undefined ? { add: { key: panel.addAgent, ...(props.accordNeedsAgent ? { forAccord: true } : {}) } } : {})
         }}
         formerRows={sessions.formerRows}

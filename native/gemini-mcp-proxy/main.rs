@@ -577,19 +577,29 @@ impl<'a> JsonParser<'a> {
                     b'u' => {
                         let code = self.parse_hex4()?;
                         if (0xD800..=0xDBFF).contains(&code) {
-                            if self.bytes.get(self.pos..self.pos + 2) != Some(b"\\u") {
-                                return Err("unpaired high surrogate".to_string());
+                            let saved = self.pos;
+                            let paired = if self.bytes.get(self.pos..self.pos + 2) == Some(b"\\u") {
+                                self.pos += 2;
+                                match self.parse_hex4() {
+                                    Ok(low) if (0xDC00..=0xDFFF).contains(&low) => Some(low),
+                                    _ => {
+                                        self.pos = saved;
+                                        None
+                                    }
+                                }
+                            } else {
+                                None
+                            };
+                            if let Some(low) = paired {
+                                let cp = 0x10000
+                                    + (((code as u32 - 0xD800) << 10) | (low as u32 - 0xDC00));
+                                out.push(char::from_u32(cp).unwrap_or('\u{FFFD}'));
+                            } else {
+                                // Match JS JSON.parse tolerance for truncated emoji surrogates.
+                                out.push('\u{FFFD}');
                             }
-                            self.pos += 2;
-                            let low = self.parse_hex4()?;
-                            if !(0xDC00..=0xDFFF).contains(&low) {
-                                return Err("invalid low surrogate".to_string());
-                            }
-                            let cp = 0x10000
-                                + (((code as u32 - 0xD800) << 10) | (low as u32 - 0xDC00));
-                            let ch = char::from_u32(cp)
-                                .ok_or_else(|| "invalid unicode scalar".to_string())?;
-                            out.push(ch);
+                        } else if (0xDC00..=0xDFFF).contains(&code) {
+                            out.push('\u{FFFD}');
                         } else {
                             let ch = char::from_u32(code as u32)
                                 .ok_or_else(|| "invalid unicode scalar".to_string())?;

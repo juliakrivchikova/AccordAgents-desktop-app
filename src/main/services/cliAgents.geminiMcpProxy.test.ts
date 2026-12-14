@@ -79,6 +79,12 @@ test("native Rust gemini-mcp-proxy forwards JSON-RPC, batches, 202/204, parse er
         response.end("boom");
         return;
       }
+      if (body.method === "surrogates") {
+        response.writeHead(200, { "Content-Type": "application/json" });
+        // Valid emoji pair + lone high surrogate + lone high before \u0041 + lone low surrogate.
+        response.end('{"jsonrpc":"2.0","id":"s1","result":{"text":"\\ud83d\\ude00|\\ud83d|\\ud83d\\u0041|\\ude00"}}');
+        return;
+      }
       response.writeHead(200, { "Content-Type": "application/json" });
       response.end(JSON.stringify({ jsonrpc: "2.0", id: body.id, result: { ok: true, method: body.method } }));
     });
@@ -144,6 +150,14 @@ test("native Rust gemini-mcp-proxy forwards JSON-RPC, batches, 202/204, parse er
       { jsonrpc: "2.0", id: "b1", result: 1 },
       { jsonrpc: "2.0", id: "b2", result: 2 }
     ]);
+
+    child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: "s1", method: "surrogates" })}\n`);
+    await waitForCount(6);
+    assert.deepEqual(received[5], {
+      jsonrpc: "2.0",
+      id: "s1",
+      result: { text: "😀|\uFFFD|\uFFFDA|\uFFFD" }
+    });
   } finally {
     child.kill();
     await new Promise<void>((resolve) => server.close(() => resolve()));
