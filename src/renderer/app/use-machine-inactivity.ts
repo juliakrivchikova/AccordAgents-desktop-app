@@ -1,6 +1,6 @@
 import * as React from "react";
 import type { MachineInactivityQuestion } from "../../shared/machineLink";
-import { errorText } from "./conversation-helpers";
+import { errorText } from "../components/review/review-conversation-data";
 
 /** Machines the User is asked about because they stopped being used: kept in
  *  the main process until answered, so a reload shows the same questions. */

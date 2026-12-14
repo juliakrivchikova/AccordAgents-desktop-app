@@ -28,6 +28,25 @@ export function clearLegacyAccordState(metadata: Conversation["metadata"]): Conv
   return next;
 }
 
+export function hasPendingAppToolApprovals(conversation: Conversation): boolean {
+  return Array.isArray(conversation.metadata.pendingAppToolApprovals) &&
+    conversation.metadata.pendingAppToolApprovals.some((approval) =>
+      approval &&
+      typeof approval === "object" &&
+      (approval as { status?: unknown }).status === "pending"
+    );
+}
+
+export function pendingApprovalTriggerTargets(conversation: Conversation): Array<[string, string]> {
+  if (!Array.isArray(conversation.metadata.pendingAppToolApprovals)) {
+    return [];
+  }
+  return conversation.metadata.pendingAppToolApprovals.flatMap((approval) => {
+    const messageId = approval?.status === "pending" ? approval.resumeContext?.triggerMessageId?.trim() : "";
+    return messageId ? [[conversation.id, messageId] as [string, string]] : [];
+  });
+}
+
 export function nonTerminalRemoteRunIds(value: unknown): string[] {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return [];

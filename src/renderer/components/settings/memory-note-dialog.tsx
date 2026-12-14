@@ -6,7 +6,7 @@ import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogT
 import { memoryProjectName, type MemoryNote, type MemoryNoteSummary, type MemorySetScopeRequest } from "../../../shared/memory";
 import { MarkdownText } from "../content/markdown-text";
 import { AppSelect, IconButton, type AppSelectOption } from "../primitives";
-import { errorText } from "../../app/conversation-helpers";
+import { errorText } from "../review/review-conversation-data";
 import { DeleteConfirmationDialog } from "./delete-confirmation-dialog";
 import { MemoryFullContentRow } from "./memory-full-content-row";
 import { memoryDate, memoryKindLabel, memoryScopeLabel } from "./memory-settings-item";

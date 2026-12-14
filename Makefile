@@ -53,7 +53,6 @@ lint-colors: ## Check renderer style guardrails
 lint-lines: ## Check line-count guardrails
 	npm run lint:file-lengths
 	npm run lint:renderer-line-counts
-	npm run lint:line-ratchets
 
 lint-unused: ## Check renderer unused locals and orphan files
 	npm run lint:renderer-unused

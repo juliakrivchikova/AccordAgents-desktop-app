@@ -2,7 +2,7 @@ import { HardDrivesIcon, XIcon } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import { useMachineInactivityQuestions } from "./use-machine-inactivity";
 import { IconButton, Notice } from "../components/primitives";
-import { displayNoticeText, errorText } from "./conversation-helpers";
+import { displayNoticeText, errorText } from "../components/review/review-conversation-data";
 import type { WarningNoticeEntry } from "./warnings";
 import type { DismissedWarningMap } from "./storage";
 import { addDismissedWarningKeys } from "./warnings";

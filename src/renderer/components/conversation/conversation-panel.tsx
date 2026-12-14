@@ -1,14 +1,18 @@
 import { useCallback, useRef } from "react";
 import { ChatConversationView } from "../chat/chat-conversation-view";
 import type { MainSessionActions } from "../chat/chat-view-switch";
-import { ArchivedConversationView } from "../review/archived-conversation-view";
+import { SlackView } from "../review/review-view";
 import { LoadingBar } from "@/components/ui/loading-bar";
+import { planDecisionReplies } from "../review/review-conversation-data";
 import type { CancelReviewOptions } from "../../../shared/types";
 import type { AppState } from "../../app/app-state";
 import type { ConversationActions } from "../../app/use-conversation-actions";
 import type { ChatActions } from "../../app/use-chat-actions";
+import type { ReviewDecisionActions } from "../../app/use-review-decision-actions";
+import type { ReviewPlanActions } from "../../app/use-review-plan-actions";
 import type { SettingsActions } from "../../app/use-settings-actions";
 import type { useAppViewModel } from "../../app/use-app-view-model";
+import { useRunProgressLog } from "../../app/progress-store";
 import type { ArtifactsState } from "../artifacts/use-artifacts";
 
 type AppViewModel = ReturnType<typeof useAppViewModel>;
@@ -23,6 +27,8 @@ export interface ConversationPanelProps {
   view: AppViewModel;
   conversationActions: ConversationActions;
   chatActions: ChatActions;
+  reviewDecisionActions: ReviewDecisionActions;
+  reviewPlanActions: ReviewPlanActions;
   settingsActions: SettingsActions;
   accordDisabledReason?: string;
   /** Accord needs one more agent: its button opens the Agents list. */
@@ -43,6 +49,8 @@ export function ConversationPanel({
   view,
   conversationActions,
   chatActions,
+  reviewDecisionActions,
+  reviewPlanActions,
   settingsActions,
   accordDisabledReason,
   accordNeedsAgent,
@@ -125,14 +133,74 @@ export function ConversationPanel({
           onJumpToParticipantLastMessage={stableJumpToParticipantLastMessage}
         />
       ) : (
-        <ArchivedConversationView
-          conversation={state.conversation}
-          kind={view.conversationKind}
-          hasOlderMessages={Boolean(state.messagePage?.hasMoreBefore)}
-          olderMessagesLoading={state.olderMessagesLoading}
-          onLoadOlderMessages={() => void conversationActions.loadOlderConversationMessages()}
+        <ReviewConversationView
+          state={state}
+          view={view}
+          conversationActions={conversationActions}
+          reviewDecisionActions={reviewDecisionActions}
+          reviewPlanActions={reviewPlanActions}
         />
       )}
     </section>
+  );
+}
+
+function ReviewConversationView({
+  state,
+  view,
+  conversationActions,
+  reviewDecisionActions,
+  reviewPlanActions
+}: Pick<ConversationPanelProps, "state" | "view" | "conversationActions" | "reviewDecisionActions" | "reviewPlanActions">): JSX.Element {
+  const progress = useRunProgressLog(view.relevantRunIds);
+  return (
+    <SlackView
+      conversation={state.conversation}
+      progress={progress}
+      kind={view.conversationKind}
+      isRunning={view.conversationRunning}
+      hasOlderMessages={Boolean(state.messagePage?.hasMoreBefore)}
+      olderMessagesLoading={state.olderMessagesLoading}
+      onLoadOlderMessages={() => void conversationActions.loadOlderConversationMessages()}
+      selectedThreadId={state.selectedThreadId}
+      focusedThreadId={state.focusedThreadId}
+      onSelectThread={(id) => {
+        state.setSelectedThreadId(id);
+        if (!id) state.setFocusedThreadId(undefined);
+      }}
+      onFocusThread={(id) => {
+        state.setSelectedThreadId(id);
+        state.setFocusedThreadId(id);
+      }}
+      onExitFocus={() => state.setFocusedThreadId(undefined)}
+      onCloseThread={() => {
+        state.setSelectedThreadId(undefined);
+        state.setFocusedThreadId(undefined);
+      }}
+      pendingDecisions={view.pendingDecisions}
+      decisionReplies={[...planDecisionReplies(state.conversation), ...Object.values(state.pendingClarifications)]}
+      decisionAnswers={view.visibleDecisionAnswers}
+      decisionResolutions={view.visibleDecisionResolutions}
+      clarificationDrafts={state.clarificationDrafts}
+      planItemReviewDrafts={state.planItemReviewDrafts}
+      planCorrectionDraft={state.planCorrectionDraft}
+      canComposePlan={view.canComposePlan}
+      reviewedPlanItemCount={view.reviewedPlanItemCount}
+      reviewablePlanItemCount={view.reviewablePlanItems.length}
+      canRecoverPlan={view.canRecoverPlan}
+      onDecisionAnswer={(decisionId, optionId) => void reviewDecisionActions.selectDecisionAnswer(decisionId, optionId)}
+      onResolveDecision={(decisionId) => void reviewDecisionActions.resolveDecisionThread(decisionId)}
+      onClarificationDraftChange={(decisionId, value) => state.setClarificationDrafts((current) => ({ ...current, [decisionId]: value }))}
+      onAskClarification={(decisionId) => void reviewDecisionActions.askDecisionClarification(decisionId)}
+      onPlanItemReviewDraftChange={(findingId, value) => state.setPlanItemReviewDrafts((current) => ({ ...current, [findingId]: value }))}
+      onConfirmPlanItem={(findingId) => void reviewDecisionActions.confirmPlanItem(findingId)}
+      onCommentPlanItem={(findingId) => void reviewDecisionActions.commentOnPlanItem(findingId)}
+      onPlanCorrectionDraftChange={state.setPlanCorrectionDraft}
+      onContinue={() => void reviewDecisionActions.continueReview()}
+      onComposePlan={() => void reviewPlanActions.composeImplementationPlan()}
+      onRetryFinalPlan={() => void reviewPlanActions.retryFinalPlanSynthesis()}
+      onRecoverPlan={() => void reviewPlanActions.recoverImplementationPlan()}
+      onRevisePlan={() => void reviewPlanActions.reviseImplementationPlan()}
+    />
   );
 }

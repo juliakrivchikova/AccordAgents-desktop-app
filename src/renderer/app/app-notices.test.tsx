@@ -184,6 +184,9 @@ test("conversations:updated after queued setConversation(B) keeps B and does not
     ]);
     const [unread, setUnread] = useState<Set<string>>(() => new Set());
     const [, setMessagePage] = useState<AppState["messagePage"]>(undefined);
+    const [, setSelectedThreadId] = useState<string | undefined>(undefined);
+    const [, setFocusedThreadId] = useState<string | undefined>(undefined);
+    const [, setChatAddParticipantDraft] = useState<AppState["chatAddParticipantDraft"]>(undefined);
     const [, setSelectedIds] = useState<Set<string>>(() => new Set());
     const railViewRef = useRef<"chats" | "settings">("chats");
     const lastViewedAtRef = useRef<Record<string, string>>({ "chat-a": "2026-12-01T10:01:00.000Z" });
@@ -206,6 +209,9 @@ test("conversations:updated after queued setConversation(B) keeps B and does not
       optimisticMessagesRef,
       setUnreadConversationIds: setUnread,
       setMessagePage,
+      setSelectedThreadId,
+      setFocusedThreadId,
+      setChatAddParticipantDraft,
       setSelectedChatParticipantConfigIds: setSelectedIds,
       clearChatMessageDraft: () => undefined
     } as unknown as AppState;

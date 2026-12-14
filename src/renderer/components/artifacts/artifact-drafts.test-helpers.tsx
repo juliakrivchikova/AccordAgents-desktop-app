@@ -1,5 +1,17 @@
 import type { AppBridge, ArtifactDraftView, ArtifactError, ArtifactReadResult, ArtifactResult, CollectingArtifactReadResult, PublishedArtifactReadResult } from "../../../shared/types";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { loadArtifactDetail } from "./artifact-detail-loader";
+
+/** The artifacts panel's source with the parts it is cut into, read as one
+ *  text, for the tests that check what the panel's code does. */
+export function artifactsPanelSource(): string {
+  return [
+    "artifacts-panel.tsx", "artifacts-panel-header.tsx", "artifacts-panel-props.ts", "artifact-panel-view.ts",
+    "artifact-error-banner.tsx", "artifact-list-tabs.tsx", "use-artifact-access-dismiss.ts",
+    "use-artifact-draft-selection-guard.ts", "use-artifact-mutations.ts", "use-artifact-view-actions.ts"
+  ].map((file) => readFileSync(resolve("src/renderer/components/artifacts", file), "utf8")).join("\n");
+}
 
 export const NOW = "2026-07-13T12:00:00.000Z";
 

@@ -13,7 +13,7 @@ import { chatReplyPreviewAvatars } from "./chat-reply-preview";
 import { avatarForMessage } from "../avatar/avatar";
 import { type ParticipantCompactContext } from "../content/participant-hover-card";
 import { CHAT_ASSISTANT_ROLE_ID, authorForMessage } from "../conversation/conversation-display";
-import type { ChatParticipantRosterStatus } from "./chat-roster-status";
+import type { ChatParticipantRosterStatus } from "./chat-participant-menu";
 import { ChatRepliedRows } from "./chat-delegation-fold";
 import { ChatSessionsFinishedTurn, sessionsReplyHasActivity } from "./chat-sessions-activity";
 import { mainSessionMemberOf, withoutLeadingMention } from "../../../shared/mainSession";

@@ -197,18 +197,3 @@
     opacity: 0;
   }
 }
-
-.chat-timeline {
-  min-height: 0;
-  overflow: auto;
-  overflow-anchor: none;
-  padding: 18px 28px 8px;
-  scroll-padding-top: 22px;
-  background: var(--app-surface);
-}
-
-/* Let the conversation stream use the available panel width. */
-.chat-timeline > .virtual-timeline-inner {
-  max-width: none;
-  margin: 0;
-}

@@ -7,14 +7,14 @@ export interface DeviceIdentityRecord {
   createdAt: string;
 }
 
-/** A message as storage writes it: its position, id, creation time, optional
- *  pre-serialized JSON and the sha1 of that JSON, which is what decides
+/** A message as storage writes it: its position, id, creation time, the JSON
+ *  that goes into the row and the sha1 of that JSON, which is what decides
  *  whether the row changed since the last save. */
 export interface SavedMessageRow {
   index: number;
   id: string;
   createdAt: string;
-  json?: string;
+  json: string;
   hash: string;
 }
 

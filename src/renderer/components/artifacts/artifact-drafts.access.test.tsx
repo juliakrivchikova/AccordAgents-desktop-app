@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import test from "node:test";
 import { act, create } from "react-test-renderer";
 import { AccessArtifactForm } from "./artifact-forms";
@@ -80,4 +82,17 @@ test("access toggles do not commit unsaved owner or label edits", async () => {
   assert.deepEqual(calls.at(-1), {
     contributors: ["drew", "taylor"]
   });
+});
+
+test("artifact content has an attached copy action and no copy-reference action", () => {
+  const detailSource = readFileSync(resolve("src/renderer/components/artifacts/artifact-detail.tsx"), "utf8");
+  const inboxSource = readFileSync(resolve("src/renderer/components/artifacts/draft-inbox.tsx"), "utf8");
+  const contentSource = readFileSync(resolve("src/renderer/components/artifacts/artifact-content-surface.tsx"), "utf8");
+  assert.match(contentSource, /data-testid="artifact-copy-content"/);
+  assert.match(contentSource, /navigator\.clipboard\.writeText\(props\.content\)/);
+  assert.match(detailSource, /testId="artifact-draft-content"/);
+  assert.match(detailSource, /testId="artifact-version-content"/);
+  assert.doesNotMatch(detailSource, /Copy reference|artifactReference/);
+  assert.doesNotMatch(detailSource, /ArtifactSourceManifest|Version sources/);
+  assert.doesNotMatch(inboxSource, /Copy reference|artifactReference/);
 });

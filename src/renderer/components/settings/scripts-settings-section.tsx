@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 import type { ScheduledScriptSummary } from "../../../shared/scripts";
-import { errorText } from "../../app/conversation-helpers";
+import { errorText } from "../review/review-conversation-data";
 import { ScriptSettingsItem } from "./scripts-settings-item";
 import { Delayed } from "@/components/ui/delayed";
 

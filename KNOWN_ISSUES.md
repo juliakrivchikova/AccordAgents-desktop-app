@@ -2,6 +2,8 @@
 
 ## Active chat streaming can consume excessive CPU and memory
 
-- **Status:** Resolved (2026-12-07)
+- **Status:** Open
 - **Observed:** 2026-08-19 on macOS while a local Codex participant was actively streaming.
-- **Resolution:** Replaced cumulative 500-snapshot React state retention with incremental progress deltas (`src/main/desktopApp/desktopProgressPublisher.ts`, `src/shared/desktopProgress.ts`, commit `ad027337`), externalized progress state out of `useAppEffects` (`src/renderer/app/progress-store.ts`, commit `13c3f309`), and pruned older progress bodies (`src/renderer/app/progress-log.ts`, commit `618b429a`). Main progress flush interval is now 100 ms (`src/main/services/chat/turns/pendingReplies.ts`). Future renderer memory checks can use CDP and `scripts/perf/`.
+- **Impact:** The AccordAgents renderer sustained 18–41% CPU and used about 1.1 GB of physical memory. The GPU process was only 2–4% during the sustained measurement. An isolated idle instance used about 4.3 MB of JavaScript heap and had negligible renderer task time, so the problem is specific to active chat state rather than Electron at idle.
+- **Suspected cause:** `ChatService` emits cumulative progress snapshots as often as every 250 ms (`src/main/services/chat.ts`), while `useAppEffects` retains up to 500 snapshots and commits them into React state (`src/renderer/app/use-app-effects.ts`). Repeated cumulative `partialContent` and `activityEvents` may amplify allocation, reconciliation, and rendering costs.
+- **Next step:** Profile an active renderer through CDP, then replace retained cumulative snapshots with bounded latest-per-run state or deltas without changing dedicated CLI streaming behavior.

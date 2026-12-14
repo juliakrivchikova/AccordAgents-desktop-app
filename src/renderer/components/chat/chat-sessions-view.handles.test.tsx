@@ -125,17 +125,9 @@ test("a task the main session titled is named by its short title in its row and 
   assert.deepEqual(sessions.workByReplyId.get("main-1")?.map((entry) => entry.title), ["Login button", "Назови столицу Италии"]);
 });
 
-test("legacy chats without mainSessionParticipantId map into sessions view with a fallback primary member, while explicit classic view gets no sessions placement", () => {
+test("the classic view is untouched: an old chat and a chat shown classic get no sessions placement, and messages keep avatar, author and threads", () => {
   const old = sessionsConversation({ mainSessionParticipantId: undefined, chatView: "sessions" });
-  const oldSessions = sessionsOf(old);
-  assert.ok(oldSessions, "legacy chats still get sessions view controls and side panel");
-  assert.equal(oldSessions.mainSessionId, MAIN.id, "falls back to the first participant as primary session");
-
-  const emptyLegacy = sessionsConversation({ mainSessionParticipantId: undefined, participants: [], chatView: "sessions" });
-  const emptySessions = sessionsOf(emptyLegacy);
-  assert.ok(emptySessions, "legacy chats with no remaining participants still get the side panel for artifacts and files");
-  assert.equal(emptySessions.mainSessionId, "");
-
+  assert.equal(sessionsOf(old), undefined, "a chat made before the main session is always classic");
   assert.equal(sessionsOf(sessionsConversation({ chatView: "classic" }), "classic"), undefined);
 
   const reply = chatMessage("main-1", "participant", 2, { participantId: MAIN.id, participantLabel: "main", content: "On it." });

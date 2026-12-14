@@ -12,7 +12,7 @@ import type {
   RepoFileOpenAction,
   SaveAgentEnvironmentVariableRequest
 } from "../../shared/types";
-import { errorText } from "./conversation-helpers";
+import { errorText } from "../components/review/review-conversation-data";
 import type { AppState } from "./app-state";
 
 export interface SettingsActions {

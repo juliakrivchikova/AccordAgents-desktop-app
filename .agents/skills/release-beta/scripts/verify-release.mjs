@@ -149,27 +149,11 @@ async function verifyPackagedApp(appArgument) {
   const { extractFile } = await import("@electron/asar");
   const requiredFiles = [
     "/package.json",
-    "/dist/main/main/launcher.js",
     "/dist/main/main/main.js",
-    "/dist/main/main/services/nativeProcessSupervisor.js",
-    "/dist/main/main/services/geminiMcpProxy.js",
-    "/dist/main/main/terminal/terminalHost.js",
-    "/dist/main/main/services/projectTree/filterWorker.js",
-    "/dist/main/preload/index.js",
-    "/dist/renderer/index.html",
-    "/dist/main/main/prompts/avatar-studio.md",
-    "/dist/main/main/appSkills/accord/SKILL.md",
-    "/node_modules/node-pty/package.json"
+    "/dist/main/main/services/appUpdater.js"
   ];
-  // Bundled main builds inline JS dependencies into dist/main/main/main.js and
-  // keep only native node-pty in node_modules; unbundled builds keep all
-  // production dependencies in node_modules.
-  const isBundledMain = !packagedFiles.has("/dist/main/main/services/appUpdater.js");
-  if (!isBundledMain) {
-    for (const dependency of packagedRuntimeDependencies(packageJson)) {
-      if (dependency === "node-pty") continue;
-      requiredFiles.push(`/node_modules/${dependency}/package.json`);
-    }
+  for (const dependency of packagedRuntimeDependencies(packageJson)) {
+    requiredFiles.push(`/node_modules/${dependency}/package.json`);
   }
   for (const requiredFile of requiredFiles) {
     if (!packagedFiles.has(requiredFile)) {

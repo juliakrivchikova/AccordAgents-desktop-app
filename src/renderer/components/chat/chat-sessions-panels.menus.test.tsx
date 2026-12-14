@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { act, create } from "react-test-renderer";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import type { Conversation } from "../../../shared/types";
-import { FORK_TO_NEW_CHAT_LABEL } from "../../../shared/forkToNewChat";
+import { FORK_TO_NEW_CHAT_DETAIL, FORK_TO_NEW_CHAT_LABEL } from "../../../shared/forkToNewChat";
+import { ChatParticipantRosterRow } from "./chat-participant-roster-row";
 import { forkToNewChatReasonFor, machineForkSupportFrom } from "./use-fork-to-new-chat";
 import { memberSettingsActions } from "./chat-member-model-access";
 import { runtimePatchFields } from "../../app/use-chat-actions";
 import { DREW, MAIN, TAYLOR } from "./chat-sessions-fixtures.test";
-import { noop } from "./chat-sessions-panels.test-helpers";
+import { noop, click } from "./chat-sessions-panels.test-helpers";
 
 test("a member's … menu restarts it as the classic roster does: idle only, not an Antigravity member on a Gemini API key, naming the background work it stops", () => {
   const restarts: Array<[string, boolean]> = [];
@@ -68,6 +71,36 @@ test("Fork to new chat sits in a member's … menu (the main session's in the ch
   assert.equal(agy[1]!.disabled, true);
   assert.equal(agy[1]!.detail, "Antigravity has no session fork.", "the reason in its place");
   assert.deepEqual(memberSettingsActions({ ...base, onForkToNewChat: undefined }).map((action) => action.label), ["Restart"], "only where it is wired");
+});
+
+test("the classic roster card has Fork to new chat next to Restart, disabled with its reason", () => {
+  const forked: string[] = [];
+  const card = (reason: string | undefined) => (
+    <TooltipProvider>
+      <ChatParticipantRosterRow
+        participant={DREW} removeDisabledReason={undefined} busy={false} status="idle" runLocationLocked={false}
+        renderParticipantAvatar={() => null} participantRoleLabel={() => "Member"} participantRoleArchived={() => false}
+        onInsertMention={noop} onJumpToLastMessage={noop} onUpdateParticipantRuntime={noop}
+        onCompactParticipant={noop} onRestartParticipant={async () => true} onStopRestart={noop} onRemoveParticipant={noop}
+        onForkToNewChat={(id) => forked.push(id)} forkToNewChatDisabledReason={reason}
+      />
+    </TooltipProvider>
+  );
+  let renderer: ReturnType<typeof create> | undefined;
+  act(() => { renderer = create(card(undefined)); });
+  const button = () => renderer!.root.find((node) => node.type === "button" && node.props["data-testid"] === "chat-participant-fork");
+  assert.match(String(button().props["aria-label"]), /^Fork to new chat: /);
+  assert.equal(button().props.disabled, false);
+  assert.equal(FORK_TO_NEW_CHAT_DETAIL, "A new chat that starts from a copy of this session");
+  assert.ok(renderer!.root.findAll((node) => typeof node.props?.children === "string" && node.props.children === `Fork to new chat. ${FORK_TO_NEW_CHAT_DETAIL}.`).length > 0,
+    "the classic view says what it makes in the same words, naming no main session");
+  act(() => button().props.onClick(click));
+  assert.deepEqual(forked, [DREW.id]);
+  act(() => renderer!.update(card("It has not run yet, so it has no session to copy.")));
+  assert.equal(button().props.disabled, true);
+  assert.ok(renderer!.root.findAll((node) => typeof node.props?.children === "string" && node.props.children === "Fork to new chat. It has not run yet, so it has no session to copy.").length > 0,
+    "its tooltip says why");
+  act(() => renderer!.unmount());
 });
 
 test("the menus' reasons come from the chat as the desktop has it: its session, its machine's program, its CLI here", () => {

@@ -28,6 +28,7 @@ import type { MachineInactivityQuestions } from "../services/machineInactivityQu
 import type { ChatCardAppliers } from "../services/chatCards";
 import type { MachineInstallRecord } from "../../shared/machineInstall";
 import type { CliAgentRunner } from "../services/cliAgents";
+import type { ConsensusService } from "../services/consensus";
 import type { AppMcpService } from "../services/appMcp";
 import type { AppSkillsService } from "../services/appSkills";
 import type { AvatarStudioService } from "../services/avatarStudio";
@@ -112,6 +113,7 @@ export interface DesktopApp {
   appMcpService: AppMcpService;
   deviceIdentityService: DeviceIdentityService;
   mobilePairingService: MobilePairingService;
+  consensusService: ConsensusService;
   machineLinkService: MachineLinkService | undefined;
   machineLinkStartedAt: number | undefined;
   usageMilestones: UsageMilestones | undefined;

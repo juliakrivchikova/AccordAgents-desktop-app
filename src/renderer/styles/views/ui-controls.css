@@ -105,6 +105,111 @@
   cursor: not-allowed;
 }
 
+.decision-options {
+  display: grid;
+  gap: 8px;
+}
+
+.decision-option {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+  min-height: 38px;
+  padding: 10px;
+  border: 1px solid var(--app-border);
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+
+.decision-option.selected {
+  border-color: var(--app-success);
+  background: var(--app-success-soft);
+}
+
+.decision-option input {
+  width: 16px;
+  height: 16px;
+  margin: 3px 0 0;
+  accent-color: var(--app-accent);
+}
+
+.decision-option-body {
+  display: grid;
+  min-width: 0;
+  gap: 7px;
+  line-height: 1.35;
+}
+
+.decision-option-body span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.decision-option-body small {
+  justify-self: start;
+  width: fit-content;
+  padding: 3px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--app-success-soft);
+  color: var(--app-success);
+  font-size: var(--text-xs);
+  font-weight: 800;
+}
+
+.thread-decision-options {
+  margin: 12px 0 16px 54px;
+}
+
+.decision-message .message-body {
+  border-color: var(--app-warning-border);
+}
+
+.decision-compose {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 8px;
+  margin: 14px 0 0 54px;
+}
+
+.decision-compose textarea {
+  width: 100%;
+  min-width: 0;
+  resize: vertical;
+  border: 1px solid var(--app-border-strong);
+  border-radius: var(--radius-control);
+  padding: 10px 11px;
+  background: var(--app-surface);
+  color: var(--app-text-strong);
+  line-height: var(--leading-normal);
+  outline: none;
+}
+
+.decision-compose textarea:focus {
+  border-color: var(--app-success);
+  box-shadow: var(--focus-ring);
+}
+
+.decision-compose-actions {
+  display: grid;
+  gap: 8px;
+}
+
+.plan-item-review-box {
+  margin-top: 14px;
+}
+
+.plan-item-review-compose {
+  align-items: stretch;
+}
+
+.plan-item-review-actions {
+  display: grid;
+  gap: 8px;
+  align-content: end;
+}
+
 .settings-view {
   width: 100%;
   height: 100%;
@@ -119,10 +224,24 @@
   padding: 24px;
 }
 
+.role-config-list {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.role-config-card {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--app-border);
+  border-radius: var(--radius-card);
+  background: var(--app-surface);
+}
+
 /* One segmented control for every hand-made tab list (artifact status and edit mode, the plugin catalog, the Roles, Memory and
    Environment filters): a quiet track, the
    chosen tab raised on it. */
-
 :is(.artifact-list-tabs, .artifact-fab-segment, .plugins-tabs, .roles-filter-tabs) {
   display: inline-flex;
   flex: none;
@@ -190,7 +309,6 @@
 /* The app's one spinner (primitives/spinner.tsx): a six-ray star, its rays
    shrinking in a wave around it while it turns a sixth of a turn per beat.
    Brand violet by default; inside a button it takes the button's color. */
-
 .aa-spinner {
   /* The size comes inline from the component (its size prop). */
   --aa-spinner-size: 16px;
@@ -224,12 +342,10 @@
 
 /* Every other ray breathes half a beat later, as on the variant the User
    chose (B, 2026-11-22): three long and three short in turn. */
-
 .aa-spinner g:nth-child(even) line { animation-delay: calc(var(--aa-spinner-beat) / -2); }
 
 /* A sixth of a turn per beat; the star looks the same every 60 degrees, so
    the loop has no seam. */
-
 @keyframes aa-spinner-turn {
   0% { transform: rotate(0deg); }
   50% { transform: rotate(60deg); }
@@ -244,7 +360,6 @@
 /* LoadingBar: a third of the width sweeping across the top edge. It keeps
    moving in an inactive window: paused, it would stop off the edge and show
    nothing, and it runs only during a slow load. */
-
 .aa-loading-bar {
   position: absolute;
   z-index: 5;

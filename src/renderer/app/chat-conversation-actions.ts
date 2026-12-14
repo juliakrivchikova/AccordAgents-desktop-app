@@ -1,5 +1,5 @@
 import { clearChatSlotPanel } from "../components/chat/chat-right-panel-store";
-import { errorText } from "./conversation-helpers";
+import { errorText } from "../components/review/review-conversation-data";
 import { upsertConversationSummary, withPinnedState } from "./conversation-summaries";
 import { persistLastViewedAt } from "./storage";
 import type { AppState } from "./app-state";

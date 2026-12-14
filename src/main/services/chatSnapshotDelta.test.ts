@@ -126,12 +126,7 @@ test("edge cases: an empty conversation, an empty previous row set, and every me
   const allRemoved = buildConversationSnapshot(conversation([]), fromEmptyRows.rows);
   assert.deepEqual(allRemoved.update.messageDelta, { changedIds: [], rowHashes: {}, totalMessages: 0, tailCount: 0, removedIds: ["m1"], replyPending: false, waitingChoice: false, waitsForUser: false, openUrgentAlert: false });
   assert.deepEqual(allRemoved.update.messages, []);
-  assert.ok(fromEmptyRows.rows[0].json);
   assert.equal(snapshotRowsBytes(fromEmptyRows.rows), fromEmptyRows.rows[0].json.length);
-  const stripped = fromEmptyRows.rows.map(({ json: _json, ...rest }) => rest);
-  const reusedWithoutJson = buildConversationSnapshot(conversation([message("m1", "one", 1)]), stripped);
-  assert.equal(reusedWithoutJson.rows[0], stripped[0], "retained row without json is reused by hash/equality");
-  assert.deepEqual(reusedWithoutJson.changedMessageIds, []);
   const body = cloneConversationBody(conversation([message("m1", "one", 1)]));
   assert.deepEqual(body.messages, []);
   assert.equal(body.title, "Chat");

@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import test from "node:test";
 import { act, create } from "react-test-renderer";
 
 import { markdownBlocks } from "./markdown-blocks";
 import { MarkdownText } from "./markdown-text";
 import { CopyButton, IconButton } from "../primitives";
+import { styleSource } from "../../lib/style-source-fixtures.test";
 
 test("markdown headings keep their level", () => {
   const blocks = markdownBlocks(["# Plan", "## Goals", "### Risks", "#### Not a heading"].join("\n"));
@@ -24,6 +27,17 @@ test("rendered headings expose their level", () => {
     ["markdown-heading markdown-heading-1", "markdown-heading markdown-heading-2", "markdown-heading markdown-heading-3"]
   );
   assert.equal(renderer.root.findAllByType("p").length, 1);
+});
+
+test("artifact content styles every heading level and fits tables to the panel", () => {
+  const css = styleSource("artifacts");
+
+  for (const level of [1, 2, 3]) {
+    assert.match(css, new RegExp(`\\.artifact-content-markdown \\.markdown-heading-${level} \\{`));
+  }
+  assert.match(css, /\.artifact-content-markdown \.markdown-heading \{[^}]*font-family: var\(--font-body\)/);
+  assert.doesNotMatch(css, /--font-display/);
+  assert.match(css, /\.artifact-content-markdown \.markdown-table \{[^}]*min-width: 0;/);
 });
 
 test("a code block's copy button copies exactly its code", async () => {

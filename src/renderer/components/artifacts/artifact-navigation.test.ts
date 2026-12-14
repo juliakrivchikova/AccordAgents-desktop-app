@@ -3,6 +3,7 @@ import test from "node:test";
 
 import type { ArtifactDiffResult, ArtifactResult, ArtifactSummary } from "../../../shared/types";
 import { loadArtifactDiff } from "./artifact-diff-loader";
+import { artifactsPanelSource } from "./artifact-drafts.test-helpers";
 
 test("late diff success and failure cannot replace the latest selection", async () => {
   const pending = deferred<ArtifactResult<ArtifactDiffResult>>();
@@ -31,6 +32,13 @@ test("late diff success and failure cannot replace the latest selection", async 
   generation = 3;
   rejected.resolve({ ok: false, error: { code: "invalid_request", message: "late failure" } });
   assert.equal(await second, undefined);
+});
+
+test("historical revise waits for a current head load before opening the form", () => {
+  const source = artifactsPanelSource();
+  assert.match(source, /const head = await loadDetail\(detail\.summary\.id\)/);
+  assert.match(source, /setReviseBase\(head\.summary\.headVersion\)/);
+  assert.match(source, /if \(!head \|\| head\.lifecycle !== "published"/);
 });
 
 function summary(): ArtifactSummary {

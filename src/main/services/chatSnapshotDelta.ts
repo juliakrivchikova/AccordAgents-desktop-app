@@ -68,8 +68,7 @@ export function buildConversationSnapshot(
       return previous.index === index ? previous : { ...previous, index };
     }
     const json = JSON.stringify(message);
-    const hash = createHash("sha1").update(json).digest("hex");
-    if (previous && (previous.json === json || previous.hash === hash)) {
+    if (previous && previous.json === json) {
       return previous.index === index ? previous : { ...previous, index };
     }
     changedMessageIds.push(message.id);
@@ -79,7 +78,7 @@ export function buildConversationSnapshot(
       createdAt: message.createdAt,
       json,
       bytes: Buffer.byteLength(json),
-      hash,
+      hash: createHash("sha1").update(json).digest("hex"),
       message: snapshotMessage(json)
     };
   });

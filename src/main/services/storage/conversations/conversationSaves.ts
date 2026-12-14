@@ -151,7 +151,7 @@ export class ConversationSaves {
         ${row.index},
         ${sqlString(row.id)},
         ${sqlString(row.createdAt)},
-        ${sqlString(row.json ?? JSON.stringify(conversation.messages[row.index]))}
+        ${sqlString(row.json)}
       );
     `).join("\n");
     await this.storage.sqlite.runSql(`
@@ -230,7 +230,7 @@ export class ConversationSaves {
       statements.push(`
         insert into conversation_messages (conversation_id, sequence, message_id, created_at, payload_json)
         select ${sqlString(conversation.id)}, ${row.index}, ${sqlString(row.id)},
-          ${sqlString(row.createdAt)}, ${sqlString(row.json ?? JSON.stringify(conversation.messages[row.index]))}
+          ${sqlString(row.createdAt)}, ${sqlString(row.json)}
         where ${owned}
         on conflict(conversation_id, sequence) do update set
           message_id = excluded.message_id,

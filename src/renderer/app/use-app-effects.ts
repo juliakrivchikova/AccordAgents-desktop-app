@@ -10,8 +10,9 @@ import { getProgressForRuns, getProgressLog, recordProgress } from "./progress-s
 import {
   conversationMatchesSnapshot,
   conversationRelevantRunIds,
-  mergeProgressIntoConversation
-} from "./conversation-helpers";
+  mergeProgressIntoConversation,
+  threadExistsInConversation
+} from "../components/review/review-conversation-data";
 import {
   fullConversationMessagePageInfo
 } from "../lib/conversation-message-pages";
@@ -21,6 +22,10 @@ import {
   messagePageAfterUpdate
 } from "../../shared/conversationUpdates";
 import { pruneCommittedOptimisticMessages, withOptimisticMessages, withoutOptimisticMessages } from "./optimistic-messages";
+import {
+  defaultChatParticipantDraft,
+  normalizeChatParticipantDraftForSettings
+} from "../components/chat/chat-participant-drafts";
 
 // Private renderer state, ignored by serialization. Consecutive updates can
 // batch before React commits; carry only their unacknowledged insertions.
@@ -80,6 +85,8 @@ export function useAppEffects(
     if (state.conversation?.id === conversationId) {
       state.setConversation(undefined);
       state.setMessagePage(undefined);
+      state.setSelectedThreadId(undefined);
+      state.setFocusedThreadId(undefined);
     }
   }), [state.conversation?.id]);
 
@@ -184,6 +191,8 @@ export function useAppEffects(
           cachedResult = current;
           return current;
         }
+        state.setSelectedThreadId((selected) => (selected && !threadExistsInConversation(updated, selected) ? undefined : selected));
+        state.setFocusedThreadId((focused) => (focused && !threadExistsInConversation(updated, focused) ? undefined : focused));
         const relevantRunIds = conversationRelevantRunIds(updated);
         const remainingOptimistic = pruneCommittedOptimisticMessages(state.optimisticMessagesRef?.current, update.id, applied.conversation.messages);
         const relevantProgress = relevantRunIds.size > 0 ? getProgressForRuns(relevantRunIds) : [];
@@ -216,6 +225,12 @@ export function useAppEffects(
     }
     state.setMessagePage(fullConversationMessagePageInfo(persisted));
   }, [state.conversation?.id, state.conversation?.messages.length, state.messagePage?.hasMoreBefore, state.messagePage?.totalMessages]);
+
+  useEffect(() => {
+    state.setChatAddParticipantDraft((current) =>
+      normalizeChatParticipantDraftForSettings(current ?? defaultChatParticipantDraft(state.settings), state.settings)
+    );
+  }, [state.settings]);
 
   useEffect(() => {
     const availableIds = new Set(state.settings.chatParticipantConfigs.map((participant) => participant.id));
