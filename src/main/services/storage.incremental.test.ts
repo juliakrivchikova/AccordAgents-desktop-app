@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -166,6 +167,76 @@ test("a write from another app instance is not spliced into, it forces a full re
       mine.map((item) => item.id),
       "last writer wins as a whole conversation, never a mix of both"
     );
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("rows that kept only their hash are written from their messages, in full and partial saves, and read back the same after a restart", async () => {
+  const { storage, directory, sql } = await openStorage();
+  // What ChatStore and the server's chat cache hand storage: the hash of
+  // every message, the JSON only of the ones serialized for this save.
+  const hashedRows = (messages: ChatMessage[], withJson: string[] = []) => messages.map((item, index) => {
+    const json = JSON.stringify(item);
+    return { index, id: item.id, createdAt: item.createdAt, hash: createHash("sha1").update(json).digest("hex"), ...(withJson.includes(item.id) ? { json } : {}) };
+  });
+  const save = (messages: ChatMessage[], withJson: string[] = [], expectedToken?: string) =>
+    storage.saveConversation(conversation(messages), { rows: hashedRows(messages, withJson), expectedToken });
+  const writes = () => sql.splice(0).reduce((total, statement) => total + messageWrites(statement), 0);
+  const assertStored = async (messages: ChatMessage[], label: string) => {
+    const stored = await (storageParts(storage).sqlite as unknown as {
+      queryJson(sql: string): Promise<Array<{ messageId: string; payload: string }>>;
+    }).queryJson(`select message_id as messageId, payload_json as payload from conversation_messages where conversation_id = 'chat-1' order by sequence;`);
+    assert.deepEqual(stored.map((row) => row.messageId), messages.map((item) => item.id), label);
+    const rows = hashedRows(messages);
+    for (const [index, row] of stored.entries()) {
+      assert.equal(row.payload, JSON.stringify(messages[index]), `${label}: ${row.messageId} is its message's text`);
+      assert.equal(createHash("sha1").update(row.payload).digest("hex"), rows[index].hash, `${label}: ${row.messageId} matches its hash`);
+    }
+  };
+  try {
+    const texts = ["plain", "emoji 😀 and 漢字", "lone \ud800 surrogate", "line\u2028separator 'quoted' \"twice\" back\\slash", "nul \u0000 tab \t", "last"];
+    let messages = texts.map((text, index) => message(`m-${index}`, text, index));
+    await save(messages);
+    assert.equal(writes(), messages.length, "nothing saved before: every row written");
+    await assertStored(messages, "full save");
+
+    messages = [...messages, message("m-6", "appended ✓", 6)];
+    await save(messages, ["m-6"]);
+    assert.equal(writes(), 1);
+    await assertStored(messages, "append");
+
+    messages = messages.map((item) => item.id === "m-2" ? { ...item, content: "edited 🚀" } : item);
+    await save(messages, ["m-2"]);
+    assert.equal(writes(), 1);
+    await assertStored(messages, "edit");
+
+    messages = [messages[0], messages[6], ...messages.slice(1, 6)];
+    await save(messages);
+    assert.equal(writes(), 6, "a move rewrites every row from where the order changed, none of them with JSON");
+    await assertStored(messages, "reorder");
+
+    messages = messages.filter((item) => item.id !== "m-3");
+    await save(messages);
+    await assertStored(messages, "removal");
+
+    await (storageParts(storage).sqlite as unknown as { runSql(statement: string): Promise<void> })
+      .runSql("update conversations set save_token = 'another-instance' where id = 'chat-1';");
+    messages = [...messages, message("m-7", "after another writer", 7)];
+    const token = await save(messages, ["m-7"]);
+    assert.equal(messageWrites(sql.at(-1) ?? ""), messages.length, "another writer's token forces a full rewrite");
+    sql.length = 0;
+    await assertStored(messages, "token changed");
+
+    // A retry of a failed write: this process no longer knows what the rows hold.
+    storageParts(storage).conversationSaves.savedMessageState.clear();
+    messages = messages.map((item) => item.id === "m-1" ? { ...item, content: "retried 漢字" } : item);
+    await save(messages, ["m-1"], token);
+    assert.equal(writes(), messages.length);
+    await assertStored(messages, "retry");
+
+    const restarted = new StorageService({ dbPath: (storageDependencies(storage) as unknown as { dbPath: string }).dbPath, sqliteExecutable: SQLITE_EXECUTABLE });
+    assert.deepEqual((await restarted.getConversation("chat-1"))?.messages, messages, "read back the same after a restart");
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
