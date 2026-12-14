@@ -163,7 +163,8 @@
   color: var(--fg1);
 }
 
-/* A table, as the desktop's .markdown-table: framed, its header row tinted.
+/* A table, as the desktop's .markdown-table: framed, its header row on the
+   subtle surface.
    Each column keeps a readable width, so a wide table scrolls sideways
    instead of squeezing its words one per line. */
 .message-content.markdown-text .markdown-table-wrap {
@@ -185,8 +186,8 @@
 .message-content.markdown-text .markdown-table td {
   min-width: 112px;
   padding: 8px 9px;
-  border-bottom: 1px solid var(--bdf);
-  border-right: 1px solid var(--bdf);
+  border-bottom: 1px solid var(--bd);
+  border-right: 1px solid var(--bd);
   text-align: left;
   vertical-align: top;
 }
@@ -201,9 +202,9 @@
 }
 
 .message-content.markdown-text .markdown-table th {
-  background: var(--table-head);
-  color: var(--fg1);
-  font-weight: 700;
+  background: var(--s2);
+  color: var(--fg);
+  font-weight: 800;
   white-space: nowrap;
 }
 

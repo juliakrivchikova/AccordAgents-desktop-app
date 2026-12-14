@@ -254,8 +254,19 @@ function normalizeMarkdownTableRow(row, columnCount) {
   return row.concat(Array.from({ length: columnCount - row.length }, function () { return ""; }));
 }
 
+/** Inline markdown, one line at a time with a break between them, as the
+ *  desktop reads it (renderInlineWithBreaks): bold, code or a link never
+ *  runs across a line break. */
 function appendInlineMarkdown(parent, text) {
-  const source = String(text || "");
+  String(text || "").split("\n").forEach(function (line, index) {
+    if (index > 0) {
+      parent.append(document.createElement("br"));
+    }
+    appendInlineLine(parent, line);
+  });
+}
+
+function appendInlineLine(parent, source) {
   const pattern = /(`([^`]+)`|\*\*([^*]+)\*\*|\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|\*([^*]+)\*)/g;
   let cursor = 0;
   let match;

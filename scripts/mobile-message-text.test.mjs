@@ -100,6 +100,9 @@ test("a table draws its header and rows; <br> breaks a cell outside code; rows f
       "<tbody><tr><td>one<br>two</td><td><code>a&lt;br&gt;b</code></td><td>n</td></tr><tr><td>three</td><td>x</td><td></td></tr><tr><td>four</td><td>y</td><td>z</td></tr></tbody></table></div><p>After</p>"
   );
   assert.equal(rendered("| a \\| b | c |\n|---|---|"), "<div class=\"markdown-table-wrap\"><table class=\"markdown-table\"><thead><tr><th scope=\"col\">a | b</th><th scope=\"col\">c</th></tr></thead><tbody></tbody></table></div>");
+  // Bold never runs across a break, as on the desktop: each line is read on its own.
+  assert.match(rendered("| **one<br>two** | x |\n|---|---|"), /<th scope="col">\*\*one<br>two\*\*<\/th>/);
+  assert.equal(rendered("**a\nb**"), "<p>**a<br>b**</p>");
   // Without its dashes row, or with one column, it is text.
   assert.equal(rendered("| a | b |\n| c | d |"), "<p>| a | b |<br>| c | d |</p>");
   assert.equal(rendered("| a |\n| --- |"), "<p>| a |<br>| --- |</p>");
