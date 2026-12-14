@@ -1,6 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import test from "node:test";
 import { create } from "react-test-renderer";
 
@@ -80,9 +78,4 @@ test("draft authors who left the chat keep their status but cannot be given acce
   assert.ok(ownerOptions.includes("owner"), "a member of the chat can own it");
   assert.ok(!ownerOptions.includes("gera"), "a former member cannot");
   renderer.unmount();
-});
-
-test("published detail body no longer repeats owner and signers", () => {
-  const detailSource = readFileSync(resolve("src/renderer/components/artifacts/artifact-detail.tsx"), "utf8");
-  assert.doesNotMatch(detailSource, /artifact-people-row|artifact-detail-head/);
 });

@@ -1,4 +1,5 @@
 import { readdir } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import path from "node:path";
 import { Worker } from "node:worker_threads";
 
@@ -74,7 +75,9 @@ export class ProjectFilter {
 
   constructor(
     private readonly source: FilterIndexSource,
-    private readonly workerPath = path.join(__dirname, "filterWorker.js")
+    private readonly workerPath = existsSync(path.join(__dirname, "filterWorker.js"))
+      ? path.join(__dirname, "filterWorker.js")
+      : path.join(__dirname, "services", "projectTree", "filterWorker.js")
   ) {}
 
   async filter(root: string, query: string, limit: number): Promise<FilterOutcome> {

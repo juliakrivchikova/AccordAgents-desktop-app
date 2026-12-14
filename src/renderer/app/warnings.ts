@@ -1,5 +1,5 @@
 import type { Conversation } from "../../shared/types";
-import { displayNoticeText } from "../components/review/review-conversation-data";
+import { displayNoticeText } from "./conversation-helpers";
 import { GLOBAL_WARNING_DISMISS_SCOPE } from "./constants";
 import type { DismissedWarningMap } from "./storage";
 

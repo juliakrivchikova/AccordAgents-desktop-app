@@ -19,9 +19,9 @@ const CHAT_CHANGE_BASELINE_LIMIT = 256;
 // Tracked chats are bounded by count and by retained serialized bytes; chats
 // with a run in flight are evicted last, so a settings sweep over many chats
 // does not make the chat the user is working in pay for a full re-emission.
-const SNAPSHOT_STATE_LIMIT = 32;
+const SNAPSHOT_STATE_LIMIT = 12;
 
-const SNAPSHOT_STATE_BYTES_LIMIT = 256 * 1024 * 1024;
+const SNAPSHOT_STATE_BYTES_LIMIT = 64 * 1024 * 1024;
 
 /** The one way a chat is read, changed and saved: mutations in turn, snapshots for the renderer, and the saves' outcomes. */
 /** How a chat save goes to the User's server: what it changed (default),
@@ -358,7 +358,7 @@ export class ChatStore {
     }
     this.chat.serverPlaceholders.withoutGoneServerPlaceholders(conversation);
     const grants = this.chat.requestGrants.pendingRequestPermissionGrants(conversation);
-    const { snapshot, rows } = this.buildAndEmitSnapshot(conversation);
+    const { snapshot, rows, retainedRows } = this.buildAndEmitSnapshot(conversation);
     const previous = this.saveQueues.get(conversation.id) ?? Promise.resolve();
     let expectedToken: string | undefined;
     const save = async (options?: SaveOptions): Promise<void> => {
@@ -386,7 +386,7 @@ export class ChatStore {
     // Callers that must know whether the rows actually reached SQLite (the
     // machines transport acknowledges results only then) read this outcome.
     this.trackSaveOutcome(conversation.id, outcome, () => {
-      if (expectedToken !== undefined && this.snapshotRowStates.get(conversation.id) === rows) {
+      if (expectedToken !== undefined && this.snapshotRowStates.get(conversation.id) === retainedRows) {
         this.readRetries.set(conversation.id, () => save({ expectedToken }));
       }
     });
@@ -404,23 +404,30 @@ export class ChatStore {
     return buildConversationSnapshot(conversation, this.snapshotRowStates.get(conversation.id));
   }
 
-  private buildAndEmitSnapshot(conversation: Conversation): { snapshot: Conversation; rows: SnapshotMessageRow[] } {
+  private buildAndEmitSnapshot(conversation: Conversation): { snapshot: Conversation; rows: SnapshotMessageRow[]; retainedRows: SnapshotMessageRow[] } {
     const built = this.buildSnapshot(conversation);
-    this.rememberSnapshotRows(conversation.id, built.rows);
+    const retainedRows = this.rememberSnapshotRows(conversation.id, built.rows);
     this.deps.onConversationSnapshot?.(built.snapshot, built.update);
-    return { snapshot: built.snapshot, rows: built.rows };
+    return { snapshot: built.snapshot, rows: built.rows, retainedRows };
   }
 
-  private rememberSnapshotRows(conversationId: string, rows: SnapshotMessageRow[]): void {
+  private rememberSnapshotRows(conversationId: string, rows: SnapshotMessageRow[]): SnapshotMessageRow[] {
+    // Drop serialized JSON from cached rows once captured; changed rows still
+    // carry `json` into persistConversationSnapshot, while historical rows only
+    // need `hash` and `message` for delta checks.
+    const retained = rows.map((row) =>
+      row.json === undefined
+        ? row
+        : { index: row.index, id: row.id, createdAt: row.createdAt, bytes: row.bytes, hash: row.hash, message: row.message }
+    );
     this.snapshotRowStates.delete(conversationId);
-    this.snapshotRowStates.set(conversationId, rows);
-    // In addition to UTF-8 JSON, the cache owns parsed objects, UTF-16
-    // strings, hashes and lookup rows. Use a conservative retained-size estimate.
-    const bytes = 3 * snapshotRowsBytes(rows) + 128 * rows.length;
+    this.snapshotRowStates.set(conversationId, retained);
+    // The cache owns parsed objects, UTF-16 message strings, hashes and lookup rows.
+    const bytes = 2 * snapshotRowsBytes(retained) + 128 * retained.length;
     if (bytes > SNAPSHOT_STATE_BYTES_LIMIT) {
       this.forgetSnapshotRows(conversationId);
       this.lastSavedSnapshots.delete(conversationId);
-      return;
+      return retained;
     }
     this.retainedSnapshotBytes += bytes - (this.snapshotBytes.get(conversationId) ?? 0);
     this.snapshotBytes.set(conversationId, bytes);
@@ -443,6 +450,7 @@ export class ChatStore {
         this.lastSavedSnapshots.delete(staleId);
       }
     }
+    return retained;
   }
 
   forgetSnapshotRows(id: string): void {

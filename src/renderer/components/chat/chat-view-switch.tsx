@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, type ReactNode } from "react";
+import { createContext, useContext, useState } from "react";
 import { CaretDownIcon } from "@phosphor-icons/react";
 
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -35,13 +35,6 @@ export interface ChatViewHeaderState {
 }
 
 export const ChatViewHeaderContext = createContext<ChatViewHeaderState | undefined>(undefined);
-
-/** Header controls only the classic view has (the roster's popover): the
- *  sessions view keeps its members in its one side panel. */
-export function ChatClassicOnly(props: { children: ReactNode }): JSX.Element | null {
-  const state = useContext(ChatViewHeaderContext);
-  return state?.view === "sessions" ? null : <>{props.children}</>;
-}
 
 /** Rendered among the header's actions; the chat view the header sits in
  *  provides its state, so outside a chat it shows nothing. The sessions view

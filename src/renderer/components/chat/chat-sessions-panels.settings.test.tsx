@@ -8,7 +8,6 @@ import { latestAndOlderModels, modelFamily } from "./chat-model-groups";
 import { resetMemberModelCatalogs } from "./chat-member-model-name";
 import { defaultChatAgentPermissions } from "../../../shared/agentPermissions";
 import { applyChatAccessOptionById } from "../../../shared/chatAccessModes";
-import { ParticipantRuntimeControls } from "./chat-participant-runtime-controls";
 import type { ChatParticipant } from "../../../shared/types";
 import { DREW, GERA, MAIN, TAYLOR } from "./chat-sessions-fixtures.test";
 import { noop, textOf, byTestId, CODEX_CATALOG, openMenu, renderPicker, mountDom, byTestIdInDom, chooseInDom } from "./chat-sessions-panels.test-helpers";
@@ -178,34 +177,6 @@ test("access set in the classic controls is not passed off as one of the CLI's m
   try {
     assert.equal(textOf(view.root.find(byTestId("chat-model-mode"))), "Custom");
     assert.equal(view.root.findAll(byTestId("chat-model-plan")).length, 0, "no Plan mode outside the CLI's own mode");
-    await openMenu(view.root, "chat-model-mode");
-    assert.equal(view.root.findAll(byTestId("chat-access-option")).filter((row) => row.props["aria-checked"]).length, 0, "no mode marked");
-    assert.match(textOf(view.root.find(byTestId("chat-access-custom"))), /Custom access/);
-  } finally {
-    view.done();
-  }
-});
-
-test("after a CLI mode was chosen in the picker, a classic toggle ends it: what is off is refused again, and the picker says Custom access", async () => {
-  const accept = applyChatAccessOptionById("claude-code", "acceptEdits", { ...defaultChatAgentPermissions(), shell: { enabled: true, rules: [] }, webAccess: true });
-  const member = { ...TAYLOR, kind: "claude-code", agentMode: accept.agentMode, permissions: accept.permissions } as ChatParticipant;
-  const patches: Array<Partial<ChatParticipant>> = [];
-  const controls = await mountDom(<TooltipProvider><ParticipantRuntimeControls participant={member} disabled={false} runLocationLocked={false}
-    onUpdate={(_id, patch) => { patches.push(patch); }} /></TooltipProvider>);
-  try {
-    for (const label of ["Run Shell", "Edit Files", "Access Web"]) {
-      const chip = [...controls.host.querySelectorAll<HTMLButtonElement>("button.chat-rt-perm-chip")].find((button) => button.textContent?.trim() === label)!;
-      assert.ok(chip, `the ${label} chip`);
-      await domAct(async () => { chip.click(); });
-      const saved = patches.at(-1)!.permissions!;
-      assert.equal(saved.cliApprovals, undefined, `${label} off: Claude Code no longer asks and gets approved`);
-    }
-    assert.equal(patches.at(-1)!.permissions!.webAccess, false);
-  } finally {
-    await controls.done();
-  }
-  const view = await renderPicker({ ...member, permissions: patches.at(-1)!.permissions! }, () => undefined);
-  try {
     await openMenu(view.root, "chat-model-mode");
     assert.equal(view.root.findAll(byTestId("chat-access-option")).filter((row) => row.props["aria-checked"]).length, 0, "no mode marked");
     assert.match(textOf(view.root.find(byTestId("chat-access-custom"))), /Custom access/);

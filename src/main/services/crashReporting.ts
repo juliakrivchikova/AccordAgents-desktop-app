@@ -105,6 +105,7 @@ export function startCrashReporting(installId: string, options: CrashReportingOp
     }
     sdk.init({
       dsn: CRASH_REPORT_DSN,
+      ipcMode: sdk.IPCMode.Protocol,
       environment: crashReportEnvironment(app.isPackaged, app.getVersion()),
       // The system is part of the release so active installs can be counted
       // per system: Sentry groups sessions only by release and environment.

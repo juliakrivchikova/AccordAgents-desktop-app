@@ -6,10 +6,18 @@ import type { ChatMessage, Conversation } from "../../shared/types";
 import { CACHE_MESSAGE_LIMIT } from "./constants";
 import type { HubOpsDependencies } from "./dependencies";
 
+const CACHE_BYTES_LIMIT = 32 * 1024 * 1024;
+
+interface CachedRowMeta {
+  createdAt: string;
+  hash: string;
+  bytes: number;
+}
+
 /** Chats kept in memory between operations. */
 export class ChatCache {
-  readonly cache = new Map<string, { conversation: Conversation; token: string }>();
-  private readonly rows = new WeakMap<ChatMessage, Omit<SavedMessageRow, "index" | "id">>();
+  readonly cache = new Map<string, { conversation: Conversation; token: string; bytes: number }>();
+  private readonly rows = new WeakMap<ChatMessage, CachedRowMeta>();
 
   constructor(private readonly deps: Pick<HubOpsDependencies, "storage">) {}
 
@@ -33,36 +41,53 @@ export class ChatCache {
     // The Accords folded into the chat, from its lines, for the phone's list:
     // written on every save, whichever operation brought the lines.
     recordClosedAccords(conversation);
+    const { rows, bytes } = this.rowsFor(conversation);
     const token = await this.deps.storage.saveConversation(conversation, {
-      rows: this.rowsFor(conversation),
+      rows,
       alsoCommit: {
         sql: `${store.insertSql(record)} ${also?.() ?? ""}`,
         onlyIfSql: (condition) => `${store.insertSql(record, condition)} ${also?.(condition) ?? ""}`
       }
     });
-    this.remember(conversation, token);
+    this.remember(conversation, token, bytes);
   }
 
-  private rowsFor(conversation: Conversation): SavedMessageRow[] {
-    return conversation.messages.map((message, index) => {
-      let row = this.rows.get(message);
-      if (!row) {
-        const json = JSON.stringify(message);
-        row = { createdAt: message.createdAt, json, hash: createHash("sha1").update(json).digest("hex") };
-        this.rows.set(message, row);
+  private rowsFor(conversation: Conversation): { rows: SavedMessageRow[]; bytes: number } {
+    let bytes = 0;
+    const rows = conversation.messages.map((message, index): SavedMessageRow => {
+      const cached = this.rows.get(message);
+      if (cached) {
+        bytes += cached.bytes;
+        return { index, id: message.id, createdAt: cached.createdAt, hash: cached.hash };
       }
-      return { index, id: message.id, ...row };
+      const json = JSON.stringify(message);
+      const rowBytes = Buffer.byteLength(json);
+      const meta: CachedRowMeta = {
+        createdAt: message.createdAt,
+        hash: createHash("sha1").update(json).digest("hex"),
+        bytes: rowBytes
+      };
+      this.rows.set(message, meta);
+      bytes += rowBytes;
+      return { index, id: message.id, createdAt: meta.createdAt, json, hash: meta.hash };
     });
+    return { rows, bytes };
   }
 
-  private remember(conversation: Conversation, token: string): void {
+  private remember(conversation: Conversation, token: string, bytes: number): void {
     this.cache.delete(conversation.id);
-    this.cache.set(conversation.id, { conversation, token });
+    this.cache.set(conversation.id, { conversation, token, bytes });
     let messages = 0;
-    for (const cached of this.cache.values()) messages += cached.conversation.messages.length;
-    while (messages > CACHE_MESSAGE_LIMIT && this.cache.size > 1) {
+    let totalBytes = 0;
+    for (const cached of this.cache.values()) {
+      messages += cached.conversation.messages.length;
+      totalBytes += cached.bytes;
+    }
+    while ((messages > CACHE_MESSAGE_LIMIT || totalBytes > CACHE_BYTES_LIMIT) && this.cache.size > 1) {
       const [oldest] = this.cache.keys();
-      messages -= this.cache.get(oldest)?.conversation.messages.length ?? 0;
+      const entry = this.cache.get(oldest);
+      messages -= entry?.conversation.messages.length ?? 0;
+      totalBytes -= entry?.bytes ?? 0;
       this.cache.delete(oldest);
     }
   }

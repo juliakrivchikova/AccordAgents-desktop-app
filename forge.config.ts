@@ -22,6 +22,9 @@ const hubPayloadPath = path.resolve(__dirname, "dist", "hub");
 // The speech-to-text engine (scripts/build-whisper.mjs): a program the app
 // runs, so it ships as a real file beside the asar. macOS only.
 const whisperPayloadPath = path.resolve(__dirname, "dist", "whisper");
+// Native desktop stdio<->HTTP MCP bridge for Antigravity CLI (`agy`) so each
+// agy run does not spawn a full Electron/Chromium process.
+const geminiMcpProxyPayloadPath = path.resolve(__dirname, "dist", "gemini-mcp-proxy");
 const dmgBackgroundPath = path.join(assetsDir, "dmg-background.png");
 const entitlementsPath = path.resolve(__dirname, "entitlements.mac.plist");
 const entitlementsInheritPath = path.resolve(__dirname, "entitlements.mac.inherit.plist");
@@ -115,7 +118,8 @@ const config = {
       path.resolve(__dirname, "THIRD-PARTY-THEMES.md"),
       // A checkout without cmake builds no engine (and the release check
       // refuses such an app); packaging it anyway must not fail here.
-      ...(process.platform === "darwin" && existsSync(whisperPayloadPath) ? [whisperPayloadPath] : [])
+      ...(process.platform === "darwin" && existsSync(whisperPayloadPath) ? [whisperPayloadPath] : []),
+      ...(existsSync(geminiMcpProxyPayloadPath) ? [geminiMcpProxyPayloadPath] : [])
     ],
     extendInfo: {
       CFBundleDisplayName: productName,
@@ -146,12 +150,16 @@ const config = {
       /^\/dist\/machine(?:\/|$)/,
       /^\/dist\/hub(?:\/|$)/,
       /^\/dist\/whisper(?:\/|$)/,
+      /^\/dist\/gemini-mcp-proxy(?:\/|$)/,
+      /^\/dist\/main-bundle(?:\/|$)/,
       /^\/dist\/renderer-tests(?:-|\/|$)/,
       /^\/dist\/codex-approval-renderer-test(?:\/|$)/,
       /^\/dist\/.*\.d\.ts$/,
+      /^\/dist\/main\/.*\.map$/,
       /\/(?:test|tests|__tests__)(?:\/|$)/,
       /\/[^/]+\.test\.(?:[cm]?js)$/,
       /^\/node_modules\/\.vite(?:\/|$)/,
+      /^\/node_modules\/\.cache(?:\/|$)/,
       /\.tsbuildinfo$/
     ],
     ...(osxSignOptions ? { osxSign: osxSignOptions } : {}),
@@ -159,7 +167,16 @@ const config = {
   },
   hooks: {
     packageAfterCopy: async (_config: unknown, buildPath: string) => {
-      const { readFile, writeFile } = await import("node:fs/promises");
+      const { cp, readFile, rm, writeFile } = await import("node:fs/promises");
+      const mainBundlePath = path.resolve(__dirname, "dist", "main-bundle");
+      if (existsSync(mainBundlePath)) {
+        const targetMainDir = path.join(buildPath, "dist", "main");
+        await rm(targetMainDir, { recursive: true, force: true });
+        await cp(mainBundlePath, targetMainDir, {
+          recursive: true,
+          filter: (src) => !src.endsWith(".map")
+        });
+      }
       const { version } = JSON.parse(await readFile(path.join(buildPath, "package.json"), "utf8")) as { version: string };
       const fromReleaseTag = builtFromReleaseTag(version);
       await writeFile(
@@ -171,8 +188,17 @@ const config = {
     // terminal fails to start without it. Set before signing and before the
     // asar step copies it out unpacked.
     packageAfterPrune: async (_config: unknown, buildPath: string, _electronVersion: string, platform: string) => {
+      const { chmod, readdir, rm } = await import("node:fs/promises");
+      // When the main process was bundled by esbuild (dist/main-bundle), node-pty
+      // is the only runtime package still resolved from node_modules.
+      if (existsSync(path.resolve(__dirname, "dist", "main-bundle"))) {
+        const nmDir = path.join(buildPath, "node_modules");
+        for (const entry of await readdir(nmDir).catch(() => [] as string[])) {
+          if (entry === "node-pty") continue;
+          await rm(path.join(nmDir, entry), { recursive: true, force: true });
+        }
+      }
       if (platform !== "darwin") return;
-      const { chmod, readdir } = await import("node:fs/promises");
       const prebuilds = path.join(buildPath, "node_modules", "node-pty", "prebuilds");
       for (const entry of await readdir(prebuilds).catch(() => [] as string[])) {
         if (!entry.startsWith("darwin-")) continue;

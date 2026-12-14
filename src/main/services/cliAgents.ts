@@ -31,7 +31,7 @@ export type { CliAgentImageInput, CliAgentTurnImages, CliAgentRunOptions, Native
 export { type ClaudePermissionMode, ClaudeControlError, isClaudeAutoModeRefusal, isClaudePermissionMode, CLAUDE_PERMISSION_MODE_LABELS, claudePermissionModeRank, claudeCodePermissionMode } from "./cliAgents/claude/permissionModes";
 export { ClaudeFolderNotTrustedError, parseClaudeModelPickerOutput, claudeModelProbeEnv, resolveClaudeModelProbeCwd, probeClaudeModelsInFolder, runClaudeModelProbeWithExpect, runClaudeModelProbeInPty } from "./cliAgents/models/claudeModelProbe";
 export { parseClaudeInitializeModels, claudeAppliedSettings, ClaudeModelListTimeoutError, runClaudeModelListProbe } from "./cliAgents/models/claudeModelList";
-export { type GeminiMcpConfigEntry, syncGeminiMcpConfig, geminiMcpProxyLaunchArgs } from "./cliAgents/gemini/mcpProxyConfig";
+export { type GeminiMcpConfigEntry, syncGeminiMcpConfig, geminiMcpProxyLaunchArgs, geminiMcpProxyEntry } from "./cliAgents/gemini/mcpProxyConfig";
 
 /** Runs the members' CLIs (Claude Code, Codex, Antigravity). The work is done by the parts in ./cliAgents. */
 export class CliAgentRunner {

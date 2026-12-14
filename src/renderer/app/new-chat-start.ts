@@ -5,7 +5,7 @@ import { cliStartDefaultsFor, startAccessKey } from "../components/chat/use-cli-
 import { mainSessionParticipantId, newChatViewFor } from "../../shared/mainSession";
 import { startAccessOnProvider } from "../../shared/cliStartDefaults";
 import type { AccordProviderChoice, ChatProviderKind, Conversation, StartChatAccordRequest } from "../../shared/types";
-import { mergeProgressIntoConversation } from "../components/review/review-conversation-data";
+import { mergeProgressIntoConversation } from "./conversation-helpers";
 import {
   type MainSessionProviderOption,
   mainSessionProviderKey,

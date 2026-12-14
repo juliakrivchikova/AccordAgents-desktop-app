@@ -29,10 +29,6 @@
   background: var(--app-warning);
 }
 
-.message.final-plan-message .message-content {
-  max-height: none;
-}
-
 .message-body {
   border: 1px solid var(--app-border);
   border-radius: var(--radius-control);
@@ -44,12 +40,6 @@
   min-width: 0;
   padding: 14px 52px 14px 14px;
   overflow: hidden;
-}
-
-.message-copy-button {
-  position: absolute;
-  top: 10px;
-  right: 10px;
 }
 
 .message-meta {
@@ -88,79 +78,10 @@
   word-break: break-word;
 }
 
-.progress-active .message-body {
-  border-color: var(--app-success);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--app-success) 10%, transparent);
-}
-
-.progress-active .message-body::before {
-  content: "";
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 4px;
-  background: var(--app-success);
-  animation: progress-rail 1.1s ease-in-out infinite;
-}
-
-.progress-active .message-body::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--app-success) 8%, transparent), transparent);
-  transform: translateX(-100%);
-  animation: progress-sweep 1.8s ease-in-out infinite;
-}
-
-.progress-active .message-meta,
-.progress-active .message-body pre {
-  position: relative;
-  z-index: 1;
-}
-
-.point-message {
-  cursor: pointer;
-}
-
-.point-message .message-body {
-  border-color: var(--app-warning-border);
-}
-
-.point-message.selected .message-body,
-.point-message:hover .message-body {
-  border-color: var(--app-success);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--app-success) 12%, transparent);
-}
-
-.point-message h3,
 .thread-panel-head h2 {
   margin: 10px 0 8px;
   font-size: 14px;
   line-height: 1.35;
-}
-
-.point-message p {
-  margin: 10px 0;
-}
-
-.point-message small {
-  color: var(--app-muted);
-  font-size: 13px;
-}
-
-.thread-message {
-  display: grid;
-  grid-template-columns: 44px 1fr;
-  gap: 10px;
-  margin-bottom: 14px;
-}
-
-.thread-typing {
-  display: grid;
-  grid-template-columns: 44px minmax(0, max-content);
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 14px;
 }
 
 .thread-avatar {
@@ -174,10 +95,6 @@
   color: var(--app-surface);
   font-size: 12px;
   font-weight: 800;
-}
-
-.typing-avatar {
-  background: var(--app-success);
 }
 
 .avatar-icon {
@@ -267,59 +184,6 @@
   color: var(--app-surface);
 }
 
-.thread-bubble {
-  min-width: 0;
-}
-
-.typing-bubble {
-  display: inline-flex;
-  align-items: center;
-  min-width: 0;
-  gap: 8px;
-  padding: 8px 11px;
-  border: 1px solid var(--app-border);
-  border-radius: var(--radius-pill);
-  background: var(--app-surface);
-  color: var(--app-muted);
-  font-size: 13px;
-  line-height: 1.2;
-}
-
-.typing-bubble span:first-child {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.typing-dots {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-}
-
-.typing-dots i {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--app-success);
-  opacity: 0.35;
-  animation: typing-pulse 1s ease-in-out infinite;
-}
-
-.typing-dots i:nth-child(2) {
-  animation-delay: 140ms;
-}
-
-.typing-dots i:nth-child(3) {
-  animation-delay: 280ms;
-}
-
-.thread-bubble h3 {
-  margin: 8px 0;
-  font-size: 14px;
-  line-height: 1.35;
-}
-
-.thread-bubble pre,
 .markdown-code {
   margin: 0;
   white-space: pre-wrap;
@@ -353,6 +217,7 @@
 
 /* Markdown previews inside editors (artifact create form, role instructions):
    headings keep their level at the preview's compact scale. */
+
 .markdown-preview .markdown-heading {
   color: var(--app-text-strong);
   font-weight: 650;
@@ -619,109 +484,6 @@ ul.markdown-list {
   white-space: nowrap;
 }
 
-.plan-source-support {
-  display: grid;
-  gap: 10px;
-  margin: 14px 0 0 54px;
-  padding: 12px;
-  border: 1px solid var(--app-border);
-  border-radius: var(--radius-control);
-  background: var(--app-surface);
-}
-
-.plan-source-support-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  color: var(--app-muted);
-  font-size: 12px;
-}
-
-.plan-source-support-head span {
-  font-weight: 600;
-}
-
-.plan-source-support-head strong {
-  color: var(--app-text-strong);
-}
-
-.plan-source-support-list {
-  display: grid;
-  gap: 8px;
-}
-
-.plan-source-support-row {
-  display: grid;
-  grid-template-columns: 36px minmax(0, 1fr);
-  align-items: center;
-  gap: 9px;
-  min-width: 0;
-}
-
-.support-avatar {
-  width: 36px;
-  height: 36px;
-  border-radius: var(--radius-control);
-  font-size: 12px;
-}
-
-.plan-source-support-row div {
-  display: grid;
-  min-width: 0;
-  gap: 2px;
-}
-
-.plan-source-support-row strong,
-.plan-source-support-row span {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.plan-source-support-row span {
-  color: var(--app-muted);
-  font-size: 12px;
-}
-
-.plan-source-details {
-  border-top: 1px solid var(--app-surface-hover);
-  padding-top: 8px;
-}
-
-.plan-source-details summary {
-  cursor: pointer;
-  color: var(--app-muted);
-  font-size: 12px;
-  font-weight: 800;
-}
-
-.plan-source-detail-list {
-  display: grid;
-  gap: 10px;
-  margin-top: 10px;
-}
-
-.plan-source-detail-card {
-  padding: 10px;
-  border: 1px solid var(--app-border-subtle);
-  border-radius: var(--radius-control);
-  background: var(--app-surface);
-}
-
-.plan-source-detail-card h3 {
-  margin: 0 0 8px;
-  font-size: 14px;
-  line-height: 1.35;
-}
-
-.thread-replies {
-  display: grid;
-  gap: 2px;
-  margin-top: 12px;
-  padding-top: 12px;
-  border-top: 1px solid var(--app-border);
-}
-
 .thread-panel-head {
   display: flex;
   align-items: center;
@@ -749,27 +511,6 @@ ul.markdown-list {
 
 .thread-panel-head h2 {
   margin: 4px 0 0;
-}
-
-.thread-empty-state {
-  display: flex;
-  min-height: 320px;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  color: var(--app-muted);
-  text-align: center;
-}
-
-.thread-empty-state h2 {
-  margin: 12px 0 6px;
-  color: var(--app-text-strong);
-  font-size: 16px;
-}
-
-.thread-empty-state p {
-  margin: 0;
-  line-height: 1.4;
 }
 
 .empty-state {
@@ -849,6 +590,7 @@ ul.markdown-list {
 
 /* The kit Switch (src/components/ui/switch.tsx): a native checkbox drawn as
    a 28 by 16 track. */
+
 .toggle {
   position: relative;
   display: inline-flex;
@@ -874,6 +616,7 @@ ul.markdown-list {
 }
 
 /* Off and usable reads stronger than off and disabled. */
+
 .toggle input:not(:checked):not(:disabled) + span {
   background: var(--ui-border-strong);
 }
@@ -884,6 +627,7 @@ ul.markdown-list {
 
 /* An off switch that cannot be changed now is faded, so it does not read as
    one that can. */
+
 .toggle input:disabled:not(:checked) + span {
   opacity: 0.5;
 }
@@ -917,28 +661,16 @@ ul.markdown-list {
   opacity: 0.5;
 }
 
-.app-inactive .progress-active .message-body::before,
-.app-inactive .progress-active .message-body::after,
-.app-inactive .typing-dots i {
-  animation-play-state: paused !important;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .progress-active .message-body::before,
-  .progress-active .message-body::after,
-  .typing-dots i {
-    animation: none !important;
-  }
-}
-
 /* A code block's copy button: top right, over the code, shown while the
    block is hovered or the button has focus or just answered (the User,
    2026-11-28). */
+
 .markdown-code-block {
   position: relative;
 }
 
 /* Room for the button, so it never covers the end of the first line. */
+
 .markdown-text .markdown-code-block > .markdown-code {
   padding-right: 34px;
 }
@@ -960,8 +692,9 @@ ul.markdown-list {
 
 /* Without hover (touch), the button is always shown, like the message's own
    actions. */
+
 @media (hover: none) {
-  .markdown-code-block .markdown-code-copy {
+.markdown-code-block .markdown-code-copy {
     opacity: 1;
   }
 }
