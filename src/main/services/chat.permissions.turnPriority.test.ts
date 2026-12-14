@@ -404,3 +404,50 @@ test("Send now takes the User's message past an operation it waits for, into the
   await operation.started;
   operation.release();
 });
+
+test("a scheduled task's post sent now joins a running turn; one whose turn ended before its place came does not jump ahead of the message reserved before it", async () => {
+  const { queue, started, run } = queueOf();
+  const member = { id: "member", handle: "m", roleConfigId: "software-engineer", kind: "codex-cli" };
+  const conversation = { id: "chat", metadata: { participants: [member] } };
+  const post = (id: string) => ({ id, role: "script", content: "Watcher: 1 new comment", createdAt: "2026-12-14T00:00:00.000Z", status: "done", metadata: {} });
+  const long = run("long", reserve(queue));
+  await long.started;
+  const joined = run("post joins", queue.reserveTurnFor(conversation as never, member as never, post("p1") as never, true));
+  await joined.started;
+  assert.deepEqual(started, ["long", "post joins"], "into the running turn");
+  long.release();
+  joined.release();
+  // Reserved beside a running turn that ends before the post's wait begins
+  // (a chat write in between), behind her message reserved before it.
+  const second = run("second", reserve(queue));
+  await second.started;
+  const herMessage = reserve(queue);
+  const late = queue.reserveTurnFor(conversation as never, member as never, post("p2") as never, true);
+  second.release();
+  const lateRun = run("late post", late);
+  await delay(20);
+  assert.deepEqual(started.slice(2), ["second"], "nothing to join: it waits in line");
+  const plain = run("her message", herMessage);
+  await plain.started;
+  plain.release();
+  await lateRun.started;
+  assert.deepEqual(started.slice(2), ["second", "her message", "late post"]);
+  lateRun.release();
+});
+
+test("a scheduled task's post to a member on another device is not joined here: that device decides", async () => {
+  const queue = new TurnQueue({ host: { runsHere: () => false } } as never);
+  const started: string[] = [];
+  const run = (label: string, reservation: ParticipantTurnReservation) => ({ reservation, started: reservation.wait().then(() => { started.push(label); }) });
+  const member = { id: "member", handle: "m", roleConfigId: "software-engineer", kind: "codex-cli", homeMachineId: "m1" };
+  const conversation = { id: "chat", metadata: { participants: [member] } };
+  const long = run("long", queue.reserveParticipantTurn("chat", "member", "exclusive"));
+  await long.started;
+  const post = run("post", queue.reserveTurnFor(conversation as never, member as never,
+    { id: "p", role: "script", content: "Watcher", createdAt: "2026-12-14T00:00:00.000Z", status: "done", metadata: {} } as never, true));
+  await delay(20);
+  assert.deepEqual(started, ["long"], "it follows the member's own device, waiting in line here");
+  long.reservation.release();
+  await post.started;
+  post.reservation.release();
+});

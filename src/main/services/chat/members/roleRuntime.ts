@@ -341,6 +341,11 @@ export function participantTurnMode(participant: ChatParticipant, triggerMessage
   if (participant.kind === "claude-code" && takesTaskNoticeMidTurn(participant, triggerMessage)) {
     return "shared";
   }
+  // A scheduled task's post goes into a Claude Code member's live CLI as her
+  // own message does (scriptPostJoinsRunningTurn).
+  if (participant.kind === "claude-code" && triggerMessage.role === "script") {
+    return "shared";
+  }
   // Only the User's own messages: a request from another member, a resume
   // after an approval or a continuation is not something the User types
   // into the CLI, and it still waits for the member's running turn.
@@ -388,12 +393,15 @@ export function memberDeliveryWay(participant: Pick<ChatParticipant, "kind" | "h
 }
 
 /** A scheduled task's post to a member at work goes into its running turn at
- *  once, as her Send now takes a message there (the User, 2026-12-14), for
- *  every CLI that takes one mid-turn; Claude Code too, whose own scheduled
+ *  once, as her Send now takes a message there (the User, 2026-12-14), and
+ *  nothing is ever cut for it. Claude Code takes it into its live CLI as her
+ *  own message (participantTurnMode `shared`), though its own scheduled
  *  prompts wait until it is free (an approved exception,
- *  `docs/parity-requirements.md`). A CLI that cannot (Antigravity on a Gemini
- *  API key) is not cut for it: the post waits for the end of the turn, with
- *  Send now under it. */
+ *  `docs/parity-requirements.md`). Codex, Antigravity over ACP and Grok join
+ *  their running turn with it (TurnQueue `joinNow`); one that does not take it
+ *  there runs it after that turn, unless she presses Send now on it. A CLI
+ *  that never can (Antigravity on a Gemini API key) keeps it waiting for the
+ *  end of the turn, with Send now under it. */
 export function scriptPostJoinsRunningTurn(participant: Pick<ChatParticipant, "kind" | "hostId">, triggerMessage: ChatMessage): boolean {
   return triggerMessage.role === "script" && memberDeliveryWay(participant) === "into-running-turn";
 }

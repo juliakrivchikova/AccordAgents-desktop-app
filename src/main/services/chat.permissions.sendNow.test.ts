@@ -305,7 +305,10 @@ for (const [kind, name] of Object.entries(POST_JOINS) as Array<[keyof typeof POS
   test(`a scheduled task's post to ${name} at work goes into its running turn at once, as Send now takes it; nothing is cut (the User, 2026-12-14)`, async () => {
     const worker = busyWorker(kind);
     const { chat, state } = worker;
-    await chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "long-run", content: "@worker build the old variant" });
+    // Claude Code's long turn is another member's request: this harness's CLI
+    // never reports a message written into it, which her own would wait for.
+    const longTask = kind === "claude-code" ? "@asker ask worker" : "@worker build the old variant";
+    await chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "long-run", content: longTask });
     await waitFor(() => worker.workerPrompts().length === 1, 5_000);
     const posted = await postFromScript(worker);
     await waitFor(() => worker.workerPrompts().length === 2, 5_000);
@@ -328,6 +331,45 @@ for (const [kind, name] of Object.entries(POST_JOINS) as Array<[keyof typeof POS
     }
   });
 }
+
+test("a scheduled task's post its CLI does not take into the running turn waits for that turn: nothing is cut for it", async () => {
+  const worker = busyWorker("codex-cli");
+  const { chat, state } = worker;
+  state.refuseSteer = true;
+  await chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "long-run", content: "@worker build the old variant" });
+  await waitFor(() => worker.workerPrompts().length === 1, 5_000);
+  await postFromScript(worker);
+  await waitFor(() => state.joinedOptions.length === 1, 5_000);
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  assert.equal(state.longAborted, undefined, "not taken, it cuts nothing");
+  worker.releaseLong();
+  await waitFor(() => chat.storage.current.metadata.running === false, 8_000);
+  assert.equal(state.longAborted, undefined);
+  assert.equal(chat.debugEvents.some(({ event }) => event === "chat.cancel.requested"), false);
+  assert.deepEqual(chat.debugEvents.filter(({ event }) => event === "chat.deliver-now").map(({ payload }) => payload.way), [], "no cut asked");
+});
+
+test("Send now on a scheduled task's post its CLI did not take cuts the running turn for it, as for any message", async () => {
+  const worker = busyWorker("codex-cli");
+  const { chat, state } = worker;
+  state.refuseSteer = true;
+  let finish!: () => void;
+  // Not taken into the turn, its CLI runs it once that turn ends.
+  state.holdReply = new Promise<void>((resolve) => { finish = resolve; });
+  await chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "long-run", content: "@worker build the old variant" });
+  await waitFor(() => worker.workerPrompts().length === 1, 5_000);
+  const long = worker.runningRun();
+  const posted = await postFromScript(worker);
+  await waitFor(() => state.joinedOptions.length === 1, 5_000);
+  assert.equal(state.longAborted, undefined);
+  await chat.service.sendNow(long, posted.runIds[0]);
+  await waitFor(() => state.longAborted === true, 5_000);
+  finish();
+  await waitFor(() => chat.storage.current.metadata.running === false, 8_000);
+  assert.deepEqual(chat.debugEvents.filter(({ event }) => event === "chat.deliver-now").map(({ payload }) => payload.way), ["interrupt-and-restart"]);
+  const cut = chat.storage.current.messages.find((message: any) => message.content === "Half of the old variant.");
+  assert.notEqual(cut.metadata.terminalReason, "user-stopped");
+});
 
 test("a scheduled task's post to Antigravity on a Gemini API key at work waits for the end of its turn: nothing is cut for it, Send now stays under it", async () => {
   const worker = busyWorker("gemini-key");
