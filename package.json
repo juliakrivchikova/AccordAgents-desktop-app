@@ -8,6 +8,9 @@
   "license": "Apache-2.0",
   "repository": "https://github.com/juliakrivchikova/AccordAgents-desktop-app.git",
   "main": "dist/main/main/launcher.js",
+  "engines": {
+    "node": ">=22.12.0"
+  },
   "scripts": {
     "postinstall": "node scripts/sign-dev-electron.mjs",
     "build": "npm run build:main && npm run build:main-bundle && npm run build:gemini-mcp-proxy && vite build && npm run build:mobile && node scripts/build-machine-bundle.mjs && node scripts/build-hub-bundle.mjs && node scripts/build-whisper.mjs",
@@ -159,7 +162,7 @@
     "cmdk": "^1.1.1",
     "concurrently": "^8.2.2",
     "cross-env": "^7.0.3",
-    "electron": "^31.0.0",
+    "electron": "^45.7.0",
     "jsdom": "^30.0.1",
     "jsqr": "^1.4.0",
     "next-themes": "^0.4.6",

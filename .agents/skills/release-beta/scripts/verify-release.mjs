@@ -45,6 +45,34 @@ const releasePlatforms = {
   win32: { arch: "x64", rollupPackage: "rollup-win32-x64-msvc" }
 };
 
+function versionParts(version) {
+  return version.replace(/^v/, "").split(".").map((part) => Number.parseInt(part, 10) || 0);
+}
+
+function isOlderVersion(version, minimum) {
+  const actual = versionParts(version);
+  const required = versionParts(minimum);
+  for (let index = 0; index < required.length; index += 1) {
+    if ((actual[index] ?? 0) !== required[index]) return (actual[index] ?? 0) < required[index];
+  }
+  return false;
+}
+
+// Electron installs itself with @electron/get, an ES module it loads with
+// require, so npm ci on an older Node fails halfway with ERR_REQUIRE_ESM.
+// package.json engines.node names the minimum.
+function verifyNodeVersion() {
+  const range = readRootPackageJson().engines?.node ?? "";
+  const minimum = /^>=\s*(\d+\.\d+\.\d+)$/.exec(range.trim())?.[1];
+  if (!minimum) {
+    fail(`package.json engines.node must be ">=X.Y.Z"; it is ${JSON.stringify(range)}`);
+  }
+  if (isOlderVersion(process.versions.node, minimum)) {
+    fail(`Node ${process.version} is older than the ${minimum} that package.json engines.node requires; install Node ${minimum} or later`);
+  }
+  return minimum;
+}
+
 function verifyEnvironment() {
   const expected = releasePlatforms[process.platform];
   if (!expected) {
@@ -53,7 +81,8 @@ function verifyEnvironment() {
   if (process.arch !== expected.arch) {
     fail(`${process.platform} releases require native ${expected.arch} Node; current architecture is ${process.arch}`);
   }
-  pass(`native ${process.platform} ${process.arch} Node ${process.version}`);
+  const minimumNode = verifyNodeVersion();
+  pass(`native ${process.platform} ${process.arch} Node ${process.version} (at least ${minimumNode})`);
 }
 
 function verifyPreflight() {
