@@ -1,27 +1,10 @@
-import type { Conversation, ConversationKind } from "./conversations";
-import type { ParticipantConfig } from "./providers";
-import type { GitDiffMode } from "./repositories";
+import type { Conversation } from "./conversations";
 
 export type FindingSeverity = "Critical" | "High" | "Medium" | "Low" | "Info";
 
 export type FindingStatus = "Confirmed" | "Rejected" | "Unresolved";
 
 export type DebateStance = "confirmed" | "rejected" | "unclear" | "originator-rebuttal" | "final-resolution";
-
-export interface ReviewRequest {
-  runId?: string;
-  kind: ConversationKind;
-  question: string;
-  repoPath?: string;
-  diffMode?: GitDiffMode;
-  baseBranch?: string;
-  compareBranch?: string;
-  commit?: string;
-  pastedDiff?: string;
-  participants: ParticipantConfig[];
-  arbiter?: ParticipantConfig;
-  roundLimit: number;
-}
 
 export interface PlanDecisionOption {
   id: string;
@@ -69,47 +52,6 @@ export interface PlanItemReview {
   comment?: string;
   createdAt: string;
   updatedAt: string;
-}
-
-export interface PlanItemReviewRequest {
-  conversationId: string;
-  findingId: string;
-  confirmed?: boolean;
-  comment?: string;
-}
-
-export interface ComposeImplementationPlanRequest {
-  conversationId: string;
-  runId?: string;
-}
-
-export interface RetryImplementationPlanSynthesisRequest {
-  conversationId: string;
-  runId?: string;
-}
-
-export interface RecoverImplementationPlanRequest {
-  conversationId: string;
-  runId?: string;
-}
-
-export interface ReviseImplementationPlanRequest {
-  conversationId: string;
-  instruction: string;
-  runId?: string;
-}
-
-export interface ContinueReviewRequest {
-  conversationId: string;
-  runId?: string;
-  answers: PlanDecisionAnswer[];
-}
-
-export interface PlanDecisionClarificationRequest {
-  conversationId: string;
-  decisionId: string;
-  question: string;
-  runId?: string;
 }
 
 export interface DebateRound {

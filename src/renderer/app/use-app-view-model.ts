@@ -3,17 +3,6 @@ import type { ChatParticipant, Conversation } from "../../shared/types";
 import { buildChatParticipantStatusMap, chatMemberIdsWithLiveWork } from "../../shared/chatRosterStatus";
 import { useChatBackgroundTasks } from "../components/chat/use-chat-background-tasks";
 import { chatParticipants } from "../components/chat/chat-conversation-data";
-import {
-  canRecoverImplementationPlan,
-  conversationRelevantRunIds,
-  pendingDecisionResolutions,
-  pendingDecisionSelections,
-  pendingPlanDecisions,
-  pendingPlanItemReview,
-  planItemReviewForFinding,
-  planItemReviews,
-  requiredPlanItemReviewFindings
-} from "../components/review/review-conversation-data";
 import { archivedChatSummaries, buildProjectSessionGroups, pinnedChatSummaries, recentChatSummaries } from "./conversation-summaries";
 import type { AppState } from "./app-state";
 import { useDelayedFlag } from "@/components/ui/delayed";
@@ -37,14 +26,6 @@ export function useAppViewModel(state: AppState) {
   // the chat itself takes the screen: no card and no blank frame between.
   const startingChat = state.busy && state.startingChatRef.current && !state.conversation;
   const hasResultContext = Boolean(state.conversation) || (state.busy && !startingChat) || (isOpeningConversation && openingSlow);
-  const pendingDecisions = pendingPlanDecisions(state.conversation);
-  const reviewablePlanItems = requiredPlanItemReviewFindings(state.conversation);
-  const reviewedPlanItemCount = reviewablePlanItems.filter((finding) => planItemReviewForFinding(finding, planItemReviews(state.conversation))).length;
-  const isPendingPlanItemReview = pendingPlanItemReview(state.conversation);
-  const canComposePlan = isPendingPlanItemReview && reviewedPlanItemCount === reviewablePlanItems.length;
-  const canRecoverPlan = canRecoverImplementationPlan(state.conversation, state.busy);
-  const visibleDecisionAnswers = { ...pendingDecisionSelections(state.conversation), ...state.decisionAnswers };
-  const visibleDecisionResolutions = { ...pendingDecisionResolutions(state.conversation), ...state.resolvedDecisionThreads };
   const conversationKind = state.conversation?.kind ?? openingConversation?.kind ?? state.kind;
   const conversationRunning = state.busy || Boolean(state.conversation?.metadata.running);
   const conversationMetadataWarnings = Array.isArray(state.conversation?.metadata?.warnings)
@@ -70,10 +51,6 @@ export function useAppViewModel(state: AppState) {
   const pinnedSessions = useMemo(() => pinnedChatSummaries(chatSummaries), [chatSummaries]);
   const recentSessions = useMemo(() => recentChatSummaries(chatSummaries), [chatSummaries]);
   const archivedSessions = useMemo(() => archivedChatSummaries(chatSummaries), [chatSummaries]);
-  const relevantRunIds = useMemo(
-    () => (state.conversation ? conversationRelevantRunIds(state.conversation) : undefined),
-    [state.conversation]
-  );
   const activeChatConversation = state.conversation?.kind === "chat" ? state.conversation : undefined;
   const activeChatParticipants = useMemo(() => activeChatConversation ? chatParticipants(activeChatConversation) : NO_PARTICIPANTS, [activeChatConversation]);
   const backgroundTasks = useChatBackgroundTasks(activeChatConversation?.id);
@@ -94,13 +71,6 @@ export function useAppViewModel(state: AppState) {
     openingConversation,
     isOpeningConversation,
     hasResultContext,
-    pendingDecisions,
-    reviewablePlanItems,
-    reviewedPlanItemCount,
-    canComposePlan,
-    canRecoverPlan,
-    visibleDecisionAnswers,
-    visibleDecisionResolutions,
     conversationKind,
     conversationRunning,
     warningScope,
@@ -110,7 +80,6 @@ export function useAppViewModel(state: AppState) {
     pinnedSessions,
     recentSessions,
     archivedSessions,
-    relevantRunIds,
     activeChatConversation,
     activeChatParticipants,
     participantStatusById,

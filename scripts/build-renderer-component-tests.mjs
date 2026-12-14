@@ -133,6 +133,7 @@ await build({
     "renderer/app/conversation-summaries.test.ts",
     "renderer/app/conversation-message-actions.test.ts",
     "renderer/app/progress-log.test.ts",
+    "renderer/components/conversation/archived-conversation-view.test.tsx",
     "renderer/app/app-notices.test.tsx"
   ].map((entry) => path.join(sourceRoot, entry)),
   alias: { "@": sourceRoot },

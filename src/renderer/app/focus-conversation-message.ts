@@ -1,6 +1,6 @@
 import type { ChatSearchMessageMatch, Conversation } from "../../shared/types";
 import { executeChatActivityFocus } from "../../shared/chatActivityFocus";
-import { errorText } from "../components/review/review-conversation-data";
+import { errorText } from "./conversation-helpers";
 import type { AppState } from "./app-state";
 
 export async function focusConversationMessage({

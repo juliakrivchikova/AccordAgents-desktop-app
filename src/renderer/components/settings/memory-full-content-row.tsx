@@ -2,7 +2,7 @@ import { useState } from "react";
 
 import { Switch } from "@/components/ui/switch";
 import { MEMORY_FULL_NOTES_KB, type MemoryNote } from "../../../shared/memory";
-import { errorText } from "../review/review-conversation-data";
+import { errorText } from "../../app/conversation-helpers";
 
 interface MemoryFullContentRowProps {
   /** The note as read just now; the switch waits for it. */

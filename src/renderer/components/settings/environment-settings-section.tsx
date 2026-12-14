@@ -11,7 +11,7 @@ import type {
   DeleteAgentEnvironmentVariableRequest,
   SaveAgentEnvironmentVariableRequest
 } from "../../../shared/types";
-import { errorText } from "../review/review-conversation-data";
+import { errorText } from "../../app/conversation-helpers";
 import { IconButton } from "../primitives";
 import { DeleteConfirmationDialog } from "./delete-confirmation-dialog";
 import { Delayed } from "@/components/ui/delayed";
