@@ -33,7 +33,10 @@ async function cleanup(child, dir) {
 }
 
 function launch(appPath, dir) {
-  const child = spawn(path.join(appPath, "Contents/MacOS/AccordAgents"), ["--accordagents-native-supervisor"], {
+  // Loaded here, not at import: the signed build imports this script before
+  // it has built dist/main.
+  const { NATIVE_SUPERVISOR_ARGUMENTS } = createRequire(import.meta.url)("../dist/main/shared/nativeSupervisorArguments.js");
+  const child = spawn(path.join(appPath, "Contents/MacOS/AccordAgents"), NATIVE_SUPERVISOR_ARGUMENTS, {
     detached: true, serialization: "advanced", stdio: ["ignore", "ignore", "pipe", "ipc"],
     env: { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR,
       ACCORDAGENTS_USER_DATA_DIR: path.join(dir, "profile") }

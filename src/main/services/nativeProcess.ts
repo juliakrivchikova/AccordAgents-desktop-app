@@ -6,6 +6,7 @@ import path from "node:path";
 import { Readable, Writable } from "node:stream";
 import { DatabaseFileGuard } from "./databaseFileGuard";
 import { endOrphanedNativeSession } from "./nativeExecutorRecovery";
+import { NATIVE_SUPERVISOR_ARGUMENTS } from "../../shared/nativeSupervisorArguments";
 import type { CapturedPosixProcess } from "./processTermination";
 import type { NativeSupervisorStart } from "./nativeProcessSupervisor";
 
@@ -179,7 +180,7 @@ class NativeProcessGuardian {
     // Node on machines (and in tests) keeps its standalone script entrypoint.
     const electronMain = process.type === "browser";
     const args = electronMain
-      ? [...(process.defaultApp ? [path.resolve(__dirname, "../launcher.js")] : []), "--accordagents-native-supervisor"]
+      ? [...(process.defaultApp ? [path.resolve(__dirname, "../launcher.js")] : []), ...NATIVE_SUPERVISOR_ARGUMENTS]
       : [script];
     const env = { ...process.env };
     if (electronMain) delete env.ELECTRON_RUN_AS_NODE;
