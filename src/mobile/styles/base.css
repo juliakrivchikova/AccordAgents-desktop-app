@@ -47,6 +47,8 @@
   --accord-icon-left: #e73975;
   --accord-icon-right: #447bf3;
   --warn-soft: rgba(201, 138, 19, 0.16);
+  /* A table's header row: the desktop's --app-warning-soft. */
+  --table-head: #fbf4e2;
   --pill-shadow: 0 6px 18px rgba(22, 25, 31, 0.12);
   --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", "Segoe UI", system-ui, sans-serif;
   --disp: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", "Segoe UI", system-ui, sans-serif;
