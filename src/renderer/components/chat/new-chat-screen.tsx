@@ -20,7 +20,6 @@ import { ComposerBranchMenu, ComposerContextStrip, ComposerFooterSlot } from "./
 import { FOLDER_BUSY_REASON, folderBusy, normalizeProjectPath, projectLabelForPath } from "../../../shared/newChat";
 import { useComposerNoticeClearance } from "./use-composer-notice-clearance";
 import { FolderPicker } from "./new-chat-folder-picker";
-import { ParticipantPicker } from "./new-chat-participant-picker";
 import { NewChatComposerToolbar } from "./new-chat-composer-toolbar";
 import { handleNewChatPromptKeyDown } from "./new-chat-prompt-keydown";
 import { useNewChatPromptEffects } from "./use-new-chat-prompt-effects";
@@ -59,10 +58,8 @@ export function NewChatScreen(props: NewChatScreenProps): JSX.Element {
     chosenProviderInEffect,
     chosenProviderGone,
     assistantNote,
-    mainSessionParticipant,
     mainSessionDraft,
     mainSessionRemote,
-    savedParticipantOptions,
     mentionParticipants,
     prospectiveParticipantDrafts,
     changeMainSession,
@@ -258,7 +255,7 @@ export function NewChatScreen(props: NewChatScreenProps): JSX.Element {
             )}
           </>
         )}>
-          {sessionsView ? (mainProvider && mainSessionDraft && (
+          {sessionsView && mainProvider && mainSessionDraft && (
             <NewChatModelChip
               draft={mainSessionDraft}
               provider={mainProvider}
@@ -266,17 +263,7 @@ export function NewChatScreen(props: NewChatScreenProps): JSX.Element {
               onProviderChange={chooseMainProvider}
               onChange={changeMainSession}
             />
-          )) : <ParticipantPicker
-            mainSessionParticipant={mainSessionParticipant}
-            savedParticipantOptions={savedParticipantOptions}
-            cliProviderHosts={props.settings.cliProviderHosts}
-            selectedParticipantIds={props.selectedParticipantIds}
-            selectedParticipantRuntimeOverrides={props.selectedParticipantRuntimeOverrides}
-            renderParticipantAvatar={props.renderParticipantAvatar}
-            participantRoleLabel={props.participantRoleLabel}
-            onSelectedParticipantIdsChange={props.onSelectedParticipantIdsChange}
-            onSelectedParticipantRuntimeOverridesChange={props.onSelectedParticipantRuntimeOverridesChange}
-          />}
+          )}
         </ComposerContextStrip>
         <ChatComposerAttachmentChips
           pendingImages={images.pendingImages}
