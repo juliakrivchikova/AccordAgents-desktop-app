@@ -1,5 +1,6 @@
 import { app } from "electron";
 import { desktopUserDataDirOverride } from "./platform";
+import { runGeminiMcpProxy } from "./services/geminiMcpProxy";
 import { backgroundTestCopy } from "./services/backgroundTestCopy";
 
 if (require("electron-squirrel-startup")) {
@@ -19,7 +20,7 @@ if (require("electron-squirrel-startup")) {
   require("./services/nativeProcessSupervisor").runNativeProcessSupervisor();
 } else if (process.argv.includes("--accordagents-gemini-mcp-proxy")) {
   app.dock?.hide();
-  require("./services/geminiMcpProxy").runGeminiMcpProxy();
+  runGeminiMcpProxy();
 } else if (process.platform === "win32" && !holdsSingleInstanceLock()) {
   process.stderr.write(`AccordAgents is already running with ${app.getPath("userData")}; its window was brought forward. ACCORDAGENTS_USER_DATA_DIR starts another profile.\n`);
   app.quit();

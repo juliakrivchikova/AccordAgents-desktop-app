@@ -34,31 +34,51 @@
 }
 
 .compose-layout,
-.chat-thread-panel {
+.slack-thread-panel,
+.chat-thread-panel,
+.slack-action-bar {
   border-color: var(--app-border-subtle);
   background: var(--app-surface);
 }
 
 .message-meta,
 .view-heading span,
+.point-message small,
 .thread-panel-head span,
-.empty-state {
+.thread-empty-state,
+.empty-state,
+.plan-source-support-head,
+.plan-source-support-row span,
+.plan-source-details summary {
   color: var(--app-muted);
 }
 
-.participant-pill {
+.decision-compose textarea,
+.participant-pill,
+.typing-bubble {
   border-color: var(--app-border);
   background: var(--app-surface);
   color: var(--app-text-strong);
 }
 
-.participant-pill.selected {
+.decision-compose textarea:focus {
+  border-color: var(--app-info);
+  box-shadow: var(--focus-ring);
+}
+
+.participant-pill.selected,
+.decision-option.selected {
   border-color: var(--app-info);
   background: var(--app-info-soft);
 }
 
-.repo-status.ok {
+.repo-status.ok,
+.decision-option-body small {
   color: var(--app-success);
+}
+
+.decision-option-body small {
+  background: var(--app-success-soft);
 }
 
 .thread-resizer {
@@ -67,6 +87,8 @@
 
 .thread-resizer::before,
 .message-body,
+.plan-source-support,
+.plan-source-detail-card,
 .markdown-table-wrap,
 .markdown-code {
   border-color: var(--app-border-subtle);
@@ -82,11 +104,14 @@
 }
 
 .message-body,
+.plan-source-support,
 .markdown-table-wrap {
   background: var(--app-surface);
 }
 
 .message-meta strong,
+.plan-source-support-head strong,
+.thread-empty-state h2,
 .empty-state h2,
 .message-body,
 .markdown-text {
@@ -98,7 +123,8 @@
 .message-avatar.avatar-arbiter,
 .thread-avatar.avatar-arbiter,
 .message.summary .message-avatar.avatar-arbiter,
-.message.system .message-avatar.avatar-arbiter {
+.message.system .message-avatar.avatar-arbiter,
+.typing-avatar {
   background: var(--app-info);
   color: var(--app-surface);
 }
@@ -139,7 +165,6 @@
 /* Soft base discs for user / arbiter / generic so every surface (picker,
    app-tool roster, settings, new-chat stack) matches the message-row tints
    instead of falling back to the saturated --app-info / --app-primary. */
-
 .avatar-arbiter {
   background: color-mix(in srgb, var(--app-success-soft) 62%, var(--app-avatar-bg));
   color: var(--app-success);
@@ -155,10 +180,33 @@
   color: var(--ui-link);
 }
 
+.thread-avatar.typing-avatar,
 .thread-avatar.avatar-generic,
 .message-avatar.avatar-generic {
   background: var(--app-info);
   color: var(--app-surface);
+}
+
+.progress-active .message-body,
+.point-message.selected .message-body,
+.point-message:hover .message-body {
+  border-color: var(--app-info);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--app-info) 14%, transparent);
+}
+
+.progress-active .message-body::before,
+.typing-dots i {
+  background: var(--app-info);
+}
+
+.progress-active .message-body::after {
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--app-info) 8%, transparent), transparent);
+}
+
+.point-message .message-body,
+.decision-option,
+.decision-message .message-body {
+  border-color: var(--app-border-subtle);
 }
 
 .markdown-text code {
@@ -166,7 +214,8 @@
 }
 
 .markdown-code,
-.markdown-table th {
+.markdown-table th,
+.plan-source-detail-card {
   background: var(--app-surface-subtle);
 }
 
@@ -179,10 +228,42 @@
   border-color: var(--app-border-subtle);
 }
 
+.thread-replies,
+.plan-source-details {
+  border-color: var(--app-border-subtle);
+}
+
 .compose-layout,
 .conversation-panel,
 .settings-view {
   background: var(--app-bg);
+}
+
+.decision-compose textarea,
+.plan-correction-composer textarea {
+  border-color: var(--app-border-strong);
+  background: var(--app-surface);
+  color: var(--app-text);
+  font-size: 13px;
+}
+
+.decision-compose textarea,
+.plan-correction-composer textarea {
+  padding: 9px 10px;
+  line-height: 1.42;
+}
+
+.decision-compose textarea:focus,
+.plan-correction-composer textarea:focus {
+  border-color: var(--app-focus-border);
+  box-shadow: none;
+}
+
+.decision-compose textarea:disabled,
+.plan-correction-composer textarea:disabled {
+  background: var(--app-surface-subtle);
+  color: var(--app-muted-subtle);
+  cursor: not-allowed;
 }
 
 .chat-composer textarea:disabled {

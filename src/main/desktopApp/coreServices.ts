@@ -5,6 +5,7 @@ import { createQuitConfirmation, installQuitConfirmation } from "../terminal/qui
 import { DeviceIdentityService } from "../services/deviceIdentity";
 import { MobilePairingService } from "../services/mobilePairing";
 import { CLAUDE_CODE_COMMAND_ENV_OPTIONS, CliAgentRunner } from "../services/cliAgents";
+import { ConsensusService } from "../services/consensus";
 import { AppMcpService } from "../services/appMcp";
 import { AppSkillsService } from "../services/appSkills";
 import { AgentEnvironmentService } from "../services/agentEnvironment";
@@ -245,6 +246,10 @@ export function createCoreServices(desktopApp: DesktopApp): void {
   desktopApp.deviceIdentityService = new DeviceIdentityService(desktopApp.storageService);
 
   desktopApp.mobilePairingService = new MobilePairingService(desktopApp.deviceIdentityService);
+
+  desktopApp.consensusService = new ConsensusService(desktopApp.gitService, desktopApp.storageService, desktopApp.providerRunner, desktopApp.cliAgentRunner, desktopApp.debugLogService, (conversation) => {
+    desktopApp.chatWindowUpdates.queue(conversation, conversation, packet => sendToMainWindow(desktopApp, "conversations:updated", packet));
+  });
 }
 
 function installQuitSignalHandlers(desktopApp: DesktopApp): void {

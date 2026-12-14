@@ -3,7 +3,7 @@ import type { Conversation } from "../../shared/types";
 import { applyConversationUpdate, messagePageAfterUpdate } from "../../shared/conversationUpdates";
 import { newChatStartParticipants, startAccordInNewChat } from "./new-chat-start";
 import { hasMultipleMentionedParticipants, initialChatTitle } from "./chat-action-helpers";
-import { errorText, mergeProgressIntoConversation } from "./conversation-helpers";
+import { errorText, mergeProgressIntoConversation } from "../components/review/review-conversation-data";
 import { buildOptimisticUserMessage, clearOptimisticMessage, isOptimisticSendContent, pruneCommittedOptimisticMessages, recordOptimisticMessage, withOptimisticMessages, withoutOptimisticMessage, withoutOptimisticMessages } from "./optimistic-messages";
 import { clearNewChatChoices } from "./new-chat-draft";
 import { serializeComposerDraft } from "../components/chat/chat-composer-draft-utils";

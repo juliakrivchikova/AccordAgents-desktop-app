@@ -81,6 +81,20 @@
   color: var(--app-muted);
 }
 
+.chat-stop-all-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 12px;
+  margin: 0 12px;
+  border: 1px solid var(--app-border-strong, var(--app-border));
+  border-radius: var(--radius-control);
+  background: var(--app-surface, var(--app-surface));
+  font-size: 12px;
+  color: var(--muted-foreground, var(--app-muted));
+}
+
 .chat-queued-badge {
   margin-top: 6px;
   font-size: 11px;
@@ -90,7 +104,6 @@
 
 /* Cloud setup progress reads like the activity line under "Thinking";
    the sign-in card, when shown, sits 8px below it. */
-
 .chat-cloud-preparation {
   display: grid;
   gap: 8px;

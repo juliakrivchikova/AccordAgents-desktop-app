@@ -61,7 +61,8 @@
   flex: 1;
 }
 
-.roles-card:focus-visible {
+.roles-card:focus-visible,
+.roles-preview-toggle button:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
 }
@@ -150,6 +151,19 @@
   color: var(--app-success);
 }
 
+.roles-card-participant-count {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border: 1px solid var(--app-border);
+  border-radius: 999px;
+  background: var(--app-surface);
+  color: var(--app-muted);
+  font-family: var(--font-code);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
 .roles-card-summary {
   display: -webkit-box;
   flex: 0 0 auto;
@@ -163,12 +177,49 @@
   line-height: 1.55;
 }
 
+.roles-card-participants,
 .roles-no-participants {
   display: flex;
   align-items: center;
   gap: 9px;
   min-height: 26px;
   margin-top: auto;
+}
+
+.roles-avatar-stack {
+  display: flex;
+  align-items: center;
+}
+
+.roles-avatar-stack-item {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  margin-left: -7px;
+  overflow: hidden;
+  border: 2px solid var(--app-surface);
+  border-radius: 8px;
+  background: var(--app-surface-subtle);
+}
+
+.roles-avatar-stack-item:first-child {
+  margin-left: 0;
+}
+
+.roles-mini-avatar {
+  width: 100%;
+  height: 100%;
+  border-radius: 6px;
+  font-size: 11px;
+}
+
+.roles-avatar-more {
+  color: var(--app-muted);
+  font-family: var(--font-code);
+  font-size: 11px;
+  font-weight: 500;
 }
 
 .roles-no-participants {
@@ -244,6 +295,194 @@ body:has(.roles-editor-dialog) [data-slot="dialog-overlay"] {
   padding: 20px 22px;
 }
 
+.roles-readonly-banner {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  margin-bottom: 18px;
+  padding: 14px 16px;
+  border: 1px solid var(--app-border);
+  border-radius: 12px;
+  background: var(--app-surface);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--shadow-color) 8%, transparent);
+  color: var(--app-text-strong);
+}
+
+.roles-readonly-banner > span {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.roles-readonly-banner > svg {
+  flex-shrink: 0;
+  color: var(--app-muted);
+}
+
+.roles-duplicate-button {
+  flex-shrink: 0;
+  height: auto !important;
+  padding: 8px 14px !important;
+  border: 0 !important;
+  border-radius: 8px;
+  background: var(--app-primary);
+  box-shadow: none !important;
+  color: var(--app-primary-fg);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.roles-field-label {
+  display: block;
+  margin-bottom: 7px;
+  color: var(--app-text-strong);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.roles-field-label-spaced {
+  margin-top: 17px;
+}
+
+.roles-editor-input {
+  width: 100%;
+  height: var(--ui-control-sm);
+  padding: 0 10px;
+  border-color: var(--app-border);
+  border-radius: var(--ui-radius-8);
+  background: var(--app-surface);
+  color: var(--app-text-strong);
+  font-size: 13px;
+  box-shadow: none;
+}
+
+.roles-editor-input[readonly] {
+  border-color: transparent !important;
+  background: var(--app-surface-subtle) !important;
+  color: var(--app-text) !important;
+  box-shadow: none !important;
+  cursor: default;
+}
+
+.roles-editor-description {
+  width: 100%;
+  padding: 10px 12px;
+  border-color: var(--app-border);
+  border-radius: 8px;
+  background: var(--app-surface);
+  color: var(--app-text-strong);
+  font-size: 13px;
+  line-height: 1.55;
+  resize: vertical;
+  box-shadow: none;
+}
+
+.roles-editor-description[readonly] {
+  border-color: transparent !important;
+  background: var(--app-surface-subtle) !important;
+  color: var(--app-text) !important;
+  box-shadow: none !important;
+  cursor: default;
+  resize: none;
+}
+
+.roles-default-settings {
+  display: grid;
+  gap: 8px;
+  margin-top: 17px;
+}
+
+.roles-default-settings-title {
+  color: var(--app-text-strong);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.roles-default-settings-table.chat-app-tool-review-spec {
+  background: var(--app-surface);
+}
+
+.roles-default-settings-select .app-select-trigger {
+  width: 220px;
+  min-width: 0;
+}
+
+.roles-default-settings-toggle.participants-editor-toggle {
+  width: 100%;
+}
+
+.roles-instructions-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 20px 0 9px;
+}
+
+.roles-instructions-head .roles-field-label {
+  margin: 0;
+}
+
+.roles-instructions-head > span:not(.roles-preview-toggle) {
+  color: var(--app-muted);
+  font-family: var(--font-code);
+  font-size: 11px;
+}
+
+.roles-preview-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+  padding: 3px;
+  border: 1px solid var(--app-border);
+  border-radius: 8px;
+  background: var(--app-surface-subtle);
+}
+
+.roles-preview-toggle button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--app-muted);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 500;
+  transition: background 130ms ease, color 130ms ease, box-shadow 130ms ease;
+}
+
+.roles-preview-toggle button.is-selected {
+  background: var(--app-surface);
+  color: var(--app-text-strong);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--shadow-color) 8%, transparent);
+}
+
+.roles-editor-textarea {
+  width: 100%;
+  min-height: 336px;
+  padding: 13px 14px;
+  border-color: var(--app-border);
+  border-radius: 8px;
+  background: var(--app-surface);
+  color: var(--app-text-strong);
+  font-family: var(--font-code);
+  font-size: 12px;
+  line-height: 1.65;
+  box-shadow: none;
+}
+
+.roles-editor-input:focus-visible,
+.roles-editor-description:focus-visible,
+.roles-editor-textarea:focus-visible {
+  border-color: var(--app-focus-border);
+  box-shadow: none;
+}
+
 .roles-preview-box {
   min-height: 200px;
   padding: 16px 18px;
@@ -294,46 +533,65 @@ body:has(.roles-editor-dialog) [data-slot="dialog-overlay"] {
 }
 
 @media (max-width: 980px) {
-.roles-toolbar {
+  .roles-toolbar {
     flex-wrap: wrap;
   }
 
-.roles-search {
+  .roles-search {
     max-width: none;
   }
 
-.roles-toolbar-spacer {
+  .roles-toolbar-spacer {
     display: none;
   }
 
-.roles-card-grid {
+  .roles-card-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
 @media (max-width: 680px) {
-.roles-toolbar {
+  .roles-toolbar {
     align-items: stretch;
   }
 
-.roles-search,
+  .roles-search,
   .roles-filter-tabs,
   .roles-new-button {
     width: 100%;
   }
 
-.roles-filter-tabs {
+  .roles-filter-tabs {
     justify-content: stretch;
   }
 
-.roles-filter-tab {
+  .roles-filter-tab {
     flex: 1;
     justify-content: center;
   }
 
-.roles-card-grid {
+  .roles-card-grid {
     grid-template-columns: 1fr;
+  }
+
+  .roles-readonly-banner,
+  .roles-instructions-head {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .roles-preview-toggle {
+    margin-left: 0;
+    width: 100%;
+  }
+
+  .roles-preview-toggle button {
+    flex: 1;
+    justify-content: center;
   }
 }
 
 /* The primary button's own focus mark: a thin light edge inside it. */
+.roles-duplicate-button:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--app-primary-fg) !important;
+}

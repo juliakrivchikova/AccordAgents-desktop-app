@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { loadComposerDrafts } from "./app/composer-draft-store";
 import { startRendererCrashReporting } from "./app/crash-reporting";
 import type { ChatParticipant } from "../shared/types";
-import { IconContext, TerminalWindowIcon, XCircleIcon } from "@phosphor-icons/react";
+import { FilesIcon, IconContext, TerminalWindowIcon, XCircleIcon } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "@/components/ui/sonner";
@@ -20,7 +20,7 @@ import { ChatAccordLauncherDialog } from "./components/chat/chat-accord-launcher
 import { ChatSearchModal } from "./components/search/chat-search-modal";
 import { CliImportDialog } from "./components/cli-import/cli-import-dialog";
 import { ChatTopBarTitle } from "./components/chat/chat-top-bar-title";
-import { ChatViewHeaderControls } from "./components/chat/chat-view-switch";
+import { ChatClassicOnly, ChatViewHeaderControls } from "./components/chat/chat-view-switch";
 import { useSessionsMemberSettings } from "./app/sessions-member-settings";
 import { forkToNewChatReasonFor, useMachineForkSupport } from "./components/chat/use-fork-to-new-chat";
 import { chatViewFor } from "../shared/mainSession";
@@ -29,6 +29,8 @@ import { useAppState } from "./app/app-state";
 import { useConversationActions } from "./app/use-conversation-actions";
 import { useAppEffects } from "./app/use-app-effects";
 import { useChatActions } from "./app/use-chat-actions";
+import { useReviewDecisionActions } from "./app/use-review-decision-actions";
+import { useReviewPlanActions } from "./app/use-review-plan-actions";
 import { useSettingsActions } from "./app/use-settings-actions";
 import { useAppViewModel } from "./app/use-app-view-model";
 import { useChatsWithBackgroundWork } from "./app/use-chats-with-background-work";
@@ -56,6 +58,7 @@ import { useAppChatContexts } from "./app/use-app-chat-contexts";
 import { useSidebarFocusSwitch } from "./app/use-sidebar-focus-switch";
 import { AppSettingsView } from "./app/app-settings-view";
 import { AppNewChatScreen } from "./app/app-new-chat-screen";
+import { AppRosterMenu } from "./app/app-roster-menu";
 import { useProjectFiles } from "./app/use-project-files";
 import { ProjectFilesAppContext } from "./components/project-files/project-files-actions";
 import "./styles/app.css";
@@ -72,6 +75,8 @@ function App(): JSX.Element {
   const conversationActions = useConversationActions(state);
   const chatSearch = useChatSearch(searchOpen);
   const chatActions = useChatActions(state, conversationActions);
+  const reviewDecisionActions = useReviewDecisionActions(state, conversationActions);
+  const reviewPlanActions = useReviewPlanActions(state, conversationActions);
   const settingsActions = useSettingsActions(state);
   useAppEffects(state, conversationActions.refreshAll, conversationActions.refreshAgents);
   const view = useAppViewModel(state);
@@ -168,6 +173,9 @@ function App(): JSX.Element {
   const forkToNewChatReason = (participant: ChatParticipant): string | undefined => view.activeChatConversation
     ? forkToNewChatReasonFor(participant, view.activeChatConversation, state.agents, state.settings, machineForkSupport)
     : "Open its chat first.";
+  const rosterMenu = (memberId?: string, trigger?: React.ReactNode): JSX.Element | null => (
+    <AppRosterMenu state={state} view={view} conversationActions={conversationActions} chatActions={chatActions} forkToNewChat={forkToNewChat} forkToNewChatReason={forkToNewChatReason} memberId={memberId} trigger={trigger} />
+  );
   // The sessions view's settings of one member: controls under its composer,
   // its … actions in its session's header, the main session's in the title's menu.
   const sessionsMember = useSessionsMemberSettings({ view, chatActions, forkToNewChat, forkToNewChatReason });
@@ -193,6 +201,21 @@ function App(): JSX.Element {
           Stop
         </Button>
       )}
+      {view.activeChatConversation && (
+        // The sessions view unifies Artifacts and Files inside its Side panel.
+        <ChatClassicOnly>
+          <IconButton
+            label="Artifacts"
+            icon={FilesIcon}
+            data-artifacts-trigger="true"
+            pressed={artifacts.panelOpen && !artifacts.fileTarget}
+            // While a file is shown, the button switches the panel to artifacts.
+            onClick={() => (artifacts.panelOpen && !artifacts.fileTarget ? artifacts.closePanel() : artifacts.openPanel())}
+            tooltip="Artifacts: durable shared documents (plans, QA cases, decisions) with versions and sign-off"
+          />
+          {rosterMenu()}
+        </ChatClassicOnly>
+      )}
     </>
   );
   const chatUsesInlineTopBar = state.railView === "chats" && Boolean(view.activeChatConversation);
@@ -203,6 +226,8 @@ function App(): JSX.Element {
       view={view}
       conversationActions={conversationActions}
       chatActions={chatActions}
+      reviewDecisionActions={reviewDecisionActions}
+      reviewPlanActions={reviewPlanActions}
       settingsActions={settingsActions}
       accordDisabledReason={accordDisabledReason}
       accordNeedsAgent={accordState?.kind === "add-agent"}

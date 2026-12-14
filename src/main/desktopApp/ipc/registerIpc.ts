@@ -9,6 +9,7 @@ import { registerAgentsIpc } from "./agentsIpc";
 import { registerGitIpc } from "./gitIpc";
 import { registerSkillsIpc } from "./skillsIpc";
 import { registerConversationsIpc } from "./conversationsIpc";
+import { registerReviewsIpc } from "./reviewsIpc";
 import { registerChatIpc } from "./chatIpc";
 import { registerScriptsIpc } from "./scriptsIpc";
 import { registerChatCardsIpc } from "./chatCardsIpc";
@@ -34,6 +35,7 @@ export function registerIpc(desktopApp: DesktopApp): void {
   registerGitIpc(desktopApp);
   registerSkillsIpc(desktopApp);
   registerConversationsIpc(desktopApp);
+  registerReviewsIpc(desktopApp);
   registerChatIpc(desktopApp);
   registerScriptsIpc(desktopApp);
   registerChatCardsIpc(desktopApp);

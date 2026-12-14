@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { MagnifyingGlassIcon } from "@phosphor-icons/react";
 
 import type { MemoryNoteSummary, MemoryScope, MemorySettingsListRequest, MemorySettingsListResult, MemoryWrittenKind } from "../../../shared/memory";
-import { errorText } from "../../app/conversation-helpers";
+import { errorText } from "../review/review-conversation-data";
 import { MemoryNoteCard } from "./memory-settings-item";
 import { MemoryNoteDialog } from "./memory-note-dialog";
 import { Delayed } from "@/components/ui/delayed";

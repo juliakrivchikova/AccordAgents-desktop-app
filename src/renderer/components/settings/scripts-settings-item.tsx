@@ -5,7 +5,7 @@ import { ClockCounterClockwiseIcon, PlayIcon, TrashIcon } from "@phosphor-icons/
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { scriptHealthLabel, type ScheduledScriptSummary, type ScriptRunRow } from "../../../shared/scripts";
-import { errorText } from "../../app/conversation-helpers";
+import { errorText } from "../review/review-conversation-data";
 
 function when(value: string | undefined): string {
   if (!value) return "—";

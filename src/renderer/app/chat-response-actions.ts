@@ -1,7 +1,7 @@
 import type { ChatChoiceResponse } from "./chat-action-types";
 import type { ChatAppToolApprovalRequest, ChatClaudePlanDecision, ChatUserQuestionAnswers, ChatAppToolApprovalScope } from "../../shared/types";
 import { startChatAccordRequest, type StartChatAccordOptions } from "./new-chat-start";
-import { errorText, mergeProgressIntoConversation } from "./conversation-helpers";
+import { errorText, mergeProgressIntoConversation } from "../components/review/review-conversation-data";
 import { upsertConversationSummary } from "./conversation-summaries";
 import type { AppState } from "./app-state";
 import type { ConversationActions } from "./use-conversation-actions";

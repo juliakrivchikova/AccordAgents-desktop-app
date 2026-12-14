@@ -31,7 +31,7 @@ import {
   sessionIdForMessage
 } from "./chat-conversation-data";
 import { ChatMessageItem, type ChatChoiceResponse } from "./chat-message-item";
-import type { ChatParticipantRosterStatus } from "./chat-roster-status";
+import type { ChatParticipantRosterStatus } from "./chat-participant-menu";
 import { ChatVirtualPanelList, type ChatVirtualPanelAnchor, type ChatVirtualPanelFocus } from "./chat-virtual-panel-list";
 import type { ChatActivityDisclosureState } from "./use-chat-activity-disclosure";
 import { threadDraftKey } from "../../app/composer-draft-store";

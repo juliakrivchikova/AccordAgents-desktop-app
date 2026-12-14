@@ -122,21 +122,6 @@ async function crashCleanup(appPath, dir) {
 }
 
 export async function verifyPackagedNativeProcess(appPath) {
-  if (!process.versions.electron) {
-    // Electron may embed a newer V8 structured-clone format than the system Node
-    // running release scripts, so `serialization: "advanced"` IPC must be driven
-    // from the matching Electron runtime, just like the desktop app does.
-    const electronBin = createRequire(import.meta.url)("electron");
-    const result = spawnSync(electronBin, [script, appPath], {
-      stdio: "inherit",
-      env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" }
-    });
-    if (result.error) throw result.error;
-    if (result.status !== 0) {
-      throw new Error(`Packaged native process verification failed with exit code ${result.status ?? "unknown"}`);
-    }
-    return;
-  }
   const fuses = await getCurrentFuseWire(appPath);
   assert.equal(fuses[FuseV1Options.RunAsNode], FuseState.DISABLE, "RunAsNode must stay disabled");
   const uiElement = spawnSync("/usr/bin/plutil", ["-extract", "LSUIElement", "raw", path.join(appPath, "Contents/Info.plist")], { encoding: "utf8" }).stdout.trim();

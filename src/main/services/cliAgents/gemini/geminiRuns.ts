@@ -18,7 +18,7 @@ import {
   ANTIGRAVITY_GOAL_CANCEL_GRACE_MS, ANTIGRAVITY_GOAL_ENV, antigravityInteractiveGoalAtPrompt,
   antigravityInteractivePermissionPrompt
 } from "./goalTerminal";
-import { CliGeminiResumeMissError, geminiMcpProxyEntry, syncGeminiMcpConfig } from "./mcpProxyConfig";
+import { CliGeminiResumeMissError, geminiMcpProxyLaunchArgs, syncGeminiMcpConfig } from "./mcpProxyConfig";
 import {
   antigravityDescendantPids, antigravityToolDescendantPids, completeLineCount, geminiContextUsage, readGeminiUserSettings,
   startGeminiGoalRunTail, startGeminiRunTail, writeGeminiSessionSettings
@@ -623,14 +623,10 @@ export class GeminiRuns {
       try {
         const configDir = path.join(homedir(), ".gemini", "config");
         const configPath = path.join(configDir, "mcp_config.json");
-        await syncGeminiMcpConfig(configPath, geminiMcpProxyEntry({
-          isPackaged: !process.defaultApp && Boolean(process.resourcesPath),
-          resourcesPath: process.resourcesPath,
-          appPath: this.deps.electronAppPath,
-          execPath: process.execPath,
-          defaultApp: Boolean(process.defaultApp),
-          defaultAppPath: this.deps.electronAppPath
-        }), { keepUsableEntry: Boolean(process.defaultApp) || Boolean(process.env.ACCORDAGENTS_USER_DATA_DIR?.trim()) });
+        await syncGeminiMcpConfig(configPath, {
+          command: process.execPath,
+          args: geminiMcpProxyLaunchArgs(Boolean(process.defaultApp), this.deps.electronAppPath)
+        }, { keepUsableEntry: Boolean(process.defaultApp) || Boolean(process.env.ACCORDAGENTS_USER_DATA_DIR?.trim()) });
         return undefined;
       } catch (error) {
         return errorText(error);

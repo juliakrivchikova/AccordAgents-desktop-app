@@ -64,7 +64,11 @@ import type { ChatProviderKind, CliProviderHostUpdate, ProviderKind, ProviderMod
 import type {
   GitDiffRequest, GitDiffResult, GitRepoInfo, GitSwitchBranchRequest, RepoFileSearchRequest, RepoFileSearchResult
 } from "./repositories";
-import type { StartReviewResult } from "./reviews";
+import type {
+  ComposeImplementationPlanRequest, ContinueReviewRequest, PlanDecisionClarificationRequest, PlanItemReviewRequest,
+  RecoverImplementationPlanRequest, RetryImplementationPlanSynthesisRequest, ReviewRequest, ReviseImplementationPlanRequest,
+  StartReviewResult
+} from "./reviews";
 import type { ChatBehaviorRuleConfigUpdate, ChatParticipantConfigUpdate, ChatRoleConfigUpdate, ChatSavedPromptConfigUpdate } from "./roles";
 import type { AppSettings, ChatPromptContextSettings, ClaudeChromeSetting, NewChatDefaultsUpdate } from "./settings";
 import type {
@@ -268,6 +272,9 @@ export interface AppBridge {
   /** The member's message that is in progress right now, searched in the
    *  whole chat (an open chat holds only its latest page). */
   findRunningParticipantMessage(conversationId: string, participantId: string): Promise<ChatRunningMessageTarget | undefined>;
+  saveDecisionSelections(conversationId: string, selections: Record<string, string>): Promise<Conversation | undefined>;
+  saveDecisionResolutions(conversationId: string, resolutions: Record<string, boolean>): Promise<Conversation | undefined>;
+  savePlanItemReview(request: PlanItemReviewRequest): Promise<Conversation | undefined>;
   createChatConversation(request: CreateChatConversationRequest): Promise<StartReviewResult>;
   renameChatConversation(request: RenameChatConversationRequest): Promise<ChatTitleState | undefined>;
   setChatArchived(request: SetChatArchivedRequest): Promise<Conversation | undefined>;
@@ -337,6 +344,13 @@ export interface AppBridge {
   /** Asks the system for the microphone; false when it is refused or off. */
   requestMicrophoneAccess(): Promise<boolean>;
   onSpeechToTextState(callback: (state: SpeechToTextState) => void): () => void;
+  startReview(request: ReviewRequest): Promise<StartReviewResult>;
+  continueReview(request: ContinueReviewRequest): Promise<StartReviewResult>;
+  askPlanDecisionClarification(request: PlanDecisionClarificationRequest): Promise<StartReviewResult>;
+  composeImplementationPlan(request: ComposeImplementationPlanRequest): Promise<StartReviewResult>;
+  retryImplementationPlanSynthesis(request: RetryImplementationPlanSynthesisRequest): Promise<StartReviewResult>;
+  recoverImplementationPlan(request: RecoverImplementationPlanRequest): Promise<StartReviewResult>;
+  reviseImplementationPlan(request: ReviseImplementationPlanRequest): Promise<StartReviewResult>;
   cancelReview(runId: string, options?: CancelReviewOptions): Promise<void>;
   /** Send now on a message waiting behind the member's running reply `runId`
    *  (the CLI's send-now): the one waiting as `waitingRunId`, or every one. */

@@ -24,7 +24,7 @@ import {
 } from "./chat-conversation-data";
 import { ChatMessageItem, type ChatChoiceResponse } from "./chat-message-item";
 import type { ChatThreadSummary } from "./chat-thread-data";
-import type { ChatParticipantRosterStatus } from "./chat-roster-status";
+import type { ChatParticipantRosterStatus } from "./chat-participant-menu";
 import { ChatThinkingRowItem } from "./chat-streaming";
 import { ChatSessionsTimelineRow, type ChatSessionsTimelineContext } from "./chat-sessions-timeline-row";
 import { unmeasuredRowClip } from "./chat-timeline-row-clip";

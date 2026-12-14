@@ -14,6 +14,7 @@ import { ChatAppToolApprovalCard } from "./chat-app-tool-approval-card";
 import { ChatMemberMark, ChatSessionsPresentationContext, renderComposerMemberMark, renderNewChatMemberMark } from "./chat-member-mark";
 import { ChatComposerSendButton } from "./chat-composer-send-button";
 import { memberDefaultModelName, resetMemberModelCatalogs } from "./chat-member-model-name";
+import { ChatParticipantRosterRow } from "./chat-participant-roster-row";
 import { SESSIONS_COMPOSER_PLACEHOLDER, mainComposerTargetIds, sessionsComposerProps } from "./chat-sessions-composer";
 import { ChatMemberComposerControls } from "./chat-model-access-picker";
 import { ChatSessionsLinksContext, ChatSessionsNamesContext, sessionsViewNamesFromLinks, type ChatSessionsLinks } from "./chat-sessions-links";
@@ -191,6 +192,31 @@ test("the sessions view's main composer has no active-runs pill; its button stop
   loading.unmount();
   const classic = renderIn(false, <ChatComposerSendButton canSend={false} draftEmpty isRunning={false} onSend={() => undefined} />);
   assert.equal(classic.root.find((node) => node.type === "button").props.disabled, true, "without a Stop, an empty draft is a disabled Send, as before");
+  classic.unmount();
+});
+
+test("a member's settings card names it by its task in the sessions view, the main session by its CLI (no label for it); the classic view keeps the handle", () => {
+  const links: ChatSessionsLinks = {
+    mainSessionId: MAIN.id, mainHandle: "main",
+    byHandle: new Map([["drew", { id: DREW.id, title: "Fix the logout" }]]), openMember: () => undefined
+  };
+  const row = (participant: typeof MAIN) => (
+    <ChatParticipantRosterRow
+      participant={participant} removeDisabledReason={undefined} busy={false} status="idle" runLocationLocked={false}
+      renderParticipantAvatar={() => null} participantRoleLabel={() => "Member"} participantRoleArchived={() => false}
+      onInsertMention={() => undefined} onJumpToLastMessage={() => undefined} onUpdateParticipantRuntime={() => undefined}
+      onCompactParticipant={() => undefined} onRestartParticipant={async () => true} onStopRestart={() => undefined} onRemoveParticipant={() => undefined}
+    />
+  );
+  const name = (root: ReactTestInstance) => textOf(root.find(hasClass("chat-participant-name")));
+  const drew = renderIn(true, <ChatSessionsLinksContext.Provider value={links}>{row(DREW)}</ChatSessionsLinksContext.Provider>);
+  assert.equal(name(drew.root), "Fix the logout");
+  drew.unmount();
+  const main = renderIn(true, <ChatSessionsLinksContext.Provider value={links}>{row(MAIN)}</ChatSessionsLinksContext.Provider>);
+  assert.equal(name(main.root), "Claude Code");
+  main.unmount();
+  const classic = renderIn(false, row(DREW));
+  assert.match(name(classic.root), /drew/);
   classic.unmount();
 });
 

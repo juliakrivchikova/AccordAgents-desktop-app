@@ -1,4 +1,4 @@
-import type { SubagentProviderChange, ChatAppToolApprovalRequest, ChatClaudePlanDecision, ChatUserQuestionAnswers, ChatAppToolApprovalScope, ChatFileInput, ChatImageInput, ChatSkillMention, RepoFileMention } from "../../shared/types";
+import type { SubagentProviderChange, ChatAppToolApprovalRequest, ChatClaudePlanDecision, ChatUserQuestionAnswers, ChatAppToolApprovalScope, ChatFileInput, ChatImageInput, ChatParticipantConfig, ChatSkillMention, RepoFileMention } from "../../shared/types";
 import type { StartChatAccordOptions } from "./new-chat-start";
 import type { ChatParticipantRuntimePatch } from "./chat-action-helpers";
 
@@ -19,6 +19,8 @@ export interface ChatActions {
   toggleChatReaction: (messageId: string, emoji: string) => Promise<void>;
   dismissTurnFinishedNote: (messageId: string) => Promise<void>;
   respondToChatChoice: (sourceMessageId: string, choiceId: string, response: ChatChoiceResponse) => Promise<void>;
+  addChatParticipant: () => Promise<void>;
+  addSavedChatParticipant: (config: ChatParticipantConfig) => Promise<void>;
   updateChatParticipantRuntime: (participantId: string, patch: ChatParticipantRuntimePatch) => Promise<boolean>;
   /** A change to the open chat's sub-agents (side panel), for it or its project. */
   updateChatSubagentProviders: (change: SubagentProviderChange) => Promise<boolean>;

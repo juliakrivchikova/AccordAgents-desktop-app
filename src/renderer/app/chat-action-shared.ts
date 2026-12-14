@@ -1,5 +1,5 @@
 import type { Conversation } from "../../shared/types";
-import { errorText, mergeProgressIntoConversation } from "./conversation-helpers";
+import { errorText, mergeProgressIntoConversation } from "../components/review/review-conversation-data";
 import { conversationTimeValue } from "./conversation-summaries";
 import { persistLastViewedAt } from "./storage";
 import type { AppState } from "./app-state";

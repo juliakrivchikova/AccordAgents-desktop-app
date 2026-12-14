@@ -15,7 +15,7 @@ import type {
 import type { ParticipantCompactHandler } from "../content/participant-hover-card";
 import type { ArtifactsState } from "../artifacts/use-artifacts";
 import type { ChatChoiceResponse } from "./chat-message-item";
-import type { ChatParticipantRosterStatus } from "./chat-roster-status";
+import type { ChatParticipantRosterStatus } from "./chat-participant-menu";
 import type { ChatComposerPicks } from "./chat-composer";
 import type { ChatMemberSendRequest } from "./chat-member-session-panel";
 
