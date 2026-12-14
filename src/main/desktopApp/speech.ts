@@ -53,6 +53,7 @@ export function installMediaPermissionGate(desktopApp: DesktopApp): void {
     );
   });
   session.defaultSession.setPermissionCheckHandler((_webContents, permission, _origin, details) => {
+    if (permission === "display-capture") return false;
     if (permission !== "media") return true;
     return details.mediaType === "audio" && desktopApp.speechToTextService.isReadyNow();
   });
