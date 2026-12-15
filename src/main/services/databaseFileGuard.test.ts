@@ -27,6 +27,7 @@ test("a new database file may be created; once it existed, its absence stops eve
     const error = await db.rows("select count(*) as n from kept;", 5000).then(() => undefined, (failure: unknown) => failure);
     assert.ok(error instanceof DatabaseVanishedError, `expected DatabaseVanishedError, got ${String(error)}`);
     assert.equal(error.how, "missing");
+    assert.match(String(error.stack), /databaseFileGuard/, "it keeps the frames of the check that found the file gone");
     assert.equal(existsSync(dbPath), false, "no empty database is made where the file was");
     await assert.rejects(db.run("create table kept(id integer);", 5000), DatabaseVanishedError);
     assert.equal(existsSync(dbPath), false);
