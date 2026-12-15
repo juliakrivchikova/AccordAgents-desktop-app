@@ -87,10 +87,12 @@ test("a failed operation names the code that asked for it and what its process h
   const firstFacts = sqliteOperationFacts((first as PromiseRejectedResult).reason);
   const secondFacts = sqliteOperationFacts((second as PromiseRejectedResult).reason);
   assert.deepEqual({ ...firstFacts, waitedMs: 0, ranMs: 0 }, { waitedMs: 0, ranMs: 0, newProcess: true, printedCharacters: 0 });
-  assert.ok((firstFacts?.ranMs ?? 0) >= 200, `ran until its time limit: ${firstFacts?.ranMs} ms`);
+  // The clock and the timer may differ by a few milliseconds.
+  assert.ok((firstFacts?.ranMs ?? 0) >= 190, `ran until its time limit: ${firstFacts?.ranMs} ms`);
   assert.equal(secondFacts?.newProcess, true, "the first one's process was stopped, so the second starts its own");
   assert.ok((secondFacts?.waitedMs ?? 0) >= 150, `the second waited behind the first: ${secondFacts?.waitedMs} ms`);
   assert.equal(sqliteOperationFacts(new Error("other")), undefined);
+  assert.equal(sqliteOperationFacts(new Error("saving failed", { cause: (first as PromiseRejectedResult).reason })), firstFacts, "found under a caller's own error");
   // What reaches Sentry: the facts as numbers and yes/no, next to what was there.
   const report = scrubCrashReportEvent(withSqliteOperationFacts({ extra: { unhandledPromiseRejection: true } }, (first as PromiseRejectedResult).reason));
   assert.deepEqual(report.extra, {

@@ -21,7 +21,8 @@ interface ResponseReader<T> {
 /** What a failed operation's sqlite3 process had done, for the error report:
  *  numbers and yes/no only, never the statement or what it printed. */
 export interface SqliteOperationFacts {
-  /** How long it waited behind earlier operations before it began. */
+  /** How long it waited before it began: behind earlier operations, and for
+   *  the check that the database file is still there. */
   waitedMs: number;
   /** How long it ran, by the clock, until it failed: far past its time limit
    *  when the process could not run all that while. */
@@ -34,9 +35,14 @@ export interface SqliteOperationFacts {
 
 type FailedOperation = Error & { sqliteOperation?: SqliteOperationFacts };
 
-/** The facts a failed operation carries, if the error is one. */
+/** The facts a failed operation carries, if the error is one or wraps one
+ *  (a caller may rethrow it as the cause of its own error). */
 export function sqliteOperationFacts(error: unknown): SqliteOperationFacts | undefined {
-  return error instanceof Error ? (error as FailedOperation).sqliteOperation : undefined;
+  for (let current = error, depth = 0; current instanceof Error && depth < 5; current = current.cause, depth += 1) {
+    const facts = (current as FailedOperation).sqliteOperation;
+    if (facts) return facts;
+  }
+  return undefined;
 }
 
 /** A report of a failed operation with its facts added (shown in Sentry under
@@ -56,11 +62,12 @@ export function withSqliteOperationFacts<T extends { extra?: Record<string, unkn
   };
 }
 
-/** Where the operation was asked for. A failure is noticed in the process's
- *  own callback, whose stack names only Node's internals: the error takes the
- *  asking code's frames instead, so a report says which operation failed
- *  (ACCORDAGENTS-DESKTOP-5 named none). Captured as frames; turned into text
- *  only when an operation fails. */
+/** Where the operation was asked for. A failure of the sqlite3 process is
+ *  noticed in the process's own callback, whose stack names only Node's
+ *  internals: that error takes the asking code's frames instead, so a report
+ *  says which operation failed (ACCORDAGENTS-DESKTOP-5 named none). Any other
+ *  failure (the database file gone) keeps its own frames. Captured as frames;
+ *  turned into text only when an operation fails. */
 function captureCallSite(below: Function): { stack?: string } {
   const site: { stack?: string } = {};
   const limit = Error.stackTraceLimit;
@@ -74,7 +81,7 @@ function captureCallSite(below: Function): { stack?: string } {
 }
 
 function withCallSite(error: unknown, site: { stack?: string }): unknown {
-  if (!(error instanceof Error)) return error;
+  if (!(error instanceof Error) || !(error as FailedOperation).sqliteOperation) return error;
   const frames = (site.stack ?? "").split("\n").filter((line) => line.trimStart().startsWith("at "));
   if (frames.length > 0) error.stack = [`${error.name}: ${error.message}`, ...frames].join("\n");
   return error;
