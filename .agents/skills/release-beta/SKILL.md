@@ -37,7 +37,7 @@ Merge the approved feature branches into `beta` (`--no-ff`, from a clean checkou
 `beta` to origin. The run releases exactly the commit `beta` pointed to when it was started; if `beta`
 moves before the bump, the run stops without using a version and you start a new one.
 
-Before pushing, check the author's reported result for the risk each change carries. A focused check is sufficient for a low-risk change. If a required check or review is missing or failed, return that change to its author.
+Before pushing, check the author's reported result for the risk each change carries. A focused check is sufficient for a low-risk change. If a required check or review is missing or failed, return that change to its author. After the final merge commit on `beta`, record the review-manifest receipt (`npm run review:manifest -- --base origin/beta --committed-only --write-status && npm run review:manifest -- --base origin/beta --committed-only --check-status --strict`) and run `git push origin beta` as its own command.
 
 ## 2. Start the release
 

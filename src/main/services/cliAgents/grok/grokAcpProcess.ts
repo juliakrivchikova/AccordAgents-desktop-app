@@ -211,8 +211,13 @@ export class GrokAcpProcess extends AcpAgentProcess {
       const update = asRecord(params.update);
       const after = update?.tokens_after;
       const turn = this.runningTurn();
-      if (turn?.compaction && stringField(update ?? {}, "sessionUpdate") === "auto_compact_completed" && typeof after === "number") {
-        turn.compactedTokens = after;
+      if (stringField(update ?? {}, "sessionUpdate") === "auto_compact_completed") {
+        const sid = stringField(params, "sessionId");
+        if (turn?.compaction) {
+          if (typeof after === "number") turn.compactedTokens = after;
+        } else if (!sid || sid === (turn?.sessionId ?? this.sessionId)) {
+          this.launch.cli.warmAgents.noteMemberCompaction(this.launch.scopeKey);
+        }
       }
       return true;
     }

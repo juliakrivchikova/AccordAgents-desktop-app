@@ -755,6 +755,11 @@ function main() {
     }
   }
   if (opts.writeStatus && statusPath) {
+    if (opts.strict && manifest.invalidUiTokens.length > 0) {
+      for (const item of manifest.invalidUiTokens) console.error(`  - ${item.file}:${item.line} ${item.token}: ${item.reason}`);
+      console.error(`review-manifest strict check failed: ${manifest.invalidUiTokens.length} invalid ui-* token(s); receipt not written.`);
+      process.exit(1);
+    }
     writeStatusReceipt(statusPath, manifest);
   }
   if (opts.checkStatus && statusPath) {

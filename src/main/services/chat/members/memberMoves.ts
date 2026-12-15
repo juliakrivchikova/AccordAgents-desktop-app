@@ -527,6 +527,8 @@ export class MemberMoves {
         // An imported thread's session not told yet that it is the main
         // session: told at its first turn there (ParticipantTurn).
         ...(moved.importIntroPending === true ? { importIntroPending: true } : {}),
+        ...(Array.isArray(moved.activeSkillMentions) && moved.activeSkillMentions.length > 0 ? { activeSkillMentions: moved.activeSkillMentions } : {}),
+        ...(moved.skillRestateAfterCompaction === true ? { skillRestateAfterCompaction: true } : {}),
         importedHandoff: handoff.blob.blobHash,
         movedHere: {
           from: placeName(handoff.fromName) ?? "another computer",
@@ -547,6 +549,7 @@ export class MemberMoves {
       const member = chatParticipants(conversation).find((item) => item.id === participant.id);
       if (!member || member.sessionHandoff?.blob.blobHash !== handoff.blob.blobHash) return;
       const sessions = chatSessions(conversation).filter((session) => session.participantId !== participant.id);
+      this.chat.memberSessions.clearActiveSkillCache(conversation.id, participant.id);
       if (taken) {
         sessions.push(taken);
       } else {

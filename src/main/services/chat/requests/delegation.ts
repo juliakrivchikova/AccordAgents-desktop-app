@@ -6,7 +6,7 @@ import type {
   ChatProviderKind, ChatRosterChangeParticipantInput, Conversation
 } from "../../../../shared/types";
 import { accordCandidates } from "../../../../shared/accordCandidates";
-import { codexPlanModeOn } from "../../../../shared/chatAccessModes";
+import { codexPlanModeOn, inCliOwnMode } from "../../../../shared/chatAccessModes";
 import { normalizeChatReasoningEffort } from "../../../../shared/reasoningEffort";
 import { agentReadinessReason, CLI_PROVIDER_SETUP, readinessForProvider } from "../../../../shared/cliReadiness";
 import { chatSubagentProvidersOf, subagentMemberRuntime, subagentRemovedInChat } from "../../../../shared/subagentProviders";
@@ -616,13 +616,12 @@ function delegatedRuntimeSummary(
   reasoningEffort: string | null;
   agentMode: ChatAgentMode;
 } {
+  const own = inCliOwnMode(participant.kind, participant.agentMode, participant.permissions);
   return {
     kind: participant.kind,
     model: participant.model?.trim() || null,
-    reasoningEffort: participant.reasoningEffort ?? null,
-    agentMode: codexPlanModeOn(participant.kind, participant.agentMode, participant.permissions)
-      ? "plan"
-      : normalizeChatAgentMode(participant.agentMode)
+    reasoningEffort: normalizeChatReasoningEffort(participant.reasoningEffort, participant.kind) ?? null,
+    agentMode: codexPlanModeOn(participant.kind, own.agentMode, own.permissions) ? "plan" : own.agentMode
   };
 }
 

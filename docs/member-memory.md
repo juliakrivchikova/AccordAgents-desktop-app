@@ -711,9 +711,11 @@ CLIs remember in members' memory too, one note per entry
 - A project is its folder path as the chat names it: a moved or renamed folder
   is another project. A role note follows the role id. A project a member
   files a note under must have a chat on the server.
-- The list is not shown again after a compaction the CLI starts on its own, nor
-  in a fresh session the CLI starts when a resume fails; members are told to
-  search memory when they start a task.
+- The list is restated on the next turn after manual `/compact` and after a
+  live CLI's native auto-compaction (Claude Code, Codex, Antigravity, Grok)
+  when memory is connected (and across restarts), but is not shown again in a
+  fresh session the CLI starts silently when a resume fails; members are told
+  to search memory when they start a task.
 - Search reads the notes holding the first letters of any word asked,
   without an index; fine for hundreds of notes.
 

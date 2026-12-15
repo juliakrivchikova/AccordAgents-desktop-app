@@ -260,17 +260,17 @@ process.stdin.on("data", (chunk) => {
 });
 `;
 
-async function withFakeAgy<T>(work: (start: (options: CliAgentRunOptions, member?: ParticipantConfig, env?: NodeJS.ProcessEnv) => { entry: WarmAgentEntry; log: () => Promise<Array<Record<string, any>>> }) => Promise<T>): Promise<T> {
+async function withFakeAgy<T>(work: (start: (options: CliAgentRunOptions, member?: ParticipantConfig, env?: NodeJS.ProcessEnv, onCompact?: (scopeKey: string) => void) => { entry: WarmAgentEntry; log: () => Promise<Array<Record<string, any>>> }) => Promise<T>): Promise<T> {
   const dir = await mkdtemp(path.join(tmpdir(), "agy-acp-test-"));
   const script = path.join(dir, "agy.js");
   await writeFile(script, FAKE_AGY, "utf8");
   const entries: WarmAgentEntry[] = [];
   try {
-    return await work((options, member = participant, env) => {
+    return await work((options, member = participant, env, onCompact) => {
       const logFile = path.join(dir, `log-${entries.length}.jsonl`);
       const child = spawn(process.execPath, [script, logFile], { stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, ...env } });
       const entry = new AntigravityAcpProcess({
-        cli: { cliRuns: { runTimeoutMs: 60_000 } as never, warmAgentClose: {} as never },
+        cli: { cliRuns: { runTimeoutMs: 60_000 } as never, warmAgentClose: {} as never, warmAgents: { noteMemberCompaction: onCompact ?? (() => undefined) } },
         debugLogs: undefined, child, key: "k", scopeKey: "s", participant: member, repoPath: "/w", kind: "chat", options
       }).start();
       entries.push(entry);
@@ -927,18 +927,20 @@ test("agy /compact stops runaway tools, uses stored baseline, ignores pending qu
     await assert.rejects(start({ ...access("default"), sessionId: "known-session", timeoutMs: 120 }).entry.compact!("HANG_NO_SHRINK", undefined, undefined), /timed out/);
 
     // Stale-figure manual /compact at 326k followed by normal turn at 56k must NOT emit false auto-compaction.
-    const afterManual = start({ ...access("default"), sessionId: "known-session" });
+    const falseCompacts: string[] = [];
+    const afterManual = start({ ...access("default"), sessionId: "known-session" }, participant, undefined, (s) => falseCompacts.push(s));
     await run(afterManual.entry, "LARGE_TURN");
     assert.equal((await afterManual.entry.compact!("STALE_LARGE", undefined, undefined)).contextUsage, undefined);
     const manualEvents: string[] = [];
     await afterManual.entry.run("SMALL_TURN", undefined, (e) => { if (e.kind === "tool") manualEvents.push(e.text.trim()); }, undefined, undefined, undefined, undefined, undefined, undefined);
-    assert.deepEqual(manualEvents, []);
+    assert.deepEqual([manualEvents, falseCompacts], [[], []]);
 
     const events: Array<{ kind?: string; status?: string; text: string; detail?: string }> = [];
-    const reply = await start({ ...access("default"), sessionId: "known-session" }).entry.run("AUTOCOMPACT", undefined, (e) => {
+    const autoCompacts: string[] = [];
+    const reply = await start({ ...access("default"), sessionId: "known-session" }, participant, undefined, (s) => autoCompacts.push(s)).entry.run("AUTOCOMPACT", undefined, (e) => {
       if (e.kind === "tool") events.push({ kind: e.activityKind, status: e.activityStatus, text: e.text.trim(), detail: e.activityDetail });
     }, undefined, undefined, undefined, undefined, undefined, undefined);
-    assert.deepEqual([reply.ok, reply.contextUsage?.usedTokens], [true, 60000]);
+    assert.deepEqual([reply.ok, reply.contextUsage?.usedTokens, autoCompacts], [true, 60000, ["s"]]);
     assert.deepEqual(events, [{ kind: "status", status: "completed", text: "Conversation compacted", detail: "Automatic (512k -> 60k tokens)" }]);
 
     // Steering after an auto-compacted turn must NOT emit a false second row; steering before a drop MUST detect it.

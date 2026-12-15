@@ -212,12 +212,15 @@ export class CliAgentRunner {
     return this.modules.warmAgents.memberProcessAnswering(conversationId, participantId);
   }
 
-  /** How many compactions the member's Claude Code process ran since this was
-   *  last asked, each told once: after one, Claude Code rebuilds its system
-   *  prompt from the text that process was launched with, which may be older
-   *  than the member's access now (ChatService says it again). */
+  /** How many compactions the member's live CLI process ran since this was last
+   *  asked, each told once (Claude Code, Codex, Antigravity, Grok). */
+  takeMemberCompactions(conversationId: string, participantId: string): number {
+    return this.modules.warmAgents.takeMemberCompactions(conversationId, participantId);
+  }
+
+  /** Backward-compatible alias for takeMemberCompactions. */
   takeMemberClaudeCompactions(conversationId: string, participantId: string): number {
-    return this.modules.warmAgents.takeMemberClaudeCompactions(conversationId, participantId);
+    return this.takeMemberCompactions(conversationId, participantId);
   }
 
   /** Whether the member's live Claude Code process ran in auto mode (the CLI

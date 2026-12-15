@@ -129,6 +129,10 @@ function isCodexAppServerTokenUsageEventName(name: string): boolean {
   return normalized === "thread_tokenusage_updated" || normalized === "token_count" || normalized.endsWith("_token_count");
 }
 
+export function isCodexAppServerCompactCompleteEvent(record: Record<string, unknown>): boolean {
+  return codexAppServerEventNames(record).some((name) => isCodexAppServerCompactCompleteEventName(name));
+}
+
 function isCodexAppServerCompactCompleteEventName(name: string): boolean {
   const normalized = normalizedCodexAppServerEventName(name);
   return [

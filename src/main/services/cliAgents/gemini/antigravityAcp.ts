@@ -297,6 +297,7 @@ export class AntigravityAcpProcess extends AcpAgentProcess {
         } else if (turn) {
           const autoCompacted = detectNativeAutoCompaction(turn.peakUsedTokens, used);
           if (autoCompacted) {
+            this.launch.cli.warmAgents.noteMemberCompaction(this.launch.scopeKey);
             this.emitStatusActivity(autoCompacted.label, autoCompacted.detail);
             void this.launch.debugLogs?.write(`${this.names.log}.auto-compacted`, {
               sessionId: turn.sessionId,

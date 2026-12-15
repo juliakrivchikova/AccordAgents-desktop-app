@@ -2,6 +2,7 @@ import type { CloudRunRemoteExecutionMode, RemoteParticipantSessionHandle } from
 import type { ChatProviderKind, CliProviderHostVendor, ProviderKind } from "./providers";
 import type { ChatParticipantImportOrigin } from "./cliImport";
 import type { ChatBehaviorRuleSnapshot, ChatRoleParticipantDefaults, ChatRoleRuntime } from "./roles";
+import type { ChatSkillMention } from "./skills";
 
 export type ChatAppToolCapability = "participants.manage" | "participants.request" | "compaction.request" | "permissions.request" | "scripts.request" | "participants.delegate" | "accord.start" | "participants.compact" | "participants.control" | "questions.ask" | "roles.manage" | "permissions.prompt" | "chat.title" | "connectors.sign-in";
 
@@ -304,6 +305,13 @@ export interface ChatParticipantSession {
    *  changed after goes with the next message. Absent: none given yet (a
    *  session from before such notes gets them with its next message). */
   memoryFullNotesGiven?: Array<{ id: string; version: number }>;
+  /** Selected skills invoked on this participant that have not yet ended with
+   *  `Skill complete:` or `Skill blocked:`: kept across turns so a compaction
+   *  mid-workflow reminds the member to re-read them. */
+  activeSkillMentions?: ChatSkillMention[];
+  /** Set when the session compacts while `activeSkillMentions` is active: the
+   *  next turn reminds the member to re-read the skill file(s), then clears. */
+  skillRestateAfterCompaction?: boolean;
   updatedAt: string;
 }
 

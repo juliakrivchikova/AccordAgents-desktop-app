@@ -3,7 +3,10 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { EventEmitter } from "node:events";
 import { resolveCodexCompactTimeoutMs } from "./cliAgents";
+import { AppServerConnection } from "./cliAgents/codex/appServer/appServerConnection";
+import { CodexAppServerNotifications } from "./cliAgents/codex/codexAppServerNotifications";
 import { handleCodexAppServerCompactNotification } from "./cliAgents/codex/appServerEvents";
 import { codexAppServerThreadResumeParams } from "./cliAgents/codex/appServerParams";
 import { chatOptions, makeRunner } from "./cliAgents/test/runnerFixtures";
@@ -353,4 +356,23 @@ test("codex app-server compact rejects when the compaction turn fails", () => {
 
   assert.equal(ctx.getResolved(), undefined);
   assert.match(String(ctx.getRejected()?.message), /model overloaded/);
+});
+
+test("codex app-server records native contextCompaction items and deprecated thread/compacted without child threads", () => {
+  const noted: string[] = []; const rows: string[] = []; const noop = () => undefined;
+  const stdout = Object.assign(new EventEmitter(), { setEncoding() {} }); const stderr = Object.assign(new EventEmitter(), { setEncoding() {} });
+  const pendingTurn: any = { startedAt: Date.now(), threadId: "main-thread", messages: [], streamedText: "", visibleTranscript: "", activityItems: new Map(), completedAgentMessages: [], nextAgentMessageStartsBlock: false, outstandingServerRequestIds: new Set(), onOutput: (e: any) => { if (e.kind === "tool") rows.push(e.text.trim()); }, resolve: noop, reject: noop };
+  const conn = new AppServerConnection({ approvals: { handleServerRequest: noop, handleServerRequestResolved: () => false, handleFileChangePatchUpdated: noop, handleItemCompletedApprovalRetirement: noop }, guardian: { handleGuardianReviewCompleted: noop, rejectPendingGuardianApprovals: noop }, tools: { handleNotification: noop }, mcpSignIn: { handleNotification: noop }, thread: { threadId: "main-thread" }, turns: { pendingCompact: undefined, pendingTurn, cleanupPendingCompact: noop, rejectPendingCompact: noop, cleanupPendingTurn: noop, rejectPendingTurn: noop } } as never, { child: Object.assign(new EventEmitter(), { stdout, stderr, stdin: new EventEmitter() }), scopeKey: "conv:codex", participant: { id: "codex", kind: "codex-cli" }, options: { agentEnv: {} }, cli: { planUsage: { codexEpoch: 0, codexProfileEpoch: 0 }, codexAppServerNotifications: new CodexAppServerNotifications({}), warmAgents: { noteMemberCompaction: (k: string) => noted.push(k) } } } as never);
+  conn.listen();
+  const send = (record: Record<string, unknown>) => stdout.emit("data", `${JSON.stringify(record)}\n`);
+  send({ method: "item/completed", params: { threadId: "child-thread", item: { id: "c0", type: "contextCompaction" } } });
+  send({ method: "thread/compacted", params: { threadId: "child-thread" } });
+  assert.deepEqual([noted, rows], [[], []], "child-thread compactions are ignored");
+  send({ method: "item/completed", params: { threadId: "main-thread", item: { id: "c1", type: "contextCompaction" } } });
+  assert.deepEqual([noted, rows], [["conv:codex"], ["Context compacted"]], "v2 item emits Codex wording and counts");
+  send({ method: "thread/compacted", params: { threadId: "main-thread" } });
+  const afterBoth = noted.length;
+  send({ method: "turn/started", params: { threadId: "main-thread", turn: { id: "t2" } } });
+  send({ method: "thread/compacted", params: { threadId: "main-thread" } });
+  assert.equal(noted.length, afterBoth + 1, "legacy thread/compacted counts");
 });

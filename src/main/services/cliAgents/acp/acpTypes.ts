@@ -5,7 +5,7 @@ import type { CliDependencies } from "../dependencies";
 
 /** What one ACP agent process is started with. */
 export interface AcpProcessLaunch {
-  readonly cli: Pick<CliModules, "cliRuns" | "warmAgentClose">;
+  readonly cli: Pick<CliModules, "cliRuns" | "warmAgentClose"> & { readonly warmAgents: Pick<CliModules["warmAgents"], "noteMemberCompaction"> };
   readonly debugLogs: CliDependencies["debugLogs"];
   readonly child: Awaited<ReturnType<CliModules["warmAgents"]["spawnResidentProcess"]>>;
   readonly key: string;

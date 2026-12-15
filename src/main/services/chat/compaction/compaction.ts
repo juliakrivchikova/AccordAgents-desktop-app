@@ -20,11 +20,11 @@ import {
 } from "./compactionText";
 import { agentContextUsageByParticipant, updateParticipantContextUsage } from "./contextUsage";
 import type { SelfCompactionEnd } from "./selfCompactionMarks";
-import { CHAT_WARM_AGENT_IDLE_TIMEOUT_MS, INSTRUCTIONS_ACCESS_RESTATE } from "../constants";
+import { CHAT_WARM_AGENT_IDLE_TIMEOUT_MS } from "../constants";
 import { startFailedOnMissingPath } from "../host/runFolders";
 import { chatParticipants, cliParticipantWithHost, participantForRun, upsertSession } from "../members/identity";
 import {
-  agentModeForSession, appMcpClientGenerationIdFor, cliParticipantForSession, memoryIndexKey, runPathForParticipant,
+  agentModeForSession, appMcpClientGenerationIdFor, cliParticipantForSession, runPathForParticipant,
   warmAgentContextKey
 } from "../members/roleRuntime";
 import { abortableWait } from "../runs/abortableWait";
@@ -254,15 +254,12 @@ export class Compaction {
         }
       }
       updateParticipantContextUsage(conversation, participant.id, usage);
-      // The list of memory notes was in the context that is now summarized:
-      // the member's next turn shows it again.
-      if (result.ok) this.chat.memberSessions.memoryIndexDue.add(memoryIndexKey(conversation.id, participant.id));
-      // The CLI rebuilt the member's instructions from the text its process
-      // was launched with, which may hold an older access: said again.
-      this.chat.turnPrompt.noteMemberCompactions(conversation.id, participant);
-      if (result.ok) {
-        this.chat.memberSessions.accessRestateDue.add(memoryIndexKey(conversation.id, participant.id));
-        if (session.instructionsAccessHash) session.instructionsAccessHash = INSTRUCTIONS_ACCESS_RESTATE;
+      // Context was summarized: restate memory index, access, and any active
+      // selected skills on the member's next turn (also if the CLI compacted
+      // before an error/timeout).
+      const compactedByCli = this.chat.turnPrompt.noteMemberCompactions(conversation.id, participant);
+      if (result.ok || compactedByCli) {
+        this.chat.turnPrompt.markSessionCompacted(conversation.id, participant.id, session, { unconditionalMemoryIndex: true });
       }
       if (result.ok && session.roleRuntime === "prompt-fallback") {
         // Emulated Gemini compaction swaps to a fresh seeded conversation. Force

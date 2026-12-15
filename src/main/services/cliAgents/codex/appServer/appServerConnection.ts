@@ -1,8 +1,8 @@
 import { codexAppServerMessageKind } from "../appServerErrors";
-import { handleCodexAppServerCompactNotification } from "../appServerEvents";
+import { handleCodexAppServerCompactNotification, isCodexAppServerCompactCompleteEvent } from "../appServerEvents";
 import { MAX_CLI_ERROR_CHARS } from "../../constants";
 import { truncateText } from "../../runs/outputText";
-import { asRecord, stringField } from "../../runs/records";
+import { asRecord, findStringField, stringField } from "../../runs/records";
 import type { CodexAppServerPendingRequest } from "../../types";
 import type { AppServerModules } from "./modules";
 import type { AppServerLaunch } from "./launch";
@@ -22,8 +22,8 @@ export class AppServerConnection {
   private readonly pendingRequests = new Map<number, CodexAppServerPendingRequest>();
 
   constructor(
-    private readonly server: Pick<AppServerModules, "approvals" | "guardian" | "mcpSignIn" | "tools" | "turns">,
-    private readonly launch: Pick<AppServerLaunch, "child" | "cli" | "options" | "participant">
+    private readonly server: Pick<AppServerModules, "approvals" | "guardian" | "mcpSignIn" | "thread" | "tools" | "turns">,
+    private readonly launch: Pick<AppServerLaunch, "child" | "cli" | "options" | "participant" | "scopeKey">
   ) {
     this.accountEpoch = launch.cli.planUsage.codexEpoch;
     this.profileEpoch = launch.cli.planUsage.codexProfileEpoch;
@@ -165,6 +165,17 @@ export class AppServerConnection {
     if (handleCodexAppServerCompactNotification(record, this.launch.participant, this.server.turns.pendingCompact, () => this.server.turns.cleanupPendingCompact(), (error) => this.server.turns.rejectPendingCompact(error))) {
       return;
     }
+    const noteCompaction = (): void => {
+      this.launch.cli.warmAgents.noteMemberCompaction(this.launch.scopeKey);
+    };
+    if (isCodexAppServerCompactCompleteEvent(record)) {
+      const eventThreadId = findStringField(record, ["threadId", "thread_id"]);
+      const expectedThreadId = this.server.turns.pendingTurn?.threadId ?? this.server.thread.threadId;
+      if (!eventThreadId || (Boolean(expectedThreadId) && eventThreadId === expectedThreadId)) {
+        noteCompaction();
+      }
+      return;
+    }
     this.server.guardian.handleGuardianReviewCompleted(record);
     this.launch.cli.codexAppServerNotifications.handleCodexAppServerNotification(
       record,
@@ -172,7 +183,8 @@ export class AppServerConnection {
       this.server.turns.pendingTurn,
       () => this.server.turns.cleanupPendingTurn(),
       (error) => this.server.turns.rejectPendingTurn(error),
-      (error) => this.server.guardian.rejectPendingGuardianApprovals(error)
+      (error) => this.server.guardian.rejectPendingGuardianApprovals(error),
+      noteCompaction
     );
   }
 

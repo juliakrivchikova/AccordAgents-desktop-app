@@ -7,7 +7,8 @@ import type { ChatMessage, ChatParticipant, ChatParticipantSession, ChatRoleConf
 import { defaultChatAgentPermissions, normalizeChatAgentPermissions } from "../../shared/agentPermissions";
 import { DEFAULT_CHAT_PROMPT_CONTEXT } from "../../shared/chatPromptContext";
 import { ChatService } from "./chat";
-import { chatParts } from "./chat/test/chatParts";
+import { chatDependencies, chatParts } from "./chat/test/chatParts";
+import { memoryIndexKey, runtimeConfigVersionFor } from "./chat/members/roleRuntime";
 import { historyMarkdown } from "./chat/store/historyText";
 import { selectedSkillInstructions, skillMentionsPromptSection } from "./chat/turns/promptSections";
 import { UserSkillsService } from "./userSkills";
@@ -607,7 +608,7 @@ function testService(options: {
   conversation: Conversation;
   userSkills: UserSkillsService;
   roles?: ChatRoleConfig[];
-  run: (participant: ParticipantConfig, prompt: string) => Promise<any>;
+  run: (participant: ParticipantConfig, prompt: string, ...args: any[]) => Promise<any>;
   debugWrite?: (event: string, payload: Record<string, unknown>) => Promise<void>;
 }): { service: ChatService; storage: any } {
   const storage = {
@@ -779,3 +780,67 @@ async function waitFor(predicate: () => boolean, timeoutMs = 2000): Promise<void
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
 }
+
+test("native auto-compaction on non-Claude providers and manual /compact restate access, memory index, and unfinished selected skills", async () => {
+  const tempRoot = await mkdtemp(path.join(tmpdir(), "accordagents-skill-compact-"));
+  const homeDir = path.join(tempRoot, "home");
+  await writeSkill(path.join(homeDir, ".agents/skills/qa"), "qa", "QA", "Run checks.");
+  await writeSkill(path.join(homeDir, ".agents/skills/other"), "other", "Other", "Other checks.");
+  try {
+    const userSkills = new UserSkillsService({ homeDir });
+    const codex = chatParticipant({ id: "codex-1", handle: "codex", kind: "codex-cli" });
+    const conversation = chatConversation([codex]);
+    conversation.metadata.participantSessions = [{ ...chatSession(codex), sessionId: "codex-s1", roleRuntime: "codex-developer-instructions", runtimeConfigVersion: runtimeConfigVersionFor(codex), instructionsAccessHash: "told-hash" }];
+    const searchOpts = { target: { hasClearTargets: true, participantIds: [codex.id], providerKinds: ["codex-cli" as const] }, participantProviderKindById: { [codex.id]: "codex-cli" as const }, runRootByParticipant: { [codex.id]: undefined } };
+    const qaSkill = (await userSkills.search({ conversationId: conversation.id, query: "qa", content: "", limit: 5 }, searchOpts)).skills[0]!;
+    const otherSkill = (await userSkills.search({ conversationId: conversation.id, query: "other", content: "", limit: 5 }, searchOpts)).skills[0]!;
+    const prompts: string[] = []; let nextReply = "Which env?\nSkill paused at required user gate: pick env"; let nextOk = false; let pendingCompactions = 0; let deliverMode: "sent" | "waiting" | "unsent" = "sent";
+    const { service, storage } = testService({ conversation, userSkills, run: async (p, prompt, ...args) => {
+      prompts.push(prompt);
+      const opts = args[4] as { onPromptSent?: () => void; warm?: { origin?: { runId?: string } } } | undefined;
+      if (deliverMode !== "unsent") opts?.onPromptSent?.();
+      if (deliverMode === "waiting" && opts?.warm?.origin?.runId) chatParts(service).activeRuns.waitingRunIds.add(opts.warm.origin.runId);
+      return nextOk ? { participant: p, ok: true, content: nextReply, durationMs: 1 } : { participant: p, ok: false, content: "", error: "rate limit", durationMs: 1 };
+    } });
+    chatParts(service).chatHistory.ensureHistoryFiles = async () => tempRoot;
+    chatParts(service).memberSessions.memoryAccess = () => ({ memory: async () => ({ ok: true, value: { notes: [], picks: false, total: 0, omitted: 0 } }) as never });
+    const runner = chatDependencies(service).cliRunner as any;
+    runner.takeMemberCompactions = () => { const n = pendingCompactions; pendingCompactions = 0; return n; };
+    runner.compactSession = async (p: ParticipantConfig) => ({ participant: p, ok: true, sessionId: "codex-s1" });
+    runner.contextUsageForSession = async () => undefined;
+    const send = async (runId: string, content: string, skillMentions?: ChatSkillMention[]) => {
+      const before = prompts.length;
+      await service.sendMessage({ conversationId: conversation.id, runId, content, targetParticipantIds: [codex.id], ...(skillMentions ? { skillMentions } : {}) });
+      await waitFor(() => prompts.length > before && storage.current.metadata.running !== true);
+      return prompts.at(-1)!;
+    };
+    const key = memoryIndexKey(conversation.id, codex.id);
+    pendingCompactions = 1; await send("r1", "@codex /qa", [qaSkill]);
+    // Queued or unsent skill turns that never started replying must not overwrite active /qa even when a compaction drains.
+    deliverMode = "waiting"; pendingCompactions = 1; await send("r1-wait", "@codex /other", [otherSkill]);
+    deliverMode = "unsent"; pendingCompactions = 1; await send("r1-unsent", "@codex /other", [otherSkill]);
+    deliverMode = "sent"; nextOk = true;
+    assert.ok(chatParts(service).memberSessions.memoryIndexDue.has(key));
+    chatParts(service).memberSessions.memoryIndexDue.clear(); chatParts(service).memberSessions.accessRestateDue.clear();
+    chatParts(service).memberSessions.skillRestateDue.clear(); chatParts(service).memberSessions.activeSkills.clear();
+    nextReply = "Asked reviewers, waiting.";
+    const r2Prompt = await send("r2", "@codex staging");
+    assert.match(r2Prompt, /Your access:[\s\S]*Your context was compacted while the selected skill workflow below was active[\s\S]*Selected skill: \/qa/);
+    assert.doesNotMatch(r2Prompt, /Selected skill: \/other/);
+    const staleCopy = { ...chatSession(codex), sessionId: "codex-s1", instructionsAccessHash: "told-hash" };
+    chatParts(service).turnPrompt.markSessionCompacted(conversation.id, codex.id, staleCopy);
+    assert.deepEqual([staleCopy.activeSkillMentions?.[0]?.frontmatterName, staleCopy.skillRestateAfterCompaction], ["qa", true]);
+    await service.compactParticipant({ conversationId: conversation.id, participantId: codex.id, runId: "c1" });
+    assert.match(await send("r3", "@codex go on"), /Selected skill: \/qa/);
+    chatParts(service).memberSessions.memoryAccess = undefined; chatParts(service).memberSessions.memoryIndexDue.clear(); pendingCompactions = 1;
+    chatParts(service).turnPrompt.finishSelfResumedCompactionState(conversation.id, codex, (storage.current.metadata.participantSessions as ChatParticipantSession[])[0]!, "Done.\nSkill complete: qa verified", true);
+    assert.equal(chatParts(service).memberSessions.memoryIndexDue.has(key), false);
+    chatParts(service).memberSessions.clearActiveSkillCache(conversation.id, codex.id);
+    (storage.current.metadata.participantSessions as ChatParticipantSession[])[0]!.activeSkillMentions = [qaSkill];
+    (storage.current.metadata.participantSessions as ChatParticipantSession[])[0]!.skillRestateAfterCompaction = true;
+    assert.match(await send("r4", "@codex back"), /Selected skill: \/qa/);
+    nextReply = "Done.\nSkill complete: done";
+    await send("r5", "@codex finish");
+    assert.doesNotMatch(await send("r6", "@codex follow-up"), /selected skill workflow/);
+  } finally { await rm(tempRoot, { recursive: true, force: true }); }
+});

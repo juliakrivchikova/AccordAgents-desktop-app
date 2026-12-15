@@ -3,7 +3,7 @@ import { CLAUDE_ASK_USER_QUESTION_TOOL, memberQuestionWay, type QuestionAsker } 
 import { randomUUID } from "node:crypto";
 import type {
   ChatAgentMode, ChatAgentPermissions, ChatAppToolCapability, ChatMessage, ChatParticipant, ChatParticipantSession,
-  ChatProviderKind, ChatRoleParticipantDefaults, Conversation
+  ChatProviderKind, ChatRoleParticipantDefaults, ChatSkillMention, Conversation
 } from "../../../../shared/types";
 import { chatMessageMemberText } from "../../../../shared/interimPosts";
 import { taskNoticeOfMessage, taskNoticeWhy, type TaskNotice } from "../../../../shared/tasks";
@@ -315,10 +315,11 @@ export function repoFileMentionsPromptSection(
   return [header, ...paths, guidance].join("\n");
 }
 
-/** The skills User selected for this message, one line each; how a
- *  selected skill is run is said once (selectedSkillInstructions). */
-export function skillMentionsPromptSection(message: ChatMessage, providerKind: ChatProviderKind | undefined): string {
-  return chatSkillMentions(message).map((mention) => {
+export function formatSkillMentionsLines(
+  mentions: readonly ChatSkillMention[],
+  providerKind: ChatProviderKind | undefined
+): string {
+  return mentions.map((mention) => {
     const variants = providerKind
       ? mention.variants.filter((variant) => variant.providerKind === providerKind)
       : mention.variants;
@@ -329,10 +330,35 @@ export function skillMentionsPromptSection(message: ChatMessage, providerKind: C
   }).join("\n");
 }
 
+/** The skills User selected for this message, one line each; how a
+ *  selected skill is run is said once (selectedSkillInstructions). */
+export function skillMentionsPromptSection(message: ChatMessage, providerKind: ChatProviderKind | undefined): string {
+  return formatSkillMentionsLines(chatSkillMentions(message), providerKind);
+}
+
+/** Reminds a member after compaction to re-read active selected skill(s) before
+ *  continuing an unfinished workflow. */
+export function compactedSkillRestatePromptSection(
+  mentions: readonly ChatSkillMention[],
+  providerKind: ChatProviderKind | undefined
+): string {
+  if (mentions.length === 0) return "";
+  return [
+    "Your context was compacted while the selected skill workflow below was active. If you are still in this workflow, re-read the skill file(s) before continuing and end with `Skill complete:`, `Skill paused at required user gate:`, or `Skill blocked:`; if it is already finished, continue normally.",
+    formatSkillMentionsLines(mentions, providerKind)
+  ].join("\n");
+}
+
+export function hasSelectedSkillTerminalStatus(content: string): boolean {
+  return content.includes("Skill complete:") || content.includes("Skill blocked:");
+}
+
+export function hasSelectedSkillPausedStatus(content: string): boolean {
+  return content.includes("Skill paused at required user gate:");
+}
+
 export function hasSelectedSkillFinalStatus(content: string): boolean {
-  return content.includes("Skill complete:") ||
-    content.includes("Skill paused at required user gate:") ||
-    content.includes("Skill blocked:");
+  return hasSelectedSkillTerminalStatus(content) || hasSelectedSkillPausedStatus(content);
 }
 
 /** What a member of a chat with a main session does instead of asking User,

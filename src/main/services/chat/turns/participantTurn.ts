@@ -17,13 +17,13 @@ import { consumeOneTimePermissionApprovals, oneTimePermissionApprovalsForPartici
 import { pendingChoiceFromAgentReply } from "../choices/choiceRecords";
 import { updateParticipantContextUsage } from "../compaction/contextUsage";
 import { updateParticipantToolSurface } from "../members/toolSurfaces";
-import { CHAT_WARM_AGENT_IDLE_TIMEOUT_MS, INSTRUCTIONS_ACCESS_RESTATE } from "../constants";
+import { CHAT_WARM_AGENT_IDLE_TIMEOUT_MS } from "../constants";
 import { missingRunFolderText, startFailedOnMissingPath } from "../host/runFolders";
 import {
   claudeMemberMode, cliParticipantWithHost, lockParticipantRoleVersion, participantForRun, upsertSession
 } from "../members/identity";
 import {
-  agentModeForSession, appMcpClientGenerationIdFor, cliParticipantForSession, memoryIndexKey, participantTurnMode,
+  agentModeForSession, appMcpClientGenerationIdFor, cliParticipantForSession, participantTurnMode,
   runPathForParticipant, warmAgentContextKey
 } from "../members/roleRuntime";
 import { closedByQuit, INTERRUPTED_REPLY_TEXT, markStoppedByQuit } from "../runs/interruptions";
@@ -137,6 +137,7 @@ export class ParticipantTurn {
     // An imported thread's session, not yet told it is this chat's main
     // session: told now, in full, as a new session would be at its start.
     const importNotTold = session.importIntroPending === true;
+    const compactionRestate = this.chat.turnPrompt.prepareCompactionRestate(conversation, participant, session, promptTriggerMessage, isResumingSession);
     const taskReminder = this.chat.tasks.leftInWork(conversation, participant.id, triggerMessage.id, options); // its tasks left In progress, asked meanwhile
     // Its folder as this turn runs it (its rights with what the User granted
     // once; a read with no side effect, before the turn claims a grant).
@@ -251,9 +252,7 @@ export class ParticipantTurn {
     // Compacted since its access was last said (accessRestateDue; after a
     // restart, as its session keeps it): said again in full. A new session
     // starts from its launch's text, which holds its access now.
-    const restateKey = memoryIndexKey(conversation.id, participant.id);
-    if (session.instructionsAccessHash === INSTRUCTIONS_ACCESS_RESTATE) this.chat.memberSessions.accessRestateDue.add(restateKey);
-    const restateDue = isResumingSession && this.chat.memberSessions.accessRestateDue.has(restateKey);
+    const { restateKey, restateDue, skillRestateNote } = compactionRestate;
     const carriesCurrentAccess = restateDue || !isResumingSession || importNotTold;
     const accessNote = forkNotTold || restateDue
       ? `Your access: ${this.chat.turnPrompt.participantDynamicHeader(conversation, participant, session, access)}`
@@ -261,7 +260,7 @@ export class ParticipantTurn {
     // The message's pictures and attached files, prepared for the CLI.
     const turnImages = await this.chat.attachments.turnImagesForCli(conversation.id, promptTriggerMessage, participant, turnNonce);
     const imageOptions = { unavailableImagesNote: turnImages.unavailableNote, picturesNote: turnImages.picturesNote, filesNote: turnImages.filesNote, imageCount: turnImages.images?.items.length ?? 0,
-      combinedTriggers: options.combinedTriggers?.length ? options.combinedTriggers : undefined, taskReminderNote: await taskReminder };
+      combinedTriggers: options.combinedTriggers?.length ? options.combinedTriggers : undefined, taskReminderNote: await taskReminder, skillRestateNote: skillRestateNote || undefined };
     const buildPrimary = () => this.chat.turnPrompt.buildPromptParts(promptConversation, participant, session, promptTriggerMessage, workspacePath, Boolean(options.continuation), {
       includeRoleInstructions: primaryIncludeRoleInstructions,
       turnNonce,
@@ -894,13 +893,11 @@ export class ParticipantTurn {
       const told = promptRead;
       if (told) delete session.importIntroPending;
       if (told && memoryNotesNow.fullNotesGiven) session.memoryFullNotesGiven = memoryNotesNow.fullNotesGiven;
-      const compactedNow = this.chat.turnPrompt.noteMemberCompactions(conversation.id, participant);
-      if (told && carriesCurrentAccess && !compactedNow) this.chat.memberSessions.accessRestateDue.delete(restateKey);
-      if (this.chat.memberSessions.accessRestateDue.has(restateKey)) {
-        if (told || session.instructionsAccessHash) session.instructionsAccessHash = INSTRUCTIONS_ACCESS_RESTATE;
-      } else if (told) {
-        session.instructionsAccessHash = this.chat.memberSessions.accessHash(conversation, participant, session, access);
-      }
+      const promptDelivered = this.chat.activeRuns.promptSentRunIds.has(runId) && !this.chat.activeRuns.waitingRunIds.has(runId);
+      this.chat.turnPrompt.finishTurnCompactionState(conversation, participant, session, promptTriggerMessage, access, {
+        restateKey, told, promptDelivered, carriesCurrentAccess, carriedSkillRestate: Boolean(skillRestateNote),
+        replyContent: !signal?.aborted && result.ok ? result.content : undefined, completedCleanly: !signal?.aborted && result.ok
+      });
       // Its instructions given again in this message, in a turn that did not
       // succeed (it may never have reached the CLI): given again next turn.
       if (!told && includeRefreshedRoleInstructions) session.runtimeConfigVersion = undefined;
@@ -908,6 +905,8 @@ export class ParticipantTurn {
       lockParticipantRoleVersion(conversation, participant, session.roleConfigVersion);
       return [pendingMessage];
     } catch (error) {
+      const delivered = this.chat.activeRuns.promptSentRunIds.has(runId) && !this.chat.activeRuns.waitingRunIds.has(runId);
+      if (this.chat.turnPrompt.noteThrownTurnCompaction(conversation.id, participant, session, promptTriggerMessage, delivered)) upsertSession(conversation, session);
       if (signal?.aborted && error instanceof NativeProcessUnavailableError) {
         markParticipantMessageStopUnconfirmed(pendingMessage, participant, error.message);
       }

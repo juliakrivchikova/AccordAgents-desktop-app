@@ -23,10 +23,10 @@ const RELOADS_MEMBER_SKILLS: ReadonlySet<string> = new Set(["claude-code", "grok
 
 export class WarmAgents {
   readonly entries = new Map<string, WarmAgentEntry>();
-  /** Compactions each member's live Claude Code process ran (its own, when
-   *  its context filled, and /compact), by member (warm scope key), not yet
-   *  taken by ChatService (takeMemberClaudeCompactions). */
-  readonly claudeCompactionsUnreported = new Map<string, number>();
+  /** Compactions each member's live CLI process ran (its own auto-compaction
+   *  when context filled, and /compact), by member (warm scope key), not yet
+   *  taken by ChatService (takeMemberCompactions). */
+  readonly memberCompactionsUnreported = new Map<string, number>();
   readonly warmAgentCreations = new Map<string, Promise<WarmAgentEntry>>();
   private readonly conversationShutdowns = new Map<string, Promise<void>>();
   private readonly conversationOperations = new Map<string, number>();
@@ -267,14 +267,18 @@ export class WarmAgents {
     return Array.from(this.entries.values()).some((entry) => entry.scopeKey === scopeKey && !entry.closed && entry.isReplyIdle?.() === false);
   }
 
-  /** How many compactions the member's Claude Code process ran since this was
-   *  last asked, each told once: after one, Claude Code rebuilds its system
-   *  prompt from the text that process was launched with, which may be older
-   *  than the member's access now (ChatService says it again). */
-  takeMemberClaudeCompactions(conversationId: string, participantId: string): number {
+  /** Records a compaction observed in a member's live CLI process so the next
+   *  turn restates access, memory index, and any active selected skills. */
+  noteMemberCompaction(scopeKey: string): void {
+    this.memberCompactionsUnreported.set(scopeKey, (this.memberCompactionsUnreported.get(scopeKey) ?? 0) + 1);
+  }
+
+  /** How many compactions the member's live CLI process ran since this was last
+   *  asked, each told once. */
+  takeMemberCompactions(conversationId: string, participantId: string): number {
     const scopeKey = warmAgentScopeKey({ conversationId, participantId, contextKey: "", idleTimeoutMs: 0 });
-    const count = this.claudeCompactionsUnreported.get(scopeKey) ?? 0;
-    this.claudeCompactionsUnreported.delete(scopeKey);
+    const count = this.memberCompactionsUnreported.get(scopeKey) ?? 0;
+    this.memberCompactionsUnreported.delete(scopeKey);
     return count;
   }
 

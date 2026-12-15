@@ -654,7 +654,7 @@ export abstract class AcpAgentProcess {
     resolveDone: (done: AcpPromptDone) => void,
     rejectDone: (error: Error) => void
   ): AcpTurn {
-    const storedBefore = this.turnOptions.compactBeforeUsedTokens ?? this.launch.options.compactBeforeUsedTokens;
+    const storedBefore = this.turnOptions.compactBeforeUsedTokens;
     const turn: AcpTurn = {
       sessionId,
       text: "",

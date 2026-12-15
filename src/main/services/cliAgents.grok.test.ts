@@ -314,6 +314,10 @@ process.stdin.on("data", (chunk) => {
         send({ method: "_x.ai/session_notification", params: { sessionId: sid, update: { sessionUpdate: "auto_compact_completed", tokens_before: 90000, tokens_after: 12000 } } });
         send({ id: message.id, result: { stopReason: "end_turn", _meta: { totalTokens: 0 } } }); pending = null; continue;
       }
+      if (text.includes("AUTOCOMPACT")) {
+        send({ method: "_x.ai/session_notification", params: { sessionId: sid, update: { sessionUpdate: "auto_compact_completed", tokens_after: 12000 } } });
+        send({ method: "_x.ai/session_notification", params: { sessionId: "other-session", update: { sessionUpdate: "auto_compact_completed", tokens_after: 12000 } } });
+      }
       update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Hello" } }, { totalTokens: 40100 });
       if (text.includes("APPTOOL")) {
         send({ id: 901, method: "session/request_permission", params: { sessionId: sid, toolCall: { toolCallId: "call-2", kind: "other", title: "accord_agents__app_chat_get_context", rawInput: { variant: "UseTool", tool_name: "accord_agents__app_chat_get_context", tool_input: {} }, _meta: { "x.ai/tool": { name: "use_tool", kind: "use_tool", namespace: "grok_build" } } }, options: [{ optionId: "always-allow", name: "always allow", kind: "allow_always" }, { optionId: "allow-once", name: "allow once", kind: "allow_once" }, { optionId: "reject-once", name: "reject once", kind: "reject_once" }] } });
@@ -427,17 +431,17 @@ process.stdin.on("data", (chunk) => {
 });
 `;
 
-async function withFakeGrok<T>(work: (start: (options: CliAgentRunOptions, env?: NodeJS.ProcessEnv, member?: ParticipantConfig) => { entry: WarmAgentEntry; log: () => Promise<Array<Record<string, any>>> }) => Promise<T>): Promise<T> {
+async function withFakeGrok<T>(work: (start: (options: CliAgentRunOptions, env?: NodeJS.ProcessEnv, member?: ParticipantConfig, onCompact?: (scopeKey: string) => void) => { entry: WarmAgentEntry; log: () => Promise<Array<Record<string, any>>> }) => Promise<T>): Promise<T> {
   const dir = await mkdtemp(path.join(tmpdir(), "grok-acp-test-"));
   const script = path.join(dir, "agent.js");
   await writeFile(script, FAKE_AGENT, "utf8");
   const entries: WarmAgentEntry[] = [];
   try {
-    return await work((options, env, member = participant) => {
+    return await work((options, env, member = participant, onCompact) => {
       const logFile = path.join(dir, `log-${entries.length}.jsonl`);
       const child = spawn(process.execPath, [script, logFile], { stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, ...env } });
       const entry = new GrokAcpProcess({
-        cli: { cliRuns: { runTimeoutMs: 60_000 } as never, warmAgentClose: {} as never },
+        cli: { cliRuns: { runTimeoutMs: 60_000 } as never, warmAgentClose: {} as never, warmAgents: { noteMemberCompaction: onCompact ?? (() => undefined) } },
         debugLogs: undefined,
         child,
         key: "k",
@@ -879,5 +883,14 @@ test("Grok refusing the interject leaves the message to run after the turn; a ca
     assert.equal(await steerGrok(entry, "Take this now"), "after-turn");
     answer({ outcome: { outcome: "selected", optionId: "allow-once" } });
     assert.equal((await writing).ok, true);
+  });
+});
+
+test("Grok records native auto_compact_completed for its own session only and not during manual /compact", async () => {
+  await withFakeGrok(async (start) => {
+    const noted: string[] = [];
+    const { entry } = start({ ...access("default"), sessionId: "known-session" }, undefined, participant, (k) => noted.push(k));
+    assert.deepEqual([(await entry.compact!(undefined, undefined, undefined)).ok, noted], [true, []]);
+    assert.deepEqual([(await entry.run("AUTOCOMPACT", undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined)).ok, noted], [true, ["s"]]);
   });
 });

@@ -7,7 +7,6 @@ import { cliFailureNoticeText } from "../../../../shared/warnings";
 import { pendingChoiceFromAgentReply } from "../choices/choiceRecords";
 import { updateParticipantContextUsage } from "../compaction/contextUsage";
 import { updateParticipantToolSurface } from "../members/toolSurfaces";
-import { INSTRUCTIONS_ACCESS_RESTATE } from "../constants";
 import { chatParticipants, chatSessions } from "../members/identity";
 import { recordReplySessionCut } from "../sessions/forkNotes";
 import { recordLastMessageByParticipant } from "../store/lastMessages";
@@ -236,10 +235,10 @@ export class SelfResumedTurns {
       }
       if (session) {
         session.updatedAt = capturedAt;
-        // A compaction in this reply: the member's next turn says its access again.
-        if (this.chat.turnPrompt.noteMemberCompactions(conversation.id, participant) && session.instructionsAccessHash) {
-          session.instructionsAccessHash = INSTRUCTIONS_ACCESS_RESTATE;
-        }
+        // Record any compaction or terminal selected-skill completion from this self-resumed reply.
+        this.chat.turnPrompt.finishSelfResumedCompactionState(
+          conversation.id, participant, session, pendingMessage.content, !controller.signal.aborted && pendingMessage.status === "done"
+        );
       }
       this.chat.executorLeases.releaseParticipantExecutorLease(conversation, executionLease);
       // Written on its own after it answered a request (a background command

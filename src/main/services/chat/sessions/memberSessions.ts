@@ -1,7 +1,7 @@
 import { isMainSessionChat, MAIN_SESSION_ROLE_ID } from "../../../../shared/mainSession";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
-import type { ChatParticipant, ChatParticipantSession, Conversation } from "../../../../shared/types";
+import type { ChatParticipant, ChatParticipantSession, ChatSkillMention, Conversation } from "../../../../shared/types";
 import { normalizeChatReasoningEffort } from "../../../../shared/reasoningEffort";
 import { normalizeChatAgentMode, normalizeChatAgentPermissions } from "../../../../shared/agentPermissions";
 import { normalizeChatAppToolCapabilities } from "../../../../shared/appTools";
@@ -15,8 +15,8 @@ import { MEMORY_FULL_NOTES_KB } from "../../../../shared/memory";
 import { INSTRUCTIONS_ACCESS_RESTATE } from "../constants";
 import { chatSessions, isAdministratorSession, mainSessionHandleForMember, participantForRun, upsertSession } from "../members/identity";
 import {
-  instructionsWithoutFrontmatter, manageRolesParticipantsPermissionForSession, preferredRoleRuntimeFor, refreshExistingSessionForParticipant, roleSnapshotChanged,
-  runtimeConfigVersionFor, shortHash
+  instructionsWithoutFrontmatter, manageRolesParticipantsPermissionForSession, memoryIndexKey, preferredRoleRuntimeFor,
+  refreshExistingSessionForParticipant, roleSnapshotChanged, runtimeConfigVersionFor, shortHash
 } from "../members/roleRuntime";
 import {
   claudeExecutionModelInstructions, claudeMemberSessionsInstructions, mainSessionMemberRules, messageDeliveryInstructions, selectedSkillInstructions
@@ -153,6 +153,23 @@ export class MemberSessions {
    *  writes it into the session too (instructionsAccessHash "restate"), for
    *  a restart. */
   readonly accessRestateDue = new Set<string>();
+  /** Members (memoryIndexKey) whose context compacted while selected skill(s)
+   *  were active: the next turn reminds the member to re-read them. Kept here
+   *  so overlapping turns cannot drop it, and persisted on the session too. */
+  readonly skillRestateDue = new Set<string>();
+  /** Authoritative in-memory active selected skills per member
+   *  (memoryIndexKey): kept here so overlapping turns or queued /compact
+   *  holding an older session copy cannot erase an active skill or resurrect a
+   *  finished one (an empty array marks "cleared"). */
+  readonly activeSkills = new Map<string, ChatSkillMention[]>();
+
+  /** Drops cached in-memory active-skill state for a member when its session is
+   *  replaced (desktop/cloud move handoff or fresh session creation). */
+  clearActiveSkillCache(conversationId: string, participantId: string): void {
+    const key = memoryIndexKey(conversationId, participantId);
+    this.activeSkills.delete(key);
+    this.skillRestateDue.delete(key);
+  }
 
   constructor(
     private readonly chat: Pick<
@@ -466,6 +483,7 @@ export class MemberSessions {
         instructionsRefreshed: Boolean(resolvedRole && roleSnapshotChanged(existing, resolvedRole)) || existing.runtimeConfigVersion !== runtimeConfigVersion
       };
     }
+    this.clearActiveSkillCache(conversation.id, participant.id);
     const role = await this.chat.agentEnvironment.resolvedRoleForParticipant(participant);
     const session = await this.newSessionForParticipant(participant, role, runtimeConfigVersion);
     const forkOriginUnavailable = await this.chat.forks.startFromForkOrigin(conversation, participant, session);
