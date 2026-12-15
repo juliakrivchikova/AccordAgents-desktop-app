@@ -93,13 +93,16 @@ export class ComposerDraftStore {
       // Nothing changes while a journal stays, or before IndexedDB's value of
       // a conflict is kept aside: it is all settled again at the next start.
       if (!recovered || !await this.keepAside(merged.conflicts)) return { drafts: merged.shown, browserWrites: [] };
-      await this.apply(merged.fileOps);
-      const state: DraftState = { generation, importStamp: stamp ?? files.state.importStamp };
+      // A draft not written or not read is settled again at the next start:
+      // the copy is read again and IndexedDB gets no mark meanwhile.
+      const settledWhole = (await this.apply(merged.fileOps)).length === 0;
+      const state: DraftState = { generation, importStamp: settledWhole && !files.someUnreadable ? stamp ?? files.state.importStamp : files.state.importStamp };
       if (rows && !files.stateUnreadable && JSON.stringify(state) !== JSON.stringify(files.state)) {
         await this.writeAtomically(path.join(this.dir, STATE_FILE), JSON.stringify(state)).catch(() => undefined);
       }
       this.browserKnown = rows !== undefined;
-      return { drafts: merged.shown, browserWrites: merged.browserWrites };
+      const browserWrites = settledWhole ? merged.browserWrites : merged.browserWrites.filter((write) => write.key !== DRAFT_GENERATION_KEY);
+      return { drafts: merged.shown, browserWrites };
     });
   }
 
@@ -155,7 +158,13 @@ export class ComposerDraftStore {
 
   private async applyEach(ops: readonly DraftFileOp[]): Promise<string[]> {
     const failed: string[] = [];
-    for (const op of ops) await this.applyOne(op).catch(() => { failed.push(op.key); });
+    for (const op of ops) {
+      await this.applyOne(op).catch(() => {
+        failed.push(op.key);
+        this.synced.set(op.key, undefined);
+      });
+    }
+
     return failed;
   }
 
@@ -189,17 +198,18 @@ export class ComposerDraftStore {
 
   /** Before the first read or write of a run, and after a journal could not
    *  be removed: removes half-written files and finishes the journal. One
-   *  that cannot be read or finished whole goes to `conflicts` instead, so
-   *  it never overwrites a later change. Throws while a journal stays. */
+   *  that is garbled or cannot be finished whole goes to `conflicts` instead,
+   *  so it never overwrites a later change. Throws while a journal stays, and
+   *  when the folder or the journal cannot be read (tried again next time). */
   private async recover(): Promise<void> {
     if (this.recovered) return;
-    const names = await readdir(this.dir).catch(() => [] as string[]);
+    const names = await readdir(this.dir).catch(missingAsEmpty);
     const kept = await readdir(path.join(this.dir, CONFLICTS_DIR)).catch(() => [] as string[]);
     const halfWritten = [...names.map((name) => path.join(this.dir, name)), ...kept.map((name) => path.join(this.dir, CONFLICTS_DIR, name))];
     for (const file of halfWritten.filter((each) => each.endsWith(".tmp"))) await this.remove(file).catch(() => undefined);
     if (names.includes(JOURNAL_FILE)) {
       const journal = path.join(this.dir, JOURNAL_FILE);
-      const ops = await readFile(journal, "utf8").then(parseJournal).catch(() => undefined);
+      const ops = await readFile(journal, "utf8").then(journalOps);
       const finished = ops !== undefined && (await this.applyEach(ops)).length === 0;
       if (finished) await this.remove(journal);
       else await this.moveAside(journal);
@@ -215,7 +225,7 @@ export class ComposerDraftStore {
 
   /** Throws when the folder cannot be listed: that is not an empty one. */
   private async readFiles(): Promise<FilesRead> {
-    const names = (await readdir(this.dir).catch((error: NodeJS.ErrnoException) => error.code === "ENOENT" ? [] : Promise.reject(error)))
+    const names = (await readdir(this.dir).catch(missingAsEmpty))
       .filter((name) => name.endsWith(".json") && name !== STATE_FILE && name !== JOURNAL_FILE);
     const records = new Map<string, DraftRecord>();
     const unreadable = new Set<string>();
@@ -290,16 +300,26 @@ function parseRecord(text: string): DraftRecord | undefined {
   }
 }
 
-function parseJournal(text: string): DraftFileOp[] {
-  const raw = JSON.parse(text) as unknown;
-  if (!Array.isArray(raw)) throw new Error("Invalid drafts journal.");
-  return raw.map((item: unknown) => {
-    const op = item as { key?: unknown; remove?: unknown } | null;
-    if (op && typeof op.key === "string" && op.remove === true) return { key: op.key, remove: true };
-    const record = parseRecord(JSON.stringify(item));
-    if (!record) throw new Error("Invalid drafts journal.");
-    return record;
-  });
+function journalOps(text: string): DraftFileOp[] | undefined {
+  try {
+    const raw = JSON.parse(text) as unknown;
+    if (!Array.isArray(raw)) return undefined;
+    const ops = raw.map((item: unknown) => {
+      const op = item as { key?: unknown; remove?: unknown } | null;
+      if (op && typeof op.key === "string" && op.remove === true) return { key: op.key, remove: true as const };
+      return parseRecord(JSON.stringify(item));
+    });
+
+    return ops.every((op) => op !== undefined) ? ops as DraftFileOp[] : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Only a missing folder lists as empty; any other error is not an empty one. */
+function missingAsEmpty(error: NodeJS.ErrnoException): string[] {
+  if (error.code === "ENOENT") return [];
+  throw error;
 }
 
 function parseState(text: string): DraftState | undefined {

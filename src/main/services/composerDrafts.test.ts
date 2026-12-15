@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { chmod, cp, mkdir, mkdtemp, readdir, readFile, rename, writeFile } from "node:fs/promises";
+import { chmod, cp, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -49,7 +49,8 @@ test("drafts are settled one by one: IndexedDB counts where it changed since the
   // Changed in both since they agreed: IndexedDB's is shown, the profile's kept aside.
   const both = merge({ "text|h": "in 1.11.23" }, [synced("text|h", "on 45", "H")], { marked: true });
   assert.deepEqual([both.shown, both.conflicts], [[{ key: "text|h", value: "in 1.11.23" }], [{ key: "text|h", value: "on 45" }]]);
-  assert.deepEqual(merge(undefined, [synced("text|g", "G", "G")]).fileOps, []);
+  const unread = merge(undefined, [synced("text|g", "G", "G")]);
+  assert.deepEqual([unread.fileOps, unread.browserWrites], [[], []]);
 });
 
 async function userData(): Promise<string> {
@@ -108,6 +109,15 @@ test("a newer Electron reads IndexedDB through a copy, only when it changed, and
   assert.deepEqual(sorted((await new ComposerDraftStore(dir, importer).load()).drafts), [
     { key: "text|chat:a", value: "A2" }, { key: "text|chat:c", value: "typed in 1.11.23" }]);
   assert.deepEqual(reads, [undefined, "s2", "s2"]);
+  // A draft not written, or a file not read, is read from the copy again at the next start.
+  for (const before of [false, true]) {
+    const blocked = await userData();
+    const obstacle = path.join(blocked, "composer-drafts", `${createHash("sha256").update("text|chat:b").digest("hex")}.json`, "in the way");
+    if (before) await mkdir(obstacle, { recursive: true });
+    await new ComposerDraftStore(blocked, async (lastStamp) => mkdir(obstacle, { recursive: true }).then(() => importer(lastStamp))).load();
+    await rm(path.dirname(obstacle), { recursive: true });
+    assert.deepEqual(sorted((await new ComposerDraftStore(blocked, importer).load()).drafts), sorted(rows));
+  }
 });
 
 test("one draft that cannot be written holds back no other and leaves no journal; IndexedDB maybe ahead is kept aside", async () => {
@@ -130,10 +140,14 @@ test("one draft that cannot be written holds back no other and leaves no journal
     [{ key: "text|chat:c", value: "c in IndexedDB" }, false]);
   await third.write([{ key: "text|chat:c", value: "c typed" }]);
   assert.deepEqual([JSON.parse(await readFile(file, "utf8")), (await readdir(path.join(folder, "conflicts"))).length], [{ key: "text|chat:c", value: "c typed" }, 2]);
-  // A folder that cannot be listed is not an empty one.
+  // A folder that cannot be listed is not an empty one: a journal in it is finished before the next change.
+  await writeFile(path.join(folder, "journal.json"), JSON.stringify([{ key: "text|chat:c", value: "stale", synced: null }, { key: "text|chat:d", remove: true }]));
+  const fourth = new ComposerDraftStore(dir);
   await chmod(folder, 0o300);
-  await assert.rejects(new ComposerDraftStore(dir).load({ entries: [] }));
+  await assert.rejects(fourth.load({ entries: [] }));
   await chmod(folder, 0o700);
+  await fourth.write([{ key: "text|chat:c", value: "c newer" }]);
+  assert.deepEqual([(await readdir(folder)).includes("journal.json"), JSON.parse(await readFile(file, "utf8")).value], [false, "c newer"]);
 });
 
 test("a profile folder replaced while the app runs is not written or emptied", async () => {

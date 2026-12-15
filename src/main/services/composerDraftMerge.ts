@@ -61,7 +61,8 @@ export function hashDraft(value: unknown): string {
  * deletes one it cannot read) clears nothing. A draft changed in both is
  * shown as IndexedDB holds it (the older build ran last), the profile's
  * value kept aside. A draft whose file cannot be read is shown from
- * IndexedDB and left as it is. Each value is hashed once.
+ * IndexedDB and left as it is. IndexedDB that could not be read gets no
+ * mark: it gets none of the drafts it lacks. Each value is hashed once.
  */
 export function mergeDrafts({ browser, files, primary, generation }: DraftMergeInput): DraftMergeResult {
   const result: DraftMergeResult = { shown: [], fileOps: [], browserWrites: [], conflicts: [] };
@@ -93,7 +94,7 @@ export function mergeDrafts({ browser, files, primary, generation }: DraftMergeI
       result.browserWrites.push(settled === ABSENT ? { key, remove: true } : { key, value: settled });
     }
   }
-  if (primary && generation !== undefined && browser?.get(DRAFT_GENERATION_KEY) !== generation) {
+  if (primary && browser !== undefined && generation !== undefined && browser.get(DRAFT_GENERATION_KEY) !== generation) {
     result.browserWrites.push({ key: DRAFT_GENERATION_KEY, value: generation });
   }
   return result;
