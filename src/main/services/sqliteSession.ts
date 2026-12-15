@@ -8,10 +8,76 @@ const OUTPUT_KEPT_FOR_ERRORS = 8192;
 const LONGEST_RESPONSE = 1024 * 1024 * 1024;
 const QUOTE = 0x22, COMMA = 0x2c, OPEN_ARRAY = 0x5b, BACKSLASH = 0x5c, CLOSE_ARRAY = 0x5d, OPEN_ROW = 0x7b, CLOSE_ROW = 0x7d;
 
+/** Frames kept of the code that asked for an operation: enough to reach past
+ *  the storage layer to the feature that asked. */
+const CALL_SITE_FRAMES = 30;
+
 /** Reads what one operation prints, piece by piece. */
 interface ResponseReader<T> {
   write(text: string): void;
   finish(): T;
+}
+
+/** What a failed operation's sqlite3 process had done, for the error report:
+ *  numbers and yes/no only, never the statement or what it printed. */
+export interface SqliteOperationFacts {
+  /** How long it waited behind earlier operations before it began. */
+  waitedMs: number;
+  /** How long it ran, by the clock, until it failed: far past its time limit
+   *  when the process could not run all that while. */
+  ranMs: number;
+  /** No sqlite3 process was running, so one was started for it. */
+  newProcess: boolean;
+  /** How many characters the process printed for it. */
+  printedCharacters: number;
+}
+
+type FailedOperation = Error & { sqliteOperation?: SqliteOperationFacts };
+
+/** The facts a failed operation carries, if the error is one. */
+export function sqliteOperationFacts(error: unknown): SqliteOperationFacts | undefined {
+  return error instanceof Error ? (error as FailedOperation).sqliteOperation : undefined;
+}
+
+/** A report of a failed operation with its facts added (shown in Sentry under
+ *  Additional Data); any other report as it was. */
+export function withSqliteOperationFacts<T extends { extra?: Record<string, unknown> }>(event: T, error: unknown): T {
+  const facts = sqliteOperationFacts(error);
+  if (!facts) return event;
+  return {
+    ...event,
+    extra: {
+      ...event.extra,
+      sqlite_waited_ms: facts.waitedMs,
+      sqlite_ran_ms: facts.ranMs,
+      sqlite_new_process: facts.newProcess,
+      sqlite_printed_characters: facts.printedCharacters
+    }
+  };
+}
+
+/** Where the operation was asked for. A failure is noticed in the process's
+ *  own callback, whose stack names only Node's internals: the error takes the
+ *  asking code's frames instead, so a report says which operation failed
+ *  (ACCORDAGENTS-DESKTOP-5 named none). Captured as frames; turned into text
+ *  only when an operation fails. */
+function captureCallSite(below: Function): { stack?: string } {
+  const site: { stack?: string } = {};
+  const limit = Error.stackTraceLimit;
+  Error.stackTraceLimit = CALL_SITE_FRAMES;
+  try {
+    Error.captureStackTrace(site, below);
+  } finally {
+    Error.stackTraceLimit = limit;
+  }
+  return site;
+}
+
+function withCallSite(error: unknown, site: { stack?: string }): unknown {
+  if (!(error instanceof Error)) return error;
+  const frames = (site.stack ?? "").split("\n").filter((line) => line.trimStart().startsWith("at "));
+  if (frames.length > 0) error.stack = [`${error.name}: ${error.message}`, ...frames].join("\n");
+  return error;
 }
 
 /** Reuse the CLI process, not its database connection. Each operation opens a
@@ -47,15 +113,21 @@ export class SqliteSession {
   }
 
   private enqueue<T>(sql: string, mode: "json" | "list", timeoutMs: number, reader: ResponseReader<T>): Promise<T> {
+    const site = captureCallSite(this.enqueue);
+    const askedAt = Date.now();
     // `.open` makes an empty database where the file was: never once it existed.
-    const result = this.queue.then(() => this.fileGuard.run(() => this.perform(sql, mode, timeoutMs, reader)));
+    const result = this.queue
+      .then(() => this.fileGuard.run(() => this.perform(sql, mode, timeoutMs, reader, askedAt)))
+      .catch((error: unknown) => { throw withCallSite(error, site); });
     this.queue = result.then(() => undefined, () => undefined);
     return result;
   }
 
-  private perform<T>(sql: string, mode: "json" | "list", timeoutMs: number, reader: ResponseReader<T>): Promise<T> {
+  private perform<T>(sql: string, mode: "json" | "list", timeoutMs: number, reader: ResponseReader<T>, askedAt: number): Promise<T> {
+    const waitedMs = Date.now() - askedAt;
     if (this.idle) clearTimeout(this.idle);
     this.idle = undefined;
+    const newProcess = !this.child;
     if (!this.child) {
       const started = spawnCommand(this.executable, ["-batch", "-bail", ":memory:"], { env: commandEnvironment(), stdio: "pipe", windowsHide: true });
       started.stdout.setEncoding("utf8");
@@ -87,6 +159,10 @@ export class SqliteSession {
       let failure: Error | undefined;
       let timedOut = false;
       let settled = false;
+      const startedAt = Date.now();
+      const failed = (error: Error): Error => Object.assign(error, {
+        sqliteOperation: { waitedMs, ranMs: Date.now() - startedAt, newProcess, printedCharacters: outputLength } satisfies SqliteOperationFacts
+      });
       const cleanup = (): void => {
         clearTimeout(timer);
         child.stdout.off("data", onData);
@@ -127,8 +203,8 @@ export class SqliteSession {
           if (readFailure !== undefined) throw readFailure;
           resolve(reader.finish());
         } catch (error) {
-          reject(new Error(`SQLite operation finished, but its response (${outputLength} characters) could not be read: ${
-            error instanceof Error ? error.message : String(error)}`, { cause: error }));
+          reject(failed(new Error(`SQLite operation finished, but its response (${outputLength} characters) could not be read: ${
+            error instanceof Error ? error.message : String(error)}`, { cause: error })));
         }
       };
       const onErrorData = (chunk: string): void => { stderr = (stderr + chunk).slice(-OUTPUT_KEPT_FOR_ERRORS); };
@@ -138,10 +214,10 @@ export class SqliteSession {
         if (settled) return;
         settled = true;
         cleanup();
-        reject(new CommandError(failure?.message ?? `SQLite operation failed (${signal ?? code ?? "closed"}): ${stderr.trim() || "process closed before confirming completion"}`, {
+        reject(failed(new CommandError(failure?.message ?? `SQLite operation failed (${signal ?? code ?? "closed"}): ${stderr.trim() || "process closed before confirming completion"}`, {
           command: this.executable, args: ["-batch", "-bail", ":memory:"], stdout: lastOutput,
           stderr: stderr || failure?.message || "", exitCode: code, timedOut
-        }));
+        })));
       };
       const timer = setTimeout(() => {
         timedOut = true;

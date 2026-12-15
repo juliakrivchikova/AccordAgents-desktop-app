@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { once } from "node:events";
 import test from "node:test";
-import { JsonRowsReader, SqliteSession } from "./sqliteSession";
+import { scrubCrashReportEvent } from "../../shared/crashReportPrivacy";
+import { JsonRowsReader, SqliteSession, sqliteOperationFacts, withSqliteOperationFacts } from "./sqliteSession";
 
 test("a large history response and the next queued query keep separate exact results", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "accord-sqlite-large-history-"));
@@ -61,6 +62,46 @@ test("timeout rolls back the open transaction and never retries it; a later quer
     await closed;
     assert.equal((await db.run("select 42;", 5000)).trim(), "42", "idle process loss is recoverable");
   } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test("a failed operation names the code that asked for it and what its process had done", async () => {
+  const db = new SqliteSession("sqlite3", ":memory:", 1000);
+  const endless = "with recursive counter(n) as (select 1 union all select n+1 from counter where n<1000000000) select sum(n) from counter;";
+  async function readTheNightlyRecord(timeoutMs: number): Promise<string> {
+    await Promise.resolve();
+    return db.run(endless, timeoutMs);
+  }
+  async function nightlyJob(timeoutMs: number): Promise<string> {
+    return await readTheNightlyRecord(timeoutMs);
+  }
+  const [first, second] = await Promise.allSettled([nightlyJob(200), nightlyJob(30)]);
+  for (const outcome of [first, second]) {
+    assert.equal(outcome.status, "rejected");
+    const error = (outcome as PromiseRejectedResult).reason;
+    assert.match(error.message, /^SQLite operation timed out after (200|30) ms; its outcome must be verified before retry\.$/);
+    assert.match(error.stack, /^CommandError: SQLite operation timed out/);
+    assert.match(error.stack, /at readTheNightlyRecord /);
+    assert.match(error.stack, /at async nightlyJob /);
+    assert.doesNotMatch(error.stack, /onClose|child_process/);
+  }
+  const firstFacts = sqliteOperationFacts((first as PromiseRejectedResult).reason);
+  const secondFacts = sqliteOperationFacts((second as PromiseRejectedResult).reason);
+  assert.deepEqual({ ...firstFacts, waitedMs: 0, ranMs: 0 }, { waitedMs: 0, ranMs: 0, newProcess: true, printedCharacters: 0 });
+  assert.ok((firstFacts?.ranMs ?? 0) >= 200, `ran until its time limit: ${firstFacts?.ranMs} ms`);
+  assert.equal(secondFacts?.newProcess, true, "the first one's process was stopped, so the second starts its own");
+  assert.ok((secondFacts?.waitedMs ?? 0) >= 150, `the second waited behind the first: ${secondFacts?.waitedMs} ms`);
+  assert.equal(sqliteOperationFacts(new Error("other")), undefined);
+  // What reaches Sentry: the facts as numbers and yes/no, next to what was there.
+  const report = scrubCrashReportEvent(withSqliteOperationFacts({ extra: { unhandledPromiseRejection: true } }, (first as PromiseRejectedResult).reason));
+  assert.deepEqual(report.extra, {
+    unhandledPromiseRejection: true,
+    sqlite_waited_ms: firstFacts?.waitedMs,
+    sqlite_ran_ms: firstFacts?.ranMs,
+    sqlite_new_process: true,
+    sqlite_printed_characters: 0
+  });
+  const other = { extra: { unhandledPromiseRejection: true } };
+  assert.equal(withSqliteOperationFacts(other, new Error("other")), other);
 });
 
 test("missing SQLite executable fails promptly instead of leaving an unresolved query", async () => {

@@ -9,6 +9,7 @@ import { closeReporting, closingSignal, mayLeaveAfterStop } from "./crashReportS
 import { windowCrashWatch } from "./windowCrashWatch";
 import { BackgroundFailureSeries, type BackgroundFailureArea } from "./backgroundFailures";
 import { anyDatabaseVanished } from "./databaseFileGuard";
+import { withSqliteOperationFacts } from "./sqliteSession";
 import {
   SDK_REPORTED_PROCESS_EXITS,
   isReportedWindowExit,
@@ -143,7 +144,11 @@ export function startCrashReporting(installId: string, options: CrashReportingOp
       // While a database of the app's is gone (databaseFileGuard.ts), what
       // fails is not the app's fault: nothing is sent until it is back, or
       // until the app quits for it (vanishedDatabase.ts).
-      beforeSend: (event) => isSdkWindowExitReport(event) || anyDatabaseVanished() ? null : scrubCrashReportEvent(event, homeDir),
+      // A failed database operation's report also says what its process had
+      // done (numbers only; sqliteSession.ts).
+      beforeSend: (event, hint) => isSdkWindowExitReport(event) || anyDatabaseVanished()
+        ? null
+        : scrubCrashReportEvent(withSqliteOperationFacts(event, hint.originalException), homeDir),
       // Usage signals are logs, so they never show among the errors; no
       // other log leaves the computer.
       enableLogs: true,
