@@ -39,8 +39,9 @@ export interface DraftMergeResult {
   shown: ComposerDraftEntry[];
   fileOps: DraftFileOp[];
   browserWrites: ComposerDraftWrite[];
-  /** IndexedDB's value of a draft also changed here while IndexedDB was not
-   *  known: the profile's is shown, this one is kept aside. */
+  /** The value of a draft changed in both copies since they agreed, that is
+   *  not shown: kept aside (the profile's when IndexedDB's is shown, and
+   *  IndexedDB's when what it held was not known). */
   conflicts: ComposerDraftEntry[];
 }
 
@@ -57,8 +58,10 @@ export function hashDraft(value: unknown): string {
  * while IndexedDB refused, or by a newer Electron, which never writes
  * IndexedDB). A draft missing from IndexedDB counts as cleared there only
  * when IndexedDB carries this profile's mark: a copy made anew (Chromium
- * deletes one it cannot read) clears nothing. A draft whose file cannot be
- * read is shown from IndexedDB and left as it is.
+ * deletes one it cannot read) clears nothing. A draft changed in both is
+ * shown as IndexedDB holds it (the older build ran last), the profile's
+ * value kept aside. A draft whose file cannot be read is shown from
+ * IndexedDB and left as it is. Each value is hashed once.
  */
 export function mergeDrafts({ browser, files, primary, generation }: DraftMergeInput): DraftMergeResult {
   const result: DraftMergeResult = { shown: [], fileOps: [], browserWrites: [], conflicts: [] };
@@ -75,21 +78,18 @@ export function mergeDrafts({ browser, files, primary, generation }: DraftMergeI
       continue;
     }
     const browserHash = fromBrowser === ABSENT ? null : hashDraft(fromBrowser);
-    let settled: unknown;
-    if (!record) {
-      settled = fromBrowser;
-    } else if (record.synced === undefined) {
-      settled = fromFiles;
-      if (fromBrowser !== ABSENT && !sameValue(fromBrowser, fromFiles)) result.conflicts.push({ key, value: fromBrowser });
-    } else {
-      settled = browserHash !== record.synced && (marked || fromBrowser !== ABSENT) ? fromBrowser : fromFiles;
-    }
+    const filesHash = fromFiles === ABSENT ? null : hashDraft(fromFiles);
+    const fromIndexedDb = !record || (record.synced !== undefined && browserHash !== record.synced && (marked || fromBrowser !== ABSENT));
+    const [settled, settledHash] = fromIndexedDb ? [fromBrowser, browserHash] : [fromFiles, filesHash];
+    const [other, otherHash] = fromIndexedDb ? [fromFiles, filesHash] : [fromBrowser, browserHash];
+    const otherChanged = record !== undefined && (fromIndexedDb ? filesHash !== record.synced : record.synced === undefined);
+    if (otherChanged && other !== ABSENT && otherHash !== settledHash) result.conflicts.push({ key, value: other });
     if (settled !== ABSENT) result.shown.push({ key, value: settled });
     const wanted: DraftRecord | undefined = settled === ABSENT
       ? fromBrowser === ABSENT ? undefined : { key, deleted: true, synced: browserHash }
       : { key, value: settled, synced: browserHash };
-    if (!sameRecord(record, wanted)) result.fileOps.push(wanted ?? { key, remove: true });
-    if (primary && !sameValue(settled, fromBrowser)) {
+    if (!sameRecord(record, filesHash, wanted, settledHash)) result.fileOps.push(wanted ?? { key, remove: true });
+    if (primary && settledHash !== browserHash) {
       result.browserWrites.push(settled === ABSENT ? { key, remove: true } : { key, value: settled });
     }
   }
@@ -97,11 +97,6 @@ export function mergeDrafts({ browser, files, primary, generation }: DraftMergeI
     result.browserWrites.push({ key: DRAFT_GENERATION_KEY, value: generation });
   }
   return result;
-}
-
-function sameValue(a: unknown, b: unknown): boolean {
-  if (a === ABSENT || b === ABSENT) return a === b;
-  return encodeDraft(a) === encodeDraft(b);
 }
 
 export function recordJson(record: DraftRecord): string {
@@ -112,6 +107,8 @@ export function recordJson(record: DraftRecord): string {
   });
 }
 
-function sameRecord(a: DraftRecord | undefined, b: DraftRecord | undefined): boolean {
-  return a === undefined || b === undefined ? a === b : recordJson(a) === recordJson(b);
+/** Records compared by their values' hashes. */
+function sameRecord(record: DraftRecord | undefined, recordHash: string | null, wanted: DraftRecord | undefined, wantedHash: string | null): boolean {
+  if (!record || !wanted) return record === wanted;
+  return Boolean(record.deleted) === Boolean(wanted.deleted) && record.synced === wanted.synced && recordHash === wantedHash;
 }

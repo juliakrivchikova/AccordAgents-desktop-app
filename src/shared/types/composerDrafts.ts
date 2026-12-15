@@ -4,8 +4,13 @@ export interface ComposerDraftEntry {
   value: unknown;
 }
 
-/** A change to one draft: its new value, or `remove` for an emptied draft. */
-export type ComposerDraftWrite = ComposerDraftEntry | { key: string; remove: true };
+/** A change to one draft: its new value, or `remove` for an emptied draft.
+ *  `browser`, from an Electron 31 window: IndexedDB took this change too
+ *  (`committed`), or holds a value of this draft the profile has not heard
+ *  of (`unknown`: a write there whose profile write failed or never went). */
+export type ComposerDraftWrite = (ComposerDraftEntry | { key: string; remove: true }) & { browser?: DraftBrowserState };
+
+export type DraftBrowserState = "committed" | "unknown";
 
 /** What an Electron 31 window read from its IndexedDB before the profile's
  *  drafts are loaded: every row (the generation mark too), or that it could

@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import type { BrowserDraftSnapshot, ComposerDraftEntry, ComposerDraftWrite, LoadedComposerDrafts } from "../../shared/types";
+import type { BrowserDraftSnapshot, ComposerDraftEntry, ComposerDraftWrite, DraftBrowserState, LoadedComposerDrafts } from "../../shared/types";
 import { DRAFT_GENERATION_KEY, draftFromJson, draftToJson } from "../../shared/composerDraftCodec";
 import { refuseWhenDataGone } from "./databaseFileGuard";
 import { hashDraft, mergeDrafts, recordJson, type DraftFileOp, type DraftFilesSnapshot, type DraftRecord } from "./composerDraftMerge";
@@ -27,6 +27,7 @@ interface DraftState {
 }
 
 interface FilesRead extends DraftFilesSnapshot {
+  someUnreadable: boolean;
   state: DraftState;
   stateUnreadable: boolean;
 }
@@ -54,6 +55,9 @@ export class ComposerDraftStore {
   private readonly synced = new Map<string, string | null | undefined>();
   /** Whether IndexedDB's state is known for every draft without a record. */
   private browserKnown = false;
+  /** Draft files there but not readable at load: moved aside before one is
+   *  written, and what the copies agreed on for them is not known. */
+  private readonly unreadableFiles = new Set<string>();
 
   constructor(userDataPath: string, private readonly importer?: BrowserDraftImporter) {
     this.dir = path.join(userDataPath, "composer-drafts");
@@ -64,50 +68,60 @@ export class ComposerDraftStore {
    *  read through the importer, when there is one. */
   load(browser?: BrowserDraftSnapshot): Promise<LoadedComposerDrafts> {
     return this.queue(async () => {
+      await refuseWhenDataGone(this.dir, { folderOnly: true });
+      const recovered = await this.recover().then(() => true, () => false);
       const files = await this.readFiles();
       let rows: Map<string, unknown> | undefined;
       let stamp: string | undefined;
       if (browser) {
         rows = "entries" in browser ? new Map(browser.entries.map((entry) => [entry.key, entry.value])) : undefined;
       } else if (this.importer) {
-        const copy = await this.importer(files.state.importStamp).catch(() => undefined);
+        // A draft whose file cannot be read is shown from IndexedDB: read it again.
+        const copy = await this.importer(files.someUnreadable ? undefined : files.state.importStamp).catch(() => undefined);
         stamp = copy?.stamp;
         if (copy && !copy.entries) {
           this.browserKnown = !files.stateUnreadable;
           return { drafts: shownFromFiles(files), browserWrites: [] };
         }
-        rows = copy?.entries && new Map(copy.entries.map((entry) => [entry.key, entry.value]));
+        rows = copy?.entries?.every(validDraft) ? new Map(copy.entries.map((entry) => [entry.key, entry.value])) : undefined;
       }
       const generation = files.state.generation ?? (files.stateUnreadable ? undefined : randomUUID());
-      const merged = mergeDrafts({ browser: rows, files, primary: browser !== undefined, generation });
-      try {
-        await this.apply(merged.fileOps);
-        for (const conflict of merged.conflicts) await this.keepAside(conflict);
-        const state: DraftState = { generation, importStamp: stamp ?? files.state.importStamp };
-        if (rows && !files.stateUnreadable && JSON.stringify(state) !== JSON.stringify(files.state)) {
-          await this.writeAtomically(path.join(this.dir, STATE_FILE), JSON.stringify(state));
-        }
-        this.browserKnown = rows !== undefined;
-      } catch {
-        // Settled again at the next start; the journal finishes what was begun.
+      // IndexedDB gets the mark only from a profile read whole: with it, a
+      // draft missing there counts as cleared.
+      const merged = mergeDrafts({ browser: rows, files, primary: browser !== undefined, generation: files.someUnreadable ? undefined : generation });
+      await refuseWhenDataGone(this.dir, { folderOnly: true });
+      // Nothing changes while a journal stays, or before IndexedDB's value of
+      // a conflict is kept aside: it is all settled again at the next start.
+      if (!recovered || !await this.keepAside(merged.conflicts)) return { drafts: merged.shown, browserWrites: [] };
+      await this.apply(merged.fileOps);
+      const state: DraftState = { generation, importStamp: stamp ?? files.state.importStamp };
+      if (rows && !files.stateUnreadable && JSON.stringify(state) !== JSON.stringify(files.state)) {
+        await this.writeAtomically(path.join(this.dir, STATE_FILE), JSON.stringify(state)).catch(() => undefined);
       }
+      this.browserKnown = rows !== undefined;
       return { drafts: merged.shown, browserWrites: merged.browserWrites };
     });
   }
 
-  /** Writes the window's changes. `browserCommitted`: IndexedDB took them
-   *  first (an Electron 31 window), so the copies agree on them. */
-  write(writes: readonly ComposerDraftWrite[], browserCommitted: boolean): Promise<void> {
+  /** Writes the window's changes, each on its own; resolves with the drafts
+   *  that could not be written (the window tries them again). */
+  write(writes: readonly ComposerDraftWrite[]): Promise<string[]> {
     return this.queue(async () => {
       await this.recover();
-      const ops = writes.map((write): DraftFileOp => {
-        if (browserCommitted) return "remove" in write ? write : { key: write.key, value: write.value, synced: hashDraft(write.value) };
-        const synced = this.synced.has(write.key) ? this.synced.get(write.key) : this.browserKnown ? null : undefined;
-        if (!("remove" in write)) return { key: write.key, value: write.value, synced };
-        return synced === null ? write : { key: write.key, deleted: true, synced };
-      });
-      await this.apply(ops);
+      return this.apply(writes.map((write) => this.fileOp(write)));
     });
+  }
+
+  /** What IndexedDB holds after a change decides what the copies agree on:
+   *  the change itself when it took it, nothing known when it holds a value
+   *  the profile never heard of, otherwise what they agreed before. */
+  private fileOp(write: ComposerDraftWrite): DraftFileOp {
+    const removed = "remove" in write;
+    if (write.browser === "committed") return removed ? { key: write.key, remove: true } : { key: write.key, value: write.value, synced: hashDraft(write.value) };
+    const synced = write.browser === "unknown" || this.unreadableFiles.has(path.basename(this.file(write.key))) ? undefined
+      : this.synced.has(write.key) ? this.synced.get(write.key) : this.browserKnown ? null : undefined;
+    if (!removed) return { key: write.key, value: write.value, synced };
+    return synced === null ? { key: write.key, remove: true } : { key: write.key, deleted: true, synced };
   }
 
   /** Resolves once every change asked for so far is on disk (or failed). */
@@ -125,17 +139,32 @@ export class ComposerDraftStore {
     return path.join(this.dir, `${createHash("sha256").update(key).digest("hex")}.json`);
   }
 
-  /** Several changes go through the journal: written whole first, so a stop
-   *  halfway is finished at the next start (recover). */
-  private async apply(ops: readonly DraftFileOp[]): Promise<void> {
-    if (ops.length === 0) return;
+  /** Applies every change it can, one failing draft not stopping the others,
+   *  and returns the drafts it could not write. Several changes go through
+   *  the journal: written whole first, so a stop halfway is finished at the
+   *  next start (recover). It is gone before the next change: one left by a
+   *  failed removal is finished first. */
+  private async apply(ops: readonly DraftFileOp[]): Promise<string[]> {
+    if (ops.length === 0) return [];
     const journal = path.join(this.dir, JOURNAL_FILE);
-    if (ops.length > 1) await this.writeAtomically(journal, JSON.stringify(ops.map(opJson)));
-    for (const op of ops) await this.applyOne(op);
-    if (ops.length > 1) await this.remove(journal);
+    const journaled = ops.length > 1 && await this.writeAtomically(journal, JSON.stringify(ops.map(opJson))).then(() => true, () => false);
+    const failed = await this.applyEach(ops);
+    if (journaled) await this.remove(journal).catch(() => { this.recovered = false; });
+    return failed;
+  }
+
+  private async applyEach(ops: readonly DraftFileOp[]): Promise<string[]> {
+    const failed: string[] = [];
+    for (const op of ops) await this.applyOne(op).catch(() => { failed.push(op.key); });
+    return failed;
   }
 
   private async applyOne(op: DraftFileOp): Promise<void> {
+    const name = path.basename(this.file(op.key));
+    if (this.unreadableFiles.has(name)) {
+      await this.moveAside(this.file(op.key));
+      this.unreadableFiles.delete(name);
+    }
     if ("remove" in op) {
       await this.remove(this.file(op.key));
       this.synced.set(op.key, null);
@@ -145,28 +174,48 @@ export class ComposerDraftStore {
     }
   }
 
-  private async keepAside(conflict: ComposerDraftEntry): Promise<void> {
-    const name = `${Date.now()}-${createHash("sha256").update(conflict.key).digest("hex")}.json`;
-    await this.writeAtomically(path.join(this.dir, CONFLICTS_DIR, name), JSON.stringify({ key: conflict.key, value: draftToJson(conflict.value) }));
+  /** Whether every value was kept aside. */
+  private async keepAside(conflicts: readonly ComposerDraftEntry[]): Promise<boolean> {
+    try {
+      for (const conflict of conflicts) {
+        const name = `${Date.now()}-${createHash("sha256").update(conflict.key).digest("hex")}.json`;
+        await this.writeAtomically(path.join(this.dir, CONFLICTS_DIR, name), JSON.stringify({ key: conflict.key, value: draftToJson(conflict.value) }));
+      }
+      return true;
+    } catch {
+      return false;
+    }
   }
 
-  /** Once per run, before the first read or write: finishes a journal a stop
-   *  left (one that cannot be read is kept), and removes half-written files. */
+  /** Before the first read or write of a run, and after a journal could not
+   *  be removed: removes half-written files and finishes the journal. One
+   *  that cannot be read or finished whole goes to `conflicts` instead, so
+   *  it never overwrites a later change. Throws while a journal stays. */
   private async recover(): Promise<void> {
     if (this.recovered) return;
-    this.recovered = true;
     const names = await readdir(this.dir).catch(() => [] as string[]);
-    for (const name of names.filter((each) => each.endsWith(".tmp"))) await this.remove(path.join(this.dir, name)).catch(() => undefined);
-    if (!names.includes(JOURNAL_FILE)) return;
-    const ops = await readFile(path.join(this.dir, JOURNAL_FILE), "utf8").then(parseJournal).catch(() => undefined);
-    if (!ops) return;
-    for (const op of ops) await this.applyOne(op);
-    await this.remove(path.join(this.dir, JOURNAL_FILE));
+    const kept = await readdir(path.join(this.dir, CONFLICTS_DIR)).catch(() => [] as string[]);
+    const halfWritten = [...names.map((name) => path.join(this.dir, name)), ...kept.map((name) => path.join(this.dir, CONFLICTS_DIR, name))];
+    for (const file of halfWritten.filter((each) => each.endsWith(".tmp"))) await this.remove(file).catch(() => undefined);
+    if (names.includes(JOURNAL_FILE)) {
+      const journal = path.join(this.dir, JOURNAL_FILE);
+      const ops = await readFile(journal, "utf8").then(parseJournal).catch(() => undefined);
+      const finished = ops !== undefined && (await this.applyEach(ops)).length === 0;
+      if (finished) await this.remove(journal);
+      else await this.moveAside(journal);
+    }
+    this.recovered = true;
   }
 
+  private async moveAside(file: string): Promise<void> {
+    await refuseWhenDataGone(this.dir, { folderOnly: true });
+    await mkdir(path.join(this.dir, CONFLICTS_DIR), { recursive: true });
+    await rename(file, path.join(this.dir, CONFLICTS_DIR, `${Date.now()}-${path.basename(file)}`));
+  }
+
+  /** Throws when the folder cannot be listed: that is not an empty one. */
   private async readFiles(): Promise<FilesRead> {
-    await this.recover();
-    const names = (await readdir(this.dir).catch(() => [] as string[]))
+    const names = (await readdir(this.dir).catch((error: NodeJS.ErrnoException) => error.code === "ENOENT" ? [] : Promise.reject(error)))
       .filter((name) => name.endsWith(".json") && name !== STATE_FILE && name !== JOURNAL_FILE);
     const records = new Map<string, DraftRecord>();
     const unreadable = new Set<string>();
@@ -181,6 +230,7 @@ export class ComposerDraftStore {
       }));
     }
     for (const record of records.values()) this.synced.set(record.key, record.synced);
+    for (const name of unreadable) this.unreadableFiles.add(name);
     const rawState = await readFile(path.join(this.dir, STATE_FILE), "utf8").catch((error: NodeJS.ErrnoException) => (
       error.code === "ENOENT" ? "{}" : undefined
     ));
@@ -188,6 +238,7 @@ export class ComposerDraftStore {
     return {
       records,
       unreadable: (key) => unreadable.has(path.basename(this.file(key))),
+      someUnreadable: unreadable.size > 0,
       generation: state?.generation,
       state: state ?? {},
       stateUnreadable: state === undefined
@@ -231,7 +282,9 @@ function parseRecord(text: string): DraftRecord | undefined {
     const synced = raw.synced as string | null | undefined;
     if (raw.deleted === true) return { key: raw.key, deleted: true, ...(synced === undefined ? {} : { synced }) };
     if (!("value" in raw)) return undefined;
-    return { key: raw.key, value: draftFromJson(raw.value), ...(synced === undefined ? {} : { synced }) };
+    const value = draftFromJson(raw.value);
+    if (!validDraft({ key: raw.key, value })) return undefined;
+    return { key: raw.key, value, ...(synced === undefined ? {} : { synced }) };
   } catch {
     return undefined;
   }
@@ -267,28 +320,32 @@ function parseState(text: string): DraftState | undefined {
 export function parseComposerDraftWrites(raw: unknown): ComposerDraftWrite[] {
   if (!Array.isArray(raw)) throw new Error("Invalid composer drafts.");
   return raw.map((item: unknown) => {
-    const write = item as Partial<ComposerDraftEntry & { remove: unknown }> | null;
+    const write = item as Partial<ComposerDraftEntry & { remove: unknown; browser: unknown }> | null;
     if (!write || typeof write.key !== "string" || !write.key || write.key.length > KEY_MAX_LENGTH || write.key === DRAFT_GENERATION_KEY) {
       throw new Error("Invalid composer draft key.");
     }
-    if (write.remove === true) return { key: write.key, remove: true };
+    if (write.browser !== undefined && write.browser !== "committed" && write.browser !== "unknown") throw new Error("Invalid composer draft state.");
+    const browser: { browser?: DraftBrowserState } = write.browser === undefined ? {} : { browser: write.browser };
+    if (write.remove === true) return { key: write.key, remove: true, ...browser };
     if (!("value" in write) || write.value === undefined) throw new Error("A composer draft has no value.");
     if (write.key.startsWith("text|") && typeof write.value !== "string") throw new Error("A composer draft's text is not text.");
-    return { key: write.key, value: write.value };
+    return { key: write.key, value: write.value, ...browser };
   });
 }
 
-/** What an Electron 31 window read from its IndexedDB, or undefined. */
+/** What an Electron 31 window read from its IndexedDB, or undefined; one
+ *  with a row that is not a draft counts as not read. */
 export function parseBrowserDraftSnapshot(raw: unknown): BrowserDraftSnapshot | undefined {
   if (raw === undefined) return undefined;
-  const snapshot = raw as { unreadable?: unknown; entries?: unknown } | null;
-  if (snapshot?.unreadable === true) return { unreadable: true };
-  if (!snapshot || !Array.isArray(snapshot.entries)) throw new Error("Invalid IndexedDB drafts.");
-  return {
-    entries: snapshot.entries.map((item: unknown) => {
-      const entry = item as Partial<ComposerDraftEntry> | null;
-      if (!entry || typeof entry.key !== "string" || !("value" in entry)) throw new Error("Invalid IndexedDB drafts.");
-      return { key: entry.key, value: entry.value };
-    })
-  };
+  const snapshot = raw as { entries?: unknown } | null;
+  const entries = Array.isArray(snapshot?.entries) ? snapshot.entries as unknown[] : undefined;
+  return entries?.every(validDraft) ? { entries: entries.map(({ key, value }) => ({ key, value })) } : { unreadable: true };
+}
+
+/** A draft as the window makes it: a key, a value, text as text; the
+ *  generation mark is a string. */
+function validDraft(item: unknown): item is ComposerDraftEntry {
+  const entry = item as Partial<ComposerDraftEntry> | null;
+  if (!entry || typeof entry.key !== "string" || !entry.key || !("value" in entry) || entry.value === undefined) return false;
+  return entry.key === DRAFT_GENERATION_KEY || entry.key.startsWith("text|") ? typeof entry.value === "string" : true;
 }

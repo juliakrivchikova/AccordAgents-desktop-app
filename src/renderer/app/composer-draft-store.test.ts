@@ -2,19 +2,20 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import type { BrowserDraftSnapshot, ComposerDraftWrite, LoadedComposerDrafts } from "../../shared/types";
-import { flushComposerDrafts, forgetChatDrafts, isEmptyDraftText, loadComposerDrafts, setStoredDraft, storedDraft } from "./composer-draft-store";
+import { flushComposerDrafts, forgetChatDrafts, isEmptyDraftList, isEmptyDraftText, loadComposerDrafts, sendDraftsOnClose, setStoredDraft, storedDraft } from "./composer-draft-store";
 
 /** IndexedDB as one fake for the whole file (the module keeps it open):
- *  `rows` undefined is one that cannot be read; `refuse` fails writes. */
-const browser: { rows?: Map<string, unknown>; refuse?: boolean; log: string[] } = { log: [] };
+ *  `rows` undefined is one that cannot be read; a write of `refuse` fails. */
+const browser: { rows?: Map<string, unknown>; refuse: Set<string>; log: string[] } = { refuse: new Set(), log: [] };
 (globalThis as any).indexedDB = { open: () => {
   const request: any = { result: { transaction: () => {
     if (!browser.rows) throw new Error("unreadable");
     const rows = browser.rows;
+    const keys: string[] = [];
     const transaction: any = {
       objectStore: () => ({
-        put: (value: unknown, key: string) => rows.set(key, value),
-        delete: (key: string) => rows.delete(key),
+        put: (value: unknown, key: string) => keys.push(key) && rows.set(key, value),
+        delete: (key: string) => keys.push(key) && rows.delete(key),
         openCursor: () => {
           browser.log.push("read indexeddb");
           const pending = [...rows];
@@ -30,8 +31,9 @@ const browser: { rows?: Map<string, unknown>; refuse?: boolean; log: string[] } 
         }
       }),
       commit: () => setTimeout(() => {
-        browser.log.push(browser.refuse ? "indexeddb refused" : "write indexeddb");
-        if (browser.refuse) transaction.onabort(); else transaction.oncomplete();
+        const refused = keys.some((key) => browser.refuse.has(key));
+        browser.log.push(refused ? "indexeddb refused" : "write indexeddb");
+        if (refused) transaction.onabort(); else transaction.oncomplete();
       })
     };
     return transaction;
@@ -44,33 +46,38 @@ const browser: { rows?: Map<string, unknown>; refuse?: boolean; log: string[] } 
 function install(electron: string, loaded: LoadedComposerDrafts, rows?: Record<string, unknown>) {
   browser.rows = rows && new Map(Object.entries(rows));
   browser.log = [];
-  browser.refuse = false;
-  const calls = { log: browser.log, snapshots: [] as Array<BrowserDraftSnapshot | undefined>, writes: [] as Array<[ComposerDraftWrite[], boolean]>, fail: 0 };
+  browser.refuse = new Set();
+  const calls = { log: browser.log, snapshots: [] as Array<BrowserDraftSnapshot | undefined>, writes: [] as ComposerDraftWrite[][], fail: 0 };
   (globalThis as any).window = { navigator: { userAgent: `AccordAgents Electron/${electron} Chrome` }, consensus: {
     loadComposerDrafts: async (snapshot?: BrowserDraftSnapshot) => { calls.snapshots.push(snapshot); return loaded; },
-    writeComposerDrafts: async (writes: ComposerDraftWrite[], committed: boolean) => {
+    writeComposerDrafts: async (writes: ComposerDraftWrite[]) => {
       calls.log.push("write files");
       if (calls.fail > 0 && calls.fail--) throw new Error("disk full");
-      calls.writes.push([writes, committed]);
+      calls.writes.push(writes);
+      return [];
     },
     writeComposerDraftsOnClose: () => undefined
   } };
   return calls;
 }
 
-test("Electron 31: IndexedDB is read first and made to match; writes go to it first, and the profile hears whether it took them", async () => {
+test("Electron 31: IndexedDB is read first and made to match; writes go to it first, and the profile hears per draft what it took", async () => {
   const calls = install("31.7.7", { drafts: [{ key: "text|chat:a", value: "settled" }], browserWrites: [{ key: "text|chat:a", value: "settled" }] },
     { "text|chat:a": "typed in 1.11.23" });
   await loadComposerDrafts();
+  await flushComposerDrafts();
   assert.deepEqual([calls.snapshots, storedDraft("text|chat:a", ""), browser.rows?.get("text|chat:a")],
     [[{ entries: [{ key: "text|chat:a", value: "typed in 1.11.23" }] }], "settled", "settled"]);
   setStoredDraft("text|chat:a", "", "", isEmptyDraftText);
   await flushComposerDrafts();
-  browser.refuse = true;
-  setStoredDraft("text|chat:b", "too big", "", isEmptyDraftText);
+  browser.refuse = new Set(["images|chat:b"]);
+  setStoredDraft("text|chat:b", "fits", "", isEmptyDraftText);
+  setStoredDraft("images|chat:b", ["too big"], [], isEmptyDraftList);
   await flushComposerDrafts();
-  assert.deepEqual(calls.writes, [[[{ key: "text|chat:a", remove: true }], true], [[{ key: "text|chat:b", value: "too big" }], false]]);
-  assert.deepEqual(calls.log, ["read indexeddb", "write indexeddb", "write indexeddb", "write files", "indexeddb refused", "write files"]);
+  assert.deepEqual(calls.writes, [[{ key: "text|chat:a", value: "settled", browser: "committed" }], [{ key: "text|chat:a", remove: true, browser: "committed" }],
+    [{ key: "text|chat:b", value: "fits", browser: "committed" }, { key: "images|chat:b", value: ["too big"] }]]);
+  assert.deepEqual(calls.log, ["read indexeddb", "write indexeddb", "write files", "write indexeddb", "write files",
+    "indexeddb refused", "write indexeddb", "indexeddb refused", "write files"]);
 });
 
 test("Electron 45: IndexedDB is never opened; a write the profile refused is sent again", async () => {
@@ -81,7 +88,7 @@ test("Electron 45: IndexedDB is never opened; a write the profile refused is sen
   setStoredDraft("text|chat:c", "edited", "", isEmptyDraftText);
   await flushComposerDrafts();
   await flushComposerDrafts();
-  assert.deepEqual([calls.log, calls.writes], [["write files", "write files"], [[[{ key: "text|chat:c", value: "edited" }], false]]]);
+  assert.deepEqual([calls.log, calls.writes], [["write files", "write files"], [[{ key: "text|chat:c", value: "edited" }]]]);
 });
 
 test("a read that ends late leaves composers changed meanwhile, and the drafts of a chat deleted meanwhile", async () => {
@@ -90,10 +97,40 @@ test("a read that ends late leaves composers changed meanwhile, and the drafts o
   (globalThis as any).window.consensus.loadComposerDrafts = () => new Promise((resolve) => { answer = resolve; });
   const loading = loadComposerDrafts();
   setStoredDraft("text|chat:d", "typed while loading", "", isEmptyDraftText);
+  setStoredDraft("text|new", "new chat typed while loading", "", isEmptyDraftText);
   forgetChatDrafts("e");
-  answer({ drafts: [{ key: "text|chat:d", value: "old" }, { key: "images|chat:d", value: ["old picture"] }, { key: "text|chat:e", value: "deleted chat" }], browserWrites: [] });
+  answer({ drafts: [{ key: "text|chat:d", value: "old" }, { key: "images|chat:d", value: ["old picture"] }, { key: "text|chat:e", value: "deleted chat" },
+    { key: "images|chat:e", value: ["deleted picture"] }, { key: "files|new:/repo", value: ["old file"] }], browserWrites: [] });
   await loading;
   await flushComposerDrafts();
-  assert.deepEqual([storedDraft("text|chat:d", ""), storedDraft("images|chat:d", []), storedDraft("text|chat:e", "")], ["typed while loading", [], ""]);
-  assert.deepEqual(calls.writes.flatMap(([writes]) => writes), [{ key: "text|chat:d", value: "typed while loading" }, { key: "text|chat:e", remove: true }]);
+  assert.deepEqual([storedDraft("text|chat:d", ""), storedDraft("images|chat:d", []), storedDraft("text|chat:e", ""), storedDraft("files|new:/repo", [])],
+    ["typed while loading", [], "", []]);
+  assert.deepEqual(calls.writes.flat(), [{ key: "text|chat:d", value: "typed while loading" }, { key: "text|new", value: "new chat typed while loading" },
+    { key: "text|chat:e", remove: true }, { key: "images|chat:e", remove: true }]);
+});
+
+test("Electron 31: when the profile cannot be read, IndexedDB's drafts are shown", async () => {
+  install("31.7.7", { drafts: [], browserWrites: [] }, { "text|chat:h": "only in IndexedDB" });
+  (globalThis as any).window.consensus.loadComposerDrafts = async () => { throw new Error("EACCES"); };
+  await loadComposerDrafts();
+  assert.equal(storedDraft("text|chat:h", ""), "only in IndexedDB");
+});
+
+test("a closing window sends what is being written and what waits behind it, saying which IndexedDB may hold", async () => {
+  install("31.7.7", { drafts: [], browserWrites: [] }, {});
+  let release: (failed: string[]) => void = () => undefined;
+  const closed: ComposerDraftWrite[][] = [];
+  Object.assign((globalThis as any).window.consensus, {
+    writeComposerDrafts: () => new Promise((resolve) => { release = resolve; }),
+    writeComposerDraftsOnClose: (writes: ComposerDraftWrite[]) => closed.push(writes)
+  });
+  setStoredDraft("text|chat:f", "first", "", isEmptyDraftText);
+  const first = flushComposerDrafts();
+  while (!browser.log.includes("write indexeddb")) await new Promise((resolve) => setTimeout(resolve));
+  setStoredDraft("text|chat:g", "second", "", isEmptyDraftText);
+  void flushComposerDrafts();
+  sendDraftsOnClose();
+  release([]);
+  await first;
+  assert.deepEqual(closed, [[{ key: "text|chat:f", value: "first", browser: "unknown" }, { key: "text|chat:g", value: "second" }]]);
 });

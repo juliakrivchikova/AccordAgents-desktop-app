@@ -16,7 +16,7 @@ import { ProviderRunner } from "../services/providers";
 import { LocalFileOpenerService } from "../services/localFileOpener";
 import { FilePreviewService } from "../services/filePreview";
 import { ComposerDraftStore } from "../services/composerDrafts";
-import { createBrowserDraftImporter } from "../services/composerDraftImport";
+import { createBrowserDraftImporter, removeDraftImportCopies } from "../services/composerDraftImport";
 import { browserStoreIsPrimary } from "../../shared/composerDraftCodec";
 import { ProjectTreeService } from "../services/projectTree";
 import { createExternalOpenLimiter, createFileEditFlusher, FILE_EDIT_FLUSH_TIMEOUT_MS } from "../services/filePanelWindow";
@@ -139,11 +139,13 @@ export function createCoreServices(desktopApp: DesktopApp): void {
     env: async () => ({ ...commandEnvironment(), ...(await desktopApp.settingsService.getManualAgentEnvironment().catch(() => ({ env: {} }))).env })
   });
 
-  // On Electron 31 the window keeps its IndexedDB current itself; a newer
-  // Electron reads a copy of it (services/composerDraftImport.ts).
-  desktopApp.composerDraftStore = new ComposerDraftStore(app.getPath("userData"), browserStoreIsPrimary(process.versions.electron)
-    ? undefined
-    : createBrowserDraftImporter(() => session.defaultSession.getStoragePath() ?? app.getPath("userData")));
+  // On Electron 31 the window keeps its IndexedDB current itself, and the
+  // copies a newer Electron read it through are removed; a newer Electron
+  // reads a copy of it (services/composerDraftImport.ts).
+  const browserStoragePath = () => session.defaultSession.getStoragePath() ?? app.getPath("userData");
+  const browserStorePrimary = browserStoreIsPrimary(process.versions.electron);
+  if (browserStorePrimary) void removeDraftImportCopies(browserStoragePath()).catch(() => undefined);
+  desktopApp.composerDraftStore = new ComposerDraftStore(app.getPath("userData"), browserStorePrimary ? undefined : createBrowserDraftImporter(browserStoragePath));
 
   desktopApp.projectTreeService = new ProjectTreeService({
     chats: desktopApp.storageService,

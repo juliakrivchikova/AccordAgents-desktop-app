@@ -14,28 +14,38 @@ const STORE = "drafts";
 
 let database: Promise<IDBDatabase | undefined> | undefined;
 
-/** Opened once; one that could not be opened is tried again by the next read or write. */
+/** Opened once; one that could not be opened, or that was closed, is
+ *  opened again by the next read or write. */
 function openDatabase(): Promise<IDBDatabase | undefined> {
-  database ??= new Promise((resolve) => {
-    const failed = (): void => {
-      database = undefined;
-      resolve(undefined);
-    };
+  if (database) return database;
+  const opening = new Promise<IDBDatabase | undefined>((resolve) => {
     if (typeof indexedDB === "undefined") {
-      failed();
+      resolve(undefined);
       return;
     }
     try {
       const request = indexedDB.open(DB_NAME, 1);
       request.onupgradeneeded = () => request.result.createObjectStore(STORE);
       request.onsuccess = () => resolve(request.result);
-      request.onerror = failed;
-      request.onblocked = failed;
+      request.onerror = () => resolve(undefined);
+      request.onblocked = () => resolve(undefined);
     } catch {
-      failed();
+      resolve(undefined);
     }
   });
-  return database;
+  const forget = (): void => {
+    if (database === opening) database = undefined;
+  };
+  database = opening;
+  void opening.then((db) => {
+    if (!db) return forget();
+    db.onclose = forget;
+    db.onversionchange = () => {
+      db.close();
+      forget();
+    };
+  });
+  return opening;
 }
 
 /** Every row it holds (the generation mark too); undefined when it cannot be read. */
@@ -63,17 +73,17 @@ export async function readBrowserDrafts(): Promise<ComposerDraftEntry[] | undefi
   });
 }
 
-/** Applies the changes; true once all are on disk. One draft the database
- *  refuses (a full disk, pictures over its quota) does not take the others
- *  with it: each is then written on its own. */
-export async function writeBrowserDrafts(writes: readonly ComposerDraftWrite[]): Promise<boolean> {
+/** Applies the changes and returns the keys of those now on disk. One draft
+ *  the database refuses (a full disk, pictures over its quota) does not take
+ *  the others with it: each is then written on its own. */
+export async function writeBrowserDrafts(writes: readonly ComposerDraftWrite[]): Promise<Set<string>> {
+  const taken = new Set<string>();
   const db = await openDatabase();
-  if (!db) return false;
-  if (await commit(db, writes)) return true;
-  if (writes.length <= 1) return false;
-  let all = true;
-  for (const write of writes) all = await commit(db, [write]) && all;
-  return all;
+  if (!db) return taken;
+  if (await commit(db, writes)) return new Set(writes.map((write) => write.key));
+  if (writes.length <= 1) return taken;
+  for (const write of writes) if (await commit(db, [write])) taken.add(write.key);
+  return taken;
 }
 
 function commit(db: IDBDatabase, writes: readonly ComposerDraftWrite[]): Promise<boolean> {

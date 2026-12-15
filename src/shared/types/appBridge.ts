@@ -124,7 +124,8 @@ export interface AppBridge {
   /** The composer's unsent drafts, kept in the profile (main/services/composerDrafts.ts). */
   /** An Electron 31 window passes what its IndexedDB holds. */
   loadComposerDrafts(browser?: import("./composerDrafts").BrowserDraftSnapshot): Promise<import("./composerDrafts").LoadedComposerDrafts>;
-  writeComposerDrafts(writes: import("./composerDrafts").ComposerDraftWrite[], browserCommitted: boolean): Promise<void>;
+  /** Resolves with the drafts that could not be written. */
+  writeComposerDrafts(writes: import("./composerDrafts").ComposerDraftWrite[]): Promise<string[]>;
   /** A closing window's last changes, sent without waiting for an answer. */
   writeComposerDraftsOnClose(writes: import("./composerDrafts").ComposerDraftWrite[]): void;
   /** The main process asks the window to save every open panel file before it closes or quits. */
