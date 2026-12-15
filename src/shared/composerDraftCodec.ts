@@ -1,0 +1,57 @@
+/**
+ * How a composer draft is written to the profile and compared. A draft is
+ * JSON data, except that an object may hold a property set to `undefined` on
+ * purpose: the New chat screen's "Local" and "CLI default" picks are such
+ * properties, and their presence overrides the configured machine and model
+ * (participant-run-location.tsx). IndexedDB keeps them (structured clone);
+ * plain JSON drops them, which turned a Local pick into the default remote
+ * machine after a restart. So `undefined` is written as UNDEFINED_MARK and
+ * read back as an own property.
+ */
+
+export const UNDEFINED_MARK = "$accordagents-undefined";
+
+/** The IndexedDB row that tells a copy this app wrote from one made anew.
+ *  Its key there is DRAFT_GENERATION_ROW, not a string: 1.11.23 and older
+ *  read only string keys and never remove a row they did not read. Between
+ *  the window and the main process it travels as DRAFT_GENERATION_KEY. */
+export const DRAFT_GENERATION_KEY = "\u0000accordagents-drafts-generation";
+export const DRAFT_GENERATION_ROW: readonly string[] = ["accordagents-drafts-generation"];
+
+/** The composer a draft belongs to (keys are `<part>|<composer>`); the New
+ *  chat screen's files, kept per folder (`files|new:<folder>`), belong to `new`. */
+export function draftComposer(key: string): string {
+  const composer = key.slice(key.indexOf("|") + 1);
+  return composer.startsWith("new:") ? "new" : composer;
+}
+
+export function draftToJson(value: unknown): unknown {
+  if (value === undefined) return { [UNDEFINED_MARK]: true };
+  if (Array.isArray(value)) return value.map(draftToJson);
+  if (value !== null && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, draftToJson(item)]));
+  }
+  return value;
+}
+
+export function draftFromJson(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(draftFromJson);
+  if (value === null || typeof value !== "object") return value;
+  const keys = Object.keys(value);
+  if (keys.length === 1 && keys[0] === UNDEFINED_MARK) return undefined;
+  const out: Record<string, unknown> = {};
+  for (const key of keys) out[key] = draftFromJson((value as Record<string, unknown>)[key]);
+  return out;
+}
+
+/** Two drafts are the same when they encode the same. */
+export function encodeDraft(value: unknown): string {
+  return JSON.stringify(draftToJson(value));
+}
+
+/** Electron 31 is the IndexedDB 1.11.23 and older read; a newer one changes
+ *  its format in place, after which Electron 31 deletes it (measured on
+ *  31.7.7 after 45.7.0, 2026-12-14). */
+export function browserStoreIsPrimary(electronVersion: string | undefined): boolean {
+  return electronVersion?.split(".")[0] === "31";
+}
