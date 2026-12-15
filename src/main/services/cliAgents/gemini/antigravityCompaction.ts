@@ -1,130 +1,30 @@
-/** Pure compaction helpers for Antigravity (`agy acp`): summarization-only
- *  prompt framing, material token-shrink tracking, and mid-turn native
- *  auto-compaction detection. */
+import { closeSync, openSync, readSync, statSync } from "node:fs";
 
+/** Compaction helpers for Antigravity (`agy acp`): the framed `/compact`
+ *  prompt, the figure after it, and agy's own record of a compaction. */
+
+/** agy's `/compact` has no focus of its own: `/compact <message>` summarizes
+ *  the conversation and then answers the message as a new prompt (agy 1.3.5
+ *  changelog; checked live on agy 1.5.31). Its summary does read the message,
+ *  as the User's latest request. So the focus goes under this frame: agy's
+ *  summary then keeps it as something to preserve, not a task to start, and
+ *  agy's answer after the summary is a short line without tools. An approved
+ *  exception in docs/parity-requirements.md ("Antigravity's `/compact` carries
+ *  a frame"); the tool-call stop in AcpAgentProcess backs it up. */
 export const ANTIGRAVITY_COMPACT_GUARD =
   "Summarize the conversation only. Do not call any tools, do not edit files, and do not start the next step; reply briefly once compacted.";
 
-/** Shared relative drop threshold (at least 40% reduction) used for both
- *  manual `/compact` shrink confirmation and mid-turn auto-compaction. */
+/** A figure at most this share of the one before a `/compact` is the
+ *  context after it (agy reports its summarizing request's size first). */
 const COMPACT_SHRINK_MAX_RATIO = 0.6;
-const AUTO_COMPACT_MIN_PEAK_TOKENS = 40_000;
-const AUTO_COMPACT_MIN_DROP_TOKENS = 30_000;
 
-/** Heading or standalone labeled line that directs upcoming actions. */
-const NEXT_STEP_HEADING_RE =
-  /^(?:[-*+]\s+|\d+[.)]\s+)?(?:#{1,6}\s*|\*{1,2})?(?:(?:what\s+the\s+)?next\s+(?:steps?|actions?)(?:\s+to\s+take|\s+must\s+do)?|action\s+to\s+take|следующ(?:ий|ие)\s+шаг(?:и)?|дальше\s+сдела(?:й|ть))(?:\*{1,2})?\s*:?\s*$/i;
-
-/** A single line or list item whose own body is a next-step directive. */
-const NEXT_STEP_PREFIX_RE =
-  /^(?:[-*+]\s+|\d+[.)]\s+)?(?:#{1,6}\s*|\*{1,2})?(?:(?:(?:what\s+the\s+)?next\s+(?:steps?|actions?)(?:\s+to\s+take|\s+must\s+do)?|action\s+to\s+take|следующ(?:ий|ие)\s+шаг(?:и)?|дальше\s+сдела(?:й|ть))(?:\*{1,2})?\s*:\s*|(?:next)(?:\*{1,2})?\s*:\s*|the\s+next\s+step\s+is(?:\s+to)?\s+)/i;
-
-/** Inline next-step clause after start-of-line or sentence separator (`;` or `.`),
- *  allowing dots inside paths/identifiers (`src/foo.ts`) while stopping at a
- *  sentence boundary so following factual sentences stay intact. */
-const NEXT_STEP_INLINE_CLAUSE_RE =
-  /(^|[.;]\s+)(?:(?:(?:what\s+the\s+)?next\s+(?:steps?|actions?)|action\s+to\s+take|next|следующ(?:ий|ие)\s+шаг(?:и)?|дальше\s+сдела(?:й|ть))\s*:\s*|the\s+next\s+step\s+is(?:\s+to)?\s+)(?:[^.;]|[.;](?=\S))*(?:[.;](?=\s|$)|$)/gi;
-
-const LIST_ITEM_RE = /^(?:[-*+]|\d+[.)])\s+/;
-const MARKDOWN_HEADING_RE = /^#{1,6}\s+/;
-const FACTUAL_SECTION_RE = /^(?:\*{1,2})?(?:files?|branch|decisions?|user(?:'s)?\s+decisions?|open\s+findings?|findings?|goal|context|constraints?|status|файлы|ветка|решения)(?:\*{1,2})?\s*:/i;
-const CONSTRAINT_LINE_RE = /^(?:(?:user|do\s+not|never|keep)\b|пользовател[ья](?![а-яё])|не\s+трога(?:й|ть)(?![а-яё])|сохрани)/i;
-
-function leadingSpaces(line: string): number {
-  const match = line.match(/^(\s*)/);
-  return match ? match[1].length : 0;
-}
-
-function stripInlineNextStepClauses(line: string): string {
-  NEXT_STEP_INLINE_CLAUSE_RE.lastIndex = 0;
-  if (!NEXT_STEP_INLINE_CLAUSE_RE.test(line)) return line;
-  NEXT_STEP_INLINE_CLAUSE_RE.lastIndex = 0;
-  return line
-    .replace(NEXT_STEP_INLINE_CLAUSE_RE, (_match, lead: string) => (lead.startsWith(".") ? ". " : lead.startsWith(";") ? "; " : ""))
-    .replace(/[.;]\s+([.;])(?=\s|$)/g, "$1")
-    .replace(/^\s*[.;]\s+/, "")
-    .replace(/\s*[.;]\s*$/, (tail) => (tail.includes(".") ? "." : ""))
-    .trimEnd();
-}
-
-/** Removes imperative "next step" directives from `/compact` focus text while
- *  preserving factual summary details (decisions, files, branch, findings). */
-export function stripCompactNextStepDirectives(instructions: string): string {
-  const lines = instructions.replace(/\r\n/g, "\n").split("\n");
-  const kept: string[] = [];
-  let skipMode: "none" | "after-heading" | "heading-block" | "list" | "nested-list" = "none";
-  let skipBaseIndent = 0;
-
-  for (const rawLine of lines) {
-    const trimmed = rawLine.trim();
-    const indent = leadingSpaces(rawLine);
-    if (skipMode !== "none") {
-      if (!trimmed) {
-        if (skipMode === "after-heading") continue;
-        skipMode = "none";
-        kept.push("");
-        continue;
-      }
-      const withoutBullet = trimmed.replace(LIST_ITEM_RE, "");
-      if (MARKDOWN_HEADING_RE.test(trimmed) || FACTUAL_SECTION_RE.test(withoutBullet) || CONSTRAINT_LINE_RE.test(withoutBullet)) {
-        skipMode = "none";
-      } else if (skipMode === "nested-list") {
-        if (indent > skipBaseIndent) continue;
-        skipMode = "none";
-      } else if (skipMode === "after-heading" || skipMode === "heading-block") {
-        // Under a standalone `Next steps:` / `## Next steps` heading, skip both
-        // bulleted items and plain command lines until a blank line or new section.
-        skipMode = LIST_ITEM_RE.test(trimmed) ? "list" : "heading-block";
-        continue;
-      } else if (LIST_ITEM_RE.test(trimmed) || indent >= 2) {
-        skipMode = "list";
-        continue;
-      } else {
-        skipMode = "none";
-      }
-    }
-
-    if (!trimmed) {
-      kept.push("");
-      continue;
-    }
-    if (NEXT_STEP_HEADING_RE.test(trimmed)) {
-      if (LIST_ITEM_RE.test(trimmed)) {
-        skipMode = "nested-list";
-        skipBaseIndent = indent;
-      } else {
-        skipMode = "after-heading";
-      }
-      continue;
-    }
-    if (NEXT_STEP_PREFIX_RE.test(trimmed)) {
-      if (LIST_ITEM_RE.test(trimmed)) {
-        skipMode = "nested-list";
-        skipBaseIndent = indent;
-        continue;
-      }
-      const remaining = stripInlineNextStepClauses(trimmed);
-      if (remaining && remaining !== trimmed) {
-        kept.push(remaining);
-      } else {
-        skipMode = "list";
-      }
-      continue;
-    }
-
-    const cleaned = stripInlineNextStepClauses(rawLine);
-    if (cleaned.trim()) kept.push(cleaned);
-  }
-
-  return kept.join("\n").replace(/\n{3,}/g, "\n\n").trim();
-}
-
-/** Builds the `/compact` prompt sent to `agy acp`: explicitly limited to
- *  summarization with no tool calls, keeping factual focus instructions. */
+/** The `/compact` prompt sent to `agy acp`. Without a focus it is agy's own
+ *  bare `/compact`, which only summarizes and ends the turn. With one, the
+ *  frame and then what the summary is asked to keep, exactly as given (any
+ *  language, next step included). */
 export function buildAntigravityCompactPrompt(instructions: string | undefined): string {
-  const raw = instructions?.trim();
-  const focus = raw ? stripCompactNextStepDirectives(raw) : "";
-  if (!focus) return `/compact ${ANTIGRAVITY_COMPACT_GUARD}`;
+  const focus = instructions?.trim();
+  if (!focus) return "/compact";
   return `/compact ${ANTIGRAVITY_COMPACT_GUARD}\n\nFocus to keep:\n${focus}`;
 }
 
@@ -155,41 +55,67 @@ export function nextCompactionTokenState(
   return { beforeTokens, compactedTokens };
 }
 
-export interface NativeAutoCompactionEvent {
-  beforeTokens: number;
-  afterTokens: number;
-  label: string;
-  detail: string;
+/** Where agy's transcript of a session ended when the app last read it. */
+export interface AntigravityTranscriptMark {
+  sessionId: string;
+  size: number;
+  /** When it was read (ISO), for a transcript agy rewrote meanwhile. */
+  at: string;
 }
 
-function formatCompactTokenCount(tokens: number): string {
-  return tokens >= 1000 ? `${Math.round(tokens / 1000)}k` : String(Math.round(tokens));
-}
+/** A transcript read past this is not searched (a turn writes far less). */
+const TRANSCRIPT_READ_LIMIT_BYTES = 64 * 1024 * 1024;
 
-/** Detects a native mid-turn auto-compaction drop inside one `agy` turn
- *  (compared strictly against the same turn's peak so manual `/compact`
- *  never triggers a false row on the following turn). */
-export function detectNativeAutoCompaction(
-  turnPeakUsedTokens: number | undefined,
-  observedUsed: number
-): NativeAutoCompactionEvent | undefined {
-  if (
-    turnPeakUsedTokens === undefined ||
-    !Number.isFinite(turnPeakUsedTokens) ||
-    !Number.isFinite(observedUsed) ||
-    turnPeakUsedTokens < AUTO_COMPACT_MIN_PEAK_TOKENS ||
-    observedUsed <= 0
-  ) {
-    return undefined;
+/** agy's own record of a compaction: a `CHECKPOINT` step in the session's
+ *  transcript (`brain/<id>/.system_generated/logs/transcript.jsonl`), written
+ *  for `/compact` and for its automatic compaction alike (agy 1.5.31; its ACP
+ *  updates carry no sign of either). Whether one was written since `mark`,
+ *  and the mark to read from next. */
+export function antigravityCheckpointSince(
+  transcriptPath: string,
+  sessionId: string,
+  mark: AntigravityTranscriptMark | undefined,
+  now = new Date()
+): { checkpointed: boolean; mark: AntigravityTranscriptMark } {
+  let size = 0;
+  try {
+    size = statSync(transcriptPath).size;
+  } catch {
+    // No transcript yet: a session whose first step is not written.
   }
-  const dropped = turnPeakUsedTokens - observedUsed;
-  if (dropped < AUTO_COMPACT_MIN_DROP_TOKENS || observedUsed > turnPeakUsedTokens * COMPACT_SHRINK_MAX_RATIO) {
-    return undefined;
+  const next = { sessionId, size, at: now.toISOString() };
+  if (!mark || mark.sessionId !== sessionId || size === mark.size) return { checkpointed: false, mark: next };
+  // Read what was added; a transcript that got shorter was rewritten, and
+  // its steps written since the mark are told by their time.
+  const from = size > mark.size ? mark.size : 0;
+  if (size - from > TRANSCRIPT_READ_LIMIT_BYTES) return { checkpointed: false, mark: next };
+  let buffer: Buffer;
+  try {
+    const fd = openSync(transcriptPath, "r");
+    try {
+      buffer = Buffer.alloc(size - from);
+      readSync(fd, buffer, 0, buffer.length, from);
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+    return { checkpointed: false, mark: next };
   }
-  return {
-    beforeTokens: turnPeakUsedTokens,
-    afterTokens: observedUsed,
-    label: "Conversation compacted",
-    detail: `Automatic (${formatCompactTokenCount(turnPeakUsedTokens)} -> ${formatCompactTokenCount(observedUsed)} tokens)`
-  };
+  // Only whole lines are read: a step agy is still writing is read, whole,
+  // the next time (the mark stops before it).
+  const whole = buffer.lastIndexOf(0x0a) + 1;
+  const text = buffer.subarray(0, whole).toString("utf8");
+  const read = whole === buffer.length ? next : { sessionId, size: from + whole, at: whole > 0 ? next.at : mark.at };
+  const checkpointed = text.split("\n").some((line) => {
+    if (!line.includes('"CHECKPOINT"')) return false;
+    try {
+      const step = JSON.parse(line) as { type?: unknown; created_at?: unknown };
+      if (step.type !== "CHECKPOINT") return false;
+      // agy writes the step's time to the second.
+      return from === mark.size || (typeof step.created_at === "string" && step.created_at >= mark.at.slice(0, 19));
+    } catch {
+      return false;
+    }
+  });
+  return { checkpointed, mark: read };
 }

@@ -3,16 +3,17 @@ import { choicesClosedByMessage } from "../../chatChoiceExpiry";
 import type {
   ChatAgentMode, ChatAgentPermissions, ChatMessage, ChatParticipant, ChatParticipantSession, ChatSkillMention, Conversation
 } from "../../../../shared/types";
-import { chatSkillMentions } from "../choices/mentions";
+import { chatSkillMentions, chatSkillMentionsFromRaw } from "../choices/mentions";
 import { INSTRUCTIONS_ACCESS_RESTATE } from "../constants";
-import { isAdministratorSession } from "../members/identity";
+import { ARCHIVE_STOP, isRequestWithdrawal } from "../requests/requestAnswers";
+import { chatSessions, isAdministratorSession, upsertSession } from "../members/identity";
 import { memoryIndexKey } from "../members/roleRuntime";
 import {
   ANTIGRAVITY_READ_ONLY_NOTE, antigravityAccessLines, antigravityPrintMode, antigravityReadOnly, appNotesBlock, chatAssistantPermissionPolicy,
   combinedRequestsNote, compactedSkillRestatePromptSection, compactionAccessLines, handleWritingLines,
-  hasSelectedSkillTerminalStatus, initialAutoTitlePromptSection, newMessageNonce, notAsCliCommand, participantPermissionPolicy,
+  initialAutoTitlePromptSection, newMessageNonce, notAsCliCommand, participantPermissionPolicy,
   participantRepositoryLine, repoFileMentionsPromptSection, scheduledTaskAccessLines, environmentAccessLines,
-  skillMentionsPromptSection, stagedWorkCompactionNote, triggerPromptText
+  selectedSkillEndStatus, skillMentionsPromptSection, stagedWorkCompactionNote, triggerPromptText
 } from "./promptSections";
 import type { ChatModules } from "../modules";
 import type { ChatMemberAccess } from "../types";
@@ -85,8 +86,8 @@ const CONTINUATION_HANDLE_NOTE = "When you name these members in your reply, wri
 /** The text of a turn: what the member is told with the message. */
 export class TurnPrompt {
   constructor(
-    private readonly chat: Pick<ChatModules, "choiceExpiry" | "memberSessions" | "permissionRequests">,
-    private readonly deps: Pick<ChatDependencies, "cliRunner">
+    private readonly chat: Pick<ChatModules, "activeRuns" | "appQuit" | "choiceExpiry" | "memberSessions" | "permissionRequests" | "store">,
+    private readonly deps: Pick<ChatDependencies, "cliRunner" | "debugLogs">
   ) {}
 
   buildPrompt(
@@ -208,36 +209,73 @@ export class TurnPrompt {
     };
   }
 
-  /** Takes compactions the member's live CLI process ran since last asked
-   *  (Claude Code, Codex, Antigravity, Grok): any schedules access, memory
-   *  index, and active selected-skill restatement on the next turn. */
-  noteMemberCompactions(conversationId: string, participant: ChatParticipant): boolean {
+  /** When this device last heard each member's CLI compact (memoryIndexKey,
+   *  ms), and how many times: a turn that started at a lower count was
+   *  compacted under. */
+  private readonly compactedAtMs = new Map<string, number>();
+  private readonly compactionCounts = new Map<string, number>();
+
+  /** A compaction a member's live CLI reported (CliAgentRunner
+   *  onMemberCompaction), saved on its session at once: what its next turn
+   *  must say again outlives a restart before the turn it ran in ends. It is
+   *  counted once, by the turn that takes it (noteMemberCompactions), whose
+   *  copy of the session then wins the save (restateMarks); one a turn took
+   *  already is that turn's, so nothing is marked here. */
+  async memberCompactionReported(conversationId: string, participantId: string): Promise<void> {
+    const pending = (this.deps.cliRunner as { hasMemberCompactions?: (conversationId: string, participantId: string) => boolean }).hasMemberCompactions;
+    try {
+      const conversation = await this.chat.store.requireChat(conversationId);
+      await this.chat.store.withChatMutation(conversation, () => {
+        const session = chatSessions(conversation).find((item) => item.participantId === participantId);
+        if (!session || (typeof pending === "function" && !pending.call(this.deps.cliRunner, conversationId, participantId))) return;
+        this.markCompactionDue(memoryIndexKey(conversationId, participantId), session, Date.now());
+        // Its time stays: a turn holding a newer copy of the session saves
+        // over this one, with the same marks (restateMarks).
+        upsertSession(conversation, session);
+        this.chat.store.queueSnapshot(conversation);
+      });
+    } catch (error) {
+      void this.deps.debugLogs.write("chat.compaction.reported-save-failed", {
+        conversationId, participantId, message: error instanceof Error ? error.message : String(error)
+      });
+    }
+  }
+
+  /** Takes the compactions the member's live CLI process reported since last
+   *  asked (Claude Code, Codex, Antigravity, Grok), each once; any marks the
+   *  session compacted. */
+  noteMemberCompactions(conversationId: string, participant: ChatParticipant, session: ChatParticipantSession, at?: number): boolean {
     const runner = this.deps.cliRunner as {
       takeMemberCompactions?: (conversationId: string, participantId: string) => number;
       takeMemberClaudeCompactions?: (conversationId: string, participantId: string) => number;
     };
     const take = runner.takeMemberCompactions ?? (participant.kind === "claude-code" ? runner.takeMemberClaudeCompactions : undefined);
     const count = typeof take === "function" ? take.call(this.deps.cliRunner, conversationId, participant.id) : 0;
-    if (count > 0) {
-      const key = memoryIndexKey(conversationId, participant.id);
-      this.chat.memberSessions.accessRestateDue.add(key);
-      if (this.chat.memberSessions.memoryAccess?.()) this.chat.memberSessions.memoryIndexDue.add(key);
-      this.chat.memberSessions.skillRestateDue.add(key);
-    }
+    if (count > 0) this.markSessionCompacted(conversationId, participant.id, session, at);
     return count > 0;
   }
 
+  /** Whether its CLI compacted since a turn started (`since`: the count of
+   *  compactions then), its unreported compactions taken. */
+  private compactedSince(conversationId: string, participant: ChatParticipant, session: ChatParticipantSession, since: number): boolean {
+    const reported = this.noteMemberCompactions(conversationId, participant, session);
+    return reported || (this.compactionCounts.get(memoryIndexKey(conversationId, participant.id)) ?? 0) > since;
+  }
+
+  /** The skills its session runs: this device's record, else the session's
+   *  (validated), each only for the session they ran in. */
   private resolveActiveSkills(key: string, session: ChatParticipantSession): ChatSkillMention[] {
     const live = this.chat.memberSessions.activeSkills.get(key);
-    if (live !== undefined) return live;
-    const hydrated = session.activeSkillMentions?.length ? [...session.activeSkillMentions] : [];
-    if (hydrated.length > 0) this.chat.memberSessions.activeSkills.set(key, hydrated);
+    if (live && (!live.executionSessionId || !session.executionSessionId || live.executionSessionId === session.executionSessionId)) return live.skills;
+    const hydrated = chatSkillMentionsFromRaw(session.activeSkillMentions);
+    this.chat.memberSessions.activeSkills.set(key, { executionSessionId: session.executionSessionId, skills: hydrated });
+    if (hydrated.length === 0) this.syncSessionActiveSkills(key, session, []);
     return hydrated;
   }
 
   private syncSessionActiveSkills(key: string, session: ChatParticipantSession, skills: readonly ChatSkillMention[]): void {
     const next = [...skills];
-    this.chat.memberSessions.activeSkills.set(key, next);
+    this.chat.memberSessions.activeSkills.set(key, { executionSessionId: session.executionSessionId, skills: next });
     if (next.length > 0) {
       session.activeSkillMentions = next;
     } else {
@@ -247,62 +285,89 @@ export class TurnPrompt {
     }
   }
 
-  /** Marks a member session as compacted (manual /compact or native
-   *  auto-compaction) so the next turn restates access, memory index, and any
-   *  active selected skills (persisted across restarts). */
-  markSessionCompacted(
-    conversationId: string,
-    participantId: string,
-    session: ChatParticipantSession,
-    options?: { unconditionalMemoryIndex?: boolean }
-  ): void {
-    const key = memoryIndexKey(conversationId, participantId);
-    if (options?.unconditionalMemoryIndex || this.chat.memberSessions.memoryAccess?.()) {
-      this.chat.memberSessions.memoryIndexDue.add(key);
-    }
-    this.chat.memberSessions.accessRestateDue.add(key);
-    if (session.instructionsAccessHash) session.instructionsAccessHash = INSTRUCTIONS_ACCESS_RESTATE;
-    const active = this.resolveActiveSkills(key, session);
-    this.syncSessionActiveSkills(key, session, active);
-    if (active.length > 0) {
-      this.chat.memberSessions.skillRestateDue.add(key);
-      session.skillRestateAfterCompaction = true;
+  /** Writes into this copy of the session what this device holds due for it
+   *  (a copy read before a compaction lacks it, and would save over it). */
+  private restateMarks(key: string, session: ChatParticipantSession): void {
+    const sessions = this.chat.memberSessions;
+    if (sessions.accessRestateDue.has(key) && session.instructionsAccessHash) session.instructionsAccessHash = INSTRUCTIONS_ACCESS_RESTATE;
+    if (sessions.memoryListDue.has(key)) session.memoryListDue = true;
+    else delete session.memoryListDue;
+    const skills = this.resolveActiveSkills(key, session);
+    if (skills.length > 0) session.activeSkillMentions = [...skills];
+    else delete session.activeSkillMentions;
+    if (sessions.skillRestateDue.has(key) && skills.length > 0) session.skillRestateAfterCompaction = true;
+    else if (skills.length === 0) delete session.skillRestateAfterCompaction;
+    const compactedAt = this.compactedAtMs.get(key);
+    if (compactedAt !== undefined && !(session.compactedAt && Date.parse(session.compactedAt) >= compactedAt)) {
+      session.compactedAt = new Date(compactedAt).toISOString();
     }
   }
 
-  /** Hydrates persisted post-compaction restatements (after a restart) prior
-   *  to building a turn's memory notes and prompt. */
+  /** Marks a member's session compacted (its CLI's own compaction, or
+   *  /compact): its next turn says again what the summary may have lost.
+   *  Its access always; its list of notes only where the list came in a
+   *  message (the prompt fallback): launch instructions carry it past the
+   *  CLI's compaction (docs/member-memory.md); the selected skill its
+   *  workflow still runs, named in words. Kept on the session, for a restart. */
+  markSessionCompacted(conversationId: string, participantId: string, session: ChatParticipantSession, at = Date.now()): void {
+    const key = memoryIndexKey(conversationId, participantId);
+    this.compactionCounts.set(key, (this.compactionCounts.get(key) ?? 0) + 1);
+    this.markCompactionDue(key, session, at);
+  }
+
+  /** What a compaction makes due (markSessionCompacted), without counting
+   *  it. `at` (ms): when it happened, no later than the figures heard after
+   *  it (a /compact's start), which then count as the session's now. */
+  private markCompactionDue(key: string, session: ChatParticipantSession, at: number): void {
+    const sessions = this.chat.memberSessions;
+    this.compactedAtMs.set(key, at);
+    sessions.accessRestateDue.add(key);
+    if (session.roleRuntime === "prompt-fallback") {
+      sessions.memoryListDue.add(key);
+      sessions.memoryIndexDue.add(key);
+    }
+    const active = this.resolveActiveSkills(key, session);
+    if (active.length > 0) sessions.skillRestateDue.add(key);
+    this.restateMarks(key, session);
+  }
+
+  /** Before a turn's memory notes and prompt are built: the compactions
+   *  reported since its last turn are taken (said in this one), and what a
+   *  restart left due on the session is read back. */
   prepareCompactionRestate(
     conversation: Conversation,
     participant: ChatParticipant,
     session: ChatParticipantSession,
     triggerMessage: ChatMessage,
     isResumingSession: boolean
-  ): { restateKey: string; restateDue: boolean; skillRestateNote: string } {
+  ): { restateKey: string; restateDue: boolean; skillRestateNote: string; compactionsAtStart: number } {
     const restateKey = memoryIndexKey(conversation.id, participant.id);
-    if (session.instructionsAccessHash === INSTRUCTIONS_ACCESS_RESTATE) {
-      this.chat.memberSessions.accessRestateDue.add(restateKey);
-      if (this.chat.memberSessions.memoryAccess?.()) this.chat.memberSessions.memoryIndexDue.add(restateKey);
+    const sessions = this.chat.memberSessions;
+    this.noteMemberCompactions(conversation.id, participant, session);
+    const compactionsAtStart = this.compactionCounts.get(restateKey) ?? 0;
+    if (session.instructionsAccessHash === INSTRUCTIONS_ACCESS_RESTATE) sessions.accessRestateDue.add(restateKey);
+    if (session.memoryListDue) {
+      sessions.memoryListDue.add(restateKey);
+      sessions.memoryIndexDue.add(restateKey);
     }
     const active = this.resolveActiveSkills(restateKey, session);
-    if (session.skillRestateAfterCompaction && active.length > 0) {
-      this.chat.memberSessions.skillRestateDue.add(restateKey);
-    }
-    const currentSkills = chatSkillMentions(triggerMessage);
-    const skillRestateNote = isResumingSession && currentSkills.length === 0 && active.length > 0 &&
-      this.chat.memberSessions.skillRestateDue.has(restateKey)
+    if (session.skillRestateAfterCompaction && active.length > 0) sessions.skillRestateDue.add(restateKey);
+    const skillRestateNote = isResumingSession && chatSkillMentions(triggerMessage).length === 0 && active.length > 0 &&
+      sessions.skillRestateDue.has(restateKey)
       ? compactedSkillRestatePromptSection(active, participant.kind)
       : "";
     return {
       restateKey,
-      restateDue: isResumingSession && this.chat.memberSessions.accessRestateDue.has(restateKey),
-      skillRestateNote
+      restateDue: isResumingSession && sessions.accessRestateDue.has(restateKey),
+      skillRestateNote,
+      compactionsAtStart
     };
   }
 
-  /** Updates access-restate and active-skill-restate state at the end of a
-   *  participant turn, preserving restatements across overlapping turns and
-   *  failed turns that compacted. */
+  /** At a turn's end: what its message said and its CLI read is no longer
+   *  due, unless its CLI compacted during the turn; the selected skill it ran
+   *  ends with its reply's last status line or the User's Stop, and another
+   *  selected skill takes its place. */
   finishTurnCompactionState(
     conversation: Conversation,
     participant: ChatParticipant,
@@ -311,77 +376,95 @@ export class TurnPrompt {
     access: ChatMemberAccess,
     state: {
       restateKey: string;
+      /** The count of its compactions when the turn started (prepareCompactionRestate). */
+      compactionsAtStart: number;
       told: boolean;
       promptDelivered: boolean;
       carriesCurrentAccess: boolean;
       carriedSkillRestate: boolean;
+      /** Its list of notes went with this turn (its message or its launch). */
+      carriedMemoryList: boolean;
       replyContent?: string;
       completedCleanly: boolean;
+      signal?: AbortSignal;
+      runId: string;
     }
   ): void {
     const { restateKey, told, promptDelivered, carriesCurrentAccess, carriedSkillRestate, completedCleanly } = state;
-    const compactedNow = this.noteMemberCompactions(conversation.id, participant);
-    if (told && carriesCurrentAccess && !compactedNow) this.chat.memberSessions.accessRestateDue.delete(restateKey);
-    if (this.chat.memberSessions.accessRestateDue.has(restateKey)) {
+    const sessions = this.chat.memberSessions;
+    const compactedNow = this.compactedSince(conversation.id, participant, session, state.compactionsAtStart);
+    if (told && carriesCurrentAccess && !compactedNow) sessions.accessRestateDue.delete(restateKey);
+    if (sessions.accessRestateDue.has(restateKey)) {
       if (told || session.instructionsAccessHash) session.instructionsAccessHash = INSTRUCTIONS_ACCESS_RESTATE;
     } else if (told) {
-      session.instructionsAccessHash = this.chat.memberSessions.accessHash(conversation, participant, session, access);
+      session.instructionsAccessHash = sessions.accessHash(conversation, participant, session, access);
+    }
+    if (told && state.carriedMemoryList && !compactedNow) {
+      sessions.memoryListDue.delete(restateKey);
+      sessions.memoryIndexDue.delete(restateKey);
     }
 
     const currentSkills = chatSkillMentions(triggerMessage);
     let active = this.resolveActiveSkills(restateKey, session);
     if ((told || promptDelivered) && currentSkills.length > 0) active = currentSkills;
-    if (active.length === 0 || (completedCleanly && hasSelectedSkillTerminalStatus(state.replyContent ?? ""))) {
+    const ended = ((told || promptDelivered) && this.stoppedByUser(state.signal, state.runId)) ||
+      (completedCleanly && ["complete", "blocked"].includes(selectedSkillEndStatus(state.replyContent ?? "") ?? ""));
+    if (active.length === 0 || ended) {
       this.syncSessionActiveSkills(restateKey, session, []);
-      return;
+    } else {
+      this.syncSessionActiveSkills(restateKey, session, active);
+      // Its reminder (or the skill's own line) reached the CLI: that
+      // compaction's reminder is said; the workflow goes on.
+      if (told && (carriedSkillRestate || currentSkills.length > 0) && !compactedNow) sessions.skillRestateDue.delete(restateKey);
+      if (!sessions.skillRestateDue.has(restateKey)) delete session.skillRestateAfterCompaction;
     }
-    this.syncSessionActiveSkills(restateKey, session, active);
-    if (told && (carriedSkillRestate || currentSkills.length > 0) && !compactedNow) {
-      this.chat.memberSessions.skillRestateDue.delete(restateKey);
-    }
-    if (this.chat.memberSessions.skillRestateDue.has(restateKey)) {
-      session.skillRestateAfterCompaction = true;
-    } else if (told && (carriedSkillRestate || currentSkills.length > 0)) {
-      delete session.skillRestateAfterCompaction;
-    }
+    this.restateMarks(restateKey, session);
   }
 
-  /** Records active skill delivery or compaction when a turn throws before
-   *  reaching `finishTurnCompactionState`; returns whether session changed. */
+  /** A turn that threw before its end (finishTurnCompactionState): a
+   *  compaction meanwhile, the skill its message carried to the CLI, and the
+   *  User's Stop are recorded. Returns whether the session changed (then
+   *  saved as newer than any copy read before). */
   noteThrownTurnCompaction(
     conversationId: string,
     participant: ChatParticipant,
     session: ChatParticipantSession,
     triggerMessage: ChatMessage,
-    promptDelivered: boolean
+    promptDelivered: boolean,
+    signal: AbortSignal | undefined,
+    runId: string
   ): boolean {
     const key = memoryIndexKey(conversationId, participant.id);
-    const compacted = this.noteMemberCompactions(conversationId, participant);
+    const stoppedByUser = promptDelivered && this.stoppedByUser(signal, runId);
+    const compacted = this.noteMemberCompactions(conversationId, participant, session);
     const currentSkills = chatSkillMentions(triggerMessage);
-    const recordedSkill = promptDelivered && currentSkills.length > 0;
+    const hadSkills = this.resolveActiveSkills(key, session).length > 0;
+    const recordedSkill = !stoppedByUser && promptDelivered && currentSkills.length > 0;
     if (recordedSkill) this.syncSessionActiveSkills(key, session, currentSkills);
-    if (compacted) this.markSessionCompacted(conversationId, participant.id, session);
-    return compacted || recordedSkill;
+    else if (stoppedByUser && hadSkills) this.syncSessionActiveSkills(key, session, []);
+    const changed = compacted || recordedSkill || (stoppedByUser && hadSkills);
+    if (changed) {
+      this.restateMarks(key, session);
+      session.updatedAt = new Date().toISOString();
+    }
+    return changed;
   }
 
-  /** Updates active skill completion and compaction state after a self-resumed
-   *  reply (e.g. Claude background task completion). */
-  finishSelfResumedCompactionState(
-    conversationId: string,
-    participant: ChatParticipant,
-    session: ChatParticipantSession,
-    replyContent: string,
-    completedCleanly: boolean
-  ): void {
-    const key = memoryIndexKey(conversationId, participant.id);
-    const compactedNow = this.noteMemberCompactions(conversationId, participant);
-    const active = this.resolveActiveSkills(key, session);
-    if (completedCleanly && active.length > 0 && hasSelectedSkillTerminalStatus(replyContent)) {
-      this.syncSessionActiveSkills(key, session, []);
-    } else if (active.length > 0 || session.activeSkillMentions?.length) {
-      this.syncSessionActiveSkills(key, session, active);
-    }
-    if (compactedNow) this.markSessionCompacted(conversationId, participant.id, session);
+  /** The User stopped the turn (its Stop, or the member's): not Send now, a
+   *  requester's withdrawal, the chat's archiving or her quit, after which
+   *  the workflow goes on. Its callers count it only for a turn whose
+   *  message reached the CLI: a stopped wait leaves the CLI's work as it was. */
+  private stoppedByUser(signal: AbortSignal | undefined, runId: string): boolean {
+    return Boolean(signal?.aborted) && !this.chat.activeRuns.sentNowRunIds.has(runId) && signal?.reason !== ARCHIVE_STOP &&
+      !isRequestWithdrawal(signal?.reason) && !this.chat.appQuit.endsByQuit(runId);
+  }
+
+  /** A reply its CLI started on its own (a Claude background task done): a
+   *  compaction in it is recorded. It belongs to no turn of a selected
+   *  skill, so it neither ends nor replaces one. */
+  finishSelfResumedCompactionState(conversationId: string, participant: ChatParticipant, session: ChatParticipantSession): void {
+    this.noteMemberCompactions(conversationId, participant, session);
+    this.restateMarks(memoryIndexKey(conversationId, participant.id), session);
   }
 
   participantDynamicHeader(

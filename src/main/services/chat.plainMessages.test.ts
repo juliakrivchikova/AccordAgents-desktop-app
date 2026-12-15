@@ -804,24 +804,33 @@ function withCompactions(service: ChatService): { pending: number } {
   return counter;
 }
 
-test("a compaction of its conversation makes its next turn say its access again, once; also when the turn that compacted failed", async () => {
+test("a compaction of its conversation makes its next turn say its access again, once; also when the turn that compacted failed, and at once when it is reported between turns", async () => {
   const main = mainSession();
   let fail = false;
-  const { service, storage, runs } = testService(chat([main], { participantSessions: [currentSession(main, "main-cli")] }), async (participant) =>
-    fail ? { participant, ok: false, content: "", error: "Claude Code stopped.", durationMs: 1 } : { participant, ok: true, content: `Done by ${participant.id}.`, durationMs: 1 });
+  // Its CLI compacts during the turn of this message.
+  let compactDuring: string | undefined;
+  const { service, storage, runs } = testService(chat([main], { participantSessions: [currentSession(main, "main-cli")] }), async (participant, prompt) => {
+    if (prompt === compactDuring) compactions.pending = 1;
+    return fail ? { participant, ok: false, content: "", error: "Claude Code stopped.", durationMs: 1 } : { participant, ok: true, content: `Done by ${participant.id}.`, durationMs: 1 };
+  });
   const compactions = withCompactions(service);
   markTold(service, storage);
   assert.equal((await send(service, storage, runs, "Start.")).prompt, "Start.");
-  compactions.pending = 1;
+  compactDuring = "A long one.";
   assert.equal((await send(service, storage, runs, "A long one.")).prompt, "A long one.");
   assert.equal((storage.current.metadata.participantSessions as ChatParticipantSession[])[0]!.instructionsAccessHash, "restate", "kept for a restart");
   const restated = await send(service, storage, runs, "Go on.");
   assert.match(restated.prompt, /^<<<APP ([0-9a-f]{8})>>>\nYour access: Repository: \/repo \(repoRead allowed\)\.[\s\S]*\n<<<END APP \1>>>\n\nGo on\.$/);
   assert.equal((await send(service, storage, runs, "Thanks.")).prompt, "Thanks.", "said once");
 
+  // One its CLI reported between turns is said in the very next message.
+  compactions.pending = 1;
+  assert.match((await send(service, storage, runs, "Between.")).prompt, /^<<<APP [0-9a-f]{8}>>>\nYour access: /);
+  assert.equal((await send(service, storage, runs, "After.")).prompt, "After.");
+
   // A turn that compacted and then failed: the compaction still counts.
   fail = true;
-  compactions.pending = 1;
+  compactDuring = "Fill it up.";
   await service.sendMessage({ conversationId: storage.current.id, runId: "run-failed", content: "Fill it up.", targetParticipantIds: [main.id] });
   await waitFor(() => storage.current.messages.some((message) => message.role === "participant" && message.status === "error"));
   await waitFor(() => storage.current.metadata.running !== true);
@@ -862,11 +871,14 @@ test("a turn of the member that overlaps the one that compacted and ends after i
 test("a fork compacted after its first turn is told its access again, not who it is", async () => {
   const main = mainSession();
   const fork = currentSession(main, "fork-cli", MAIN_ROLE, { forkedFromParticipantId: "source-id" });
-  const { service, storage, runs } = testService(chat([main], { participantSessions: [fork] }));
+  const { service, storage, runs } = testService(chat([main], { participantSessions: [fork] }), async (participant, prompt) => {
+    // Its CLI compacts during this turn.
+    if (prompt === "A long one.") compactions.pending = 1;
+    return { participant, ok: true, content: `Done by ${participant.id}.`, durationMs: 1 };
+  });
   const compactions = withCompactions(service);
   markTold(service, storage);
   assert.equal((await send(service, storage, runs, "Start.")).prompt, "Start.", "told already: nothing more");
-  compactions.pending = 1;
   await send(service, storage, runs, "A long one.");
   const next = await send(service, storage, runs, "Go on.");
   assert.match(next.prompt, /^<<<APP [0-9a-f]{8}>>>\nYour access: /);

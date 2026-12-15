@@ -305,13 +305,22 @@ export interface ChatParticipantSession {
    *  changed after goes with the next message. Absent: none given yet (a
    *  session from before such notes gets them with its next message). */
   memoryFullNotesGiven?: Array<{ id: string; version: number }>;
-  /** Selected skills invoked on this participant that have not yet ended with
-   *  `Skill complete:` or `Skill blocked:`: kept across turns so a compaction
-   *  mid-workflow reminds the member to re-read them. */
+  /** The selected skills whose workflow this session runs and has not ended:
+   *  its reply's last line `Skill complete:` or `Skill blocked:`, the User's
+   *  Stop, or another skill selected after. A compaction meanwhile makes the
+   *  next turn name them again (TurnPrompt). */
   activeSkillMentions?: ChatSkillMention[];
-  /** Set when the session compacts while `activeSkillMentions` is active: the
-   *  next turn reminds the member to re-read the skill file(s), then clears. */
+  /** It compacted while `activeSkillMentions` ran: its next turn names them
+   *  again (cleared once a turn carrying that note reached its CLI). */
   skillRestateAfterCompaction?: boolean;
+  /** When its CLI last compacted the session, as this device heard it: a
+   *  context figure older than this is not the session's now. */
+  compactedAt?: string;
+  /** Its list of memory notes came in a message (the prompt fallback), and
+   *  the session compacted since: the list goes with its next message, until
+   *  a message carrying it reached the CLI. A list in the launch
+   *  instructions outlives the CLI's compaction (docs/member-memory.md). */
+  memoryListDue?: boolean;
   updatedAt: string;
 }
 

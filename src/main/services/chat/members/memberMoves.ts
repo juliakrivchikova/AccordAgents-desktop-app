@@ -14,6 +14,7 @@ import {
 } from "../../../../shared/memberSessionMove";
 import type { ChatParticipant, ChatParticipantSession, Conversation, UpdateChatParticipantRuntimeRequest } from "../../../../shared/types";
 import { CliAgentRunner } from "../../cliAgents";
+import { chatSkillMentionsFromRaw } from "../choices/mentions";
 import { compactionAnchor } from "../compaction/compactionText";
 import { chatParticipants, chatSessions } from "./identity";
 import { chatFolderPath } from "../store/chatFolder";
@@ -515,6 +516,7 @@ export class MemberMoves {
       // role it was given, so a changed role is sent again.
       const local = await this.chat.memberSessions.newSessionForParticipant(participant);
       const moved = unpacked.session;
+      const movedSkills = chatSkillMentionsFromRaw(moved.activeSkillMentions);
       taken = {
         ...local,
         sessionId: handoff.sessionId,
@@ -527,8 +529,12 @@ export class MemberMoves {
         // An imported thread's session not told yet that it is the main
         // session: told at its first turn there (ParticipantTurn).
         ...(moved.importIntroPending === true ? { importIntroPending: true } : {}),
-        ...(Array.isArray(moved.activeSkillMentions) && moved.activeSkillMentions.length > 0 ? { activeSkillMentions: moved.activeSkillMentions } : {}),
-        ...(moved.skillRestateAfterCompaction === true ? { skillRestateAfterCompaction: true } : {}),
+        // The skill workflow it runs, and what its last compaction left due:
+        // its next turn here says them as it would have there.
+        ...(movedSkills.length > 0 ? { activeSkillMentions: movedSkills } : {}),
+        ...(movedSkills.length > 0 && moved.skillRestateAfterCompaction === true ? { skillRestateAfterCompaction: true } : {}),
+        ...(moved.memoryListDue === true ? { memoryListDue: true } : {}),
+        ...(typeof moved.compactedAt === "string" ? { compactedAt: moved.compactedAt } : {}),
         importedHandoff: handoff.blob.blobHash,
         movedHere: {
           from: placeName(handoff.fromName) ?? "another computer",
@@ -549,7 +555,7 @@ export class MemberMoves {
       const member = chatParticipants(conversation).find((item) => item.id === participant.id);
       if (!member || member.sessionHandoff?.blob.blobHash !== handoff.blob.blobHash) return;
       const sessions = chatSessions(conversation).filter((session) => session.participantId !== participant.id);
-      this.chat.memberSessions.clearActiveSkillCache(conversation.id, participant.id);
+      this.chat.memberSessions.clearReplacedSessionState(conversation.id, participant.id);
       if (taken) {
         sessions.push(taken);
       } else {

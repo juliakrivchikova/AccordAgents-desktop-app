@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { ConversationKind, ParticipantConfig } from "../../../../shared/types";
+import type { AgentContextUsage, ConversationKind, ParticipantConfig } from "../../../../shared/types";
 import { commandEnvironment, ensureLoginShellEnvPrimed } from "../../command";
 import type { ParticipantRunResult } from "../../providers";
 import { errorText, failedCompact } from "../runs/outputText";
@@ -160,7 +160,13 @@ export class AcpRuns {
       } catch (error) {
         if (key) this.cli.warmAgents.entries.delete(key);
         await this.cli.warmAgentClose.closeWarmAgent(entry, signal?.aborted ? "aborted" : "failed");
-        return failedCompact(participant, error);
+        // A compaction that did not finish though the CLI had shrunk its
+        // context (AcpAgentProcess.compactionOutcome).
+        const shrunk = error as { contextCompacted?: unknown; contextUsage?: AgentContextUsage };
+        return {
+          ...failedCompact(participant, error),
+          ...(shrunk?.contextCompacted === true ? { contextCompacted: true, ...(shrunk.contextUsage ? { contextUsage: shrunk.contextUsage } : {}) } : {})
+        };
       }
     });
   }

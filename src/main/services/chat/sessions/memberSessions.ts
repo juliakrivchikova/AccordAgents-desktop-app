@@ -154,21 +154,27 @@ export class MemberSessions {
    *  a restart. */
   readonly accessRestateDue = new Set<string>();
   /** Members (memoryIndexKey) whose context compacted while selected skill(s)
-   *  were active: the next turn reminds the member to re-read them. Kept here
-   *  so overlapping turns cannot drop it, and persisted on the session too. */
+   *  were active: the next turn names them again. Kept here so overlapping
+   *  turns cannot drop it, and on the session too (skillRestateAfterCompaction). */
   readonly skillRestateDue = new Set<string>();
-  /** Authoritative in-memory active selected skills per member
-   *  (memoryIndexKey): kept here so overlapping turns or queued /compact
-   *  holding an older session copy cannot erase an active skill or resurrect a
-   *  finished one (an empty array marks "cleared"). */
-  readonly activeSkills = new Map<string, ChatSkillMention[]>();
+  /** Members (memoryIndexKey) given their list of notes in a message (the
+   *  prompt fallback) whose context compacted since: the list goes with the
+   *  next message that reaches the CLI. Also on the session (memoryListDue). */
+  readonly memoryListDue = new Set<string>();
+  /** The selected skills each member's session runs (memoryIndexKey), by the
+   *  session they run in (executionSessionId): kept here so overlapping turns
+   *  or a queued /compact holding an older session copy cannot erase an
+   *  active skill or bring back an ended one (no skills: ended). */
+  readonly activeSkills = new Map<string, { executionSessionId?: string; skills: ChatSkillMention[] }>();
 
-  /** Drops cached in-memory active-skill state for a member when its session is
-   *  replaced (desktop/cloud move handoff or fresh session creation). */
-  clearActiveSkillCache(conversationId: string, participantId: string): void {
+  /** Forgets what this device keeps of a member's session (its skills, the
+   *  notes due after a compaction) when the session is replaced (a move
+   *  handoff, a new session): a moved session brings its own. */
+  clearReplacedSessionState(conversationId: string, participantId: string): void {
     const key = memoryIndexKey(conversationId, participantId);
     this.activeSkills.delete(key);
     this.skillRestateDue.delete(key);
+    this.memoryListDue.delete(key);
   }
 
   constructor(
@@ -483,7 +489,7 @@ export class MemberSessions {
         instructionsRefreshed: Boolean(resolvedRole && roleSnapshotChanged(existing, resolvedRole)) || existing.runtimeConfigVersion !== runtimeConfigVersion
       };
     }
-    this.clearActiveSkillCache(conversation.id, participant.id);
+    this.clearReplacedSessionState(conversation.id, participant.id);
     const role = await this.chat.agentEnvironment.resolvedRoleForParticipant(participant);
     const session = await this.newSessionForParticipant(participant, role, runtimeConfigVersion);
     const forkOriginUnavailable = await this.chat.forks.startFromForkOrigin(conversation, participant, session);

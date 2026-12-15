@@ -45,10 +45,10 @@ export interface AcpTurnTokens {
   usedTokens?: number;
   /** Token count observed before a compaction shrank the context. */
   beforeTokens?: number;
-  /** Peak context size observed on a normal turn (for native auto-compaction detection). */
-  peakUsedTokens?: number;
   /** A compaction's figure after it. */
   compactedTokens?: number;
+  /** The CLI recorded a compaction during this turn (agy's transcript). */
+  compactionRecorded?: boolean;
 }
 
 export interface AcpPendingRequest {

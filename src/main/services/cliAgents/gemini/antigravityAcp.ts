@@ -1,3 +1,4 @@
+import { homedir } from "node:os";
 import type { AgentContextUsage, ChatAgentMode, ChatUserQuestionSet, ConversationKind, ParticipantConfig } from "../../../../shared/types";
 import { antigravityUserQuestionFromInput } from "../../../../shared/userQuestions";
 import { ANTIGRAVITY_STEPS_TOOL, antigravityStepsPlanOp, type PlanOp } from "../../../../shared/taskPlan";
@@ -8,15 +9,16 @@ const ANTIGRAVITY_ASK_QUESTION_TOOL = "ask_question";
 import { chatAgentModeForKind, effectiveChatAgentPermissionsForProvider, normalizeChatAgentPermissions } from "../../../../shared/agentPermissions";
 import { ANTIGRAVITY_PERMISSION_APPROVAL_METHOD } from "../../../../shared/codexApproval";
 import { geminiModelId } from "../../../../shared/geminiModels";
-import { GEMINI_APP_MCP_SERVER, geminiAgentMode, geminiAppMcpEnv } from "../../geminiExec";
+import { GEMINI_APP_MCP_SERVER, geminiAgentMode, geminiAppMcpEnv, geminiTranscriptPathForConversation } from "../../geminiExec";
 import { antigravityArgument, antigravityCommandLine, antigravityToolActivity, cliActivityDetail, cliActivityLabel, cliOneLine } from "../../cliToolActivity";
-import { errorText } from "../runs/outputText";
+import { emitLiveOutput, errorText } from "../runs/outputText";
 import { asRecord, stringField } from "../runs/records";
 import type { CliAgentRunOptions } from "../types";
 import {
   ACP_SESSION_TIMEOUT_MS, AcpAgentProcess, type AcpAgentNames, type AcpToolActivity, type AcpTurnTokens
 } from "../acp/acpAgentProcess";
-import { buildAntigravityCompactPrompt, detectNativeAutoCompaction, nextCompactionTokenState } from "./antigravityCompaction";
+import type { AcpTurn } from "../acp/acpTypes";
+import { antigravityCheckpointSince, buildAntigravityCompactPrompt, nextCompactionTokenState, type AntigravityTranscriptMark } from "./antigravityCompaction";
 import { acpContextUsage } from "../acp/acpProtocol";
 import { acpSystemPromptWay, type AcpSessionInstructions } from "../acp/acpSystemPrompt";
 import { acpAutoAnswer, acpPreauthorizedAppTools, type AcpAutoAnswer, type AcpPermissionPolicy, type AcpToolCallFacts } from "../acp/acpRights";
@@ -226,6 +228,35 @@ export class AntigravityAcpProcess extends AcpAgentProcess {
     return buildAntigravityCompactPrompt(instructions);
   }
 
+  /** Where agy's transcript ended when last read: kept across turns (a
+   *  message typed into a turn opens one before that turn ends), so every
+   *  turn's end reads what was written since the end before. */
+  private transcriptMark?: AntigravityTranscriptMark;
+
+  private readTranscript(sessionId: string): boolean {
+    const read = antigravityCheckpointSince(geminiTranscriptPathForConversation(homedir(), sessionId), sessionId, this.transcriptMark);
+    this.transcriptMark = read.mark;
+    return read.checkpointed;
+  }
+
+  protected override turnOpened(turn: AcpTurn): void {
+    if (this.transcriptMark?.sessionId !== turn.sessionId) this.readTranscript(turn.sessionId);
+  }
+
+  /** agy compacted during the turn (its transcript's CHECKPOINT step): a
+   *  `/compact` did what it was asked; any other turn ran agy's automatic
+   *  compaction, which the chat shows and counts as its terminal does. */
+  protected override turnEnding(turn: AcpTurn): void {
+    if (!this.readTranscript(turn.sessionId)) return;
+    if (turn.compaction) {
+      turn.compactionRecorded = true;
+      return;
+    }
+    this.launch.cli.warmAgents.noteMemberCompaction(this.launch.scopeKey);
+    emitLiveOutput(turn.onOutput, "tool", "Conversation compacted\n", undefined, { activityKind: "status", activityStatus: "completed", activityDetail: "Automatic" });
+    void this.launch.debugLogs?.write(`${this.names.log}.auto-compacted`, { sessionId: turn.sessionId });
+  }
+
   protected async prepareSession(sessionId: string, opened: Record<string, unknown> | undefined): Promise<void> {
     const models = asRecord(opened?.models);
     this.model = stringField(models ?? {}, "currentModelId") ?? this.model;
@@ -284,30 +315,18 @@ export class AntigravityAcpProcess extends AcpAgentProcess {
     const kind = update ? stringField(update, "sessionUpdate") : undefined;
     if (!update || !kind) return false;
     if (kind === "usage_update") {
-      if (typeof update.size === "number" && update.size > 0) this.windowTokens = update.size;
-      const used = typeof update.used === "number" && update.used > 0 ? update.used : undefined;
       const turn = this.runningTurn();
       const updateSessionId = stringField(params, "sessionId");
-      const matchesSession = !updateSessionId || updateSessionId === (turn?.sessionId ?? this.sessionId);
-      if (used !== undefined && matchesSession) {
+      // Another session's figures change nothing of this member's.
+      if (updateSessionId && updateSessionId !== (turn?.sessionId ?? this.sessionId)) return true;
+      if (typeof update.size === "number" && update.size > 0) this.windowTokens = update.size;
+      const used = typeof update.used === "number" && update.used > 0 ? update.used : undefined;
+      if (used !== undefined) {
         if (turn?.compaction) {
           const next = nextCompactionTokenState(turn.beforeTokens, turn.compactedTokens, used);
           turn.beforeTokens = next.beforeTokens;
           turn.compactedTokens = next.compactedTokens;
         } else if (turn) {
-          const autoCompacted = detectNativeAutoCompaction(turn.peakUsedTokens, used);
-          if (autoCompacted) {
-            this.launch.cli.warmAgents.noteMemberCompaction(this.launch.scopeKey);
-            this.emitStatusActivity(autoCompacted.label, autoCompacted.detail);
-            void this.launch.debugLogs?.write(`${this.names.log}.auto-compacted`, {
-              sessionId: turn.sessionId,
-              beforeTokens: autoCompacted.beforeTokens,
-              afterTokens: autoCompacted.afterTokens
-            });
-            turn.peakUsedTokens = used;
-          } else {
-            turn.peakUsedTokens = Math.max(turn.peakUsedTokens ?? 0, used);
-          }
           turn.usedTokens = used;
         }
       }

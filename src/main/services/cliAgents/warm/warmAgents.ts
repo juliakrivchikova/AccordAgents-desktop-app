@@ -267,10 +267,36 @@ export class WarmAgents {
     return Array.from(this.entries.values()).some((entry) => entry.scopeKey === scopeKey && !entry.closed && entry.isReplyIdle?.() === false);
   }
 
-  /** Records a compaction observed in a member's live CLI process so the next
-   *  turn restates access, memory index, and any active selected skills. */
+  /** Told of each compaction as its CLI reports it (onMemberCompaction). */
+  private readonly compactionListeners = new Set<(scopeKey: string) => void>();
+
+  /** Records a compaction its CLI reported in a member's live process (its
+   *  own when the context filled, and /compact): counted for the member's
+   *  turn (takeMemberCompactions), and told to the listeners at once, so it
+   *  is saved before the turn ends. */
   noteMemberCompaction(scopeKey: string): void {
     this.memberCompactionsUnreported.set(scopeKey, (this.memberCompactionsUnreported.get(scopeKey) ?? 0) + 1);
+    for (const listener of this.compactionListeners) {
+      try {
+        listener(scopeKey);
+      } catch {
+        // A listener's failure is its own: the count above stands.
+      }
+    }
+  }
+
+  /** Calls `listener` with the member's warm scope key (warmAgentScopeKey)
+   *  for each compaction its CLI reports; returns its removal. */
+  onMemberCompaction(listener: (scopeKey: string) => void): () => void {
+    this.compactionListeners.add(listener);
+    return () => this.compactionListeners.delete(listener);
+  }
+
+  /** Whether compactions of the member's live CLI process wait to be taken
+   *  (takeMemberCompactions), without taking them. */
+  hasMemberCompactions(conversationId: string, participantId: string): boolean {
+    const scopeKey = warmAgentScopeKey({ conversationId, participantId, contextKey: "", idleTimeoutMs: 0 });
+    return (this.memberCompactionsUnreported.get(scopeKey) ?? 0) > 0;
   }
 
   /** How many compactions the member's live CLI process ran since this was last

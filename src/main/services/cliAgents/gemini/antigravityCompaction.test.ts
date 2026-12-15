@@ -1,0 +1,27 @@
+import assert from "node:assert/strict";
+import { appendFile, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { antigravityCheckpointSince } from "./antigravityCompaction";
+
+test("agy's CHECKPOINT half written when a turn ends is read whole at the next read, not lost", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "aa-agy-transcript-"));
+  try {
+    const file = path.join(dir, "transcript.jsonl");
+    const step = JSON.stringify({ type: "CHECKPOINT", source: "SYSTEM", created_at: new Date().toISOString().slice(0, 19) + "Z" });
+    await writeFile(file, `${JSON.stringify({ type: "USER_INPUT" })}\n`);
+    const first = antigravityCheckpointSince(file, "s", undefined);
+    // agy is still writing its CHECKPOINT line.
+    await appendFile(file, step.slice(0, 20));
+    const partial = antigravityCheckpointSince(file, "s", first.mark);
+    assert.equal(partial.checkpointed, false);
+    assert.equal(partial.mark.size, first.mark.size, "the mark stops before the line being written");
+    await appendFile(file, `${step.slice(20)}\n`);
+    const whole = antigravityCheckpointSince(file, "s", partial.mark);
+    assert.equal(whole.checkpointed, true);
+    assert.equal(antigravityCheckpointSince(file, "s", whole.mark).checkpointed, false, "told once");
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

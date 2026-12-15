@@ -162,6 +162,11 @@ export abstract class AcpAgentProcess {
   /** What the prompt's own result counts. */
   protected notePromptResult(_turn: AcpTurnTokens, _result: Record<string, unknown>): void {}
 
+  /** A turn opened, and one ends (before its outcome is settled): what the
+   *  CLI recorded meanwhile outside its updates (agy's transcript). */
+  protected turnOpened(_turn: AcpTurn): void {}
+  protected turnEnding(_turn: AcpTurn): void {}
+
   protected abstract toolActivity(update: Record<string, unknown>, previous: AcpToolActivity | undefined): AcpToolActivity | undefined;
 
   /** A tool call that is the CLI's own plan (agy's update_steps): no row, and its plan once it applied. */
@@ -197,18 +202,14 @@ export abstract class AcpAgentProcess {
     return instructions?.trim() ? `/compact ${instructions.trim()}` : "/compact";
   }
 
-  protected emitStatusActivity(label: string, detail?: string): void {
-    const turn = this.turn;
-    if (!turn || turn.compaction) return;
-    emitLiveOutput(turn.onOutput, "tool", `${label}\n`, undefined, {
-      activityKind: "status",
-      activityStatus: "completed",
-      ...(detail ? { activityDetail: detail } : {})
-    });
-  }
-
   protected runningTurn(): AcpTurnTokens | undefined {
     return this.turn;
+  }
+
+  /** A status row in the running turn (not in a `/compact`'s own). */
+  protected emitStatusActivity(label: string): void {
+    const turn = this.turn;
+    if (turn && !turn.compaction) emitLiveOutput(turn.onOutput, "tool", `${label}\n`, undefined, { activityKind: "status", activityStatus: "completed" });
   }
 
   // ---- protocol ----------------------------------------------------------
@@ -303,14 +304,14 @@ export abstract class AcpAgentProcess {
     if (!update) return;
     turn.onTaken?.();
     const kind = stringField(update, "sessionUpdate");
-    if (turn.compaction && this.stopCompactionOnToolCall && kind === "tool_call") {
+    // The agent's own plan, the whole list each time and not a tool row:
+    // Grok's ACP plan, or a plan tool call of the CLI's own (agy's update_steps).
+    const plan = kind === "plan" ? { op: acpPlanOp(update) } : this.toolPlan(update);
+    if (!plan && turn.compaction && this.stopCompactionOnToolCall && kind === "tool_call") {
       this.stopRunawayCompaction(turn, stringField(update, "name") ?? stringField(update, "title"));
       return;
     }
     this.noteTurnUpdate(turn, update, params);
-    // The agent's own plan, the whole list each time and not a tool row:
-    // Grok's ACP plan, or a plan tool call of the CLI's own (agy's update_steps).
-    const plan = kind === "plan" ? { op: acpPlanOp(update) } : this.toolPlan(update);
     if (plan) {
       if (plan.op) turn.onOutput?.({ kind: "tool", text: "", planOp: plan.op });
       return;
@@ -353,9 +354,13 @@ export abstract class AcpAgentProcess {
       // A prompt about a tool: the CLI took the message.
       this.turn?.onTaken?.();
       if (this.turn?.compaction && this.stopCompactionOnToolCall) {
+        // Nothing is allowed while the CLI compacts; the compaction stops
+        // only for a prompt of its own session.
         void this.write({ id, result: acpPermissionRefusal(params) }).catch(() => undefined);
         const toolCall = asRecord(params.toolCall);
-        this.stopRunawayCompaction(this.turn, toolCall ? stringField(toolCall, "name") ?? stringField(toolCall, "title") : undefined);
+        if (stringField(params, "sessionId") === this.turn.sessionId) {
+          this.stopRunawayCompaction(this.turn, toolCall ? stringField(toolCall, "name") ?? stringField(toolCall, "title") : undefined);
+        }
         return;
       }
       noteAcpFileEdits(this.turn, asRecord(params.toolCall));
@@ -665,7 +670,6 @@ export abstract class AcpAgentProcess {
       warnings: [],
       compaction: input.compaction,
       beforeTokens: input.compaction ? (this.lastContext?.usedTokens ?? (typeof storedBefore === "number" && storedBefore > 0 ? storedBefore : undefined)) : undefined,
-      peakUsedTokens: input.compaction ? undefined : this.lastContext?.usedTokens,
       onOutput: input.onOutput,
       onRequest: input.onRequest,
       onTaken: input.onTaken,
@@ -679,14 +683,17 @@ export abstract class AcpAgentProcess {
           const stopped = new Error(turn.compaction ? `${this.names.display} compaction was cancelled` : `${this.names.cli} turn was cancelled`);
           // Stopped with the turn it joined: a stop, not a broken process.
           if (!turn.cancelled) Object.assign(stopped, { stoppedWithTurn: true });
-          rejectDone(stopped);
+          rejectDone(this.compactionOutcome(turn, stopped));
           return;
         }
-        if (turn.compactionRunawayStopped) {
-          if (turn.compactedTokens === undefined) {
-            const tool = turn.compactionRunawayTool ? ` (${turn.compactionRunawayTool})` : "";
-            rejectDone(new Error(`${this.names.display} compaction attempted a tool call${tool} before shrinking context`));
-          } else resolveDone({ text: turn.text, stopReason, warnings: turn.warnings, context: turn.context, handedOver: false });
+        // A compaction is done only when the CLI ends its /compact turn
+        // normally: one it was stopped in (a tool call), refused, or cut at
+        // a limit did not finish, whatever its context did meanwhile.
+        if (turn.compaction && (turn.compactionRunawayStopped || stopReason !== "end_turn")) {
+          const tool = turn.compactionRunawayTool ? ` (${turn.compactionRunawayTool})` : "";
+          rejectDone(this.compactionOutcome(turn, new Error(turn.compactionRunawayStopped
+            ? `${this.names.display} compaction tried to call a tool${tool} and was stopped`
+            : `${this.names.display} compaction ended early (${stopReason.replace(/_/g, " ")})`)));
           return;
         }
         if (stopReason === "max_tokens" || stopReason === "max_turn_requests" || stopReason === "refusal") {
@@ -694,13 +701,7 @@ export abstract class AcpAgentProcess {
         }
         resolveDone({ text: turn.text, stopReason, warnings: turn.warnings, context: turn.context, handedOver: Boolean(turn.handover && !turn.handover.joining) });
       }),
-      reject: (error) => finish(() => {
-        if (turn.compactionRunawayStopped && !turn.cancelled && turn.compactedTokens !== undefined) {
-          resolveDone({ text: turn.text, stopReason: "cancelled", warnings: turn.warnings, context: turn.context, handedOver: false });
-          return;
-        }
-        rejectDone(error);
-      }),
+      reject: (error) => finish(() => rejectDone(this.compactionOutcome(turn, error))),
       activate: () => {
         if (turn.ended) return;
         this.armTimer(turn, input.timeoutMs);
@@ -711,6 +712,7 @@ export abstract class AcpAgentProcess {
     const onAbort = (): void => { void this.cancel(turn); };
     const finish = (callback: () => void): void => {
       if (turn.ended) return;
+      this.turnEnding(turn);
       turn.ended = true;
       if (turn.timer) clearTimeout(turn.timer);
       if (turn.cancelGraceTimer) clearTimeout(turn.cancelGraceTimer);
@@ -746,6 +748,7 @@ export abstract class AcpAgentProcess {
       else if (turn.compaction) this.lastContext = undefined;
       callback();
     };
+    this.turnOpened(turn);
     return turn;
   }
 
@@ -754,7 +757,6 @@ export abstract class AcpAgentProcess {
   protected handOver(turn: AcpTurn): void {
     if (this.turn !== turn) return;
     const next = turn.handover && !turn.handover.ended ? turn.handover : undefined;
-    if (next) next.peakUsedTokens = turn.peakUsedTokens ?? next.peakUsedTokens;
     this.turn = next;
     next?.activate();
   }
@@ -947,21 +949,21 @@ export abstract class AcpAgentProcess {
     turn.cancelGraceTimer.unref();
   }
 
+  /** A compaction that did not finish may still have compacted the context,
+   *  as the CLI showed (its record of it, or its figure): its error says so
+   *  (`contextCompacted`, with the figure), so the chat counts the
+   *  compaction once and does not call the context "as it was". */
+  private compactionOutcome(turn: AcpTurn, error: Error): Error {
+    if (!turn.compaction || (turn.compactedTokens === undefined && !turn.compactionRecorded)) return error;
+    return Object.assign(error, { contextCompacted: true, ...(turn.context ? { contextUsage: turn.context } : {}) });
+  }
+
   private armTimer(turn: AcpTurn, delayMs: number): void {
     if (delayMs <= 0) return;
     if (turn.timer) clearTimeout(turn.timer);
     turn.timeoutRemainingMs = delayMs;
     turn.timeoutDeadline = Date.now() + delayMs;
     turn.timer = setTimeout(() => {
-      if (turn.compaction && turn.compactedTokens !== undefined && !turn.cancelled) {
-        void this.sendCancel(turn.sessionId);
-        if (this.entry) this.entry.unusable = true;
-        void this.launch.debugLogs?.write(`${this.names.log}.compaction-timeout-after-shrink`, {
-          sessionId: turn.sessionId, beforeTokens: turn.beforeTokens, compactedTokens: turn.compactedTokens, timeoutMs: turn.timeoutMs
-        });
-        turn.resolve("compacted");
-        return;
-      }
       void this.cancel(turn);
       // The CLI may still be working on it: the next turn gets a new process.
       if (this.entry) this.entry.unusable = true;

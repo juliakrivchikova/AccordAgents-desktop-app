@@ -252,7 +252,7 @@ export class ParticipantTurn {
     // Compacted since its access was last said (accessRestateDue; after a
     // restart, as its session keeps it): said again in full. A new session
     // starts from its launch's text, which holds its access now.
-    const { restateKey, restateDue, skillRestateNote } = compactionRestate;
+    const { restateKey, restateDue, skillRestateNote, compactionsAtStart: restateSince } = compactionRestate;
     const carriesCurrentAccess = restateDue || !isResumingSession || importNotTold;
     const accessNote = forkNotTold || restateDue
       ? `Your access: ${this.chat.turnPrompt.participantDynamicHeader(conversation, participant, session, access)}`
@@ -895,7 +895,8 @@ export class ParticipantTurn {
       if (told && memoryNotesNow.fullNotesGiven) session.memoryFullNotesGiven = memoryNotesNow.fullNotesGiven;
       const promptDelivered = this.chat.activeRuns.promptSentRunIds.has(runId) && !this.chat.activeRuns.waitingRunIds.has(runId);
       this.chat.turnPrompt.finishTurnCompactionState(conversation, participant, session, promptTriggerMessage, access, {
-        restateKey, told, promptDelivered, carriesCurrentAccess, carriedSkillRestate: Boolean(skillRestateNote),
+        restateKey, compactionsAtStart: restateSince, told, promptDelivered, carriesCurrentAccess, carriedSkillRestate: Boolean(skillRestateNote),
+        carriedMemoryList: memoryNotesNow.listGiven === true, signal, runId,
         replyContent: !signal?.aborted && result.ok ? result.content : undefined, completedCleanly: !signal?.aborted && result.ok
       });
       // Its instructions given again in this message, in a turn that did not
@@ -906,7 +907,7 @@ export class ParticipantTurn {
       return [pendingMessage];
     } catch (error) {
       const delivered = this.chat.activeRuns.promptSentRunIds.has(runId) && !this.chat.activeRuns.waitingRunIds.has(runId);
-      if (this.chat.turnPrompt.noteThrownTurnCompaction(conversation.id, participant, session, promptTriggerMessage, delivered)) upsertSession(conversation, session);
+      if (this.chat.turnPrompt.noteThrownTurnCompaction(conversation.id, participant, session, promptTriggerMessage, delivered, signal, runId)) upsertSession(conversation, session);
       if (signal?.aborted && error instanceof NativeProcessUnavailableError) {
         markParticipantMessageStopUnconfirmed(pendingMessage, participant, error.message);
       }

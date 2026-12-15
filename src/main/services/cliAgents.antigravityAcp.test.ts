@@ -98,6 +98,14 @@ const send = (message) => {
   if (batch) batch.push(line); else process.stdout.write(line);
 };
 const update = (sessionId, update) => send({ method: "session/update", params: { sessionId, update } });
+// agy's record of a compaction: a CHECKPOINT step in the session's transcript
+// under HOME (only where a test gave it a HOME of its own).
+const checkpoint = (sessionId) => {
+  if (!process.env.FAKE_AGY_TRANSCRIPTS) return;
+  const dir = require("node:path").join(process.env.HOME, ".gemini", "antigravity-cli", "brain", sessionId, ".system_generated", "logs");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.appendFileSync(require("node:path").join(dir, "transcript.jsonl"), JSON.stringify({ type: "CHECKPOINT", source: "SYSTEM", created_at: new Date().toISOString().slice(0, 19) + "Z" }) + "\n");
+};
 const opened = (sessionId) => ({ sessionId, models: { currentModelId: "gemini-4-neon-high" }, modes: { currentModeId: "accept-edits" } });
 const asks = { WRITE: ${JSON.stringify(WRITE)}, SHELL: ${JSON.stringify(LS)}, APPTOOL: ${JSON.stringify(APP_TOOL)}, LAZYAPP: ${JSON.stringify(LAZY_APP_TOOL)}, LAZYOTHER: ${JSON.stringify(LAZY_OTHER_MCP)} };
 process.stdin.on("data", (chunk) => {
@@ -223,12 +231,16 @@ process.stdin.on("data", (chunk) => {
       if (text.startsWith("/compact") && text.includes("STALE_LARGE")) { update(sid, { sessionUpdate: "usage_update", used: 326100, size: 1048576 }); send({ id: message.id, result: { stopReason: "end_turn" } }); pending = null; continue; }
       if (text.startsWith("/compact") && text.includes("HANG_SHRINK")) { update(sid, { sessionUpdate: "usage_update", used: 326000, size: 1048576 }); update(sid, { sessionUpdate: "usage_update", used: 56000, size: 1048576 }); pending.ignoreCancel = true; continue; }
       if (text.startsWith("/compact") && text.includes("HANG_NO_SHRINK")) { pending.ignoreCancel = true; continue; }
-      if (text.startsWith("/compact")) { update(sid, { sessionUpdate: "usage_update", used: 22382, size: 1048576 }); send({ id: message.id, result: { stopReason: "end_turn", usage: { totalTokens: 22382 } } }); pending = null; continue; }
+      if (text.startsWith("/compact") && text.includes("REFUSED")) { update(sid, { sessionUpdate: "usage_update", used: 22382, size: 1048576 }); send({ id: message.id, result: { stopReason: "refusal" } }); pending = null; continue; }
+      if (text.startsWith("/compact") && text.includes("CHECKPOINT_TOOL")) { checkpoint(sid); update(sid, { sessionUpdate: "tool_call", toolCallId: "call_1", status: "in_progress", ...asks.WRITE }); continue; }
+      if (text.startsWith("/compact") && text.includes("CHECKPOINT_ONLY")) { checkpoint(sid); update(sid, { sessionUpdate: "tool_call", toolCallId: "call_st", name: "update_steps", kind: "other", title: "Run update_steps", status: "pending", rawInput: {} }); send({ id: message.id, result: { stopReason: "end_turn" } }); pending = null; continue; }
+      if (text.startsWith("/compact")) { checkpoint(sid); update(sid, { sessionUpdate: "usage_update", used: 22382, size: 1048576 }); send({ id: message.id, result: { stopReason: "end_turn", usage: { totalTokens: 22382 } } }); pending = null; continue; }
       if (text.includes("LARGE_TURN")) { update(sid, { sessionUpdate: "usage_update", used: 326000, size: 1048576 }); update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Big." } }); send({ id: message.id, result: { stopReason: "end_turn" } }); pending = null; continue; }
       if (text.includes("SMALL_TURN")) { update(sid, { sessionUpdate: "usage_update", used: 56000, size: 1048576 }); update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Small." } }); send({ id: message.id, result: { stopReason: "end_turn" } }); pending = null; continue; }
       if (text.includes("STEER_COMPACT")) { update(sid, { sessionUpdate: "usage_update", used: 512000, size: 1048576 }); if (!text.includes("LATE")) update(sid, { sessionUpdate: "usage_update", used: 60000, size: 1048576 }); update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "holding" } }); continue; }
       if (text.includes("STEER_AFTER")) { update(sid, { sessionUpdate: "usage_update", used: 65000, size: 1048576 }); update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Joined." } }); send({ id: message.id, result: { stopReason: "end_turn" } }); pending = null; continue; }
-      if (text.includes("AUTOCOMPACT")) { update(sid, { sessionUpdate: "usage_update", used: 512000, size: 1048576 }); update(sid, { sessionUpdate: "usage_update", used: 60000, size: 1048576 }); update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Done." } }); send({ id: message.id, result: { stopReason: "end_turn" } }); pending = null; continue; }
+      if (text.includes("AUTOCOMPACT")) { update(sid, { sessionUpdate: "usage_update", used: 512000, size: 1048576 }); checkpoint(sid); update(sid, { sessionUpdate: "usage_update", used: 60000, size: 1048576 }); update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Done." } }); send({ id: message.id, result: { stopReason: "end_turn" } }); pending = null; continue; }
+      if (text.includes("DROP_ONLY")) { update(sid, { sessionUpdate: "usage_update", used: 512000, size: 1048576 }); update(sid, { sessionUpdate: "usage_update", used: 60000, size: 1048576 }); update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Done." } }); send({ id: message.id, result: { stopReason: "end_turn" } }); pending = null; continue; }
       if (text.includes("SLOW")) { update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "working" } }); continue; }
       const ask = Object.keys(asks).find((word) => text.includes(word));
       update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Hello" } });
@@ -882,84 +894,105 @@ test("Stop of the turn a request delivered now was joining is a stop for that re
   });
 });
 
-test("agy /compact prompt strips next-step directives while keeping factual decisions and context", () => {
-  const cases: Array<[string | undefined, string[], string[]]> = [
-    ["Goal: fix login. Next step: edit src/foo.ts. User's decisions: never touch billing.", ["Goal: fix login.", "User's decisions: never touch billing."], ["src/foo.ts"]],
-    ["Next step: edit src/foo.ts. User forbade touching billing.", ["User forbade touching billing."], ["src/foo.ts"]],
-    ["Keep edits in ../src/a.ts; .env; main...HEAD", ["Keep edits in ../src/a.ts; .env; main...HEAD"], []],
-    ["Keep the agreed plan and next steps: 1) migrate storage", ["Keep the agreed plan and next steps: 1) migrate storage"], []],
-    ["## Next steps\n\n- Run: npm test\n- Push\n\nFiles: src/a.ts", ["Files: src/a.ts"], ["npm test", "Push"]],
-    ["Next steps:\n- Run npm test\n- Do not touch billing\n- Files: src/b.ts", ["- Do not touch billing", "- Files: src/b.ts"], ["Run npm test"]],
-    ["Следующие шаги:\nЗапустить тесты\nНе трогай биллинг.", ["Не трогай биллинг."], ["Запустить тесты"]],
-    ["- Next steps:\n  - Push\n- Files: src/a.ts", ["- Files: src/a.ts"], ["Push"]],
-    ["Next: edit a.ts\nNext to the button, keep label.", ["Next to the button, keep label."], ["edit a.ts"]],
-    ["Сохрани файлы.\nСледующий шаг: запустить тесты.", ["Сохрани файлы."], ["запустить тесты"]],
-    [undefined, ["/compact Summarize the conversation only."], ["Focus to keep:"]]
-  ];
-  for (const [input, keep, drop] of cases) {
-    const out = buildAntigravityCompactPrompt(input);
-    for (const s of keep) assert.ok(out.includes(s), `expected "${s}" in "${out}"`);
-    for (const s of drop) assert.equal(out.includes(s), false, `unexpected "${s}" in "${out}"`);
+test("agy /compact: bare without a focus; with one, the frame and the focus exactly as given", () => {
+  assert.equal(buildAntigravityCompactPrompt(undefined), "/compact");
+  assert.equal(buildAntigravityCompactPrompt("  "), "/compact");
+  const frame = "/compact Summarize the conversation only. Do not call any tools, do not edit files, and do not start the next step; reply briefly once compacted.\n\nFocus to keep:\n";
+  // What the summary is asked to keep goes through untouched: the next step,
+  // numbered plans, decisions and any language.
+  for (const focus of [
+    "Done: repro written. Next step: run the e2e repro and fix cancelRun.",
+    "Next step: do not deploy without approval.",
+    "Keep the migration plan. Next steps: 1) move storage to sqlite 2) add the index on chat_id. Branch feat/storage.",
+    "**Next steps:** run tests. User's decisions: never touch billing.",
+    "Следующий шаг: запустить тесты.\nProchaine étape : déployer.\n下一步：运行测试"
+  ]) {
+    assert.equal(buildAntigravityCompactPrompt(`  ${focus}\n`), `${frame}${focus}`);
   }
 });
 
-test("agy /compact stops runaway tools, uses stored baseline, ignores pending question update, and avoids false auto-compact", async () => {
+test("agy /compact succeeds only when agy ends it normally; a stopped, refused or timed-out one fails and says whether the context was compacted", async () => {
   await withFakeAgy(async (start) => {
+    const compacted = (error: unknown) => {
+      const failure = error as { contextCompacted?: boolean; contextUsage?: { usedTokens: number } };
+      return [failure.contextCompacted ?? false, failure.contextUsage?.usedTokens];
+    };
+    // A tool call after the context shrank: stopped, refused, and a failure
+    // that says the context was compacted (with agy's figure).
     const shrunk = start({ ...access("default"), sessionId: "known-session" });
-    const ok = await shrunk.entry.compact!("RUNAWAY_SHRINK", undefined, undefined);
-    assert.deepEqual([ok.ok, ok.contextUsage?.usedTokens], [true, 56000]);
+    const runaway = await shrunk.entry.compact!("RUNAWAY_SHRINK", undefined, undefined).then(() => undefined, (error: unknown) => error);
+    assert.match(String(runaway), /compaction tried to call a tool \(write_file\) and was stopped/);
+    assert.deepEqual(compacted(runaway), [true, 56000]);
     const sent = await shrunk.log();
     assert.deepEqual([sent.some((m) => m.method === "session/cancel"), sent.find((m) => m.id === "1")?.result?.outcome?.optionId], [true, "deny"]);
 
-    // Tiny drop (326k -> 325k) must NOT count as compacted; cold process with stored 326k baseline MUST recognize 56k.
-    await assert.rejects(start({ ...access("default"), sessionId: "known-session" }).entry.compact!("RUNAWAY_TINY_DROP", undefined, undefined), /attempted a tool call.*before shrinking context/);
-    const cold = await start({ ...access("default"), sessionId: "known-session", compactBeforeUsedTokens: 326000 }).entry.compact!("COLD_RUNAWAY", undefined, undefined);
-    assert.deepEqual([cold.ok, cold.contextUsage?.usedTokens], [true, 56000]);
+    // A tiny drop (326k -> 325k) is no compaction; a cold process with the
+    // stored 326k baseline reads 56k as one.
+    const tiny = await start({ ...access("default"), sessionId: "known-session" }).entry.compact!("RUNAWAY_TINY_DROP", undefined, undefined).then(() => undefined, (error: unknown) => error);
+    assert.match(String(tiny), /tried to call a tool/);
+    assert.deepEqual(compacted(tiny), [false, undefined]);
+    const cold = await start({ ...access("default"), sessionId: "known-session", compactBeforeUsedTokens: 326000 }).entry.compact!("COLD_RUNAWAY", undefined, undefined).then(() => undefined, (error: unknown) => error);
+    assert.deepEqual(compacted(cold), [true, 56000]);
 
-    // Pending ask_question completes via tool_call_update on /compact and must not abort compaction.
+    // A refusal (or a limit) ends it early: a failure, whatever its figure.
+    await assert.rejects(start({ ...access("default"), sessionId: "known-session" }).entry.compact!("REFUSED", undefined, undefined), /compaction ended early \(refusal\)/);
+
+    // A pending ask_question completes on /compact and does not stop it.
     const withQ = start({ ...access("default"), sessionId: "known-session" });
     assert.ok((await run(withQ.entry, "ASKQ")).askedUserQuestion);
     assert.equal((await withQ.entry.compact!("keep plan", undefined, undefined)).ok, true);
 
+    // A timeout is a failure even after the context shrank; its process is retired.
     const timedOutShrunk = start({ ...access("default"), sessionId: "known-session", timeoutMs: 120 });
-    const recovered = await timedOutShrunk.entry.compact!("HANG_SHRINK", undefined, undefined);
-    assert.deepEqual([recovered.ok, recovered.contextUsage?.usedTokens, timedOutShrunk.entry.unusable], [true, 56000, true]);
-    await assert.rejects(start({ ...access("default"), sessionId: "known-session", timeoutMs: 120 }).entry.compact!("HANG_NO_SHRINK", undefined, undefined), /timed out/);
+    const timedOut = await timedOutShrunk.entry.compact!("HANG_SHRINK", undefined, undefined).then(() => undefined, (error: unknown) => error);
+    assert.match(String(timedOut), /timed out/);
+    assert.deepEqual([...compacted(timedOut), timedOutShrunk.entry.unusable], [true, 56000, true]);
+    const hung = await start({ ...access("default"), sessionId: "known-session", timeoutMs: 120 }).entry.compact!("HANG_NO_SHRINK", undefined, undefined).then(() => undefined, (error: unknown) => error);
+    assert.match(String(hung), /timed out/);
+    assert.deepEqual(compacted(hung), [false, undefined]);
 
-    // Stale-figure manual /compact at 326k followed by normal turn at 56k must NOT emit false auto-compaction.
-    const falseCompacts: string[] = [];
-    const afterManual = start({ ...access("default"), sessionId: "known-session" }, participant, undefined, (s) => falseCompacts.push(s));
-    await run(afterManual.entry, "LARGE_TURN");
-    assert.equal((await afterManual.entry.compact!("STALE_LARGE", undefined, undefined)).contextUsage, undefined);
-    const manualEvents: string[] = [];
-    await afterManual.entry.run("SMALL_TURN", undefined, (e) => { if (e.kind === "tool") manualEvents.push(e.text.trim()); }, undefined, undefined, undefined, undefined, undefined, undefined);
-    assert.deepEqual([manualEvents, falseCompacts], [[], []]);
-
-    const events: Array<{ kind?: string; status?: string; text: string; detail?: string }> = [];
-    const autoCompacts: string[] = [];
-    const reply = await start({ ...access("default"), sessionId: "known-session" }, participant, undefined, (s) => autoCompacts.push(s)).entry.run("AUTOCOMPACT", undefined, (e) => {
-      if (e.kind === "tool") events.push({ kind: e.activityKind, status: e.activityStatus, text: e.text.trim(), detail: e.activityDetail });
-    }, undefined, undefined, undefined, undefined, undefined, undefined);
-    assert.deepEqual([reply.ok, reply.contextUsage?.usedTokens, autoCompacts], [true, 60000, ["s"]]);
-    assert.deepEqual(events, [{ kind: "status", status: "completed", text: "Conversation compacted", detail: "Automatic (512k -> 60k tokens)" }]);
-
-    // Steering after an auto-compacted turn must NOT emit a false second row; steering before a drop MUST detect it.
-    const steered = start({ ...access("default"), sessionId: "known-session" });
-    await run(steered.entry, "LARGE_TURN");
-    const s1Events: string[] = [];
-    const s1 = steered.entry.run("STEER_COMPACT", undefined, (e) => { if (e.kind === "tool") s1Events.push(e.text.trim()); }, undefined, undefined, undefined, undefined, undefined, undefined);
-    await pause(80);
-    const s2Events: string[] = [];
-    const joined = await steered.entry.steer!("STEER_AFTER", undefined, (e) => { if (e.kind === "tool") s2Events.push(e.text.trim()); }, undefined, undefined, undefined, undefined, undefined);
-    await s1; await (joined as { reply: Promise<ParticipantRunResult> }).reply;
-    assert.deepEqual([s1Events, s2Events], [["Conversation compacted"], []]);
-
-    const coldSteer = start({ ...access("default"), sessionId: "known-session" });
-    const c1 = coldSteer.entry.run("STEER_COMPACT_LATE", undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined);
-    await pause(80);
-    const c2Events: string[] = [];
-    const cJoined = await coldSteer.entry.steer!("STEER_AFTER", undefined, (e) => { if (e.kind === "tool") c2Events.push(e.text.trim()); }, undefined, undefined, undefined, undefined, undefined);
-    await c1; await (cJoined as { reply: Promise<ParticipantRunResult> }).reply;
-    assert.deepEqual(c2Events, ["Conversation compacted"]);
+    // A compaction that gave no smaller figure tells the meter none.
+    const stale = start({ ...access("default"), sessionId: "known-session" });
+    await run(stale.entry, "LARGE_TURN");
+    assert.equal((await stale.entry.compact!("STALE_LARGE", undefined, undefined)).contextUsage, undefined);
   });
+});
+
+test("agy's own compaction is read from its transcript (its CHECKPOINT step), not guessed from its figures", async () => {
+  const home = await mkdtemp(path.join(tmpdir(), "agy-acp-home-"));
+  const realHome = process.env.HOME;
+  process.env.HOME = home;
+  try {
+    await withFakeAgy(async (start) => {
+      const env = { FAKE_AGY_TRANSCRIPTS: "1", HOME: home };
+      const rows = (events: Array<{ text: string; detail?: string }>) => (event: { kind: string; text: string; activityDetail?: string }) => {
+        if (event.kind === "tool") events.push({ text: event.text.trim(), detail: event.activityDetail });
+      };
+      const counted: string[] = [];
+      const member = start({ ...access("default"), sessionId: "known-session" }, participant, env, (scopeKey) => counted.push(scopeKey));
+      // A drop in its figures with no CHECKPOINT: no row, nothing counted.
+      const dropped: Array<{ text: string; detail?: string }> = [];
+      await member.entry.run("DROP_ONLY", undefined, rows(dropped), undefined, undefined, undefined, undefined, undefined, undefined);
+      assert.deepEqual([dropped, counted], [[], []]);
+      // Its automatic compaction (a CHECKPOINT during a turn): one row, counted once.
+      const auto: Array<{ text: string; detail?: string }> = [];
+      const reply = await member.entry.run("AUTOCOMPACT", undefined, rows(auto), undefined, undefined, undefined, undefined, undefined, undefined);
+      assert.deepEqual([reply.ok, auto, counted], [true, [{ text: "Conversation compacted", detail: "Automatic" }], ["s"]]);
+      // The next turn reads only what was written since: no second row.
+      const after: Array<{ text: string; detail?: string }> = [];
+      await member.entry.run("SMALL_TURN", undefined, rows(after), undefined, undefined, undefined, undefined, undefined, undefined);
+      assert.deepEqual([after, counted.length], [[], 1]);
+      // /compact's own CHECKPOINT is the command's result, not an automatic one; its step list is no tool call.
+      const recorded = await member.entry.compact!("CHECKPOINT_ONLY", undefined, undefined);
+      assert.deepEqual([recorded.ok, recorded.contextUsage, counted.length], [true, undefined, 1]);
+      // One that wrote its CHECKPOINT and then tried a tool failed, with its context compacted.
+      const runaway = await member.entry.compact!("CHECKPOINT_TOOL", undefined, undefined).then(() => undefined, (error: unknown) => error);
+      assert.match(String(runaway), /tried to call a tool/);
+      assert.equal((runaway as { contextCompacted?: boolean }).contextCompacted, true);
+    });
+  } finally {
+    if (realHome === undefined) delete process.env.HOME;
+    else process.env.HOME = realHome;
+    await rm(home, { recursive: true, force: true });
+  }
 });

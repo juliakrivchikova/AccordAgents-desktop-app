@@ -12,7 +12,7 @@ import { CHAT_AUTO_WATCH_WAKE_LIMIT_DEFAULT } from "../../../../shared/chatAutoW
 import { EMPTY_MOBILE_CONTROL_SETTINGS } from "../../../../shared/mobilePairing";
 import type {
   AgentHealth, AppSettings, ChatAgentPermissions, ChatMessage, ChatParticipant, ChatParticipantRequestBatch, ChatParticipantSession,
-  ChatProviderKind, ChatRoleConfig, Conversation, ConversationUpdate, ParticipantConfig
+  ChatProviderKind, ChatRoleConfig, Conversation, ConversationUpdate, ParticipantConfig, ProviderModelCatalog
 } from "../../../../shared/types";
 
 // The main session of a chat (docs/main-session.md): it gives new members
@@ -145,6 +145,8 @@ export function testService(options: {
   onSnapshot?: (conversation: Conversation, update: ConversationUpdate) => void;
   /** How long a save takes to reach the database (sqlite3 is never instant). */
   saveDelayMs?: number;
+  /** The CLIs' model lists (none: no list is read). */
+  modelCatalog?: (kind: ChatProviderKind, configuredModel?: string) => ProviderModelCatalog;
 }) {
   const tempRoot = path.join(tmpdir(), "accordagents-main-session-test");
   const storage = {
@@ -223,7 +225,8 @@ export function testService(options: {
       return options.run
         ? options.run(participant, prompt, runOptions, signal)
         : { participant, ok: true, content: `Done by ${participant.id}.`, durationMs: 1 };
-    }
+    },
+    ...(options.modelCatalog ? { async listModelCatalog(kind: ChatProviderKind, configuredModel?: string) { return options.modelCatalog!(kind, configuredModel); } } : {})
   };
   const debugEvents: Array<{ event: string; payload: Record<string, unknown> }> = [];
   const debugLogs = { async write(event: string, payload: Record<string, unknown>) { debugEvents.push({ event, payload }); } };

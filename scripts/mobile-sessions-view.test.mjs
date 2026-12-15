@@ -224,7 +224,7 @@ test("the sessions view (T3 Code's way): tasks inside the turn's Worked fold, ch
   const head = await app.evaluate(`(() => { const head = document.querySelector(".member-session-head");
     return [head.querySelector(".provider-logo").dataset.providerKind, head.querySelector(".member-session-provider").textContent, head.querySelector(".sessions-status").textContent,
       document.querySelector(".member-task-label").textContent, document.querySelector(".member-task-preview").textContent]; })()`);
-  assert.deepEqual(head, ["claude-code", "Claude Code · Software Engineer · Local · desktop", "Running", "Task", "Restyle the login button"]);
+  assert.deepEqual(head, ["claude-code", "Claude Code · Default effort · Manual · Software Engineer · Local · desktop", "Running", "Task", "Restyle the login button"]);
   await app.evaluate(`(() => { const input = document.getElementById("composer-input"); input.value = "Please also check dark mode"; input.dispatchEvent(new Event("input", { bubbles: true }));
     document.getElementById("composer-form").requestSubmit(); })()`);
   const toDrew = await waitForOp(hub, (op) => op.kind === "message.create" && op.message && op.message.content === "Please also check dark mode");

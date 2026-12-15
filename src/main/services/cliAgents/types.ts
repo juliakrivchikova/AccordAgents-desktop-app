@@ -263,6 +263,10 @@ export interface CliAgentCompactResult {
   participant: ParticipantConfig;
   ok: boolean;
   sessionId?: string;
+  /** The CLI showed its context compacted (its own figure or event) though
+   *  the command did not finish (`ok` false): the chat counts the compaction
+   *  once and does not say the context is as it was. */
+  contextCompacted?: boolean;
   contextUsage?: AgentContextUsage;
   providerNative?: boolean;
   content?: string;

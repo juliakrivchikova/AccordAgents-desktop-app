@@ -886,11 +886,13 @@ test("Grok refusing the interject leaves the message to run after the turn; a ca
   });
 });
 
-test("Grok records native auto_compact_completed for its own session only and not during manual /compact", async () => {
+test("Grok records native auto_compact_completed for its own session only and not during manual /compact; its own shows one line in the turn", async () => {
   await withFakeGrok(async (start) => {
     const noted: string[] = [];
     const { entry } = start({ ...access("default"), sessionId: "known-session" }, undefined, participant, (k) => noted.push(k));
     assert.deepEqual([(await entry.compact!(undefined, undefined, undefined)).ok, noted], [true, []]);
-    assert.deepEqual([(await entry.run("AUTOCOMPACT", undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined)).ok, noted], [true, ["s"]]);
+    const rows: string[] = [];
+    const onOutput = (event: { kind: string; text: string }) => { if (event.kind === "tool" && event.text.trim()) rows.push(event.text.trim()); };
+    assert.deepEqual([(await entry.run("AUTOCOMPACT", undefined, onOutput, undefined, undefined, undefined, undefined, undefined, undefined)).ok, noted, rows], [true, ["s"], ["Context compacted"]]);
   });
 });

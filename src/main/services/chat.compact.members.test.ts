@@ -231,12 +231,15 @@ test("compactParticipant refreshes stored context usage from the session after c
     assert.equal(storage.current.metadata.agentContextUsageByParticipant?.[participant.id]?.usedTokens, 120);
     assert.equal(storage.current.metadata.agentContextUsageByParticipant?.[participant.id]?.percentage, 12);
     assert.deepEqual(readParticipantCompactions(storage.current.metadata), {});
-    // The list of memory notes was in the compacted context: the next turn shows it again.
-    assert.ok(chatParts(service).memberSessions.memoryIndexDue.has(memoryIndexKey(conversation.id, participant.id)));
+    // Its list of memory notes is in its launch instructions, which outlive
+    // the CLI's compaction: no copy in the next message (docs/member-memory.md).
+    assert.equal(chatParts(service).memberSessions.memoryIndexDue.has(memoryIndexKey(conversation.id, participant.id)), false);
     // The CLI rebuilt its instructions from its launch's text: the next turn
     // says its access again.
     const session = (storage.current.metadata.participantSessions as ChatParticipantSession[]).find((item) => item.participantId === participant.id);
     assert.equal(session?.instructionsAccessHash, "restate");
+    assert.equal(session?.memoryListDue, undefined);
+    assert.equal(typeof session?.compactedAt, "string");
   } finally {
     await rm(tempRoot, { recursive: true, force: true });
   }
@@ -270,6 +273,10 @@ test("compactParticipant schedules prompt-fallback role redelivery after Gemini 
     const storedSession = storage.current.metadata.participantSessions[0] as ChatParticipantSession;
     assert.equal(storedSession.sessionId, "gemini-after");
     assert.equal(storedSession.runtimeConfigVersion, undefined);
+    // Its list of notes came in a message, and the compaction took it: due
+    // in its next message, kept on the session for a restart.
+    assert.equal(storedSession.memoryListDue, true);
+    assert.ok(chatParts(service).memberSessions.memoryIndexDue.has(memoryIndexKey(conversation.id, participant.id)));
     const next = await chatParts(service).memberSessions.sessionForParticipant(storage.current, participant);
     assert.equal(next.instructionsRefreshed, true);
     assert.equal(typeof next.session.runtimeConfigVersion, "number");
@@ -801,16 +808,22 @@ test("a compaction gives Codex its app tools as a Codex turn does, gives Gemini 
   }
 });
 
-test("a compaction failure line ends with one period whatever the reason ends with", async () => {
+test("a compaction failure line ends with one period whatever the reason ends with; it says the context was compacted only for a compaction its CLI reported while the command ran", async () => {
   const tempRoot = await mkdtemp(path.join(tmpdir(), "accordagents-chat-compact-line-"));
   try {
     const participant = chatParticipant();
     const conversation = chatConversation([participant], [chatSession(participant, "session-1")]);
     const errors: Array<string | undefined> = ["Compaction was cancelled.", undefined, "No messages to compact", " . "];
+    // Its CLI compacted on its own before the first command; during the last one.
+    let reported = 1;
     const { service, storage } = testService({
       conversation,
-      compactSession: async (runParticipant) => ({ participant: runParticipant, ok: false, error: errors.shift() })
+      compactSession: async (runParticipant) => {
+        if (errors.length === 1) reported = 1;
+        return { participant: runParticipant, ok: false, error: errors.shift() };
+      }
     });
+    (chatDependencies(service).cliRunner as { takeMemberCompactions?: () => number }).takeMemberCompactions = () => { const count = reported; reported = 0; return count; };
     chatParts(service).chatHistory.ensureHistoryFiles = async () => tempRoot;
     const lines: string[] = [];
     for (let index = 0; index < 4; index += 1) {
@@ -821,7 +834,7 @@ test("a compaction failure line ends with one period whatever the reason ends wi
       "Could not compact @admin context: Compaction was cancelled.",
       "Could not compact @admin context: unknown error.",
       "Could not compact @admin context: No messages to compact.",
-      "Could not compact @admin context: unknown error."
+      "@admin context was compacted, but the compaction then failed: unknown error."
     ]);
   } finally {
     await rm(tempRoot, { recursive: true, force: true });

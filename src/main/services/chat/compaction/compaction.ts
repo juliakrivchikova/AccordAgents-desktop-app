@@ -218,7 +218,14 @@ export class Compaction {
       if (agentEnvironment.problem) {
         await this.chat.agentEnvironment.closeWarmAgentsForParticipant(conversation.id, participant.id);
       }
-      const beforeUsedTokens = agentContextUsageByParticipant(conversation)[participant.id]?.usedTokens;
+      // The figure it compacts from: only one heard since its last compaction
+      // (an older one is not the session's now, and would read as a shrink).
+      const beforeUsage = agentContextUsageByParticipant(conversation)[participant.id];
+      const beforeUsedTokens = beforeUsage && (!session.compactedAt || beforeUsage.updatedAt > session.compactedAt) ? beforeUsage.usedTokens : undefined;
+      // A compaction its CLI reported before this command is not this
+      // command's: it is marked as any turn's would be.
+      this.chat.turnPrompt.noteMemberCompactions(conversation.id, participant, session);
+      const startedAt = Date.now();
       const result: CliAgentCompactResult = agentEnvironment.problem
         ? { participant: cliParticipant, ok: false, error: agentEnvironment.problem }
         : await this.deps.cliRunner.compactSession(cliParticipant, runPath, undefined, "chat", signal, {
@@ -240,6 +247,9 @@ export class Compaction {
       if (result.sessionId) {
         session.sessionId = result.sessionId;
       }
+      // Its CLI compacted the context, whether or not the command then ended
+      // well (contextCompacted): its next turn restates what the summary lost.
+      const compacted = result.ok || result.contextCompacted === true;
       let usage = result.contextUsage;
       if (!usage && !agentEnvironment.problem) {
         try {
@@ -254,13 +264,12 @@ export class Compaction {
         }
       }
       updateParticipantContextUsage(conversation, participant.id, usage);
-      // Context was summarized: restate memory index, access, and any active
-      // selected skills on the member's next turn (also if the CLI compacted
-      // before an error/timeout).
-      const compactedByCli = this.chat.turnPrompt.noteMemberCompactions(conversation.id, participant);
-      if (result.ok || compactedByCli) {
-        this.chat.turnPrompt.markSessionCompacted(conversation.id, participant.id, session, { unconditionalMemoryIndex: true });
-      }
+      // Context was summarized: its next turn says again what the summary
+      // may have lost (TurnPrompt.markSessionCompacted). A compaction its CLI
+      // reported while this ran counts too, once. Marked as of its start, so
+      // the figure heard after it is the session's for the next /compact.
+      const compactedByCli = this.chat.turnPrompt.noteMemberCompactions(conversation.id, participant, session, startedAt);
+      if (compacted && !compactedByCli) this.chat.turnPrompt.markSessionCompacted(conversation.id, participant.id, session, startedAt);
       if (result.ok && session.roleRuntime === "prompt-fallback") {
         // Emulated Gemini compaction swaps to a fresh seeded conversation. Force
         // the existing instruction-refresh path to redeliver the prompt-fallback
@@ -274,7 +283,7 @@ export class Compaction {
       await this.chat.store.withChatMutation(conversation, async () => {
         const content = result.ok
           ? compactSuccessMessage(participant.handle, compactInstructions, requesterHandle(conversation, request))
-          : compactionFailureLine(participant.handle, missingFolder ?? result.error);
+          : compactionFailureLine(participant.handle, missingFolder ?? result.error, compacted || compactedByCli);
         conversation.messages.push(createChatMessage(
           "system",
           content,
@@ -287,7 +296,7 @@ export class Compaction {
         conversation.updatedAt = new Date().toISOString();
         await this.chat.store.saveConversation(conversation);
       });
-      onEnded?.(result.ok ? { kind: "completed" } : { kind: "failed", reason: missingFolder ?? result.error });
+      onEnded?.(result.ok ? { kind: "completed" } : { kind: "failed", reason: missingFolder ?? result.error, ...(compacted || compactedByCli ? { compacted: true } : {}) });
       emitProgress(runId, progress, result.ok ? "done" : "error", result.ok ? `Compacted @${participant.handle}.` : `Could not compact @${participant.handle}.`, {
         participantLabel: `@${participant.handle}`
       });

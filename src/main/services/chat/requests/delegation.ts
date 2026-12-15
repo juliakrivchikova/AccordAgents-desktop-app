@@ -6,7 +6,8 @@ import type {
   ChatProviderKind, ChatRosterChangeParticipantInput, Conversation
 } from "../../../../shared/types";
 import { accordCandidates } from "../../../../shared/accordCandidates";
-import { codexPlanModeOn, inCliOwnMode } from "../../../../shared/chatAccessModes";
+import { inCliOwnMode } from "../../../../shared/chatAccessModes";
+import { memberEffectiveModel, memberEffectiveReasoningEffort, memberInCodexPlan } from "../../../../shared/memberEffectiveRuntime";
 import { normalizeChatReasoningEffort } from "../../../../shared/reasoningEffort";
 import { agentReadinessReason, CLI_PROVIDER_SETUP, readinessForProvider } from "../../../../shared/cliReadiness";
 import { chatSubagentProvidersOf, subagentMemberRuntime, subagentRemovedInChat } from "../../../../shared/subagentProviders";
@@ -232,7 +233,7 @@ export class Delegation {
     if (refused) {
       return given ? { ...refused, taskError: notAskedNote(taskId, joined.child.handle) } : refused;
     }
-    const runtime = delegatedRuntimeSummary(participantForRun(conversation, added.child));
+    const runtime = await this.delegatedRuntime(participantForRun(conversation, added.child));
     void this.deps.debugLogs.write("chat.main-session.delegated", {
       conversationId: conversation.id,
       requesterParticipantId: caller.id,
@@ -314,7 +315,7 @@ export class Delegation {
       // sets it right (it is told so, nothing is undone by itself).
       if (request.ok === false) return given ? { ...request, taskError: notAskedNote(taskId, target.handle) } : request;
     }
-    const runtime = delegatedRuntimeSummary(participantForRun(conversation, target));
+    const runtime = await this.delegatedRuntime(participantForRun(conversation, target));
     void this.deps.debugLogs.write("chat.main-session.delegated-to-member", { conversationId: conversation.id, participantId: target.id, ...runtime, self, taskId });
     return self
       ? { ok: true, assignee: "self", ...runtime, status: "yours", note: "Nothing was sent: you work on it. Move it to In progress with app_tasks_update as you start on it, and keep its column, notes and links current.", ...taskAnswer }
@@ -488,6 +489,32 @@ export class Delegation {
     return this.chat.agentEnvironment.detectAgentsForReadiness();
   }
 
+  /** What the member runs on (DelegatedRuntime), as its launch sets it. */
+  private async delegatedRuntime(
+    participant: Pick<ChatParticipant, "kind" | "model" | "reasoningEffort" | "agentMode" | "permissions" | "hostId" | "hostVendor">
+  ): Promise<DelegatedRuntime> {
+    const own = inCliOwnMode(participant.kind, participant.agentMode, participant.permissions);
+    const model = memberEffectiveModel(participant);
+    const saved = normalizeChatReasoningEffort(participant.reasoningEffort, participant.kind);
+    const offered = participant.kind === "grok-cli" && saved ? await this.grokModelEfforts(model) : undefined;
+    return {
+      kind: participant.kind,
+      model: model ?? null,
+      reasoningEffort: memberEffectiveReasoningEffort(participant, offered) ?? null,
+      agentMode: memberInCodexPlan(participant) ? "plan" : own.agentMode,
+      requested: { model: participant.model?.trim() || null, reasoningEffort: saved ?? null }
+    };
+  }
+
+  /** The efforts Grok's list gives the model (its default one when none is
+   *  chosen); undefined when unknown. */
+  private async grokModelEfforts(model: string | undefined): Promise<string[] | undefined> {
+    const catalog = await this.chat.agentEnvironment.safeCliModelCatalog("grok-cli", model);
+    const id = model ?? catalog?.startDefaults?.model;
+    const listed = catalog?.models.find((item) => (id ? item.id === id : item.recommended));
+    return listed?.supportedReasoningEfforts?.map((option) => option.id);
+  }
+
   /** Adds a prepared member to the chat as it is now (inside its queue), held
    *  to the main session (markAddedWithoutCard), with a new CLI session. The
    *  main session's own addition is recorded as its auto-applied member
@@ -606,23 +633,16 @@ function subagentRefusal(
   return refuse("provider_unavailable", `${reason}${listed}`);
 }
 
-/** Effective runtime fields returned by app_chat_delegate_task so the caller
- *  can verify the actual provider, model, effort and mode launched. */
-function delegatedRuntimeSummary(
-  participant: Pick<ChatParticipant, "kind" | "model" | "reasoningEffort" | "agentMode" | "permissions">
-): {
+/** What app_chat_delegate_task says the member runs on, so the caller can
+ *  check what was launched: `model` and `reasoningEffort` are what its CLI
+ *  is launched with (null: the CLI's own default; memberEffectiveRuntime),
+ *  `requested` what was saved for it. */
+interface DelegatedRuntime {
   kind: ChatProviderKind;
   model: string | null;
   reasoningEffort: string | null;
   agentMode: ChatAgentMode;
-} {
-  const own = inCliOwnMode(participant.kind, participant.agentMode, participant.permissions);
-  return {
-    kind: participant.kind,
-    model: participant.model?.trim() || null,
-    reasoningEffort: normalizeChatReasoningEffort(participant.reasoningEffort, participant.kind) ?? null,
-    agentMode: codexPlanModeOn(participant.kind, own.agentMode, own.permissions) ? "plan" : own.agentMode
-  };
+  requested: { model: string | null; reasoningEffort: string | null };
 }
 
 /** A brief's first line, as the task's title when none was given. */

@@ -315,11 +315,10 @@ export function repoFileMentionsPromptSection(
   return [header, ...paths, guidance].join("\n");
 }
 
-export function formatSkillMentionsLines(
-  mentions: readonly ChatSkillMention[],
-  providerKind: ChatProviderKind | undefined
-): string {
-  return mentions.map((mention) => {
+/** The skills User selected for this message, one line each; how a
+ *  selected skill is run is said once (selectedSkillInstructions). */
+export function skillMentionsPromptSection(message: ChatMessage, providerKind: ChatProviderKind | undefined): string {
+  return chatSkillMentions(message).map((mention) => {
     const variants = providerKind
       ? mention.variants.filter((variant) => variant.providerKind === providerKind)
       : mention.variants;
@@ -330,35 +329,37 @@ export function formatSkillMentionsLines(
   }).join("\n");
 }
 
-/** The skills User selected for this message, one line each; how a
- *  selected skill is run is said once (selectedSkillInstructions). */
-export function skillMentionsPromptSection(message: ChatMessage, providerKind: ChatProviderKind | undefined): string {
-  return formatSkillMentionsLines(chatSkillMentions(message), providerKind);
-}
-
-/** Reminds a member after compaction to re-read active selected skill(s) before
- *  continuing an unfinished workflow. */
+/** Said after its context compacted while a skill User selected ran: the
+ *  skill named in words, never as a `Selected skill:` line, which starts the
+ *  workflow from its first step (selectedSkillInstructions). */
 export function compactedSkillRestatePromptSection(
   mentions: readonly ChatSkillMention[],
   providerKind: ChatProviderKind | undefined
 ): string {
   if (mentions.length === 0) return "";
-  return [
-    "Your context was compacted while the selected skill workflow below was active. If you are still in this workflow, re-read the skill file(s) before continuing and end with `Skill complete:`, `Skill paused at required user gate:`, or `Skill blocked:`; if it is already finished, continue normally.",
-    formatSkillMentionsLines(mentions, providerKind)
-  ].join("\n");
+  const named = mentions.map((mention) => {
+    const variants = providerKind ? mention.variants.filter((variant) => variant.providerKind === providerKind) : mention.variants;
+    const where = variants.map((variant) => `${variant.providerKind} ${variant.scope}`).join("; ");
+    return `${mention.displayName} (skill name: ${mention.frontmatterName}${where ? `; ${where}` : ""})`;
+  });
+  return `Your context was compacted while you were running the selected skill ${named.join(", ")}. If you are still in that workflow, read the skill file again and continue from where you stopped (do not start it over); end its turns as the skill instructions say. If it has ended, ignore this.`;
 }
 
-export function hasSelectedSkillTerminalStatus(content: string): boolean {
-  return content.includes("Skill complete:") || content.includes("Skill blocked:");
-}
-
-export function hasSelectedSkillPausedStatus(content: string): boolean {
-  return content.includes("Skill paused at required user gate:");
+/** The selected skill's status a reply ends with: its last non-empty line
+ *  (markdown emphasis aside), never a quote of it earlier in the reply. */
+export function selectedSkillEndStatus(content: string): "complete" | "blocked" | "paused" | undefined {
+  const last = content.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).at(-1) ?? "";
+  const line = last.replace(/^[>*_`\s-]+/, "");
+  if (line.startsWith("Skill complete:")) return "complete";
+  if (line.startsWith("Skill blocked:")) return "blocked";
+  if (line.startsWith("Skill paused at required user gate:")) return "paused";
+  return undefined;
 }
 
 export function hasSelectedSkillFinalStatus(content: string): boolean {
-  return hasSelectedSkillTerminalStatus(content) || hasSelectedSkillPausedStatus(content);
+  return content.includes("Skill complete:") ||
+    content.includes("Skill paused at required user gate:") ||
+    content.includes("Skill blocked:");
 }
 
 /** What a member of a chat with a main session does instead of asking User,

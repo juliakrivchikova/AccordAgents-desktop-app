@@ -214,6 +214,8 @@ test("a row's effort is the composer chip's: its own when its model has it, else
   assert.equal(memberEffortLabel({ ...claude, hostId: "host-1" }, catalog, { reasoningEffort: "max" } as never), undefined, "an added provider: not her CLI's config");
   assert.equal(memberSupportsEffort(claude, catalog, undefined), true, "Claude exposes separate effort");
   assert.equal(memberSupportsEffort({ kind: "gemini-cli" }, undefined, undefined), false, "Antigravity folds effort into the model name");
+  const noEfforts = { models: [{ id: "glm", label: "GLM", recommended: true, source: "cli", supportedReasoningEfforts: [] }] } as unknown as Parameters<typeof memberEffortLabel>[1];
+  assert.equal(memberSupportsEffort({ ...claude, model: "glm" }, noEfforts, undefined), false, "its CLI's list says its model takes none");
 });
 
 test("with nobody running or waiting, the members panel lists every member as it is, no folded Previous", () => {

@@ -264,6 +264,9 @@ export interface NewChatProviderOffer {
   hostVendor?: CliProviderHostVendor;
   label: string;
   defaultModelLabel: string;
+  /** The id of the model its CLI runs on by default, which `models` leaves
+   *  out (`defaultModelLabel` names it). A computer from before says none. */
+  defaultModel?: string;
   models: Array<{ id: string; label: string; efforts?: NewChatEffortOption[] }>;
   efforts: NewChatEffortOption[];
   /** What its CLI starts a new session in with the User's own config on this
@@ -298,8 +301,9 @@ export function newChatProviderOffer(input: {
   hostLabel?: string;
   hostVendor?: CliProviderHostVendor;
   label: string;
-  /** An added provider's vendor default model, by name. */
+  /** An added provider's vendor default model, by name and id. */
   vendorDefaultModelLabel?: string;
+  vendorDefaultModel?: string;
   catalog?: ProviderModelCatalog;
   providerEfforts: readonly ProviderReasoningEffortOption[];
   /** Its CLI's start defaults here (an added provider's CLI's too). */
@@ -335,6 +339,7 @@ export function newChatProviderOffer(input: {
     label: shortLabel(input.label),
     // The model its CLI runs on by default (the computer's chip says the same).
     defaultModelLabel: shortLabel(input.vendorDefaultModelLabel ?? (usual ? nameOf(usual) : input.label)),
+    ...(input.vendorDefaultModel ?? usual?.id ? { defaultModel: input.vendorDefaultModel ?? usual?.id } : {}),
     models,
     efforts: usualEfforts.length > 0 ? usualEfforts : efforts,
     ...offeredStart(input.start, Boolean(input.hostVendor)),

@@ -235,10 +235,9 @@ export class SelfResumedTurns {
       }
       if (session) {
         session.updatedAt = capturedAt;
-        // Record any compaction or terminal selected-skill completion from this self-resumed reply.
-        this.chat.turnPrompt.finishSelfResumedCompactionState(
-          conversation.id, participant, session, pendingMessage.content, !controller.signal.aborted && pendingMessage.status === "done"
-        );
+        // A compaction in this reply: the member's next turn says again what
+        // the summary may have lost (TurnPrompt).
+        this.chat.turnPrompt.finishSelfResumedCompactionState(conversation.id, participant, session);
       }
       this.chat.executorLeases.releaseParticipantExecutorLease(conversation, executionLease);
       // Written on its own after it answered a request (a background command

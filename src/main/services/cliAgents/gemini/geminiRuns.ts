@@ -526,7 +526,16 @@ export class GeminiRuns {
     options: CliAgentRunOptions
   ): Promise<CliAgentCompactResult> {
     // agy's own /compact, as typed in its terminal: the session stays.
-    if (antigravityRunsOverAcp(participant)) return this.acp.compact(participant, repoPath, kind, signal, options);
+    if (antigravityRunsOverAcp(participant)) {
+      const result = await this.acp.compact(participant, repoPath, kind, signal, options);
+      // Its figure from before is not the session's any more: the one the
+      // compaction gave, or none until its next turn gives one.
+      if (options.sessionId && (result.ok || result.contextCompacted)) {
+        if (result.contextUsage) this.geminiSessionUsage.set(options.sessionId, result.contextUsage);
+        else this.geminiSessionUsage.delete(options.sessionId);
+      }
+      return result;
+    }
     // Antigravity print mode has no native /compact. Emulate it: ask the
     // existing conversation for a handoff summary, then seed a fresh
     // conversation with that summary so the participant continues with a new

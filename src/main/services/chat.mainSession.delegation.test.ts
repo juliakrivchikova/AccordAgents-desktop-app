@@ -218,7 +218,7 @@ test("only requests a requester waits on are weighed: not an inline one, not an 
   }
 });
 
-test("app_chat_delegate_task returns effective kind, model, reasoningEffort, and agentMode for new, existing, Codex Plan, and self assignments", async () => {
+test("app_chat_delegate_task returns what the member is launched with (kind, model, reasoningEffort, agentMode) and what was saved for it, for new, existing, Codex Plan and self assignments", async () => {
   const main = mainSession("claude-code", { model: "claude-fable-5-2", reasoningEffort: undefined, agentMode: "auto", permissions: permissions({ workspaceWrite: true, requestParticipants: "allow" }) });
   const codexPlan = member("codex-plan-id", "codexplan", { kind: "codex-cli", model: "gpt-6.2-astra", reasoningEffort: "high", agentMode: "default", permissions: permissions({ cliApprovals: true, workspaceWrite: true, codexPlanMode: true }) });
   const { service } = testService({ conversation: mainSessionChat([main, codexPlan], { participantSessions: [sessionRecord(main, "s")] }) });
@@ -227,12 +227,39 @@ test("app_chat_delegate_task returns effective kind, model, reasoningEffort, and
 
   const explicit = await service.delegateTaskFromTool(mainActor(), { description: "Audit PR.", task: "Review diff.", kind: "claude-code", model: "claude-fable-5-2", reasoningEffort: "xhigh", agentMode: "plan" });
   assert.deepEqual(pick(explicit), [true, "claude-code", "claude-fable-5-2", "xhigh", "plan"]);
+  assert.deepEqual(explicit.requested, { model: "claude-fable-5-2", reasoningEffort: "xhigh" });
   const fallback = await service.delegateTaskFromTool(mainActor(), { description: "Check defaults.", task: "Inspect defaults.", kind: "claude-code", model: "claude-fable-5-2" });
   assert.deepEqual(pick(fallback), [true, "claude-code", "claude-fable-5-2", null, "auto"]);
   const existing = await service.delegateTaskFromTool(mainActor(), { assignee: String(explicit.handle).replace(/^@/, ""), description: "Follow up.", task: "Re-check one file." });
   assert.deepEqual(pick(existing), [true, "claude-code", "claude-fable-5-2", "xhigh", "plan"]);
   const codexRes = await service.delegateTaskFromTool(mainActor(), { assignee: "codexplan", description: "Plan check.", task: "Review plan." });
-  assert.deepEqual(pick(codexRes), [true, "codex-cli", "gpt-6.2-astra", "high", "plan"]);
+  assert.deepEqual(pick(codexRes), [true, "codex-cli", "gpt-6.2-astra", null, "plan"], "Plan takes Codex's own effort for Plan");
+  assert.deepEqual(codexRes.requested, { model: "gpt-6.2-astra", reasoningEffort: "high" });
   const self = await service.delegateTaskFromTool(mainActor(), { assignee: "self", description: "Own follow-up.", task: "Track on board." });
   assert.deepEqual(pick(self), [true, "claude-code", "claude-fable-5-2", null, "auto"]);
+});
+
+test("app_chat_delegate_task says Grok runs without an effort its model does not offer, and a Z.ai member without a model on Z.ai's default", async () => {
+  const main = mainSession("claude-code", { model: "claude-fable-5-2", reasoningEffort: undefined, agentMode: "auto", permissions: permissions({ workspaceWrite: true, requestParticipants: "allow" }) });
+  // Grok 4.5 has no Extra High: Grok is not sent it (grokAcpProcess applyModelChoice); its default model has it.
+  const grokOld = member("grok-old-id", "grokold", { kind: "grok-cli", model: "grok-4.5", reasoningEffort: "xhigh", agentMode: "default", permissions: permissions({ cliApprovals: true }) });
+  const grokDefault = member("grok-default-id", "grokdefault", { kind: "grok-cli", model: undefined, reasoningEffort: "xhigh", agentMode: "default", permissions: permissions({ cliApprovals: true }) });
+  // A Z.ai member without a model of its own runs Z.ai's default, never the CLI's own.
+  const glm = { ...member("glm-id", "glm", { kind: "claude-code", model: undefined, reasoningEffort: undefined, agentMode: "default", permissions: permissions({ cliApprovals: true }) }), hostId: "zai-host", hostLabel: "Z.ai GLM", hostVendor: "zai" as const };
+  const efforts = (ids: string[]) => ids.map((id) => ({ id, label: id })) as never;
+  const { service } = testService({
+    conversation: mainSessionChat([main, grokOld, grokDefault, glm], { participantSessions: [sessionRecord(main, "s")] }),
+    modelCatalog: (kind) => ({ kind, authoritative: true, fetchedAt: NOW, startDefaults: { model: "grok-4.7" }, models: [
+      { id: "grok-4.7", label: "Grok 4.7", source: "cli", recommended: true, supportedReasoningEfforts: efforts(["xhigh", "high", "medium", "low"]) },
+      { id: "grok-4.5", label: "Grok 4.5", source: "cli", supportedReasoningEfforts: efforts(["high", "medium", "low"]) }
+    ] })
+  });
+  chatParts(service).participantRequests.startDeferredParticipantRequestRunners = () => undefined;
+
+  const grokOldRes = await service.delegateTaskFromTool(mainActor(), { assignee: "grokold", description: "Grok check.", task: "Look." });
+  assert.deepEqual([grokOldRes.model, grokOldRes.reasoningEffort, grokOldRes.requested], ["grok-4.5", null, { model: "grok-4.5", reasoningEffort: "xhigh" }], JSON.stringify(grokOldRes));
+  const grokDefaultRes = await service.delegateTaskFromTool(mainActor(), { assignee: "grokdefault", description: "Grok check.", task: "Look." });
+  assert.deepEqual([grokDefaultRes.model, grokDefaultRes.reasoningEffort], [null, "xhigh"], "its default model has Extra High");
+  const glmRes = await service.delegateTaskFromTool(mainActor(), { assignee: "glm", description: "GLM check.", task: "Look." });
+  assert.deepEqual([glmRes.model, glmRes.reasoningEffort, glmRes.requested], ["glm-5.3", null, { model: null, reasoningEffort: null }], JSON.stringify(glmRes));
 });

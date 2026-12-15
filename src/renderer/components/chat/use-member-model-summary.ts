@@ -1,12 +1,13 @@
 import { useMemo } from "react";
 
 import { savedModelId } from "../../../shared/geminiModels";
-import { normalizeChatReasoningEffort, reasoningEffortOptionsForProvider } from "../../../shared/reasoningEffort";
+import { normalizeChatReasoningEffort } from "../../../shared/reasoningEffort";
 import type { ChatParticipant, ProviderModelCatalog, ProviderReasoningEffortOption } from "../../../shared/types";
 import type { CliStartDefaults } from "../../../shared/cliStartDefaults";
 import type { MachineListResult } from "../../../shared/machineLink";
 import { memberModelName, useMemberModelCatalog } from "./chat-member-model-name";
 import { useCliStartDefaults } from "./use-cli-start-defaults";
+import { defaultModelOf, effortOptions } from "./use-model-effort-choices";
 
 export type ModelSummaryMember = Pick<ChatParticipant, "kind"> &
   Partial<Pick<ChatParticipant, "hostId" | "hostLabel" | "hostVendor" | "model" | "reasoningEffort" | "homeMachineId" | "cloudRun">>;
@@ -21,25 +22,21 @@ export interface MemberModelSummary {
   supportsEffort?: boolean;
 }
 
+/** The efforts of the model the member runs, as its composer's chip lists
+ *  them (effortOptions): its own model, else the one her config starts the
+ *  CLI on where the list has it, else the list's default. */
 function memberEffortOptions(
   member: ModelSummaryMember,
   catalog: ProviderModelCatalog | undefined,
   start: CliStartDefaults | undefined
 ): { model: string | undefined; efforts: readonly ProviderReasoningEffortOption[] } {
   const model = savedModelId(member.kind, member.model);
-  const usable = (item: { source?: string; hidden?: boolean }): boolean => item.source !== "configured" && !item.hidden;
   const startModel = member.hostId ? undefined : start?.model;
-  const listed = model
-    ? catalog?.models.find((item) => item.id === model)
-    : (startModel ? catalog?.models.find((item) => item.id === startModel && usable(item)) : undefined) ??
-      catalog?.models.find((item) => item.recommended && usable(item));
-  const efforts: readonly ProviderReasoningEffortOption[] = listed?.supportedReasoningEfforts?.length
-    ? listed.supportedReasoningEfforts
-    : reasoningEffortOptionsForProvider(member.kind);
-  return { model, efforts };
+  return { model, efforts: effortOptions(member.kind, catalog, model ?? defaultModelOf(catalog, startModel)?.id) };
 }
 
-/** Whether the member's CLI/model exposes a separate reasoning-effort setting. */
+/** Whether the model the member runs takes an effort of its own (the
+ *  composer's chip offers one). */
 export function memberSupportsEffort(
   member: ModelSummaryMember,
   catalog: ProviderModelCatalog | undefined,
@@ -49,7 +46,7 @@ export function memberSupportsEffort(
 }
 
 /** The effort a member runs at, by its name in the list of its model's
- *  efforts (the CLI's own list when the model has none), as its composer's
+ *  efforts (the CLI's own list when its list does not say), as its composer's
  *  chip picks it: its own, else for a member without a model of its own the
  *  one her config sets; the model without one of its own is the one her
  *  config starts the CLI on where the list has it, else the list's default. */

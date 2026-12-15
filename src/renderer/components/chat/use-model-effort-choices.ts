@@ -95,8 +95,9 @@ export function explicitModels(catalog: ProviderModelCatalog | undefined, defaul
 }
 
 /** The efforts of the chosen model (of the one it runs by default while none
- *  is chosen), else the CLI's own list. */
+ *  is chosen): none when its CLI's list says it has none, the CLI's own list
+ *  when that list does not say. */
 export function effortOptions(kind: ChatParticipant["kind"], catalog: ProviderModelCatalog | undefined, model: string | undefined): ProviderReasoningEffortOption[] {
   const listed = catalog?.models.find((item) => model ? item.id === model : item.recommended && item.source !== "configured");
-  return listed?.supportedReasoningEfforts?.length ? listed.supportedReasoningEfforts : reasoningEffortOptionsForProvider(kind);
+  return listed?.supportedReasoningEfforts ?? reasoningEffortOptionsForProvider(kind);
 }

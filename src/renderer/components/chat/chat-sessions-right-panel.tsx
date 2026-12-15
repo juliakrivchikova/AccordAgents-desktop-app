@@ -6,6 +6,7 @@ import type { DockedAccord } from "../../../shared/accordProgress";
 import { memberAccessModeLabel } from "../../../shared/chatAccessModes";
 import { memberAsItRunsNow } from "../../../shared/forkToNewChat";
 import { memberSessionMessages } from "../../../shared/mainSession";
+import { MEMBER_DEFAULT_EFFORT_LABEL, memberInCodexPlan } from "../../../shared/memberEffectiveRuntime";
 import { SESSIONS_REMOVED_MEMBER_DETAIL, sessionsMemberDetail, sessionsMemberStatus, sessionsOwnRequestWaitLabel, sessionsTaskDurationMs, type SessionsMemberRow } from "../../../shared/mainSessionView";
 import { sessionsActivityRow } from "../../../shared/sessionsActivity";
 import { memberLiveKey } from "../../../shared/taskLive";
@@ -145,16 +146,14 @@ export function ChatSessionsRightPanel(props: {
     },
     [former?.member.kind, memberId, participant]
   );
-  const mainSession = useMemo(
-    () => props.participants.find((candidate) => candidate.id === sessions.index.mainSessionParticipantId),
-    [props.participants, sessions.index.mainSessionParticipantId]
-  );
   const memberDetail = (member: ChatParticipant): ChatAgentDetail => (model: MemberModelSummary): string => {
+    const mainSession = props.participants.find((candidate) => candidate.id === conversation.metadata.mainSessionParticipantId);
     const running = memberAsItRunsNow(member, mainSession);
     return sessionsMemberDetail({
       provider: participantProviderLabel(member.kind, member.hostLabel),
       model: model.model,
-      effort: model.effort ?? (model.supportsEffort ? "Default effort" : undefined),
+      // What its CLI runs at: Codex's Plan mode takes Codex's own effort.
+      effort: memberInCodexPlan(running) ? MEMBER_DEFAULT_EFFORT_LABEL : model.effort ?? (model.supportsEffort ? MEMBER_DEFAULT_EFFORT_LABEL : undefined),
       mode: memberAccessModeLabel(running.kind, running.agentMode, running.permissions),
       roleLabel: chatRoleLabel(settings.chatRoleConfigs, member),
       roleConfigId: member.roleConfigId
