@@ -16,7 +16,10 @@ export interface DraftRecord {
   synced?: string | null;
 }
 
-export type DraftFileOp = DraftRecord | { key: string; remove: true };
+/** A change of one draft's file. `seen`: the hash of the value the window
+ *  showed for it, which it replaces knowingly; any other value the file holds
+ *  is kept aside first (composerDrafts.ts). */
+export type DraftFileOp = (DraftRecord | { key: string; remove: true }) & { seen?: string };
 
 export interface DraftFilesSnapshot {
   records: Map<string, DraftRecord>;
@@ -44,6 +47,9 @@ export interface DraftMergeResult {
    *  IndexedDB's when what it held was not known), with the parts of its
    *  composer not shown. */
   conflicts: ComposerDraftEntry[];
+  /** Drafts whose IndexedDB value only IndexedDB holds until `fileOps` and
+   *  `conflicts` are written: the window must not replace it before. */
+  browserOnly: string[];
 }
 
 const ABSENT = Symbol("absent");
@@ -67,7 +73,7 @@ export function hashDraft(value: unknown): string {
  * mark: it gets none of the drafts it lacks. Each value is hashed once.
  */
 export function mergeDrafts({ browser, files, primary, generation }: DraftMergeInput): DraftMergeResult {
-  const result: DraftMergeResult = { shown: [], fileOps: [], browserWrites: [], conflicts: [] };
+  const result: DraftMergeResult = { shown: [], fileOps: [], browserWrites: [], conflicts: [], browserOnly: [] };
   const marked = browser !== undefined && files.generation !== undefined && browser.get(DRAFT_GENERATION_KEY) === files.generation;
   const keys = new Set([...(browser?.keys() ?? []), ...files.records.keys()]);
   keys.delete(DRAFT_GENERATION_KEY);
@@ -91,17 +97,25 @@ export function mergeDrafts({ browser, files, primary, generation }: DraftMergeI
     if (otherChanged && other !== ABSENT && otherHash !== settledHash) divergent.add(draftComposer(key));
     parts.push({ key, copies: [[fromFiles, filesHash], [fromBrowser, browserHash]], settledHash });
     if (settled !== ABSENT) result.shown.push({ key, value: settled });
+    if (fromIndexedDb && settled !== ABSENT && settledHash !== filesHash) result.browserOnly.push(key);
+    // IndexedDB is made to match by the window, which then says it took it:
+    // until then what it holds is not known.
+    const repaired = primary && settledHash !== browserHash;
+    const synced = repaired ? undefined : browserHash;
     const wanted: DraftRecord | undefined = settled === ABSENT
-      ? fromBrowser === ABSENT ? undefined : { key, deleted: true, synced: browserHash }
-      : { key, value: settled, synced: browserHash };
-    if (!sameRecord(record, filesHash, wanted, settledHash)) result.fileOps.push(wanted ?? { key, remove: true });
-    if (primary && settledHash !== browserHash) {
-      result.browserWrites.push(settled === ABSENT ? { key, remove: true } : { key, value: settled });
-    }
+      ? fromBrowser === ABSENT ? undefined : { key, deleted: true, synced }
+      : { key, value: settled, synced };
+    const seen = filesHash === null ? {} : { seen: filesHash };
+    if (!sameRecord(record, filesHash, wanted, settledHash)) result.fileOps.push({ ...wanted ?? { key, remove: true as const }, ...seen });
+    if (repaired) result.browserWrites.push(settled === ABSENT ? { key, remove: true } : { key, value: settled });
   }
   for (const { key, copies, settledHash } of parts) {
     if (!divergent.has(draftComposer(key))) continue;
-    for (const [value, hash] of copies) if (value !== ABSENT && hash !== settledHash) result.conflicts.push({ key, value });
+    for (const [index, [value, hash]] of copies.entries()) {
+      if (value === ABSENT || hash === settledHash) continue;
+      result.conflicts.push({ key, value });
+      if (index === 1 && !result.browserOnly.includes(key)) result.browserOnly.push(key);
+    }
   }
   if (primary && browser !== undefined && generation !== undefined && browser.get(DRAFT_GENERATION_KEY) !== generation) {
     result.browserWrites.push({ key: DRAFT_GENERATION_KEY, value: generation });

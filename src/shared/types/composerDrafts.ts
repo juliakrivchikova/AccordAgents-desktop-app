@@ -24,4 +24,7 @@ export interface LoadedComposerDrafts {
   drafts: ComposerDraftEntry[];
   /** For an Electron 31 window: the changes that make its IndexedDB match. */
   browserWrites: ComposerDraftWrite[];
+  /** Drafts whose IndexedDB value is in no other copy yet: the window leaves
+   *  it as it is (its changes of them go to the profile only). */
+  browserHeld: string[];
 }
