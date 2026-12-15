@@ -429,6 +429,10 @@ test("members are named by their task, not their handle", () => {
   assert.equal(sessionsMemberTitle({ handle: "@drew" }), "Agent", "never a handle: a member with no task is Agent");
   assert.equal(sessionsMemberDetail({ provider: "Claude Code", model: "opus", roleLabel: "Member", roleConfigId: "generic-participant" }), "Claude Code · opus");
   assert.equal(sessionsMemberDetail({ provider: "Codex CLI", roleLabel: "Reviewer", roleConfigId: "reviewer" }), "Codex CLI · Reviewer");
+  assert.equal(
+    sessionsMemberDetail({ provider: "Claude Code", model: "Fable 5.2", effort: "Default effort", mode: "Bypass permissions", roleLabel: "Member", roleConfigId: "generic-participant" }),
+    "Claude Code · Fable 5.2 · Default effort · Bypass permissions"
+  );
   assert.equal(sessionsDelegationSummary(1), "Delegated 1 task");
   assert.equal(sessionsDelegationSummary(3), "Delegated 3 tasks");
   assert.equal(withoutLeadingMention("@main Reply to me", "main"), "Reply to me");

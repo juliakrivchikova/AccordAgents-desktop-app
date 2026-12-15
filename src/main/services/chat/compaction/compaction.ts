@@ -18,7 +18,7 @@ import {
   compactionAnchor, compactionFailureLine, compactMessageMetadata, compactRequestParticipant, compactSuccessMessage,
   machineCompactionFailureLine, normalizeCompactInstructions
 } from "./compactionText";
-import { updateParticipantContextUsage } from "./contextUsage";
+import { agentContextUsageByParticipant, updateParticipantContextUsage } from "./contextUsage";
 import type { SelfCompactionEnd } from "./selfCompactionMarks";
 import { CHAT_WARM_AGENT_IDLE_TIMEOUT_MS, INSTRUCTIONS_ACCESS_RESTATE } from "../constants";
 import { startFailedOnMissingPath } from "../host/runFolders";
@@ -218,6 +218,7 @@ export class Compaction {
       if (agentEnvironment.problem) {
         await this.chat.agentEnvironment.closeWarmAgentsForParticipant(conversation.id, participant.id);
       }
+      const beforeUsedTokens = agentContextUsageByParticipant(conversation)[participant.id]?.usedTokens;
       const result: CliAgentCompactResult = agentEnvironment.problem
         ? { participant: cliParticipant, ok: false, error: agentEnvironment.problem }
         : await this.deps.cliRunner.compactSession(cliParticipant, runPath, undefined, "chat", signal, {
@@ -228,6 +229,7 @@ export class Compaction {
             agentEnvKey: agentEnvironment.version,
             agentEnvGeneration,
             ...(compactInstructions ? { compactInstructions } : {}),
+            ...(typeof beforeUsedTokens === "number" && beforeUsedTokens > 0 ? { compactBeforeUsedTokens: beforeUsedTokens } : {}),
             onSessionId: (sessionId) => {
               this.chat.memberSessions.persistParticipantSessionId(conversation, session, sessionId);
             }

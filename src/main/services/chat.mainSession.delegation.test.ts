@@ -217,3 +217,22 @@ test("only requests a requester waits on are weighed: not an inline one, not an 
     assert.equal(resumesOf(runs, "main-id").length, 0, JSON.stringify(options));
   }
 });
+
+test("app_chat_delegate_task returns effective kind, model, reasoningEffort, and agentMode for new, existing, Codex Plan, and self assignments", async () => {
+  const main = mainSession("claude-code", { model: "claude-fable-5-2", reasoningEffort: undefined, agentMode: "auto", permissions: permissions({ workspaceWrite: true, requestParticipants: "allow" }) });
+  const codexPlan = member("codex-plan-id", "codexplan", { kind: "codex-cli", model: "gpt-6.2-astra", reasoningEffort: "high", agentMode: "default", permissions: permissions({ cliApprovals: true, workspaceWrite: true, codexPlanMode: true }) });
+  const { service } = testService({ conversation: mainSessionChat([main, codexPlan], { participantSessions: [sessionRecord(main, "s")] }) });
+  chatParts(service).participantRequests.startDeferredParticipantRequestRunners = () => undefined;
+  const pick = (r: Record<string, unknown>) => [r.ok, r.kind, r.model, r.reasoningEffort, r.agentMode];
+
+  const explicit = await service.delegateTaskFromTool(mainActor(), { description: "Audit PR.", task: "Review diff.", kind: "claude-code", model: "claude-fable-5-2", reasoningEffort: "xhigh", agentMode: "plan" });
+  assert.deepEqual(pick(explicit), [true, "claude-code", "claude-fable-5-2", "xhigh", "plan"]);
+  const fallback = await service.delegateTaskFromTool(mainActor(), { description: "Check defaults.", task: "Inspect defaults.", kind: "claude-code", model: "claude-fable-5-2" });
+  assert.deepEqual(pick(fallback), [true, "claude-code", "claude-fable-5-2", null, "auto"]);
+  const existing = await service.delegateTaskFromTool(mainActor(), { assignee: String(explicit.handle).replace(/^@/, ""), description: "Follow up.", task: "Re-check one file." });
+  assert.deepEqual(pick(existing), [true, "claude-code", "claude-fable-5-2", "xhigh", "plan"]);
+  const codexRes = await service.delegateTaskFromTool(mainActor(), { assignee: "codexplan", description: "Plan check.", task: "Review plan." });
+  assert.deepEqual(pick(codexRes), [true, "codex-cli", "gpt-6.2-astra", "high", "plan"]);
+  const self = await service.delegateTaskFromTool(mainActor(), { assignee: "self", description: "Own follow-up.", task: "Track on board." });
+  assert.deepEqual(pick(self), [true, "claude-code", "claude-fable-5-2", null, "auto"]);
+});

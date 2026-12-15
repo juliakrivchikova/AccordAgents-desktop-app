@@ -667,9 +667,10 @@ once, in the main session's text, which every CLI's main session gets.
     a little. The phone never receives such tasks (their carrier is
     hidden). With its
     CLI, its model by its name in the CLI's list ("Opus 5.5", never the id
-    "opus"; `useMemberModelSummary`, as its composer chip), its effort and a
-    non-generic role in its hover card and its session's header
-    (`sessionsMemberDetail`); in a message, in prose and in code
+    "opus"; `useMemberModelSummary`, as its composer chip), its effort (or
+    "Default effort" when unset on a CLI with effort options), its effective
+    access mode, and a non-generic role in its hover card and its session's
+    header (`sessionsMemberDetail`); in a message, in prose and in code
     alike, only an exact `@handle` of a member or a former member (at most
     32 characters, not part of a longer word, an e-mail address, a path or
     a package name such as `@types/node`) is a chip (logo + task) that
@@ -1229,8 +1230,8 @@ once, in the main session's text, which every CLI's main session gets.
     draws the same rows, without Stop all. Hovering a row that runs shows a quiet square
     Stop in the time's place (only while it runs: one waiting for her is
     stopped from its session or answered); there is no Stop all. Hovering a row shows,
-    to its left, T3 Code's card: the title, CLI · model · effort (and a
-    non-generic role), the state · full time · "N background tasks", then
+    to its left, T3 Code's card: the title, CLI · model · effort (or "Default
+    effort") · access mode (and a non-generic role), the state · full time · "N background tasks", then
     what it does now (its newest step) or how its task ended (its reply's
     first line, or why it failed). While one runs or waits for the User the
     ended ones are folded under "Previous agents" (its count while

@@ -18,6 +18,34 @@ export type ModelSummaryMember = Pick<ChatParticipant, "kind"> &
 export interface MemberModelSummary {
   model: string;
   effort?: string;
+  supportsEffort?: boolean;
+}
+
+function memberEffortOptions(
+  member: ModelSummaryMember,
+  catalog: ProviderModelCatalog | undefined,
+  start: CliStartDefaults | undefined
+): { model: string | undefined; efforts: readonly ProviderReasoningEffortOption[] } {
+  const model = savedModelId(member.kind, member.model);
+  const usable = (item: { source?: string; hidden?: boolean }): boolean => item.source !== "configured" && !item.hidden;
+  const startModel = member.hostId ? undefined : start?.model;
+  const listed = model
+    ? catalog?.models.find((item) => item.id === model)
+    : (startModel ? catalog?.models.find((item) => item.id === startModel && usable(item)) : undefined) ??
+      catalog?.models.find((item) => item.recommended && usable(item));
+  const efforts: readonly ProviderReasoningEffortOption[] = listed?.supportedReasoningEfforts?.length
+    ? listed.supportedReasoningEfforts
+    : reasoningEffortOptionsForProvider(member.kind);
+  return { model, efforts };
+}
+
+/** Whether the member's CLI/model exposes a separate reasoning-effort setting. */
+export function memberSupportsEffort(
+  member: ModelSummaryMember,
+  catalog: ProviderModelCatalog | undefined,
+  start: CliStartDefaults | undefined
+): boolean {
+  return memberEffortOptions(member, catalog, start).efforts.length > 0;
 }
 
 /** The effort a member runs at, by its name in the list of its model's
@@ -30,16 +58,7 @@ export function memberEffortLabel(
   catalog: ProviderModelCatalog | undefined,
   start: CliStartDefaults | undefined
 ): string | undefined {
-  const model = savedModelId(member.kind, member.model);
-  const usable = (item: { source?: string; hidden?: boolean }): boolean => item.source !== "configured" && !item.hidden;
-  const startModel = member.hostId ? undefined : start?.model;
-  const listed = model
-    ? catalog?.models.find((item) => item.id === model)
-    : (startModel ? catalog?.models.find((item) => item.id === startModel && usable(item)) : undefined) ??
-      catalog?.models.find((item) => item.recommended && usable(item));
-  const efforts: readonly ProviderReasoningEffortOption[] = listed?.supportedReasoningEfforts?.length
-    ? listed.supportedReasoningEfforts
-    : reasoningEffortOptionsForProvider(member.kind);
+  const { model, efforts } = memberEffortOptions(member, catalog, start);
   const has = (id: string | undefined): id is string => Boolean(id) && efforts.some((option) => option.id === id);
   const own = normalizeChatReasoningEffort(member.reasoningEffort, member.kind);
   const effort = has(own) ? own : !model && !member.hostId && has(start?.reasoningEffort) ? start?.reasoningEffort : undefined;
@@ -55,6 +74,7 @@ export function useMemberModelSummary(member: ModelSummaryMember, machines: Mach
   return useMemo(() => {
     const model = memberModelName({ ...member, model: savedModelId(member.kind, member.model) }, catalog, start);
     const effort = memberEffortLabel(member, catalog, start);
-    return effort ? { model, effort } : { model };
+    const supportsEffort = memberSupportsEffort(member, catalog, start);
+    return effort ? { model, effort, supportsEffort } : { model, supportsEffort };
   }, [catalog, start, member]);
 }

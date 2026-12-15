@@ -5,7 +5,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { latestTaskByMember, sessionsMemberActivity, sessionsMemberRows, sessionsMemberTitle } from "../../../shared/mainSessionView";
 import { ChatMembersPanel } from "./chat-members-panel";
 import { ChatAgentCard, formatCompactDuration } from "./chat-agent-row";
-import { memberEffortLabel, useMemberModelSummary } from "./use-member-model-summary";
+import { memberEffortLabel, memberSupportsEffort, useMemberModelSummary } from "./use-member-model-summary";
 import { resetMemberModelCatalogs } from "./chat-member-model-name";
 import type { ChatParticipantRosterStatus } from "./chat-roster-status";
 import { DREW, GERA, MAIN, PARTICIPANTS, TAYLOR, sessionsMessages } from "./chat-sessions-fixtures.test";
@@ -212,6 +212,8 @@ test("a row's effort is the composer chip's: its own when its model has it, else
   assert.equal(memberEffortLabel(claude, catalog, { model: "haiku", reasoningEffort: "max" } as never), undefined, "her config starts Haiku, which has no Max");
   assert.equal(memberEffortLabel({ ...claude, model: "opus" }, catalog, { reasoningEffort: "max" } as never), undefined, "a model of its own: her config's effort is not its");
   assert.equal(memberEffortLabel({ ...claude, hostId: "host-1" }, catalog, { reasoningEffort: "max" } as never), undefined, "an added provider: not her CLI's config");
+  assert.equal(memberSupportsEffort(claude, catalog, undefined), true, "Claude exposes separate effort");
+  assert.equal(memberSupportsEffort({ kind: "gemini-cli" }, undefined, undefined), false, "Antigravity folds effort into the model name");
 });
 
 test("with nobody running or waiting, the members panel lists every member as it is, no folded Previous", () => {

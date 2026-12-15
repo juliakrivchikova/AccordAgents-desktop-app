@@ -1,11 +1,12 @@
 import { isMainSessionParticipant } from "../../../../shared/mainSession";
 import { randomUUID } from "node:crypto";
 import type {
-  AgentHealth, AppSettings, ChatAgentPermissions, ChatMessage, ChatParticipant, ChatParticipantInput, ChatParticipantChangeRequest,
+  AgentHealth, AppSettings, ChatAgentMode, ChatAgentPermissions, ChatMessage, ChatParticipant, ChatParticipantInput, ChatParticipantChangeRequest,
   ChatParticipantRequestBatch, ChatParticipantRequestItem, ChatParticipantRequestPermission, ChatParticipantSession,
   ChatProviderKind, ChatRosterChangeParticipantInput, Conversation
 } from "../../../../shared/types";
 import { accordCandidates } from "../../../../shared/accordCandidates";
+import { codexPlanModeOn } from "../../../../shared/chatAccessModes";
 import { normalizeChatReasoningEffort } from "../../../../shared/reasoningEffort";
 import { agentReadinessReason, CLI_PROVIDER_SETUP, readinessForProvider } from "../../../../shared/cliReadiness";
 import { chatSubagentProvidersOf, subagentMemberRuntime, subagentRemovedInChat } from "../../../../shared/subagentProviders";
@@ -18,7 +19,7 @@ import { preservedRemoteExecution } from "../../../../shared/chatParticipantHome
 import { APP_PARTICIPANTS_REQUEST_CHANGE_TOOL } from "../../appMcp";
 import { newAppToolApproval, upsertAppToolApproval } from "../approvals/approvalRecords";
 import { CHAT_ADMINISTRATOR_ROLE_ID, GENERIC_PARTICIPANT_ROLE_ID } from "../constants";
-import { assertParticipantProvidersReady, chatParticipants, chatSessions, uniqueHandle, upsertSession } from "../members/identity";
+import { assertParticipantProvidersReady, chatParticipants, chatSessions, participantForRun, uniqueHandle, upsertSession } from "../members/identity";
 import { chatSubagentList, readySubagentKinds } from "../members/subagentList";
 import { subagentMachineOf, subagentReadyOnMachine } from "../../../../shared/subagentReadiness";
 import { delegationRefusal, markAddedWithoutCard, normalizeTaskDelegation, withTaskTitle } from "../members/removalRules";
@@ -231,11 +232,12 @@ export class Delegation {
     if (refused) {
       return given ? { ...refused, taskError: notAskedNote(taskId, joined.child.handle) } : refused;
     }
+    const runtime = delegatedRuntimeSummary(participantForRun(conversation, added.child));
     void this.deps.debugLogs.write("chat.main-session.delegated", {
       conversationId: conversation.id,
       requesterParticipantId: caller.id,
       participantId: added.child.id,
-      kind: added.child.kind,
+      ...runtime,
       start,
       requestMessageId: added.requestMessage.id
     });
@@ -254,6 +256,7 @@ export class Delegation {
       ok: true,
       participantId: added.child.id,
       handle: `@${added.child.handle}`,
+      ...runtime,
       requestId: added.batch.id,
       requestMessageId: added.requestMessage.id,
       status: "running",
@@ -311,10 +314,11 @@ export class Delegation {
       // sets it right (it is told so, nothing is undone by itself).
       if (request.ok === false) return given ? { ...request, taskError: notAskedNote(taskId, target.handle) } : request;
     }
-    void this.deps.debugLogs.write("chat.main-session.delegated-to-member", { conversationId: conversation.id, participantId: target.id, self, taskId });
+    const runtime = delegatedRuntimeSummary(participantForRun(conversation, target));
+    void this.deps.debugLogs.write("chat.main-session.delegated-to-member", { conversationId: conversation.id, participantId: target.id, ...runtime, self, taskId });
     return self
-      ? { ok: true, assignee: "self", status: "yours", note: "Nothing was sent: you work on it. Move it to In progress with app_tasks_update as you start on it, and keep its column, notes and links current.", ...taskAnswer }
-      : { ...request, assignee: `@${target.handle}`, ...taskAnswer };
+      ? { ok: true, assignee: "self", ...runtime, status: "yours", note: "Nothing was sent: you work on it. Move it to In progress with app_tasks_update as you start on it, and keep its column, notes and links current.", ...taskAnswer }
+      : { ...request, assignee: `@${target.handle}`, ...runtime, ...taskAnswer };
   }
 
   /**
@@ -600,6 +604,26 @@ function subagentRefusal(
   }
   const reason = agentReadinessReason(readinessForProvider(kind, agents, settings.providers ?? []), label) ?? `${label} is not ready here.`;
   return refuse("provider_unavailable", `${reason}${listed}`);
+}
+
+/** Effective runtime fields returned by app_chat_delegate_task so the caller
+ *  can verify the actual provider, model, effort and mode launched. */
+function delegatedRuntimeSummary(
+  participant: Pick<ChatParticipant, "kind" | "model" | "reasoningEffort" | "agentMode" | "permissions">
+): {
+  kind: ChatProviderKind;
+  model: string | null;
+  reasoningEffort: string | null;
+  agentMode: ChatAgentMode;
+} {
+  return {
+    kind: participant.kind,
+    model: participant.model?.trim() || null,
+    reasoningEffort: participant.reasoningEffort ?? null,
+    agentMode: codexPlanModeOn(participant.kind, participant.agentMode, participant.permissions)
+      ? "plan"
+      : normalizeChatAgentMode(participant.agentMode)
+  };
 }
 
 /** A brief's first line, as the task's title when none was given. */

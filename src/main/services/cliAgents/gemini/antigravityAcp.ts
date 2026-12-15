@@ -16,6 +16,7 @@ import type { CliAgentRunOptions } from "../types";
 import {
   ACP_SESSION_TIMEOUT_MS, AcpAgentProcess, type AcpAgentNames, type AcpToolActivity, type AcpTurnTokens
 } from "../acp/acpAgentProcess";
+import { buildAntigravityCompactPrompt, detectNativeAutoCompaction, nextCompactionTokenState } from "./antigravityCompaction";
 import { acpContextUsage } from "../acp/acpProtocol";
 import { acpSystemPromptWay, type AcpSessionInstructions } from "../acp/acpSystemPrompt";
 import { acpAutoAnswer, acpPreauthorizedAppTools, type AcpAutoAnswer, type AcpPermissionPolicy, type AcpToolCallFacts } from "../acp/acpRights";
@@ -181,6 +182,7 @@ export class AntigravityAcpProcess extends AcpAgentProcess {
    *  goes on with the work. That is its own send-now (alt+m, Send Now, the
    *  Send Immediately setting): the message joins the current turn. */
   protected override readonly takesMessagesMidTurn = true;
+  protected override readonly stopCompactionOnToolCall = true;
   private windowTokens?: number;
   private model?: string;
   /** agy's update_steps calls not completed yet, by id: the list each gives. */
@@ -218,6 +220,10 @@ export class AntigravityAcpProcess extends AcpAgentProcess {
 
   protected isSessionMissing(error: unknown): boolean {
     return /session not found/i.test(errorText(error));
+  }
+
+  protected override compactPrompt(instructions: string | undefined): string {
+    return buildAntigravityCompactPrompt(instructions);
   }
 
   protected async prepareSession(sessionId: string, opened: Record<string, unknown> | undefined): Promise<void> {
@@ -279,8 +285,31 @@ export class AntigravityAcpProcess extends AcpAgentProcess {
     if (!update || !kind) return false;
     if (kind === "usage_update") {
       if (typeof update.size === "number" && update.size > 0) this.windowTokens = update.size;
+      const used = typeof update.used === "number" && update.used > 0 ? update.used : undefined;
       const turn = this.runningTurn();
-      if (turn && !turn.compaction && typeof update.used === "number" && update.used > 0) turn.usedTokens = update.used;
+      const updateSessionId = stringField(params, "sessionId");
+      const matchesSession = !updateSessionId || updateSessionId === (turn?.sessionId ?? this.sessionId);
+      if (used !== undefined && matchesSession) {
+        if (turn?.compaction) {
+          const next = nextCompactionTokenState(turn.beforeTokens, turn.compactedTokens, used);
+          turn.beforeTokens = next.beforeTokens;
+          turn.compactedTokens = next.compactedTokens;
+        } else if (turn) {
+          const autoCompacted = detectNativeAutoCompaction(turn.peakUsedTokens, used);
+          if (autoCompacted) {
+            this.emitStatusActivity(autoCompacted.label, autoCompacted.detail);
+            void this.launch.debugLogs?.write(`${this.names.log}.auto-compacted`, {
+              sessionId: turn.sessionId,
+              beforeTokens: autoCompacted.beforeTokens,
+              afterTokens: autoCompacted.afterTokens
+            });
+            turn.peakUsedTokens = used;
+          } else {
+            turn.peakUsedTokens = Math.max(turn.peakUsedTokens ?? 0, used);
+          }
+          turn.usedTokens = used;
+        }
+      }
       return true;
     }
     if (kind === "current_mode_update") {

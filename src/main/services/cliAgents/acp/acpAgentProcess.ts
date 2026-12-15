@@ -20,89 +20,8 @@ export const ACP_SESSION_TIMEOUT_MS = 120_000;
  *  process is given up for another turn. */
 const ACP_CANCEL_GRACE_MS = 10_000;
 
-export type { AcpAgentNames, AcpProcessLaunch, AcpToolActivity, AcpTurnTokens } from "./acpTypes";
-import type { AcpAgentNames, AcpProcessLaunch, AcpToolActivity, AcpTurnTokens } from "./acpTypes";
-
-interface PendingRequest {
-  method: string;
-  resolve: (result: unknown) => void;
-  reject: (error: Error) => void;
-  timer?: NodeJS.Timeout;
-  /** Told as the answer is read, before anything the CLI sends after it. */
-  onAnswer?: (result: unknown) => void;
-}
-
-export interface AcpTurn extends AcpTurnTokens {
-  sessionId: string;
-  text: string;
-  /** The next text chunk starts a new block (a tool ran since the last). */
-  breakBeforeText: boolean;
-  activity: Map<string, AcpToolActivity>;
-  /** Requests from the CLI waiting on the User (a card each). */
-  asks: Map<string, AbortController>;
-  cancelled: boolean;
-  /** What the app refused by itself (the member's rights), said with the reply. */
-  warnings: string[];
-  onOutput?: CliAgentOutputCallback;
-  onRequest?: CliAgentCodexServerRequestCallback;
-  /** The CLI answered this turn (its first update): its session holds the message. */
-  onTaken?: () => void;
-  context?: AgentContextUsage;
-  timer?: NodeJS.Timeout;
-  timeoutMs: number;
-  timeoutDeadline?: number;
-  timeoutRemainingMs?: number;
-  resolve: (stopReason: string) => void;
-  reject: (error: Error) => void;
-  /** Starts its clock and its Stop once it is the turn the CLI works on. */
-  activate: () => void;
-  /** Settled (its reply came back, or it failed). */
-  ended: boolean;
-  /** A message typed into this turn (steer) whose `session/prompt` the CLI
-   *  has: the CLI's work goes on as that message's turn once this turn's
-   *  prompt comes back. */
-  handover?: AcpTurn;
-  /** This turn is a message typed into another (steer). */
-  steered?: boolean;
-  /** The id of its `session/prompt`. */
-  promptRequestId?: number;
-  /** A message stopped while it waited to join this turn: the CLI goes on
-   *  with its prompt once this one ends, which is cancelled then. */
-  dropJoined?: boolean;
-  /** Its `_x.ai/interject` is on its way (Grok): the turn it joins may end
-   *  meanwhile without failing it, and does not hand over to it then. */
-  /** Runs once the turn's last card is answered (joinedWithoutPrompt). */
-  afterAsks?: () => void;
-  joining?: boolean;
-  /** A message that joined without a prompt of its own took it over: this
-   *  turn's prompt ends that message's turn (promptOwner). */
-  takenOverBy?: AcpTurn;
-  /** It ends with the CLI's own prompt for it (endOwnPrompt), not a
-   *  `session/prompt` of the app's. */
-  ownPrompt?: boolean;
-  /** Its prompt's answer was read (it ends with it). */
-  promptAnswered?: boolean;
-}
-
-/** What a turn reports to, and how long it may take. */
-interface AcpTurnInput {
-  signal?: AbortSignal;
-  onOutput?: CliAgentOutputCallback;
-  onRequest?: CliAgentCodexServerRequestCallback;
-  timeoutMs: number;
-  compaction: boolean;
-}
-
-/** What one `session/prompt` came back with. */
-interface AcpPromptDone {
-  text: string;
-  stopReason: string;
-  warnings: string[];
-  context?: AgentContextUsage;
-  /** A message typed into the turn took it over (steer): the turn goes on in
-   *  that message's reply. */
-  handedOver: boolean;
-}
+export type { AcpAgentNames, AcpProcessLaunch, AcpToolActivity, AcpTurn, AcpTurnTokens } from "./acpTypes";
+import type { AcpAgentNames, AcpPendingRequest, AcpProcessLaunch, AcpPromptDone, AcpToolActivity, AcpTurn, AcpTurnInput, AcpTurnTokens } from "./acpTypes";
 
 
 /**
@@ -110,7 +29,7 @@ interface AcpPromptDone {
  * acp`). It holds one session: the member's, resumed when the member already
  * has one, else a new one. A message is one `session/prompt`; Stop is
  * `session/cancel`, as Ctrl+C in the CLI's terminal; a compaction is its
- * `/compact` command, as typed there. What the CLI asks before a tool runs
+ * `/compact` command (with CLI-specific summarization framing where needed). What the CLI asks before a tool runs
  * (`session/request_permission`) goes to the chat's approval cards with the
  * CLI's own choices, unless the member's rights answer it (autoAnswer). Each
  * CLI says how its sessions open, what its tools are called and what its
@@ -121,7 +40,7 @@ export abstract class AcpAgentProcess {
   private stdoutBuffer = "";
   private stderr = "";
   private nextRequestId = 1;
-  private readonly pending = new Map<number, PendingRequest>();
+  private readonly pending = new Map<number, AcpPendingRequest>();
   private closed = false;
   private initializing?: Promise<void>;
   protected sessionId?: string;
@@ -198,6 +117,9 @@ export abstract class AcpAgentProcess {
    *  second `session/prompt`: the running prompt comes back and the work
    *  goes on as the new one's), as its own send-now does in its terminal. */
   protected readonly takesMessagesMidTurn: boolean = false;
+  /** Cancel a `/compact` turn immediately if the CLI starts a new tool call or
+   *  requests tool permission (enabled for `agy acp`). */
+  protected readonly stopCompactionOnToolCall: boolean = false;
 
   /** The CLI refused a message sent mid-turn because the turn waits on the
    *  User's answer to one of its prompts. */
@@ -269,6 +191,22 @@ export abstract class AcpAgentProcess {
     return Boolean(turn && !turn.ended && !turn.ownPrompt && !turn.promptAnswered);
   }
 
+  /** The prompt sent for a `/compact` turn (overridden when a CLI needs extra
+   *  summarization-only framing). */
+  protected compactPrompt(instructions: string | undefined): string {
+    return instructions?.trim() ? `/compact ${instructions.trim()}` : "/compact";
+  }
+
+  protected emitStatusActivity(label: string, detail?: string): void {
+    const turn = this.turn;
+    if (!turn || turn.compaction) return;
+    emitLiveOutput(turn.onOutput, "tool", `${label}\n`, undefined, {
+      activityKind: "status",
+      activityStatus: "completed",
+      ...(detail ? { activityDetail: detail } : {})
+    });
+  }
+
   protected runningTurn(): AcpTurnTokens | undefined {
     return this.turn;
   }
@@ -288,7 +226,7 @@ export abstract class AcpAgentProcess {
   protected request(method: string, params: unknown, timeoutMs?: number, onAnswer?: (result: unknown) => void): Promise<unknown> {
     const id = this.nextRequestId++;
     return new Promise<unknown>((resolve, reject) => {
-      const entry: PendingRequest = { method, resolve, reject, onAnswer };
+      const entry: AcpPendingRequest = { method, resolve, reject, onAnswer };
       if (timeoutMs && timeoutMs > 0) {
         entry.timer = setTimeout(() => {
           this.pending.delete(id);
@@ -364,8 +302,12 @@ export abstract class AcpAgentProcess {
     const update = asRecord(params.update);
     if (!update) return;
     turn.onTaken?.();
-    this.noteTurnUpdate(turn, update, params);
     const kind = stringField(update, "sessionUpdate");
+    if (turn.compaction && this.stopCompactionOnToolCall && kind === "tool_call") {
+      this.stopRunawayCompaction(turn, stringField(update, "name") ?? stringField(update, "title"));
+      return;
+    }
+    this.noteTurnUpdate(turn, update, params);
     // The agent's own plan, the whole list each time and not a tool row:
     // Grok's ACP plan, or a plan tool call of the CLI's own (agy's update_steps).
     const plan = kind === "plan" ? { op: acpPlanOp(update) } : this.toolPlan(update);
@@ -410,6 +352,12 @@ export abstract class AcpAgentProcess {
     if (method === "session/request_permission") {
       // A prompt about a tool: the CLI took the message.
       this.turn?.onTaken?.();
+      if (this.turn?.compaction && this.stopCompactionOnToolCall) {
+        void this.write({ id, result: acpPermissionRefusal(params) }).catch(() => undefined);
+        const toolCall = asRecord(params.toolCall);
+        this.stopRunawayCompaction(this.turn, toolCall ? stringField(toolCall, "name") ?? stringField(toolCall, "title") : undefined);
+        return;
+      }
       noteAcpFileEdits(this.turn, asRecord(params.toolCall));
       if (this.answerByRights(id, params)) return;
       void this.askUser(id, this.names.permissionMethod, params, () => acpPermissionRefusal(params));
@@ -654,12 +602,9 @@ export abstract class AcpAgentProcess {
     // A compaction never starts a session: one the CLI lost is not replaced by an empty one.
     const sessionId = await this.ensureSession(onSessionId, false, true);
     if (signal?.aborted) throw new Error(`${this.names.display} compaction was cancelled`);
-    const command = instructions?.trim() ? `/compact ${instructions.trim()}` : "/compact";
-    const done = await this.prompt(sessionId, acpPromptBlocks(command, undefined), {
-      signal,
-      timeoutMs: this.launch.options.timeoutMs && this.launch.options.timeoutMs > 0 ? this.launch.options.timeoutMs : CLI_AGENT_COMPACT_TIMEOUT_MS,
-      compaction: true
-    });
+    const command = this.compactPrompt(instructions);
+    const timeoutMs = this.launch.options.timeoutMs && this.launch.options.timeoutMs > 0 ? this.launch.options.timeoutMs : CLI_AGENT_COMPACT_TIMEOUT_MS;
+    const done = await this.prompt(sessionId, acpPromptBlocks(command, undefined), { signal, timeoutMs, compaction: true });
     // Only the figure the CLI gave after compacting: none, the meter is not
     // told the old one again.
     return { participant: this.launch.participant, ok: true, sessionId, providerNative: true, ...(done.context ? { contextUsage: done.context } : {}) };
@@ -709,6 +654,7 @@ export abstract class AcpAgentProcess {
     resolveDone: (done: AcpPromptDone) => void,
     rejectDone: (error: Error) => void
   ): AcpTurn {
+    const storedBefore = this.turnOptions.compactBeforeUsedTokens ?? this.launch.options.compactBeforeUsedTokens;
     const turn: AcpTurn = {
       sessionId,
       text: "",
@@ -718,6 +664,8 @@ export abstract class AcpAgentProcess {
       cancelled: false,
       warnings: [],
       compaction: input.compaction,
+      beforeTokens: input.compaction ? (this.lastContext?.usedTokens ?? (typeof storedBefore === "number" && storedBefore > 0 ? storedBefore : undefined)) : undefined,
+      peakUsedTokens: input.compaction ? undefined : this.lastContext?.usedTokens,
       onOutput: input.onOutput,
       onRequest: input.onRequest,
       onTaken: input.onTaken,
@@ -734,12 +682,25 @@ export abstract class AcpAgentProcess {
           rejectDone(stopped);
           return;
         }
+        if (turn.compactionRunawayStopped) {
+          if (turn.compactedTokens === undefined) {
+            const tool = turn.compactionRunawayTool ? ` (${turn.compactionRunawayTool})` : "";
+            rejectDone(new Error(`${this.names.display} compaction attempted a tool call${tool} before shrinking context`));
+          } else resolveDone({ text: turn.text, stopReason, warnings: turn.warnings, context: turn.context, handedOver: false });
+          return;
+        }
         if (stopReason === "max_tokens" || stopReason === "max_turn_requests" || stopReason === "refusal") {
           turn.warnings.push(`${this.names.display} ended the turn early (${stopReason.replace(/_/g, " ")}).`);
         }
         resolveDone({ text: turn.text, stopReason, warnings: turn.warnings, context: turn.context, handedOver: Boolean(turn.handover && !turn.handover.joining) });
       }),
-      reject: (error) => finish(() => rejectDone(error)),
+      reject: (error) => finish(() => {
+        if (turn.compactionRunawayStopped && !turn.cancelled && turn.compactedTokens !== undefined) {
+          resolveDone({ text: turn.text, stopReason: "cancelled", warnings: turn.warnings, context: turn.context, handedOver: false });
+          return;
+        }
+        rejectDone(error);
+      }),
       activate: () => {
         if (turn.ended) return;
         this.armTimer(turn, input.timeoutMs);
@@ -752,6 +713,7 @@ export abstract class AcpAgentProcess {
       if (turn.ended) return;
       turn.ended = true;
       if (turn.timer) clearTimeout(turn.timer);
+      if (turn.cancelGraceTimer) clearTimeout(turn.cancelGraceTimer);
       input.signal?.removeEventListener("abort", onAbort);
       for (const controller of turn.asks.values()) controller.abort(new Error(`${this.names.display} turn ended before the approval was answered.`));
       turn.asks.clear();
@@ -769,10 +731,7 @@ export abstract class AcpAgentProcess {
       }
       // A message stopped while it waited to join this turn: the CLI goes on
       // with its prompt now, which is cancelled as Stop cancels a turn.
-      if (turn.dropJoined) {
-        const meta = this.cancelMeta();
-        void this.write({ method: "session/cancel", params: { sessionId: turn.sessionId, ...(meta ? { _meta: meta } : {}) } }).catch(() => undefined);
-      }
+      if (turn.dropJoined) void this.sendCancel(turn.sessionId);
       if (this.turn === turn) {
         this.turn = undefined;
         // Ended here, not by the CLI's answer to its prompt (a timeout, a
@@ -784,6 +743,7 @@ export abstract class AcpAgentProcess {
       const context = this.contextUsage(turn.compaction ? turn.compactedTokens : turn.usedTokens);
       turn.context = context;
       if (context) this.lastContext = context;
+      else if (turn.compaction) this.lastContext = undefined;
       callback();
     };
     return turn;
@@ -794,6 +754,7 @@ export abstract class AcpAgentProcess {
   protected handOver(turn: AcpTurn): void {
     if (this.turn !== turn) return;
     const next = turn.handover && !turn.handover.ended ? turn.handover : undefined;
+    if (next) next.peakUsedTokens = turn.peakUsedTokens ?? next.peakUsedTokens;
     this.turn = next;
     next?.activate();
   }
@@ -945,6 +906,11 @@ export abstract class AcpAgentProcess {
     })) };
   }
 
+  private sendCancel(sessionId: string): Promise<void> {
+    const meta = this.cancelMeta();
+    return this.write({ method: "session/cancel", params: { sessionId, ...(meta ? { _meta: meta } : {}) } }).catch(() => undefined);
+  }
+
   /** Stop, as Ctrl+C in the CLI's terminal: its asks are withdrawn, and the
    *  prompt comes back cancelled. A CLI that does not answer the cancel in
    *  time leaves the process unusable, so the next turn starts a new one. */
@@ -952,8 +918,7 @@ export abstract class AcpAgentProcess {
     if (turn.cancelled || this.turn !== turn) return;
     turn.cancelled = true;
     for (const controller of turn.asks.values()) controller.abort(new Error("Stopped by user."));
-    const meta = this.cancelMeta();
-    await this.write({ method: "session/cancel", params: { sessionId: turn.sessionId, ...(meta ? { _meta: meta } : {}) } }).catch(() => undefined);
+    await this.sendCancel(turn.sessionId);
     const grace = setTimeout(() => {
       if (this.turn !== turn) return;
       if (this.entry) this.entry.unusable = true;
@@ -963,12 +928,40 @@ export abstract class AcpAgentProcess {
     grace.unref();
   }
 
+  /** A `/compact` turn must only summarize; cancel immediately if the CLI
+   *  starts calling tools instead of finishing compaction. */
+  private stopRunawayCompaction(turn: AcpTurn, toolName: string | undefined): void {
+    if (turn.ended || turn.compactionRunawayStopped || this.turn !== turn) return;
+    turn.compactionRunawayStopped = true;
+    turn.compactionRunawayTool = toolName;
+    void this.launch.debugLogs?.write(`${this.names.log}.compaction-tool-call-stopped`, {
+      sessionId: turn.sessionId, ...(toolName ? { tool: toolName } : {}), beforeTokens: turn.beforeTokens, compactedTokens: turn.compactedTokens
+    });
+    void this.sendCancel(turn.sessionId);
+    turn.cancelGraceTimer = setTimeout(() => {
+      if (turn.ended || this.turn !== turn) return;
+      if (this.entry) this.entry.unusable = true;
+      void this.launch.debugLogs?.write(`${this.names.log}.compaction-cancel-unanswered`, { sessionId: turn.sessionId, compactedTokens: turn.compactedTokens });
+      turn.resolve("cancelled");
+    }, ACP_CANCEL_GRACE_MS);
+    turn.cancelGraceTimer.unref();
+  }
+
   private armTimer(turn: AcpTurn, delayMs: number): void {
     if (delayMs <= 0) return;
     if (turn.timer) clearTimeout(turn.timer);
     turn.timeoutRemainingMs = delayMs;
     turn.timeoutDeadline = Date.now() + delayMs;
     turn.timer = setTimeout(() => {
+      if (turn.compaction && turn.compactedTokens !== undefined && !turn.cancelled) {
+        void this.sendCancel(turn.sessionId);
+        if (this.entry) this.entry.unusable = true;
+        void this.launch.debugLogs?.write(`${this.names.log}.compaction-timeout-after-shrink`, {
+          sessionId: turn.sessionId, beforeTokens: turn.beforeTokens, compactedTokens: turn.compactedTokens, timeoutMs: turn.timeoutMs
+        });
+        turn.resolve("compacted");
+        return;
+      }
       void this.cancel(turn);
       // The CLI may still be working on it: the next turn gets a new process.
       if (this.entry) this.entry.unusable = true;

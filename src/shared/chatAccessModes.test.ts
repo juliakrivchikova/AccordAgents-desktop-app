@@ -36,6 +36,7 @@ import {
   defaultChatAccessOption,
   FULL_ACCESS_CONFIRMATION,
   inCliOwnMode,
+  memberAccessModeLabel,
   selectedChatAccessOption,
   startChatAccessOption,
   withClassicChatPermissions,
@@ -551,4 +552,8 @@ test("a member with rights set in the classic view runs in its CLI's own mode, t
   // Already in its CLI's own mode: as it is.
   const own = { ...defaultChatAgentPermissions(), cliApprovals: true as const, workspaceWrite: true };
   assert.deepEqual(inCliOwnMode("claude-code", "default", own), { agentMode: "default", permissions: normalizeChatAgentPermissions(own) });
+  assert.equal(memberAccessModeLabel("claude-code", "full-access", own), "Bypass permissions");
+  assert.equal(memberAccessModeLabel("claude-code", "full-access", classic()), "Auto");
+  assert.equal(memberAccessModeLabel("codex-cli", "default", { ...own, codexPlanMode: true }), "Ask for approval (Plan)");
+  assert.equal(memberAccessModeLabel("grok-cli", "default", own), "Normal");
 });

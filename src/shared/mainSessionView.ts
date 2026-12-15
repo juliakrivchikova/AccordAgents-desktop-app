@@ -443,11 +443,18 @@ export function sessionsMemberTitle(
   return (task ? sessionsTaskTitle(task) : "") || SESSIONS_UNTITLED_MEMBER;
 }
 
-/** The line under a member's title: its provider, model and role (the role
- *  only when it is not the ordinary member's). */
-export function sessionsMemberDetail(parts: { provider?: string; model?: string; roleLabel?: string; roleConfigId?: string }): string {
+/** The line under a member's title: its provider, model, optional effort and
+ *  mode, and role (the role only when it is not the ordinary member's). */
+export function sessionsMemberDetail(parts: {
+  provider?: string;
+  model?: string;
+  effort?: string;
+  mode?: string;
+  roleLabel?: string;
+  roleConfigId?: string;
+}): string {
   const role = parts.roleConfigId && parts.roleConfigId !== GENERIC_MEMBER_ROLE_ID ? parts.roleLabel : undefined;
-  return [parts.provider, parts.model, role].map((part) => part?.trim()).filter(Boolean).join(" · ");
+  return [parts.provider, parts.model, parts.effort, parts.mode, role].map((part) => part?.trim()).filter(Boolean).join(" · ");
 }
 
 /** The summary heading the delegations inside a reply's "Worked for …". */

@@ -52,6 +52,8 @@ export interface CliAgentRunOptions {
    *  says it even if the app stops during the turn. */
   onForkCutMissed?: (reason: string) => void;
   compactInstructions?: string;
+  /** Member's last persisted context token count before compaction (fallback baseline for cold ACP processes). */
+  compactBeforeUsedTokens?: number;
   clearCompactPrompt?: boolean;
   extraReadableDirs?: string[];
   /** The member's skills from members' memory (MemberSkills: its runbooks
