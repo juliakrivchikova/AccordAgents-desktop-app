@@ -389,6 +389,10 @@ const bridge: AppBridge = {
   saveUnsavedFileEdit: (edit) => ipcRenderer.invoke("files:unsaved-save", edit),
   clearUnsavedFileEdit: (realPath) => ipcRenderer.invoke("files:unsaved-clear", realPath),
   listUnsavedFileEdits: () => ipcRenderer.invoke("files:unsaved-list"),
+  loadComposerDrafts: () => ipcRenderer.invoke("drafts:load"),
+  writeComposerDrafts: (writes) => ipcRenderer.invoke("drafts:write", writes),
+  replaceComposerDrafts: (entries, owner, leave) => ipcRenderer.invoke("drafts:replace", entries, owner, leave),
+  setComposerDraftsOwner: (owner) => ipcRenderer.invoke("drafts:set-owner", owner),
   onFlushFileEdits: (callback) => {
     const listener = (_event: Electron.IpcRendererEvent, requestId: string) => callback(requestId);
     ipcRenderer.on("files:flush", listener);

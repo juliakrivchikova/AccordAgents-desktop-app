@@ -15,6 +15,7 @@ import { GitService } from "../services/git";
 import { ProviderRunner } from "../services/providers";
 import { LocalFileOpenerService } from "../services/localFileOpener";
 import { FilePreviewService } from "../services/filePreview";
+import { browserStoreIsPrimary, ComposerDraftStore } from "../services/composerDrafts";
 import { ProjectTreeService } from "../services/projectTree";
 import { createExternalOpenLimiter, createFileEditFlusher, FILE_EDIT_FLUSH_TIMEOUT_MS } from "../services/filePanelWindow";
 import { WorkspaceFileResolver } from "../services/workspaceFiles";
@@ -135,6 +136,8 @@ export function createCoreServices(desktopApp: DesktopApp): void {
     home: app.getPath("home"),
     env: async () => ({ ...commandEnvironment(), ...(await desktopApp.settingsService.getManualAgentEnvironment().catch(() => ({ env: {} }))).env })
   });
+
+  desktopApp.composerDraftStore = new ComposerDraftStore(app.getPath("userData"), browserStoreIsPrimary(process.versions.electron));
 
   desktopApp.projectTreeService = new ProjectTreeService({
     chats: desktopApp.storageService,

@@ -121,6 +121,15 @@ export interface AppBridge {
   saveUnsavedFileEdit(edit: UnsavedFileEdit): Promise<void>;
   clearUnsavedFileEdit(realPath: string): Promise<void>;
   listUnsavedFileEdits(): Promise<UnsavedFileEdit[]>;
+  /** The composer's unsent drafts, kept in the profile (main/services/composerDrafts.ts). */
+  loadComposerDrafts(): Promise<import("./composerDrafts").StoredComposerDrafts>;
+  writeComposerDrafts(writes: import("./composerDrafts").ComposerDraftWrite[]): Promise<void>;
+  /** Makes the profile's drafts exactly these (the copy found current at
+   *  start), leaving the drafts in `leave` (changed in the window meanwhile) as they are. */
+  replaceComposerDrafts(
+    entries: import("./composerDrafts").ComposerDraftEntry[], owner: import("./composerDrafts").ComposerDraftOwner, leave: string[]
+  ): Promise<void>;
+  setComposerDraftsOwner(owner: import("./composerDrafts").ComposerDraftOwner): Promise<void>;
   /** The main process asks the window to save every open panel file before it closes or quits. */
   onFlushFileEdits(callback: (requestId: string) => void): () => void;
   fileEditsFlushed(requestId: string): void;

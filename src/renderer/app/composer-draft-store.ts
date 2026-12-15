@@ -1,12 +1,23 @@
 import { useCallback, useSyncExternalStore, type SetStateAction } from "react";
 
+import type { AppBridge, ComposerDraftEntry, ComposerDraftWrite, StoredComposerDrafts } from "../../shared/types";
+import { readBrowserDrafts, writeBrowserDrafts } from "./composer-draft-indexeddb";
+
 /**
  * Unsent composer drafts: text, picked skills, plugins and files, and
  * attached pictures, per composer. They stay when the User switches to
  * another chat or session and when she quits the app, as Claude Code and
  * Codex keep an unsent prompt (the User, 2026-11-30). Kept in this window's
- * memory and written to IndexedDB (pictures are too big for localStorage);
- * read once before the app is drawn, so every composer starts with its draft.
+ * memory and written to the profile by the main process
+ * (main/services/composerDrafts.ts); read once before the app is drawn, so
+ * every composer starts with its draft.
+ *
+ * Until 1.11.24-beta.1 they lived only in this window's IndexedDB, which
+ * Electron 31 deletes once Electron 45 has opened it. On Electron 31 every
+ * draft is still written there too (first), so going back to 1.11.23 keeps
+ * them; a newer Electron copies it once and never opens it again. At start
+ * the copy the last build kept current is shown and the other made to match
+ * (settleDrafts).
  *
  * A key is `<part>|<composer>`: the composer is `chat:<id>` (a chat's own
  * composer), `member:<id>:<participantId>` (a member's session),
@@ -16,8 +27,6 @@ import { useCallback, useSyncExternalStore, type SetStateAction } from "react";
  * for, and the folder.
  */
 
-const DB_NAME = "accordagents-composer-drafts";
-const STORE = "drafts";
 const WRITE_DELAY_MS = 200;
 const LOAD_TIMEOUT_MS = 1500;
 
@@ -29,7 +38,10 @@ const pendingWrites = new Map<string, unknown>();
 const touched = new Set<string>();
 let writing: Promise<void> = Promise.resolve();
 let writeTimer: ReturnType<typeof setTimeout> | undefined;
-let database: Promise<IDBDatabase | undefined> | undefined;
+/** Whether writes go to IndexedDB too (Electron 31), known once the main process answered. */
+let browserStorePrimary: Promise<boolean> = Promise.resolve(false);
+
+type DraftBridge = Pick<AppBridge, "loadComposerDrafts" | "writeComposerDrafts" | "replaceComposerDrafts" | "setComposerDraftsOwner">;
 
 export type DraftPart = "text" | "skills" | "plugins" | "files" | "images" | "provider" | "overrides" | "overrideFor" | "folder";
 
@@ -51,54 +63,65 @@ export function draftKey(part: DraftPart, composer: string): string {
   return `${part}|${composer}`;
 }
 
-function openDatabase(): Promise<IDBDatabase | undefined> {
-  database ??= new Promise((resolve) => {
-    if (typeof indexedDB === "undefined") {
-      resolve(undefined);
-      return;
-    }
-    const request = indexedDB.open(DB_NAME, 1);
-    request.onupgradeneeded = () => request.result.createObjectStore(STORE);
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => resolve(undefined);
-    request.onblocked = () => resolve(undefined);
-  });
-  return database;
+/** The main process's draft methods; none where there is no window (tests). */
+function draftBridge(): DraftBridge | undefined {
+  const bridge = typeof window === "undefined" ? undefined : (window.consensus as Partial<DraftBridge> | undefined);
+  return bridge?.loadComposerDrafts && bridge.writeComposerDrafts && bridge.replaceComposerDrafts && bridge.setComposerDraftsOwner
+    ? bridge as DraftBridge : undefined;
 }
 
 /** Reads every saved draft; the app is drawn after it, or after a short
- *  wait when the database is slow. A read that ends later still shows its
+ *  wait when the read is slow. A read that ends later still shows its
  *  drafts, except where the User has typed since (`touched`). */
 export async function loadComposerDrafts(): Promise<void> {
-  const read = (async (): Promise<void> => {
-    const db = await openDatabase();
-    if (!db) return;
-    const saved = await new Promise<Array<[string, unknown]>>((resolve) => {
-      const found: Array<[string, unknown]> = [];
-      try {
-        const transaction = db.transaction(STORE, "readonly");
-        const cursor = transaction.objectStore(STORE).openCursor();
-        cursor.onsuccess = () => {
-          const current = cursor.result;
-          if (!current) return;
-          if (typeof current.key === "string") found.push([current.key, current.value]);
-          current.continue();
-        };
-        transaction.oncomplete = () => resolve(found);
-        transaction.onerror = () => resolve([]);
-        transaction.onabort = () => resolve([]);
-      } catch {
-        // A database it cannot read (closed, no store): no drafts, the app
-        // still opens.
-        resolve([]);
-      }
-    });
-    for (const [key, value] of saved) {
-      if (!touched.has(key)) values.set(key, value);
-    }
-    notify();
-  })();
+  const bridge = draftBridge();
+  const saved = bridge?.loadComposerDrafts().catch(() => undefined) ?? Promise.resolve(undefined);
+  browserStorePrimary = saved.then((stored) => stored?.browserStorePrimary ?? false);
+  const read = saved.then((stored) => (bridge && stored ? settleDrafts(bridge, stored) : undefined)).catch(() => undefined);
   await Promise.race([read, new Promise((resolve) => setTimeout(resolve, LOAD_TIMEOUT_MS))]);
+}
+
+/**
+ * Shows the copy the build that ran last kept current, and makes the other
+ * one match it. Files count when a newer Electron ran last (on Electron 31
+ * its IndexedDB may be stale or deleted). Otherwise IndexedDB does, except
+ * when it cannot be read, or is empty while the files are not (deleted under
+ * the app): a draft is never removed on its word then. A newer Electron
+ * marks the copy begun before it opens IndexedDB (and leaves it closed when
+ * it cannot), so a stop halfway is copied again. Drafts changed in this
+ * window stay as they are.
+ */
+async function settleDrafts(bridge: DraftBridge, saved: StoredComposerDrafts): Promise<void> {
+  const files = saved.drafts;
+  const primary = saved.browserStorePrimary;
+  const filesCurrent = saved.owner === "files" || (primary && saved.owner === "files-importing");
+  if (!filesCurrent && !primary && !await bridge.setComposerDraftsOwner("files-importing").then(() => true, () => false)) {
+    show(files);
+    return;
+  }
+  const browser = filesCurrent && !primary ? undefined : await readBrowserDrafts();
+  const fromBrowser = !filesCurrent && browser && !(browser.length === 0 && files.length > 0) ? browser : undefined;
+  show(fromBrowser ?? files);
+  const keep = (entry: ComposerDraftEntry) => !touched.has(entry.key);
+  if (fromBrowser) {
+    await bridge.replaceComposerDrafts(fromBrowser, primary ? "indexeddb" : "files", [...touched]);
+  } else if (primary && browser) {
+    const wanted = new Set(files.map((entry) => entry.key));
+    const restore: ComposerDraftWrite[] = [
+      ...browser.filter((entry) => !wanted.has(entry.key) && keep(entry)).map((entry) => ({ key: entry.key, remove: true as const })),
+      ...files.filter(keep)
+    ];
+    if (await writeBrowserDrafts(restore)) await bridge.setComposerDraftsOwner("indexeddb");
+  } else if (!primary && browser) {
+    await bridge.setComposerDraftsOwner("files");
+  }
+}
+
+function show(drafts: readonly ComposerDraftEntry[]): void {
+  for (const { key, value } of drafts) {
+    if (!touched.has(key)) values.set(key, value);
+  }
+  notify();
 }
 
 function notify(key?: string): void {
@@ -142,32 +165,16 @@ function flushWrites(): Promise<void> {
   return writing;
 }
 
+/** Writes IndexedDB first on Electron 31 (a stop between the two leaves it
+ *  the newer copy, which the next start shows), then the profile. A draft
+ *  IndexedDB refuses (pictures over its quota) makes the files the copy the
+ *  next start shows. Each draft is written on its own: one the disk refuses
+ *  stays only in this window, the others are kept. */
 async function writeBatch(writes: Array<[string, unknown]>): Promise<void> {
-  const db = await openDatabase();
-  if (!db || await commitWrites(db, writes) || writes.length === 1) return;
-  // One draft the database refuses (a full disk, pictures over its quota)
-  // must not take the others with it: each is written on its own, and one
-  // that still fails stays only in this window.
-  for (const write of writes) await commitWrites(db, [write]);
-}
-
-function commitWrites(db: IDBDatabase, writes: Array<[string, unknown]>): Promise<boolean> {
-  return new Promise<boolean>((resolve) => {
-    try {
-      const transaction = db.transaction(STORE, "readwrite");
-      const store = transaction.objectStore(STORE);
-      for (const [key, value] of writes) {
-        if (value === undefined) store.delete(key);
-        else store.put(value, key);
-      }
-      transaction.oncomplete = () => resolve(true);
-      transaction.onerror = () => resolve(false);
-      transaction.onabort = () => resolve(false);
-      transaction.commit();
-    } catch {
-      resolve(false);
-    }
-  });
+  const bridge = draftBridge();
+  const changes = writes.map(([key, value]): ComposerDraftWrite => (value === undefined ? { key, remove: true } : { key, value }));
+  if (await browserStorePrimary && !await writeBrowserDrafts(changes)) await bridge?.setComposerDraftsOwner("files").catch(() => undefined);
+  await bridge?.writeComposerDrafts(changes);
 }
 
 function scheduleWrite(key: string, stored: unknown): void {

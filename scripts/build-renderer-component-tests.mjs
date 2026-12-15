@@ -9,6 +9,7 @@ await mkdir(outdir, { recursive: true });
 await build({
   entryPoints: [
     "renderer/app/chat-creation.test.tsx",
+    "renderer/app/composer-draft-store.test.ts",
     "renderer/app/chat-creation.fork.test.tsx",
     "renderer/components/terminal/terminal-port.test.ts",
     "renderer/components/terminal/terminal-scope.test.ts",
