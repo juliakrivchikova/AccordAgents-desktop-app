@@ -154,6 +154,13 @@ test("one draft that cannot be written holds back no other and leaves no journal
   // A change made before the saved drafts were shown keeps the saved value aside, once.
   for (let round = 0; round < 2; round += 1) await third.write([{ key: "text|chat:c", value: "typed unseen", unseen: true }]);
   assert.equal((await readdir(path.join(folder, "conflicts"))).length, 3);
+  // A saved file not read now refuses such a change; a torn one is moved aside by it.
+  await chmod(file, 0o000);
+  assert.deepEqual(await third.write([{ key: "text|chat:c", value: "again", unseen: true }]), ["text|chat:c"]);
+  await chmod(file, 0o600);
+  await writeFile(file, "{torn again");
+  await third.write([{ key: "text|chat:c", value: "after torn", unseen: true }]);
+  assert.equal((await readdir(path.join(folder, "conflicts"))).length, 4);
   // A folder that cannot be listed is not an empty one: a journal in it is finished before the next change.
   await writeFile(path.join(folder, "journal.json"), JSON.stringify([{ key: "text|chat:c", value: "stale", synced: null }, { key: "text|chat:d", remove: true }]));
   const fourth = new ComposerDraftStore(dir);

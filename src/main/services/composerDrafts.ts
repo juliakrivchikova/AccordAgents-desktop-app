@@ -125,12 +125,21 @@ export class ComposerDraftStore {
     });
   }
 
-  /** A change made before the window showed the saved drafts keeps the
-   *  saved value it replaces aside first: the User never saw it. */
+  /** A change of a draft whose saved value the User has not seen keeps that
+   *  value aside first; a file that cannot be read is moved aside by the
+   *  change itself, and one not read now is tried again later. */
   private async keptUnseen(write: ComposerDraftWrite): Promise<boolean> {
     if (!write.unseen) return true;
-    const saved = await readFile(this.file(write.key), "utf8").then(parseRecord, () => undefined);
-    if (!saved || saved.deleted || ("value" in write && hashDraft(write.value) === hashDraft(saved.value))) return true;
+    const file = this.file(write.key);
+    const text = await readFile(file, "utf8").catch((error: NodeJS.ErrnoException) => (error.code === "ENOENT" ? null : undefined));
+    if (text === undefined) return false;
+    if (text === null) return true;
+    const saved = parseRecord(text);
+    if (!saved || saved.key !== write.key) {
+      this.unreadableFiles.add(path.basename(file));
+      return true;
+    }
+    if (saved.deleted || ("value" in write && hashDraft(write.value) === hashDraft(saved.value))) return true;
 
     return this.keepAside([{ key: write.key, value: saved.value }]);
   }

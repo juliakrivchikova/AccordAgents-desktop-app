@@ -108,8 +108,9 @@ test("a read that ends late leaves composers changed meanwhile, and the drafts o
   assert.deepEqual(calls.writes.flat(), [{ key: "text|chat:d", value: "typed while loading", unseen: true },
     { key: "text|new", value: "new chat typed while loading", unseen: true }, { key: "text|chat:e", remove: true }, { key: "images|chat:e", remove: true }]);
   setStoredDraft("text|chat:d", "typed after", "", isEmptyDraftText);
+  setStoredDraft("images|chat:d", ["new picture"], [], isEmptyDraftList);
   await flushComposerDrafts();
-  assert.deepEqual(calls.writes.at(-1), [{ key: "text|chat:d", value: "typed after" }]);
+  assert.deepEqual(calls.writes.at(-1), [{ key: "text|chat:d", value: "typed after" }, { key: "images|chat:d", value: ["new picture"], unseen: true }]);
 });
 
 test("Electron 31: when the profile cannot be read, IndexedDB's drafts are shown", async () => {

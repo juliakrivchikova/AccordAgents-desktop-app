@@ -45,9 +45,12 @@ const forgottenChats = new Set<string>();
  *  of yet (written there, the profile's write not done): a write of theirs
  *  IndexedDB does not take says so (DraftBrowserState). */
 const browserAhead = new Set<string>();
-/** Drafts changed before the saved drafts were shown, until the profile has
- *  the change: the saved value it replaces is kept aside (`unseen`). */
+/** Drafts whose saved value the User has not seen (changed before the saved
+ *  drafts were shown, or a part of a composer changed then), until the
+ *  profile has a change of theirs: it keeps the saved value aside first
+ *  (`unseen`), once per draft (`unseenKept`). */
 const unseenKeys = new Set<string>();
+const unseenKept = new Set<string>();
 let savedShown = false;
 /** The changes being written, sent again by a closing window, and once
  *  IndexedDB answered, what it said about each. */
@@ -150,6 +153,7 @@ function show(drafts: readonly ComposerDraftEntry[]): void {
     if (!key.includes("|")) continue;
     if (forgottenChat(key)) scheduleWrite(key, undefined);
     else if (!touchedComposers.has(draftComposer(key))) values.set(key, value);
+    else if (!unseenKept.has(key)) unseenKeys.add(key);
   }
   notify();
 }
@@ -225,10 +229,12 @@ async function writeBatch(bridge: DraftBridge, writes: Array<[string, unknown]>)
     inFlightChanges = new Map(changes.map((change) => [change.key, change]));
     if (closing) return;
     const failed = new Set(await bridge.writeComposerDrafts(changes));
-    for (const { key } of changes) {
+    for (const { key, unseen } of changes) {
       if (failed.has(key)) continue;
       browserAhead.delete(key);
+      if (!unseen) continue;
       unseenKeys.delete(key);
+      unseenKept.add(key);
     }
     retryLater(writes.filter(([key]) => failed.has(key)));
   } catch {
@@ -263,7 +269,7 @@ function toChanges(writes: Iterable<[string, unknown]>): ComposerDraftWrite[] {
 
 function scheduleWrite(key: string, stored: unknown): void {
   touchedComposers.add(draftComposer(key));
-  if (!savedShown && !forgottenChat(key)) unseenKeys.add(key);
+  if (!savedShown && !forgottenChat(key) && !unseenKept.has(key)) unseenKeys.add(key);
   retryWrites.delete(key);
   pendingWrites.set(key, stored);
   writeTimer ??= setTimeout(() => void flushWrites(), WRITE_DELAY_MS);
