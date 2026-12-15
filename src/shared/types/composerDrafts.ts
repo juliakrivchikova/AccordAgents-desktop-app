@@ -7,19 +7,14 @@ export interface ComposerDraftEntry {
 /** A change to one draft: its new value, or `remove` for an emptied draft. */
 export type ComposerDraftWrite = ComposerDraftEntry | { key: string; remove: true };
 
-/**
- * Which copy of the drafts is current, as the build that ran last left it:
- * `indexeddb` (an Electron 31 build: its IndexedDB, the profile's files copy
- * it), `files` (a newer Electron: the files; IndexedDB is stale or gone), or
- * `files-importing` (a newer Electron began copying IndexedDB and may have
- * changed its format: the files count, and the copy is done again).
- */
-export type ComposerDraftOwner = "indexeddb" | "files" | "files-importing";
+/** What an Electron 31 window read from its IndexedDB before the profile's
+ *  drafts are loaded: every row (the generation mark too), or that it could
+ *  not be read. */
+export type BrowserDraftSnapshot = { entries: ComposerDraftEntry[] } | { unreadable: true };
 
-export interface StoredComposerDrafts {
+export interface LoadedComposerDrafts {
+  /** The drafts to show, both copies settled (main/services/composerDraftMerge.ts). */
   drafts: ComposerDraftEntry[];
-  owner?: ComposerDraftOwner;
-  /** This build's IndexedDB is the one older stables read (Electron 31):
-   *  every draft is written there too. */
-  browserStorePrimary: boolean;
+  /** For an Electron 31 window: the changes that make its IndexedDB match. */
+  browserWrites: ComposerDraftWrite[];
 }

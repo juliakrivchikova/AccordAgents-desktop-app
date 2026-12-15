@@ -1,10 +1,12 @@
 import type { ComposerDraftEntry, ComposerDraftWrite } from "../../shared/types";
+import { DRAFT_GENERATION_KEY, DRAFT_GENERATION_ROW } from "../../shared/composerDraftCodec";
 
 /**
  * The window's IndexedDB copy of the composer drafts: the only one 1.11.23
- * and older read. Builds on Electron 31 keep it current next to the
- * profile's files; a newer Electron opens it only to copy it once
- * (composer-draft-store.ts, main/services/composerDrafts.ts).
+ * and older read. Only a window on Electron 31 opens it, and keeps it
+ * current next to the profile's files; a newer Electron would change its
+ * format, so it reads a copy from the main process instead
+ * (composer-draft-store.ts, main/services/composerDraftImport.ts).
  */
 
 const DB_NAME = "accordagents-composer-drafts";
@@ -23,16 +25,20 @@ function openDatabase(): Promise<IDBDatabase | undefined> {
       failed();
       return;
     }
-    const request = indexedDB.open(DB_NAME, 1);
-    request.onupgradeneeded = () => request.result.createObjectStore(STORE);
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = failed;
-    request.onblocked = failed;
+    try {
+      const request = indexedDB.open(DB_NAME, 1);
+      request.onupgradeneeded = () => request.result.createObjectStore(STORE);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = failed;
+      request.onblocked = failed;
+    } catch {
+      failed();
+    }
   });
   return database;
 }
 
-/** Every draft it holds; undefined when it cannot be read. */
+/** Every row it holds (the generation mark too); undefined when it cannot be read. */
 export async function readBrowserDrafts(): Promise<ComposerDraftEntry[] | undefined> {
   const db = await openDatabase();
   if (!db) return undefined;
@@ -44,7 +50,8 @@ export async function readBrowserDrafts(): Promise<ComposerDraftEntry[] | undefi
       cursor.onsuccess = () => {
         const current = cursor.result;
         if (!current) return;
-        if (typeof current.key === "string" && current.value !== undefined) found.push({ key: current.key, value: current.value });
+        const key = typeof current.key === "string" ? current.key : isGenerationRow(current.key) ? DRAFT_GENERATION_KEY : undefined;
+        if (key !== undefined && current.value !== undefined) found.push({ key, value: current.value });
         current.continue();
       };
       transaction.oncomplete = () => resolve(found);
@@ -75,8 +82,9 @@ function commit(db: IDBDatabase, writes: readonly ComposerDraftWrite[]): Promise
       const transaction = db.transaction(STORE, "readwrite");
       const store = transaction.objectStore(STORE);
       for (const write of writes) {
-        if ("remove" in write) store.delete(write.key);
-        else store.put(write.value, write.key);
+        const key = write.key === DRAFT_GENERATION_KEY ? [...DRAFT_GENERATION_ROW] : write.key;
+        if ("remove" in write) store.delete(key);
+        else store.put(write.value, key);
       }
       transaction.oncomplete = () => resolve(true);
       transaction.onerror = () => resolve(false);
@@ -86,4 +94,8 @@ function commit(db: IDBDatabase, writes: readonly ComposerDraftWrite[]): Promise
       resolve(false);
     }
   });
+}
+
+function isGenerationRow(key: IDBValidKey): boolean {
+  return Array.isArray(key) && key.length === 1 && key[0] === DRAFT_GENERATION_ROW[0];
 }

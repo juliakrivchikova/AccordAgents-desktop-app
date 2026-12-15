@@ -122,14 +122,11 @@ export interface AppBridge {
   clearUnsavedFileEdit(realPath: string): Promise<void>;
   listUnsavedFileEdits(): Promise<UnsavedFileEdit[]>;
   /** The composer's unsent drafts, kept in the profile (main/services/composerDrafts.ts). */
-  loadComposerDrafts(): Promise<import("./composerDrafts").StoredComposerDrafts>;
-  writeComposerDrafts(writes: import("./composerDrafts").ComposerDraftWrite[]): Promise<void>;
-  /** Makes the profile's drafts exactly these (the copy found current at
-   *  start), leaving the drafts in `leave` (changed in the window meanwhile) as they are. */
-  replaceComposerDrafts(
-    entries: import("./composerDrafts").ComposerDraftEntry[], owner: import("./composerDrafts").ComposerDraftOwner, leave: string[]
-  ): Promise<void>;
-  setComposerDraftsOwner(owner: import("./composerDrafts").ComposerDraftOwner): Promise<void>;
+  /** An Electron 31 window passes what its IndexedDB holds. */
+  loadComposerDrafts(browser?: import("./composerDrafts").BrowserDraftSnapshot): Promise<import("./composerDrafts").LoadedComposerDrafts>;
+  writeComposerDrafts(writes: import("./composerDrafts").ComposerDraftWrite[], browserCommitted: boolean): Promise<void>;
+  /** A closing window's last changes, sent without waiting for an answer. */
+  writeComposerDraftsOnClose(writes: import("./composerDrafts").ComposerDraftWrite[]): void;
   /** The main process asks the window to save every open panel file before it closes or quits. */
   onFlushFileEdits(callback: (requestId: string) => void): () => void;
   fileEditsFlushed(requestId: string): void;

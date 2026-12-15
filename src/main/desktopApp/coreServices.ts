@@ -1,5 +1,5 @@
 import path from "node:path";
-import { app, dialog, MessageChannelMain, protocol, utilityProcess } from "electron";
+import { app, dialog, MessageChannelMain, protocol, session, utilityProcess } from "electron";
 import { TerminalService } from "../terminal/terminalService";
 import { createQuitConfirmation, installQuitConfirmation } from "../terminal/quitConfirmation";
 import { DeviceIdentityService } from "../services/deviceIdentity";
@@ -15,7 +15,9 @@ import { GitService } from "../services/git";
 import { ProviderRunner } from "../services/providers";
 import { LocalFileOpenerService } from "../services/localFileOpener";
 import { FilePreviewService } from "../services/filePreview";
-import { browserStoreIsPrimary, ComposerDraftStore } from "../services/composerDrafts";
+import { ComposerDraftStore } from "../services/composerDrafts";
+import { createBrowserDraftImporter } from "../services/composerDraftImport";
+import { browserStoreIsPrimary } from "../../shared/composerDraftCodec";
 import { ProjectTreeService } from "../services/projectTree";
 import { createExternalOpenLimiter, createFileEditFlusher, FILE_EDIT_FLUSH_TIMEOUT_MS } from "../services/filePanelWindow";
 import { WorkspaceFileResolver } from "../services/workspaceFiles";
@@ -137,7 +139,11 @@ export function createCoreServices(desktopApp: DesktopApp): void {
     env: async () => ({ ...commandEnvironment(), ...(await desktopApp.settingsService.getManualAgentEnvironment().catch(() => ({ env: {} }))).env })
   });
 
-  desktopApp.composerDraftStore = new ComposerDraftStore(app.getPath("userData"), browserStoreIsPrimary(process.versions.electron));
+  // On Electron 31 the window keeps its IndexedDB current itself; a newer
+  // Electron reads a copy of it (services/composerDraftImport.ts).
+  desktopApp.composerDraftStore = new ComposerDraftStore(app.getPath("userData"), browserStoreIsPrimary(process.versions.electron)
+    ? undefined
+    : createBrowserDraftImporter(() => session.defaultSession.getStoragePath() ?? app.getPath("userData")));
 
   desktopApp.projectTreeService = new ProjectTreeService({
     chats: desktopApp.storageService,
@@ -266,7 +272,18 @@ function installQuitSignalHandlers(desktopApp: DesktopApp): void {
  * window that does not answer loses nothing; it is offered again at the next start.
  */
 export function flushRendererFileEdits(desktopApp: DesktopApp): Promise<void> {
-  return desktopApp.fileEditFlusher.flush(FILE_EDIT_FLUSH_TIMEOUT_MS);
+  return desktopApp.fileEditFlusher.flush(FILE_EDIT_FLUSH_TIMEOUT_MS).then(() => composerDraftsWritten(desktopApp));
+}
+
+/** The composer drafts the window sent (its flush sends them) are on disk,
+ *  or failed, before the window closes or the app quits: at most
+ *  FILE_EDIT_FLUSH_TIMEOUT_MS more. */
+function composerDraftsWritten(desktopApp: DesktopApp): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    desktopApp.composerDraftStore.idle(),
+    new Promise<void>((resolve) => { timer = setTimeout(resolve, FILE_EDIT_FLUSH_TIMEOUT_MS); })
+  ]).finally(() => clearTimeout(timer));
 }
 
 function runtimeErrorDetails(error: unknown): { message: string; stack?: string } {
