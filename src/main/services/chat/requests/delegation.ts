@@ -497,22 +497,26 @@ export class Delegation {
     const model = memberEffectiveModel(participant);
     const saved = normalizeChatReasoningEffort(participant.reasoningEffort, participant.kind);
     const offered = participant.kind === "grok-cli" && saved ? await this.grokModelEfforts(model) : undefined;
+    const effort = memberEffectiveReasoningEffort(participant, offered);
     return {
       kind: participant.kind,
       model: model ?? null,
-      reasoningEffort: memberEffectiveReasoningEffort(participant, offered) ?? null,
+      reasoningEffort: effort ?? null,
+      // Grok's own list does not say which efforts the model takes: its
+      // session decides whether this one is sent (grokAcpProcess).
+      ...(participant.kind === "grok-cli" && effort && !offered ? { reasoningEffortUnverified: true as const } : {}),
       agentMode: memberInCodexPlan(participant) ? "plan" : own.agentMode,
       requested: { model: participant.model?.trim() || null, reasoningEffort: saved ?? null }
     };
   }
 
-  /** The efforts Grok's list gives the model (its default one when none is
-   *  chosen); undefined when unknown. */
+  /** The efforts Grok's own description of the model names (its default one
+   *  when none is chosen); undefined when it names none. */
   private async grokModelEfforts(model: string | undefined): Promise<string[] | undefined> {
     const catalog = await this.chat.agentEnvironment.safeCliModelCatalog("grok-cli", model);
     const id = model ?? catalog?.startDefaults?.model;
     const listed = catalog?.models.find((item) => (id ? item.id === id : item.recommended));
-    return listed?.supportedReasoningEfforts?.map((option) => option.id);
+    return listed?.reasoningEffortsFromCli ? listed.supportedReasoningEfforts?.map((option) => option.id) : undefined;
   }
 
   /** Adds a prepared member to the chat as it is now (inside its queue), held
@@ -641,6 +645,8 @@ interface DelegatedRuntime {
   kind: ChatProviderKind;
   model: string | null;
   reasoningEffort: string | null;
+  /** Grok: whether its model takes this effort is not known here. */
+  reasoningEffortUnverified?: true;
   agentMode: ChatAgentMode;
   requested: { model: string | null; reasoningEffort: string | null };
 }

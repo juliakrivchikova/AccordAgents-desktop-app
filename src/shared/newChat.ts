@@ -331,7 +331,10 @@ export function newChatProviderOffer(input: {
     .slice(0, NEW_CHAT_PROVIDER_MODELS_MAX)
     .map((model) => {
       const own = effortList(model.supportedReasoningEfforts);
-      return { id: model.id, label: shortLabel(nameOf(model)), ...(own.length > 0 && !same(own) ? { efforts: own } : {}) };
+      // A model its CLI lists with no effort says so (an empty list), so the
+      // phone offers it none rather than the provider's.
+      const none = Array.isArray(model.supportedReasoningEfforts) && own.length === 0 && efforts.length > 0;
+      return { id: model.id, label: shortLabel(nameOf(model)), ...(none ? { efforts: [] } : own.length > 0 && !same(own) ? { efforts: own } : {}) };
     });
   return {
     kind: input.kind,

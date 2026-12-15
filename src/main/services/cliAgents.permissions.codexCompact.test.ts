@@ -8,6 +8,8 @@ import { resolveCodexCompactTimeoutMs } from "./cliAgents";
 import { AppServerConnection } from "./cliAgents/codex/appServer/appServerConnection";
 import { CodexAppServerNotifications } from "./cliAgents/codex/codexAppServerNotifications";
 import { handleCodexAppServerCompactNotification } from "./cliAgents/codex/appServerEvents";
+import { AppServerTurns } from "./cliAgents/codex/appServer/appServerTurns";
+import { failedCompact } from "./cliAgents/runs/outputText";
 import { codexAppServerThreadResumeParams } from "./cliAgents/codex/appServerParams";
 import { chatOptions, makeRunner } from "./cliAgents/test/runnerFixtures";
 
@@ -356,6 +358,22 @@ test("codex app-server compact rejects when the compaction turn fails", () => {
 
   assert.equal(ctx.getResolved(), undefined);
   assert.match(String(ctx.getRejected()?.message), /model overloaded/);
+});
+
+test("a Codex /compact that fails after Codex recorded its compaction says the context was compacted", () => {
+  const participant = { kind: "codex-cli", label: "@codex", model: "gpt-5.5" };
+  for (const recorded of [true, false]) {
+    let rejected: Error | undefined;
+    const turns = Object.assign(Object.create(AppServerTurns.prototype), {
+      pendingCompact: { threadId: "session-1", startedAt: Date.now(), timer: setTimeout(() => undefined, 1000), resolve: () => undefined, reject: (error: Error) => { rejected = error; } }
+    }) as AppServerTurns;
+    const send = (record: Record<string, unknown>) => handleCodexAppServerCompactNotification(record, participant as never, turns.pendingCompact, () => turns.cleanupPendingCompact(), (error) => turns.rejectPendingCompact(error));
+    send({ method: "turn/started", params: { threadId: "session-1", turn: { id: "compact-turn" } } });
+    if (recorded) assert.equal(send({ method: "item/completed", params: { threadId: "session-1", item: { id: "c1", type: "contextCompaction" } } }), true);
+    send({ method: "turn/completed", params: { threadId: "session-1", turn: { id: "compact-turn", status: "failed", error: { message: "model overloaded" } } } });
+    const result = failedCompact(participant as never, rejected);
+    assert.deepEqual([result.ok, result.error, result.contextCompacted ?? false], [false, "model overloaded", recorded]);
+  }
 });
 
 test("codex app-server records native contextCompaction items and deprecated thread/compacted without child threads", () => {

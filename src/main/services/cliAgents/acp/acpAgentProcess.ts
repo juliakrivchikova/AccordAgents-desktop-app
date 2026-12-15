@@ -304,14 +304,16 @@ export abstract class AcpAgentProcess {
     if (!update) return;
     turn.onTaken?.();
     const kind = stringField(update, "sessionUpdate");
-    // The agent's own plan, the whole list each time and not a tool row:
-    // Grok's ACP plan, or a plan tool call of the CLI's own (agy's update_steps).
-    const plan = kind === "plan" ? { op: acpPlanOp(update) } : this.toolPlan(update);
-    if (!plan && turn.compaction && this.stopCompactionOnToolCall && kind === "tool_call") {
+    // A /compact that calls any tool (agy's update_steps too) is stopped: the
+    // approved exception in parity-requirements (agy 1.5.31's calls none).
+    if (turn.compaction && this.stopCompactionOnToolCall && kind === "tool_call") {
       this.stopRunawayCompaction(turn, stringField(update, "name") ?? stringField(update, "title"));
       return;
     }
     this.noteTurnUpdate(turn, update, params);
+    // The agent's own plan, the whole list each time and not a tool row:
+    // Grok's ACP plan, or a plan tool call of the CLI's own (agy's update_steps).
+    const plan = kind === "plan" ? { op: acpPlanOp(update) } : this.toolPlan(update);
     if (plan) {
       if (plan.op) turn.onOutput?.({ kind: "tool", text: "", planOp: plan.op });
       return;
@@ -576,6 +578,9 @@ export abstract class AcpAgentProcess {
       turn = await this.prompt(sessionId, acpPromptBlocks(text, images), { signal, onOutput, onRequest, timeoutMs, compaction: false, onTaken: take, onSent });
     } catch (error) {
       if (!taken) this.retireUnreportedSession();
+      // Taken, then failed: the session is the member's, and its instructions
+      // (the list of notes too) live in its conversation.
+      else if (usesRolePrompt && error && typeof error === "object") Object.assign(error, { roleRuntime: "prompt-fallback" });
       throw error;
     }
     take();
@@ -950,11 +955,11 @@ export abstract class AcpAgentProcess {
   }
 
   /** A compaction that did not finish may still have compacted the context,
-   *  as the CLI showed (its record of it, or its figure): its error says so
-   *  (`contextCompacted`, with the figure), so the chat counts the
-   *  compaction once and does not call the context "as it was". */
+   *  as the CLI recorded it (agy's CHECKPOINT, Grok's auto_compact_completed;
+   *  a smaller figure alone is no record): its error says so (`contextCompacted`,
+   *  with the figure), so the chat counts it once, not "as it was". */
   private compactionOutcome(turn: AcpTurn, error: Error): Error {
-    if (!turn.compaction || (turn.compactedTokens === undefined && !turn.compactionRecorded)) return error;
+    if (!turn.compaction || !turn.compactionRecorded) return error;
     return Object.assign(error, { contextCompacted: true, ...(turn.context ? { contextUsage: turn.context } : {}) });
   }
 

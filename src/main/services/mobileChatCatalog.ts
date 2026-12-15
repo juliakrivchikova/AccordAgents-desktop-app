@@ -11,6 +11,7 @@ import { chatWorkWaitsForUser } from "../../shared/chatWaitsForUser";
 import { memberAsItRunsNow } from "../../shared/forkToNewChat";
 import { memberRuntimeLine } from "../../shared/memberEffectiveRuntime";
 import type { NewChatProviderOffer } from "../../shared/newChat";
+import type { CliStartDefaultsByKind } from "../../shared/cliStartDefaults";
 import { phoneActivityEvents, timelineEventsFromSnapshot, type MobileChatListItem, type MobileTimelinePage } from "./mobileTimeline";
 
 export { mobileChatGroupLabel, mobileSnippet };
@@ -39,6 +40,9 @@ export interface MobileChatListOptions {
   /** The CLIs the computer offers its New chat, which name each CLI's
    *  models and efforts: what a member's line names its model and effort by. */
   providers?: readonly NewChatProviderOffer[];
+  /** What each machine's CLIs start on with that machine's own config (its
+   *  last hello): a member there runs these defaults, not the computer's. */
+  machineStart?: Record<string, CliStartDefaultsByKind>;
   /** Every card still waiting for the User in a chat, as the server holds
    *  them (its cards, Д9). The phone drops a pending card that a listed set
    *  leaves out, so it is the whole set or nothing (undefined: the phone
@@ -148,7 +152,8 @@ export async function buildMobileChatList(store: MobileCatalogStore, options: Mo
         ...(typeof participant.taskTitle === "string" && participant.taskTitle.trim() ? { taskTitle: participant.taskTitle } : {}),
 
         kind: participant.kind,
-        runtime: memberRuntimeLine(memberAsItRunsNow(participant, members.find((item) => item.id === mainId)), options.providers),
+        runtime: memberRuntimeLine(memberAsItRunsNow(participant, members.find((item) => item.id === mainId)), options.providers,
+          participant.homeMachineId ? options.machineStart?.[participant.homeMachineId]?.[participant.kind] : undefined),
         ...(participant.avatarId ? { avatarId: participant.avatarId } : {}),
         ...(mobileParticipantIsAssistant(participant) ? { isAssistant: true } : {}),
         // A member that lives on a machine travels with what that machine

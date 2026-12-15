@@ -217,6 +217,8 @@ export class GrokAcpProcess extends AcpAgentProcess {
         const sid = stringField(params, "sessionId");
         if (sid && sid !== (turn?.sessionId ?? this.sessionId)) return true;
         if (turn?.compaction) {
+          // Grok's own record that it compacted: counted even if the command then fails.
+          turn.compactionRecorded = true;
           if (typeof after === "number") turn.compactedTokens = after;
         } else {
           // Its own compaction, a line in the turn as in its terminal (Grok 1.0.112).

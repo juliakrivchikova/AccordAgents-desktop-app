@@ -795,10 +795,12 @@ test("a compaction during a selected skill's workflow: the skill is named again 
     const searchOpts = { target: { hasClearTargets: true, participantIds: [codex.id], providerKinds: ["codex-cli" as const] }, participantProviderKindById: { [codex.id]: "codex-cli" as const }, runRootByParticipant: { [codex.id]: undefined } };
     const qaSkill = (await userSkills.search({ conversationId: conversation.id, query: "qa", content: "", limit: 5 }, searchOpts)).skills[0]!;
     const otherSkill = (await userSkills.search({ conversationId: conversation.id, query: "other", content: "", limit: 5 }, searchOpts)).skills[0]!;
-    const prompts: string[] = []; let nextReply = "Which env?\nSkill paused at required user gate: pick env"; let pendingCompactions = 0;
+    const prompts: string[] = []; let nextReply = "Which env?\nSkill paused at required user gate: pick env"; let pendingCompactions = 0; let compactsInTurn = false;
     const { service, storage } = testService({ conversation, userSkills, run: async (p, prompt, ...args) => {
       prompts.push(prompt);
       (args[4] as { onPromptSent?: () => void } | undefined)?.onPromptSent?.();
+      // Its CLI compacts during this turn.
+      if (compactsInTurn) { compactsInTurn = false; pendingCompactions += 1; }
       return { participant: p, ok: true, content: nextReply, durationMs: 1 };
     } });
     chatParts(service).chatHistory.ensureHistoryFiles = async () => tempRoot;
@@ -832,6 +834,10 @@ test("a compaction during a selected skill's workflow: the skill is named again 
     // Said once per compaction; a reply quoting the status line ends nothing.
     nextReply = "I will end with `Skill complete:` once the reviewers answer.\nStill waiting.";
     assert.doesNotMatch(await send("r3", "@codex any news?"), /Your context was compacted/);
+    // Nor does a last line that quotes it.
+    nextReply = "The reviewers wrote:\n> Skill complete: qa verified";
+    await send("r3b", "@codex what did they say?");
+    assert.deepEqual(stored().activeSkillMentions?.map((skill) => skill.frontmatterName), ["qa"]);
     pendingCompactions = 1; nextReply = "Waiting.";
     assert.match(await send("r4", "@codex now?"), reminder);
     // Its report saved late, after a turn took that compaction: nothing is due twice.
@@ -841,9 +847,12 @@ test("a compaction during a selected skill's workflow: the skill is named again 
     // compaction reported then is saved on the session at once.
     sessions.accessRestateDue.clear(); sessions.skillRestateDue.clear(); sessions.activeSkills.clear(); sessions.memoryIndexDue.clear();
     pendingCompactions = 1;
+    const savedAt = stored().updatedAt;
     await chatParts(service).turnPrompt.memberCompactionReported(conversation.id, codex.id);
     await waitFor(() => stored().skillRestateAfterCompaction === true);
     assert.deepEqual([stored().instructionsAccessHash, typeof stored().compactedAt], ["restate", "string"]);
+    // Saved as newer than any copy read before, which would drop the marks.
+    assert.ok(stored().updatedAt > savedAt);
     sessions.accessRestateDue.clear(); sessions.skillRestateDue.clear(); sessions.activeSkills.clear();
     const afterRestart = await send("r5", "@codex back");
     assert.match(afterRestart, /Your access:/);
@@ -855,9 +864,11 @@ test("a compaction during a selected skill's workflow: the skill is named again 
     pendingCompactions = 1; nextReply = "Hi.";
     assert.doesNotMatch(await send("r7", "@codex follow-up"), /Your context was compacted/);
     // Another skill: the User's Stop of the member's turn ends it.
-    nextReply = "Step 1.\nSkill paused at required user gate: confirm";
+    // Its CLI compacts during the skill's first turn: the next turn names it.
+    nextReply = "Step 1.\nSkill paused at required user gate: confirm"; compactsInTurn = true;
     await send("r8", "@codex /other", [otherSkill]);
     assert.deepEqual(stored().activeSkillMentions?.map((skill) => skill.frontmatterName), ["other"]);
+    assert.match(await send("r8b", "@codex yes"), /Your context was compacted while you were running the selected skill \/other/);
     const stopped = (reason: unknown, delivered: boolean) => {
       const live = { ...stored() };
       const stop = new AbortController(); stop.abort(reason);

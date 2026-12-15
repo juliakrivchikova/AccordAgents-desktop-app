@@ -3,7 +3,7 @@ import { appendFile, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { antigravityCheckpointSince } from "./antigravityCompaction";
+import { antigravityCheckpointSince, nextCompactionTokenState } from "./antigravityCompaction";
 
 test("agy's CHECKPOINT half written when a turn ends is read whole at the next read, not lost", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "aa-agy-transcript-"));
@@ -24,4 +24,12 @@ test("agy's CHECKPOINT half written when a turn ends is read whole at the next r
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test("a /compact's figure after it is the latest shrink; a larger figure after a shrink leaves none", () => {
+  const figures = (before: number | undefined, ...used: number[]) =>
+    used.reduce((state, value) => nextCompactionTokenState(state.beforeTokens, state.compactedTokens, value), { beforeTokens: before, compactedTokens: undefined as number | undefined });
+  assert.deepEqual(figures(undefined, 326000, 56000), { beforeTokens: 326000, compactedTokens: 56000 });
+  assert.deepEqual(figures(undefined, 326000, 56000, 326000), { beforeTokens: 326000, compactedTokens: undefined });
+  assert.deepEqual(figures(326000, 325000), { beforeTokens: 326000, compactedTokens: undefined });
 });

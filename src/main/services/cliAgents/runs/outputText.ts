@@ -52,10 +52,14 @@ export function resumeOnlyMissError(cliLabel: string, error: unknown): Error {
 }
 
 export function failedCompact(participant: ParticipantConfig, error: unknown): CliAgentCompactResult {
+  // The CLI recorded its compaction before the command failed: kept, so the
+  // chat counts it once (CliAgentCompactResult.contextCompacted).
+  const compacted = error as { contextCompacted?: unknown; contextUsage?: CliAgentCompactResult["contextUsage"] } | undefined;
   return {
     participant,
     ok: false,
-    error: errorText(error)
+    error: errorText(error),
+    ...(compacted?.contextCompacted === true ? { contextCompacted: true, ...(compacted.contextUsage ? { contextUsage: compacted.contextUsage } : {}) } : {})
   };
 }
 

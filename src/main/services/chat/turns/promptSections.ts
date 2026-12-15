@@ -346,10 +346,12 @@ export function compactedSkillRestatePromptSection(
 }
 
 /** The selected skill's status a reply ends with: its last non-empty line
- *  (markdown emphasis aside), never a quote of it earlier in the reply. */
+ *  (markdown emphasis aside), never a quote of it (a `>` line, or one
+ *  earlier in the reply). */
 export function selectedSkillEndStatus(content: string): "complete" | "blocked" | "paused" | undefined {
   const last = content.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).at(-1) ?? "";
-  const line = last.replace(/^[>*_`\s-]+/, "");
+  if (last.startsWith(">")) return undefined;
+  const line = last.replace(/^[*_`\s-]+/, "");
   if (line.startsWith("Skill complete:")) return "complete";
   if (line.startsWith("Skill blocked:")) return "blocked";
   if (line.startsWith("Skill paused at required user gate:")) return "paused";

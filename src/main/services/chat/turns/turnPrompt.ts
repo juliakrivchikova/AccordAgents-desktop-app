@@ -218,9 +218,8 @@ export class TurnPrompt {
   /** A compaction a member's live CLI reported (CliAgentRunner
    *  onMemberCompaction), saved on its session at once: what its next turn
    *  must say again outlives a restart before the turn it ran in ends. It is
-   *  counted once, by the turn that takes it (noteMemberCompactions), whose
-   *  copy of the session then wins the save (restateMarks); one a turn took
-   *  already is that turn's, so nothing is marked here. */
+   *  counted once, by the turn that takes it (noteMemberCompactions); one a
+   *  turn took already is that turn's, so nothing is marked here. */
   async memberCompactionReported(conversationId: string, participantId: string): Promise<void> {
     const pending = (this.deps.cliRunner as { hasMemberCompactions?: (conversationId: string, participantId: string) => boolean }).hasMemberCompactions;
     try {
@@ -229,8 +228,10 @@ export class TurnPrompt {
         const session = chatSessions(conversation).find((item) => item.participantId === participantId);
         if (!session || (typeof pending === "function" && !pending.call(this.deps.cliRunner, conversationId, participantId))) return;
         this.markCompactionDue(memoryIndexKey(conversationId, participantId), session, Date.now());
-        // Its time stays: a turn holding a newer copy of the session saves
-        // over this one, with the same marks (restateMarks).
+        // Newer than any copy read before (a save of one would drop the
+        // marks); the turn's own end saves a newer one, with the same marks
+        // (restateMarks).
+        session.updatedAt = new Date().toISOString();
         upsertSession(conversation, session);
         this.chat.store.queueSnapshot(conversation);
       });
@@ -414,8 +415,10 @@ export class TurnPrompt {
     } else {
       this.syncSessionActiveSkills(restateKey, session, active);
       // Its reminder (or the skill's own line) reached the CLI: that
-      // compaction's reminder is said; the workflow goes on.
-      if (told && (carriedSkillRestate || currentSkills.length > 0) && !compactedNow) sessions.skillRestateDue.delete(restateKey);
+      // compaction's reminder is said; the workflow goes on. Compacted during
+      // the turn (its skill's first one too): the next turn names it again.
+      if (compactedNow) sessions.skillRestateDue.add(restateKey);
+      else if (told && (carriedSkillRestate || currentSkills.length > 0)) sessions.skillRestateDue.delete(restateKey);
       if (!sessions.skillRestateDue.has(restateKey)) delete session.skillRestateAfterCompaction;
     }
     this.restateMarks(restateKey, session);
@@ -442,6 +445,8 @@ export class TurnPrompt {
     const recordedSkill = !stoppedByUser && promptDelivered && currentSkills.length > 0;
     if (recordedSkill) this.syncSessionActiveSkills(key, session, currentSkills);
     else if (stoppedByUser && hadSkills) this.syncSessionActiveSkills(key, session, []);
+    // Compacted during the skill's first turn: the next turn names it again.
+    if (compacted && recordedSkill) this.chat.memberSessions.skillRestateDue.add(key);
     const changed = compacted || recordedSkill || (stoppedByUser && hadSkills);
     if (changed) {
       this.restateMarks(key, session);

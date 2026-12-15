@@ -229,12 +229,16 @@ export class CliRuns {
 
   failed(participant: ParticipantConfig, error: unknown, durationMs?: number): ParticipantRunResult {
     const message = errorText(error);
+    // A session that took the member's instructions in its first message
+    // before the turn failed (AcpAgentProcess.run): the chat records it.
+    const promptFallback = (error as { roleRuntime?: unknown } | undefined)?.roleRuntime === "prompt-fallback";
     return {
       participant,
       ok: false,
       content: this.visibleFailureText(participant, error, message),
       error: message,
-      durationMs
+      durationMs,
+      ...(promptFallback ? { roleRuntime: "prompt-fallback" as const } : {})
     };
   }
 

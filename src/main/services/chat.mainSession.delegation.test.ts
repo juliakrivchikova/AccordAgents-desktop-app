@@ -244,14 +244,17 @@ test("app_chat_delegate_task says Grok runs without an effort its model does not
   // Grok 4.5 has no Extra High: Grok is not sent it (grokAcpProcess applyModelChoice); its default model has it.
   const grokOld = member("grok-old-id", "grokold", { kind: "grok-cli", model: "grok-4.5", reasoningEffort: "xhigh", agentMode: "default", permissions: permissions({ cliApprovals: true }) });
   const grokDefault = member("grok-default-id", "grokdefault", { kind: "grok-cli", model: undefined, reasoningEffort: "xhigh", agentMode: "default", permissions: permissions({ cliApprovals: true }) });
+  // Grok's own description of grok-code names no efforts (no models_cache.json): its generic list says nothing about this model.
+  const grokUnknown = member("grok-unknown-id", "grokunknown", { kind: "grok-cli", model: "grok-code", reasoningEffort: "xhigh", agentMode: "default", permissions: permissions({ cliApprovals: true }) });
   // A Z.ai member without a model of its own runs Z.ai's default, never the CLI's own.
   const glm = { ...member("glm-id", "glm", { kind: "claude-code", model: undefined, reasoningEffort: undefined, agentMode: "default", permissions: permissions({ cliApprovals: true }) }), hostId: "zai-host", hostLabel: "Z.ai GLM", hostVendor: "zai" as const };
   const efforts = (ids: string[]) => ids.map((id) => ({ id, label: id })) as never;
   const { service } = testService({
-    conversation: mainSessionChat([main, grokOld, grokDefault, glm], { participantSessions: [sessionRecord(main, "s")] }),
+    conversation: mainSessionChat([main, grokOld, grokDefault, grokUnknown, glm], { participantSessions: [sessionRecord(main, "s")] }),
     modelCatalog: (kind) => ({ kind, authoritative: true, fetchedAt: NOW, startDefaults: { model: "grok-4.7" }, models: [
-      { id: "grok-4.7", label: "Grok 4.7", source: "cli", recommended: true, supportedReasoningEfforts: efforts(["xhigh", "high", "medium", "low"]) },
-      { id: "grok-4.5", label: "Grok 4.5", source: "cli", supportedReasoningEfforts: efforts(["high", "medium", "low"]) }
+      { id: "grok-4.7", label: "Grok 4.7", source: "cli", recommended: true, supportedReasoningEfforts: efforts(["xhigh", "high", "medium", "low"]), reasoningEffortsFromCli: true },
+      { id: "grok-4.5", label: "Grok 4.5", source: "cli", supportedReasoningEfforts: efforts(["high", "medium", "low"]), reasoningEffortsFromCli: true },
+      { id: "grok-code", label: "Grok Code", source: "cli", supportedReasoningEfforts: efforts(["xhigh", "high", "medium", "low"]) }
     ] })
   });
   chatParts(service).participantRequests.startDeferredParticipantRequestRunners = () => undefined;
@@ -259,7 +262,9 @@ test("app_chat_delegate_task says Grok runs without an effort its model does not
   const grokOldRes = await service.delegateTaskFromTool(mainActor(), { assignee: "grokold", description: "Grok check.", task: "Look." });
   assert.deepEqual([grokOldRes.model, grokOldRes.reasoningEffort, grokOldRes.requested], ["grok-4.5", null, { model: "grok-4.5", reasoningEffort: "xhigh" }], JSON.stringify(grokOldRes));
   const grokDefaultRes = await service.delegateTaskFromTool(mainActor(), { assignee: "grokdefault", description: "Grok check.", task: "Look." });
-  assert.deepEqual([grokDefaultRes.model, grokDefaultRes.reasoningEffort], [null, "xhigh"], "its default model has Extra High");
+  assert.deepEqual([grokDefaultRes.model, grokDefaultRes.reasoningEffort, grokDefaultRes.reasoningEffortUnverified], [null, "xhigh", undefined], "its default model has Extra High");
+  const grokUnknownRes = await service.delegateTaskFromTool(mainActor(), { assignee: "grokunknown", description: "Grok check.", task: "Look." });
+  assert.deepEqual([grokUnknownRes.model, grokUnknownRes.reasoningEffort, grokUnknownRes.reasoningEffortUnverified], ["grok-code", "xhigh", true], JSON.stringify(grokUnknownRes));
   const glmRes = await service.delegateTaskFromTool(mainActor(), { assignee: "glm", description: "GLM check.", task: "Look." });
   assert.deepEqual([glmRes.model, glmRes.reasoningEffort, glmRes.requested], ["glm-5.3", null, { model: null, reasoningEffort: null }], JSON.stringify(glmRes));
 });

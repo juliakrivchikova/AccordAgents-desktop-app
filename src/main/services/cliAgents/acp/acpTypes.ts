@@ -47,7 +47,7 @@ export interface AcpTurnTokens {
   beforeTokens?: number;
   /** A compaction's figure after it. */
   compactedTokens?: number;
-  /** The CLI recorded a compaction during this turn (agy's transcript). */
+  /** The CLI recorded a compaction during this turn (agy's transcript, Grok's auto_compact_completed). */
   compactionRecorded?: boolean;
 }
 

@@ -33,8 +33,11 @@ export interface CompactionTokenState {
   compactedTokens: number | undefined;
 }
 
-/** Tracks pre-compaction baseline and confirmed post-compaction drop during
- *  an `agy acp` `/compact` turn using the shared shrink ratio (<= 60%). */
+/** The figure of an `agy acp` `/compact` turn: the context before it, and
+ *  the latest figure that is a shrink from it (<= 60%), which the meter shows
+ *  once agy recorded the compaction. Only a figure: whether agy compacted is
+ *  its transcript's CHECKPOINT. A larger figure after a shrink means the
+ *  context is not the shrunk one any more: no figure after. */
 export function nextCompactionTokenState(
   beforeTokens: number | undefined,
   compactedTokens: number | undefined,
@@ -49,10 +52,7 @@ export function nextCompactionTokenState(
   if (observedUsed <= beforeTokens * COMPACT_SHRINK_MAX_RATIO) {
     return { beforeTokens, compactedTokens: observedUsed };
   }
-  if (compactedTokens === undefined) {
-    return { beforeTokens: Math.max(beforeTokens, observedUsed), compactedTokens: undefined };
-  }
-  return { beforeTokens, compactedTokens };
+  return { beforeTokens: Math.max(beforeTokens, observedUsed), compactedTokens: undefined };
 }
 
 /** Where agy's transcript of a session ended when the app last read it. */

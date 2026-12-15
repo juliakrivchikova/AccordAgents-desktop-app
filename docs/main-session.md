@@ -78,8 +78,10 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   The answer says what the member runs on, by the launch's own rules: its
   CLI, the model and effort it is launched with (none: the CLI's own; Codex's
   Plan mode takes Codex's own effort, Grok is not sent an effort its model
-  does not offer, a member on an added provider runs the vendor's default
-  model), what was saved for it (`requested`), and its mode.
+  does not offer, and when Grok's own model list does not say which efforts
+  the model takes the answer marks the effort unverified; a member on an
+  added provider runs the vendor's default model), what was saved for it
+  (`requested`), and its mode.
 - Work with another provider goes through AccordAgents. The main session
   delegates one task to each reviewer the User asked for so the User can follow each
   review in the right panel. A review skill supplies the brief and criteria.

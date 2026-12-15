@@ -203,6 +203,7 @@ process.stdin.on("data", (chunk) => {
         update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Done." } });
         send({ id: message.id, result: { stopReason: "end_turn" } }); pending = null; continue;
       }
+      if (text.includes("TAKEN_FAIL")) { update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Start" } }); send({ id: message.id, error: { code: -32603, message: "agent executor error: model overloaded" } }); pending = null; continue; }
       if (text.includes("FAIL")) { send({ id: message.id, error: { code: -32603, message: "agent executor error: quota exhausted" } }); pending = null; continue; }
       if (text.includes("ASKQ")) {
         // agy 1.5.21's ask_question: a pending call, then the end of its turn.
@@ -226,14 +227,13 @@ process.stdin.on("data", (chunk) => {
         send({ id: "1", method: "session/request_permission", params: { sessionId: sid, toolCall: { sessionUpdate: "tool_call", toolCallId: "call_1", status: "pending", ...asks.WRITE }, options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }, { optionId: "deny", name: "Deny", kind: "reject_once" }] } });
         pending.ask = asks.WRITE; continue;
       }
-      if (text.startsWith("/compact") && text.includes("RUNAWAY_TINY_DROP")) { update(sid, { sessionUpdate: "usage_update", used: 326000, size: 1048576 }); update(sid, { sessionUpdate: "usage_update", used: 325000, size: 1048576 }); update(sid, { sessionUpdate: "tool_call", toolCallId: "call_1", status: "in_progress", ...asks.WRITE }); continue; }
-      if (text.startsWith("/compact") && text.includes("COLD_RUNAWAY")) { update(sid, { sessionUpdate: "usage_update", used: 56000, size: 1048576 }); update(sid, { sessionUpdate: "tool_call", toolCallId: "call_1", status: "in_progress", ...asks.WRITE }); continue; }
       if (text.startsWith("/compact") && text.includes("STALE_LARGE")) { update(sid, { sessionUpdate: "usage_update", used: 326100, size: 1048576 }); send({ id: message.id, result: { stopReason: "end_turn" } }); pending = null; continue; }
       if (text.startsWith("/compact") && text.includes("HANG_SHRINK")) { update(sid, { sessionUpdate: "usage_update", used: 326000, size: 1048576 }); update(sid, { sessionUpdate: "usage_update", used: 56000, size: 1048576 }); pending.ignoreCancel = true; continue; }
       if (text.startsWith("/compact") && text.includes("HANG_NO_SHRINK")) { pending.ignoreCancel = true; continue; }
       if (text.startsWith("/compact") && text.includes("REFUSED")) { update(sid, { sessionUpdate: "usage_update", used: 22382, size: 1048576 }); send({ id: message.id, result: { stopReason: "refusal" } }); pending = null; continue; }
       if (text.startsWith("/compact") && text.includes("CHECKPOINT_TOOL")) { checkpoint(sid); update(sid, { sessionUpdate: "tool_call", toolCallId: "call_1", status: "in_progress", ...asks.WRITE }); continue; }
-      if (text.startsWith("/compact") && text.includes("CHECKPOINT_ONLY")) { checkpoint(sid); update(sid, { sessionUpdate: "tool_call", toolCallId: "call_st", name: "update_steps", kind: "other", title: "Run update_steps", status: "pending", rawInput: {} }); send({ id: message.id, result: { stopReason: "end_turn" } }); pending = null; continue; }
+      if (text.startsWith("/compact") && text.includes("CHECKPOINT_ONLY")) { checkpoint(sid); send({ id: message.id, result: { stopReason: "end_turn" } }); pending = null; continue; }
+      if (text.startsWith("/compact") && text.includes("STEPS")) { update(sid, { sessionUpdate: "tool_call", toolCallId: "call_st", name: "update_steps", kind: "other", title: "Run update_steps", status: "pending", rawInput: {} }); continue; }
       if (text.startsWith("/compact")) { checkpoint(sid); update(sid, { sessionUpdate: "usage_update", used: 22382, size: 1048576 }); send({ id: message.id, result: { stopReason: "end_turn", usage: { totalTokens: 22382 } } }); pending = null; continue; }
       if (text.includes("LARGE_TURN")) { update(sid, { sessionUpdate: "usage_update", used: 326000, size: 1048576 }); update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Big." } }); send({ id: message.id, result: { stopReason: "end_turn" } }); pending = null; continue; }
       if (text.includes("SMALL_TURN")) { update(sid, { sessionUpdate: "usage_update", used: 56000, size: 1048576 }); update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Small." } }); send({ id: message.id, result: { stopReason: "end_turn" } }); pending = null; continue; }
@@ -370,6 +370,12 @@ test("agy that declares its session instructions takes the member's at session/n
     const refusedSent = await refused.log();
     assert.deepEqual(refusedSent.filter((message) => message.method === "session/new").map((message) => Boolean(message.params._meta)), [true, false]);
     assert.equal(refusedSent.find((message) => message.method === "session/prompt")?.params.prompt[0].text, "ROLE + hi");
+
+    // Its first message taken with them, then the turn failed: reported, and the failure says the session holds them.
+    const reported: string[] = [];
+    const failure = await start({ ...access("default"), role: { ...role, promptFallbackPrompt: "ROLE + TAKEN_FAIL" } }, participant, { FAKE_SYSTEM_PROMPT: "refuse" }).entry
+      .run("TAKEN_FAIL", undefined, undefined, (id) => reported.push(id), undefined, undefined, undefined, undefined, undefined).then(() => undefined, (error: unknown) => error as { roleRuntime?: string });
+    assert.deepEqual([/model overloaded/.test(String(failure)), reported.length, failure?.roleRuntime], [true, 1, "prompt-fallback"]);
 
     const none = start({ ...access("default"), role });
     assert.equal((await run(none.entry, "hi")).roleRuntime, "prompt-fallback");
@@ -917,22 +923,18 @@ test("agy /compact succeeds only when agy ends it normally; a stopped, refused o
       const failure = error as { contextCompacted?: boolean; contextUsage?: { usedTokens: number } };
       return [failure.contextCompacted ?? false, failure.contextUsage?.usedTokens];
     };
-    // A tool call after the context shrank: stopped, refused, and a failure
-    // that says the context was compacted (with agy's figure).
+    // A tool call after the context shrank: stopped, refused, and a failure.
+    // A smaller figure is no record that agy compacted (its CHECKPOINT is).
     const shrunk = start({ ...access("default"), sessionId: "known-session" });
     const runaway = await shrunk.entry.compact!("RUNAWAY_SHRINK", undefined, undefined).then(() => undefined, (error: unknown) => error);
     assert.match(String(runaway), /compaction tried to call a tool \(write_file\) and was stopped/);
-    assert.deepEqual(compacted(runaway), [true, 56000]);
+    assert.deepEqual(compacted(runaway), [false, undefined]);
     const sent = await shrunk.log();
     assert.deepEqual([sent.some((m) => m.method === "session/cancel"), sent.find((m) => m.id === "1")?.result?.outcome?.optionId], [true, "deny"]);
 
-    // A tiny drop (326k -> 325k) is no compaction; a cold process with the
-    // stored 326k baseline reads 56k as one.
-    const tiny = await start({ ...access("default"), sessionId: "known-session" }).entry.compact!("RUNAWAY_TINY_DROP", undefined, undefined).then(() => undefined, (error: unknown) => error);
-    assert.match(String(tiny), /tried to call a tool/);
-    assert.deepEqual(compacted(tiny), [false, undefined]);
-    const cold = await start({ ...access("default"), sessionId: "known-session", compactBeforeUsedTokens: 326000 }).entry.compact!("COLD_RUNAWAY", undefined, undefined).then(() => undefined, (error: unknown) => error);
-    assert.deepEqual(compacted(cold), [true, 56000]);
+    // agy's own step list is a tool call too: stopped.
+    const steps = await start({ ...access("default"), sessionId: "known-session" }).entry.compact!("STEPS", undefined, undefined).then(() => undefined, (error: unknown) => error);
+    assert.match(String(steps), /compaction tried to call a tool \(update_steps\) and was stopped/);
 
     // A refusal (or a limit) ends it early: a failure, whatever its figure.
     await assert.rejects(start({ ...access("default"), sessionId: "known-session" }).entry.compact!("REFUSED", undefined, undefined), /compaction ended early \(refusal\)/);
@@ -946,7 +948,7 @@ test("agy /compact succeeds only when agy ends it normally; a stopped, refused o
     const timedOutShrunk = start({ ...access("default"), sessionId: "known-session", timeoutMs: 120 });
     const timedOut = await timedOutShrunk.entry.compact!("HANG_SHRINK", undefined, undefined).then(() => undefined, (error: unknown) => error);
     assert.match(String(timedOut), /timed out/);
-    assert.deepEqual([...compacted(timedOut), timedOutShrunk.entry.unusable], [true, 56000, true]);
+    assert.deepEqual([...compacted(timedOut), timedOutShrunk.entry.unusable], [false, undefined, true]);
     const hung = await start({ ...access("default"), sessionId: "known-session", timeoutMs: 120 }).entry.compact!("HANG_NO_SHRINK", undefined, undefined).then(() => undefined, (error: unknown) => error);
     assert.match(String(hung), /timed out/);
     assert.deepEqual(compacted(hung), [false, undefined]);
@@ -982,7 +984,7 @@ test("agy's own compaction is read from its transcript (its CHECKPOINT step), no
       const after: Array<{ text: string; detail?: string }> = [];
       await member.entry.run("SMALL_TURN", undefined, rows(after), undefined, undefined, undefined, undefined, undefined, undefined);
       assert.deepEqual([after, counted.length], [[], 1]);
-      // /compact's own CHECKPOINT is the command's result, not an automatic one; its step list is no tool call.
+      // /compact's own CHECKPOINT is the command's result, not an automatic one.
       const recorded = await member.entry.compact!("CHECKPOINT_ONLY", undefined, undefined);
       assert.deepEqual([recorded.ok, recorded.contextUsage, counted.length], [true, undefined, 1]);
       // One that wrote its CHECKPOINT and then tried a tool failed, with its context compacted.

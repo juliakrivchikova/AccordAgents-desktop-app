@@ -1,4 +1,5 @@
 import { codexPlanModeOn, inCliOwnMode, memberAccessModeLabel } from "./chatAccessModes";
+import type { CliStartDefaults } from "./cliStartDefaults";
 import { cliProviderHostDefaultModel, cliProviderHostModels } from "./cliProviderHosts";
 import type { NewChatProviderOffer } from "./newChat";
 import { chatReasoningEffortLabel, normalizeChatReasoningEffort, reasoningEffortOptionsForProvider } from "./reasoningEffort";
@@ -53,26 +54,37 @@ export const MEMBER_DEFAULT_EFFORT_LABEL = "Default effort";
  *  them (sessionsMemberDetail), without the CLI's model list at hand: from
  *  the CLIs the computer offers its New chat (`providers`, which names each
  *  CLI's models and efforts as the computer's chips do), else the ids. The
- *  member is the one as it runs now (memberAsItRunsNow). The phone's line
- *  is built from these (docs/main-session.md). */
+ *  member is the one as it runs now (memberAsItRunsNow). A member on a
+ *  machine runs that machine's CLI defaults (`machineStart`, its last
+ *  hello), never the computer's. The phone's line is built from these
+ *  (docs/main-session.md). */
 export function memberRuntimeLine(
-  member: Pick<ChatParticipant, "kind" | "model" | "reasoningEffort" | "agentMode" | "permissions" | "hostId" | "hostVendor">,
-  providers: readonly NewChatProviderOffer[] | undefined
+  member: Pick<ChatParticipant, "kind" | "model" | "reasoningEffort" | "agentMode" | "permissions" | "hostId" | "hostVendor" | "homeMachineId">,
+  providers: readonly NewChatProviderOffer[] | undefined,
+  machineStart?: CliStartDefaults
 ): { model?: string; effort?: string; mode?: string } {
   const provider = providers?.find((item) => item.kind === member.kind && (item.hostId ?? "") === (member.hostId ?? ""));
+  const onMachine = Boolean(member.homeMachineId);
+  // What its CLI starts on where it runs: the machine's own, else the computer's.
+  const start = onMachine ? machineStart : provider?.start;
+  const defaultModel = onMachine ? machineStart?.model : provider?.defaultModel;
   const modelId = memberEffectiveModel(member);
-  const listed = modelId ? provider?.models.find((item) => item.id === modelId) : undefined;
-  const isDefault = !modelId || modelId === provider?.defaultModel;
+  const runsId = modelId ?? defaultModel;
+  const listed = runsId ? provider?.models.find((item) => item.id === runsId) : undefined;
+  const isDefault = !modelId || modelId === defaultModel;
+  const defaultLabel = onMachine
+    ? machineStart?.modelLabel ?? listed?.label ?? (defaultModel && defaultModel === provider?.defaultModel ? provider?.defaultModelLabel : defaultModel)
+    : provider?.defaultModelLabel;
   const hostModel = modelId && member.hostVendor ? cliProviderHostModels({ vendor: member.hostVendor })?.find((item) => item.id === modelId)?.label : undefined;
-  const model = listed?.label ?? (isDefault ? provider?.defaultModelLabel : undefined) ?? hostModel ?? modelId;
+  const model = (modelId ? listed?.label : undefined) ?? (isDefault ? defaultLabel : undefined) ?? hostModel ?? modelId;
   const efforts: ReadonlyArray<{ id: string; label: string }> = listed?.efforts ?? provider?.efforts ?? reasoningEffortOptionsForProvider(member.kind);
   const known = (id: string | undefined): id is ChatReasoningEffort => Boolean(id) && efforts.some((option) => option.id === id);
   const own = memberEffectiveReasoningEffort(member, efforts.map((option) => option.id));
-  // None of its own: for a member on its CLI's own model, the effort her
-  // config starts that CLI at (the computer's chip says the same).
+  // None of its own: for a member on its CLI's own model, the effort its
+  // config starts that CLI at where it runs (that place's chip says the same).
   const effort = memberInCodexPlan(member) ? undefined
     : known(own) ? own
-    : !member.model && !member.hostId && known(provider?.start?.reasoningEffort) ? provider?.start?.reasoningEffort : undefined;
+    : !member.model && !member.hostId && known(start?.reasoningEffort) ? start?.reasoningEffort : undefined;
   const effortLabel = effort ? efforts.find((option) => option.id === effort)?.label ?? chatReasoningEffortLabel(effort)
     : efforts.length > 0 ? MEMBER_DEFAULT_EFFORT_LABEL : undefined;
   const mode = memberAccessModeLabel(member.kind, member.agentMode, member.permissions);

@@ -310,6 +310,10 @@ process.stdin.on("data", (chunk) => {
         continue;
       }
       if (text.includes("/compact nofigure")) { send({ id: message.id, result: { stopReason: "end_turn" } }); pending = null; continue; }
+      if (text.includes("/compact recordedfail")) {
+        send({ method: "_x.ai/session_notification", params: { sessionId: sid, update: { sessionUpdate: "auto_compact_completed" } } });
+        send({ id: message.id, error: { code: -32603, message: "internal error" } }); pending = null; continue;
+      }
       if (text.includes("/compact")) {
         send({ method: "_x.ai/session_notification", params: { sessionId: sid, update: { sessionUpdate: "auto_compact_completed", tokens_before: 90000, tokens_after: 12000 } } });
         send({ id: message.id, result: { stopReason: "end_turn", _meta: { totalTokens: 0 } } }); pending = null; continue;
@@ -702,6 +706,15 @@ test("a compaction Grok gives no figure for reports none", async () => {
     const result = await entry.compact!("nofigure", undefined, undefined);
     assert.equal(result.ok, true);
     assert.equal(result.contextUsage, undefined);
+  });
+});
+
+test("a Grok /compact that fails after Grok recorded its compaction says the context was compacted", async () => {
+  await withFakeGrok(async (start) => {
+    const { entry } = start({ ...access("default"), sessionId: "known-session" });
+    const failed = await entry.compact!("recordedfail", undefined, undefined).then(() => undefined, (error: unknown) => error);
+    assert.match(String(failed), /internal error/);
+    assert.equal((failed as { contextCompacted?: boolean }).contextCompacted, true);
   });
 });
 

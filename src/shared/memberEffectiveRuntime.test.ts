@@ -4,7 +4,7 @@ import { MEMBER_DEFAULT_EFFORT_LABEL, memberEffectiveModel, memberEffectiveReaso
 import type { NewChatProviderOffer } from "./newChat";
 import type { ChatParticipant } from "./types";
 
-type Member = Pick<ChatParticipant, "kind" | "model" | "reasoningEffort" | "agentMode" | "permissions" | "hostId" | "hostVendor">;
+type Member = Pick<ChatParticipant, "kind" | "model" | "reasoningEffort" | "agentMode" | "permissions" | "hostId" | "hostVendor" | "homeMachineId">;
 
 const codexPlan: Member = { kind: "codex-cli", model: "gpt-6.2-astra", reasoningEffort: "high", agentMode: "default", permissions: { cliApprovals: true, codexPlanMode: true } as never };
 const grokOld: Member = { kind: "grok-cli", model: "grok-4.5", reasoningEffort: "xhigh", agentMode: "default", permissions: { cliApprovals: true } as never };
@@ -39,4 +39,17 @@ test("the phone's line names the model and effort a member runs at by the comput
   assert.equal(memberRuntimeLine({ kind: "claude-code", model: "haiku" }, providers).effort, undefined, "a model the list says has no effort");
   assert.equal(memberRuntimeLine(glm, undefined).model, "GLM-5.3", "no offer: the vendor's own name for its default");
   assert.deepEqual(memberRuntimeLine({ kind: "codex-cli", model: "gpt-x", reasoningEffort: "low" }, undefined), { model: "gpt-x", effort: "Low", mode: memberRuntimeLine({ kind: "codex-cli" }, undefined).mode });
+});
+
+test("a member on a machine is named by that machine's CLI defaults, never the computer's", () => {
+  const providers: NewChatProviderOffer[] = [
+    { kind: "codex-cli", label: "Codex", defaultModelLabel: "GPT-6 Luna", defaultModel: "gpt-6-luna", start: { reasoningEffort: "high" },
+      models: [{ id: "gpt-5.6-luna", label: "GPT-5.6 Luna" }], efforts: [{ id: "high", label: "High" }, { id: "low", label: "Low" }] }
+  ];
+  const remote = { kind: "codex-cli" as const, homeMachineId: "m1" };
+  assert.deepEqual([memberRuntimeLine({ kind: "codex-cli" }, providers).model, memberRuntimeLine({ kind: "codex-cli" }, providers).effort], ["GPT-6 Luna", "High"], "on the computer: its own");
+  const machine = memberRuntimeLine(remote, providers, { model: "gpt-5.6-luna", reasoningEffort: "low" });
+  assert.deepEqual([machine.model, machine.effort], ["GPT-5.6 Luna", "Low"], "the machine's default, by the computer's name for it");
+  assert.equal(memberRuntimeLine(remote, providers, { model: "gpt-x", modelLabel: "GPT X" }).model, "GPT X", "the machine's own name");
+  assert.deepEqual([memberRuntimeLine(remote, providers).model, memberRuntimeLine(remote, providers).effort], [undefined, MEMBER_DEFAULT_EFFORT_LABEL], "a machine not heard from yet: never the computer's");
 });

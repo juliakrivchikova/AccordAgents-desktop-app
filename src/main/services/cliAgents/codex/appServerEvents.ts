@@ -33,6 +33,12 @@ export function handleCodexAppServerCompactNotification(
     pending.contextUsage = codexContextUsage(codexContextFromEvent(record), participant) ?? pending.contextUsage;
     return true;
   }
+  // Codex's own record that it compacted (codex 0.177): a failure of the
+  // command after it still compacted the context.
+  if (stringField(record, "method") === "item/completed" && stringField(asRecord(params.item) ?? {}, "type") === "contextCompaction") {
+    pending.compactionRecorded = true;
+    return true;
+  }
   // Newer codex builds (>= 0.139) signal a completed compaction with a normal
   // turn lifecycle rather than a dedicated thread/compacted event. Track the
   // compaction turn id so the matching turn/completed resolves the operation.
