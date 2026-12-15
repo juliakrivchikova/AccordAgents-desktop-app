@@ -144,7 +144,7 @@ export function createCoreServices(desktopApp: DesktopApp): void {
   // reads a copy of it (services/composerDraftImport.ts).
   const browserStoragePath = () => session.defaultSession.getStoragePath() ?? app.getPath("userData");
   const browserStorePrimary = browserStoreIsPrimary(process.versions.electron);
-  if (browserStorePrimary) void removeDraftImportCopies(browserStoragePath()).catch(() => undefined);
+  if (browserStorePrimary) void app.whenReady().then(() => removeDraftImportCopies(browserStoragePath())).catch(() => undefined);
   desktopApp.composerDraftStore = new ComposerDraftStore(app.getPath("userData"), browserStorePrimary ? undefined : createBrowserDraftImporter(browserStoragePath));
 
   desktopApp.projectTreeService = new ProjectTreeService({
