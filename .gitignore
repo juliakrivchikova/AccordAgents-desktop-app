@@ -19,8 +19,7 @@ debug-logs/
 .npm-cache/
 .idea/
 .vscode/
-.codex/*
-!.codex/hooks.json
+.codex
 .history
 .playwright-mcp/
 .wrangler/
