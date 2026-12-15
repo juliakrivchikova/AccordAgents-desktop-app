@@ -373,8 +373,10 @@ const ICON_DEFAULTS = { size: 16, weight: "regular" } as const;
 
 // Unsent drafts are read before the app is drawn, so every composer starts
 // with its own (composer-draft-store.ts); drafts that cannot be read never
-// keep the app from opening.
-void loadComposerDrafts().catch(() => undefined).then(() => createRoot(document.getElementById("root") as HTMLElement).render(
+// keep the app from opening. The task board has no composer: its window
+// leaves them to the app's window, whose start settles them.
+const draftsLoaded = isTasksBoardPage(window.location.hash) ? Promise.resolve() : loadComposerDrafts();
+void draftsLoaded.catch(() => undefined).then(() => createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
     <ThemeProvider>
       <IconContext.Provider value={ICON_DEFAULTS}>

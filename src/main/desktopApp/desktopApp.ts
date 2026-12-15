@@ -45,6 +45,7 @@ import type { ProviderRunner } from "../services/providers";
 import type { DefaultRemoteAgentSetupSync } from "../services/remoteAgentSetup";
 import type { LocalFileOpenerService } from "../services/localFileOpener";
 import type { FilePreviewService } from "../services/filePreview";
+import type { ComposerDraftStore } from "../services/composerDrafts";
 import type { ProjectTreeService } from "../services/projectTree";
 import type { createFileEditFlusher } from "../services/filePanelWindow";
 import type { WorkspaceFileResolver } from "../services/workspaceFiles";
@@ -98,6 +99,7 @@ export interface DesktopApp {
   workspaceFileResolver: WorkspaceFileResolver;
   localFileOpenerService: LocalFileOpenerService;
   filePreviewService: FilePreviewService;
+  composerDraftStore: ComposerDraftStore;
   projectTreeService: ProjectTreeService;
   fileEditFlusher: ReturnType<typeof createFileEditFlusher>;
   allowFilePreviewOutsideOpen: () => boolean;
