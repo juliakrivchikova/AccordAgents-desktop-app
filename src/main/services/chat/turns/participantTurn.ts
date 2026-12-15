@@ -542,6 +542,7 @@ export class ParticipantTurn {
       // the run still decides (readiness can be stale), and a first turn that
       // fails on a CLI that is not ready here says so (firstTurnProviderProblem).
       const firstTurnHere = !session.sessionId && !forkSource;
+      const promptSent = (): void => { this.chat.activeRuns.promptSent(runId); this.chat.turnPrompt.skillsReachedCli(conversation.id, participant, session, promptTriggerMessage); };
       executionLease = this.chat.executorLeases.acquireParticipantExecutorLease(conversation, participant, session, "desktop");
       pendingMessage.metadata = {
         ...pendingMessage.metadata,
@@ -591,7 +592,7 @@ export class ParticipantTurn {
         // Its prompt went to the CLI (Claude Code: onMessageWritten): a cut asked before is made now (RunCancel).
         // Codex, agy over ACP and Grok get the next message only now (TurnQueue's write gate).
         onPromptSent: () => {
-          this.chat.activeRuns.promptSent(runId);
+          promptSent();
           if (participant.kind !== "claude-code") {
             // A steer was accepted, or its fallback prompt actually went in.
             // Claude reports a separate reply start after its own queue.
@@ -625,7 +626,7 @@ export class ParticipantTurn {
           // Always: a message that waited in the live CLI stops waiting only here
           // (waitingRunIds, its queue marks), whatever else its start does.
           onReplyStarted,
-          onMessageWritten: () => { this.chat.activeRuns.promptSent(runId); options.writeGate?.markWritten(); options.onCliMessageWritten?.(); },
+          onMessageWritten: () => { promptSent(); options.writeGate?.markWritten(); options.onCliMessageWritten?.(); },
           onPromptSuggestion: (text) => this.chat.promptSuggestions.receiveMemberPromptSuggestion({
             conversationId: conversation.id,
             participantId: participant.id,

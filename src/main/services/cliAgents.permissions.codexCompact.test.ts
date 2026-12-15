@@ -394,3 +394,20 @@ test("codex app-server records native contextCompaction items and deprecated thr
   send({ method: "thread/compacted", params: { threadId: "main-thread" } });
   assert.equal(noted.length, afterBoth + 1, "legacy thread/compacted counts");
 });
+
+test("Codex's record of a manual /compact is told at once, once, so a restart before its answer still restates", () => {
+  const noted: string[] = []; const noop = () => undefined;
+  const stdout = Object.assign(new EventEmitter(), { setEncoding() {} }); const stderr = Object.assign(new EventEmitter(), { setEncoding() {} });
+  const turns = Object.assign(Object.create(AppServerTurns.prototype), {
+    pendingCompact: { threadId: "main-thread", startedAt: Date.now(), timer: setTimeout(() => undefined, 1000), resolve: noop, reject: noop }
+  }) as AppServerTurns;
+  const conn = new AppServerConnection({ approvals: { handleServerRequest: noop, handleServerRequestResolved: () => false, handleFileChangePatchUpdated: noop, handleItemCompletedApprovalRetirement: noop }, guardian: { handleGuardianReviewCompleted: noop, rejectPendingGuardianApprovals: noop }, tools: { handleNotification: noop }, mcpSignIn: { handleNotification: noop }, thread: { threadId: "main-thread" }, turns } as never, { child: Object.assign(new EventEmitter(), { stdout, stderr, stdin: new EventEmitter() }), scopeKey: "conv:codex", participant: { id: "codex", kind: "codex-cli" }, options: { agentEnv: {} }, cli: { planUsage: { codexEpoch: 0, codexProfileEpoch: 0 }, codexAppServerNotifications: new CodexAppServerNotifications({}), warmAgents: { noteMemberCompaction: (k: string) => noted.push(k) } } } as never);
+  conn.listen();
+  const send = (record: Record<string, unknown>) => stdout.emit("data", `${JSON.stringify(record)}\n`);
+  send({ method: "turn/started", params: { threadId: "main-thread", turn: { id: "compact-turn" } } });
+  assert.deepEqual(noted, [], "nothing compacted yet");
+  send({ method: "item/completed", params: { threadId: "main-thread", item: { id: "c1", type: "contextCompaction" } } });
+  send({ method: "item/completed", params: { threadId: "main-thread", item: { id: "c1", type: "contextCompaction" } } });
+  assert.deepEqual([noted, turns.pendingCompact?.compactionRecorded], [["conv:codex"], true]);
+  clearTimeout(turns.pendingCompact?.timer);
+});

@@ -268,3 +268,18 @@ test("app_chat_delegate_task says Grok runs without an effort its model does not
   const glmRes = await service.delegateTaskFromTool(mainActor(), { assignee: "glm", description: "GLM check.", task: "Look." });
   assert.deepEqual([glmRes.model, glmRes.reasoningEffort, glmRes.requested], ["glm-5.3", null, { model: null, reasoningEffort: null }], JSON.stringify(glmRes));
 });
+
+test("app_chat_delegate_task does not confirm a Grok effort for a member on a machine from this device's Grok models", async () => {
+  const main = mainSession("claude-code", { model: "claude-fable-5-2", reasoningEffort: undefined, agentMode: "auto", permissions: permissions({ workspaceWrite: true, requestParticipants: "allow" }) });
+  // Its machine's Grok runs its own default model (say Grok 4.5, without Extra High); this device's default has it.
+  const grokRemote = { ...member("grok-remote-id", "grokremote", { kind: "grok-cli", model: undefined, reasoningEffort: "xhigh", agentMode: "default", permissions: permissions({ cliApprovals: true }) }), homeMachineId: "machine-1" };
+  const { service } = testService({
+    conversation: mainSessionChat([main, grokRemote], { participantSessions: [sessionRecord(main, "s")] }),
+    modelCatalog: (kind) => ({ kind, authoritative: true, fetchedAt: NOW, startDefaults: { model: "grok-4.7" }, models: [
+      { id: "grok-4.7", label: "Grok 4.7", source: "cli", recommended: true, supportedReasoningEfforts: [{ id: "xhigh", label: "xhigh" }] as never, reasoningEffortsFromCli: true }
+    ] })
+  });
+  chatParts(service).participantRequests.startDeferredParticipantRequestRunners = () => undefined;
+  const res = await service.delegateTaskFromTool(mainActor(), { assignee: "grokremote", description: "Grok check.", task: "Look." });
+  assert.deepEqual([res.model, res.reasoningEffort, res.reasoningEffortUnverified], [null, "xhigh", true], JSON.stringify(res));
+});

@@ -954,11 +954,11 @@ export abstract class AcpAgentProcess {
     turn.cancelGraceTimer.unref();
   }
 
-  /** A compaction that did not finish may still have compacted the context,
-   *  as the CLI recorded it (agy's CHECKPOINT, Grok's auto_compact_completed;
-   *  a smaller figure alone is no record): its error says so (`contextCompacted`,
-   *  with the figure), so the chat counts it once, not "as it was". */
+  /** A compaction that did not finish may still have compacted the context, as the CLI recorded it (agy's CHECKPOINT,
+   *  Grok's auto_compact_completed; a smaller figure alone is no record): its error says so (`contextCompacted`, with
+   *  the figure), so the chat counts it once, not "as it was". */
   private compactionOutcome(turn: AcpTurn, error: Error): Error {
+    turn.compactionFailed = turn.compaction;
     if (!turn.compaction || !turn.compactionRecorded) return error;
     return Object.assign(error, { contextCompacted: true, ...(turn.context ? { contextUsage: turn.context } : {}) });
   }

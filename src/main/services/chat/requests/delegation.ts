@@ -491,19 +491,23 @@ export class Delegation {
 
   /** What the member runs on (DelegatedRuntime), as its launch sets it. */
   private async delegatedRuntime(
-    participant: Pick<ChatParticipant, "kind" | "model" | "reasoningEffort" | "agentMode" | "permissions" | "hostId" | "hostVendor">
+    participant: Pick<ChatParticipant, "kind" | "model" | "reasoningEffort" | "agentMode" | "permissions" | "hostId" | "hostVendor" | "homeMachineId" | "cloudRun">
   ): Promise<DelegatedRuntime> {
     const own = inCliOwnMode(participant.kind, participant.agentMode, participant.permissions);
     const model = memberEffectiveModel(participant);
     const saved = normalizeChatReasoningEffort(participant.reasoningEffort, participant.kind);
-    const offered = participant.kind === "grok-cli" && saved ? await this.grokModelEfforts(model) : undefined;
+    // A member on a machine runs that machine's Grok, whose models this
+    // device's list does not tell (its default model may differ).
+    const elsewhere = !this.chat.host.machineRuntime && Boolean(participant.cloudRun || participant.homeMachineId);
+    const offered = participant.kind === "grok-cli" && saved && !elsewhere ? await this.grokModelEfforts(model) : undefined;
     const effort = memberEffectiveReasoningEffort(participant, offered);
     return {
       kind: participant.kind,
       model: model ?? null,
       reasoningEffort: effort ?? null,
-      // Grok's own list does not say which efforts the model takes: its
-      // session decides whether this one is sent (grokAcpProcess).
+      // Grok's own list here does not say which efforts the model takes
+      // (or it runs elsewhere): its session decides whether this one is sent
+      // (grokAcpProcess).
       ...(participant.kind === "grok-cli" && effort && !offered ? { reasoningEffortUnverified: true as const } : {}),
       agentMode: memberInCodexPlan(participant) ? "plan" : own.agentMode,
       requested: { model: participant.model?.trim() || null, reasoningEffort: saved ?? null }

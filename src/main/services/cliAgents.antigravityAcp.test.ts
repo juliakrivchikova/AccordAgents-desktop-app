@@ -88,7 +88,7 @@ const fs = require("node:fs");
 const log = process.argv[2];
 const known = new Set(["known-session"]);
 let buffer = "";
-let pending = null;
+let pending = null; let late = null; // a /compact's CHECKPOINT agy writes only after it answered
 // What answers one message goes out in one write when it takes over a running
 // prompt: that prompt's answer and the new one's output arrive in one read.
 let batch = null;
@@ -100,11 +100,11 @@ const send = (message) => {
 const update = (sessionId, update) => send({ method: "session/update", params: { sessionId, update } });
 // agy's record of a compaction: a CHECKPOINT step in the session's transcript
 // under HOME (only where a test gave it a HOME of its own).
-const checkpoint = (sessionId) => {
+const checkpoint = (sessionId, at = new Date()) => {
   if (!process.env.FAKE_AGY_TRANSCRIPTS) return;
   const dir = require("node:path").join(process.env.HOME, ".gemini", "antigravity-cli", "brain", sessionId, ".system_generated", "logs");
   fs.mkdirSync(dir, { recursive: true });
-  fs.appendFileSync(require("node:path").join(dir, "transcript.jsonl"), JSON.stringify({ type: "CHECKPOINT", source: "SYSTEM", created_at: new Date().toISOString().slice(0, 19) + "Z" }) + "\n");
+  fs.appendFileSync(require("node:path").join(dir, "transcript.jsonl"), JSON.stringify({ type: "CHECKPOINT", source: "SYSTEM", created_at: at.toISOString().slice(0, 19) + "Z" }) + "\n");
 };
 const opened = (sessionId) => ({ sessionId, models: { currentModelId: "gemini-4-neon-high" }, modes: { currentModeId: "accept-edits" } });
 const asks = { WRITE: ${JSON.stringify(WRITE)}, SHELL: ${JSON.stringify(LS)}, APPTOOL: ${JSON.stringify(APP_TOOL)}, LAZYAPP: ${JSON.stringify(LAZY_APP_TOOL)}, LAZYOTHER: ${JSON.stringify(LAZY_OTHER_MCP)} };
@@ -133,7 +133,7 @@ process.stdin.on("data", (chunk) => {
     else if (message.method === "session/set_mode" && message.params.modeId === "auto") send({ id: message.id, error: { code: -32603, message: "Auto mode is not available for this account" } });
     else if (message.method === "session/set_mode" || message.method === "session/set_model") send({ id: message.id, result: {} });
     else if (message.method === "session/prompt") {
-      const text = message.params.prompt.map((block) => block.text || "").join("");
+      const text = message.params.prompt.map((block) => block.text || "").join(""); if (late) { checkpoint(late.sid, late.at); late = null; }
       // A turn that ended on agy's ask_question: this prompt answers it.
       if (pending && pending.question) { global.lastQuestion = pending.question; pending = null; }
       // agy 1.5.22 with a prompt running: one waiting on an answer refuses
@@ -232,6 +232,7 @@ process.stdin.on("data", (chunk) => {
       if (text.startsWith("/compact") && text.includes("HANG_NO_SHRINK")) { pending.ignoreCancel = true; continue; }
       if (text.startsWith("/compact") && text.includes("REFUSED")) { update(sid, { sessionUpdate: "usage_update", used: 22382, size: 1048576 }); send({ id: message.id, result: { stopReason: "refusal" } }); pending = null; continue; }
       if (text.startsWith("/compact") && text.includes("CHECKPOINT_TOOL")) { checkpoint(sid); update(sid, { sessionUpdate: "tool_call", toolCallId: "call_1", status: "in_progress", ...asks.WRITE }); continue; }
+      if (text.startsWith("/compact") && text.includes("LATE_CHECKPOINT")) { late = { sid, at: new Date(Date.now() - 2000) }; send({ id: message.id, result: { stopReason: text.includes("REFUSE") ? "refusal" : "end_turn" } }); pending = null; continue; }
       if (text.startsWith("/compact") && text.includes("CHECKPOINT_ONLY")) { checkpoint(sid); send({ id: message.id, result: { stopReason: "end_turn" } }); pending = null; continue; }
       if (text.startsWith("/compact") && text.includes("STEPS")) { update(sid, { sessionUpdate: "tool_call", toolCallId: "call_st", name: "update_steps", kind: "other", title: "Run update_steps", status: "pending", rawInput: {} }); continue; }
       if (text.startsWith("/compact")) { checkpoint(sid); update(sid, { sessionUpdate: "usage_update", used: 22382, size: 1048576 }); send({ id: message.id, result: { stopReason: "end_turn", usage: { totalTokens: 22382 } } }); pending = null; continue; }
@@ -904,8 +905,7 @@ test("agy /compact: bare without a focus; with one, the frame and the focus exac
   assert.equal(buildAntigravityCompactPrompt(undefined), "/compact");
   assert.equal(buildAntigravityCompactPrompt("  "), "/compact");
   const frame = "/compact Summarize the conversation only. Do not call any tools, do not edit files, and do not start the next step; reply briefly once compacted.\n\nFocus to keep:\n";
-  // What the summary is asked to keep goes through untouched: the next step,
-  // numbered plans, decisions and any language.
+  // What the summary is asked to keep goes through untouched: next steps, plans, decisions, any language.
   for (const focus of [
     "Done: repro written. Next step: run the e2e repro and fix cancelRun.",
     "Next step: do not deploy without approval.",
@@ -929,21 +929,17 @@ test("agy /compact succeeds only when agy ends it normally; a stopped, refused o
     const runaway = await shrunk.entry.compact!("RUNAWAY_SHRINK", undefined, undefined).then(() => undefined, (error: unknown) => error);
     assert.match(String(runaway), /compaction tried to call a tool \(write_file\) and was stopped/);
     assert.deepEqual(compacted(runaway), [false, undefined]);
-    const sent = await shrunk.log();
+    let sent = await shrunk.log(); for (let i = 0; i < 100 && !sent.some((m) => m.id === "1"); i += 1) sent = await pause(20).then(() => shrunk.log()); // its answer may come after
     assert.deepEqual([sent.some((m) => m.method === "session/cancel"), sent.find((m) => m.id === "1")?.result?.outcome?.optionId], [true, "deny"]);
-
     // agy's own step list is a tool call too: stopped.
     const steps = await start({ ...access("default"), sessionId: "known-session" }).entry.compact!("STEPS", undefined, undefined).then(() => undefined, (error: unknown) => error);
     assert.match(String(steps), /compaction tried to call a tool \(update_steps\) and was stopped/);
-
     // A refusal (or a limit) ends it early: a failure, whatever its figure.
     await assert.rejects(start({ ...access("default"), sessionId: "known-session" }).entry.compact!("REFUSED", undefined, undefined), /compaction ended early \(refusal\)/);
-
     // A pending ask_question completes on /compact and does not stop it.
     const withQ = start({ ...access("default"), sessionId: "known-session" });
     assert.ok((await run(withQ.entry, "ASKQ")).askedUserQuestion);
     assert.equal((await withQ.entry.compact!("keep plan", undefined, undefined)).ok, true);
-
     // A timeout is a failure even after the context shrank; its process is retired.
     const timedOutShrunk = start({ ...access("default"), sessionId: "known-session", timeoutMs: 120 });
     const timedOut = await timedOutShrunk.entry.compact!("HANG_SHRINK", undefined, undefined).then(() => undefined, (error: unknown) => error);
@@ -952,7 +948,6 @@ test("agy /compact succeeds only when agy ends it normally; a stopped, refused o
     const hung = await start({ ...access("default"), sessionId: "known-session", timeoutMs: 120 }).entry.compact!("HANG_NO_SHRINK", undefined, undefined).then(() => undefined, (error: unknown) => error);
     assert.match(String(hung), /timed out/);
     assert.deepEqual(compacted(hung), [false, undefined]);
-
     // A compaction that gave no smaller figure tells the meter none.
     const stale = start({ ...access("default"), sessionId: "known-session" });
     await run(stale.entry, "LARGE_TURN");
@@ -967,34 +962,39 @@ test("agy's own compaction is read from its transcript (its CHECKPOINT step), no
   try {
     await withFakeAgy(async (start) => {
       const env = { FAKE_AGY_TRANSCRIPTS: "1", HOME: home };
-      const rows = (events: Array<{ text: string; detail?: string }>) => (event: { kind: string; text: string; activityDetail?: string }) => {
-        if (event.kind === "tool") events.push({ text: event.text.trim(), detail: event.activityDetail });
-      };
+      type Row = { text: string; detail?: string };
+      const rows = (events: Row[]) => (event: { kind: string; text: string; activityDetail?: string }) => { if (event.kind === "tool") events.push({ text: event.text.trim(), detail: event.activityDetail }); };
       const counted: string[] = [];
       const member = start({ ...access("default"), sessionId: "known-session" }, participant, env, (scopeKey) => counted.push(scopeKey));
+      const turn = (word: string, events: Row[]) => member.entry.run(word, undefined, rows(events), undefined, undefined, undefined, undefined, undefined, undefined);
+      const failure = (word: string) => member.entry.compact!(word, undefined, undefined).then(() => undefined, (error: unknown) => error as { contextCompacted?: boolean });
       // A drop in its figures with no CHECKPOINT: no row, nothing counted.
-      const dropped: Array<{ text: string; detail?: string }> = [];
-      await member.entry.run("DROP_ONLY", undefined, rows(dropped), undefined, undefined, undefined, undefined, undefined, undefined);
+      const dropped: Row[] = []; await turn("DROP_ONLY", dropped);
       assert.deepEqual([dropped, counted], [[], []]);
       // Its automatic compaction (a CHECKPOINT during a turn): one row, counted once.
-      const auto: Array<{ text: string; detail?: string }> = [];
-      const reply = await member.entry.run("AUTOCOMPACT", undefined, rows(auto), undefined, undefined, undefined, undefined, undefined, undefined);
-      assert.deepEqual([reply.ok, auto, counted], [true, [{ text: "Conversation compacted", detail: "Automatic" }], ["s"]]);
+      const auto: Row[] = [];
+      assert.deepEqual([(await turn("AUTOCOMPACT", auto)).ok, auto, counted], [true, [{ text: "Conversation compacted", detail: "Automatic" }], ["s"]]);
       // The next turn reads only what was written since: no second row.
-      const after: Array<{ text: string; detail?: string }> = [];
-      await member.entry.run("SMALL_TURN", undefined, rows(after), undefined, undefined, undefined, undefined, undefined, undefined);
+      const after: Row[] = []; await turn("SMALL_TURN", after);
       assert.deepEqual([after, counted.length], [[], 1]);
-      // /compact's own CHECKPOINT is the command's result, not an automatic one.
+      // /compact's own CHECKPOINT is the command's result, not an automatic one (told at once, for a restart).
       const recorded = await member.entry.compact!("CHECKPOINT_ONLY", undefined, undefined);
-      assert.deepEqual([recorded.ok, recorded.contextUsage, counted.length], [true, undefined, 1]);
+      assert.deepEqual([recorded.ok, recorded.contextUsage, counted.length], [true, undefined, 2]);
+      // One agy writes after its /compact answered is that /compact's: no row in the next turn, no record of a /compact refused next.
+      await member.entry.compact!("LATE_CHECKPOINT", undefined, undefined); await turn("SMALL_TURN", after);
+      await member.entry.compact!("LATE_CHECKPOINT", undefined, undefined);
+      const refused = await failure("REFUSED");
+      assert.deepEqual([after, counted.length, String(refused).includes("refusal"), refused?.contextCompacted], [[], 2, true, undefined]);
+      // One that failed with no record and wrote it after it answered compacted after all: counted, no row.
+      assert.match(String(await failure("LATE_CHECKPOINT REFUSE")), /refusal/);
+      await turn("SMALL_TURN", after);
+      assert.deepEqual([after, counted.length], [[], 3]);
       // One that wrote its CHECKPOINT and then tried a tool failed, with its context compacted.
-      const runaway = await member.entry.compact!("CHECKPOINT_TOOL", undefined, undefined).then(() => undefined, (error: unknown) => error);
-      assert.match(String(runaway), /tried to call a tool/);
-      assert.equal((runaway as { contextCompacted?: boolean }).contextCompacted, true);
+      const runaway = await failure("CHECKPOINT_TOOL");
+      assert.deepEqual([/tried to call a tool/.test(String(runaway)), runaway?.contextCompacted], [true, true]);
     });
   } finally {
-    if (realHome === undefined) delete process.env.HOME;
-    else process.env.HOME = realHome;
+    if (realHome === undefined) delete process.env.HOME; else process.env.HOME = realHome;
     await rm(home, { recursive: true, force: true });
   }
 });

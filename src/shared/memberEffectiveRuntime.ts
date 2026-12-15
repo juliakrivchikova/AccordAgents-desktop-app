@@ -76,7 +76,9 @@ export function memberRuntimeLine(
     ? machineStart?.modelLabel ?? listed?.label ?? (defaultModel && defaultModel === provider?.defaultModel ? provider?.defaultModelLabel : defaultModel)
     : provider?.defaultModelLabel;
   const hostModel = modelId && member.hostVendor ? cliProviderHostModels({ vendor: member.hostVendor })?.find((item) => item.id === modelId)?.label : undefined;
-  const model = (modelId ? listed?.label : undefined) ?? (isDefault ? defaultLabel : undefined) ?? hostModel ?? modelId;
+  // A model it pins is named as its list names it, the computer's default too.
+  const pinnedLabel = modelId ? listed?.label ?? (modelId === provider?.defaultModel ? provider?.defaultModelLabel : undefined) : undefined;
+  const model = pinnedLabel ?? (isDefault ? defaultLabel : undefined) ?? hostModel ?? modelId;
   const efforts: ReadonlyArray<{ id: string; label: string }> = listed?.efforts ?? provider?.efforts ?? reasoningEffortOptionsForProvider(member.kind);
   const known = (id: string | undefined): id is ChatReasoningEffort => Boolean(id) && efforts.some((option) => option.id === id);
   const own = memberEffectiveReasoningEffort(member, efforts.map((option) => option.id));

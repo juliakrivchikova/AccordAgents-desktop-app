@@ -180,18 +180,22 @@ export class Compaction {
       }
       const conversation = ingest.conversation;
       const participant = ingest.participant;
-      const session = ingest.session;
       // It moved while this waited: what was read is another device's now.
       const placedNow = stoppedWhileWaiting ? participant : await this.chat.memberMoves.memberWhereItRunsNow(conversation, participant);
       if ((placedNow.homeMachineId ?? "") !== (participant.homeMachineId ?? "") || JSON.stringify(placedNow.cloudRun) !== JSON.stringify(participant.cloudRun)) {
         throw new Error(`@${participant.handle} moved while its compaction waited. Compact it again.`);
       }
-      if (!session) {
+      if (!ingest.session) {
         return await this.compactParticipantOnMachine(conversation, participant, request, runId, compactInstructions, warnings, auditBase, signal, progress);
       }
       if (stoppedWhileWaiting) {
         return await this.compactionStoppedBeforeStart(conversation, participant, request, runId, warnings, auditBase, onEnded, progress);
       }
+      // The session as the turns it waited behind left it (the instructions
+      // way an agy first turn fell back to, say): this compacts and saves it,
+      // never the copy read before it waited.
+      await this.chat.store.refreshStoredChatState(conversation);
+      const session = (await this.chat.memberSessions.sessionForParticipant(conversation, participant)).session;
       const workspacePath = await this.chat.chatHistory.ensureHistoryFiles(conversation);
       const agentMode = agentModeForSession(session, participant);
       const permissions = await this.chat.compactionRight.withRightNow(conversation, participant, await this.chat.scheduledTasks.withSchedulingWhileOn(

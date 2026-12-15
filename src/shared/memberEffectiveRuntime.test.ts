@@ -51,5 +51,6 @@ test("a member on a machine is named by that machine's CLI defaults, never the c
   const machine = memberRuntimeLine(remote, providers, { model: "gpt-5.6-luna", reasoningEffort: "low" });
   assert.deepEqual([machine.model, machine.effort], ["GPT-5.6 Luna", "Low"], "the machine's default, by the computer's name for it");
   assert.equal(memberRuntimeLine(remote, providers, { model: "gpt-x", modelLabel: "GPT X" }).model, "GPT X", "the machine's own name");
+  assert.equal(memberRuntimeLine({ ...remote, model: "gpt-6-luna" }, providers, { model: "gpt-5.6-luna" }).model, "GPT-6 Luna", "it pins the computer's default: by its name");
   assert.deepEqual([memberRuntimeLine(remote, providers).model, memberRuntimeLine(remote, providers).effort], [undefined, MEMBER_DEFAULT_EFFORT_LABEL], "a machine not heard from yet: never the computer's");
 });

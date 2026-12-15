@@ -69,14 +69,15 @@ const TRANSCRIPT_READ_LIMIT_BYTES = 64 * 1024 * 1024;
 /** agy's own record of a compaction: a `CHECKPOINT` step in the session's
  *  transcript (`brain/<id>/.system_generated/logs/transcript.jsonl`), written
  *  for `/compact` and for its automatic compaction alike (agy 1.5.31; its ACP
- *  updates carry no sign of either). Whether one was written since `mark`,
- *  and the mark to read from next. */
+ *  updates carry no sign of either). When each one written since `mark` was
+ *  made (its `created_at`, to the second; "" when it has none), and the mark
+ *  to read from next. */
 export function antigravityCheckpointSince(
   transcriptPath: string,
   sessionId: string,
   mark: AntigravityTranscriptMark | undefined,
   now = new Date()
-): { checkpointed: boolean; mark: AntigravityTranscriptMark } {
+): { checkpointed: boolean; madeAt: string[]; mark: AntigravityTranscriptMark } {
   let size = 0;
   try {
     size = statSync(transcriptPath).size;
@@ -84,11 +85,12 @@ export function antigravityCheckpointSince(
     // No transcript yet: a session whose first step is not written.
   }
   const next = { sessionId, size, at: now.toISOString() };
-  if (!mark || mark.sessionId !== sessionId || size === mark.size) return { checkpointed: false, mark: next };
+  const none = (at: AntigravityTranscriptMark) => ({ checkpointed: false, madeAt: [], mark: at });
+  if (!mark || mark.sessionId !== sessionId || size === mark.size) return none(next);
   // Read what was added; a transcript that got shorter was rewritten, and
   // its steps written since the mark are told by their time.
   const from = size > mark.size ? mark.size : 0;
-  if (size - from > TRANSCRIPT_READ_LIMIT_BYTES) return { checkpointed: false, mark: next };
+  if (size - from > TRANSCRIPT_READ_LIMIT_BYTES) return none(next);
   let buffer: Buffer;
   try {
     const fd = openSync(transcriptPath, "r");
@@ -99,23 +101,24 @@ export function antigravityCheckpointSince(
       closeSync(fd);
     }
   } catch {
-    return { checkpointed: false, mark: next };
+    return none(next);
   }
   // Only whole lines are read: a step agy is still writing is read, whole,
   // the next time (the mark stops before it).
   const whole = buffer.lastIndexOf(0x0a) + 1;
   const text = buffer.subarray(0, whole).toString("utf8");
   const read = whole === buffer.length ? next : { sessionId, size: from + whole, at: whole > 0 ? next.at : mark.at };
-  const checkpointed = text.split("\n").some((line) => {
-    if (!line.includes('"CHECKPOINT"')) return false;
+  const madeAt = text.split("\n").flatMap((line) => {
+    if (!line.includes('"CHECKPOINT"')) return [];
     try {
       const step = JSON.parse(line) as { type?: unknown; created_at?: unknown };
-      if (step.type !== "CHECKPOINT") return false;
+      if (step.type !== "CHECKPOINT") return [];
       // agy writes the step's time to the second.
-      return from === mark.size || (typeof step.created_at === "string" && step.created_at >= mark.at.slice(0, 19));
+      const at = typeof step.created_at === "string" ? step.created_at.slice(0, 19) : "";
+      return from === mark.size || (at && at >= mark.at.slice(0, 19)) ? [at] : [];
     } catch {
-      return false;
+      return [];
     }
   });
-  return { checkpointed, mark: read };
+  return { checkpointed: madeAt.length > 0, madeAt, mark: read };
 }

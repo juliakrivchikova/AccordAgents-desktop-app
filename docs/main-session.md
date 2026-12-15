@@ -79,7 +79,8 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   CLI, the model and effort it is launched with (none: the CLI's own; Codex's
   Plan mode takes Codex's own effort, Grok is not sent an effort its model
   does not offer, and when Grok's own model list does not say which efforts
-  the model takes the answer marks the effort unverified; a member on an
+  the model takes, or the member runs on a machine whose Grok this device
+  does not see, the answer marks the effort unverified; a member on an
   added provider runs the vendor's default model), what was saved for it
   (`requested`), and its mode.
 - Work with another provider goes through AccordAgents. The main session

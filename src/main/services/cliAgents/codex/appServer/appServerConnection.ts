@@ -162,12 +162,16 @@ export class AppServerConnection {
     this.server.mcpSignIn.handleNotification(record);
     this.server.approvals.handleFileChangePatchUpdated(record);
     this.server.approvals.handleItemCompletedApprovalRetirement(record);
-    if (handleCodexAppServerCompactNotification(record, this.launch.participant, this.server.turns.pendingCompact, () => this.server.turns.cleanupPendingCompact(), (error) => this.server.turns.rejectPendingCompact(error))) {
-      return;
-    }
     const noteCompaction = (): void => {
       this.launch.cli.warmAgents.noteMemberCompaction(this.launch.scopeKey);
     };
+    const compact = this.server.turns.pendingCompact;
+    const recordedBefore = compact?.compactionRecorded === true;
+    if (handleCodexAppServerCompactNotification(record, this.launch.participant, compact, () => this.server.turns.cleanupPendingCompact(), (error) => this.server.turns.rejectPendingCompact(error))) {
+      // Codex's record of the /compact: told at once (memberCompactionReported, for a restart).
+      if (compact?.compactionRecorded && !recordedBefore) noteCompaction();
+      return;
+    }
     if (isCodexAppServerCompactCompleteEvent(record)) {
       const eventThreadId = findStringField(record, ["threadId", "thread_id"]);
       const expectedThreadId = this.server.turns.pendingTurn?.threadId ?? this.server.thread.threadId;

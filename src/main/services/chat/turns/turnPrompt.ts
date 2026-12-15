@@ -227,11 +227,10 @@ export class TurnPrompt {
       await this.chat.store.withChatMutation(conversation, () => {
         const session = chatSessions(conversation).find((item) => item.participantId === participantId);
         if (!session || (typeof pending === "function" && !pending.call(this.deps.cliRunner, conversationId, participantId))) return;
+        // Its updatedAt stays: a copy read before this compaction and saved
+        // later keeps its marks by its compactedAt (mergeStoredChatMetadata),
+        // and a running turn's end save is not outranked by this one.
         this.markCompactionDue(memoryIndexKey(conversationId, participantId), session, Date.now());
-        // Newer than any copy read before (a save of one would drop the
-        // marks); the turn's own end saves a newer one, with the same marks
-        // (restateMarks).
-        session.updatedAt = new Date().toISOString();
         upsertSession(conversation, session);
         this.chat.store.queueSnapshot(conversation);
       });
@@ -274,9 +273,9 @@ export class TurnPrompt {
     return hydrated;
   }
 
-  private syncSessionActiveSkills(key: string, session: ChatParticipantSession, skills: readonly ChatSkillMention[]): void {
+  private syncSessionActiveSkills(key: string, session: ChatParticipantSession, skills: readonly ChatSkillMention[], since?: string): void {
     const next = [...skills];
-    this.chat.memberSessions.activeSkills.set(key, { executionSessionId: session.executionSessionId, skills: next });
+    this.chat.memberSessions.activeSkills.set(key, { executionSessionId: session.executionSessionId, skills: next, ...(since ? { since } : {}) });
     if (next.length > 0) {
       session.activeSkillMentions = next;
     } else {
@@ -284,6 +283,23 @@ export class TurnPrompt {
       delete session.skillRestateAfterCompaction;
       this.chat.memberSessions.skillRestateDue.delete(key);
     }
+  }
+
+  /** A turn changes the member's skills (sets, ends or replaces them) only
+   *  on a message no older than the one that set them: the end of a /qa
+   *  turn that ran on after /other reached the CLI leaves /other. */
+  private mayChangeSkills(key: string, triggerMessage: ChatMessage): boolean {
+    const since = this.chat.memberSessions.activeSkills.get(key)?.since;
+    return !since || triggerMessage.createdAt >= since;
+  }
+
+  /** Its message reached the CLI: the skills it selected are the session's
+   *  from now, so a compaction its CLI reports before the turn ends saves
+   *  them (memberCompactionReported), not the ones before. */
+  skillsReachedCli(conversationId: string, participant: ChatParticipant, session: ChatParticipantSession, triggerMessage: ChatMessage): void {
+    const key = memoryIndexKey(conversationId, participant.id);
+    const skills = chatSkillMentions(triggerMessage);
+    if (skills.length > 0 && this.mayChangeSkills(key, triggerMessage)) this.syncSessionActiveSkills(key, session, skills, triggerMessage.createdAt);
   }
 
   /** Writes into this copy of the session what this device holds due for it
@@ -407,13 +423,20 @@ export class TurnPrompt {
 
     const currentSkills = chatSkillMentions(triggerMessage);
     let active = this.resolveActiveSkills(restateKey, session);
+    // Skills a newer message set: this turn leaves them (a compaction in it
+    // still makes their reminder due).
+    if (!this.mayChangeSkills(restateKey, triggerMessage)) {
+      if (compactedNow && active.length > 0) sessions.skillRestateDue.add(restateKey);
+      this.restateMarks(restateKey, session);
+      return;
+    }
     if ((told || promptDelivered) && currentSkills.length > 0) active = currentSkills;
     const ended = ((told || promptDelivered) && this.stoppedByUser(state.signal, state.runId)) ||
       (completedCleanly && ["complete", "blocked"].includes(selectedSkillEndStatus(state.replyContent ?? "") ?? ""));
     if (active.length === 0 || ended) {
-      this.syncSessionActiveSkills(restateKey, session, []);
+      this.syncSessionActiveSkills(restateKey, session, [], triggerMessage.createdAt);
     } else {
-      this.syncSessionActiveSkills(restateKey, session, active);
+      this.syncSessionActiveSkills(restateKey, session, active, currentSkills.length > 0 ? triggerMessage.createdAt : this.chat.memberSessions.activeSkills.get(restateKey)?.since);
       // Its reminder (or the skill's own line) reached the CLI: that
       // compaction's reminder is said; the workflow goes on. Compacted during
       // the turn (its skill's first one too): the next turn names it again.
@@ -442,12 +465,13 @@ export class TurnPrompt {
     const compacted = this.noteMemberCompactions(conversationId, participant, session);
     const currentSkills = chatSkillMentions(triggerMessage);
     const hadSkills = this.resolveActiveSkills(key, session).length > 0;
-    const recordedSkill = !stoppedByUser && promptDelivered && currentSkills.length > 0;
-    if (recordedSkill) this.syncSessionActiveSkills(key, session, currentSkills);
-    else if (stoppedByUser && hadSkills) this.syncSessionActiveSkills(key, session, []);
+    const owns = this.mayChangeSkills(key, triggerMessage);
+    const recordedSkill = owns && !stoppedByUser && promptDelivered && currentSkills.length > 0;
+    if (recordedSkill) this.syncSessionActiveSkills(key, session, currentSkills, triggerMessage.createdAt);
+    else if (owns && stoppedByUser && hadSkills) this.syncSessionActiveSkills(key, session, [], triggerMessage.createdAt);
     // Compacted during the skill's first turn: the next turn names it again.
     if (compacted && recordedSkill) this.chat.memberSessions.skillRestateDue.add(key);
-    const changed = compacted || recordedSkill || (stoppedByUser && hadSkills);
+    const changed = compacted || recordedSkill || (owns && stoppedByUser && hadSkills);
     if (changed) {
       this.restateMarks(key, session);
       session.updatedAt = new Date().toISOString();

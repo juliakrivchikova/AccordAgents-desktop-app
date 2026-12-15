@@ -286,6 +286,35 @@ test("compactParticipant schedules prompt-fallback role redelivery after Gemini 
   }
 });
 
+test("a /compact queued behind an agy first turn compacts and saves the session that turn left (its prompt fallback), not the copy read before it waited", async () => {
+  const tempRoot = await mkdtemp(path.join(tmpdir(), "accordagents-chat-compact-queued-fallback-"));
+  try {
+    const participant = chatParticipant({ kind: "gemini-cli" });
+    const conversation = chatConversation([participant], [{ ...chatSession(participant, "gemini-s1"), roleRuntime: "acp-session-instructions" as const }]);
+    let compactedRole: string | undefined;
+    const { service, storage } = testService({
+      conversation,
+      compactSession: async (runParticipant, _cwd, _diff, _kind, _signal, options) => {
+        compactedRole = (options as { memoryList?: unknown } | undefined)?.memoryList === undefined ? "no list" : "list";
+        return { participant: runParticipant, ok: true, sessionId: "gemini-s1" };
+      }
+    });
+    chatParts(service).chatHistory.ensureHistoryFiles = async () => tempRoot;
+    const firstTurn = chatParts(service).turnQueue.reserveParticipantTurn(conversation.id, participant.id);
+    const compact = service.compactParticipant({ conversationId: conversation.id, participantId: participant.id, runId: "compact-queued" });
+    await delay(25);
+    // The first turn's end: agy took the instructions in its first message.
+    const stored = storage.current.metadata.participantSessions[0] as ChatParticipantSession;
+    storage.current.metadata.participantSessions = [{ ...stored, roleRuntime: "prompt-fallback", updatedAt: new Date().toISOString() }];
+    firstTurn.release();
+    await compact;
+    const after = storage.current.metadata.participantSessions[0] as ChatParticipantSession;
+    assert.deepEqual([after.roleRuntime, after.runtimeConfigVersion, after.memoryListDue, compactedRole], ["prompt-fallback", undefined, true, "no list"]);
+  } finally {
+    await rm(tempRoot, { recursive: true, force: true });
+  }
+});
+
 test("compactParticipant preserves sibling active runs while compacting an idle participant", async () => {
   const tempRoot = await mkdtemp(path.join(tmpdir(), "accordagents-chat-compact-sibling-run-"));
   try {

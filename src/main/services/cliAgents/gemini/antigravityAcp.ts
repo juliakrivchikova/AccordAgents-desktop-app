@@ -233,27 +233,47 @@ export class AntigravityAcpProcess extends AcpAgentProcess {
    *  turn's end reads what was written since the end before. */
   private transcriptMark?: AntigravityTranscriptMark;
 
-  private readTranscript(sessionId: string): boolean {
+  /** When each turn opened (to the second, as agy times its steps); the turn that ended last. */
+  private readonly openedAt = new WeakMap<AcpTurn, string>();
+  private lastEnded?: AcpTurn;
+
+  /** When the CHECKPOINTs written since the last read were made. */
+  private readTranscript(sessionId: string): string[] {
     const read = antigravityCheckpointSince(geminiTranscriptPathForConversation(homedir(), sessionId), sessionId, this.transcriptMark);
     this.transcriptMark = read.mark;
-    return read.checkpointed;
+    return read.madeAt;
   }
 
   protected override turnOpened(turn: AcpTurn): void {
+    this.openedAt.set(turn, new Date().toISOString().slice(0, 19));
     if (this.transcriptMark?.sessionId !== turn.sessionId) this.readTranscript(turn.sessionId);
   }
 
-  /** agy compacted during the turn (its transcript's CHECKPOINT step): a
-   *  `/compact` did what it was asked; any other turn ran agy's automatic
-   *  compaction, which the chat shows and counts as its terminal does. */
+  /** agy compacted during the turn (a CHECKPOINT step made since it opened):
+   *  a `/compact` did what it was asked; any other turn ran agy's automatic
+   *  compaction. One made before it opened is the turn before's, written
+   *  after it ended: a `/compact` that did what it was asked counted it
+   *  already; one that failed with no record compacted after all. */
   protected override turnEnding(turn: AcpTurn): void {
-    if (!this.readTranscript(turn.sessionId)) return;
-    if (turn.compaction) {
-      turn.compactionRecorded = true;
-      return;
+    const opened = this.openedAt.get(turn) ?? "";
+    const madeAt = this.readTranscript(turn.sessionId);
+    const before = this.lastEnded;
+    this.lastEnded = turn;
+    if (madeAt.some((at) => at && at < opened)) {
+      if (!before?.compaction) this.compacted(turn, true);
+      else if (before.compactionFailed && !before.compactionRecorded) this.compacted(before);
     }
+    if (!madeAt.some((at) => !at || at >= opened)) return;
+    turn.compactionRecorded = turn.compaction;
+    this.compacted(turn);
+  }
+
+  /** Counted once, and told at once (memberCompactionReported, for a restart);
+   *  agy's automatic compaction is a row in the turn, as in its terminal. */
+  private compacted(turn: AcpTurn, automatic = !turn.compaction): void {
     this.launch.cli.warmAgents.noteMemberCompaction(this.launch.scopeKey);
-    emitLiveOutput(turn.onOutput, "tool", "Conversation compacted\n", undefined, { activityKind: "status", activityStatus: "completed", activityDetail: "Automatic" });
+    if (!automatic) return;
+    if (!turn.compaction) emitLiveOutput(turn.onOutput, "tool", "Conversation compacted\n", undefined, { activityKind: "status", activityStatus: "completed", activityDetail: "Automatic" });
     void this.launch.debugLogs?.write(`${this.names.log}.auto-compacted`, { sessionId: turn.sessionId });
   }
 
