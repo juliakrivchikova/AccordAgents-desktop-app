@@ -18,6 +18,13 @@ export const UNDEFINED_MARK = "$accordagents-undefined";
 export const DRAFT_GENERATION_KEY = "\u0000accordagents-drafts-generation";
 export const DRAFT_GENERATION_ROW: readonly string[] = ["accordagents-drafts-generation"];
 
+/** The composer a draft belongs to (keys are `<part>|<composer>`); the New
+ *  chat screen's files, kept per folder (`files|new:<folder>`), belong to `new`. */
+export function draftComposer(key: string): string {
+  const composer = key.slice(key.indexOf("|") + 1);
+  return composer.startsWith("new:") ? "new" : composer;
+}
+
 export function draftToJson(value: unknown): unknown {
   if (value === undefined) return { [UNDEFINED_MARK]: true };
   if (Array.isArray(value)) return value.map(draftToJson);

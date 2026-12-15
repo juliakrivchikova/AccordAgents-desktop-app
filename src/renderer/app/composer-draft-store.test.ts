@@ -105,8 +105,11 @@ test("a read that ends late leaves composers changed meanwhile, and the drafts o
   await flushComposerDrafts();
   assert.deepEqual([storedDraft("text|chat:d", ""), storedDraft("images|chat:d", []), storedDraft("text|chat:e", ""), storedDraft("files|new:/repo", [])],
     ["typed while loading", [], "", []]);
-  assert.deepEqual(calls.writes.flat(), [{ key: "text|chat:d", value: "typed while loading" }, { key: "text|new", value: "new chat typed while loading" },
-    { key: "text|chat:e", remove: true }, { key: "images|chat:e", remove: true }]);
+  assert.deepEqual(calls.writes.flat(), [{ key: "text|chat:d", value: "typed while loading", unseen: true },
+    { key: "text|new", value: "new chat typed while loading", unseen: true }, { key: "text|chat:e", remove: true }, { key: "images|chat:e", remove: true }]);
+  setStoredDraft("text|chat:d", "typed after", "", isEmptyDraftText);
+  await flushComposerDrafts();
+  assert.deepEqual(calls.writes.at(-1), [{ key: "text|chat:d", value: "typed after" }]);
 });
 
 test("Electron 31: when the profile cannot be read, IndexedDB's drafts are shown", async () => {
@@ -116,7 +119,7 @@ test("Electron 31: when the profile cannot be read, IndexedDB's drafts are shown
   assert.equal(storedDraft("text|chat:h", ""), "only in IndexedDB");
 });
 
-test("a closing window sends what is being written and what waits behind it, saying which IndexedDB may hold", async () => {
+test("a closing window sends what is being written, as IndexedDB answered for it, and what waits behind it", async () => {
   install("31.7.7", { drafts: [], browserWrites: [] }, {});
   let release: (failed: string[]) => void = () => undefined;
   const closed: ComposerDraftWrite[][] = [];
@@ -132,5 +135,5 @@ test("a closing window sends what is being written and what waits behind it, say
   sendDraftsOnClose();
   release([]);
   await first;
-  assert.deepEqual(closed, [[{ key: "text|chat:f", value: "first", browser: "unknown" }, { key: "text|chat:g", value: "second" }]]);
+  assert.deepEqual(closed, [[{ key: "text|chat:f", value: "first", browser: "committed" }, { key: "text|chat:g", value: "second" }]]);
 });

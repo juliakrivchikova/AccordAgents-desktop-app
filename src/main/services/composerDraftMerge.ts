@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { ComposerDraftEntry, ComposerDraftWrite } from "../../shared/types";
-import { DRAFT_GENERATION_KEY, draftToJson, encodeDraft } from "../../shared/composerDraftCodec";
+import { DRAFT_GENERATION_KEY, draftComposer, draftToJson, encodeDraft } from "../../shared/composerDraftCodec";
 
 /**
  * One draft as the profile keeps it. `synced` is what the two copies last
@@ -41,7 +41,8 @@ export interface DraftMergeResult {
   browserWrites: ComposerDraftWrite[];
   /** The value of a draft changed in both copies since they agreed, that is
    *  not shown: kept aside (the profile's when IndexedDB's is shown, and
-   *  IndexedDB's when what it held was not known). */
+   *  IndexedDB's when what it held was not known), with the parts of its
+   *  composer not shown. */
   conflicts: ComposerDraftEntry[];
 }
 
@@ -60,7 +61,8 @@ export function hashDraft(value: unknown): string {
  * when IndexedDB carries this profile's mark: a copy made anew (Chromium
  * deletes one it cannot read) clears nothing. A draft changed in both is
  * shown as IndexedDB holds it (the older build ran last), the profile's
- * value kept aside. A draft whose file cannot be read is shown from
+ * value kept aside, and with it every other part of that composer either
+ * copy held and is not shown (its text, pictures and files stay together). A draft whose file cannot be read is shown from
  * IndexedDB and left as it is. IndexedDB that could not be read gets no
  * mark: it gets none of the drafts it lacks. Each value is hashed once.
  */
@@ -69,6 +71,8 @@ export function mergeDrafts({ browser, files, primary, generation }: DraftMergeI
   const marked = browser !== undefined && files.generation !== undefined && browser.get(DRAFT_GENERATION_KEY) === files.generation;
   const keys = new Set([...(browser?.keys() ?? []), ...files.records.keys()]);
   keys.delete(DRAFT_GENERATION_KEY);
+  const parts: Array<{ key: string; copies: Array<[unknown, string | null]>; settledHash: string | null }> = [];
+  const divergent = new Set<string>();
   for (const key of keys) {
     const record = files.records.get(key);
     const fromFiles = !record || record.deleted ? ABSENT : record.value;
@@ -84,7 +88,8 @@ export function mergeDrafts({ browser, files, primary, generation }: DraftMergeI
     const [settled, settledHash] = fromIndexedDb ? [fromBrowser, browserHash] : [fromFiles, filesHash];
     const [other, otherHash] = fromIndexedDb ? [fromFiles, filesHash] : [fromBrowser, browserHash];
     const otherChanged = record !== undefined && (fromIndexedDb ? filesHash !== record.synced : record.synced === undefined);
-    if (otherChanged && other !== ABSENT && otherHash !== settledHash) result.conflicts.push({ key, value: other });
+    if (otherChanged && other !== ABSENT && otherHash !== settledHash) divergent.add(draftComposer(key));
+    parts.push({ key, copies: [[fromFiles, filesHash], [fromBrowser, browserHash]], settledHash });
     if (settled !== ABSENT) result.shown.push({ key, value: settled });
     const wanted: DraftRecord | undefined = settled === ABSENT
       ? fromBrowser === ABSENT ? undefined : { key, deleted: true, synced: browserHash }
@@ -93,6 +98,10 @@ export function mergeDrafts({ browser, files, primary, generation }: DraftMergeI
     if (primary && settledHash !== browserHash) {
       result.browserWrites.push(settled === ABSENT ? { key, remove: true } : { key, value: settled });
     }
+  }
+  for (const { key, copies, settledHash } of parts) {
+    if (!divergent.has(draftComposer(key))) continue;
+    for (const [value, hash] of copies) if (value !== ABSENT && hash !== settledHash) result.conflicts.push({ key, value });
   }
   if (primary && browser !== undefined && generation !== undefined && browser.get(DRAFT_GENERATION_KEY) !== generation) {
     result.browserWrites.push({ key: DRAFT_GENERATION_KEY, value: generation });

@@ -7,8 +7,10 @@ export interface ComposerDraftEntry {
 /** A change to one draft: its new value, or `remove` for an emptied draft.
  *  `browser`, from an Electron 31 window: IndexedDB took this change too
  *  (`committed`), or holds a value of this draft the profile has not heard
- *  of (`unknown`: a write there whose profile write failed or never went). */
-export type ComposerDraftWrite = (ComposerDraftEntry | { key: string; remove: true }) & { browser?: DraftBrowserState };
+ *  of (`unknown`: a write there whose profile write failed or never went).
+ *  `unseen`: made before the window showed the saved drafts, so it may
+ *  replace one the User never saw; that one is kept aside. */
+export type ComposerDraftWrite = (ComposerDraftEntry | { key: string; remove: true }) & { browser?: DraftBrowserState; unseen?: true };
 
 export type DraftBrowserState = "committed" | "unknown";
 

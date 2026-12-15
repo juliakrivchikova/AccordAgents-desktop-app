@@ -12,6 +12,7 @@ import { noteDataFolder } from "./databaseFileGuard";
 
 const sorted = <T extends { key: string }>(entries: T[]) => [...entries].sort((a, b) => a.key.localeCompare(b.key));
 const synced = (key: string, value: unknown, at: unknown): DraftRecord => ({ key, value, synced: hashDraft(at) });
+const draftFile = (folder: string, key: string) => path.join(folder, `${createHash("sha256").update(key).digest("hex")}.json`);
 
 function merge(browser: Record<string, unknown> | undefined, records: DraftRecord[], options: { marked?: boolean; unreadable?: string } = {}) {
   return mergeDrafts({
@@ -49,6 +50,9 @@ test("drafts are settled one by one: IndexedDB counts where it changed since the
   // Changed in both since they agreed: IndexedDB's is shown, the profile's kept aside.
   const both = merge({ "text|h": "in 1.11.23" }, [synced("text|h", "on 45", "H")], { marked: true });
   assert.deepEqual([both.shown, both.conflicts], [[{ key: "text|h", value: "in 1.11.23" }], [{ key: "text|h", value: "on 45" }]]);
+  // With it goes every part of that composer not shown: the profile's pictures 1.11.23 cleared, IndexedDB's folder replaced.
+  const whole = merge({ "text|chat:w": "C", "folder|chat:w": "F" }, [synced("text|chat:w", "B", "A"), synced("images|chat:w", ["Y"], ["X"]), synced("folder|chat:w", "G", "F")], { marked: true });
+  assert.deepEqual(sorted(whole.conflicts), [{ key: "folder|chat:w", value: "F" }, { key: "images|chat:w", value: ["Y"] }, { key: "text|chat:w", value: "B" }]);
   const unread = merge(undefined, [synced("text|g", "G", "G")]);
   assert.deepEqual([unread.fileOps, unread.browserWrites], [[], []]);
 });
@@ -84,7 +88,7 @@ test("the profile keeps a Local pick, finishes a journal a stop left, and keeps 
   await new ComposerDraftStore(dir).load();
   assert.deepEqual([(await readdir(folder)).includes("journal.json"), (await readdir(path.join(folder, "conflicts"))).length], [false, 1]);
   const bad = [undefined, [null], [{ key: "", value: 1 }], [{ key: "k" }], [{ key: "text|new", value: 3 }], [{ key: "a", remove: true }, { key: DRAFT_GENERATION_KEY, value: 1 }],
-    [{ key: "a", value: 1, browser: "maybe" }]];
+    [{ key: "a", value: 1, browser: "maybe" }], [{ key: "a", value: 1, unseen: false }]];
   for (const raw of bad) assert.throws(() => parseComposerDraftWrites(raw));
   for (const entries of [[{ value: 1 }], [{ key: "text|a", value: 55 }], [{ key: DRAFT_GENERATION_KEY, value: 1 }]]) {
     assert.deepEqual(parseBrowserDraftSnapshot({ entries }), { unreadable: true });
@@ -112,7 +116,7 @@ test("a newer Electron reads IndexedDB through a copy, only when it changed, and
   // A draft not written, or a file not read, is read from the copy again at the next start.
   for (const before of [false, true]) {
     const blocked = await userData();
-    const obstacle = path.join(blocked, "composer-drafts", `${createHash("sha256").update("text|chat:b").digest("hex")}.json`, "in the way");
+    const obstacle = path.join(draftFile(path.join(blocked, "composer-drafts"), "text|chat:b"), "in the way");
     if (before) await mkdir(obstacle, { recursive: true });
     await new ComposerDraftStore(blocked, async (lastStamp) => mkdir(obstacle, { recursive: true }).then(() => importer(lastStamp))).load();
     await rm(path.dirname(obstacle), { recursive: true });
@@ -125,14 +129,21 @@ test("one draft that cannot be written holds back no other and leaves no journal
   const folder = path.join(dir, "composer-drafts");
   const drafts = new ComposerDraftStore(dir);
   await drafts.load({ entries: [] });
-  await mkdir(path.join(folder, `${createHash("sha256").update("images|chat:a").digest("hex")}.json`, "in the way"), { recursive: true });
+  await mkdir(path.join(draftFile(folder, "images|chat:a"), "in the way"), { recursive: true });
   assert.deepEqual(await drafts.write([{ key: "images|chat:a", value: ["big"] }, { key: "text|chat:b", value: "b1", browser: "committed" }]), ["images|chat:a"]);
+  // A window write that fails leaves what the copies agreed on as it was.
+  await rm(draftFile(folder, "text|chat:b"));
+  await mkdir(path.join(draftFile(folder, "text|chat:b"), "in the way"), { recursive: true });
+  assert.deepEqual(await drafts.write([{ key: "text|chat:b", value: "b2" }]), ["text|chat:b"]);
+  await rm(draftFile(folder, "text|chat:b"), { recursive: true });
+  await drafts.write([{ key: "text|chat:b", value: "b2" }]);
+  assert.equal(JSON.parse(await readFile(draftFile(folder, "text|chat:b"), "utf8")).synced, hashDraft("b1"));
   await drafts.write([{ key: "text|chat:b", value: "b2", browser: "unknown" }]);
   assert.equal((await readdir(folder)).includes("journal.json"), false);
   const again = await new ComposerDraftStore(dir).load({ entries: [{ key: "text|chat:b", value: "b1" }] });
   assert.deepEqual([again.drafts, (await readdir(path.join(folder, "conflicts"))).length], [[{ key: "text|chat:b", value: "b2" }], 1]);
   // A file that cannot be read: IndexedDB's value is shown, no mark goes there, and a write moves the file aside first.
-  const file = path.join(folder, `${createHash("sha256").update("text|chat:c").digest("hex")}.json`);
+  const file = draftFile(folder, "text|chat:c");
   await writeFile(file, "{torn");
   const third = new ComposerDraftStore(dir);
   const loaded = await third.load({ entries: [{ key: "text|chat:c", value: "c in IndexedDB" }] });
@@ -140,6 +151,9 @@ test("one draft that cannot be written holds back no other and leaves no journal
     [{ key: "text|chat:c", value: "c in IndexedDB" }, false]);
   await third.write([{ key: "text|chat:c", value: "c typed" }]);
   assert.deepEqual([JSON.parse(await readFile(file, "utf8")), (await readdir(path.join(folder, "conflicts"))).length], [{ key: "text|chat:c", value: "c typed" }, 2]);
+  // A change made before the saved drafts were shown keeps the saved value aside, once.
+  for (let round = 0; round < 2; round += 1) await third.write([{ key: "text|chat:c", value: "typed unseen", unseen: true }]);
+  assert.equal((await readdir(path.join(folder, "conflicts"))).length, 3);
   // A folder that cannot be listed is not an empty one: a journal in it is finished before the next change.
   await writeFile(path.join(folder, "journal.json"), JSON.stringify([{ key: "text|chat:c", value: "stale", synced: null }, { key: "text|chat:d", remove: true }]));
   const fourth = new ComposerDraftStore(dir);
