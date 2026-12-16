@@ -202,6 +202,8 @@ process.stdin.on("data", (chunk) => {
       if (text.includes("DROP_ONLY")) { update(sid, { sessionUpdate: "usage_update", used: 512000, size: 1048576 }); update(sid, { sessionUpdate: "usage_update", used: 60000, size: 1048576 }); update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Done." } }); send({ id: message.id, result: { stopReason: "end_turn" } }); pending = null; continue; }
       // Its record of a compaction written after the turn answered, while it stays up.
       if (text.includes("CHECKPOINT_AFTER")) { send({ id: message.id, result: { stopReason: "end_turn" } }); pending = null; setTimeout(() => checkpoint(sid), 30); continue; }
+      if (text.includes("QUIET")) continue; // at work on it, nothing shown yet
+      if (text.includes("SLOW_CHECKPOINT")) { checkpoint(sid); if (text.includes("TWICE")) late = { sid, at: null }; } // auto-compacted early (TWICE: again before the next)
       if (text.includes("SLOW")) { update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "working" } }); continue; }
       const ask = Object.keys(asks).find((word) => text.includes(word));
       update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Hello" } });

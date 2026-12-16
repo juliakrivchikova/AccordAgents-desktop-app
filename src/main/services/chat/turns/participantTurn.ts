@@ -136,7 +136,7 @@ export class ParticipantTurn {
     // An imported thread's session, not yet told it is this chat's main
     // session: told now, in full, as a new session would be at its start.
     const importNotTold = session.importIntroPending === true;
-    const compactionRestate = await this.chat.turnPrompt.prepareCompactionRestate(conversation, participant, session, promptTriggerMessage, isResumingSession);
+    const compactionRestate = await this.chat.turnPrompt.prepareCompactionRestate(conversation, participant, session, promptTriggerMessage, isResumingSession, runId);
     const taskReminder = this.chat.tasks.leftInWork(conversation, participant.id, triggerMessage.id, options); // its tasks left In progress, asked meanwhile
     // Its folder as this turn runs it (its rights with what the User granted
     // once; a read with no side effect, before the turn claims a grant).
@@ -146,7 +146,7 @@ export class ParticipantTurn {
     // Members' memory, asked now while the rest of the turn is prepared.
     const memoryNotes = startTurnMemoryNotes(this.chat.memberSessions, {
       conversation, participant, session, isResumingSession, importNotTold, continuation: options.continuation, triggerContent: promptTriggerMessage.content, ownCliMemory,
-      instructionsTakeList: session.roleRuntime !== "prompt-fallback"
+      instructionsTakeList: session.roleRuntime !== "prompt-fallback", listInFlight: compactionRestate.listInFlight
     });
     // A Claude Code member may take this message while an earlier one is still waiting in its CLI; context counts as
     // delivered only once the CLI has handed that message to a step (onReplyStarted below).

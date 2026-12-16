@@ -399,10 +399,10 @@ const steer = (entry: WarmAgentEntry, prompt: string, signal?: AbortSignal, onTa
   entry.steer!(prompt, signal, undefined, undefined, undefined, undefined, undefined, onTaken);
 /** A turn that has begun in agy (its first output came): a message sent now
  *  meets it running. */
-async function working(entry: WarmAgentEntry, prompt: string, signal?: AbortSignal, onRequest?: Parameters<WarmAgentEntry["run"]>[6]): Promise<{ reply: Promise<ParticipantRunResult> }> {
+async function working(entry: WarmAgentEntry, prompt: string, signal?: AbortSignal, onRequest?: Parameters<WarmAgentEntry["run"]>[6], onOutput?: Parameters<WarmAgentEntry["run"]>[2]): Promise<{ reply: Promise<ParticipantRunResult> }> {
   let began!: () => void;
   const begun = new Promise<void>((resolve) => { began = resolve; });
-  const reply = entry.run(prompt, signal, () => began(), undefined, undefined, undefined, onRequest, undefined, undefined);
+  const reply = entry.run(prompt, signal, (...event) => { onOutput?.(...event); began(); }, undefined, undefined, undefined, onRequest, undefined, undefined);
   reply.catch(() => undefined);
   await Promise.race([begun, reply.then(() => undefined, () => undefined)]);
   return { reply };
@@ -428,6 +428,11 @@ test("a message sent while agy works joins its running turn, as agy's own send-n
     assert.equal(sent.some((message) => message.method === "session/cancel"), false);
     // The session goes on as usual afterwards.
     assert.equal((await run(entry, "again")).content, "Hello");
+    // One sent before agy showed anything of the message it works on is taken after that message.
+    const order: string[] = []; let wrote!: () => void; const written = new Promise<void>((resolve) => { wrote = resolve; });
+    const quiet = start({ ...access("default"), sessionId: "known-session", onPromptSent: () => wrote(), onPromptTaken: () => order.push("running") }).entry;
+    await Promise.all([(async () => { await written; await joinedReply(steer(quiet, "Take this now", undefined, () => order.push("sent now"))); })(), run(quiet, "QUIET")]);
+    assert.deepEqual(order, ["running", "sent now"]);
   });
 });
 
@@ -761,8 +766,7 @@ test("agy's own compaction is read from its transcript (its CHECKPOINT step), no
       // One that wrote its CHECKPOINT and then tried a tool failed, with its context compacted.
       const runaway = await failure("CHECKPOINT_TOOL");
       assert.deepEqual([/tried to call a tool/.test(String(runaway)), runaway?.contextCompacted, counted.length], [true, true, 3]);
-      // One written after a turn ended while the process stays is read between turns (as its compactions are taken,
-      // before the next message is made): counted once, no row.
+      // One written after a turn ended, its process up, is read between turns (before a message is made): once, no row.
       const lateRows: Row[] = [];
       await turn("CHECKPOINT_AFTER", lateRows); await pause(150);
       member.entry.readRecords?.(); member.entry.readRecords?.();
@@ -780,6 +784,15 @@ test("agy's own compaction is read from its transcript (its CHECKPOINT step), no
       // the context it reads first is not taken for that /compact's result.
       await turn("AUTO_NO_FIGURE", []);
       assert.deepEqual([counted.length, (await member.entry.compact!("FIRST_FIGURE", undefined, undefined)).contextUsage], [6, undefined]);
+      // One recorded in a turn that runs on is read as a message is made meanwhile (Send now): counted then, once.
+      const midRows: Row[] = []; const running = (await working(member.entry, "SLOW_CHECKPOINT", undefined, undefined, rows(midRows))).reply;
+      member.entry.readRecords?.(); const countedMidTurn = counted.length;
+      await Promise.all([running, joinedReply(steer(member.entry, "Take this now"))]);
+      assert.deepEqual([countedMidTurn, counted.length, midRows], [7, 7, [{ text: "Conversation compacted", detail: "Automatic" }]]);
+      // Again in that turn, after its message was read (just before the next, after a /compact): counted too.
+      await member.entry.compact!("CHECKPOINT_ONLY", undefined, undefined); const twice = (await working(member.entry, "SLOW_CHECKPOINT TWICE")).reply; member.entry.readRecords?.();
+      await Promise.all([twice, joinedReply(steer(member.entry, "Take this now"))]);
+      assert.equal(counted.length, 10);
     });
   } finally {
     if (realHome === undefined) delete process.env.HOME; else process.env.HOME = realHome;
@@ -830,6 +843,9 @@ test("a member's CLI records are read before its compactions are taken: by its l
   // One that has read none yet: read from the file, kept for its next turn.
   const unread = new WarmAgents({} as never, {} as never); unread.entries.set("k", { scopeKey, closed: false, readRecords: () => undefined } as never);
   assert.deepEqual([unread.readMemberRecords("chat-1", "agy-1", () => ({ mark: mark(50), compactions: 0 })), unread.takeRecordsMark(scopeKey)], [mark(50), mark(50)]);
+  // Read again before its turn (Send now): on from there, not from an older copy of the session's (none counted twice).
+  const from: unknown[] = []; unread.readMemberRecords("chat-1", "agy-1", () => ({ mark: mark(50), compactions: 0 }));
+  unread.readMemberRecords("chat-1", "agy-1", (held) => { from.push(held); return { mark: mark(60), compactions: 0 }; }); assert.deepEqual(from, [mark(50)]);
 });
 
 test("after the app closed, what agy recorded since the chat last read its transcript is counted: from the saved mark, and by a process started on it", async () => {
@@ -849,8 +865,7 @@ test("after the app closed, what agy recorded since the chat last read its trans
       await appendFile(path.join(home, ".gemini/antigravity-cli/brain/known-session/.system_generated/logs/transcript.jsonl"), `${JSON.stringify({ type: "CHECKPOINT", created_at: new Date().toISOString().slice(0, 19) + "Z" })}\n`);
       const read = antigravityRecordsSince(saved.sessionId, saved);
       assert.deepEqual([read.compactions, read.mark!.size > saved.size], [1, true]);
-      // A process started on the session reads on from the mark the chat kept for it: counted once, no row; from the
-      // mark read past it, nothing.
+      // A process started on the session reads on from the chat's mark: counted once, no row; past it, nothing.
       const rows: string[] = [];
       await member(saved).run("SMALL_TURN", undefined, (event) => { if (event.kind === "tool") rows.push(event.text); }, undefined, undefined, undefined, undefined, undefined, undefined);
       await run(member(read.mark), "SMALL_TURN");

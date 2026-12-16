@@ -265,13 +265,19 @@ export class AntigravityAcpProcess extends AcpAgentProcess {
    *  read, one made since it opened): a `/compact` did what it was asked; any other turn ran agy's automatic compaction.
    *  One before it is the turn before's, written after that ended: a `/compact` that did what it was asked counted it. */
   protected override turnEnding(turn: AcpTurn): void {
-    const opened = this.openedAt.get(turn) ?? "";
-    const steps = this.readTranscript(turn.sessionId);
-    const before = this.lastEnded;
+    this.countTurnSteps(turn);
     this.lastEnded = turn;
+  }
+
+  /** Turns whose message the transcript was read past (readRecords mid-turn): every compaction read later is theirs. */
+  private readonly messageRead = new WeakSet<AcpTurn>();
+
+  private countTurnSteps(turn: AcpTurn): void {
+    const opened = this.openedAt.get(turn) ?? "", steps = this.readTranscript(turn.sessionId), past = this.messageRead.has(turn);
     const message = steps.findIndex((step) => !step.checkpoint && step.at >= opened);
-    const own = steps.flatMap((step, index) => step.checkpoint ? [message >= 0 ? index > message : !step.at || step.at >= opened] : []);
-    if (own.includes(false) && !before?.compaction) this.compacted(turn, true);
+    const own = steps.flatMap((step, index) => step.checkpoint ? [past || (message >= 0 ? index > message : !step.at || step.at >= opened)] : []);
+    if (message >= 0) this.messageRead.add(turn);
+    if (own.includes(false) && !this.lastEnded?.compaction) this.compacted(turn, true);
     if (!own.includes(true)) return;
     turn.compactionRecorded = turn.compaction;
     this.compacted(turn);
@@ -281,10 +287,12 @@ export class AntigravityAcpProcess extends AcpAgentProcess {
     return Object.assign(super.start(), { readRecords: () => this.readRecords() });
   }
 
-  /** Between turns (its compactions taken, its process gone): a compaction agy recorded after its last turn ended
-   *  is that turn's, counted once (a failed `/compact` closes the process; an automatic one written late). Returns
-   *  how far the transcript was read, its compactions counted. */
+  /** Before a message is made: one agy recorded in a turn that runs on (Send now; not a `/compact`: it waits for that) is
+   *  counted now; between turns (or its process gone), one recorded after the last turn ended is that turn's, counted once (a
+   *  failed `/compact` closes the process; an automatic one written late). Returns how far the transcript was read. */
   private readRecords(): AntigravityTranscriptMark | undefined {
+    if (this.turn && !this.turn.ended && !this.turn.compaction) this.countTurnSteps(this.turn);
+    if (this.turn && !this.turn.ended) return this.transcriptMark;
     const turn = this.lastEnded;
     const late = !this.turn && turn && this.readTranscript(turn.sessionId).some((step) => step.checkpoint);
     if (late && (!turn.compaction || (turn.compactionFailed && !turn.compactionRecorded))) {

@@ -285,12 +285,12 @@ export abstract class AcpAgentProcess {
     if (!pending) return;
     this.pending.delete(id);
     if (pending.timer) clearTimeout(pending.timer);
-    // The running prompt came back for a message typed into its turn: what
-    // the CLI sends from here (in this very read too) is that message's.
+    // The running prompt came back (taken before a message typed into its turn): what the CLI sends now is that one's.
     const running = this.turn;
-    if (running && running.promptRequestId === id) running.promptAnswered = true;
-    if (running?.handover && !running.handover.joining && running.promptRequestId === id) this.handOver(running);
     const error = asRecord(record.error);
+    if (running && running.promptRequestId === id) running.promptAnswered = true;
+    if (running && running.promptRequestId === id && !error && !running.cancelled) running.onTaken?.();
+    if (running?.handover && !running.handover.joining && running.promptRequestId === id) this.handOver(running);
     if (error) {
       pending.reject(Object.assign(new Error(acpErrorText(error) ?? `${this.names.cli} ${pending.method} failed`), { code: error.code }));
       return;
@@ -795,6 +795,7 @@ export abstract class AcpAgentProcess {
       current.handover = next;
       next.promptRequestId = current.promptRequestId;
       current.takenOverBy = next;
+      current.onTaken?.(); // Grok took the message it worked on before this one
       this.handOver(current);
       current.resolve("end_turn");
       return;

@@ -96,27 +96,21 @@ export interface AcpTurn extends AcpTurnTokens {
   activate: () => void;
   /** Settled (its reply came back, or it failed). */
   ended: boolean;
-  /** A message typed into this turn (steer) whose `session/prompt` the CLI
-   *  has: the CLI's work goes on as that message's turn once this turn's
-   *  prompt comes back. */
+  /** A message typed into this turn (steer), its prompt sent: the CLI goes on as its turn once this prompt is back. */
   handover?: AcpTurn;
   /** This turn is a message typed into another (steer). */
   steered?: boolean;
   /** The id of its `session/prompt`. */
   promptRequestId?: number;
-  /** A message stopped while it waited to join this turn: the CLI goes on
-   *  with its prompt once this one ends, which is cancelled then. */
+  /** A message stopped while it waited to join: the CLI goes on with its prompt after this one, cancelled then. */
   dropJoined?: boolean;
   /** Runs once the turn's last card is answered (joinedWithoutPrompt). */
   afterAsks?: () => void;
-  /** Its `_x.ai/interject` is on its way (Grok): the turn it joins may end
-   *  meanwhile without failing it, and does not hand over to it then. */
+  /** Its `_x.ai/interject` is on its way (Grok): the turn it joins may end meanwhile, not failing it nor handing over. */
   joining?: boolean;
-  /** A message that joined without a prompt of its own took it over: this
-   *  turn's prompt ends that message's turn (promptOwner). */
+  /** A message that joined without a prompt of its own took it over: this prompt ends its turn (promptOwner). */
   takenOverBy?: AcpTurn;
-  /** It ends with the CLI's own prompt for it (endOwnPrompt), not a
-   *  `session/prompt` of the app's. */
+  /** It ends with the CLI's own prompt for it (endOwnPrompt), not a `session/prompt` of the app's. */
   ownPrompt?: boolean;
   /** Its prompt's answer was read (it ends with it). */
   promptAnswered?: boolean;
@@ -137,7 +131,6 @@ export interface AcpPromptDone {
   stopReason: string;
   warnings: string[];
   context?: AgentContextUsage;
-  /** A message typed into the turn took it over (steer): the turn goes on in
-   *  that message's reply. */
+  /** A message typed into the turn took it over (steer): the turn goes on in that message's reply. */
   handedOver: boolean;
 }

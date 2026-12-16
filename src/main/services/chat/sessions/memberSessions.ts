@@ -177,6 +177,7 @@ export class MemberSessions {
     this.activeSkills.delete(key);
     this.skillRestateDue.delete(key);
     this.memoryListDue.delete(key);
+    this.chat.turnPrompt.forgetMarks(key);
   }
 
   constructor(

@@ -295,7 +295,7 @@ export class TurnPrompt {
       const stored = await this.chat.store.requireChat(conversation.id);
       await this.chat.store.withChatMutation(stored, () => {
         const saved = chatSessions(stored).find((item) => item.participantId === participant.id);
-        if (saved?.sessionId !== mark.sessionId) return;
+        if (saved?.sessionId !== mark.sessionId || saved.transcriptMark?.sessionId === mark.sessionId) return;
         saved.transcriptMark = mark;
         this.restateMarks(memoryIndexKey(conversation.id, participant.id), saved);
         upsertSession(stored, saved);
@@ -365,6 +365,7 @@ export class TurnPrompt {
    *  saved at once, so a restart or a failure before the turn ends says none of it again. */
   promptReachedCli(conversation: Conversation, participant: ChatParticipant, session: ChatParticipantSession, triggerMessage: ChatMessage, access: ChatMemberAccess, said: TurnSaid, runId: string): void {
     const key = memoryIndexKey(conversation.id, participant.id);
+    this.carrying.delete(runId);
     const compactedNow = this.saidInPrompt(conversation, participant, session, access, said, triggerMessage);
     const skills = chatSkillMentions(triggerMessage);
     const place = this.cliStartPlace(runId, true);
@@ -380,6 +381,8 @@ export class TurnPrompt {
    *  CLI began on it with none counted since it was made. A turn ending after it names the skill again only for a
    *  compaction counted later (Send now: a message after the compaction said it while the turn compacted in ran on). */
   private readonly skillNamedThrough = new Map<string, number>();
+  /** The access last said to each member's CLI (saidInPrompt): a copy saved later says it, not that it is due. */
+  private readonly accessToldHash = new Map<string, string>();
 
   private skillUnnamedSinceCompaction(key: string): boolean {
     return (this.compactionCounts.get(key) ?? 0) > (this.skillNamedThrough.get(key) ?? -1);
@@ -395,14 +398,17 @@ export class TurnPrompt {
    *  (a copy read before a compaction lacks it, and would save over it). */
   private restateMarks(key: string, session: ChatParticipantSession): void {
     const sessions = this.chat.memberSessions;
+    this.readMarks(key, session);
+    const toldAccess = this.accessToldHash.get(key);
     if (sessions.accessRestateDue.has(key) && session.instructionsAccessHash) session.instructionsAccessHash = INSTRUCTIONS_ACCESS_RESTATE;
+    else if (session.instructionsAccessHash === INSTRUCTIONS_ACCESS_RESTATE && toldAccess) session.instructionsAccessHash = toldAccess;
     if (sessions.memoryListDue.has(key)) session.memoryListDue = true;
     else delete session.memoryListDue;
     const skills = this.resolveActiveSkills(key, session);
     if (skills.length > 0) session.activeSkillMentions = [...skills];
     else delete session.activeSkillMentions;
     if (sessions.skillRestateDue.has(key) && skills.length > 0) session.skillRestateAfterCompaction = true;
-    else if (skills.length === 0) delete session.skillRestateAfterCompaction;
+    else delete session.skillRestateAfterCompaction;
     const compactedAt = this.compactedAtMs.get(key);
     if (compactedAt !== undefined && !(session.compactedAt && Date.parse(session.compactedAt) >= compactedAt)) {
       session.compactedAt = new Date(compactedAt).toISOString();
@@ -426,6 +432,7 @@ export class TurnPrompt {
    *  it (a /compact's start), which then count as the session's now. */
   private markCompactionDue(key: string, session: ChatParticipantSession, at: number): void {
     const sessions = this.chat.memberSessions;
+    this.readMarks(key, session);
     this.compactedAtMs.set(key, at);
     sessions.accessRestateDue.add(key);
     if (session.roleRuntime === "prompt-fallback") {
@@ -445,29 +452,62 @@ export class TurnPrompt {
     participant: ChatParticipant,
     session: ChatParticipantSession,
     triggerMessage: ChatMessage,
-    isResumingSession: boolean
-  ): Promise<{ restateKey: string; restateDue: boolean; skillRestateNote: string; compactionsAtStart: number }> {
+    isResumingSession: boolean,
+    runId: string
+  ): Promise<{ restateKey: string; restateDue: boolean; skillRestateNote: string; compactionsAtStart: number; listInFlight: boolean }> {
     const restateKey = memoryIndexKey(conversation.id, participant.id);
     const sessions = this.chat.memberSessions;
+    this.readMarks(restateKey, session);
     await this.noteCompactionsBeforeCommand(conversation, participant, session);
     const compactionsAtStart = this.compactionCounts.get(restateKey) ?? 0;
-    if (session.instructionsAccessHash === INSTRUCTIONS_ACCESS_RESTATE) sessions.accessRestateDue.add(restateKey);
-    if (session.memoryListDue) {
-      sessions.memoryListDue.add(restateKey);
-      sessions.memoryIndexDue.add(restateKey);
-    }
     const active = this.resolveActiveSkills(restateKey, session);
-    if (session.skillRestateAfterCompaction && active.length > 0) sessions.skillRestateDue.add(restateKey);
-    const skillRestateNote = isResumingSession && chatSkillMentions(triggerMessage).length === 0 && active.length > 0 &&
-      sessions.skillRestateDue.has(restateKey)
+    const named = chatSkillMentions(triggerMessage).length > 0;
+    const skillRestateNote = isResumingSession && !named && active.length > 0 && sessions.skillRestateDue.has(restateKey) && !this.carried(restateKey, "skill")
       ? compactedSkillRestatePromptSection(active, participant.kind)
       : "";
-    return {
-      restateKey,
-      restateDue: isResumingSession && sessions.accessRestateDue.has(restateKey),
-      skillRestateNote,
-      compactionsAtStart
-    };
+    const restateDue = isResumingSession && sessions.accessRestateDue.has(restateKey) && !this.carried(restateKey, "access");
+    const listInFlight = this.carried(restateKey, "memoryList");
+    this.carrying.set(runId, {
+      key: restateKey, through: compactionsAtStart, access: restateDue, skill: named || Boolean(skillRestateNote),
+      memoryList: isResumingSession && sessions.memoryListDue.has(restateKey) && !listInFlight
+    });
+    return { restateKey, restateDue, skillRestateNote, compactionsAtStart, listInFlight };
+  }
+
+  /** Messages made and not yet begun on by their CLI (runId; Send now, its queue), each with what it carries for the
+   *  compactions counted when it was made (its member's access, list of notes, a skill named: its line or reminder):
+   *  a message made meanwhile leaves that out. One its CLI began on, or whose turn ended, carries nothing any more:
+   *  what it did not say stays due for the next. */
+  private readonly carrying = new Map<string, { key: string; through: number; access: boolean; memoryList: boolean; skill: boolean }>();
+
+  private carried(key: string, what: "access" | "memoryList" | "skill"): boolean {
+    const count = this.compactionCounts.get(key) ?? 0;
+    for (const [runId, item] of this.carrying) {
+      if (!this.chat.activeRuns.activeRunIds.has(runId)) this.carrying.delete(runId);
+      else if (item.key === key && item[what] && item.through >= count) return true;
+    }
+    return false;
+  }
+
+  /** What a restart left due on the member's session, read once: from then on this device's record is the member's,
+   *  and every copy of its session saved takes it whole (restateMarks), what was said since included. */
+  private readonly marksRead = new Set<string>();
+
+  private readMarks(key: string, session: ChatParticipantSession): void {
+    if (this.marksRead.has(key)) return;
+    this.marksRead.add(key);
+    const sessions = this.chat.memberSessions;
+    if (session.instructionsAccessHash === INSTRUCTIONS_ACCESS_RESTATE) sessions.accessRestateDue.add(key);
+    if (session.memoryListDue) {
+      sessions.memoryListDue.add(key);
+      sessions.memoryIndexDue.add(key);
+    }
+    if (session.skillRestateAfterCompaction && this.resolveActiveSkills(key, session).length > 0) sessions.skillRestateDue.add(key);
+  }
+
+  /** A session replaced (MemberSessions.clearReplacedSessionState): what the new one keeps due is read from it. */
+  forgetMarks(key: string): void {
+    this.marksRead.delete(key);
   }
 
   /** What a message its CLI has said (its access, list of notes, skill's reminder) is no longer due, unless its CLI
@@ -477,7 +517,10 @@ export class TurnPrompt {
     const key = said.restateKey;
     const compactedNow = this.compactedSince(conversation.id, participant, session, said.compactionsAtStart);
     if (said.carriesCurrentAccess && !compactedNow) sessions.accessRestateDue.delete(key);
-    if (!sessions.accessRestateDue.has(key)) session.instructionsAccessHash = sessions.accessHash(conversation, participant, session, access);
+    if (!sessions.accessRestateDue.has(key)) {
+      session.instructionsAccessHash = sessions.accessHash(conversation, participant, session, access);
+      this.accessToldHash.set(key, session.instructionsAccessHash);
+    }
     if (said.carriedMemoryList && !compactedNow) {
       sessions.memoryListDue.delete(key);
       sessions.memoryIndexDue.delete(key);
@@ -513,6 +556,7 @@ export class TurnPrompt {
   ): void {
     const { restateKey, told, promptDelivered, completedCleanly } = state;
     const sessions = this.chat.memberSessions;
+    this.carrying.delete(state.runId);
     const compactedNow = told ? this.saidInPrompt(conversation, participant, session, access, state, triggerMessage)
       : this.compactedSince(conversation.id, participant, session, state.compactionsAtStart);
     if (sessions.accessRestateDue.has(restateKey) && (told || session.instructionsAccessHash)) session.instructionsAccessHash = INSTRUCTIONS_ACCESS_RESTATE;
@@ -561,6 +605,7 @@ export class TurnPrompt {
     promptWritten = promptDelivered
   ): boolean {
     const key = memoryIndexKey(conversationId, participant.id);
+    this.carrying.delete(runId);
     const stoppedByUser = promptWritten && this.stoppedByUser(signal, runId);
     const compacted = this.noteMemberCompactions(conversationId, participant, session);
     const currentSkills = chatSkillMentions(triggerMessage);
@@ -576,7 +621,7 @@ export class TurnPrompt {
     const changed = compacted || recordedSkill || (owns && stoppedByUser && hadSkills);
     if (changed) {
       this.restateMarks(key, session);
-      session.updatedAt = new Date().toISOString();
+      session.updatedAt = new Date(Math.max(Date.now(), Date.parse(session.updatedAt ?? "") + 1 || 0)).toISOString(); // newer than a save mid-turn
     }
     return changed;
   }

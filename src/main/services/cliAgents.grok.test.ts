@@ -306,7 +306,7 @@ process.stdin.on("data", (chunk) => {
         pending.cardRace = text.includes("CARDRACE"); pending.silent = text.includes("NOANSWER");
         // Grok names the prompt it runs for the app (its own id).
         send({ method: "_x.ai/queue/changed", params: { sessionId: sid, entries: [], runningPromptId: "app-" + message.id, runningKind: "prompt" } });
-        update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "working" } });
+        if (!text.includes("QUIET")) update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "working" } });
         continue;
       }
       if (text.includes("/compact nofigure")) { send({ id: message.id, result: { stopReason: "end_turn" } }); pending = null; continue; }
@@ -770,6 +770,12 @@ test("a message sent now joins Grok's running turn through its interject: the re
     assert.deepEqual(sent.filter((message) => message.method === "session/prompt").map((message) => message.params.prompt[0].text), ["SLOW"], "no prompt of its own");
     assert.equal(sent.some((message) => message.method === "session/cancel"), false);
     assert.equal((await entry.run("again", undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined)).content, "Hello there", "the session goes on as usual");
+    // One sent before Grok showed anything of the message it works on is taken after that message.
+    const order: string[] = []; let wrote!: () => void; const written = new Promise<void>((resolve) => { wrote = resolve; });
+    const quiet = start({ ...access("default"), sessionId: "known-session", onPromptSent: () => wrote(), onPromptTaken: () => order.push("running") }).entry;
+    const quietRun = quiet.run("SLOW QUIET", undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined); await written;
+    await Promise.all([quietRun, joined(quiet.steer!("Take this now", undefined, undefined, undefined, undefined, undefined, undefined, () => order.push("sent now")))]);
+    assert.deepEqual(order, ["running", "sent now"]);
   });
 });
 

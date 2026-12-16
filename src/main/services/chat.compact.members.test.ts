@@ -231,8 +231,7 @@ test("compactParticipant refreshes stored context usage from the session after c
     assert.equal(storage.current.metadata.agentContextUsageByParticipant?.[participant.id]?.usedTokens, 120);
     assert.equal(storage.current.metadata.agentContextUsageByParticipant?.[participant.id]?.percentage, 12);
     assert.deepEqual(readParticipantCompactions(storage.current.metadata), {});
-    // Its list of memory notes is in its launch instructions, which outlive
-    // the CLI's compaction: no copy in the next message (docs/member-memory.md).
+    // Its list of notes is in its launch instructions, which outlive its compaction: none in the next message.
     assert.equal(chatParts(service).memberSessions.memoryIndexDue.has(memoryIndexKey(conversation.id, participant.id)), false);
     // The CLI rebuilt its instructions from its launch's text: the next turn
     // says its access again.
@@ -264,8 +263,7 @@ test("compactParticipant schedules prompt-fallback role redelivery after Gemini 
     const storedSession = storage.current.metadata.participantSessions[0] as ChatParticipantSession;
     assert.equal(storedSession.sessionId, "gemini-after");
     assert.equal(storedSession.runtimeConfigVersion, undefined);
-    // Its list of notes came in a message, and the compaction took it: due
-    // in its next message, kept on the session for a restart.
+    // Its list of notes came in a message, and the compaction took it: due in its next message, kept for a restart.
     assert.equal(storedSession.memoryListDue, true);
     assert.ok(chatParts(service).memberSessions.memoryIndexDue.has(memoryIndexKey(conversation.id, participant.id)));
     const next = await chatParts(service).memberSessions.sessionForParticipant(storage.current, participant);

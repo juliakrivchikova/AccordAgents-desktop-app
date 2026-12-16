@@ -224,7 +224,7 @@ export class CliAgentRunner {
    *  (`fromEndOf`, its id) from the file's end. Returns how far it was read. */
   memberRecordsMark(conversationId: string, participantId: string, saved?: CliTranscriptMark, fromEndOf?: string): CliTranscriptMark | undefined {
     const sessionId = saved?.sessionId ?? fromEndOf;
-    return this.modules.warmAgents.readMemberRecords(conversationId, participantId, sessionId ? () => antigravityRecordsSince(sessionId, saved) : undefined);
+    return this.modules.warmAgents.readMemberRecords(conversationId, participantId, sessionId ? (held) => antigravityRecordsSince(sessionId, held?.sessionId === sessionId ? held : saved) : undefined);
   }
 
   /** Whether compactions of the member's live CLI process wait to be taken. */

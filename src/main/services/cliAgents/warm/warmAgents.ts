@@ -23,9 +23,8 @@ const RELOADS_MEMBER_SKILLS: ReadonlySet<string> = new Set(["claude-code", "grok
 
 export class WarmAgents {
   readonly entries = new Map<string, WarmAgentEntry>();
-  /** Compactions each member's live CLI process ran (its own auto-compaction
-   *  when context filled, and /compact), by member (warm scope key), not yet
-   *  taken by ChatService (takeMemberCompactions). */
+  /** Compactions each member's live CLI process ran (its own, and /compact), by warm scope key, not yet taken
+   *  (takeMemberCompactions). */
   readonly memberCompactionsUnreported = new Map<string, number>();
   readonly warmAgentCreations = new Map<string, Promise<WarmAgentEntry>>();
   private readonly conversationShutdowns = new Map<string, Promise<void>>();
@@ -285,15 +284,13 @@ export class WarmAgents {
     }
   }
 
-  /** Calls `listener` with the member's warm scope key (warmAgentScopeKey)
-   *  for each compaction its CLI reports; returns its removal. */
+  /** Calls `listener` with the member's warm scope key for each compaction its CLI reports; returns its removal. */
   onMemberCompaction(listener: (scopeKey: string) => void): () => void {
     this.compactionListeners.add(listener);
     return () => this.compactionListeners.delete(listener);
   }
 
-  /** Whether compactions of the member's live CLI process wait to be taken
-   *  (takeMemberCompactions), without taking them. */
+  /** Whether compactions of the member's live CLI process wait to be taken (takeMemberCompactions). */
   hasMemberCompactions(conversationId: string, participantId: string): boolean {
     const scopeKey = warmAgentScopeKey({ conversationId, participantId, contextKey: "", idleTimeoutMs: 0 });
     return (this.memberCompactionsUnreported.get(scopeKey) ?? 0) > 0;
@@ -310,16 +307,17 @@ export class WarmAgents {
   /** Where the chat read a member's CLI record to with no process of it alive, for the one started next. */
   private readonly recordsMarks = new Map<string, CliTranscriptMark>();
 
-  /** Reads what the member's CLI recorded since it was last read, its compactions counted (takeMemberCompactions),
-   *  before the next message is made: by its live process (Antigravity's, between turns), else by `readSaved` from
-   *  the mark saved on its session, kept for the process started next (takeRecordsMark). Returns how far it read. */
-  readMemberRecords(conversationId: string, participantId: string, readSaved?: () => { mark: CliTranscriptMark | undefined; compactions: number }): CliTranscriptMark | undefined {
+  /** Reads what the member's CLI recorded since last read, its compactions counted, before a message is made: by its
+   *  live process (Antigravity's), else by `readSaved` from the session's mark, kept for the process started next
+   *  (takeRecordsMark). Returns how far it read. */
+  readMemberRecords(conversationId: string, participantId: string, readSaved?: (held?: CliTranscriptMark) => { mark: CliTranscriptMark | undefined; compactions: number }): CliTranscriptMark | undefined {
     const scopeKey = warmAgentScopeKey({ conversationId, participantId, contextKey: "", idleTimeoutMs: 0 });
     const live = Array.from(this.entries.values()).filter((entry) => entry.scopeKey === scopeKey && !entry.closed);
     const own = live.reduce<CliTranscriptMark | undefined>((mark, entry) => entry.readRecords?.() ?? mark, undefined);
     // A live process that has read none yet takes the one read here at its next turn (takeRecordsMark).
     if (own || live.some((entry) => !entry.readRecords)) return own;
-    const read = readSaved?.();
+    // Read on from where it was read here last (a newer place than an older copy of the session's): none counted twice.
+    const read = readSaved?.(this.recordsMarks.get(scopeKey));
     if (!read?.mark) return undefined;
     this.recordsMarks.set(scopeKey, read.mark);
     for (let left = read.compactions; left > 0; left -= 1) this.noteMemberCompaction(scopeKey);
