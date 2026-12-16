@@ -355,7 +355,7 @@ test("the session's skill follows the order its CLI started on the messages, not
   } finally { await rm(tempRoot, { recursive: true, force: true }); }
 });
 
-test("after a compaction every message made before its CLI begins on one says it again, in any order; one made while a skill is selected ahead names none", async () => {
+test("after a compaction every message made before its CLI begins on one says it again, in any order; one made while a message selecting a skill waits names that skill too", async () => {
   const prompts = new Map<string, string>(), gates = new Map<string, () => void>(), runIds = new Map<string, string>(); let pending = 0, held: (() => void) | undefined;
   // Its instructions came in its first message (prompt fallback): its list of notes is due after a compaction too.
   const { tempRoot, claude, conversation, qa, other, service, storage, stored, key } = await claudeWithSkills("accordagents-skill-ahead-", { roleRuntime: "prompt-fallback", instructionsAccessHash: "told-hash" }, async (p, prompt, ...args) => {
@@ -411,6 +411,19 @@ test("after a compaction every message made before its CLI begins on one says it
     // One selecting another skill ended before its CLI had it: the next names the session's skill.
     pending = 1; await write("lima", [other]); await ended("lima");
     assert.deepEqual(says(await write("mike")), [true, true, false, true]); await begin("mike");
+    // Compacted while its CLI has a /qa message it has not begun on and runs no skill: the next names /qa. A new agy session not named yet may
+    // have taken its list in its first message: due too.
+    sessions.activeSkills.clear(); sessions.skillRestateDue.clear(); const none = { ...stored(), activeSkillMentions: undefined, skillRestateAfterCompaction: undefined };
+    await turnPrompt.prepareCompactionRestate(storage.current, claude, none, chatMessage({ content: "@claude /qa", metadata: { skillMentions: [qa] } }), true, "november");
+    chatParts(service).activeRuns.promptSentRunIds.add("november"); turnPrompt.markSessionCompacted(conversation.id, claude.id, none);
+    turnPrompt.markSessionCompacted(conversation.id, "agy", { ...none, participantId: "agy", participantKind: "gemini-cli", sessionId: "", roleRuntime: "acp-session-instructions", memoryListDue: undefined });
+    assert.match((await turnPrompt.prepareCompactionRestate(storage.current, claude, none, chatMessage({ content: "@claude go" }), true, "oscar")).skillRestateNote, /selecting the skill \/qa \(/);
+    assert.equal(sessions.memoryListDue.has(memoryIndexKey(conversation.id, "agy")), true);
+    // One its CLI began on after it began on a later one that replaced the skill (Send now) waits no more: never named as one that may start.
+    const papa = chatMessage({ content: "@claude /other", metadata: { skillMentions: [other] } }), fresh = { restateKey: key, compactionsAtStart: turnPrompt.compactionCounts.get(key), carriesCurrentAccess: false, carriedMemoryList: false };
+    sessions.activeSkills.set(key, { executionSessionId: none.executionSessionId, skills: [qa], since: Number.MAX_SAFE_INTEGER }); await turnPrompt.prepareCompactionRestate(storage.current, claude, none, papa, true, "papa");
+    turnPrompt.promptReachedCli(storage.current, claude, none, papa, { agentMode: "default", permissions: claude.permissions }, fresh, "papa"); sessions.skillRestateDue.add(key);
+    assert.doesNotMatch((await turnPrompt.prepareCompactionRestate(storage.current, claude, none, chatMessage({ content: "@claude go" }), true, "quebec")).skillRestateNote, /\/other \(/);
   } finally { await rm(tempRoot, { recursive: true, force: true }); }
 });
 
@@ -424,6 +437,13 @@ test("a message for a member whose new session a turn here is starting (Send now
     storage.current.metadata.participantSessions = []; assert.deepEqual([await write("one"), await write("two")], [false, true]); // two goes to one's session: no launch of its own says its access
     gates.get("one")!(); gates.get("two")!(); await waitFor(() => storage.current.metadata.running !== true); const started = (await sessions.sessionForParticipant(storage.current, claude, "r3")).session, none = { ...storage.current, metadata: { ...storage.current.metadata, participantSessions: [] } };
     sessions.turnEnded(conversation.id, claude.id, "r3"); assert.notEqual((await sessions.sessionForParticipant(none, claude, "r4")).session.executionSessionId, started.executionSessionId); // never saved: its own
+    // One saved before its CLI named it (a first turn that failed, a delegated member's) is starting too, taken by lookups made at once; joined as
+    // one its CLI holds once a message of it is in its CLI, after that turn too, never with other settings (its CLI starts again for them).
+    const sent = chatParts(service).activeRuns.promptSentRunIds, look = (runId: string, member = claude) => sessions.sessionForParticipant(storage.current, member, runId);
+    sessions.turnEnded(conversation.id, claude.id, "r4"); storage.current.metadata.participantSessions = [started]; const [x1, x2] = await Promise.all([look("x1"), look("x2")]);
+    sent.add("x1"); sessions.turnEnded(conversation.id, claude.id, "x1"); sent.delete("x1"); const x3 = await look("x3"), x4 = await look("x4", { ...claude, agentMode: "plan" });
+    assert.deepEqual([[x2, x3, x4].every((item) => item.session === x1.session), [x1, x2, x3, x4].map((item) => item.joinsStarting), x1.session.participantAgentMode], [true, [undefined, undefined, true, undefined], "plan"]);
+    for (const runId of ["x2", "x3", "x4"]) sessions.turnEnded(conversation.id, claude.id, runId); assert.notEqual((await look("x5")).session, x1.session);
   } finally { await rm(tempRoot, { recursive: true, force: true }); }
 });
 

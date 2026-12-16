@@ -375,6 +375,7 @@ export class TurnPrompt {
     const place = this.cliStartPlace(runId, true);
     const takesSkills = skills.length > 0 && this.mayChangeSkills(key, place);
     if (takesSkills) this.syncSessionActiveSkills(key, session, skills, place);
+    this.skillsAhead.delete(runId); // begun on: runs now, or ran over by one begun on later
     this.skillsSaid(key, session, said, compactedNow);
     // Compacted before its CLI began on the skill's first message: the next one names it, as at the turn's end.
     if (takesSkills && compactedNow && this.skillUnnamedSinceCompaction(key)) this.chat.memberSessions.skillRestateDue.add(key);
@@ -439,12 +440,14 @@ export class TurnPrompt {
     this.readMarks(key, session);
     this.compactedAtMs.set(key, at);
     sessions.accessRestateDue.add(key);
-    if (session.roleRuntime === "prompt-fallback") {
+    // A new agy or Grok session its CLI has not named yet may have taken its instructions and list with its first
+    // message (refused at session/new: AcpAgentProcess), which it reports only when it names the session.
+    if (session.roleRuntime === "prompt-fallback" || (!session.sessionId?.trim() && (session.participantKind === "gemini-cli" || session.participantKind === "grok-cli"))) {
       sessions.memoryListDue.add(key);
       sessions.memoryIndexDue.add(key);
     }
-    const active = this.resolveActiveSkills(key, session);
-    if (active.length > 0) sessions.skillRestateDue.add(key);
+    // The skill it runs, or one a message in its CLI selects that it has not begun on yet (it may run once it does).
+    if (this.resolveActiveSkills(key, session).length > 0 || this.skillsWaiting(key, true).length > 0) sessions.skillRestateDue.add(key);
     this.restateMarks(key, session);
   }
 
@@ -466,25 +469,33 @@ export class TurnPrompt {
     const compactionsAtStart = this.compactionCounts.get(restateKey) ?? 0;
     const active = this.resolveActiveSkills(restateKey, session);
     const selected = chatSkillMentions(triggerMessage);
-    const ahead: ChatSkillMention[] = []; // each once, none the session runs
-    for (const item of this.skillsAhead.values()) {
-      for (const skill of item.key === restateKey ? item.skills : []) if (![...active, ...ahead].some((own) => own.skillId === skill.skillId)) ahead.push(skill);
-    }
-    const skillRestateNote = isResumingSession && selected.length === 0 && active.length > 0 && sessions.skillRestateDue.has(restateKey)
+    const ahead = this.skillsWaiting(restateKey).filter((skill) => !active.some((own) => own.skillId === skill.skillId));
+    const skillRestateNote = isResumingSession && selected.length === 0 && active.length + ahead.length > 0 && sessions.skillRestateDue.has(restateKey)
       ? compactedSkillRestatePromptSection(active, participant.kind, ahead) : "";
     if (selected.length > 0) this.skillsAhead.set(runId, { key: restateKey, skills: selected });
     const namedSkills = selected.length > 0 ? skillIds(selected) : skillRestateNote ? skillIds([...active, ...ahead]) : undefined;
     return { restateKey, restateDue: isResumingSession && sessions.accessRestateDue.has(restateKey), skillRestateNote, compactionsAtStart, namedSkills };
   }
 
-  /** Messages that select a skill (runId: member, skills), until their turn ends (turnEnded). Which skill runs once
-   *  its CLI begins on a message made meanwhile depends on the order it begins on them (its queue, Send now, one
-   *  withdrawn), so that message's reminder names those too, as skills that may have started since. */
+  /** Messages that select a skill (runId: member, skills), until their CLI begins on them or their turn ends. Which
+   *  skill runs once its CLI begins on a message made meanwhile depends on the order it begins on them (its queue,
+   *  Send now, one withdrawn), so that message's reminder names those too, as skills that may have started since. */
   private readonly skillsAhead = new Map<string, { key: string; skills: ChatSkillMention[] }>();
 
-  /** A turn ended (TurnQueue, before the next one starts): what it selected no longer waits. */
+  /** A turn ended (before the next message is let through): what it selected no longer waits. */
   turnEnded(runId: string): void {
     this.skillsAhead.delete(runId);
+  }
+
+  /** The skills messages for the member select that its CLI has not begun on (skillsAhead), each once; `written`:
+   *  only those whose message is in its CLI. */
+  private skillsWaiting(key: string, written = false): ChatSkillMention[] {
+    const waiting: ChatSkillMention[] = [];
+    for (const [runId, item] of this.skillsAhead) {
+      if (item.key !== key || (written && !this.chat.activeRuns.promptSentRunIds.has(runId))) continue;
+      for (const skill of item.skills) if (!waiting.some((own) => own.skillId === skill.skillId)) waiting.push(skill);
+    }
+    return waiting;
   }
 
   /** What a restart left due on the member's session, read once: from then on this device's record is the member's,

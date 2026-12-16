@@ -13,7 +13,7 @@ import { MemberSkills } from "../../memberSkills";
 import type { CliMemoryProvider } from "../../../../shared/cliMemory";
 import { MEMORY_FULL_NOTES_KB } from "../../../../shared/memory";
 import { INSTRUCTIONS_ACCESS_RESTATE } from "../constants";
-import { chatSessions, isAdministratorSession, mainSessionHandleForMember, participantForRun, upsertSession } from "../members/identity";
+import { chatSessions, isAdministratorSession, mainSessionHandleForMember, normalizedModel, participantForRun, upsertSession } from "../members/identity";
 import {
   instructionsWithoutFrontmatter, manageRolesParticipantsPermissionForSession, memoryIndexKey, preferredRoleRuntimeFor,
   refreshExistingSessionForParticipant, roleSnapshotChanged, runtimeConfigVersionFor, shortHash
@@ -33,7 +33,8 @@ interface ChatParticipantSessionState {
    *  on this device: it starts clean, and the chat says so when its turn
    *  runs (postForkNotice). */
   forkOriginUnavailable?: string;
-  /** The session a turn here is starting, before its CLI named it (MemberSessions.startingSessions): its CLI holds it. */
+  /** The session a turn here is starting, before its CLI named it (MemberSessions.startingSessions), whose first
+   *  message is in its CLI already: built as a message to a session its CLI holds. */
   joinsStarting?: true;
 }
 
@@ -171,11 +172,16 @@ export class MemberSessions {
    *  set them; only a turn started no earlier changes them (TurnPrompt.mayChangeSkills). */
   readonly activeSkills = new Map<string, { executionSessionId?: string; skills: ChatSkillMention[]; since?: number }>();
 
-  /** A turn here ended (TurnQueue, before the next one starts): the session it started is joined no more (saved by
-   *  then, or never had by its CLI), and what it selected waits no more. */
+  /** A turn here ended (before the next message is let through, and again in TurnQueue): it holds the session it
+   *  started no more (kept while another turn holds it), and what it selected waits no more. */
   turnEnded(conversationId: string, participantId: string, runId: string): void {
     const key = memoryIndexKey(conversationId, participantId);
-    if (this.startingSessions.get(key)?.runId === runId) this.startingSessions.delete(key);
+    const starting = this.startingSessions.get(key);
+    if (starting?.holders.has(runId)) {
+      this.cliHasStart(starting);
+      starting.holders.delete(runId);
+      if (starting.holders.size === 0) this.startingSessions.delete(key);
+    }
     this.chat.turnPrompt.turnEnded(runId);
   }
 
@@ -191,7 +197,7 @@ export class MemberSessions {
   constructor(
     private readonly chat: Pick<
       ChatModules,
-      | "agentEnvironment" | "forks" | "host" | "imports" | "memberMoves" | "permissionRequests" | "store" | "turnPrompt"
+      | "activeRuns" | "agentEnvironment" | "forks" | "host" | "imports" | "memberMoves" | "permissionRequests" | "store" | "turnPrompt"
     >,
     private readonly deps: Pick<ChatDependencies, "debugLogs">
   ) {}
@@ -492,22 +498,57 @@ export class MemberSessions {
     });
   }
 
-  /** A new session a turn here (runId) started, until that turn ends (turnEnded): a message for the member meanwhile
-   *  (Send now, its CLI's queue) goes into that turn's CLI, so it takes that very session (its id once its CLI names
-   *  it, its skills, its marks), not a session of its own, and is built as a message to a session its CLI holds. */
-  private readonly startingSessions = new Map<string, { runId: string; session: ChatParticipantSession }>();
+  /** A session with no id from its CLI yet that turns here run on (a new one, or one saved before its CLI named it:
+   *  a first turn that failed, a delegated member's), while one holds it (turnEnded): a message for the member
+   *  meanwhile (Send now, its CLI's queue) takes that very session (its id once its CLI names it, its skills, its
+   *  marks), never one of its own, and is built as a message to a session its CLI holds once a message of it is in
+   *  its CLI (`written`; launch: the settings that CLI was started with). */
+  private readonly startingSessions = new Map<string, { holders: Set<string>; session: ChatParticipantSession; launch: string; written: boolean; writers: Set<string> }>();
+  /** Lookups of a member's session one at a time: two made at once take one starting session. */
+  private readonly sessionLookups = new Map<string, Promise<unknown>>();
+
+  /** Whether a message of that session is in its CLI (sticky: its turn may end before the next asks). */
+  private cliHasStart(starting: { written: boolean; writers: Set<string> }): boolean {
+    return starting.written ||= [...starting.writers].some((runId) => this.chat.activeRuns.promptSentRunIds.has(runId));
+  }
 
   async sessionForParticipant(conversation: Conversation, member: ChatParticipant, runId?: string): Promise<ChatParticipantSessionState> {
+    const key = memoryIndexKey(conversation.id, member.id);
+    const lookup = (this.sessionLookups.get(key) ?? Promise.resolve()).catch(() => undefined).then(() => this.lookUpSession(conversation, member, key, runId));
+    this.sessionLookups.set(key, lookup);
+    try {
+      return await lookup;
+    } finally {
+      if (this.sessionLookups.get(key) === lookup) this.sessionLookups.delete(key);
+    }
+  }
+
+  private async lookUpSession(conversation: Conversation, member: ChatParticipant, key: string, runId: string | undefined): Promise<ChatParticipantSessionState> {
     // A session it was handed when it moved here is taken first.
     await this.chat.memberMoves.takeSessionHandoff(conversation, member);
     // Its launch settings as it runs this turn (a member the main session
     // made never above the main session's).
     const participant = participantForRun(conversation, member);
-    const key = memoryIndexKey(conversation.id, participant.id);
     const existing = chatSessions(conversation).find((session) => session.participantId === participant.id);
-    const starting = existing ? undefined : this.startingSessions.get(key);
-    if (starting) return { session: starting.session, instructionsRefreshed: false, joinsStarting: true };
+    const starting = existing?.sessionId?.trim() ? undefined : this.startingSessions.get(key);
+    const launch = launchSettingsKey(participant);
+    if (starting) {
+      // A turn takes it with the settings of now (a change starts its CLI again, resuming the session, after the turn
+      // that runs: what that CLI was told of the first message is not this one's); a compaction only reads it.
+      const relaunched = Boolean(runId) && starting.launch !== launch;
+      if (relaunched) Object.assign(starting, { launch, written: false, writers: new Set<string>() });
+      if (runId) {
+        Object.assign(starting.session, launchSettingsOf(participant));
+        starting.holders.add(runId);
+        starting.writers.add(runId);
+      }
+      const joins = this.cliHasStart(starting); // none of a launch with other settings
+      return { session: starting.session, instructionsRefreshed: false, ...(joins ? { joinsStarting: true as const } : {}) };
+    }
     const runtimeConfigVersion = runtimeConfigVersionFor(participant);
+    const register = (session: ChatParticipantSession): void => {
+      if (runId && !session.sessionId?.trim()) this.startingSessions.set(key, { holders: new Set([runId]), session, launch, written: false, writers: new Set([runId]) });
+    };
     if (existing) {
       const resolvedRole = await this.chat.agentEnvironment.resolvedRoleForParticipant(participant, existing.roleConfigId);
       if (!resolvedRole) {
@@ -517,17 +558,19 @@ export class MemberSessions {
           roleConfigId: existing.roleConfigId
         });
       }
+      const session = refreshExistingSessionForParticipant(existing, participant, resolvedRole, runtimeConfigVersion);
+      register(session);
       return {
-        session: refreshExistingSessionForParticipant(existing, participant, resolvedRole, runtimeConfigVersion),
+        session,
         instructionsRefreshed: Boolean(resolvedRole && roleSnapshotChanged(existing, resolvedRole)) || existing.runtimeConfigVersion !== runtimeConfigVersion
       };
     }
     this.clearReplacedSessionState(conversation.id, participant.id);
     const role = await this.chat.agentEnvironment.resolvedRoleForParticipant(participant);
     const session = await this.newSessionForParticipant(participant, role, runtimeConfigVersion);
-    if (runId) this.startingSessions.set(key, { runId, session });
     const forkOriginUnavailable = await this.chat.forks.startFromForkOrigin(conversation, participant, session);
     this.chat.imports.startFromImportOrigin(conversation, participant, session);
+    register(session);
     return {
       session,
       instructionsRefreshed: false,
@@ -565,6 +608,18 @@ export class MemberSessions {
     };
   }
 }
+
+/** The settings a member's CLI is started with (part of what decides its process). */
+function launchSettingsOf(participant: ChatParticipant): Pick<ChatParticipantSession, "participantAgentMode" | "participantPermissions" | "participantModel" | "participantReasoningEffort"> {
+  return {
+    participantAgentMode: normalizeChatAgentMode(participant.agentMode),
+    participantPermissions: normalizeChatAgentPermissions(participant.permissions),
+    participantModel: normalizedModel(participant.model) || undefined,
+    participantReasoningEffort: normalizeChatReasoningEffort(participant.reasoningEffort, participant.kind)
+  };
+}
+
+const launchSettingsKey = (participant: ChatParticipant): string => JSON.stringify(launchSettingsOf(participant));
 
 /** How a member asks the User, from its session and its settings. */
 export function questionAskerOf(session: Pick<ChatParticipantSession, "participantKind" | "participantAgentMode" | "participantPermissions">,

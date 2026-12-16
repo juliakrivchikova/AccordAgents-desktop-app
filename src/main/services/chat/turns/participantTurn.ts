@@ -129,9 +129,7 @@ export class ParticipantTurn {
     // A member made as a fork of another's session starts from a copy of it (Claude Code and Codex only): the copy
     // already holds the conversation, so its first turn is prompted as a resumed one.
     const forkSource = !session.sessionId?.trim() && session.forkFrom?.sessionId && session.forkFrom.kind === participant.kind &&
-      (participant.kind === "claude-code" || participant.kind === "codex-cli")
-      ? session.forkFrom
-      : undefined;
+      (participant.kind === "claude-code" || participant.kind === "codex-cli") ? session.forkFrom : undefined;
     const isResumingSession = Boolean(session.sessionId) || Boolean(forkSource) || sessionState.joinsStarting === true;
     // An imported thread's session, not yet told it is this chat's main
     // session: told now, in full, as a new session would be at its start.
@@ -917,6 +915,7 @@ export class ParticipantTurn {
       if (carriedMoveNote) this.moveNotesInFlight.delete(carriedMoveNote);
       void turnImages.cleanup();
       unregisterRunProgressCallback();
+      this.chat.memberSessions.turnEnded(conversation.id, participant.id, runId); // before the next message is let through
       options.writeGate?.markWritten();
       // A turn that ran in another mode by a once-only grant ("Allow once" of
       // file edits: Accept edits): the member's live process goes back to its
