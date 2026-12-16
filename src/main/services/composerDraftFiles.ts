@@ -1,14 +1,14 @@
 import { createHash, randomBytes } from "node:crypto";
-import path from "node:path";
 import type { ComposerDraftEntry } from "../../shared/types";
 import { draftComposer, draftFromJson, DRAFT_GENERATION_KEY } from "../../shared/composerDraftCodec";
-import { hashDraft, recordJson, type DraftFileOp, type DraftFilesSnapshot, type DraftRecord, type DraftSide } from "./composerDraftMerge";
+import { hashDraft, type DraftFileOp, type DraftFilesSnapshot, type DraftRecord, type DraftSide } from "./composerDraftMerge";
 
 /** The profile files of composer drafts (composerDrafts.ts): what they hold and how they are named. */
 
-/** The one journal of builds before 1.11.24-beta.3: finished first, as before. */
+/** The one journal of 1.11.24-beta.2 (composerDraftMigrate.ts). */
 export const LEGACY_JOURNAL = "journal.json";
-export const JOURNAL_PREFIX = "journal-";
+/** A file there that cannot be read, or is not what its name says. */
+export const UNREADABLE = Symbol("unreadable");
 
 export interface DraftState {
   generation?: string;
@@ -21,17 +21,7 @@ export interface FilesRead extends DraftFilesSnapshot {
   stateUnreadable: boolean;
 }
 
-/** What a draft's file held when this run last read or wrote it: the hash of
- *  its value (null for an emptied draft) and the file's identity then. */
-export interface FileVersion {
-  hash: string | null;
-  size: number;
-  mtimeMs: number;
-  ino: number;
-}
-
-/** A journal's change, with what its draft held when it was written: the
- *  hash, null for none, absent when not known (journals of older builds). */
+/** A change in beta.2's journal. */
 export type JournalOp = DraftFileOp & { base?: string | null };
 
 export function keyHash(key: string): string {
@@ -46,30 +36,6 @@ export function byComposer<T extends { key: string }>(items: readonly T[]): T[][
 
 export function sideId(composer: string, source: DraftSide["source"]): string {
   return `${source}\u0000${composer}`;
-}
-
-export function shownFromFiles(files: DraftFilesSnapshot): ComposerDraftEntry[] {
-  return [...files.records.values()].filter((record) => !record.deleted).map((record) => ({ key: record.key, value: record.value }));
-}
-
-export function opJson(op: DraftFileOp, base: string | null | undefined): unknown {
-  const body = "remove" in op ? { key: op.key, remove: true } : JSON.parse(recordJson(op, op.hash)) as object;
-  return { ...body, ...(op.seen === undefined ? {} : { seen: op.seen }), ...(base === undefined ? {} : { base }), ...(op.unseen ? { unseen: true } : {}) };
-}
-
-/** The hash a change leaves its draft's file holding: null for none. */
-export function targetHash(op: DraftFileOp): string | null {
-  return "remove" in op || op.deleted ? null : op.hash ?? hashDraft(op.value);
-}
-
-export function isJournal(name: string): boolean {
-  return name === LEGACY_JOURNAL || (name.startsWith(JOURNAL_PREFIX) && name.endsWith(".json"));
-}
-
-/** Oldest first: the one journal of older builds, then by the time in the name. */
-export function byAge(a: string, b: string): number {
-  const age = (file: string): string => (path.basename(file) === LEGACY_JOURNAL ? "" : path.basename(file));
-  return age(a).localeCompare(age(b));
 }
 
 /** Takes the rows `taken` names out of IndexedDB's rows. */

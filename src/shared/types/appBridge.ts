@@ -125,9 +125,9 @@ export interface AppBridge {
   /** An Electron 31 window passes what its IndexedDB holds. */
   loadComposerDrafts(browser?: import("./composerDrafts").BrowserDraftSnapshot, page?: string): Promise<import("./composerDrafts").LoadedComposerDrafts>;
   /** Resolves with the drafts that could not be written. */
-  writeComposerDrafts(writes: import("./composerDrafts").ComposerDraftWrite[]): Promise<string[]>;
+  writeComposerDrafts(writes: import("./composerDrafts").ComposerDraftWrite[], page?: string): Promise<string[]>;
   /** A closing window's last changes, sent without waiting for an answer. */
-  writeComposerDraftsOnClose(writes: import("./composerDrafts").ComposerDraftWrite[]): void;
+  writeComposerDraftsOnClose(writes: import("./composerDrafts").ComposerDraftWrite[], page?: string): void;
   /** The main process asks the window to save every open panel file before it closes or quits. */
   onFlushFileEdits(callback: (requestId: string) => void): () => void;
   fileEditsFlushed(requestId: string): void;

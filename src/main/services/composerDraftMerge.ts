@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { ComposerDraftEntry, ComposerDraftWrite } from "../../shared/types";
-import { DRAFT_GENERATION_KEY, draftComposer, draftToJson, encodeDraft } from "../../shared/composerDraftCodec";
+import { DRAFT_GENERATION_KEY, draftComposer, encodeDraft } from "../../shared/composerDraftCodec";
 
 /**
  * One draft as the profile keeps it. `synced` is what the two copies last
@@ -201,14 +201,6 @@ function side(composer: string, source: DraftSide["source"], parts: Part[], copy
 function show(result: DraftMergeResult, key: string, value: unknown, hash?: string): void {
   result.shown.push({ key, value });
   result.hashes.set(key, hash ?? hashDraft(value));
-}
-
-export function recordJson(record: DraftRecord, hash?: string): string {
-  return JSON.stringify({
-    key: record.key,
-    ...(record.deleted ? { deleted: true } : { value: draftToJson(record.value), ...(hash === undefined ? {} : { hash }) }),
-    ...(record.synced === undefined ? {} : { synced: record.synced })
-  });
 }
 
 /** Records compared by their values' hashes. */

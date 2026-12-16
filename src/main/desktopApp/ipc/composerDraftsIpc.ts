@@ -6,14 +6,14 @@ import type { DesktopApp } from "../desktopApp";
 export function registerComposerDraftsIpc(desktopApp: DesktopApp): void {
   const drafts = () => desktopApp.composerDraftStore;
   ipcMain.handle("drafts:load", (_event, browser: unknown, page: unknown) => drafts().load(parseBrowserDraftSnapshot(browser), parseDraftPage(page)));
-  ipcMain.handle("drafts:write", (_event, writes: unknown) => drafts().write(parseComposerDraftWrites(writes)));
+  ipcMain.handle("drafts:write", (_event, writes: unknown, page: unknown) => drafts().write(parseComposerDraftWrites(writes), parseDraftPage(page)));
   // A closing window's last changes, sent without waiting for an answer:
   // the main process writes them after what it is writing, queued at once
   // so a quit that follows waits for them (ComposerDraftStore.busy).
-  ipcMain.on("drafts:write-on-close", (_event, writes: unknown) => {
+  ipcMain.on("drafts:write-on-close", (_event, writes: unknown, page: unknown) => {
     let written: Promise<string[]>;
     try {
-      written = drafts().write(parseComposerDraftWrites(writes));
+      written = drafts().write(parseComposerDraftWrites(writes), parseDraftPage(page));
     } catch (error) {
       written = Promise.reject(error);
     }

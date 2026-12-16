@@ -1,25 +1,27 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { link, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { BrowserDraftSnapshot, ComposerDraftEntry, ComposerDraftWrite, DraftBrowserState, LoadedComposerDrafts } from "../../shared/types";
-import { asideDraftOf, asideIdOf, browserOnlyDraftKey, DRAFT_GENERATION_KEY, DRAFT_PARTS, draftComposer, draftToJson } from "../../shared/composerDraftCodec";
+import { asideDraftOf, asideIdOf, browserOnlyDraftKey, DRAFT_GENERATION_KEY, draftComposer, draftToJson } from "../../shared/composerDraftCodec";
 import { refuseWhenDataGone } from "./databaseFileGuard";
 import {
-  asideName, byAge, byComposer, isJournal, journalOps, JOURNAL_PREFIX, keyHash, missingAsEmpty, opJson, ownBrowserWrites, ownSides, parseRecord, parseState,
-  shownFromFiles, sideId, takeRows, targetHash, validDraft, type DraftState, type FilesRead, type FileVersion, type JournalOp
+  asideName, byComposer, missingAsEmpty, ownBrowserWrites, ownSides, parseState, sideId, takeRows, UNREADABLE, validDraft, type DraftState, type FilesRead
 } from "./composerDraftFiles";
-import { hashDraft, mergeDrafts, recordJson, type DraftFileOp, type DraftRecord, type DraftSide } from "./composerDraftMerge";
+import { mergeDrafts, type DraftFileOp, type DraftRecord, type DraftSide } from "./composerDraftMerge";
+import { migratePartFiles } from "./composerDraftMigrate";
+import {
+  ASIDE_BLOB_PREFIX, BLOBS_DIR, blobName, blobText, encodeValue, hasValues, isJournalName, isLarge, journalName, JOURNALS_DIR, manifestName, parseBlob,
+  parseJournal, parseParts, RECORDS_DIR, recordName, signature, UNKNOWN_BASE, versionText, type ComposerVersion, type JournalBody, type ParsedParts
+} from "./composerDraftRecords";
 
 const STATE_FILE = "state.json";
 const CONFLICTS_DIR = "conflicts";
-/** Where values are kept aside when `conflicts` cannot be written: next to
- *  the drafts' folder, not in it, so a folder that refuses every write still
- *  has somewhere to put them. */
+/** Where versions are kept aside, and changes wait, when the drafts' folder
+ *  refuses: next to it, not in it. */
 const ASIDE_DIR = "composer-drafts-aside";
 const KEY_MAX_LENGTH = 100_000;
 const PAGE_ID_MAX_LENGTH = 100;
 const READS_AT_ONCE = 16;
-const UNREADABLE = Symbol("unreadable");
 
 /** A newer Electron's read of IndexedDB (composerDraftImport.ts): its rows,
  *  or none when it has not changed since the copy marked `stamp`. */
@@ -30,74 +32,82 @@ export interface BrowserDraftCopy {
 
 export type BrowserDraftImporter = (lastStamp: string | undefined) => Promise<BrowserDraftCopy>;
 
-/** A value to keep aside: from the window, or the file that holds it. */
-interface AsidePart {
-  key: string;
-  hash: string;
-  value?: unknown;
-  file?: string;
+/** A part as kept here: a large value lives in its blob (`blob`), its value
+ *  not held in memory once written; `encoded` is a new value's JSON. */
+type Part = DraftRecord & { blob?: true; encoded?: string };
+
+/** A refused change waiting in a journal, and the pages it was shown to. */
+interface Waiting {
+  file: string;
+  body: JournalBody;
+  shownTo: Set<string>;
+}
+
+/** What a composer's record held when this run last read or wrote it. */
+interface Cached {
+  version: ComposerVersion | null;
+  size: number;
+  mtimeMs: number;
+  ino: number;
 }
 
 /**
- * The composer's unsent drafts (renderer/app/composer-draft-store.ts), one
- * file per draft under userData/composer-drafts, each written whole and
- * renamed into place, a composer's parts all or none. A change of several
- * drafts is first written whole to a journal of its own, so a stop halfway
- * is finished at the next start; a change the profile refuses waits in one
- * too (the latest per draft), and the next start makes it. Journals are
- * finished oldest first, each change only while its draft still holds what
- * it replaced: one a later change overtook is kept aside instead.
+ * The composer's unsent drafts (renderer/app/composer-draft-store.ts), a
+ * record per composer under userData/composer-drafts/records holding all its
+ * parts (composerDraftRecords.ts): a composer changes by one rename, whole or
+ * not at all. Every change is the composer's whole version, compared with
+ * the record it replaces: a record the window did not see is kept aside
+ * whole first. A change the profile refuses waits in a journal holding that
+ * whole version and what it was based on; the next start makes it while the
+ * record is still that, else keeps it aside whole, and a start that cannot
+ * make it shows it.
  *
- * Until 1.11.24-beta.1 they lived only in the window's IndexedDB, and
+ * Until 1.11.24-beta.1 the drafts lived only in the window's IndexedDB, and
  * 1.11.23 and older read nothing else. Electron 45 changes that IndexedDB's
  * format in place, and Electron 31 then deletes it. So a build on Electron
  * 31 keeps IndexedDB current as well (the window writes it first), and a
- * newer Electron never opens it: it reads a copy (`importer`) and keeps
- * only the files. The two copies are settled composer by composer at each
- * start (composerDraftMerge.ts), and the version not shown is kept aside
- * whole (`conflicts`, else `composer-drafts-aside` next to the folder). No
- * change replaces a value the window did not show without keeping it aside
- * first, and a change that cannot be written is kept aside too, so it is not
- * only in the window. A value kept aside is named by its draft and its hash
- * (kept once however often), a composer's version lists its parts, and a
- * value that is in a file is kept by a link to it, not a copy.
+ * newer Electron never opens it: it reads a copy (`importer`) and keeps only
+ * the profile. The two copies are settled composer by composer at each
+ * start (composerDraftMerge.ts); the version not shown is kept aside whole
+ * (`conflicts`, else `composer-drafts-aside` next to the folder), as a list
+ * of its parts with its large values linked, not copied. 1.11.24-beta.2's
+ * file per draft becomes records at start (composerDraftMigrate.ts).
  */
 export class ComposerDraftStore {
   private readonly dir: string;
+  private readonly recordsDir: string;
+  private readonly blobsDir: string;
   private chain: Promise<void> = Promise.resolve();
   private queued = 0;
   private recovered = false;
-  /** Per draft, what the copies last agreed IndexedDB held (DraftRecord.synced). */
-  private readonly synced = new Map<string, string | null | undefined>();
+  private readonly runStart = Date.now();
   /** Whether IndexedDB's state is known for every draft without a record. */
   private browserKnown = false;
-  /** Draft files there but not readable at load: what the copies agreed on
-   *  for them is not known. */
-  private readonly unreadableFiles = new Set<string>();
   /** Per draft, the hash of the value the window showed or last wrote: the
    *  value a change of the window replaces knowingly. */
   private readonly seen = new Map<string, string>();
-  /** The values kept aside in this run, by name. */
+  private readonly cache = new Map<string, Cached>();
+  /** Per composer, the last version read that is not in the cache any more (its record became unreadable). */
+  private readonly lastKnown = new Map<string, ComposerVersion>();
+  /** Versions kept aside in this run, by name. */
   private readonly keptAside = new Set<string>();
-  /** Per draft file, what it held when last read or written here. */
-  private readonly versions = new Map<string, FileVersion>();
-  /** The drafts that have a file. */
-  private readonly fileKeys = new Set<string>();
-  /** Journals left for the next start: not finished again in this run. */
-  private readonly leftJournals = new Set<string>();
-  /** Per draft, the journal its latest refused change waits in. */
-  private readonly pending = new Map<string, string>();
+  /** Per composer, its changes waiting in journals, oldest first. */
+  private readonly waiting = new Map<string, Waiting[]>();
   private journalSequence = 0;
-  /** Per composer, the page whose `unseen` change kept its saved version aside. */
+  /** Per composer, the page whose `unseen` change replaced its saved version. */
   private readonly unseenSettled = new Map<string, string>();
-  /** Per composer, the version shown at load that its files could not take
-   *  (with its parts' values): its next change makes it whole. */
-  private readonly unsettled = new Map<string, ReadonlyMap<string, unknown>>();
-  /** Whether this run read the folder's drafts (fileKeys knows them). */
-  private filesRead = false;
+  /** Per composer, the version shown at load that its record does not hold
+   *  (IndexedDB's, a journal's, or one its unreadable record had): its next
+   *  change writes it whole. */
+  private readonly unsettled = new Map<string, ComposerVersion>();
+  /** Drafts whose IndexedDB value the copies do not agree on since the load
+   *  (held, unsaved, or not written then): a change of theirs records it as not known. */
+  private readonly notAgreed = new Set<string>();
 
   constructor(userDataPath: string, private readonly importer?: BrowserDraftImporter) {
     this.dir = path.join(userDataPath, "composer-drafts");
+    this.recordsDir = path.join(this.dir, RECORDS_DIR);
+    this.blobsDir = path.join(this.dir, BLOBS_DIR);
   }
 
   /** The drafts to show. An Electron 31 window passes what its IndexedDB
@@ -116,34 +126,40 @@ export class ComposerDraftStore {
   private async settle(browser: BrowserDraftSnapshot | undefined, page: string | undefined): Promise<{ loaded: LoadedComposerDrafts; hashes: Map<string, string> }> {
     await refuseWhenDataGone(this.dir, { folderOnly: true });
     // A window's load (a new window, a reload) starts afresh: the journals an
-    // earlier window of this run left are finished first, its own included.
+    // earlier window of this run left are made first, its own included.
     this.recovered = false;
-    this.leftJournals.clear();
-    this.pending.clear();
+    this.waiting.clear();
     this.unsettled.clear();
+    this.notAgreed.clear();
     this.browserKnown = false;
     const recovered = await this.recover().then(() => true, () => false);
     const files = await this.readFiles();
+    // A composer whose change waits is shown as that change makes it.
+    const overlaid = await this.overlayWaiting(files);
     let rows: Map<string, unknown> | undefined;
     let stamp: string | undefined;
     if (browser) {
       rows = "entries" in browser ? new Map(browser.entries.map((entry) => [entry.key, entry.value])) : undefined;
     } else if (this.importer) {
-      // A draft whose file cannot be read is shown from IndexedDB: read it again.
+      // A composer whose record cannot be read is shown from IndexedDB: read it again.
       const copy = await this.importer(files.someUnreadable ? undefined : files.state.importStamp).catch(() => undefined);
       stamp = copy?.stamp;
       if (copy && !copy.entries) {
-        await refuseWhenDataGone(this.dir, { folderOnly: true });
         this.browserKnown = !files.stateUnreadable;
-        const drafts = shownFromFiles(files);
+        const drafts = [...files.records.values()].filter((record) => !record.deleted).map(({ key, value }) => ({ key, value }));
+        this.unsettleShown(drafts, [...overlaid.keys()]);
+        await this.collectBlobs(recovered && !files.someUnreadable);
         const hashes = new Map(drafts.map(({ key }) => [key, files.records.get(key)?.hash as string]));
+        this.markShown(overlaid, drafts, hashes, page);
         return { loaded: { drafts, browserWrites: [], browserHeld: [], browserUnsaved: [], browserRead: false }, hashes };
       }
       rows = copy?.entries?.every(validDraft) ? new Map(copy.entries.map((entry) => [entry.key, entry.value])) : undefined;
     }
     const asideRows = takeRows(rows, (key) => asideDraftOf(key) !== undefined);
+    // A composer whose record cannot be read is shown from IndexedDB: its next change writes that version.
+    const unreadableShown = [...new Set([...rows?.keys() ?? []].map(draftComposer))].filter((composer) => files.unreadableNames.has(recordName(composer)));
     // The composers this page changed before its drafts came are as it has
-    // them: their files stay, and IndexedDB's version, when it differs, is
+    // them: their records stay, and IndexedDB's version, when it differs, is
     // kept aside whole (else held: the window moves it aside itself).
     const own = new Set(page === undefined ? [] : [...this.unseenSettled].filter(([, each]) => each === page).map(([composer]) => composer));
     const ownRows = takeRows(rows, (key) => own.has(draftComposer(key)));
@@ -160,14 +176,17 @@ export class ComposerDraftStore {
     await refuseWhenDataGone(this.dir, { folderOnly: true });
     const { kept, notKept } = await this.keepSides([...merged.keepAside, ...ownSides(ownRows, files.records)]);
     const asideKept = await this.keepBrowserAside(asideRows);
-    // A composer whose profile version could not be kept aside keeps its
-    // files as they are: its next change makes them the version shown.
-    const ops = recovered ? merged.fileOps.filter((op) => !notKept.has(sideId(draftComposer(op.key), "profile"))) : [];
-    const failed = [...await this.apply(ops), ...merged.fileOps.filter((op) => !ops.includes(op)).map((op) => op.key)];
-    for (const composer of new Set(failed.map(draftComposer))) {
-      this.unsettled.set(composer, new Map(merged.shown.filter(({ key }) => draftComposer(key) === composer).map(({ key, value }) => [key, value])));
+    // Each composer's record is made the version shown; one whose saved
+    // version could not be kept aside, or whose change waits, stays as it is:
+    // its next change writes the version shown.
+    const failed: string[] = [];
+    for (const group of byComposer(merged.fileOps)) {
+      const composer = draftComposer(group[0].key);
+      const due = recovered && !overlaid.has(composer) && !notKept.has(sideId(composer, "profile"));
+      if (!due || !await this.applyOps(composer, group)) failed.push(...group.map((op) => op.key));
     }
-    const written = new Set(ops.map((op) => op.key).filter((key) => !failed.includes(key)));
+    const written = new Set(merged.fileOps.map((op) => op.key).filter((key) => !failed.includes(key)));
+    this.unsettleShown(merged.shown, [...failed.map(draftComposer), ...overlaid.keys(), ...unreadableShown]);
     const settledWhole = failed.length === 0 && notKept.size === 0 && asideKept.length === asideRows.length;
     const state: DraftState = { generation, importStamp: settledWhole && !files.someUnreadable ? stamp ?? files.state.importStamp : files.state.importStamp };
     if (rows && !files.stateUnreadable && JSON.stringify(state) !== JSON.stringify(files.state)) {
@@ -176,158 +195,220 @@ export class ComposerDraftStore {
     this.browserKnown = rows !== undefined;
     // IndexedDB's values in no other place: the window leaves those it does
     // not show as they are, and those it shows in composers changed before.
-    // A file written with the profile's value does not hold IndexedDB's.
+    // A record written with the profile's value does not hold IndexedDB's.
     const unsaved = merged.browser.filter((draft) => !draft.inFiles && !(draft.shown && written.has(draft.key))
       && !kept.has(sideId(draftComposer(draft.key), "indexeddb")));
     const heldComposers = new Set([...own].filter((composer) => notKept.has(sideId(composer, "indexeddb"))));
     const ownHeld = ownRows.filter(({ key }) => heldComposers.has(draftComposer(key))).map(({ key }) => key);
     const browserHeld = [...unsaved.filter((draft) => !draft.shown).map((draft) => draft.key), ...ownHeld];
     const browserUnsaved = unsaved.filter((draft) => draft.shown).map((draft) => draft.key);
-    for (const key of [...failed, ...browserHeld, ...browserUnsaved]) this.synced.set(key, undefined);
+    for (const key of [...failed, ...browserHeld, ...browserUnsaved]) this.notAgreed.add(key);
     const repairs = !recovered ? [] : merged.browserWrites.filter((write) => (write.key === DRAFT_GENERATION_KEY ? settledWhole : !browserHeld.includes(write.key)));
-    // IndexedDB gets the files' version of the page's own composers: its own was kept aside or is held.
+    // IndexedDB gets the records' version of the page's own composers: its own was kept aside or is held.
     const ownRemovals = ownRows.filter(({ key }) => !heldComposers.has(draftComposer(key)) && !ownRecords.some((record) => record.key === key)).map(({ key }) => key);
     const ownWrites = recovered ? ownBrowserWrites(ownRows, ownRecords, heldComposers) : [];
     const removals = browser ? [...ownWrites, ...[...asideKept, ...ownRemovals].map((key) => ({ key, remove: true as const }))] : [];
+    await this.collectBlobs(recovered && !files.someUnreadable);
     const shown = [...merged.shown, ...ownRecords.map(({ key, value }) => ({ key, value }))];
     const hashes = new Map([...merged.hashes, ...ownRecords.map((record) => [record.key, record.hash as string] as const)]);
+    this.markShown(overlaid, shown, hashes, page);
     return { loaded: { drafts: shown, browserWrites: [...repairs, ...removals], browserHeld, browserUnsaved, browserRead: rows !== undefined }, hashes };
   }
 
-  /** Writes the window's changes, a composer's all or none; resolves with
-   *  the drafts that could not be written (the window tries them again). One
-   *  not written waits in a journal meanwhile (else is kept aside), so it is
-   *  not only in the window. */
-  write(writes: readonly ComposerDraftWrite[]): Promise<string[]> {
+  /** These composers' records do not hold the version shown: their next change writes it. */
+  private unsettleShown(shown: readonly ComposerDraftEntry[], composers: readonly string[]): void {
+    for (const composer of new Set(composers)) {
+      const parts = shown.filter(({ key }) => draftComposer(key) === composer).map(({ key, value }): [string, Part] => [key, { key, value, hash: encodeValue(value).hash }]);
+      this.unsettled.set(composer, { composer, parts: new Map(parts) });
+    }
+  }
+
+  /** The waiting changes' versions in place of their records: per composer, the latest and its signature. */
+  private async overlayWaiting(files: FilesRead & { unreadableNames: Set<string> }): Promise<Map<string, { latest: Waiting; signature: string }>> {
+    const overlaid = new Map<string, { latest: Waiting; signature: string }>();
+    for (const [composer, list] of this.waiting) {
+      const latest = list[list.length - 1];
+      const version = await this.loadVersion(latest.body).catch(() => undefined);
+      if (!version) continue;
+      for (const key of [...files.records.keys()].filter((each) => draftComposer(each) === composer)) files.records.delete(key);
+      for (const [key, part] of version.parts) files.records.set(key, { ...part, synced: undefined });
+      files.unreadableNames.delete(recordName(composer));
+      overlaid.set(composer, { latest, signature: signature(version.parts.values()) });
+    }
+
+    return overlaid;
+  }
+
+  /** The page saw a waiting change only when its composer was shown as that
+   *  change makes it (IndexedDB's version can be shown instead): a write of
+   *  the page then makes the change, else keeps it aside first. */
+  private markShown(overlaid: ReadonlyMap<string, { latest: Waiting; signature: string }>, shown: readonly ComposerDraftEntry[], hashes: ReadonlyMap<string, string>, page: string | undefined): void {
+    if (page === undefined) return;
+    for (const [composer, { latest, signature: wanted }] of overlaid) {
+      const parts = shown.filter(({ key }) => draftComposer(key) === composer).map(({ key }) => ({ key, hash: hashes.get(key) }));
+      if (signature(parts) === wanted) latest.shownTo.add(page);
+    }
+  }
+
+  /** Writes the window's changes, each composer whole or not at all;
+   *  resolves with the drafts that could not be written (the window tries
+   *  them again). One not written waits in a journal meanwhile (else is kept
+   *  aside), so it is not only in the window. */
+  write(writes: readonly ComposerDraftWrite[], page?: string): Promise<string[]> {
     return this.queue(async () => {
-      const ops = writes.map((write) => this.fileOp(write));
-      try {
-        await this.recover();
-      } catch {
-        await this.keepPending(ops, new Map());
-        return writes.map((write) => write.key);
+      // Waiting journals first when the folder can be listed; a change is
+      // compared with its record either way.
+      await this.recover().catch(() => undefined);
+      const failed: string[] = [];
+      for (const group of byComposer(writes)) {
+        if (!await this.writeComposer(draftComposer(group[0].key), group, page)) failed.push(...group.map((write) => write.key));
       }
-      const { blocked, extra, settled } = await this.settleComposers(writes, ops);
-      const refused = [...ops.filter((op) => blocked.has(draftComposer(op.key))), ...[...blocked.values()].flat()].map((op) => ({ ...op, unseen: true as const }));
-      await this.keepPending(refused, await this.basesOf(refused));
-      const due = [...ops.filter((op) => !blocked.has(draftComposer(op.key))), ...extra];
-      const failed = await this.apply(due);
-      for (const op of due) {
-        if (failed.includes(op.key)) continue;
-        if ("remove" in op || op.deleted) this.seen.delete(op.key);
-        else this.seen.set(op.key, op.hash ?? hashDraft(op.value));
-      }
-      for (const [composer, page] of settled) {
-        if (due.some((op) => failed.includes(op.key) && draftComposer(op.key) === composer)) continue;
-        this.unsettled.delete(composer);
-        if (page !== undefined) this.unseenSettled.set(composer, page);
-      }
-      const asked = (key: string): boolean => writes.some((write) => write.key === key);
-      return [...failed, ...refused.map((op) => op.key)].filter(asked);
+      return failed;
     });
   }
 
-  /** A composer whose saved version differs from the one the window has:
-   *  changed before the window showed its saved drafts (`unseen`, the first
-   *  such change of a page), or shown at load from a version its files could
-   *  not take (`unsettled`). Its saved version is kept aside whole, and the
-   *  change takes the rest of the window's version along: the saved parts it
-   *  lacks go, the parts shown come. A composer whose saved version could not
-   *  be kept aside is not changed (`blocked`, with what it takes along): its
-   *  changes wait in a journal, made with every saved part or kept aside. A
-   *  saved part that cannot be read (its draft then not known at load) is
-   *  moved aside before any change of its composer: it was never shown. */
-  private async settleComposers(writes: readonly ComposerDraftWrite[], ops: readonly DraftFileOp[]): Promise<{
-    blocked: Map<string, DraftFileOp[]>;
-    extra: DraftFileOp[];
-    settled: Map<string, string | undefined>;
-  }> {
-    const blocked = new Map<string, DraftFileOp[]>();
-    const extra: DraftFileOp[] = [];
-    const settled = new Map<string, string | undefined>();
-    const incoming = new Set(ops.map((op) => op.key));
-    const targets = new Map<string, { page?: string; shown?: ReadonlyMap<string, unknown> }>();
+  /** The composer's version with the changes: its record's, or for one
+   *  changed before the window showed its saved drafts (`unseen`, a page's
+   *  first such change) exactly the window's, or for one shown from another
+   *  version (`unsettled`) that version. A record the window did not see is
+   *  kept aside whole first (an unreadable one moved aside); when that cannot
+   *  be done, or the record not written, the change waits in a journal. */
+  private async writeComposer(composer: string, writes: readonly ComposerDraftWrite[], page: string | undefined): Promise<boolean> {
+    let current = await this.readRecord(composer);
+    const unseen = writes.find((write) => write.unseen !== undefined && this.unseenSettled.get(composer) !== write.unseen)?.unseen;
+    const shown = unseen !== undefined ? { composer, parts: new Map<string, Part>() } : this.unsettled.get(composer);
+    const known = current === UNREADABLE ? this.lastKnown.get(composer) : current ?? undefined;
+    const target = this.changed(shown ?? known ?? { composer, parts: new Map() }, writes, current === UNREADABLE ? undefined : current, shown !== undefined);
+    const targetSignature = signature(target.parts.values());
+    let blocked = false;
+    if (current === UNREADABLE) {
+      blocked = !await this.moveAsideWithBlobs(path.join(this.recordsDir, recordName(composer))).then(() => true, () => false);
+      if (!blocked) current = null;
+    }
+    const base = current === UNREADABLE ? UNKNOWN_BASE : signature(current?.parts.values() ?? []);
+    const unseenByWindow = current !== UNREADABLE && current !== null && hasValues(current) && base !== targetSignature && (shown !== undefined ? signature(shown.parts.values()) !== base : writes.some((write) => {
+      const saved = (current as ComposerVersion).parts.get(write.key);
+      return saved !== undefined && !saved.deleted && saved.hash !== this.seen.get(write.key) && saved.hash !== target.parts.get(write.key)?.hash;
+    }));
+    if (!blocked && unseenByWindow) blocked = !await this.keepVersion(current as ComposerVersion, "profile");
+    // A page that changed the composer before its drafts came saw none of its waiting changes.
+    const sawWaiting = unseen === undefined;
+    if (blocked) return this.wait(target, base, true, page, sawWaiting);
+    if (!sameRecord(current === UNREADABLE ? null : current, target)) {
+      try {
+        await this.writeVersion(target);
+      } catch {
+        return this.wait(target, base, false, page, sawWaiting);
+      }
+    }
     for (const write of writes) {
-      const composer = draftComposer(write.key);
-      if (write.unseen !== undefined && this.unseenSettled.get(composer) !== write.unseen) targets.set(composer, { page: write.unseen, shown: new Map() });
-      else if (!targets.has(composer)) targets.set(composer, { shown: this.unsettled.get(composer) });
+      const part = target.parts.get(write.key);
+      if (part && !part.deleted) this.seen.set(write.key, part.hash as string);
+      else this.seen.delete(write.key);
+      if (write.browser === "committed") this.notAgreed.delete(write.key);
     }
-    // Before the load, which drafts have a file is known only by reading them.
-    if ([...targets.values()].some((target) => target.page !== undefined) && !this.filesRead) await this.readFiles().catch(() => undefined);
-    const folder = targets.has("new") && this.unreadableFiles.size > 0 ? await this.newChatFolder(writes) : undefined;
-    for (const [composer, { page, shown }] of targets) {
-      if (!shown) {
-        extra.push(...this.strayKeys(composer, folder).filter((key) => !incoming.has(key)).map((key) => this.fileOp({ key, remove: true })));
+    this.unsettled.delete(composer);
+    if (unseen !== undefined) this.unseenSettled.set(composer, unseen);
+    await this.supersede(composer, page, sawWaiting);
+    return true;
+  }
+
+  /** `base` with the window's changes; what IndexedDB holds after each
+   *  decides what the copies agree on (`synced`): the change itself when it
+   *  took it, nothing known when it holds a value the profile never heard of
+   *  or the version is not the record's, otherwise what they agreed before. */
+  private changed(base: ComposerVersion, writes: readonly ComposerDraftWrite[], record: ComposerVersion | null | undefined, notRecord: boolean): ComposerVersion {
+    const parts = new Map<string, Part>([...base.parts].map(([key, part]) => [key, notRecord ? { ...part, synced: undefined } : part]));
+    // The record's parts the version shown lacks are emptied, IndexedDB's not known.
+    for (const key of notRecord ? record?.parts.keys() ?? [] : []) if (!parts.has(key)) parts.set(key, { key, deleted: true });
+    for (const write of writes) {
+      const removed = "remove" in write;
+      const encoded = removed ? undefined : encodeValue(write.value);
+      if (write.browser === "committed") {
+        if (removed) parts.delete(write.key);
+        else parts.set(write.key, { key: write.key, value: write.value, hash: encoded?.hash, synced: encoded?.hash, encoded: encoded?.text });
         continue;
       }
-      const { parts, keys } = await this.savedParts(composer, folder);
-      const unseen = page === undefined ? {} : { unseen: page };
-      const completing = [
-        ...keys.filter((key) => !incoming.has(key) && !shown.has(key)).map((key) => this.fileOp({ key, remove: true, ...unseen })),
-        ...[...shown].filter(([key, value]) => !incoming.has(key) && parts.find((part) => part.key === key)?.hash !== hashDraft(value))
-          .map(([key, value]) => this.fileOp({ key, value }))
-      ];
-      if (parts.length > 0 && !await this.keepSide({ composer, source: "profile" }, parts)) {
-        blocked.set(composer, completing);
+      const agreed = record?.parts.get(write.key);
+      const unknown = write.browser === "unknown" || !this.browserKnown || notRecord || record === undefined || this.notAgreed.has(write.key);
+      const synced = unknown ? undefined : agreed ? agreed.synced : null;
+      if (!removed) parts.set(write.key, { key: write.key, value: write.value, hash: encoded?.hash, synced, encoded: encoded?.text });
+      else if (synced === null) parts.delete(write.key);
+      else parts.set(write.key, { key: write.key, deleted: true, synced });
+    }
+    for (const part of parts.values()) if (!part.deleted && part.encoded !== undefined && isLarge(part.encoded)) part.blob = true;
+
+    return { composer: base.composer, parts };
+  }
+
+  /** The load's changes of a composer's record (the version shown). */
+  private async applyOps(composer: string, ops: readonly DraftFileOp[]): Promise<boolean> {
+    const current = await this.readRecord(composer);
+    if (current === UNREADABLE) return false;
+    const parts = new Map<string, Part>(current?.parts ?? []);
+    for (const op of ops) {
+      if ("remove" in op) parts.delete(op.key);
+      else if (op.deleted) parts.set(op.key, { key: op.key, deleted: true, ...(op.synced === undefined ? {} : { synced: op.synced }) });
+      else {
+        const encoded = encodeValue(op.value);
+        parts.set(op.key, { key: op.key, value: op.value, hash: encoded.hash, encoded: encoded.text, blob: isLarge(encoded.text) ? true : undefined, synced: op.synced });
+      }
+    }
+
+    return this.writeVersion({ composer, parts }).then(() => true, () => false);
+  }
+
+  /** Waits in a journal: the whole version, what it replaces, and the
+   *  journals of the composer this page saw, which it supersedes; else the
+   *  version is kept aside. False: the window tries again. */
+  private async wait(target: ComposerVersion, base: string, keep: boolean, page: string | undefined, sawWaiting: boolean): Promise<false> {
+    const seenBy = (this.waiting.get(target.composer) ?? []).filter((each) => seenByPage(each, page, sawWaiting));
+    const large = await this.durableBlobs(target);
+    const extra = { base, keep, ...(page === undefined ? {} : { page }), supersedes: seenBy.map((each) => path.basename(each.file)) };
+    this.journalSequence += 1;
+    const name = journalName(this.journalSequence);
+    let text: string | undefined;
+    try {
+      text = versionText(target, (part) => large.has(part.key), extra);
+    } catch {
+      text = undefined;
+    }
+    for (const dir of text === undefined ? [] : [path.join(this.dir, JOURNALS_DIR), path.join(path.dirname(this.dir), ASIDE_DIR)]) {
+      if (!await this.writeAtomically(path.join(dir, name), text as string).then(() => true, () => false)) continue;
+      const body: JournalBody = { composer: target.composer, parts: storedParts(target, large), ...extra };
+      const left = (this.waiting.get(target.composer) ?? []).filter((each) => !seenBy.includes(each));
+      this.waiting.set(target.composer, [...left, { file: path.join(dir, name), body, shownTo: new Set() }]);
+      for (const each of seenBy) await this.remove(each.file).catch(() => undefined);
+      return false;
+    }
+    await this.keepVersion(target, "window");
+    return false;
+  }
+
+  /** The composer's large parts whose blob is on disk: named in a journal; the others go in it whole. */
+  private async durableBlobs(version: ComposerVersion): Promise<Set<string>> {
+    const durable = new Set<string>();
+    for (const part of version.parts.values() as Iterable<Part>) {
+      if (part.blob && await stat(path.join(this.blobsDir, blobName(part.hash as string))).then(() => true, () => false)) durable.add(part.key);
+    }
+    return durable;
+  }
+
+  /** A change of the composer was written: the journals this page saw are
+   *  made by it; one another page left is kept aside whole first. */
+  private async supersede(composer: string, page: string | undefined, sawWaiting: boolean): Promise<void> {
+    const left: Waiting[] = [];
+    for (const each of this.waiting.get(composer) ?? []) {
+      const seen = seenByPage(each, page, sawWaiting);
+      const version = seen ? undefined : await this.loadVersion(each.body).catch(() => undefined);
+      if (!seen && (!version || !await this.keepVersion(version, "journal"))) {
+        left.push(each);
         continue;
       }
-      settled.set(composer, page);
-      extra.push(...completing);
+      await this.remove(each.file).catch(() => left.push(each));
     }
-    return { blocked, extra, settled };
-  }
-
-  /** A composer's saved parts: those that can be read, to keep aside, and
-   *  the drafts of all of them. */
-  private async savedParts(composer: string, folder: string | undefined): Promise<{ parts: AsidePart[]; keys: string[] }> {
-    if (!this.filesRead) await this.readFiles().catch(() => undefined);
-    const parts: AsidePart[] = [];
-    const keys = this.strayKeys(composer, folder);
-    for (const key of [...this.fileKeys].filter((each) => draftComposer(each) === composer)) {
-      const file = this.file(key);
-      const version = await this.currentVersion(file, key);
-      if (version !== UNREADABLE && !version?.hash) continue;
-      keys.push(key);
-      if (version !== UNREADABLE && version?.hash) parts.push({ key, hash: version.hash, file });
-    }
-    return { parts, keys };
-  }
-
-  /** The composer's drafts whose files could not be read at load: its parts
-   *  (and the New chat's files of its folder) by their file names. */
-  private strayKeys(composer: string, folder: string | undefined): string[] {
-    if (this.unreadableFiles.size === 0) return [];
-    const candidates = [...DRAFT_PARTS.map((part) => `${part}|${composer}`), ...(composer === "new" && folder !== undefined ? [`files|new:${folder}`] : [])];
-    return candidates.filter((key) => this.unreadableFiles.has(path.basename(this.file(key))));
-  }
-
-  /** The New chat's folder, as the change, the version shown or its file has it. */
-  private async newChatFolder(writes: readonly ComposerDraftWrite[]): Promise<string | undefined> {
-    const write = writes.find((each) => each.key === "folder|new");
-    const value = write ? ("remove" in write ? undefined : write.value)
-      : this.unsettled.get("new")?.get("folder|new") ?? await this.valueOf(this.file("folder|new"), "folder|new");
-    const repoPath = (value as { repoPath?: unknown } | null | undefined)?.repoPath;
-    return typeof repoPath === "string" ? repoPath : undefined;
-  }
-
-  /** What IndexedDB holds after a change decides what the copies agree on:
-   *  the change itself when it took it, nothing known when it holds a value
-   *  the profile never heard of, otherwise what they agreed before. */
-  private fileOp(write: ComposerDraftWrite): DraftFileOp {
-    const seen = this.seen.get(write.key);
-    const unsettled = write.unseen !== undefined && this.unseenSettled.get(draftComposer(write.key)) !== write.unseen;
-    return { ...this.fileChange(write), ...(write.unseen || seen === undefined ? {} : { seen }), ...(unsettled ? { unseen: true as const } : {}) };
-  }
-
-  private fileChange(write: ComposerDraftWrite): DraftFileOp {
-    const removed = "remove" in write;
-    const hash = removed ? undefined : hashDraft(write.value);
-    if (write.browser === "committed") return removed ? { key: write.key, remove: true } : { key: write.key, value: write.value, synced: hash, hash };
-    // What the copies agreed on is not trusted while IndexedDB's state is not known.
-    const synced = write.browser === "unknown" || !this.browserKnown || this.unreadableFiles.has(path.basename(this.file(write.key))) ? undefined
-      : this.synced.has(write.key) ? this.synced.get(write.key) : null;
-    if (!removed) return { key: write.key, value: write.value, synced, hash };
-    return synced === null ? { key: write.key, remove: true } : { key: write.key, deleted: true, synced };
+    if (left.length > 0) this.waiting.set(composer, left);
+    else this.waiting.delete(composer);
   }
 
   /** Resolves once every change asked for so far is on disk (or failed). */
@@ -347,184 +428,76 @@ export class ComposerDraftStore {
     return next;
   }
 
-  private file(key: string): string {
-    return path.join(this.dir, `${keyHash(key)}.json`);
-  }
-
   /** `conflicts`, then the folder next to the drafts' one. */
   private asideDirs(): string[] {
     return [path.join(this.dir, CONFLICTS_DIR), path.join(path.dirname(this.dir), ASIDE_DIR)];
   }
 
-  /** Applies every change it can, one failing composer not stopping the
-   *  others, and returns the drafts it could not write: they wait in a
-   *  journal of their own (else their values are kept aside). Several
-   *  changes go through a journal first, so a stop halfway is finished at
-   *  the next start; it is gone once every change is made or waits in its
-   *  own. */
-  private async apply(ops: readonly DraftFileOp[]): Promise<string[]> {
-    if (ops.length === 0) return [];
-    const bases = await this.basesOf(ops);
-    const journal = ops.length > 1 ? await this.writeJournal(ops, bases, [this.dir]) : undefined;
-    const failed = await this.applyEach(ops);
-    for (const op of ops) if (!failed.includes(op.key)) await this.dropPending(op.key);
-    const notKept = await this.keepPending(ops.filter((op) => failed.includes(op.key)), bases);
-    if (journal && notKept.length === 0) await this.remove(journal).catch(() => { this.recovered = false; });
-    else if (journal) this.leftJournals.add(journal);
-    return failed;
-  }
-
-  /** Each composer's changes all or none: every new file is written next to
-   *  its place first, and only then renamed into it; when one of several
-   *  cannot be made, those made are undone. */
-  private async applyEach(ops: readonly DraftFileOp[]): Promise<string[]> {
-    const failed: string[] = [];
-    for (const group of byComposer(ops)) {
-      const temporaries: string[] = [];
-      const undo: Array<() => Promise<void>> = [];
-      try {
-        const commits: Array<() => Promise<() => Promise<void>>> = [];
-        for (const op of group) commits.push(await this.prepare(op, temporaries, group.length > 1));
-        for (const commit of commits) undo.unshift(await commit());
-      } catch {
-        for (const step of undo) await step().catch(() => undefined);
-        failed.push(...group.map((op) => op.key));
-      } finally {
-        for (const file of temporaries) await rm(file, { force: true }).catch(() => undefined);
-      }
-    }
-    return failed;
-  }
-
-  /** Readies one draft's change and returns what makes it, which returns
-   *  what undoes it; nothing the file holds is replaced unseen. A value the
-   *  window did not show (`seen`) is kept aside first, and a file that cannot
-   *  be read is moved aside: what IndexedDB holds for it is then not known,
-   *  unless IndexedDB took this very change. `undoable`: the file it replaces
-   *  stays linked next to it until the composer's changes are all made. */
-  private async prepare(op: DraftFileOp, temporaries: string[], undoable: boolean): Promise<() => Promise<() => Promise<void>>> {
-    const file = this.file(op.key);
-    const current = await this.currentVersion(file, op.key);
-    const value = "remove" in op || op.deleted ? undefined : op.value;
-    const hash = value === undefined ? undefined : op.hash ?? hashDraft(value);
-    let record = op;
-    if (current === UNREADABLE) {
-      await this.moveAside(file);
-      if (!("remove" in op) && (hash === undefined || op.synced !== hash)) record = { ...op, synced: undefined };
-    } else if (current?.hash && current.hash !== op.seen && current.hash !== hash) {
-      if (!await this.keepPart({ key: op.key, hash: current.hash, file })) throw new Error("The draft's saved value could not be kept aside.");
-    }
-    this.unreadableFiles.delete(path.basename(file));
-    const before = { synced: this.synced.get(op.key), had: this.fileKeys.has(op.key) };
-    const backup = undoable && current !== null && current !== UNREADABLE ? `${file}.${randomBytes(6).toString("hex")}.tmp` : undefined;
-    if (backup) {
-      await link(file, backup);
-      temporaries.push(backup);
-    }
-    const undo = async (): Promise<void> => {
-      await (backup ? rename(backup, file) : rm(file, { force: true }));
-      await this.noteVersion(file, backup && current !== UNREADABLE ? current?.hash ?? null : null);
-      if (!before.had) this.fileKeys.delete(op.key);
-      else this.fileKeys.add(op.key);
-      this.synced.set(op.key, before.synced);
-    };
-    if ("remove" in record) {
-      return async () => {
-        await this.remove(file);
-        this.versions.delete(file);
-        this.fileKeys.delete(op.key);
-        this.synced.set(op.key, null);
-        return undo;
-      };
-    }
-    const temporary = await this.writeTemporary(file, recordJson(record, hash));
-    temporaries.push(temporary);
-    return async () => {
-      await rename(temporary, file);
-      temporaries.splice(temporaries.indexOf(temporary), 1);
-      await this.noteVersion(file, hash ?? null);
-      this.fileKeys.add(op.key);
-      this.synced.set(op.key, record.synced);
-      return undo;
-    };
-  }
-
-  /** What each draft's file holds before the changes (JournalOp.base). */
-  private async basesOf(ops: readonly DraftFileOp[]): Promise<Map<string, string | null | undefined>> {
-    const bases = new Map<string, string | null | undefined>();
-    for (const op of ops) {
-      const current = await this.currentVersion(this.file(op.key), op.key);
-      bases.set(op.key, current === UNREADABLE ? undefined : current?.hash ?? null);
-    }
-    return bases;
-  }
-
-  /** The changes that could not be made wait in a journal of their own, one
-   *  per composer (a draft's latest refused change replaces its earlier
-   *  one), made at the next start; else their values are kept aside.
-   *  Returns the drafts whose value is in no place. */
-  private async keepPending(ops: readonly DraftFileOp[], bases: ReadonlyMap<string, string | null | undefined>): Promise<string[]> {
-    const notKept: string[] = [];
-    for (const group of byComposer(ops)) {
-      const journal = await this.writeJournal(group, bases, [this.dir, this.asideDirs()[1]]);
-      if (!journal) {
-        notKept.push(...await this.keepValues(group));
-        continue;
-      }
-      for (const op of group) await this.dropPending(op.key);
-      for (const op of group) this.pending.set(op.key, journal);
-      this.leftJournals.add(journal);
-    }
-    return notKept;
-  }
-
-  /** A draft written since its refused change: that change is overtaken,
-   *  and its journal goes once it holds no other draft's. */
-  private async dropPending(key: string): Promise<void> {
-    const journal = this.pending.get(key);
-    if (journal === undefined) return;
-    this.pending.delete(key);
-    if ([...this.pending.values()].includes(journal)) return;
-    await this.remove(journal).catch(() => undefined);
-  }
-
-  /** Writes a journal into the first folder that takes it; undefined when
-   *  none does, or it is too large even to build. */
-  private async writeJournal(ops: readonly DraftFileOp[], bases: ReadonlyMap<string, string | null | undefined>, dirs: readonly string[]): Promise<string | undefined> {
-    this.journalSequence += 1;
-    const name = `${JOURNAL_PREFIX}${String(Date.now()).padStart(15, "0")}-${String(this.journalSequence).padStart(6, "0")}-${randomBytes(4).toString("hex")}.json`;
-    let text: string;
-    try {
-      text = JSON.stringify(ops.map((op) => opJson(op, bases.get(op.key))));
-    } catch {
-      return undefined;
-    }
-    for (const dir of dirs) {
-      if (await this.writeAtomically(path.join(dir, name), text).then(() => true, () => false)) return path.join(dir, name);
-    }
-    return undefined;
-  }
-
-  /** What the draft's file holds now: null when there is none. Read again
-   *  only when it changed since this run last read or wrote it. */
-  private async currentVersion(file: string, key: string): Promise<FileVersion | null | typeof UNREADABLE> {
+  /** The composer's record: null for none. Read again only when it changed
+   *  since this run last read or wrote it; large values are not read. */
+  private async readRecord(composer: string): Promise<ComposerVersion | null | typeof UNREADABLE> {
+    const file = path.join(this.recordsDir, recordName(composer));
     const info = await stat(file).catch((error: NodeJS.ErrnoException) => (error.code === "ENOENT" ? null : UNREADABLE));
-    if (info === null || info === UNREADABLE) return info;
-    const known = this.versions.get(file);
-    if (known && known.size === info.size && known.mtimeMs === info.mtimeMs && known.ino === info.ino) return known;
-    const text = await readFile(file, "utf8").catch((error: NodeJS.ErrnoException) => (error.code === "ENOENT" ? null : UNREADABLE));
-    if (text === null || text === UNREADABLE) return text;
-    const record = parseRecord(text);
-    if (record?.key !== key) return UNREADABLE;
-    const version = { hash: record.deleted ? null : record.hash ?? hashDraft(record.value), size: info.size, mtimeMs: info.mtimeMs, ino: info.ino };
-    this.versions.set(file, version);
+    if (info === UNREADABLE) return UNREADABLE;
+    if (info === null) {
+      this.cache.set(composer, { version: null, size: 0, mtimeMs: 0, ino: 0 });
+      return null;
+    }
+    const known = this.cache.get(composer);
+    if (known?.version && known.size === info.size && known.mtimeMs === info.mtimeMs && known.ino === info.ino) return known.version;
+    const text = await readFile(file, "utf8").catch(() => undefined);
+    const parsed = text === undefined ? undefined : parseParts(text);
+    const version = parsed?.composer === composer ? await this.checkBlobs(parsed) : undefined;
+    if (!version) {
+      if (known?.version) this.lastKnown.set(composer, known.version);
+      this.cache.delete(composer);
+      return UNREADABLE;
+    }
+    this.cache.set(composer, { version, size: info.size, mtimeMs: info.mtimeMs, ino: info.ino });
     return version;
   }
 
-  private async noteVersion(file: string, hash: string | null): Promise<void> {
+  /** The parts, every large one's blob there; undefined when one is missing. */
+  private async checkBlobs(parsed: ParsedParts): Promise<ComposerVersion | undefined> {
+    const parts = new Map<string, Part>();
+    for (const part of parsed.parts) {
+      if (part.blob && !await stat(path.join(this.blobsDir, blobName(part.hash as string))).then((info) => info.isFile(), () => false)) return undefined;
+      parts.set(part.key, part);
+    }
+    return { composer: parsed.composer, parts };
+  }
+
+  /** A record's or journal's version with every value read. */
+  private async loadVersion(parsed: ParsedParts): Promise<ComposerVersion> {
+    const parts = new Map<string, Part>();
+    for (const part of parsed.parts) {
+      if (!part.blob) {
+        parts.set(part.key, part);
+        continue;
+      }
+      const blob = parseBlob(await readFile(path.join(this.blobsDir, blobName(part.hash as string)), "utf8"), part.key);
+      if (!blob) throw new Error("A draft's value could not be read.");
+      parts.set(part.key, { ...part, value: blob.value });
+    }
+    return { composer: parsed.composer, parts };
+  }
+
+  /** Writes the large values not written yet, then the record. */
+  private async writeVersion(version: ComposerVersion): Promise<void> {
+    for (const part of version.parts.values() as Iterable<Part>) {
+      if (!part.blob) continue;
+      const file = path.join(this.blobsDir, blobName(part.hash as string));
+      if (await stat(file).then((info) => info.isFile(), () => false)) continue;
+      if (part.value === undefined) throw new Error("A draft's value is gone.");
+      await this.writeAtomically(file, blobText(part.encoded ?? JSON.stringify(draftToJson(part.value))));
+    }
+    const file = path.join(this.recordsDir, recordName(version.composer));
+    await this.writeAtomically(file, versionText(version, (part) => (part as Part).blob === true));
     const info = await stat(file).catch(() => undefined);
-    if (info) this.versions.set(file, { hash, size: info.size, mtimeMs: info.mtimeMs, ino: info.ino });
-    else this.versions.delete(file);
+    const kept: ComposerVersion = { composer: version.composer, parts: new Map([...version.parts].map(([key, part]) => [key, lean(part as Part)])) };
+    if (info) this.cache.set(version.composer, { version: kept, size: info.size, mtimeMs: info.mtimeMs, ino: info.ino });
+    else this.cache.delete(version.composer);
+    this.lastKnown.delete(version.composer);
   }
 
   /** The composers' versions kept aside, and those that could not be (sideId). */
@@ -532,57 +505,53 @@ export class ComposerDraftStore {
     const kept = new Set<string>();
     const notKept = new Set<string>();
     for (const side of sides) {
-      const parts = side.parts.map((part) => ({ ...part, ...(side.source === "profile" ? { file: this.file(part.key) } : {}) }));
-      (await this.keepSide(side, parts) ? kept : notKept).add(sideId(side.composer, side.source));
+      const version = { composer: side.composer, parts: new Map(side.parts.map((part) => [part.key, part])) };
+      (await this.keepVersion(version, side.source) ? kept : notKept).add(sideId(side.composer, side.source));
     }
     return { kept, notKept };
   }
 
-  /** Keeps every part of a composer's version, then what it is made of. */
-  private async keepSide(side: Pick<DraftSide, "composer" | "source">, parts: readonly AsidePart[]): Promise<boolean> {
-    let kept = true;
-    for (const part of parts) kept = await this.keepPart(part) && kept;
-    if (!kept || parts.length === 0) return kept;
-    const list = parts.map(({ key, hash }) => ({ key, hash })).sort((a, b) => a.key.localeCompare(b.key));
-    const name = `composer-${keyHash(side.composer)}-${createHash("sha256").update(JSON.stringify([side.source, list])).digest("hex")}.json`;
-    return this.keepText(name, JSON.stringify({ composer: side.composer, source: side.source, parts: list }));
-  }
-
-  /** The keys of the values that could not be kept aside; each is tried. */
-  private async keepValues(values: readonly ComposerDraftWrite[] | readonly DraftFileOp[]): Promise<string[]> {
-    const notKept: string[] = [];
-    for (const each of values) {
-      if ("remove" in each || !("value" in each) || each.value === undefined) continue;
-      const hash = ("hash" in each && typeof each.hash === "string" ? each.hash : undefined) ?? hashDraft(each.value);
-      if (!await this.keepPart({ key: each.key, hash, value: each.value })) notKept.push(each.key);
-    }
-    return notKept;
-  }
-
-  /** Keeps one value aside, once: linked to the file that holds it, or
-   *  written; in `conflicts`, else next to the drafts' folder. */
-  private async keepPart(part: AsidePart): Promise<boolean> {
-    const name = `${keyHash(part.key)}-${part.hash}.json`;
+  /** Keeps a composer's version aside whole, once: a list of its parts, its
+   *  large values linked from their blobs (or written) next to it; in
+   *  `conflicts`, else next to the drafts' folder. */
+  private async keepVersion(version: ComposerVersion, source: string): Promise<boolean> {
+    if (!hasValues(version)) return true;
+    const name = manifestName(version.composer, source, version);
     if (this.keptAside.has(name)) return true;
-    let kept = await this.keptBefore(name);
     for (const dir of this.asideDirs()) {
-      if (kept || !part.file) break;
-      kept = await this.linkInto(part.file, dir, name);
-    }
-    if (!kept) {
-      const value = part.value !== undefined ? part.value : part.file ? await this.valueOf(part.file, part.key) : undefined;
-      kept = value !== undefined && await this.keepText(name, JSON.stringify({ key: part.key, value: draftToJson(value) }));
-    }
-    if (kept) this.keptAside.add(name);
-    return kept;
-  }
-
-  /** A value kept aside by an earlier run: its name says the draft and the value. */
-  private async keptBefore(name: string): Promise<boolean> {
-    for (const dir of this.asideDirs()) {
-      if (await stat(path.join(dir, name)).then((info) => info.isFile(), () => false)) return true;
+      if (await stat(path.join(dir, name)).then((info) => info.isFile(), () => false) || await this.keepIn(dir, name, version, source)) {
+        this.keptAside.add(name);
+        return true;
+      }
     }
     return false;
+  }
+
+  private async keepIn(dir: string, name: string, version: ComposerVersion, source: string): Promise<boolean> {
+    try {
+      await refuseWhenDataGone(this.dir, { folderOnly: true });
+      await mkdir(dir, { recursive: true });
+      const parts: unknown[] = [];
+      for (const part of [...version.parts.values() as Iterable<Part>].filter((each) => !each.deleted)) {
+        const encoded = part.blob || part.value === undefined ? undefined : part.encoded ?? JSON.stringify(draftToJson(part.value));
+        if (encoded !== undefined && !isLarge(encoded)) {
+          parts.push({ key: part.key, hash: part.hash, value: draftToJson(part.value) });
+          continue;
+        }
+        const file = `${ASIDE_BLOB_PREFIX}${blobName(part.hash as string)}`;
+        const linked = await link(path.join(this.blobsDir, blobName(part.hash as string)), path.join(dir, file))
+          .then(() => true, (error: NodeJS.ErrnoException) => error.code === "EEXIST");
+        if (!linked) {
+          if (part.value === undefined) return false;
+          await this.writeAtomically(path.join(dir, file), blobText(encoded ?? JSON.stringify(draftToJson(part.value))));
+        }
+        parts.push({ key: part.key, hash: part.hash, file });
+      }
+      await this.writeAtomically(path.join(dir, name), JSON.stringify({ composer: version.composer, source, parts }));
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   /** The versions an Electron 31 window moved to rows of their own
@@ -596,120 +565,83 @@ export class ComposerDraftStore {
     }
     const kept: string[] = [];
     for (const group of versions.values()) {
-      const parts = group.map(({ key, value }) => ({ key: asideDraftOf(key) as string, hash: hashDraft(value), value }));
-      if (await this.keepSide({ composer: draftComposer(parts[0].key), source: "indexeddb" }, parts)) kept.push(...group.map(({ key }) => key));
+      const parts = group.map(({ key, value }): [string, Part] => {
+        const encoded = encodeValue(value);
+        return [asideDraftOf(key) as string, { key: asideDraftOf(key) as string, value, hash: encoded.hash, encoded: encoded.text }];
+      });
+      if (await this.keepVersion({ composer: draftComposer(parts[0][0]), parts: new Map(parts) }, "indexeddb")) kept.push(...group.map(({ key }) => key));
     }
 
     return kept;
   }
 
-  private async keepText(name: string, text: string): Promise<boolean> {
-    for (const dir of this.asideDirs()) {
-      if (await this.writeAtomically(path.join(dir, name), text).then(() => true, () => false)) return true;
-    }
-    return false;
-  }
-
-  /** Whether `dir` holds `name` linked to `file`; one there already holds
-   *  that value (names say the draft and the value's hash). */
-  private async linkInto(file: string, dir: string, name: string): Promise<boolean> {
-    try {
-      await refuseWhenDataGone(this.dir, { folderOnly: true });
-      await mkdir(dir, { recursive: true });
-    } catch {
-      return false;
-    }
-    return link(file, path.join(dir, name)).then(() => true, (error: NodeJS.ErrnoException) => error.code === "EEXIST");
-  }
-
-  private async valueOf(file: string, key: string): Promise<unknown> {
-    const record = await readFile(file, "utf8").then(parseRecord, () => undefined);
-    return record?.key === key && !record.deleted ? record.value : undefined;
-  }
-
-  /** Before the first read or write of a run, and after a journal could not
-   *  be removed: removes half-written files and finishes the journals, oldest
-   *  first. A change is made while its draft holds what the change replaced
-   *  (or what an older journal just wrote there); one a later change overtook
-   *  is kept aside instead. A journal that cannot be finished stays for the
-   *  next start, one that cannot be read is tried again before the next
-   *  change; neither stops a change. Throws only when the folder cannot be
-   *  listed (tried again next time). */
+  /** Before the first read or write of a run: beta.2's files become records,
+   *  half-written files go, and the waiting journals are made, oldest first
+   *  (those a later one of their page supersedes are dropped). A journal is
+   *  made while its record is still what it was based on; one a later change
+   *  overtook is kept aside whole. A journal that cannot be made waits (and
+   *  is shown); one that cannot be read is tried again before the next
+   *  change. Throws when the folders cannot be listed. */
   private async recover(): Promise<void> {
     if (this.recovered) return;
-    const names = await readdir(this.dir).catch(missingAsEmpty);
-    const listed = names.map((name) => path.join(this.dir, name));
-    for (const dir of this.asideDirs()) listed.push(...(await readdir(dir).catch(() => [] as string[])).map((name) => path.join(dir, name)));
+    const migrated = await migratePartFiles({
+      dir: this.dir,
+      record: (composer) => this.readRecord(composer),
+      replace: (version) => this.replaceRecord(version),
+      keep: (version, source) => this.keepVersion(version, source),
+      moveAside: (file) => this.moveAside(file),
+      remove: (file) => this.remove(file)
+    });
+    const dirs = [path.join(this.dir, JOURNALS_DIR), path.join(path.dirname(this.dir), ASIDE_DIR)];
+    const listed: string[] = [];
+    for (const dir of [...dirs, this.recordsDir, this.blobsDir]) {
+      const names = await readdir(dir).catch(dir === dirs[1] ? () => [] as string[] : missingAsEmpty);
+      listed.push(...names.map((name) => path.join(dir, name)));
+    }
     for (const file of listed.filter((each) => each.endsWith(".tmp"))) await this.remove(file).catch(() => undefined);
-    const journalDirs = new Set([this.dir, this.asideDirs()[1]]);
-    const journals = listed.filter((file) => isJournal(path.basename(file)) && journalDirs.has(path.dirname(file)) && !this.leftJournals.has(file));
-    const written = new Map<string, Set<string | null>>();
+    const journals = listed.filter((file) => dirs.includes(path.dirname(file)) && isJournalName(path.basename(file)))
+      .sort((a, b) => (path.basename(a) < path.basename(b) ? -1 : 1));
+    const bodies: Array<{ file: string; body: JournalBody }> = [];
     let unread = false;
-    for (const journal of journals.sort(byAge)) unread = !await this.finishJournal(journal, written) || unread;
-    this.recovered = !unread;
+    for (const file of journals) {
+      const text = await readFile(file, "utf8").catch(() => undefined);
+      const body = text === undefined ? undefined : parseJournal(text);
+      if (text === undefined) unread = true;
+      else if (!body) await this.moveAsideWithBlobs(file).catch(() => undefined);
+      else bodies.push({ file, body });
+    }
+    const superseded = new Set(bodies.flatMap(({ body }) => body.supersedes));
+    const shownTo = new Map([...this.waiting.values()].flat().map((each) => [each.file, each.shownTo]));
+    this.waiting.clear();
+    for (const { file, body } of bodies) {
+      const done = superseded.has(path.basename(file)) || await this.finishJournal(body);
+      if (done && await this.remove(file).then(() => true, () => false)) continue;
+      if (!done) this.waiting.set(body.composer, [...this.waiting.get(body.composer) ?? [], { file, body, shownTo: shownTo.get(file) ?? new Set() }]);
+    }
+    this.recovered = migrated && !unread;
   }
 
-  /** False when the journal could not be read. */
-  private async finishJournal(journal: string, written: Map<string, Set<string | null>>): Promise<boolean> {
-    const ops = await readFile(journal, "utf8").then(journalOps, () => null);
-    if (ops === null) return false;
-    if (ops === undefined) {
-      await this.moveAside(journal).catch(() => { this.leftJournals.add(journal); });
-      return true;
-    }
-    const due: JournalOp[] = [];
-    const overtaken: JournalOp[] = [];
-    const held: JournalOp[] = [];
-    // A composer's changes are made together or kept aside together: one a
-    // later change overtook is not mixed in. Changes made before their
-    // composer was shown replace its saved version: it is kept aside whole
-    // first, else they wait.
-    for (const group of byComposer(ops)) {
-      const standings: string[] = [];
-      for (const op of group) standings.push(await this.journalStanding(op, written));
-      const whole = !standings.includes("overtaken");
-      const ready = !whole || !group.some((op) => op.unseen) || standings.every((each) => each === "done") || await this.keepSaved(draftComposer(group[0].key));
-      for (const [index, op] of group.entries()) {
-        if (standings[index] === "done") continue;
-        (!whole ? overtaken : ready ? due : held).push(op);
-      }
-    }
-    const failed = await this.applyEach(due);
-    for (const op of due.filter((each) => !failed.includes(each.key))) {
-      written.set(op.key, (written.get(op.key) ?? new Set()).add(targetHash(op)));
-    }
-    if ((await this.keepValues(overtaken)).length > 0) {
-      this.leftJournals.add(journal);
-      return true;
-    }
-    // A change still refused waits for the next start, in a journal that
-    // says what its draft holds now.
-    const left = [...due.filter((op) => failed.includes(op.key)), ...held];
-    const again = left.length > 0 ? await this.writeJournal(left, await this.basesOf(left), [path.dirname(journal)]) : undefined;
-    if (left.length > 0 && !again) {
-      this.leftJournals.add(journal);
-      return true;
-    }
-    if (again) this.leftJournals.add(again);
-    await this.remove(journal).catch(() => this.moveAside(journal)).catch(() => { this.leftJournals.add(journal); });
-
-    return true;
+  /** Makes a waiting change, or keeps it aside when the record moved on; false when neither could be done. */
+  private async finishJournal(body: JournalBody): Promise<boolean> {
+    const target = await this.loadVersion(body).catch(() => undefined);
+    if (!target) return false;
+    const current = await this.readRecord(body.composer);
+    const now = current === UNREADABLE ? UNKNOWN_BASE : signature(current?.parts.values() ?? []);
+    if (now === signature(target.parts.values())) return true;
+    if (body.base !== UNKNOWN_BASE && current !== UNREADABLE && now !== body.base) return this.keepVersion(target, "journal");
+    if (current !== UNREADABLE && current && (body.keep || body.base === UNKNOWN_BASE) && !await this.keepVersion(current, "profile")) return false;
+    return this.replaceRecord(target).then(() => true, () => false);
   }
 
-  /** Whether a journal's change is still to be made, made already, or
-   *  overtaken by a later change of its draft. */
-  private async journalStanding(op: JournalOp, written: ReadonlyMap<string, ReadonlySet<string | null>>): Promise<"due" | "done" | "overtaken"> {
-    const current = await this.currentVersion(this.file(op.key), op.key);
-    if (op.base === undefined || current === UNREADABLE) return "due";
-    const now = current?.hash ?? null;
-    if (now === targetHash(op)) return "done";
-    return now === op.base || written.get(op.key)?.has(now) ? "due" : "overtaken";
-  }
-
-  /** Keeps the composer's saved version aside whole; true when it has none. */
-  private async keepSaved(composer: string): Promise<boolean> {
-    const { parts } = await this.savedParts(composer, undefined);
-    return parts.length === 0 || await this.keepSide({ composer, source: "profile" }, parts);
+  /** Makes the record this version; an unreadable one is moved aside first. */
+  private async replaceRecord(version: ComposerVersion): Promise<void> {
+    if (await this.readRecord(version.composer) === UNREADABLE) await this.moveAsideWithBlobs(path.join(this.recordsDir, recordName(version.composer)));
+    const parts = new Map<string, Part>();
+    for (const [key, part] of version.parts as Map<string, Part>) {
+      const encoded = part.deleted || part.blob ? undefined : part.encoded ?? JSON.stringify(draftToJson(part.value));
+      parts.set(key, encoded !== undefined && isLarge(encoded) ? { ...part, encoded, blob: true } : part);
+    }
+    await this.writeVersion({ composer: version.composer, parts });
   }
 
   /** Into `conflicts`, or next to the drafts' folder when that cannot be made. */
@@ -720,53 +652,82 @@ export class ComposerDraftStore {
     await mkdir(conflicts, { recursive: true })
       .then(() => rename(file, path.join(conflicts, name)))
       .catch(() => mkdir(aside, { recursive: true }).then(() => rename(file, path.join(aside, name))));
-    this.versions.delete(file);
   }
 
-  /** Throws when the folder cannot be listed: that is not an empty one. */
-  private async readFiles(): Promise<FilesRead> {
-    const names = (await readdir(this.dir).catch(missingAsEmpty))
-      .filter((name) => name.endsWith(".json") && name !== STATE_FILE && !isJournal(name));
-    this.fileKeys.clear();
-    this.unreadableFiles.clear();
-    this.synced.clear();
+  /** A record or journal moved aside keeps the large values it names: they
+   *  are linked next to it first (every blob, when it cannot be read), so
+   *  none goes with the blobs nothing names any more. */
+  private async moveAsideWithBlobs(file: string): Promise<void> {
+    await refuseWhenDataGone(this.dir, { folderOnly: true });
+    const parsed = await readFile(file, "utf8").then(parseParts, () => undefined);
+    const hashes = parsed ? parsed.parts.filter((part) => part.blob).map((part) => part.hash as string)
+      : (await readdir(this.blobsDir).catch(() => [] as string[])).filter((name) => name.endsWith(".json")).map((name) => name.slice(0, -".json".length));
+    let failure: unknown;
+    for (const dir of this.asideDirs()) {
+      try {
+        await mkdir(dir, { recursive: true });
+        for (const hash of hashes) {
+          await link(path.join(this.blobsDir, blobName(hash)), path.join(dir, `${ASIDE_BLOB_PREFIX}${blobName(hash)}`))
+            .catch((error: NodeJS.ErrnoException) => { if (error.code !== "EEXIST" && error.code !== "ENOENT") throw error; });
+        }
+        await rename(file, path.join(dir, asideName(path.basename(file))));
+        return;
+      } catch (error) {
+        failure = error;
+      }
+    }
+    throw failure;
+  }
+
+  /** Every record with its values (remembered without its large ones).
+   *  Throws when the records' folder cannot be listed: that is not an empty one. */
+  private async readFiles(): Promise<FilesRead & { unreadableNames: Set<string> }> {
+    const names = (await readdir(this.recordsDir).catch(missingAsEmpty)).filter((name) => name.endsWith(".json"));
     const records = new Map<string, DraftRecord>();
     const unreadable = new Set<string>();
     for (let start = 0; start < names.length; start += READS_AT_ONCE) {
       await Promise.all(names.slice(start, start + READS_AT_ONCE).map(async (name) => {
-        const file = path.join(this.dir, name);
+        const file = path.join(this.recordsDir, name);
         const info = await stat(file).catch(() => undefined);
-        const record = await readFile(file, "utf8").then(parseRecord, (error: NodeJS.ErrnoException) => (
-          error.code === "ENOENT" ? null : undefined
-        ));
-        if (record === null) return;
-        if (!record || path.basename(this.file(record.key)) !== name) {
+        const text = await readFile(file, "utf8").catch((error: NodeJS.ErrnoException) => (error.code === "ENOENT" ? null : undefined));
+        if (text === null) return;
+        const parsed = text === undefined ? undefined : parseParts(text);
+        const version = parsed && recordName(parsed.composer) === name ? await this.loadVersion(parsed).catch(() => undefined) : undefined;
+        if (!version || !info) {
           unreadable.add(name);
           return;
         }
-        const hash = record.deleted ? null : record.hash ?? hashDraft(record.value);
-        records.set(record.key, hash === null ? record : { ...record, hash });
-        if (info) this.versions.set(file, { hash, size: info.size, mtimeMs: info.mtimeMs, ino: info.ino });
+        const kept = new Map([...version.parts].map(([key, part]) => [key, lean(part as Part)]));
+        this.cache.set(version.composer, { version: { composer: version.composer, parts: kept }, size: info.size, mtimeMs: info.mtimeMs, ino: info.ino });
+        for (const [key, part] of version.parts) records.set(key, part);
       }));
     }
-    for (const record of records.values()) {
-      this.synced.set(record.key, record.synced);
-      this.fileKeys.add(record.key);
-    }
-    this.filesRead = true;
-    for (const name of unreadable) this.unreadableFiles.add(name);
     const rawState = await readFile(path.join(this.dir, STATE_FILE), "utf8").catch((error: NodeJS.ErrnoException) => (
       error.code === "ENOENT" ? "{}" : undefined
     ));
     const state = rawState === undefined ? undefined : parseState(rawState);
     return {
       records,
-      unreadable: (key) => unreadable.has(path.basename(this.file(key))),
+      unreadable: (key) => unreadable.has(recordName(draftComposer(key))),
+      unreadableNames: unreadable,
       someUnreadable: unreadable.size > 0,
       generation: state?.generation,
       state: state ?? {},
       stateUnreadable: state === undefined
     };
+  }
+
+  /** Removes the blobs no record or waiting journal names, written before this run. */
+  private async collectBlobs(whole: boolean): Promise<void> {
+    if (!whole || !this.recovered) return;
+    const named = new Set<string>();
+    for (const cached of this.cache.values()) for (const part of cached.version?.parts.values() ?? []) if ((part as Part).blob) named.add(blobName(part.hash as string));
+    for (const list of this.waiting.values()) for (const each of list) for (const part of each.body.parts) if (part.blob) named.add(blobName(part.hash as string));
+    const names = await readdir(this.blobsDir).catch(() => [] as string[]);
+    for (const name of names.filter((each) => each.endsWith(".json") && !named.has(each))) {
+      const info = await stat(path.join(this.blobsDir, name)).catch(() => undefined);
+      if (info && info.mtimeMs < this.runStart) await this.remove(path.join(this.blobsDir, name)).catch(() => undefined);
+    }
   }
 
   /** Every change checks first that the profile folder is still the one this
@@ -777,29 +738,49 @@ export class ComposerDraftStore {
   }
 
   private async writeAtomically(file: string, text: string): Promise<void> {
-    const temporary = await this.writeTemporary(file, text);
+    await refuseWhenDataGone(this.dir, { folderOnly: true });
+    await mkdir(path.dirname(file), { recursive: true });
+    const temporary = `${file}.${randomBytes(6).toString("hex")}.tmp`;
     try {
+      await writeFile(temporary, text, { encoding: "utf8", mode: 0o600 });
       await rename(temporary, file);
     } catch (error) {
       await rm(temporary, { force: true }).catch(() => undefined);
       throw error;
     }
   }
+}
 
-  /** Writes `text` next to `file`, to be renamed into its place. */
-  private async writeTemporary(file: string, text: string): Promise<string> {
-    await refuseWhenDataGone(this.dir, { folderOnly: true });
-    await mkdir(path.dirname(file), { recursive: true });
-    const temporary = `${file}.${randomBytes(6).toString("hex")}.tmp`;
-    try {
-      await writeFile(temporary, text, { encoding: "utf8", mode: 0o600 });
-    } catch (error) {
-      await rm(temporary, { force: true }).catch(() => undefined);
-      throw error;
-    }
+/** A waiting change the page made, or was shown when it saw the composer's saved version. */
+function seenByPage(each: Waiting, page: string | undefined, sawWaiting: boolean): boolean {
+  return page !== undefined && (each.body.page === page || (sawWaiting && each.shownTo.has(page)));
+}
 
-    return temporary;
-  }
+/** A part as remembered after it is written: a large value not held. */
+function lean(part: Part): Part {
+  const { encoded: _encoded, ...rest } = part;
+  if (!rest.blob) return rest;
+  const { value: _value, ...blob } = rest;
+  return blob;
+}
+
+/** Whether the record already holds the version (values and what the copies agreed). */
+function sameRecord(record: ComposerVersion | null, version: ComposerVersion): boolean {
+  const parts = record?.parts ?? new Map<string, DraftRecord>();
+  if (parts.size !== version.parts.size) return false;
+  return [...version.parts].every(([key, part]) => {
+    const saved = parts.get(key);
+    return saved !== undefined && Boolean(saved.deleted) === Boolean(part.deleted) && saved.hash === part.hash && saved.synced === part.synced;
+  });
+}
+
+/** A version's parts as a journal names them (large ones by blob when it is on disk). */
+function storedParts(version: ComposerVersion, durable: ReadonlySet<string>): JournalBody["parts"] {
+  return [...version.parts.values()].map((part) => {
+    const synced = part.synced === undefined ? {} : { synced: part.synced };
+    if (part.deleted) return { key: part.key, deleted: true as const, ...synced };
+    return durable.has(part.key) ? { key: part.key, hash: part.hash, blob: true as const, ...synced } : { key: part.key, hash: part.hash, value: part.value, ...synced };
+  });
 }
 
 /** The writes the window sent, or an error for anything that is not one;

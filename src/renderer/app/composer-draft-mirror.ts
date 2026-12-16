@@ -1,41 +1,37 @@
 import type { BrowserDraftSnapshot, ComposerDraftWrite, LoadedComposerDrafts } from "../../shared/types";
-import { asideDraftOf, browserOnlyDraftKey, browserStoreIsPrimary, DRAFT_GENERATION_KEY, draftAsideKey, draftComposer } from "../../shared/composerDraftCodec";
+import { browserOnlyDraftKey, browserStoreIsPrimary, draftAsideKey, draftComposer } from "../../shared/composerDraftCodec";
 import { readBrowserDrafts, writeBrowserDrafts } from "./composer-draft-indexeddb";
 
 /**
- * Which drafts the window may change in its IndexedDB on Electron 31, the
- * copy 1.11.23 and older read (composer-draft-store.ts). It changes none
- * before the app is drawn, and none at all when IndexedDB could not be read
- * or the main process did not take what it read: a change could replace a
- * value nobody saw (the profile's changes then say what IndexedDB held is
- * not known, and the next start keeps aside what it holds). A value it
- * replaces that may be in no other place (LoadedComposerDrafts.browserHeld,
- * browserUnsaved in a composer changed before; every value while the saved
- * drafts have not come) is first moved to a row of its own in the same
- * transaction, which older builds do not read and the next start keeps
- * aside. One that lags behind the profile (IndexedDB refused it, or it was
- * not written there yet) is written there again later.
+ * The window's IndexedDB on Electron 31, the copy 1.11.23 and older read
+ * (composer-draft-store.ts). Once it is read the window knows what it holds,
+ * and writes it a composer at a time, whole: the window's version of the
+ * composer goes in, its other rows go, in one transaction. A version there
+ * the window did not show (while the saved drafts have not come, every
+ * composer; after, those the profile could not keep and those changed
+ * before) is first moved to rows of its own, whole, under one id, which
+ * older builds do not read and the next start keeps aside. Nothing is
+ * written before it is read, nor when it could not be read or the main
+ * process did not take what it read.
  */
 
-/** Drafts written to IndexedDB whose profile write is not done: a write of
- *  theirs IndexedDB does not take says so (DraftBrowserState). */
-const browserAhead = new Set<string>();
-/** Drafts whose latest change IndexedDB does not hold, with that change. */
-const behind = new Map<string, ComposerDraftWrite>();
-/** Drafts whose IndexedDB value may be in no other place, with that value. */
-const held = new Map<string, unknown>();
-/** Per composer with a held draft, its version read at start: moved to rows of its own whole,
- *  under one id, before its first change. */
-const versions = new Map<string, Map<string, unknown>>();
-/** Composers whose version read at start was moved to rows of their own. */
-const movedAside = new Set<string>();
-/** Composers IndexedDB holds as the window has them since the waiting began. */
-const madeWhole = new Set<string>();
-let snapshot: Map<string, unknown> | undefined;
-let markBehind: ComposerDraftWrite | undefined;
+const ABSENT = Symbol("absent");
+
+/** What IndexedDB holds, once read (the drafts, not the rows kept aside). */
+let held: Map<string, unknown> | undefined;
+/** Per composer, the version IndexedDB holds that the window did not show:
+ *  moved to rows of its own before the window writes any of the composer. */
+const unshown = new Map<string, Map<string, unknown>>();
+/** Composers IndexedDB does not hold as the window has them. */
+const behind = new Set<string>();
+/** Drafts written there that the profile has not heard of. */
+const ahead = new Set<string>();
+/** Rows to remove (kept aside by the profile) and the mark to write. */
+let settling: ComposerDraftWrite[] = [];
 let state: "loading" | "waiting" | "ready" | "unread" = "loading";
 /** The app was drawn before the saved drafts came: waiting starts once IndexedDB is read. */
 let drawn = false;
+let read: Promise<void> = Promise.resolve();
 
 /** This window's IndexedDB is the one older stables read (Electron 31). */
 export function usesBrowserStore(): boolean {
@@ -44,133 +40,144 @@ export function usesBrowserStore(): boolean {
 }
 
 /** Starts a window's read of the saved drafts. */
-export async function readBrowserSnapshot(): Promise<BrowserDraftSnapshot> {
+export function readBrowserSnapshot(): Promise<BrowserDraftSnapshot> {
   state = "loading";
   drawn = false;
-  hold([]);
-  movedAside.clear();
-  madeWhole.clear();
+  held = undefined;
+  unshown.clear();
   behind.clear();
-  markBehind = undefined;
-  const entries = await readBrowserDrafts();
-  if (!entries) state = "unread";
-  snapshot = entries && new Map(entries.filter((entry) => !browserOnlyDraftKey(entry.key)).map((entry) => [entry.key, entry.value]));
-  if (drawn) browserWaited();
-  return entries ? { entries } : { unreadable: true };
+  ahead.clear();
+  settling = [];
+  const reading = (async (): Promise<BrowserDraftSnapshot> => {
+    const entries = await readBrowserDrafts();
+    if (!entries) {
+      state = "unread";
+      return { unreadable: true };
+    }
+    held = new Map(entries.filter((entry) => !browserOnlyDraftKey(entry.key)).map((entry) => [entry.key, entry.value]));
+    if (drawn) browserWaited();
+    return { entries };
+  })();
+  read = reading.then(() => undefined);
+  return reading;
 }
 
 /** The app is drawn and the saved drafts have not come: IndexedDB takes the
- *  User's changes, each composer's version read at start moved to rows of
- *  its own first. Before IndexedDB is read, once it is. */
+ *  User's changes, every composer it holds moved aside whole first. Before
+ *  IndexedDB is read, once it is. */
 export function browserWaited(): void {
   drawn = true;
-  if (state !== "loading" || !snapshot) return;
-  hold([...snapshot.keys()]);
+  if (state !== "loading" || !held) return;
+  unshown.clear();
+  for (const composer of new Set([...held.keys()].map(draftComposer))) unshown.set(composer, versionOf(composer));
   state = "waiting";
 }
 
-export function browserWaiting(): boolean {
-  return state === "waiting";
+/** A flush before IndexedDB was read waits for it, at most `ms`, and then writes there as if the app were drawn. */
+export async function browserReadFor(ms: number): Promise<void> {
+  if (state !== "loading" || !usesBrowserStore()) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([read, new Promise<void>((resolve) => { timer = setTimeout(resolve, ms); })]);
+  if (timer !== undefined) clearTimeout(timer);
+  browserWaited();
 }
 
-/** Holds these drafts' values read at start, with their composers' versions. */
-function hold(keys: readonly string[]): void {
-  held.clear();
-  versions.clear();
-  for (const key of keys) {
-    const composer = draftComposer(key);
-    if (!snapshot?.has(key) || movedAside.has(composer)) continue;
-    held.set(key, snapshot.get(key));
-    if (!versions.has(composer)) versions.set(composer, new Map([...snapshot].filter(([each]) => draftComposer(each) === composer)));
+/** The saved drafts are shown: IndexedDB may be changed (not at all when
+ *  the main process did not take its read). It is made to hold the
+ *  composers the main process names as the window shows them, their
+ *  versions there the window did not show (`browserHeld`, and those of
+ *  composers changed before) moved aside first. */
+export function browserLoaded(loaded: Pick<LoadedComposerDrafts, "browserHeld" | "browserWrites" | "browserRead">, changedBefore: (composer: string) => boolean): void {
+  if (state !== "loading" && state !== "waiting") return;
+  const waited = state === "waiting";
+  state = loaded.browserRead && held ? "ready" : "unread";
+  if (state === "unread") return;
+  const hidden = new Set([...loaded.browserHeld.map(draftComposer), ...[...unshown.keys()].filter(changedBefore)]);
+  if (!waited) for (const composer of new Set([...held?.keys() ?? []].map(draftComposer))) if (changedBefore(composer)) hidden.add(composer);
+  const before = new Map(unshown);
+  unshown.clear();
+  for (const composer of hidden) if (!waited || before.has(composer)) unshown.set(composer, before.get(composer) ?? versionOf(composer));
+  for (const write of loaded.browserWrites) {
+    if (browserOnlyDraftKey(write.key)) settling.push(write);
+    else behind.add(draftComposer(write.key));
   }
 }
 
-/** The saved drafts are shown: IndexedDB may be changed from now on (not
- *  at all when the main process did not take its snapshot as read); the
- *  values only it holds that the window does not show (`browserHeld`), and
- *  every value of a composer changed before, are moved aside first. */
-export function browserLoaded(loaded: Pick<LoadedComposerDrafts, "browserHeld" | "browserUnsaved" | "browserRead">, changedBefore: (key: string) => boolean): void {
-  hold([...loaded.browserHeld, ...[...snapshot?.keys() ?? []].filter(changedBefore)]);
-  snapshot = undefined;
-  if (state === "loading" || state === "waiting") state = loaded.browserRead ? "ready" : "unread";
+function versionOf(composer: string): Map<string, unknown> {
+  return new Map([...held ?? []].filter(([key]) => draftComposer(key) === composer));
 }
 
 function writable(): boolean {
-  return state === "ready" || state === "waiting";
+  return held !== undefined && (state === "ready" || state === "waiting") && usesBrowserStore();
 }
 
-/** A composer's version as rows of its own, its parts under one id. */
-function asideRows(version: ReadonlyMap<string, unknown>): ComposerDraftWrite[] {
-  const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-  return [...version].map(([key, value]) => ({ key: draftAsideKey(key, id), value }));
+/** These composers changed in the window: IndexedDB lags behind in them. */
+export function browserChanged(composers: Iterable<string>): void {
+  for (const composer of composers) behind.add(composer);
 }
 
-/** IndexedDB takes the changes it may first; each draft comes back saying
- *  whether it did, and counts as ahead there until the profile has it too.
- *  While the saved drafts have not come, a composer's first change there
- *  takes the window's other changes of it IndexedDB lacks, and its saved
- *  parts the window lacks are removed (moved aside first), so IndexedDB
- *  holds it as the User sees it. */
-export async function writeBrowserFirst(asked: readonly ComposerDraftWrite[]): Promise<ComposerDraftWrite[]> {
-  const { lacking, removals } = wholeComposers(asked);
-  const changes = [...asked, ...lacking];
-  const due = writable() ? [...changes, ...removals] : [];
-  const fresh = writable() ? changes.filter((change) => !browserOnlyDraftKey(change.key) && !browserAhead.has(change.key)) : [];
-  for (const change of fresh) browserAhead.add(change.key);
-  const displaced = [...new Set(due.filter((change) => !browserOnlyDraftKey(change.key)).map((change) => draftComposer(change.key)))].filter((composer) => versions.has(composer));
-  const kept = displaced.flatMap((composer) => asideRows(versions.get(composer) as Map<string, unknown>));
-  const taken = due.length > 0 ? await writeBrowserDrafts([...kept, ...due]) : new Set<string>();
-  for (const change of fresh) if (!taken.has(change.key)) browserAhead.delete(change.key);
-  for (const change of due) if (state === "waiting" && taken.has(change.key)) madeWhole.add(draftComposer(change.key));
-  for (const composer of displaced) {
-    if (!kept.every((row) => draftComposer(asideDraftOf(row.key) as string) !== composer || taken.has(row.key))) continue;
-    for (const key of versions.get(composer)?.keys() ?? []) held.delete(key);
-    versions.delete(composer);
-    movedAside.add(composer);
+/** Writes the composers IndexedDB lags behind in, each whole, as the window
+ *  has them (`versionOf`); one it refuses stays behind. The rows the
+ *  profile kept aside go, and the mark comes, with them. Returns the drafts
+ *  it took, which the profile is to hear of. */
+export async function writeBrowser(windowVersion: (composer: string) => ReadonlyMap<string, unknown>): Promise<string[]> {
+  if (!writable() || !held) return [];
+  const composers = [...behind];
+  behind.clear();
+  const writes: ComposerDraftWrite[] = [...settling];
+  const written = new Map<string, Map<string, unknown>>();
+  /** Per composer, the drafts this write makes ahead of the profile (until IndexedDB answers). */
+  const madeAhead = new Map<string, string[]>();
+  for (const composer of composers) {
+    const wanted = windowVersion(composer);
+    const changes: ComposerDraftWrite[] = [];
+    for (const [key, value] of wanted) if (!Object.is(held.get(key) ?? ABSENT, value)) changes.push({ key, value });
+    for (const key of versionOf(composer).keys()) if (!wanted.has(key)) changes.push({ key, remove: true });
+    const hidden = unshown.get(composer);
+    const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    if (hidden && hidden.size > 0 && changes.length > 0) writes.push(...[...hidden].map(([key, value]) => ({ key: draftAsideKey(key, id), value })));
+    writes.push(...changes);
+    written.set(composer, new Map(wanted));
+    madeAhead.set(composer, changes.map((change) => change.key).filter((key) => !ahead.has(key)));
+    for (const change of changes) ahead.add(change.key);
   }
-  for (const change of asked) {
-    if (change.key === DRAFT_GENERATION_KEY) markBehind = taken.has(change.key) ? undefined : change;
-    else if (taken.has(change.key)) behind.delete(change.key);
-    else behind.set(change.key, plain(change));
+  if (writes.length === 0) return [];
+  const taken = await writeBrowserDrafts(writes);
+  settling = settling.filter((write) => !taken.has(write.key));
+  const heard: string[] = [];
+  for (const [composer, wanted] of written) {
+    const mine = writes.filter((write) => !browserOnlyDraftKey(write.key) && draftComposer(write.key) === composer);
+    if (!mine.every((write) => taken.has(write.key))) {
+      behind.add(composer);
+      for (const key of madeAhead.get(composer) ?? []) ahead.delete(key);
+      continue;
+    }
+    for (const key of versionOf(composer).keys()) held.delete(key);
+    for (const [key, value] of wanted) held.set(key, value);
+    unshown.delete(composer);
+    heard.push(...mine.map((write) => write.key));
   }
-  for (const change of lacking) if (taken.has(change.key)) behind.delete(change.key);
-  return [...asked, ...lacking.filter((change) => taken.has(change.key))].filter((change) => !browserOnlyDraftKey(change.key))
-    .map((change) => withBrowserState(change, taken.has(change.key)));
+
+  return heard;
 }
 
-/** Per composer changed: the window's changes of it IndexedDB lacks, and
- *  while waiting, until IndexedDB holds it whole, removals of its saved parts. */
-function wholeComposers(asked: readonly ComposerDraftWrite[]): { lacking: ComposerDraftWrite[]; removals: ComposerDraftWrite[] } {
-  const keys = new Set(asked.map((change) => change.key));
-  const composers = new Set(asked.filter((change) => !browserOnlyDraftKey(change.key)).map((change) => draftComposer(change.key)));
-  const lacking = [...behind].filter(([key]) => composers.has(draftComposer(key)) && !keys.has(key)).map(([, change]) => change);
-  const removals = state !== "waiting" ? [] : [...held.keys()]
-    .filter((key) => composers.has(draftComposer(key)) && !madeWhole.has(draftComposer(key)) && !keys.has(key) && !behind.has(key))
-    .map((key) => ({ key, remove: true as const }));
-
-  return { lacking, removals };
-}
-
-export function withBrowserState(change: ComposerDraftWrite, committed: boolean): ComposerDraftWrite {
-  if (committed) return { ...change, browser: "committed" };
-  return browserAhead.has(change.key) ? { ...change, browser: "unknown" } : change;
-}
-
-/** What IndexedDB lags behind in and may take now, the mark too. */
-export function browserBehind(): ComposerDraftWrite[] {
-  if (!writable()) return [];
-  return markBehind ? [...behind.values(), markBehind] : [...behind.values()];
-}
-
-/** The profile heard of the drafts IndexedDB took; one it could not write
- *  is told again later (it holds IndexedDB's value as not known meanwhile). */
-export function browserAcknowledged(taken: readonly ComposerDraftWrite[], failed: readonly string[]): void {
-  for (const change of taken) {
-    if (failed.includes(change.key)) behind.set(change.key, plain(change));
-    else browserAhead.delete(change.key);
+/** What IndexedDB holds of this change, for the profile: it took it
+ *  (`committed`), it holds a value the profile has not heard of
+ *  (`unknown`), or what the copies agreed. */
+export function browserStateOf(change: ComposerDraftWrite): ComposerDraftWrite {
+  if (held && writable()) {
+    const there = held.has(change.key) ? held.get(change.key) : ABSENT;
+    if ("remove" in change ? there === ABSENT : Object.is(there, change.value)) return { ...change, browser: "committed" };
   }
+  return ahead.has(change.key) ? { ...change, browser: "unknown" } : change;
 }
 
-function plain(change: ComposerDraftWrite): ComposerDraftWrite {
-  return "remove" in change ? { key: change.key, remove: true } : { key: change.key, value: change.value };
+/** The profile heard of these drafts as IndexedDB held them when they were
+ *  sent; an answer about a value IndexedDB no longer holds changes nothing. */
+export function browserHeard(changes: readonly ComposerDraftWrite[]): void {
+  for (const change of changes) {
+    if (change.browser !== "committed" || !held) continue;
+    const there = held.has(change.key) ? held.get(change.key) : ABSENT;
+    if ("remove" in change ? there === ABSENT : Object.is(there, change.value)) ahead.delete(change.key);
+  }
 }
