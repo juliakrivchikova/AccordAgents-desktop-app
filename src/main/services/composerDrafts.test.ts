@@ -67,6 +67,21 @@ function refuseCalls(method: "readFile" | "stat", file: string, calls: number[])
   return () => patched.mock.restore();
 }
 
+/** Damages `file` once (written over in place) right after the first `readFile` of it, or `rename` onto it, returns. */
+function damageAfter(method: "readFile" | "rename", file: string): () => void {
+  const real = fsPromises[method] as (...args: unknown[]) => Promise<unknown>;
+  let damaged = false;
+  const patched = mock.method(fsPromises, method, (async (...args: unknown[]) => {
+    const result = await real(...args);
+    if (!damaged && args[method === "rename" ? 1 : 0] === file) {
+      damaged = true;
+      await writeFile(file, "{x}");
+    }
+    return result;
+  }) as never);
+  return () => patched.mock.restore();
+}
+
 /** The versions kept aside, in `conflicts` or next to the drafts' folder, their values read. */
 async function manifests(folder: string): Promise<Array<{ composer: string; source: string; parts: Array<{ key: string; value: unknown; file?: string }> }>> {
   const found = [];
@@ -699,12 +714,38 @@ test("what a page never saw or a read refused once is never replaced, and a larg
   // A large value the window shows stays named when its blob cannot be read for a moment; the window is asked for it again.
   const moment = new ComposerDraftStore(dir);
   await moment.write([{ key: "text|chat:y", value: big("y") }]);
-  const undoMoment = refuseCalls("stat", blob(big("y")), [2]);
-  undo = refuseCalls("readFile", blob(big("y")), [1]);
+  const undoMoment = refuseCalls("stat", blob(big("y")), [4]);
+  undo = refuseCalls("readFile", blob(big("y")), [2]);
   assert.deepEqual(await moment.write([{ key: "images|chat:y", value: ["X"] }]), ["text|chat:y"]);
   undo();
   undoMoment();
   assert.deepEqual(shownOf((await new ComposerDraftStore(dir).load()).drafts, "chat:y"), [{ key: "images|chat:y", value: ["X"] }, { key: "text|chat:y", value: big("y") }]);
+  // A copy kept aside is checked, never trusted by its name or list: a damaged one is made whole again before IndexedDB's row is let go.
+  const keptCopy = path.join(conflicts, `blob-${hashDraft(big("m"))}.json`);
+  const replaceWithDamaged = async () => { await rm(keptCopy); await writeFile(keptCopy, "{x}"); };
+  const copyValue = async () => JSON.parse(await readFile(keptCopy, "utf8")).value;
+  const asideRows = (id: string, images: unknown[] = []) => ({ entries: [{ key: draftAsideKey("text|chat:m", id), value: big("m") }, ...images.map((value) => ({ key: draftAsideKey("images|chat:m", id), value }))] });
+  await new ComposerDraftStore(dir).load(asideRows("v1"));
+  await replaceWithDamaged();
+  await new ComposerDraftStore(dir).load(asideRows("v1"));
+  assert.equal(await copyValue(), big("m"));
+  await new ComposerDraftStore(dir).write([{ key: "text|chat:o", value: big("m") }]);
+  await replaceWithDamaged();
+  await new ComposerDraftStore(dir).load(asideRows("v2", [["Y"]]));
+  assert.equal(await copyValue(), big("m"));
+  // A blob that changes while it is read, or right after it is written, is not remembered as checked: the same value written again rewrites it.
+  await new ComposerDraftStore(dir).write([{ key: "text|chat:q", value: big("q") }]);
+  const racing = new ComposerDraftStore(dir);
+  undo = damageAfter("readFile", blob(big("q")));
+  await racing.load();
+  undo();
+  await racing.write([{ key: "text|chat:r", value: big("q") }]);
+  undo = damageAfter("rename", blob(big("s")));
+  await racing.write([{ key: "text|chat:s", value: big("s") }]);
+  undo();
+  await racing.write([{ key: "text|chat:t", value: big("s") }]);
+  const raced = (await new ComposerDraftStore(dir).load()).drafts;
+  assert.deepEqual([shownOf(raced, "chat:r"), shownOf(raced, "chat:t")], [[{ key: "text|chat:r", value: big("q") }], [{ key: "text|chat:t", value: big("s") }]]);
   // A part file of beta.2 that cannot be removed is emptied where it is.
   await writeFile(path.join(folder, `${sha("text|chat:u")}.json`), JSON.stringify({ key: "text|chat:u", value: "beta.2" }));
   await chmod(folder, 0o500);
