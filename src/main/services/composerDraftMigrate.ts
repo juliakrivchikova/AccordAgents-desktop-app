@@ -1,4 +1,4 @@
-import { readdir, readFile } from "node:fs/promises";
+import { open, readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { draftComposer } from "../../shared/composerDraftCodec";
 import { journalOps, keyHash, LEGACY_JOURNAL, missingAsEmpty, parseRecord, UNREADABLE } from "./composerDraftFiles";
@@ -10,8 +10,8 @@ export interface PartFilesHost {
   dir: string;
   /** The composer's record; null for none. */
   record(composer: string): Promise<ComposerVersion | null | typeof UNREADABLE>;
-  /** Makes the record this version (an unreadable one moved aside first); throws when it cannot. */
-  replace(version: ComposerVersion): Promise<void>;
+  /** Makes the record this version, `read` being the record compared (an unreadable one moved aside first); throws when it cannot. */
+  replace(version: ComposerVersion, read: ComposerVersion | null | typeof UNREADABLE): Promise<void>;
   keep(version: ComposerVersion, source: string): Promise<boolean>;
   moveAside(file: string): Promise<void>;
   remove(file: string): Promise<void>;
@@ -39,17 +39,20 @@ export async function migratePartFiles(host: PartFilesHost): Promise<boolean> {
   for (const name of names.filter((each) => UNRELEASED_JOURNAL.test(each))) await host.moveAside(path.join(host.dir, name)).catch(() => { finished = false; });
   if (partNames.length === 0 && !journal) return finished;
   const parts = new Map<string, { record: DraftRecord; files: string[] }>();
+  // A part file that cannot be read stays where it is: its composer is not known, so none is made a record yet.
+  let partLeft = false;
   for (const name of partNames) {
     const file = path.join(host.dir, name);
     const text = await readFile(file, "utf8").catch((error: NodeJS.ErrnoException) => (error.code === "ENOENT" ? null : undefined));
     if (text === null) continue;
     const record = text === undefined ? undefined : parseRecord(text);
     if (!record || `${keyHash(record.key)}.json` !== name) {
-      await host.moveAside(file).catch(() => { finished = false; });
+      await host.moveAside(file).catch(() => { partLeft = true; });
       continue;
     }
     parts.set(record.key, { record: withHash(record), files: [file] });
   }
+  if (partLeft) return false;
   if (journal) {
     const ops = await readFile(journal, "utf8").then(journalOps, () => null);
     if (ops === null) return false;
@@ -68,7 +71,7 @@ export async function migratePartFiles(host: PartFilesHost): Promise<boolean> {
       finished = false;
       continue;
     }
-    for (const file of group.flatMap((part) => part.files)) await host.remove(file).catch(() => { finished = false; });
+    for (const part of group) for (const file of part.files) await host.remove(file).catch(() => retire(file, part.record.key).finally(() => { finished = false; }));
   }
   if (journal && finished) await host.remove(journal).catch(() => undefined);
 
@@ -77,9 +80,17 @@ export async function migratePartFiles(host: PartFilesHost): Promise<boolean> {
 
 async function settleComposer(host: PartFilesHost, partFiles: ComposerVersion): Promise<boolean> {
   const record = await host.record(partFiles.composer);
-  if (record === null || record === UNREADABLE) return host.replace(partFiles).then(() => true, () => false);
+  if (record === null || record === UNREADABLE) return host.replace(partFiles, record).then(() => true, () => false);
 
   return !hasValues(partFiles) || signature(partFiles.parts.values()) === signature(record.parts.values()) || host.keep(partFiles, "profile");
+}
+
+/** A part file that cannot be removed is emptied where it is, so beta.2
+ *  shows nothing of a composer whose record now holds it; removed next time. */
+async function retire(file: string, key: string): Promise<void> {
+  const handle = await open(file, "r+").catch(() => undefined);
+  if (!handle) return;
+  await handle.truncate(0).then(() => handle.write(JSON.stringify({ key, deleted: true, synced: null }), 0)).catch(() => undefined).finally(() => handle.close());
 }
 
 function withHash(record: DraftRecord): DraftRecord {

@@ -56,6 +56,17 @@ function refuseRenames(refused: (target: string) => boolean): () => void {
   return () => patched.mock.restore();
 }
 
+/** Refuses the listed calls (counted from 1) of `readFile` or `stat` on `file`, until undone. */
+function refuseCalls(method: "readFile" | "stat", file: string, calls: number[]): () => void {
+  const real = fsPromises[method] as (...args: unknown[]) => Promise<unknown>;
+  let count = 0;
+  const patched = mock.method(fsPromises, method, (async (...args: unknown[]) => {
+    if (args[0] === file && calls.includes(++count)) throw Object.assign(new Error("refused"), { code: "EACCES" });
+    return real(...args);
+  }) as never);
+  return () => patched.mock.restore();
+}
+
 /** The versions kept aside, in `conflicts` or next to the drafts' folder, their values read. */
 async function manifests(folder: string): Promise<Array<{ composer: string; source: string; parts: Array<{ key: string; value: unknown; file?: string }> }>> {
   const found = [];
@@ -532,6 +543,134 @@ test("a page's own composers stay as it has them; a version not settled is writt
   // IndexedDB made anew (no mark) with one new part does not replace an agreed profile version without keeping it.
   const recreated = merge({ "images|chat:e": ["Y"] }, [synced("text|chat:e", "A", "A"), synced("images|chat:e", ["X"], ["X"])]);
   assert.deepEqual(recreated.keepAside.map(({ source, parts }) => [source, parts.length]), [["profile", 2]]);
+});
+
+test("a change goes on what the window shows: a record that moved on under it is kept aside whole; a large value gone is asked for again", async () => {
+  const dir = await userData();
+  const folder = path.join(dir, "composer-drafts");
+  const journal = (n: number) => path.join(folder, "journals", `journal-00000000000000${n}-000001-0000.json`);
+  await writeRecord(folder, "chat:p", [["text|chat:p", "A"]]);
+  await writeRecord(folder, "chat:q", [["text|chat:q", "A"], ["images|chat:q", ["X"]]]);
+  await writeRecord(folder, "chat:r", [["text|chat:r", "A"], ["images|chat:r", ["X"]]]);
+  await writeJournal(folder, path.basename(journal(1)), "chat:p", [["text|chat:p", "A"]], [["text|chat:p", "A"], ["images|chat:p", ["B"]]]);
+  await writeJournal(folder, path.basename(journal(2)), "chat:q", [["text|chat:q", "A"], ["images|chat:q", ["X"]]], [["text|chat:q", "A"]]);
+  for (const file of [journal(1), journal(2), recordFile(folder, "chat:r")]) await chmod(file, 0o000);
+  const drafts = new ComposerDraftStore(dir);
+  assert.deepEqual(sorted((await drafts.load()).drafts), [{ key: "images|chat:q", value: ["X"] }, { key: "text|chat:p", value: "A" }, { key: "text|chat:q", value: "A" }]);
+  for (const file of [journal(1), journal(2), recordFile(folder, "chat:r")]) await chmod(file, 0o600);
+  assert.deepEqual(await drafts.write([{ key: "text|chat:p", value: "C" }, { key: "text|chat:q", value: "C" }, { key: "text|chat:r", value: "C" }], "p1"), []);
+  assert.deepEqual(await Promise.all(["text|chat:p", "images|chat:p", "text|chat:q", "images|chat:q", "text|chat:r", "images|chat:r"].map((key) => valueOf(folder, key))),
+    ["C", undefined, "C", ["X"], "C", undefined]);
+  assert.deepEqual(await versions(folder), ["profile chat:p: images,text", "profile chat:q: text", "profile chat:r: images,text"]);
+  // A blob that cannot be read makes its record unreadable; one gone meanwhile is asked of the window again, nothing waits.
+  const big = (fill: string) => [fill.repeat(40_000)];
+  await drafts.write([{ key: "text|chat:m", value: "t1" }, { key: "images|chat:m", value: big("m") }, { key: "images|chat:l", value: big("l") }], "p1");
+  await rm(path.join(folder, "blobs", `${hashDraft(big("m"))}.json`));
+  assert.deepEqual(await drafts.write([{ key: "text|chat:m", value: "t2" }], "p1"), ["images|chat:m"]);
+  assert.deepEqual([await valueOf(folder, "text|chat:m"), await waiting(folder)], ["t2", []]);
+  await drafts.write([{ key: "images|chat:m", value: big("m") }], "p1");
+  await writeFile(path.join(folder, "blobs", `${hashDraft(big("l"))}.json`), "{torn");
+  const later = new ComposerDraftStore(dir);
+  assert.deepEqual(shownOf((await later.load()).drafts, "chat:l"), []);
+  await later.write([{ key: "text|chat:l", value: "D" }], "p2");
+  assert.deepEqual([shownOf((await new ComposerDraftStore(dir).load()).drafts, "chat:l"), await valueOf(folder, "images|chat:m")], [[{ key: "text|chat:l", value: "D" }], big("m")]);
+  // A waiting change that empties a draft is made, though the record holds no value of it.
+  await mkdir(path.join(folder, "journals"), { recursive: true });
+  await writeFile(journal(3), JSON.stringify({ base: signature([]), keep: false, supersedes: [], composer: "chat:t", parts: [{ key: "text|chat:t", deleted: true }] }));
+  await new ComposerDraftStore(dir).write([{ key: "text|chat:other", value: "o" }]);
+  assert.equal((await record(folder, "chat:t")).get("text|chat:t")?.deleted, true);
+  // beta.2's part files wait while one of them can neither be read nor moved aside: a composer is not split.
+  await writeFile(path.join(folder, `${sha("text|chat:s")}.json`), JSON.stringify({ key: "text|chat:s", value: "s" }));
+  await writeFile(path.join(folder, `${sha("images|chat:s")}.json`), JSON.stringify({ key: "images|chat:s", value: ["s"] }));
+  await chmod(path.join(folder, `${sha("images|chat:s")}.json`), 0o000);
+  await chmod(folder, 0o500);
+  await new ComposerDraftStore(dir).load().catch(() => undefined);
+  await chmod(folder, 0o700);
+  assert.equal(await exists(recordFile(folder, "chat:s")), false);
+  await chmod(path.join(folder, `${sha("images|chat:s")}.json`), 0o600);
+  await new ComposerDraftStore(dir).load();
+  assert.deepEqual([await valueOf(folder, "text|chat:s"), await valueOf(folder, "images|chat:s")], ["s", ["s"]]);
+});
+
+test("what a page never saw or a read refused once is never replaced, and a large value keeps a copy while anything names it", async () => {
+  const dir = await userData();
+  const folder = path.join(dir, "composer-drafts");
+  const conflicts = path.join(folder, "conflicts");
+  const big = (fill: string) => fill.repeat(40_000);
+  const blob = (value: unknown) => path.join(folder, "blobs", `${hashDraft(value)}.json`);
+  const rawAside = async (composer: string) => (await Promise.all((await readdir(conflicts)).filter((name) => name.endsWith(`-${sha(composer)}.json`))
+    .map(async (name) => (JSON.parse(await readFile(path.join(conflicts, name), "utf8")) as { parts: Part[] }).parts.map(({ value }) => value)))).flat();
+  // A journal shown to a page that then changed the composer before its drafts came stays when it cannot be kept aside, through a second change.
+  let undo = refuseRenames((target) => target === recordFile(folder, "chat:v"));
+  await writeJournal(folder, "journal-000000000000001-000001-0000.json", "chat:v", [], [["text|chat:v", "W"]]);
+  const early = new ComposerDraftStore(dir);
+  await early.load(undefined, "p1");
+  undo();
+  undo = refuseRenames((target) => target.startsWith(conflicts) || target.includes("composer-drafts-aside"));
+  await early.write([{ key: "images|chat:v", value: ["early"], unseen: "p1" }], "p1");
+  await early.write([{ key: "images|chat:v", value: ["later"] }], "p1");
+  undo();
+  await new ComposerDraftStore(dir).load();
+  assert.deepEqual([await valueOf(folder, "images|chat:v"), (await keptAside(folder)).includes("W")], [["later"], true]);
+  // A record whose first read is refused is moved aside before beta.2's part files or a journal replace it.
+  await writeRecord(folder, "chat:g", [["text|chat:g", "A"], ["images|chat:g", ["X"]]]);
+  await writeFile(path.join(folder, `${sha("text|chat:g")}.json`), JSON.stringify({ key: "text|chat:g", value: "B" }));
+  undo = refuseCalls("readFile", recordFile(folder, "chat:g"), [1]);
+  await new ComposerDraftStore(dir).load();
+  undo();
+  await writeRecord(folder, "chat:h", [["text|chat:h", "C"], ["images|chat:h", ["X"]]]);
+  await writeJournal(folder, "journal-000000000000002-000001-0000.json", "chat:h", [["text|chat:h", "A"], ["images|chat:h", ["X"]]], [["text|chat:h", "B"], ["images|chat:h", ["Y"]]]);
+  undo = refuseCalls("readFile", recordFile(folder, "chat:h"), [1]);
+  await new ComposerDraftStore(dir).load();
+  undo();
+  assert.deepEqual([await valueOf(folder, "text|chat:g"), await rawAside("chat:g"), await valueOf(folder, "text|chat:h"), await rawAside("chat:h")],
+    ["B", ["A", ["X"]], "B", ["C", ["X"]]]);
+  // A journal next to the drafts' folder names its large value: a start that cannot list that folder removes no blob.
+  undo = refuseRenames((target) => target === recordFile(folder, "chat:k") || target.startsWith(path.join(folder, "journals")));
+  assert.deepEqual(await new ComposerDraftStore(dir).write([{ key: "text|chat:k", value: big("k") }]), ["text|chat:k"]);
+  undo();
+  await chmod(path.join(dir, "composer-drafts-aside"), 0o000);
+  await new ComposerDraftStore(dir).load();
+  await chmod(path.join(dir, "composer-drafts-aside"), 0o700);
+  assert.equal(await exists(blob(big("k"))), true);
+  // An unreadable record whose blobs cannot be listed stays where it is; the change waits and keeps it aside, large value linked, once it is read.
+  await new ComposerDraftStore(dir).write([{ key: "text|chat:n", value: "A" }, { key: "images|chat:n", value: [big("n")] }]);
+  await chmod(recordFile(folder, "chat:n"), 0o000);
+  await chmod(path.join(folder, "blobs"), 0o300);
+  assert.deepEqual(await new ComposerDraftStore(dir).write([{ key: "text|chat:n", value: "B" }]), ["text|chat:n"]);
+  await chmod(path.join(folder, "blobs"), 0o700);
+  await chmod(recordFile(folder, "chat:n"), 0o600);
+  await new ComposerDraftStore(dir).load();
+  assert.deepEqual([await valueOf(folder, "text|chat:n"), (await keptAside(folder)).filter((value) => Array.isArray(value) && value[0] === big("n")).length], ["B", 1]);
+  // A fresh write of a value whose blob is damaged writes the blob again.
+  await new ComposerDraftStore(dir).write([{ key: "text|chat:b", value: big("b") }]);
+  await writeFile(blob(big("b")), "{x}");
+  const damaged = new ComposerDraftStore(dir);
+  assert.deepEqual(shownOf((await damaged.load()).drafts, "chat:b"), []);
+  assert.deepEqual(await damaged.write([{ key: "text|chat:c", value: big("b") }]), []);
+  const repaired = (await new ComposerDraftStore(dir).load()).drafts;
+  assert.deepEqual([shownOf(repaired, "chat:b"), shownOf(repaired, "chat:c")], [[{ key: "text|chat:b", value: big("b") }], [{ key: "text|chat:c", value: big("b") }]]);
+  // A record a start writes (the copies now agree) that cannot be looked at afterwards still names its large value.
+  await new ComposerDraftStore(dir).write([{ key: "text|chat:a", value: big("a") }]);
+  undo = refuseCalls("stat", recordFile(folder, "chat:a"), [3]);
+  await new ComposerDraftStore(dir).load({ entries: [{ key: "text|chat:a", value: big("a") }] });
+  undo();
+  assert.deepEqual([await exists(blob(big("a"))), await valueOf(folder, "text|chat:a")], [true, big("a")]);
+  // A change made before the drafts came empties what the composer showed from IndexedDB, its record unreadable: a later start shows the change.
+  await new ComposerDraftStore(dir).write([{ key: "text|chat:i", value: "saved" }]);
+  await chmod(recordFile(folder, "chat:i"), 0o000);
+  const old = { entries: [{ key: "text|chat:i", value: "old" }, { key: "images|chat:i", value: ["picture"] }] };
+  const slow = new ComposerDraftStore(dir);
+  await slow.load(old, "p2");
+  await slow.write([{ key: "text|chat:i", value: "hello", unseen: "p2" }], "p2");
+  assert.deepEqual(shownOf((await new ComposerDraftStore(dir).load(old)).drafts, "chat:i"), [{ key: "text|chat:i", value: "hello" }]);
+  // A part file of beta.2 that cannot be removed is emptied where it is.
+  await writeFile(path.join(folder, `${sha("text|chat:u")}.json`), JSON.stringify({ key: "text|chat:u", value: "beta.2" }));
+  await chmod(folder, 0o500);
+  await new ComposerDraftStore(dir).load();
+  await chmod(folder, 0o700);
+  assert.deepEqual([await valueOf(folder, "text|chat:u"), JSON.parse(await readFile(path.join(folder, `${sha("text|chat:u")}.json`), "utf8"))],
+    ["beta.2", { key: "text|chat:u", deleted: true, synced: null }]);
 });
 
 test("a profile folder replaced while the app runs is not written or emptied", async () => {

@@ -4,7 +4,7 @@ import type { AppBridge, ComposerDraftEntry, ComposerDraftWrite, LoadedComposerD
 import { browserOnlyDraftKey, draftComposer, type DRAFT_PARTS } from "../../shared/composerDraftCodec";
 import { notify, subscribeKey } from "./composer-draft-listeners";
 import {
-  browserChanged, browserHeard, browserLoaded, browserReadFor, browserStateOf, browserWaited, readBrowserSnapshot, usesBrowserStore, writeBrowser
+  browserChanged, browserHeard, browserLoaded, browserReadFor, browserReadPending, browserStateOf, browserWaited, readBrowserSnapshot, usesBrowserStore, writeBrowser
 } from "./composer-draft-mirror";
 
 /**
@@ -35,8 +35,8 @@ import {
 const WRITE_DELAY_MS = 200;
 const RETRY_DELAY_MS = 5000;
 const LOAD_TIMEOUT_MS = 1500;
-/** A flush before IndexedDB was read waits this long for it (inside the app's 2 s save). */
-const FLUSH_READ_WAIT_MS = 1500;
+/** A flush before IndexedDB was read waits this long for it (inside the app's 2 s save, the profile written meanwhile). */
+const FLUSH_READ_WAIT_MS = 1800;
 /** This page's own: the profile replaces a composer's saved version with the window's once per page (`unseen`). */
 const WINDOW_SESSION = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 
@@ -245,8 +245,10 @@ export function flushComposerDrafts(): Promise<void> {
   takeRefused();
   if (writeTimer !== undefined) clearTimeout(writeTimer);
   writeTimer = undefined;
+  // IndexedDB first; while it is still being read, the profile is written meanwhile and then hears what IndexedDB took.
+  const unread = browserReadPending();
   const browser = browserReadFor(FLUSH_READ_WAIT_MS).then(inBrowserTurn);
-  writing = writing.then(() => browser).then(writePending).then(() => {
+  writing = writing.then(() => (unread ? writePending() : browser)).then(() => browser).then(writePending).then(() => {
     takeRefused();
     return writePending();
   }).then(inBrowserTurn);

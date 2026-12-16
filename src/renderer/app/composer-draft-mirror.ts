@@ -73,6 +73,11 @@ export function browserWaited(): void {
   state = "waiting";
 }
 
+/** IndexedDB is still being read: a flush writes the profile without waiting for it. */
+export function browserReadPending(): boolean {
+  return state === "loading" && held === undefined && usesBrowserStore();
+}
+
 /** A flush before IndexedDB was read waits for it, at most `ms`, and then writes there as if the app were drawn. */
 export async function browserReadFor(ms: number): Promise<void> {
   if (state !== "loading" || !usesBrowserStore()) return;
@@ -126,8 +131,9 @@ export async function writeBrowser(windowVersion: (composer: string) => Readonly
   behind.clear();
   const writes: ComposerDraftWrite[] = [...settling];
   const written = new Map<string, Map<string, unknown>>();
-  /** Per composer, the drafts this write makes ahead of the profile (until IndexedDB answers). */
+  /** Per composer, the drafts this write makes ahead of the profile (until IndexedDB answers), and all it changes. */
   const madeAhead = new Map<string, string[]>();
+  const changed = new Map<string, string[]>();
   for (const composer of composers) {
     const wanted = windowVersion(composer);
     const changes: ComposerDraftWrite[] = [];
@@ -139,6 +145,7 @@ export async function writeBrowser(windowVersion: (composer: string) => Readonly
     writes.push(...changes);
     written.set(composer, new Map(wanted));
     madeAhead.set(composer, changes.map((change) => change.key).filter((key) => !ahead.has(key)));
+    changed.set(composer, changes.map((change) => change.key));
     for (const change of changes) ahead.add(change.key);
   }
   if (writes.length === 0) return [];
@@ -154,6 +161,8 @@ export async function writeBrowser(windowVersion: (composer: string) => Readonly
     }
     for (const key of versionOf(composer).keys()) held.delete(key);
     for (const [key, value] of wanted) held.set(key, value);
+    // An answer about an older value that came meanwhile does not cover what IndexedDB took now.
+    for (const key of changed.get(composer) ?? []) ahead.add(key);
     unshown.delete(composer);
     heard.push(...mine.map((write) => write.key));
   }

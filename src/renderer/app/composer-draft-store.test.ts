@@ -8,8 +8,8 @@ import { composerDraftsSealed, sealComposerDrafts, unsealComposerDrafts } from "
 
 /** IndexedDB as one fake for the whole file (the module keeps it open):
  *  `rows` undefined is one that cannot be read; a write of `refuse` fails, one of `throwOn` throws; a
- *  read takes `readDelay` ms; a transaction neither committed nor aborted commits once the code returns. */
-const browser: { rows?: Map<string, unknown>; refuse: Set<string>; log: string[]; readDelay?: number; throwOn?: string } = { refuse: new Set(), log: [] };
+ *  read takes `readDelay` ms, a commit `commitDelay` ms; a transaction neither committed nor aborted commits once the code returns. */
+const browser: { rows?: Map<string, unknown>; refuse: Set<string>; log: string[]; readDelay?: number; commitDelay?: number; throwOn?: string } = { refuse: new Set(), log: [] };
 (globalThis as any).indexedDB = { open: () => {
   const request: any = { result: { transaction: () => {
     if (!browser.rows) throw new Error("unreadable");
@@ -47,7 +47,7 @@ const browser: { rows?: Map<string, unknown>; refuse: Set<string>; log: string[]
         if (refused) return transaction.onabort();
         for (const change of changes) change();
         transaction.oncomplete();
-      })
+      }, browser.commitDelay)
     };
     return transaction;
   } } };
@@ -157,7 +157,7 @@ test("Electron 31: when the profile cannot be read, IndexedDB's drafts are shown
     ["edited", "", [["text|chat:h", "kept aside"], ["text|chat:h", "only in IndexedDB"]], [["images|chat:h", true], ["text|chat:h", true], ["text|chat:i", true], ["images|chat:i", true]]]);
 });
 
-test("Electron 31: IndexedDB not read is not written; a flush before the drafts came writes it first; a value only it holds is moved to a row of its own first", async () => {
+test("Electron 31: IndexedDB not read is not written; a flush before the drafts came writes the profile while it is read, then it; a value only it holds is moved to a row of its own first", async () => {
   const mark = (rows?: Map<string, unknown>) => [...rows ?? []].some(([key]) => String(key) === "accordagents-drafts-generation");
   const unread = install("31.7.7", { drafts: [{ key: "text|chat:u", value: "from the profile" }], browserWrites: [] });
   await loadComposerDrafts();
@@ -170,7 +170,8 @@ test("Electron 31: IndexedDB not read is not written; a flush before the drafts 
   const loading = loadComposerDrafts();
   setStoredDraft("text|chat:early", "typed while loading", "", isEmptyDraftText);
   await flushComposerDrafts();
-  assert.deepEqual([browser.rows?.has("text|chat:early"), pageless(calls.writes[0])], [true, [{ key: "text|chat:early", value: "typed while loading", unseen: true, browser: "committed" }]]);
+  assert.deepEqual([browser.rows?.has("text|chat:early"), pageless(calls.writes.flat())], [true,
+    [{ key: "text|chat:early", value: "typed while loading", unseen: true }, { key: "text|chat:early", value: "typed while loading", browser: "committed" }]]);
   browser.refuse = new Set(["accordagents-drafts-generation"]);
   calls.fail = 1;
   while (!answer) await new Promise((resolve) => setTimeout(resolve));
@@ -184,7 +185,7 @@ test("Electron 31: IndexedDB not read is not written; a flush before the drafts 
   browser.refuse = new Set();
   await flushComposerDrafts();
   // The write the profile refused was sent once more by the flush.
-  assert.deepEqual([mark(browser.rows), calls.writes.slice(1)], [true, [[{ key: "text|chat:held", value: "typed over it", browser: "committed" }]]]);
+  assert.deepEqual([mark(browser.rows), calls.writes.slice(2)], [true, [[{ key: "text|chat:held", value: "typed over it", browser: "committed" }]]]);
 });
 
 test("Electron 31: IndexedDB is written only over what is shown or kept elsewhere; a flush tries a refused write once more", async () => {
@@ -219,10 +220,30 @@ test("Electron 31: once the app is drawn without the drafts, IndexedDB takes cha
   await flushComposerDrafts();
   assert.deepEqual([composer, browser.rows?.get("text|chat:x"), asideRows()],
     [["typed at 1.6 s", ["picked while loading"], undefined], "edited", [["text|chat:w", "saved"], ["images|chat:w", ["saved picture"]]]]);
-  // The flush waited for IndexedDB's read and wrote it first; its saved version was moved aside whole, once.
-  assert.deepEqual(pageless(calls.writes.flat()), [{ key: "files|chat:w", value: ["picked while loading"], unseen: true, browser: "committed" },
-    { key: "text|chat:w", remove: true, unseen: true, browser: "committed" }, { key: "images|chat:w", remove: true, unseen: true, browser: "committed" },
+  // The profile was written while IndexedDB was read, then heard what IndexedDB took; its saved version was moved aside whole, once.
+  assert.deepEqual(pageless(calls.writes.flat()), [{ key: "files|chat:w", value: ["picked while loading"], unseen: true },
+    { key: "files|chat:w", value: ["picked while loading"], browser: "committed" }, { key: "text|chat:w", remove: true, browser: "committed" },
+    { key: "images|chat:w", remove: true, browser: "committed" },
     { key: "text|chat:w", value: "typed at 1.6 s", browser: "committed" }, { key: "text|chat:x", value: "edited", browser: "committed" }]);
+});
+
+test("Electron 31: a quit while IndexedDB is still being read writes the profile at once, and IndexedDB once it is read", async () => {
+  let answer: ((loaded: Answer) => void) | undefined;
+  const calls = install("31.7.7", { drafts: [], browserWrites: [] }, { "text|chat:q": "saved" });
+  (globalThis as any).window.consensus.loadComposerDrafts = () => new Promise((resolve) => { answer = resolve; });
+  browser.readDelay = 2000;
+  const loading = loadComposerDrafts();
+  setStoredDraft("text|chat:q", "typed", "", isEmptyDraftText);
+  const flushed = flushComposerDrafts();
+  await settle(50);
+  assert.deepEqual(pageless(calls.writes.flat()), [{ key: "text|chat:q", value: "typed", unseen: true }]);
+  await flushed;
+  browser.readDelay = 0;
+  answer?.({ drafts: [], browserWrites: [], browserHeld: [], browserUnsaved: [], browserRead: true });
+  await loading;
+  await settle(400);
+  await flushComposerDrafts();
+  assert.deepEqual([browser.rows?.get("text|chat:q"), pageless(calls.writes.flat()).length], ["typed", 2]);
 });
 
 test("Electron 31: IndexedDB read after the app is drawn takes changes, each when due, without waiting for the profile", async () => {
@@ -305,7 +326,30 @@ test("the window queues drafts, not values: a refused draft goes with its compos
   // IndexedDB holds s2, which the profile never heard of: the answer about s1 does not make s3 look agreed.
   assert.deepEqual([browser.rows?.get("text|chat:s"), calls.writes], ["s2", [[{ key: "text|chat:s", value: "s1", browser: "committed" }], [{ key: "text|chat:s", value: "s3", browser: "unknown" }]]]);
   browser.refuse = new Set();
-  for (const answer of answers) answer([]);
+  answers.splice(0).forEach((answer) => answer([]));
+  (globalThis as any).window.consensus.writeComposerDrafts = async () => [];
+  await flushComposerDrafts();
+  // An answer about A that comes while IndexedDB takes B leaves B ahead of the profile: A typed again, which IndexedDB refuses, is sent as not known.
+  const raced = install("31.7.7", { drafts: [], browserWrites: [] }, {});
+  await loadComposerDrafts();
+  (globalThis as any).window.consensus.writeComposerDrafts = (writes: ComposerDraftWrite[]) => raced.writes.push(writes) && new Promise((resolve) => answers.push(resolve));
+  setStoredDraft("text|chat:t", "A", "", isEmptyDraftText);
+  void flushComposerDrafts();
+  await settle(20);
+  browser.commitDelay = 50;
+  setStoredDraft("text|chat:t", "B", "", isEmptyDraftText);
+  void flushComposerDrafts();
+  await settle(10);
+  browser.throwOn = "text|chat:t";
+  setStoredDraft("text|chat:t", "A", "", isEmptyDraftText);
+  answers.splice(0).forEach((answer) => answer([]));
+  await settle(80);
+  browser.commitDelay = undefined;
+  answers.splice(0).forEach((answer) => answer([]));
+  await settle(20);
+  assert.deepEqual([browser.rows?.get("text|chat:t"), raced.writes.at(-1)], ["B", [{ key: "text|chat:t", value: "A", browser: "unknown" }]]);
+  browser.throwOn = undefined;
+  answers.splice(0).forEach((answer) => answer([]));
   (globalThis as any).window.consensus.writeComposerDrafts = async () => [];
   await flushComposerDrafts();
 });
