@@ -107,7 +107,7 @@ export class ParticipantTurn {
     }
   ): Promise<ChatMessage[]> {
     this.chat.host.assertOwnsParticipant(participant);
-    const sessionState = await this.chat.memberSessions.sessionForParticipant(conversation, participant);
+    const sessionState = await this.chat.memberSessions.sessionForParticipant(conversation, participant, runId);
     const session = sessionState.session;
     const sourcePromptConversation = options.promptConversation ?? conversation;
     const nativeGoal = triggerMessage.role === "user" && triggerMessage.metadata?.nativeCommand?.name === "goal"
@@ -132,7 +132,7 @@ export class ParticipantTurn {
       (participant.kind === "claude-code" || participant.kind === "codex-cli")
       ? session.forkFrom
       : undefined;
-    const isResumingSession = Boolean(session.sessionId) || Boolean(forkSource);
+    const isResumingSession = Boolean(session.sessionId) || Boolean(forkSource) || sessionState.joinsStarting === true;
     // An imported thread's session, not yet told it is this chat's main
     // session: told now, in full, as a new session would be at its start.
     const importNotTold = session.importIntroPending === true;

@@ -218,7 +218,7 @@ test("a compaction during a selected skill's workflow: the skill is named again 
     const turnA = { ...stored() }; const aMessage = chatMessage({ content: "@codex go on", createdAt: new Date().toISOString() });
     chatParts(service).turnPrompt.promptReachedCli(storage.current, codex, turnA, aMessage, access, { ...said, compactionsAtStart: before + 1 }, "r20");
     pendingCompactions = 1; chatParts(service).turnPrompt.noteMemberCompactions(conversation.id, codex, { ...stored() });
-    chatParts(service).turnPrompt.promptReachedCli(storage.current, codex, { ...stored() }, chatMessage({ content: "@codex now" }), access, { ...said, compactionsAtStart: before + 2, namedSkills: otherSkill.skillId }, "r21");
+    chatParts(service).turnPrompt.promptReachedCli(storage.current, codex, { ...stored() }, chatMessage({ content: "@codex now" }), access, { ...said, compactionsAtStart: before + 2, namedSkills: [otherSkill.skillId] }, "r21");
     chatParts(service).turnPrompt.finishTurnCompactionState(storage.current, codex, turnA, aMessage, access, {
       ...said, compactionsAtStart: before + 1, told: true, promptDelivered: true, promptWritten: true, replyContent: "Working.", completedCleanly: true, runId: "r20" });
     assert.deepEqual([sessions.skillRestateDue.has(key), turnA.skillRestateAfterCompaction], [false, undefined]);
@@ -240,7 +240,7 @@ test("a compaction during a selected skill's workflow: the skill is named again 
     // A copy read while they were due, saved after a message said them (its own turn ended unbegun): it says them said.
     pendingCompactions = 1; chatParts(service).turnPrompt.noteMemberCompactions(conversation.id, codex, { ...stored() });
     const stale = { ...stored(), instructionsAccessHash: "restate", skillRestateAfterCompaction: true }, now = { ...said, compactionsAtStart: chatParts(service).turnPrompt.compactionCounts.get(key) };
-    chatParts(service).turnPrompt.promptReachedCli(storage.current, codex, { ...stored() }, chatMessage({ content: "@codex and" }), access, { ...now, carriesCurrentAccess: true, namedSkills: otherSkill.skillId }, "q3");
+    chatParts(service).turnPrompt.promptReachedCli(storage.current, codex, { ...stored() }, chatMessage({ content: "@codex and" }), access, { ...now, carriesCurrentAccess: true, namedSkills: [otherSkill.skillId] }, "q3");
     chatParts(service).turnPrompt.finishTurnCompactionState(storage.current, codex, stale, chatMessage({ content: "@codex next" }), access, { ...now, told: false, promptDelivered: false, promptWritten: true, completedCleanly: false, runId: "q2" });
     assert.deepEqual([stale.instructionsAccessHash === "restate", stale.skillRestateAfterCompaction], [false, undefined]);
     // A copy saved as its CLI began on a message is newer than the one stored (one saved in the same millisecond too).
@@ -379,7 +379,7 @@ test("after a compaction every message made before its CLI begins on one says it
     };
     const ended = (word: string) => waitFor(() => !chatParts(service).activeRuns.activeRunIds.has(runIds.get(word)!));
     const begin = async (word: string) => { gates.get(word)!(); await ended(word); };
-    const says = (prompt: string) => [/Your access:/.test(prompt), /selected skill \/qa/.test(prompt), /selected skill \/other/.test(prompt), /Long-term memory/.test(prompt)];
+    const says = (prompt: string) => [/Your access:/.test(prompt), /Your context was compacted[^\n]*\/qa \(/.test(prompt), /Your context was compacted[^\n]*\/other \(/.test(prompt), /Long-term memory/.test(prompt)];
     await write("start", [qa]); await begin("start");
     // Compacted: two messages written before its CLI begins on either both say it all; it begins on the second first.
     pending = 1;
@@ -389,21 +389,21 @@ test("after a compaction every message made before its CLI begins on one says it
     // A copy saved before a message said its access (read while it was due) says it said: no access note from it.
     stored().instructionsAccessHash = "restate";
     assert.deepEqual(says(await write("delta")), [false, false, false, false]); await begin("delta");
-    // A message selecting another skill waits; the CLI compacts; a message made meanwhile names neither skill.
+    // A message selecting another skill waits; the CLI compacts; a message made meanwhile names both (that one as may have started).
     await write("echo", [other]); pending = 1;
-    assert.deepEqual(says(await write("foxtrot")), [true, false, false, true]);
+    assert.deepEqual(says(await write("foxtrot")), [true, true, true, true]);
     gates.get("echo")!(); await waitFor(() => held !== undefined); await begin("foxtrot");
-    // Its CLI began on it after the compaction (counted after it was made): named again, while its turn runs on too.
-    assert.deepEqual(says(await write("golf")), [false, false, true, false]); await begin("golf"); held!(); await ended("echo");
+    // Its CLI began on it after the compaction, then on foxtrot, which named it: said, while its turn runs on too.
+    assert.deepEqual(says(await write("golf")), [false, false, false, false]); await begin("golf"); held!(); await ended("echo");
     // A reminder its CLI took clears only the reminder of the skills it named.
     const said = { restateKey: key, compactionsAtStart: turnPrompt.compactionCounts.get(key), carriesCurrentAccess: false, carriedMemoryList: false };
-    const reach = (namedSkills: string) => { sessions.skillRestateDue.add(key); turnPrompt.promptReachedCli(storage.current, claude, { ...stored() }, chatMessage({ content: "@claude old" }), { agentMode: "default", permissions: claude.permissions }, { ...said, namedSkills }, namedSkills); return sessions.skillRestateDue.has(key); };
-    assert.deepEqual([reach(qa.skillId), reach(other.skillId)], [true, false]);
-    // Compacted again: the first message is stopped while it waits; the second, begun on, said it all.
+    const reach = (namedSkills: string[]) => { sessions.skillRestateDue.add(key); turnPrompt.promptReachedCli(storage.current, claude, { ...stored() }, chatMessage({ content: "@claude old" }), { agentMode: "default", permissions: claude.permissions }, { ...said, namedSkills }, namedSkills[0]!); return sessions.skillRestateDue.has(key); };
+    assert.deepEqual([reach([qa.skillId]), reach([other.skillId])], [true, false]);
+    // Compacted again: one selecting /qa is stopped while it waits; the next, made meanwhile and begun on, said it all.
     pending = 1;
-    assert.deepEqual([says(await write("hotel")), says(await write("india"))], [[true, false, true, true], [true, false, true, true]]);
-    assert.equal(service.cancelRun(runIds.get("hotel")!), true); await begin("india");
-    assert.equal(/Your access:|Long-term memory/.test(await write("juliet")), false); await begin("juliet");
+    assert.deepEqual([says(await write("hotel", [qa, other])), says(await write("india"))], [[true, false, false, true], [true, true, true, true]]);
+    assert.doesNotMatch(prompts.get("india")!, /selecting[^\n]*\/other \(/); assert.equal(service.cancelRun(runIds.get("hotel")!), true); await begin("india"); // it runs /other: not one that may have started
+    assert.deepEqual(says(await write("juliet")), [false, false, false, false]); await begin("juliet");
     // A session replaced (a move brings its own marks): what the new one keeps due is read from it, none of the old one's.
     await chatParts(service).store.waitForQueuedSave(conversation.id); turnPrompt.markSessionCompacted(conversation.id, claude.id, { ...stored() }); sessions.clearReplacedSessionState(conversation.id, claude.id);
     storage.current.metadata.participantSessions = [{ ...stored(), sessionId: "claude-s2", activeSkillMentions: [qa], skillRestateAfterCompaction: true, updatedAt: new Date(Date.now() + 60_000).toISOString() }];
@@ -411,6 +411,19 @@ test("after a compaction every message made before its CLI begins on one says it
     // One selecting another skill ended before its CLI had it: the next names the session's skill.
     pending = 1; await write("lima", [other]); await ended("lima");
     assert.deepEqual(says(await write("mike")), [true, true, false, true]); await begin("mike");
+  } finally { await rm(tempRoot, { recursive: true, force: true }); }
+});
+
+test("a message for a member whose new session a turn here is starting (Send now, its CLI's queue) goes to that session, as one its CLI holds; after that turn, to one of its own", async () => {
+  const prompts = new Map<string, string>(), gates = new Map<string, () => void>(), { tempRoot, claude, conversation, service, storage } = await claudeWithSkills("accordagents-skill-starting-", {}, async (p, prompt, ...args) => {
+    const word = [...prompt.matchAll(/@claude (\w+)/g)].at(-1)?.[1] ?? "", warm = (args[4] as { warm?: { onReplyStarted?: () => void; onMessageWritten?: () => void } }).warm; prompts.set(word, prompt);
+    warm?.onReplyStarted?.(); warm?.onMessageWritten?.(); await new Promise<void>((resolve) => gates.set(word, resolve)); return { participant: p, ok: true, content: "Ok.", durationMs: 1 }; // its id not named
+  });
+  try {
+    const sessions = chatParts(service).memberSessions, write = async (word: string) => { await service.sendMessage({ conversationId: conversation.id, runId: word, content: `@claude ${word}`, targetParticipantIds: [claude.id] }); await waitFor(() => prompts.has(word)); return /Your access:/.test(prompts.get(word)!); };
+    storage.current.metadata.participantSessions = []; assert.deepEqual([await write("one"), await write("two")], [false, true]); // two goes to one's session: no launch of its own says its access
+    gates.get("one")!(); gates.get("two")!(); await waitFor(() => storage.current.metadata.running !== true); const started = (await sessions.sessionForParticipant(storage.current, claude, "r3")).session, none = { ...storage.current, metadata: { ...storage.current.metadata, participantSessions: [] } };
+    sessions.turnEnded(conversation.id, claude.id, "r3"); assert.notEqual((await sessions.sessionForParticipant(none, claude, "r4")).session.executionSessionId, started.executionSessionId); // never saved: its own
   } finally { await rm(tempRoot, { recursive: true, force: true }); }
 });
 

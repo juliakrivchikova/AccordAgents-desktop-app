@@ -105,8 +105,8 @@ export class TurnQueue {
   constructor(
     private readonly chat: Pick<
       ChatModules,
-      | "activeRuns" | "delegation" | "host" | "participantBatch" | "participantTurn" | "promptContext" | "promptSuggestions" | "questionMessages" | "remoteTurns"
-      | "requesterResumes" | "runCancel" | "serverLink" | "serverTurns"
+      | "activeRuns" | "delegation" | "host" | "memberSessions" | "participantBatch" | "participantTurn" | "promptContext" | "promptSuggestions" | "questionMessages"
+      | "remoteTurns" | "requesterResumes" | "runCancel" | "serverLink" | "serverTurns"
     >
   ) {}
 
@@ -387,6 +387,7 @@ export class TurnQueue {
       }
       this.chat.activeRuns.cliReturnedRunIds.delete(runId);
       if (held && this.heldRuns.get(runId)?.held === held) this.heldRuns.delete(runId);
+      this.chat.memberSessions.turnEnded(conversation.id, participant.id, runId);
       reservation.release();
       const stopped = turnController?.signal.aborted ?? false;
       turnController?.cleanup();

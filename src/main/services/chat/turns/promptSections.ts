@@ -334,15 +334,18 @@ export function skillMentionsPromptSection(message: ChatMessage, providerKind: C
  *  workflow from its first step (selectedSkillInstructions). */
 export function compactedSkillRestatePromptSection(
   mentions: readonly ChatSkillMention[],
-  providerKind: ChatProviderKind | undefined
+  providerKind: ChatProviderKind | undefined,
+  ahead: readonly ChatSkillMention[] = []
 ): string {
   if (mentions.length === 0) return "";
-  const named = mentions.map((mention) => {
+  const named = (skills: readonly ChatSkillMention[]) => skills.map((mention) => {
     const variants = providerKind ? mention.variants.filter((variant) => variant.providerKind === providerKind) : mention.variants;
     const where = variants.map((variant) => `${variant.providerKind} ${variant.scope}`).join("; ");
     return `${mention.displayName} (skill name: ${mention.frontmatterName}${where ? `; ${where}` : ""})`;
-  });
-  return `Your context was compacted while you were running the selected skill ${named.join(", ")}. If you are still in that workflow, read the skill file again and continue from where you stopped (do not start it over); end its turns as the skill instructions say. If it has ended, ignore this.`;
+  }).join(", ");
+  // A message selecting another skill waits (its CLI's queue, Send now): which of them runs depends on the order it begins on them.
+  if (ahead.length > 0) return `Your context was compacted. You were running the selected skill ${named(mentions)}, and a message selecting ${named(ahead)} may have started since. Whichever of them you are still running, read its skill file again and continue from where you stopped (do not start it over); end its turns as the skill instructions say. If it has ended, ignore this.`;
+  return `Your context was compacted while you were running the selected skill ${named(mentions)}. If you are still in that workflow, read the skill file again and continue from where you stopped (do not start it over); end its turns as the skill instructions say. If it has ended, ignore this.`;
 }
 
 /** The selected skill's status a reply ends with: its last non-empty line

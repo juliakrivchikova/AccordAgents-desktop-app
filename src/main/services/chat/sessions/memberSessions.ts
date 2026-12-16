@@ -33,6 +33,8 @@ interface ChatParticipantSessionState {
    *  on this device: it starts clean, and the chat says so when its turn
    *  runs (postForkNotice). */
   forkOriginUnavailable?: string;
+  /** The session a turn here is starting, before its CLI named it (MemberSessions.startingSessions): its CLI holds it. */
+  joinsStarting?: true;
 }
 
 /** A Claude Code member gets a missing connector signed in itself (the User,
@@ -168,6 +170,14 @@ export class MemberSessions {
    *  the place, in the order its CLI started on messages, of the turn that
    *  set them; only a turn started no earlier changes them (TurnPrompt.mayChangeSkills). */
   readonly activeSkills = new Map<string, { executionSessionId?: string; skills: ChatSkillMention[]; since?: number }>();
+
+  /** A turn here ended (TurnQueue, before the next one starts): the session it started is joined no more (saved by
+   *  then, or never had by its CLI), and what it selected waits no more. */
+  turnEnded(conversationId: string, participantId: string, runId: string): void {
+    const key = memoryIndexKey(conversationId, participantId);
+    if (this.startingSessions.get(key)?.runId === runId) this.startingSessions.delete(key);
+    this.chat.turnPrompt.turnEnded(runId);
+  }
 
   /** Forgets what this device keeps of a member's session (its skills, what is due after a compaction, what it was
    *  told) when the session is replaced (a move handoff, a new session): a moved session brings its own, a new one
@@ -482,13 +492,21 @@ export class MemberSessions {
     });
   }
 
-  async sessionForParticipant(conversation: Conversation, member: ChatParticipant): Promise<ChatParticipantSessionState> {
+  /** A new session a turn here (runId) started, until that turn ends (turnEnded): a message for the member meanwhile
+   *  (Send now, its CLI's queue) goes into that turn's CLI, so it takes that very session (its id once its CLI names
+   *  it, its skills, its marks), not a session of its own, and is built as a message to a session its CLI holds. */
+  private readonly startingSessions = new Map<string, { runId: string; session: ChatParticipantSession }>();
+
+  async sessionForParticipant(conversation: Conversation, member: ChatParticipant, runId?: string): Promise<ChatParticipantSessionState> {
     // A session it was handed when it moved here is taken first.
     await this.chat.memberMoves.takeSessionHandoff(conversation, member);
     // Its launch settings as it runs this turn (a member the main session
     // made never above the main session's).
     const participant = participantForRun(conversation, member);
+    const key = memoryIndexKey(conversation.id, participant.id);
     const existing = chatSessions(conversation).find((session) => session.participantId === participant.id);
+    const starting = existing ? undefined : this.startingSessions.get(key);
+    if (starting) return { session: starting.session, instructionsRefreshed: false, joinsStarting: true };
     const runtimeConfigVersion = runtimeConfigVersionFor(participant);
     if (existing) {
       const resolvedRole = await this.chat.agentEnvironment.resolvedRoleForParticipant(participant, existing.roleConfigId);
@@ -507,6 +525,7 @@ export class MemberSessions {
     this.clearReplacedSessionState(conversation.id, participant.id);
     const role = await this.chat.agentEnvironment.resolvedRoleForParticipant(participant);
     const session = await this.newSessionForParticipant(participant, role, runtimeConfigVersion);
+    if (runId) this.startingSessions.set(key, { runId, session });
     const forkOriginUnavailable = await this.chat.forks.startFromForkOrigin(conversation, participant, session);
     this.chat.imports.startFromImportOrigin(conversation, participant, session);
     return {
