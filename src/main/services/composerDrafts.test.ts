@@ -664,6 +664,24 @@ test("what a page never saw or a read refused once is never replaced, and a larg
   await slow.load(old, "p2");
   await slow.write([{ key: "text|chat:i", value: "hello", unseen: "p2" }], "p2");
   assert.deepEqual(shownOf((await new ComposerDraftStore(dir).load(old)).drafts, "chat:i"), [{ key: "text|chat:i", value: "hello" }]);
+  // A page's own composer whose record is not read at its load keeps the version the page wrote: its next change goes on it.
+  const own = new ComposerDraftStore(dir);
+  await own.write([{ key: "text|chat:x", value: "C", unseen: "p3" }, { key: "images|chat:x", value: ["Z"], unseen: "p3" }], "p3");
+  undo = refuseCalls("readFile", recordFile(folder, "chat:x"), [1]);
+  await own.load({ entries: [{ key: "text|chat:x", value: "C" }] }, "p3");
+  undo();
+  await own.write([{ key: "images|chat:x", value: ["Z2"], browser: "committed" }], "p3");
+  assert.deepEqual([await valueOf(folder, "text|chat:x"), await valueOf(folder, "images|chat:x")], ["C", ["Z2"]]);
+  // A large value whose blob cannot be read once while a start writes its record is not collected.
+  const fresh = await userData();
+  const freshBlob = path.join(fresh, "composer-drafts", "blobs", `${hashDraft(big("e"))}.json`);
+  await new ComposerDraftStore(fresh).write([{ key: "text|chat:e", value: big("e") }]);
+  const undoStat = refuseCalls("stat", freshBlob, [1]);
+  undo = refuseCalls("readFile", freshBlob, [2]);
+  await new ComposerDraftStore(fresh).load({ entries: [{ key: "text|chat:e", value: big("e") }] });
+  undo();
+  undoStat();
+  assert.deepEqual(shownOf((await new ComposerDraftStore(fresh).load()).drafts, "chat:e"), [{ key: "text|chat:e", value: big("e") }]);
   // A part file of beta.2 that cannot be removed is emptied where it is.
   await writeFile(path.join(folder, `${sha("text|chat:u")}.json`), JSON.stringify({ key: "text|chat:u", value: "beta.2" }));
   await chmod(folder, 0o500);

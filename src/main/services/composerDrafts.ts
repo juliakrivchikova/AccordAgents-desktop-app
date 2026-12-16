@@ -118,11 +118,18 @@ export class ComposerDraftStore {
    *  changes made before its drafts came (`unseen`) the profile already has. */
   load(browser?: BrowserDraftSnapshot, page?: string): Promise<LoadedComposerDrafts> {
     return this.queue(async () => {
-      this.windowVersions.clear();
+      // The page's own composers keep the version it wrote (their record may not be read now).
+      const own = this.ownComposers(page);
+      for (const composer of [...this.windowVersions.keys()]) if (!own.has(composer)) this.windowVersions.delete(composer);
       const { loaded, hashes } = await this.settle(browser, page);
       this.rememberShown(loaded.drafts, hashes);
       return loaded;
     });
+  }
+
+  /** The composers this page changed before its drafts came, the profile then taking its version. */
+  private ownComposers(page: string | undefined): Set<string> {
+    return new Set(page === undefined ? [] : [...this.unseenSettled].filter(([, each]) => each === page).map(([composer]) => composer));
   }
 
   /** The composers as the window shows them: what its changes are based on. */
@@ -171,12 +178,12 @@ export class ComposerDraftStore {
       rows = copy?.entries?.every(validDraft) ? new Map(copy.entries.map((entry) => [entry.key, entry.value])) : undefined;
     }
     const asideRows = takeRows(rows, (key) => asideDraftOf(key) !== undefined);
-    // A composer whose record cannot be read is shown from IndexedDB: its next change writes that version.
-    const unreadableShown = [...new Set([...rows?.keys() ?? []].map(draftComposer))].filter((composer) => files.unreadableNames.has(recordName(composer)));
     // The composers this page changed before its drafts came are as it has
     // them: their records stay, and IndexedDB's version, when it differs, is
     // kept aside whole (else held: the window moves it aside itself).
-    const own = new Set(page === undefined ? [] : [...this.unseenSettled].filter(([, each]) => each === page).map(([composer]) => composer));
+    const own = this.ownComposers(page);
+    // A composer whose record cannot be read is shown from IndexedDB: its next change writes that version.
+    const unreadableShown = [...new Set([...rows?.keys() ?? []].map(draftComposer))].filter((composer) => !own.has(composer) && files.unreadableNames.has(recordName(composer)));
     const ownRows = takeRows(rows, (key) => own.has(draftComposer(key)));
     const ownRecords = [...files.records.values()].filter((record) => own.has(draftComposer(record.key)) && !record.deleted);
     const generation = files.state.generation ?? (files.stateUnreadable ? undefined : randomUUID());
@@ -224,7 +231,7 @@ export class ComposerDraftStore {
     const ownRemovals = ownRows.filter(({ key }) => !heldComposers.has(draftComposer(key)) && !ownRecords.some((record) => record.key === key)).map(({ key }) => key);
     const ownWrites = recovered ? ownBrowserWrites(ownRows, ownRecords, heldComposers) : [];
     const removals = browser ? [...ownWrites, ...[...asideKept, ...ownRemovals].map((key) => ({ key, remove: true as const }))] : [];
-    await this.collectBlobs(recovered && !files.someUnreadable);
+    await this.collectBlobs(recovered && !files.someUnreadable && failed.length === 0);
     const hashes = new Map([...merged.hashes, ...ownRecords.map((record) => [record.key, record.hash as string] as const)]);
     this.markShown(overlaid, shown, hashes, page);
     return { loaded: { drafts: shown, browserWrites: [...repairs, ...removals], browserHeld, browserUnsaved, browserRead: rows !== undefined }, hashes };
@@ -485,7 +492,9 @@ export class ComposerDraftStore {
       version = parsed?.composer === composer ? { composer, parts: new Map(parsed.parts.map((part) => [part.key, part])) } : undefined;
     }
     if (!version || !await this.blobsReadable(version)) {
-      this.cache.delete(composer);
+      // Read again next time; the large values it named stay named meanwhile.
+      if (known?.version) this.cache.set(composer, { version: known.version, size: -1, mtimeMs: -1, ino: -1 });
+      else this.cache.delete(composer);
       return UNREADABLE;
     }
     this.cache.set(composer, { version, size: info.size, mtimeMs: info.mtimeMs, ino: info.ino });
