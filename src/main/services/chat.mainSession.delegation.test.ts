@@ -38,8 +38,7 @@ test("the main session's task gives its member who added it, and that member run
   await waitFor(() => runs.some((run) => run.participant.id === child.id));
   assert.equal(runs.find((run) => run.participant.id === child.id)!.options.agentMode, "auto", "as broad as the main session while it is");
 
-  // The User lowers the main session to Plan with no web: its member's next
-  // turn runs in Plan with no web, though its own settings are unchanged.
+  // The User lowers the main session to Plan with no web: its member's next turn runs in Plan with no web, though its own settings are unchanged.
   const lowered = participantsOf(storage.current).map((participant) => participant.id === main.id
     ? { ...participant, agentMode: "plan" as const, permissions: permissions({ workspaceWrite: true, webAccess: false, requestParticipants: "allow" }) }
     : participant);
@@ -54,8 +53,7 @@ test("the main session's task gives its member who added it, and that member run
   const stored = participantsOf(storage.current).find((participant) => participant.id === child.id)!;
   assert.equal(stored.agentMode, "auto", "its own settings are kept: raising the main session again gives them back");
 
-  // It asks others no more freely than the main session can now, and a
-  // member the User added herself is not held to the main session's.
+  // It asks others no more freely than the main session can now, and a member the User added herself is not held to the main session's.
   const own = member("own-id", "own", { kind: "claude-code", agentMode: "auto", permissions: permissions({ webAccess: true, requestParticipants: "allow" }) });
   const internals = service as any;
   const asking = participantsOf(storage.current).map((participant) => participant.id === main.id
@@ -189,8 +187,7 @@ test("the turn that asked writing later is not going on (its posts carry its tur
   await new Promise((resolve) => setTimeout(resolve, 50));
   assert.equal(resumesOf(service.runs, "main-id").length, 0);
 
-  // Stored before requests kept their turn: its turn is the one of its
-  // reply to the message the request answered.
+  // Stored before requests kept their turn: its turn is the one of its reply to the message the request answered.
   const stored = quitRequestChat("interrupted", { batch: { requesterTurnSegmentId: undefined } });
   stored.messages.push({ id: "post", role: "participant", participantId: "main-id", participantLabel: "@main", content: "Still waiting.", createdAt: new Date().toISOString(), status: "done",
     metadata: { runId: "run-1", turnSegmentId: "turn-1" } } as ChatMessage);

@@ -1,6 +1,5 @@
 // The sessions view's access in each CLI's own terms (the User, 2026-11-21):
-// the same modes and words on the desktop and the phone, each the CLI's own
-// mode, and the rights it carries through the main session's ceiling.
+// the same modes and words on the desktop and the phone, each the CLI's own mode, and the rights it carries through the main session's ceiling.
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -66,8 +65,7 @@ test("each CLI's modes by its own names and in its own order, described in the v
   assert.ok(!chatAccessOptions("codex-cli").some((option) => /plan/i.test(option.label)), "Plan mode is not one of Codex's permissions");
   assert.equal(chatAccessModeSet("codex-cli").plan?.label, "Plan mode");
   assert.equal(chatAccessModeSet("codex-cli").title, "Permissions");
-  // agy 1.5.14's Shift+Tab cycle and its /config → Agent Mode words, then
-  // its launch flag --dangerously-skip-permissions in its --help words.
+  // agy 1.5.14's Shift+Tab cycle and its /config → Agent Mode words, then its launch flag --dangerously-skip-permissions in its --help words.
   assert.deepEqual(chatAccessOptions("gemini-cli").map((option) => option.label), ["Default", "Accept-edits mode", "Auto mode", "Plan mode", "Skip permissions"]);
   assert.equal(chatAccessOptions("gemini-cli")[4]!.detail, "Auto-approve all tool permission requests without prompting.");
   assert.equal(chatAccessOptions("gemini-cli")[0]!.detail, "Standard behavior.");
@@ -132,8 +130,7 @@ test("Codex's Full Access is the broadest mode, Codex's alone: a ceiling below i
   assert.equal(chatAgentModeForKind("codex-cli", "full-access"), "full-access");
   const effective = effectiveChatAgentPermissionsForProvider("codex-cli", "full-access", full.permissions);
   assert.deepEqual([effective.workspaceWrite, effective.shell.enabled, effective.webAccess], [true, true, true]);
-  // A Claude member given its never-asking mode under a Full Access ceiling
-  // keeps it (Bypass permissions); under Auto it is held to Auto.
+  // A Claude member given its never-asking mode under a Full Access ceiling keeps it (Bypass permissions); under Auto it is held to Auto.
   const member = clampChatAgentAccess("claude-code", { agentMode: "full-access", permissions: full.permissions }, { agentMode: "full-access", permissions: effective });
   assert.equal(member.agentMode, "full-access");
   assert.equal(clampChatAgentAccess("claude-code", { agentMode: "full-access", permissions: full.permissions }, { agentMode: "auto", permissions: effective }).agentMode, "auto");
@@ -242,8 +239,7 @@ test("a ceiling without the CLI's own mode never turns Antigravity's restricting
     assert.equal(held.permissions.workspaceWrite, false, `${id}: no edits, so agy runs --sandbox, not --dangerously-skip-permissions`);
     assert.equal(held.agentMode, "default", `${id}: not Auto, which skips every confirmation without its own mode`);
   }
-  // Plan stays plan; a ceiling with the mode keeps it; Claude Code and Codex
-  // simply refuse what is not granted.
+  // Plan stays plan; a ceiling with the mode keeps it; Claude Code and Codex simply refuse what is not granted.
   const plan = clampChatAgentAccess("gemini-cli", applyChatAccessOptionById("gemini-cli", "plan", defaultChatAgentPermissions()), classicMain);
   assert.equal(plan.agentMode, "plan");
   const ownMain = applyChatAccessOptionById("claude-code", "acceptEdits", defaultChatAgentPermissions());
@@ -251,8 +247,7 @@ test("a ceiling without the CLI's own mode never turns Antigravity's restricting
   assert.deepEqual([kept.agentMode, kept.permissions.workspaceWrite, kept.permissions.cliApprovals], ["default", true, true], "agy's Accept edits under Claude's");
   const claude = clampChatAgentAccess("claude-code", applyChatAccessOptionById("claude-code", "acceptEdits", defaultChatAgentPermissions()), classicMain);
   assert.deepEqual([claude.permissions.workspaceWrite, claude.permissions.cliApprovals], [true, undefined]);
-  // Classic agy edits skip every confirmation (commands and web too): only
-  // under a ceiling that has all of them.
+  // Classic agy edits skip every confirmation (commands and web too): only under a ceiling that has all of them.
   const classicAgy = { agentMode: "default" as const, permissions: { ...defaultChatAgentPermissions(), workspaceWrite: true } };
   assert.equal(clampChatAgentAccess("gemini-cli", classicAgy, classicMain).permissions.workspaceWrite, false, "the ceiling runs no commands");
   const allMain = { agentMode: "default" as const, permissions: { ...defaultChatAgentPermissions(), workspaceWrite: true, webAccess: true, shell: { enabled: true, rules: [] } } };
@@ -317,8 +312,7 @@ test("a stored mode a machine's older program would run otherwise refuses its tu
   assert.equal(cliModesSupportFromHello(undefined), "unknown", "never greeted");
   assert.equal(cliModesSupportFromHello({}), "outdated", "a program from before the modes");
   assert.equal(cliModesSupportFromHello({ cliModesSupported: true }), "supported");
-  // What such a program reads otherwise: Full Access (as Default) and Codex's
-  // Plan mode (dropped), the old Plan entry included; nothing else.
+  // What such a program reads otherwise: Full Access (as Default) and Codex's Plan mode (dropped), the old Plan entry included; nothing else.
   assert.equal(modeNeedingCliModes({ kind: "codex-cli", agentMode: "full-access", permissions: own }), "Full Access");
   assert.equal(modeNeedingCliModes({ kind: "codex-cli", agentMode: "default", permissions: { ...own, codexPlanMode: true } }), "Plan mode");
   assert.equal(modeNeedingCliModes({ kind: "codex-cli", agentMode: "plan", permissions: own }), "Plan mode", "Codex's old Plan entry is Read Only with Plan mode");
@@ -340,8 +334,7 @@ test("a stored mode a machine's older program would run otherwise refuses its tu
   assert.equal(cliModesTurnRefusal(member, { name: "Box", support: "unknown" }), undefined, "never greeted: set up by this computer with its own program");
   assert.equal(cliModesTurnRefusal({ kind: "codex-cli", agentMode: "auto", permissions: own }, { name: "Box", support: "outdated" }), undefined, "Approve for me runs there");
   assert.match(cliModesTurnRefusal(member, { support: "outdated" }) ?? "", /^Its machine runs an older program/);
-  // Claude Code's Bypass permissions and agy's Skip permissions: refused
-  // where the program does not list the CLI, never where it is not known.
+  // Claude Code's Bypass permissions and agy's Skip permissions: refused where the program does not list the CLI, never where it is not known.
   for (const [kind, label] of [["claude-code", "Bypass permissions"], ["gemini-cli", "Skip permissions"]] as const) {
     const later = { kind, agentMode: "full-access" as const, permissions: own };
     assert.equal(cliModesTurnRefusal(later, { name: "Box", support: "supported", neverAsking: [] }),
@@ -362,15 +355,13 @@ test("a new main session starts in the mode the User's own config starts its CLI
   assert.equal(codexStartAccess({ approvals_reviewer: "auto_review", approval_policy: "on-request", sandbox_mode: "workspace-write" }), "auto-review");
   assert.equal(codexStartAccess({ sandbox_mode: "read-only" }), "read-only");
   assert.equal(codexStartAccess({ sandbox_mode: "danger-full-access", approval_policy: "never" }), "full-access");
-  // A read-only sandbox stays read-only whoever reviews its asks: her own
-  // config with sandbox_mode = "read-only" (config/read answers
+  // A read-only sandbox stays read-only whoever reviews its asks: her own config with sandbox_mode = "read-only" (config/read answers
   // approvals_reviewer auto_review, approval_policy null, Codex 0.155.1).
   assert.equal(codexStartAccess({ sandbox_mode: "read-only", approval_policy: null, approvals_reviewer: "auto_review" }), "read-only");
   assert.equal(codexStartAccess({ sandbox_mode: "read-only", approvals_reviewer: "guardian_subagent" }), "read-only");
   assert.equal(codexStartAccess({ sandbox_mode: "read-only", approval_policy: "never" }), "read-only");
   assert.equal(codexStartAccess({ sandbox_mode: "read-only", approval_policy: "untrusted" }), "read-only");
-  // Codex's "Custom permissions": the closest preset that runs nothing
-  // without her yes that her config would not (asking her is never wider).
+  // Codex's "Custom permissions": the closest preset that runs nothing without her yes that her config would not (asking her is never wider).
   assert.equal(codexStartAccess({ approval_policy: "never" }), "workspace-write", "never: it asks her for what never refuses");
   assert.equal(codexStartAccess({ approval_policy: "never", approvals_reviewer: "auto_review" }), "workspace-write", "never Codex's reviewer, which would approve on its own");
   assert.equal(codexStartAccess({ approval_policy: "on-failure" }), "workspace-write");
@@ -378,8 +369,7 @@ test("a new main session starts in the mode the User's own config starts its CLI
   assert.equal(codexStartAccess({ sandbox_mode: "danger-full-access" }), "workspace-write", "Full Access's sandbox that asks: the workspace sandbox");
   assert.equal(codexStartAccess({ sandbox_mode: "danger-full-access", approvals_reviewer: "auto_review" }), "auto-review");
   assert.equal(codexStartAccess({ approvals_reviewer: "someone_new" }), "workspace-write", "a reviewer Codex added later: she reviews instead");
-  // What Ask for approval would run without asking, or what the app cannot
-  // read: Read Only, Codex's narrowest preset.
+  // What Ask for approval would run without asking, or what the app cannot read: Read Only, Codex's narrowest preset.
   assert.equal(codexStartAccess({ approval_policy: "untrusted" }), "read-only", "untrusted asks before commands Ask for approval runs");
   assert.equal(codexStartAccess({ sandbox_mode: "danger-full-access", approval_policy: "untrusted" }), "read-only");
   assert.equal(codexStartAccess({ approval_policy: { granular: { sandbox_approval: true } } }), "read-only", "a granular policy");
@@ -389,16 +379,14 @@ test("a new main session starts in the mode the User's own config starts its CLI
   assert.equal(startChatAccessOption("codex-cli", codexStartAccess({ sandbox_mode: "read-only", approvals_reviewer: "auto_review" })).label, "Read Only");
   // Not read at all: the CLI's built-in default.
   assert.equal(codexStartAccess(undefined), undefined);
-  // Claude Code 2.1.330: its initialize answer's current_permission_mode,
-  // as her settings' default mode sets it.
+  // Claude Code 2.1.330: its initialize answer's current_permission_mode, as her settings' default mode sets it.
   const named = (mode: unknown, defaultMode = mode): string | undefined =>
     claudeStartAccess({ permissionMode: mode, effectiveSettings: { permissions: { defaultMode } }, version: "2.1.337" });
   assert.equal(named("default"), "manual", "her settings name Manual: Manual, not the built-in Auto");
   assert.equal(named("acceptEdits"), "acceptEdits");
   assert.equal(named("plan"), "plan");
   assert.equal(named("auto"), "auto");
-  // Not offered by the composer: Manual, which asks before anything her
-  // settings do not allow (Claude Code 2.1.330 says these modes as they are).
+  // Not offered by the composer: Manual, which asks before anything her settings do not allow (Claude Code 2.1.330 says these modes as they are).
   assert.equal(named("bypassPermissions"), "manual");
   assert.equal(named("dontAsk"), "manual");
   assert.equal(named("delegate"), "manual", "a mode Claude Code added later");
@@ -410,10 +398,8 @@ test("a new main session starts in the mode the User's own config starts its CLI
       assert.ok(["manual", "acceptEdits", "plan", "auto"].includes(option.id), `${said}: one of the composer's modes`);
     }
   }
-  // No default mode in her settings: the terminal's built-in one, which `-p`
-  // (the app's read) says is `default`. Auto from 2.1.283 on any plan
-  // (docs "Which mode a session starts in"); from 2.1.228 (2.1.233 on native
-  // Windows) on Pro, Max, Ultra and Team; Manual before, or where a settings
+  // No default mode in her settings: the terminal's built-in one, which `-p` (the app's read) says is `default`. Auto from 2.1.283 on any plan
+  // (docs "Which mode a session starts in"); from 2.1.228 (2.1.233 on native Windows) on Pro, Max, Ultra and Team; Manual before, or where a settings
   // file sets disableAutoMode to "disable".
   const builtIn = (facts: Partial<Parameters<typeof claudeStartAccess>[0]>): string | undefined =>
     claudeStartAccess({ permissionMode: "default", effectiveSettings: {}, ...facts });
@@ -434,10 +420,8 @@ test("a new main session starts in the mode the User's own config starts its CLI
   assert.equal(builtIn({ version: "2.1.282", plan: "Enterprise Team" }), "manual", "Team only as the plan's own name");
   assert.equal(builtIn({}), "manual", "a version it did not say: an older Claude Code");
   assert.equal(builtIn({ version: "dev" }), "manual");
-  // An added provider whose models are not Claude's (GLM, Kimi, MiniMax,
-  // DeepSeek): Claude Code's Auto is not available there, so it starts in
-  // Manual. The Anthropic API, a custom endpoint and the CLI's own sign-in
-  // keep what was read; other CLIs are left alone.
+  // An added provider whose models are not Claude's (GLM, Kimi, MiniMax, DeepSeek): Claude Code's Auto is not available there, so it starts in
+  // Manual. The Anthropic API, a custom endpoint and the CLI's own sign-in keep what was read; other CLIs are left alone.
   for (const hostVendor of ["zai", "moonshot", "minimax", "deepseek"]) {
     assert.equal(startAccessOnProvider({ kind: "claude-code", hostVendor }, "auto"), "manual", hostVendor);
     assert.equal(startAccessOnProvider({ kind: "claude-code", hostVendor }, "acceptEdits"), "acceptEdits", `${hostVendor}: a mode it runs`);
@@ -448,12 +432,10 @@ test("a new main session starts in the mode the User's own config starts its CLI
   assert.equal(startAccessOnProvider({ kind: "codex-cli", hostVendor: "deepseek" }, "auto-review"), "auto-review");
   assert.equal(startAccessOnProvider(undefined, "auto"), "auto");
   assert.equal(startAccessOnProvider({ kind: "claude-code", hostVendor: "zai" }, undefined), undefined, "not read: the built-in fallback");
-  // Her settings not read (an older Claude Code, no answer in time): what
-  // the SDK session starts in, never wider.
+  // Her settings not read (an older Claude Code, no answer in time): what the SDK session starts in, never wider.
   assert.equal(claudeStartAccess({ permissionMode: "default", version: "2.1.337" }), "manual");
   assert.equal(claudeStartAccess({ permissionMode: "acceptEdits", effectiveSettings: {}, version: "2.1.337" }), "acceptEdits");
-  // agy 1.5.14: settings.json agentMode. None saved: Auto only where the
-  // account has it, which the app cannot read, so the built-in Default.
+  // agy 1.5.14: settings.json agentMode. None saved: Auto only where the account has it, which the app cannot read, so the built-in Default.
   assert.equal(antigravityStartAccess(undefined), undefined);
   assert.equal(antigravityStartAccess({}), undefined);
   assert.equal(antigravityStartAccess({ agentMode: "" }), "default");
@@ -510,15 +492,13 @@ test("a member the main session made in Plan runs as each CLI runs a subagent th
   const member = (kind: ChatParticipant["kind"], agentMode: ChatParticipant["agentMode"], extra: Partial<ChatParticipant["permissions"]> = {}): ChatParticipant => ({
     id: `m-${kind}`, handle: "m", roleConfigId: "r", kind, agentMode, permissions: { ...permissions, ...extra }, delegatedByParticipantId: "main"
   });
-  // Claude Code: "When the main conversation is in plan mode, the subagent
-  // stays in plan mode whichever permissionMode you set" (its docs), seen too.
+  // Claude Code: "When the main conversation is in plan mode, the subagent stays in plan mode whichever permissionMode you set" (its docs), seen too.
   const claudeMain: ChatParticipant = { id: "main", handle: "main", roleConfigId: "main-session", kind: "claude-code", agentMode: "plan", permissions };
   for (const mode of ["default", "auto", "plan"] as const) {
     const running = memberAsItRunsNow(member("claude-code", mode), claudeMain);
     assert.equal(running.agentMode, "plan", `a Claude Code member asked for ${mode} runs Plan`);
   }
-  // Codex: a subagent spawned in Plan mode runs Codex's Default
-  // collaboration mode with the parent's sandbox and approvals.
+  // Codex: a subagent spawned in Plan mode runs Codex's Default collaboration mode with the parent's sandbox and approvals.
   const codexMain: ChatParticipant = { id: "main", handle: "main", roleConfigId: "main-session", kind: "codex-cli", agentMode: "default", permissions: { ...permissions, codexPlanMode: true } };
   const codexMember = memberAsItRunsNow(member("codex-cli", "default"), codexMain);
   assert.equal(codexPlanModeOn(codexMember.kind, codexMember.agentMode, codexMember.permissions), false, "not in Plan mode");
@@ -536,8 +516,7 @@ test("a member with rights set in the classic view runs in its CLI's own mode, t
     ["Claude Code stored with full-access in the classic view", "claude-code", "full-access", classic(), "auto"],
     ["Codex editing", "codex-cli", "default", classic({ workspaceWrite: true }), "workspace-write"],
     ["Codex read-only", "codex-cli", "default", classic({ workspaceWrite: false }), "read-only"],
-    // Without its own mode Codex ran these as Approve for me and Read Only
-    // (codexRunAccess): never Full Access or Plan mode.
+    // Without its own mode Codex ran these as Approve for me and Read Only (codexRunAccess): never Full Access or Plan mode.
     ["Codex stored with Full Access in the classic view", "codex-cli", "full-access", classic(), "auto-review"],
     ["Codex stored in Plan in the classic view", "codex-cli", "plan", classic(), "read-only", false],
     ["Antigravity editing", "gemini-cli", "default", classic({ workspaceWrite: true }), "accept-edits"]

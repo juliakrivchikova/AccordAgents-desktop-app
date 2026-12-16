@@ -169,14 +169,12 @@ export class MemberSessions {
    *  set them; only a turn started no earlier changes them (TurnPrompt.mayChangeSkills). */
   readonly activeSkills = new Map<string, { executionSessionId?: string; skills: ChatSkillMention[]; since?: number }>();
 
-  /** Forgets what this device keeps of a member's session (its skills, the
-   *  notes due after a compaction) when the session is replaced (a move
-   *  handoff, a new session): a moved session brings its own. */
+  /** Forgets what this device keeps of a member's session (its skills, what is due after a compaction, what it was
+   *  told) when the session is replaced (a move handoff, a new session): a moved session brings its own, a new one
+   *  starts from its launch's text. */
   clearReplacedSessionState(conversationId: string, participantId: string): void {
     const key = memoryIndexKey(conversationId, participantId);
-    this.activeSkills.delete(key);
-    this.skillRestateDue.delete(key);
-    this.memoryListDue.delete(key);
+    for (const marks of [this.activeSkills, this.skillRestateDue, this.memoryListDue, this.accessRestateDue, this.memoryIndexDue]) marks.delete(key);
     this.chat.turnPrompt.forgetMarks(key);
   }
 
@@ -467,6 +465,9 @@ export class MemberSessions {
     const now = new Date().toISOString();
     session.updatedAt = now;
     void this.chat.store.withChatMutation(conversation, async () => {
+      // Newer than the copy stored (by a millisecond, saved in the same one): what this copy deleted stays deleted.
+      const stored = chatSessions(conversation).find((item) => item.participantId === session.participantId)?.updatedAt;
+      session.updatedAt = new Date(Math.max(Date.parse(now), Date.parse(stored ?? "") + 1 || 0)).toISOString();
       // With what this device holds due by then (a compaction reported before it).
       this.chat.turnPrompt.dueMarksInto(conversation.id, session);
       upsertSession(conversation, session);

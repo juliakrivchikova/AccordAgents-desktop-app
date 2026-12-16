@@ -155,8 +155,7 @@ test("agy that declares its session instructions takes the member's at session/n
     assert.equal(noneSent.find((message) => message.method === "session/new")?.params._meta, undefined);
     assert.equal(noneSent.find((message) => message.method === "session/prompt")?.params.prompt[0].text, "ROLE + hi");
 
-    // A process launched for another purpose (a compaction's role has no
-    // prompt): the turn that runs in it brings its own instructions.
+    // A process launched for another purpose (a compaction's role has no prompt): the turn that runs in it brings its own instructions.
     const reused = start({ ...access("default"), role: { ...role, promptFallbackPrompt: "" } });
     reused.entry.setTurnOptions?.({ ...access("default"), role });
     await run(reused.entry, "hi");
@@ -597,8 +596,7 @@ test("a message agy holds and refuses later runs right after the turn it was to 
   await withFakeAgy(async (start) => {
     const { entry, log } = start({ ...access("default"), sessionId: "known-session" });
     const first = (await working(entry, "HOLDJOIN6000 LATEREFUSE")).reply;
-    // agy holds it, then refuses it while its turn waits on an answer: the
-    // card is answered first (RunCancel), and the message runs after the turn.
+    // agy holds it, then refuses it while its turn waits on an answer: the card is answered first (RunCancel), and the message runs after the turn.
     assert.equal(await steer(entry, "Late correction"), "after-turn");
     assert.equal((await first).turnContinues, undefined, "the turn was not taken over");
     const sent = await log();
@@ -699,8 +697,7 @@ test("agy /compact succeeds only when agy ends it normally; a stopped, refused o
       const failure = error as { contextCompacted?: boolean; contextUsage?: { usedTokens: number } };
       return [failure.contextCompacted ?? false, failure.contextUsage?.usedTokens];
     };
-    // A tool call after the context shrank: stopped, refused, and a failure.
-    // A smaller figure is no record that agy compacted (its CHECKPOINT is).
+    // A tool call after the context shrank: stopped, refused, and a failure. A smaller figure is no record that agy compacted (its CHECKPOINT is).
     const shrunk = start({ ...access("default"), sessionId: "known-session" });
     const runaway = await shrunk.entry.compact!("RUNAWAY_SHRINK", undefined, undefined).then(() => undefined, (error: unknown) => error);
     assert.match(String(runaway), /compaction tried to call a tool \(write_file\) and was stopped/);
@@ -740,8 +737,8 @@ test("agy's own compaction is read from its transcript (its CHECKPOINT step), no
       const env = { FAKE_AGY_TRANSCRIPTS: "1", HOME: home };
       type Row = { text: string; detail?: string };
       const rows = (events: Row[]) => (event: { kind: string; text: string; activityDetail?: string }) => { if (event.kind === "tool") events.push({ text: event.text.trim(), detail: event.activityDetail }); };
-      const counted: string[] = [];
-      const member = start({ ...access("default"), sessionId: "known-session" }, participant, env, (scopeKey) => counted.push(scopeKey));
+      const counted: string[] = []; let countedAt = "";
+      const member = start({ ...access("default"), sessionId: "known-session" }, participant, env, (scopeKey) => { counted.push(scopeKey); countedAt = new Date().toISOString(); });
       const turn = (word: string, events: Row[]) => member.entry.run(word, undefined, rows(events), undefined, undefined, undefined, undefined, undefined, undefined);
       const failure = (word: string) => member.entry.compact!(word, undefined, undefined).then(() => undefined, (error: unknown) => error as { contextCompacted?: boolean });
       // A drop in its figures with no CHECKPOINT: no row, nothing counted.
@@ -781,9 +778,9 @@ test("agy's own compaction is read from its transcript (its CHECKPOINT step), no
       await closing.closeWarmAgent(failed.entry, "failed");
       assert.equal(counted.length, 5);
       // A figure heard before a compaction agy recorded (no figure after it) is not where the next /compact starts:
-      // the context it reads first is not taken for that /compact's result.
-      await turn("AUTO_NO_FIGURE", []);
-      assert.deepEqual([counted.length, (await member.entry.compact!("FIRST_FIGURE", undefined, undefined)).contextUsage], [6, undefined]);
+      // the context it reads first is not taken for that /compact's result; the turn tells it as old as it is (the chat's too).
+      const heard = (await turn("AUTO_NO_FIGURE", [])).contextUsage;
+      assert.deepEqual([counted.length, heard?.usedTokens, heard!.updatedAt < countedAt, (await member.entry.compact!("FIRST_FIGURE", undefined, undefined)).contextUsage], [6, 326000, true, undefined]);
       // One recorded in a turn that runs on is read as a message is made meanwhile (Send now): counted then, once.
       const midRows: Row[] = []; const running = (await working(member.entry, "SLOW_CHECKPOINT", undefined, undefined, rows(midRows))).reply;
       member.entry.readRecords?.(); const countedMidTurn = counted.length;
@@ -864,7 +861,8 @@ test("after the app closed, what agy recorded since the chat last read its trans
       first.process.kill();
       await appendFile(path.join(home, ".gemini/antigravity-cli/brain/known-session/.system_generated/logs/transcript.jsonl"), `${JSON.stringify({ type: "CHECKPOINT", created_at: new Date().toISOString().slice(0, 19) + "Z" })}\n`);
       const read = antigravityRecordsSince(saved.sessionId, saved);
-      assert.deepEqual([read.compactions, read.mark!.size > saved.size], [1, true]);
+      const cli = new CliAgentRunner(), twice = [0, 1].map(() => (cli.memberRecordsMark("chat-2", "agy-2", saved), cli.takeMemberCompactions("chat-2", "agy-2")));
+      assert.deepEqual([read.compactions, read.mark!.size > saved.size, twice], [1, true, [1, 0]]); // twice with none alive from one copy (Send now): once
       // A process started on the session reads on from the chat's mark: counted once, no row; past it, nothing.
       const rows: string[] = [];
       await member(saved).run("SMALL_TURN", undefined, (event) => { if (event.kind === "tool") rows.push(event.text); }, undefined, undefined, undefined, undefined, undefined, undefined);

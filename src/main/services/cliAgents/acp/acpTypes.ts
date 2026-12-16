@@ -41,8 +41,9 @@ export interface AcpToolActivity {
 export interface AcpTurnTokens {
   readonly sessionId: string;
   readonly compaction: boolean;
-  /** The context the session holds now. */
+  /** The context the session holds now, and when its CLI said it (a figure said before a compaction is older than it). */
   usedTokens?: number;
+  usedAt?: string;
   /** Token count observed before a compaction shrank the context. */
   beforeTokens?: number;
   /** A compaction's figure after it. */

@@ -260,8 +260,7 @@ test("Grok's error keeps what it carries, as its terminal shows it", () => {
   assert.equal(acpErrorText({ code: -32002, message: "Session not found: s" }), "Session not found: s");
 });
 
-// A small ACP agent in place of `grok agent stdio`: it answers initialize,
-// session/new and session/resume, streams a reply, asks once for a write,
+// A small ACP agent in place of `grok agent stdio`: it answers initialize, session/new and session/resume, streams a reply, asks once for a write,
 // and honours session/cancel. What it was sent goes to a log file.
 const FAKE_AGENT = String.raw`
 const fs = require("node:fs");
@@ -355,8 +354,7 @@ process.stdin.on("data", (chunk) => {
       if (process.env.FAKE_IGNORE_CANCEL) continue;
       send({ id: pending.id, result: { stopReason: "cancelled" } }); pending = null;
     }
-    // Send now (grok 1.0.98): queued into the running turn, read at its next
-    // tool call; with no turn running (it ended just before), Grok runs the
+    // Send now (grok 1.0.98): queued into the running turn, read at its next tool call; with no turn running (it ended just before), Grok runs the
     // message as a prompt of its own.
     else if (message.id === 903 && pending) {
       // The card raised as the message went in was answered: the turn goes on.
@@ -388,8 +386,7 @@ process.stdin.on("data", (chunk) => {
         continue;
       }
       if (pending && pending.raceLate) {
-        // The turn's end and the interject's answer, then the app prompt's
-        // own prompt_complete, late, before Grok's prompt for the message.
+        // The turn's end and the interject's answer, then the app prompt's own prompt_complete, late, before Grok's prompt for the message.
         const appPrompt = "app-" + pending.id;
         send({ id: pending.id, result: { stopReason: "end_turn" } });
         send({ id: message.id, result: { result: { status: "queued" } } });

@@ -8,8 +8,7 @@ import { cliDependencies, cliParts } from "./cliAgents/test/cliParts";
 import { defaultChatAgentPermissions } from "../../shared/agentPermissions";
 import { assertFixtureProcessStops, makeRunner, testProcessExists, writeClaudeCompactionFixture } from "./cliAgents/test/runnerFixtures";
 
-// Claude Code's own config on this computer (Claude in Chrome, for one) must
-// not decide these tests: an empty config folder is a fresh Claude Code.
+// Claude Code's own config on this computer (Claude in Chrome, for one) must not decide these tests: an empty config folder is a fresh Claude Code.
 process.env.CLAUDE_CONFIG_DIR = mkdtempSync(path.join(tmpdir(), "aa-claude-config-"));
 
 test("Claude public warm-run path: background work outlives the reply, the next message and a Stop, and its result arrives as a new reply", { timeout: 15_000 }, async () => {
@@ -21,10 +20,8 @@ test("Claude public warm-run path: background work outlives the reply, the next 
   const processPidsFile = path.join(fixtureDir, "process-pids.txt");
   const helperPidFile = path.join(fixtureDir, "helper.pid");
   const stdinLog = path.join(fixtureDir, "stdin.jsonl");
-  // Mirrors Claude Code 2.1.280 on stream-json: uuid-stamped messages get a
-  // command lifecycle, an interrupt ends only the running step with
-  // error_during_execution, and a finished background task makes the CLI
-  // start a step on its own.
+  // Mirrors Claude Code 2.1.280 on stream-json: uuid-stamped messages get a command lifecycle, an interrupt ends only the running step with
+  // error_during_execution, and a finished background task makes the CLI start a step on its own.
   await writeFile(claudePath, `#!/usr/bin/env node
 const { appendFileSync, writeFileSync } = require("node:fs");
 const { spawn } = require("node:child_process");
@@ -195,10 +192,8 @@ test("Claude Code's own modes: a new mode is set in the member's live process be
   const stdinLog = path.join(fixtureDir, "stdin.jsonl");
   const refuseOnce = path.join(fixtureDir, "refuse-once");
   const answerManual = path.join(fixtureDir, "answer-manual");
-  // Mirrors Claude Code 2.1.330 on stream-json: set_permission_mode answers
-  // with the mode and a system/status that carries it; system/init says the
-  // mode a step runs in; an account without auto mode is refused with the
-  // binary's words and code (auto_mode_unavailable).
+  // Mirrors Claude Code 2.1.330 on stream-json: set_permission_mode answers with the mode and a system/status that carries it; system/init says the
+  // mode a step runs in; an account without auto mode is refused with the binary's words and code (auto_mode_unavailable).
   await writeFile(claudePath, `#!/usr/bin/env node
 const { appendFileSync, existsSync, rmSync } = require("node:fs");
 const readline = require("node:readline");
@@ -271,18 +266,15 @@ input.on("line", (line) => {
     assert.deepEqual(written.map((entry) => entry.type === "control_request" ? `${entry.request.subtype}:${entry.request.mode}` : entry.text),
       ["set_permission_mode:acceptEdits", "two"]);
 
-    // The User's menu mid-turn (ChatService through memberClaudeControl) is
-    // remembered: the next message in that mode switches nothing.
+    // The User's menu mid-turn (ChatService through memberClaudeControl) is remembered: the next message in that mode switches nothing.
     assert.deepEqual(await runner.memberClaudeControl(warm.conversationId, participant.id, { subtype: "set_permission_mode", mode: "plan" }, 5_000), { mode: "plan" });
     seen = (await stdin()).length;
-    // A run that read the member as Accept edits before she picked Plan goes
-    // in with her Plan (warm.permissionMode).
+    // A run that read the member as Accept edits before she picked Plan goes in with her Plan (warm.permissionMode).
     const third = await runner.run(participant, "three", fixtureDir, undefined, "chat", undefined, { ...own("default", true), warm: { ...warm, permissionMode: () => "plan" } });
     assert.equal(third.content, "In plan.");
     assert.deepEqual(await controlsSince(seen), [], "already in Plan");
 
-    // The CLI left Plan itself (an approved plan): the next Plan message
-    // switches it back, since the process says where it is.
+    // The CLI left Plan itself (an approved plan): the next Plan message switches it back, since the process says where it is.
     await runner.run(participant, "approve the plan", fixtureDir, undefined, "chat", undefined, { ...own("plan", false), warm });
     seen = (await stdin()).length;
     const fifth = await runner.run(participant, "five", fixtureDir, undefined, "chat", undefined, { ...own("plan", false), warm });
@@ -290,8 +282,7 @@ input.on("line", (line) => {
     assert.deepEqual(await controlsSince(seen), [{ subtype: "set_permission_mode", mode: "plan" }]);
     assert.equal((await pids()).length, 1, "every mode change kept the one live process");
 
-    // Auto refused for the account: the message is not sent in another mode,
-    // the turn says why in the CLI's words, and a new process (which would
+    // Auto refused for the account: the message is not sent in another mode, the turn says why in the CLI's words, and a new process (which would
     // be refused too) is not started.
     seen = (await stdin()).length;
     const refused = await runner.run(participant, "six", fixtureDir, undefined, "chat", undefined, { ...own("auto", false), warm });
@@ -300,8 +291,7 @@ input.on("line", (line) => {
     assert.equal((await stdin()).slice(seen).some((entry) => entry.type === "user"), false, "the message did not go in");
     assert.equal((await pids()).length, 1, "the process stays: a new one would be refused too");
 
-    // Refused for another reason while nothing runs in it: a process started
-    // in the member's mode takes the message, which goes on.
+    // Refused for another reason while nothing runs in it: a process started in the member's mode takes the message, which goes on.
     await writeFile(refuseOnce, "");
     const seventh = await runner.run(participant, "seven", fixtureDir, undefined, "chat", undefined, { ...own("default", true), warm });
     assert.equal(seventh.ok, true, JSON.stringify(seventh));
@@ -316,8 +306,7 @@ input.on("line", (line) => {
     assert.equal((await stdin()).slice(seen).some((entry) => entry.type === "user"), false);
     await rm(answerManual);
 
-    // A classic member's mode is its process's (another mode is another
-    // process): nothing is switched in a live one.
+    // A classic member's mode is its process's (another mode is another process): nothing is switched in a live one.
     seen = (await stdin()).length;
     await runner.run(participant, "classic", fixtureDir, undefined, "chat", undefined, { agentMode: "default", permissions: { ...defaultChatAgentPermissions(), workspaceWrite: true }, warm });
     assert.deepEqual(await controlsSince(seen), []);
@@ -333,10 +322,8 @@ test("Claude Code's own modes: a mode the CLI moves to itself (an approved plan)
   }
   const fixtureDir = await mkdtemp(path.join(tmpdir(), "accord-claude-plan-mode-"));
   const claudePath = path.join(fixtureDir, "claude-fixture");
-  // Claude Code 2.1.330 on stream-json: set_permission_mode answers with the
-  // mode and a system/status carrying it; a plan the User approved with "Yes,
-  // auto-accept edits" (setMode acceptEdits) moves the session itself and
-  // says so on system/status.
+  // Claude Code 2.1.330 on stream-json: set_permission_mode answers with the mode and a system/status carrying it; a plan the User approved with "Yes,
+  // auto-accept edits" (setMode acceptEdits) moves the session itself and says so on system/status.
   await writeFile(claudePath, `#!/usr/bin/env node
 const readline = require("node:readline");
 const argv = process.argv.slice(2);
@@ -603,8 +590,7 @@ test("a Claude one-shot that fails with a result past the in-memory tail still r
   if (process.platform === "win32") return;
   const fixtureDir = await mkdtemp(path.join(tmpdir(), "accord-claude-large-failure-"));
   const claudePath = path.join(fixtureDir, "claude-fixture");
-  // Plain --output-format json prints one result line: here a long answer
-  // with a denied Write, and the CLI exits non-zero.
+  // Plain --output-format json prints one result line: here a long answer with a denied Write, and the CLI exits non-zero.
   await writeFile(claudePath, `#!/usr/bin/env node
 process.stdin.resume();
 process.stdin.on("end", () => {

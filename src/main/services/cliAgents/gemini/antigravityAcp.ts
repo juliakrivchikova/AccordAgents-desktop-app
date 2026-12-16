@@ -362,8 +362,7 @@ export class AntigravityAcpProcess extends AcpAgentProcess {
     }
   }
 
-  /** agy's own updates: its context (`usage_update`) and what the chat does
-   *  not show (its commands, title, config and mode). */
+  /** agy's own updates: its context (`usage_update`) and what the chat does not show (its commands, title, config and mode). */
   protected override handleOwnNotification(method: string, params: Record<string, unknown>): boolean {
     const update = method === "session/update" ? asRecord(params.update) : undefined;
     const kind = update ? stringField(update, "sessionUpdate") : undefined;
@@ -381,7 +380,7 @@ export class AntigravityAcpProcess extends AcpAgentProcess {
           turn.beforeTokens = next.beforeTokens;
           turn.compactedTokens = next.compactedTokens;
         } else if (turn) {
-          turn.usedTokens = used;
+          turn.usedTokens = used; turn.usedAt = new Date().toISOString();
         }
       }
       return true;

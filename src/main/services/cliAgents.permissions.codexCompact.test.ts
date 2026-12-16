@@ -13,8 +13,7 @@ import { failedCompact } from "./cliAgents/runs/outputText";
 import { codexAppServerThreadResumeParams } from "./cliAgents/codex/appServerParams";
 import { chatOptions, makeRunner } from "./cliAgents/test/runnerFixtures";
 
-// Claude Code's own config on this computer (Claude in Chrome, for one) must
-// not decide these tests: an empty config folder is a fresh Claude Code.
+// Claude Code's own config on this computer (Claude in Chrome, for one) must not decide these tests: an empty config folder is a fresh Claude Code.
 process.env.CLAUDE_CONFIG_DIR = mkdtempSync(path.join(tmpdir(), "aa-claude-config-"));
 
 test("codex app-server compact instructions become a scoped compact_prompt override", () => {
@@ -287,8 +286,7 @@ function makeCompactPending(threadId: string): { pending: any; cleanupPending: (
 }
 
 test("codex app-server compact resolves on the compaction turn lifecycle (no thread/compacted)", () => {
-  // codex >= 0.139 runs compaction as a normal turn: turn/started ->
-  // thread/tokenUsage/updated (reduced) -> turn/completed, and never emits a
+  // codex >= 0.139 runs compaction as a normal turn: turn/started -> thread/tokenUsage/updated (reduced) -> turn/completed, and never emits a
   // dedicated thread/compacted event. The handler must resolve on that turn.
   const runner = makeRunner() as any;
   const participant = { kind: "codex-cli", label: "@codex", model: "gpt-5.5" };
@@ -331,8 +329,7 @@ test("codex app-server compact ignores a stray turn/completed before the compact
   const participant = { kind: "codex-cli", label: "@codex", model: "gpt-5.5" };
   const ctx = makeCompactPending("session-1");
 
-  // A completion that arrives before we ever saw the compaction turn start must
-  // be ignored so we do not resolve on a prior turn and report stale usage.
+  // A completion that arrives before we ever saw the compaction turn start must be ignored so we do not resolve on a prior turn and report stale usage.
   assert.equal(handleCodexAppServerCompactNotification({
     method: "turn/completed",
     params: { threadId: "session-1", turn: { id: "earlier-turn", status: "completed" } }

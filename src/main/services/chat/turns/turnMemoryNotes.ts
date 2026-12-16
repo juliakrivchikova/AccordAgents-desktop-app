@@ -71,8 +71,6 @@ export function startTurnMemoryNotes(
     /** Its CLI takes the session's instructions at launch (not the prompt
      *  fallback): the list goes with them. */
     instructionsTakeList: boolean;
-    /** A message to it not yet begun on carries the list due after a compaction (TurnPrompt.prepareCompactionRestate). */
-    listInFlight?: boolean;
     /** The notes its own CLI loads by itself (its memory as the folder it
      *  runs in has it): not listed or picked for it. */
     ownCliMemory: () => Promise<string[]>;
@@ -83,7 +81,7 @@ export function startTurnMemoryNotes(
   // Picks off for a while (no key, the server not picking now): a session
   // told that notes come with each message gets the list instead.
   const memoryPicksOff = Date.now() < sessions.memoryPicksOffUntil;
-  const memoryIndexIsDue = !turn.isResumingSession || turn.importNotTold || (sessions.memoryIndexDue.has(memoryKey) && !turn.listInFlight) ||
+  const memoryIndexIsDue = !turn.isResumingSession || turn.importNotTold || sessions.memoryIndexDue.has(memoryKey) ||
     (memoryPicksOff && Boolean(session.memoryNotesPicked));
   // Read for the instructions too, but for replies coming back (their CLI
   // keeps running; the last list read serves one launched for them), and

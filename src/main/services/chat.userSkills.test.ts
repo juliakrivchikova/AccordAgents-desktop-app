@@ -130,8 +130,7 @@ test("runtime skill dispatch leaves a disappeared selected variant to the native
     });
     assert.equal(selected.skills[0].capabilityState, "invocable");
 
-    // Delete the Claude variant after selection: AccordAgents still dispatches the inline
-    // token and lets the native provider decide current availability.
+    // Delete the Claude variant after selection: AccordAgents still dispatches the inline token and lets the native provider decide current availability.
     await rm(path.join(homeDir, ".claude/skills/qa"), { recursive: true, force: true });
     const runParticipants: string[] = [];
     const { service, storage } = testService({
@@ -223,9 +222,7 @@ test("inline selected skill text is preserved in storage and prompt", async () =
     const saved = storage.current as Conversation;
     const userMessage = saved.messages.find((message) => message.role === "user");
     assert.equal(userMessage?.content, "@admin /qa please");
-    // Her words as typed first (the CLI names a new session by them), the
-    // inline `/qa` kept where she wrote it, then the selected skill and the
-    // app's notes.
+    // Her words as typed first (the CLI names a new session by them), the inline `/qa` kept where she wrote it, then the selected skill and the app's notes.
     assert.match(capturedPrompt, /^@admin \/qa please\n\n<<<APP ([0-9a-f]{8})>>>\nSelected skill: \/qa \(skill name: qa; [^\n]*\n\nThis chat has no title yet[^\n]*\n<<<END APP \1>>>$/);
   } finally {
     await rm(tempRoot, { recursive: true, force: true });
@@ -414,8 +411,7 @@ test("skill prompt tells Codex to use inline slash invocation and direct selecte
     }
   };
 
-  // The message names the skill; how a selected skill runs is said once, in
-  // the session's instructions.
+  // The message names the skill; how a selected skill runs is said once, in the session's instructions.
   const promptSection = skillMentionsPromptSection(message as never, "codex-cli") as string;
   assert.equal(promptSection, "Selected skill: /qa (skill name: qa; codex-cli personal)");
   const instructions = selectedSkillInstructions({ participantKind: "codex-cli" } as never, { kind: "codex-cli" }).join("\n");

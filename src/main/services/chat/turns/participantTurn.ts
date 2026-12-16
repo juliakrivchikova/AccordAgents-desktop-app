@@ -146,7 +146,7 @@ export class ParticipantTurn {
     // Members' memory, asked now while the rest of the turn is prepared.
     const memoryNotes = startTurnMemoryNotes(this.chat.memberSessions, {
       conversation, participant, session, isResumingSession, importNotTold, continuation: options.continuation, triggerContent: promptTriggerMessage.content, ownCliMemory,
-      instructionsTakeList: session.roleRuntime !== "prompt-fallback", listInFlight: compactionRestate.listInFlight
+      instructionsTakeList: session.roleRuntime !== "prompt-fallback"
     });
     // A Claude Code member may take this message while an earlier one is still waiting in its CLI; context counts as
     // delivered only once the CLI has handed that message to a step (onReplyStarted below).
@@ -247,7 +247,7 @@ export class ParticipantTurn {
     // Compacted since its access was last said (accessRestateDue; after a
     // restart, as its session keeps it): said again in full. A new session
     // starts from its launch's text, which holds its access now.
-    const { restateKey, restateDue, skillRestateNote, compactionsAtStart: restateSince } = compactionRestate;
+    const { restateKey, restateDue, skillRestateNote, compactionsAtStart: restateSince, namedSkills } = compactionRestate;
     const carriesCurrentAccess = restateDue || !isResumingSession || importNotTold;
     const accessNote = forkNotTold || restateDue
       ? `Your access: ${this.chat.turnPrompt.participantDynamicHeader(conversation, participant, session, access)}`
@@ -448,7 +448,7 @@ export class ParticipantTurn {
     let replyStarted = false, takenLater = false, took = false;
     const written = (): boolean => this.chat.activeRuns.promptSentRunIds.has(runId) && !this.chat.activeRuns.waitingRunIds.has(runId);
     const cliHas = (): boolean => this.chat.activeRuns.promptSentRunIds.has(runId) && (!takenLater || took);
-    const said = { restateKey, compactionsAtStart: restateSince, carriesCurrentAccess, carriedSkillRestate: Boolean(skillRestateNote), carriedMemoryList: memoryNotesNow.listGiven === true };
+    const said = { restateKey, compactionsAtStart: restateSince, carriesCurrentAccess, namedSkills, carriedMemoryList: memoryNotesNow.listGiven === true };
     const noteSaid = (): void => {
       delete session.importIntroPending;
       if (memoryNotesNow.fullNotesGiven) session.memoryFullNotesGiven = memoryNotesNow.fullNotesGiven;

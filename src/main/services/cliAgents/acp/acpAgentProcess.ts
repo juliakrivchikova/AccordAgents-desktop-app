@@ -162,8 +162,7 @@ export abstract class AcpAgentProcess {
   /** What the prompt's own result counts. */
   protected notePromptResult(_turn: AcpTurnTokens, _result: Record<string, unknown>): void {}
 
-  /** A turn opened, and one ends (before its outcome is settled): what the
-   *  CLI recorded meanwhile outside its updates (agy's transcript). */
+  /** A turn opened, and one ends (before its outcome is settled): what the CLI recorded meanwhile outside its updates (agy's transcript). */
   protected turnOpened(_turn: AcpTurn): void {}
   protected turnEnding(_turn: AcpTurn): void {}
   /** Its CLI recorded a compaction after the figures heard (agy's CHECKPOINT, read late): no /compact starts from them. */
@@ -748,8 +747,9 @@ export abstract class AcpAgentProcess {
         const waiting = turn.handover;
         if (waiting && !waiting.ended && !waiting.joining) waiting.reject(new Error(`The ${this.names.display} turn ended before the message could join it.`));
       }
-      const context = this.contextUsage(turn.compaction ? turn.compactedTokens : turn.usedTokens);
-      turn.context = context;
+      const figures = this.contextUsage(turn.compaction ? turn.compactedTokens : turn.usedTokens);
+      // As old as its CLI's figure (not the turn's end): one said before a compaction it recorded starts no /compact.
+      const context = turn.context = figures && turn.usedAt && !turn.compaction ? { ...figures, updatedAt: turn.usedAt } : figures;
       if (context || turn.compaction) this.lastContext = context;
       if ((context && !turn.compactedAfterFigures) || turn.compaction) this.contextSinceCompaction = context;
       callback();

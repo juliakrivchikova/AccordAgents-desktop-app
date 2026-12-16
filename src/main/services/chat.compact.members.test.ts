@@ -233,8 +233,7 @@ test("compactParticipant refreshes stored context usage from the session after c
     assert.deepEqual(readParticipantCompactions(storage.current.metadata), {});
     // Its list of notes is in its launch instructions, which outlive its compaction: none in the next message.
     assert.equal(chatParts(service).memberSessions.memoryIndexDue.has(memoryIndexKey(conversation.id, participant.id)), false);
-    // The CLI rebuilt its instructions from its launch's text: the next turn
-    // says its access again.
+    // The CLI rebuilt its instructions from its launch's text: the next turn says its access again.
     const session = (storage.current.metadata.participantSessions as ChatParticipantSession[]).find((item) => item.participantId === participant.id);
     assert.equal(session?.instructionsAccessHash, "restate");
     assert.equal(session?.memoryListDue, undefined);
@@ -673,8 +672,7 @@ test("a member's access says when to compact only when it compacts on its own; a
   const lines = (right: "allow" | "ask" | "deny"): string =>
     compactionAccessLines(normalizeChatAgentPermissions({ ...defaultChatAgentPermissions(), requestCompaction: right })).join("\n");
   assert.match(lines("allow"), /User is not asked\..*the app calls you again/s);
-  // Between big finished stages, with the moments named; never mid-stage
-  // or for size alone (the User, 2026-11-27), and never a figure of how full
+  // Between big finished stages, with the moments named; never mid-stage or for size alone (the User, 2026-11-27), and never a figure of how full
   // the context is.
   assert.match(lines("allow"), /when a big stage of your work is finished, your next step is `app_chat_request_compaction`, not the next stage/);
   assert.match(lines("allow"), /inside one task given in stages too.*For example: findings written, compact/s);
@@ -762,8 +760,7 @@ test("a compaction that finds no live process starts the member's process exactl
     assert.equal(compaction.options.warm.onReplyStarted, undefined, "the grant was issued before the process was started");
     assert.equal(updated.at(-1)?.runId, turn.options.warm.origin.runId, "the next turn's reply moved the grant to itself when it started");
 
-    // With a connection already live, a compaction leaves its grant alone,
-    // unless it has to start the process: then the member's current grant
+    // With a connection already live, a compaction leaves its grant alone, unless it has to start the process: then the member's current grant
     // applies before the process connects, as for a turn.
     const grantsBefore = updated.length;
     await service.sendMessage({ conversationId: conversation.id, runId: "compact-run-2", content: "@admin /compact" });
@@ -789,8 +786,7 @@ test("a compaction gives Codex its app tools as a Codex turn does, gives Gemini 
     const conversation = chatConversation([codex, gemini, fallback], [
       chatSession(codex, "codex-session"),
       chatSession(gemini, "gemini-session"),
-      // At the current config version: one at an older version tries the
-      // CLI's own mechanism again (refreshExistingSessionForParticipant).
+      // At the current config version: one at an older version tries the CLI's own mechanism again (refreshExistingSessionForParticipant).
       { ...chatSession(fallback, "fallback-session"), roleRuntime: "prompt-fallback" as const, runtimeConfigVersion: runtimeConfigVersionFor(fallback) }
     ]);
     const issued: Array<Record<string, unknown>> = [];
