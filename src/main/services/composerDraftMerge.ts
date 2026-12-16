@@ -21,8 +21,10 @@ export interface DraftRecord {
 /** A change of one draft's file. `seen`: the hash of the value the window
  *  showed for it, which it replaces knowingly; any other value the file holds
  *  is kept aside first (composerDrafts.ts). `hash`: the new value's, when
- *  known. */
-export type DraftFileOp = (DraftRecord | { key: string; remove: true }) & { seen?: string; hash?: string };
+ *  known. `unseen`: part of a composer changed before the window showed it,
+ *  whose saved version was not settled yet: a journal makes it only with
+ *  every saved part of that composer. */
+export type DraftFileOp = (DraftRecord | { key: string; remove: true }) & { seen?: string; hash?: string; unseen?: true };
 
 export interface DraftFilesSnapshot {
   records: Map<string, DraftRecord>;
@@ -124,10 +126,12 @@ export function mergeDrafts({ browser, files, primary, generation }: DraftMergeI
     const settledOf = (part: Part): [unknown, string | null] => fromIndexedDb ? [part.fromBrowser, part.browserHash] : [part.fromFiles, part.filesHash];
     const otherOf = (part: Part): [unknown, string | null] => fromIndexedDb ? [part.fromFiles, part.filesHash] : [part.fromBrowser, part.browserHash];
     // The profile's version goes when every part of it is what the copies
-    // agreed on (IndexedDB's changes replaced it knowingly); IndexedDB's
-    // never on that ground: a value typed again in 1.11.23 can look agreed.
+    // agreed on and IndexedDB carries this profile's mark (its changes
+    // replaced it knowingly; a copy made anew lacks parts it never cleared);
+    // IndexedDB's never on that ground: a value typed again in 1.11.23 can
+    // look agreed.
     const differs = parts.some((part) => settledOf(part)[1] !== otherOf(part)[1]);
-    if (differs && (!fromIndexedDb || unreadable || parts.some(changedInFiles))) {
+    if (differs && (!fromIndexedDb || unreadable || !marked || parts.some(changedInFiles))) {
       pushSide(result, side(composer, fromIndexedDb ? "profile" : "indexeddb", parts, otherOf));
     }
     if (unreadable) pushSide(result, side(composer, "indexeddb", parts, (part) => [part.fromBrowser, part.browserHash]));

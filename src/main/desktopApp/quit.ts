@@ -107,15 +107,18 @@ let closingDraftsAwaited = false;
 
 /** The composer drafts a closing window sent last (a change the app made
  *  after its save: a sent draft cleared, a picture read late) are written
- *  before the app goes: until the deadline of that save, and at least
- *  CLOSING_DRAFTS_MIN_MS once the windows are gone. Then the quit goes on.
- *  Not for an update's restart, whose installer waits for this quit: it
- *  saved before its windows closed (startup.ts). */
+ *  before the app goes: until the deadline of that save, not past it (the
+ *  quit waits for drafts that long in all), or CLOSING_DRAFTS_MIN_MS when no
+ *  save set one. Then the quit goes on. Not for an update's restart, whose
+ *  installer waits for this quit: it saved before its windows closed
+ *  (startup.ts). */
 function waitForClosingDrafts(desktopApp: DesktopApp, event: Electron.Event): boolean {
   if (closingDraftsAwaited || desktopApp.quittingForUpdate || !desktopApp.composerDraftStore?.busy()) return false;
+  const deadline = desktopApp.composerDraftsDeadline;
+  const wait = deadline === undefined ? CLOSING_DRAFTS_MIN_MS : deadline - Date.now();
+  if (wait <= 0) return false;
   closingDraftsAwaited = true;
   event.preventDefault();
-  const wait = Math.max(CLOSING_DRAFTS_MIN_MS, (desktopApp.composerDraftsDeadline ?? 0) - Date.now());
   let timer: ReturnType<typeof setTimeout> | undefined;
   void Promise.race([desktopApp.composerDraftStore.idle(), new Promise<void>((resolve) => { timer = setTimeout(resolve, wait); })]).finally(() => {
     clearTimeout(timer);

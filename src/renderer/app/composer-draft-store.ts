@@ -1,8 +1,11 @@
 import { useCallback, useSyncExternalStore, type SetStateAction } from "react";
 
 import type { AppBridge, ComposerDraftEntry, ComposerDraftWrite } from "../../shared/types";
-import { browserOnlyDraftKey, draftComposer } from "../../shared/composerDraftCodec";
-import { browserAcknowledged, browserBehind, browserLoaded, browserWaited, readBrowserSnapshot, usesBrowserStore, withBrowserState, writeBrowserFirst } from "./composer-draft-mirror";
+import { browserOnlyDraftKey, draftComposer, type DRAFT_PARTS } from "../../shared/composerDraftCodec";
+import { notify, subscribeKey } from "./composer-draft-listeners";
+import {
+  browserAcknowledged, browserBehind, browserLoaded, browserWaited, browserWaiting, readBrowserSnapshot, usesBrowserStore, withBrowserState, writeBrowserFirst
+} from "./composer-draft-mirror";
 
 /**
  * Unsent composer drafts: text, picked skills, plugins and files, and
@@ -15,16 +18,13 @@ import { browserAcknowledged, browserBehind, browserLoaded, browserWaited, readB
  *
  * Until 1.11.24-beta.1 they lived only in this window's IndexedDB, the only
  * copy 1.11.23 and older read. On Electron 31 every draft is still written
- * there first (composer-draft-mirror.ts says which it may change), and the
- * profile's copy is settled against it at start; a newer Electron never
- * opens it (it would change its format, and Electron 31 then deletes it).
+ * there first (composer-draft-mirror.ts), and the profile's copy is settled
+ * against it at start; a newer Electron never opens it (it would change its
+ * format, and Electron 31 then deletes it).
  *
- * A key is `<part>|<composer>`: the composer is `chat:<id>` (a chat's own
- * composer), `member:<id>:<participantId>` (a member's session),
- * `thread:<id>:<rootMessageId>` (a thread) or `new` (the New chat screen).
- * The New chat screen also keeps what was chosen on it (new-chat-draft.ts):
- * the main session's provider, its settings and the provider they were made
- * for, and the folder.
+ * A key is `<part>|<composer>`; the composer is `chat:<id>`,
+ * `member:<id>:<participantId>`, `thread:<id>:<rootMessageId>` or `new` (the
+ * New chat screen, which also keeps what was chosen on it: new-chat-draft.ts).
  */
 
 const WRITE_DELAY_MS = 200;
@@ -34,8 +34,6 @@ const LOAD_TIMEOUT_MS = 1500;
 const WINDOW_SESSION = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 
 const values = new Map<string, unknown>();
-const listeners = new Set<() => void>();
-const keyedListeners = new Map<string, Set<() => void>>();
 const pendingWrites = new Map<string, unknown>();
 /** Writes the profile refused, tried again a little later. */
 const retryWrites = new Map<string, unknown>();
@@ -43,25 +41,25 @@ const retryWrites = new Map<string, unknown>();
 const touchedComposers = new Set<string>();
 /** Chats deleted in this window: a read that ends late shows and keeps none of their drafts. */
 const forgottenChats = new Set<string>();
-/** Drafts whose saved value the User has not seen (changed before the saved
- *  drafts were shown, or a part of a composer changed then), until the
- *  profile has a change of theirs: it keeps the saved value aside first
- *  (`unseen`), once per draft (`unseenKept`). */
+/** Drafts changed before the saved drafts were shown, until the profile has a change of theirs: it
+ *  keeps the saved version aside first (`unseen`), once per draft (`unseenKept`). */
 const unseenKeys = new Set<string>();
 const unseenKept = new Set<string>();
 let savedShown = false;
-/** The changes being written, sent again by a closing window, and once
- *  IndexedDB answered, what it said about each. */
+/** The changes being written (a closing window sends them again), as IndexedDB answered. */
 let inFlight: Map<string, unknown> | undefined;
 let inFlightChanges: Map<string, ComposerDraftWrite> | undefined;
 let closing = false;
 let writing: Promise<void> = Promise.resolve();
+let browserWriting: Promise<void> = Promise.resolve();
+/** Changes IndexedDB took while the saved drafts had not come, as it answered. */
+const browserDone = new Map<string, ComposerDraftWrite>();
 let writeTimer: ReturnType<typeof setTimeout> | undefined;
 let retryTimer: ReturnType<typeof setTimeout> | undefined;
 
 type DraftBridge = Pick<AppBridge, "loadComposerDrafts" | "writeComposerDrafts" | "writeComposerDraftsOnClose">;
 
-export type DraftPart = "text" | "skills" | "plugins" | "files" | "images" | "provider" | "overrides" | "overrideFor" | "folder";
+export type DraftPart = (typeof DRAFT_PARTS)[number];
 
 export function chatDraftKey(conversationId: string): string {
   return `chat:${conversationId}`;
@@ -91,34 +89,32 @@ function draftBridge(): DraftBridge | undefined {
   return bridge?.loadComposerDrafts && bridge.writeComposerDrafts && bridge.writeComposerDraftsOnClose ? bridge as DraftBridge : undefined;
 }
 
-/** Reads every saved draft; the app is drawn after it, or after a short
- *  wait when the read is slow. A read that ends later still shows its
- *  drafts, except in composers the User has changed since: a change made
- *  before it keeps the saved value aside (`unseen`). On Electron 31
- *  IndexedDB is read first and then made to match the settled drafts; when
- *  the profile cannot be read, IndexedDB's drafts are shown (those of
- *  composers changed meanwhile it then keeps as they are). */
+/** Reads every saved draft; the app is drawn after it, or after a short wait. A read that ends later
+ *  shows its drafts but in composers changed since: their saved version is kept aside (`unseen`) and
+ *  the parts the window lacks removed. On Electron 31 IndexedDB is read first and then made to match;
+ *  when the profile cannot be read, IndexedDB's drafts are shown (held in composers changed since). */
 export async function loadComposerDrafts(): Promise<void> {
   const bridge = draftBridge();
   if (!bridge) return;
   savedShown = false;
   const read = (async () => {
     const browser = usesBrowserStore() ? await readBrowserSnapshot() : undefined;
-    const loaded = await bridge.loadComposerDrafts(browser).catch((error: unknown) => {
+    const loaded = await bridge.loadComposerDrafts(browser, WINDOW_SESSION).catch((error: unknown) => {
       if (!browser || !("entries" in browser)) throw error;
-      const unseen = browser.entries.filter((entry) => touchedComposers.has(draftComposer(entry.key)));
-      return { drafts: browser.entries, browserWrites: [], browserHeld: unseen.map((entry) => entry.key), browserUnsaved: [], browserRead: true };
+      const drafts = browser.entries.filter((entry) => !browserOnlyDraftKey(entry.key));
+      const unseen = drafts.filter((entry) => touchedComposers.has(draftComposer(entry.key)));
+      return { drafts, browserWrites: [], browserHeld: unseen.map((entry) => entry.key), browserUnsaved: [], browserRead: true };
     });
     show(loaded.drafts);
     savedShown = true;
     browserLoaded(loaded, (key) => touchedComposers.has(draftComposer(key)));
-    writing = writing.then(() => settleBrowser(bridge, loaded.browserWrites));
+    writing = writing.then(writePending).then(() => settleBrowser(bridge, loaded.browserWrites));
   })().catch(() => undefined);
   if (!await Promise.race([read.then(() => true), new Promise<boolean>((resolve) => setTimeout(resolve, LOAD_TIMEOUT_MS, false))])) browserWaited();
 }
 
-/** Makes IndexedDB match the settled drafts, in turn with the writes (in a composer changed
- *  since, only removals of parts the window lacks), and writes there what it lags behind in. */
+/** IndexedDB takes the settled drafts (in a composer changed since, removals of parts the window
+ *  lacks) and what it lags behind in. */
 function settleBrowser(bridge: DraftBridge, writes: readonly ComposerDraftWrite[]): Promise<void> {
   const due = writes.filter((write) => browserOnlyDraftKey(write.key) || (!forgottenChat(write.key)
     && (!touchedComposers.has(draftComposer(write.key)) || ("remove" in write && windowLacks(write.key)))));
@@ -131,7 +127,7 @@ async function mirror(bridge: DraftBridge, writes: readonly ComposerDraftWrite[]
   if (closing || writes.length === 0 || !usesBrowserStore()) return;
   let taken: ComposerDraftWrite[] = [];
   try {
-    taken = (await writeBrowserFirst(writes)).filter((change) => change.browser === "committed");
+    taken = (await inBrowserTurn(() => writeBrowserFirst(writes))).filter((change) => change.browser === "committed");
     if (closing || taken.length === 0) return;
     browserAcknowledged(taken, await bridge.writeComposerDrafts(taken));
   } catch {
@@ -155,7 +151,7 @@ function forgottenChat(key: string): boolean {
 function show(drafts: readonly ComposerDraftEntry[]): void {
   const hidden: string[] = [];
   for (const { key, value } of drafts) {
-    if (!key.includes("|")) continue;
+    if (browserOnlyDraftKey(key) || !key.includes("|")) continue;
     if (forgottenChat(key)) scheduleWrite(key, undefined);
     else if (!touchedComposers.has(draftComposer(key))) values.set(key, value);
     else {
@@ -171,42 +167,50 @@ function windowLacks(key: string): boolean {
   return !values.has(key) && !pendingWrites.has(key) && !retryWrites.has(key) && !inFlight?.has(key);
 }
 
-function notify(key?: string): void {
-  for (const listener of listeners) listener();
-  if (key !== undefined) {
-    const subs = keyedListeners.get(key);
-    if (subs) for (const listener of [...subs]) listener();
-    return;
-  }
-  for (const subs of keyedListeners.values()) {
-    for (const listener of [...subs]) listener();
-  }
-}
-
-function subscribeKey(key: string | undefined, listener: () => void): () => void {
-  if (key === undefined) return () => undefined;
-  let subs = keyedListeners.get(key);
-  if (!subs) {
-    subs = new Set();
-    keyedListeners.set(key, subs);
-  }
-  subs.add(listener);
-  return () => {
-    const current = keyedListeners.get(key);
-    if (!current) return;
-    current.delete(listener);
-    if (current.size === 0) keyedListeners.delete(key);
-  };
-}
-
-/** Writes what waits, after what is being written; resolves once it is on
- *  disk, or failed (it is then tried again a little later). What waits stays
- *  in `pendingWrites` until its turn, so a closing window still sends it. */
+/** Writes what waits after what is being written (to IndexedDB at once while the saved drafts have
+ *  not come); resolves once it is on disk or failed. It stays in `pendingWrites` until its turn. */
 function flushWrites(): Promise<void> {
   if (writeTimer !== undefined) clearTimeout(writeTimer);
   writeTimer = undefined;
+  if (browserWaiting() && pendingWrites.size > 0) {
+    const due = toChanges(pendingWrites);
+    void inBrowserTurn(async () => {
+      for (const change of await writeBrowserFirst(due)) browserDone.set(change.key, change);
+    }).catch(() => undefined);
+  }
   writing = writing.then(writePending);
   return writing;
+}
+
+/** IndexedDB's writes go one after another, apart from the profile's. */
+function inBrowserTurn<T>(work: () => Promise<T>): Promise<T> {
+  const turn = browserWriting.then(work);
+  browserWriting = turn.then(() => undefined, () => undefined);
+  return turn;
+}
+
+/** The changes as IndexedDB took them; those it took while the saved drafts had not come are not written again. */
+function browserChanges(writes: Array<[string, unknown]>): Promise<ComposerDraftWrite[]> {
+  if (!usesBrowserStore()) return Promise.resolve(toChanges(writes));
+  return inBrowserTurn(async () => {
+    const changes = toChanges(writes);
+    const rest = changes.filter((change) => !tookAlready(change));
+    const others = [...browserDone.values()].filter((done) => !changes.some((change) => change.key === done.key));
+    const result = [...changes.filter(tookAlready).map(knownBrowserState), ...others, ...(rest.length > 0 ? await writeBrowserFirst(rest) : [])];
+    browserDone.clear();
+    return result;
+  });
+}
+
+function tookAlready(change: ComposerDraftWrite): boolean {
+  const done = browserDone.get(change.key);
+  return done !== undefined && ("remove" in done ? "remove" in change : !("remove" in change) && Object.is(done.value, change.value));
+}
+
+/** A change as IndexedDB answered for it, when it did; else as not known there. */
+function knownBrowserState(change: ComposerDraftWrite): ComposerDraftWrite {
+  const browser = tookAlready(change) ? browserDone.get(change.key)?.browser : undefined;
+  return browser ? { ...change, browser } : withBrowserState(change, false);
 }
 
 /** The refused writes join what waits; a newer change of a draft wins. */
@@ -235,14 +239,12 @@ async function writePending(): Promise<void> {
   await writeBatch(bridge, writes);
 }
 
-/** Writes IndexedDB first on Electron 31, then the profile, telling it per
- *  draft what IndexedDB holds: a draft it refused (pictures over its quota)
- *  is then the profile's newer copy, which the next start writes to
- *  IndexedDB again. Drafts the profile refused are tried again later. */
+/** Writes IndexedDB first on Electron 31, then the profile, telling it per draft what IndexedDB holds
+ *  (one it refused is written there again later). Drafts the profile refused are tried again later. */
 async function writeBatch(bridge: DraftBridge, writes: Array<[string, unknown]>): Promise<void> {
   inFlight = new Map(writes);
   try {
-    const changes = usesBrowserStore() ? await writeBrowserFirst(toChanges(writes)) : toChanges(writes);
+    const changes = await browserChanges(writes);
     inFlightChanges = new Map(changes.map((change) => [change.key, change]));
     if (closing) return;
     const failed = await bridge.writeComposerDrafts(changes);
@@ -291,11 +293,9 @@ export function flushComposerDrafts(): Promise<void> {
   return writing;
 }
 
-/** The window is closing: what is being written, refused and waiting goes
- *  to the main process at once, which writes it after what it is writing.
- *  A change being written goes as IndexedDB answered for it; for one it has
- *  not answered, or never got, a draft maybe written there says so, and the
- *  profile's copy is then the newer one at the next start. */
+/** The window is closing: what is being written, refused and waiting goes to the main process at
+ *  once, as IndexedDB answered for it; one it has not answered or never got counts as maybe there
+ *  (the profile's copy is then the newer one at the next start). */
 export function sendDraftsOnClose(): void {
   closing = true;
   if (writeTimer !== undefined) clearTimeout(writeTimer);
@@ -304,7 +304,7 @@ export function sendDraftsOnClose(): void {
   const sent = toChanges([...(inFlight ?? [])].filter(([key]) => !waiting.has(key)));
   const changes = [
     ...sent.map((change) => inFlightChanges?.get(change.key) ?? withBrowserState(change, false)),
-    ...toChanges(waiting).map((change) => withBrowserState(change, false))
+    ...toChanges(waiting).map(knownBrowserState)
   ];
   pendingWrites.clear();
   retryWrites.clear();

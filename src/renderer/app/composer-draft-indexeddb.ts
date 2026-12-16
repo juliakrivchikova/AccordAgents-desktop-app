@@ -97,21 +97,29 @@ function composerOf(key: string): string {
   return draftComposer(asideDraftOf(key) ?? key);
 }
 
+/** All the writes or none: a write that throws (a value that cannot be
+ *  stored) aborts the ones queued before it. */
 function commit(db: IDBDatabase, writes: readonly ComposerDraftWrite[]): Promise<boolean> {
   return new Promise<boolean>((resolve) => {
+    let transaction: IDBTransaction | undefined;
     try {
-      const transaction = db.transaction(STORE, "readwrite");
+      transaction = db.transaction(STORE, "readwrite");
+      transaction.oncomplete = () => resolve(true);
+      transaction.onerror = () => resolve(false);
+      transaction.onabort = () => resolve(false);
       const store = transaction.objectStore(STORE);
       for (const write of writes) {
         const key = draftRowKey(write.key);
         if ("remove" in write) store.delete(key);
         else store.put(write.value, key);
       }
-      transaction.oncomplete = () => resolve(true);
-      transaction.onerror = () => resolve(false);
-      transaction.onabort = () => resolve(false);
       transaction.commit();
     } catch {
+      try {
+        transaction?.abort();
+      } catch {
+        // Already finished or aborted: it took none of the writes.
+      }
       resolve(false);
     }
   });
