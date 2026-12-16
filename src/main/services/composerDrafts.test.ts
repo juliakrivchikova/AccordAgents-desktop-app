@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import test, { mock } from "node:test";
 
-import { DRAFT_GENERATION_KEY, browserStoreIsPrimary, encodeDraft } from "../../shared/composerDraftCodec";
+import { DRAFT_GENERATION_KEY, browserStoreIsPrimary, draftAsideKey, encodeDraft } from "../../shared/composerDraftCodec";
 import { hashDraft, mergeDrafts, type DraftRecord } from "./composerDraftMerge";
 import { ComposerDraftStore, parseBrowserDraftSnapshot, parseComposerDraftWrites } from "./composerDrafts";
 import { noteDataFolder } from "./databaseFileGuard";
@@ -25,11 +25,27 @@ function refuseRenames(refused: (target: string) => boolean): () => void {
   return () => patched.mock.restore();
 }
 
-/** The values kept aside, in `conflicts` or next to the drafts. */
+/** The values kept aside, in `conflicts` or next to the drafts' folder. */
 async function keptAside(folder: string): Promise<unknown[]> {
-  const inConflicts = (await readdir(path.join(folder, "conflicts")).catch(() => [] as string[])).map((name) => path.join(folder, "conflicts", name));
-  const files = [...inConflicts, ...(await readdir(folder)).filter((name) => name.endsWith(".aside")).map((name) => path.join(folder, name))];
-  return (await Promise.all(files.map(async (file) => JSON.parse(await readFile(file, "utf8").catch(() => "{}")).value))).filter((value) => value !== undefined).sort();
+  const dirs = [path.join(folder, "conflicts"), path.join(path.dirname(folder), "composer-drafts-aside")];
+  const files = (await Promise.all(dirs.map(async (dir) => (await readdir(dir).catch(() => [] as string[])).map((name) => path.join(dir, name))))).flat();
+  const values = await Promise.all(files.map(async (file) => {
+    try {
+      return JSON.parse(await readFile(file, "utf8")).value;
+    } catch {
+      return undefined;
+    }
+  }));
+  return values.filter((value) => value !== undefined).sort();
+}
+
+/** The refused changes waiting in journals, [draft, value], in the drafts' folder or next to it. */
+async function waiting(folder: string): Promise<unknown[]> {
+  const dirs = [folder, path.join(path.dirname(folder), "composer-drafts-aside")];
+  const journals = (await Promise.all(dirs.map(async (dir) => (await readdir(dir).catch(() => [] as string[]))
+    .filter((name) => name.startsWith("journal-")).map((name) => path.join(dir, name))))).flat();
+  const ops = (await Promise.all(journals.map(async (file) => JSON.parse(await readFile(file, "utf8").catch(() => "[]")) as Array<{ key: string; value?: unknown }>))).flat();
+  return ops.map(({ key, value }) => [key, value]).sort((a, b) => String(a[0]).localeCompare(String(b[0])));
 }
 
 function merge(browser: Record<string, unknown> | undefined, records: DraftRecord[], options: { marked?: boolean; unreadable?: string } = {}) {
@@ -41,38 +57,47 @@ function merge(browser: Record<string, unknown> | undefined, records: DraftRecor
   });
 }
 
-test("drafts are settled one by one: IndexedDB counts where it changed since the copies agreed, the profile otherwise", () => {
+const op = (record: DraftRecord, seen?: unknown) => ({ ...record, ...(seen === undefined ? {} : { seen: hashDraft(seen) }), ...(record.deleted ? {} : { hash: hashDraft(record.value) }) });
+const kept = (result: ReturnType<typeof merge>) => result.keepAside.map(({ source, parts }) => [source, sorted(parts).map(({ key, value }) => [key, value])]);
+
+test("drafts are settled composer by composer: IndexedDB counts where it changed since the copies agreed, the profile otherwise", () => {
   const first = merge({ "text|a": "A", "text|b": "B" }, []);
   assert.deepEqual(sorted(first.shown), [{ key: "text|a", value: "A" }, { key: "text|b", value: "B" }]);
-  assert.deepEqual(first.fileOps, [synced("text|a", "A", "A"), synced("text|b", "B", "B")]);
-  assert.deepEqual(first.browserWrites, [{ key: DRAFT_GENERATION_KEY, value: "g1" }]);
+  assert.deepEqual(first.fileOps, [op(synced("text|a", "A", "A")), op(synced("text|b", "B", "B"))]);
+  assert.deepEqual([first.browserWrites, first.keepAside], [[{ key: DRAFT_GENERATION_KEY, value: "g1" }], []]);
   // IndexedDB refused A′ on 31, then 1.11.23 added B and left A: both kept, A′ written to IndexedDB again,
-  // and until the window says it took it, what IndexedDB holds is not known.
+  // IndexedDB's A kept aside, and until the window says it took A′, what IndexedDB holds is not known.
   const refused = merge({ "text|a": "A", "text|b": "B" }, [synced("text|a", "A′", "A")], { marked: true });
   assert.deepEqual(sorted(refused.shown), [{ key: "text|a", value: "A′" }, { key: "text|b", value: "B" }]);
-  assert.deepEqual([refused.browserWrites, refused.fileOps[0].seen, "synced" in refused.fileOps[0] && refused.fileOps[0].synced, refused.browserOnly],
-    [[{ key: "text|a", value: "A′" }], hashDraft("A′"), undefined, ["text|b"]]);
-  // 1.11.23 changed A to A″ and cleared C after that: its changes count.
-  const old = merge({ "text|a": "A″" }, [synced("text|a", "A′", "A"), synced("text|c", "C", "C")], { marked: true });
-  assert.deepEqual(old.shown, [{ key: "text|a", value: "A″" }]);
-  assert.deepEqual(old.fileOps, [{ ...synced("text|a", "A″", "A″"), seen: hashDraft("A′") }, { key: "text|c", remove: true, seen: hashDraft("C") }]);
+  assert.deepEqual([refused.browserWrites, refused.fileOps[0], kept(refused), refused.browser], [[{ key: "text|a", value: "A′" }],
+    op({ key: "text|a", value: "A′", synced: undefined }, "A′"), [["indexeddb", [["text|a", "A"]]]],
+    [{ key: "text|a", shown: false, inFiles: false }, { key: "text|b", shown: true, inFiles: false }]]);
+  // 1.11.23 changed A to A″ and cleared C after that: its changes count; the agreed values go.
+  const old = merge({ "text|a": "A″" }, [synced("text|a", "A", "A"), synced("text|c", "C", "C")], { marked: true });
+  assert.deepEqual([old.shown, old.fileOps, old.keepAside], [[{ key: "text|a", value: "A″" }],
+    [op(synced("text|a", "A″", "A″"), "A"), { key: "text|c", remove: true, seen: hashDraft("C") }], []]);
   // An IndexedDB made anew (no mark) clears nothing; it is filled again.
   const wiped = merge({}, [synced("text|c", "C", "C"), { key: "text|d", deleted: true, synced: hashDraft("D") }]);
   assert.deepEqual(wiped.shown, [{ key: "text|c", value: "C" }]);
   assert.deepEqual(wiped.browserWrites, [{ key: "text|c", value: "C" }, { key: DRAFT_GENERATION_KEY, value: "g1" }]);
-  // Emptied here while IndexedDB refused: removed there too; a file that cannot be read is left alone.
+  // Emptied here while IndexedDB refused: removed there too, its value kept aside; a file that cannot be read is
+  // left alone, IndexedDB's value shown and kept aside.
   const emptied = merge({ "text|d": "D", "text|e": "E" }, [{ key: "text|d", deleted: true, synced: hashDraft("D") }], { marked: true, unreadable: "text|e" });
-  assert.deepEqual(emptied.shown, [{ key: "text|e", value: "E" }]);
-  assert.deepEqual(emptied.browserWrites, [{ key: "text|d", remove: true }]);
+  assert.deepEqual([emptied.shown, emptied.browserWrites, kept(emptied)], [[{ key: "text|e", value: "E" }], [{ key: "text|d", remove: true }],
+    [["indexeddb", [["text|d", "D"]]], ["indexeddb", [["text|e", "E"]]]]]);
   // Changed here while IndexedDB was not known, and there too: the profile's is shown, IndexedDB's kept aside.
   const conflict = merge({ "text|f": "F1" }, [{ key: "text|f", value: "F2" }], { marked: true });
-  assert.deepEqual([conflict.shown, conflict.conflicts, conflict.browserOnly], [[{ key: "text|f", value: "F2" }], [{ key: "text|f", value: "F1" }], ["text|f"]]);
-  // Changed in both since they agreed: IndexedDB's is shown, the profile's kept aside.
-  const both = merge({ "text|h": "in 1.11.23" }, [synced("text|h", "on 45", "H")], { marked: true });
-  assert.deepEqual([both.shown, both.conflicts], [[{ key: "text|h", value: "in 1.11.23" }], [{ key: "text|h", value: "on 45" }]]);
-  // With it goes every part of that composer not shown: the profile's pictures 1.11.23 cleared, IndexedDB's folder replaced.
-  const whole = merge({ "text|chat:w": "C", "folder|chat:w": "F" }, [synced("text|chat:w", "B", "A"), synced("images|chat:w", ["Y"], ["X"]), synced("folder|chat:w", "G", "F")], { marked: true });
-  assert.deepEqual(sorted(whole.conflicts), [{ key: "folder|chat:w", value: "F" }, { key: "images|chat:w", value: ["Y"] }, { key: "text|chat:w", value: "B" }]);
+  assert.deepEqual([conflict.shown, kept(conflict)], [[{ key: "text|f", value: "F2" }], [["indexeddb", [["text|f", "F1"]]]]]);
+  // 1.11.23 typed the agreed value again after 31 wrote B to IndexedDB unheard: B is shown, A kept aside.
+  const again = merge({ "text|g": "A" }, [synced("text|g", "B", "A")], { marked: true });
+  assert.deepEqual([again.shown, kept(again)], [[{ key: "text|g", value: "B" }], [["indexeddb", [["text|g", "A"]]]]]);
+  // A composer is shown whole from one copy and the other's version kept aside whole: 1.11.23 changed the text,
+  // the profile the pictures and the folder; or 1.11.23 changed the text while the profile cleared it.
+  const whole = merge({ "text|chat:w": "C", "folder|chat:w": "F" }, [synced("text|chat:w", "A", "A"), synced("images|chat:w", ["Y"], ["X"]), synced("folder|chat:w", "G", "F")], { marked: true });
+  assert.deepEqual([sorted(whole.shown), kept(whole)], [[{ key: "folder|chat:w", value: "F" }, { key: "text|chat:w", value: "C" }],
+    [["profile", [["folder|chat:w", "G"], ["images|chat:w", ["Y"]], ["text|chat:w", "A"]]]]]);
+  const cleared = merge({ "text|chat:v": "C", "images|chat:v": ["X"] }, [{ key: "text|chat:v", deleted: true, synced: hashDraft("A") }, synced("images|chat:v", ["Y"], ["X"])], { marked: true });
+  assert.deepEqual(kept(cleared), [["profile", [["images|chat:v", ["Y"]]]]]);
   const unread = merge(undefined, [synced("text|g", "G", "G")]);
   assert.deepEqual([unread.fileOps, unread.browserWrites], [[], []]);
 });
@@ -88,7 +113,7 @@ test("the profile keeps a Local pick, finishes a journal a stop left, and keeps 
   const drafts = new ComposerDraftStore(dir);
   const loaded = await drafts.load({ entries: [{ key: "overrides|new", value: local }] });
   const { generation } = JSON.parse(await readFile(path.join(folder, "state.json"), "utf8"));
-  assert.deepEqual(loaded, { drafts: [{ key: "overrides|new", value: local }], browserWrites: [{ key: DRAFT_GENERATION_KEY, value: generation }], browserHeld: [] });
+  assert.deepEqual(loaded, { drafts: [{ key: "overrides|new", value: local }], browserWrites: [{ key: DRAFT_GENERATION_KEY, value: generation }], browserHeld: [], browserUnsaved: [], browserRead: true });
   const longKey = `files|new:/${"d".repeat(1200)}`;
   await drafts.write([{ key: "text|chat:a", value: "a", browser: "committed" }, { key: longKey, value: ["x"], browser: "committed" }]);
   await drafts.write([{ key: "text|chat:a", value: "a2" }]);
@@ -110,7 +135,7 @@ test("the profile keeps a Local pick, finishes a journal a stop left, and keeps 
   await new ComposerDraftStore(dir).load();
   assert.deepEqual([(await readdir(folder)).includes("journal.json"), (await readdir(path.join(folder, "conflicts"))).length], [false, 3]);
   const bad = [undefined, [null], [{ key: "", value: 1 }], [{ key: "k" }], [{ key: "text|new", value: 3 }], [{ key: "a", remove: true }, { key: DRAFT_GENERATION_KEY, value: 1 }],
-    [{ key: "a", value: 1, browser: "maybe" }], [{ key: "a", value: 1, unseen: false }]];
+    [{ key: "a", value: 1, browser: "maybe" }], [{ key: "a", value: 1, unseen: true }], [{ key: draftAsideKey("text|a", "i"), value: "x" }]];
   for (const raw of bad) assert.throws(() => parseComposerDraftWrites(raw));
   for (const entries of [[{ value: 1 }], [{ key: "text|a", value: 55 }], [{ key: DRAFT_GENERATION_KEY, value: 1 }]]) {
     assert.deepEqual(parseBrowserDraftSnapshot({ entries }), { unreadable: true });
@@ -148,24 +173,29 @@ test("a newer Electron reads IndexedDB through a copy, only when it changed, and
   }
 });
 
-test("one draft that cannot be written holds back no other and is kept aside; IndexedDB maybe ahead is kept aside", async () => {
+test("one composer that cannot be written holds back no other, whole, and waits in a journal; IndexedDB maybe ahead is kept aside", async () => {
   const dir = await userData();
   const folder = path.join(dir, "composer-drafts");
   const drafts = new ComposerDraftStore(dir);
   await drafts.load({ entries: [] });
   let undo = refuseRenames((target) => target === draftFile(folder, "images|chat:a"));
-  assert.deepEqual(await drafts.write([{ key: "images|chat:a", value: ["big"] }, { key: "text|chat:b", value: "b1", browser: "committed" }]), ["images|chat:a"]);
+  assert.deepEqual(await drafts.write([{ key: "images|chat:a", value: ["big"] }, { key: "text|chat:a", value: "a1" }, { key: "text|chat:b", value: "b1", browser: "committed" }]),
+    ["images|chat:a", "text|chat:a"]);
   undo();
-  assert.deepEqual([await keptAside(folder), (await readdir(folder)).includes("journal.json")], [[["big"]], false]);
-  // A window write that fails leaves what the copies agreed on as it was.
+  assert.deepEqual([await keptAside(folder), await waiting(folder), (await readdir(folder)).includes(path.basename(draftFile(folder, "text|chat:a")))],
+    [[], [["images|chat:a", ["big"]], ["text|chat:a", "a1"]], false]);
+  // A window write that fails leaves what the copies agreed on as it was; once written, its journal goes.
   undo = refuseRenames((target) => target === draftFile(folder, "text|chat:b"));
   assert.deepEqual(await drafts.write([{ key: "text|chat:b", value: "b2" }]), ["text|chat:b"]);
   undo();
   await drafts.write([{ key: "text|chat:b", value: "b2" }]);
   assert.equal(JSON.parse(await readFile(draftFile(folder, "text|chat:b"), "utf8")).synced, hashDraft("b1"));
   await drafts.write([{ key: "text|chat:b", value: "b2", browser: "unknown" }]);
+  assert.deepEqual(await waiting(folder), [["images|chat:a", ["big"]], ["text|chat:a", "a1"]]);
+  // The next start makes the refused changes.
   const again = await new ComposerDraftStore(dir).load({ entries: [{ key: "text|chat:b", value: "b1" }] });
-  assert.deepEqual([again.drafts, await keptAside(folder)], [[{ key: "text|chat:b", value: "b2" }], ["b1", "b2", ["big"]]]);
+  assert.deepEqual([sorted(again.drafts), await keptAside(folder), await waiting(folder)],
+    [[{ key: "images|chat:a", value: ["big"] }, { key: "text|chat:a", value: "a1" }, { key: "text|chat:b", value: "b2" }], ["b1"], []]);
   // A file that cannot be read: IndexedDB's value is shown, no mark goes there, and a write moves the file aside first.
   const file = draftFile(folder, "text|chat:c");
   await writeFile(file, "{torn");
@@ -174,14 +204,20 @@ test("one draft that cannot be written holds back no other and is kept aside; In
   assert.deepEqual([loaded.drafts.find((entry) => entry.key === "text|chat:c"), loaded.browserWrites.some((write) => write.key === DRAFT_GENERATION_KEY)],
     [{ key: "text|chat:c", value: "c in IndexedDB" }, false]);
   await third.write([{ key: "text|chat:c", value: "c typed" }]);
-  assert.deepEqual([JSON.parse(await readFile(file, "utf8")), (await readdir(path.join(folder, "conflicts"))).length], [{ key: "text|chat:c", value: "c typed" }, 4]);
-  // A change made before the saved drafts were shown keeps the saved value aside, once; a file not read now is moved aside.
-  for (let round = 0; round < 2; round += 1) await third.write([{ key: "text|chat:c", value: "typed unseen", unseen: true }]);
+  assert.deepEqual([JSON.parse(await readFile(file, "utf8")).value, await keptAside(folder)], ["c typed", ["b1", "c in IndexedDB"]]);
+  // A change made before the saved drafts were shown keeps the saved value aside, its composer once per page, by a
+  // link to its file (read or not); a file that cannot be read is moved aside.
+  for (let round = 0; round < 2; round += 1) await third.write([{ key: "text|chat:c", value: "typed unseen", unseen: "p1" }]);
   await chmod(file, 0o000);
-  await third.write([{ key: "text|chat:c", value: "after unread", unseen: true }]);
+  await third.write([{ key: "text|chat:c", value: "after unread", unseen: "p1" }]);
   await writeFile(file, "{torn again");
-  await third.write([{ key: "text|chat:c", value: "after torn", unseen: true }]);
-  assert.equal((await readdir(path.join(folder, "conflicts"))).length, 7);
+  await third.write([{ key: "text|chat:c", value: "after torn", unseen: "p1" }]);
+  const conflicts = await readdir(path.join(folder, "conflicts"));
+  const linkedUnread = `${path.basename(file, ".json")}-${hashDraft("typed unseen")}.json`;
+  assert.deepEqual([await keptAside(folder), conflicts.includes(linkedUnread), conflicts.filter((name) => name.startsWith("composer-")).length, JSON.parse(await readFile(file, "utf8")).value],
+    [["b1", "c in IndexedDB", "c typed"], true, 3, "after torn"]);
+  const movedAside = conflicts.filter((name) => name.endsWith(`-${path.basename(file)}`));
+  assert.deepEqual((await Promise.all(movedAside.map((name) => readFile(path.join(folder, "conflicts", name), "utf8")))).sort(), ["{torn", "{torn again"]);
   // A folder that cannot be listed is not an empty one: a journal in it is finished before the next change.
   await writeFile(path.join(folder, "journal.json"), JSON.stringify([{ key: "text|chat:c", value: "stale", synced: null }, { key: "text|chat:d", remove: true }]));
   const fourth = new ComposerDraftStore(dir);
@@ -211,31 +247,91 @@ test("nothing saved is replaced unseen: a late journal, a hidden file, a blocked
   await writeFile(journal, JSON.stringify([{ key, value: "N", seen: hashDraft("shown") }, { key: "text|chat:other", remove: true, seen: hashDraft("O") }]));
   await new ComposerDraftStore(dir).load({ entries: [] });
   assert.deepEqual(await keptAside(folder), ["B", "hidden"]);
-  // With `conflicts` not a folder, a value is kept aside next to the drafts; with nowhere to keep it, the change waits.
+  // With `conflicts` not a folder, a value is kept aside next to the drafts' folder; with nowhere to keep it, the change waits.
+  const aside = path.join(dir, "composer-drafts-aside");
   await rm(path.join(folder, "conflicts"), { recursive: true });
   await writeFile(path.join(folder, "conflicts"), "in the way");
   const blocked = new ComposerDraftStore(dir);
   await blocked.load({ entries: [{ key, value: "in IndexedDB" }] });
   assert.deepEqual([await blocked.write([{ key, value: "typed" }]), await keptAside(folder)], [[], ["in IndexedDB"]]);
   await writeFile(draftFile(folder, key), JSON.stringify({ key, value: "changed meanwhile" }));
-  const undo = refuseRenames((target) => target.endsWith(".aside") || target.startsWith(path.join(folder, "conflicts")));
+  await rm(aside, { recursive: true });
+  await writeFile(aside, "in the way");
   assert.deepEqual(await blocked.write([{ key, value: "typed again" }]), [key]);
-  // Two changes, one of which cannot be written nor kept aside: the journal stays, finished at the next start.
+  // Two changes, one of which cannot be written: it waits in a journal of its own (the latest per draft), made at the next start.
   await rm(draftFile(folder, key));
   await mkdir(path.join(draftFile(folder, key), "in the way"), { recursive: true });
   assert.deepEqual(await blocked.write([{ key, value: "both" }, { key: "text|chat:other", value: "O2" }]), [key]);
-  undo();
-  assert.equal((await readdir(folder)).includes("journal.json"), true);
+  await rm(aside);
+  assert.deepEqual(await waiting(folder), [[key, "both"]]);
   await new ComposerDraftStore(dir).load({ entries: [] });
   assert.deepEqual(JSON.parse(await readFile(draftFile(folder, key), "utf8")).value, "both");
   // IndexedDB's value of a conflict that cannot be kept aside is held: the window leaves it, the profile says it is not known.
   await rm(path.join(folder, "conflicts"));
-  const restore = refuseRenames((target) => target.endsWith(".aside") || target.startsWith(path.join(folder, "conflicts")));
+  const restore = refuseRenames((target) => target.startsWith(aside) || target.startsWith(path.join(folder, "conflicts")));
   const held = new ComposerDraftStore(dir);
   const loaded = await held.load({ entries: [{ key, value: "in 1.11.23" }] });
   await held.write([{ key, value: "typed on 31" }]);
   restore();
-  assert.deepEqual([loaded.browserHeld, loaded.browserWrites, "synced" in JSON.parse(await readFile(draftFile(folder, key), "utf8"))], [[key], [], false]);
+  assert.deepEqual([loaded.browserHeld, loaded.browserWrites, "synced" in JSON.parse(await readFile(draftFile(folder, key), "utf8"))],
+    [[key], [{ key: "text|chat:other", value: "O2" }], false]);
+});
+
+test("a refused change waits next to the drafts' folder, else is kept aside value by value; an unseen change keeps its composer whole", async () => {
+  const dir = await userData();
+  const folder = path.join(dir, "composer-drafts");
+  const aside = path.join(dir, "composer-drafts-aside");
+  const drafts = new ComposerDraftStore(dir);
+  await drafts.load({ entries: [] });
+  await chmod(folder, 0o500);
+  assert.deepEqual(await drafts.write([{ key: "text|chat:v", value: "waits" }]), ["text|chat:v"]);
+  assert.deepEqual(await waiting(folder), [["text|chat:v", "waits"]]);
+  const undo = refuseRenames((target) => path.basename(target).startsWith("journal-"));
+  assert.deepEqual(await drafts.write([{ key: "text|chat:x", value: "refused" }]), ["text|chat:x"]);
+  await mkdir(path.join(aside, `${path.basename(draftFile(folder, "images|chat:y"), ".json")}-${hashDraft(["blocked"])}.json`), { recursive: true });
+  assert.deepEqual(await drafts.write([{ key: "images|chat:y", value: ["blocked"] }, { key: "text|chat:y", value: "kept" }]), ["images|chat:y", "text|chat:y"]);
+  undo();
+  await chmod(folder, 0o700);
+  assert.deepEqual(await keptAside(folder), ["kept", "refused"]);
+  await drafts.write([{ key: "text|chat:w", value: "saved", browser: "committed" }, { key: "images|chat:w", value: ["saved picture"], browser: "committed" }]);
+  await drafts.write([{ key: "text|chat:w", value: "typed early", unseen: "p1" }, { key: "images|chat:w", remove: true, unseen: "p1" }]);
+  const composers = await Promise.all((await readdir(path.join(folder, "conflicts"))).filter((name) => name.startsWith("composer-"))
+    .map(async (name) => JSON.parse(await readFile(path.join(folder, "conflicts", name), "utf8"))));
+  assert.deepEqual(composers.map(({ composer, parts }) => [composer, parts.map(({ key }: { key: string }) => key)]), [["chat:w", ["images|chat:w", "text|chat:w"]]]);
+  assert.deepEqual(await keptAside(folder), ["kept", "refused", "saved", ["saved picture"]]);
+});
+
+test("a page's first change before its drafts came drops the saved parts it lacks; the latest refused change is made at the next start", async () => {
+  const dir = await userData();
+  const folder = path.join(dir, "composer-drafts");
+  const record = async (key: string) => JSON.parse(await readFile(draftFile(folder, key), "utf8"));
+  await new ComposerDraftStore(dir).write([{ key: "text|chat:u", value: "A", browser: "committed" }, { key: "images|chat:u", value: ["X"], browser: "committed" }]);
+  // Typed, then a file added, before the drafts came, and quit: the composer stays as she saw it, the saved one kept aside once.
+  const early = new ComposerDraftStore(dir);
+  await early.write([{ key: "text|chat:u", value: "B", unseen: "p1" }]);
+  await early.write([{ key: "files|chat:u", value: ["f"], unseen: "p1" }]);
+  assert.deepEqual(sorted((await new ComposerDraftStore(dir).load()).drafts), [{ key: "files|chat:u", value: ["f"] }, { key: "text|chat:u", value: "B" }]);
+  assert.deepEqual([await keptAside(folder), (await record("images|chat:u")).deleted, "synced" in await record("text|chat:u")], [["A", ["X"]], true, false]);
+  await early.write([{ key: "text|chat:u", value: "C", unseen: "p2" }]);
+  assert.deepEqual([await keptAside(folder), (await record("files|chat:u")).deleted], [["A", "B", ["X"], ["f"]], true]);
+  // Refused twice: only the latest waits, and the next start makes it.
+  const drafts = new ComposerDraftStore(dir);
+  await drafts.load({ entries: [] });
+  const undo = refuseRenames((target) => target === draftFile(folder, "text|chat:j"));
+  for (const value of ["J1", "J2"]) assert.deepEqual(await drafts.write([{ key: "text|chat:j", value }]), ["text|chat:j"]);
+  undo();
+  assert.deepEqual(await waiting(folder), [["text|chat:j", "J2"]]);
+  // A journal one later change overtook is kept aside; one that cannot be read stops no change.
+  await writeFile(path.join(folder, "journal-000000000000001-000001-0000.json"), JSON.stringify([{ key: "text|chat:u", value: "old", base: hashDraft("B") }]));
+  await writeFile(path.join(folder, "journal-000000000000002-000001-0000.json"), "[]");
+  await chmod(path.join(folder, "journal-000000000000002-000001-0000.json"), 0o000);
+  const next = new ComposerDraftStore(dir);
+  const loaded = await next.load({ entries: [{ key: "text|chat:r", value: "R" }, { key: draftAsideKey("text|chat:r", "i1"), value: "R before" }] });
+  assert.deepEqual([(await record("text|chat:j")).value, (await record("text|chat:u")).value, await waiting(folder)], ["J2", "C", []]);
+  assert.deepEqual(await next.write([{ key: "text|chat:u", value: "D" }]), []);
+  // A value the window moved to a row of its own in IndexedDB is kept aside here, and the row goes.
+  assert.deepEqual([await keptAside(folder), loaded.browserWrites.filter((write) => "remove" in write)],
+    [["A", "B", "R before", ["X"], ["f"], "old"].sort(), [{ key: draftAsideKey("text|chat:r", "i1"), remove: true }]]);
 });
 
 test("a profile folder replaced while the app runs is not written or emptied", async () => {

@@ -14,14 +14,18 @@ export const EXTERNAL_OPEN_MIN_INTERVAL_MS = 3_000;
 export function createFileEditFlusher(options: {
   /** Sends the request to the window; false when there is no window to ask. */
   send: (requestId: string) => boolean;
+  /** Tells the window the close, quit or update it saved for did not happen. */
+  cancel?: (requestId: string) => void;
   log: (event: string, payload: Record<string, unknown>) => void;
-}): { flush: (timeoutMs?: number) => Promise<void>; acknowledge: (requestId: unknown) => void } {
+}): { flush: (timeoutMs?: number) => Promise<void>; acknowledge: (requestId: unknown) => void; cancel: () => void } {
   const pending = new Map<string, () => void>();
   let sequence = 0;
+  let latest: string | undefined;
   return {
     flush(timeoutMs = FILE_EDIT_FLUSH_TIMEOUT_MS) {
       sequence += 1;
       const requestId = `flush-${Date.now()}-${sequence}`;
+      latest = requestId;
       return new Promise<void>((resolve) => {
         const done = (): void => {
           clearTimeout(timer);
@@ -44,6 +48,15 @@ export function createFileEditFlusher(options: {
     },
     acknowledge(requestId) {
       if (typeof requestId === "string") pending.get(requestId)?.();
+    },
+    cancel() {
+      if (latest === undefined) return;
+      try {
+        options.cancel?.(latest);
+      } catch {
+        // A window that cannot be told opens its composers again by itself.
+      }
+      latest = undefined;
     }
   };
 }

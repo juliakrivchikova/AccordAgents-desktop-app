@@ -208,21 +208,27 @@ export function createWindow(desktopApp: DesktopApp): void {
   // window closed, which did not, and why a renderer could not answer.
   const windowId = window.id;
   void desktopApp.debugLogService.write("app-window.created", { windowId, windows: BrowserWindow.getAllWindows().length });
-  let fileEditsFlushedForClose = false;
+  let closeSave: "none" | "saving" | "saved" = "none";
   window.on("close", (event) => {
+    const quitting = desktopApp.quittingForUpdate || desktopApp.quitCleanupStarted;
     // Closing the window without quitting (Cmd+W): the panel saves its open
-    // file first. Never while quitting or restarting for an update: a prevented
-    // close then cancels the quit (2026-10-20), and both of those save through
-    // their own step.
+    // file first, and a second Cmd+W meanwhile waits for that save. Never
+    // while quitting or restarting for an update: a prevented close then
+    // cancels the quit (2026-10-20), and both of those save through their own step.
+    if (closeSave === "saving" && !quitting) {
+      event.preventDefault();
+      return;
+    }
     if (shouldFlushBeforeClose({
-      alreadyFlushed: fileEditsFlushedForClose,
+      alreadyFlushed: closeSave === "saved",
       quittingForUpdate: desktopApp.quittingForUpdate,
       quitCleanupStarted: desktopApp.quitCleanupStarted,
       isMainWindow: desktopApp.mainWindow === window
     })) {
       event.preventDefault();
-      fileEditsFlushedForClose = true;
+      closeSave = "saving";
       void flushRendererFileEdits(desktopApp).finally(() => {
+        closeSave = "saved";
         if (!window.isDestroyed()) window.close();
       });
       return;
@@ -255,6 +261,11 @@ export function createWindow(desktopApp: DesktopApp): void {
   });
   window.webContents.on("will-prevent-unload", () => {
     desktopApp.debugLogService.writeNow("app-window.unload-prevented", { windowId });
+    // The close did not happen: the window is the main one again, its next
+    // close saves again, and its composers take typing again.
+    closeSave = "none";
+    if (!window.isDestroyed() && (!desktopApp.mainWindow || desktopApp.mainWindow.isDestroyed())) desktopApp.mainWindow = window;
+    desktopApp.fileEditFlusher.cancel();
     // The page keeps itself open as the quit closes the windows: the quit
     // does not happen. While its steps run nothing of the quit closes a
     // window, so a page kept then is another close's (Cmd+W), not the quit's.

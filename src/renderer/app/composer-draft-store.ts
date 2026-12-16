@@ -1,8 +1,8 @@
 import { useCallback, useSyncExternalStore, type SetStateAction } from "react";
 
 import type { AppBridge, ComposerDraftEntry, ComposerDraftWrite } from "../../shared/types";
-import { DRAFT_GENERATION_KEY, draftComposer } from "../../shared/composerDraftCodec";
-import { browserAcknowledged, browserBehind, browserLoaded, readBrowserSnapshot, usesBrowserStore, withBrowserState, writeBrowserFirst } from "./composer-draft-mirror";
+import { browserOnlyDraftKey, draftComposer } from "../../shared/composerDraftCodec";
+import { browserAcknowledged, browserBehind, browserLoaded, browserWaited, readBrowserSnapshot, usesBrowserStore, withBrowserState, writeBrowserFirst } from "./composer-draft-mirror";
 
 /**
  * Unsent composer drafts: text, picked skills, plugins and files, and
@@ -30,6 +30,8 @@ import { browserAcknowledged, browserBehind, browserLoaded, readBrowserSnapshot,
 const WRITE_DELAY_MS = 200;
 const RETRY_DELAY_MS = 5000;
 const LOAD_TIMEOUT_MS = 1500;
+/** This page's own: the profile keeps a composer's saved version aside once per page (`unseen`). */
+const WINDOW_SESSION = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 
 const values = new Map<string, unknown>();
 const listeners = new Set<() => void>();
@@ -105,20 +107,21 @@ export async function loadComposerDrafts(): Promise<void> {
     const loaded = await bridge.loadComposerDrafts(browser).catch((error: unknown) => {
       if (!browser || !("entries" in browser)) throw error;
       const unseen = browser.entries.filter((entry) => touchedComposers.has(draftComposer(entry.key)));
-      return { drafts: browser.entries, browserWrites: [], browserHeld: unseen.map((entry) => entry.key) };
+      return { drafts: browser.entries, browserWrites: [], browserHeld: unseen.map((entry) => entry.key), browserUnsaved: [], browserRead: true };
     });
     show(loaded.drafts);
     savedShown = true;
-    browserLoaded(loaded.browserHeld);
+    browserLoaded(loaded, (key) => touchedComposers.has(draftComposer(key)));
     writing = writing.then(() => settleBrowser(bridge, loaded.browserWrites));
   })().catch(() => undefined);
-  await Promise.race([read, new Promise((resolve) => setTimeout(resolve, LOAD_TIMEOUT_MS))]);
+  if (!await Promise.race([read.then(() => true), new Promise<boolean>((resolve) => setTimeout(resolve, LOAD_TIMEOUT_MS, false))])) browserWaited();
 }
 
-/** Makes IndexedDB match the settled drafts, in turn with the writes and
- *  leaving composers changed since, and writes there what it lags behind in. */
+/** Makes IndexedDB match the settled drafts, in turn with the writes (in a composer changed
+ *  since, only removals of parts the window lacks), and writes there what it lags behind in. */
 function settleBrowser(bridge: DraftBridge, writes: readonly ComposerDraftWrite[]): Promise<void> {
-  const due = writes.filter((write) => write.key === DRAFT_GENERATION_KEY || (!touchedComposers.has(draftComposer(write.key)) && !forgottenChat(write.key)));
+  const due = writes.filter((write) => browserOnlyDraftKey(write.key) || (!forgottenChat(write.key)
+    && (!touchedComposers.has(draftComposer(write.key)) || ("remove" in write && windowLacks(write.key)))));
   return mirror(bridge, [...due, ...lagging()]);
 }
 
@@ -146,14 +149,26 @@ function forgottenChat(key: string): boolean {
   return chat !== undefined && forgottenChats.has(chat);
 }
 
+/** A composer changed before the saved drafts came stays as the User sees
+ *  it: its saved parts she does not see are removed from it (the profile
+ *  keeps its saved version aside whole first, `unseen`). */
 function show(drafts: readonly ComposerDraftEntry[]): void {
+  const hidden: string[] = [];
   for (const { key, value } of drafts) {
     if (!key.includes("|")) continue;
     if (forgottenChat(key)) scheduleWrite(key, undefined);
     else if (!touchedComposers.has(draftComposer(key))) values.set(key, value);
-    else if (!unseenKept.has(key)) unseenKeys.add(key);
+    else {
+      if (!unseenKept.has(key)) unseenKeys.add(key);
+      if (windowLacks(key)) hidden.push(key);
+    }
   }
+  for (const key of hidden) scheduleWrite(key, undefined);
   notify();
+}
+
+function windowLacks(key: string): boolean {
+  return !values.has(key) && !pendingWrites.has(key) && !retryWrites.has(key) && !inFlight?.has(key);
 }
 
 function notify(key?: string): void {
@@ -196,11 +211,15 @@ function flushWrites(): Promise<void> {
 
 /** The refused writes join what waits; a newer change of a draft wins. */
 function retryFailed(): Promise<void> {
+  takeRetries();
+  return flushWrites();
+}
+
+function takeRetries(): void {
   if (retryTimer !== undefined) clearTimeout(retryTimer);
   retryTimer = undefined;
   for (const [key, value] of retryWrites) if (!pendingWrites.has(key)) pendingWrites.set(key, value);
   retryWrites.clear();
-  return flushWrites();
 }
 
 function retryLater(writes: Array<[string, unknown]>): void {
@@ -245,7 +264,7 @@ async function writeBatch(bridge: DraftBridge, writes: Array<[string, unknown]>)
 function toChanges(writes: Iterable<[string, unknown]>): ComposerDraftWrite[] {
   return [...writes].map(([key, value]) => ({
     ...(value === undefined ? { key, remove: true as const } : { key, value }),
-    ...(unseenKeys.has(key) ? { unseen: true as const } : {})
+    ...(unseenKeys.has(key) ? { unseen: WINDOW_SESSION } : {})
   }));
 }
 
@@ -257,13 +276,18 @@ function scheduleWrite(key: string, stored: unknown): void {
   writeTimer ??= setTimeout(() => void flushWrites(), WRITE_DELAY_MS);
 }
 
-/** Writes every draft now, and to IndexedDB what it lags behind in. The app
- *  waits for it before the window closes, the app quits or an update
- *  restarts it (the main process's flush). */
+/** Writes every draft now, what is refused once more, and to IndexedDB
+ *  what it lags behind in. The app waits for it before the window closes,
+ *  the app quits or an update restarts it (the main process's flush). */
 export function flushComposerDrafts(): Promise<void> {
   void retryFailed();
   const bridge = draftBridge();
-  if (bridge) writing = writing.then(() => mirror(bridge, lagging()));
+  if (bridge) {
+    writing = writing.then(() => {
+      takeRetries();
+      return writePending();
+    }).then(() => mirror(bridge, lagging()));
+  }
   return writing;
 }
 

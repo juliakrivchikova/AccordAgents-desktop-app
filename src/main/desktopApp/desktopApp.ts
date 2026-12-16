@@ -182,6 +182,9 @@ export interface DesktopApp {
   quitCancelTimer: NodeJS.Timeout | undefined;
   quitCleanupRun: Promise<void> | undefined;
   mainWindowLetGoByQuit: BrowserWindow | undefined;
+  /** When the composer drafts' last write before a close, quit or update
+   *  stops being waited for (flushRendererFileEdits). */
+  composerDraftsDeadline: number | undefined;
   /** The app's data was deleted while it ran: it quits (vanishedDatabase.ts). */
   dataVanished: "profile" | "file" | undefined;
 }

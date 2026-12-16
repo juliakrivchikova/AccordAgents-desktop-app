@@ -131,6 +131,8 @@ export interface AppBridge {
   /** The main process asks the window to save every open panel file before it closes or quits. */
   onFlushFileEdits(callback: (requestId: string) => void): () => void;
   fileEditsFlushed(requestId: string): void;
+  /** The close, quit or update the window saved for (onFlushFileEdits) did not happen. */
+  onFileEditsFlushCancelled(callback: (requestId: string) => void): () => void;
   setBetaUpdates(enabled: boolean): Promise<AppSettings>;
   /** Off takes effect at once; on applies from the next launch. */
   setCrashReports(enabled: boolean): Promise<AppSettings>;

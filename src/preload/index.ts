@@ -398,6 +398,11 @@ const bridge: AppBridge = {
     return () => ipcRenderer.removeListener("files:flush", listener);
   },
   fileEditsFlushed: (requestId) => ipcRenderer.send("files:flush-done", requestId),
+  onFileEditsFlushCancelled: (callback) => {
+    const listener = (_event: Electron.IpcRendererEvent, requestId: string) => callback(requestId);
+    ipcRenderer.on("files:flush-cancelled", listener);
+    return () => ipcRenderer.removeListener("files:flush-cancelled", listener);
+  },
   setBetaUpdates: (enabled: boolean) => ipcRenderer.invoke("settings:set-beta-updates", enabled),
   setCrashReports: (enabled: boolean) => ipcRenderer.invoke("settings:set-crash-reports", enabled),
   setClaudeSilentTurnReminderEveryMinute: (enabled: boolean) => ipcRenderer.invoke("settings:set-claude-silent-turn-reminder", enabled),
