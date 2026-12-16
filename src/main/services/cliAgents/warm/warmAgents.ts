@@ -313,12 +313,14 @@ export class WarmAgents {
   /** Reads what the member's CLI recorded since it was last read, its compactions counted (takeMemberCompactions),
    *  before the next message is made: by its live process (Antigravity's, between turns), else by `readSaved` from
    *  the mark saved on its session, kept for the process started next (takeRecordsMark). Returns how far it read. */
-  readMemberRecords(conversationId: string, participantId: string, readSaved?: () => { mark: CliTranscriptMark; compactions: number }): CliTranscriptMark | undefined {
+  readMemberRecords(conversationId: string, participantId: string, readSaved?: () => { mark: CliTranscriptMark | undefined; compactions: number }): CliTranscriptMark | undefined {
     const scopeKey = warmAgentScopeKey({ conversationId, participantId, contextKey: "", idleTimeoutMs: 0 });
     const live = Array.from(this.entries.values()).filter((entry) => entry.scopeKey === scopeKey && !entry.closed);
-    if (live.length > 0) return live.reduce<CliTranscriptMark | undefined>((mark, entry) => entry.readRecords?.() ?? mark, undefined);
+    const own = live.reduce<CliTranscriptMark | undefined>((mark, entry) => entry.readRecords?.() ?? mark, undefined);
+    // A live process that has read none yet takes the one read here at its next turn (takeRecordsMark).
+    if (own || live.some((entry) => !entry.readRecords)) return own;
     const read = readSaved?.();
-    if (!read) return undefined;
+    if (!read?.mark) return undefined;
     this.recordsMarks.set(scopeKey, read.mark);
     for (let left = read.compactions; left > 0; left -= 1) this.noteMemberCompaction(scopeKey);
     return read.mark;

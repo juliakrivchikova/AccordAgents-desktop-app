@@ -220,9 +220,11 @@ export class CliAgentRunner {
   }
 
   /** Reads what the member's CLI recorded since `saved` (Antigravity's transcript), its compactions counted: by its
-   *  live process, else from the file (WarmAgents.readMemberRecords). Returns how far it was read. */
-  memberRecordsMark(conversationId: string, participantId: string, saved?: CliTranscriptMark): CliTranscriptMark | undefined {
-    return this.modules.warmAgents.readMemberRecords(conversationId, participantId, saved && (() => antigravityRecordsSince(saved)));
+   *  live process, else from the file (WarmAgents.readMemberRecords); an Antigravity session with no mark yet
+   *  (`fromEndOf`, its id) from the file's end. Returns how far it was read. */
+  memberRecordsMark(conversationId: string, participantId: string, saved?: CliTranscriptMark, fromEndOf?: string): CliTranscriptMark | undefined {
+    const sessionId = saved?.sessionId ?? fromEndOf;
+    return this.modules.warmAgents.readMemberRecords(conversationId, participantId, sessionId ? () => antigravityRecordsSince(sessionId, saved) : undefined);
   }
 
   /** Whether compactions of the member's live CLI process wait to be taken. */

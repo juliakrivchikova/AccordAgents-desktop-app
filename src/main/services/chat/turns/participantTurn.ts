@@ -136,7 +136,7 @@ export class ParticipantTurn {
     // An imported thread's session, not yet told it is this chat's main
     // session: told now, in full, as a new session would be at its start.
     const importNotTold = session.importIntroPending === true;
-    const compactionRestate = this.chat.turnPrompt.prepareCompactionRestate(conversation, participant, session, promptTriggerMessage, isResumingSession);
+    const compactionRestate = await this.chat.turnPrompt.prepareCompactionRestate(conversation, participant, session, promptTriggerMessage, isResumingSession);
     const taskReminder = this.chat.tasks.leftInWork(conversation, participant.id, triggerMessage.id, options); // its tasks left In progress, asked meanwhile
     // Its folder as this turn runs it (its rights with what the User granted
     // once; a read with no side effect, before the turn claims a grant).
@@ -232,8 +232,8 @@ export class ParticipantTurn {
     const carriedMoveNote = moveNoteBlock && moveNoteKey ? moveNoteKey : undefined;
     if (carriedMoveNote) this.moveNotesInFlight.add(carriedMoveNote);
     // A fork's copy holds its source's instructions: who it is and its own
-    // access are said with its messages until a turn of it succeeded (its
-    // first one may fail after the copy was made: the copy's id is reported
+    // access are said with its messages until its CLI began on one (its
+    // first turn may fail after the copy was made: the copy's id is reported
     // before the turn runs).
     const forkNotTold = Boolean(forkSource) || (Boolean(session.forkedFromParticipantId) && !session.instructionsAccessHash);
     const identityNoteBlock = forkedMemberIdentityNote(conversation, participant, session, forkNotTold)
@@ -443,7 +443,7 @@ export class ParticipantTurn {
       this.chat.appMcpGrants.issueAppMcpConnection(conversation, participant, grant);
       if (participant.kind === "claude-code") this.chat.appMcpGrants.lastAppMcpGrants.set(memberKey, grant);
     };
-    // Its CLI has its message (written, not refused; over ACP, begun on: onPromptTaken) and started on it: what it said
+    // Its CLI has its message (written, not refused; over ACP and to Claude Code, begun on: onPromptTaken) and started on it: what it said
     // and the skills it selected are the session's from now. A message withdrawn from its queue, or never written, sets none.
     let replyStarted = false, takenLater = false, took = false;
     const written = (): boolean => this.chat.activeRuns.promptSentRunIds.has(runId) && !this.chat.activeRuns.waitingRunIds.has(runId);
@@ -632,7 +632,7 @@ export class ParticipantTurn {
           // Always: a message that waited in the live CLI stops waiting only here
           // (waitingRunIds, its queue marks), whatever else its start does.
           onReplyStarted,
-          onMessageWritten: () => { this.chat.activeRuns.promptSent(runId); cliTook(); options.writeGate?.markWritten(); options.onCliMessageWritten?.(); },
+          onMessageWritten: () => { this.chat.activeRuns.promptSent(runId); takenLater = true; cliTook(); options.writeGate?.markWritten(); options.onCliMessageWritten?.(); },
           onPromptSuggestion: (text) => this.chat.promptSuggestions.receiveMemberPromptSuggestion({
             conversationId: conversation.id,
             participantId: participant.id,

@@ -566,17 +566,17 @@ export abstract class AcpAgentProcess {
     const resumeFallback = restarted ? this.turnOptions.resumeFallbackPrompt : undefined;
     const text = resumeFallback || (usesRolePrompt && role ? role.promptFallbackPrompt : prompt);
     const timeoutMs = timeoutMsOverride ?? this.launch.cli.cliRuns.runTimeoutMs;
-    // The CLI took the message (an update, a card, its answer; not an error answered before it began): its skills are
-    // the session's (onPromptTaken). A new session is the member's then, its first message's instructions with its id.
+    // The CLI took the message (an update, a card, its answer; not an error before it began): a new session is the
+    // member's with its first message's instructions, then its skills are (onPromptTaken: a compaction then sees how).
     let taken = false;
     const take = (): void => {
       if (taken) return;
       taken = true;
-      onPromptTaken?.();
-      if (!this.unreportedSession) return;
+      const report = this.unreportedSession;
       this.unreportedSession = false;
-      if (usesRolePrompt) this.instructedByMessage = sessionId;
-      reportSessionId(onSessionId, sessionId, usesRolePrompt ? "prompt-fallback" : undefined);
+      if (report && usesRolePrompt) this.instructedByMessage = sessionId;
+      if (report) reportSessionId(onSessionId, sessionId, usesRolePrompt ? "prompt-fallback" : undefined);
+      onPromptTaken?.();
     };
     let turn: Awaited<ReturnType<AcpAgentProcess["prompt"]>>;
     try {

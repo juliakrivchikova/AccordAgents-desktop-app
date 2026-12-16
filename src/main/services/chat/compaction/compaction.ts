@@ -223,8 +223,9 @@ export class Compaction {
         await this.chat.agentEnvironment.closeWarmAgentsForParticipant(conversation.id, participant.id);
       }
       // A compaction its CLI reported (or recorded, read after a restart)
-      // before this command is not this command's: it is marked as any turn's would be.
-      this.chat.turnPrompt.noteMemberCompactions(conversation.id, participant, session);
+      // before this command is not this command's: it is marked as any turn's would be. Where its CLI's record was
+      // read to is saved before the command: one it records then is read from there after a restart.
+      await this.chat.turnPrompt.noteCompactionsBeforeCommand(conversation, participant, session);
       // The figure it compacts from: only one heard since its last compaction (one taken just now too):
       // an older one is not the session's now, and would read as a shrink.
       const beforeUsage = agentContextUsageByParticipant(conversation)[participant.id];

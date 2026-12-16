@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { appendFile, chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -16,7 +17,7 @@ test("agy's CHECKPOINT half written when a turn ends is read whole at the next r
     await appendFile(file, step.slice(0, 20));
     const partial = antigravityCheckpointSince(file, "s", first.mark);
     assert.equal(partial.checkpointed, false);
-    assert.equal(partial.mark.size, first.mark.size, "the mark stops before the line being written");
+    assert.equal(partial.mark!.size, first.mark!.size, "the mark stops before the line being written");
     await appendFile(file, `${step.slice(20)}\n`);
     const whole = antigravityCheckpointSince(file, "s", partial.mark);
     assert.equal(whole.checkpointed, true);
@@ -25,7 +26,14 @@ test("agy's CHECKPOINT half written when a turn ends is read whole at the next r
     await appendFile(file, `${step}\n`); await chmod(file, 0o000);
     const unread = antigravityCheckpointSince(file, "s", whole.mark);
     await chmod(file, 0o644);
-    assert.deepEqual([unread.mark, antigravityCheckpointSince(file, "s", unread.mark).checkpointed], [whole.mark, true]);
+    const reread = antigravityCheckpointSince(file, "s", unread.mark);
+    assert.deepEqual([unread.mark, reread.checkpointed], [whole.mark, true]);
+    // Nor one whose length it could not tell once (the file itself readable): it is not read from its start again.
+    await appendFile(file, `${step}\n`);
+    const stat = fs.statSync; let unsized: ReturnType<typeof antigravityCheckpointSince>;
+    (fs as unknown as { statSync: unknown }).statSync = () => { throw Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" }); };
+    try { unsized = antigravityCheckpointSince(file, "s", reread.mark); } finally { (fs as unknown as { statSync: unknown }).statSync = stat; }
+    assert.deepEqual([unsized.mark, antigravityCheckpointSince(file, "s", unsized.mark).steps.length], [reread.mark, 1]);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

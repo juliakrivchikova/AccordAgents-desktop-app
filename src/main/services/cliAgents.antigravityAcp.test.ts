@@ -130,12 +130,12 @@ test("agy that declares its session instructions takes the member's at session/n
     assert.deepEqual(refusedSent.filter((message) => message.method === "session/new").map((message) => Boolean(message.params._meta)), [true, false]);
     assert.equal(refusedSent.find((message) => message.method === "session/prompt")?.params.prompt[0].text, "ROLE + hi");
 
-    // Its first message taken with them, then the turn failed: reported with them as agy took it (saved then, for a
-    // restart before the turn ends), and the failure says the session holds them.
+    // Its first message taken with them, then the turn failed: reported with them as agy took it (saved then, for a restart
+    // before the turn ends), before it is told taken (a compaction then is marked by it); the failure says it holds them.
     const reported: string[] = [];
-    const failure = await start({ ...access("default"), role: { ...role, promptFallbackPrompt: "ROLE + TAKEN_FAIL" } }, participant, { FAKE_SYSTEM_PROMPT: "refuse" }).entry
+    const failure = await start({ ...access("default"), role: { ...role, promptFallbackPrompt: "ROLE + TAKEN_FAIL" }, onPromptTaken: () => reported.push("taken") }, participant, { FAKE_SYSTEM_PROMPT: "refuse" }).entry
       .run("TAKEN_FAIL", undefined, undefined, (id, runtime) => reported.push(`${id} ${runtime}`), undefined, undefined, undefined, undefined, undefined).then(() => undefined, (error: unknown) => error as { roleRuntime?: string });
-    assert.deepEqual([/model overloaded/.test(String(failure)), reported, failure?.roleRuntime], [true, ["new-session prompt-fallback"], "prompt-fallback"]);
+    assert.deepEqual([/model overloaded/.test(String(failure)), reported, failure?.roleRuntime], [true, ["new-session prompt-fallback", "taken"], "prompt-fallback"]);
 
     // A message sent now into that first turn: its reply says so too (a copy of the session saved after it keeps it).
     const steered = start({ ...access("default"), role: { ...role, promptFallbackPrompt: "ROLE + SLOW" } }, participant, { FAKE_SYSTEM_PROMPT: "refuse" });
@@ -827,6 +827,9 @@ test("a member's CLI records are read before its compactions are taken: by its l
   agents.entries.set("k", { scopeKey, closed: false, readRecords: () => { agents.noteMemberCompaction(scopeKey); return mark(30); } } as never);
   agents.entries.set("gone", { scopeKey, closed: true, readRecords: () => { agents.noteMemberCompaction(scopeKey); return mark(40); } } as never);
   assert.deepEqual([agents.readMemberRecords("chat-1", "agy-1", () => assert.fail("read from the file")), agents.takeMemberCompactions("chat-1", "agy-1")], [mark(30), 1]);
+  // One that has read none yet: read from the file, kept for its next turn.
+  const unread = new WarmAgents({} as never, {} as never); unread.entries.set("k", { scopeKey, closed: false, readRecords: () => undefined } as never);
+  assert.deepEqual([unread.readMemberRecords("chat-1", "agy-1", () => ({ mark: mark(50), compactions: 0 })), unread.takeRecordsMark(scopeKey)], [mark(50), mark(50)]);
 });
 
 test("after the app closed, what agy recorded since the chat last read its transcript is counted: from the saved mark, and by a process started on it", async () => {
@@ -844,8 +847,8 @@ test("after the app closed, what agy recorded since the chat last read its trans
       // The app closed as agy compacted: its CHECKPOINT is written after the chat last read the transcript.
       first.process.kill();
       await appendFile(path.join(home, ".gemini/antigravity-cli/brain/known-session/.system_generated/logs/transcript.jsonl"), `${JSON.stringify({ type: "CHECKPOINT", created_at: new Date().toISOString().slice(0, 19) + "Z" })}\n`);
-      const read = antigravityRecordsSince(saved);
-      assert.deepEqual([read.compactions, read.mark.size > saved.size], [1, true]);
+      const read = antigravityRecordsSince(saved.sessionId, saved);
+      assert.deepEqual([read.compactions, read.mark!.size > saved.size], [1, true]);
       // A process started on the session reads on from the mark the chat kept for it: counted once, no row; from the
       // mark read past it, nothing.
       const rows: string[] = [];

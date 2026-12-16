@@ -249,27 +249,18 @@ test("compactParticipant schedules prompt-fallback role redelivery after Gemini 
   const tempRoot = await mkdtemp(path.join(tmpdir(), "accordagents-chat-compact-gemini-role-"));
   try {
     const participant = chatParticipant({ kind: "gemini-cli" });
-    const session = {
-      ...chatSession(participant, "gemini-before"),
-      roleRuntime: "prompt-fallback" as const
-    };
-    const conversation = chatConversation([participant], [session]);
-    const { service, storage } = testService({
-      conversation,
-      compactSession: async (runParticipant) => ({
-        participant: runParticipant,
-        ok: true,
-        sessionId: "gemini-after"
-      })
-    });
+    const conversation = chatConversation([participant], [{ ...chatSession(participant, "gemini-before"), roleRuntime: "prompt-fallback" as const }]);
+    let markAtCommand: number | undefined;
+    const { service, storage } = testService({ conversation, compactSession: async (runParticipant) => {
+      markAtCommand = (storage.current.metadata.participantSessions[0] as ChatParticipantSession).transcriptMark?.size;
+      return { participant: runParticipant, ok: true, sessionId: "gemini-after" };
+    } });
     chatParts(service).chatHistory.ensureHistoryFiles = async () => tempRoot;
-
-    await service.compactParticipant({
-      conversationId: conversation.id,
-      participantId: participant.id,
-      runId: "compact-gemini-role"
-    });
-
+    // agy's transcript of a session it never read: read from its end, saved before the command (a restart as it compacts).
+    (chatDependencies(service).cliRunner as { memberRecordsMark?: unknown }).memberRecordsMark = (_chat: string, _member: string, saved?: unknown, fromEndOf?: string) =>
+      saved ?? (fromEndOf ? { sessionId: fromEndOf, size: 10, at: NOW } : undefined);
+    await service.compactParticipant({ conversationId: conversation.id, participantId: participant.id, runId: "compact-gemini-role" });
+    assert.equal(markAtCommand, 10);
     const storedSession = storage.current.metadata.participantSessions[0] as ChatParticipantSession;
     assert.equal(storedSession.sessionId, "gemini-after");
     assert.equal(storedSession.runtimeConfigVersion, undefined);

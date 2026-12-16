@@ -94,7 +94,7 @@ export interface CliAgentRunOptions {
   /** This run's prompt went to the CLI (written to its process, taken as a turn): a cut from then on keeps it in the
    *  member's session. `takenLater`: only written; onPromptTaken says when the CLI took it (ACP). */
   onPromptSent?: (takenLater?: boolean) => void;
-  /** ACP: the CLI began on the written prompt (an update, a card, its answer). */
+  /** ACP: the CLI began on the written prompt (an update, a card, its answer); Claude Code: its step for it started. */
   onPromptTaken?: () => void;
   /**
    * App-internal run that is not a participant turn: keep the user's MCP servers,

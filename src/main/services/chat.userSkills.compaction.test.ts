@@ -210,6 +210,26 @@ test("a compaction during a selected skill's workflow: the skill is named again 
     chatParts(service).turnPrompt.promptReachedCli(storage.current, codex, waiting, chatMessage({ content: "@codex /qa", metadata: { skillMentions: [qaSkill] } }), access, { ...said, compactionsAtStart: since }, "r18");
     await waitFor(() => names()?.[0] === "qa").catch(() => undefined);
     assert.deepEqual([names(), stored().instructionsAccessHash, stored().skillRestateAfterCompaction], [["qa"], "restate", true]);
+    // A compaction counted as its CLI began on a skill's first message (none before): saved as due then.
+    sessions.activeSkills.clear(); sessions.skillRestateDue.clear(); storage.current.metadata.participantSessions = [{ ...stored(), activeSkillMentions: undefined, skillRestateAfterCompaction: undefined }];
+    const before = chatParts(service).turnPrompt.compactionCounts.get(key) ?? 0; pendingCompactions = 1;
+    chatParts(service).turnPrompt.promptReachedCli(storage.current, codex, { ...stored() }, chatMessage({ content: "@codex /other", metadata: { skillMentions: [otherSkill] } }), access, { ...said, compactionsAtStart: before }, "r19");
+    await waitFor(() => names()?.[0] === "other").catch(() => undefined); assert.deepEqual([names(), stored().skillRestateAfterCompaction], [["other"], true]);
+    // Send now: its CLI began on a message carrying that reminder, with no compaction since, while the turn it was sent
+    // into (compacted in) ran on; that turn's end makes nothing due again.
+    const turnA = { ...stored() }; const aMessage = chatMessage({ content: "@codex go on", createdAt: new Date().toISOString() });
+    chatParts(service).turnPrompt.promptReachedCli(storage.current, codex, turnA, aMessage, access, { ...said, compactionsAtStart: before + 1 }, "r20");
+    pendingCompactions = 1; chatParts(service).turnPrompt.noteMemberCompactions(conversation.id, codex, { ...stored() });
+    chatParts(service).turnPrompt.promptReachedCli(storage.current, codex, { ...stored() }, chatMessage({ content: "@codex now" }), access, { ...said, compactionsAtStart: before + 2, carriedSkillRestate: true }, "r21");
+    chatParts(service).turnPrompt.finishTurnCompactionState(storage.current, codex, turnA, aMessage, access, {
+      ...said, compactionsAtStart: before + 1, told: true, promptDelivered: true, promptWritten: true, replyContent: "Working.", completedCleanly: true, runId: "r20" });
+    assert.deepEqual([sessions.skillRestateDue.has(key), turnA.skillRestateAfterCompaction], [false, undefined]);
+    // Before a message is made, how far an Antigravity session's record was read (from its end, with no mark) is saved:
+    // only that, not what the turn has not done yet (instructions it refreshed but its CLI does not have yet).
+    runner.memberRecordsMark = (_c: string, _m: string, saved?: unknown, fromEndOf?: string) => saved ?? (fromEndOf ? { sessionId: fromEndOf, size: 40, at: new Date().toISOString() } : undefined);
+    const agyCopy = { ...stored(), runtimeConfigVersion: 999 }; delete agyCopy.transcriptMark;
+    await chatParts(service).turnPrompt.prepareCompactionRestate(storage.current, { ...codex, kind: "gemini-cli" }, agyCopy, chatMessage(), true);
+    assert.deepEqual([stored().transcriptMark?.size, stored().runtimeConfigVersion === 999], [40, false]);
   } finally { await rm(tempRoot, { recursive: true, force: true }); }
 });
 
@@ -265,13 +285,15 @@ test("the session's skill follows the order its CLI started on the messages, not
     const searchOpts = { target: { hasClearTargets: true, participantIds: [claude.id], providerKinds: ["claude-code" as const] }, participantProviderKindById: { [claude.id]: "claude-code" as const }, runRootByParticipant: { [claude.id]: undefined } };
     const qaSkill = (await userSkills.search({ conversationId: conversation.id, query: "qa", content: "", limit: 5 }, searchOpts)).skills[0]!;
     const otherSkill = (await userSkills.search({ conversationId: conversation.id, query: "other", content: "", limit: 5 }, searchOpts)).skills[0]!;
-    let startsWithoutProcess = false;
+    let startsWithoutProcess = false, writtenThenFails = false;
     const { service, storage } = testService({ conversation, userSkills, run: async (p, _prompt, ...args) => {
-      const warm = (args[4] as { warm?: { onReplyStarted?: () => void; onMessageWritten?: () => void } } | undefined)?.warm;
+      const options = args[4] as { onPromptTaken?: () => void; warm?: { onReplyStarted?: () => void; onMessageWritten?: () => void } } | undefined;
       // A new Claude process says its reply starts before it exists (its app tool grant); this one then fails to start.
-      warm?.onReplyStarted?.();
+      options?.warm?.onReplyStarted?.();
       if (startsWithoutProcess) return { participant: p, ok: false, content: "", error: "claude warm process exited with code 1", durationMs: 1 };
-      warm?.onMessageWritten?.();
+      options?.warm?.onMessageWritten?.();
+      if (writtenThenFails) return { participant: p, ok: false, content: "", error: "write EPIPE", durationMs: 1 }; // ended before its step began
+      options?.onPromptTaken?.();
       return { participant: p, ok: true, content: "Step 1.\nSkill paused at required user gate: confirm", durationMs: 1 };
     } });
     chatParts(service).chatHistory.ensureHistoryFiles = async () => tempRoot;
@@ -284,6 +306,11 @@ test("the session's skill follows the order its CLI started on the messages, not
     startsWithoutProcess = true;
     await service.sendMessage({ conversationId: conversation.id, runId: "r2", content: "@claude /other", targetParticipantIds: [claude.id], skillMentions: [otherSkill] });
     await waitFor(() => storage.current.metadata.running !== true && storage.current.messages.some((message: { status?: string }) => message.status === "error"));
+    assert.deepEqual(skills(stored()), ["qa"]);
+    // Nor did one whose message was written and that ended before its step began.
+    startsWithoutProcess = false; writtenThenFails = true;
+    await service.sendMessage({ conversationId: conversation.id, runId: "r2b", content: "@claude /other", targetParticipantIds: [claude.id], skillMentions: [otherSkill] });
+    await waitFor(() => storage.current.metadata.running !== true && storage.current.messages.filter((message: { status?: string }) => message.status === "error").length === 2);
     assert.deepEqual(skills(stored()), ["qa"]);
 
     // Send now: its CLI starts on a newer message first, then on a /qa written before it. /qa is the session's skill,

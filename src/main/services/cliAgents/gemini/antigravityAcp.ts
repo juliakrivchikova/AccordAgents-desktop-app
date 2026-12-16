@@ -164,9 +164,10 @@ const ANTIGRAVITY_NAMES: AcpAgentNames = {
   permissionMethod: ANTIGRAVITY_PERMISSION_APPROVAL_METHOD
 };
 
-/** What agy recorded in a session's transcript since the chat's mark (`saved`), with no process of the member alive. */
-export function antigravityRecordsSince(saved: AntigravityTranscriptMark): { mark: AntigravityTranscriptMark; compactions: number } {
-  const read = antigravityCheckpointSince(geminiTranscriptPathForConversation(homedir(), saved.sessionId), saved.sessionId, saved);
+/** What agy recorded in a session's transcript since the chat's mark (`saved`; with none, from its end), with no
+ *  process of the member alive. */
+export function antigravityRecordsSince(sessionId: string, saved?: AntigravityTranscriptMark): { mark: AntigravityTranscriptMark | undefined; compactions: number } {
+  const read = antigravityCheckpointSince(geminiTranscriptPathForConversation(homedir(), sessionId), sessionId, saved);
   return { mark: read.mark, compactions: read.steps.filter((step) => step.checkpoint).length };
 }
 

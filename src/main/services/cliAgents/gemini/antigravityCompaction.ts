@@ -56,17 +56,19 @@ const TRANSCRIPT_READ_LIMIT_BYTES = 64 * 1024 * 1024;
  *  (`brain/<id>/.system_generated/logs/transcript.jsonl`), for `/compact` (right after its message, a `USER_INPUT`
  *  step) and for its automatic compaction alike (agy 1.5.31; its ACP updates carry no sign of either). Each one and
  *  each message written since `mark`, in agy's order, with when it was made (`created_at`, to the second; "" when it
- *  has none), and the mark to read from next. */
+ *  has none), and the mark to read from next (none when it could not even tell how long it is, and had none). */
 export function antigravityCheckpointSince(transcriptPath: string, sessionId: string, mark: AntigravityTranscriptMark | undefined, now = new Date()):
-{ checkpointed: boolean; steps: AntigravityTranscriptStep[]; mark: AntigravityTranscriptMark } {
+{ checkpointed: boolean; steps: AntigravityTranscriptStep[]; mark: AntigravityTranscriptMark | undefined } {
+  const none = (at: AntigravityTranscriptMark | undefined) => ({ checkpointed: false, steps: [], mark: at });
   let size = 0;
   try {
     size = statSync(transcriptPath).size;
-  } catch {
-    // No transcript yet: a session whose first step is not written.
+  } catch (error) {
+    // Unread (not allowed, say): read from the same place next time, never from its start. No transcript yet, with no
+    // mark: a session whose first step is not written.
+    if (mark?.sessionId === sessionId || (error as NodeJS.ErrnoException).code !== "ENOENT") return none(mark?.sessionId === sessionId ? mark : undefined);
   }
   const next = { sessionId, size, at: now.toISOString() };
-  const none = (at: AntigravityTranscriptMark) => ({ checkpointed: false, steps: [], mark: at });
   if (!mark || mark.sessionId !== sessionId || size === mark.size) return none(next);
   // Read what was added; a transcript that got shorter was rewritten, and
   // its steps written since the mark are told by their time.

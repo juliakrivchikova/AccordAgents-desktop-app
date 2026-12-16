@@ -94,7 +94,7 @@ input.on("line", (line) => {
   const selfResumed: any[] = [];
   let markSelfResumed!: () => void;
   const selfResumedSeen = new Promise<void>((resolve) => { markSelfResumed = resolve; });
-  let repliesStarted = 0;
+  let repliesStarted = 0, taken = 0;
   const backgroundReports: string[][] = [];
   const reportedStarts: string[] = [];
   const testStartedAt = Date.now();
@@ -120,11 +120,13 @@ input.on("line", (line) => {
     const first = await runner.run(participant, "Start work.", fixtureDir, undefined, "chat", undefined, {
       agentMode: "default",
       warm,
+      onPromptTaken: () => { taken += 1; },
       onOutput: (event: { text: string }) => firstOutputs.push(event)
     });
     assert.equal(first.ok, true, JSON.stringify(first));
     assert.equal(first.content, "Started.", "the reply ends at its result");
     assert.equal(repliesStarted, 1, "a fresh process is announced once, before it starts");
+    assert.equal(taken, 1, "its message is taken when the CLI's step for it starts, not when the process is announced");
     assert.ok(firstOutputs.some((event) => /Running in the background: fixture background task/.test(event.text)));
     helperPid = Number.parseInt((await readFile(helperPidFile, "utf8")).trim(), 10);
     assert.equal(testProcessExists(helperPid), true);
