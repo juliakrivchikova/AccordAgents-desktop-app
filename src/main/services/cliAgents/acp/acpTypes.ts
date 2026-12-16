@@ -49,8 +49,7 @@ export interface AcpTurnTokens {
   compactedTokens?: number;
   /** The CLI recorded a compaction during this turn (agy's transcript, Grok's auto_compact_completed). */
   compactionRecorded?: boolean;
-  /** A compaction that failed (AcpAgentProcess.compactionOutcome): a record
-   *  its CLI writes after it answered still counts it (agy's transcript). */
+  /** A compaction that failed (AcpAgentProcess.compactionOutcome): a record its CLI writes as it exits counts it (agy's). */
   compactionFailed?: boolean;
 }
 

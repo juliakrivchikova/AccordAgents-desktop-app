@@ -26,6 +26,20 @@ test("agy's CHECKPOINT half written when a turn ends is read whole at the next r
   }
 });
 
+test("agy's steps come in its own numbering: a CHECKPOINT it wrote after the next message is still before it", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "aa-agy-transcript-order-"));
+  try {
+    const file = path.join(dir, "transcript.jsonl");
+    await writeFile(file, "");
+    const mark = antigravityCheckpointSince(file, "s", undefined).mark;
+    const at = new Date().toISOString().slice(0, 19) + "Z";
+    await writeFile(file, [{ step_index: 7, type: "USER_INPUT", created_at: at }, { step_index: 4, type: "CHECKPOINT", created_at: at }].map((row) => JSON.stringify(row) + "\n").join(""));
+    assert.deepEqual(antigravityCheckpointSince(file, "s", mark).steps.map((step) => step.checkpoint), [true, false]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("a /compact's figure after it is the latest shrink; a larger figure after a shrink leaves none", () => {
   const figures = (before: number | undefined, ...used: number[]) =>
     used.reduce((state, value) => nextCompactionTokenState(state.beforeTokens, state.compactedTokens, value), { beforeTokens: before, compactedTokens: undefined as number | undefined });

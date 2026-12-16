@@ -287,15 +287,15 @@ export class TurnPrompt {
 
   /** A turn changes the member's skills (sets, ends or replaces them) only
    *  on a message no older than the one that set them: the end of a /qa
-   *  turn that ran on after /other reached the CLI leaves /other. */
+   *  turn that ran on after the CLI started on /other leaves /other. */
   private mayChangeSkills(key: string, triggerMessage: ChatMessage): boolean {
     const since = this.chat.memberSessions.activeSkills.get(key)?.since;
     return !since || triggerMessage.createdAt >= since;
   }
 
-  /** Its message reached the CLI: the skills it selected are the session's
-   *  from now, so a compaction its CLI reports before the turn ends saves
-   *  them (memberCompactionReported), not the ones before. */
+  /** The CLI started on its message (its reply began): the skills it
+   *  selected are the session's from now, so a compaction its CLI reports
+   *  before the turn ends saves them (memberCompactionReported). */
   skillsReachedCli(conversationId: string, participant: ChatParticipant, session: ChatParticipantSession, triggerMessage: ChatMessage): void {
     const key = memoryIndexKey(conversationId, participant.id);
     const skills = chatSkillMentions(triggerMessage);
@@ -430,13 +430,14 @@ export class TurnPrompt {
       this.restateMarks(restateKey, session);
       return;
     }
-    if ((told || promptDelivered) && currentSkills.length > 0) active = currentSkills;
+    const takesSkills = (told || promptDelivered) && currentSkills.length > 0;
+    if (takesSkills) active = currentSkills;
     const ended = ((told || promptDelivered) && this.stoppedByUser(state.signal, state.runId)) ||
       (completedCleanly && ["complete", "blocked"].includes(selectedSkillEndStatus(state.replyContent ?? "") ?? ""));
     if (active.length === 0 || ended) {
       this.syncSessionActiveSkills(restateKey, session, [], triggerMessage.createdAt);
     } else {
-      this.syncSessionActiveSkills(restateKey, session, active, currentSkills.length > 0 ? triggerMessage.createdAt : this.chat.memberSessions.activeSkills.get(restateKey)?.since);
+      this.syncSessionActiveSkills(restateKey, session, active, takesSkills ? triggerMessage.createdAt : this.chat.memberSessions.activeSkills.get(restateKey)?.since);
       // Its reminder (or the skill's own line) reached the CLI: that
       // compaction's reminder is said; the workflow goes on. Compacted during
       // the turn (its skill's first one too): the next turn names it again.

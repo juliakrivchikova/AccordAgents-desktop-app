@@ -52,6 +52,8 @@ export abstract class AcpAgentProcess {
   /** How the CLI takes the member's instructions at session/new (acpSystemPrompt), and whether the session made last took them. */
   protected instructionsWay?: AcpSystemPromptWay;
   private sessionTookInstructions = false;
+  /** The session whose first message carried the member's instructions: every reply of it says so (a copy saved later keeps it). */
+  private instructedByMessage?: string;
   private turn?: AcpTurn;
   private lastContext?: AgentContextUsage;
   private entry?: WarmAgentEntry;
@@ -117,8 +119,7 @@ export abstract class AcpAgentProcess {
    *  second `session/prompt`: the running prompt comes back and the work
    *  goes on as the new one's), as its own send-now does in its terminal. */
   protected readonly takesMessagesMidTurn: boolean = false;
-  /** Cancel a `/compact` turn immediately if the CLI starts a new tool call or
-   *  requests tool permission (enabled for `agy acp`). */
+  /** Cancel a `/compact` turn immediately if the CLI starts a tool call or asks a tool permission (`agy acp`). */
   protected readonly stopCompactionOnToolCall: boolean = false;
 
   /** The CLI refused a message sent mid-turn because the turn waits on the
@@ -304,8 +305,7 @@ export abstract class AcpAgentProcess {
     if (!update) return;
     turn.onTaken?.();
     const kind = stringField(update, "sessionUpdate");
-    // A /compact that calls any tool (agy's update_steps too) is stopped: the
-    // approved exception in parity-requirements (agy 1.5.31's calls none).
+    // A /compact that calls any tool (agy's update_steps too) is stopped: an approved exception (parity-requirements).
     if (turn.compaction && this.stopCompactionOnToolCall && kind === "tool_call") {
       this.stopRunawayCompaction(turn, stringField(update, "name") ?? stringField(update, "title"));
       return;
@@ -356,8 +356,7 @@ export abstract class AcpAgentProcess {
       // A prompt about a tool: the CLI took the message.
       this.turn?.onTaken?.();
       if (this.turn?.compaction && this.stopCompactionOnToolCall) {
-        // Nothing is allowed while the CLI compacts; the compaction stops
-        // only for a prompt of its own session.
+        // Nothing is allowed while the CLI compacts; the compaction stops only for a prompt of its own session.
         void this.write({ id, result: acpPermissionRefusal(params) }).catch(() => undefined);
         const toolCall = asRecord(params.toolCall);
         if (stringField(params, "sessionId") === this.turn.sessionId) {
@@ -571,6 +570,7 @@ export abstract class AcpAgentProcess {
       if (taken) return;
       taken = true;
       this.unreportedSession = false;
+      if (usesRolePrompt) this.instructedByMessage = sessionId;
       reportSessionId(onSessionId, sessionId);
     };
     let turn: Awaited<ReturnType<AcpAgentProcess["prompt"]>>;
@@ -591,7 +591,7 @@ export abstract class AcpAgentProcess {
       durationMs: Date.now() - startedAt,
       sessionId,
       ...(restarted ? { sessionRestarted: true } : {}),
-      roleRuntime: usesRolePrompt ? "prompt-fallback" : undefined,
+      roleRuntime: this.instructedByMessage === sessionId ? "prompt-fallback" : undefined,
       contextUsage: this.lastContext,
       // A message typed into it took the CLI's work over (steer): the member
       // goes on in that message's reply.
@@ -906,6 +906,7 @@ export abstract class AcpAgentProcess {
       content: turn.text.trim(),
       durationMs: Date.now() - startedAt,
       sessionId,
+      ...(this.instructedByMessage === sessionId ? { roleRuntime: "prompt-fallback" as const } : {}),
       contextUsage: this.lastContext,
       ...(turn.handedOver ? { turnContinues: true } : {}),
       ...(turn.warnings.length > 0 ? { warnings: turn.warnings } : {}),
@@ -935,8 +936,7 @@ export abstract class AcpAgentProcess {
     grace.unref();
   }
 
-  /** A `/compact` turn must only summarize; cancel immediately if the CLI
-   *  starts calling tools instead of finishing compaction. */
+  /** A `/compact` turn must only summarize: cancelled once the CLI starts calling tools. */
   private stopRunawayCompaction(turn: AcpTurn, toolName: string | undefined): void {
     if (turn.ended || turn.compactionRunawayStopped || this.turn !== turn) return;
     turn.compactionRunawayStopped = true;

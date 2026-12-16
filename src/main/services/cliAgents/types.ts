@@ -332,6 +332,8 @@ export interface WarmAgentEntry {
    *  becomes idle after work it did on its own. */
   idleTimeoutMs?: number;
   compact?: (instructions?: string, signal?: AbortSignal, onSessionId?: CliAgentSessionIdCallback) => Promise<CliAgentCompactResult>;
+  /** Antigravity: called once its process is closed, to read what it recorded as it ended. */
+  exited?: () => void;
   /** Codex and Antigravity over ACP: the process works on a message that
    *  was taken into a turn (steer), or one waits to join the running turn. */
   servesJoinedReply?: () => boolean;

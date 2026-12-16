@@ -235,7 +235,7 @@ function mergeStoredParticipantSessionMetadata(
   const storedUpdatedAt = typeof stored.updatedAt === "string" ? stored.updatedAt : "";
   const currentUpdatedAt = typeof current.updatedAt === "string" ? current.updatedAt : "";
   if (storedUpdatedAt !== currentUpdatedAt) {
-    return currentUpdatedAt > storedUpdatedAt ? keepNewerCompactionMarks(current, stored) : keepNewerCompactionMarks(stored, current);
+    return currentUpdatedAt > storedUpdatedAt ? keepNewerCompactionMarks(current, stored, current.compactedAt) : keepNewerCompactionMarks(stored, current, stored.compactedAt);
   }
   const merged = { ...stored, ...current };
   for (const key of [
@@ -249,22 +249,25 @@ function mergeStoredParticipantSessionMetadata(
       merged[key] = stored[key];
     }
   }
-  return keepNewerCompactionMarks(merged, stored);
+  return keepNewerCompactionMarks(merged, stored, current.compactedAt);
 }
 
-/** A copy saved without a compaction the other copy recorded (its
- *  `compactedAt` is older) was read before that compaction: what it made due
- *  stays (TurnPrompt.markCompactionDue). A copy that saw it clears the marks
- *  itself. Only within one session of the member's CLI. */
-function keepNewerCompactionMarks(kept: Record<string, unknown>, other: Record<string, unknown>): Record<string, unknown> {
+/** A copy saved without a compaction the other copy recorded (its own
+ *  `compactedAt`, `keptAt`, is older) was read before that compaction: what
+ *  it made due stays (TurnPrompt.markCompactionDue), and the skills are the
+ *  other's, as of the compaction (the copy's were read before). A copy that
+ *  saw it (TurnPrompt.restateMarks) clears the marks itself. Only within one
+ *  session of the member's CLI. */
+function keepNewerCompactionMarks(kept: Record<string, unknown>, other: Record<string, unknown>, keptAt: unknown): Record<string, unknown> {
   const otherAt = typeof other.compactedAt === "string" ? other.compactedAt : "";
-  if (!otherAt || otherAt <= (typeof kept.compactedAt === "string" ? kept.compactedAt : "") ||
+  if (!otherAt || otherAt <= (typeof keptAt === "string" ? keptAt : "") ||
     (other.executionSessionId ?? "") !== (kept.executionSessionId ?? "")) return kept;
   const marked: Record<string, unknown> = { ...kept, compactedAt: otherAt };
   if (other.instructionsAccessHash === INSTRUCTIONS_ACCESS_RESTATE && kept.instructionsAccessHash) marked.instructionsAccessHash = INSTRUCTIONS_ACCESS_RESTATE;
   if (other.memoryListDue === true) marked.memoryListDue = true;
-  if (other.skillRestateAfterCompaction === true && Array.isArray(kept.activeSkillMentions) && kept.activeSkillMentions.length > 0) {
-    marked.skillRestateAfterCompaction = true;
+  for (const key of ["activeSkillMentions", "skillRestateAfterCompaction"]) {
+    if (other[key] === undefined) delete marked[key];
+    else marked[key] = other[key];
   }
   return marked;
 }

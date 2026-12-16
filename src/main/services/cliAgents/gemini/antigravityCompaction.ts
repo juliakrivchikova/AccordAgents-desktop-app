@@ -28,30 +28,17 @@ export function buildAntigravityCompactPrompt(instructions: string | undefined):
   return `/compact ${ANTIGRAVITY_COMPACT_GUARD}\n\nFocus to keep:\n${focus}`;
 }
 
-export interface CompactionTokenState {
-  beforeTokens: number | undefined;
-  compactedTokens: number | undefined;
-}
+export interface CompactionTokenState { beforeTokens: number | undefined; compactedTokens: number | undefined }
 
 /** The figure of an `agy acp` `/compact` turn: the context before it, and
  *  the latest figure that is a shrink from it (<= 60%), which the meter shows
  *  once agy recorded the compaction. Only a figure: whether agy compacted is
  *  its transcript's CHECKPOINT. A larger figure after a shrink means the
  *  context is not the shrunk one any more: no figure after. */
-export function nextCompactionTokenState(
-  beforeTokens: number | undefined,
-  compactedTokens: number | undefined,
-  observedUsed: number
-): CompactionTokenState {
-  if (!Number.isFinite(observedUsed) || observedUsed <= 0) {
-    return { beforeTokens, compactedTokens };
-  }
-  if (beforeTokens === undefined) {
-    return { beforeTokens: observedUsed, compactedTokens };
-  }
-  if (observedUsed <= beforeTokens * COMPACT_SHRINK_MAX_RATIO) {
-    return { beforeTokens, compactedTokens: observedUsed };
-  }
+export function nextCompactionTokenState(beforeTokens: number | undefined, compactedTokens: number | undefined, observedUsed: number): CompactionTokenState {
+  if (!Number.isFinite(observedUsed) || observedUsed <= 0) return { beforeTokens, compactedTokens };
+  if (beforeTokens === undefined) return { beforeTokens: observedUsed, compactedTokens };
+  if (observedUsed <= beforeTokens * COMPACT_SHRINK_MAX_RATIO) return { beforeTokens, compactedTokens: observedUsed };
   return { beforeTokens: Math.max(beforeTokens, observedUsed), compactedTokens: undefined };
 }
 
@@ -63,21 +50,19 @@ export interface AntigravityTranscriptMark {
   at: string;
 }
 
+/** A compaction (`CHECKPOINT`) or a message (`USER_INPUT`) in agy's transcript. */
+export interface AntigravityTranscriptStep { checkpoint: boolean; at: string; index: number }
+
 /** A transcript read past this is not searched (a turn writes far less). */
 const TRANSCRIPT_READ_LIMIT_BYTES = 64 * 1024 * 1024;
 
-/** agy's own record of a compaction: a `CHECKPOINT` step in the session's
- *  transcript (`brain/<id>/.system_generated/logs/transcript.jsonl`), written
- *  for `/compact` and for its automatic compaction alike (agy 1.5.31; its ACP
- *  updates carry no sign of either). When each one written since `mark` was
- *  made (its `created_at`, to the second; "" when it has none), and the mark
- *  to read from next. */
-export function antigravityCheckpointSince(
-  transcriptPath: string,
-  sessionId: string,
-  mark: AntigravityTranscriptMark | undefined,
-  now = new Date()
-): { checkpointed: boolean; madeAt: string[]; mark: AntigravityTranscriptMark } {
+/** agy's own record of a compaction: a `CHECKPOINT` step in the session's transcript
+ *  (`brain/<id>/.system_generated/logs/transcript.jsonl`), for `/compact` (right after its message, a `USER_INPUT`
+ *  step) and for its automatic compaction alike (agy 1.5.31; its ACP updates carry no sign of either). Each one and
+ *  each message written since `mark`, in agy's order, with when it was made (`created_at`, to the second; "" when it
+ *  has none), and the mark to read from next. */
+export function antigravityCheckpointSince(transcriptPath: string, sessionId: string, mark: AntigravityTranscriptMark | undefined, now = new Date()):
+{ checkpointed: boolean; steps: AntigravityTranscriptStep[]; mark: AntigravityTranscriptMark } {
   let size = 0;
   try {
     size = statSync(transcriptPath).size;
@@ -85,7 +70,7 @@ export function antigravityCheckpointSince(
     // No transcript yet: a session whose first step is not written.
   }
   const next = { sessionId, size, at: now.toISOString() };
-  const none = (at: AntigravityTranscriptMark) => ({ checkpointed: false, madeAt: [], mark: at });
+  const none = (at: AntigravityTranscriptMark) => ({ checkpointed: false, steps: [], mark: at });
   if (!mark || mark.sessionId !== sessionId || size === mark.size) return none(next);
   // Read what was added; a transcript that got shorter was rewritten, and
   // its steps written since the mark are told by their time.
@@ -108,17 +93,19 @@ export function antigravityCheckpointSince(
   const whole = buffer.lastIndexOf(0x0a) + 1;
   const text = buffer.subarray(0, whole).toString("utf8");
   const read = whole === buffer.length ? next : { sessionId, size: from + whole, at: whole > 0 ? next.at : mark.at };
-  const madeAt = text.split("\n").flatMap((line) => {
-    if (!line.includes('"CHECKPOINT"')) return [];
+  const steps = text.split("\n").flatMap((line): AntigravityTranscriptStep[] => {
+    if (!line.includes('"CHECKPOINT"') && !line.includes('"USER_INPUT"')) return [];
     try {
-      const step = JSON.parse(line) as { type?: unknown; created_at?: unknown };
-      if (step.type !== "CHECKPOINT") return [];
+      const step = JSON.parse(line) as { type?: unknown; created_at?: unknown; step_index?: unknown };
+      if (step.type !== "CHECKPOINT" && step.type !== "USER_INPUT") return [];
       // agy writes the step's time to the second.
       const at = typeof step.created_at === "string" ? step.created_at.slice(0, 19) : "";
-      return from === mark.size || (at && at >= mark.at.slice(0, 19)) ? [at] : [];
+      return from === mark.size || (at && at >= mark.at.slice(0, 19)) ? [{ checkpoint: step.type === "CHECKPOINT", at, index: typeof step.step_index === "number" ? step.step_index : -1 }] : [];
     } catch {
       return [];
     }
   });
-  return { checkpointed: madeAt.length > 0, madeAt, mark: read };
+  // agy writes a step after a later one at times: its own numbering is their order.
+  if (steps.every((step) => step.index >= 0)) steps.sort((a, b) => a.index - b.index);
+  return { checkpointed: steps.some((step) => step.checkpoint), steps, mark: read };
 }

@@ -13,12 +13,12 @@ import { GEMINI_APP_MCP_SERVER, geminiAgentMode, geminiAppMcpEnv, geminiTranscri
 import { antigravityArgument, antigravityCommandLine, antigravityToolActivity, cliActivityDetail, cliActivityLabel, cliOneLine } from "../../cliToolActivity";
 import { emitLiveOutput, errorText } from "../runs/outputText";
 import { asRecord, stringField } from "../runs/records";
-import type { CliAgentRunOptions } from "../types";
+import type { CliAgentRunOptions, WarmAgentEntry } from "../types";
 import {
   ACP_SESSION_TIMEOUT_MS, AcpAgentProcess, type AcpAgentNames, type AcpToolActivity, type AcpTurnTokens
 } from "../acp/acpAgentProcess";
 import type { AcpTurn } from "../acp/acpTypes";
-import { antigravityCheckpointSince, buildAntigravityCompactPrompt, nextCompactionTokenState, type AntigravityTranscriptMark } from "./antigravityCompaction";
+import { antigravityCheckpointSince, buildAntigravityCompactPrompt, nextCompactionTokenState, type AntigravityTranscriptMark, type AntigravityTranscriptStep } from "./antigravityCompaction";
 import { acpContextUsage } from "../acp/acpProtocol";
 import { acpSystemPromptWay, type AcpSessionInstructions } from "../acp/acpSystemPrompt";
 import { acpAutoAnswer, acpPreauthorizedAppTools, type AcpAutoAnswer, type AcpPermissionPolicy, type AcpToolCallFacts } from "../acp/acpRights";
@@ -237,11 +237,11 @@ export class AntigravityAcpProcess extends AcpAgentProcess {
   private readonly openedAt = new WeakMap<AcpTurn, string>();
   private lastEnded?: AcpTurn;
 
-  /** When the CHECKPOINTs written since the last read were made. */
-  private readTranscript(sessionId: string): string[] {
+  /** The compactions and messages written since the last read. */
+  private readTranscript(sessionId: string): AntigravityTranscriptStep[] {
     const read = antigravityCheckpointSince(geminiTranscriptPathForConversation(homedir(), sessionId), sessionId, this.transcriptMark);
     this.transcriptMark = read.mark;
-    return read.madeAt;
+    return read.steps;
   }
 
   protected override turnOpened(turn: AcpTurn): void {
@@ -249,27 +249,36 @@ export class AntigravityAcpProcess extends AcpAgentProcess {
     if (this.transcriptMark?.sessionId !== turn.sessionId) this.readTranscript(turn.sessionId);
   }
 
-  /** agy compacted during the turn (a CHECKPOINT step made since it opened):
-   *  a `/compact` did what it was asked; any other turn ran agy's automatic
-   *  compaction. One made before it opened is the turn before's, written
-   *  after it ended: a `/compact` that did what it was asked counted it
-   *  already; one that failed with no record compacted after all. */
+  /** agy compacted in the turn (a CHECKPOINT after its message, the first USER_INPUT made since it opened; with none
+   *  read, one made since it opened): a `/compact` did what it was asked; any other turn ran agy's automatic compaction.
+   *  One before it is the turn before's, written after that ended: a `/compact` that did what it was asked counted it. */
   protected override turnEnding(turn: AcpTurn): void {
     const opened = this.openedAt.get(turn) ?? "";
-    const madeAt = this.readTranscript(turn.sessionId);
+    const steps = this.readTranscript(turn.sessionId);
     const before = this.lastEnded;
     this.lastEnded = turn;
-    if (madeAt.some((at) => at && at < opened)) {
-      if (!before?.compaction) this.compacted(turn, true);
-      else if (before.compactionFailed && !before.compactionRecorded) this.compacted(before);
-    }
-    if (!madeAt.some((at) => !at || at >= opened)) return;
+    const message = steps.findIndex((step) => !step.checkpoint && step.at >= opened);
+    const own = steps.flatMap((step, index) => step.checkpoint ? [message >= 0 ? index > message : !step.at || step.at >= opened] : []);
+    if (own.includes(false) && !before?.compaction) this.compacted(turn, true);
+    if (!own.includes(true)) return;
     turn.compactionRecorded = turn.compaction;
     this.compacted(turn);
   }
 
-  /** Counted once, and told at once (memberCompactionReported, for a restart);
-   *  agy's automatic compaction is a row in the turn, as in its terminal. */
+  override start(): WarmAgentEntry {
+    return Object.assign(super.start(), { exited: () => this.exited() });
+  }
+
+  /** Its process is gone: a compaction agy recorded as it ended counts, once (a failed `/compact` closes it). */
+  private exited(): void {
+    const turn = this.lastEnded;
+    if (!turn || !this.readTranscript(turn.sessionId).some((step) => step.checkpoint)) return;
+    if (turn.compaction && (!turn.compactionFailed || turn.compactionRecorded)) return;
+    turn.compactionRecorded = turn.compaction;
+    this.compacted(turn, false);
+  }
+
+  /** Counted once, told at once (memberCompactionReported); agy's automatic compaction is a row, as in its terminal. */
   private compacted(turn: AcpTurn, automatic = !turn.compaction): void {
     this.launch.cli.warmAgents.noteMemberCompaction(this.launch.scopeKey);
     if (!automatic) return;

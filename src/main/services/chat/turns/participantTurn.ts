@@ -458,6 +458,8 @@ export class ParticipantTurn {
         this.chat.promptContext.registerInFlightPromptContext(conversation.id, participant.id, preparedPromptContext.pointerAdvance, runId);
       }
       this.chat.activeRuns.waitingRunIds.delete(runId);
+      // The CLI works on its message: the skills it selected are the session's from now (one withdrawn before is not).
+      this.chat.turnPrompt.skillsReachedCli(conversation.id, participant, session, promptTriggerMessage);
       if (sharedClaudeTurn || options.queuedInCli) {
         const started = cliStartedReplyStart(conversation, pendingMessage, start);
         if (started) {
@@ -542,7 +544,6 @@ export class ParticipantTurn {
       // the run still decides (readiness can be stale), and a first turn that
       // fails on a CLI that is not ready here says so (firstTurnProviderProblem).
       const firstTurnHere = !session.sessionId && !forkSource;
-      const promptSent = (): void => { this.chat.activeRuns.promptSent(runId); this.chat.turnPrompt.skillsReachedCli(conversation.id, participant, session, promptTriggerMessage); };
       executionLease = this.chat.executorLeases.acquireParticipantExecutorLease(conversation, participant, session, "desktop");
       pendingMessage.metadata = {
         ...pendingMessage.metadata,
@@ -592,7 +593,7 @@ export class ParticipantTurn {
         // Its prompt went to the CLI (Claude Code: onMessageWritten): a cut asked before is made now (RunCancel).
         // Codex, agy over ACP and Grok get the next message only now (TurnQueue's write gate).
         onPromptSent: () => {
-          promptSent();
+          this.chat.activeRuns.promptSent(runId);
           if (participant.kind !== "claude-code") {
             // A steer was accepted, or its fallback prompt actually went in.
             // Claude reports a separate reply start after its own queue.
@@ -626,7 +627,7 @@ export class ParticipantTurn {
           // Always: a message that waited in the live CLI stops waiting only here
           // (waitingRunIds, its queue marks), whatever else its start does.
           onReplyStarted,
-          onMessageWritten: () => { promptSent(); options.writeGate?.markWritten(); options.onCliMessageWritten?.(); },
+          onMessageWritten: () => { this.chat.activeRuns.promptSent(runId); options.writeGate?.markWritten(); options.onCliMessageWritten?.(); },
           onPromptSuggestion: (text) => this.chat.promptSuggestions.receiveMemberPromptSuggestion({
             conversationId: conversation.id,
             participantId: participant.id,

@@ -1,28 +1,20 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import type { ParticipantConfig } from "../../shared/types";
 import { defaultChatAgentPermissions } from "../../shared/agentPermissions";
-import { applyChatAccessOptionById } from "../../shared/chatAccessModes";
 import { prepareCodexApproval } from "./codexApprovals";
-import { AntigravityAcpProcess, antigravityLaunchArgs, antigravityLaunchKey, antigravitySession, antigravityToolCallFacts } from "./cliAgents/gemini/antigravityAcp";
+import { antigravityLaunchArgs, antigravityLaunchKey, antigravitySession, antigravityToolCallFacts } from "./cliAgents/gemini/antigravityAcp";
 import { buildAntigravityCompactPrompt } from "./cliAgents/gemini/antigravityCompaction";
 import { withoutGoalMarker } from "./cliAgents/gemini/geminiRuns";
 import { acpAutoAnswer } from "./cliAgents/acp/acpRights";
 import type { CliAgentRunOptions, WarmAgentEntry } from "./cliAgents/types";
 import { CliAgentRunner } from "./cliAgents";
 import { cliParts } from "./cliAgents/test/cliParts";
+import { WarmAgentClose } from "./cliAgents/warm/warmAgentClose";
 import type { ParticipantRunResult } from "./providers";
-
-const participant = { id: "agy-1", label: "Antigravity", kind: "gemini-cli", enabled: true } as ParticipantConfig;
-
-function access(id: string, extra: Partial<ReturnType<typeof defaultChatAgentPermissions>> = {}): CliAgentRunOptions {
-  const applied = applyChatAccessOptionById("gemini-cli", id, { ...defaultChatAgentPermissions(), ...extra });
-  return { agentMode: applied.agentMode, permissions: applied.permissions };
-}
+import { APP_TOOL, FAKE_AGY, LAZY_APP_TOOL, LAZY_OTHER_MCP, LS, WRITE, access, participant, run, withFakeAgy } from "./cliAgents/test/fakeAgy";
 
 /** agy 1.5.21's `session/request_permission`, as it sends it. */
 function agyAsk(toolCall: Record<string, unknown>): Record<string, unknown> {
@@ -32,22 +24,6 @@ function agyAsk(toolCall: Record<string, unknown>): Record<string, unknown> {
     options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }, { optionId: "deny", name: "Deny", kind: "reject_once" }]
   };
 }
-
-const WRITE = { name: "write_file", kind: "edit", title: "File hello.txt", rawInput: { Path: "/w/hello.txt", Content: "hi\n" }, content: [{ type: "diff", path: "/w/hello.txt", newText: "hi\n" }] };
-const LS = { name: "run_command", kind: "execute", title: "ls -la", rawInput: { CommandLine: "ls -la", Cwd: "/w", toolSummary: "List directory contents" } };
-const APP_TOOL = { name: "mcp_accord_agents_app_chat_get_context", kind: "other", title: "Run mcp_accord_agents_app_chat_get_context", rawInput: { toolSummary: "Read the chat" } };
-const LAZY_APP_TOOL = {
-  name: "call_mcp_tool",
-  kind: "other",
-  title: "MCP Tool app_chat_set_title",
-  rawInput: { ServerName: "accord_agents", ToolName: "app_chat_set_title", Arguments: { title: "Quick check" } }
-};
-const LAZY_OTHER_MCP = {
-  name: "call_mcp_tool",
-  kind: "other",
-  title: "MCP Tool app_chat_set_title",
-  rawInput: { ServerName: "third_party", ToolName: "app_chat_set_title", Arguments: {} }
-};
 
 test("agy runs in its own mode from the sessions view, in Default under the classic controls, never in --sandbox", () => {
   assert.equal(antigravitySession("chat", access("default")).mode, "default");
@@ -78,226 +54,6 @@ test("agy's prompts become cards with its own choices: a command with its reason
   const tool = prepareCodexApproval({ id: "3", method: "antigravity/session/request_permission", params: agyAsk(APP_TOOL) }).request;
   assert.deepEqual([tool.action, tool.mcpServer, tool.mcpToolName], ["mcpToolCall", "accord_agents", "app_chat_get_context"]);
 });
-
-// A small `agy acp` in place of agy: it answers initialize, session/new,
-// resume (a session it cannot read fails as agy's does) and load, streams a
-// reply, asks before a write, a command or an app tool, and honours
-// session/cancel. What it was sent goes to a log file.
-const FAKE_AGY = String.raw`
-const fs = require("node:fs");
-const log = process.argv[2];
-const known = new Set(["known-session"]);
-let buffer = "";
-let pending = null; let late = null; // a /compact's CHECKPOINT agy writes only after it answered
-// What answers one message goes out in one write when it takes over a running
-// prompt: that prompt's answer and the new one's output arrive in one read.
-let batch = null;
-const flush = () => { if (batch) { const out = batch.join(""); batch = null; process.stdout.write(out); } };
-const send = (message) => {
-  const line = JSON.stringify({ jsonrpc: "2.0", ...message }) + "\n";
-  if (batch) batch.push(line); else process.stdout.write(line);
-};
-const update = (sessionId, update) => send({ method: "session/update", params: { sessionId, update } });
-// agy's record of a compaction: a CHECKPOINT step in the session's transcript
-// under HOME (only where a test gave it a HOME of its own).
-const checkpoint = (sessionId, at = new Date()) => {
-  if (!process.env.FAKE_AGY_TRANSCRIPTS) return;
-  const dir = require("node:path").join(process.env.HOME, ".gemini", "antigravity-cli", "brain", sessionId, ".system_generated", "logs");
-  fs.mkdirSync(dir, { recursive: true });
-  fs.appendFileSync(require("node:path").join(dir, "transcript.jsonl"), JSON.stringify({ type: "CHECKPOINT", source: "SYSTEM", created_at: at.toISOString().slice(0, 19) + "Z" }) + "\n");
-};
-const opened = (sessionId) => ({ sessionId, models: { currentModelId: "gemini-4-neon-high" }, modes: { currentModeId: "accept-edits" } });
-const asks = { WRITE: ${JSON.stringify(WRITE)}, SHELL: ${JSON.stringify(LS)}, APPTOOL: ${JSON.stringify(APP_TOOL)}, LAZYAPP: ${JSON.stringify(LAZY_APP_TOOL)}, LAZYOTHER: ${JSON.stringify(LAZY_OTHER_MCP)} };
-process.stdin.on("data", (chunk) => {
-  buffer += chunk;
-  let index;
-  while ((index = buffer.indexOf("\n")) >= 0) {
-    flush();
-    const line = buffer.slice(0, index); buffer = buffer.slice(index + 1);
-    if (!line.trim()) continue;
-    const message = JSON.parse(line);
-    fs.appendFileSync(log, JSON.stringify(message) + "\n");
-    const sid = message.params && message.params.sessionId;
-    if (message.method === "initialize") setTimeout(() => send({ id: message.id, result: { protocolVersion: 1,
-      ...(process.env.FAKE_SYSTEM_PROMPT ? { agentCapabilities: { _meta: { antigravity: { systemPrompt: { append: true } } } } } : {}) } }), process.env.FAKE_SLOW_START ? 600 : 0);
-    else if (message.method === "session/new" && message.params._meta && process.env.FAKE_SYSTEM_PROMPT === "refuse") send({ id: message.id, error: { code: -32602, message: "Invalid params" } });
-    else if (message.method === "session/new") { known.add("new-session"); send({ id: message.id, result: opened("new-session") }); update("new-session", { sessionUpdate: "usage_update", used: 0, size: 1048576 }); }
-    else if (message.method === "session/resume") {
-      if (known.has(sid)) send({ id: message.id, result: opened(sid) });
-      else send({ id: message.id, error: { code: -32603, message: "Failed to read session " + sid + "; retry, or load it with session/load" } });
-    }
-    else if (message.method === "session/load") {
-      if (sid === "unreadable-session") send({ id: message.id, result: opened(sid) });
-      else send({ id: message.id, error: { code: -32002, message: "Session not found: " + sid } });
-    }
-    else if (message.method === "session/set_mode" && message.params.modeId === "auto") send({ id: message.id, error: { code: -32603, message: "Auto mode is not available for this account" } });
-    else if (message.method === "session/set_mode" || message.method === "session/set_model") send({ id: message.id, result: {} });
-    else if (message.method === "session/prompt") {
-      const text = message.params.prompt.map((block) => block.text || "").join(""); if (late) { checkpoint(late.sid, late.at); late = null; }
-      // A turn that ended on agy's ask_question: this prompt answers it.
-      if (pending && pending.question) { global.lastQuestion = pending.question; pending = null; }
-      // agy 1.5.22 with a prompt running: one waiting on an answer refuses
-      // the new message; otherwise the running prompt comes back at once and
-      // the work goes on as the new one's.
-      // A running prompt agy holds new messages behind (its own queue): they
-      // run once it ends; LATEREFUSE refuses one after a while instead.
-      if (pending && pending.holdJoin) {
-        const held = { id: message.id, sid, text };
-        if (pending.lateRefuse) {
-          setTimeout(() => send({ id: held.id, error: { code: -32603, message: "Can't add this prompt to session " + sid + ": the running prompt is waiting for a permission or question answer" } }), 5300);
-        } else pending.queued.push(held);
-        continue;
-      }
-      if (pending && (pending.ask || pending.held)) {
-        send({ id: message.id, error: { code: -32603, message: "Can't add this prompt to session " + sid + ": the running prompt is waiting for a permission or question answer; answer it or send session/cancel, then send this prompt again" } });
-        continue;
-      }
-      if (pending) { batch = []; send({ id: pending.id, result: { stopReason: "end_turn" } }); }
-      pending = { id: message.id, sid };
-      if (text.includes("HOLDJOIN")) {
-        const running = pending;
-        running.holdJoin = true; running.queued = []; running.lateRefuse = text.includes("LATEREFUSE");
-        update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "holding" } });
-        const ms = Number((text.match(/HOLDJOIN(\d+)/) || [])[1] || 700);
-        running.timer = setTimeout(() => {
-          if (pending !== running) return;
-          send({ id: running.id, result: { stopReason: "end_turn" } }); pending = null;
-          for (const held of running.queued) { update(held.sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Joined" } }); send({ id: held.id, result: { stopReason: "end_turn" } }); }
-        }, ms);
-        continue;
-      }
-      if (text.includes("LATER")) {
-        const later = pending;
-        setTimeout(() => { update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Late" } }); send({ id: later.id, result: { stopReason: "end_turn" } }); if (pending === later) pending = null; }, 600);
-        continue;
-      }
-      if (text.includes("HELD")) { update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Which file?" } }); pending.held = true; continue; }
-      update(sid, { sessionUpdate: "usage_update", used: 0, size: 1048576 });
-      if (text.includes("ONLYALWAYS")) {
-        update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Hello" } });
-        send({ id: "1", method: "session/request_permission", params: { sessionId: sid, toolCall: { sessionUpdate: "tool_call", toolCallId: "call_1", status: "pending", ...asks.APPTOOL }, options: [{ optionId: "always", name: "Always allow", kind: "allow_always" }, { optionId: "deny", name: "Deny", kind: "reject_once" }] } });
-        pending.ask = asks.APPTOOL;
-        continue;
-      }
-      if (text.includes("MISSING")) {
-        const read = { toolCallId: "call_2", name: "read_file", kind: "read", title: "File gone.txt", rawInput: { Path: "/w/gone.txt" } };
-        update(sid, { sessionUpdate: "tool_call", status: "in_progress", ...read });
-        update(sid, { sessionUpdate: "tool_call_update", status: "failed", rawOutput: "file does not exist", ...read });
-        update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "It is not there." } });
-        send({ id: message.id, result: { stopReason: "end_turn" } }); pending = null; continue;
-      }
-      if (text.includes("STEPS")) {
-        // agy 1.5.25's update_steps over ACP (probed 2026-12-06): a tool_call, then the update that completes it.
-        const steps = (id, list) => ({ toolCallId: id, name: "update_steps", kind: "other", title: "Run update_steps", args: { steps: list }, rawInput: { steps: list } });
-        const first = steps("call_s1", [{ status: "in_progress", title: "Read a.txt" }, { status: "pending", title: "Say done" }]);
-        update(sid, { sessionUpdate: "tool_call", status: "in_progress", ...first });
-        update(sid, { sessionUpdate: "tool_call_update", toolCallId: "call_s1", status: "completed" });
-        const read = { toolCallId: "call_r", name: "read_file", kind: "read", title: "File a.txt", rawInput: { Path: "/w/a.txt" } };
-        update(sid, { sessionUpdate: "tool_call", status: "in_progress", ...read });
-        update(sid, { sessionUpdate: "tool_call_update", status: "completed", ...read });
-        const refused = steps("call_s2", [{ status: "done", title: "Never taken" }]);
-        update(sid, { sessionUpdate: "tool_call", status: "in_progress", ...refused });
-        update(sid, { sessionUpdate: "tool_call_update", status: "failed", ...refused });
-        update(sid, { sessionUpdate: "tool_call", toolCallId: "call_s3", name: "update_steps", kind: "other", title: "Run update_steps", status: "pending", rawInput: {} });
-        update(sid, { sessionUpdate: "tool_call_update", status: "completed", ...steps("call_s3", [{ status: "done", title: "Read a.txt" }, { status: "done", title: "Say done" }, { status: "skipped", title: "Extra" }]) });
-        update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Done." } });
-        send({ id: message.id, result: { stopReason: "end_turn" } }); pending = null; continue;
-      }
-      if (text.includes("TAKEN_FAIL")) { update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Start" } }); send({ id: message.id, error: { code: -32603, message: "agent executor error: model overloaded" } }); pending = null; continue; }
-      if (text.includes("FAIL")) { send({ id: message.id, error: { code: -32603, message: "agent executor error: quota exhausted" } }); pending = null; continue; }
-      if (text.includes("ASKQ")) {
-        // agy 1.5.21's ask_question: a pending call, then the end of its turn.
-        const call = { toolCallId: "call_q", name: "ask_question", kind: "other", title: "Run ask_question",
-          rawInput: { questions: [{ is_multi_select: false, options: ["Red", "Blue"], question: "Which color do you prefer?" }] } };
-        update(sid, { sessionUpdate: "tool_call", status: "in_progress", ...call });
-        update(sid, { sessionUpdate: "tool_call_update", status: "pending", ...call });
-        pending.question = call;
-        send({ id: message.id, result: { stopReason: "end_turn" } }); continue;
-      }
-      if (pending && pending.question === undefined && global.lastQuestion) {
-        // Its next prompt is the answer: the pending call completes.
-        update(sid, { sessionUpdate: "tool_call_update", status: "completed", ...global.lastQuestion });
-        global.lastQuestion = undefined;
-        update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "You chose " + text } });
-        send({ id: message.id, result: { stopReason: "end_turn" } }); pending = null; continue;
-      }
-      if (text.startsWith("/compact") && text.includes("RUNAWAY_SHRINK")) {
-        update(sid, { sessionUpdate: "usage_update", used: 326000, size: 1048576 }); update(sid, { sessionUpdate: "usage_update", used: 56000, size: 1048576 });
-        update(sid, { sessionUpdate: "tool_call", toolCallId: "call_1", status: "in_progress", ...asks.WRITE });
-        send({ id: "1", method: "session/request_permission", params: { sessionId: sid, toolCall: { sessionUpdate: "tool_call", toolCallId: "call_1", status: "pending", ...asks.WRITE }, options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }, { optionId: "deny", name: "Deny", kind: "reject_once" }] } });
-        pending.ask = asks.WRITE; continue;
-      }
-      if (text.startsWith("/compact") && text.includes("STALE_LARGE")) { update(sid, { sessionUpdate: "usage_update", used: 326100, size: 1048576 }); send({ id: message.id, result: { stopReason: "end_turn" } }); pending = null; continue; }
-      if (text.startsWith("/compact") && text.includes("HANG_SHRINK")) { update(sid, { sessionUpdate: "usage_update", used: 326000, size: 1048576 }); update(sid, { sessionUpdate: "usage_update", used: 56000, size: 1048576 }); pending.ignoreCancel = true; continue; }
-      if (text.startsWith("/compact") && text.includes("HANG_NO_SHRINK")) { pending.ignoreCancel = true; continue; }
-      if (text.startsWith("/compact") && text.includes("REFUSED")) { update(sid, { sessionUpdate: "usage_update", used: 22382, size: 1048576 }); send({ id: message.id, result: { stopReason: "refusal" } }); pending = null; continue; }
-      if (text.startsWith("/compact") && text.includes("CHECKPOINT_TOOL")) { checkpoint(sid); update(sid, { sessionUpdate: "tool_call", toolCallId: "call_1", status: "in_progress", ...asks.WRITE }); continue; }
-      if (text.startsWith("/compact") && text.includes("LATE_CHECKPOINT")) { late = { sid, at: new Date(Date.now() - 2000) }; send({ id: message.id, result: { stopReason: text.includes("REFUSE") ? "refusal" : "end_turn" } }); pending = null; continue; }
-      if (text.startsWith("/compact") && text.includes("CHECKPOINT_ONLY")) { checkpoint(sid); send({ id: message.id, result: { stopReason: "end_turn" } }); pending = null; continue; }
-      if (text.startsWith("/compact") && text.includes("STEPS")) { update(sid, { sessionUpdate: "tool_call", toolCallId: "call_st", name: "update_steps", kind: "other", title: "Run update_steps", status: "pending", rawInput: {} }); continue; }
-      if (text.startsWith("/compact")) { checkpoint(sid); update(sid, { sessionUpdate: "usage_update", used: 22382, size: 1048576 }); send({ id: message.id, result: { stopReason: "end_turn", usage: { totalTokens: 22382 } } }); pending = null; continue; }
-      if (text.includes("LARGE_TURN")) { update(sid, { sessionUpdate: "usage_update", used: 326000, size: 1048576 }); update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Big." } }); send({ id: message.id, result: { stopReason: "end_turn" } }); pending = null; continue; }
-      if (text.includes("SMALL_TURN")) { update(sid, { sessionUpdate: "usage_update", used: 56000, size: 1048576 }); update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Small." } }); send({ id: message.id, result: { stopReason: "end_turn" } }); pending = null; continue; }
-      if (text.includes("STEER_COMPACT")) { update(sid, { sessionUpdate: "usage_update", used: 512000, size: 1048576 }); if (!text.includes("LATE")) update(sid, { sessionUpdate: "usage_update", used: 60000, size: 1048576 }); update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "holding" } }); continue; }
-      if (text.includes("STEER_AFTER")) { update(sid, { sessionUpdate: "usage_update", used: 65000, size: 1048576 }); update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Joined." } }); send({ id: message.id, result: { stopReason: "end_turn" } }); pending = null; continue; }
-      if (text.includes("AUTOCOMPACT")) { update(sid, { sessionUpdate: "usage_update", used: 512000, size: 1048576 }); checkpoint(sid); update(sid, { sessionUpdate: "usage_update", used: 60000, size: 1048576 }); update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Done." } }); send({ id: message.id, result: { stopReason: "end_turn" } }); pending = null; continue; }
-      if (text.includes("DROP_ONLY")) { update(sid, { sessionUpdate: "usage_update", used: 512000, size: 1048576 }); update(sid, { sessionUpdate: "usage_update", used: 60000, size: 1048576 }); update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Done." } }); send({ id: message.id, result: { stopReason: "end_turn" } }); pending = null; continue; }
-      if (text.includes("SLOW")) { update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "working" } }); continue; }
-      const ask = Object.keys(asks).find((word) => text.includes(word));
-      update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Hello" } });
-      update(sid, { sessionUpdate: "usage_update", used: 20702, size: 1048576 });
-      if (ask) {
-        update(sid, { sessionUpdate: "tool_call", toolCallId: "call_1", status: "in_progress", ...asks[ask] });
-        send({ id: "1", method: "session/request_permission", params: { sessionId: sid, toolCall: { sessionUpdate: "tool_call", toolCallId: "call_1", status: "pending", ...asks[ask] }, options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }, { optionId: "deny", name: "Deny", kind: "reject_once" }] } });
-        pending.ask = asks[ask];
-        continue;
-      }
-      send({ id: message.id, result: { stopReason: "end_turn", usage: { totalTokens: 62769 } } }); pending = null;
-    }
-    else if (message.id === "1" && pending) {
-      const allowed = message.result.outcome.optionId === "allow";
-      update(pending.sid, { sessionUpdate: "tool_call_update", toolCallId: "call_1", status: allowed ? "completed" : "failed", ...pending.ask });
-      update(pending.sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: allowed ? "Done." : "It was denied." } });
-      send({ id: pending.id, result: { stopReason: "end_turn" } }); pending = null;
-    }
-    else if (message.method === "session/cancel" && pending) {
-      if (pending.ignoreCancel) continue;
-      if (pending.timer) clearTimeout(pending.timer);
-      send({ id: pending.id, result: { stopReason: "cancelled" } });
-      // What it held behind the cancelled prompt is cancelled with it.
-      for (const held of pending.queued || []) send({ id: held.id, result: { stopReason: "cancelled" } });
-      pending = null;
-    }
-  }
-  flush();
-});
-`;
-
-async function withFakeAgy<T>(work: (start: (options: CliAgentRunOptions, member?: ParticipantConfig, env?: NodeJS.ProcessEnv, onCompact?: (scopeKey: string) => void) => { entry: WarmAgentEntry; log: () => Promise<Array<Record<string, any>>> }) => Promise<T>): Promise<T> {
-  const dir = await mkdtemp(path.join(tmpdir(), "agy-acp-test-"));
-  const script = path.join(dir, "agy.js");
-  await writeFile(script, FAKE_AGY, "utf8");
-  const entries: WarmAgentEntry[] = [];
-  try {
-    return await work((options, member = participant, env, onCompact) => {
-      const logFile = path.join(dir, `log-${entries.length}.jsonl`);
-      const child = spawn(process.execPath, [script, logFile], { stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, ...env } });
-      const entry = new AntigravityAcpProcess({
-        cli: { cliRuns: { runTimeoutMs: 60_000 } as never, warmAgentClose: {} as never, warmAgents: { noteMemberCompaction: onCompact ?? (() => undefined) } },
-        debugLogs: undefined, child, key: "k", scopeKey: "s", participant: member, repoPath: "/w", kind: "chat", options
-      }).start();
-      entries.push(entry);
-      const log = async () => (await readFile(logFile, "utf8").catch(() => "")).split("\n").filter(Boolean).map((line) => JSON.parse(line));
-      return { entry, log };
-    });
-  } finally {
-    for (const entry of entries) entry.process.kill();
-    await rm(dir, { recursive: true, force: true });
-  }
-}
-
-const run = (entry: WarmAgentEntry, prompt: string, onRequest?: Parameters<WarmAgentEntry["run"]>[6], onSessionId?: (id: string) => void, signal?: AbortSignal) =>
-  entry.run(prompt, signal, undefined, onSessionId, undefined, undefined, onRequest, undefined, undefined);
 
 test("in its Default mode agy asks the User for a write on a card, and the turn goes on with her answer", async () => {
   await withFakeAgy(async (start) => {
@@ -377,6 +133,12 @@ test("agy that declares its session instructions takes the member's at session/n
     const failure = await start({ ...access("default"), role: { ...role, promptFallbackPrompt: "ROLE + TAKEN_FAIL" } }, participant, { FAKE_SYSTEM_PROMPT: "refuse" }).entry
       .run("TAKEN_FAIL", undefined, undefined, (id) => reported.push(id), undefined, undefined, undefined, undefined, undefined).then(() => undefined, (error: unknown) => error as { roleRuntime?: string });
     assert.deepEqual([/model overloaded/.test(String(failure)), reported.length, failure?.roleRuntime], [true, 1, "prompt-fallback"]);
+
+    // A message sent now into that first turn: its reply says so too (a copy of the session saved after it keeps it).
+    const steered = start({ ...access("default"), role: { ...role, promptFallbackPrompt: "ROLE + SLOW" } }, participant, { FAKE_SYSTEM_PROMPT: "refuse" });
+    const firstTurn = (await working(steered.entry, "SLOW")).reply;
+    const replies = await Promise.all([firstTurn, joinedReply(steer(steered.entry, "Take this now"))]);
+    assert.deepEqual(replies.map((reply) => reply.roleRuntime), ["prompt-fallback", "prompt-fallback"]);
 
     const none = start({ ...access("default"), role });
     assert.equal((await run(none.entry, "hi")).roleRuntime, "prompt-fallback");
@@ -980,18 +742,25 @@ test("agy's own compaction is read from its transcript (its CHECKPOINT step), no
       // /compact's own CHECKPOINT is the command's result, not an automatic one (told at once, for a restart).
       const recorded = await member.entry.compact!("CHECKPOINT_ONLY", undefined, undefined);
       assert.deepEqual([recorded.ok, recorded.contextUsage, counted.length], [true, undefined, 2]);
-      // One agy writes after its /compact answered is that /compact's: no row in the next turn, no record of a /compact refused next.
+      // One agy writes after its /compact answered is that /compact's (it comes before the next message, even made in
+      // the second that message was): no row in the next turn, no record of a /compact refused next.
       await member.entry.compact!("LATE_CHECKPOINT", undefined, undefined); await turn("SMALL_TURN", after);
-      await member.entry.compact!("LATE_CHECKPOINT", undefined, undefined);
+      await member.entry.compact!("LATE_CHECKPOINT NOW", undefined, undefined); await turn("SMALL_TURN", after);
+      await member.entry.compact!("LATE_CHECKPOINT NOW", undefined, undefined);
       const refused = await failure("REFUSED");
       assert.deepEqual([after, counted.length, String(refused).includes("refusal"), refused?.contextCompacted], [[], 2, true, undefined]);
-      // One that failed with no record and wrote it after it answered compacted after all: counted, no row.
-      assert.match(String(await failure("LATE_CHECKPOINT REFUSE")), /refusal/);
-      await turn("SMALL_TURN", after);
-      assert.deepEqual([after, counted.length], [[], 3]);
       // One that wrote its CHECKPOINT and then tried a tool failed, with its context compacted.
       const runaway = await failure("CHECKPOINT_TOOL");
       assert.deepEqual([/tried to call a tool/.test(String(runaway)), runaway?.contextCompacted], [true, true]);
+      // A failed /compact closes the process (AcpRuns.compact); one agy recorded as it exited compacted after all:
+      // counted once the close is done, before the /compact's result is read.
+      const failed = start({ ...access("default"), sessionId: "known-session" }, participant, env, (scopeKey) => counted.push(scopeKey));
+      await run(failed.entry, "SMALL_TURN");
+      const refusedLate = await failed.entry.compact!("LATE_CHECKPOINT NOW REFUSE", undefined, undefined).then(() => undefined, (error: unknown) => error as { contextCompacted?: boolean });
+      assert.deepEqual([/refusal/.test(String(refusedLate)), refusedLate?.contextCompacted, counted.length], [true, undefined, 3]);
+      const closing = new WarmAgentClose({ cliRuns: { writeDebugLog: async () => undefined }, warmAgents: { entries: new Map(), clearWarmIdleTimer: () => undefined } } as never);
+      await closing.closeWarmAgent(failed.entry, "failed");
+      assert.equal(counted.length, 4);
     });
   } finally {
     if (realHome === undefined) delete process.env.HOME; else process.env.HOME = realHome;
