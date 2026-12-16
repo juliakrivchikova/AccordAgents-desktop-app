@@ -3,7 +3,7 @@ import { CLAUDE_ASK_USER_QUESTION_TOOL, memberQuestionWay, type QuestionAsker } 
 import { randomUUID } from "node:crypto";
 import type {
   ChatAgentMode, ChatAgentPermissions, ChatAppToolCapability, ChatMessage, ChatParticipant, ChatParticipantSession,
-  ChatProviderKind, ChatRoleParticipantDefaults, Conversation
+  ChatProviderKind, ChatRoleParticipantDefaults, ChatSkillMention, Conversation
 } from "../../../../shared/types";
 import { chatMessageMemberText } from "../../../../shared/interimPosts";
 import { taskNoticeOfMessage, taskNoticeWhy, type TaskNotice } from "../../../../shared/tasks";
@@ -327,6 +327,39 @@ export function skillMentionsPromptSection(message: ChatMessage, providerKind: C
       : "no matching provider variant";
     return `Selected skill: ${mention.displayName} (skill name: ${mention.frontmatterName}; ${providerText})`;
   }).join("\n");
+}
+
+/** Said after its context compacted while a skill User selected ran: the
+ *  skill named in words, never as a `Selected skill:` line, which starts the
+ *  workflow from its first step (selectedSkillInstructions). */
+export function compactedSkillRestatePromptSection(
+  mentions: readonly ChatSkillMention[],
+  providerKind: ChatProviderKind | undefined,
+  ahead: readonly ChatSkillMention[] = []
+): string {
+  if (mentions.length === 0 && ahead.length === 0) return "";
+  const named = (skills: readonly ChatSkillMention[]) => skills.map((mention) => {
+    const variants = providerKind ? mention.variants.filter((variant) => variant.providerKind === providerKind) : mention.variants;
+    const where = variants.map((variant) => `${variant.providerKind} ${variant.scope}`).join("; ");
+    return `${mention.displayName} (skill name: ${mention.frontmatterName}${where ? `; ${where}` : ""})`;
+  }).join(", ");
+  // A message selecting another skill waits (its CLI's queue, Send now): which of them runs depends on the order it begins on them.
+  if (mentions.length === 0) return `Your context was compacted, and a message selecting the skill ${named(ahead)} may have started since. If you are running it, read its skill file again and continue from where you stopped (do not start it over); end its turns as the skill instructions say. If it has ended or not started, ignore this.`;
+  if (ahead.length > 0) return `Your context was compacted. You were running the selected skill ${named(mentions)}, and a message selecting ${named(ahead)} may have started since. Whichever of them you are still running, read its skill file again and continue from where you stopped (do not start it over); end its turns as the skill instructions say. If it has ended, ignore this.`;
+  return `Your context was compacted while you were running the selected skill ${named(mentions)}. If you are still in that workflow, read the skill file again and continue from where you stopped (do not start it over); end its turns as the skill instructions say. If it has ended, ignore this.`;
+}
+
+/** The selected skill's status a reply ends with: its last non-empty line
+ *  (markdown emphasis aside), never a quote of it (a `>` line, or one
+ *  earlier in the reply). */
+export function selectedSkillEndStatus(content: string): "complete" | "blocked" | "paused" | undefined {
+  const last = content.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).at(-1) ?? "";
+  if (last.startsWith(">")) return undefined;
+  const line = last.replace(/^[*_`\s-]+/, "");
+  if (line.startsWith("Skill complete:")) return "complete";
+  if (line.startsWith("Skill blocked:")) return "blocked";
+  if (line.startsWith("Skill paused at required user gate:")) return "paused";
+  return undefined;
 }
 
 export function hasSelectedSkillFinalStatus(content: string): boolean {

@@ -3,7 +3,10 @@ import { useMessagesLiveProgress } from "../../app/progress-store";
 import { chatSubagentProvidersOf } from "../../../shared/subagentProviders";
 
 import type { DockedAccord } from "../../../shared/accordProgress";
+import { memberAccessModeLabel } from "../../../shared/chatAccessModes";
+import { memberAsItRunsNow } from "../../../shared/forkToNewChat";
 import { memberSessionMessages } from "../../../shared/mainSession";
+import { MEMBER_DEFAULT_EFFORT_LABEL, memberInCodexPlan } from "../../../shared/memberEffectiveRuntime";
 import { SESSIONS_REMOVED_MEMBER_DETAIL, sessionsMemberDetail, sessionsMemberStatus, sessionsOwnRequestWaitLabel, sessionsTaskDurationMs, type SessionsMemberRow } from "../../../shared/mainSessionView";
 import { sessionsActivityRow } from "../../../shared/sessionsActivity";
 import { memberLiveKey } from "../../../shared/taskLive";
@@ -143,12 +146,19 @@ export function ChatSessionsRightPanel(props: {
     },
     [former?.member.kind, memberId, participant]
   );
-  const memberDetail = (member: ChatParticipant): ChatAgentDetail => (model: MemberModelSummary): string => sessionsMemberDetail({
-    provider: participantProviderLabel(member.kind, member.hostLabel),
-    model: model.effort ? `${model.model} · ${model.effort}` : model.model,
-    roleLabel: chatRoleLabel(settings.chatRoleConfigs, member),
-    roleConfigId: member.roleConfigId
-  });
+  const memberDetail = (member: ChatParticipant): ChatAgentDetail => (model: MemberModelSummary): string => {
+    const mainSession = props.participants.find((candidate) => candidate.id === conversation.metadata.mainSessionParticipantId);
+    const running = memberAsItRunsNow(member, mainSession);
+    return sessionsMemberDetail({
+      provider: participantProviderLabel(member.kind, member.hostLabel),
+      model: model.model,
+      // What its CLI runs at: Codex's Plan mode takes Codex's own effort.
+      effort: memberInCodexPlan(running) ? MEMBER_DEFAULT_EFFORT_LABEL : model.effort ?? (model.supportsEffort ? MEMBER_DEFAULT_EFFORT_LABEL : undefined),
+      mode: memberAccessModeLabel(running.kind, running.agentMode, running.permissions),
+      roleLabel: chatRoleLabel(settings.chatRoleConfigs, member),
+      roleConfigId: member.roleConfigId
+    });
+  };
   const runningReplyMessageIds = useMemo(() => {
     if ((panel?.kind !== "members" && panel?.kind !== "task") || !sessions.activity?.runningReply) return [];
     const ids: string[] = [];
@@ -302,9 +312,9 @@ export function ChatSessionsRightPanel(props: {
   );
 }
 
-/** A member's CLI, the model by its name in the CLI's list and its effort,
- *  as its row's card says them, worked out once for its session's header
- *  (its title's hover card and the heading's hidden text). */
+/** A member's CLI, model, effort (or "Default effort" when unset), effective
+ *  access mode, and non-generic role, as its row's card says them, worked out
+ *  once for its session's header (its title's hover card and hidden heading). */
 function MemberSessionDetail(props: {
   member: ChatParticipant | undefined;
   /** Its CLI, read for a removed member too, as hooks are always called. */

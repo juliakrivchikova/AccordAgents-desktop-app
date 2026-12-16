@@ -7,12 +7,12 @@ import type { CliAgentCompactResult, CliAgentOutputCallback, CliAgentOutputKind,
 const MAX_CLI_ERROR_LINES = 8;
 const MAX_CLI_EVENT_SUMMARIES = 2;
 
-export function reportSessionId(onSessionId: CliAgentSessionIdCallback | undefined, sessionId: string | undefined): void {
+export function reportSessionId(onSessionId: CliAgentSessionIdCallback | undefined, sessionId: string | undefined, roleRuntime?: "prompt-fallback"): void {
   const normalized = sessionId?.trim();
   if (!normalized) {
     return;
   }
-  onSessionId?.(normalized);
+  if (roleRuntime) onSessionId?.(normalized, roleRuntime); else onSessionId?.(normalized);
 }
 
 export function emitLiveOutput(
@@ -52,10 +52,14 @@ export function resumeOnlyMissError(cliLabel: string, error: unknown): Error {
 }
 
 export function failedCompact(participant: ParticipantConfig, error: unknown): CliAgentCompactResult {
+  // The CLI recorded its compaction before the command failed: kept, so the
+  // chat counts it once (CliAgentCompactResult.contextCompacted).
+  const compacted = error as { contextCompacted?: unknown; contextUsage?: CliAgentCompactResult["contextUsage"] } | undefined;
   return {
     participant,
     ok: false,
-    error: errorText(error)
+    error: errorText(error),
+    ...(compacted?.contextCompacted === true ? { contextCompacted: true, ...(compacted.contextUsage ? { contextUsage: compacted.contextUsage } : {}) } : {})
   };
 }
 

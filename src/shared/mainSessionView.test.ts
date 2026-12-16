@@ -429,6 +429,10 @@ test("members are named by their task, not their handle", () => {
   assert.equal(sessionsMemberTitle({ handle: "@drew" }), "Agent", "never a handle: a member with no task is Agent");
   assert.equal(sessionsMemberDetail({ provider: "Claude Code", model: "opus", roleLabel: "Member", roleConfigId: "generic-participant" }), "Claude Code · opus");
   assert.equal(sessionsMemberDetail({ provider: "Codex CLI", roleLabel: "Reviewer", roleConfigId: "reviewer" }), "Codex CLI · Reviewer");
+  assert.equal(
+    sessionsMemberDetail({ provider: "Claude Code", model: "Fable 5.2", effort: "Default effort", mode: "Bypass permissions", roleLabel: "Member", roleConfigId: "generic-participant" }),
+    "Claude Code · Fable 5.2 · Default effort · Bypass permissions"
+  );
   assert.equal(sessionsDelegationSummary(1), "Delegated 1 task");
   assert.equal(sessionsDelegationSummary(3), "Delegated 3 tasks");
   assert.equal(withoutLeadingMention("@main Reply to me", "main"), "Reply to me");
@@ -465,13 +469,11 @@ test("a title that names a handle shows the word without its \"@\": the sessions
   // A title given with the task, and a task's first line.
   assert.equal(sessionsMemberTitle({ handle: "z" }, { prompt: "x", targetHandle: "z", title: "Relay @y's answer to @main." }), "Relay y's answer to main.");
   assert.equal(sessionsMemberTitle({ handle: "z" }, { prompt: "@y run the tests. Then report.", targetHandle: "z" }), "y run the tests");
-  // Every handle as a word, as the view's sentences quote a title; an
-  // e-mail address and a path stay as written.
+  // Every handle as a word, as the view's sentences quote a title; an e-mail address and a path stay as written.
   assert.equal(sessionsTitleWithoutHandles("Ask @gera, then @drew/x and @_bot."), "Ask gera, then drew/x and _bot.");
   assert.equal(sessionsMemberTitle({ taskTitle: "Mail a@b.dev the src/@x folder" }), "Mail a@b.dev the src/@x folder");
   assert.equal(sessionsTaskTitle({ prompt: "x", title: "Ask @main" }), "Ask main", "a task's row reads it the same way");
-  // The title is cut after the "@"s are gone, so it keeps its full room,
-  // kept with the member or given with its task.
+  // The title is cut after the "@"s are gone, so it keeps its full room, kept with the member or given with its task.
   const full = `@main ${"word ".repeat(14)}abcde`;
   assert.equal(full.length, 81);
   assert.equal(sessionsMemberTitle({ taskTitle: full }), full.slice(1));
@@ -588,8 +590,7 @@ test("a task the app made from a reply that mentions a member is named by that s
   const started = Date.now();
   assert.equal(title(long, "codex", members), "Agent");
   assert.ok(Date.now() - started < 200, "a long line is read only as far as a title needs");
-  // A task kept from before such tasks were titled: from the words its text
-  // quotes, on the desktop and the phone (the same shared rule).
+  // A task kept from before such tasks were titled: from the words its text quotes, on the desktop and the phone (the same shared rule).
   const prompt = [
     "@main appeared to request your input in this chat reply.",
     "Relevant excerpt: I checked the logs first. @claude is now in the chat, added from its saved preset.",

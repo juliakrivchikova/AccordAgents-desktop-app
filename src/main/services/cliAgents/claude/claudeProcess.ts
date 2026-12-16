@@ -650,7 +650,7 @@ export class ClaudeProcess {
         // even if the process closes before anyone asks; a subagent's own
         // compaction leaves the member's system prompt as it was.
         if (!record.parent_tool_use_id) {
-          this.cli.warmAgents.claudeCompactionsUnreported.set(state.scopeKey, (this.cli.warmAgents.claudeCompactionsUnreported.get(state.scopeKey) ?? 0) + 1);
+          this.cli.warmAgents.noteMemberCompaction(state.scopeKey);
         }
       }
       if (subtype === "init") {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { newChatIntro, newChatMemberFitsProject, newChatMetadata, newChatParticipants, newChatPickedMembers, newChatProjects, newChatTitle, normalizeProjectPath, orderByParticipantUsage } from "./newChat";
+import { newChatIntro, newChatMemberFitsProject, newChatMetadata, newChatParticipants, newChatPickedMembers, newChatProjects, newChatProviderOffer, newChatTitle, normalizeProjectPath, orderByParticipantUsage } from "./newChat";
 import { MAIN_SESSION_ROLE_ID } from "./mainSession";
 import type { ChatParticipant, ConversationSummary } from "./types";
 
@@ -115,4 +115,20 @@ test("a member on a machine joins a chat started off the computer on that machin
   const participants = newChatParticipants({ assistant, members: [cloud], chosenConfigIds: ["c-cloud"], firstMessage: "hi", newId: () => "id" });
   assert.equal(participants[1].homeMachineId, "m-cloud");
   assert.deepEqual(participants[1].cloudRun, {}, "still a Cloud run member, its machine chosen");
+});
+
+test("a model its CLI lists with no effort reaches the phone with none, not the provider's", () => {
+  const efforts = [{ id: "high", label: "High" }, { id: "low", label: "Low" }] as never;
+  const offer = newChatProviderOffer({
+    kind: "claude-code",
+    label: "Claude Code",
+    providerEfforts: efforts,
+    catalog: { kind: "claude-code", authoritative: true, fetchedAt: "2026-12-16T00:00:00.000Z", models: [
+      { id: "haiku", label: "Haiku", source: "cli", supportedReasoningEfforts: [] },
+      { id: "sonnet", label: "Sonnet", source: "cli" }
+    ] }
+  });
+  const phone = JSON.parse(JSON.stringify(offer)) as typeof offer;
+  assert.deepEqual(phone.models.find((model) => model.id === "haiku")?.efforts, [], "an empty list survives the trip");
+  assert.equal(phone.models.find((model) => model.id === "sonnet")?.efforts, undefined, "unknown: the provider's");
 });

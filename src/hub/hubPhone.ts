@@ -321,6 +321,8 @@ export class HubPhoneApi {
       const built = await buildMobileChatList(this.options.store, {
         roleLabels: new Map(Object.entries(catalog?.roles ?? {})),
         machineNames,
+        providers: catalog?.newChat?.mainSessionProviders,
+        machineStart: catalog?.newChat?.cliStart?.machines,
         pendingCardsFor: (conversationId, conversation) => whole
           ? phoneCards(byChat.get(conversationId) ?? [], conversation, machineNames) : undefined,
         runningFromMessages: true,

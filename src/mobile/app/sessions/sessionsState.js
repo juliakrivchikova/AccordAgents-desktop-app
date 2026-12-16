@@ -358,14 +358,18 @@ export function sessionsMemberTitleOf(state, memberOrId) {
   return shared.sessionsMemberTitle(member, task ? task.item : undefined);
 }
 
-/** The line under a member's title: provider and model, and its role when
- *  it is not the ordinary member's. */
+/** The line under a member's title, as the computer's: provider, model,
+ *  effort and mode as it runs (the computer names them: member.runtime),
+ *  and its role when it is not the ordinary member's. */
 export function sessionsMemberDetailOf(member) {
   const shared = sessionsRules();
   if (!member || member.former) return member && member.former ? sessionsRemovedMemberDetail() : "";
+  const runtime = member.runtime || {};
   return shared.sessionsMemberDetail({
     provider: memberKindLabel(member.kind),
-    model: member.participant && typeof member.participant.model === "string" ? member.participant.model : undefined,
+    model: runtime.model || (member.participant && typeof member.participant.model === "string" ? member.participant.model : undefined),
+    effort: runtime.effort,
+    mode: runtime.mode,
     roleLabel: member.roleLabel,
     roleConfigId: member.roleConfigId
   });

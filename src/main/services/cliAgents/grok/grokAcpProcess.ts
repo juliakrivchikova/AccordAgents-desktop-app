@@ -11,6 +11,7 @@ import {
 } from "./grokAcpEvents";
 import { errorText } from "../runs/outputText";
 import { GROK_USER_QUESTION_METHOD } from "../../../../shared/codexApproval";
+import { sessionsCompactionLineText } from "../../../../shared/mainSession";
 import { GROK_ASK_USER_QUESTION_CANCELLED } from "../../../../shared/userQuestions";
 
 /** How long Grok has to say it took a message into its turn (it answers at
@@ -211,8 +212,21 @@ export class GrokAcpProcess extends AcpAgentProcess {
       const update = asRecord(params.update);
       const after = update?.tokens_after;
       const turn = this.runningTurn();
-      if (turn?.compaction && stringField(update ?? {}, "sessionUpdate") === "auto_compact_completed" && typeof after === "number") {
-        turn.compactedTokens = after;
+      if (stringField(update ?? {}, "sessionUpdate") === "auto_compact_completed") {
+        // Another session's compaction changes nothing of this member's.
+        const sid = stringField(params, "sessionId");
+        if (sid && sid !== (turn?.sessionId ?? this.sessionId)) return true;
+        if (turn?.compaction) {
+          // Grok's own record that it compacted: counted even if the command then
+          // fails, and told at once (memberCompactionReported, for a restart).
+          turn.compactionRecorded = true;
+          this.launch.cli.warmAgents.noteMemberCompaction(this.launch.scopeKey);
+          if (typeof after === "number") turn.compactedTokens = after;
+        } else {
+          // Its own compaction, a line in the turn as in its terminal (Grok 1.0.112).
+          this.launch.cli.warmAgents.noteMemberCompaction(this.launch.scopeKey);
+          this.emitStatusActivity(sessionsCompactionLineText("grok-cli"));
+        }
       }
       return true;
     }

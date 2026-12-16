@@ -52,8 +52,9 @@ export interface ChatAgentRowData {
   onOpen: () => void;
 }
 
-/** A member's line under the title in its hover card: its CLI, model and
- *  effort (and a role that is not the ordinary member's). */
+/** A member's line under the title in its hover card: its CLI, model, effort
+ *  (or "Default effort" when unset on a CLI that supports effort), effective
+ *  access mode, and a role that is not the ordinary member's. */
 export type ChatAgentDetail = (model: MemberModelSummary) => string;
 
 /** A row's end, the same in every state (the User, 2026-11-22): how long it

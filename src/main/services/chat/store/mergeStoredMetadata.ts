@@ -5,6 +5,7 @@ import { PARTICIPANT_COMPACTIONS_KEY, readActiveRunIds, readParticipantCompactio
 import { sanitizeWarningList } from "../../../../shared/warnings";
 import { isTerminalAppToolApprovalStatus } from "../approvals/approvalRecords";
 import { isMetadataRecord, mergeAgentContextUsageRecords } from "../compaction/contextUsage";
+import { INSTRUCTIONS_ACCESS_RESTATE } from "../constants";
 import { mergeAgentToolSurfaceRecords } from "../members/toolSurfaces";
 import { mergeRemovedChatMessageIds, storedChatTitleWins } from "./mergeStoredChat";
 import { mergePromptContextPointers } from "../turns/promptContextRecords";
@@ -234,7 +235,9 @@ function mergeStoredParticipantSessionMetadata(
   const storedUpdatedAt = typeof stored.updatedAt === "string" ? stored.updatedAt : "";
   const currentUpdatedAt = typeof current.updatedAt === "string" ? current.updatedAt : "";
   if (storedUpdatedAt !== currentUpdatedAt) {
-    return currentUpdatedAt > storedUpdatedAt ? current : stored;
+    return currentUpdatedAt > storedUpdatedAt
+      ? keepFurtherTranscriptMark(keepInstructedSession(keepNewerCompactionMarks(current, stored, current.compactedAt), stored), stored)
+      : keepFurtherTranscriptMark(keepInstructedSession(keepNewerCompactionMarks(stored, current, stored.compactedAt), current), current);
   }
   const merged = { ...stored, ...current };
   for (const key of [
@@ -248,7 +251,46 @@ function mergeStoredParticipantSessionMetadata(
       merged[key] = stored[key];
     }
   }
-  return merged;
+  return keepFurtherTranscriptMark(keepInstructedSession(keepNewerCompactionMarks(merged, stored, current.compactedAt), stored), stored);
+}
+
+/** An Antigravity or Grok session whose first message carried the member's instructions holds them (its list of
+ *  notes too) for good: a copy read before it was known, still on the way its session was made with, keeps it. */
+function keepInstructedSession(kept: Record<string, unknown>, other: Record<string, unknown>): Record<string, unknown> {
+  const sessionId = typeof other.sessionId === "string" ? other.sessionId.trim() : "";
+  return other.roleRuntime === "prompt-fallback" && kept.roleRuntime === "acp-session-instructions" && sessionId && sessionId === kept.sessionId
+    ? { ...kept, roleRuntime: "prompt-fallback" } : kept;
+}
+
+/** The copy that read agy's transcript of the same session later (then further) counted the compactions before its
+ *  mark (kept by keepNewerCompactionMarks), so a copy read before keeps that mark and none is counted twice. */
+function keepFurtherTranscriptMark(kept: Record<string, unknown>, other: Record<string, unknown>): Record<string, unknown> {
+  const read = (copy: Record<string, unknown>): [string, number] | undefined => {
+    const mark = copy.transcriptMark;
+    return isMetadataRecord(mark) && mark.sessionId === kept.sessionId && typeof mark.at === "string" && typeof mark.size === "number" ? [mark.at, mark.size] : undefined;
+  };
+  const ours = read(kept), theirs = read(other);
+  return theirs && (!ours || theirs[0] > ours[0] || (theirs[0] === ours[0] && theirs[1] > ours[1])) ? { ...kept, transcriptMark: other.transcriptMark } : kept;
+}
+
+/** A copy saved without a compaction the other copy recorded (its own
+ *  `compactedAt`, `keptAt`, is older) was read before that compaction: what
+ *  it made due stays (TurnPrompt.markCompactionDue), and the skills are the
+ *  other's, as of the compaction (the copy's were read before). A copy that
+ *  saw it (TurnPrompt.restateMarks) clears the marks itself. Only within one
+ *  session of the member's CLI. */
+function keepNewerCompactionMarks(kept: Record<string, unknown>, other: Record<string, unknown>, keptAt: unknown): Record<string, unknown> {
+  const otherAt = typeof other.compactedAt === "string" ? other.compactedAt : "";
+  if (!otherAt || otherAt <= (typeof keptAt === "string" ? keptAt : "") ||
+    (other.executionSessionId ?? "") !== (kept.executionSessionId ?? "")) return kept;
+  const marked: Record<string, unknown> = { ...kept, compactedAt: otherAt };
+  if (other.instructionsAccessHash === INSTRUCTIONS_ACCESS_RESTATE && kept.instructionsAccessHash) marked.instructionsAccessHash = INSTRUCTIONS_ACCESS_RESTATE;
+  if (other.memoryListDue === true) marked.memoryListDue = true;
+  for (const key of ["activeSkillMentions", "skillRestateAfterCompaction"]) {
+    if (other[key] === undefined) delete marked[key];
+    else marked[key] = other[key];
+  }
+  return marked;
 }
 
 function mergeMetadataItemsByKey(

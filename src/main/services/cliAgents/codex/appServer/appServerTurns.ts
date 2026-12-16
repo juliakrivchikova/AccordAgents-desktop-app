@@ -108,7 +108,10 @@ export class AppServerTurns {
 
   rejectPendingCompact(error: Error): void {
     const current = this.cleanupPendingCompact();
-    current?.reject(error);
+    // Codex compacted the context before the command failed: said with the error.
+    current?.reject(current.compactionRecorded
+      ? Object.assign(error, { contextCompacted: true, ...(current.contextUsage ? { contextUsage: current.contextUsage } : {}) })
+      : error);
   }
 
   private armPendingTurnTimer(turn: CodexAppServerPendingTurn, delayMs: number): void {

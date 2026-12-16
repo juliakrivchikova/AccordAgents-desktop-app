@@ -253,7 +253,9 @@ export function warmAgentContextKey(
     roleInstructionsHash: shortHash(session.roleInstructions),
     roleAppToolCapabilities: normalizeChatAppToolCapabilities(session.roleAppToolCapabilities),
     roleParticipantDefaults: session.roleParticipantDefaults ?? {},
-    roleRuntime: session.roleRuntime ?? "",
+    // agy and Grok take the instructions at session/new, not at launch: a session whose first message carried them
+    // (saved as the CLI takes it, mid-turn) is the same process's, so Send now still goes into its running turn.
+    roleRuntime: participantKind === "gemini-cli" || participantKind === "grok-cli" ? "" : session.roleRuntime ?? "",
     participantBehaviorRules: (session.participantBehaviorRules ?? []).map((rule) => ({
       id: rule.id,
       version: rule.version

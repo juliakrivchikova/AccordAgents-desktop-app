@@ -241,5 +241,7 @@ export function createChatModules(deps: ChatDependencies): ChatModules {
   modules.remoteTurns = new RemoteTurns(modules, deps);
   modules.serverCards = new ServerCards(modules, deps);
   modules.serverCardMirrors = new ServerCardMirrors(modules, deps);
+  // A compaction a member's CLI reports is saved on its session at once.
+  deps.cliRunner.onMemberCompaction?.((conversationId, participantId) => void modules.turnPrompt.memberCompactionReported(conversationId, participantId));
   return modules;
 }

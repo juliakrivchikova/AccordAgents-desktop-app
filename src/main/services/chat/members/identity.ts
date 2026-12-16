@@ -13,7 +13,8 @@ import type {
 } from "../../../../shared/types";
 import { turnFinishedNoteOf } from "../../../../shared/turnFinishedNoteSource";
 import { accordClosedLaunchId } from "../../../../shared/accordProgress";
-import { cliProviderHostDefaultModel, cliProviderHostForParticipant } from "../../../../shared/cliProviderHosts";
+import { cliProviderHostForParticipant } from "../../../../shared/cliProviderHosts";
+import { memberHostDefaultModel } from "../../../../shared/memberEffectiveRuntime";
 import {
   effectiveChatAgentPermissionsForProvider, normalizeChatAgentMode, normalizeChatAgentPermissions,
   normalizeChatParticipantRequestPermission, normalizeOptionalChatParticipantRequestPermission
@@ -153,7 +154,7 @@ export function normalizedModel(value: string | undefined): string {
 /** Vendor default model for a member on an added provider; undefined for
  *  built-in members and for vendors whose catalog is the CLI's own. */
 export function participantHostDefaultModel(participant: Pick<ChatParticipant, "hostId" | "hostVendor">): string | undefined {
-  return participant.hostId && participant.hostVendor ? cliProviderHostDefaultModel({ vendor: participant.hostVendor }) : undefined;
+  return memberHostDefaultModel(participant);
 }
 
 /** The CLI config an added provider adds to every launch of the member:

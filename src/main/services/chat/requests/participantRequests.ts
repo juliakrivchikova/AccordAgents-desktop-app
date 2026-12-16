@@ -563,7 +563,8 @@ export class ParticipantRequests {
       let targetRunId: string | undefined;
       let targetRunBegun = false;
       let targetController: AbortController | undefined;
-      const abortFromInlineParent = (): void => targetController?.abort();
+      // The parent's reason goes with it (the User's Stop, the chat's archiving).
+      const abortFromInlineParent = (): void => targetController?.abort(inlineParentSignal?.reason);
       try {
         const requestRootId = participantRequestVisibleRootId(conversation.messages, requestMessage);
         const targetTriggerMessage: ChatMessage = {
@@ -582,7 +583,7 @@ export class ParticipantRequests {
         targetRunId = randomUUID();
         targetController = new AbortController();
         if (inlineParentSignal?.aborted) {
-          targetController.abort();
+          targetController.abort(inlineParentSignal.reason);
         } else {
           inlineParentSignal?.addEventListener("abort", abortFromInlineParent, { once: true });
         }

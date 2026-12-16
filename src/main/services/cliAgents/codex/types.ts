@@ -66,6 +66,9 @@ export interface CodexAppServerPendingCompact {
   // We capture that turn id so we resolve on the right turn/completed.
   compactTurnId?: string;
   sawCompactTurn?: boolean;
+  /** Codex recorded the compaction (its contextCompaction item): a failure
+   *  after it still compacted the context. */
+  compactionRecorded?: boolean;
   timer: NodeJS.Timeout;
   abort?: () => void;
   onSessionId?: CliAgentSessionIdCallback;

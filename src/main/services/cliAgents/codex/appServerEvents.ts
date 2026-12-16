@@ -33,6 +33,12 @@ export function handleCodexAppServerCompactNotification(
     pending.contextUsage = codexContextUsage(codexContextFromEvent(record), participant) ?? pending.contextUsage;
     return true;
   }
+  // Codex's own record that it compacted (codex 0.177): a failure of the
+  // command after it still compacted the context.
+  if (stringField(record, "method") === "item/completed" && stringField(asRecord(params.item) ?? {}, "type") === "contextCompaction") {
+    pending.compactionRecorded = true;
+    return true;
+  }
   // Newer codex builds (>= 0.139) signal a completed compaction with a normal
   // turn lifecycle rather than a dedicated thread/compacted event. Track the
   // compaction turn id so the matching turn/completed resolves the operation.
@@ -127,6 +133,10 @@ function isCodexAppServerTokenUsageEventName(name: string): boolean {
   // The CLI-style event the app-server notification mirrors (`token_count`,
   // or `codex/event/token_count` with it in `params.msg`).
   return normalized === "thread_tokenusage_updated" || normalized === "token_count" || normalized.endsWith("_token_count");
+}
+
+export function isCodexAppServerCompactCompleteEvent(record: Record<string, unknown>): boolean {
+  return codexAppServerEventNames(record).some((name) => isCodexAppServerCompactCompleteEventName(name));
 }
 
 function isCodexAppServerCompactCompleteEventName(name: string): boolean {
