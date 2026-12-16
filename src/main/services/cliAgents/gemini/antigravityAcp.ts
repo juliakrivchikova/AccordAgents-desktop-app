@@ -266,13 +266,14 @@ export class AntigravityAcpProcess extends AcpAgentProcess {
   }
 
   override start(): WarmAgentEntry {
-    return Object.assign(super.start(), { exited: () => this.exited() });
+    return Object.assign(super.start(), { readRecords: () => this.readRecords() });
   }
 
-  /** Its process is gone: a compaction agy recorded as it ended counts, once (a failed `/compact` closes it). */
-  private exited(): void {
+  /** Between turns (its compactions taken, its process gone): a compaction agy recorded after its last turn ended
+   *  is that turn's, counted once (a failed `/compact` closes the process; an automatic one written late). */
+  private readRecords(): void {
     const turn = this.lastEnded;
-    if (!turn || !this.readTranscript(turn.sessionId).some((step) => step.checkpoint)) return;
+    if (this.turn || !turn || !this.readTranscript(turn.sessionId).some((step) => step.checkpoint)) return;
     if (turn.compaction && (!turn.compactionFailed || turn.compactionRecorded)) return;
     turn.compactionRecorded = turn.compaction;
     this.compacted(turn, false);

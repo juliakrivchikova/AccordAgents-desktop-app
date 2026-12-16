@@ -235,7 +235,9 @@ function mergeStoredParticipantSessionMetadata(
   const storedUpdatedAt = typeof stored.updatedAt === "string" ? stored.updatedAt : "";
   const currentUpdatedAt = typeof current.updatedAt === "string" ? current.updatedAt : "";
   if (storedUpdatedAt !== currentUpdatedAt) {
-    return currentUpdatedAt > storedUpdatedAt ? keepNewerCompactionMarks(current, stored, current.compactedAt) : keepNewerCompactionMarks(stored, current, stored.compactedAt);
+    return currentUpdatedAt > storedUpdatedAt
+      ? keepInstructedSession(keepNewerCompactionMarks(current, stored, current.compactedAt), stored)
+      : keepInstructedSession(keepNewerCompactionMarks(stored, current, stored.compactedAt), current);
   }
   const merged = { ...stored, ...current };
   for (const key of [
@@ -249,7 +251,15 @@ function mergeStoredParticipantSessionMetadata(
       merged[key] = stored[key];
     }
   }
-  return keepNewerCompactionMarks(merged, stored, current.compactedAt);
+  return keepInstructedSession(keepNewerCompactionMarks(merged, stored, current.compactedAt), stored);
+}
+
+/** An Antigravity or Grok session whose first message carried the member's instructions holds them (its list of
+ *  notes too) for good: a copy read before it was known, still on the way its session was made with, keeps it. */
+function keepInstructedSession(kept: Record<string, unknown>, other: Record<string, unknown>): Record<string, unknown> {
+  const sessionId = typeof other.sessionId === "string" ? other.sessionId.trim() : "";
+  return other.roleRuntime === "prompt-fallback" && kept.roleRuntime === "acp-session-instructions" && sessionId && sessionId === kept.sessionId
+    ? { ...kept, roleRuntime: "prompt-fallback" } : kept;
 }
 
 /** A copy saved without a compaction the other copy recorded (its own

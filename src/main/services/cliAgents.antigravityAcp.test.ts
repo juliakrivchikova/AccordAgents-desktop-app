@@ -13,6 +13,8 @@ import type { CliAgentRunOptions, WarmAgentEntry } from "./cliAgents/types";
 import { CliAgentRunner } from "./cliAgents";
 import { cliParts } from "./cliAgents/test/cliParts";
 import { WarmAgentClose } from "./cliAgents/warm/warmAgentClose";
+import { WarmAgents } from "./cliAgents/warm/warmAgents";
+import { warmAgentScopeKey } from "./cliAgents/warm/warmKeys";
 import type { ParticipantRunResult } from "./providers";
 import { APP_TOOL, FAKE_AGY, LAZY_APP_TOOL, LAZY_OTHER_MCP, LS, WRITE, access, participant, run, withFakeAgy } from "./cliAgents/test/fakeAgy";
 
@@ -139,6 +141,12 @@ test("agy that declares its session instructions takes the member's at session/n
     const firstTurn = (await working(steered.entry, "SLOW")).reply;
     const replies = await Promise.all([firstTurn, joinedReply(steer(steered.entry, "Take this now"))]);
     assert.deepEqual(replies.map((reply) => reply.roleRuntime), ["prompt-fallback", "prompt-fallback"]);
+    // So does one sent now that failed, and a later turn that failed (CliRuns.failed keeps it on the result).
+    const running = (await working(steered.entry, "SLOW")).reply;
+    const failedSteer = await joinedReply(steer(steered.entry, "FAIL")).then(() => undefined, (error: unknown) => error as { roleRuntime?: string });
+    await running;
+    const failedLater = await run(steered.entry, "FAIL").then(() => undefined, (error: unknown) => error as { roleRuntime?: string });
+    assert.deepEqual([failedSteer?.roleRuntime, failedLater?.roleRuntime], ["prompt-fallback", "prompt-fallback"]);
 
     const none = start({ ...access("default"), role });
     assert.equal((await run(none.entry, "hi")).roleRuntime, "prompt-fallback");
@@ -751,19 +759,50 @@ test("agy's own compaction is read from its transcript (its CHECKPOINT step), no
       assert.deepEqual([after, counted.length, String(refused).includes("refusal"), refused?.contextCompacted], [[], 2, true, undefined]);
       // One that wrote its CHECKPOINT and then tried a tool failed, with its context compacted.
       const runaway = await failure("CHECKPOINT_TOOL");
-      assert.deepEqual([/tried to call a tool/.test(String(runaway)), runaway?.contextCompacted], [true, true]);
+      assert.deepEqual([/tried to call a tool/.test(String(runaway)), runaway?.contextCompacted, counted.length], [true, true, 3]);
+      // One written after a turn ended while the process stays is read between turns (as its compactions are taken,
+      // before the next message is made): counted once, no row.
+      const lateRows: Row[] = [];
+      await turn("CHECKPOINT_AFTER", lateRows); await pause(150);
+      member.entry.readRecords?.(); member.entry.readRecords?.();
+      assert.deepEqual([lateRows, counted.length], [[], 4]);
       // A failed /compact closes the process (AcpRuns.compact); one agy recorded as it exited compacted after all:
       // counted once the close is done, before the /compact's result is read.
       const failed = start({ ...access("default"), sessionId: "known-session" }, participant, env, (scopeKey) => counted.push(scopeKey));
       await run(failed.entry, "SMALL_TURN");
       const refusedLate = await failed.entry.compact!("LATE_CHECKPOINT NOW REFUSE", undefined, undefined).then(() => undefined, (error: unknown) => error as { contextCompacted?: boolean });
-      assert.deepEqual([/refusal/.test(String(refusedLate)), refusedLate?.contextCompacted, counted.length], [true, undefined, 3]);
+      assert.deepEqual([/refusal/.test(String(refusedLate)), refusedLate?.contextCompacted, counted.length], [true, undefined, 4]);
       const closing = new WarmAgentClose({ cliRuns: { writeDebugLog: async () => undefined }, warmAgents: { entries: new Map(), clearWarmIdleTimer: () => undefined } } as never);
       await closing.closeWarmAgent(failed.entry, "failed");
-      assert.equal(counted.length, 4);
+      assert.equal(counted.length, 5);
     });
   } finally {
     if (realHome === undefined) delete process.env.HOME; else process.env.HOME = realHome;
     await rm(home, { recursive: true, force: true });
   }
 });
+
+test("a message whose write to agy fails (its end of the pipe closed) is never told as sent", async () => {
+  await withFakeAgy(async (start) => {
+    const sent: string[] = [];
+    const broken = start({ ...access("default"), sessionId: "known-session", onPromptSent: () => sent.push("sent") });
+    // Its process went away as the message was written: the write fails (EPIPE).
+    const stdin = broken.entry.process.stdin as unknown as { write: (chunk: string, callback: (error?: Error | null) => void) => boolean };
+    const write = stdin.write.bind(stdin);
+    stdin.write = (chunk, callback) => chunk.includes('"session/prompt"')
+      ? (setImmediate(() => callback(Object.assign(new Error("write EPIPE"), { code: "EPIPE" }))), false) : write(chunk, callback);
+    const failed = await run(broken.entry, "hi").then(() => undefined, (error: unknown) => error);
+    assert.deepEqual([Boolean(failed), sent], [true, []]);
+    const fine = start({ ...access("default"), sessionId: "known-session", onPromptSent: () => sent.push("sent") });
+    assert.deepEqual([(await run(fine.entry, "hi")).ok, sent], [true, ["sent"]]);
+  });
+});
+
+test("a member's compactions are taken after what its CLI recorded between turns is read", () => {
+  const agents = new WarmAgents({} as never, {} as never);
+  const scopeKey = warmAgentScopeKey({ conversationId: "chat-1", participantId: "agy-1", contextKey: "", idleTimeoutMs: 0 });
+  agents.entries.set("k", { scopeKey, closed: false, readRecords: () => agents.noteMemberCompaction(scopeKey) } as never);
+  agents.entries.set("gone", { scopeKey, closed: true, readRecords: () => agents.noteMemberCompaction(scopeKey) } as never);
+  assert.deepEqual([agents.takeMemberCompactions("chat-1", "agy-1"), agents.hasMemberCompactions("chat-1", "agy-1")], [1, false]);
+});
+

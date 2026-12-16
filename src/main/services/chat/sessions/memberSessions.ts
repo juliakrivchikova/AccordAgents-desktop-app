@@ -165,9 +165,9 @@ export class MemberSessions {
    *  session they run in (executionSessionId): kept here so overlapping turns
    *  or a queued /compact holding an older session copy cannot erase an
    *  active skill or bring back an ended one (no skills: ended). `since`:
-   *  when the message that set them was written; only a turn on a message
-   *  as new changes them (TurnPrompt.mayChangeSkills). */
-  readonly activeSkills = new Map<string, { executionSessionId?: string; skills: ChatSkillMention[]; since?: string }>();
+   *  the place, in the order its CLI started on messages, of the turn that
+   *  set them; only a turn started no earlier changes them (TurnPrompt.mayChangeSkills). */
+  readonly activeSkills = new Map<string, { executionSessionId?: string; skills: ChatSkillMention[]; since?: number }>();
 
   /** Forgets what this device keeps of a member's session (its skills, the
    *  notes due after a compaction) when the session is replaced (a move

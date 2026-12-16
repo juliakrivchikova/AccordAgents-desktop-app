@@ -920,3 +920,25 @@ test("work another member gives carries one line on compacting between its stage
   assert.equal(stagedWorkCompactionNote(request, member, rights("deny")), "");
   assert.equal(stagedWorkCompactionNote(typed, member, rights("allow")), "");
 });
+
+test("a /compact is saved as running before its CLI is asked, and cleared as it ends", async () => {
+  const tempRoot = await mkdtemp(path.join(tmpdir(), "accordagents-chat-compact-running-"));
+  try {
+    const participant = chatParticipant();
+    const conversation = chatConversation([participant], [chatSession(participant, "session-1")]);
+    let savedAsRunning: unknown;
+    const { service, storage } = testService({
+      conversation,
+      compactSession: async (runParticipant) => {
+        savedAsRunning = (storage.current.metadata.participantSessions as ChatParticipantSession[])[0]!.compactingSince;
+        return { participant: runParticipant, ok: true, sessionId: "session-1" };
+      }
+    });
+    chatParts(service).chatHistory.ensureHistoryFiles = async () => tempRoot;
+    await service.sendMessage({ conversationId: conversation.id, runId: "compact-run", content: "@admin /compact" });
+    // One the app closed during counts at the next turn (chat.userSkills.compaction.test.ts).
+    assert.deepEqual([typeof savedAsRunning, (storage.current.metadata.participantSessions as ChatParticipantSession[])[0]!.compactingSince], ["string", undefined]);
+  } finally {
+    await rm(tempRoot, { recursive: true, force: true });
+  }
+});

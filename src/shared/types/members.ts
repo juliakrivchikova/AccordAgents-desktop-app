@@ -316,6 +316,9 @@ export interface ChatParticipantSession {
   /** When its CLI last compacted the session, as this device heard it: a
    *  context figure older than this is not the session's now. */
   compactedAt?: string;
+  /** A `/compact` of it runs since then (ISO), saved before its CLI is asked: one the app closed during (a
+   *  crash) counts as done once the app runs again (TurnPrompt.compactionLeftUnfinished). */
+  compactingSince?: string;
   /** Its list of memory notes came in a message (the prompt fallback), and
    *  the session compacted since: the list goes with its next message, until
    *  a message carrying it reached the CLI. A list in the launch

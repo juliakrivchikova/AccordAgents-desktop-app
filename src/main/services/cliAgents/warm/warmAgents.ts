@@ -299,10 +299,11 @@ export class WarmAgents {
     return (this.memberCompactionsUnreported.get(scopeKey) ?? 0) > 0;
   }
 
-  /** How many compactions the member's live CLI process ran since this was last
-   *  asked, each told once. */
+  /** How many compactions the member's live CLI process ran since this was last asked, each told once; one its CLI
+   *  recorded between turns is read first, said in the message made next (Antigravity). */
   takeMemberCompactions(conversationId: string, participantId: string): number {
     const scopeKey = warmAgentScopeKey({ conversationId, participantId, contextKey: "", idleTimeoutMs: 0 });
+    for (const entry of this.entries.values()) if (entry.scopeKey === scopeKey && !entry.closed) entry.readRecords?.();
     const count = this.memberCompactionsUnreported.get(scopeKey) ?? 0;
     this.memberCompactionsUnreported.delete(scopeKey);
     return count;

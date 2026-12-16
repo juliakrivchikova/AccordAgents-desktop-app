@@ -46,15 +46,14 @@ export abstract class AcpAgentProcess {
   protected sessionId?: string;
   private sessionStarting?: Promise<string>;
   private sessionRestarted = false;
-  /** A new session not yet told to the chat: it is the member's once the
-   *  CLI took its first message. */
+  /** A new session not yet told to the chat: it is the member's once the CLI took its first message. */
   private unreportedSession = false;
   /** How the CLI takes the member's instructions at session/new (acpSystemPrompt), and whether the session made last took them. */
   protected instructionsWay?: AcpSystemPromptWay;
   private sessionTookInstructions = false;
   /** The session whose first message carried the member's instructions: every reply of it says so (a copy saved later keeps it). */
   private instructedByMessage?: string;
-  private turn?: AcpTurn;
+  protected turn?: AcpTurn;
   private lastContext?: AgentContextUsage;
   private entry?: WarmAgentEntry;
   protected turnOptions: CliAgentRunOptions;
@@ -115,15 +114,13 @@ export abstract class AcpAgentProcess {
 
   // ---- what each CLI says ------------------------------------------------
 
-  /** The CLI takes a message sent while its turn runs into that turn (a
-   *  second `session/prompt`: the running prompt comes back and the work
-   *  goes on as the new one's), as its own send-now does in its terminal. */
+  /** The CLI takes a message sent while its turn runs into that turn (a second `session/prompt`: the running
+   *  prompt comes back and the work goes on as the new one's), as its own send-now does in its terminal. */
   protected readonly takesMessagesMidTurn: boolean = false;
   /** Cancel a `/compact` turn immediately if the CLI starts a tool call or asks a tool permission (`agy acp`). */
   protected readonly stopCompactionOnToolCall: boolean = false;
 
-  /** The CLI refused a message sent mid-turn because the turn waits on the
-   *  User's answer to one of its prompts. */
+  /** The CLI refused a message sent mid-turn because the turn waits on the User's answer to one of its prompts. */
   protected refusedWhileAsking(_error: unknown): boolean { return false; }
 
   /** `_meta` of `initialize`. */
@@ -224,8 +221,9 @@ export abstract class AcpAgentProcess {
   }
 
   /** `onAnswer`: the CLI's successful answer as it is read, before what it
-   *  sends after it (a turn taken over there gets that). */
-  protected request(method: string, params: unknown, timeoutMs?: number, onAnswer?: (result: unknown) => void): Promise<unknown> {
+   *  sends after it (a turn taken over there gets that). `onWritten`: the
+   *  request reached its stdin (a pipe that broke, its process gone, never does). */
+  protected request(method: string, params: unknown, timeoutMs?: number, onAnswer?: (result: unknown) => void, onWritten?: () => void): Promise<unknown> {
     const id = this.nextRequestId++;
     return new Promise<unknown>((resolve, reject) => {
       const entry: AcpPendingRequest = { method, resolve, reject, onAnswer };
@@ -237,7 +235,7 @@ export abstract class AcpAgentProcess {
         entry.timer.unref();
       }
       this.pending.set(id, entry);
-      this.write({ id, method, params }).catch((error) => {
+      this.write({ id, method, params }).then(() => onWritten?.(), (error) => {
         this.pending.delete(id);
         if (entry.timer) clearTimeout(entry.timer);
         reject(error instanceof Error ? error : new Error(String(error)));
@@ -578,10 +576,7 @@ export abstract class AcpAgentProcess {
       turn = await this.prompt(sessionId, acpPromptBlocks(text, images), { signal, onOutput, onRequest, timeoutMs, compaction: false, onTaken: take, onSent });
     } catch (error) {
       if (!taken) this.retireUnreportedSession();
-      // Taken, then failed: the session is the member's, and its instructions
-      // (the list of notes too) live in its conversation.
-      else if (usesRolePrompt && error && typeof error === "object") Object.assign(error, { roleRuntime: "prompt-fallback" });
-      throw error;
+      throw this.instructedInSession(error, sessionId);
     }
     take();
     return {
@@ -599,6 +594,12 @@ export abstract class AcpAgentProcess {
       ...(turn.warnings.length > 0 ? { warnings: turn.warnings } : {}),
       ...this.turnResultExtras()
     };
+  }
+
+  /** A turn of a session whose first message carried the member's instructions (the list of notes too) failed
+   *  or was stopped: it says so all the same, so a copy of the member's session read before keeps it (CliRuns.failed). */
+  private instructedInSession(error: unknown, sessionId: string): unknown {
+    return this.instructedByMessage === sessionId && error && typeof error === "object" ? Object.assign(error, { roleRuntime: "prompt-fallback" }) : error;
   }
 
   /** A new session whose first message the CLI never took is not the
@@ -633,16 +634,15 @@ export abstract class AcpAgentProcess {
     return new Promise((resolve, reject) => {
       const turn = this.openTurn(sessionId, input, resolve, reject);
       this.turn = turn;
-      this.sendPrompt(turn, blocks);
-      input.onSent?.();
+      this.sendPrompt(turn, blocks, undefined, input.onSent);
       turn.activate();
     });
   }
 
   /** One `session/prompt` of a turn: what it comes back with ends the turn. */
-  private sendPrompt(turn: AcpTurn, blocks: Array<Record<string, unknown>>, refused?: (error: Error) => boolean): void {
+  private sendPrompt(turn: AcpTurn, blocks: Array<Record<string, unknown>>, refused?: (error: Error) => boolean, onWritten?: () => void): void {
     turn.promptRequestId = this.nextRequestId;
-    this.request("session/prompt", { sessionId: turn.sessionId, prompt: blocks })
+    this.request("session/prompt", { sessionId: turn.sessionId, prompt: blocks }, undefined, undefined, onWritten)
       .then((result) => {
         const record = asRecord(result) ?? {};
         const owner = promptOwner(turn);
@@ -911,7 +911,7 @@ export abstract class AcpAgentProcess {
       ...(turn.handedOver ? { turnContinues: true } : {}),
       ...(turn.warnings.length > 0 ? { warnings: turn.warnings } : {}),
       ...this.turnResultExtras()
-    })) };
+    }), (error: unknown) => { throw this.instructedInSession(error, sessionId); }) };
   }
 
   private sendCancel(sessionId: string): Promise<void> {

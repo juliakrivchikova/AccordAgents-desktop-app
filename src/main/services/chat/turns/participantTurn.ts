@@ -446,20 +446,20 @@ export class ParticipantTurn {
     const grantThisRun = (): void => {
       const grant = grantNow();
       this.chat.appMcpGrants.issueAppMcpConnection(conversation, participant, grant);
-      if (participant.kind === "claude-code") {
-        this.chat.appMcpGrants.lastAppMcpGrants.set(memberKey, grant);
-      }
+      if (participant.kind === "claude-code") this.chat.appMcpGrants.lastAppMcpGrants.set(memberKey, grant);
     };
+    // Its CLI has its message (written, not refused) and started on it: the skills it selected are the
+    // session's from now. A message withdrawn from its queue, or a process that never started, sets none.
+    let replyStarted = false;
+    const cliTook = (): void => { if (replyStarted && this.chat.activeRuns.promptSentRunIds.has(runId)) this.chat.turnPrompt.skillsReachedCli(conversation.id, participant, session, promptTriggerMessage, runId); };
     const onReplyStarted = (start?: CliAgentReplyStart): void => {
-      if (grantAtReplyStart) {
-        grantThisRun();
-      }
+      if (grantAtReplyStart) grantThisRun();
       if (sharedClaudeTurn && preparedPromptContext.pointerAdvance) {
         this.chat.promptContext.registerInFlightPromptContext(conversation.id, participant.id, preparedPromptContext.pointerAdvance, runId);
       }
       this.chat.activeRuns.waitingRunIds.delete(runId);
-      // The CLI works on its message: the skills it selected are the session's from now (one withdrawn before is not).
-      this.chat.turnPrompt.skillsReachedCli(conversation.id, participant, session, promptTriggerMessage);
+      replyStarted = true;
+      cliTook();
       if (sharedClaudeTurn || options.queuedInCli) {
         const started = cliStartedReplyStart(conversation, pendingMessage, start);
         if (started) {
@@ -627,7 +627,7 @@ export class ParticipantTurn {
           // Always: a message that waited in the live CLI stops waiting only here
           // (waitingRunIds, its queue marks), whatever else its start does.
           onReplyStarted,
-          onMessageWritten: () => { this.chat.activeRuns.promptSent(runId); options.writeGate?.markWritten(); options.onCliMessageWritten?.(); },
+          onMessageWritten: () => { this.chat.activeRuns.promptSent(runId); cliTook(); options.writeGate?.markWritten(); options.onCliMessageWritten?.(); },
           onPromptSuggestion: (text) => this.chat.promptSuggestions.receiveMemberPromptSuggestion({
             conversationId: conversation.id,
             participantId: participant.id,
