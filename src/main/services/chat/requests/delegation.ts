@@ -1,11 +1,13 @@
 import { isMainSessionParticipant } from "../../../../shared/mainSession";
 import { randomUUID } from "node:crypto";
 import type {
-  AgentHealth, AppSettings, ChatAgentPermissions, ChatMessage, ChatParticipant, ChatParticipantInput, ChatParticipantChangeRequest,
+  AgentHealth, AppSettings, ChatAgentMode, ChatAgentPermissions, ChatMessage, ChatParticipant, ChatParticipantInput, ChatParticipantChangeRequest,
   ChatParticipantRequestBatch, ChatParticipantRequestItem, ChatParticipantRequestPermission, ChatParticipantSession,
   ChatProviderKind, ChatRosterChangeParticipantInput, Conversation
 } from "../../../../shared/types";
 import { accordCandidates } from "../../../../shared/accordCandidates";
+import { inCliOwnMode } from "../../../../shared/chatAccessModes";
+import { memberEffectiveModel, memberEffectiveReasoningEffort, memberInCodexPlan } from "../../../../shared/memberEffectiveRuntime";
 import { normalizeChatReasoningEffort } from "../../../../shared/reasoningEffort";
 import { agentReadinessReason, CLI_PROVIDER_SETUP, readinessForProvider } from "../../../../shared/cliReadiness";
 import { chatSubagentProvidersOf, subagentMemberRuntime, subagentRemovedInChat } from "../../../../shared/subagentProviders";
@@ -18,7 +20,7 @@ import { preservedRemoteExecution } from "../../../../shared/chatParticipantHome
 import { APP_PARTICIPANTS_REQUEST_CHANGE_TOOL } from "../../appMcp";
 import { newAppToolApproval, upsertAppToolApproval } from "../approvals/approvalRecords";
 import { CHAT_ADMINISTRATOR_ROLE_ID, GENERIC_PARTICIPANT_ROLE_ID } from "../constants";
-import { assertParticipantProvidersReady, chatParticipants, chatSessions, uniqueHandle, upsertSession } from "../members/identity";
+import { assertParticipantProvidersReady, chatParticipants, chatSessions, participantForRun, uniqueHandle, upsertSession } from "../members/identity";
 import { chatSubagentList, readySubagentKinds } from "../members/subagentList";
 import { subagentMachineOf, subagentReadyOnMachine } from "../../../../shared/subagentReadiness";
 import { delegationRefusal, markAddedWithoutCard, normalizeTaskDelegation, withTaskTitle } from "../members/removalRules";
@@ -231,11 +233,12 @@ export class Delegation {
     if (refused) {
       return given ? { ...refused, taskError: notAskedNote(taskId, joined.child.handle) } : refused;
     }
+    const runtime = await this.delegatedRuntime(participantForRun(conversation, added.child));
     void this.deps.debugLogs.write("chat.main-session.delegated", {
       conversationId: conversation.id,
       requesterParticipantId: caller.id,
       participantId: added.child.id,
-      kind: added.child.kind,
+      ...runtime,
       start,
       requestMessageId: added.requestMessage.id
     });
@@ -254,6 +257,7 @@ export class Delegation {
       ok: true,
       participantId: added.child.id,
       handle: `@${added.child.handle}`,
+      ...runtime,
       requestId: added.batch.id,
       requestMessageId: added.requestMessage.id,
       status: "running",
@@ -311,10 +315,11 @@ export class Delegation {
       // sets it right (it is told so, nothing is undone by itself).
       if (request.ok === false) return given ? { ...request, taskError: notAskedNote(taskId, target.handle) } : request;
     }
-    void this.deps.debugLogs.write("chat.main-session.delegated-to-member", { conversationId: conversation.id, participantId: target.id, self, taskId });
+    const runtime = await this.delegatedRuntime(participantForRun(conversation, target));
+    void this.deps.debugLogs.write("chat.main-session.delegated-to-member", { conversationId: conversation.id, participantId: target.id, ...runtime, self, taskId });
     return self
-      ? { ok: true, assignee: "self", status: "yours", note: "Nothing was sent: you work on it. Move it to In progress with app_tasks_update as you start on it, and keep its column, notes and links current.", ...taskAnswer }
-      : { ...request, assignee: `@${target.handle}`, ...taskAnswer };
+      ? { ok: true, assignee: "self", ...runtime, status: "yours", note: "Nothing was sent: you work on it. Move it to In progress with app_tasks_update as you start on it, and keep its column, notes and links current.", ...taskAnswer }
+      : { ...request, assignee: `@${target.handle}`, ...runtime, ...taskAnswer };
   }
 
   /**
@@ -484,6 +489,40 @@ export class Delegation {
     return this.chat.agentEnvironment.detectAgentsForReadiness();
   }
 
+  /** What the member runs on (DelegatedRuntime), as its launch sets it. */
+  private async delegatedRuntime(
+    participant: Pick<ChatParticipant, "kind" | "model" | "reasoningEffort" | "agentMode" | "permissions" | "hostId" | "hostVendor" | "homeMachineId" | "cloudRun">
+  ): Promise<DelegatedRuntime> {
+    const own = inCliOwnMode(participant.kind, participant.agentMode, participant.permissions);
+    const model = memberEffectiveModel(participant);
+    const saved = normalizeChatReasoningEffort(participant.reasoningEffort, participant.kind);
+    // A member on a machine runs that machine's Grok, whose models this
+    // device's list does not tell (its default model may differ).
+    const elsewhere = !this.chat.host.machineRuntime && Boolean(participant.cloudRun || participant.homeMachineId);
+    const offered = participant.kind === "grok-cli" && saved && !elsewhere ? await this.grokModelEfforts(model) : undefined;
+    const effort = memberEffectiveReasoningEffort(participant, offered);
+    return {
+      kind: participant.kind,
+      model: model ?? null,
+      reasoningEffort: effort ?? null,
+      // Grok's own list here does not say which efforts the model takes
+      // (or it runs elsewhere): its session decides whether this one is sent
+      // (grokAcpProcess).
+      ...(participant.kind === "grok-cli" && effort && !offered ? { reasoningEffortUnverified: true as const } : {}),
+      agentMode: memberInCodexPlan(participant) ? "plan" : own.agentMode,
+      requested: { model: participant.model?.trim() || null, reasoningEffort: saved ?? null }
+    };
+  }
+
+  /** The efforts Grok's own description of the model names (its default one
+   *  when none is chosen); undefined when it names none. */
+  private async grokModelEfforts(model: string | undefined): Promise<string[] | undefined> {
+    const catalog = await this.chat.agentEnvironment.safeCliModelCatalog("grok-cli", model);
+    const id = model ?? catalog?.startDefaults?.model;
+    const listed = catalog?.models.find((item) => (id ? item.id === id : item.recommended));
+    return listed?.reasoningEffortsFromCli ? listed.supportedReasoningEfforts?.map((option) => option.id) : undefined;
+  }
+
   /** Adds a prepared member to the chat as it is now (inside its queue), held
    *  to the main session (markAddedWithoutCard), with a new CLI session. The
    *  main session's own addition is recorded as its auto-applied member
@@ -600,6 +639,20 @@ function subagentRefusal(
   }
   const reason = agentReadinessReason(readinessForProvider(kind, agents, settings.providers ?? []), label) ?? `${label} is not ready here.`;
   return refuse("provider_unavailable", `${reason}${listed}`);
+}
+
+/** What app_chat_delegate_task says the member runs on, so the caller can
+ *  check what was launched: `model` and `reasoningEffort` are what its CLI
+ *  is launched with (null: the CLI's own default; memberEffectiveRuntime),
+ *  `requested` what was saved for it. */
+interface DelegatedRuntime {
+  kind: ChatProviderKind;
+  model: string | null;
+  reasoningEffort: string | null;
+  /** Grok: whether its model takes this effort is not known here. */
+  reasoningEffortUnverified?: true;
+  agentMode: ChatAgentMode;
+  requested: { model: string | null; reasoningEffort: string | null };
 }
 
 /** A brief's first line, as the task's title when none was given. */

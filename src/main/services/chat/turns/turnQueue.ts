@@ -105,8 +105,8 @@ export class TurnQueue {
   constructor(
     private readonly chat: Pick<
       ChatModules,
-      | "activeRuns" | "delegation" | "host" | "participantBatch" | "participantTurn" | "promptContext" | "promptSuggestions" | "questionMessages" | "remoteTurns"
-      | "requesterResumes" | "runCancel" | "serverLink" | "serverTurns"
+      | "activeRuns" | "delegation" | "host" | "memberSessions" | "participantBatch" | "participantTurn" | "promptContext" | "promptSuggestions" | "questionMessages"
+      | "remoteTurns" | "requesterResumes" | "runCancel" | "serverLink" | "serverTurns"
     >
   ) {}
 
@@ -380,6 +380,7 @@ export class TurnQueue {
       // not run) they run on their own.
       const stoppedByUser = Boolean(turnController?.signal.aborted) && !this.chat.activeRuns.sentNowRunIds.has(runId);
       settleCombined?.(stoppedByUser && !answered?.length ? "stopped" : answered ?? []);
+      this.chat.memberSessions.turnEnded(conversation.id, participant.id, runId); // before the next message is let through
       placedGate?.markWritten();
       if (runningHere) {
         this.runningTurnRuns.get(runKey)?.delete(runId);

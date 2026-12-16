@@ -173,8 +173,9 @@ not there yet.
   spelling of it (members are told to reuse tags).
 - The way to keep memory is part of every member's static instructions
   (`MEMBER_MEMORY_INSTRUCTIONS` in `chat/`).
-- A session's first turn and the first turn after a compaction carry the
-  list of every note the member sees, one short line each: kind, title,
+- A session's first turn carries the list of every note the member sees,
+  and so does the first turn after a compaction where the list came in a
+  message (below); one short line each: kind, title,
   scope and id (the User, 2026-11-27: a full index, instead of the 25 most
   relevant). Instructions given again (a role change, a new instructions
   version) do not bring it again: the session has it (2026-12-03). Where the
@@ -711,8 +712,15 @@ CLIs remember in members' memory too, one note per entry
 - A project is its folder path as the chat names it: a moved or renamed folder
   is another project. A role note follows the role id. A project a member
   files a note under must have a chat on the server.
-- The list is not shown again after a compaction the CLI starts on its own, nor
-  in a fresh session the CLI starts when a resume fails; members are told to
+- After a compaction (`/compact`, or a live CLI's own: Claude Code, Codex,
+  Antigravity, Grok) the list goes in the next message only where the
+  session got it in a message (the prompt fallback, `roleRuntime`
+  `prompt-fallback`, an ACP session whose instructions were refused
+  included): the launch instructions carry it past the CLI's compaction
+  everywhere else. That mark is kept on the session (`memoryListDue`), so a
+  restart or a move keeps it, and clears once a turn carrying the list reached
+  the CLI with no compaction meanwhile. The list is not shown again in a fresh
+  session the CLI starts silently when a resume fails; members are told to
   search memory when they start a task.
 - Search reads the notes holding the first letters of any word asked,
   without an index; fine for hundreds of notes.

@@ -75,6 +75,14 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   `--resume <id> --fork-session`, Codex app-server `thread/fork`). Antigravity
   has no fork, and a fork cannot cross providers or devices: the tool refuses
   it and the main session starts a clean member with a full brief instead.
+  The answer says what the member runs on, by the launch's own rules: its
+  CLI, the model and effort it is launched with (none: the CLI's own; Codex's
+  Plan mode takes Codex's own effort, Grok is not sent an effort its model
+  does not offer, and when Grok's own model list does not say which efforts
+  the model takes, or the member runs on a machine whose Grok this device
+  does not see, the answer marks the effort unverified; a member on an
+  added provider runs the vendor's default model), what was saved for it
+  (`requested`), and its mode.
 - Work with another provider goes through AccordAgents. The main session
   delegates one task to each reviewer the User asked for so the User can follow each
   review in the right panel. A review skill supplies the brief and criteria.
@@ -667,9 +675,14 @@ once, in the main session's text, which every CLI's main session gets.
     a little. The phone never receives such tasks (their carrier is
     hidden). With its
     CLI, its model by its name in the CLI's list ("Opus 5.5", never the id
-    "opus"; `useMemberModelSummary`, as its composer chip), its effort and a
-    non-generic role in its hover card and its session's header
-    (`sessionsMemberDetail`); in a message, in prose and in code
+    "opus"; `useMemberModelSummary`, as its composer chip), the effort its
+    CLI runs at ("Default effort" when that is the CLI's own: none chosen
+    on a model that takes one, Codex's Plan mode, an effort its model does
+    not offer; `src/shared/memberEffectiveRuntime.ts`), its access mode as
+    it runs now, and a non-generic role in its hover card and its session's
+    header (`sessionsMemberDetail`). The phone draws the same line from
+    what the computer names (`memberRuntimeLine`: the models and efforts
+    its New chat offers, else their ids); in a message, in prose and in code
     alike, only an exact `@handle` of a member or a former member (at most
     32 characters, not part of a longer word, an e-mail address, a path or
     a package name such as `@types/node`) is a chip (logo + task) that
@@ -1229,8 +1242,8 @@ once, in the main session's text, which every CLI's main session gets.
     draws the same rows, without Stop all. Hovering a row that runs shows a quiet square
     Stop in the time's place (only while it runs: one waiting for her is
     stopped from its session or answered); there is no Stop all. Hovering a row shows,
-    to its left, T3 Code's card: the title, CLI · model · effort (and a
-    non-generic role), the state · full time · "N background tasks", then
+    to its left, T3 Code's card: the title, CLI · model · effort (or "Default
+    effort") · access mode (and a non-generic role), the state · full time · "N background tasks", then
     what it does now (its newest step) or how its task ended (its reply's
     first line, or why it failed). While one runs or waits for the User the
     ended ones are folded under "Previous agents" (its count while

@@ -150,12 +150,18 @@ export class AcpRuns {
       entry.setTurnOptions?.(options);
       try {
         const result = await compact(options.compactInstructions, signal, options.onSessionId);
-        if (warm && key) this.cli.warmAgents.scheduleWarmIdleTimer(entry, warm.idleTimeoutMs);
-        else await this.cli.warmAgentClose.closeWarmAgent(entry, "compact-complete");
+        if (warm && key) {
+          if (entry.unusable) await this.cli.warmAgents.retireWarmAgent(key, entry, "unusable");
+          else this.cli.warmAgents.scheduleWarmIdleTimer(entry, warm.idleTimeoutMs);
+        } else {
+          await this.cli.warmAgentClose.closeWarmAgent(entry, "compact-complete");
+        }
         return result;
       } catch (error) {
         if (key) this.cli.warmAgents.entries.delete(key);
         await this.cli.warmAgentClose.closeWarmAgent(entry, signal?.aborted ? "aborted" : "failed");
+        // A compaction that did not finish though the CLI recorded it keeps
+        // that (AcpAgentProcess.compactionOutcome, failedCompact).
         return failedCompact(participant, error);
       }
     });

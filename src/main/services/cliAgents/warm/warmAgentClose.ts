@@ -62,6 +62,7 @@ export class WarmAgentClose {
     });
     const close = this.closeWarmAgentProcess(entry).then(() => {
       this.failedWarmClosures.delete(entry);
+      entry.readRecords?.();
     }, error => {
       // closed prevents reuse; it is not a successful process-closure receipt.
       // Keep the entry so retries and the idle gate cannot forget its children.

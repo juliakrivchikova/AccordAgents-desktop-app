@@ -1,6 +1,6 @@
 import path from "node:path";
 import type {
-  AgentContextUsage, AgentDetectionRequest, AgentHealth, ChatProviderKind, CliProviderHost, ClaudeChromeSetting, ConversationKind,
+  AgentContextUsage, AgentDetectionRequest, AgentHealth, ChatProviderKind, CliProviderHost, CliTranscriptMark, ClaudeChromeSetting, ConversationKind,
   GitDiffMode, ParticipantConfig, PlanUsageProvider, PlanUsageReadReason, PlanUsageSnapshot, ProviderModelCatalog
 } from "../../shared/types";
 import type { CliStartDefaultsByKind } from "../../shared/cliStartDefaults";
@@ -16,6 +16,7 @@ import {
 } from "./cliAgents/models/claudeModelProbe";
 import type { CliAgentCompactResult, CliAgentDebugLogger, CliAgentRunnerOptions, CliAgentRunOptions, CodexMcpSignIn } from "./cliAgents/types";
 import { createCliModules, type CliModules } from "./cliAgents/modules";
+import { antigravityRecordsSince } from "./cliAgents/gemini/antigravityAcp";
 
 export { CLAUDE_PERMISSION_MODE_TIMEOUT_MS } from "./cliAgents/claude/claudeRuns";
 export { CLAUDE_CODE_COMMAND_ENV_OPTIONS } from "./cliAgents/claude/commandEnvironment";
@@ -212,12 +213,38 @@ export class CliAgentRunner {
     return this.modules.warmAgents.memberProcessAnswering(conversationId, participantId);
   }
 
-  /** How many compactions the member's Claude Code process ran since this was
-   *  last asked, each told once: after one, Claude Code rebuilds its system
-   *  prompt from the text that process was launched with, which may be older
-   *  than the member's access now (ChatService says it again). */
+  /** How many compactions the member's live CLI process ran since this was last
+   *  asked, each told once (Claude Code, Codex, Antigravity, Grok). */
+  takeMemberCompactions(conversationId: string, participantId: string): number {
+    return this.modules.warmAgents.takeMemberCompactions(conversationId, participantId);
+  }
+
+  /** Reads what the member's CLI recorded since `saved` (Antigravity's transcript), its compactions counted: by its
+   *  live process, else from the file (WarmAgents.readMemberRecords); an Antigravity session with no mark yet
+   *  (`fromEndOf`, its id) from the file's end. Returns how far it was read. */
+  memberRecordsMark(conversationId: string, participantId: string, saved?: CliTranscriptMark, fromEndOf?: string): CliTranscriptMark | undefined {
+    const sessionId = saved?.sessionId ?? fromEndOf;
+    return this.modules.warmAgents.readMemberRecords(conversationId, participantId, sessionId ? (held) => antigravityRecordsSince(sessionId, held?.sessionId === sessionId ? held : saved) : undefined);
+  }
+
+  /** Whether compactions of the member's live CLI process wait to be taken. */
+  hasMemberCompactions(conversationId: string, participantId: string): boolean {
+    return this.modules.warmAgents.hasMemberCompactions(conversationId, participantId);
+  }
+
+  /** Backward-compatible alias for takeMemberCompactions. */
   takeMemberClaudeCompactions(conversationId: string, participantId: string): number {
-    return this.modules.warmAgents.takeMemberClaudeCompactions(conversationId, participantId);
+    return this.takeMemberCompactions(conversationId, participantId);
+  }
+
+  /** Calls `listener` for each compaction a member's live CLI process
+   *  reports, as it reports it; returns its removal. */
+  onMemberCompaction(listener: (conversationId: string, participantId: string) => void): () => void {
+    return this.modules.warmAgents.onMemberCompaction((scopeKey) => {
+      // warmAgentScopeKey: the chat's id (a UUID, no colon), then the member's.
+      const split = scopeKey.indexOf(":");
+      if (split > 0) listener(scopeKey.slice(0, split), scopeKey.slice(split + 1));
+    });
   }
 
   /** Whether the member's live Claude Code process ran in auto mode (the CLI

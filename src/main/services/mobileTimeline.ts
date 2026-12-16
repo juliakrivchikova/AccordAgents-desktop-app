@@ -104,6 +104,9 @@ export interface MobileChatMember {
   /** The member record a machine needs to run a turn. Sent only for members
    *  with a home machine, so the list does not grow for every local member. */
   participant?: ChatParticipant;
+  /** Its model, effort and mode as its line in the sessions view names them
+   *  on the computer (src/shared/memberEffectiveRuntime.ts memberRuntimeLine). */
+  runtime?: { model?: string; effort?: string; mode?: string };
 }
 
 export interface MobileTimelinePage {

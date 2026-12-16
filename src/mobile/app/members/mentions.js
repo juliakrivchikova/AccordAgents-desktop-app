@@ -37,8 +37,16 @@ export function normalizeMobileMember(value) {
       : undefined,
     // A Cloud run member whose machine is not chosen yet.
     cloudRun: Boolean(value.cloudRun) || Boolean(value.participant && value.participant.cloudRun),
-    participant: value.participant && typeof value.participant === "object" ? value.participant : undefined
+    participant: value.participant && typeof value.participant === "object" ? value.participant : undefined,
+    // Its model, effort and mode as the computer's sessions view names them.
+    runtime: mobileMemberRuntime(value.runtime)
   };
+}
+
+function mobileMemberRuntime(value) {
+  if (!value || typeof value !== "object") return undefined;
+  const text = function (item) { return typeof item === "string" && item.trim() ? item.trim() : undefined; };
+  return { model: text(value.model), effort: text(value.effort), mode: text(value.mode) };
 }
 
 export function activeMentionQuery(value) {

@@ -1,4 +1,5 @@
 import type { ParticipantConfig } from "../../../../shared/types";
+import { sessionsCompactionLineText } from "../../../../shared/mainSession";
 import { codexPlanOp } from "../../../../shared/taskPlan";
 import { codexContextFromEvent } from "../../cliContextUsage";
 import { codexFileChangeActivity } from "../../cliToolActivity";
@@ -28,7 +29,8 @@ export class CodexAppServerNotifications {
     pending: CodexAppServerPendingTurn | undefined,
     cleanupPending: () => CodexAppServerPendingTurn | undefined,
     rejectPending: (error: Error) => void,
-    rejectPendingGuardianApprovals: (error: Error) => void = () => undefined
+    rejectPendingGuardianApprovals: (error: Error) => void = () => undefined,
+    onCompacted: () => void = () => undefined
   ): void {
     if (!pending) {
       return;
@@ -214,6 +216,12 @@ export class CodexAppServerNotifications {
             appendCodexAppServerAgentText(pending, normalizedText, true);
           }
         }
+      } else if (itemType === "contextCompaction") {
+        onCompacted();
+        emitLiveOutput(pending.onOutput, "tool", `${sessionsCompactionLineText("codex-cli")}\n`, undefined, {
+          activityKind: "status",
+          activityStatus: "completed"
+        });
       } else if (itemType === "subAgentActivity") {
         const detail = codexAppServerSubagentDetail(item);
         emitLiveOutput(pending.onOutput, "tool", "Using subagent\n", undefined, {

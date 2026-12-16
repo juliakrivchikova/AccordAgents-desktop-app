@@ -14,7 +14,7 @@ import type {
   ProviderModelCatalog
 } from "../../../../shared/types";
 import { normalizeChatReasoningEffort, reasoningEffortOptionsForProvider } from "../../../../shared/reasoningEffort";
-import { cliProviderHostDefaultModelLabel, cliProviderHostModelCatalog, isCliProviderHostCli } from "../../../../shared/cliProviderHosts";
+import { cliProviderHostDefaultModel, cliProviderHostDefaultModelLabel, cliProviderHostModelCatalog, isCliProviderHostCli } from "../../../../shared/cliProviderHosts";
 import { startAccessOnProvider } from "../../../../shared/cliStartDefaults";
 import { newChatMemberPermissions, normalizeChatAgentMode, normalizeChatAgentPermissions } from "../../../../shared/agentPermissions";
 import { assistantSubstituteNote, resolveAssistantProviderKind } from "../../../../shared/cliReadiness";
@@ -248,6 +248,7 @@ export class NewChatOffers {
       return newChatProviderOffer({
         ...option,
         vendorDefaultModelLabel: option.hostVendor ? cliProviderHostDefaultModelLabel({ vendor: option.hostVendor }) : undefined,
+        vendorDefaultModel: option.hostVendor ? cliProviderHostDefaultModel({ vendor: option.hostVendor }) : undefined,
         catalog,
         providerEfforts: reasoningEffortOptionsForProvider(option.kind),
         ...(start ? { start } : {}),

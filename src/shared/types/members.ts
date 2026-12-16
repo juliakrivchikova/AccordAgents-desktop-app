@@ -2,6 +2,7 @@ import type { CloudRunRemoteExecutionMode, RemoteParticipantSessionHandle } from
 import type { ChatProviderKind, CliProviderHostVendor, ProviderKind } from "./providers";
 import type { ChatParticipantImportOrigin } from "./cliImport";
 import type { ChatBehaviorRuleSnapshot, ChatRoleParticipantDefaults, ChatRoleRuntime } from "./roles";
+import type { ChatSkillMention } from "./skills";
 
 export type ChatAppToolCapability = "participants.manage" | "participants.request" | "compaction.request" | "permissions.request" | "scripts.request" | "participants.delegate" | "accord.start" | "participants.compact" | "participants.control" | "questions.ask" | "roles.manage" | "permissions.prompt" | "chat.title" | "connectors.sign-in";
 
@@ -242,6 +243,13 @@ export interface ChatSessionForkSource {
   cut?: ChatSessionForkCut;
 }
 
+/** Where a CLI's own record of a session (Antigravity's transcript) was read to: its size then, and when (ISO). */
+export interface CliTranscriptMark {
+  sessionId: string;
+  size: number;
+  at: string;
+}
+
 export interface ChatParticipantSession {
   participantId: string;
   sessionId: string;
@@ -304,6 +312,25 @@ export interface ChatParticipantSession {
    *  changed after goes with the next message. Absent: none given yet (a
    *  session from before such notes gets them with its next message). */
   memoryFullNotesGiven?: Array<{ id: string; version: number }>;
+  /** The selected skills whose workflow this session runs and has not ended:
+   *  its reply's last line `Skill complete:` or `Skill blocked:`, the User's
+   *  Stop, or another skill selected after. A compaction meanwhile makes the
+   *  next turn name them again (TurnPrompt). */
+  activeSkillMentions?: ChatSkillMention[];
+  /** It compacted while `activeSkillMentions` ran: its next turn names them
+   *  again (cleared once a turn carrying that note reached its CLI). */
+  skillRestateAfterCompaction?: boolean;
+  /** When its CLI last compacted the session, as this device heard it: a
+   *  context figure older than this is not the session's now. */
+  compactedAt?: string;
+  /** Antigravity: how far the app read its CLI's record of this session (agy's transcript), its compactions counted
+   *  up to there: after a restart the next turn reads on from here, so one agy recorded meanwhile is counted. */
+  transcriptMark?: CliTranscriptMark;
+  /** Its list of memory notes came in a message (the prompt fallback), and
+   *  the session compacted since: the list goes with its next message, until
+   *  a message carrying it reached the CLI. A list in the launch
+   *  instructions outlives the CLI's compaction (docs/member-memory.md). */
+  memoryListDue?: boolean;
   updatedAt: string;
 }
 

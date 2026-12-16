@@ -313,8 +313,11 @@ function recordMainProcessRuntimeError(desktopApp: DesktopApp, kind: "uncaughtEx
     ...details
   });
   // Before the app's window is up startup failed; while only the server
-  // update's loader is up, the window still comes once it is done.
-  if ((!desktopApp.mainWindow || desktopApp.mainWindow.isDestroyed()) && !desktopApp.serverUpdateLoaderOpen) {
+  // update's loader is up, the window still comes once it is done. Once
+  // startup opened the window, a failure is recorded and the app goes on,
+  // also with the window closed (Cmd+W) or gone with its renderer: it used
+  // to quit then, members' work and all.
+  if (!desktopApp.appWindowOpened && !desktopApp.serverUpdateLoaderOpen) {
     dialog.showErrorBox("AccordAgents failed", details.message);
     app.quit();
   }

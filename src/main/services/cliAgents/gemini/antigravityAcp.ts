@@ -1,3 +1,4 @@
+import { homedir } from "node:os";
 import type { AgentContextUsage, ChatAgentMode, ChatUserQuestionSet, ConversationKind, ParticipantConfig } from "../../../../shared/types";
 import { antigravityUserQuestionFromInput } from "../../../../shared/userQuestions";
 import { ANTIGRAVITY_STEPS_TOOL, antigravityStepsPlanOp, type PlanOp } from "../../../../shared/taskPlan";
@@ -8,14 +9,16 @@ const ANTIGRAVITY_ASK_QUESTION_TOOL = "ask_question";
 import { chatAgentModeForKind, effectiveChatAgentPermissionsForProvider, normalizeChatAgentPermissions } from "../../../../shared/agentPermissions";
 import { ANTIGRAVITY_PERMISSION_APPROVAL_METHOD } from "../../../../shared/codexApproval";
 import { geminiModelId } from "../../../../shared/geminiModels";
-import { GEMINI_APP_MCP_SERVER, geminiAgentMode, geminiAppMcpEnv } from "../../geminiExec";
+import { GEMINI_APP_MCP_SERVER, geminiAgentMode, geminiAppMcpEnv, geminiTranscriptPathForConversation } from "../../geminiExec";
 import { antigravityArgument, antigravityCommandLine, antigravityToolActivity, cliActivityDetail, cliActivityLabel, cliOneLine } from "../../cliToolActivity";
-import { errorText } from "../runs/outputText";
+import { emitLiveOutput, errorText } from "../runs/outputText";
 import { asRecord, stringField } from "../runs/records";
-import type { CliAgentRunOptions } from "../types";
+import type { CliAgentRunOptions, WarmAgentEntry } from "../types";
 import {
   ACP_SESSION_TIMEOUT_MS, AcpAgentProcess, type AcpAgentNames, type AcpToolActivity, type AcpTurnTokens
 } from "../acp/acpAgentProcess";
+import type { AcpTurn } from "../acp/acpTypes";
+import { antigravityCheckpointSince, buildAntigravityCompactPrompt, nextCompactionTokenState, type AntigravityTranscriptMark, type AntigravityTranscriptStep } from "./antigravityCompaction";
 import { acpContextUsage } from "../acp/acpProtocol";
 import { acpSystemPromptWay, type AcpSessionInstructions } from "../acp/acpSystemPrompt";
 import { acpAutoAnswer, acpPreauthorizedAppTools, type AcpAutoAnswer, type AcpPermissionPolicy, type AcpToolCallFacts } from "../acp/acpRights";
@@ -161,6 +164,13 @@ const ANTIGRAVITY_NAMES: AcpAgentNames = {
   permissionMethod: ANTIGRAVITY_PERMISSION_APPROVAL_METHOD
 };
 
+/** What agy recorded in a session's transcript since the chat's mark (`saved`; with none, from its end), with no
+ *  process of the member alive. */
+export function antigravityRecordsSince(sessionId: string, saved?: AntigravityTranscriptMark): { mark: AntigravityTranscriptMark | undefined; compactions: number } {
+  const read = antigravityCheckpointSince(geminiTranscriptPathForConversation(homedir(), sessionId), sessionId, saved);
+  return { mark: read.mark, compactions: read.steps.filter((step) => step.checkpoint).length };
+}
+
 /**
  * One live `agy acp` process (agy 1.5.22) on the shared ACP client. Its
  * session resumes with `session/resume`; one agy cannot read is looked up
@@ -181,6 +191,7 @@ export class AntigravityAcpProcess extends AcpAgentProcess {
    *  goes on with the work. That is its own send-now (alt+m, Send Now, the
    *  Send Immediately setting): the message joins the current turn. */
   protected override readonly takesMessagesMidTurn = true;
+  protected override readonly stopCompactionOnToolCall = true;
   private windowTokens?: number;
   private model?: string;
   /** agy's update_steps calls not completed yet, by id: the list each gives. */
@@ -218,6 +229,86 @@ export class AntigravityAcpProcess extends AcpAgentProcess {
 
   protected isSessionMissing(error: unknown): boolean {
     return /session not found/i.test(errorText(error));
+  }
+
+  protected override compactPrompt(instructions: string | undefined): string {
+    return buildAntigravityCompactPrompt(instructions);
+  }
+
+  /** Where agy's transcript ended when last read: kept across turns (a
+   *  message typed into a turn opens one before that turn ends), so every
+   *  turn's end reads what was written since the end before. */
+  private transcriptMark?: AntigravityTranscriptMark;
+
+  /** When each turn opened (to the second, as agy times its steps); the turn that ended last. */
+  private readonly openedAt = new WeakMap<AcpTurn, string>();
+  private lastEnded?: AcpTurn;
+
+  /** The compactions and messages written since the last read. */
+  private readTranscript(sessionId: string): AntigravityTranscriptStep[] {
+    const read = antigravityCheckpointSince(geminiTranscriptPathForConversation(homedir(), sessionId), sessionId, this.transcriptMark);
+    this.transcriptMark = read.mark;
+    return read.steps;
+  }
+
+  protected override turnOpened(turn: AcpTurn): void {
+    this.openedAt.set(turn, new Date().toISOString().slice(0, 19));
+    if (this.transcriptMark?.sessionId === turn.sessionId) return;
+    // New to the session: it reads on from where the chat last read it (WarmAgents.readMemberRecords); one agy
+    // recorded meanwhile is counted. With no such mark, from the transcript's end.
+    const read = this.launch.cli.warmAgents.takeRecordsMark?.(this.launch.scopeKey);
+    this.transcriptMark = read?.sessionId === turn.sessionId ? read : undefined;
+    for (const step of this.readTranscript(turn.sessionId)) if (step.checkpoint) this.launch.cli.warmAgents.noteMemberCompaction(this.launch.scopeKey);
+  }
+
+  /** agy compacted in the turn (a CHECKPOINT after its message, the first USER_INPUT made since it opened; with none
+   *  read, one made since it opened): a `/compact` did what it was asked; any other turn ran agy's automatic compaction.
+   *  One before it is the turn before's, written after that ended: a `/compact` that did what it was asked counted it. */
+  protected override turnEnding(turn: AcpTurn): void {
+    this.countTurnSteps(turn);
+    this.lastEnded = turn;
+  }
+
+  /** Turns whose message the transcript was read past (readRecords mid-turn): every compaction read later is theirs. */
+  private readonly messageRead = new WeakSet<AcpTurn>();
+
+  private countTurnSteps(turn: AcpTurn): void {
+    const opened = this.openedAt.get(turn) ?? "", steps = this.readTranscript(turn.sessionId), past = this.messageRead.has(turn);
+    const message = steps.findIndex((step) => !step.checkpoint && step.at >= opened);
+    const own = steps.flatMap((step, index) => step.checkpoint ? [past || (message >= 0 ? index > message : !step.at || step.at >= opened)] : []);
+    if (message >= 0) this.messageRead.add(turn);
+    if (own.includes(false) && !this.lastEnded?.compaction) this.compacted(turn, true);
+    if (!own.includes(true)) return;
+    turn.compactionRecorded = turn.compaction;
+    this.compacted(turn);
+  }
+
+  override start(): WarmAgentEntry {
+    return Object.assign(super.start(), { readRecords: () => this.readRecords() });
+  }
+
+  /** Before a message is made: one agy recorded in a turn that runs on (Send now; not a `/compact`: it waits for that) is
+   *  counted now; between turns (or its process gone), one recorded after the last turn ended is that turn's, counted once (a
+   *  failed `/compact` closes the process; an automatic one written late). Returns how far the transcript was read. */
+  private readRecords(): AntigravityTranscriptMark | undefined {
+    if (this.turn && !this.turn.ended && !this.turn.compaction) this.countTurnSteps(this.turn);
+    if (this.turn && !this.turn.ended) return this.transcriptMark;
+    const turn = this.lastEnded;
+    const late = !this.turn && turn && this.readTranscript(turn.sessionId).some((step) => step.checkpoint);
+    if (late && (!turn.compaction || (turn.compactionFailed && !turn.compactionRecorded))) {
+      turn.compactionRecorded = turn.compaction;
+      this.compacted(turn, false);
+    }
+    return this.transcriptMark;
+  }
+
+  /** Counted once, told at once (memberCompactionReported); agy's automatic compaction is a row, as in its terminal. */
+  private compacted(turn: AcpTurn, automatic = !turn.compaction): void {
+    this.launch.cli.warmAgents.noteMemberCompaction(this.launch.scopeKey);
+    this.compactedAfterFigures(turn);
+    if (!automatic) return;
+    if (!turn.compaction) emitLiveOutput(turn.onOutput, "tool", "Conversation compacted\n", undefined, { activityKind: "status", activityStatus: "completed", activityDetail: "Automatic" });
+    void this.launch.debugLogs?.write(`${this.names.log}.auto-compacted`, { sessionId: turn.sessionId });
   }
 
   protected async prepareSession(sessionId: string, opened: Record<string, unknown> | undefined): Promise<void> {
@@ -271,16 +362,27 @@ export class AntigravityAcpProcess extends AcpAgentProcess {
     }
   }
 
-  /** agy's own updates: its context (`usage_update`) and what the chat does
-   *  not show (its commands, title, config and mode). */
+  /** agy's own updates: its context (`usage_update`) and what the chat does not show (its commands, title, config and mode). */
   protected override handleOwnNotification(method: string, params: Record<string, unknown>): boolean {
     const update = method === "session/update" ? asRecord(params.update) : undefined;
     const kind = update ? stringField(update, "sessionUpdate") : undefined;
     if (!update || !kind) return false;
     if (kind === "usage_update") {
-      if (typeof update.size === "number" && update.size > 0) this.windowTokens = update.size;
       const turn = this.runningTurn();
-      if (turn && !turn.compaction && typeof update.used === "number" && update.used > 0) turn.usedTokens = update.used;
+      const updateSessionId = stringField(params, "sessionId");
+      // Another session's figures change nothing of this member's.
+      if (updateSessionId && updateSessionId !== (turn?.sessionId ?? this.sessionId)) return true;
+      if (typeof update.size === "number" && update.size > 0) this.windowTokens = update.size;
+      const used = typeof update.used === "number" && update.used > 0 ? update.used : undefined;
+      if (used !== undefined) {
+        if (turn?.compaction) {
+          const next = nextCompactionTokenState(turn.beforeTokens, turn.compactedTokens, used);
+          turn.beforeTokens = next.beforeTokens;
+          turn.compactedTokens = next.compactedTokens;
+        } else if (turn) {
+          turn.usedTokens = used; turn.usedAt = new Date().toISOString();
+        }
+      }
       return true;
     }
     if (kind === "current_mode_update") {

@@ -18,13 +18,13 @@ import {
   compactionAnchor, compactionFailureLine, compactMessageMetadata, compactRequestParticipant, compactSuccessMessage,
   machineCompactionFailureLine, normalizeCompactInstructions
 } from "./compactionText";
-import { updateParticipantContextUsage } from "./contextUsage";
+import { agentContextUsageByParticipant, updateParticipantContextUsage } from "./contextUsage";
 import type { SelfCompactionEnd } from "./selfCompactionMarks";
-import { CHAT_WARM_AGENT_IDLE_TIMEOUT_MS, INSTRUCTIONS_ACCESS_RESTATE } from "../constants";
+import { CHAT_WARM_AGENT_IDLE_TIMEOUT_MS } from "../constants";
 import { startFailedOnMissingPath } from "../host/runFolders";
 import { chatParticipants, cliParticipantWithHost, participantForRun, upsertSession } from "../members/identity";
 import {
-  agentModeForSession, appMcpClientGenerationIdFor, cliParticipantForSession, memoryIndexKey, runPathForParticipant,
+  agentModeForSession, appMcpClientGenerationIdFor, cliParticipantForSession, runPathForParticipant,
   warmAgentContextKey
 } from "../members/roleRuntime";
 import { abortableWait } from "../runs/abortableWait";
@@ -180,18 +180,22 @@ export class Compaction {
       }
       const conversation = ingest.conversation;
       const participant = ingest.participant;
-      const session = ingest.session;
       // It moved while this waited: what was read is another device's now.
       const placedNow = stoppedWhileWaiting ? participant : await this.chat.memberMoves.memberWhereItRunsNow(conversation, participant);
       if ((placedNow.homeMachineId ?? "") !== (participant.homeMachineId ?? "") || JSON.stringify(placedNow.cloudRun) !== JSON.stringify(participant.cloudRun)) {
         throw new Error(`@${participant.handle} moved while its compaction waited. Compact it again.`);
       }
-      if (!session) {
+      if (!ingest.session) {
         return await this.compactParticipantOnMachine(conversation, participant, request, runId, compactInstructions, warnings, auditBase, signal, progress);
       }
       if (stoppedWhileWaiting) {
         return await this.compactionStoppedBeforeStart(conversation, participant, request, runId, warnings, auditBase, onEnded, progress);
       }
+      // The session as the turns it waited behind left it (the instructions
+      // way an agy first turn fell back to, say): this compacts and saves it,
+      // never the copy read before it waited.
+      await this.chat.store.refreshStoredChatState(conversation);
+      const session = (await this.chat.memberSessions.sessionForParticipant(conversation, participant)).session;
       const workspacePath = await this.chat.chatHistory.ensureHistoryFiles(conversation);
       const agentMode = agentModeForSession(session, participant);
       const permissions = await this.chat.compactionRight.withRightNow(conversation, participant, await this.chat.scheduledTasks.withSchedulingWhileOn(
@@ -218,6 +222,15 @@ export class Compaction {
       if (agentEnvironment.problem) {
         await this.chat.agentEnvironment.closeWarmAgentsForParticipant(conversation.id, participant.id);
       }
+      // A compaction its CLI reported (or recorded, read after a restart)
+      // before this command is not this command's: it is marked as any turn's would be. Where its CLI's record was
+      // read to is saved before the command: one it records then is read from there after a restart.
+      await this.chat.turnPrompt.noteCompactionsBeforeCommand(conversation, participant, session);
+      // The figure it compacts from: only one heard since its last compaction (one taken just now too):
+      // an older one is not the session's now, and would read as a shrink.
+      const beforeUsage = agentContextUsageByParticipant(conversation)[participant.id];
+      const beforeUsedTokens = beforeUsage && (!session.compactedAt || beforeUsage.updatedAt > session.compactedAt) ? beforeUsage.usedTokens : undefined;
+      const startedAt = Date.now();
       const result: CliAgentCompactResult = agentEnvironment.problem
         ? { participant: cliParticipant, ok: false, error: agentEnvironment.problem }
         : await this.deps.cliRunner.compactSession(cliParticipant, runPath, undefined, "chat", signal, {
@@ -228,6 +241,7 @@ export class Compaction {
             agentEnvKey: agentEnvironment.version,
             agentEnvGeneration,
             ...(compactInstructions ? { compactInstructions } : {}),
+            ...(typeof beforeUsedTokens === "number" && beforeUsedTokens > 0 ? { compactBeforeUsedTokens: beforeUsedTokens } : {}),
             onSessionId: (sessionId) => {
               this.chat.memberSessions.persistParticipantSessionId(conversation, session, sessionId);
             }
@@ -238,6 +252,9 @@ export class Compaction {
       if (result.sessionId) {
         session.sessionId = result.sessionId;
       }
+      // Its CLI compacted the context, whether or not the command then ended
+      // well (contextCompacted): its next turn restates what the summary lost.
+      const compacted = result.ok || result.contextCompacted === true;
       let usage = result.contextUsage;
       if (!usage && !agentEnvironment.problem) {
         try {
@@ -252,16 +269,12 @@ export class Compaction {
         }
       }
       updateParticipantContextUsage(conversation, participant.id, usage);
-      // The list of memory notes was in the context that is now summarized:
-      // the member's next turn shows it again.
-      if (result.ok) this.chat.memberSessions.memoryIndexDue.add(memoryIndexKey(conversation.id, participant.id));
-      // The CLI rebuilt the member's instructions from the text its process
-      // was launched with, which may hold an older access: said again.
-      this.chat.turnPrompt.noteMemberCompactions(conversation.id, participant);
-      if (result.ok) {
-        this.chat.memberSessions.accessRestateDue.add(memoryIndexKey(conversation.id, participant.id));
-        if (session.instructionsAccessHash) session.instructionsAccessHash = INSTRUCTIONS_ACCESS_RESTATE;
-      }
+      // Context was summarized: its next turn says again what the summary
+      // may have lost (TurnPrompt.markSessionCompacted). A compaction its CLI
+      // reported while this ran counts too, once. Marked as of its start, so
+      // the figure heard after it is the session's for the next /compact.
+      const compactedByCli = this.chat.turnPrompt.noteMemberCompactions(conversation.id, participant, session, startedAt);
+      if (compacted && !compactedByCli) this.chat.turnPrompt.markSessionCompacted(conversation.id, participant.id, session, startedAt);
       if (result.ok && session.roleRuntime === "prompt-fallback") {
         // Emulated Gemini compaction swaps to a fresh seeded conversation. Force
         // the existing instruction-refresh path to redeliver the prompt-fallback
@@ -275,7 +288,7 @@ export class Compaction {
       await this.chat.store.withChatMutation(conversation, async () => {
         const content = result.ok
           ? compactSuccessMessage(participant.handle, compactInstructions, requesterHandle(conversation, request))
-          : compactionFailureLine(participant.handle, missingFolder ?? result.error);
+          : compactionFailureLine(participant.handle, missingFolder ?? result.error, compacted || compactedByCli);
         conversation.messages.push(createChatMessage(
           "system",
           content,
@@ -288,7 +301,7 @@ export class Compaction {
         conversation.updatedAt = new Date().toISOString();
         await this.chat.store.saveConversation(conversation);
       });
-      onEnded?.(result.ok ? { kind: "completed" } : { kind: "failed", reason: missingFolder ?? result.error });
+      onEnded?.(result.ok ? { kind: "completed" } : { kind: "failed", reason: missingFolder ?? result.error, ...(compacted || compactedByCli ? { compacted: true } : {}) });
       emitProgress(runId, progress, result.ok ? "done" : "error", result.ok ? `Compacted @${participant.handle}.` : `Could not compact @${participant.handle}.`, {
         participantLabel: `@${participant.handle}`
       });
