@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { ChatAgentActivityEvent, ChatAgentActivityKind, ParticipantConfig } from "../../../../shared/types";
 import { CommandError } from "../../command";
 import { MAX_CLI_ERROR_CHARS } from "../constants";
@@ -33,6 +34,28 @@ export function emitLiveOutput(
   }
   const cleanCumulative = cumulative !== undefined ? cleanLiveOutputText(cumulative) : undefined;
   onOutput({ kind, text: clean, cumulative: cleanCumulative, ...activity });
+}
+
+/** A CLI retrying on its own (Claude Code's API retries, Codex reconnecting),
+ *  as its CLI's status line: one row, its words updated at each attempt,
+ *  ended when the output comes back or the turn ends. */
+export interface CliRetryRow {
+  itemId: string;
+  label: string;
+}
+
+export function showCliRetryRow(holder: { retryRow?: CliRetryRow }, onOutput: CliAgentOutputCallback | undefined, label: string, detail?: string): void {
+  holder.retryRow = { itemId: holder.retryRow?.itemId ?? `cli-retry-${randomUUID()}`, label };
+  emitLiveOutput(onOutput, "tool", `${label}\n`, undefined, {
+    activityKind: "status", activityStatus: "started", activityItemId: holder.retryRow.itemId, ...(detail ? { activityDetail: detail } : {})
+  });
+}
+
+export function endCliRetryRow(holder: { retryRow?: CliRetryRow }, onOutput: CliAgentOutputCallback | undefined, status: "completed" | "failed"): void {
+  const row = holder.retryRow;
+  if (!row) return;
+  holder.retryRow = undefined;
+  emitLiveOutput(onOutput, "tool", `${row.label}\n`, undefined, { activityKind: "status", activityStatus: status, activityItemId: row.itemId });
 }
 
 function cleanLiveOutputText(text: string): string {

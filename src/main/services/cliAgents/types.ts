@@ -8,6 +8,7 @@ import type { CapturedPosixProcess, PosixProcessRow } from "../processTerminatio
 import type { CodexInboundServerRequest } from "../codexApprovals";
 import type { ParticipantRunResult } from "../providers";
 import type { ClaudePermissionMode } from "./claude/permissionModes";
+import type { CliRetryRow } from "./runs/outputText";
 
 /** A picture sent with the message, given to the CLI as its own image input. */
 export interface CliAgentImageInput {
@@ -428,6 +429,8 @@ export interface ClaudeWarmRunContext {
  *  started on its own, up to its `result`. Background work a reply starts belongs to the process, not to the reply,
  *  exactly as in the dedicated CLI: the reply ends at its result and the work keeps running. */
 export interface ClaudeWarmReply {
+  /** Claude Code is retrying a failed API request (claude/apiRetry.ts). */
+  retryRow?: CliRetryRow;
   /** The uuid stamped on the user message this reply answers; the CLI reports
    *  its queue state under this id (`command_lifecycle`). Undefined for a step
    *  the CLI started itself (a background task finished while it was idle). */

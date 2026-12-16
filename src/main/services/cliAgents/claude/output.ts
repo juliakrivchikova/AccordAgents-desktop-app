@@ -2,6 +2,7 @@ import type { ParticipantConfig } from "../../../../shared/types";
 import { buildAgentContextUsage, contextWindowForModel } from "../../../../shared/agentContext";
 import { claudeContextWindowFromResult, claudeMainThreadContext } from "../../cliContextUsage";
 import type { ParticipantRunResult } from "../../providers";
+import { applyClaudeApiRetry } from "./apiRetry";
 import { CLAUDE_WARM_CANCELLED_MESSAGE, COMPACTION_CANCELLED } from "./constants";
 import {
   claudeAssistantMessageUuid, claudeMessageCallsTool, claudeWarmTextBlockStarted, emitClaudeToolRows, isClaudeWarmResult, noteClaudeToolContext
@@ -123,6 +124,7 @@ export function handleClaudeOneShotStreamLine(
     noteClaudeToolContext(record, state.toolContext);
   }
   emitClaudeToolRows(options.onOutput, event, state.toolContext);
+  applyClaudeApiRetry(state, event, options.onOutput);
   if (claudeMessageCallsTool(event)) markClaudeTextAfterToolCall(state);
   if (claudeWarmTextBlockStarted(event) && state.streamedText.trim()) {
     state.nextTextBlockStartsBlock = true;

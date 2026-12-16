@@ -83,6 +83,8 @@ export function handleCodexAppServerCompactNotification(
     return true;
   }
   if (eventNames.some((name) => isCodexAppServerErrorEventName(name))) {
+    // An error Codex retries itself does not end the /compact.
+    if (params.willRetry === true) return true;
     const error = asRecord(params.error) ?? asRecord(record.error);
     rejectPending(new Error(stringField(error ?? {}, "message") ?? "codex app-server reported an error"));
     return true;

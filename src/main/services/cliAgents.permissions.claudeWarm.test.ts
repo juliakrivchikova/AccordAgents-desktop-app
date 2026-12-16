@@ -511,6 +511,26 @@ test("claude warm: an error result fails only that reply; the process is retired
   assert.equal(idle.flags.unusable, true);
 });
 
+test("claude warm: Claude Code retrying a failed API request is one status row in the CLI's words, ended with the model's answer or the reply", () => {
+  const runner = makeRunner() as any;
+  const rowsOf = (sent: Array<Record<string, unknown>>) => {
+    const harness = makeClaudeWarmHarness(runner, { lifecycle: true });
+    const reply = harness.addReply();
+    for (const event of [{ type: "command_lifecycle", command_uuid: "cmd-1", state: "started" }, { type: "system", subtype: "init" }, ...sent]) harness.send(event);
+    const rows = reply.outputs.filter((event: any) => event.activityKind === "status");
+    assert.equal(new Set(rows.map((event: any) => event.activityItemId)).size, 1, "one row, updated at each attempt");
+    return { rows: rows.map((event: any) => [event.text.trim(), event.activityStatus]), resolved: reply.resolved };
+  };
+  const retry = (attempt: number, delay: number, status: number | null, parent?: string) => ({ type: "system", subtype: "api_retry", attempt, max_retries: 10, retry_delay_ms: delay, error_status: status, ...(parent ? { parent_tool_use_id: parent } : {}) });
+  const recovered = rowsOf([retry(1, 600, null), retry(2, 1200, 529), retry(1, 500, 429, "toolu_x"), { type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "Done." }] } }]);
+  assert.deepEqual(recovered.rows, [["API error · retrying in 1s · attempt 1/10", "started"], ["API overloaded · retrying in 1s · attempt 2/10", "started"],
+    ["API overloaded · retrying in 1s · attempt 2/10", "completed"]], "a subagent's retries are its own");
+  assert.equal(recovered.resolved.length, 0, "a retry does not end the reply");
+  const lost = rowsOf([retry(10, 0, null), { type: "result", subtype: "success", is_error: true, result: "API Error: Connection error." }]);
+  assert.deepEqual(lost.rows, [["API error · retrying… · attempt 10/10", "started"], ["API error · retrying… · attempt 10/10", "failed"]]);
+  assert.equal(lost.resolved[0]?.ok, false);
+});
+
 test("claude warm: a background task finishing during a running step is shown in that step's reply", () => {
   const runner = makeRunner() as any;
   const harness = makeClaudeWarmHarness(runner, { lifecycle: true });
