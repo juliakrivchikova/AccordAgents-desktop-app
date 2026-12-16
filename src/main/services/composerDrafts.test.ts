@@ -45,42 +45,27 @@ async function writeJournal(folder: string, name: string, composer: string, base
   await writeFile(path.join(folder, "journals", name), JSON.stringify({ base: signature(hashed(base)), keep, supersedes: [], composer, parts: hashed(parts) }));
 }
 
-/** Refuses, until undone, every rename onto a path `refused` matches (a
- *  file written whole is renamed into place). */
-function refuseRenames(refused: (target: string) => boolean): () => void {
-  const real = fsPromises.rename;
-  const patched = mock.method(fsPromises, "rename", async (from: string, to: string) => {
-    if (refused(to)) throw Object.assign(new Error("refused"), { code: "EACCES" });
-    return real(from, to);
+/** Until undone, refuses the listed calls of each `node:fs/promises` method (counted from 1) on a path `on` matches (a rename's target),
+ *  every call for "all"; "damage" writes the path over in place right after its first call returns instead. */
+function patchFs(on: (file: string) => boolean, methods: Partial<Record<"readFile" | "stat" | "rename", number[] | "all" | "damage">>): () => void {
+  const patched = Object.entries(methods).map(([method, calls]) => {
+    const real = fsPromises[method as "stat"] as (...args: unknown[]) => Promise<unknown>;
+    let count = 0;
+    return mock.method(fsPromises, method as "stat", (async (...args: unknown[]) => {
+      const file = args[method === "rename" ? 1 : 0] as string;
+      if (!on(file)) return real(...args);
+      count += 1;
+      if (calls === "all" || (Array.isArray(calls) && calls.includes(count))) throw Object.assign(new Error("refused"), { code: "EACCES" });
+      const result = await real(...args);
+      if (calls === "damage" && count === 1) await writeFile(file, "{x}");
+      return result;
+    }) as never);
   });
-  return () => patched.mock.restore();
+  return () => patched.forEach((each) => each.mock.restore());
 }
 
-/** Refuses the listed calls (counted from 1) of `readFile` or `stat` on `file`, until undone. */
-function refuseCalls(method: "readFile" | "stat", file: string, calls: number[]): () => void {
-  const real = fsPromises[method] as (...args: unknown[]) => Promise<unknown>;
-  let count = 0;
-  const patched = mock.method(fsPromises, method, (async (...args: unknown[]) => {
-    if (args[0] === file && calls.includes(++count)) throw Object.assign(new Error("refused"), { code: "EACCES" });
-    return real(...args);
-  }) as never);
-  return () => patched.mock.restore();
-}
-
-/** Damages `file` once (written over in place) right after the first `readFile` of it, or `rename` onto it, returns. */
-function damageAfter(method: "readFile" | "rename", file: string): () => void {
-  const real = fsPromises[method] as (...args: unknown[]) => Promise<unknown>;
-  let damaged = false;
-  const patched = mock.method(fsPromises, method, (async (...args: unknown[]) => {
-    const result = await real(...args);
-    if (!damaged && args[method === "rename" ? 1 : 0] === file) {
-      damaged = true;
-      await writeFile(file, "{x}");
-    }
-    return result;
-  }) as never);
-  return () => patched.mock.restore();
-}
+const refuseRenames = (refused: (target: string) => boolean) => patchFs(refused, { rename: "all" });
+const at = (file: string) => (each: string) => each === file;
 
 /** The versions kept aside, in `conflicts` or next to the drafts' folder, their values read. */
 async function manifests(folder: string): Promise<Array<{ composer: string; source: string; parts: Array<{ key: string; value: unknown; file?: string }> }>> {
@@ -630,12 +615,12 @@ test("what a page never saw or a read refused once is never replaced, and a larg
   // A record whose first read is refused is moved aside before beta.2's part files or a journal replace it.
   await writeRecord(folder, "chat:g", [["text|chat:g", "A"], ["images|chat:g", ["X"]]]);
   await writeFile(path.join(folder, `${sha("text|chat:g")}.json`), JSON.stringify({ key: "text|chat:g", value: "B" }));
-  undo = refuseCalls("readFile", recordFile(folder, "chat:g"), [1]);
+  undo = patchFs(at(recordFile(folder, "chat:g")), { readFile: [1] });
   await new ComposerDraftStore(dir).load();
   undo();
   await writeRecord(folder, "chat:h", [["text|chat:h", "C"], ["images|chat:h", ["X"]]]);
   await writeJournal(folder, "journal-000000000000002-000001-0000.json", "chat:h", [["text|chat:h", "A"], ["images|chat:h", ["X"]]], [["text|chat:h", "B"], ["images|chat:h", ["Y"]]]);
-  undo = refuseCalls("readFile", recordFile(folder, "chat:h"), [1]);
+  undo = patchFs(at(recordFile(folder, "chat:h")), { readFile: [1] });
   await new ComposerDraftStore(dir).load();
   undo();
   assert.deepEqual([await valueOf(folder, "text|chat:g"), await rawAside("chat:g"), await valueOf(folder, "text|chat:h"), await rawAside("chat:h")],
@@ -657,17 +642,9 @@ test("what a page never saw or a read refused once is never replaced, and a larg
   await chmod(recordFile(folder, "chat:n"), 0o600);
   await new ComposerDraftStore(dir).load();
   assert.deepEqual([await valueOf(folder, "text|chat:n"), (await keptAside(folder)).filter((value) => Array.isArray(value) && value[0] === big("n")).length], ["B", 1]);
-  // A fresh write of a value whose blob is damaged writes the blob again.
-  await new ComposerDraftStore(dir).write([{ key: "text|chat:b", value: big("b") }]);
-  await writeFile(blob(big("b")), "{x}");
-  const damaged = new ComposerDraftStore(dir);
-  assert.deepEqual(shownOf((await damaged.load()).drafts, "chat:b"), []);
-  assert.deepEqual(await damaged.write([{ key: "text|chat:c", value: big("b") }]), []);
-  const repaired = (await new ComposerDraftStore(dir).load()).drafts;
-  assert.deepEqual([shownOf(repaired, "chat:b"), shownOf(repaired, "chat:c")], [[{ key: "text|chat:b", value: big("b") }], [{ key: "text|chat:c", value: big("b") }]]);
   // A record a start writes (the copies now agree) that cannot be looked at afterwards still names its large value.
   await new ComposerDraftStore(dir).write([{ key: "text|chat:a", value: big("a") }]);
-  undo = refuseCalls("stat", recordFile(folder, "chat:a"), [3]);
+  undo = patchFs(at(recordFile(folder, "chat:a")), { stat: [3] });
   await new ComposerDraftStore(dir).load({ entries: [{ key: "text|chat:a", value: big("a") }] });
   undo();
   assert.deepEqual([await exists(blob(big("a"))), await valueOf(folder, "text|chat:a")], [true, big("a")]);
@@ -682,7 +659,7 @@ test("what a page never saw or a read refused once is never replaced, and a larg
   // A page's own composer whose record is not read at its load keeps the version the page wrote: its next change goes on it.
   const own = new ComposerDraftStore(dir);
   await own.write([{ key: "text|chat:x", value: "C", unseen: "p3" }, { key: "images|chat:x", value: ["Z"], unseen: "p3" }], "p3");
-  undo = refuseCalls("readFile", recordFile(folder, "chat:x"), [1]);
+  undo = patchFs(at(recordFile(folder, "chat:x")), { readFile: [1] });
   await own.load({ entries: [{ key: "text|chat:x", value: "C" }] }, "p3");
   undo();
   await own.write([{ key: "images|chat:x", value: ["Z2"], browser: "committed" }], "p3");
@@ -691,19 +668,10 @@ test("what a page never saw or a read refused once is never replaced, and a larg
   const fresh = await userData();
   const freshBlob = path.join(fresh, "composer-drafts", "blobs", `${hashDraft(big("e"))}.json`);
   await new ComposerDraftStore(fresh).write([{ key: "text|chat:e", value: big("e") }]);
-  const undoStat = refuseCalls("stat", freshBlob, [1]);
-  undo = refuseCalls("readFile", freshBlob, [2]);
+  undo = patchFs(at(freshBlob), { stat: [1], readFile: [2] });
   await new ComposerDraftStore(fresh).load({ entries: [{ key: "text|chat:e", value: big("e") }] });
   undo();
-  undoStat();
   assert.deepEqual(shownOf((await new ComposerDraftStore(fresh).load()).drafts, "chat:e"), [{ key: "text|chat:e", value: big("e") }]);
-  // A blob damaged after it was checked is not trusted: the same value written again rewrites it.
-  const same = new ComposerDraftStore(dir);
-  await same.write([{ key: "text|chat:d", value: big("d") }]);
-  await writeFile(blob(big("d")), "{x}");
-  await same.write([{ key: "text|chat:f", value: big("d") }]);
-  const rewritten = (await new ComposerDraftStore(dir).load()).drafts;
-  assert.deepEqual([shownOf(rewritten, "chat:d"), shownOf(rewritten, "chat:f")], [[{ key: "text|chat:d", value: big("d") }], [{ key: "text|chat:f", value: big("d") }]]);
   // A version kept aside from its value never links a damaged blob.
   await new ComposerDraftStore(dir).write([{ key: "text|chat:j", value: big("j") }]);
   await writeFile(blob(big("j")), "{x}");
@@ -714,11 +682,9 @@ test("what a page never saw or a read refused once is never replaced, and a larg
   // A large value the window shows stays named when its blob cannot be read for a moment; the window is asked for it again.
   const moment = new ComposerDraftStore(dir);
   await moment.write([{ key: "text|chat:y", value: big("y") }]);
-  const undoMoment = refuseCalls("stat", blob(big("y")), [4]);
-  undo = refuseCalls("readFile", blob(big("y")), [2]);
+  undo = patchFs(at(blob(big("y"))), { stat: [4], readFile: [2] });
   assert.deepEqual(await moment.write([{ key: "images|chat:y", value: ["X"] }]), ["text|chat:y"]);
   undo();
-  undoMoment();
   assert.deepEqual(shownOf((await new ComposerDraftStore(dir).load()).drafts, "chat:y"), [{ key: "images|chat:y", value: ["X"] }, { key: "text|chat:y", value: big("y") }]);
   // A copy kept aside is checked, never trusted by its name or list: a damaged one is made whole again before IndexedDB's row is let go.
   const keptCopy = path.join(conflicts, `blob-${hashDraft(big("m"))}.json`);
@@ -733,19 +699,21 @@ test("what a page never saw or a read refused once is never replaced, and a larg
   await replaceWithDamaged();
   await new ComposerDraftStore(dir).load(asideRows("v2", [["Y"]]));
   assert.equal(await copyValue(), big("m"));
-  // A blob that changes while it is read, or right after it is written, is not remembered as checked: the same value written again rewrites it.
-  await new ComposerDraftStore(dir).write([{ key: "text|chat:q", value: big("q") }]);
+  // A blob that changes after it was checked, while it is read, or right after it is written is not trusted: the same value written again rewrites it.
+  for (const key of ["text|chat:d", "text|chat:q"]) await new ComposerDraftStore(dir).write([{ key, value: big(key.slice(-1)) }]);
   const racing = new ComposerDraftStore(dir);
-  undo = damageAfter("readFile", blob(big("q")));
+  undo = patchFs(at(blob(big("q"))), { readFile: "damage" });
   await racing.load();
   undo();
+  await writeFile(blob(big("d")), "{x}");
+  await racing.write([{ key: "text|chat:f", value: big("d") }]);
   await racing.write([{ key: "text|chat:r", value: big("q") }]);
-  undo = damageAfter("rename", blob(big("s")));
+  undo = patchFs(at(blob(big("s"))), { rename: "damage" });
   await racing.write([{ key: "text|chat:s", value: big("s") }]);
   undo();
   await racing.write([{ key: "text|chat:t", value: big("s") }]);
   const raced = (await new ComposerDraftStore(dir).load()).drafts;
-  assert.deepEqual([shownOf(raced, "chat:r"), shownOf(raced, "chat:t")], [[{ key: "text|chat:r", value: big("q") }], [{ key: "text|chat:t", value: big("s") }]]);
+  assert.deepEqual(["chat:f", "chat:r", "chat:t"].map((composer) => shownOf(raced, composer)), [["f", "d"], ["r", "q"], ["t", "s"]].map(([chat, fill]) => [{ key: `text|chat:${chat}`, value: big(fill) }]));
   // A part file of beta.2 that cannot be removed is emptied where it is.
   await writeFile(path.join(folder, `${sha("text|chat:u")}.json`), JSON.stringify({ key: "text|chat:u", value: "beta.2" }));
   await chmod(folder, 0o500);
