@@ -236,8 +236,8 @@ function mergeStoredParticipantSessionMetadata(
   const currentUpdatedAt = typeof current.updatedAt === "string" ? current.updatedAt : "";
   if (storedUpdatedAt !== currentUpdatedAt) {
     return currentUpdatedAt > storedUpdatedAt
-      ? keepInstructedSession(keepNewerCompactionMarks(current, stored, current.compactedAt), stored)
-      : keepInstructedSession(keepNewerCompactionMarks(stored, current, stored.compactedAt), current);
+      ? keepFurtherTranscriptMark(keepInstructedSession(keepNewerCompactionMarks(current, stored, current.compactedAt), stored), stored)
+      : keepFurtherTranscriptMark(keepInstructedSession(keepNewerCompactionMarks(stored, current, stored.compactedAt), current), current);
   }
   const merged = { ...stored, ...current };
   for (const key of [
@@ -251,7 +251,7 @@ function mergeStoredParticipantSessionMetadata(
       merged[key] = stored[key];
     }
   }
-  return keepInstructedSession(keepNewerCompactionMarks(merged, stored, current.compactedAt), stored);
+  return keepFurtherTranscriptMark(keepInstructedSession(keepNewerCompactionMarks(merged, stored, current.compactedAt), stored), stored);
 }
 
 /** An Antigravity or Grok session whose first message carried the member's instructions holds them (its list of
@@ -260,6 +260,17 @@ function keepInstructedSession(kept: Record<string, unknown>, other: Record<stri
   const sessionId = typeof other.sessionId === "string" ? other.sessionId.trim() : "";
   return other.roleRuntime === "prompt-fallback" && kept.roleRuntime === "acp-session-instructions" && sessionId && sessionId === kept.sessionId
     ? { ...kept, roleRuntime: "prompt-fallback" } : kept;
+}
+
+/** The copy that read agy's transcript of the same session later (then further) counted the compactions before its
+ *  mark (kept by keepNewerCompactionMarks), so a copy read before keeps that mark and none is counted twice. */
+function keepFurtherTranscriptMark(kept: Record<string, unknown>, other: Record<string, unknown>): Record<string, unknown> {
+  const read = (copy: Record<string, unknown>): [string, number] | undefined => {
+    const mark = copy.transcriptMark;
+    return isMetadataRecord(mark) && mark.sessionId === kept.sessionId && typeof mark.at === "string" && typeof mark.size === "number" ? [mark.at, mark.size] : undefined;
+  };
+  const ours = read(kept), theirs = read(other);
+  return theirs && (!ours || theirs[0] > ours[0] || (theirs[0] === ours[0] && theirs[1] > ours[1])) ? { ...kept, transcriptMark: other.transcriptMark } : kept;
 }
 
 /** A copy saved without a compaction the other copy recorded (its own

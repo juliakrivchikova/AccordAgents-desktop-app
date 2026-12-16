@@ -437,10 +437,11 @@ export class MemberSessions {
   persistParticipantSessionId(
     conversation: Conversation,
     session: ChatParticipantSession,
-    sessionId: string
+    sessionId: string,
+    roleRuntime?: "prompt-fallback"
   ): void {
     const nextSessionId = sessionId.trim();
-    if (!nextSessionId || session.sessionId === nextSessionId) {
+    if (!nextSessionId || (session.sessionId === nextSessionId && (!roleRuntime || session.roleRuntime === roleRuntime))) {
       return;
     }
     if (session.forkFrom && nextSessionId === session.forkFrom.sessionId) {
@@ -451,10 +452,18 @@ export class MemberSessions {
       });
       return;
     }
-    const now = new Date().toISOString();
     session.sessionId = nextSessionId;
+    // Its first message carried the member's instructions: known with its id, before its turn ends (a restart).
+    if (roleRuntime) session.roleRuntime = roleRuntime;
     // The fork is made: from now on the member resumes its own session.
     delete session.forkFrom;
+    this.saveTurnSession(conversation, session);
+  }
+
+  /** Saves a turn's copy of the member's session now, newer than any copy read before, not at the turn's end: what
+   *  its CLI took meanwhile (a new session's id, a skill it started on) outlives a restart before the turn ends. */
+  saveTurnSession(conversation: Conversation, session: ChatParticipantSession): void {
+    const now = new Date().toISOString();
     session.updatedAt = now;
     void this.chat.store.withChatMutation(conversation, async () => {
       upsertSession(conversation, session);

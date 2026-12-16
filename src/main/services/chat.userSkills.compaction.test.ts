@@ -26,10 +26,15 @@ test("a compaction during a selected skill's workflow: the skill is named again 
     const prompts: string[] = []; let nextReply = "Which env?\nSkill paused at required user gate: pick env"; let pendingCompactions = 0; let compactsInTurn = false;
     let duringTurn: (() => Promise<void>) | undefined; // its CLI's report, saved as the turn runs (memberCompactionReported)
     let waitsInCli = false; // its CLI took the message into its queue and has not started on it
+    let acp: "takes" | "refuses" | undefined; let midTurn: ((options: any) => Promise<void>) | undefined; // over ACP: written, then taken (or not)
     const { service, storage } = testService({ conversation, userSkills, run: async (p, prompt, ...args) => {
       prompts.push(prompt);
-      const options = args[4] as { onPromptSent?: () => void; warm?: { onMessageWritten?: () => void } } | undefined;
-      if (waitsInCli) options?.warm?.onMessageWritten?.(); else options?.onPromptSent?.();
+      const options = args[4] as { onPromptSent?: (later?: boolean) => void; onPromptTaken?: () => void; warm?: { onMessageWritten?: () => void } } | undefined;
+      if (acp) {
+        options?.onPromptSent?.(true);
+        if (acp === "refuses") return { participant: p, ok: false, content: "", error: "429 Too Many Requests", durationMs: 1 };
+        options?.onPromptTaken?.(); await midTurn?.(options);
+      } else if (waitsInCli) options?.warm?.onMessageWritten?.(); else options?.onPromptSent?.();
       // Its CLI compacts during this turn.
       if (compactsInTurn) { compactsInTurn = false; pendingCompactions += 1; await duringTurn?.(); }
       return { participant: p, ok: true, content: nextReply, durationMs: 1 };
@@ -77,16 +82,19 @@ test("a compaction during a selected skill's workflow: the skill is named again 
     // A restart: what this device held is gone, the session keeps it. A
     // compaction reported then is saved on the session at once.
     sessions.accessRestateDue.clear(); sessions.skillRestateDue.clear(); sessions.activeSkills.clear(); sessions.memoryIndexDue.clear();
+    // With it, how far its CLI's record was read (agy's transcript): after a restart none is counted twice.
     pendingCompactions = 1;
-    const readBefore = { ...stored() };
+    const readBefore = { ...stored(), transcriptMark: { sessionId: stored().sessionId!, size: 50, at: "2026-01-01T00:00:00.000Z" } };
+    runner.memberRecordsMark = () => ({ sessionId: stored().sessionId!, size: 30, at: new Date().toISOString() });
     await chatParts(service).turnPrompt.memberCompactionReported(conversation.id, codex.id);
     await waitFor(() => stored().skillRestateAfterCompaction === true);
-    assert.deepEqual([stored().instructionsAccessHash, typeof stored().compactedAt, stored().updatedAt], ["restate", "string", readBefore.updatedAt]);
-    // A copy read before it and saved later (a running turn's end, newer)
-    // keeps both its own changes and the marks.
+    assert.deepEqual([stored().instructionsAccessHash, typeof stored().compactedAt, stored().updatedAt, stored().transcriptMark?.size], ["restate", "string", readBefore.updatedAt, 30]);
+    // A copy read before it and saved later (a running turn's end, newer) keeps both its own changes and the marks,
+    // and the mark read later (agy rewrote its transcript shorter meanwhile).
     const later = { ...readBefore, updatedAt: new Date(Date.now() + 1000).toISOString(), lastSyncedMessageId: "turn-end" };
     const kept = (mergeStoredChatMetadata(storage.current.metadata, { ...storage.current.metadata, participantSessions: [later] }).participantSessions as ChatParticipantSession[])[0]!;
-    assert.deepEqual([kept.lastSyncedMessageId, kept.instructionsAccessHash, kept.skillRestateAfterCompaction, kept.compactedAt], ["turn-end", "restate", true, stored().compactedAt]);
+    assert.deepEqual([kept.lastSyncedMessageId, kept.instructionsAccessHash, kept.skillRestateAfterCompaction, kept.compactedAt, kept.transcriptMark?.size], ["turn-end", "restate", true, stored().compactedAt, 30]);
+    delete runner.memberRecordsMark;
     // One read before it and saved with the same time (another member's turn ending; a session never compacted
     // before has no compactedAt) keeps the marks, and the skills as of the compaction.
     const beforeAny: Record<string, unknown> = { ...readBefore, activeSkillMentions: [otherSkill] };
@@ -115,10 +123,12 @@ test("a compaction during a selected skill's workflow: the skill is named again 
     assert.deepEqual([savedMidTurn?.activeSkillMentions?.map((skill) => skill.frontmatterName), savedMidTurn?.skillRestateAfterCompaction], [["other"], true]);
     assert.deepEqual(stored().activeSkillMentions?.map((skill) => skill.frontmatterName), ["other"]);
     assert.match(await send("r8b", "@codex yes"), /Your context was compacted while you were running the selected skill \/other/);
-    // A /compact the app closed during (its saved session says it ran): counted as done, the next turn names it again.
-    storage.current.metadata.participantSessions = [{ ...stored(), compactingSince: new Date().toISOString() }];
+    // After a restart: one its CLI recorded since the mark saved on its session (agy's transcript, written as the app
+    // closed) is read before the next message is made, that message names the skill again, and the mark read to is saved.
+    storage.current.metadata.participantSessions = [{ ...stored(), transcriptMark: { sessionId: stored().sessionId!, size: 10, at: new Date().toISOString() } }];
+    runner.memberRecordsMark = (_chat: string, _member: string, saved?: { size: number }) => saved?.size === 10 ? (pendingCompactions += 1, { ...saved, size: 20 }) : saved;
     assert.match(await send("r8c", "@codex next"), /Your context was compacted while you were running the selected skill \/other/);
-    assert.equal(stored().compactingSince, undefined);
+    assert.equal(stored().transcriptMark?.size, 20);
     const stopped = (reason: unknown, delivered: boolean) => {
       const live = { ...stored() };
       const stop = new AbortController(); stop.abort(reason);
@@ -133,7 +143,7 @@ test("a compaction during a selected skill's workflow: the skill is named again 
     assert.equal(stopped(undefined, true), undefined);
     // A /qa turn its CLI started on before /other, ending after it, leaves /other.
     const olderQa = chatMessage({ content: "@codex /qa", metadata: { skillMentions: [qaSkill] } });
-    chatParts(service).turnPrompt.skillsReachedCli(conversation.id, codex, { ...stored() }, olderQa, "r10b");
+    chatParts(service).turnPrompt.skillsReachedCli(storage.current, codex, { ...stored() }, olderQa, "r10b");
     await send("r10", "@codex /other", [otherSkill]);
     const older = { ...stored() };
     chatParts(service).turnPrompt.finishTurnCompactionState(storage.current, codex, older, olderQa, { agentMode: "default", permissions: codex.permissions }, {
@@ -164,6 +174,23 @@ test("a compaction during a selected skill's workflow: the skill is named again 
       return live.activeSkillMentions?.map((item) => item.frontmatterName);
     };
     assert.deepEqual([finish("@codex /other", otherSkill, Date.now() + 2000, false), finish("@codex /qa", qaSkill, Date.now() + 1000, true, "Skill complete: qa")], [["qa"], undefined]);
+    // Over ACP its CLI says when it took the message: one it answered with an error before it began on it (a 429)
+    // leaves the skill; one it began on is the session's, saved then (a restart before the turn ends), and a new
+    // session's id is saved with its first message's instructions.
+    waitsInCli = false; acp = "takes"; nextReply = "Step 1.\nSkill paused at required user gate: confirm";
+    const names = () => stored().activeSkillMentions?.map((skill) => skill.frontmatterName);
+    await send("r13", "@codex /qa", [qaSkill]);
+    acp = "refuses"; await send("r14", "@codex /other", [otherSkill]);
+    assert.deepEqual(names(), ["qa"]);
+    let midTurnSaved: unknown[] = [];
+    midTurn = async (options) => {
+      await waitFor(() => names()?.[0] === "other").catch(() => undefined);
+      options.onSessionId("codex-s2", "prompt-fallback");
+      await waitFor(() => stored().sessionId === "codex-s2").catch(() => undefined);
+      midTurnSaved = [names(), stored().roleRuntime];
+    };
+    acp = "takes"; await send("r15", "@codex /other", [otherSkill]);
+    assert.deepEqual(midTurnSaved, [["other"], "prompt-fallback"]);
   } finally { await rm(tempRoot, { recursive: true, force: true }); }
 });
 
@@ -247,7 +274,7 @@ test("the session's skill follows the order its CLI started on the messages, not
     const at = (seconds: number) => new Date(Date.parse("2026-02-01T00:00:00.000Z") + seconds * 1000).toISOString();
     const qaFirst = chatMessage({ id: "qa-written-first", content: "@claude /qa", metadata: { skillMentions: [qaSkill] }, createdAt: at(1) });
     const turn = (session: ChatParticipantSession, message: ReturnType<typeof chatMessage>, runId: string) => {
-      turnPrompt.skillsReachedCli(conversation.id, claude, session, message, runId);
+      turnPrompt.skillsReachedCli(storage.current, claude, session, message, runId);
       turnPrompt.finishTurnCompactionState(storage.current, claude, session, message, { agentMode: "default", permissions: claude.permissions }, {
         restateKey: key, compactionsAtStart: 0, told: true, promptDelivered: true, carriesCurrentAccess: false, carriedSkillRestate: false, carriedMemoryList: false,
         replyContent: "Working.", completedCleanly: true, runId

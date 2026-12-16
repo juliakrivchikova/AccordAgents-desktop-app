@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { ParticipantConfig } from "../../../../shared/types";
+import type { CliTranscriptMark, ParticipantConfig } from "../../../../shared/types";
 import { defaultChatAgentPermissions } from "../../../../shared/agentPermissions";
 import { applyChatAccessOptionById } from "../../../../shared/chatAccessModes";
 import { AntigravityAcpProcess } from "../gemini/antigravityAcp";
@@ -230,17 +230,20 @@ process.stdin.on("data", (chunk) => {
 });
 `;
 
-export async function withFakeAgy<T>(work: (start: (options: CliAgentRunOptions, member?: ParticipantConfig, env?: NodeJS.ProcessEnv, onCompact?: (scopeKey: string) => void) => { entry: WarmAgentEntry; log: () => Promise<Array<Record<string, any>>> }) => Promise<T>): Promise<T> {
+export async function withFakeAgy<T>(work: (start: (options: CliAgentRunOptions, member?: ParticipantConfig, env?: NodeJS.ProcessEnv, onCompact?: (scopeKey: string) => void, recordsMark?: CliTranscriptMark) => { entry: WarmAgentEntry; log: () => Promise<Array<Record<string, any>>> }) => Promise<T>): Promise<T> {
   const dir = await mkdtemp(path.join(tmpdir(), "agy-acp-test-"));
   const script = path.join(dir, "agy.js");
   await writeFile(script, FAKE_AGY, "utf8");
   const entries: WarmAgentEntry[] = [];
   try {
-    return await work((options, member = participant, env, onCompact) => {
+    return await work((options, member = participant, env, onCompact, recordsMark) => {
       const logFile = path.join(dir, `log-${entries.length}.jsonl`);
       const child = spawn(process.execPath, [script, logFile], { stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, ...env } });
       const entry = new AntigravityAcpProcess({
-        cli: { cliRuns: { runTimeoutMs: 60_000 } as never, warmAgentClose: {} as never, warmAgents: { noteMemberCompaction: onCompact ?? (() => undefined) } },
+        cli: { cliRuns: { runTimeoutMs: 60_000 } as never, warmAgentClose: {} as never, warmAgents: {
+          noteMemberCompaction: onCompact ?? (() => undefined),
+          takeRecordsMark: () => { const mark = recordsMark; recordsMark = undefined; return mark; }
+        } },
         debugLogs: undefined, child, key: "k", scopeKey: "s", participant: member, repoPath: "/w", kind: "chat", options
       }).start();
       entries.push(entry);

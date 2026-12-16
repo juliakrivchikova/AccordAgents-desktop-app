@@ -2,7 +2,7 @@ import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import type { ForkCutRequest } from "../forkCut";
 import type { McpServerStatus } from "../../../shared/connectorSignIn";
 import type {
-  AgentContextUsage, ChatAgentActivityEvent, ChatAgentActivityKind, ChatAgentMode, ChatAgentPermissions, ParticipantConfig
+  AgentContextUsage, ChatAgentActivityEvent, ChatAgentActivityKind, ChatAgentMode, ChatAgentPermissions, CliTranscriptMark, ParticipantConfig
 } from "../../../shared/types";
 import type { CapturedPosixProcess, PosixProcessRow } from "../processTermination";
 import type { CodexInboundServerRequest } from "../codexApprovals";
@@ -18,10 +18,9 @@ export interface CliAgentImageInput {
   path: string;
 }
 
-/** The pictures of the message a turn answers. A transport with image input
- *  (Claude Code's stream-json, Codex's app-server) gets them as images;
- *  any other gets `fallbackText` after the prompt, naming them for the
- *  app's attachment tools. */
+/** The pictures of the message a turn answers. A transport with image input (Claude Code's stream-json, Codex's
+ *  app-server) gets them as images; any other gets `fallbackText` after the prompt, naming them for the app's
+ *  attachment tools. */
 export interface CliAgentTurnImages {
   items: CliAgentImageInput[];
   fallbackText: string;
@@ -30,26 +29,20 @@ export interface CliAgentTurnImages {
 export interface CliAgentRunOptions {
   persistSession?: boolean;
   sessionId?: string;
-  /** A member made as a fork of another member's session (the main session
-   *  delegating with start "fork"): with no sessionId of its own yet, its
-   *  first turn starts from a copy of this session through the CLI's own
-   *  fork (Claude `--resume <id> --fork-session`, Codex `thread/fork`) and
-   *  reports the copy's new id. Both CLIs keep the source's system and
-   *  developer instructions in the copy (verified on Claude Code 2.1.329 and
-   *  Codex 0.155.1), so the caller tells the member who it is in the prompt. */
+  /** A member made as a fork of another member's session (the main session delegating with start "fork"): with no
+   *  sessionId of its own yet, its first turn starts from a copy of this session through the CLI's own fork (Claude
+   *  `--resume <id> --fork-session`, Codex `thread/fork`) and reports the copy's new id. Both CLIs keep the source's
+   *  system and developer instructions in the copy (verified on Claude Code 2.1.329 and Codex 0.155.1), so the caller
+   *  tells the member who it is in the prompt. */
   forkFromSessionId?: string;
-  /** Fork to new chat: the copy ends with the turn of the reply the User saw
-   *  last (forkCut.ts). Claude Code reads the point from the source's
-   *  transcript and forks with `--resume-session-at`; Codex forks with
-   *  `lastTurnId`. When the point cannot be found the whole session is
-   *  copied and the result says why (forkCutMissed). */
+  /** Fork to new chat: the copy ends with the turn of the reply the User saw last (forkCut.ts). Claude Code reads the
+   *  point from the source's transcript and forks with `--resume-session-at`; Codex forks with `lastTurnId`. When the
+   *  point cannot be found the whole session is copied and the result says why (forkCutMissed). */
   forkCut?: ForkCutRequest;
-  /** Claude Code: the assistant message the fork's copy ends at, read from
-   *  forkCut (runClaude); not set by callers. */
+  /** Claude Code: the assistant message the fork's copy ends at, read from forkCut (runClaude); not set by callers. */
   forkResumeAt?: string;
-  /** Called as soon as a fork asked to end at a point (forkCut) is to copy
-   *  the whole session instead, with why: before the turn runs, so the chat
-   *  says it even if the app stops during the turn. */
+  /** Called as soon as a fork asked to end at a point (forkCut) is to copy the whole session instead, with why:
+   *  before the turn runs, so the chat says it even if the app stops during the turn. */
   onForkCutMissed?: (reason: string) => void;
   compactInstructions?: string;
   /** Member's last persisted context token count before compaction (fallback baseline for cold ACP processes). */
@@ -60,9 +53,8 @@ export interface CliAgentRunOptions {
    *  and the `memory` skill), given to its CLI for this session only. */
   memberSkillsDir?: string;
   resumeFallbackPrompt?: string;
-  /** The session must be resumed: a session the CLI cannot find is an error
-   *  (resumeOnlyMissError), never a clean start (an imported thread before
-   *  its first turn, whose history is only in that session). */
+  /** The session must be resumed: a session the CLI cannot find is an error (resumeOnlyMissError), never a clean
+   *  start (an imported thread before its first turn, whose history is only in that session). */
   resumeOnly?: boolean;
   images?: CliAgentTurnImages;
   role?: CliAgentRoleOptions;
@@ -70,24 +62,20 @@ export interface CliAgentRunOptions {
   /** Claude: start the CLI with `--chrome` (decided once per run from the
    *  CLI's own setting; part of the warm process key). */
   claudeChrome?: boolean;
-  /** Claude: the session's display name (`--name`), which other Claude Code
-   *  sessions on this computer see it under (ListAgents) and write to
-   *  (SendMessage): claudeMemberSessionName. Part of the warm process key,
-   *  so a renamed member's next turn starts under its new name. */
+  /** Claude: the session's display name (`--name`), which other Claude Code sessions on this computer see it under
+   *  (ListAgents) and write to (SendMessage): claudeMemberSessionName. Part of the warm process key, so a renamed
+   *  member's next turn starts under its new name. */
   claudeSessionName?: string;
   agentEnv?: NodeJS.ProcessEnv;
-  /** Only the values from Settings → Environment (no added-provider keys):
-   *  Codex gets them through its own shell policy, which is what wins over
-   *  the shell profile it reads again before each command. */
+  /** Only the values from Settings → Environment (no added-provider keys): Codex gets them through its own shell
+   *  policy, which is what wins over the shell profile it reads again before each command. */
   settingsEnv?: NodeJS.ProcessEnv;
-  /** Claude: what the app sets for its process unless this computer or
-   *  `agentEnv` sets it (the silent-turn reminder every minute while the
-   *  User's switch is on); part of `agentEnvKey`. */
+  /** Claude: what the app sets for its process unless this computer or `agentEnv` sets it (the silent-turn reminder
+   *  every minute while the User's switch is on); part of `agentEnvKey`. */
   claudeEnvDefaults?: Readonly<Record<string, string>>;
   agentEnvKey?: string;
-  /** The environment changes told before `agentEnv` was read
-   *  (CliAgentRunner.environmentGeneration): a process started with it is
-   *  judged by every change told after that read. */
+  /** The environment changes told before `agentEnv` was read (CliAgentRunner.environmentGeneration): a process
+   *  started with it is judged by every change told after that read. */
   agentEnvGeneration?: number;
   warm?: CliAgentWarmOptions;
   onOutput?: CliAgentOutputCallback;
@@ -99,14 +87,15 @@ export interface CliAgentRunOptions {
   nativeGoal?: NativeGoalRun;
   onProviderActivity?: () => void;
   onCodexServerRequest?: CliAgentCodexServerRequestCallback;
-  /** Codex (`turn/steer`), Antigravity over ACP (a second `session/prompt`)
-   *  and Grok (`_x.ai/interject`): a request delivered now or the User's
-   *  Send now goes into the member's running turn (WarmAgentEntry.steer);
-   *  told whether it did. */
+  /** Codex (`turn/steer`), Antigravity over ACP (a second `session/prompt`) and Grok (`_x.ai/interject`): a request
+   *  delivered now or the User's Send now goes into the member's running turn (WarmAgentEntry.steer); told whether it
+   *  did. */
   steerIntoRunningTurn?: (outcome: "steered" | "not-steered" | "after-turn") => void;
-  /** This run's prompt went to the CLI (written to its process, taken as a
-   *  turn): a cut from then on keeps it in the member's session. */
-  onPromptSent?: () => void;
+  /** This run's prompt went to the CLI (written to its process, taken as a turn): a cut from then on keeps it in the
+   *  member's session. `takenLater`: only written; onPromptTaken says when the CLI took it (ACP). */
+  onPromptSent?: (takenLater?: boolean) => void;
+  /** ACP: the CLI began on the written prompt (an update, a card, its answer). */
+  onPromptTaken?: () => void;
   /**
    * App-internal run that is not a participant turn: keep the user's MCP servers,
    * skills and subagents out of it. Used by the avatar studio.
@@ -138,7 +127,8 @@ export interface CliAgentOutputEvent {
 
 export type CliAgentOutputCallback = (event: CliAgentOutputEvent) => void;
 
-export type CliAgentSessionIdCallback = (sessionId: string) => void;
+/** `roleRuntime`: the session's first message carried the member's instructions. */
+export type CliAgentSessionIdCallback = (sessionId: string, roleRuntime?: "prompt-fallback") => void;
 
 export type CliAgentCodexServerRequest = CodexInboundServerRequest;
 
@@ -152,41 +142,35 @@ export interface CliAgentWarmOptions {
   /** Claude: where background work started by this run belongs. Returned with
    *  the reply the CLI starts on its own when that work finishes. */
   origin?: CliAgentReplyOrigin;
-  /** Claude: the CLI started a reply on its own while no message was pending
-   *  (a background task finished, as in the dedicated CLI). The caller attaches
-   *  to it to show and settle that reply; without a handler it is dropped. */
+  /** Claude: the CLI started a reply on its own while no message was pending (a background task finished, as in the
+   *  dedicated CLI). The caller attaches to it to show and settle that reply; without a handler it is dropped. */
   onSelfResumedTurn?: (turn: CliAgentSelfResumedTurn) => void;
   /** Claude: the member's live background tasks changed (one started or
    *  finished, or the process ended with them). Always the full current list. */
   onBackgroundTasksChanged?: CliAgentBackgroundTasksCallback;
-  /** Claude: the CLI handed this run's message to a step (it starts now, or
-   *  joins the step that is running). Until then the process may still be
-   *  working on an earlier message. */
+  /** Claude: the CLI handed this run's message to a step (it starts now, or joins the step that is running). Until
+   *  then the process may still be working on an earlier message. */
   onReplyStarted?: (start?: CliAgentReplyStart) => void;
   /** Claude: this run's message was written to the CLI (it is in the CLI's
    *  queue from now on, in the order messages were written). */
   onMessageWritten?: () => void;
-  /** Claude: after this run's reply ended, the CLI predicted the User's next
-   *  prompt (`--prompt-suggestions`, as the dedicated CLI offers one in its
-   *  input). Given only when the caller shows suggestions; the process is
-   *  started with the flag only then and only when the CLI supports it. */
+  /** Claude: after this run's reply ended, the CLI predicted the User's next prompt (`--prompt-suggestions`, as the
+   *  dedicated CLI offers one in its input). Given only when the caller shows suggestions; the process is started
+   *  with the flag only then and only when the CLI supports it. */
   onPromptSuggestion?: (suggestion: string) => void;
-  /** Claude, a member in its CLI's own mode: the permission mode the member
-   *  is in as its message goes into the live process (a mode the User picked
-   *  after this run read its settings wins over the run's). Without it, the
-   *  run's own mode. */
+  /** Claude, a member in its CLI's own mode: the permission mode the member is in as its message goes into the live
+   *  process (a mode the User picked after this run read its settings wins over the run's). Without it, the run's own
+   *  mode. */
   permissionMode?: () => ClaudePermissionMode | undefined;
-  /** Claude, a member in its CLI's own mode: a permission mode the CLI moved
-   *  to itself (a plan the User approved moves it to the mode she picked),
-   *  as its `system/status` says; never a mode the app asked for. Given to
-   *  the process at its start. */
+  /** Claude, a member in its CLI's own mode: a permission mode the CLI moved to itself (a plan the User approved
+   *  moves it to the mode she picked), as its `system/status` says; never a mode the app asked for. Given to the
+   *  process at its start. */
   onCliPermissionMode?: (mode: ClaudePermissionMode) => void;
 }
 
-/** A member's live background tasks, the full current list. With
- *  `environmentPending` its process still runs with the environment variables
- *  it started with, while members get other values now: it is replaced (and
- *  resumes the same session) once these tasks have finished. */
+/** A member's live background tasks, the full current list. With `environmentPending` its process still runs with the
+ *  environment variables it started with, while members get other values now: it is replaced (and resumes the same
+ *  session) once these tasks have finished. */
 /** `lost`: the list is empty because the CLI process went away with tasks
  *  still running (not because the CLI said they ended). */
 export type CliAgentBackgroundTasksCallback = (tasks: CliAgentBackgroundTask[], environmentPending?: boolean, lost?: boolean) => void;
@@ -210,13 +194,11 @@ export interface CliAgentReplyOrigin {
 
 /** How the CLI started a reply's message. */
 export interface CliAgentReplyStart {
-  /** It was handed to the step that was running (sent mid-step): the reply
-   *  that step was answering until now, when a message of the chat started
-   *  that step (not for a step the CLI started on its own: its origin is the
-   *  older reply whose background work finished). */
+  /** It was handed to the step that was running (sent mid-step): the reply that step was answering until now, when a
+   *  message of the chat started that step (not for a step the CLI started on its own: its origin is the older reply
+   *  whose background work finished). */
   joinedReply?: CliAgentReplyOrigin;
-  /** When that running step began (epoch ms). Like the CLI's one spinner,
-   *  the work counts from it. */
+  /** When that running step began (epoch ms). Like the CLI's one spinner, the work counts from it. */
   joinedStepStartedAt?: number;
 }
 
@@ -263,9 +245,8 @@ export interface CliAgentCompactResult {
   participant: ParticipantConfig;
   ok: boolean;
   sessionId?: string;
-  /** The CLI showed its context compacted (its own figure or event) though
-   *  the command did not finish (`ok` false): the chat counts the compaction
-   *  once and does not say the context is as it was. */
+  /** The CLI showed its context compacted (its own figure or event) though the command did not finish (`ok` false):
+   *  the chat counts the compaction once and does not say the context is as it was. */
   contextCompacted?: boolean;
   contextUsage?: AgentContextUsage;
   providerNative?: boolean;
@@ -318,40 +299,34 @@ export interface WarmAgentEntry {
   isIdle?: () => boolean;
   /** Claude only: settles once isIdle() holds (or the process is gone). */
   whenIdle?: (signal?: AbortSignal) => Promise<void>;
-  /** Claude only: no reply is waiting, running or about to start on its own;
-   *  background tasks may still be running. */
+  /** Claude only: no reply is waiting, running or about to start on its own; background tasks may still be running. */
   isReplyIdle?: () => boolean;
   /** Claude only: whether the CLI ever started a step in this process (it
    *  loaded its session, or made a fork's copy). */
   everStartedStep?: () => boolean;
-  /** Claude only: settles once no reply is waiting, running or about to
-   *  start on its own (or the process is gone); background tasks may still
-   *  be running. */
+  /** Claude only: settles once no reply is waiting, running or about to start on its own (or the process is gone);
+   *  background tasks may still be running. */
   whenReplyIdle?: (signal?: AbortSignal) => Promise<void>;
   /** Claude only: the idle timeout of the last run, re-armed when the process
    *  becomes idle after work it did on its own. */
   idleTimeoutMs?: number;
   compact?: (instructions?: string, signal?: AbortSignal, onSessionId?: CliAgentSessionIdCallback) => Promise<CliAgentCompactResult>;
-  /** Antigravity: reads what its CLI recorded after its last turn ended (a compaction), between turns: called
-   *  as its compactions are taken, before the next message is made, and once its process is closed. */
-  readRecords?: () => void;
+  /** Antigravity: reads what its CLI recorded after its last turn ended (a compaction), between turns (before the
+   *  next message is made, and once its process is closed); returns how far its record was read. */
+  readRecords?: () => CliTranscriptMark | undefined;
   /** Codex and Antigravity over ACP: the process works on a message that
    *  was taken into a turn (steer), or one waits to join the running turn. */
   servesJoinedReply?: () => boolean;
   /** Settles once a process retired while it served a joined reply is closed
    *  (WarmAgents.retireWarmAgent): a new run waits for it, then starts anew. */
   retiring?: Promise<void>;
-  /** Codex and Antigravity over ACP: a message typed into the running turn,
-   *  as Codex's own steer (`turn/steer`, Enter mid-turn in its CLI) or agy's
-   *  send-now (a second `session/prompt`, AcpAgentProcess.steer). The running reply ends there
-   *  as a turn that goes on (`turnContinues`) and the rest of the turn is
-   *  this message's reply, as Claude Code's transcript splits a step a
-   *  message joined. `after-turn` while the turn waits on the User's
-   *  approval (the CLI's prompt holds what is typed then): the message runs
-   *  right after that turn. Undefined when there is no turn to steer (none
-   *  runs, or Codex refused it): the caller runs the message as a turn of its
-   *  own. Once taken, its `reply` is the message's reply, failed or not: it is
-   *  never sent again. */
+  /** Codex and Antigravity over ACP: a message typed into the running turn, as Codex's own steer (`turn/steer`, Enter
+   *  mid-turn in its CLI) or agy's send-now (a second `session/prompt`, AcpAgentProcess.steer). The running reply
+   *  ends there as a turn that goes on (`turnContinues`) and the rest of the turn is this message's reply, as Claude
+   *  Code's transcript splits a step a message joined. `after-turn` while the turn waits on the User's approval (the
+   *  CLI's prompt holds what is typed then): the message runs right after that turn. Undefined when there is no turn
+   *  to steer (none runs, or Codex refused it): the caller runs the message as a turn of its own. Once taken, its
+   *  `reply` is the message's reply, failed or not: it is never sent again. */
   steer?: (
     prompt: string,
     signal?: AbortSignal,
@@ -364,30 +339,25 @@ export interface WarmAgentEntry {
      *  Grok's hand-over): told at once, not when its reply ends. */
     onTaken?: () => void
   ) => Promise<{ reply: Promise<ParticipantRunResult> } | "after-turn" | undefined>;
-  /** Claude only: the context the live session holds now, as the CLI's own
-   *  `/context` counts it (`get_context_usage`); after a `/compact`, the
-   *  compacted figure. Undefined when the CLI does not answer it. */
+  /** Claude only: the context the live session holds now, as the CLI's own `/context` counts it
+   *  (`get_context_usage`); after a `/compact`, the compacted figure. Undefined when the CLI does not answer it. */
   contextUsage?: (signal?: AbortSignal) => Promise<AgentContextUsage | undefined>;
-  /** Claude only: one of the CLI's own control requests (`mcp_status`,
-   *  `mcp_authenticate`, `mcp_reconnect`), answered while a reply runs too.
-   *  Its response, or an error with the CLI's words. */
+  /** Claude only: one of the CLI's own control requests (`mcp_status`, `mcp_authenticate`, `mcp_reconnect`), answered
+   *  while a reply runs too. Its response, or an error with the CLI's words. */
   control?: (request: Record<string, unknown>, timeoutMs: number, signal?: AbortSignal) => Promise<Record<string, unknown>>;
-  /** Codex only: signs the member's thread in to one of its MCP servers
-   *  (none until its thread is initialized). */
+  /** Codex only: signs the member's thread in to one of its MCP servers (none until its thread is initialized). */
   codexMcp?: CodexMcpSignIn;
   /** Codex only: a reply of this process is in progress (its turn). */
   codexReplying?: () => boolean;
-  /** Codex and Grok: the process takes this device's plugins as they are
-   *  now (Codex `plugin/reconcile`, none until its thread is initialized;
-   *  Grok `_x.ai/plugins/reload`, its member's skills folder too). Claude Code
-   *  is asked through `control` (`reload_plugins`). */
+  /** Codex and Grok: the process takes this device's plugins as they are now (Codex `plugin/reconcile`, none until
+   *  its thread is initialized; Grok `_x.ai/plugins/reload`, its member's skills folder too). Claude Code is asked
+   *  through `control` (`reload_plugins`). */
   reloadPlugins?: (signal?: AbortSignal) => Promise<void>;
   /** The change of this device's plugins its CLI has loaded
    *  (WarmAgents.pluginsChanged); an older one loads them before its next turn. */
   pluginsGeneration?: number;
-  /** The change of its member's skills folder its CLI has loaded
-   *  (memberSkillsGeneration): Claude Code and Grok load an older one again
-   *  before the next turn. */
+  /** The change of its member's skills folder its CLI has loaded (memberSkillsGeneration): Claude Code and Grok load
+   *  an older one again before the next turn. */
   memberSkillsGeneration?: number;
   /** Codex only: asks the member's app-server for its account or its plan
    *  usage (none until its thread is initialized). */
@@ -397,18 +367,15 @@ export interface WarmAgentEntry {
   /** Claude only: the member runs on the CLI's own sign-in (not an added
    *  provider), so the account's plan usage can be read through it. */
   ownSignIn?: boolean;
-  /** Claude only: the permission mode the process is in, as far as the app
-   *  knows: `--permission-mode` at its start, then each `set_permission_mode`
-   *  it accepted and each mode the CLI reported itself (its `system` events). */
+  /** Claude only: the permission mode the process is in, as far as the app knows: `--permission-mode` at its start,
+   *  then each `set_permission_mode` it accepted and each mode the CLI reported itself (its `system` events). */
   permissionMode?: () => string | undefined;
-  /** Claude only: the process ran in Claude Code's auto mode (the CLI said
-   *  so itself), so the account has it. */
+  /** Claude only: the process ran in Claude Code's auto mode (the CLI said so itself), so the account has it. */
   autoModeSeen?: () => boolean;
   /** Claude only: the CLI's figures for the last compaction it ran. */
   lastCompactBoundary?: () => ClaudeCompactBoundary | undefined;
-  /** ACP CLIs (Antigravity): updates the live process's turn options before
-   *  the next turn starts so a mode switch reaches `session/set_mode` without
-   *  replacing the process. */
+  /** ACP CLIs (Antigravity): updates the live process's turn options before the next turn starts so a mode switch
+   *  reaches `session/set_mode` without replacing the process. */
   setTurnOptions?: (options: CliAgentRunOptions) => void;
   queue: Promise<void>;
   /** Runs admitted on this process and not yet settled (queued ones too). */
@@ -416,26 +383,22 @@ export interface WarmAgentEntry {
   /** Claude only: tells its background tasks again, whether its environment
    *  is now outdated (WarmAgents.environmentChanged) included. */
   refreshBackgroundReport?: () => void;
-  /** Turns routed into this process with the environment it started with
-   *  (WarmAgents.withBusyMemberEnvironment) and not yet over: it is not
-   *  replaced for a changed environment under them. */
+  /** Turns routed into this process with the environment it started with (WarmAgents.withBusyMemberEnvironment) and
+   *  not yet over: it is not replaced for a changed environment under them. */
   environmentHolds?: number;
   /** The environment change (WarmEnvironment.currentGeneration) its process
    *  started after: only a later change can find it outdated. */
   environmentGeneration?: number;
   idleTimer?: NodeJS.Timeout;
   closed: boolean;
-  /** Set when the process can no longer carry another turn cleanly (an error
-   *  result with nothing else running, or a Stop the CLI never acknowledged).
-   *  The next run replaces the process. */
+  /** Set when the process can no longer carry another turn cleanly (an error result with nothing else running, or a
+   *  Stop the CLI never acknowledged). The next run replaces the process. */
   unusable?: boolean;
-  /** Claude only: true while the CLI reports background tasks running, so
-   *  shutdown ends stdin first and lets the CLI kill them itself (SIGTERM alone
-   *  leaves their shells running in their own process group). */
+  /** Claude only: true while the CLI reports background tasks running, so shutdown ends stdin first and lets the CLI
+   *  kill them itself (SIGTERM alone leaves their shells running in their own process group). */
   hasLiveBackgroundWork?: () => boolean;
-  /** Claude only: stable identities captured while background tasks were live,
-   *  retained across an unexpected provider exit so reparented work can still
-   *  be terminated without risking a recycled PID. */
+  /** Claude only: stable identities captured while background tasks were live, retained across an unexpected provider
+   *  exit so reparented work can still be terminated without risking a recycled PID. */
   capturedBackgroundProcesses?: () => CapturedPosixProcess[];
   refreshCapturedBackgroundProcesses?: (rows: Map<number, PosixProcessRow>) => void;
   /** Claude only: a step is running or a task event just arrived, so new
@@ -449,25 +412,21 @@ export interface ClaudeWarmRunContext {
   onSelfResumedTurn?: (turn: CliAgentSelfResumedTurn) => void;
   onBackgroundTasksChanged?: CliAgentBackgroundTasksCallback;
   onReplyStarted?: (start?: CliAgentReplyStart) => void;
-  /** This run's message went to the CLI (Claude: written to its queue;
-   *  Codex: started as its turn). */
+  /** This run's message went to the CLI (Claude: written to its queue; Codex: started as its turn). */
   onMessageWritten?: () => void;
   onPromptSuggestion?: (suggestion: string) => void;
   allowEmptyContent?: boolean;
   roleRuntime?: ParticipantRunResult["roleRuntime"];
   /** The message's pictures, as image blocks of the user message. */
   images?: CliAgentImageInput[];
-  /** The reply answers a slash command (`/compact`): it reports no usage of
-   *  its own and none is read from the session log (the caller asks the CLI),
-   *  and what the CLI printed counts as its text although the result is empty. */
+  /** The reply answers a slash command (`/compact`): it reports no usage of its own and none is read from the session
+   *  log (the caller asks the CLI), and what the CLI printed counts as its text although the result is empty. */
   localCommand?: boolean;
 }
 
-/** One reply of a warm Claude process: the model output of the step that
- *  consumed one message, or of a step the CLI started on its own, up to its
- *  `result`. Background work a reply starts belongs to the process, not to the
- *  reply, exactly as in the dedicated CLI: the reply ends at its result and the
- *  work keeps running. */
+/** One reply of a warm Claude process: the model output of the step that consumed one message, or of a step the CLI
+ *  started on its own, up to its `result`. Background work a reply starts belongs to the process, not to the reply,
+ *  exactly as in the dedicated CLI: the reply ends at its result and the work keeps running. */
 export interface ClaudeWarmReply {
   /** The uuid stamped on the user message this reply answers; the CLI reports
    *  its queue state under this id (`command_lifecycle`). Undefined for a step

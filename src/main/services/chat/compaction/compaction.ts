@@ -222,21 +222,14 @@ export class Compaction {
       if (agentEnvironment.problem) {
         await this.chat.agentEnvironment.closeWarmAgentsForParticipant(conversation.id, participant.id);
       }
-      // The figure it compacts from: only one heard since its last compaction
-      // (an older one is not the session's now, and would read as a shrink).
+      // A compaction its CLI reported (or recorded, read after a restart)
+      // before this command is not this command's: it is marked as any turn's would be.
+      this.chat.turnPrompt.noteMemberCompactions(conversation.id, participant, session);
+      // The figure it compacts from: only one heard since its last compaction (one taken just now too):
+      // an older one is not the session's now, and would read as a shrink.
       const beforeUsage = agentContextUsageByParticipant(conversation)[participant.id];
       const beforeUsedTokens = beforeUsage && (!session.compactedAt || beforeUsage.updatedAt > session.compactedAt) ? beforeUsage.usedTokens : undefined;
-      // A compaction its CLI reported before this command is not this
-      // command's: it is marked as any turn's would be.
-      this.chat.turnPrompt.noteMemberCompactions(conversation.id, participant, session);
-      this.chat.turnPrompt.compactionLeftUnfinished(conversation.id, participant.id, session);
       const startedAt = Date.now();
-      // Saved before its CLI compacts: if the app closes before it ends, its next turn says again what it took.
-      session.compactingSince = new Date(startedAt).toISOString();
-      await this.chat.store.withChatMutation(conversation, async () => {
-        upsertSession(conversation, session);
-        await this.chat.store.saveConversation(conversation);
-      });
       const result: CliAgentCompactResult = agentEnvironment.problem
         ? { participant: cliParticipant, ok: false, error: agentEnvironment.problem }
         : await this.deps.cliRunner.compactSession(cliParticipant, runPath, undefined, "chat", signal, {
@@ -254,8 +247,7 @@ export class Compaction {
           });
       await this.chat.store.refreshStoredChatState(conversation);
       const now = new Date().toISOString();
-      // Newer than the copy saved as it started, even within the same millisecond: what it clears stays cleared.
-      session.updatedAt = new Date(Math.max(Date.parse(now), (Date.parse(session.updatedAt ?? "") || 0) + 1)).toISOString();
+      session.updatedAt = now;
       if (result.sessionId) {
         session.sessionId = result.sessionId;
       }
@@ -282,7 +274,6 @@ export class Compaction {
       // the figure heard after it is the session's for the next /compact.
       const compactedByCli = this.chat.turnPrompt.noteMemberCompactions(conversation.id, participant, session, startedAt);
       if (compacted && !compactedByCli) this.chat.turnPrompt.markSessionCompacted(conversation.id, participant.id, session, startedAt);
-      delete session.compactingSince;
       if (result.ok && session.roleRuntime === "prompt-fallback") {
         // Emulated Gemini compaction swaps to a fresh seeded conversation. Force
         // the existing instruction-refresh path to redeliver the prompt-fallback

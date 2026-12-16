@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { defaultChatAgentPermissions } from "../../shared/agentPermissions";
 import { prepareCodexApproval } from "./codexApprovals";
-import { antigravityLaunchArgs, antigravityLaunchKey, antigravitySession, antigravityToolCallFacts } from "./cliAgents/gemini/antigravityAcp";
+import { antigravityLaunchArgs, antigravityLaunchKey, antigravityRecordsSince, antigravitySession, antigravityToolCallFacts } from "./cliAgents/gemini/antigravityAcp";
 import { buildAntigravityCompactPrompt } from "./cliAgents/gemini/antigravityCompaction";
 import { withoutGoalMarker } from "./cliAgents/gemini/geminiRuns";
 import { acpAutoAnswer } from "./cliAgents/acp/acpRights";
@@ -130,11 +130,12 @@ test("agy that declares its session instructions takes the member's at session/n
     assert.deepEqual(refusedSent.filter((message) => message.method === "session/new").map((message) => Boolean(message.params._meta)), [true, false]);
     assert.equal(refusedSent.find((message) => message.method === "session/prompt")?.params.prompt[0].text, "ROLE + hi");
 
-    // Its first message taken with them, then the turn failed: reported, and the failure says the session holds them.
+    // Its first message taken with them, then the turn failed: reported with them as agy took it (saved then, for a
+    // restart before the turn ends), and the failure says the session holds them.
     const reported: string[] = [];
     const failure = await start({ ...access("default"), role: { ...role, promptFallbackPrompt: "ROLE + TAKEN_FAIL" } }, participant, { FAKE_SYSTEM_PROMPT: "refuse" }).entry
-      .run("TAKEN_FAIL", undefined, undefined, (id) => reported.push(id), undefined, undefined, undefined, undefined, undefined).then(() => undefined, (error: unknown) => error as { roleRuntime?: string });
-    assert.deepEqual([/model overloaded/.test(String(failure)), reported.length, failure?.roleRuntime], [true, 1, "prompt-fallback"]);
+      .run("TAKEN_FAIL", undefined, undefined, (id, runtime) => reported.push(`${id} ${runtime}`), undefined, undefined, undefined, undefined, undefined).then(() => undefined, (error: unknown) => error as { roleRuntime?: string });
+    assert.deepEqual([/model overloaded/.test(String(failure)), reported, failure?.roleRuntime], [true, ["new-session prompt-fallback"], "prompt-fallback"]);
 
     // A message sent now into that first turn: its reply says so too (a copy of the session saved after it keeps it).
     const steered = start({ ...access("default"), role: { ...role, promptFallbackPrompt: "ROLE + SLOW" } }, participant, { FAKE_SYSTEM_PROMPT: "refuse" });
@@ -798,11 +799,55 @@ test("a message whose write to agy fails (its end of the pipe closed) is never t
   });
 });
 
-test("a member's compactions are taken after what its CLI recorded between turns is read", () => {
-  const agents = new WarmAgents({} as never, {} as never);
-  const scopeKey = warmAgentScopeKey({ conversationId: "chat-1", participantId: "agy-1", contextKey: "", idleTimeoutMs: 0 });
-  agents.entries.set("k", { scopeKey, closed: false, readRecords: () => agents.noteMemberCompaction(scopeKey) } as never);
-  agents.entries.set("gone", { scopeKey, closed: true, readRecords: () => agents.noteMemberCompaction(scopeKey) } as never);
-  assert.deepEqual([agents.takeMemberCompactions("chat-1", "agy-1"), agents.hasMemberCompactions("chat-1", "agy-1")], [1, false]);
+test("a message agy answers with an error before it began on it is sent, never taken; one it began on is taken", async () => {
+  await withFakeAgy(async (start) => {
+    const events: string[] = [];
+    const member = start({ ...access("default"), sessionId: "known-session", onPromptSent: (later) => events.push(`sent ${later}`), onPromptTaken: () => events.push("taken") });
+    await assert.rejects(run(member.entry, "FAIL"), /quota exhausted/);
+    assert.deepEqual(events, ["sent true"]);
+    await assert.rejects(run(member.entry, "TAKEN_FAIL"), /model overloaded/);
+    assert.deepEqual(events.slice(1).sort(), ["sent true", "taken"]);
+  });
 });
 
+test("a member's CLI records are read before its compactions are taken: by its live process, else from the mark saved on its session, kept for the process started next", () => {
+  const agents = new WarmAgents({} as never, {} as never);
+  const scopeKey = warmAgentScopeKey({ conversationId: "chat-1", participantId: "agy-1", contextKey: "", idleTimeoutMs: 0 });
+  const mark = (size: number) => ({ sessionId: "s1", size, at: "2026-12-16T00:00:00.000Z" });
+  assert.deepEqual(agents.readMemberRecords("chat-1", "agy-1", () => ({ mark: mark(20), compactions: 2 })), mark(20));
+  assert.deepEqual([agents.takeMemberCompactions("chat-1", "agy-1"), agents.takeRecordsMark(scopeKey), agents.takeRecordsMark(scopeKey)], [2, mark(20), undefined]);
+  // A live process reads its own (a closed one is not asked), and the saved mark is not read.
+  agents.entries.set("k", { scopeKey, closed: false, readRecords: () => { agents.noteMemberCompaction(scopeKey); return mark(30); } } as never);
+  agents.entries.set("gone", { scopeKey, closed: true, readRecords: () => { agents.noteMemberCompaction(scopeKey); return mark(40); } } as never);
+  assert.deepEqual([agents.readMemberRecords("chat-1", "agy-1", () => assert.fail("read from the file")), agents.takeMemberCompactions("chat-1", "agy-1")], [mark(30), 1]);
+});
+
+test("after the app closed, what agy recorded since the chat last read its transcript is counted: from the saved mark, and by a process started on it", async () => {
+  const home = await mkdtemp(path.join(tmpdir(), "agy-acp-home-"));
+  const realHome = process.env.HOME;
+  process.env.HOME = home;
+  try {
+    await withFakeAgy(async (start) => {
+      const env = { FAKE_AGY_TRANSCRIPTS: "1", HOME: home };
+      const counted: string[] = [];
+      const member = (mark?: ReturnType<typeof antigravityRecordsSince>["mark"]) => start({ ...access("default"), sessionId: "known-session" }, participant, env, (key) => counted.push(key), mark).entry;
+      const first = member();
+      await run(first, "SMALL_TURN");
+      const saved = first.readRecords!()!;
+      // The app closed as agy compacted: its CHECKPOINT is written after the chat last read the transcript.
+      first.process.kill();
+      await appendFile(path.join(home, ".gemini/antigravity-cli/brain/known-session/.system_generated/logs/transcript.jsonl"), `${JSON.stringify({ type: "CHECKPOINT", created_at: new Date().toISOString().slice(0, 19) + "Z" })}\n`);
+      const read = antigravityRecordsSince(saved);
+      assert.deepEqual([read.compactions, read.mark.size > saved.size], [1, true]);
+      // A process started on the session reads on from the mark the chat kept for it: counted once, no row; from the
+      // mark read past it, nothing.
+      const rows: string[] = [];
+      await member(saved).run("SMALL_TURN", undefined, (event) => { if (event.kind === "tool") rows.push(event.text); }, undefined, undefined, undefined, undefined, undefined, undefined);
+      await run(member(read.mark), "SMALL_TURN");
+      assert.deepEqual([counted.length, rows], [1, []]);
+    });
+  } finally {
+    if (realHome === undefined) delete process.env.HOME; else process.env.HOME = realHome;
+    await rm(home, { recursive: true, force: true });
+  }
+});

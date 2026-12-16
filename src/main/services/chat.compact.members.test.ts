@@ -921,23 +921,22 @@ test("work another member gives carries one line on compacting between its stage
   assert.equal(stagedWorkCompactionNote(typed, member, rights("allow")), "");
 });
 
-test("a /compact is saved as running before its CLI is asked, and cleared as it ends", async () => {
-  const tempRoot = await mkdtemp(path.join(tmpdir(), "accordagents-chat-compact-running-"));
+test("a /compact after a compaction its CLI reported or recorded since the last context figure compacts from no stale figure", async () => {
+  const tempRoot = await mkdtemp(path.join(tmpdir(), "accordagents-chat-compact-before-"));
   try {
-    const participant = chatParticipant();
-    const conversation = chatConversation([participant], [chatSession(participant, "session-1")]);
-    let savedAsRunning: unknown;
-    const { service, storage } = testService({
-      conversation,
-      compactSession: async (runParticipant) => {
-        savedAsRunning = (storage.current.metadata.participantSessions as ChatParticipantSession[])[0]!.compactingSince;
-        return { participant: runParticipant, ok: true, sessionId: "session-1" };
-      }
-    });
-    chatParts(service).chatHistory.ensureHistoryFiles = async () => tempRoot;
-    await service.sendMessage({ conversationId: conversation.id, runId: "compact-run", content: "@admin /compact" });
-    // One the app closed during counts at the next turn (chat.userSkills.compaction.test.ts).
-    assert.deepEqual([typeof savedAsRunning, (storage.current.metadata.participantSessions as ChatParticipantSession[])[0]!.compactingSince], ["string", undefined]);
+    const before: unknown[] = [];
+    // `recorded`: one its CLI recorded after that figure (a /compact the app closed during), taken as this one starts.
+    for (let recorded = 0; recorded < 2; recorded += 1) {
+      const participant = chatParticipant();
+      const conversation = chatConversation([participant], [chatSession(participant, "session-1")]);
+      conversation.metadata.agentContextUsageByParticipant = { [participant.id]: { usedTokens: 326000, contextWindowTokens: 1048576, percentage: 31, source: "gemini-cli", updatedAt: NOW } };
+      const { service } = testService({ conversation, compactSession: async (runParticipant, _r, _d, _k, _s, options) => (before.push(options.compactBeforeUsedTokens), { participant: runParticipant, ok: true }) });
+      chatParts(service).chatHistory.ensureHistoryFiles = async () => tempRoot;
+      let left = recorded;
+      Object.assign(chatDependencies(service).cliRunner, { takeMemberCompactions: () => { const taken = left; left = 0; return taken; } });
+      await service.compactParticipant({ conversationId: conversation.id, participantId: participant.id, runId: `compact-${recorded}` });
+    }
+    assert.deepEqual(before, [326000, undefined]);
   } finally {
     await rm(tempRoot, { recursive: true, force: true });
   }

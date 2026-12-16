@@ -7,12 +7,12 @@ import type { CliAgentCompactResult, CliAgentOutputCallback, CliAgentOutputKind,
 const MAX_CLI_ERROR_LINES = 8;
 const MAX_CLI_EVENT_SUMMARIES = 2;
 
-export function reportSessionId(onSessionId: CliAgentSessionIdCallback | undefined, sessionId: string | undefined): void {
+export function reportSessionId(onSessionId: CliAgentSessionIdCallback | undefined, sessionId: string | undefined, roleRuntime?: "prompt-fallback"): void {
   const normalized = sessionId?.trim();
   if (!normalized) {
     return;
   }
-  onSessionId?.(normalized);
+  if (roleRuntime) onSessionId?.(normalized, roleRuntime); else onSessionId?.(normalized);
 }
 
 export function emitLiveOutput(

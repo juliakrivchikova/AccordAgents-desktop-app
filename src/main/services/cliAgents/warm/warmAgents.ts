@@ -1,5 +1,5 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
-import type { ConversationKind, ParticipantConfig } from "../../../../shared/types";
+import type { CliTranscriptMark, ConversationKind, ParticipantConfig } from "../../../../shared/types";
 import { spawnCommand } from "../../command";
 import { endOrphanedNativeSession, type OrphanedSessionEnd } from "../../nativeExecutorRecovery";
 import { spawnNativeProcess } from "../../nativeProcess";
@@ -299,14 +299,35 @@ export class WarmAgents {
     return (this.memberCompactionsUnreported.get(scopeKey) ?? 0) > 0;
   }
 
-  /** How many compactions the member's live CLI process ran since this was last asked, each told once; one its CLI
-   *  recorded between turns is read first, said in the message made next (Antigravity). */
+  /** How many compactions the member's live CLI process ran since this was last asked, each told once. */
   takeMemberCompactions(conversationId: string, participantId: string): number {
     const scopeKey = warmAgentScopeKey({ conversationId, participantId, contextKey: "", idleTimeoutMs: 0 });
-    for (const entry of this.entries.values()) if (entry.scopeKey === scopeKey && !entry.closed) entry.readRecords?.();
     const count = this.memberCompactionsUnreported.get(scopeKey) ?? 0;
     this.memberCompactionsUnreported.delete(scopeKey);
     return count;
+  }
+
+  /** Where the chat read a member's CLI record to with no process of it alive, for the one started next. */
+  private readonly recordsMarks = new Map<string, CliTranscriptMark>();
+
+  /** Reads what the member's CLI recorded since it was last read, its compactions counted (takeMemberCompactions),
+   *  before the next message is made: by its live process (Antigravity's, between turns), else by `readSaved` from
+   *  the mark saved on its session, kept for the process started next (takeRecordsMark). Returns how far it read. */
+  readMemberRecords(conversationId: string, participantId: string, readSaved?: () => { mark: CliTranscriptMark; compactions: number }): CliTranscriptMark | undefined {
+    const scopeKey = warmAgentScopeKey({ conversationId, participantId, contextKey: "", idleTimeoutMs: 0 });
+    const live = Array.from(this.entries.values()).filter((entry) => entry.scopeKey === scopeKey && !entry.closed);
+    if (live.length > 0) return live.reduce<CliTranscriptMark | undefined>((mark, entry) => entry.readRecords?.() ?? mark, undefined);
+    const read = readSaved?.();
+    if (!read) return undefined;
+    this.recordsMarks.set(scopeKey, read.mark);
+    for (let left = read.compactions; left > 0; left -= 1) this.noteMemberCompaction(scopeKey);
+    return read.mark;
+  }
+
+  takeRecordsMark(scopeKey: string): CliTranscriptMark | undefined {
+    const mark = this.recordsMarks.get(scopeKey);
+    this.recordsMarks.delete(scopeKey);
+    return mark;
   }
 
   /** Whether the member's live Claude Code process ran in auto mode (the CLI

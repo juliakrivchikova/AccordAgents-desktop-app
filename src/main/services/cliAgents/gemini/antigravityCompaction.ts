@@ -1,4 +1,5 @@
 import { closeSync, openSync, readSync, statSync } from "node:fs";
+import type { CliTranscriptMark } from "../../../../shared/types";
 
 /** Compaction helpers for Antigravity (`agy acp`): the framed `/compact`
  *  prompt, the figure after it, and agy's own record of a compaction. */
@@ -42,13 +43,8 @@ export function nextCompactionTokenState(beforeTokens: number | undefined, compa
   return { beforeTokens: Math.max(beforeTokens, observedUsed), compactedTokens: undefined };
 }
 
-/** Where agy's transcript of a session ended when the app last read it. */
-export interface AntigravityTranscriptMark {
-  sessionId: string;
-  size: number;
-  /** When it was read (ISO), for a transcript agy rewrote meanwhile. */
-  at: string;
-}
+/** Where agy's transcript of a session ended when the app last read it (`at`: for a transcript agy rewrote since). */
+export type AntigravityTranscriptMark = CliTranscriptMark;
 
 /** A compaction (`CHECKPOINT`) or a message (`USER_INPUT`) in agy's transcript. */
 export interface AntigravityTranscriptStep { checkpoint: boolean; at: string; index: number }

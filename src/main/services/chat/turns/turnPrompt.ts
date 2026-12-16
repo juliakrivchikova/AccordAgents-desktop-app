@@ -1,7 +1,7 @@
 import { chatViewFor, isMainSessionParticipant } from "../../../../shared/mainSession";
 import { choicesClosedByMessage } from "../../chatChoiceExpiry";
 import type {
-  ChatAgentMode, ChatAgentPermissions, ChatMessage, ChatParticipant, ChatParticipantSession, ChatSkillMention, Conversation
+  ChatAgentMode, ChatAgentPermissions, ChatMessage, ChatParticipant, ChatParticipantSession, ChatSkillMention, CliTranscriptMark, Conversation
 } from "../../../../shared/types";
 import { chatSkillMentions, chatSkillMentionsFromRaw } from "../choices/mentions";
 import { INSTRUCTIONS_ACCESS_RESTATE } from "../constants";
@@ -221,7 +221,11 @@ export class TurnPrompt {
    *  counted once, by the turn that takes it (noteMemberCompactions); one a
    *  turn took already is that turn's, so nothing is marked here. */
   async memberCompactionReported(conversationId: string, participantId: string): Promise<void> {
-    const pending = (this.deps.cliRunner as { hasMemberCompactions?: (conversationId: string, participantId: string) => boolean }).hasMemberCompactions;
+    const runner = this.deps.cliRunner as {
+      hasMemberCompactions?: (conversationId: string, participantId: string) => boolean;
+      memberRecordsMark?: (conversationId: string, participantId: string) => CliTranscriptMark | undefined;
+    };
+    const pending = runner.hasMemberCompactions;
     try {
       const conversation = await this.chat.store.requireChat(conversationId);
       await this.chat.store.withChatMutation(conversation, () => {
@@ -231,6 +235,9 @@ export class TurnPrompt {
         // later keeps its marks by its compactedAt (mergeStoredChatMetadata),
         // and a running turn's end save is not outranked by this one.
         this.markCompactionDue(memoryIndexKey(conversationId, participantId), session, Date.now());
+        // How far its CLI's record was read, with the compactions read there: after a restart none is counted twice.
+        const mark = runner.memberRecordsMark?.call(this.deps.cliRunner, conversationId, participantId);
+        if (mark) session.transcriptMark = mark;
         upsertSession(conversation, session);
         this.chat.store.queueSnapshot(conversation);
       });
@@ -243,15 +250,21 @@ export class TurnPrompt {
 
   /** Takes the compactions the member's live CLI process reported since last
    *  asked (Claude Code, Codex, Antigravity, Grok), each once; any marks the
-   *  session compacted. */
+   *  session compacted. What its CLI recorded since it was last read is read
+   *  first (Antigravity's transcript: by its process, else from the session's
+   *  mark after a restart), and the mark saved with the compactions it holds. */
   noteMemberCompactions(conversationId: string, participant: ChatParticipant, session: ChatParticipantSession, at?: number): boolean {
     const runner = this.deps.cliRunner as {
       takeMemberCompactions?: (conversationId: string, participantId: string) => number;
       takeMemberClaudeCompactions?: (conversationId: string, participantId: string) => number;
+      memberRecordsMark?: (conversationId: string, participantId: string, saved?: CliTranscriptMark) => CliTranscriptMark | undefined;
     };
+    const saved = session.transcriptMark?.sessionId === session.sessionId ? session.transcriptMark : undefined;
+    const mark = runner.memberRecordsMark?.call(this.deps.cliRunner, conversationId, participant.id, saved);
     const take = runner.takeMemberCompactions ?? (participant.kind === "claude-code" ? runner.takeMemberClaudeCompactions : undefined);
     const count = typeof take === "function" ? take.call(this.deps.cliRunner, conversationId, participant.id) : 0;
     if (count > 0) this.markSessionCompacted(conversationId, participant.id, session, at);
+    if (mark) session.transcriptMark = mark;
     return count > 0;
   }
 
@@ -309,11 +322,14 @@ export class TurnPrompt {
   /** Its CLI has its message and started on it (its reply began): the skills
    *  it selected are the session's from now, so a compaction its CLI reports
    *  before the turn ends saves them (memberCompactionReported). */
-  skillsReachedCli(conversationId: string, participant: ChatParticipant, session: ChatParticipantSession, triggerMessage: ChatMessage, runId: string): void {
-    const key = memoryIndexKey(conversationId, participant.id);
+  skillsReachedCli(conversation: Conversation, participant: ChatParticipant, session: ChatParticipantSession, triggerMessage: ChatMessage, runId: string): void {
+    const key = memoryIndexKey(conversation.id, participant.id);
     const skills = chatSkillMentions(triggerMessage);
     const place = this.cliStartPlace(runId, true);
-    if (skills.length > 0 && this.mayChangeSkills(key, place)) this.syncSessionActiveSkills(key, session, skills, place);
+    if (skills.length === 0 || !this.mayChangeSkills(key, place)) return;
+    this.syncSessionActiveSkills(key, session, skills, place);
+    // Saved now: a restart before the turn ends knows the skill its CLI runs (a compaction then names it).
+    this.chat.memberSessions.saveTurnSession(conversation, session);
   }
 
   /** Writes into this copy of the session what this device holds due for it
@@ -362,13 +378,6 @@ export class TurnPrompt {
     this.restateMarks(key, session);
   }
 
-  /** A `/compact` of the session the app closed during (it crashed, its CLI may have compacted): counted as done. */
-  compactionLeftUnfinished(conversationId: string, participantId: string, session: ChatParticipantSession): void {
-    if (!session.compactingSince) return;
-    this.markSessionCompacted(conversationId, participantId, session, Date.parse(session.compactingSince) || Date.now());
-    delete session.compactingSince;
-  }
-
   /** Before a turn's memory notes and prompt are built: the compactions
    *  reported since its last turn are taken (said in this one), and what a
    *  restart left due on the session is read back. */
@@ -382,7 +391,6 @@ export class TurnPrompt {
     const restateKey = memoryIndexKey(conversation.id, participant.id);
     const sessions = this.chat.memberSessions;
     this.noteMemberCompactions(conversation.id, participant, session);
-    this.compactionLeftUnfinished(conversation.id, participant.id, session);
     const compactionsAtStart = this.compactionCounts.get(restateKey) ?? 0;
     if (session.instructionsAccessHash === INSTRUCTIONS_ACCESS_RESTATE) sessions.accessRestateDue.add(restateKey);
     if (session.memoryListDue) {

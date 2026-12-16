@@ -513,8 +513,7 @@ export abstract class AcpAgentProcess {
     try {
       await this.prepareSession(this.sessionId, opened, resumed);
     } catch (error) {
-      // A new session the CLI would not set up is not the member's: the next
-      // message starts another.
+      // A new session the CLI would not set up is not the member's: the next message starts another.
       if (!resumed) this.sessionId = undefined;
       throw error;
     }
@@ -537,7 +536,7 @@ export abstract class AcpAgentProcess {
     const startedAt = Date.now();
     if (signal?.aborted) throw new Error(`${this.names.cli} turn was cancelled`);
     // This turn's own (set just before it runs): a compaction tells nobody.
-    const onSent = this.turnOptions.onPromptSent;
+    const { onPromptSent: onSent, onPromptTaken } = this.turnOptions;
     const freshSession = !this.sessionId;
     const role = this.turnOptions.role; // this turn's, not those of the launch (a compaction's has no prompt)
     const sessionId = await this.ensureSession(onSessionId, true);
@@ -555,25 +554,27 @@ export abstract class AcpAgentProcess {
     // for: sent once, never again for a later message.
     const restarted = this.sessionRestarted;
     this.sessionRestarted = false;
-    // A session made now that did not take the member's instructions
-    // (acpSystemPrompt) hears them with its first message: what a lost one
-    // held carries them for an ACP-instructed member (participantTurn).
+    // A session made now that did not take the member's instructions (acpSystemPrompt) hears them with its first
+    // message: what a lost one held carries them for an ACP-instructed member (participantTurn).
     const usesRolePrompt = Boolean(role && (freshSession || restarted) && !this.sessionTookInstructions);
     const resumeFallback = restarted ? this.turnOptions.resumeFallbackPrompt : undefined;
     const text = resumeFallback || (usesRolePrompt && role ? role.promptFallbackPrompt : prompt);
     const timeoutMs = timeoutMsOverride ?? this.launch.cli.cliRuns.runTimeoutMs;
-    // A new session is the member's once the CLI took its first message.
-    let taken = !this.unreportedSession;
+    // The CLI took the message (an update, a card, its answer; not an error answered before it began): its skills are
+    // the session's (onPromptTaken). A new session is the member's then, its first message's instructions with its id.
+    let taken = false;
     const take = (): void => {
       if (taken) return;
       taken = true;
+      onPromptTaken?.();
+      if (!this.unreportedSession) return;
       this.unreportedSession = false;
       if (usesRolePrompt) this.instructedByMessage = sessionId;
-      reportSessionId(onSessionId, sessionId);
+      reportSessionId(onSessionId, sessionId, usesRolePrompt ? "prompt-fallback" : undefined);
     };
     let turn: Awaited<ReturnType<AcpAgentProcess["prompt"]>>;
     try {
-      turn = await this.prompt(sessionId, acpPromptBlocks(text, images), { signal, onOutput, onRequest, timeoutMs, compaction: false, onTaken: take, onSent });
+      turn = await this.prompt(sessionId, acpPromptBlocks(text, images), { signal, onOutput, onRequest, timeoutMs, compaction: false, onTaken: take, onSent: onSent && (() => onSent(true)) });
     } catch (error) {
       if (!taken) this.retireUnreportedSession();
       throw this.instructedInSession(error, sessionId);
@@ -588,8 +589,7 @@ export abstract class AcpAgentProcess {
       ...(restarted ? { sessionRestarted: true } : {}),
       roleRuntime: this.instructedByMessage === sessionId ? "prompt-fallback" : undefined,
       contextUsage: this.lastContext,
-      // A message typed into it took the CLI's work over (steer): the member
-      // goes on in that message's reply.
+      // A message typed into it took the CLI's work over (steer): the member goes on in that message's reply.
       ...(turn.handedOver ? { turnContinues: true } : {}),
       ...(turn.warnings.length > 0 ? { warnings: turn.warnings } : {}),
       ...this.turnResultExtras()
@@ -616,8 +616,7 @@ export abstract class AcpAgentProcess {
     const command = this.compactPrompt(instructions);
     const timeoutMs = this.launch.options.timeoutMs && this.launch.options.timeoutMs > 0 ? this.launch.options.timeoutMs : CLI_AGENT_COMPACT_TIMEOUT_MS;
     const done = await this.prompt(sessionId, acpPromptBlocks(command, undefined), { signal, timeoutMs, compaction: true });
-    // Only the figure the CLI gave after compacting: none, the meter is not
-    // told the old one again.
+    // Only the figure the CLI gave after compacting: none, the meter is not told the old one again.
     return { participant: this.launch.participant, ok: true, sessionId, providerNative: true, ...(done.context ? { contextUsage: done.context } : {}) };
   }
 
@@ -681,9 +680,8 @@ export abstract class AcpAgentProcess {
       timeoutMs: input.timeoutMs,
       ended: false,
       resolve: (stopReason) => finish(() => {
-        // Stop. A "No" to one of its prompts may end the CLI's turn too
-        // (`cancelled`), as in its terminal: that turn ends as it is. A
-        // message that was joining a turn the User stopped ends with it.
+        // Stop. A "No" to one of its prompts may end the CLI's turn too (`cancelled`), as in its terminal: that turn
+        // ends as it is. A message that was joining a turn the User stopped ends with it.
         if (turn.cancelled || (turn.steered && stopReason === "cancelled")) {
           const stopped = new Error(turn.compaction ? `${this.names.display} compaction was cancelled` : `${this.names.cli} turn was cancelled`);
           // Stopped with the turn it joined: a stop, not a broken process.
@@ -691,9 +689,8 @@ export abstract class AcpAgentProcess {
           rejectDone(this.compactionOutcome(turn, stopped));
           return;
         }
-        // A compaction is done only when the CLI ends its /compact turn
-        // normally: one it was stopped in (a tool call), refused, or cut at
-        // a limit did not finish, whatever its context did meanwhile.
+        // A compaction is done only when the CLI ends its /compact turn normally: one it was stopped in (a tool
+        // call), refused, or cut at a limit did not finish, whatever its context did meanwhile.
         if (turn.compaction && (turn.compactionRunawayStopped || stopReason !== "end_turn")) {
           const tool = turn.compactionRunawayTool ? ` (${turn.compactionRunawayTool})` : "";
           rejectDone(this.compactionOutcome(turn, new Error(turn.compactionRunawayStopped
@@ -724,9 +721,8 @@ export abstract class AcpAgentProcess {
       input.signal?.removeEventListener("abort", onAbort);
       for (const controller of turn.asks.values()) controller.abort(new Error(`${this.names.display} turn ended before the approval was answered.`));
       turn.asks.clear();
-      // A message the CLI took while a card of this turn waited
-      // (joinedWithoutPrompt): the turn ended before the card was answered,
-      // and the message ends with it (a Stop of it stops the message too).
+      // A message the CLI took while a card of this turn waited (joinedWithoutPrompt): the turn ended before the card
+      // was answered, and the message ends with it (a Stop of it stops the message too).
       const deferred = turn.afterAsks ? turn.handover : undefined;
       turn.afterAsks = undefined;
       if (deferred) {
@@ -741,9 +737,8 @@ export abstract class AcpAgentProcess {
       if (turn.dropJoined) void this.sendCancel(turn.sessionId);
       if (this.turn === turn) {
         this.turn = undefined;
-        // Ended here, not by the CLI's answer to its prompt (a timeout, a
-        // cancel it did not answer, its exit): a message waiting to join it
-        // never did, and fails rather than reading what is left of this one.
+        // Ended here, not by the CLI's answer to its prompt (a timeout, a cancel it did not answer, its exit): a
+        // message waiting to join it never did, and fails rather than reading what is left of this one.
         const waiting = turn.handover;
         if (waiting && !waiting.ended && !waiting.joining) waiting.reject(new Error(`The ${this.names.display} turn ended before the message could join it.`));
       }
@@ -839,9 +834,8 @@ export abstract class AcpAgentProcess {
     if (running && !running.ended && !running.cancelled && running.compaction) return "after-turn";
     if (!running || running.ended || running.cancelled || !sessionId || running.sessionId !== sessionId ||
       this.closed || signal?.aborted) return undefined;
-    // Waiting on a card (agy refuses a message then), or another message is
-    // still on its way into this turn: this one runs right after the turn,
-    // nothing is cut for it.
+    // Waiting on a card (agy refuses a message then), or another message is still on its way into this turn: this one
+    // runs right after the turn, nothing is cut for it.
     if (running.asks.size > 0 || (running.handover && !running.handover.ended)) return "after-turn";
     const startedAt = Date.now();
     const timeoutMs = timeoutMsOverride ?? this.launch.cli.cliRuns.runTimeoutMs;
@@ -878,9 +872,8 @@ export abstract class AcpAgentProcess {
       decide(this.refusedWhileAsking(error) ? "after-turn" : undefined);
       return true;
     });
-    // Stopped while it waits to join (the CLI may hold it until its turn
-    // ends): it ends now, as a stopped turn; its prompt is cancelled once
-    // the CLI goes on with it (handOver).
+    // Stopped while it waits to join (the CLI may hold it until its turn ends): it ends now, as a stopped turn; its
+    // prompt is cancelled once the CLI goes on with it (handOver).
     const stopWaiting = (): void => {
       if (next.ended || this.turn === next) return;
       next.cancelled = true;
@@ -891,9 +884,8 @@ export abstract class AcpAgentProcess {
       next.reject(new Error(`${this.names.cli} turn was cancelled`));
     };
     signal?.addEventListener("abort", stopWaiting, { once: true });
-    // It failed before the CLI took it (stopped, the turn it was to join
-    // ended here first, or the process): its reply says so (a refusal
-    // decided first stands).
+    // It failed before the CLI took it (stopped, the turn it was to join ended here first, or the process): its reply
+    // says so (a refusal decided first stands).
     void done.catch(() => decide("taken"));
     const outcome = await decided;
     signal?.removeEventListener("abort", stopWaiting);

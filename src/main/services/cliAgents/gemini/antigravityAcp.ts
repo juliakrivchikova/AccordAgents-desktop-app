@@ -164,6 +164,12 @@ const ANTIGRAVITY_NAMES: AcpAgentNames = {
   permissionMethod: ANTIGRAVITY_PERMISSION_APPROVAL_METHOD
 };
 
+/** What agy recorded in a session's transcript since the chat's mark (`saved`), with no process of the member alive. */
+export function antigravityRecordsSince(saved: AntigravityTranscriptMark): { mark: AntigravityTranscriptMark; compactions: number } {
+  const read = antigravityCheckpointSince(geminiTranscriptPathForConversation(homedir(), saved.sessionId), saved.sessionId, saved);
+  return { mark: read.mark, compactions: read.steps.filter((step) => step.checkpoint).length };
+}
+
 /**
  * One live `agy acp` process (agy 1.5.22) on the shared ACP client. Its
  * session resumes with `session/resume`; one agy cannot read is looked up
@@ -246,7 +252,12 @@ export class AntigravityAcpProcess extends AcpAgentProcess {
 
   protected override turnOpened(turn: AcpTurn): void {
     this.openedAt.set(turn, new Date().toISOString().slice(0, 19));
-    if (this.transcriptMark?.sessionId !== turn.sessionId) this.readTranscript(turn.sessionId);
+    if (this.transcriptMark?.sessionId === turn.sessionId) return;
+    // New to the session: it reads on from where the chat last read it (WarmAgents.readMemberRecords); one agy
+    // recorded meanwhile is counted. With no such mark, from the transcript's end.
+    const read = this.launch.cli.warmAgents.takeRecordsMark?.(this.launch.scopeKey);
+    this.transcriptMark = read?.sessionId === turn.sessionId ? read : undefined;
+    for (const step of this.readTranscript(turn.sessionId)) if (step.checkpoint) this.launch.cli.warmAgents.noteMemberCompaction(this.launch.scopeKey);
   }
 
   /** agy compacted in the turn (a CHECKPOINT after its message, the first USER_INPUT made since it opened; with none
@@ -270,13 +281,16 @@ export class AntigravityAcpProcess extends AcpAgentProcess {
   }
 
   /** Between turns (its compactions taken, its process gone): a compaction agy recorded after its last turn ended
-   *  is that turn's, counted once (a failed `/compact` closes the process; an automatic one written late). */
-  private readRecords(): void {
+   *  is that turn's, counted once (a failed `/compact` closes the process; an automatic one written late). Returns
+   *  how far the transcript was read, its compactions counted. */
+  private readRecords(): AntigravityTranscriptMark | undefined {
     const turn = this.lastEnded;
-    if (this.turn || !turn || !this.readTranscript(turn.sessionId).some((step) => step.checkpoint)) return;
-    if (turn.compaction && (!turn.compactionFailed || turn.compactionRecorded)) return;
-    turn.compactionRecorded = turn.compaction;
-    this.compacted(turn, false);
+    const late = !this.turn && turn && this.readTranscript(turn.sessionId).some((step) => step.checkpoint);
+    if (late && (!turn.compaction || (turn.compactionFailed && !turn.compactionRecorded))) {
+      turn.compactionRecorded = turn.compaction;
+      this.compacted(turn, false);
+    }
+    return this.transcriptMark;
   }
 
   /** Counted once, told at once (memberCompactionReported); agy's automatic compaction is a row, as in its terminal. */

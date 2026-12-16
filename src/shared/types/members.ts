@@ -243,6 +243,13 @@ export interface ChatSessionForkSource {
   cut?: ChatSessionForkCut;
 }
 
+/** Where a CLI's own record of a session (Antigravity's transcript) was read to: its size then, and when (ISO). */
+export interface CliTranscriptMark {
+  sessionId: string;
+  size: number;
+  at: string;
+}
+
 export interface ChatParticipantSession {
   participantId: string;
   sessionId: string;
@@ -316,9 +323,9 @@ export interface ChatParticipantSession {
   /** When its CLI last compacted the session, as this device heard it: a
    *  context figure older than this is not the session's now. */
   compactedAt?: string;
-  /** A `/compact` of it runs since then (ISO), saved before its CLI is asked: one the app closed during (a
-   *  crash) counts as done once the app runs again (TurnPrompt.compactionLeftUnfinished). */
-  compactingSince?: string;
+  /** Antigravity: how far the app read its CLI's record of this session (agy's transcript), its compactions counted
+   *  up to there: after a restart the next turn reads on from here, so one agy recorded meanwhile is counted. */
+  transcriptMark?: CliTranscriptMark;
   /** Its list of memory notes came in a message (the prompt fallback), and
    *  the session compacted since: the list goes with its next message, until
    *  a message carrying it reached the CLI. A list in the launch
