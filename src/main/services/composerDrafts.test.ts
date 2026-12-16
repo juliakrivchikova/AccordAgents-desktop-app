@@ -682,6 +682,29 @@ test("what a page never saw or a read refused once is never replaced, and a larg
   undo();
   undoStat();
   assert.deepEqual(shownOf((await new ComposerDraftStore(fresh).load()).drafts, "chat:e"), [{ key: "text|chat:e", value: big("e") }]);
+  // A blob damaged after it was checked is not trusted: the same value written again rewrites it.
+  const same = new ComposerDraftStore(dir);
+  await same.write([{ key: "text|chat:d", value: big("d") }]);
+  await writeFile(blob(big("d")), "{x}");
+  await same.write([{ key: "text|chat:f", value: big("d") }]);
+  const rewritten = (await new ComposerDraftStore(dir).load()).drafts;
+  assert.deepEqual([shownOf(rewritten, "chat:d"), shownOf(rewritten, "chat:f")], [[{ key: "text|chat:d", value: big("d") }], [{ key: "text|chat:f", value: big("d") }]]);
+  // A version kept aside from its value never links a damaged blob.
+  await new ComposerDraftStore(dir).write([{ key: "text|chat:j", value: big("j") }]);
+  await writeFile(blob(big("j")), "{x}");
+  const intact = new ComposerDraftStore(dir);
+  await intact.write([{ key: "text|chat:j", value: "C", unseen: "p4" }], "p4");
+  await intact.load({ entries: [{ key: "text|chat:j", value: big("j") }] }, "p4");
+  assert.equal((await keptAside(folder)).includes(big("j")), true);
+  // A large value the window shows stays named when its blob cannot be read for a moment; the window is asked for it again.
+  const moment = new ComposerDraftStore(dir);
+  await moment.write([{ key: "text|chat:y", value: big("y") }]);
+  const undoMoment = refuseCalls("stat", blob(big("y")), [2]);
+  undo = refuseCalls("readFile", blob(big("y")), [1]);
+  assert.deepEqual(await moment.write([{ key: "images|chat:y", value: ["X"] }]), ["text|chat:y"]);
+  undo();
+  undoMoment();
+  assert.deepEqual(shownOf((await new ComposerDraftStore(dir).load()).drafts, "chat:y"), [{ key: "images|chat:y", value: ["X"] }, { key: "text|chat:y", value: big("y") }]);
   // A part file of beta.2 that cannot be removed is emptied where it is.
   await writeFile(path.join(folder, `${sha("text|chat:u")}.json`), JSON.stringify({ key: "text|chat:u", value: "beta.2" }));
   await chmod(folder, 0o500);

@@ -90,7 +90,7 @@ export class ComposerDraftStore {
   private readonly windowVersions = new Map<string, { version: ComposerVersion; had: Set<string> }>();
   private readonly cache = new Map<string, Cached>();
   /** Blobs this run read whole or wrote: after that only looked for. */
-  private readonly validBlobs = new Set<string>();
+  private readonly validBlobs = new Map<string, string>();
   /** Versions kept aside in this run, by name. */
   private readonly keptAside = new Set<string>();
   /** Per composer, its changes waiting in journals, oldest first. */
@@ -307,7 +307,7 @@ export class ComposerDraftStore {
     const had = new Set(unseen !== undefined ? [] : [signature(shown.parts.values()), ...windowHas?.had ?? []]);
     const onRecord = current !== UNREADABLE && unseen === undefined && !this.unsettled.has(composer) && had.has(signature(current?.parts.values() ?? []));
     const target = this.changed(onRecord ? (current as ComposerVersion | null) ?? empty : shown, writes, current === UNREADABLE ? undefined : current, !onRecord);
-    const resend = await this.withoutLostValues(target);
+    const resend = await this.valuesToResend(target);
     const targetSignature = signature(target.parts.values());
     let blocked = false;
     if (current === UNREADABLE) {
@@ -340,16 +340,16 @@ export class ComposerDraftStore {
     return resend;
   }
 
-  /** Drops the large parts whose value is gone from here (their blob removed
-   *  meanwhile) and not in the change: the window sends them again. */
-  private async withoutLostValues(target: ComposerVersion): Promise<string[]> {
-    const lost: string[] = [];
+  /** The large parts not held here whose blob cannot be read now: they
+   *  stay named (a blob refused for a moment is not lost), and the window
+   *  sends them again. */
+  private async valuesToResend(target: ComposerVersion): Promise<string[]> {
+    const resend: string[] = [];
     for (const part of target.parts.values() as Iterable<Part>) {
-      if (part.blob && part.value === undefined && !await this.blobReadable(part)) lost.push(part.key);
+      if (part.blob && part.value === undefined && !await this.blobReadable(part)) resend.push(part.key);
     }
-    for (const key of lost) target.parts.delete(key);
 
-    return lost;
+    return resend;
   }
 
   /** `base` with the window's changes; what IndexedDB holds after each
@@ -403,8 +403,9 @@ export class ComposerDraftStore {
    *  version is kept aside. False: the window tries again. */
   private async wait(target: ComposerVersion, base: string, keep: boolean, page: string | undefined, sawWaiting: boolean): Promise<false> {
     const seenBy = (this.waiting.get(target.composer) ?? []).filter((each) => seenByPage(each, page, sawWaiting));
+    // Large values written stay named; one not held here is named too (it cannot go in whole).
     const large = await this.durableBlobs(target);
-    for (const part of target.parts.values() as Iterable<Part>) if (part.blob && part.value === undefined && !large.has(part.key)) target.parts.delete(part.key);
+    for (const part of target.parts.values() as Iterable<Part>) if (part.blob && part.value === undefined) large.add(part.key);
     const extra = { base, keep, ...(page === undefined ? {} : { page }), supersedes: seenBy.map((each) => path.basename(each.file)) };
     this.journalSequence += 1;
     const name = journalName(this.journalSequence);
@@ -507,15 +508,22 @@ export class ComposerDraftStore {
     return true;
   }
 
-  /** Whether a large value's blob holds it (the value its name says): read whole once a run, then only looked for. */
+  /** Whether a large value's blob holds it (the value its name says): read whole once, then only looked at while the file stays the same. */
   private async blobReadable(part: DraftRecord): Promise<boolean> {
     const hash = part.hash as string;
     const file = path.join(this.blobsDir, blobName(hash));
-    if (this.validBlobs.has(hash) && await stat(file).then((info) => info.isFile(), () => false)) return true;
+    const identity = await stat(file).then(fileIdentity, () => undefined);
+    if (identity !== undefined && this.validBlobs.get(hash) === identity) return true;
     this.validBlobs.delete(hash);
     const blob = await readFile(file, "utf8").then((text) => blobOf(text, part), () => undefined);
-    if (blob) this.validBlobs.add(hash);
+    if (blob && identity !== undefined) this.validBlobs.set(hash, identity);
     return blob !== undefined;
+  }
+
+  /** A blob just read or written whole holds its value while the file stays the same. */
+  private async rememberValid(hash: string): Promise<void> {
+    const identity = await stat(path.join(this.blobsDir, blobName(hash))).then(fileIdentity, () => undefined);
+    if (identity !== undefined) this.validBlobs.set(hash, identity);
   }
 
   /** A record's or journal's version with every value read. */
@@ -528,19 +536,20 @@ export class ComposerDraftStore {
       }
       const blob = blobOf(await readFile(path.join(this.blobsDir, blobName(part.hash as string)), "utf8"), part);
       if (!blob) throw new Error("A draft's value could not be read.");
-      this.validBlobs.add(part.hash as string);
+      await this.rememberValid(part.hash as string);
       parts.set(part.key, { ...part, value: blob.value });
     }
     return { composer: parsed.composer, parts };
   }
 
-  /** Writes the large values not written yet, then the record. */
+  /** Writes the large values not written yet, then the record. A large
+   *  value not held here (the window's version names it) stays named even
+   *  when its blob cannot be read now: the window is asked to send it again. */
   private async writeVersion(version: ComposerVersion): Promise<void> {
     for (const part of version.parts.values() as Iterable<Part>) {
-      if (!part.blob || await this.blobReadable(part)) continue;
-      if (part.value === undefined) throw new Error("A draft's value is gone.");
+      if (!part.blob || part.value === undefined || await this.blobReadable(part)) continue;
       await this.writeAtomically(path.join(this.blobsDir, blobName(part.hash as string)), blobText(part.encoded ?? JSON.stringify(draftToJson(part.value))));
-      this.validBlobs.add(part.hash as string);
+      await this.rememberValid(part.hash as string);
     }
     const file = path.join(this.recordsDir, recordName(version.composer));
     await this.writeAtomically(file, versionText(version, (part) => (part as Part).blob === true));
@@ -589,7 +598,9 @@ export class ComposerDraftStore {
           continue;
         }
         const file = `${ASIDE_BLOB_PREFIX}${blobName(part.hash as string)}`;
-        const linked = await link(path.join(this.blobsDir, blobName(part.hash as string)), path.join(dir, file))
+        // A value held here goes from itself unless its blob is checked: a damaged blob is never what is kept.
+        const fromValue = part.value !== undefined && !await this.blobReadable(part);
+        const linked = !fromValue && await link(path.join(this.blobsDir, blobName(part.hash as string)), path.join(dir, file))
           .then(() => true, (error: NodeJS.ErrnoException) => error.code === "EEXIST");
         if (!linked && part.value === undefined) await this.copyAtomically(path.join(this.blobsDir, blobName(part.hash as string)), path.join(dir, file));
         else if (!linked) await this.writeAtomically(path.join(dir, file), blobText(encoded ?? JSON.stringify(draftToJson(part.value))));
@@ -828,6 +839,10 @@ export class ComposerDraftStore {
 /** A waiting change the page made, or was shown when it saw the composer's saved version. */
 function seenByPage(each: Waiting, page: string | undefined, sawWaiting: boolean): boolean {
   return page !== undefined && (each.body.page === page || (sawWaiting && each.shownTo.has(page)));
+}
+
+function fileIdentity(info: { size: number; mtimeMs: number; ino: number; isFile(): boolean }): string | undefined {
+  return info.isFile() ? `${info.size}:${info.mtimeMs}:${info.ino}` : undefined;
 }
 
 /** The blob's value, when it is the one its name says. */
