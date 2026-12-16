@@ -94,6 +94,9 @@ test("a failed turn's class comes from what its reply says, as the chat shows it
     ["@codex run failed before a response was produced: codex app-server turn failed", "no_reason"],
     // What these rules must not take: an MCP server's 403 is still sign-in.
     ["@main: MCP server github: 403 Forbidden", "sign_in"],
+    ["@g: 429 Too Many Requests: quota exceeded for project using GEMINI_API_KEY", "limit"],
+    ["@codex: Fatal error: unexpected status 503 Service Unavailable", "server_error"],
+    ["@x: region us-east-2: model claude-x not supported", "other"],
     ["", "other"]
   ];
   for (const [text, kind] of cases) {

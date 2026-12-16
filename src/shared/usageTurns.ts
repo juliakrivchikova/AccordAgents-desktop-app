@@ -85,8 +85,8 @@ const FAILURE_PATTERNS: ReadonlyArray<readonly [UsageFailureKind, RegExp]> = [
   // A provider that refuses the country or region: its 403 is no sign-in
   // (Codex: "Access blocked by Cloudflare. This usually happens when
   // connecting from a restricted region").
-  ["network", /blocked by Cloudflare|restricted region|unsupported_country|(?:country|region|territory)[^\n]{0,40}\bnot supported\b|not available in your (?:country|region)/i],
-  ["sign_in", /needs authorization|AuthRequired|not logged in|not signed in|please (?:run \/login|log ?in|sign ?in)|\/login\b|log ?in again|sign ?in again|invalid (?:api|x-api) key|api[ _-]?key|authenticat|unauthori[sz]ed|\b401\b|\b403\b|forbidden|oauth|token (?:has )?expired|expired token|credentials/i],
+  ["network", /blocked by Cloudflare|restricted region|unsupported_country|country, region,? or territory not supported|not available in your (?:country|region)/i],
+  ["sign_in", /needs authorization|AuthRequired|not logged in|not signed in|please (?:run \/login|log ?in|sign ?in)|\/login\b|log ?in again|sign ?in again|invalid (?:api|x-api) key|api key|missing environment variable: `\w*(?:api_key|token)`|authenticat|unauthori[sz]ed|\b401\b|\b403\b|forbidden|oauth|token (?:has )?expired|expired token|credentials/i],
   // Before limit ("context limit"); "too many tokens" alone is a rate limit
   // on some providers, so it is not here.
   ["context_full", /prompt is too long|context[ _-]length[ _-]exceeded|maximum context length|context window|context limit|exceeds? the (?:maximum )?context|(?:input|conversation) is too long|maximum number of tokens/i],
@@ -99,14 +99,14 @@ const FAILURE_PATTERNS: ReadonlyArray<readonly [UsageFailureKind, RegExp]> = [
   // (geminiMcpProxy.ts), which is named in its errors and is no network.
   ["network", /ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|socket hang up|fetch failed|getaddrinfo|network|connection (?:error|refused|reset|closed|lost)|ConnectionRefused|unable to connect|could not connect|offline|stream disconnected|\breconnecting\b|connection failed: |error sending request|reading the server response|error decoding response body|forcibly closed|actively refused|connection attempt failed|connection was aborted|os error 100(?:5\d|6[0-5])\b|(?<!mcp[- ])\bproxy\b|certificate|\bTLS\b|\bSSL\b/i],
   // Codex's own loop or thread ended; its words say "internal error" too.
-  ["cli_exit", /agent loop died|turn aborted\. Something went wrong|no thread with id|did not return a thread id|\bFatal error: /i],
+  ["cli_exit", /agent loop died|turn aborted\. Something went wrong|no thread with id|did not return a thread id/i],
   // Upper case only: gRPC's statuses, not the word in a sentence.
   ["server_error", /(?:API Error|HTTP|[Ss]tatus)[: ]+5\d\d\b|\bapi_error\b|\b(?:UNAVAILABLE|INTERNAL)\b/],
   ["server_error", /internal server error|server[- ]side (?:issue|error)|bad gateway|service unavailable|gateway time-?out|internal error|upstream (?:error|connect)/i],
   ["timeout", /timed out|timeout/i],
   // A process that could not start or ended is told before the app's
   // refusals and cancels, whose words its text can also carry.
-  ["cli_exit", /stopped before it returned a response|ended the turn without a reply|exited with code|process exited|after signal|crash|SIGSEGV|SIGABRT|SIGKILL|command line is too long|ENAMETOOLONG|EINVAL|EPIPE|transport channel closed|stdin is closed|process is not running|could not be read|run was interrupted before a response/i],
+  ["cli_exit", /stopped before it returned a response|ended the turn without a reply|exited with code|process exited|after signal|crash|SIGSEGV|SIGABRT|SIGKILL|command line is too long|ENAMETOOLONG|EINVAL|EPIPE|transport channel closed|stdin is closed|process is not running|could not be read|run was interrupted before a response|\bFatal error: /i],
   ["refused", /was not sent|did not start|is not available for|cannot start: |no machine to run on|has no chat session|is not a CLI agent|choose another mode/i],
   ["bad_request", /(?:API Error|HTTP|[Ss]tatus)[: ]+4\d\d\b|invalid_request_error|not_found_error|invalid request|bad request|issue with the selected model|\bmodel\b[^\n]{0,60}\b(?:not found|does not exist|is not supported|not available)|unsupported (?:model|parameter|value)|invalid (?:model|parameter)\b/i],
   // The app's own words for a cancel it did not record as the User's Stop.
