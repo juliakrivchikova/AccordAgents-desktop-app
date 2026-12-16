@@ -89,10 +89,8 @@ export class ComposerDraftStore {
    *  under the window. */
   private readonly windowVersions = new Map<string, { version: ComposerVersion; had: Set<string> }>();
   private readonly cache = new Map<string, Cached>();
-  /** Blobs this run read whole or wrote: after that only looked for. */
+  /** Blobs this run read whole, by the file's identity then: only looked at while it stays the same. */
   private readonly validBlobs = new Map<string, string>();
-  /** Versions kept aside in this run, by name. */
-  private readonly keptAside = new Set<string>();
   /** Per composer, its changes waiting in journals, oldest first. */
   private readonly waiting = new Map<string, Waiting[]>();
   private journalSequence = 0;
@@ -511,19 +509,23 @@ export class ComposerDraftStore {
   /** Whether a large value's blob holds it (the value its name says): read whole once, then only looked at while the file stays the same. */
   private async blobReadable(part: DraftRecord): Promise<boolean> {
     const hash = part.hash as string;
-    const file = path.join(this.blobsDir, blobName(hash));
-    const identity = await stat(file).then(fileIdentity, () => undefined);
+    const identity = await stat(path.join(this.blobsDir, blobName(hash))).then(fileIdentity, () => undefined);
     if (identity !== undefined && this.validBlobs.get(hash) === identity) return true;
-    this.validBlobs.delete(hash);
-    const blob = await readFile(file, "utf8").then((text) => blobOf(text, part), () => undefined);
-    if (blob && identity !== undefined) this.validBlobs.set(hash, identity);
-    return blob !== undefined;
+
+    return await this.readBlob(part) !== undefined;
   }
 
-  /** A blob just read or written whole holds its value while the file stays the same. */
-  private async rememberValid(hash: string): Promise<void> {
-    const identity = await stat(path.join(this.blobsDir, blobName(hash))).then(fileIdentity, () => undefined);
-    if (identity !== undefined) this.validBlobs.set(hash, identity);
+  /** A large value read whole from its blob; remembered as checked only when the file stayed the same through the read. */
+  private async readBlob(part: DraftRecord): Promise<{ value: unknown } | undefined> {
+    const hash = part.hash as string;
+    const file = path.join(this.blobsDir, blobName(hash));
+    this.validBlobs.delete(hash);
+    const before = await stat(file).then(fileIdentity, () => undefined);
+    const blob = await readFile(file, "utf8").then((text) => blobOf(text, part), () => undefined);
+    const after = blob && before !== undefined ? await stat(file).then(fileIdentity, () => undefined) : undefined;
+    if (after !== undefined && after === before) this.validBlobs.set(hash, after);
+
+    return blob;
   }
 
   /** A record's or journal's version with every value read. */
@@ -534,9 +536,8 @@ export class ComposerDraftStore {
         parts.set(part.key, part);
         continue;
       }
-      const blob = blobOf(await readFile(path.join(this.blobsDir, blobName(part.hash as string)), "utf8"), part);
+      const blob = await this.readBlob(part);
       if (!blob) throw new Error("A draft's value could not be read.");
-      await this.rememberValid(part.hash as string);
       parts.set(part.key, { ...part, value: blob.value });
     }
     return { composer: parsed.composer, parts };
@@ -549,7 +550,6 @@ export class ComposerDraftStore {
     for (const part of version.parts.values() as Iterable<Part>) {
       if (!part.blob || part.value === undefined || await this.blobReadable(part)) continue;
       await this.writeAtomically(path.join(this.blobsDir, blobName(part.hash as string)), blobText(part.encoded ?? JSON.stringify(draftToJson(part.value))));
-      await this.rememberValid(part.hash as string);
     }
     const file = path.join(this.recordsDir, recordName(version.composer));
     await this.writeAtomically(file, versionText(version, (part) => (part as Part).blob === true));
@@ -576,14 +576,23 @@ export class ComposerDraftStore {
   private async keepVersion(version: ComposerVersion, source: string): Promise<boolean> {
     if (!hasValues(version)) return true;
     const name = manifestName(version.composer, source, version);
-    if (this.keptAside.has(name)) return true;
-    for (const dir of this.asideDirs()) {
-      if (await stat(path.join(dir, name)).then((info) => info.isFile(), () => false) || await this.keepIn(dir, name, version, source)) {
-        this.keptAside.add(name);
-        return true;
-      }
-    }
+    for (const dir of this.asideDirs()) if (await this.keptIn(dir, name, version) || await this.keepIn(dir, name, version, source)) return true;
+
     return false;
+  }
+
+  /** Whether `dir` keeps the version already: its list names every part, and each value there is that part's (checked, never trusted by name). */
+  private async keptIn(dir: string, name: string, version: ComposerVersion): Promise<boolean> {
+    const listed = await readFile(path.join(dir, name), "utf8").then((text) => (JSON.parse(text) as { parts?: unknown }).parts).catch(() => undefined);
+    if (!Array.isArray(listed)) return false;
+    for (const part of [...version.parts.values()].filter((each) => !each.deleted)) {
+      const entry = (listed as Array<{ key?: unknown; hash?: unknown; file?: unknown; value?: unknown } | null>).find((each) => each?.key === part.key && each?.hash === part.hash);
+      const file = `${ASIDE_BLOB_PREFIX}${blobName(part.hash as string)}`;
+      const text = entry?.file === undefined ? JSON.stringify({ value: entry?.value }) : entry.file === file ? await readFile(path.join(dir, file), "utf8").catch(() => "") : "";
+      if (!entry || !blobOf(text, part)) return false;
+    }
+
+    return true;
   }
 
   private async keepIn(dir: string, name: string, version: ComposerVersion, source: string): Promise<boolean> {
@@ -598,12 +607,7 @@ export class ComposerDraftStore {
           continue;
         }
         const file = `${ASIDE_BLOB_PREFIX}${blobName(part.hash as string)}`;
-        // A value held here goes from itself unless its blob is checked: a damaged blob is never what is kept.
-        const fromValue = part.value !== undefined && !await this.blobReadable(part);
-        const linked = !fromValue && await link(path.join(this.blobsDir, blobName(part.hash as string)), path.join(dir, file))
-          .then(() => true, (error: NodeJS.ErrnoException) => error.code === "EEXIST");
-        if (!linked && part.value === undefined) await this.copyAtomically(path.join(this.blobsDir, blobName(part.hash as string)), path.join(dir, file));
-        else if (!linked) await this.writeAtomically(path.join(dir, file), blobText(encoded ?? JSON.stringify(draftToJson(part.value))));
+        if (!await this.placeBlob(path.join(dir, file), part, encoded)) throw new Error("A draft's value could not be kept aside.");
         parts.push({ key: part.key, hash: part.hash, file });
       }
       await this.writeAtomically(path.join(dir, name), JSON.stringify({ composer: version.composer, source, parts }));
@@ -611,6 +615,23 @@ export class ComposerDraftStore {
     } catch {
       return false;
     }
+  }
+
+  /** Makes `target`, a large value's copy kept aside, hold that value: as it
+   *  is when it does, else linked from its blob when that holds it, else
+   *  written from the value held here. False when nothing here holds it. */
+  private async placeBlob(target: string, part: Part, encoded?: string): Promise<boolean> {
+    const holds = (): Promise<boolean> => readFile(target, "utf8").then((text) => blobOf(text, part) !== undefined, () => false);
+    if (await holds()) return true;
+    if (await this.blobReadable(part)) {
+      const source = path.join(this.blobsDir, blobName(part.hash as string));
+      await this.linkOver(source, target).catch(() => this.copyAtomically(source, target)).catch(() => undefined);
+      if (await holds()) return true;
+    }
+    if (part.value === undefined) return false;
+    await this.writeAtomically(target, blobText(encoded ?? JSON.stringify(draftToJson(part.value))));
+
+    return true;
   }
 
   /** The versions an Electron 31 window moved to rows of their own
@@ -733,14 +754,17 @@ export class ComposerDraftStore {
   private async moveAsideWithBlobs(file: string): Promise<void> {
     await refuseWhenDataGone(this.dir, { folderOnly: true });
     const parsed = await readFile(file, "utf8").then(parseParts, () => undefined);
-    const hashes = parsed ? parsed.parts.filter((part) => part.blob).map((part) => part.hash as string)
-      : (await readdir(this.blobsDir).catch(missingAsEmpty)).filter((name) => name.endsWith(".json")).map((name) => name.slice(0, -".json".length));
+    const blobs: Array<{ key?: string; hash?: string }> = parsed ? parsed.parts.filter((part) => part.blob)
+      : (await readdir(this.blobsDir).catch(missingAsEmpty)).filter((name) => name.endsWith(".json")).map((name) => ({ hash: name.slice(0, -".json".length) }));
     let failure: unknown;
     for (const dir of this.asideDirs()) {
       try {
         await mkdir(dir, { recursive: true });
-        for (const hash of hashes) {
-          await link(path.join(this.blobsDir, blobName(hash)), path.join(dir, `${ASIDE_BLOB_PREFIX}${blobName(hash)}`))
+        for (const part of blobs) {
+          // A copy there already is checked like a kept-aside one; a blob that holds nothing checkable is still linked when nothing is there.
+          const target = path.join(dir, `${ASIDE_BLOB_PREFIX}${blobName(part.hash as string)}`);
+          if (part.key !== undefined && await this.placeBlob(target, part as Part)) continue;
+          await link(path.join(this.blobsDir, blobName(part.hash as string)), target)
             .catch((error: NodeJS.ErrnoException) => { if (error.code !== "EEXIST" && error.code !== "ENOENT") throw error; });
         }
         await rename(file, path.join(dir, asideName(path.basename(file))));
@@ -808,6 +832,19 @@ export class ComposerDraftStore {
   private async remove(file: string): Promise<void> {
     await refuseWhenDataGone(this.dir, { folderOnly: true });
     await rm(file, { force: true });
+  }
+
+  /** A hard link to `source` at `file`, replacing what is there. */
+  private async linkOver(source: string, file: string): Promise<void> {
+    await refuseWhenDataGone(this.dir, { folderOnly: true });
+    const temporary = `${file}.${randomBytes(6).toString("hex")}.tmp`;
+    try {
+      await link(source, temporary);
+      await rename(temporary, file);
+    } catch (error) {
+      await rm(temporary, { force: true }).catch(() => undefined);
+      throw error;
+    }
   }
 
   private async copyAtomically(source: string, file: string): Promise<void> {
