@@ -466,6 +466,8 @@ export class MemberSessions {
     const now = new Date().toISOString();
     session.updatedAt = now;
     void this.chat.store.withChatMutation(conversation, async () => {
+      // With what this device holds due by then (a compaction reported before it).
+      this.chat.turnPrompt.dueMarksInto(conversation.id, session);
       upsertSession(conversation, session);
       conversation.updatedAt = now;
       this.chat.store.queueSnapshot(conversation);

@@ -5,7 +5,8 @@ import path from "node:path";
 import test from "node:test";
 import type { ChatParticipantSession, ChatSkillMention } from "../../shared/types";
 import { chatDependencies, chatParts } from "./chat/test/chatParts";
-import { memoryIndexKey, runtimeConfigVersionFor } from "./chat/members/roleRuntime";
+import { defaultChatAgentPermissions } from "../../shared/agentPermissions";
+import { memoryIndexKey, runtimeConfigVersionFor, warmAgentContextKey } from "./chat/members/roleRuntime";
 import { REQUEST_WITHDRAWN } from "./chat/requests/requestAnswers";
 import { mergeStoredChatMetadata } from "./chat/store/mergeStoredMetadata";
 import { chatConversation, chatMessage, chatParticipant, chatSession, testService, waitFor, writeSkill } from "./chat/test/userSkillsFixtures";
@@ -26,7 +27,7 @@ test("a compaction during a selected skill's workflow: the skill is named again 
     const prompts: string[] = []; let nextReply = "Which env?\nSkill paused at required user gate: pick env"; let pendingCompactions = 0; let compactsInTurn = false;
     let duringTurn: (() => Promise<void>) | undefined; // its CLI's report, saved as the turn runs (memberCompactionReported)
     let waitsInCli = false; // its CLI took the message into its queue and has not started on it
-    let acp: "takes" | "refuses" | undefined; let midTurn: ((options: any) => Promise<void>) | undefined; // over ACP: written, then taken (or not)
+    let acp: "takes" | "refuses" | "fails" | undefined; let midTurn: ((options: any) => Promise<void>) | undefined; // over ACP: written, then taken (or not)
     const { service, storage } = testService({ conversation, userSkills, run: async (p, prompt, ...args) => {
       prompts.push(prompt);
       const options = args[4] as { onPromptSent?: (later?: boolean) => void; onPromptTaken?: () => void; warm?: { onMessageWritten?: () => void } } | undefined;
@@ -34,6 +35,7 @@ test("a compaction during a selected skill's workflow: the skill is named again 
         options?.onPromptSent?.(true);
         if (acp === "refuses") return { participant: p, ok: false, content: "", error: "429 Too Many Requests", durationMs: 1 };
         options?.onPromptTaken?.(); await midTurn?.(options);
+        if (acp === "fails") return { participant: p, ok: false, content: "", error: "model overloaded", durationMs: 1 };
       } else if (waitsInCli) options?.warm?.onMessageWritten?.(); else options?.onPromptSent?.();
       // Its CLI compacts during this turn.
       if (compactsInTurn) { compactsInTurn = false; pendingCompactions += 1; await duringTurn?.(); }
@@ -53,6 +55,8 @@ test("a compaction during a selected skill's workflow: the skill is named again 
     const stored = () => (storage.current.metadata.participantSessions as ChatParticipantSession[])[0]!;
     const sessions = chatParts(service).memberSessions;
     const key = memoryIndexKey(conversation.id, codex.id);
+    const access = { agentMode: "default", permissions: codex.permissions };
+    const said = { restateKey: key, compactionsAtStart: 0, carriesCurrentAccess: false, carriedSkillRestate: false, carriedMemoryList: false };
     const reminder = /Your context was compacted while you were running the selected skill \/qa \(skill name: qa[^)]*\)\. If you are still in that workflow, read the skill file again and continue from where you stopped \(do not start it over\)/;
 
     await send("r1", "@codex /qa", [qaSkill]);
@@ -129,27 +133,24 @@ test("a compaction during a selected skill's workflow: the skill is named again 
     runner.memberRecordsMark = (_chat: string, _member: string, saved?: { size: number }) => saved?.size === 10 ? (pendingCompactions += 1, { ...saved, size: 20 }) : saved;
     assert.match(await send("r8c", "@codex next"), /Your context was compacted while you were running the selected skill \/other/);
     assert.equal(stored().transcriptMark?.size, 20);
-    const stopped = (reason: unknown, delivered: boolean) => {
+    const stopped = (reason: unknown, delivered: boolean, promptWritten = delivered) => {
       const live = { ...stored() };
       const stop = new AbortController(); stop.abort(reason);
-      chatParts(service).turnPrompt.finishTurnCompactionState(storage.current, codex, live, chatMessage({ content: "@codex go on", createdAt: new Date().toISOString() }), { agentMode: "default", permissions: codex.permissions }, {
-        restateKey: key, compactionsAtStart: 0, told: delivered, promptDelivered: delivered, carriesCurrentAccess: false, carriedSkillRestate: false, carriedMemoryList: false,
-        completedCleanly: false, signal: stop.signal, runId: "r9"
-      });
+      chatParts(service).turnPrompt.finishTurnCompactionState(storage.current, codex, live, chatMessage({ content: "@codex go on", createdAt: new Date().toISOString() }), access, {
+        ...said, told: delivered, promptDelivered: delivered, promptWritten, completedCleanly: false, signal: stop.signal, runId: "r9" });
       return live.activeSkillMentions?.map((skill) => skill.frontmatterName);
     };
-    // Its requester's withdrawal, or a Stop of a message that never reached its CLI, ends nothing.
+    // Its requester's withdrawal, or a Stop of a message that never reached its CLI, ends nothing; a Stop of one written
+    // to its CLI ends the workflow, one over ACP before its CLI began on it too.
     assert.deepEqual([stopped(REQUEST_WITHDRAWN, true), stopped(undefined, false)], [["other"], ["other"]]);
-    assert.equal(stopped(undefined, true), undefined);
+    assert.deepEqual([stopped(undefined, false, true), stopped(undefined, true)], [undefined, undefined]);
     // A /qa turn its CLI started on before /other, ending after it, leaves /other.
     const olderQa = chatMessage({ content: "@codex /qa", metadata: { skillMentions: [qaSkill] } });
-    chatParts(service).turnPrompt.skillsReachedCli(storage.current, codex, { ...stored() }, olderQa, "r10b");
+    chatParts(service).turnPrompt.promptReachedCli(storage.current, codex, { ...stored() }, olderQa, access, said, "r10b");
     await send("r10", "@codex /other", [otherSkill]);
     const older = { ...stored() };
-    chatParts(service).turnPrompt.finishTurnCompactionState(storage.current, codex, older, olderQa, { agentMode: "default", permissions: codex.permissions }, {
-      restateKey: key, compactionsAtStart: 0, told: true, promptDelivered: true, carriesCurrentAccess: false, carriedSkillRestate: false, carriedMemoryList: false,
-      replyContent: "Skill complete: qa", completedCleanly: true, runId: "r10b"
-    });
+    chatParts(service).turnPrompt.finishTurnCompactionState(storage.current, codex, older, olderQa, access, {
+      ...said, told: true, promptDelivered: true, replyContent: "Skill complete: qa", completedCleanly: true, runId: "r10b" });
     assert.deepEqual(older.activeSkillMentions?.map((skill) => skill.frontmatterName), ["other"]);
     // A reply its CLI starts on its own (another task) neither ends nor replaces one.
     const resumed = { ...stored() };
@@ -167,10 +168,8 @@ test("a compaction during a selected skill's workflow: the skill is named again 
     // A newer message whose skill never reached the CLI changes nothing: the running skill's own end still ends it.
     const finish = (content: string, skill: ChatSkillMention, at: number, reached: boolean, replyContent?: string) => {
       const live = { ...stored() };
-      chatParts(service).turnPrompt.finishTurnCompactionState(storage.current, codex, live, chatMessage({ content, metadata: { skillMentions: [skill] }, createdAt: new Date(at).toISOString() }), { agentMode: "default", permissions: codex.permissions }, {
-        restateKey: key, compactionsAtStart: 0, told: reached, promptDelivered: reached, carriesCurrentAccess: false, carriedSkillRestate: false, carriedMemoryList: false,
-        replyContent, completedCleanly: reached, runId: `f${at}`
-      });
+      chatParts(service).turnPrompt.finishTurnCompactionState(storage.current, codex, live, chatMessage({ content, metadata: { skillMentions: [skill] }, createdAt: new Date(at).toISOString() }), access, {
+        ...said, told: reached, promptDelivered: reached, replyContent, completedCleanly: reached, runId: `f${at}` });
       return live.activeSkillMentions?.map((item) => item.frontmatterName);
     };
     assert.deepEqual([finish("@codex /other", otherSkill, Date.now() + 2000, false), finish("@codex /qa", qaSkill, Date.now() + 1000, true, "Skill complete: qa")], [["qa"], undefined]);
@@ -191,6 +190,26 @@ test("a compaction during a selected skill's workflow: the skill is named again 
     };
     acp = "takes"; await send("r15", "@codex /other", [otherSkill]);
     assert.deepEqual(midTurnSaved, [["other"], "prompt-fallback"]);
+    // One its CLI began on and that then failed said what it carried (its instructions, a compaction's reminders), saved
+    // as the CLI began on it with how far its record was read: neither the next turn nor a restart says it again.
+    pendingCompactions = 1; await chatParts(service).turnPrompt.memberCompactionReported(conversation.id, codex.id);
+    runner.memberRecordsMark = () => ({ sessionId: stored().sessionId!, size: 30, at: new Date().toISOString() });
+    midTurn = async () => {
+      await waitFor(() => stored().instructionsAccessHash !== "restate").catch(() => undefined);
+      midTurnSaved = [stored().instructionsAccessHash === "restate", stored().skillRestateAfterCompaction, stored().transcriptMark?.size];
+    };
+    storage.current.metadata.participantSessions = [{ ...stored(), runtimeConfigVersion: 0 }];
+    acp = "fails"; const failedPrompt = await send("r16", "@codex continue");
+    assert.deepEqual([/Answer directly/, /selected skill \/other/].map((said) => said.test(failedPrompt)), [true, true]);
+    acp = "takes"; midTurn = undefined;
+    assert.deepEqual([midTurnSaved, /Answer directly|Your access:|Your context was compacted/.test(await send("r17", "@codex and now?"))], [[false, undefined, 30], false]);
+    // A message waiting behind a turn its CLI compacted in, begun on after: its copy, read before, keeps the marks.
+    const waiting = { ...stored() }; const since = chatParts(service).turnPrompt.compactionCounts.get(key) ?? 0;
+    pendingCompactions = 1; await chatParts(service).turnPrompt.memberCompactionReported(conversation.id, codex.id);
+    chatParts(service).turnPrompt.noteMemberCompactions(conversation.id, codex, { ...stored() });
+    chatParts(service).turnPrompt.promptReachedCli(storage.current, codex, waiting, chatMessage({ content: "@codex /qa", metadata: { skillMentions: [qaSkill] } }), access, { ...said, compactionsAtStart: since }, "r18");
+    await waitFor(() => names()?.[0] === "qa").catch(() => undefined);
+    assert.deepEqual([names(), stored().instructionsAccessHash, stored().skillRestateAfterCompaction], [["qa"], "restate", true]);
   } finally { await rm(tempRoot, { recursive: true, force: true }); }
 });
 
@@ -274,11 +293,10 @@ test("the session's skill follows the order its CLI started on the messages, not
     const at = (seconds: number) => new Date(Date.parse("2026-02-01T00:00:00.000Z") + seconds * 1000).toISOString();
     const qaFirst = chatMessage({ id: "qa-written-first", content: "@claude /qa", metadata: { skillMentions: [qaSkill] }, createdAt: at(1) });
     const turn = (session: ChatParticipantSession, message: ReturnType<typeof chatMessage>, runId: string) => {
-      turnPrompt.skillsReachedCli(storage.current, claude, session, message, runId);
+      const said = { restateKey: key, compactionsAtStart: 0, carriesCurrentAccess: false, carriedSkillRestate: false, carriedMemoryList: false };
+      turnPrompt.promptReachedCli(storage.current, claude, session, message, { agentMode: "default", permissions: claude.permissions }, said, runId);
       turnPrompt.finishTurnCompactionState(storage.current, claude, session, message, { agentMode: "default", permissions: claude.permissions }, {
-        restateKey: key, compactionsAtStart: 0, told: true, promptDelivered: true, carriesCurrentAccess: false, carriedSkillRestate: false, carriedMemoryList: false,
-        replyContent: "Working.", completedCleanly: true, runId
-      });
+        ...said, told: true, promptDelivered: true, replyContent: "Working.", completedCleanly: true, runId });
       return skills(session);
     };
     chatParts(service).memberSessions.activeSkills.clear();
@@ -301,4 +319,12 @@ test("an Antigravity or Grok session that took the member's instructions in its 
     merged({ ...base, updatedAt: "2026-01-01T00:00:02.000Z" }), merged({ ...base, updatedAt: "2026-01-01T00:00:01.000Z" }),
     merged({ ...base, sessionId: "agy-s2", updatedAt: "2026-01-01T00:00:02.000Z" })
   ], ["prompt-fallback", "prompt-fallback", "acp-session-instructions"]);
+});
+
+test("agy's and Grok's process is the same whether or not a session's first message carried the instructions (saved mid-turn); Codex's is not", () => {
+  const key = (kind: "gemini-cli" | "grok-cli" | "codex-cli", roleRuntime?: "prompt-fallback") => {
+    const member = chatParticipant({ kind });
+    return warmAgentContextKey(chatConversation([member]), member, { ...chatSession(member), roleRuntime }, "/w", "/w", defaultChatAgentPermissions(), "");
+  };
+  assert.deepEqual((["gemini-cli", "grok-cli", "codex-cli"] as const).map((kind) => key(kind) === key(kind, "prompt-fallback")), [true, true, false]);
 });

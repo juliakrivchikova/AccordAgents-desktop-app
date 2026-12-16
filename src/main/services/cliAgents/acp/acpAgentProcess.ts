@@ -55,6 +55,8 @@ export abstract class AcpAgentProcess {
   private instructedByMessage?: string;
   protected turn?: AcpTurn;
   private lastContext?: AgentContextUsage;
+  /** The context heard since its CLI last compacted: where a /compact starts from (none once one is recorded after it). */
+  private contextSinceCompaction?: AgentContextUsage;
   private entry?: WarmAgentEntry;
   protected turnOptions: CliAgentRunOptions;
 
@@ -164,6 +166,8 @@ export abstract class AcpAgentProcess {
    *  CLI recorded meanwhile outside its updates (agy's transcript). */
   protected turnOpened(_turn: AcpTurn): void {}
   protected turnEnding(_turn: AcpTurn): void {}
+  /** Its CLI recorded a compaction after the figures heard (agy's CHECKPOINT, read late): no /compact starts from them. */
+  protected compactedAfterFigures(turn: AcpTurn): void { this.contextSinceCompaction = undefined; turn.compactedAfterFigures = true; }
 
   protected abstract toolActivity(update: Record<string, unknown>, previous: AcpToolActivity | undefined): AcpToolActivity | undefined;
 
@@ -351,8 +355,8 @@ export abstract class AcpAgentProcess {
    *  not offer. */
   private handleAgentRequest(id: number | string, method: string, params: Record<string, unknown>): void {
     if (method === "session/request_permission") {
-      // A prompt about a tool: the CLI took the message.
-      this.turn?.onTaken?.();
+      // A prompt about a tool of the turn's session: the CLI took the message.
+      if (this.turn && stringField(params, "sessionId") === this.turn.sessionId) this.turn.onTaken?.();
       if (this.turn?.compaction && this.stopCompactionOnToolCall) {
         // Nothing is allowed while the CLI compacts; the compaction stops only for a prompt of its own session.
         void this.write({ id, result: acpPermissionRefusal(params) }).catch(() => undefined);
@@ -411,6 +415,8 @@ export abstract class AcpAgentProcess {
     cancelled: () => unknown = () => ({ outcome: { outcome: "cancelled" } })
   ): Promise<void> {
     const turn = this.turn;
+    // A card of the turn's session (a permission, Grok's plan or question): the CLI took the message.
+    if (turn && stringField(params, "sessionId") === turn.sessionId) turn.onTaken?.();
     if (!turn || !turn.onRequest || turn.cancelled) {
       await this.write({ id, result: turn?.cancelled ? cancelled() : refusal() }).catch(() => undefined);
       return;
@@ -673,7 +679,7 @@ export abstract class AcpAgentProcess {
       cancelled: false,
       warnings: [],
       compaction: input.compaction,
-      beforeTokens: input.compaction ? (this.lastContext?.usedTokens ?? (typeof storedBefore === "number" && storedBefore > 0 ? storedBefore : undefined)) : undefined,
+      beforeTokens: input.compaction ? (this.contextSinceCompaction?.usedTokens ?? (typeof storedBefore === "number" && storedBefore > 0 ? storedBefore : undefined)) : undefined,
       onOutput: input.onOutput,
       onRequest: input.onRequest,
       onTaken: input.onTaken,
@@ -744,8 +750,8 @@ export abstract class AcpAgentProcess {
       }
       const context = this.contextUsage(turn.compaction ? turn.compactedTokens : turn.usedTokens);
       turn.context = context;
-      if (context) this.lastContext = context;
-      else if (turn.compaction) this.lastContext = undefined;
+      if (context || turn.compaction) this.lastContext = context;
+      if ((context && !turn.compactedAfterFigures) || turn.compaction) this.contextSinceCompaction = context;
       callback();
     };
     this.turnOpened(turn);

@@ -82,7 +82,8 @@ export function antigravityCheckpointSince(transcriptPath: string, sessionId: st
       closeSync(fd);
     }
   } catch {
-    return none(next);
+    // Unread: read again from the same place next time, so nothing written since is missed.
+    return none(mark);
   }
   // Only whole lines are read: a step agy is still writing is read, whole,
   // the next time (the mark stops before it).

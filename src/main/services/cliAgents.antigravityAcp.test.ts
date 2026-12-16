@@ -776,6 +776,10 @@ test("agy's own compaction is read from its transcript (its CHECKPOINT step), no
       const closing = new WarmAgentClose({ cliRuns: { writeDebugLog: async () => undefined }, warmAgents: { entries: new Map(), clearWarmIdleTimer: () => undefined } } as never);
       await closing.closeWarmAgent(failed.entry, "failed");
       assert.equal(counted.length, 5);
+      // A figure heard before a compaction agy recorded (no figure after it) is not where the next /compact starts:
+      // the context it reads first is not taken for that /compact's result.
+      await turn("AUTO_NO_FIGURE", []);
+      assert.deepEqual([counted.length, (await member.entry.compact!("FIRST_FIGURE", undefined, undefined)).contextUsage], [6, undefined]);
     });
   } finally {
     if (realHome === undefined) delete process.env.HOME; else process.env.HOME = realHome;
@@ -807,6 +811,9 @@ test("a message agy answers with an error before it began on it is sent, never t
     assert.deepEqual(events, ["sent true"]);
     await assert.rejects(run(member.entry, "TAKEN_FAIL"), /model overloaded/);
     assert.deepEqual(events.slice(1).sort(), ["sent true", "taken"]);
+    // A card of another session is not this message's.
+    await assert.rejects(run(member.entry, "OTHER_ASK"), /quota exhausted/);
+    assert.deepEqual(events.slice(3), ["sent true"]);
   });
 });
 

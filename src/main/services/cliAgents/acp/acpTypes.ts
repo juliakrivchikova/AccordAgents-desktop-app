@@ -48,6 +48,8 @@ export interface AcpTurnTokens {
   /** A compaction's figure after it. */
   compactedTokens?: number;
   /** The CLI recorded a compaction during this turn (agy's transcript, Grok's auto_compact_completed). */
+  /** One read after its figures came (agy's CHECKPOINT at the turn's end): they are no /compact's start. */
+  compactedAfterFigures?: boolean;
   compactionRecorded?: boolean;
   /** A compaction that failed (AcpAgentProcess.compactionOutcome): a record its CLI writes as it exits counts it (agy's). */
   compactionFailed?: boolean;

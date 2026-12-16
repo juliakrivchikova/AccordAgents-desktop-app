@@ -296,6 +296,7 @@ export class AntigravityAcpProcess extends AcpAgentProcess {
   /** Counted once, told at once (memberCompactionReported); agy's automatic compaction is a row, as in its terminal. */
   private compacted(turn: AcpTurn, automatic = !turn.compaction): void {
     this.launch.cli.warmAgents.noteMemberCompaction(this.launch.scopeKey);
+    this.compactedAfterFigures(turn);
     if (!automatic) return;
     if (!turn.compaction) emitLiveOutput(turn.onOutput, "tool", "Conversation compacted\n", undefined, { activityKind: "status", activityStatus: "completed", activityDetail: "Automatic" });
     void this.launch.debugLogs?.write(`${this.names.log}.auto-compacted`, { sessionId: turn.sessionId });

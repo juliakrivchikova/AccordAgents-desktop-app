@@ -666,14 +666,15 @@ test("a new session whose first message Grok never took is dropped: the next one
 test("an approved plan takes the member out of Plan, as Grok's dialog does", async () => {
   await withFakeGrok(async (start) => {
     const modes: string[] = [];
-    const { entry, log } = start({ ...access("plan"), warm: { conversationId: "c", participantId: "p", onCliPermissionMode: (mode: string) => { modes.push(mode); } } as unknown as CliAgentRunOptions["warm"] });
-    let asked: string | undefined;
+    let asked: string | undefined, taken = false, takenAtCard = false;
+    const { entry, log } = start({ ...access("plan"), onPromptTaken: () => { taken = true; }, warm: { conversationId: "c", participantId: "p", onCliPermissionMode: (mode: string) => { modes.push(mode); } } as unknown as CliAgentRunOptions["warm"] });
     const result = await entry.run("PLAN", undefined, undefined, undefined, undefined, undefined, async (request) => {
-      asked = request.method;
+      asked = request.method; takenAtCard = taken;
       return { outcome: "approved" };
     });
     assert.equal(result.ok, true);
-    assert.equal(asked, "grok/exit_plan_mode");
+    // Its plan card, the first thing it sent: it took the message.
+    assert.deepEqual([asked, takenAtCard], ["grok/exit_plan_mode", true]);
     assert.deepEqual(modes, ["default"]);
     assert.deepEqual((await log()).find((message) => message.id === 902)?.result, { outcome: "approved" });
   });

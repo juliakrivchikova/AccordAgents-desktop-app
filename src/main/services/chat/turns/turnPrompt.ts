@@ -83,6 +83,25 @@ interface ChatPromptBuildOptions {
 /** Goes with a resume that brings the replies of the members it asked. */
 const CONTINUATION_HANDLE_NOTE = "When you name these members in your reply, write their names without the @ (or in backticks): an @handle asks that member to run again.";
 
+/** What a turn's message said, for when its CLI has it (TurnPrompt.saidInPrompt). */
+export interface TurnSaid {
+  restateKey: string;
+  /** The count of its compactions when the turn started (prepareCompactionRestate). */
+  compactionsAtStart: number;
+  carriesCurrentAccess: boolean;
+  carriedSkillRestate: boolean;
+  /** Its list of notes went with this turn (its message or its launch). */
+  carriedMemoryList: boolean;
+}
+
+/** What the CLI runner tells of a member's compactions and its CLI's record (CliAgentRunner). */
+type CompactionRunner = {
+  takeMemberCompactions?: (conversationId: string, participantId: string) => number;
+  takeMemberClaudeCompactions?: (conversationId: string, participantId: string) => number;
+  hasMemberCompactions?: (conversationId: string, participantId: string) => boolean;
+  memberRecordsMark?: (conversationId: string, participantId: string, saved?: CliTranscriptMark) => CliTranscriptMark | undefined;
+};
+
 /** The text of a turn: what the member is told with the message. */
 export class TurnPrompt {
   constructor(
@@ -213,6 +232,7 @@ export class TurnPrompt {
    *  ms), and how many times: a turn that started at a lower count was
    *  compacted under. */
   private readonly compactedAtMs = new Map<string, number>();
+  private get compactionRunner(): CompactionRunner { return this.deps.cliRunner as CompactionRunner; }
   private readonly compactionCounts = new Map<string, number>();
 
   /** A compaction a member's live CLI reported (CliAgentRunner
@@ -221,22 +241,18 @@ export class TurnPrompt {
    *  counted once, by the turn that takes it (noteMemberCompactions); one a
    *  turn took already is that turn's, so nothing is marked here. */
   async memberCompactionReported(conversationId: string, participantId: string): Promise<void> {
-    const runner = this.deps.cliRunner as {
-      hasMemberCompactions?: (conversationId: string, participantId: string) => boolean;
-      memberRecordsMark?: (conversationId: string, participantId: string) => CliTranscriptMark | undefined;
-    };
-    const pending = runner.hasMemberCompactions;
+    const runner = this.compactionRunner;
     try {
       const conversation = await this.chat.store.requireChat(conversationId);
       await this.chat.store.withChatMutation(conversation, () => {
         const session = chatSessions(conversation).find((item) => item.participantId === participantId);
-        if (!session || (typeof pending === "function" && !pending.call(this.deps.cliRunner, conversationId, participantId))) return;
+        if (!session || (typeof runner.hasMemberCompactions === "function" && !runner.hasMemberCompactions(conversationId, participantId))) return;
         // Its updatedAt stays: a copy read before this compaction and saved
         // later keeps its marks by its compactedAt (mergeStoredChatMetadata),
         // and a running turn's end save is not outranked by this one.
         this.markCompactionDue(memoryIndexKey(conversationId, participantId), session, Date.now());
         // How far its CLI's record was read, with the compactions read there: after a restart none is counted twice.
-        const mark = runner.memberRecordsMark?.call(this.deps.cliRunner, conversationId, participantId);
+        const mark = runner.memberRecordsMark?.(conversationId, participantId);
         if (mark) session.transcriptMark = mark;
         upsertSession(conversation, session);
         this.chat.store.queueSnapshot(conversation);
@@ -254,15 +270,11 @@ export class TurnPrompt {
    *  first (Antigravity's transcript: by its process, else from the session's
    *  mark after a restart), and the mark saved with the compactions it holds. */
   noteMemberCompactions(conversationId: string, participant: ChatParticipant, session: ChatParticipantSession, at?: number): boolean {
-    const runner = this.deps.cliRunner as {
-      takeMemberCompactions?: (conversationId: string, participantId: string) => number;
-      takeMemberClaudeCompactions?: (conversationId: string, participantId: string) => number;
-      memberRecordsMark?: (conversationId: string, participantId: string, saved?: CliTranscriptMark) => CliTranscriptMark | undefined;
-    };
+    const runner = this.compactionRunner;
     const saved = session.transcriptMark?.sessionId === session.sessionId ? session.transcriptMark : undefined;
-    const mark = runner.memberRecordsMark?.call(this.deps.cliRunner, conversationId, participant.id, saved);
+    const mark = runner.memberRecordsMark?.(conversationId, participant.id, saved);
     const take = runner.takeMemberCompactions ?? (participant.kind === "claude-code" ? runner.takeMemberClaudeCompactions : undefined);
-    const count = typeof take === "function" ? take.call(this.deps.cliRunner, conversationId, participant.id) : 0;
+    const count = typeof take === "function" ? take.call(runner, conversationId, participant.id) : 0;
     if (count > 0) this.markSessionCompacted(conversationId, participant.id, session, at);
     if (mark) session.transcriptMark = mark;
     return count > 0;
@@ -319,17 +331,22 @@ export class TurnPrompt {
     return place !== undefined && place >= (this.chat.memberSessions.activeSkills.get(key)?.since ?? 0);
   }
 
-  /** Its CLI has its message and started on it (its reply began): the skills
-   *  it selected are the session's from now, so a compaction its CLI reports
-   *  before the turn ends saves them (memberCompactionReported). */
-  skillsReachedCli(conversation: Conversation, participant: ChatParticipant, session: ChatParticipantSession, triggerMessage: ChatMessage, runId: string): void {
+  /** Its CLI has its message and started on it (its reply began): what the message said is no longer due and the
+   *  skills it selected are the session's from now (a compaction its CLI reports before the turn ends saves them),
+   *  saved at once, so a restart or a failure before the turn ends says none of it again. */
+  promptReachedCli(conversation: Conversation, participant: ChatParticipant, session: ChatParticipantSession, triggerMessage: ChatMessage, access: ChatMemberAccess, said: TurnSaid, runId: string): void {
     const key = memoryIndexKey(conversation.id, participant.id);
+    this.saidInPrompt(conversation, participant, session, access, said, triggerMessage);
     const skills = chatSkillMentions(triggerMessage);
     const place = this.cliStartPlace(runId, true);
-    if (skills.length === 0 || !this.mayChangeSkills(key, place)) return;
-    this.syncSessionActiveSkills(key, session, skills, place);
-    // Saved now: a restart before the turn ends knows the skill its CLI runs (a compaction then names it).
+    if (skills.length > 0 && this.mayChangeSkills(key, place)) this.syncSessionActiveSkills(key, session, skills, place);
     this.chat.memberSessions.saveTurnSession(conversation, session);
+  }
+
+  /** A copy of the session saved mid-turn (MemberSessions.saveTurnSession) takes what this device holds due: a
+   *  compaction reported before it is not saved over. */
+  dueMarksInto(conversationId: string, session: ChatParticipantSession): void {
+    this.restateMarks(memoryIndexKey(conversationId, session.participantId), session);
   }
 
   /** Writes into this copy of the session what this device holds due for it
@@ -411,6 +428,23 @@ export class TurnPrompt {
     };
   }
 
+  /** What a message its CLI has said (its access, list of notes, skill's reminder) is no longer due, unless its CLI
+   *  compacted after the message was made (finishTurnCompactionState, promptReachedCli). Returns whether it did. */
+  private saidInPrompt(conversation: Conversation, participant: ChatParticipant, session: ChatParticipantSession, access: ChatMemberAccess, said: TurnSaid, triggerMessage: ChatMessage): boolean {
+    const sessions = this.chat.memberSessions;
+    const key = said.restateKey;
+    const compactedNow = this.compactedSince(conversation.id, participant, session, said.compactionsAtStart);
+    if (said.carriesCurrentAccess && !compactedNow) sessions.accessRestateDue.delete(key);
+    if (!sessions.accessRestateDue.has(key)) session.instructionsAccessHash = sessions.accessHash(conversation, participant, session, access);
+    if (said.carriedMemoryList && !compactedNow) {
+      sessions.memoryListDue.delete(key);
+      sessions.memoryIndexDue.delete(key);
+    }
+    if (!compactedNow && (said.carriedSkillRestate || chatSkillMentions(triggerMessage).length > 0)) sessions.skillRestateDue.delete(key);
+    if (!sessions.skillRestateDue.has(key)) delete session.skillRestateAfterCompaction;
+    return compactedNow;
+  }
+
   /** At a turn's end: what its message said and its CLI read is no longer
    *  due, unless its CLI compacted during the turn; the selected skill it ran
    *  ends with its reply's last status line or the User's Stop, and another
@@ -421,39 +455,27 @@ export class TurnPrompt {
     session: ChatParticipantSession,
     triggerMessage: ChatMessage,
     access: ChatMemberAccess,
-    state: {
-      restateKey: string;
-      /** The count of its compactions when the turn started (prepareCompactionRestate). */
-      compactionsAtStart: number;
+    state: TurnSaid & {
       told: boolean;
       promptDelivered: boolean;
-      carriesCurrentAccess: boolean;
-      carriedSkillRestate: boolean;
-      /** Its list of notes went with this turn (its message or its launch). */
-      carriedMemoryList: boolean;
+      /** Written to its CLI (not refused, not waiting in its queue): a Stop of it is a Stop of a turn its CLI received. */
+      promptWritten: boolean;
       replyContent?: string;
       completedCleanly: boolean;
       signal?: AbortSignal;
       runId: string;
     }
   ): void {
-    const { restateKey, told, promptDelivered, carriesCurrentAccess, carriedSkillRestate, completedCleanly } = state;
+    const { restateKey, told, promptDelivered, completedCleanly } = state;
     const sessions = this.chat.memberSessions;
-    const compactedNow = this.compactedSince(conversation.id, participant, session, state.compactionsAtStart);
-    if (told && carriesCurrentAccess && !compactedNow) sessions.accessRestateDue.delete(restateKey);
-    if (sessions.accessRestateDue.has(restateKey)) {
-      if (told || session.instructionsAccessHash) session.instructionsAccessHash = INSTRUCTIONS_ACCESS_RESTATE;
-    } else if (told) {
-      session.instructionsAccessHash = sessions.accessHash(conversation, participant, session, access);
-    }
-    if (told && state.carriedMemoryList && !compactedNow) {
-      sessions.memoryListDue.delete(restateKey);
-      sessions.memoryIndexDue.delete(restateKey);
-    }
+    const compactedNow = told ? this.saidInPrompt(conversation, participant, session, access, state, triggerMessage)
+      : this.compactedSince(conversation.id, participant, session, state.compactionsAtStart);
+    if (sessions.accessRestateDue.has(restateKey) && (told || session.instructionsAccessHash)) session.instructionsAccessHash = INSTRUCTIONS_ACCESS_RESTATE;
 
     const currentSkills = chatSkillMentions(triggerMessage);
     let active = this.resolveActiveSkills(restateKey, session);
-    const place = this.cliStartPlace(state.runId, told || promptDelivered);
+    const stopped = (told || state.promptWritten) && this.stoppedByUser(state.signal, state.runId);
+    const place = this.cliStartPlace(state.runId, told || promptDelivered || stopped);
     this.cliStartPlaces.delete(state.runId);
     // Skills of a message its CLI started on later (or its own never reached
     // it): this turn leaves them (a compaction in it still makes their reminder due).
@@ -464,7 +486,7 @@ export class TurnPrompt {
     }
     const takesSkills = (told || promptDelivered) && currentSkills.length > 0;
     if (takesSkills) active = currentSkills;
-    const ended = ((told || promptDelivered) && this.stoppedByUser(state.signal, state.runId)) ||
+    const ended = stopped ||
       (completedCleanly && ["complete", "blocked"].includes(selectedSkillEndStatus(state.replyContent ?? "") ?? ""));
     if (active.length === 0 || ended) {
       this.syncSessionActiveSkills(restateKey, session, [], place);
@@ -474,8 +496,6 @@ export class TurnPrompt {
       // compaction's reminder is said; the workflow goes on. Compacted during
       // the turn (its skill's first one too): the next turn names it again.
       if (compactedNow) sessions.skillRestateDue.add(restateKey);
-      else if (told && (carriedSkillRestate || currentSkills.length > 0)) sessions.skillRestateDue.delete(restateKey);
-      if (!sessions.skillRestateDue.has(restateKey)) delete session.skillRestateAfterCompaction;
     }
     this.restateMarks(restateKey, session);
   }
@@ -491,14 +511,15 @@ export class TurnPrompt {
     triggerMessage: ChatMessage,
     promptDelivered: boolean,
     signal: AbortSignal | undefined,
-    runId: string
+    runId: string,
+    promptWritten = promptDelivered
   ): boolean {
     const key = memoryIndexKey(conversationId, participant.id);
-    const stoppedByUser = promptDelivered && this.stoppedByUser(signal, runId);
+    const stoppedByUser = promptWritten && this.stoppedByUser(signal, runId);
     const compacted = this.noteMemberCompactions(conversationId, participant, session);
     const currentSkills = chatSkillMentions(triggerMessage);
     const hadSkills = this.resolveActiveSkills(key, session).length > 0;
-    const place = this.cliStartPlace(runId, promptDelivered);
+    const place = this.cliStartPlace(runId, promptDelivered || stoppedByUser);
     this.cliStartPlaces.delete(runId);
     const owns = this.mayChangeSkills(key, place);
     const recordedSkill = owns && !stoppedByUser && promptDelivered && currentSkills.length > 0;

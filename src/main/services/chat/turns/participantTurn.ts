@@ -126,9 +126,8 @@ export class ParticipantTurn {
         }
       : sourcePromptConversation;
     const workspacePath = options.workspacePath ?? await this.chat.chatHistory.ensureHistoryFiles(promptConversation);
-    // A member made as a fork of another's session starts from a copy of it
-    // (Claude Code and Codex only): the copy already holds the conversation,
-    // so its first turn is prompted as a resumed one.
+    // A member made as a fork of another's session starts from a copy of it (Claude Code and Codex only): the copy
+    // already holds the conversation, so its first turn is prompted as a resumed one.
     const forkSource = !session.sessionId?.trim() && session.forkFrom?.sessionId && session.forkFrom.kind === participant.kind &&
       (participant.kind === "claude-code" || participant.kind === "codex-cli")
       ? session.forkFrom
@@ -149,14 +148,12 @@ export class ParticipantTurn {
       conversation, participant, session, isResumingSession, importNotTold, continuation: options.continuation, triggerContent: promptTriggerMessage.content, ownCliMemory,
       instructionsTakeList: session.roleRuntime !== "prompt-fallback"
     });
-    // A Claude Code member may take this message while an earlier one is
-    // still waiting in its CLI; context counts as delivered only once the CLI
-    // has handed that message to a step (onReplyStarted below).
+    // A Claude Code member may take this message while an earlier one is still waiting in its CLI; context counts as
+    // delivered only once the CLI has handed that message to a step (onReplyStarted below).
     const sharedClaudeTurn = participantTurnMode(participant, triggerMessage, mainSessionParticipantId(conversation.metadata) ?? "") === "shared";
-    // How a reply its CLI never started ends (endQueuedReply): taken back
-    // while its message waited (ActiveRuns.takenBackRunIds), stopped (not by
-    // Send now, the archive or a quit: each says so as for a turn that ran),
-    // or only ended.
+    // How a reply its CLI never started ends (endQueuedReply): taken back while its message waited
+    // (ActiveRuns.takenBackRunIds), stopped (not by Send now, the archive or a quit: each says so as for a turn that
+    // ran), or only ended.
     const queuedReplyEnd = (): "taken-back" | "stopped" | "ended" => {
       if (!signal?.aborted || this.chat.appQuit.endsByQuit(runId) || this.chat.activeRuns.sentNowRunIds.has(runId)) return "ended";
       if (this.chat.activeRuns.takenBackRunIds.has(runId)) return "taken-back";
@@ -196,12 +193,10 @@ export class ParticipantTurn {
       this.chat.permissionRequests.oneTimeApprovalClaims.set(approvalId, runId);
     }
     session.participantPermissions = normalizeChatAgentPermissions(permissions);
-    // Claude Code's own modes: the mode the member is in as this turn read it,
-    // and the mode this turn runs. A once-only grant of file edits ("Allow
-    // once") is no mode of the session, which overlapping turns of the member
-    // share (its live process): it lets this run's next file edit through,
-    // once, when Claude Code asks for it, as "Yes, allow once" does in the CLI
-    // (claudeOnceEditGrants, requestToolPermissionFromTool).
+    // Claude Code's own modes: the mode the member is in as this turn read it, and the mode this turn runs. A
+    // once-only grant of file edits ("Allow once") is no mode of the session, which overlapping turns of the member
+    // share (its live process): it lets this run's next file edit through, once, when Claude Code asks for it, as
+    // "Yes, allow once" does in the CLI (claudeOnceEditGrants, requestToolPermissionFromTool).
     const claudeModeRead = claudeMemberMode(conversation, participant);
     const ownModeBase = claudeModeRead ? normalizeChatAgentPermissions(participantForRun(conversation, participant).permissions) : undefined;
     const onceEditGrant = Boolean(ownModeBase && !ownModeBase.workspaceWrite && permissions.workspaceWrite);
@@ -448,11 +443,22 @@ export class ParticipantTurn {
       this.chat.appMcpGrants.issueAppMcpConnection(conversation, participant, grant);
       if (participant.kind === "claude-code") this.chat.appMcpGrants.lastAppMcpGrants.set(memberKey, grant);
     };
-    // Its CLI has its message (written, not refused; over ACP, begun on: onPromptTaken) and started on it: the skills
-    // it selected are the session's from now. A message withdrawn from its queue, or a process that never started, sets none.
+    // Its CLI has its message (written, not refused; over ACP, begun on: onPromptTaken) and started on it: what it said
+    // and the skills it selected are the session's from now. A message withdrawn from its queue, or never written, sets none.
     let replyStarted = false, takenLater = false, took = false;
+    const written = (): boolean => this.chat.activeRuns.promptSentRunIds.has(runId) && !this.chat.activeRuns.waitingRunIds.has(runId);
     const cliHas = (): boolean => this.chat.activeRuns.promptSentRunIds.has(runId) && (!takenLater || took);
-    const cliTook = (): void => { if (replyStarted && cliHas()) this.chat.turnPrompt.skillsReachedCli(conversation, participant, session, promptTriggerMessage, runId); };
+    const said = { restateKey, compactionsAtStart: restateSince, carriesCurrentAccess, carriedSkillRestate: Boolean(skillRestateNote), carriedMemoryList: memoryNotesNow.listGiven === true };
+    const noteSaid = (): void => {
+      delete session.importIntroPending;
+      if (memoryNotesNow.fullNotesGiven) session.memoryFullNotesGiven = memoryNotesNow.fullNotesGiven;
+      if (carriedMoveNote) delete session.movedHere;
+    };
+    const cliTook = (): void => {
+      if (!replyStarted || !cliHas()) return;
+      noteSaid();
+      this.chat.turnPrompt.promptReachedCli(conversation, participant, session, promptTriggerMessage, access, said, runId);
+    };
     const onReplyStarted = (start?: CliAgentReplyStart): void => {
       if (grantAtReplyStart) grantThisRun();
       if (sharedClaudeTurn && preparedPromptContext.pointerAdvance) {
@@ -885,30 +891,24 @@ export class ParticipantTurn {
       }
       // Antigravity ended its turn on its own question: asked on a card.
       if (!signal?.aborted && result.ok) this.chat.questionMessages.afterTurn(conversation, participant.id, result, runId, triggerMessage.id);
-      // Told where it is now (its CLI answered this prompt): not again.
-      if (carriedMoveNote && promptRead) delete session.movedHere;
-      // Its access as this turn's CLI was told it (its instructions, or a
-      // note): a later turn says only a change of it. A compaction of its
-      // conversation (by its CLI, in this turn or in a reply nobody waited
-      // on) makes the next turn say it again, unless this turn said it after.
-      const told = promptRead;
-      if (told) delete session.importIntroPending;
-      if (told && memoryNotesNow.fullNotesGiven) session.memoryFullNotesGiven = memoryNotesNow.fullNotesGiven;
+      // What it said (where it is now, its access, its instructions) was told once its CLI read the prompt or began on
+      // it (then kept in its conversation): a later turn says only a change of it; a compaction of its conversation
+      // (by its CLI, in this turn or in a reply nobody waited on) makes the next turn say it again.
       const promptDelivered = cliHas() && !this.chat.activeRuns.waitingRunIds.has(runId);
+      const told = promptRead || (replyStarted && promptDelivered);
+      if (told) noteSaid();
       this.chat.turnPrompt.finishTurnCompactionState(conversation, participant, session, promptTriggerMessage, access, {
-        restateKey, compactionsAtStart: restateSince, told, promptDelivered, carriesCurrentAccess, carriedSkillRestate: Boolean(skillRestateNote),
-        carriedMemoryList: memoryNotesNow.listGiven === true, signal, runId,
+        ...said, told, promptDelivered, promptWritten: written(), signal, runId,
         replyContent: !signal?.aborted && result.ok ? result.content : undefined, completedCleanly: !signal?.aborted && result.ok
       });
-      // Its instructions given again in this message, in a turn that did not
-      // succeed (it may never have reached the CLI): given again next turn.
+      // Its instructions given again in a message its CLI never had: given again next turn.
       if (!told && includeRefreshedRoleInstructions) session.runtimeConfigVersion = undefined;
       upsertSession(conversation, session);
       lockParticipantRoleVersion(conversation, participant, session.roleConfigVersion);
       return [pendingMessage];
     } catch (error) {
       const delivered = cliHas() && !this.chat.activeRuns.waitingRunIds.has(runId);
-      if (this.chat.turnPrompt.noteThrownTurnCompaction(conversation.id, participant, session, promptTriggerMessage, delivered, signal, runId)) upsertSession(conversation, session);
+      if (this.chat.turnPrompt.noteThrownTurnCompaction(conversation.id, participant, session, promptTriggerMessage, delivered, signal, runId, written())) upsertSession(conversation, session);
       if (signal?.aborted && error instanceof NativeProcessUnavailableError) {
         markParticipantMessageStopUnconfirmed(pendingMessage, participant, error.message);
       }

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { appendFile, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { appendFile, chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -21,6 +21,11 @@ test("agy's CHECKPOINT half written when a turn ends is read whole at the next r
     const whole = antigravityCheckpointSince(file, "s", partial.mark);
     assert.equal(whole.checkpointed, true);
     assert.equal(antigravityCheckpointSince(file, "s", whole.mark).checkpointed, false, "told once");
+    // One it could not read (a read error) is read from the same place next time, not skipped.
+    await appendFile(file, `${step}\n`); await chmod(file, 0o000);
+    const unread = antigravityCheckpointSince(file, "s", whole.mark);
+    await chmod(file, 0o644);
+    assert.deepEqual([unread.mark, antigravityCheckpointSince(file, "s", unread.mark).checkpointed], [whole.mark, true]);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

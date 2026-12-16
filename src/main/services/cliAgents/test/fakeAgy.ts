@@ -158,6 +158,7 @@ process.stdin.on("data", (chunk) => {
         update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Done." } });
         send({ id: message.id, result: { stopReason: "end_turn" } }); pending = null; continue;
       }
+      if (text.includes("OTHER_ASK")) { send({ id: "1", method: "session/request_permission", params: { sessionId: "other-session", toolCall: { toolCallId: "call_1", ...asks.WRITE }, options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }] } }); send({ id: message.id, error: { code: -32603, message: "agent executor error: quota exhausted" } }); pending = null; continue; }
       if (text.includes("TAKEN_FAIL")) { update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Start" } }); send({ id: message.id, error: { code: -32603, message: "agent executor error: model overloaded" } }); pending = null; continue; }
       if (text.includes("FAIL")) { send({ id: message.id, error: { code: -32603, message: "agent executor error: quota exhausted" } }); pending = null; continue; }
       if (text.includes("ASKQ")) {
@@ -182,6 +183,7 @@ process.stdin.on("data", (chunk) => {
         send({ id: "1", method: "session/request_permission", params: { sessionId: sid, toolCall: { sessionUpdate: "tool_call", toolCallId: "call_1", status: "pending", ...asks.WRITE }, options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }, { optionId: "deny", name: "Deny", kind: "reject_once" }] } });
         pending.ask = asks.WRITE; continue;
       }
+      if (text.startsWith("/compact") && text.includes("FIRST_FIGURE")) { update(sid, { sessionUpdate: "usage_update", used: 56000, size: 1048576 }); send({ id: message.id, result: { stopReason: "end_turn" } }); pending = null; continue; }
       if (text.startsWith("/compact") && text.includes("STALE_LARGE")) { update(sid, { sessionUpdate: "usage_update", used: 326100, size: 1048576 }); send({ id: message.id, result: { stopReason: "end_turn" } }); pending = null; continue; }
       if (text.startsWith("/compact") && text.includes("HANG_SHRINK")) { update(sid, { sessionUpdate: "usage_update", used: 326000, size: 1048576 }); update(sid, { sessionUpdate: "usage_update", used: 56000, size: 1048576 }); pending.ignoreCancel = true; continue; }
       if (text.startsWith("/compact") && text.includes("HANG_NO_SHRINK")) { pending.ignoreCancel = true; continue; }
@@ -195,6 +197,7 @@ process.stdin.on("data", (chunk) => {
       if (text.includes("SMALL_TURN")) { update(sid, { sessionUpdate: "usage_update", used: 56000, size: 1048576 }); update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Small." } }); send({ id: message.id, result: { stopReason: "end_turn" } }); pending = null; continue; }
       if (text.includes("STEER_COMPACT")) { update(sid, { sessionUpdate: "usage_update", used: 512000, size: 1048576 }); if (!text.includes("LATE")) update(sid, { sessionUpdate: "usage_update", used: 60000, size: 1048576 }); update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "holding" } }); continue; }
       if (text.includes("STEER_AFTER")) { update(sid, { sessionUpdate: "usage_update", used: 65000, size: 1048576 }); update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Joined." } }); send({ id: message.id, result: { stopReason: "end_turn" } }); pending = null; continue; }
+      if (text.includes("AUTO_NO_FIGURE")) { update(sid, { sessionUpdate: "usage_update", used: 326000, size: 1048576 }); checkpoint(sid); send({ id: message.id, result: { stopReason: "end_turn" } }); pending = null; continue; }
       if (text.includes("AUTOCOMPACT")) { update(sid, { sessionUpdate: "usage_update", used: 512000, size: 1048576 }); checkpoint(sid); update(sid, { sessionUpdate: "usage_update", used: 60000, size: 1048576 }); update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Done." } }); send({ id: message.id, result: { stopReason: "end_turn" } }); pending = null; continue; }
       if (text.includes("DROP_ONLY")) { update(sid, { sessionUpdate: "usage_update", used: 512000, size: 1048576 }); update(sid, { sessionUpdate: "usage_update", used: 60000, size: 1048576 }); update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Done." } }); send({ id: message.id, result: { stopReason: "end_turn" } }); pending = null; continue; }
       // Its record of a compaction written after the turn answered, while it stays up.
