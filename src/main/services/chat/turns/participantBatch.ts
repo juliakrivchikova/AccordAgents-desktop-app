@@ -12,7 +12,7 @@ import { clone, createChatMessage } from "../store/messages";
 import { promptContextScopeForTrigger } from "./promptContextRecords";
 import { emitProgress } from "./replyMessages";
 import { memberStoppedText } from "../../machineTurnOutcome";
-import { takenBackLine, takenBackMark } from "./takenBackMessages";
+import { removeTakenBackMessage, takenBackLine, takenBackMark } from "./takenBackMessages";
 import { isTakeableMessage } from "../../../../shared/waitingMessages";
 import type { ProgressCallback, ServerTurnOpen } from "../types";
 import type { ChatModules } from "../modules";
@@ -296,10 +296,12 @@ export class ParticipantBatch {
       let chatThreadRootId: string | undefined;
       let keptStoppedParticipantMessage = false;
       let takenBack: ReturnType<typeof takenBackMark>;
+      let sourceMessageId: string | undefined;
       if (pendingMessageId) {
         const idx = conversation.messages.findIndex((message) => message.id === pendingMessageId);
         if (idx >= 0) {
           const pending = conversation.messages[idx];
+          sourceMessageId = pending.metadata?.sourceMessageId;
           threadId = pending.metadata?.threadId;
           chatThreadRootId = pending.metadata?.chatThreadRootId;
           if (marks) takenBack = takenBackMark(pending);
@@ -347,6 +349,7 @@ export class ParticipantBatch {
           ? takenBackLine(participant.handle, takenBack.takenBack, { threadId, chatThreadRootId })
           : createChatMessage("system", memberStoppedText(participant.handle, conversation.metadata.archived === true), undefined, { threadId, chatThreadRootId, ...takenBack }));
       }
+      if (takesBack && sourceMessageId) removeTakenBackMessage(conversation, sourceMessageId);
       conversation.updatedAt = new Date().toISOString();
       this.chat.store.queueSnapshot(conversation);
     });

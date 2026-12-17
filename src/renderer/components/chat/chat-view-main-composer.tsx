@@ -16,6 +16,7 @@ import type {
 import { RunStatusLine } from "../conversation/timeline-primitives";
 import { ChatBackgroundTasksLine } from "./chat-background-tasks-line";
 import { ChatComposer, type ChatComposerPicks, type ChatComposerSendNow } from "./chat-composer";
+import { ChatComposerQueue, type ChatQueuedMessage } from "./chat-composer-queue";
 import { renderComposerMemberMark } from "./chat-member-mark";
 import { chatRoleLabel } from "./chat-conversation-data";
 import { sessionsComposerSuggestions } from "./use-chat-composer-suggestions";
@@ -60,6 +61,8 @@ export interface ChatViewMainComposerProps {
   isRunning: boolean;
   onStopRun?: (runId: string, options?: CancelReviewOptions) => void;
   sendNow?: ChatComposerSendNow;
+  queue: readonly ChatQueuedMessage[];
+  onSendNow?: (runId: string, waitingRunId?: string) => void;
   onJumpToParticipantLastMessage: (participantId: string) => void;
   participants: ChatParticipant[];
   promptSuggestions: ChatViewModel["promptSuggestions"]["suggestions"];
@@ -85,7 +88,7 @@ export const ChatViewMainComposer = memo(function ChatViewMainComposer(props: Ch
   const {
     conversationId, repoPath, savedPrompts, chatRoleConfigs, composerPicks,
     accordDisabledReason, accordNeedsAgent, onOpenAccord, renderMemberChip, isRunning,
-    onStopRun, sendNow, onJumpToParticipantLastMessage, participants, promptSuggestions,
+    onStopRun, sendNow, queue, onSendNow, onJumpToParticipantLastMessage, participants, promptSuggestions,
     activeRunSummary, activeRunParticipantRows, stopWaiting, waitingTaskRows, mainSessionId,
     heldAll, heldLiveRuns, heldMembers, working, repo, setRepo, explicitLatestComposerProgress,
     hasPendingParticipantMessage, openAgentsToAdd, sendDraft
@@ -184,6 +187,7 @@ export const ChatViewMainComposer = memo(function ChatViewMainComposer(props: Ch
       {...sessionsProps}
       footerChip={footerChip}
       status={statusNode}
+      queue={<ChatComposerQueue items={queue} onTakeBack={onStopRun} onSendNow={onSendNow} />}
       contextLead={contextLead}
       testId="chat-main-composer"
       below={below}

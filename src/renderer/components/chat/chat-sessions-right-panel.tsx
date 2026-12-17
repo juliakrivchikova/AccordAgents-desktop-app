@@ -19,9 +19,10 @@ import { ChatMemberSessionPanel, type ChatMemberSendRequest } from "./chat-membe
 import { chatRoleLabel, participantProviderLabel } from "./chat-mention-directory";
 import { ChatBackgroundTasksContext, type ChatParticipantRosterStatus } from "./chat-roster-status";
 import { isWaitingReply, waitingMessages } from "../../../shared/waitingMessages";
-import { orderTimelineBottom } from "../../../shared/timelineBottom";
+import { orderTimelineBottom, withoutUserQueue } from "../../../shared/timelineBottom";
 import { isChatMessageHiddenInSessions } from "./chat-thread-data";
 import { chatWaitingLines, composerSendNow } from "./chat-waiting-message";
+import { ChatComposerQueue, composerQueue } from "./chat-composer-queue";
 import type { ChatRightPanelState } from "./use-chat-right-panel";
 import type { ChatSessionsView } from "./use-chat-sessions-view";
 import type { ChatSideFilesState } from "./use-chat-side-files";
@@ -113,17 +114,20 @@ export function ChatSessionsRightPanel(props: {
   const memberId = panel?.kind === "member" ? panel.participantId : undefined;
   const participant = memberId ? props.participants.find((candidate) => candidate.id === memberId) : undefined;
   const former = memberId && !participant ? sessions.formerRows.find((row) => row.member.id === memberId) : undefined;
-  const messages = useMemo(
+  const sessionMessages = useMemo(
     () => memberId
-      ? orderTimelineBottom(
-        memberSessionMessages(conversation.messages, memberId, sessions.index).filter((message) => !isChatMessageHiddenInSessions(conversation, message) && !isWaitingReply(message)),
-        (message) => message,
-        (message) => message.createdAt,
-        conversation.messages
-      )
+      ? memberSessionMessages(conversation.messages, memberId, sessions.index).filter((message) => !isChatMessageHiddenInSessions(conversation, message) && !isWaitingReply(message))
       : NO_MESSAGES,
     [conversation.messages, memberId, sessions.index]
   );
+  const messages = useMemo(
+    () => withoutUserQueue(orderTimelineBottom(sessionMessages, (message) => message, (message) => message.createdAt, conversation.messages),
+      (message) => message, conversation.messages),
+    [conversation.messages, sessionMessages]
+  );
+  // What it has not taken yet waits above its composer, not in its session.
+  const queue = useMemo(() => composerQueue(sessionMessages, conversation.messages,
+    (id) => (id === sessions.mainSessionId ? "" : sessions.memberTitle(id)), memberId), [conversation.messages, memberId, sessions, sessionMessages]);
   // Its own session: what can be done for it alone, naming nobody.
   const waiting = useMemo(() => memberId
     ? chatWaitingLines(new Map([...waitingMessages(conversation.messages, memberId)].map(([id, one]) => [id, [one]])), () => undefined, () => "")
@@ -299,6 +303,7 @@ export function ChatSessionsRightPanel(props: {
         ? { statusLabel: props.stoppingWaits?.has(memberId) ? WAITING_TASK_STOPPING_LABEL : sessionsOwnRequestWaitLabel(ownWait) } : {})}
       waiting={waiting}
       sendNow={sendNow}
+      queue={<ChatComposerQueue items={queue} onTakeBack={messageContext.onStopRun} onSendNow={messageContext.onSendNow} />}
       onBack={rightPanel.openMembers}
       onClose={rightPanel.close}
     />

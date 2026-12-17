@@ -78,6 +78,31 @@ export function waitingMessages(messages: readonly WaitingSource[], participantI
   return waiting;
 }
 
+/** The User's queue, as Claude Code desktop's above its composer (the User,
+ *  2026-12-18: «сделай как в десктопе claude code»). `queued`: her messages no
+ *  member they went to has taken yet; they wait above her composer, not in the
+ *  timeline, until one takes them. `removed`: hers taken back from every
+ *  member before any took them (its "Remove from queue"): they left the chat
+ *  (removeTakenBackMessage), and no timeline shows them meanwhile. */
+export function userQueueOf(messages: readonly WaitingSource[]): { queued: ReadonlySet<string>; removed: ReadonlySet<string> } {
+  const hers = new Set(messages.filter((message) => message.role === "user").map((message) => message.id));
+  const waiting = new Set<string>();
+  const answered = new Set<string>();
+  const takenBack = new Set<string>();
+  for (const message of messages) {
+    const mark = message.metadata?.takenBack;
+    const source = message.metadata?.sourceMessageId;
+    if (mark && message.metadata?.hiddenFromTimeline === true) takenBack.add(mark.messageId);
+    else if (message.role === "participant" && source && hers.has(source) && !message.metadata?.participantRequest) {
+      (isWaitingReply(message) ? waiting : answered).add(source);
+    }
+  }
+  return {
+    queued: new Set([...waiting].filter((id) => !answered.has(id))),
+    removed: new Set([...takenBack].filter((id) => hers.has(id) && !answered.has(id) && !waiting.has(id)))
+  };
+}
+
 /** Every member's waiting messages, by the message's id, in the order of the
  *  members' waiting replies: a message to several members waits in each one's
  *  session on its own, and the main timeline keeps under the message what can

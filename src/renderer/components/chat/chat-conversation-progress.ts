@@ -5,7 +5,7 @@ import type {
   ChatMessage,
   ReviewProgress
 } from "../../../shared/types";
-import { orderTimelineBottom } from "../../../shared/timelineBottom";
+import { orderTimelineBottom, withoutUserQueue } from "../../../shared/timelineBottom";
 
 export interface ChatThinkingRow {
   key: string;
@@ -69,14 +69,10 @@ export function buildChatTimelineRows(input: {
       .map((approval) => ({ createdAt: approval.createdAt, row: { type: "approval" as const, id: approval.id, approval } }))
   ];
   entries.sort((left, right) => left.createdAt.localeCompare(right.createdAt));
-  // The replies being written last, the User's messages not taken yet under
-  // them, a taken one where it was taken (shared/timelineBottom.ts).
-  const ordered = orderTimelineBottom(
-    entries,
-    (entry) => (entry.row.type === "message" ? entry.row.message : undefined),
-    (entry) => entry.createdAt,
-    input.loadedMessages
-  );
+  // The replies being written last, the User's messages not taken yet above
+  // the composer, a taken one where it was taken (shared/timelineBottom.ts).
+  const messageOf = (entry: (typeof entries)[number]): ChatMessage | undefined => (entry.row.type === "message" ? entry.row.message : undefined);
+  const ordered = withoutUserQueue(orderTimelineBottom(entries, messageOf, (entry) => entry.createdAt, input.loadedMessages), messageOf, input.loadedMessages);
   rows.push(...ordered.map((entry) => entry.row));
   if (input.isRunning) {
     rows.push(...input.thinkingRows.map((row) => ({ type: "thinking" as const, id: row.key, row })));

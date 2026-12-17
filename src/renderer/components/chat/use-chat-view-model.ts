@@ -28,6 +28,7 @@ import { chatViewFor } from "../../../shared/mainSession";
 import { hasReplyBeingWritten } from "../../../shared/waitingMessages";
 import { useStableJsonValue, useStableMap, useStableSessionsViewNames } from "./chat-sessions-links";
 import { composerSendNow } from "./chat-waiting-message";
+import { composerQueue } from "./chat-composer-queue";
 import { useRepoInfo } from "./composer-context";
 import type { ChatConversationViewProps } from "./chat-conversation-types";
 import type { AgentRunProgress } from "../../../shared/types";
@@ -269,6 +270,11 @@ export function useChatViewModel(props: ChatConversationViewProps) {
     () => (pinnedRowIds.size > 0 ? topLevelMessages.filter((message) => !pinnedRowIds.has(message.id)) : topLevelMessages),
     [pinnedRowIds, topLevelMessages]
   );
+  // Her messages no member has taken yet wait above the composer, not in the timeline.
+  const rawMainQueue = useMemo(() => composerQueue(timelineMessages, props.conversation.messages, (id) => sessions
+    ? (id === sessions.mainSessionId ? "" : sessions.memberTitle(id)) : participantsById.get(id) && `@${participantsById.get(id)!.handle}`),
+  [participantsById, props.conversation.messages, sessions, timelineMessages]);
+  const mainQueue = useStableJsonValue(rawMainQueue, JSON.stringify(rawMainQueue));
   const timelineApprovals = useMemo(
     () => (sessions ? resolvedTimelineApprovals.filter((approval) => !sessions.hidesApproval(approval)) : resolvedTimelineApprovals),
     [resolvedTimelineApprovals, sessions]
@@ -362,7 +368,7 @@ export function useChatViewModel(props: ChatConversationViewProps) {
     chatMessageActions, chatRoot, sidePanel, localFileOpen, attachmentPanelContext, latestComposerProgress, hasPendingParticipantMessage,
     relevantRunIds, liveProgressById, selectedThreadRoot, loadingRestoredThread, selectedThreadSummary, panel, sessionsPanelOpen,
     sideFiles, hasThread, awaitingItems, chatTimelineRows, replyCardsByMessageId: replyCards.byMessageId, sessionsChrome, openAgentsToAdd,
-    sessionsNames, headerState, mainSendNow, viewport
+    sessionsNames, headerState, mainSendNow, mainQueue, viewport
   };
 }
 

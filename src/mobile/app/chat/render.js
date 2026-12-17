@@ -12,6 +12,7 @@ import { renderLoadEarlier } from "./loadEarlier.js";
 import { messageRowSignature, reconcileMessageRows, routedRows } from "./messageRows.js";
 import { renderStreamView } from "./streamView.js";
 import { orderTimelineBottomRows } from "./waitingMessage.js";
+import { withQueueDock } from "./queueDock.js";
 import { renderChatList } from "../chats/chatListView.js";
 import { loadChats, markConversationRead } from "../chats/chatStore.js";
 import {
@@ -31,7 +32,7 @@ import { enableMessageAlerts, pushEndpointRejected } from "../push/messageAlerts
 import { renderChatHeaderMenu } from "../sessions/chatTitleMenu.js";
 import { sessionsMainRows, sessionsMemberChoiceOf, sessionsMemberSessionRows } from "../sessions/sessionsRows.js";
 import {
-  chatViewOf, openMemberSessionId, openMemberSessionMember, openSessionsTarget, ownRequestWaitsOfRows, sessionsMemberName, sessionsStateFor,
+  chatViewOf, openMemberSessionId, openMemberSessionMember, openSessionsTarget, ownRequestWaitsOfRows, sessionsMemberName, sessionsMemberTitleOf, sessionsStateFor,
   sessionsStateState, setOpenMemberSessionId
 } from "../sessions/sessionsState.js";
 import { renderSettings } from "../settings/settingsView.js";
@@ -431,6 +432,7 @@ export async function render(connectionStatus) {
   } : undefined));
   renderStreamView(rows, connectionStatus);
   const openThread = sessions ? undefined : openThreadRootId();
+  const chatRows = rows;
   if (sessions) {
     rows = sessionMember ? sessionsMemberSessionRows(sessions, sessionMember)
       : accordScreen ? [{ rowKey: "accord-screen\u0000" + accordScreen.launchId, id: "accord-screen", conversationId: activeId, author: "system",
@@ -442,6 +444,9 @@ export async function render(connectionStatus) {
   }
   // A member that left the chat is read only: no composer under it.
   const readOnlyScreen = Boolean(sessionMember && sessionMember.former) || Boolean(accordScreen);
+  // Her messages no member has taken yet wait above the composer (queueDock.js).
+  rows = withQueueDock(rows, chatRows, openThread || readOnlyScreen ? null : sessionMember ? sessionMember.id : "",
+    sessions ? function (id) { return id === sessions.mainId ? "" : sessionsMemberTitleOf(sessions, id); } : undefined);
   document.getElementById("timeline-screen")?.classList.toggle("is-read-only", readOnlyScreen);
   // The heading says whose session it is once the reads are in (a message
   // opened from elsewhere may have opened or closed one).

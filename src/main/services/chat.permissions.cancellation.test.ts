@@ -378,6 +378,10 @@ test("cancelling same participant queued response removes bubble before earlier 
     ((storage.current.metadata.removedChatMessageIds as string[] | undefined) ?? []).includes(queuedMessage.id),
     true
   );
+  // Her message left the chat with it, as Claude Code desktop's "Remove from queue".
+  const second = queuedMessage.metadata?.sourceMessageId;
+  assert.equal(storage.current.messages.some((message: ChatMessage) => message.id === second || /second/.test(message.content)), false);
+  assert.ok(((storage.current.metadata.removedChatMessageIds as string[] | undefined) ?? []).includes(second!));
 
   storage.current.messages.push(clone(queuedMessage));
   await chatParts(service).store.refreshStoredChatState(storage.current);

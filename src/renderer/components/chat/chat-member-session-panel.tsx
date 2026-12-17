@@ -114,6 +114,8 @@ export function ChatMemberSessionPanel(props: {
    *  (chatWaitingLines: its own session names nobody). */
   waiting?: ReadonlyMap<string, readonly ChatWaitingLine[]>;
   sendNow?: ChatComposerSendNow;
+  /** What it has not taken yet, above its composer (ChatComposerQueue). */
+  queue?: ReactNode;
   onBack: () => void;
   onClose: () => void;
 }): JSX.Element {
@@ -290,6 +292,7 @@ export function ChatMemberSessionPanel(props: {
           stop={stop}
           placeholder={`Message ${props.title}...`}
           sendNow={props.sendNow}
+          queue={props.queue}
           footerChip={props.chip}
           below={<>
             {/* Its turn is over and its task waits on requests it made: what

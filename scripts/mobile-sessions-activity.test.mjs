@@ -363,7 +363,7 @@ async function waitForOp(hub, matches, timeoutMs = 15_000) {
   throw new Error("the phone did not send the operation");
 }
 
-test("a message its member has not taken yet is sent now or taken back from the message itself on the phone; a running reply works for the time its own run took; a member's session stops that member", { timeout: 240_000 }, async (t) => {
+test("her messages no member has taken yet wait above the composer on the phone, sent now or removed from the queue there; a running reply works for the time its own run took; a member's session stops that member", { timeout: 240_000 }, async (t) => {
   const DREW = member("drew", { id: "p-drew", kind: "codex-cli" });
   const hub = await startMobileHub();
   const site = await serveMobileShell({ port: 8396, hubOrigins: [hub.base] });
@@ -407,7 +407,8 @@ test("a message its member has not taken yet is sent now or taken back from the 
   app = await attachApp({ port: 9546 });
   await pairPage(app, { hub, siteOrigin: site.origin, query: "qa=1" });
   await openChat(app, "conv-queued");
-  await app.waitFor(`Boolean(${row("r1")}?.querySelector(".sessions-working")) && Boolean(${row("u2")}?.querySelector(".message-waiting"))`, "the running reply and the waiting message");
+  const queue = `[...document.querySelectorAll("#queue-dock .queue-dock-item")]`;
+  await app.waitFor(`Boolean(${row("r1")}?.querySelector(".sessions-working")) && ${queue}.length === 2`, "the running reply and the queue above the composer");
 
   // --- a Claude Code member's steps: one line, no icon; an edit on its own
   await app.evaluate(`${row("r0")}.querySelector(".live-steps-run > .sessions-worked-toggle").click()`);
@@ -419,27 +420,23 @@ test("a message its member has not taken yet is sent now or taken back from the 
   const seconds = await app.evaluate(`Number((${row("r1")}.querySelector(".sessions-working-head").textContent.match(/(\\d+)s$/) || [])[1])`);
   assert.ok(Number.isFinite(seconds) && seconds < 60, `Working for ${seconds}s: from its run's start, not the two minutes since it was made`);
 
-  // --- waiting: no row for the reply, the message itself says what can be done
-  const waiting = await app.evaluate(`(() => { const node = ${row("u2")}; const bubble = node.querySelector(".message-bubble").getBoundingClientRect();
-    return { reply: Boolean(${row("q1")}), queued: (document.getElementById("message-list").innerText.match(/Queued/g) || []).length,
-      buttons: [...node.querySelectorAll(".message-waiting button")].map((button) => { const box = button.getBoundingClientRect();
-        return [button.textContent, button.getAttribute("aria-label"), button.disabled, box.width >= 36 && box.height >= 36, box.top >= bubble.bottom, Math.round(box.right) <= Math.round(bubble.right)]; }) }; })()`);
-  assert.deepEqual(waiting, { reply: false, queued: 0, buttons: [
-    ["Send now", "Send this message now", false, true, true, true],
-    ["×", "Take this message back", false, true, true, true]
-  ] });
+  // --- waiting: her messages no member has taken yet wait above the composer, not in the timeline (as Claude Code desktop's queue)
+  const waiting = await app.evaluate(`({ rows: [${row("u2")}, ${row("q1")}, ${row("u4")}].filter(Boolean).length,
+    queued: (document.getElementById("message-list").innerText.match(/Queued/g) || []).length, status: document.querySelector("#queue-dock .queue-dock-status").textContent,
+    items: ${queue}.map((item) => [item.querySelector(".queue-dock-text").textContent, item.querySelector(".queue-dock-to")?.textContent || "",
+      [...item.querySelectorAll("button")].map((button) => [button.textContent, button.getAttribute("aria-label"), button.disabled, button.getBoundingClientRect().height >= 36])]) })`);
+  const buttons = [["Send now", "Send this message now", false, true], ["×", "Remove from queue", false, true]];
+  // A message to several members names those besides the main session (by their task's title: Agent).
+  assert.deepEqual(waiting, { rows: 0, queued: 0, status: "2 messages queued. Will send after the current response.",
+    items: [["And the signup page", "", buttons], ["Both of you: the footer", "Agent", buttons]] });
   assert.equal(await app.evaluate(`${row("u1")}.querySelectorAll(".message-waiting").length`), 0, "a message being answered waits for nothing");
-  // A message to several members: a line for each one that has not taken it, saying who.
-  assert.deepEqual(await app.evaluate(`[...${row("u4")}.querySelectorAll(".message-waiting")].map((line) => [line.querySelector(".message-waiting-who")?.textContent, [...line.querySelectorAll("button")].map((button) => button.textContent)])`),
-    [["Not taken yet", ["Send now", "×"]], ["Not taken yet by Agent", ["Send now", "×"]]]);
-  assert.equal(await app.evaluate(`${row("u2")}.querySelectorAll(".message-waiting-who").length`), 0, "a message to one member names nobody");
   assert.equal(await app.evaluate(`${row("r1")}.querySelectorAll(".message-stop").length`), 0, "the running reply still has no Stop of its own (the composer stops it)");
-  await app.evaluate(`${row("u2")}.querySelector(".message-waiting .is-send-now").click()`);
+  await app.evaluate(`${queue}[0].querySelector(".is-send-now").click()`);
   // Send now is a command of its own, never a Stop: the waiting message joins the running turn.
   const interrupted = await waitForOp(hub, (op) => op.kind === "turn.sendNow" && op.messageId === "u1");
   assert.equal(interrupted.participantId, MAIN.id, "the turn being answered takes the message");
   assert.equal(hub.opsRequests.some((request) => (request.ops || []).some((op) => op.kind === "turn.stop" && op.messageId === "u1")), false, "nothing is stopped");
-  await app.waitFor(`[...${row("u2")}.querySelectorAll(".message-waiting button")].every((button) => button.disabled)`, "pressed once");
+  await app.waitFor(`[...${queue}[0].querySelectorAll("button")].every((button) => button.disabled)`, "pressed once");
   assert.equal(hub.opsRequests.some((request) => (request.ops || []).some((op) => op.kind === "turn.stop" && op.messageId === "u2")), false, "the message stays in line");
 
   // --- a member's session: its composer stops that member, typed or not -----

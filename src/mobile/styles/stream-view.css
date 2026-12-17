@@ -90,6 +90,42 @@
   display: none;
 }
 
+/* Her messages no member has taken yet, as the desktop's queue above its
+   composer (queueDock.js). */
+.queue-dock {
+  flex-shrink: 0;
+  margin: 8px 12px 0;
+  padding: 6px 4px 2px 12px;
+  border: 1px solid var(--bd);
+  border-radius: 14px;
+  background: var(--surface);
+}
+
+.queue-dock[hidden] {
+  display: none;
+}
+
+.queue-dock-status,
+.queue-dock-to {
+  color: var(--mut);
+  font: 400 12px var(--sans);
+  white-space: nowrap;
+}
+
+.queue-dock-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.queue-dock-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .control-card {
   position: relative;
   border: 1px solid var(--bd);
