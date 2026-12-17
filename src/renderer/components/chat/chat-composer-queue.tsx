@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { XIcon } from "@phosphor-icons/react";
+import { PencilSimpleIcon, XIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
 import { userQueueOf, waitingMessagesOfAll, type WaitingMessage } from "../../../shared/waitingMessages";
@@ -45,42 +45,63 @@ export function composerQueue(
   });
 }
 
+/** The pencil (useQueuedMessageEdit): her message edited in the composer. */
+export interface ChatQueueEdit {
+  editing?: string;
+  refusal?: string;
+  onEdit: (messageId: string) => void;
+  onSave: () => void;
+  onCancel: () => void;
+}
+
 /** The queue above the composer: each message with Send now (it joins the
- *  member's running turn, as the composer's own send-now) and Remove from
- *  queue (taken back from every member it waits for, it leaves the chat). */
-export const ChatComposerQueue = ({ items, onTakeBack, onSendNow }: {
+ *  member's running turn, as the composer's own send-now), the pencil (edit
+ *  it in the composer while it and what follows wait) and Remove from queue
+ *  (taken back from every member it waits for, it leaves the chat). */
+export const ChatComposerQueue = ({ items, onTakeBack, onSendNow, edit }: {
   items: readonly ChatQueuedMessage[];
   onTakeBack?: (runId: string) => void;
   onSendNow?: (runId: string, waitingRunId?: string) => void;
+  edit?: ChatQueueEdit;
 }): JSX.Element | null => {
   // What was pressed: a message waiting behind another reply later can be sent now again.
   const [pressed, setPressed] = useState<ReadonlySet<string>>(() => new Set());
-  if (items.length === 0) return null;
+  if (items.length === 0 && !edit?.refusal) return null;
   const press = (key: string, action: () => void): void => {
     setPressed((current) => new Set([...current, key]));
     action();
   };
+  const editing = edit?.editing !== undefined;
   return (
     <div className="chat-composer-queue" data-testid="chat-composer-queue">
       <div className="chat-composer-queue-status">
-        {items.length === 1 ? "1 message queued." : `${items.length} messages queued.`} Will send after the current response.
+        {edit?.refusal ?? (editing ? "Editing a queued message: it and what was sent after it wait until you save."
+          : `${items.length === 1 ? "1 message queued." : `${items.length} messages queued.`} Will send after the current response.`)}
+        {editing && <>
+          <Button variant="ghost" size="xs" data-testid="chat-composer-queued-save" onClick={edit!.onSave}>Save</Button>
+          <Button variant="ghost" size="xs" className="text-ui-text-2" data-testid="chat-composer-queued-cancel" onClick={edit!.onCancel}>Cancel</Button>
+        </>}
       </div>
       {items.map((item) => {
         const behind = item.sendNow.filter((member) => member.behind);
         const sendKey = `send:${behind.map((member) => member.behind!.runId).join()}`;
-        const removed = pressed.has(`remove:${item.id}`);
+        const done = pressed.has(`remove:${item.id}`) || pressed.has(sendKey) || edit?.editing === item.id;
         return (
-          <div key={item.id} className="chat-composer-queued" data-testid="chat-composer-queued">
+          <div key={item.id} className="chat-composer-queued" data-testid="chat-composer-queued" data-editing={edit?.editing === item.id ? "true" : undefined}>
             <span className="chat-composer-queued-text" title={item.content}>{item.content}</span>
             {item.to && <span className="chat-composer-queued-to">{item.to}</span>}
             {onSendNow && behind.length > 0 && (
-              <Button variant="ghost" size="xs" className="text-ui-text-2" disabled={removed || pressed.has(sendKey)} data-testid="chat-composer-queued-send-now"
+              <Button variant="ghost" size="xs" className="text-ui-text-2" disabled={done} data-testid="chat-composer-queued-send-now"
                 onClick={() => press(sendKey, () => behind.forEach((member) => onSendNow(member.behind!.runId, member.runId)))}>
                 Send now
               </Button>
             )}
+            {edit && (
+              <IconButton size="xs" icon={PencilSimpleIcon} label="Edit in composer" tooltip="Edit in composer" disabled={done || editing} data-testid="chat-composer-queued-edit"
+                onClick={() => edit.onEdit(item.id)} />
+            )}
             {onTakeBack && (
-              <IconButton size="xs" icon={XIcon} label="Remove from queue" tooltip="Remove from queue" disabled={removed || pressed.has(sendKey)} data-testid="chat-composer-queued-remove"
+              <IconButton size="xs" icon={XIcon} label="Remove from queue" tooltip="Remove from queue" disabled={done} data-testid="chat-composer-queued-remove"
                 onClick={() => press(`remove:${item.id}`, () => item.waiting.forEach((member) => onTakeBack(member.runId)))} />
             )}
           </div>

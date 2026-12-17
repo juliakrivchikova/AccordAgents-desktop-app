@@ -17,7 +17,7 @@ import type {
   DeleteChatConversationRequest, DismissConversationWarningsRequest, ListChatAttachmentsRequest, ListChatAttachmentsResult, ReadChatAttachmentRequest, RenameChatConversationRequest,
   ResolveChatAttachmentPathRequest, SetChatArchivedRequest, SetChatPinnedRequest, RespondToChatAppToolApprovalRequest,
   RespondToChatChoiceRequest, RespondToChatMentionsRequest, SendChatMessageRequest, StartChatAccordRequest, StartChatAccordResult,
-  StartReviewResult, ToggleChatReactionRequest, CloseAccordCardRequest, DismissTurnFinishedNoteRequest,
+  StartReviewResult, ToggleChatReactionRequest, CloseAccordCardRequest, DismissTurnFinishedNoteRequest, EditQueuedMessageRequest, EditQueuedMessageResult,
   UpdateChatParticipantRuntimeRequest, UpdateChatSubagentProvidersRequest, UpdateChatSubagentProvidersResult, RemoveChatParticipantRequest, ChatScriptFollowUpLink
 } from "../../shared/types";
 import type { ArtifactNoteLinks } from "./artifactClient";
@@ -560,12 +560,12 @@ export class ChatService {
     return this.modules.chatPostTools.toggleReaction(request);
   }
 
-  /** The User takes a turn-finished note away. Its removal goes to her
-   *  server like any message's, so the note leaves every device; nothing but
-   *  a note can be removed this way. */
+  /** The User takes a turn-finished note away: its removal goes to her server like any message's; only a note goes so. */
   dismissTurnFinishedNote(request: DismissTurnFinishedNoteRequest): Promise<void> {
     return this.modules.chatPostTools.dismissTurnFinishedNote(request);
   }
+
+  editQueuedMessage(request: EditQueuedMessageRequest): Promise<EditQueuedMessageResult> { return this.modules.queueEdits.edit(request); }
 
   /** The User's cross on the pinned Accord card: the card folds into a line
    *  at the end of the chat as it stands now (accordProgress.ts). The line

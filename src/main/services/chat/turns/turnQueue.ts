@@ -105,7 +105,7 @@ export class TurnQueue {
   constructor(
     private readonly chat: Pick<
       ChatModules,
-      | "activeRuns" | "delegation" | "host" | "memberSessions" | "participantBatch" | "participantTurn" | "promptContext" | "promptSuggestions" | "questionMessages"
+      | "activeRuns" | "delegation" | "host" | "memberSessions" | "participantBatch" | "participantTurn" | "promptContext" | "promptSuggestions" | "queueEdits" | "questionMessages"
       | "remoteTurns" | "requesterResumes" | "runCancel" | "serverLink" | "serverTurns"
     >
   ) {}
@@ -204,6 +204,8 @@ export class TurnQueue {
         void this.chat.runCancel.deliverNow(conversation.id, participant.id, runId, "interrupt-and-restart", triggerMessage.id).catch(() => undefined);
       }
       await waitForParticipantTurnReservation(reservation, turnController.signal);
+      // Her message held for an edit keeps the member's place until she saves or cancels (queueEdits.ts).
+      await this.chat.queueEdits.waitWhileHeld(conversation.id, triggerMessage, turnController.signal);
       if (turnController.signal.aborted) {
         throw new Error("Chat run cancelled.");
       }

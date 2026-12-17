@@ -77,6 +77,7 @@ import { ServerTurns } from "./server/serverTurns";
 import { ToolPermissions } from "./approvals/toolPermissions";
 import { TurnPrompt } from "./turns/turnPrompt";
 import { TurnQueue } from "./turns/turnQueue";
+import { QueueEdits } from "./turns/queueEdits";
 
 /** The chat service's parts. Each names the ones it uses in its constructor. */
 export interface ChatModules {
@@ -134,6 +135,7 @@ export interface ChatModules {
   readonly participantBatch: ParticipantBatch;
   readonly participantTurn: ParticipantTurn;
   readonly turnQueue: TurnQueue;
+  readonly queueEdits: QueueEdits;
   readonly pendingReplies: PendingReplies;
   readonly selfResumedTurns: SelfResumedTurns;
   readonly backgroundTasks: BackgroundTasks;
@@ -217,6 +219,7 @@ export function createChatModules(deps: ChatDependencies): ChatModules {
   modules.participantBatch = new ParticipantBatch(modules);
   modules.participantTurn = new ParticipantTurn(modules, deps);
   modules.turnQueue = new TurnQueue(modules);
+  modules.queueEdits = new QueueEdits(modules);
   modules.pendingReplies = new PendingReplies(modules, deps);
   modules.selfResumedTurns = new SelfResumedTurns(modules, deps);
   modules.backgroundTasks = new BackgroundTasks(deps);

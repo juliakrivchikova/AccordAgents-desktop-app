@@ -174,6 +174,23 @@ export interface ToggleChatReactionRequest {
   emoji: string;
 }
 
+/** Her queued message's pencil: hold it (and what waits after it) for an
+ *  edit, save its new text, or cancel (chat/turns/queueEdits.ts). */
+export interface EditQueuedMessageRequest {
+  conversationId: string;
+  messageId: string;
+  action: "hold" | "save" | "cancel";
+  content?: string;
+}
+
+export interface EditQueuedMessageResult {
+  ok: boolean;
+  /** Held: its text, for the composer. */
+  content?: string;
+  /** Refused: why, in her words. */
+  reason?: string;
+}
+
 /** Takes a turn-finished note away (its cross), on every device. */
 export interface DismissTurnFinishedNoteRequest {
   conversationId: string;

@@ -257,6 +257,9 @@ export interface ChatMessageMetadata {
    *  reply that never began, or on the line that stands in its place. No
    *  later turn is given that message (chat/turns/takenBackMessages.ts). */
   takenBack?: { participantId: string; messageId: string };
+  /** Her queued message's text was edited then (the queue's pencil): the
+   *  latest edit is its text in every copy (mergeStoredChat.ts). */
+  editedAt?: string;
   /** When a reply that waited behind its member's turn before it began its
    *  own turn: its "Working for …" counts from here, not from when it was
    *  queued (desktop and phone). */
