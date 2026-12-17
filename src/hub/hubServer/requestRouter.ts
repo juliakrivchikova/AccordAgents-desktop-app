@@ -20,13 +20,14 @@ import {
 } from "./constants";
 import { cors, HubRequestError, json, parseJson, readBody } from "./httpAnswers";
 import { blobReference, validInviteIds, validMachineWake, validMemberRules, validRoster } from "./requestChecks";
+import { HUB_MACHINE_CLAIMS_PATH, HUB_MACHINE_ENROLL_PATH, HUB_MACHINE_INVITES_PATH, HUB_MACHINE_JOIN_PATH } from "../../shared/machineJoin";
 import type { HubServerModules } from "./modules";
 import type { HubServerDependencies } from "./dependencies";
 
 /** Answers each request. */
 export class RequestRouter {
   constructor(
-    private readonly server: Pick<HubServerModules, "blobFragments" | "deviceAuth" | "deviceRequests" | "liveSockets" | "phoneEnrollment">,
+    private readonly server: Pick<HubServerModules, "blobFragments" | "deviceAuth" | "deviceRequests" | "liveSockets" | "phoneEnrollment" | "machineEnrollment">,
     private readonly deps: Pick<HubServerDependencies, "now" | "options">
   ) {}
 
@@ -79,6 +80,15 @@ export class RequestRouter {
         this.server.phoneEnrollment.limitEnrollments(request.socket.remoteAddress ?? "");
         const body = await readBody(request, ENROLL_MAX_BODY_BYTES);
         return json(response, 200, await this.server.phoneEnrollment.enroll(parseJson(body)));
+      }
+      if (request.method === "POST" && (url.pathname === HUB_MACHINE_JOIN_PATH || url.pathname === HUB_MACHINE_ENROLL_PATH)) {
+        // Unsigned: the machine is not on the roster yet. The link's token
+        // finds its invite; a claim's body proves the machine's key.
+        this.server.machineEnrollment.limit(request.socket.remoteAddress ?? "");
+        const body = parseJson(await readBody(request, ENROLL_MAX_BODY_BYTES));
+        return json(response, 200, url.pathname === HUB_MACHINE_JOIN_PATH
+          ? await this.server.machineEnrollment.check(body)
+          : await this.server.machineEnrollment.enroll(body));
       }
       // A phone app from before (a mailbox token) is told it was removed, so
       // it asks to be paired again instead of going quiet.
@@ -182,6 +192,7 @@ export class RequestRouter {
           return json(response, 200, {
             devices: await this.deps.options.storage.hub().devices(),
             enrollments: await this.deps.options.storage.hub().phoneEnrollments(),
+            machineClaims: await this.deps.options.storage.hubMachineJoin().pendingClaims(),
             feedReads: [...(await this.deps.options.storage.hubOps().cursorTimes())].map(([deviceId, read]) => ({ deviceId, readAt: read.updatedAt }))
           } satisfies HubRosterResponse);
         }
@@ -204,6 +215,12 @@ export class RequestRouter {
         }
         await this.deps.options.storage.hub().savePhoneInvite(invite, parsed.signature, new Date(this.deps.now()).toISOString());
         return json(response, 200, { ok: true, inviteId: invite.inviteId });
+      }
+      if (url.pathname === HUB_MACHINE_INVITES_PATH && request.method === "PUT") {
+        return json(response, 200, await this.server.machineEnrollment.saveInvite(device, parseJson(body)));
+      }
+      if (url.pathname === HUB_MACHINE_CLAIMS_PATH && request.method === "PUT") {
+        return json(response, 200, await this.server.machineEnrollment.settle(device, parseJson(body)));
       }
       if (url.pathname === "/v1/catalog" && request.method === "PUT") {
         if (device.role !== "owner") throw new HubRequestError(403, "Only the desktop that set up this hub publishes its catalog.");

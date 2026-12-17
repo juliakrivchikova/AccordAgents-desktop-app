@@ -1,5 +1,6 @@
 import { DeviceEventBlobStorage } from "../../deviceEventBlobStorage";
 import { HubStorage } from "../../hubStorage";
+import { HubMachineJoinStore } from "../../hubMachineJoinStore";
 import { HubOpsStore } from "../../hubOpsStore";
 import { HubClientOpsStore } from "../../hubOpsClient";
 import { NativeCommandStore } from "../../nativeCommandStore";
@@ -9,6 +10,7 @@ import type { StorageModules } from "../modules";
 /** Other stores kept in the same database file. */
 export class RelatedStores {
   private hubStorage?: HubStorage;
+  private hubMachineJoinStore?: HubMachineJoinStore;
   private hubOpsStore?: HubOpsStore;
   private hubClientOpsStore?: HubClientOpsStore;
   private deviceEventBlobStorage?: DeviceEventBlobStorage;
@@ -32,6 +34,16 @@ export class RelatedStores {
       execute: (sql: string) => this.storage.sqlite.runSql(sql)
     });
     return this.hubStorage;
+  }
+
+  /** On the User's server: Server links and the machines that claimed them. */
+  hubMachineJoin(): HubMachineJoinStore {
+    this.hubMachineJoinStore ??= new HubMachineJoinStore({
+      init: () => this.storage.schema.init(),
+      query: <T>(sql: string) => this.storage.sqlite.queryJson<T>(sql),
+      execute: (sql: string) => this.storage.sqlite.runSql(sql)
+    });
+    return this.hubMachineJoinStore;
   }
 
   /** This device's operations for the User's server, and its failed sends. */
