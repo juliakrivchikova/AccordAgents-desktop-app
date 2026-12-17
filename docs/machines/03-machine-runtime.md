@@ -57,6 +57,18 @@ node ~/accordagents-machine/accordagents-machine.cjs \
 
 The desktop shows the machine as Connected in Settings → Machines within a few seconds. Assign a member to it in the member editor ("Machine" row) and use the chat as usual.
 
+### Joining by a Server link (a remote VM)
+
+Instead of step 4, the User can send a Server link to whoever creates the machine (Settings → Machines → Remote → Add machine → Remote VM → Get link). The link works once and for 24 hours; the server keeps only its hash and a package it cannot open (agreement «единый механизм обслуживания машин через сервер», 2.2). On the machine:
+
+```sh
+echo '<the link>' | node ~/accordagents-machine/accordagents-machine.cjs --join --user-data ~/.accordagents/machine
+```
+
+The link goes on stdin, never in argv. The command claims the link with the machine's own key and waits until the owner's computer accepts it, which that computer does by itself when it reads the roster (every 15 seconds while a link of its waits). It keeps the link in `<user-data>/machine-join.link` while it waits, so running it again without stdin goes on with the same claim, and forgets it once accepted or refused for good. Then it writes `<user-data>/enrollment.json` (mode 600) with the server's id and key pinned: the runtime started with `--enrollment` that file talks only to a server that proves that key. The machine shows in Remote; its row opens its page, where Remove from my machines takes it off the roster. The same machine can join again with a new link.
+
+Local check on one Mac: a hub started with `--set-owner` (it prints its `hubId` and `hubKey`), the isolated desktop's `settings.json` naming `{"hub": {"url": "http://127.0.0.1:<port>", "hubId", "hubKey"}}` (`ACCORDAGENTS_HUB_URL` carries no key, so Get link refuses under it), Get link through the UI, then the `--join` command above with a new `--user-data` directory, and the runtime with `--enrollment <user-data>/enrollment.json`.
+
 ### systemd unit
 
 ```ini
