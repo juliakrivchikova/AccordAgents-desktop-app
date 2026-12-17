@@ -5,7 +5,7 @@ import { AwsWaiting } from "./aws-dialog";
 import { AwsInstanceLines, awsInstanceLines } from "./aws-connect-section";
 import type { AwsSetupView } from "./aws-setup-progress";
 import { Row } from "./aws-row";
-import { remoteVms } from "./machines-remote-vm";
+import { RemoteVmState, remoteVms } from "./machines-remote-vm";
 import type { AwsWorkerControl } from "./use-aws-worker-control";
 import { awsWorkerStateLabel } from "./use-aws-worker-status";
 
@@ -105,7 +105,7 @@ function RemoteVmRow(props: { machine: MachineRecord; connected: boolean; onOpen
     <MachineLinkRow title={machine.name} testId={testId} onOpen={props.onOpen}
       specs={<>
         <span>Remote VM</span>
-        <span data-testid={`${testId}-state`}>{props.connected ? "Connected" : machine.lastSeenAt ? "Offline" : <AwsWaiting>Connecting to your server…</AwsWaiting>}</span>
+        <span data-testid={`${testId}-state`}><RemoteVmState machine={machine} connected={props.connected} /></span>
       </>} />
   );
 }

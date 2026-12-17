@@ -66,7 +66,7 @@ export async function runMachineJoin(args: { userDataDir?: string; machineName?:
     }
   }).catch(async (error: unknown) => {
     // A link the server refused for good is not tried again on the next run.
-    if (error instanceof MachineJoinRefused) await rm(pendingPath, { force: true });
+    if (error instanceof MachineJoinRefused) await rm(pendingPath, { force: true }).catch(() => undefined);
     throw error;
   });
   const enrollmentPath = args.enrollmentPath ?? path.join(userDataPath(), "enrollment.json");

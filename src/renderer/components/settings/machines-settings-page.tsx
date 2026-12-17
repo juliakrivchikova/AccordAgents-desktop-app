@@ -60,9 +60,12 @@ export function MachinesSettingsPage(props: {
   // nothing to show there: back to the list, which says what happened.
   const awsGone = page?.id === "aws" && Boolean(status) && !control.configured;
   useEffect(() => { if (awsGone) onPage(undefined); }, [awsGone]);
-  // The same for a remote VM removed elsewhere.
-  const vmGone = page?.id === "remote-vm" && Boolean(machineList.machines) && !machineList.machines?.machines.some((machine) => machine.id === page.machineId);
+  // The same for a remote VM removed elsewhere, or a list that cannot be
+  // read; its title follows a new name.
+  const vm = page?.id === "remote-vm" ? machineList.machines?.machines.find((machine) => machine.id === page.machineId) : undefined;
+  const vmGone = page?.id === "remote-vm" && (machineList.unavailable || Boolean(machineList.machines) && !vm);
   useEffect(() => { if (vmGone) onPage(undefined); }, [vmGone]);
+  useEffect(() => { if (page?.id === "remote-vm" && vm && vm.name !== page.title) onPage({ ...page, title: vm.name }); }, [vm?.name]);
 
   const dialogs = <>
     <AwsSetupProgressDialog control={control} view={setupView} />

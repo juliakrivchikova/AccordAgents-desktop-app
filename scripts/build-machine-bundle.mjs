@@ -103,7 +103,7 @@ Install on a Linux computer that will host chat members:
 1. Install Node 20+, the sqlite3 CLI, git, and the provider CLIs you use (codex, claude); log the CLIs in on this computer.
 2. Copy this directory somewhere stable (for example ~/accordagents-machine) and run \`npm ci --omit=dev\` inside it (it installs exactly the versions in npm-shrinkwrap.json).
 3. In the desktop app, Settings > General > Machines > Add machine, copy the enrollment and save it as ~/accordagents-machine/enrollment.json (it carries the relay key; keep it private).
-   Or, with a Server link from Settings > Machines > Add machine > Remote VM > Get link: \`echo '<link>' | node accordagents-machine.cjs --join --user-data ~/.accordagents/machine\` waits until its owner's computer accepts it and writes ~/.accordagents/machine/enrollment.json.
+   Or, with a Server link from Settings > Machines > Add machine > Remote VM > Get link: \`echo '<link>' | node accordagents-machine.cjs --join --user-data ~/.accordagents/machine --enrollment ~/accordagents-machine/enrollment.json\` waits until its owner's computer accepts it and writes the enrollment there.
 4. Start the runtime: \`node accordagents-machine.cjs --enrollment enrollment.json --user-data ~/.accordagents/machine --name <machine name>\`.
    Keep it running with systemd (see docs/machines/03-machine-runtime.md in the repository).
 

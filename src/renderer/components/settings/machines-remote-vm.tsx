@@ -4,7 +4,7 @@ import { Input } from "@/components/ui/input";
 import type { CreateMachineInviteResult, MachineListResult, MachineRecord } from "../../../shared/machineLink";
 import { cleanIpcError } from "../../lib/ipc-error";
 import { useCopyFeedback } from "../primitives";
-import { AwsDialog } from "./aws-dialog";
+import { AwsDialog, AwsWaiting } from "./aws-dialog";
 
 /** A Server link being made, made, or refused. */
 export type RemoteVmLink = { state: "making" } | { state: "made"; made: CreateMachineInviteResult } | { state: "failed"; error: string };
@@ -60,4 +60,9 @@ export function RemoteVmLinkDialog(props: { link: RemoteVmLink | undefined; onCl
 /** The remote VMs that joined by a Server link. */
 export function remoteVms(list: MachineListResult | undefined): MachineRecord[] {
   return list?.machines.filter((machine) => machine.joinedByLink) ?? [];
+}
+
+/** Where a remote VM stands, the same in its row and on its page. */
+export function RemoteVmState(props: { machine: MachineRecord; connected: boolean }): JSX.Element {
+  return props.connected ? <>Connected</> : props.machine.lastSeenAt ? <>Offline</> : <AwsWaiting>Connecting to your server…</AwsWaiting>;
 }

@@ -1,8 +1,9 @@
 import { useState } from "react";
 import type { MachineListResult } from "../../../shared/machineLink";
 import { cleanIpcError } from "../../lib/ipc-error";
-import { AwsConfirmDialog, AwsWaiting } from "./aws-dialog";
+import { AwsConfirmDialog } from "./aws-dialog";
 import { Row } from "./aws-row";
+import { RemoteVmState } from "./machines-remote-vm";
 
 /**
  * Settings → Machines → a remote VM (mockup B6): its state, the program on
@@ -34,8 +35,7 @@ export function RemoteVmPage(props: { list: MachineListResult | undefined; machi
     <div className="gen-aws-page" data-testid="remote-vm-page">
       <section className="gen-section">
         <div className="gen-card">
-          <Row testId="remote-vm-state" title={link?.connected ? "Connected" : machine.lastSeenAt ? "Offline" : <AwsWaiting>Connecting to your server…</AwsWaiting>}
-            desc="Remote VM" />
+          <Row testId="remote-vm-state" title={<RemoteVmState machine={machine} connected={Boolean(link?.connected)} />} desc="Remote VM" />
         </div>
       </section>
       <section className="gen-section">
