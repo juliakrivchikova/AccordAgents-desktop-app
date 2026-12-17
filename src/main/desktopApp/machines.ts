@@ -113,7 +113,8 @@ function createHubMachinePairing(desktopApp: DesktopApp, hubUrl: string): Promis
   return desktopApp.mobilePairingService.createPairing({ purpose: "machine-host", ttlMinutes: MACHINE_ENROLLMENT_TTL_MINUTES, hubUrl });
 }
 
-export async function createMachine(desktopApp: DesktopApp, request: CreateMachineRequest, awsInstanceId?: string): Promise<CreateMachineResult> {
+export async function createMachine(desktopApp: DesktopApp, request: CreateMachineRequest, awsInstanceId?: string,
+  joined?: { id: string; inviteId: string }): Promise<CreateMachineResult> {
   const name = typeof request?.name === "string" ? request.name.trim() : "";
   if (!name) {
     throw new Error("A machine needs a name.");
@@ -125,9 +126,10 @@ export async function createMachine(desktopApp: DesktopApp, request: CreateMachi
   if (!hub) throw new Error(SET_UP_SERVER_FOR_MACHINES);
   const pairing = await createHubMachinePairing(desktopApp, hub.url);
   const record = {
-    id: randomUUID(),
+    id: joined?.id ?? randomUUID(),
     name,
     ...(awsInstanceId ? { awsInstanceId } : {}),
+    ...(joined ? { joinedByLink: joined.inviteId } : {}),
     deviceId: "",
     pairingKey: pairing.package.rendezvousId,
     createdAt: new Date().toISOString()

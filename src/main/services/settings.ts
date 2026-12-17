@@ -19,6 +19,7 @@ import type { AwsWorkerCredentials } from "./awsWorkerProvisioning";
 import type { HubLinkConfig } from "../../shared/hubSetup";
 import type { AwsWorkerGoneNotice, LeavingMachine } from "./settings/aws/leavingMachines";
 import type { StoredHubPhoneInvite } from "./settings/machines/hubSetting";
+import type { StoredMachineInvite } from "./settings/machines/machineInvites";
 import type { RelayRemovalFailure, RelayRemovalRecord } from "./settings/machines/relayRemovalRecords";
 import type { SettingsUsageEvent } from "./settings/members/memberUsageEvent";
 import { createSettingsModules, type SettingsModules } from "./settings/modules";
@@ -28,6 +29,7 @@ export type { RelayRemovalRecord, RelayRemovalPending, RelayRemovalFailure } fro
 export { BUILTIN_CHAT_ROLE_IDS, DEFAULT_MEMBER_ROLE_ID } from "./settings/roles/defaultRoles";
 export type { SettingsUsageEvent } from "./settings/members/memberUsageEvent";
 export type { StoredHubPhoneInvite } from "./settings/machines/hubSetting";
+export type { StoredMachineInvite } from "./settings/machines/machineInvites";
 
 /** The app's settings. The work is done by the parts in ./settings. */
 export class SettingsService {
@@ -345,6 +347,23 @@ export class SettingsService {
   /** The invites the server and the machines are told are settled. */
   resolvedPhoneInviteIds(): Promise<string[]> {
     return this.modules.phoneInvites.resolvedPhoneInviteIds();
+  }
+
+  /** A Server link made here, saved before its server hears of it. */
+  saveMachineInvite(invite: { inviteId: string; issuedAt: string; expiresAt: string; confirmKey: Buffer }): Promise<void> {
+    return this.modules.machineInvites.saveMachineInvite(invite);
+  }
+
+  listMachineInvites(): Promise<StoredMachineInvite[]> {
+    return this.modules.machineInvites.listMachineInvites();
+  }
+
+  machineInviteConfirmKey(invite: StoredMachineInvite): Buffer | undefined {
+    return this.modules.machineInvites.machineInviteConfirmKey(invite);
+  }
+
+  advanceMachineInvite(inviteId: string, next: { state: "accepting" | "accepted" | "refused"; deviceId: string; machineId?: string }): Promise<StoredMachineInvite> {
+    return this.modules.machineInvites.advanceMachineInvite(inviteId, next);
   }
 
   /**

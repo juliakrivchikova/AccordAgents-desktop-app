@@ -2,6 +2,9 @@ import { deviceIdForPublicKey, hubCertificateCrypto } from "../services/hubAuth"
 import { verifyHubPhoneEnrollment } from "../../shared/hubProtocol";
 import { machineSigningKey } from "../../shared/machineLink";
 import { hubPhones } from "./chatServices";
+import { admitMachineClaims, machineInviteWaiting } from "./machineInvites";
+import { MACHINE_CLAIM_POLL_MS } from "../../shared/machineJoin";
+import type { HubRosterResponse } from "../../shared/hubProtocol";
 import type { DesktopApp } from "./desktopApp";
 
 /** How often the server's roster is read for phones that paired: every
@@ -28,10 +31,7 @@ export function createHubRoster(desktopApp: DesktopApp): void {
  * machine. A phone whose invite this desktop revoked is not admitted, and the
  * next roster it publishes takes it off. Returns how many were admitted.
  */
-async function admitEnrolledPhones(desktopApp: DesktopApp): Promise<number> {
-  const client = desktopApp.hubClient;
-  if (!client) return 0;
-  const roster = await client.roster();
+async function admitEnrolledPhones(desktopApp: DesktopApp, roster: HubRosterResponse): Promise<number> {
   const identity = await desktopApp.deviceIdentityService.getOrCreateDeviceIdentity();
   const trusted = await desktopApp.settingsService.listTrustedDevices().catch(() => []);
   let admittedCount = 0;
@@ -77,13 +77,18 @@ export function scheduleEnrolledPhones(desktopApp: DesktopApp, delayMs: number):
     desktopApp.hubPhoneRosterTimer = undefined;
     void (async () => {
       if (desktopApp.hubClient) {
-        await admitEnrolledPhones(desktopApp).catch((error: unknown) => {
+        await desktopApp.hubClient.roster().then(async (roster) => {
+          await admitEnrolledPhones(desktopApp, roster);
+          // Machines that claimed this computer's Server links (machineInvites.ts).
+          await admitMachineClaims(desktopApp, roster);
+        }).catch((error: unknown) => {
           void desktopApp.debugLogService.write("hub.phone.roster-read-error", { message: error instanceof Error ? error.message : String(error) });
         });
       }
       const invites = await desktopApp.settingsService.listPhoneInvites().catch(() => []);
       const pairing = invites.some((invite) => invite.state === "pending" && Date.parse(invite.expiresAt) > Date.now());
-      scheduleEnrolledPhones(desktopApp, pairing ? HUB_PHONE_ROSTER_PAIRING_MS : HUB_PHONE_ROSTER_EVERY_MS);
+      scheduleEnrolledPhones(desktopApp, pairing ? HUB_PHONE_ROSTER_PAIRING_MS
+        : await machineInviteWaiting(desktopApp) ? MACHINE_CLAIM_POLL_MS : HUB_PHONE_ROSTER_EVERY_MS);
     })();
   }, Math.max(0, delayMs));
   desktopApp.hubPhoneRosterTimer.unref?.();

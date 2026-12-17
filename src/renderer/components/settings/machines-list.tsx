@@ -1,9 +1,11 @@
 import type { ReactNode } from "react";
 import { CaretRightIcon } from "@phosphor-icons/react";
+import type { MachineListResult } from "../../../shared/machineLink";
 import { AwsWaiting } from "./aws-dialog";
 import { AwsInstanceLines, awsInstanceLines } from "./aws-connect-section";
 import type { AwsSetupView } from "./aws-setup-progress";
 import { Row } from "./aws-row";
+import { RemoteVmRow, remoteVms } from "./machines-remote-vm";
 import type { AwsWorkerControl } from "./use-aws-worker-control";
 import { awsWorkerStateLabel } from "./use-aws-worker-status";
 
@@ -22,14 +24,38 @@ export function MachineLinkRow(props: { title: ReactNode; specs: ReactNode; atte
   );
 }
 
-/** Remote: the AWS instance, when there is one or something to say about it. */
-export function RemoteMachines(props: {
+interface RemoteMachinesProps {
   control: AwsWorkerControl;
   setupView: AwsSetupView;
   connectOpen: boolean;
   attention: boolean;
   onOpenAws: () => void;
-}): JSX.Element {
+  /** This desktop's machines, for the remote VMs among them. */
+  list: MachineListResult | undefined;
+}
+
+/** Remote: the AWS instance, when there is one or something to say about it,
+ *  then the remote VMs that joined by a Server link. */
+export function RemoteMachines(props: RemoteMachinesProps): JSX.Element {
+  const vms = remoteVms(props.list);
+  const aws = <AwsMachine {...props} />;
+  // Without remote VMs the AWS part says it all, "No machines yet" included.
+  if (vms.length === 0) return aws;
+  return <>
+    {awsShown(props) ? aws : null}
+    {vms.map((machine) => <RemoteVmRow key={machine.id} machine={machine}
+      connected={Boolean(props.list?.status.find((item) => item.machineId === machine.id)?.connected)} />)}
+  </>;
+}
+
+/** Whether Remote has anything to show for AWS: an instance, its check, or
+ *  a setup under way. */
+function awsShown(props: RemoteMachinesProps): boolean {
+  const c = props.control;
+  return !c.status || c.configured || awsInstanceLines(c, props.setupView, props.connectOpen).any;
+}
+
+function AwsMachine(props: RemoteMachinesProps): JSX.Element {
   const c = props.control;
   const status = c.status;
   if (!status) {

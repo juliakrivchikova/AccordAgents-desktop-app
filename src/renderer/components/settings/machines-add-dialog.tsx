@@ -9,6 +9,7 @@ export function AddMachineDialog(props: {
    *  not offered again. */
   awsInstance: "none" | "setting-up" | "ready";
   onAws: () => void;
+  onRemoteVm: () => void;
   onClose: () => void;
 }): JSX.Element {
   return (
@@ -36,9 +37,8 @@ export function AddMachineDialog(props: {
           title="Remote VM"
           desc="Someone creates it for you on their computer, with a link from you."
           action="Get link"
-          disabled
           testId="machines-add-remote-vm"
-          onClick={() => undefined}
+          onClick={props.onRemoteVm}
         />
       </div>
     </AwsDialog>

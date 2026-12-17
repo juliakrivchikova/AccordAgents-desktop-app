@@ -99,6 +99,8 @@ export async function mount(options: {
   /** Inside Settings itself, with its title row. */
   inSettings?: boolean;
   thisMachine?: ThisMachineInfo;
+  /** Add machine → Remote VM → Get link. */
+  invite?: () => Promise<{ link: string; expiresAt: string }>;
 } = {}) {
   assert.equal(globalThis.ACCORD_RENDERER_JSDOM, true, "run this test with scripts/renderer-jsdom-setup.mjs");
   if (mounted) { const previous = mounted; mounted = undefined; await act(async () => { previous.unmount(); }); }
@@ -132,6 +134,7 @@ export async function mount(options: {
     reconnectAwsMachine: async (machineId?: string) => { record("reconnectAwsMachine", machineId); return status; },
     listMachines: async () => options.machines ?? { machines: [], status: [] },
     onMachinesUpdated: () => () => undefined,
+    createMachineInvite: async () => { record("createMachineInvite"); return options.invite ? options.invite() : { link: "https://hub.example/join#secret", expiresAt: "2026-12-19T00:00:00.000Z" }; },
     listMachineInstalls: async () => options.installs ?? [],
     getAppVersion: async () => options.appVersion ?? "1.11.2-beta.3",
     onMachineInstallProgress: () => () => undefined,

@@ -8,11 +8,13 @@ import { AwsInstancePage } from "./aws-settings-page";
 import { AwsSetupProgressDialog, useAwsSetupView } from "./aws-setup-progress";
 import { AddMachineDialog } from "./machines-add-dialog";
 import { HostedEmpty, RemoteMachines } from "./machines-list";
+import { RemoteVmLinkDialog } from "./machines-remote-vm";
 import { SettingsFilterTabs } from "./settings-filter-tabs";
 import { ThisMachineSection, useThisMachine } from "./this-machine-section";
 import { awsStatusNeedsAttention, clearAwsAttention, usePublishedAwsAttention } from "./use-aws-attention";
 import { useAwsInstanceChecks } from "./use-aws-instance-checks";
 import { useAwsWorkerControl } from "./use-aws-worker-control";
+import { useMachineList } from "./use-machine-list";
 
 /** The page of one machine, opened from the list; Settings shows its title
  *  and a way back. */
@@ -49,6 +51,8 @@ export function MachinesSettingsPage(props: {
   const [tab, setTab] = useState<MachinesTab>("remote");
   const [adding, setAdding] = useState(false);
   const [connecting, setConnecting] = useState(false);
+  const [linking, setLinking] = useState(false);
+  const machineList = useMachineList();
   const status = control.status;
   const attention = measuredProblem || Boolean(status && awsStatusNeedsAttention(status));
   // A first setup has no instance yet but already runs: a second one is not offered.
@@ -62,7 +66,9 @@ export function MachinesSettingsPage(props: {
   const dialogs = <>
     <AwsSetupProgressDialog control={control} view={setupView} />
     <AddMachineDialog open={adding} awsInstance={awsInstance} onClose={() => setAdding(false)}
-      onAws={() => { setAdding(false); setConnecting(true); }} />
+      onAws={() => { setAdding(false); setConnecting(true); }}
+      onRemoteVm={() => { setAdding(false); setLinking(true); }} />
+    <RemoteVmLinkDialog open={linking} onClose={() => setLinking(false)} />
     <AwsConnectDialog control={control} setupView={setupView} hasCredentials={props.settings.hasAwsCredentials}
       open={connecting} onClose={() => setConnecting(false)} />
   </>;
@@ -95,7 +101,7 @@ export function MachinesSettingsPage(props: {
         <div className="gen-card machines-list">
           {shown === "hosted" ? <HostedEmpty /> : (
             <RemoteMachines control={control} setupView={setupView} connectOpen={connecting}
-              attention={attention}
+              attention={attention} list={machineList.machines}
               onOpenAws={() => onPage({ id: "aws", title: "AWS instance" })} />
           )}
         </div>

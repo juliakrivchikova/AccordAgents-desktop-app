@@ -612,6 +612,7 @@ const bridge: AppBridge = {
   createMachine: (request: CreateMachineRequest): Promise<CreateMachineResult> => ipcRenderer.invoke("machines:create", request),
   removeMachine: (request: RemoveMachineRequest): Promise<MachineListResult> => ipcRenderer.invoke("machines:remove", request),
   machineEnrollment: (request: MachineEnrollmentRequest): Promise<CreateMachineResult> => ipcRenderer.invoke("machines:enrollment", request),
+  createMachineInvite: (): Promise<import("../shared/machineLink").CreateMachineInviteResult> => ipcRenderer.invoke("machines:create-invite"),
   probeMachineInstall: (request: { machineId: string; target: MachineSshTarget }): Promise<MachineRuntimeProbe> =>
     ipcRenderer.invoke("machines:install-probe", request),
   installMachine: (request: MachineInstallRequest): Promise<MachineInstallResult> => ipcRenderer.invoke("machines:install", request),

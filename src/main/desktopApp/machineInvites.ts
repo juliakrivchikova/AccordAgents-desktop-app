@@ -1,0 +1,144 @@
+import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import os from "node:os";
+import { promisify } from "node:util";
+import { MACHINE_CLAIM_POLL_MS, type HubMachineClaimRecord } from "../../shared/machineJoin";
+import type { HubRosterResponse } from "../../shared/hubProtocol";
+import type { CreateMachineInviteResult } from "../../shared/machineLink";
+import { HubHttpError } from "../services/hubClient";
+import { machineName } from "../services/machineJoinClient";
+import { machineClaimRefusal, makeMachineInvite, sealMachineEnrollment } from "../services/machineJoinOwner";
+import { SET_UP_SERVER_FOR_MACHINES, createMachine, requireMachineLink } from "./machines";
+import { machineListResult } from "./machineRequests";
+import { publishHubRoster, scheduleEnrolledPhones } from "./hubRoster";
+import { sendToMainWindow } from "./windowState";
+import type { StoredMachineInvite } from "../services/settings";
+import type { DesktopApp } from "./desktopApp";
+
+/** The name whoever creates the machine sees: "<name>'s server". */
+async function ownerName(): Promise<string> {
+  if (process.platform === "darwin") {
+    const full = await promisify(execFile)("id", ["-F"], { timeout: 2_000 }).then(({ stdout }) => stdout.trim()).catch(() => "");
+    if (full) return full;
+  }
+  return os.userInfo().username;
+}
+
+/**
+ * A Server link for a remote VM (agreement «единый механизм обслуживания
+ * машин через сервер», 2.2): saved here first, then registered with the
+ * User's server, which keeps only what lets it check the link. The machine
+ * made with it claims it on the server; this computer accepts it from the
+ * roster it reads (admitMachineClaims).
+ */
+export async function createMachineInvite(desktopApp: DesktopApp): Promise<CreateMachineInviteResult> {
+  const hub = await desktopApp.settingsService.getHubConfig().catch(() => undefined);
+  const client = desktopApp.hubClient;
+  if (!hub || !client) throw new Error(SET_UP_SERVER_FOR_MACHINES);
+  if (!hub.hubId || !hub.hubKey) throw new Error("This computer does not know your server's key yet. Update your server from Settings → Your server, then get the link.");
+  if (!desktopApp.hubOwnerConfirmed) throw new Error("Your server has not confirmed this computer yet. Try again in a moment.");
+  const identity = await desktopApp.deviceIdentityService.getOrCreateDeviceIdentity();
+  const made = await makeMachineInvite({ identity, hub: { url: hub.url, hubId: hub.hubId, hubKey: hub.hubKey }, ownerName: await ownerName() });
+  await desktopApp.settingsService.saveMachineInvite({
+    inviteId: made.invite.inviteId, issuedAt: made.invite.issuedAt, expiresAt: made.invite.expiresAt, confirmKey: made.confirmKey
+  });
+  try {
+    await client.putMachineInvite(made.invite, made.signature, made.sealedPackage);
+  } catch (error) {
+    if (error instanceof HubHttpError && error.status === 404) {
+      throw new Error("Your server runs an older program. Update it from Settings → Your server, then get the link.");
+    }
+    throw error;
+  }
+  void desktopApp.debugLogService.write("machine.invite.created", { inviteId: made.invite.inviteId });
+  // The machine claims it on the server: the roster is read often while the
+  // link waits to be used, so the machine is accepted soon after.
+  scheduleEnrolledPhones(desktopApp, MACHINE_CLAIM_POLL_MS);
+  return { link: made.link, expiresAt: made.invite.expiresAt };
+}
+
+/** True while a link this computer made may still be claimed. */
+export async function machineInviteWaiting(desktopApp: DesktopApp): Promise<boolean> {
+  const invites = await desktopApp.settingsService.listMachineInvites().catch(() => []);
+  return invites.some((invite) => invite.state === "accepting" || (invite.state === "pending" && Date.parse(invite.expiresAt) > Date.now()));
+}
+
+/**
+ * The machines that claimed this computer's Server links, as the roster
+ * names them: each checked here (its own link, the machine's key, its
+ * confirmation from the link's secret) and accepted, or refused. Accepting
+ * is repeated until the server has the answer: the machine record is chosen
+ * once, then made, named on the roster and its enrollment sealed for it.
+ */
+export async function admitMachineClaims(desktopApp: DesktopApp, roster: HubRosterResponse): Promise<void> {
+  const claims = roster.machineClaims ?? [];
+  if (claims.length === 0) return;
+  const invites = await desktopApp.settingsService.listMachineInvites();
+  for (const record of claims) {
+    await admitMachineClaim(desktopApp, roster, record, invites.find((invite) => invite.inviteId === record.invite.inviteId)).catch((error: unknown) => {
+      void desktopApp.debugLogService.write("machine.claim.error", {
+        inviteId: record.invite.inviteId, deviceId: record.claim.deviceId, message: error instanceof Error ? error.message : String(error)
+      });
+    });
+  }
+}
+
+async function admitMachineClaim(desktopApp: DesktopApp, roster: HubRosterResponse, record: HubMachineClaimRecord,
+  invite: StoredMachineInvite | undefined): Promise<void> {
+  const client = desktopApp.hubClient;
+  const hub = await desktopApp.settingsService.getHubConfig();
+  if (!client || !hub?.hubId) return;
+  const identity = await desktopApp.deviceIdentityService.getOrCreateDeviceIdentity();
+  const deviceId = record.claim.deviceId;
+  const machines = await desktopApp.settingsService.listMachines();
+  const refuse = async (reason: string): Promise<void> => {
+    await client.settleMachineClaim({ inviteId: record.invite.inviteId, deviceId, outcome: "refused" });
+    if (invite) await desktopApp.settingsService.advanceMachineInvite(invite.inviteId, { state: "refused", deviceId }).catch(() => undefined);
+    void desktopApp.debugLogService.write("machine.claim.refused", { inviteId: record.invite.inviteId, deviceId, reason });
+  };
+  if (invite?.state === "refused") return refuse("refused-before");
+  let machineId: string;
+  if (invite?.state === "accepted") {
+    // Accepted here, and the server did not keep the answer: sent again,
+    // only for the very key that was accepted.
+    const machine = machines.find((item) => item.id === invite.machineId);
+    if (!machine || machine.deviceId !== deviceId || machine.devicePublicKeyDerBase64 !== record.claim.publicKeyDerBase64) return;
+    machineId = machine.id;
+  } else {
+    // A link not made here, or a machine that did not prove its key and the
+    // link's secret, is refused.
+    const confirmKey = invite ? desktopApp.settingsService.machineInviteConfirmKey(invite) : undefined;
+    const refusal = machineClaimRefusal(record, { identity, hubId: hub.hubId }, confirmKey);
+    if (refusal) return refuse(refusal);
+    if (invite!.deviceId && invite!.deviceId !== deviceId) return refuse("other-machine");
+    // A device this computer already knows as something else does not
+    // become a machine by a link.
+    const known = machines.find((machine) => machine.deviceId === deviceId);
+    if (deviceId === identity.originId || (known && known.joinedByLink !== record.invite.inviteId) ||
+        (await desktopApp.settingsService.listTrustedDevices()).some((device) => device.deviceId === deviceId)) {
+      return refuse("known-device");
+    }
+    // The machine record is chosen once; every step after it is repeated
+    // until the server has the answer.
+    machineId = (await desktopApp.settingsService.advanceMachineInvite(record.invite.inviteId, {
+      state: "accepting", deviceId, machineId: invite!.machineId ?? randomUUID()
+    })).machineId!;
+    const machine = machines.find((item) => item.id === machineId);
+    if (machine) await requireMachineLink(desktopApp).connectMachine(machine);
+    else await createMachine(desktopApp, { name: machineName(record.claim.name) }, undefined, { id: machineId, inviteId: record.invite.inviteId });
+    await requireMachineLink(desktopApp).adoptMachineIdentity(machineId, { originId: deviceId, publicKeyDerBase64: record.claim.publicKeyDerBase64 });
+  }
+  // The machine reads nothing until the server's roster names it: the
+  // answer goes once it does (the roster is read again soon).
+  if (!roster.devices.some((device) => device.deviceId === deviceId && device.role === "machine")) {
+    publishHubRoster(desktopApp);
+    return;
+  }
+  const enrollment = JSON.parse(await requireMachineLink(desktopApp).enrollmentJson(machineId)) as unknown;
+  await client.settleMachineClaim({
+    inviteId: record.invite.inviteId, deviceId, outcome: "accepted", sealedEnrollment: await sealMachineEnrollment(identity, record, enrollment)
+  });
+  await desktopApp.settingsService.advanceMachineInvite(record.invite.inviteId, { state: "accepted", deviceId, machineId });
+  void desktopApp.debugLogService.write("machine.claim.accepted", { inviteId: record.invite.inviteId, deviceId, machineId });
+  sendToMainWindow(desktopApp, "machines:updated", await machineListResult(desktopApp));
+}

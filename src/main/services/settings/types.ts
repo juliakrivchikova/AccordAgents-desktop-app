@@ -12,6 +12,7 @@ import type { CustomAvatarSummary } from "../../../shared/avatarStudio";
 import type { HubLinkConfig } from "../../../shared/hubSetup";
 import type { AwsWorkerGoneNotice, LeavingMachine } from "./aws/leavingMachines";
 import type { StoredHubPhoneInvite } from "./machines/hubSetting";
+import type { StoredMachineInvite } from "./machines/machineInvites";
 import type { RelayRemovalFailure, RelayRemovalPending, RelayRemovalRecord } from "./machines/relayRemovalRecords";
 
 type StoredProviderSettings = ProviderSettings & {
@@ -141,6 +142,8 @@ export interface StoredSettings {
   /** Phone invites this desktop made for its server, and what became of
    *  each: a phone enrolled with it, or it was revoked. */
   hubPhoneInvites?: StoredHubPhoneInvite[];
+  /** Server links this desktop made for machines, and what became of each. */
+  machineInvites?: StoredMachineInvite[];
   machineDeviceRevocations?: Record<string, string>;
   /** When the records set up through the shared relay were taken off this
    *  desktop, and what they were: its presence means the removal ran. */

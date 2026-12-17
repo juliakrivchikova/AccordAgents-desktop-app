@@ -18,6 +18,7 @@ import {
 import { normalizeRemovedAutomaticKeys } from "../environment/environmentKeys";
 import { normalizeAgentEnvironmentVariables } from "../environment/storedEnvironment";
 import { hubSettingField, isStoredHubPhoneInvite } from "../machines/hubSetting";
+import { isStoredMachineInvite } from "../machines/machineInvites";
 import { isRelayRemovalFailure, isRelayRemovalPending, isRelayRemovalRecord } from "../machines/relayRemovalRecords";
 import { normalizeMachineInstalls, normalizeMachines } from "../machines/storedMachines";
 import { normalizeParticipantConfigs, normalizeSeedState } from "../members/storedMembers";
@@ -120,6 +121,9 @@ export function mergeDefaults(settings: StoredSettings): StoredSettings {
     trustedDevices: (settings.trustedDevices ?? []).filter(isTrustedDeviceRecord).map(record => ({ ...record })),
     hubPhoneInvites: Array.isArray(settings.hubPhoneInvites)
       ? settings.hubPhoneInvites.filter(isStoredHubPhoneInvite).map((invite) => ({ ...invite }))
+      : undefined,
+    machineInvites: Array.isArray(settings.machineInvites)
+      ? settings.machineInvites.filter(isStoredMachineInvite).map((invite) => ({ ...invite }))
       : undefined,
     machineDeviceRevocations: settings.machineDeviceRevocations && typeof settings.machineDeviceRevocations === "object"
       ? { ...settings.machineDeviceRevocations } : undefined,

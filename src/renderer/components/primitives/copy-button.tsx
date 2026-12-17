@@ -10,6 +10,22 @@ const FEEDBACK_MS = 1500;
 // tooltip, no border and no text. After a copy the icon turns into a check for
 // a moment and a screen reader hears "Copied"; a failed copy says so in the
 // tooltip and in the accessible label.
+/** Copies text and says how it went for a moment: copied, or failed. */
+export function useCopyFeedback(): { result: ClipboardWriteResult | undefined; copy: (text: string) => Promise<ClipboardWriteResult> } {
+  const [result, setResult] = useState<ClipboardWriteResult>();
+  useEffect(() => {
+    if (!result) return;
+    const timer = setTimeout(() => setResult(undefined), FEEDBACK_MS);
+    return () => clearTimeout(timer);
+  }, [result]);
+  const copy = async (text: string): Promise<ClipboardWriteResult> => {
+    const next = await writeClipboardText(text, (value) => navigator.clipboard.writeText(value));
+    setResult(next);
+    return next;
+  };
+  return { result, copy };
+}
+
 export function CopyButton(props: {
   text: string | undefined;
   label: string;
@@ -21,17 +37,11 @@ export function CopyButton(props: {
   onCopied?: (result: ClipboardWriteResult) => void;
   "data-testid"?: string;
 }): JSX.Element {
-  const [result, setResult] = useState<ClipboardWriteResult>();
-  useEffect(() => {
-    if (!result) return;
-    const timer = setTimeout(() => setResult(undefined), FEEDBACK_MS);
-    return () => clearTimeout(timer);
-  }, [result]);
+  const feedback = useCopyFeedback();
+  const result = feedback.result;
   const copy = async (): Promise<void> => {
     if (!props.text) return;
-    const next = await writeClipboardText(props.text, (value) => navigator.clipboard.writeText(value));
-    setResult(next);
-    props.onCopied?.(next);
+    props.onCopied?.(await feedback.copy(props.text));
   };
   const tooltip = result === "copied" ? "Copied" : result === "failed" ? "Copy failed" : "Copy";
   return (

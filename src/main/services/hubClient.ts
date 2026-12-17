@@ -36,6 +36,10 @@ import {
 } from "../../shared/hubOps";
 import { randomBytes } from "node:crypto";
 import { hubProofVerifies, sha256Hex, signHubRequest, type HubSigningIdentity } from "./hubAuth";
+import {
+  HUB_MACHINE_CLAIMS_PATH, HUB_MACHINE_ENROLL_PATH, HUB_MACHINE_INVITES_PATH, HUB_MACHINE_JOIN_PATH, type HubMachineClaimSettlement,
+  type HubMachineEnrollRequest, type HubMachineEnrollResponse, type HubMachineInvite, type HubMachineJoinCheckResponse
+} from "../../shared/machineJoin";
 
 
 const REQUEST_TIMEOUT_MS = 30_000;
@@ -344,6 +348,40 @@ export class HubClient {
   /** Registers a phone invite this desktop signed (owner only). */
   putPhoneInvite(invite: HubPhoneInvite, signature: string): Promise<{ ok: boolean; inviteId: string }> {
     return this.request("PUT", "/v1/phone-invites", JSON.stringify({ invite, signature }), "application/json");
+  }
+
+  /** Registers a Server link this desktop made (owner only). */
+  putMachineInvite(invite: HubMachineInvite, signature: string, sealedPackage: string): Promise<{ ok: boolean; inviteId: string }> {
+    return this.request("PUT", HUB_MACHINE_INVITES_PATH, JSON.stringify({ invite, signature, sealedPackage }), "application/json");
+  }
+
+  /** Accepts or refuses a machine that claimed one of this desktop's links (owner only). */
+  settleMachineClaim(settlement: HubMachineClaimSettlement): Promise<{ ok: boolean }> {
+    return this.request("PUT", HUB_MACHINE_CLAIMS_PATH, JSON.stringify(settlement), "application/json");
+  }
+
+  /** A machine joining by a Server link, before it is on the roster: these
+   *  two are not signed (the body proves the machine's key). The check runs
+   *  before the machine knows the server's key; the claim only once the
+   *  server proved it holds the key the link's package names. */
+  checkMachineJoin(token: string): Promise<HubMachineJoinCheckResponse> {
+    return this.postOpen(HUB_MACHINE_JOIN_PATH, { token });
+  }
+
+  enrollMachine(request: HubMachineEnrollRequest): Promise<HubMachineEnrollResponse> {
+    return this.postOpen(HUB_MACHINE_ENROLL_PATH, request);
+  }
+
+  private async postOpen<T>(path: string, body: unknown): Promise<T> {
+    await this.verified(true);
+    const response = await this.reachServer(`${this.base}${path}`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+    });
+    if (!response.ok) {
+      const detail = await response.json().catch(() => ({})) as { error?: string } & Record<string, unknown>;
+      throw new HubHttpError(response.status, detail.error || `The hub answered ${response.status}.`, detail);
+    }
+    return await response.json() as T;
   }
 
   /** The composer's catalog the phone reads (owner only). */

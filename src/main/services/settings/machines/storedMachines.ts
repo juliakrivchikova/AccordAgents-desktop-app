@@ -36,6 +36,7 @@ export function normalizeMachines(value: unknown): MachineRecord[] | undefined {
       id: record.id.trim(),
       name: record.name.trim() || "Machine",
       ...(typeof record.awsInstanceId === "string" && /^i-[a-f0-9]+$/.test(record.awsInstanceId) ? { awsInstanceId: record.awsInstanceId } : {}),
+      ...(typeof record.joinedByLink === "string" && record.joinedByLink ? { joinedByLink: record.joinedByLink } : {}),
       deviceId: typeof record.deviceId === "string" ? record.deviceId : "",
       pairingKey: record.pairingKey.trim(),
       createdAt: typeof record.createdAt === "string" ? record.createdAt : new Date(0).toISOString(),

@@ -93,3 +93,31 @@ test("in Settings the instance's page is titled by it, with a way back to Machin
   assert.equal(ui.find("machines-page-back"), null);
   await unmount();
 });
+
+test("Remote VM → Get link makes a new link each time it opens; the VM made with it shows in Remote", async () => {
+  const joined = { id: "m-vm", name: "Alex's Mac Studio", joinedByLink: "inv-1", deviceId: "d-vm", pairingKey: "k", createdAt: "2026-12-18T00:00:00.000Z" };
+  const ui = await mount({ status: { configured: false } as AwsWorkerStatus, listOnly: true,
+    machines: { machines: [joined], status: [{ machineId: "m-vm", name: joined.name, connected: true }] } });
+  assert.equal(ui.find("machines-remote-empty"), null, "a remote VM is a machine");
+  assert.equal(ui.find("machines-remote-vm-m-vm-state")?.textContent, "Connected");
+  await ui.click(ui.find("machines-add"));
+  await ui.click(ui.find("machines-add-remote-vm"));
+  assert.equal(ui.find("machines-add-dialog"), null);
+  assert.equal(ui.find<HTMLInputElement>("machines-remote-vm-link-value")?.value, "https://hub.example/join#secret");
+  await ui.click(ui.find("machines-remote-vm-link-done"));
+  await ui.click(ui.find("machines-add"));
+  await ui.click(ui.find("machines-add-remote-vm"));
+  assert.equal(ui.bridge.calls.createMachineInvite?.length, 2, "a link works once, so every opening makes a new one");
+  await unmount();
+});
+
+test("a link the server cannot make says why, with nothing to copy", async () => {
+  const ui = await mount({ listOnly: true, invite: async () => { throw new Error("Error invoking remote method 'machines:create-invite': Error: Set up your server first."); } });
+  await ui.click(ui.find("machines-add"));
+  await ui.click(ui.find("machines-add-remote-vm"));
+  const text = ui.find("machines-remote-vm-link")?.textContent ?? "";
+  assert.match(text, /Set up your server first\./);
+  assert.doesNotMatch(text, /invoking remote method/);
+  assert.equal(ui.find<HTMLButtonElement>("machines-remote-vm-link-copy")?.disabled, true);
+  await unmount();
+});

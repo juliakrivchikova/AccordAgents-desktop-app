@@ -462,6 +462,12 @@ export interface CreateMachineRequest {
   name: string;
 }
 
+/** A Server link for a remote VM: whoever creates the VM pastes it. */
+export interface CreateMachineInviteResult {
+  link: string;
+  expiresAt: string;
+}
+
 export interface CreateMachineResult {
   machine: MachineRecord;
   /** The enrollment file contents for the machine runtime (`--enrollment`). */
@@ -518,6 +524,8 @@ export interface MachineRecord {
   name: string;
   /** Stable association with the existing AWS instance; survives setup retries. */
   awsInstanceId?: string;
+  /** A machine that joined by a Server link (a remote VM): the link's id. */
+  joinedByLink?: string;
   /** Relay device id of the machine (its chat-event origin id) once it has
    *  connected; empty until the first hello. */
   deviceId: string;

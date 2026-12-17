@@ -10,6 +10,7 @@ import type {
 import { publishHubRoster } from "../hubRoster";
 import { assertMachineId, assertMachineSshTarget, machineListResult, trustedDevicesResult } from "../machineRequests";
 import { createMachine, removeMachine } from "../machines";
+import { createMachineInvite } from "../machineInvites";
 import { readThisMachine } from "../../services/hostedMachines/thisMachine";
 import { sendToMainWindow } from "../windowState";
 import type { DesktopApp } from "../desktopApp";
@@ -28,6 +29,8 @@ export function registerMachinesIpc(desktopApp: DesktopApp): void {
   ipcMain.handle("machines:create", async (_event, request: CreateMachineRequest): Promise<CreateMachineResult> => {
     return createMachine(desktopApp, request);
   });
+
+  ipcMain.handle("machines:create-invite", () => createMachineInvite(desktopApp));
 
   ipcMain.handle("machines:inactivity-questions", (): MachineInactivityQuestion[] => desktopApp.machineInactivityQuestions.list());
 
