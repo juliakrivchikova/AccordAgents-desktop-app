@@ -354,6 +354,10 @@ export class SettingsService {
     return this.modules.machineInvites.saveMachineInvite(invite);
   }
 
+  dropMachineInvite(inviteId: string): Promise<void> {
+    return this.modules.machineInvites.dropMachineInvite(inviteId);
+  }
+
   listMachineInvites(): Promise<StoredMachineInvite[]> {
     return this.modules.machineInvites.listMachineInvites();
   }

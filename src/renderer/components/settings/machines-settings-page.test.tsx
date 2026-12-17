@@ -96,8 +96,11 @@ test("in Settings the instance's page is titled by it, with a way back to Machin
 
 test("Remote VM → Get link makes a new link each time it opens; the VM made with it shows in Remote", async () => {
   const joined = { id: "m-vm", name: "Alex's Mac Studio", joinedByLink: "inv-1", deviceId: "d-vm", pairingKey: "k", createdAt: "2026-12-18T00:00:00.000Z" };
+  let asked = 0;
   const ui = await mount({ status: { configured: false } as AwsWorkerStatus, listOnly: true,
-    machines: { machines: [joined], status: [{ machineId: "m-vm", name: joined.name, connected: true }] } });
+    machines: { machines: [joined], status: [{ machineId: "m-vm", name: joined.name, connected: true }] },
+    // The second link is still being made when the dialog opens again.
+    invite: () => ++asked === 1 ? Promise.resolve({ link: "https://hub.example/join#secret", expiresAt: "2026-12-19T00:00:00.000Z" }) : new Promise(() => undefined) });
   assert.equal(ui.find("machines-remote-empty"), null, "a remote VM is a machine");
   assert.equal(ui.find("machines-remote-vm-m-vm-state")?.textContent, "Connected");
   await ui.click(ui.find("machines-add"));
@@ -108,6 +111,8 @@ test("Remote VM → Get link makes a new link each time it opens; the VM made wi
   await ui.click(ui.find("machines-add"));
   await ui.click(ui.find("machines-add-remote-vm"));
   assert.equal(ui.bridge.calls.createMachineInvite?.length, 2, "a link works once, so every opening makes a new one");
+  assert.equal(ui.find<HTMLInputElement>("machines-remote-vm-link-value")?.value, "", "the used link is not offered again");
+  assert.equal(ui.find<HTMLButtonElement>("machines-remote-vm-link-copy")?.disabled, true);
   await unmount();
 });
 

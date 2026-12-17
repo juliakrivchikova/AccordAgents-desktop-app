@@ -12,6 +12,7 @@ import { commandEnvironment } from "../services/command";
 import { DefaultRemoteAgentSetupSync } from "../services/remoteAgentSetup";
 import { publishHubRoster } from "./hubRoster";
 import { MACHINE_ENROLLMENT_TTL_MINUTES, machineListResult } from "./machineRequests";
+import { refuseRemovedMachineClaim } from "./machineInvites";
 import { sendToMainWindow } from "./windowState";
 import type { DesktopApp } from "./desktopApp";
 
@@ -62,6 +63,8 @@ export function machineRuntimePayload(): MachineRuntimePayloadLocation {
  *  itself is not deleted. */
 export async function removeMachine(desktopApp: DesktopApp, id: string): Promise<MachineListResult> {
   const record = (await desktopApp.settingsService.listMachines()).find((machine) => machine.id === id);
+  // A remote VM still being accepted would be made again from its claim.
+  if (record) await refuseRemovedMachineClaim(desktopApp, record);
   await desktopApp.machineLinkService?.disconnectMachine(id);
   try {
     // Every device that was handed this machine's power key loses the handoff

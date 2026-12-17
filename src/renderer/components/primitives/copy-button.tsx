@@ -6,10 +6,6 @@ import { IconButton, type IconButtonSize } from "./icon-button";
 
 const FEEDBACK_MS = 1500;
 
-// The copy control for text shown beside it: a bare icon with a "Copy"
-// tooltip, no border and no text. After a copy the icon turns into a check for
-// a moment and a screen reader hears "Copied"; a failed copy says so in the
-// tooltip and in the accessible label.
 /** Copies text and says how it went for a moment: copied, or failed. */
 export function useCopyFeedback(): { result: ClipboardWriteResult | undefined; copy: (text: string) => Promise<ClipboardWriteResult> } {
   const [result, setResult] = useState<ClipboardWriteResult>();
@@ -26,6 +22,10 @@ export function useCopyFeedback(): { result: ClipboardWriteResult | undefined; c
   return { result, copy };
 }
 
+// The copy control for text shown beside it: a bare icon with a "Copy"
+// tooltip, no border and no text. After a copy the icon turns into a check for
+// a moment and a screen reader hears "Copied"; a failed copy says so in the
+// tooltip and in the accessible label.
 export function CopyButton(props: {
   text: string | undefined;
   label: string;

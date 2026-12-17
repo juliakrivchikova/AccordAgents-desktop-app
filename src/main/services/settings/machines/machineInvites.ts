@@ -29,11 +29,12 @@ export function isStoredMachineInvite(value: unknown): value is StoredMachineInv
     (invite!.machineId === undefined || typeof invite!.machineId === "string");
 }
 
-/** An unclaimed link is of use while a claim made before it lapsed may still
- *  wait on the server; a settled one is kept among the newest. */
+/** An open link is of use while a claim made before it lapsed may still wait
+ *  on the server (which drops a claim nobody settled for a month); a settled
+ *  one is kept among the newest. */
 function keptMachineInvites(invites: StoredMachineInvite[], now: number): StoredMachineInvite[] {
   const open = invites.filter((invite) => (invite.state === "pending" || invite.state === "accepting") &&
-    (invite.state === "accepting" || Date.parse(invite.expiresAt) + MACHINE_CLAIM_KEPT_MS > now));
+    Date.parse(invite.expiresAt) + MACHINE_CLAIM_KEPT_MS > now);
   const settled = invites.filter((invite) => invite.state === "accepted" || invite.state === "refused").slice(-MACHINE_INVITES_KEPT);
   return [...settled, ...open];
 }
@@ -50,6 +51,12 @@ export class MachineInvites {
       { inviteId: invite.inviteId, issuedAt: invite.issuedAt, expiresAt: invite.expiresAt, state: "pending",
         confirmKeySealed: this.settings.secrets.sealJson(invite.confirmKey.toString("base64url")) }
     ]);
+  }
+
+  /** A link the server never took (its registration failed): nothing can
+   *  claim it, so it is not kept. Only an unclaimed one is dropped. */
+  dropMachineInvite(inviteId: string): Promise<void> {
+    return this.change((invites) => invites.filter((invite) => invite.inviteId !== inviteId || invite.state !== "pending" || Boolean(invite.deviceId)));
   }
 
   async listMachineInvites(): Promise<StoredMachineInvite[]> {

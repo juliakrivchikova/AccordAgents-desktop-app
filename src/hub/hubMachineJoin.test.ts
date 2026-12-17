@@ -5,7 +5,7 @@ import { signHubText } from "../main/services/hubAuth";
 import { sealChannelPayload } from "../main/services/machineChannelSealing";
 import { machineClaimConfirmation, machineClaimConfirmed, machineJoinKeys, newMachineJoinSecret } from "../main/services/machineJoinCrypto";
 import {
-  hubMachineClaimSigningText, hubMachineInviteSigningText, machineServerLink, parseMachineServerLink, type HubMachineClaim, type HubMachineInvite
+  hubMachineClaimSigningText, hubMachineInviteSigningText, machineServerLink, normalHubUrl, parseMachineServerLink, type HubMachineClaim, type HubMachineInvite
 } from "../shared/machineJoin";
 import { HubClient } from "../main/services/hubClient";
 import { MachineJoinRefused, joinByServerLink } from "../main/services/machineJoinClient";
@@ -120,6 +120,11 @@ test("a Server link reads back as the server's address and its secret, and nothi
   assert.equal(parseMachineServerLink(`https://hub.example.com/join#${secret.slice(1)}`), undefined);
   assert.equal(parseMachineServerLink("not a link"), undefined);
   assert.deepEqual(parseMachineServerLink(`http://127.0.0.1:8443/join#${secret}`), { hubUrl: "http://127.0.0.1:8443", secret });
+  // The address in settings may be spelled otherwise; the link, its package
+  // and the enrollment name it in one form, so a machine is not refused for it.
+  const spelled = "https://Hub.Example.com:443/";
+  assert.equal(normalHubUrl(spelled), "https://hub.example.com");
+  assert.equal(parseMachineServerLink(machineServerLink(spelled, secret))?.hubUrl, normalHubUrl(spelled));
 });
 
 /** The owner's computer as the desktop runs it: reads the roster, checks

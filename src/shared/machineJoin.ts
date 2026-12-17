@@ -145,7 +145,19 @@ export function isMachineJoinSecret(value: unknown): value is string {
 /** The link the User sends: the server's address with S after `#`, which a
  *  browser never sends anywhere. */
 export function machineServerLink(hubUrl: string, secret: string): string {
-  return `${hubUrl.replace(/\/+$/, "")}/join#${secret}`;
+  return `${normalHubUrl(hubUrl)}/join#${secret}`;
+}
+
+/** A server address spelled one way, as a link is read back (the host in
+ *  lower case, no default port, no trailing slash): what a link, its package
+ *  and the enrollment name is compared in this form. */
+export function normalHubUrl(hubUrl: string): string {
+  try {
+    const url = new URL(hubUrl.trim());
+    return `${url.origin}${url.pathname}`.replace(/\/+$/, "");
+  } catch {
+    return hubUrl.trim().replace(/\/+$/, "");
+  }
 }
 
 /** A pasted link read back; undefined when it is not one. */
@@ -154,7 +166,7 @@ export function parseMachineServerLink(text: string): { hubUrl: string; secret: 
   try { url = new URL(text.trim()); } catch { return undefined; }
   const secret = url.hash.replace(/^#/, "");
   if (!isMachineJoinSecret(secret) || !url.pathname.endsWith("/join") || url.search || url.username || url.password) return undefined;
-  const hubUrl = `${url.origin}${url.pathname.slice(0, -"/join".length)}`.replace(/\/+$/, "");
+  const hubUrl = normalHubUrl(`${url.origin}${url.pathname.slice(0, -"/join".length)}`);
   return isAcceptableHubUrl(hubUrl) ? { hubUrl, secret } : undefined;
 }
 

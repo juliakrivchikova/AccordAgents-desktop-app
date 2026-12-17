@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { CreateMachineInviteResult, MachineListResult, MachineRecord } from "../../../shared/machineLink";
@@ -7,28 +7,37 @@ import { useCopyFeedback } from "../primitives";
 import { AwsDialog, AwsWaiting } from "./aws-dialog";
 import { Row } from "./aws-row";
 
+/** A Server link being made, made, or refused. */
+export type RemoteVmLink = { state: "making" } | { state: "made"; made: CreateMachineInviteResult } | { state: "failed"; error: string };
+
 /**
- * Remote → Add machine → Remote VM → Get link (mockup B3): a new Server link
- * each time it opens, to send to whoever creates the VM. The machine made
- * with it appears in Remote once this computer accepts it.
+ * Get link: a new link each time, made when it is asked for (a link works
+ * once). An answer that comes after the dialog was closed or asked again is
+ * dropped.
  */
-export function RemoteVmLinkDialog(props: { open: boolean; onClose: () => void }): JSX.Element {
-  const [made, setMade] = useState<CreateMachineInviteResult>();
-  const [error, setError] = useState<string>();
-  const feedback = useCopyFeedback();
-  useEffect(() => {
-    if (!props.open) return;
-    let alive = true;
-    setMade(undefined);
-    setError(undefined);
+export function useRemoteVmLink(): { link: RemoteVmLink | undefined; open: () => void; close: () => void } {
+  const [link, setLink] = useState<RemoteVmLink>();
+  const asked = useRef(0);
+  const open = (): void => {
+    const mine = ++asked.current;
+    setLink({ state: "making" });
     void window.consensus.createMachineInvite()
-      .then((result) => { if (alive) setMade(result); })
-      .catch((failure: unknown) => { if (alive) setError(cleanIpcError(failure)); });
-    return () => { alive = false; };
-  }, [props.open]);
+      .then((made) => { if (asked.current === mine) setLink({ state: "made", made }); })
+      .catch((failure: unknown) => { if (asked.current === mine) setLink({ state: "failed", error: cleanIpcError(failure) }); });
+  };
+  const close = (): void => { asked.current++; setLink(undefined); };
+  return { link, open, close };
+}
+
+/** Remote → Add machine → Remote VM → Get link (mockup B3). The machine made
+ *  with it appears in Remote once this computer accepts it. */
+export function RemoteVmLinkDialog(props: { link: RemoteVmLink | undefined; onClose: () => void }): JSX.Element {
+  const feedback = useCopyFeedback();
+  const made = props.link?.state === "made" ? props.link.made : undefined;
+  const error = props.link?.state === "failed" ? props.link.error : undefined;
   return (
     <AwsDialog
-      open={props.open}
+      open={Boolean(props.link)}
       title="Link for your remote VM"
       description="Send this link to the person who creates the VM for you. When they create it with this link, it connects to your server and appears here."
       testId="machines-remote-vm-link"

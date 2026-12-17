@@ -77,13 +77,16 @@ export function scheduleEnrolledPhones(desktopApp: DesktopApp, delayMs: number):
     desktopApp.hubPhoneRosterTimer = undefined;
     void (async () => {
       if (desktopApp.hubClient) {
+        const failed = (event: string) => (error: unknown): void => {
+          void desktopApp.debugLogService.write(event, { message: error instanceof Error ? error.message : String(error) });
+        };
+        // Phones and machines are admitted apart: a phone that fails does
+        // not hold a machine back, nor the other way round.
         await desktopApp.hubClient.roster().then(async (roster) => {
-          await admitEnrolledPhones(desktopApp, roster);
+          await admitEnrolledPhones(desktopApp, roster).catch(failed("hub.phone.roster-read-error"));
           // Machines that claimed this computer's Server links (machineInvites.ts).
-          await admitMachineClaims(desktopApp, roster);
-        }).catch((error: unknown) => {
-          void desktopApp.debugLogService.write("hub.phone.roster-read-error", { message: error instanceof Error ? error.message : String(error) });
-        });
+          await admitMachineClaims(desktopApp, roster).catch(failed("machine.claim.error"));
+        }).catch(failed("hub.phone.roster-read-error"));
       }
       const invites = await desktopApp.settingsService.listPhoneInvites().catch(() => []);
       const pairing = invites.some((invite) => invite.state === "pending" && Date.parse(invite.expiresAt) > Date.now());

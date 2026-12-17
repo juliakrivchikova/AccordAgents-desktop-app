@@ -1,4 +1,4 @@
-import { chmod, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
 import path from "node:path";
 import { createHeadlessPlatform, setHostPlatform, userDataPath } from "../main/platform";
@@ -14,7 +14,9 @@ export function finishSetupCommand(result: unknown): Promise<never> {
   });
 }
 
-/** The link as the loader pipes it: never in argv, so never in a process list. */
+/** The link as the loader pipes it: never in argv, so never in a process
+ *  list. Its first line is enough, so a pipe left open does not hold the
+ *  command; nothing on stdin means the link kept while waiting. */
 async function readLinkFromStdin(): Promise<string> {
   if (process.stdin.isTTY) return "";
   const chunks: Buffer[] = []; let bytes = 0;
@@ -23,8 +25,10 @@ async function readLinkFromStdin(): Promise<string> {
     bytes += buffer.length;
     if (bytes > 4096) throw new Error("A Server link is a short address; what was given is too long.");
     chunks.push(buffer);
+    if (buffer.includes(0x0a)) break;
   }
-  return Buffer.concat(chunks).toString("utf8").trim();
+  process.stdin.pause();
+  return Buffer.concat(chunks).toString("utf8").split("\n")[0]!.trim();
 }
 
 /**
@@ -38,6 +42,8 @@ async function readLinkFromStdin(): Promise<string> {
  */
 export async function runMachineJoin(args: { userDataDir?: string; machineName?: string; enrollmentPath?: string }): Promise<void> {
   setHostPlatform(createHeadlessPlatform({ userDataDir: args.userDataDir }));
+  // A new machine's data directory may not exist yet; only its user reads it.
+  await mkdir(userDataPath(), { recursive: true, mode: 0o700 });
   const pendingPath = path.join(userDataPath(), "machine-join.link");
   let link = await readLinkFromStdin();
   if (link) {

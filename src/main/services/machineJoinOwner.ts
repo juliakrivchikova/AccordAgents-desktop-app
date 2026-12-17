@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { deriveMachineChannelKey } from "../../shared/machineChannelKey";
 import {
-  MACHINE_INVITE_LIFETIME_MS, hubMachineClaimSigningText, hubMachineInviteSigningText, machineJoinEnrollmentRoom, machineServerLink,
+  MACHINE_INVITE_LIFETIME_MS, hubMachineClaimSigningText, hubMachineInviteSigningText, machineJoinEnrollmentRoom, machineServerLink, normalHubUrl,
   type HubMachineClaimRecord, type HubMachineInvite, type MachineJoinPackage
 } from "../../shared/machineJoin";
 import { deviceIdForPublicKey, signHubText, verifyHubText, type HubSigningIdentity } from "./hubAuth";
@@ -42,7 +42,7 @@ export async function makeMachineInvite(owner: MachineInviteOwner, now = Date.no
     version: 1,
     inviteId: invite.inviteId,
     hubId: owner.hub.hubId,
-    hubUrl: owner.hub.url.replace(/\/+$/, ""),
+    hubUrl: normalHubUrl(owner.hub.url),
     hubPublicKeyDerBase64: owner.hub.hubKey,
     ownerDeviceId: owner.identity.originId,
     ownerPublicKeyDerBase64: owner.identity.publicKeyDerBase64,

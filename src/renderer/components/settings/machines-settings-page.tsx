@@ -8,7 +8,7 @@ import { AwsInstancePage } from "./aws-settings-page";
 import { AwsSetupProgressDialog, useAwsSetupView } from "./aws-setup-progress";
 import { AddMachineDialog } from "./machines-add-dialog";
 import { HostedEmpty, RemoteMachines } from "./machines-list";
-import { RemoteVmLinkDialog } from "./machines-remote-vm";
+import { RemoteVmLinkDialog, useRemoteVmLink } from "./machines-remote-vm";
 import { SettingsFilterTabs } from "./settings-filter-tabs";
 import { ThisMachineSection, useThisMachine } from "./this-machine-section";
 import { awsStatusNeedsAttention, clearAwsAttention, usePublishedAwsAttention } from "./use-aws-attention";
@@ -51,7 +51,7 @@ export function MachinesSettingsPage(props: {
   const [tab, setTab] = useState<MachinesTab>("remote");
   const [adding, setAdding] = useState(false);
   const [connecting, setConnecting] = useState(false);
-  const [linking, setLinking] = useState(false);
+  const remoteVmLink = useRemoteVmLink();
   const machineList = useMachineList();
   const status = control.status;
   const attention = measuredProblem || Boolean(status && awsStatusNeedsAttention(status));
@@ -67,8 +67,8 @@ export function MachinesSettingsPage(props: {
     <AwsSetupProgressDialog control={control} view={setupView} />
     <AddMachineDialog open={adding} awsInstance={awsInstance} onClose={() => setAdding(false)}
       onAws={() => { setAdding(false); setConnecting(true); }}
-      onRemoteVm={() => { setAdding(false); setLinking(true); }} />
-    <RemoteVmLinkDialog open={linking} onClose={() => setLinking(false)} />
+      onRemoteVm={() => { setAdding(false); remoteVmLink.open(); }} />
+    <RemoteVmLinkDialog link={remoteVmLink.link} onClose={remoteVmLink.close} />
     <AwsConnectDialog control={control} setupView={setupView} hasCredentials={props.settings.hasAwsCredentials}
       open={connecting} onClose={() => setConnecting(false)} />
   </>;

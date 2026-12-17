@@ -45,6 +45,9 @@ export async function createMachineInvite(desktopApp: DesktopApp): Promise<Creat
   try {
     await client.putMachineInvite(made.invite, made.signature, made.sealedPackage);
   } catch (error) {
+    // The server does not have it, so nothing can claim it: not kept, and
+    // the roster is not read faster for it.
+    await desktopApp.settingsService.dropMachineInvite(made.invite.inviteId).catch(() => undefined);
     if (error instanceof HubHttpError && error.status === 404) {
       throw new Error("Your server runs an older program. Update it from Settings → Your server, then get the link.");
     }
@@ -57,10 +60,39 @@ export async function createMachineInvite(desktopApp: DesktopApp): Promise<Creat
   return { link: made.link, expiresAt: made.invite.expiresAt };
 }
 
-/** True while a link this computer made may still be claimed. */
+/** True while a link this computer made may still be claimed or is being
+ *  accepted: the roster is read more often until it lapses. A claim still
+ *  open after that is taken at the usual pace. */
 export async function machineInviteWaiting(desktopApp: DesktopApp): Promise<boolean> {
   const invites = await desktopApp.settingsService.listMachineInvites().catch(() => []);
-  return invites.some((invite) => invite.state === "accepting" || (invite.state === "pending" && Date.parse(invite.expiresAt) > Date.now()));
+  return invites.some((invite) => (invite.state === "pending" || invite.state === "accepting") && Date.parse(invite.expiresAt) > Date.now());
+}
+
+/** One pass over the claims at a time, and a removal waits for it: two
+ *  passes would both make the machine a claim names. */
+const claimPasses = new WeakMap<DesktopApp, Promise<void>>();
+
+function oneClaimPassAtATime(desktopApp: DesktopApp, work: () => Promise<void>): Promise<void> {
+  const next = (claimPasses.get(desktopApp) ?? Promise.resolve()).then(work, work);
+  const settled = next.catch(() => undefined);
+  claimPasses.set(desktopApp, settled);
+  void settled.then(() => { if (claimPasses.get(desktopApp) === settled) claimPasses.delete(desktopApp); });
+  return next;
+}
+
+/**
+ * A remote VM removed while it was still being accepted: its claim is
+ * refused (on the next pass), so it is not made again. One already accepted
+ * is only dropped from the roster, as any machine.
+ */
+export function refuseRemovedMachineClaim(desktopApp: DesktopApp, machine: { id: string; joinedByLink?: string }): Promise<void> {
+  const inviteId = machine.joinedByLink;
+  if (!inviteId) return Promise.resolve();
+  return oneClaimPassAtATime(desktopApp, async () => {
+    const invite = (await desktopApp.settingsService.listMachineInvites()).find((item) => item.inviteId === inviteId);
+    if (invite?.state !== "accepting" || !invite.deviceId || invite.machineId !== machine.id) return;
+    await desktopApp.settingsService.advanceMachineInvite(inviteId, { state: "refused", deviceId: invite.deviceId });
+  });
 }
 
 /**
@@ -70,9 +102,13 @@ export async function machineInviteWaiting(desktopApp: DesktopApp): Promise<bool
  * is repeated until the server has the answer: the machine record is chosen
  * once, then made, named on the roster and its enrollment sealed for it.
  */
-export async function admitMachineClaims(desktopApp: DesktopApp, roster: HubRosterResponse): Promise<void> {
+export function admitMachineClaims(desktopApp: DesktopApp, roster: HubRosterResponse): Promise<void> {
   const claims = roster.machineClaims ?? [];
-  if (claims.length === 0) return;
+  if (claims.length === 0) return Promise.resolve();
+  return oneClaimPassAtATime(desktopApp, () => admitClaims(desktopApp, roster, claims));
+}
+
+async function admitClaims(desktopApp: DesktopApp, roster: HubRosterResponse, claims: HubMachineClaimRecord[]): Promise<void> {
   const invites = await desktopApp.settingsService.listMachineInvites();
   for (const record of claims) {
     await admitMachineClaim(desktopApp, roster, record, invites.find((invite) => invite.inviteId === record.invite.inviteId)).catch((error: unknown) => {

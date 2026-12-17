@@ -1,7 +1,7 @@
 import { deriveMachineChannelKey } from "../../shared/machineChannelKey";
 import {
   MACHINE_CLAIM_POLL_MS, canonicalMachineClaim, hubMachineClaimSigningText, isMachineJoinPackage, machineJoinEnrollmentRoom,
-  parseMachineServerLink, type HubMachineClaim, type MachineJoinPackage
+  normalHubUrl, parseMachineServerLink, type HubMachineClaim, type MachineJoinPackage
 } from "../../shared/machineJoin";
 import { assertMobilePairingPackage, type MobilePairingPackage } from "../../shared/mobilePairing";
 import { deviceIdForPublicKey, sha256Hex, signHubText, type HubSigningIdentity } from "./hubAuth";
@@ -51,7 +51,7 @@ async function openJoinPackage(client: HubClient, link: { hubUrl: string }, toke
   }
   if (!isMachineJoinPackage(opened) || opened.inviteId !== checked.invite?.inviteId || opened.hubId !== checked.invite.hubId ||
       checked.invite.tokenHash !== sha256Hex(token) || opened.ownerDeviceId !== checked.invite.issuerDeviceId ||
-      deviceIdForPublicKey(opened.ownerPublicKeyDerBase64) !== opened.ownerDeviceId || opened.hubUrl.replace(/\/+$/, "") !== link.hubUrl) {
+      deviceIdForPublicKey(opened.ownerPublicKeyDerBase64) !== opened.ownerDeviceId || normalHubUrl(opened.hubUrl) !== link.hubUrl) {
     throw new MachineJoinRefused("This Server link does not match what its server holds. Ask for a new one.");
   }
   return opened;
@@ -124,7 +124,7 @@ async function openEnrollment(sealed: string, identity: HubSigningIdentity, join
   // Only the computer that made the link commands this machine, and only
   // on the server the link named.
   if (enrollment.issuer.originId !== joinPackage.ownerDeviceId || enrollment.issuer.publicKeyDerBase64 !== joinPackage.ownerPublicKeyDerBase64 ||
-      (enrollment.hubUrl ?? "").replace(/\/+$/, "") !== joinPackage.hubUrl) {
+      normalHubUrl(enrollment.hubUrl ?? "") !== normalHubUrl(joinPackage.hubUrl)) {
     throw new MachineJoinRefused("The enrollment this machine was sent does not come from the link's owner.");
   }
   return { ...enrollment, hubUrl: joinPackage.hubUrl, hubId: joinPackage.hubId, hubKey: joinPackage.hubPublicKeyDerBase64 };
