@@ -186,7 +186,7 @@ export interface AppBridge {
    *  members' work, with the kinds of work she saw on each; a copy that
    *  holds any other kind by then stays. */
   deleteAwsInstanceFiles(paths: string[], options?: { withWork?: AwsDiskChosenWork }): Promise<AwsDiskChangeResult>;
-  /** Settings → AWS → Projects: the project copies on the instance and this
+  /** Settings → Machines → AWS instance → Projects: the project copies on the instance and this
    *  computer's projects that could be added. */
   listAwsInstanceProjects(): Promise<AwsInstanceProjects>;
   /** Copies one of this computer's projects to the instance; resolves when
@@ -407,6 +407,8 @@ export interface AppBridge {
   removeSemanticSearchKey(): Promise<import("../memory").MemoryResult<import("../memory").SemanticSettingsView>>;
   // Machines transport: machines that host participants.
   listMachines(): Promise<MachineListResult>;
+  /** This computer for Settings → Machines: its model, size and whether it can run virtual machines. */
+  getThisMachine(): Promise<import("./thisMachine").ThisMachineInfo>;
   getCloudRunPreparation(request: Pick<import("../cloudRunPreparation").PrepareCloudRunRequest, "provider" | "instanceId">): Promise<import("../cloudRunPreparation").CloudRunPreparationState | undefined>;
   prepareCloudRun(request: import("../cloudRunPreparation").PrepareCloudRunRequest): Promise<import("../cloudRunPreparation").PrepareCloudRunResult>;
   onCloudRunPreparationProgress(callback: (snapshot: import("../cloudRunPreparation").CloudRunPreparationState) => void): () => void;

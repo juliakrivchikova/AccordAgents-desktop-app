@@ -302,7 +302,7 @@ machine program and the server, the automatic upgrade included; installing
 the tools members need there and copying the git identity; copying the
 User's agent setup (rules, MCP servers, skills); signing Claude and Codex in
 there; copying a project to a machine, the first time or again after its
-copy was deleted; and Settings → AWS (the disk tools, the projects list).
+copy was deleted; and Settings → Machines → AWS instance (the disk tools, the projects list).
 Some of them run at the start of a cloud member's turn to get its machine or
 project ready; none carries the turn itself (its prompt, events, replies,
 approvals, Stop, files or pictures), and none may be made to carry anything

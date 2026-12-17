@@ -15,7 +15,7 @@ function workText(copy: AwsInstanceProject): string | undefined {
 }
 
 /**
- * Settings → AWS → Projects: the one place where the projects on the
+ * Settings → Machines → AWS instance → Projects: the one place where the projects on the
  * instance are seen, added and deleted. Deleting asks the instance, which
  * keeps whatever is in use; adding makes the same copy a cloud member's
  * first turn in a project makes.

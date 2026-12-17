@@ -1,16 +1,18 @@
-// The AWS page mounted in a DOM with a bridge that records every call; the
-// page's tests share it.
+// Settings → Machines mounted in a DOM with a bridge that records every call,
+// opened on the AWS instance's page when there is one; the page's tests share it.
 import assert from "node:assert/strict";
-import { act } from "react";
+import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { TooltipProvider } from "@/components/ui/tooltip";
 
 import type {
   AwsDiskReport, AwsInstanceProjectProgress, AwsInstanceProjects, AwsWorkerOperationSnapshot, AwsWorkerStartRequest, AwsWorkerStatus, CloudRunWorkerDoctorReport,
-  CloudRunWorkerSetupProgress, CloudRunsSettings
+  CloudRunWorkerSetupProgress, CloudRunsSettings, ThisMachineInfo
 } from "../../../shared/types";
-import { AwsSettingsPage } from "./aws-settings-page";
-import { forgetAwsSetupChecks } from "./aws-setup-section";
+import { type MachinePage, MachinesSettingsPage } from "./machines-settings-page";
+import { SettingsView } from "./settings-view";
+import { forgetAwsSetupChecks } from "./use-aws-setup-checks";
+import { forgetThisMachine } from "./this-machine-section";
 import { clearAwsAttention, useAwsAttention } from "./use-aws-attention";
 
 declare global {
@@ -49,6 +51,14 @@ export const PROJECTS: AwsInstanceProjects = {
   freeBytes: 3_700_000_000
 };
 
+export const THIS_MAC: ThisMachineInfo = { model: "MacBook Pro", chip: "Apple M4 Pro", memoryBytes: 48 * 1024 ** 3, cores: 14, diskBytes: 994_662_584_320, canHostMachines: true };
+
+/** Machines as Settings shows it: the page of one machine opens from the list. */
+export function MachinesHost(props: { settings: CloudRunsSettings; onDeleted: () => Promise<void> }): JSX.Element {
+  const [page, setPage] = useState<MachinePage>();
+  return <MachinesSettingsPage settings={props.settings} onAwsDeleted={props.onDeleted} page={page} onPage={setPage} />;
+}
+
 let mounted: ReturnType<typeof createRoot> | undefined;
 
 interface Bridge {
@@ -78,22 +88,29 @@ export async function mount(options: {
   clean?: (category: string) => Promise<unknown>;
   list?: (path?: string) => Promise<unknown>;
   del?: (paths: string[]) => Promise<unknown>;
-  /** Settings → AWS → Projects. */
+  /** Settings → Machines → AWS instance → Projects. */
   projects?: () => AwsInstanceProjects;
   add?: (localPath: string) => Promise<void>;
   keepSetupChecks?: boolean;
   /** The User's server; set up unless a test says otherwise. */
   hubUrl?: string | null;
+  /** Stay on the Machines list instead of opening the instance's page. */
+  listOnly?: boolean;
+  /** Inside Settings itself, with its title row. */
+  inSettings?: boolean;
+  thisMachine?: ThisMachineInfo;
 } = {}) {
   assert.equal(globalThis.ACCORD_RENDERER_JSDOM, true, "run this test with scripts/renderer-jsdom-setup.mjs");
   if (mounted) { const previous = mounted; mounted = undefined; await act(async () => { previous.unmount(); }); }
   if (!options.keepSetupChecks) forgetAwsSetupChecks();
+  forgetThisMachine();
   clearAwsAttention();
   let status = options.status ?? RUNNING;
   const bridge: Bridge = { calls: {}, progress: [], projectProgress: [], operations: [] };
   const record = (name: string, ...args: unknown[]): void => { (bridge.calls[name] ??= []).push(args); };
   (window as unknown as { consensus: unknown }).consensus = {
     getAwsWorkerStatus: options.getStatus ?? (async () => status),
+    getThisMachine: async () => options.thisMachine ?? THIS_MAC,
     onAwsWorkerProgress: (listener: (operation: AwsWorkerOperationSnapshot) => void) => { bridge.operations.push(listener); return () => undefined; },
     startAwsWorker: async (request: AwsWorkerStartRequest) => {
       record("startAwsWorker", request);
@@ -165,7 +182,12 @@ export async function mount(options: {
   const deleted: string[] = [];
   const page = (): JSX.Element => (
     <TooltipProvider>
-      <AwsSettingsPage settings={options.settings ?? SETTINGS} onDeleted={async () => { deleted.push("deleted"); }} />
+      {options.inSettings ? (
+        <SettingsView {...{
+          section: "machines", settings: { cloudRuns: options.settings ?? SETTINGS, providers: [] }, agents: [], sidebarCollapsed: false,
+          saveCloudRunsSettings: async () => { deleted.push("deleted"); }, onExpandSidebar: () => undefined, onClose: () => undefined
+        } as unknown as Parameters<typeof SettingsView>[0]} />
+      ) : <MachinesHost settings={options.settings ?? SETTINGS} onDeleted={async () => { deleted.push("deleted"); }} />}
       <AttentionProbe />
     </TooltipProvider>
   );
@@ -173,6 +195,14 @@ export async function mount(options: {
   // setImmediate, not setTimeout: tests that mock timers still settle.
   const settle = async (): Promise<void> => { for (let i = 0; i < 8; i++) await act(async () => { await new Promise((resolve) => setImmediate(resolve)); }); };
   await settle();
+  /** Opens the AWS instance's page from Machines → Remote, as the User does. */
+  const openInstance = async (): Promise<void> => {
+    const row = document.querySelector<HTMLElement>('[data-testid="machines-aws"]');
+    if (!row || options.listOnly) return;
+    await act(async () => { row.click(); });
+    await settle();
+  };
+  await openInstance();
   /** Leaves Settings and comes back, with the same app behind it. */
   const remount = async (): Promise<void> => {
     await act(async () => { mounted?.unmount(); });
@@ -180,6 +210,7 @@ export async function mount(options: {
     mounted = next;
     await act(async () => { next.render(page()); });
     await settle();
+    await openInstance();
   };
   const find = <T extends HTMLElement>(testId: string): T | null => document.querySelector<T>(`[data-testid="${testId}"]`);
   const button = (label: string, scope: ParentNode = document): HTMLButtonElement | null =>
@@ -212,7 +243,12 @@ export async function mount(options: {
     await act(async () => { t.mock.timers.tick(ms); });
     await settle();
   };
-  return { bridge, find, button, click, type, choose, settle, deleted, remount, tick, setStatus: (next: AwsWorkerStatus) => { status = next; } };
+  /** Machines → Add machine → On your AWS: the window that connects AWS. */
+  const openConnect = async (): Promise<void> => {
+    await click(find("machines-add"));
+    await click(find("machines-add-aws"));
+  };
+  return { bridge, find, button, click, type, choose, settle, deleted, remount, tick, openConnect, openInstance, setStatus: (next: AwsWorkerStatus) => { status = next; } };
 }
 
 export async function unmount(): Promise<void> {

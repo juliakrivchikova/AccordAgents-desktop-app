@@ -1,4 +1,4 @@
-/* Settings → AWS. The page is General's sections and rows; what is new here
+/* Settings → Machines → AWS instance. The page is General's sections and rows; what is new here
    is the disk bar, the file tree, the setup marks and the dialog details.
    Dialogs render outside the settings view, so their rules hang off the
    dialog class. */

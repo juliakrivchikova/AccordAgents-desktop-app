@@ -3,7 +3,7 @@ import test from "node:test";
 import { act } from "react";
 import { mount, unmount } from "./aws-settings-page-harness.test";
 
-// Settings → AWS → Projects: the one place where project copies on the
+// Settings → Machines → AWS instance → Projects: the one place where project copies on the
 // instance are added and deleted.
 
 test("projects on the instance are listed, deleted after asking with their members' work, and added from this computer's projects", async () => {

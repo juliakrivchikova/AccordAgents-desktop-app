@@ -127,6 +127,7 @@ await build({
     "renderer/components/settings/aws-projects-section.test.tsx",
     "renderer/components/settings/aws-settings-text.test.ts",
     "renderer/components/settings/aws-worker-auto-stop.test.tsx",
+    "renderer/components/settings/machines-settings-page.test.tsx",
     "renderer/components/search/chat-search-escape.test.tsx",
     "renderer/components/shell/chat-search.test.tsx",
     "renderer/components/shell/sidebar-nav.test.tsx",

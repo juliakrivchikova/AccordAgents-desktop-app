@@ -375,7 +375,7 @@ export class CloudRunPreparationService {
   /**
    * Sets the program on the instance's cloud machine up again, without
    * preparing any provider: what the app does by itself when that program is
-   * not running, and what Settings → AWS offers when it is not set up or
+   * not running, and what Settings → Machines → AWS instance offers when it is not set up or
    * could not take its automatic-stop key. A machine that is
    * connected and current is left running; a setup already under way is
    * waited for, not raced. `machineId`: the machine to set up, when the
@@ -424,7 +424,7 @@ export class CloudRunPreparationService {
     const startable = STARTABLE_STATES.has(status.state);
     const starting = Boolean(runtime.startStopped && startable);
     if (!status.handle || !status.configured || (status.state !== "running" && !starting)) {
-      const message = status.message || (!status.configured ? status.notices?.join(" ") : undefined) || "Start your AWS instance in Settings → AWS, then select Cloud run again.";
+      const message = status.message || (!status.configured ? status.notices?.join(" ") : undefined) || "Start your AWS instance in Settings → Machines, then select Cloud run again.";
       throw new InstanceNotRunningError(message, Boolean(status.handle && status.configured && startable));
     }
     const instanceId = status.handle.instanceId;

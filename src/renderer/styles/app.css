@@ -65,6 +65,7 @@
 @import "./views/settings-general.css" layer(components);
 @import "./views/settings-appearance.css" layer(components);
 @import "./views/settings-aws.css" layer(components);
+@import "./views/settings-machines.css" layer(components);
 @import "./views/provider-device-auth.css" layer(components);
 @import "./views/settings-environment.css" layer(components);
 @import "./views/settings-rules.css" layer(components);

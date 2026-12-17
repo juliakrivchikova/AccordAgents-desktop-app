@@ -2,9 +2,9 @@ import { useEffect, useReducer, useState } from "react";
 import type { AwsWorkerStatus } from "../../../shared/types";
 import { isLiveAwsPhase } from "./use-aws-worker-control";
 
-/** Things only the AWS page measures (the disk, the setup checks, the
- *  program's updates) report here, so Settings can mark AWS while the User
- *  is elsewhere in Settings. */
+/** What the app measures on the AWS instance (the disk, the setup checks,
+ *  the program's updates) is reported here, so Settings can mark Machines
+ *  while the User is elsewhere in Settings. */
 export type AwsAttentionTopic = "program" | "disk" | "setup";
 const published = new Map<AwsAttentionTopic, boolean>();
 const listeners = new Set<() => void>();
@@ -16,7 +16,7 @@ export function publishAwsAttention(topic: AwsAttentionTopic, needed: boolean): 
   for (const listener of listeners) listener();
 }
 
-/** Without an instance nothing the page measured still applies. */
+/** Without an instance nothing measured on it still applies. */
 export function clearAwsAttention(): void {
   for (const topic of [...published.keys()]) publishAwsAttention(topic, false);
 }
@@ -29,15 +29,22 @@ export function awsStatusNeedsAttention(status: AwsWorkerStatus): boolean {
     || status.operation?.phase === "error" && status.operation.remediation === "refresh-aws-authorization"));
 }
 
-/** True when something on the AWS page needs the User: a problem the
- *  instance status reports, or one the page measured on its last visit. */
-export function useAwsAttention(): boolean {
+/** True when something measured on the instance needs the User. */
+export function usePublishedAwsAttention(): boolean {
   const [, rerender] = useReducer((count: number) => count + 1, 0);
-  const [statusProblem, setStatusProblem] = useState(false);
   useEffect(() => {
     listeners.add(rerender);
     return () => { listeners.delete(rerender); };
   }, []);
+  return [...published.values()].some(Boolean);
+}
+
+/** True when something about the AWS instance needs the User: a problem its
+ *  status reports, or one measured on it, for screens that do not watch the
+ *  instance themselves (Machines has the status already). */
+export function useAwsAttention(): boolean {
+  const measured = usePublishedAwsAttention();
+  const [statusProblem, setStatusProblem] = useState(false);
   useEffect(() => {
     let cancelled = false;
     const read = (): void => {
@@ -50,5 +57,5 @@ export function useAwsAttention(): boolean {
     const timer = setInterval(read, STATUS_POLL_MS);
     return () => { cancelled = true; clearInterval(timer); };
   }, []);
-  return statusProblem || [...published.values()].some(Boolean);
+  return statusProblem || measured;
 }

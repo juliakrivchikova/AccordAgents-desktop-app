@@ -5,7 +5,6 @@ import type { AwsDiskCategory, AwsDiskCategoryId, AwsDiskCleanCategory } from ".
 import { AwsDialog, AwsWaiting } from "./aws-dialog";
 import { AwsDiskBrowser, type AwsDiskBrowseStart } from "./aws-disk-browser";
 import { Row } from "./aws-row";
-import { publishAwsAttention } from "./use-aws-attention";
 import { AWS_DISK_LOW_BYTES, formatBytes, keptText, plural, type AwsDiskControl } from "./use-aws-disk";
 import { cleanError } from "./aws-shared";
 import type { AwsWorkerControl } from "./use-aws-worker-control";
@@ -68,8 +67,6 @@ export function AwsDiskSection(props: { control: AwsWorkerControl; disk: AwsDisk
       action={c.actual ? { label: "Grow disk…", onClick: () => setGrowing(true), disabled: c.locked, testId: "aws-disk-grow" } : undefined} />
   );
   const report = disk.report;
-  const low = running && Boolean(report && report.availableBytes < AWS_DISK_LOW_BYTES);
-  useEffect(() => { publishAwsAttention("disk", low); }, [low]);
   const categories = report ? [...report.categories].filter((item) => item.bytes > 0)
     .sort((a, b) => a.id === "swap" ? 1 : b.id === "swap" ? -1 : b.bytes - a.bytes) : [];
   const shown = categories.reduce((sum, item) => sum + item.bytes, 0);

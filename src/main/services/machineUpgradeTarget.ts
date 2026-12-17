@@ -11,7 +11,7 @@ export const MACHINE_UPGRADE_ACCESS_WAIT_MS = 60_000;
 export interface MachineUpgradeTargetOptions {
   /** The AWS instance the machine is on, as its machine entry names it. */
   machineInstanceId(machineId: string): Promise<string | undefined>;
-  /** The instance set up in Settings → AWS. */
+  /** The instance set up in Settings → Machines → AWS instance. */
   configuredInstanceId(): Promise<string | undefined>;
   /** Renews this computer's SSH access to the instance and returns its
    *  address (CloudRunAwsService.ensureExistingWorkerForRun). */

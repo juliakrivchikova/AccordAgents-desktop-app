@@ -5,6 +5,7 @@ import type { MemoryNoteSummary, MemoryScope, MemorySettingsListRequest, MemoryS
 import { errorText } from "../../app/conversation-helpers";
 import { MemoryNoteCard } from "./memory-settings-item";
 import { MemoryNoteDialog } from "./memory-note-dialog";
+import { SettingsFilterTabs } from "./settings-filter-tabs";
 import { Delayed } from "@/components/ui/delayed";
 
 type KindFilter = "all" | MemoryWrittenKind;
@@ -87,12 +88,12 @@ export function MemorySettingsSection(): JSX.Element {
         </label>
         <span className="roles-count" data-testid="memory-settings-count">{count}</span>
         <div className="roles-toolbar-spacer" />
-        <FilterTabs label="Note kinds" tabs={KIND_TABS} selected={kind} onSelect={setKind} testId="memory-settings-kind" />
+        <SettingsFilterTabs label="Note kinds" tabs={KIND_TABS} selected={kind} onSelect={setKind} testId="memory-settings-kind" />
       </div>
       <div className="roles-toolbar memory-settings-filters">
-        <FilterTabs label="Where notes are kept" tabs={SCOPE_TABS} selected={scope} onSelect={setScope} testId="memory-settings-scope" />
+        <SettingsFilterTabs label="Where notes are kept" tabs={SCOPE_TABS} selected={scope} onSelect={setScope} testId="memory-settings-scope" />
         <div className="roles-toolbar-spacer" />
-        <FilterTabs
+        <SettingsFilterTabs
           label="Archived notes"
           tabs={[{ key: "active", label: "Active" }, { key: "archived", label: "Archived" }]}
           selected={archived ? "archived" : "active"}
@@ -134,30 +135,5 @@ export function MemorySettingsSection(): JSX.Element {
         onChanged={() => setReload((value) => value + 1)}
       />
     </section>
-  );
-}
-
-function FilterTabs<T extends string>(props: {
-  label: string;
-  tabs: Array<{ key: T; label: string }>;
-  selected: T;
-  onSelect: (key: T) => void;
-  testId: string;
-}): JSX.Element {
-  return (
-    <div className="roles-filter-tabs" aria-label={props.label}>
-      {props.tabs.map((tab) => (
-        <button
-          type="button"
-          className={`roles-filter-tab ${props.selected === tab.key ? "is-selected" : ""}`}
-          data-testid={`${props.testId}-${tab.key}`}
-          aria-pressed={props.selected === tab.key}
-          onClick={() => props.onSelect(tab.key)}
-          key={tab.key}
-        >
-          {tab.label}
-        </button>
-      ))}
-    </div>
   );
 }

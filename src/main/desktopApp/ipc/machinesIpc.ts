@@ -10,11 +10,14 @@ import type {
 import { publishHubRoster } from "../hubRoster";
 import { assertMachineId, assertMachineSshTarget, machineListResult, trustedDevicesResult } from "../machineRequests";
 import { createMachine, removeMachine } from "../machines";
+import { readThisMachine } from "../../services/hostedMachines/thisMachine";
 import { sendToMainWindow } from "../windowState";
 import type { DesktopApp } from "../desktopApp";
 
 export function registerMachinesIpc(desktopApp: DesktopApp): void {
   ipcMain.handle("machines:list", async (): Promise<MachineListResult> => machineListResult(desktopApp));
+
+  ipcMain.handle("machines:this-machine", () => readThisMachine());
 
   ipcMain.handle("machines:prepare-cloud-run", async (_event, request: import("../../../shared/cloudRunPreparation").PrepareCloudRunRequest) => {
     return desktopApp.cloudRunPreparation.prepare(request, () => {});

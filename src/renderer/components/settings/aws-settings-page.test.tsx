@@ -40,7 +40,7 @@ test("an instance the app removed by itself is said in one line on the page that
   const gone = { configured: false, notices: ["Your cloud machine no longer exists in AWS, so it was removed."] } as AwsWorkerStatus;
   const ui = await mount({ status: gone });
   assert.equal(ui.find("aws-instance-gone-notice")?.textContent, "Your cloud machine no longer exists in AWS, so it was removed.");
-  assert.ok(ui.find("aws-worker-connect"), "the page offers a new instance");
+  assert.ok(ui.find("machines-add"), "Machines offers a new machine");
   assert.deepEqual(ui.deleted, [], "nothing is saved for it");
   await unmount();
 
@@ -187,10 +187,10 @@ test("setup puts problems first and signs a provider in through its own sign-in"
   await unmount();
 });
 
-test("no instance yet: one switch, and connecting needs the pasted result", async () => {
+test("no instance yet: Machines → Add machine → On your AWS, and connecting needs the pasted result", async () => {
   const ui = await mount({ status: { configured: false } as AwsWorkerStatus, settings: { ...SETTINGS, hasAwsCredentials: false } });
-  assert.equal(ui.find<HTMLInputElement>("aws-instance-switch")?.checked, false);
-  await ui.click(ui.find("aws-instance-switch"));
+  assert.ok(ui.find("machines-remote-empty"), "Remote says there is no machine yet");
+  await ui.openConnect();
   assert.match(ui.find("aws-connect-dialog")?.textContent ?? "", /Connect AWS/);
   assert.equal(ui.find("aws-worker-command")?.textContent, "command-for-us-east-1");
   assert.equal(ui.find<HTMLButtonElement>("aws-worker-connect-start")?.disabled, true);
@@ -201,11 +201,11 @@ test("no instance yet: one switch, and connecting needs the pasted result", asyn
 
 test("connecting without the User's server says so before anything is created", async () => {
   const ui = await mount({ status: { configured: false } as AwsWorkerStatus, settings: { ...SETTINGS, hasAwsCredentials: false }, hubUrl: null });
-  await ui.click(ui.find("aws-instance-switch"));
+  await ui.openConnect();
   assert.match(ui.find("aws-connect-no-server")?.textContent ?? "", /Set up your server first/);
   await unmount();
   const withServer = await mount({ status: { configured: false } as AwsWorkerStatus, settings: { ...SETTINGS, hasAwsCredentials: false } });
-  await withServer.click(withServer.find("aws-instance-switch"));
+  await withServer.openConnect();
   assert.equal(withServer.find("aws-connect-no-server"), null);
   await unmount();
 });
@@ -223,7 +223,7 @@ test("setting up shows every step as it runs, a sign-in in its own row with Skip
     status: { configured: false } as AwsWorkerStatus,
     start: () => new Promise((resolve) => { finish = resolve; })
   });
-  await ui.click(ui.find("aws-instance-switch"));
+  await ui.openConnect();
   await ui.click(ui.find("aws-worker-connect-start"));
   const operationId = (ui.bridge.calls.startAwsWorker?.[0]?.[0] as AwsWorkerStartRequest).operationId;
   const send = async (operation: AwsWorkerOperationSnapshot): Promise<void> => {
@@ -293,7 +293,7 @@ test("a setup that stopped says where and why, and Try again continues the same 
   ], { phase: "error", message: "The cloud program could not be installed: Set up your server first." });
   const ui = await mount({ status: { configured: false } as AwsWorkerStatus,
     start: async (request) => ({ operation: failed(request.operationId), status: RUNNING }) });
-  await ui.click(ui.find("aws-instance-switch"));
+  await ui.openConnect();
   await ui.click(ui.find("aws-worker-connect-start"));
   assert.match(ui.find("aws-setup-step-program")?.textContent ?? "", /Set up your server first/);
   await ui.click(ui.find("aws-setup-progress-retry"));
@@ -305,7 +305,7 @@ test("a setup that stopped says where and why, and Try again continues the same 
 
 test("a setup closed after it stopped shows again when the same setup runs again", async () => {
   const ui = await mount({ status: { configured: false } as AwsWorkerStatus, start: () => new Promise(() => undefined) });
-  await ui.click(ui.find("aws-instance-switch"));
+  await ui.openConnect();
   await ui.click(ui.find("aws-worker-connect-start"));
   const operationId = (ui.bridge.calls.startAwsWorker?.[0]?.[0] as AwsWorkerStartRequest).operationId;
   const send = async (operation: AwsWorkerOperationSnapshot): Promise<void> => {
@@ -322,7 +322,7 @@ test("a setup closed after it stopped shows again when the same setup runs again
 
 test("a setup hidden while it ran shows again when it is tried again after it stopped", async () => {
   const ui = await mount({ status: { configured: false } as AwsWorkerStatus, start: () => new Promise(() => undefined) });
-  await ui.click(ui.find("aws-instance-switch"));
+  await ui.openConnect();
   await ui.click(ui.find("aws-worker-connect-start"));
   const operationId = (ui.bridge.calls.startAwsWorker?.[0]?.[0] as AwsWorkerStartRequest).operationId;
   const send = async (operation: AwsWorkerOperationSnapshot): Promise<void> => {

@@ -24,7 +24,7 @@ export interface AwsInstanceProjectsOptions {
 }
 
 /**
- * Settings → AWS → Projects: the one place where the User sees, adds and
+ * Settings → Machines → AWS instance → Projects: the one place where the User sees, adds and
  * deletes the project copies on her instance. Deleting goes through the
  * disk tools (the instance decides what may go), adding through the same
  * copy a cloud member's first turn in a project makes.

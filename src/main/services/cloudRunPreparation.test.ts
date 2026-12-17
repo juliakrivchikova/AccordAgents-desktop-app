@@ -620,7 +620,7 @@ test("queued configured selections resolve a changed instance again instead of r
 });
 
 test("Settings sets the machine's program up again without any provider, and leaves a connected current one running", async () => {
-  // Settings → AWS → Diagnostics offers this when the program on the instance
+  // Settings → Machines → AWS instance → Diagnostics offers this when the program on the instance
   // is not connected, or could not take its automatic-stop key.
   const h = harness();
   await h.service.prepareRuntime();
@@ -700,7 +700,7 @@ test("two requests to set the program up again run one setup, and a member's Clo
   assert.ok(h.calls.includes("provider:codex-cli"), "the member still gets its provider checked");
 });
 
-test("setting the program up from Settings → AWS shows each of its steps, and a watcher that fails stops nothing", async () => {
+test("setting the program up from Settings → Machines → AWS instance shows each of its steps, and a watcher that fails stops nothing", async () => {
   const h = harness();
   const seen: string[] = [];
   await h.service.prepareRuntime({ progress: (message) => { seen.push(message); } });

@@ -83,7 +83,7 @@ export interface AwsWorkerStatus {
   machineProblem?: string;
 }
 
-/** Automatic stop as Settings → AWS shows it: one switch, and, when the
+/** Automatic stop as Settings → Machines → AWS instance shows it: one switch, and, when the
  *  switch is on but the instance will not stop by itself, why. */
 export interface AwsWorkerAutoStop {
   /** The switch: a stop key is saved and the User left automatic stop on. */

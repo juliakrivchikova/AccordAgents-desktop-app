@@ -34,7 +34,7 @@ export function createAwsServices(desktopApp: DesktopApp): void {
         : { ...lease, expiresAt: new Date(Date.now() + 30_000).toISOString() },
       releaseAutomaticWorkerStopLease: async () => undefined
     },
-    // An instance deleted in Settings → AWS, or one AWS terminated or no longer
+    // An instance deleted in Settings → Machines → AWS instance, or one AWS terminated or no longer
     // has, takes its machines along exactly as Settings → Remove removes one.
     removeMachine: async (machineId) => { await removeMachine(desktopApp, machineId); },
     machinesReady: () => desktopApp.machineLinkReady,

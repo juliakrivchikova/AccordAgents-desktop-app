@@ -1,0 +1,95 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { act } from "react";
+import type { AwsWorkerOperationSnapshot, AwsWorkerStartRequest, AwsWorkerStatus } from "../../../shared/types";
+import { RUNNING, THIS_MAC, mount, unmount } from "./aws-settings-page-harness.test";
+
+test("Machines: This machine, then Remote with the AWS instance, whose row opens its page", async () => {
+  const ui = await mount({ listOnly: true });
+  assert.equal(ui.find("this-machine-model")?.textContent, "MacBook Pro");
+  assert.deepEqual([...(ui.find("this-machine-specs")?.children ?? [])].map((item) => item.textContent), ["Apple M4 Pro", "48 GB RAM", "14 cores", "995 GB disk"]);
+  assert.equal(ui.find("machines-tab-remote")?.getAttribute("aria-pressed"), "true", "Remote is shown first");
+  assert.match(ui.find("machines-aws-state")?.textContent ?? "", /Running/);
+  assert.equal(ui.find("machine-instance-settings"), null);
+  await ui.click(ui.find("machines-aws"));
+  assert.ok(ui.find("machine-instance-settings"), "the instance's page is today's AWS page");
+  assert.equal(ui.find("machines-page"), null);
+  await unmount();
+});
+
+test("Hosted shows only on a computer that can run virtual machines", async () => {
+  const mac = await mount({ listOnly: true });
+  await mac.click(mac.find("machines-tab-hosted"));
+  assert.ok(mac.find("machines-hosted-empty"));
+  assert.ok(mac.find("machines-create"), "Hosted offers Create machine");
+  assert.equal(mac.find("machines-add"), null);
+  await unmount();
+  const other = await mount({ listOnly: true, thisMachine: { ...THIS_MAC, canHostMachines: false } });
+  assert.equal(other.find("machines-tab-hosted"), null);
+  assert.ok(other.find("machines-add"));
+  await unmount();
+});
+
+test("Add machine does not offer a second AWS instance", async () => {
+  const ui = await mount({ listOnly: true });
+  await ui.click(ui.find("machines-add"));
+  assert.equal(ui.find<HTMLButtonElement>("machines-add-aws")?.disabled, true);
+  await unmount();
+  const none = await mount({ status: { configured: false } as AwsWorkerStatus });
+  await none.click(none.find("machines-add"));
+  assert.equal(none.find<HTMLButtonElement>("machines-add-aws")?.disabled, false);
+  await none.click(none.find("machines-add-aws"));
+  assert.equal(none.find("machines-add-dialog"), null, "the choice gives way to Connect AWS");
+  assert.ok(none.find("aws-connect-dialog"));
+  await unmount();
+});
+
+test("a first setup still running is not offered again: its window would stay stuck over it", async () => {
+  const ui = await mount({ status: { configured: false } as AwsWorkerStatus, start: () => new Promise(() => undefined) });
+  await ui.openConnect();
+  await ui.click(ui.find("aws-worker-connect-start"));
+  const operationId = (ui.bridge.calls.startAwsWorker?.[0]?.[0] as AwsWorkerStartRequest).operationId;
+  const running: AwsWorkerOperationSnapshot = { operationId, intent: "setup", phase: "setting-up", message: "Installing…",
+    updatedAt: new Date().toISOString(), setupSteps: [{ id: "instance", state: "current", detail: "Installing…" }] };
+  await act(async () => { for (const listener of ui.bridge.operations) listener(running); });
+  await ui.settle();
+  await ui.click(ui.find("aws-setup-progress-hide"));
+  await ui.click(ui.find("machines-add"));
+  assert.equal(ui.find<HTMLButtonElement>("machines-add-aws")?.disabled, true);
+  assert.match(ui.find("machines-add-dialog")?.textContent ?? "", /being set up/);
+  await unmount();
+});
+
+test("the instance's mark is measured when Machines opens, before its page is", async () => {
+  const ui = await mount({ listOnly: true });
+  assert.equal(ui.bridge.calls.diagnoseCloudRunWorker?.length, 1, "the setup checks run from the list");
+  assert.ok(ui.find("machines-aws-attention"), "a provider not signed in marks the instance");
+  assert.equal(ui.find("machine-instance-settings"), null);
+  await ui.click(ui.find("machines-aws"));
+  assert.match(ui.find("aws-setup-meta")?.textContent ?? "", /1 of \d+ need attention/);
+  assert.equal(ui.bridge.calls.diagnoseCloudRunWorker?.length, 1, "the page shows the same checks");
+  await unmount();
+});
+
+test("an instance that disappears while its page is open leaves for the list, which says so", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const ui = await mount();
+  assert.ok(ui.find("machine-instance-settings"));
+  ui.setStatus({ configured: false, notices: ["Your cloud machine no longer exists in AWS, so it was removed."] } as AwsWorkerStatus);
+  await ui.tick(t, 30_000);
+  assert.equal(ui.find("machine-instance-settings"), null);
+  assert.match(ui.find("aws-instance-gone-notice")?.textContent ?? "", /no longer exists in AWS/);
+  ui.setStatus(RUNNING);
+  await unmount();
+});
+
+test("in Settings the instance's page is titled by it, with a way back to Machines", async () => {
+  const ui = await mount({ inSettings: true });
+  assert.equal(document.querySelector(".settings-view-head h1")?.textContent, "AWS instance");
+  await ui.click(ui.find("machines-page-back"));
+  assert.equal(document.querySelector(".settings-view-head h1")?.textContent, "Machines");
+  assert.ok(ui.find("machines-page"));
+  assert.equal(ui.find("machines-page-back"), null);
+  await unmount();
+});

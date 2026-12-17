@@ -255,7 +255,7 @@ Automatic updates hand a new key over in the same idle-gated update that
 replaces the runtime, so a member's turn is never cut off for it. Pasting a new
 setup result re-checks machines right away.
 
-Settings → AWS shows automatic stop as one switch. Turning it on without a stop
+Settings → Machines → AWS instance shows automatic stop as one switch. Turning it on without a stop
 key opens a dialog with the setup command for the instance's region, ready to
 copy, and the box for its result; the switch reads on once that result is
 applied (`cloud-runs:aws-auto-stop` saves the key, sets

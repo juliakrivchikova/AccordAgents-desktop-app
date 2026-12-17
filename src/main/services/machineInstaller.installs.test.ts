@@ -120,7 +120,7 @@ test("a Grok machine with XAI_API_KEY among the members' variables is not asked 
 test("installing the program alone asks for no provider sign-in", async () => {
   const h = harness();
   await h.service.install({ machineId: "m1", operationId: "op-no-provider", target: TARGET });
-  // Nobody may be there to approve a sign-in (Settings → AWS setup, a
+  // Nobody may be there to approve a sign-in (Settings → Machines → AWS instance setup, a
   // recovery, an update), and a provider not signed in is not the program's.
   assert.ok(h.doctorCalls.length > 0);
   for (const call of h.doctorCalls) assert.deepEqual(call.options?.requiredProviderKinds, []);

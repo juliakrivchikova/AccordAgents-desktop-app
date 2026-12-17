@@ -154,7 +154,7 @@ export class InstallRun {
       // staged, which does understand it.
       maintenance = initial.maintenanceCapable ? maintenanceFor(initial) : undefined;
       // A setup for one provider needs that one signed in. Installing the
-      // program alone (from Settings → AWS, a recovery or an update) needs no
+      // program alone (from Settings → Machines → AWS instance, a recovery or an update) needs no
       // provider: nobody may be there to approve a sign-in, and a provider the
       // User has not signed in must not stop the program from installing.
       const doctorOptions = { requiredProviderKinds: request.requiredProvider ? [request.requiredProvider] : [], signedInByKey: request.signedInByKey,

@@ -601,6 +601,7 @@ const bridge: AppBridge = {
   updateArtifactDraftRoster: (request: UpdateArtifactDraftRosterRequest) => ipcRenderer.invoke("artifacts:drafts:set-roster", request),
   publishArtifact: (request: PublishArtifactRequest) => ipcRenderer.invoke("artifacts:publish", request),
   listMachines: (): Promise<MachineListResult> => ipcRenderer.invoke("machines:list"),
+  getThisMachine: () => ipcRenderer.invoke("machines:this-machine"),
   prepareCloudRun: (request) => ipcRenderer.invoke("machines:prepare-cloud-run", request),
   getCloudRunPreparation: (request) => ipcRenderer.invoke("machines:get-cloud-run-preparation", request),
   onCloudRunPreparationProgress: (callback) => {

@@ -190,7 +190,7 @@ export class CloudRunAwsService {
     return this.modules.bootstrap.adoptCredentials(blob);
   }
 
-  /** Settings → AWS → Delete: the instance is terminated (or found already
+  /** Settings → Machines → AWS instance → Delete: the instance is terminated (or found already
    *  gone), what the app made for it is removed, and so are the machines on
    *  it and the AWS connection. */
   deleteWorker(): Promise<AwsWorkerStatus> {

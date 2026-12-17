@@ -704,7 +704,7 @@ test("a cloud member's reply that failed here before its turn started stays wher
   let attempts = 0;
   h.desktopChat.setCloudRunPreparation(async () => {
     attempts += 1;
-    if (attempts === 1) throw new Error("Start your AWS instance in Settings → AWS, then select Cloud run again.");
+    if (attempts === 1) throw new Error("Start your AWS instance in Settings → Machines, then select Cloud run again.");
     return "box";
   });
   await h.desktopChat.sendMessage({ conversationId: "chat-failed-start", content: "@drew first" } as never);
