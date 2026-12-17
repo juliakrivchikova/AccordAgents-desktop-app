@@ -9,6 +9,7 @@ import { AwsSetupProgressDialog, useAwsSetupView } from "./aws-setup-progress";
 import { AddMachineDialog } from "./machines-add-dialog";
 import { HostedEmpty, RemoteMachines } from "./machines-list";
 import { RemoteVmLinkDialog, useRemoteVmLink } from "./machines-remote-vm";
+import { RemoteVmPage } from "./machines-remote-vm-page";
 import { SettingsFilterTabs } from "./settings-filter-tabs";
 import { ThisMachineSection, useThisMachine } from "./this-machine-section";
 import { awsStatusNeedsAttention, clearAwsAttention, usePublishedAwsAttention } from "./use-aws-attention";
@@ -18,10 +19,7 @@ import { useMachineList } from "./use-machine-list";
 
 /** The page of one machine, opened from the list; Settings shows its title
  *  and a way back. */
-export interface MachinePage {
-  id: "aws";
-  title: string;
-}
+export type MachinePage = { id: "aws"; title: string } | { id: "remote-vm"; machineId: string; title: string };
 
 type MachinesTab = "hosted" | "remote";
 const TABS: ReadonlyArray<{ key: MachinesTab; label: string }> = [{ key: "hosted", label: "Hosted" }, { key: "remote", label: "Remote" }];
@@ -62,6 +60,9 @@ export function MachinesSettingsPage(props: {
   // nothing to show there: back to the list, which says what happened.
   const awsGone = page?.id === "aws" && Boolean(status) && !control.configured;
   useEffect(() => { if (awsGone) onPage(undefined); }, [awsGone]);
+  // The same for a remote VM removed elsewhere.
+  const vmGone = page?.id === "remote-vm" && Boolean(machineList.machines) && !machineList.machines?.machines.some((machine) => machine.id === page.machineId);
+  useEffect(() => { if (vmGone) onPage(undefined); }, [vmGone]);
 
   const dialogs = <>
     <AwsSetupProgressDialog control={control} view={setupView} />
@@ -73,6 +74,7 @@ export function MachinesSettingsPage(props: {
       open={connecting} onClose={() => setConnecting(false)} />
   </>;
   if (page?.id === "aws" && control.configured) return <>{dialogs}<AwsInstancePage control={control} setupView={setupView} checks={checks} /></>;
+  if (page?.id === "remote-vm") return <>{dialogs}<RemoteVmPage list={machineList.machines} machineId={page.machineId} onRemoved={() => onPage(undefined)} /></>;
   // The first read of this computer is quick; until it is in, the page
   // shows no tabs that would change under the pointer.
   if (thisMachine === undefined) return <div className="relative" data-testid="machines-page-loading">{dialogs}<LoadingBar label="Reading this computer" /></div>;
@@ -102,6 +104,7 @@ export function MachinesSettingsPage(props: {
           {shown === "hosted" ? <HostedEmpty /> : (
             <RemoteMachines control={control} setupView={setupView} connectOpen={connecting}
               attention={attention} list={machineList.machines}
+              onOpenRemoteVm={(machine) => onPage({ id: "remote-vm", machineId: machine.id, title: machine.name })}
               onOpenAws={() => onPage({ id: "aws", title: "AWS instance" })} />
           )}
         </div>

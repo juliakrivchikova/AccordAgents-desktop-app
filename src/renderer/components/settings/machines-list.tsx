@@ -1,11 +1,11 @@
 import type { ReactNode } from "react";
 import { CaretRightIcon } from "@phosphor-icons/react";
-import type { MachineListResult } from "../../../shared/machineLink";
+import type { MachineListResult, MachineRecord } from "../../../shared/machineLink";
 import { AwsWaiting } from "./aws-dialog";
 import { AwsInstanceLines, awsInstanceLines } from "./aws-connect-section";
 import type { AwsSetupView } from "./aws-setup-progress";
 import { Row } from "./aws-row";
-import { RemoteVmRow, remoteVms } from "./machines-remote-vm";
+import { remoteVms } from "./machines-remote-vm";
 import type { AwsWorkerControl } from "./use-aws-worker-control";
 import { awsWorkerStateLabel } from "./use-aws-worker-status";
 
@@ -32,6 +32,7 @@ interface RemoteMachinesProps {
   onOpenAws: () => void;
   /** This desktop's machines, for the remote VMs among them. */
   list: MachineListResult | undefined;
+  onOpenRemoteVm: (machine: MachineRecord) => void;
 }
 
 /** Remote: the AWS instance, when there is one or something to say about it,
@@ -43,7 +44,7 @@ export function RemoteMachines(props: RemoteMachinesProps): JSX.Element {
   if (vms.length === 0) return aws;
   return <>
     {awsShown(props) ? aws : null}
-    {vms.map((machine) => <RemoteVmRow key={machine.id} machine={machine}
+    {vms.map((machine) => <RemoteVmRow key={machine.id} machine={machine} onOpen={() => props.onOpenRemoteVm(machine)}
       connected={Boolean(props.list?.status.find((item) => item.machineId === machine.id)?.connected)} />)}
   </>;
 }
@@ -93,6 +94,20 @@ function AwsMachine(props: RemoteMachinesProps): JSX.Element {
     );
   }
   return <MachinesEmpty />;
+}
+
+/** A remote VM in Remote: its name, and whether it is connected now; the
+ *  row opens its page. */
+function RemoteVmRow(props: { machine: MachineRecord; connected: boolean; onOpen: () => void }): JSX.Element {
+  const { machine } = props;
+  const testId = `machines-remote-vm-${machine.id}`;
+  return (
+    <MachineLinkRow title={machine.name} testId={testId} onOpen={props.onOpen}
+      specs={<>
+        <span>Remote VM</span>
+        <span data-testid={`${testId}-state`}>{props.connected ? "Connected" : machine.lastSeenAt ? "Offline" : <AwsWaiting>Connecting to your server…</AwsWaiting>}</span>
+      </>} />
+  );
 }
 
 /** Remote with no machine yet. */

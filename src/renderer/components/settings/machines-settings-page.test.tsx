@@ -126,3 +126,19 @@ test("a link the server cannot make says why, with nothing to copy", async () =>
   assert.equal(ui.find<HTMLButtonElement>("machines-remote-vm-link-copy")?.disabled, true);
   await unmount();
 });
+
+test("a remote VM's page shows its program and connection, and removes it from my machines", async () => {
+  const joined = { id: "m-vm", name: "Alex's Mac Studio", joinedByLink: "inv-1", deviceId: "d-vm", pairingKey: "k", createdAt: "2026-12-18T00:00:00.000Z",
+    lastSeenAt: "2026-12-18T00:01:00.000Z" };
+  const ui = await mount({ inSettings: true, status: { configured: false } as AwsWorkerStatus,
+    machines: { machines: [joined], status: [{ machineId: "m-vm", name: joined.name, connected: false }] } });
+  await ui.click(ui.find("machines-remote-vm-m-vm"));
+  assert.equal(document.querySelector(".settings-view-head h1")?.textContent, "Alex's Mac Studio");
+  assert.equal(ui.find("remote-vm-state")?.querySelector(".gen-row-title")?.textContent, "Offline");
+  assert.equal(ui.find("machine-instance-settings"), null, "not the AWS page");
+  await ui.click(ui.find("remote-vm-remove"));
+  await ui.click(ui.find("remote-vm-remove-dialog-confirm"));
+  assert.deepEqual(ui.bridge.calls.removeMachine, [[{ id: "m-vm" }]]);
+  assert.ok(ui.find("machines-page"), "back to the list");
+  await unmount();
+});

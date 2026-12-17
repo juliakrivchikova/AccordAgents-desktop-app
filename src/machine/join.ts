@@ -3,7 +3,7 @@ import { hostname } from "node:os";
 import path from "node:path";
 import { createHeadlessPlatform, setHostPlatform, userDataPath } from "../main/platform";
 import { DeviceIdentityService } from "../main/services/deviceIdentity";
-import { joinByServerLink } from "../main/services/machineJoinClient";
+import { MachineJoinRefused, joinByServerLink } from "../main/services/machineJoinClient";
 import { StorageService } from "../main/services/storage";
 
 /** The storage keeps a sqlite3 process open; a setup command prints its one
@@ -64,6 +64,10 @@ export async function runMachineJoin(args: { userDataDir?: string; machineName?:
         : `Waiting for the server: ${progress.message}`;
       process.stderr.write(`${line}\n`);
     }
+  }).catch(async (error: unknown) => {
+    // A link the server refused for good is not tried again on the next run.
+    if (error instanceof MachineJoinRefused) await rm(pendingPath, { force: true });
+    throw error;
   });
   const enrollmentPath = args.enrollmentPath ?? path.join(userDataPath(), "enrollment.json");
   await writeFile(enrollmentPath, `${JSON.stringify(enrollment, null, 2)}\n`, { mode: 0o600 });

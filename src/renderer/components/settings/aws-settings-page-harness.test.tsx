@@ -133,6 +133,7 @@ export async function mount(options: {
     getHubSetupState: async () => options.hubUrl === null ? { status: "none", bundledVersion: "1" } : { status: "ready", url: options.hubUrl ?? "https://hub.example", bundledVersion: "1" },
     reconnectAwsMachine: async (machineId?: string) => { record("reconnectAwsMachine", machineId); return status; },
     listMachines: async () => options.machines ?? { machines: [], status: [] },
+    removeMachine: async (request: { id: string }) => { record("removeMachine", request); return { machines: [], status: [] }; },
     onMachinesUpdated: () => () => undefined,
     createMachineInvite: async () => { record("createMachineInvite"); return options.invite ? options.invite() : { link: "https://hub.example/join#secret", expiresAt: "2026-12-19T00:00:00.000Z" }; },
     listMachineInstalls: async () => options.installs ?? [],

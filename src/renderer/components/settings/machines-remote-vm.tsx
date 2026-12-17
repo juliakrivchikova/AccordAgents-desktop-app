@@ -4,8 +4,7 @@ import { Input } from "@/components/ui/input";
 import type { CreateMachineInviteResult, MachineListResult, MachineRecord } from "../../../shared/machineLink";
 import { cleanIpcError } from "../../lib/ipc-error";
 import { useCopyFeedback } from "../primitives";
-import { AwsDialog, AwsWaiting } from "./aws-dialog";
-import { Row } from "./aws-row";
+import { AwsDialog } from "./aws-dialog";
 
 /** A Server link being made, made, or refused. */
 export type RemoteVmLink = { state: "making" } | { state: "made"; made: CreateMachineInviteResult } | { state: "failed"; error: string };
@@ -61,18 +60,4 @@ export function RemoteVmLinkDialog(props: { link: RemoteVmLink | undefined; onCl
 /** The remote VMs that joined by a Server link. */
 export function remoteVms(list: MachineListResult | undefined): MachineRecord[] {
   return list?.machines.filter((machine) => machine.joinedByLink) ?? [];
-}
-
-/** A remote VM in Remote: its name, and whether it is connected now. */
-export function RemoteVmRow(props: { machine: MachineRecord; connected: boolean }): JSX.Element {
-  const { machine } = props;
-  return (
-    <Row testId={`machines-remote-vm-${machine.id}`} title={machine.name}
-      desc={<span className="gen-aws-specs">
-        <span>Remote VM</span>
-        {props.connected ? <span data-testid={`machines-remote-vm-${machine.id}-state`}>Connected</span>
-          : machine.lastSeenAt ? <span data-testid={`machines-remote-vm-${machine.id}-state`}>Offline</span>
-          : <span data-testid={`machines-remote-vm-${machine.id}-state`}><AwsWaiting>Connecting to your server…</AwsWaiting></span>}
-      </span>} />
-  );
 }
