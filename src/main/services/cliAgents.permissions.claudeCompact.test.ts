@@ -6,6 +6,7 @@ import path from "node:path";
 import test from "node:test";
 import { CliAgentRunner } from "./cliAgents";
 import { cliDependencies, cliParts } from "./cliAgents/test/cliParts";
+import type { CliAgentOutputEvent } from "./cliAgents/types";
 import { warmAgentKey } from "./cliAgents/warm/warmKeys";
 import {
   assertFixtureProcessStops, makeRunner, writeClaudeCompactionFixture, writeCodexAppServerFixture
@@ -124,15 +125,23 @@ test("each compaction the member's live Claude Code process runs is told once, w
     const before = await runner.run(participant, "Write a lot.", fixtureDir, undefined, "chat", undefined, { agentMode: "default", warm, sessionId: "fixture-session" });
     assert.equal(before.ok, true, JSON.stringify(before));
     assert.equal(take(), 0);
-    const filled = await runner.run(participant, "Fill the context.", fixtureDir, undefined, "chat", undefined, { agentMode: "default", warm, sessionId: "fixture-session" });
+    // Its terminal's "Compacting conversation…" while it compacts, then "Conversation compacted": one row in the reply.
+    const rows = (events: CliAgentOutputEvent[]) => events.filter((event) => event.activityKind === "status").map((event) => `${event.activityItemId?.split(":")[0]} ${event.activityStatus} ${event.text.trim()}`);
+    const filledOutput: CliAgentOutputEvent[] = [];
+    const filled = await runner.run(participant, "Fill the context.", fixtureDir, undefined, "chat", undefined, { agentMode: "default", warm, sessionId: "fixture-session", onOutput: (event: CliAgentOutputEvent) => filledOutput.push(event) });
     assert.equal(filled.content, "Answered after compacting.");
+    assert.deepEqual(rows(filledOutput), ["turn-compaction started Compacting conversation", "turn-compaction completed Conversation compacted"]);
     assert.equal(take(), 1, "the CLI rebuilt its system prompt from its launch's text: ChatService says the member's access again");
     assert.equal(take(), 0, "told once");
-    const failed = await runner.run(participant, "Fill then fail.", fixtureDir, undefined, "chat", undefined, { agentMode: "default", warm, sessionId: "fixture-session" });
+    const failedOutput: CliAgentOutputEvent[] = [];
+    const failed = await runner.run(participant, "Fill then fail.", fixtureDir, undefined, "chat", undefined, { agentMode: "default", warm, sessionId: "fixture-session", onOutput: (event: CliAgentOutputEvent) => failedOutput.push(event) });
     assert.equal(failed.ok, false, JSON.stringify(failed));
+    assert.deepEqual(rows(failedOutput), [], "an attempt over at once shows nothing, as in its terminal");
     assert.equal(take(), 1, "a reply that failed after compacting still counts");
-    const subagent = await runner.run(participant, "Subagent compacts.", fixtureDir, undefined, "chat", undefined, { agentMode: "default", warm, sessionId: "fixture-session" });
+    const subagentOutput: CliAgentOutputEvent[] = [];
+    const subagent = await runner.run(participant, "Subagent compacts.", fixtureDir, undefined, "chat", undefined, { agentMode: "default", warm, sessionId: "fixture-session", onOutput: (event: CliAgentOutputEvent) => subagentOutput.push(event) });
     assert.equal(subagent.ok, true, JSON.stringify(subagent));
+    assert.deepEqual(rows(subagentOutput), [], "a subagent's compaction is not the member's");
     assert.equal(take(), 0, "a subagent's compaction leaves the member's system prompt as it was");
     assert.equal(runner.takeMemberClaudeCompactions("another-conversation", participant.id), 0, "counted per member");
   } finally {

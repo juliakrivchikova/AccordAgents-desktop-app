@@ -19,6 +19,7 @@ import {
   newClaudeWarmReply, noteClaudeToolContext, noteClaudeWarmReplyIdentity, removeClaudeWarmReply, sendClaudeWarmControl,
   settleClaudeWarmReply
 } from "./replies";
+import { noteClaudeTurnCompaction } from "./turnCompaction";
 import type { ClaudeWarmProcessHooks, ClaudeWarmProcessState } from "./types";
 import { findModelId } from "../models/modelLists";
 import { errorText, reportSessionId } from "../runs/outputText";
@@ -631,6 +632,7 @@ export class ClaudeProcess {
       this.cli.claudeReplyFlow.deliverClaudePromptSuggestion(record, state, participant);
       return;
     }
+    if (type === "system" || type === "result") noteClaudeTurnCompaction(record, type, subtype, state);
     if (type === "system") {
       if (subtype === "compact_boundary") {
         const metadata = asRecord(record.compact_metadata) ?? {};

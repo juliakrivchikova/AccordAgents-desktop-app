@@ -83,6 +83,8 @@ export interface ClaudeWarmProcessState {
   /** What the CLI said about the last compaction of this session, numbered,
    *  so a /compact that compacted nothing is told from one that did. */
   lastCompactBoundary?: ClaudeCompactBoundary;
+  /** The CLI compacting its context in a reply's step now: that row (turnCompaction.ts). */
+  turnCompaction?: { itemId: string; reply: ClaudeWarmReply; shown: boolean; timer: ReturnType<typeof setTimeout> };
   /** The session's folder and MCP servers, as its `system/init` said: a tool
    *  row names paths and servers the way the CLI's transcript does. */
   toolContext: ClaudeToolActivityContext;

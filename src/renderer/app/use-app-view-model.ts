@@ -1,16 +1,18 @@
 import { useMemo } from "react";
 import type { ChatParticipant, Conversation } from "../../shared/types";
-import { buildChatParticipantStatusMap, chatMemberIdsWithLiveWork } from "../../shared/chatRosterStatus";
+import { buildChatParticipantStatusMap, chatMemberIdsWithLiveWork, compactingInTurn } from "../../shared/chatRosterStatus";
 import { useChatBackgroundTasks } from "../components/chat/use-chat-background-tasks";
 import { chatParticipants } from "../components/chat/chat-conversation-data";
 import { archivedChatSummaries, buildProjectSessionGroups, pinnedChatSummaries, recentChatSummaries } from "./conversation-summaries";
 import type { AppState } from "./app-state";
 import { useDelayedFlag } from "@/components/ui/delayed";
+import { useMessagesLiveProgress } from "./use-progress-store";
 import { warningDismissScope, warningNoticeEntries } from "./warnings";
 import { sessionsViewNamesOf, sessionsViewText, type SessionsViewNames } from "../../shared/sessionsViewText";
 
 const NO_PARTICIPANTS: ChatParticipant[] = [];
 const NO_IDS: ReadonlySet<string> = new Set();
+const NO_MESSAGE_IDS: readonly string[] = [];
 
 export function useAppViewModel(state: AppState) {
   const openingConversation = state.openingConversationId
@@ -56,9 +58,17 @@ export function useAppViewModel(state: AppState) {
   const backgroundTasks = useChatBackgroundTasks(activeChatConversation?.id);
   const participantBackgroundTasksById = backgroundTasks.tasks;
   const participantEnvironmentPending = backgroundTasks.environmentPending;
+  // A member compacting its context inside its running turn, as that reply's
+  // live steps say it (Claude Code's auto-compact), shows as compacting.
+  const runningReplyIds = useMemo(() => activeChatConversation?.messages
+    .filter((message) => message.role === "participant" && message.status === "pending").map((message) => message.id) ?? NO_MESSAGE_IDS,
+  [activeChatConversation]);
+  const runningReplies = useMessagesLiveProgress(runningReplyIds);
+  const compactingInTurns = useMemo(() => new Set([...runningReplies.values()]
+    .flatMap((live) => live.participantId && compactingInTurn(live.activityEvents) ? [live.participantId] : [])), [runningReplies]);
   const participantStatusById = useMemo(
-    () => buildChatParticipantStatusMap(activeChatConversation, participantBackgroundTasksById),
-    [activeChatConversation, participantBackgroundTasksById]
+    () => buildChatParticipantStatusMap(activeChatConversation, participantBackgroundTasksById, compactingInTurns),
+    [activeChatConversation, participantBackgroundTasksById, compactingInTurns]
   );
   const participantHasRunById = useMemo(() => buildParticipantHasRunMap(activeChatConversation), [activeChatConversation]);
   // Only a busy member's removal waits; the others can be removed meanwhile.

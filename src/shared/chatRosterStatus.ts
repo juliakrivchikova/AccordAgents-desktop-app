@@ -1,12 +1,21 @@
 import { activeRunSummaryForConversation } from "./chatActiveRuns";
 import { readParticipantCompactions } from "./chatRunState";
 import type { ChatParticipantRosterStatus } from "./chatParticipantStatus";
-import type { ChatAppToolApproval, ChatBackgroundTask, Conversation } from "./types";
+import type { ChatAgentActivityEvent, ChatAppToolApproval, ChatBackgroundTask, Conversation } from "./types";
 import { isTakenBackReply } from "./waitingMessages";
 
 export { activeRunIdsForConversation, activeRunSummaryForConversation } from "./chatActiveRuns";
 
 type NonIdleRosterStatus = Exclude<ChatParticipantRosterStatus, "idle">;
+
+/** The row a member's CLI shows in its running turn while it compacts its own
+ *  context (Claude Code's "Compacting conversation"): its item id starts so. */
+export const TURN_COMPACTION_ITEM_PREFIX = "turn-compaction:";
+
+/** Whether a running reply's steps say its member is compacting its context now. */
+export function compactingInTurn(events: readonly Pick<ChatAgentActivityEvent, "itemId" | "status">[] | undefined): boolean {
+  return events?.some((event) => event.status === "started" && event.itemId?.startsWith(TURN_COMPACTION_ITEM_PREFIX) === true) === true;
+}
 
 const STATUS_RANK: Record<NonIdleRosterStatus, number> = {
   error: 1,
@@ -19,10 +28,13 @@ const STATUS_RANK: Record<NonIdleRosterStatus, number> = {
 
 /** `backgroundTasks`: live background work by member (see
  *  ChatService.backgroundTasksForConversation); a member with some and nothing
- *  more pressing shows as working in the background. */
+ *  more pressing shows as working in the background. `compactingInTurns`:
+ *  members whose running turn compacts their context now (compactingInTurn):
+ *  compacting, as their CLI says it, rather than running. */
 export function buildChatParticipantStatusMap(
   activeChatConversation: Conversation | undefined,
-  backgroundTasks?: ReadonlyMap<string, readonly ChatBackgroundTask[]>
+  backgroundTasks?: ReadonlyMap<string, readonly ChatBackgroundTask[]>,
+  compactingInTurns?: ReadonlySet<string>
 ): Map<string, ChatParticipantRosterStatus> {
   const statuses = new Map<string, ChatParticipantRosterStatus>();
   if (!activeChatConversation) {
@@ -112,6 +124,9 @@ export function buildChatParticipantStatusMap(
     if (approval.status === "pending") {
       setStatus(approval.requesterParticipantId, "pending");
     }
+  }
+  for (const participantId of compactingInTurns ?? []) {
+    if (statuses.get(participantId) === "running") statuses.set(participantId, "compacting");
   }
 
   return statuses;
