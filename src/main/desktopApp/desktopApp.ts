@@ -43,6 +43,7 @@ import type { DebugLogService } from "../services/debugLogs";
 import type { GitService } from "../services/git";
 import type { ProviderRunner } from "../services/providers";
 import type { DefaultRemoteAgentSetupSync } from "../services/remoteAgentSetup";
+import type { MachineAgentSetupPublisher } from "../services/machineAgentSetup/publisher";
 import type { LocalFileOpenerService } from "../services/localFileOpener";
 import type { FilePreviewService } from "../services/filePreview";
 import type { ComposerDraftStore } from "../services/composerDrafts";
@@ -157,6 +158,8 @@ export interface DesktopApp {
   awsWorkerSetupService: AwsWorkerSetupService;
   machineInactivityQuestions: MachineInactivityQuestions;
   machineProfileSync: DefaultRemoteAgentSetupSync;
+  /** The agent setup for machines that take it through the server. */
+  machineAgentSetup: MachineAgentSetupPublisher;
   prepareMachineProfile: (record: MachineInstallRecord) => Promise<void>;
   machineInstallerService: MachineInstallerService;
   evaluateMachineUpdates: (() => void) | undefined;

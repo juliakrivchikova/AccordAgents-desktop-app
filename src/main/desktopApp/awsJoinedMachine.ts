@@ -7,6 +7,7 @@ import { InstanceNotRunningError } from "../services/cloudRunPreparation";
 import { SET_UP_SERVER_FOR_MACHINES } from "./machines";
 import type { MachineOperationCall } from "../services/machineLink/machineOperations";
 import type { DesktopApp } from "./desktopApp";
+import { ensureMachineAgentSetup } from "./machineAgentSetup";
 
 /** The name this computer's machine on its AWS instance gets, as a machine
  *  set up by the AWS page always had. */
@@ -91,6 +92,7 @@ export async function prepareJoinedCloudRun(desktopApp: DesktopApp, request: { p
   }
   const machine = (await desktopApp.settingsService.listMachines()).find((item) => item.id === environment.machineId);
   if (!machine) throw new Error("This computer's machine on the instance was removed.");
+  await agentSetupReady(desktopApp, machine, say);
   const runKey = `${machine.id}:${machine.lastHello?.instanceId ?? ""}`;
   if (readyProviders.get(runKey)?.has(request.provider)) return machine;
   const scope = { providers: [request.provider], signedInByKey: providersSignedInByKey(await desktopApp.settingsService.listAgentEnvironmentVariables()) };
@@ -105,4 +107,10 @@ export async function prepareJoinedCloudRun(desktopApp: DesktopApp, request: { p
   if (!report.ok) throw new Error(report.message);
   readyProviders.set(runKey, new Set([...readyProviders.get(runKey) ?? [], request.provider]));
   return machine;
+}
+
+/** The agent setup as it is here now, on the machine and switched on, before
+ *  every turn there, as the SSH path copied it before every turn. */
+async function agentSetupReady(desktopApp: DesktopApp, machine: MachineRecord, say: (message: string) => void): Promise<void> {
+  await ensureMachineAgentSetup(desktopApp, machine, say);
 }

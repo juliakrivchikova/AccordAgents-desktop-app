@@ -1,0 +1,168 @@
+import { createWriteStream } from "node:fs";
+import { mkdir, mkdtemp, open, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { pipeline } from "node:stream/promises";
+import type { DeviceEventBlobReference } from "../../../shared/deviceEventBlobs";
+import {
+  AGENT_SETUP_PIECE_BYTES, MACHINE_AGENT_SETUP_VERSION, isMachineAgentSetupPack,
+  type MachineAgentSetupPack, type MachineAgentSetupUnit
+} from "../../../shared/machineAgentSetup";
+import { buildPortableAgentSetupBundle, preparePortableAgentSetupInvocation, resolvePortableAgentSetupRoots } from "../remoteAgentSetup/bundle";
+import { computePortableAgentSetupSourceFingerprint } from "../remoteAgentSetup/fingerprint";
+import { tarArchive } from "../tarArchive";
+import { newUnitKey, sealAgentSetupPiece, withTransferRetries } from "./pieces";
+import { agentSetupUnits, type AgentSetupUnitPlan } from "./units";
+
+export interface MachineAgentSetupPublisherOptions {
+  /** Where the computer keeps what it put on the server (keys included: a
+   *  file only this account reads). */
+  cachePath: string;
+  tempDir?: string;
+  /** The environment the CLIs' homes are found from (CODEX_HOME…). */
+  sourceEnvironment(): Promise<NodeJS.ProcessEnv>;
+  /** Tests: the home the agent setup is read from. */
+  homeDir?: string;
+  upload(bytes: Buffer): Promise<DeviceEventBlobReference>;
+  log?(event: string, payload: Record<string, unknown>): void;
+}
+
+interface PublisherCache {
+  version: 1;
+  current?: MachineAgentSetupPack;
+}
+
+export interface AgentSetupRefresh {
+  pack: MachineAgentSetupPack;
+  /** The bundle is not the one published before. */
+  changed: boolean;
+}
+
+/**
+ * The computer's side of the agent setup on the User's server: the bundle the
+ * SSH path copied (remoteAgentSetup), built when its sources changed, cut into
+ * units, each unit not on the server yet sealed and put there. What it put is
+ * kept on disk, so a restart does not put it up again; a part the server no
+ * longer has (it answered so) is put up again on the next refresh.
+ */
+export class MachineAgentSetupPublisher {
+  private running?: Promise<AgentSetupRefresh>;
+  private progressListeners = new Set<(message: string) => void>();
+
+  constructor(private readonly options: MachineAgentSetupPublisherOptions) {}
+
+  /** The pack published last, if any. */
+  async current(): Promise<MachineAgentSetupPack | undefined> {
+    return (await this.load()).current;
+  }
+
+  /** Builds and puts up what changed. One refresh at a time: a second call
+   *  joins the one running (and hears its progress). */
+  refresh(options: { signal?: AbortSignal; progress?: (message: string) => void } = {}): Promise<AgentSetupRefresh> {
+    const listener = options.progress;
+    if (listener) this.progressListeners.add(listener);
+    this.running ??= this.refreshNow(options.signal).finally(() => { this.running = undefined; });
+    return this.running.finally(() => { if (listener) this.progressListeners.delete(listener); });
+  }
+
+  /** The server said it does not have these bodies: the units they belong to
+   *  go up again on the next refresh. */
+  async forget(blobHashes: readonly string[]): Promise<void> {
+    const missing = new Set(blobHashes);
+    const cache = await this.load();
+    if (!cache.current?.units.some((unit) => unit.pieces.some((piece) => missing.has(piece.blobHash)))) return;
+    await this.save({ version: 1, current: { ...cache.current, sourceFingerprint: "", units: cache.current.units.filter((unit) => !unit.pieces.some((piece) => missing.has(piece.blobHash))) } });
+  }
+
+  private say(message: string): void {
+    for (const listener of this.progressListeners) listener(message);
+  }
+
+  private async refreshNow(signal?: AbortSignal): Promise<AgentSetupRefresh> {
+    const environment = await this.options.sourceEnvironment();
+    const roots = resolvePortableAgentSetupRoots({ ...(this.options.homeDir ? { homeDir: this.options.homeDir } : {}) }, environment);
+    const preparedInvocation = await preparePortableAgentSetupInvocation(roots, signal);
+    const sourceFingerprint = await computePortableAgentSetupSourceFingerprint(roots, signal, preparedInvocation);
+    const cache = await this.load();
+    if (cache.current && cache.current.sourceFingerprint === sourceFingerprint) return { pack: cache.current, changed: false };
+    const startedAt = Date.now();
+    this.say("Packing your agent setup (rules, MCP servers, skills)…");
+    const bundle = await buildPortableAgentSetupBundle({ ...roots, sourceFingerprint, preparedInvocation, signal,
+      ...(this.options.tempDir ? { tempDir: this.options.tempDir } : {}) });
+    try {
+      const plans = await agentSetupUnits(bundle.localPath, bundle.manifest, signal);
+      const known = new Map((cache.current?.units ?? []).map((unit) => [unit.hash, unit]));
+      const toSend = plans.filter((plan) => !known.has(plan.hash));
+      const total = toSend.reduce((sum, plan) => sum + plan.contentBytes, 0);
+      let sent = 0;
+      const units: MachineAgentSetupUnit[] = [];
+      for (const plan of plans) {
+        const kept = known.get(plan.hash);
+        if (kept) { units.push({ ...kept, roots: plan.roots }); continue; }
+        units.push(await this.sendUnit(bundle.localPath, plan, signal, (bytes) => {
+          sent += bytes;
+          if (total > 0) this.say(`Putting your agent setup on your server… ${Math.min(99, Math.floor((sent / total) * 100))}%`);
+        }));
+      }
+      const pack: MachineAgentSetupPack = { version: MACHINE_AGENT_SETUP_VERSION, fingerprint: bundle.fingerprint, sourceFingerprint, units };
+      await this.save({ version: 1, current: pack });
+      this.options.log?.("machine-agent-setup.published", {
+        units: units.length, sentUnits: toSend.length, sentBytes: total, fileCount: bundle.manifest.fileCount,
+        totalBytes: bundle.manifest.totalBytes, durationMs: Date.now() - startedAt
+      });
+      return { pack, changed: pack.fingerprint !== cache.current?.fingerprint };
+    } finally {
+      await bundle.cleanup();
+    }
+  }
+
+  /** One unit: its archive written aside, then sealed and put up piece by piece. */
+  private async sendUnit(bundleRoot: string, plan: AgentSetupUnitPlan, signal: AbortSignal | undefined, onBytes: (bytes: number) => void): Promise<MachineAgentSetupUnit> {
+    const parent = this.options.tempDir ? path.resolve(this.options.tempDir) : tmpdir();
+    await mkdir(parent, { recursive: true, mode: 0o700 });
+    const dir = await mkdtemp(path.join(parent, "accordagents-agent-setup-unit-"));
+    try {
+      const archive = path.join(dir, "unit.tar");
+      const source = tarArchive(bundleRoot, plan.entries, onBytes);
+      const target = createWriteStream(archive, { mode: 0o600 });
+      await (signal ? pipeline(source, target, { signal }) : pipeline(source, target));
+      const bytes = (await stat(archive)).size;
+      const count = Math.ceil(bytes / AGENT_SETUP_PIECE_BYTES);
+      const key = newUnitKey();
+      const pieces: DeviceEventBlobReference[] = [];
+      const handle = await open(archive, "r");
+      try {
+        for (let index = 0; index < count; index += 1) {
+          signal?.throwIfAborted();
+          const length = Math.min(AGENT_SETUP_PIECE_BYTES, bytes - index * AGENT_SETUP_PIECE_BYTES);
+          const plain = Buffer.alloc(length);
+          const { bytesRead } = await handle.read(plain, 0, length, index * AGENT_SETUP_PIECE_BYTES);
+          if (bytesRead !== length) throw new Error("The agent setup changed while it was being packed. Try again.");
+          const sealed = sealAgentSetupPiece(plain, key, plan.hash, index, count);
+          pieces.push(await withTransferRetries(() => this.options.upload(sealed), signal));
+        }
+      } finally {
+        await handle.close();
+      }
+      return { hash: plan.hash, roots: plan.roots, key, bytes, pieces };
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
+
+  private async load(): Promise<PublisherCache> {
+    try {
+      const parsed = JSON.parse(await readFile(this.options.cachePath, "utf8")) as Partial<PublisherCache>;
+      return { version: 1, ...(isMachineAgentSetupPack(parsed.current) ? { current: parsed.current } : {}) };
+    } catch {
+      return { version: 1 };
+    }
+  }
+
+  private async save(cache: PublisherCache): Promise<void> {
+    await mkdir(path.dirname(this.options.cachePath), { recursive: true, mode: 0o700 });
+    const partial = `${this.options.cachePath}.${process.pid}.partial`;
+    await writeFile(partial, `${JSON.stringify(cache)}\n`, { mode: 0o600 });
+    await rename(partial, this.options.cachePath);
+  }
+}

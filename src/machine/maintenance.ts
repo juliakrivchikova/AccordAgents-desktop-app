@@ -11,9 +11,10 @@ import { runCommand } from "../main/services/command";
 import { machineRootCommand } from "../main/services/machineRootHelper";
 import type { MachineOperationContext, MachineOperationHandler } from "../main/services/machineOperations/runner";
 import { remoteProfileCommand } from "../main/services/remoteWorkerTarget";
+import type { MachineAgentSetupApplier } from "./agentSetup";
 
 /** What this program does itself (said in its hello). */
-export const MACHINE_OPERATIONS: MachineMaintenanceOp[] = ["checks", "tools.setup", "disk", "disk.grow", "reboot"];
+export const MACHINE_OPERATIONS: MachineMaintenanceOp[] = ["checks", "tools.setup", "disk", "disk.grow", "reboot", "agents.setup"];
 
 const DISK_READ_TIMEOUT_MS = 4 * 60_000;
 const DISK_CHANGE_TIMEOUT_MS = 5 * 60_000;
@@ -32,7 +33,8 @@ export interface MachineMaintenanceFolders {
  * checks, installs and disk work the computer did over SSH, here run by the
  * machine itself, as root only through its root helper.
  */
-export function machineMaintenanceHandler(folders: MachineMaintenanceFolders, gitIdentity: () => { name?: string; email?: string }): MachineOperationHandler {
+export function machineMaintenanceHandler(folders: MachineMaintenanceFolders, gitIdentity: () => { name?: string; email?: string },
+  agentSetup: Pick<MachineAgentSetupApplier, "waitFor">): MachineOperationHandler {
   const doctor = new CloudRunDoctorService({
     sshExec: localExec,
     rootCommand: machineRootCommand,
@@ -65,6 +67,9 @@ export function machineMaintenanceHandler(folders: MachineMaintenanceFolders, gi
         await runCommand("bash", ["-c", machineRootCommand({ action: "grow-filesystem", sizeGb })], { timeoutMs: GROW_TIMEOUT_MS, signal: context.signal });
         return { sizeGb };
       }
+      case "agents.setup":
+        context.progress({ phase: "Agent setup" });
+        return agentSetup.waitFor(operation.fingerprint, context.signal, (message) => { context.progress({ phase: "Agent setup", message }); });
       case "reboot":
         context.progress({ phase: "Restarting the machine" });
         // Its answer goes first; the restart follows a moment later.

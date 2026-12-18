@@ -44,6 +44,7 @@ import { MAIN_DIRECTORY } from "../mainDirectory";
 import type { DesktopApp } from "./desktopApp";
 import type { AppUpdateState } from "../../shared/types";
 import { memberEnvironmentState, saveMemberEnvironment } from "./memberEnvironment";
+import { agentSetupBodiesMissing, agentSetupFor, startMachineAgentSetupRefresh } from "./machineAgentSetup";
 
 /** Starts everything once Electron is ready, then opens the window. */
 export function startWhenReady(desktopApp: DesktopApp): void {
@@ -230,11 +231,12 @@ export function startWhenReady(desktopApp: DesktopApp): void {
         saveMemberEnvironment: (name, value, replace) => saveMemberEnvironment(desktopApp, name, value, replace),
         memberEnvironmentState: (name) => memberEnvironmentState(desktopApp, name),
         // Each machine's settings go to the User's server, sealed for it alone.
-        publishSettings: async (machineId, sealed) => {
+        publishSettings: async (machineId, sealed, bodies) => {
           const client = desktopApp.hubClient;
           if (!client) throw new Error("This computer is not linked to your server.");
-          await client.putMachineSettings({ machineId, sealed });
+          await client.putMachineSettings({ machineId, sealed, ...(bodies.length ? { bodies } : {}) });
         },
+        agentSetupBodiesMissing: (missing) => agentSetupBodiesMissing(desktopApp, missing),
         // Where this desktop's projects were copied on each machine.
         machineProjects: async (machineId) => (await desktopApp.settingsService.listMachineInstalls()).find((record) => record.machineId === machineId)?.projects ?? {},
         // Its machines have the plugins this computer has (shared/pluginMirror.ts).
@@ -245,10 +247,15 @@ export function startWhenReady(desktopApp: DesktopApp): void {
           // A machine on an instance that joined the server by itself takes
           // its stop key here; one set up over SSH got it from its installer.
           const power = machine?.awsInstanceId && machine.joinedByLink ? await desktopApp.cloudRunAwsService.machinePowerFor(machineId).catch(() => undefined) : undefined;
-          return { gitIdentity: await defaultLocalGitIdentity(), ...(power ? { power } : {}) };
+          // A machine whose program takes the agent setup from here gets it
+          // through the server (rules, MCP servers, skills).
+          const agentSetup = await agentSetupFor(desktopApp, machine);
+          return { gitIdentity: await defaultLocalGitIdentity(), ...(power ? { power } : {}), ...(agentSetup ? { agentSetup } : {}) };
         }
       });
       const machineLink = desktopApp.machineLinkService;
+      // Its agent setup goes to the machines that take it through the server.
+      startMachineAgentSetupRefresh(desktopApp);
       // Settings → Plugins follows where they stand on each machine; a
       // machine that appears has this computer's plugins read for it.
       let pluginPlacesKey = "";

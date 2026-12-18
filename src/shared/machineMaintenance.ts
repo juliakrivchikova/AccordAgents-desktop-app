@@ -42,12 +42,17 @@ export type MachineMaintenanceOperation =
   /** Grows the partition and file system to the volume's size (after the
    *  volume grew in AWS, or a VM's disk on its Mac). */
   | { op: "disk.grow" }
-  | { op: "reboot" };
+  | { op: "reboot" }
+  /** Makes the agent setup (rules, MCP servers, skills) its settings name
+   *  the members' own, once settings naming this bundle have arrived
+   *  (shared/machineAgentSetup.ts). The machine does it by itself when its
+   *  settings arrive; asked, it says when it is done. */
+  | { op: "agents.setup"; fingerprint: string };
 
 export type MachineMaintenanceOp = MachineMaintenanceOperation["op"];
 
 /** Operations that change the machine: they run one at a time, in order. */
-export const MACHINE_CHANGING_OPS: ReadonlySet<MachineMaintenanceOp> = new Set<MachineMaintenanceOp>(["tools.setup", "disk.grow", "reboot"]);
+export const MACHINE_CHANGING_OPS: ReadonlySet<MachineMaintenanceOp> = new Set<MachineMaintenanceOp>(["tools.setup", "disk.grow", "reboot", "agents.setup"]);
 
 export function machineOperationChanges(operation: MachineMaintenanceOperation): boolean {
   if (operation.op === "disk") return operation.request.mode === "clean" || operation.request.mode === "delete";
@@ -159,6 +164,8 @@ export function isMachineMaintenanceOperation(value: unknown): value is MachineM
     case "disk.grow":
     case "reboot":
       return true;
+    case "agents.setup":
+      return typeof (value as { fingerprint?: unknown }).fingerprint === "string" && /^[0-9a-f]{64}$/.test((value as { fingerprint: string }).fingerprint);
     default:
       return false;
   }

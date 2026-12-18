@@ -28,8 +28,12 @@ export interface MachineLinkOptions {
   saveMemberEnvironment?: (name: string, value: string, replace: boolean) => Promise<EnvironmentSaveResult>;
   /** Where a name stands in Settings → Environment, for a machine member's card. */
   memberEnvironmentState?: (name: string) => Promise<EnvironmentNameState>;
-  /** Puts one machine's settings, sealed for it, on the User's server. */
-  publishSettings?: (machineId: string, sealed: string) => Promise<void>;
+  /** Puts one machine's settings, sealed for it, on the User's server, with
+   *  the bodies they name (its parts of the agent setup) for it to keep. */
+  publishSettings?: (machineId: string, sealed: string, bodies: string[]) => Promise<void>;
+  /** The server does not have these bodies a machine's settings name: they
+   *  go up again (the settings were not published). */
+  agentSetupBodiesMissing?: (blobHashes: string[]) => Promise<void>;
   /** Where this desktop's projects live on a machine (by this desktop's path). */
   machineProjects?: (machineId: string) => Promise<Record<string, string>>;
   /** The plugins this desktop's CLIs have, for its machines to have too

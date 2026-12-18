@@ -13,6 +13,7 @@
  */
 
 import type { AwsMachinePowerConfig } from "./machinePower";
+import type { MachineAgentSetupPack } from "./machineAgentSetup";
 import type { CliStartDefaultsByKind } from "./cliStartDefaults";
 import type { ChatBackgroundTask, ChatMessage, ChatProviderKind } from "./types";
 import type { MachineProgressFrame } from "./machineProgress";
@@ -72,6 +73,10 @@ export interface MachineMaintenanceDocument {
    *  instance that joined the server by itself (the setup command made it;
    *  an instance set up over SSH got it from its installer). */
   power?: AwsMachinePowerConfig;
+  /** The User's agent setup (rules, MCP servers, skills) for a machine that
+   *  takes it from here (its hello lists "agents.setup"); checked with
+   *  isMachineAgentSetupPack where it is used. */
+  agentSetup?: MachineAgentSetupPack;
 }
 
 export function isMachineSettingsDocument(value: unknown): value is MachineSettingsDocument {

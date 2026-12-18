@@ -404,6 +404,21 @@ export class HubStorage {
     return rows.map((row) => row.blobHash).filter((hash): hash is string => typeof hash === "string");
   }
 
+  /** The bodies the settings of the machines in the roster name (their
+   *  parts of the User's agent setup); a removed machine's are let go. */
+  async namedMachineSettingsHashes(): Promise<string[]> {
+    await this.init();
+    const rows = await this.database.query<{ blobHash: string | null }>(`
+      select distinct b.value as blobHash
+      from hub_documents d, json_each(d.value_json, '$.bodies') b
+      where substr(d.key, 1, 17) = 'machine-settings:'
+        and json_valid(d.value_json)
+        and json_type(d.value_json, '$.bodies') = 'array'
+        and substr(d.key, 18) in (select machine_id from hub_devices where role = 'machine' and machine_id is not null);
+    `);
+    return rows.map((row) => row.blobHash).filter((hash): hash is string => typeof hash === "string");
+  }
+
   /** Setup only: the desktop that set the hub up. Never replaced afterwards. */
   async setOwner(device: Omit<HubDevice, "role">): Promise<void> {
     await this.init();

@@ -21,6 +21,12 @@ export function machineSettingsKey(machineId: string): string {
   return `machine-settings:${machineId}`;
 }
 
+/** What keeps the bodies a machine's settings name (renewed from the
+ *  documents of the machines in the roster). */
+export const MACHINE_SETTINGS_PIN_REASON = "machine-settings";
+
+export const BLOB_HASH = /^sha256:[0-9a-f]{64}$/;
+
 export function planUsageKey(deviceId: string): string {
   return `plan-usage:${deviceId}`;
 }

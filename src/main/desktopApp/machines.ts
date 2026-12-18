@@ -10,6 +10,7 @@ import type { MachineRuntimePayloadLocation } from "../services/machineInstaller
 import type { CreateMobilePairingResult } from "../../shared/mobilePairing";
 import { commandEnvironment } from "../services/command";
 import { DefaultRemoteAgentSetupSync } from "../services/remoteAgentSetup";
+import { createMachineAgentSetup } from "./machineAgentSetup";
 import { publishHubRoster } from "./hubRoster";
 import { MACHINE_ENROLLMENT_TTL_MINUTES, machineListResult } from "./machineRequests";
 import { refuseRemovedMachineClaim } from "./machineInvites";
@@ -24,6 +25,7 @@ export function createMachineServices(desktopApp: DesktopApp): void {
   desktopApp.machineInactivityQuestions = new MachineInactivityQuestions((questions) => sendToMainWindow(desktopApp, "machines:inactivity-questions", questions));
 
   desktopApp.machineProfileSync = new DefaultRemoteAgentSetupSync();
+  createMachineAgentSetup(desktopApp);
 
   desktopApp.prepareMachineProfile = async (record: MachineInstallRecord): Promise<void> => {
     await desktopApp.machineProfileSync.sync({

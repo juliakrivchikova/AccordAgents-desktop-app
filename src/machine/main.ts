@@ -21,6 +21,8 @@ import { artifactMembersForConversation } from "../shared/artifacts";
 import { assertMobilePairingPackage, type MobilePairingPackage } from "../shared/mobilePairing";
 import { deriveMachineChannelKey } from "../shared/machineChannelKey";
 import { isMachineSettingsDocument } from "../shared/machineLink";
+import { isMachineAgentSetupPack } from "../shared/machineAgentSetup";
+import { MachineAgentSetupApplier } from "./agentSetup";
 import { createArtifactToolDispatcher, urgentAlertOutboxStore, wireArtifactToolHandler, wireChatAppToolHandlers, wireMemoryToolHandler, wireTaskToolHandler, wireUrgentAlertToolHandler } from "../main/appToolWiring";
 import { createHeadlessPlatform, setHostPlatform, userDataPath } from "../main/platform";
 import { MachineOwnerConflict, recordMachineOwnerOnceKnown, startForMachineOwner } from "./machineOwner";
@@ -441,11 +443,18 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
   // Maintenance its computer asks for through the server, done here
   // (agreement «единый механизм…», 2.1); the git identity comes with its settings.
   let gitIdentity: { name?: string; email?: string } = {};
+  // The agent setup its settings name, taken from the User's server.
+  const agentSetup = new MachineAgentSetupApplier({
+    setupRoot: path.join(process.cwd(), "agent-setup"),
+    ...(process.env.ACCORD_AGENTS_MACHINE_PROFILE_HOME ? { profileHome: process.env.ACCORD_AGENTS_MACHINE_PROFILE_HOME } : {}),
+    download: (reference) => hubClient.downloadBytes(reference),
+    log
+  });
   const operations = new MachineOperationRunner({
     journalPath: path.join(userDataPath(), "maintenance-journal.json"),
     instanceId: () => host.runtimeInstanceId,
     handle: machineMaintenanceHandler({ installRoot: process.cwd(), userDataDir: userDataPath(),
-      ...(process.env.ACCORD_AGENTS_MACHINE_PROFILE_HOME ? { profileHome: process.env.ACCORD_AGENTS_MACHINE_PROFILE_HOME } : {}) }, () => gitIdentity),
+      ...(process.env.ACCORD_AGENTS_MACHINE_PROFILE_HOME ? { profileHome: process.env.ACCORD_AGENTS_MACHINE_PROFILE_HOME } : {}) }, () => gitIdentity, agentSetup),
     send: (body) => host.sendMaintenance(body),
     changeRefused: () => host.goingDown() ? "The machine is stopping; try again once it is back." : undefined,
     onChanged: () => host.noteReportChanged()
@@ -609,6 +618,8 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
       // Installs take minutes: they run on their own, not before the turn.
       void pluginMirror.setWanted(pluginMirrorSetFromWire(document.plugins));
       gitIdentity = document.maintenance?.gitIdentity ?? {};
+      // Fetching and unpacking can take minutes: on its own, not before the turn.
+      agentSetup.want(isMachineAgentSetupPack(document.maintenance?.agentSetup) ? document.maintenance.agentSetup : undefined);
       void applyGitIdentity(gitIdentity).catch((error: unknown) => log("machine.git-identity.error", { message: error instanceof Error ? error.message : String(error) }));
       // A stop key the setup command made, for an instance that joined the
       // server by itself: taken, then this program restarts once idle.

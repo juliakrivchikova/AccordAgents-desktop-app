@@ -17,6 +17,7 @@ import { HubChangeFeed, HubPhoneApi } from "./hubPhone";
 import { HubProgress, HubWaker, cardNotice, phoneMessageHomes, replyNotice, turnHomes } from "./hubPhoneState";
 import { isDeviceEventBlobReference } from "../shared/deviceEventBlobs";
 import { HubServer } from "./hubServer";
+import { MACHINE_SETTINGS_PIN_REASON } from "./hubServer/requestChecks";
 import { loadOrCreateHubKey, type HubKey } from "./hubKey";
 
 declare const __HUB_VERSION__: string | undefined;
@@ -353,6 +354,7 @@ export async function startHub(args: HubArgs): Promise<() => Promise<void>> {
     renewPins: async () => {
       // Each on its own: a failure of one never skips the other's pins.
       await renewSessionPins(storage).catch((error: unknown) => log("hub.session-pins.error", { message: error instanceof Error ? error.message : String(error) }));
+      await renewMachineSettingsPins(storage).catch((error: unknown) => log("hub.machine-settings-pins.error", { message: error instanceof Error ? error.message : String(error) }));
       await renewPicturePins(storage);
     }
   });
@@ -423,6 +425,12 @@ async function renewPicturePins(storage: StorageService): Promise<void> {
  *  it was put up with a day's pin only. */
 async function renewSessionPins(storage: StorageService): Promise<void> {
   await storage.deviceEventBlobs().pinOnly(await storage.hub().namedSessionHandoffHashes(), "session");
+}
+
+/** The parts of the User's agent setup a machine's settings name are kept
+ *  while that machine is in the roster, looked up before every sweep. */
+async function renewMachineSettingsPins(storage: StorageService): Promise<void> {
+  await storage.deviceEventBlobs().pinOnly(await storage.hub().namedMachineSettingsHashes(), MACHINE_SETTINGS_PIN_REASON);
 }
 
 function loopbackEndpoint(value: string | undefined): string | undefined {

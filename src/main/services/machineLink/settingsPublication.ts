@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import { machineSigningKey, type MachineMaintenanceDocument, type MachineSettingsDocument, type MachineSettingsSnapshot } from "../../../shared/machineLink";
 import { deriveMachineChannelKey } from "../../../shared/machineChannelKey";
+import { agentSetupBodies } from "../../../shared/machineAgentSetup";
+import { HubHttpError } from "../hubClient";
 import { sealChannelPayload } from "../machineChannelSealing";
 import { errorMessage, machineSettingsKey } from "./linkText";
 import type { MachineConnection } from "./types";
@@ -62,7 +64,11 @@ export class SettingsPublication {
         if (this.publishedSettings.get(record.id) === digest) continue;
         const document: MachineSettingsDocument = { version: 1, settings: snapshot, projects, ...(plugins ? { plugins } : {}), maintenance };
         const sealed = await sealChannelPayload(document, deriveMachineChannelKey(identity, machineKey, pairing.rendezvousId));
-        await publish(record.id, sealed);
+        await publish(record.id, sealed, agentSetupBodies(maintenance.agentSetup)).catch(async (error: unknown) => {
+          const missing = error instanceof HubHttpError && error.status === 409 ? error.detail.missing : undefined;
+          if (Array.isArray(missing)) await this.deps.options.agentSetupBodiesMissing?.(missing.filter((hash): hash is string => typeof hash === "string"));
+          throw error;
+        });
         this.publishedSettings.set(record.id, digest);
         void this.deps.debugLogs.write("machine-link.settings.published", { machineId: record.id, bytes: sealed.length });
       } catch (error) {
