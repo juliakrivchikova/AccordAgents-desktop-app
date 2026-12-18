@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { link, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { link, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 /**
@@ -12,90 +12,173 @@ import path from "node:path";
  * start for another owner's computer.
  */
 export const MACHINE_OWNER_FILE = "machine-owner";
+/** `machine-join.lock.<n>`: the lock's generations, see lockMachineJoin. */
 export const MACHINE_JOIN_LOCK_FILE = "machine-join.lock";
 
 export type MachineOwnerClaim = { kind: "new" } | { kind: "same" } | { kind: "other" | "unreadable"; file: string };
 
 /** Names this owner when no owner is named yet, all at once (a link made
- *  from a full file), so two runs at the same moment cannot both pass. */
+ *  from a full file), so two runs at the same moment cannot both pass. A
+ *  record already there is read first: a failed write never hides it. */
 export async function claimMachineOwner(userDataDir: string, ownerDeviceId: string): Promise<MachineOwnerClaim> {
-  await mkdir(userDataDir, { recursive: true, mode: 0o700 });
   const file = path.join(userDataDir, MACHINE_OWNER_FILE);
-  if (await linkWhole(file, `${ownerDeviceId}\n`)) return { kind: "new" };
-  const named = (await readFile(file, "utf8").catch(() => "")).trim();
+  let named = await readOwner(file);
+  // A record removed between the two reads (a join refused for good) is tried again.
+  for (let attempt = 0; named === undefined && attempt < 3; attempt += 1) {
+    await mkdir(userDataDir, { recursive: true, mode: 0o700 });
+    if (await linkWhole(file, `${ownerDeviceId}\n`)) return { kind: "new" };
+    named = await readOwner(file);
+  }
+  if (named === undefined) throw new Error(`${file} keeps appearing and disappearing, so another --join may be changing it. Run this again once it has ended.`);
   if (!named) return { kind: "unreadable", file };
   return named === ownerDeviceId ? { kind: "same" } : { kind: "other", file };
+}
+
+/** The owner the record names: undefined without one, "" when it cannot be read. */
+export function readOwnerRecord(userDataDir: string): Promise<string | undefined> {
+  return readOwner(path.join(userDataDir, MACHINE_OWNER_FILE));
+}
+
+/** Why a record cannot be read, in words for whoever runs the machine. */
+export async function ownerRecordProblem(file: string): Promise<string> {
+  return readFile(file, "utf8").then(
+    (text) => text.trim() ? "it changed while it was read" : "it is empty",
+    (error: NodeJS.ErrnoException) => error.code === "EACCES"
+      ? "this user may not read it; a --join run as another user, with sudo for example, leaves it as that user's"
+      : error.code ?? error.message
+  );
+}
+
+/** A value as one word for a POSIX shell line the user is asked to run. */
+export function shellWord(value: string): string {
+  return `'${value.replace(/'/g, "'\\''")}'`;
 }
 
 /** A claim this run made and that came to nothing: the machine is nobody's again. */
 export async function releaseMachineOwner(userDataDir: string, ownerDeviceId: string): Promise<void> {
   const file = path.join(userDataDir, MACHINE_OWNER_FILE);
-  if ((await readFile(file, "utf8").catch(() => "")).trim() === ownerDeviceId) await rm(file, { force: true });
+  if ((await readOwner(file)) === ownerDeviceId) await rm(file, { force: true });
 }
 
 /**
  * The runtime's start: a machine set up any way (the installer, an
  * enrollment pasted by hand) names the owner its enrollment is from, and
- * does not start for another owner's computer when its data names someone
- * else (the installer likewise refuses another owner's enrollment in its
- * install directory). A file it cannot write or read does not stop the start.
+ * does not start for another owner's computer, nor when its record cannot
+ * be read (the installer likewise refuses another owner's enrollment in its
+ * install directory). Only a record it could not write, where none was,
+ * does not stop the start: nobody else is named.
  */
 export async function startForMachineOwner(userDataDir: string, ownerDeviceId: string): Promise<void> {
-  const owner = await claimMachineOwner(userDataDir, ownerDeviceId).catch(() => undefined);
+  const owner = await claimMachineOwner(userDataDir, ownerDeviceId).catch(async (error: unknown) => {
+    if (await readOwner(path.join(userDataDir, MACHINE_OWNER_FILE)) === undefined) return undefined;
+    throw error;
+  });
   if (owner?.kind === "other") {
     throw new Error(`This machine keeps another owner's data (${owner.file}), and its enrollment is from a different computer. A machine serves one owner: make a new machine for that computer. If it is the same owner on a new computer, remove that file and start it again.`);
   }
+  if (owner?.kind === "unreadable") {
+    throw new Error(`${owner.file} cannot be read (${await ownerRecordProblem(owner.file)}), so it is not known whose machine this is. Make it readable by the user this machine runs as, or if this machine is this enrollment's, remove that file, and start it again.`);
+  }
+  // A machine ran here: once its owner is recorded, --join's note goes.
+  if (owner) await rm(path.join(userDataDir, MACHINE_JOIN_FRESH_FILE), { force: true }).catch(() => undefined);
+}
+
+/** `--join` made this machine's key here, and no machine has started here since. */
+export const MACHINE_JOIN_FRESH_FILE = "machine-join.fresh";
+
+export async function noteFreshJoinData(userDataDir: string): Promise<void> {
+  await writeFile(path.join(userDataDir, MACHINE_JOIN_FRESH_FILE), "", { mode: 0o600 });
+}
+
+/**
+ * A machine ran in this data directory, and it is not recorded whose it is
+ * (set up before machines recorded their owner, and not started since): it
+ * has a key, no owner record, and its key was not made by a `--join` that
+ * no machine started after.
+ */
+export async function usedMachineDataWithoutOwner(userDataDir: string, hasIdentity: boolean): Promise<boolean> {
+  if (!hasIdentity || await readOwner(path.join(userDataDir, MACHINE_OWNER_FILE)) !== undefined) return false;
+  return !(await readFile(path.join(userDataDir, MACHINE_JOIN_FRESH_FILE)).then(() => true, () => false));
 }
 
 export interface MachineJoinLock {
-  /** Throws when another run has the lock now (it took over a lock it
-   *  thought stale at the same moment), before anything is written. */
+  /** Throws when another run holds the lock now, before anything is written. */
   check(): Promise<void>;
   release(): Promise<void>;
 }
+
+const FREE = "free\n";
 
 /**
  * One `--join` at a time in a data directory, from before it reads the
  * machine's key and the waiting link until the enrollment is written: two at
  * once could each make the machine's key, or one refused could undo the
- * owner the other named. A lock left by a run that was stopped (its process
- * is gone, or it was taken before the last boot) is taken over.
+ * owner the other named. The lock is a row of generations,
+ * `machine-join.lock.<n>`, and only the newest counts. A run takes the next
+ * generation, all at once, and only after the newest one was released, or
+ * its run is gone (its process ended, or it was taken before the last
+ * boot); it holds the lock only while its generation stays the newest. No
+ * run ever moves or removes the newest generation of another, so a lock
+ * cannot be taken from a run that is alive.
  */
 export async function lockMachineJoin(userDataDir: string): Promise<MachineJoinLock> {
   await mkdir(userDataDir, { recursive: true, mode: 0o700 });
-  const file = path.join(userDataDir, MACHINE_JOIN_LOCK_FILE);
   const boot = await currentBootId();
   const mine = `${process.pid} ${boot || "-"} ${randomUUID()}\n`;
-  const running = (held: string): Error => {
-    const pid = Number.parseInt(held, 10);
-    return new Error(`Another --join is setting up this machine${pid > 0 ? ` (process ${pid})` : ""}. Wait for it to end, or stop it, and run this again. If no --join is running, remove ${file} and run this again.`);
+  const fileOf = (generation: number): string => path.join(userDataDir, `${MACHINE_JOIN_LOCK_FILE}.${generation}`);
+  const running = (held: string | undefined, generation: number | undefined): Error => {
+    const pid = Number.parseInt(held ?? "", 10);
+    const removal = generation === undefined ? "" : ` If no --join is running, remove ${fileOf(generation)} and run this again.`;
+    return new Error(`Another --join is setting up this machine${pid > 0 ? ` (process ${pid})` : ""}. Wait for it to end, or stop it, and run this again.${removal}`);
   };
-  const ownLock: MachineJoinLock = {
-    check: async () => {
-      const held = await readFile(file, "utf8").catch(() => "");
-      if (held !== mine) throw running(held);
-    },
-    release: async () => {
-      if ((await readFile(file, "utf8").catch(() => "")) === mine) await rm(file, { force: true });
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const newest = (await lockGenerations(userDataDir)).at(-1);
+    if (newest !== undefined) {
+      const held = await readFile(fileOf(newest), "utf8").catch((error: NodeJS.ErrnoException) => {
+        if (error.code === "ENOENT") return undefined;
+        throw new Error(`${fileOf(newest)} cannot be read (${error.code ?? error.message}), so it is not known whether another --join is setting up this machine. Make it readable by this user, and run this again.`);
+      });
+      if (held === undefined) continue;
+      if (held !== FREE && !leftByStoppedRun(held, boot)) throw running(held, newest);
     }
-  };
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    if (await linkWhole(file, mine)) return ownLock;
-    const held = await readFile(file, "utf8").catch(() => undefined);
-    if (held === undefined) continue;
-    if (!leftByStoppedRun(held, boot)) throw running(held);
-    // Moved aside rather than removed: a lock another run took meanwhile is put back.
-    const aside = `${file}.${randomUUID()}.stale`;
-    if (!(await rename(file, aside).then(() => true, () => false))) continue;
-    const moved = await readFile(aside, "utf8").catch(() => "");
-    if (moved !== held) {
-      await link(aside, file).catch(() => undefined);
-      await rm(aside, { force: true });
-      throw running(moved);
+    const generation = (newest ?? -1) + 1;
+    if (!(await linkWhole(fileOf(generation), mine))) continue;
+    const generations = await lockGenerations(userDataDir);
+    if (generations.at(-1) !== generation) {
+      // A newer generation came first; this one never counted.
+      await rm(fileOf(generation), { force: true });
+      continue;
     }
-    await rm(aside, { force: true });
+    await Promise.all(generations.filter((older) => older < generation).map((older) => rm(fileOf(older), { force: true })));
+    return {
+      check: async () => {
+        const now = (await lockGenerations(userDataDir)).at(-1);
+        const held = now === undefined ? undefined : await readFile(fileOf(now), "utf8").catch(() => undefined);
+        if (now !== generation || held !== mine) throw running(held, now);
+      },
+      release: async () => {
+        // Marked free, never removed: the next run takes the generation after it.
+        if ((await readFile(fileOf(generation), "utf8").catch(() => "")) !== mine) return;
+        const partial = `${fileOf(generation)}.${randomUUID()}.tmp`;
+        await writeFile(partial, FREE, { mode: 0o600 });
+        await rename(partial, fileOf(generation)).catch(() => rm(partial, { force: true }));
+      }
+    };
   }
-  throw running(await readFile(file, "utf8").catch(() => ""));
+  const newest = (await lockGenerations(userDataDir)).at(-1);
+  throw running(newest === undefined ? undefined : await readFile(fileOf(newest), "utf8").catch(() => undefined), newest);
+}
+
+async function lockGenerations(userDataDir: string): Promise<number[]> {
+  const prefix = `${MACHINE_JOIN_LOCK_FILE}.`;
+  const names = await readdir(userDataDir).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return [] as string[];
+    throw new Error(`${userDataDir} cannot be listed (${error.code ?? error.message}), so it is not known whether another --join is setting up this machine. Make it readable by this user, and run this again.`);
+  });
+  return names
+    .filter((name) => name.startsWith(prefix) && /^\d{1,15}$/.test(name.slice(prefix.length)))
+    .map((name) => Number(name.slice(prefix.length)))
+    .sort((a, b) => a - b);
 }
 
 function leftByStoppedRun(held: string, boot: string): boolean {
@@ -114,6 +197,16 @@ function currentBootId(): Promise<string> {
       execFile("sysctl", ["-n", "kern.bootsessionuuid"], { timeout: 5_000 }, (error, stdout) => resolve(error ? "" : String(stdout).trim()));
     }));
   return bootId;
+}
+
+/** The owner a record names; "" when it cannot be read or names nobody,
+ *  undefined when there is none. */
+async function readOwner(file: string): Promise<string | undefined> {
+  try {
+    return (await readFile(file, "utf8")).trim();
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT" ? undefined : "";
+  }
 }
 
 /** Creates `file` with `text` all at once, or reports that it exists. */

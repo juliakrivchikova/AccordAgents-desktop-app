@@ -6,7 +6,7 @@ import { createHeadlessPlatform, setHostPlatform, userDataPath } from "../main/p
 import { DeviceIdentityService } from "../main/services/deviceIdentity";
 import { MachineJoinRefused, joinByServerLink } from "../main/services/machineJoinClient";
 import type { MachineJoinPackage } from "../shared/machineJoin";
-import { claimMachineOwner, lockMachineJoin, releaseMachineOwner, type MachineJoinLock } from "./machineOwner";
+import { MACHINE_OWNER_FILE, claimMachineOwner, lockMachineJoin, noteFreshJoinData, ownerRecordProblem, readOwnerRecord, releaseMachineOwner, shellWord, usedMachineDataWithoutOwner, type MachineJoinLock } from "./machineOwner";
 import { StorageService } from "../main/services/storage";
 
 /** The storage keeps a sqlite3 process open; a setup command prints its one
@@ -59,10 +59,12 @@ async function joinOnce(args: { machineName?: string; enrollmentPath?: string },
   const given = await readLinkFromStdin();
   const link = given || kept;
   if (!link) throw new Error("Give the Server link on stdin, for example: accordagents-machine --join --user-data <dir> < link.txt");
-  if (given && given !== kept) await writePrivate(pendingPath, given);
   await lock.check();
   const storage = new StorageService({ sqliteExecutable: "sqlite3" });
   await storage.init();
+  // A key this run makes is noted, so that a later run knows no machine ran here.
+  if (!(await storage.getDeviceIdentityRecord())) await noteFreshJoinData(userDataPath());
+  if (given && given !== kept) await writePrivate(pendingPath, given);
   const identity = await new DeviceIdentityService(storage).getOrCreateDeviceIdentity();
   // The owner is named in the data directory before anything is claimed,
   // whatever enrollment path this run writes (agreed in the accord on this
@@ -72,13 +74,24 @@ async function joinOnce(args: { machineName?: string; enrollmentPath?: string },
     link, identity, name: args.machineName || hostname(), platform: `${process.platform}-${process.arch}`,
     beforeClaim: async (joinPackage) => {
       await lock.check();
-      await refuseAnotherOwner([enrollmentPath, path.join(userDataPath(), "enrollment.json")], joinPackage);
+      // The same owner on a new computer says so by naming that computer in
+      // the owner record; that record decides over every other sign.
+      const record = path.join(userDataPath(), MACHINE_OWNER_FILE);
+      const sameOwner = `If it is this link owner's machine and they are on a new computer, name that computer in its owner record (printf '%s\\n' ${shellWord(joinPackage.ownerDeviceId)} > ${shellWord(record)}) and run this again.`;
+      if (await readOwnerRecord(userDataPath()) !== joinPackage.ownerDeviceId) {
+        // Set up before machines recorded their owner and not started since:
+        // whose data it keeps is not known, so it joins nobody until told.
+        if (await usedMachineDataWithoutOwner(userDataPath(), true)) {
+          throw new MachineJoinRefused(`A machine already ran in ${userDataPath()}, and it is not recorded whose it is. Start that machine once with its enrollment, which records its owner, and run this again. ${sameOwner} For a new machine use a new --user-data directory.`);
+        }
+        await refuseAnotherOwner([enrollmentPath, path.join(userDataPath(), "enrollment.json")], joinPackage, sameOwner);
+      }
       const owner = await claimMachineOwner(userDataPath(), joinPackage.ownerDeviceId);
       if (owner.kind === "other") {
-        throw new MachineJoinRefused(`This machine keeps another owner's data (${owner.file}). A machine serves one owner: make a new machine for this link. If it is the same owner on a new computer, remove that file and run this again.`);
+        throw new MachineJoinRefused(`This machine keeps another owner's data (${owner.file}). A machine serves one owner: make a new machine for this link. ${sameOwner}`);
       }
       if (owner.kind === "unreadable") {
-        throw new MachineJoinRefused(`${owner.file} cannot be read, so it is not known whose machine this is. If it should join this link's server, remove that file and run this again.`);
+        throw new MachineJoinRefused(`${owner.file} cannot be read (${await ownerRecordProblem(owner.file)}), so it is not known whose machine this is. Make it readable by this user. ${sameOwner}`);
       }
       if (owner.kind === "new") namedOwner = joinPackage.ownerDeviceId;
     },
@@ -116,7 +129,7 @@ async function writePrivate(file: string, text: string): Promise<void> {
  * owner's computer does not join a server by this owner's link; its own
  * owner may connect it again with a new one.
  */
-export async function refuseAnotherOwner(files: string[], joinPackage: MachineJoinPackage): Promise<void> {
+export async function refuseAnotherOwner(files: string[], joinPackage: MachineJoinPackage, sameOwner = ""): Promise<void> {
   for (const file of new Set(files)) {
     const text = await readFile(file, "utf8").catch((error: NodeJS.ErrnoException) => {
       if (error.code === "ENOENT") return undefined;
@@ -126,12 +139,13 @@ export async function refuseAnotherOwner(files: string[], joinPackage: MachineJo
     let owner: unknown;
     try { owner = (JSON.parse(text) as { issuer?: { originId?: unknown } } | null)?.issuer?.originId; } catch { owner = undefined; }
     // The guard is against a mix-up, not against whoever runs this: they can
-    // remove the file. Said so, for an owner on a new computer of theirs.
+    // name the computer in the owner record. Said so, for an owner on a new
+    // computer of theirs.
     if (typeof owner !== "string") {
-      throw new MachineJoinRefused(`${file} cannot be read, so it is not known whose machine this is. If it should join this link's server, remove that file and run this again.`);
+      throw new MachineJoinRefused(`${file} cannot be read, so it is not known whose machine this is. Make it readable by this user. ${sameOwner}`.trim());
     }
     if (owner !== joinPackage.ownerDeviceId) {
-      throw new MachineJoinRefused(`This machine is set up for another owner's computer (${file}). A machine serves one owner: make a new machine for this link. If it is the same owner on a new computer, remove that file and run this again.`);
+      throw new MachineJoinRefused(`This machine is set up for another owner's computer (${file}). A machine serves one owner: make a new machine for this link. ${sameOwner}`.trim());
     }
   }
 }

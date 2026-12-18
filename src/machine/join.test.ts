@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { MachineJoinRefused } from "../main/services/machineJoinClient";
 import type { MachineJoinPackage } from "../shared/machineJoin";
 import { refuseAnotherOwner } from "./join";
-import { MACHINE_JOIN_LOCK_FILE, MACHINE_OWNER_FILE, claimMachineOwner, lockMachineJoin, releaseMachineOwner, startForMachineOwner, type MachineJoinLock } from "./machineOwner";
+import { MACHINE_JOIN_FRESH_FILE, MACHINE_JOIN_LOCK_FILE, MACHINE_OWNER_FILE, claimMachineOwner, lockMachineJoin, noteFreshJoinData, releaseMachineOwner, shellWord, startForMachineOwner, usedMachineDataWithoutOwner, type MachineJoinLock } from "./machineOwner";
 
 test("a machine joins only its own owner's server: another owner's link, or an enrollment nobody can read, is refused", async (t) => {
   const dir = await mkdtemp(path.join(tmpdir(), "accord-join-owner-"));
@@ -36,10 +36,10 @@ test("a machine's data directory names one owner, at once, even when two joins r
   assert.deepEqual((await readdir(dir)).sort(), ["machine-owner"], "no partial file is left behind");
 });
 
-test("one --join at a time in a data directory; a lock left by a stopped run, or from before the last boot, is taken over", async (t) => {
+test("one --join at a time in a data directory: generations only move forward, a live run's lock is never taken", async (t) => {
   const dir = await mkdtemp(path.join(tmpdir(), "accord-join-lock-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
-  const lockFile = path.join(dir, MACHINE_JOIN_LOCK_FILE);
+  const lockFile = (generation: number): string => path.join(dir, `${MACHINE_JOIN_LOCK_FILE}.${generation}`);
   const results = await Promise.allSettled([lockMachineJoin(dir), lockMachineJoin(dir)]);
   assert.deepEqual(results.map((result) => result.status).sort(), ["fulfilled", "rejected"], "of two joins at the same moment one goes on and the other is told");
   const refused = results.find((result) => result.status === "rejected") as PromiseRejectedResult;
@@ -47,42 +47,103 @@ test("one --join at a time in a data directory; a lock left by a stopped run, or
   const held = (results.find((result) => result.status === "fulfilled") as PromiseFulfilledResult<MachineJoinLock>).value;
   await held.check();
   await held.release();
-  assert.deepEqual(await readdir(dir), [], "released, nothing is left");
+  assert.equal(await readFile(lockFile(0), "utf8"), "free\n", "released, the generation stays, marked free");
+  const next = await lockMachineJoin(dir);
+  assert.deepEqual(await readdir(dir), [`${MACHINE_JOIN_LOCK_FILE}.1`], "the next run takes the next generation and clears the older ones");
+  await next.release();
 
   // A process number no system gives out: the run that held it is gone.
-  await writeFile(lockFile, "4194305 - left-by-a-stopped-run\n");
+  await rm(lockFile(1));
+  await writeFile(lockFile(5), "4194305 - left-by-a-stopped-run\n");
   const afterStop = await lockMachineJoin(dir);
-  assert.match(await readFile(lockFile, "utf8"), new RegExp(`^${process.pid} `), "a stopped run's lock is taken over");
-  await writeFile(lockFile, `${process.pid} - taken-by-another-run\n`);
-  await assert.rejects(afterStop.check(), /Another --join/, "a run that lost its lock finds out before it writes anything");
+  assert.match(await readFile(lockFile(6), "utf8"), new RegExp(`^${process.pid} `), "a stopped run's lock is followed by a new generation");
+  await writeFile(lockFile(7), `${process.pid} - taken-by-another-run\n`);
+  await assert.rejects(afterStop.check(), /Another --join/, "a run whose generation is no longer the newest finds out before it writes anything");
   await afterStop.release();
-  assert.match(await readFile(lockFile, "utf8"), /taken-by-another-run/, "it does not remove another run's lock");
+  assert.match(await readFile(lockFile(7), "utf8"), /taken-by-another-run/, "it never touches a newer generation");
+  await rm(dir, { recursive: true, force: true });
+  await mkdir(dir);
+
+  // Three runs over a stopped run's lock, many times: never two holders.
+  for (let round = 0; round < 40; round += 1) {
+    await rm(dir, { recursive: true, force: true });
+    await mkdir(dir);
+    await writeFile(lockFile(round), "4194305 - left-by-a-stopped-run\n");
+    const three = await Promise.allSettled([lockMachineJoin(dir), lockMachineJoin(dir), lockMachineJoin(dir)]);
+    const holders = three.filter((result): result is PromiseFulfilledResult<MachineJoinLock> => result.status === "fulfilled").map((result) => result.value);
+    assert.equal(holders.length, 1, `round ${round}: exactly one of three runs holds the lock`);
+    await holders[0]!.check();
+    await holders[0]!.release();
+  }
 
   // A process with that number runs (this test's), but the lock is from another boot.
-  await rm(lockFile, { force: true });
+  await rm(dir, { recursive: true, force: true });
+  await mkdir(dir);
   const probe = await lockMachineJoin(dir);
-  const boot = (await readFile(lockFile, "utf8")).split(" ")[1];
+  const boot = (await readFile(lockFile(0), "utf8")).split(" ")[1];
   await probe.release();
-  await writeFile(lockFile, `${process.pid} boot-before-the-last-one left-before-a-reboot\n`);
+  await writeFile(lockFile(1), `${process.pid} boot-before-the-last-one left-before-a-reboot\n`);
   if (boot === "-") {
     await assert.rejects(lockMachineJoin(dir), /Another --join/, "where the system has no boot id, only the process tells");
     return;
   }
   const afterBoot = await lockMachineJoin(dir);
-  assert.match(await readFile(lockFile, "utf8"), new RegExp(`^${process.pid} ${boot} `), "a lock from before the last boot is taken over");
+  assert.match(await readFile(lockFile(2), "utf8"), new RegExp(`^${process.pid} ${boot} `), "a lock from before the last boot is followed by a new generation");
   await afterBoot.release();
-  assert.deepEqual(await readdir(dir), []);
 });
 
 test("the runtime names its enrollment's owner and does not start for another owner's computer", async (t) => {
   const dir = await mkdtemp(path.join(tmpdir(), "accord-machine-start-"));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  t.after(async () => { await chmod(dir, 0o700); await rm(dir, { recursive: true, force: true }); });
+  const record = path.join(dir, MACHINE_OWNER_FILE);
   await startForMachineOwner(dir, "device-a");
-  assert.equal((await readFile(path.join(dir, MACHINE_OWNER_FILE), "utf8")).trim(), "device-a");
+  assert.equal((await readFile(record, "utf8")).trim(), "device-a");
   await startForMachineOwner(dir, "device-a");
   await assert.rejects(startForMachineOwner(dir, "device-b"), /keeps another owner's data/);
-  assert.equal((await readFile(path.join(dir, MACHINE_OWNER_FILE), "utf8")).trim(), "device-a", "the named owner stays");
-  await writeFile(path.join(dir, MACHINE_OWNER_FILE), "");
-  assert.deepEqual(await claimMachineOwner(dir, "device-a"), { kind: "unreadable", file: path.join(dir, MACHINE_OWNER_FILE) }, "a file naming nobody is not taken for another owner");
-  await startForMachineOwner(dir, "device-b");
+  assert.equal((await readFile(record, "utf8")).trim(), "device-a", "the named owner stays");
+
+  // Root writes into a directory it cannot write to: those checks need a user.
+  const asUser = process.getuid?.() !== 0;
+  if (asUser) {
+    await chmod(dir, 0o500);
+    await assert.rejects(startForMachineOwner(dir, "device-b"), /keeps another owner's data/, "a directory it cannot write does not hide the owner it names");
+    await chmod(dir, 0o700);
+  }
+  await writeFile(record, "");
+  assert.deepEqual(await claimMachineOwner(dir, "device-a"), { kind: "unreadable", file: record }, "a record naming nobody is not taken for another owner");
+  await assert.rejects(startForMachineOwner(dir, "device-a"), /cannot be read/, "nor for this one");
+  await rm(record);
+  if (asUser) {
+    await chmod(dir, 0o500);
+    await startForMachineOwner(dir, "device-b");
+    assert.equal(await readFile(record, "utf8").catch(() => undefined), undefined, "where no owner was and none can be written, it starts");
+  }
+});
+
+test("--join does not set up a data directory a machine already ran in without a record of whose it is", async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), "accord-machine-used-"));
+  t.after(async () => { await chmod(dir, 0o700).catch(() => undefined); await rm(dir, { recursive: true, force: true }); });
+  assert.equal(await usedMachineDataWithoutOwner(dir, false), false, "a new directory, without a key, is nobody's yet");
+  assert.equal(await usedMachineDataWithoutOwner(dir, true), true, "a key without an owner record: a machine ran here");
+  await noteFreshJoinData(dir);
+  assert.equal(await usedMachineDataWithoutOwner(dir, true), false, "a key --join made, with no machine started since, is not a machine's data");
+  await startForMachineOwner(dir, "device-a");
+  assert.equal(await readFile(path.join(dir, MACHINE_JOIN_FRESH_FILE)).then(() => true, () => false), false, "a machine that starts here ends that");
+  assert.equal(await usedMachineDataWithoutOwner(dir, true), false, "with its owner recorded, the owner check decides");
+  await rm(path.join(dir, MACHINE_OWNER_FILE));
+  assert.equal(await usedMachineDataWithoutOwner(dir, true), true, "its record removed by hand, it is a used machine again");
+  if (process.getuid?.() !== 0) {
+    await chmod(dir, 0o500);
+    await startForMachineOwner(dir, "device-b");
+    await chmod(dir, 0o700);
+    await noteFreshJoinData(dir);
+    await chmod(dir, 0o500);
+    await startForMachineOwner(dir, "device-b");
+    assert.equal(await readFile(path.join(dir, MACHINE_JOIN_FRESH_FILE)).then(() => true, () => false), true, "a start that could not record its owner keeps --join's note");
+  }
+});
+
+test("a line the user is asked to run keeps each value one word", () => {
+  assert.equal(shellWord("/home/u/My Machine/machine-owner"), "'/home/u/My Machine/machine-owner'");
+  assert.equal(shellWord("it's"), "'it'\\''s'");
 });
