@@ -90,7 +90,7 @@ const FAILURE_PATTERNS: ReadonlyArray<readonly [UsageFailureKind, RegExp]> = [
   // Before limit ("context limit"); "too many tokens" alone is a rate limit
   // on some providers, so it is not here.
   ["context_full", /prompt is too long|context[ _-]length[ _-]exceeded|maximum context length|context window|context limit|exceeds? the (?:maximum )?context|(?:input|conversation) is too long|maximum number of tokens/i],
-  ["limit", /usage limit|rate limit|(?:reached|hit) your [^\n.]{0,40}\blimit\b|spend limit|rate_limit|\b429\b|too many requests|too many tokens|quota|RESOURCE_EXHAUSTED|credit balance|out of credits|insufficient (?:credits|balance|funds)|limit (?:reached|exceeded)|overloaded|\b529\b|spend cap|at capacity|capacity (?:is )?unavailable|high demand|upgrade to (?:plus|pro)\b|budget reached/i],
+  ["limit", /usage limit|rate limit|(?:reached|hit) your [^\n.]{0,40}\blimit\b|spend limit|rate_limit|\b429\b|too many requests|too many tokens|quota|RESOURCE_EXHAUSTED|credit balance|out of credits|insufficient (?:credits|balance|funds)|limit (?:reached|exceeded)|overloaded|\b529\b|spend cap|at capacity|capacity (?:is )?unavailable|high demand|upgrade to (?:plus|pro)\b|budget reached|\b402\b|payment required|requires SuperGrok|SuperGrok subscription required/i],
   // The app's own: before the provider's network and status codes, which
   // these texts can carry about the app's server or machine link.
   ["session_busy", /owned by another running app instance|process identity could not be recorded|already working on a turn in this process/i],
@@ -102,26 +102,29 @@ const FAILURE_PATTERNS: ReadonlyArray<readonly [UsageFailureKind, RegExp]> = [
   ["cli_exit", /agent loop died|turn aborted\. Something went wrong|no thread with id|did not return a thread id/i],
   // Upper case only: gRPC's statuses, not the word in a sentence.
   ["server_error", /(?:API Error|HTTP|[Ss]tatus)[: ]+5\d\d\b|\bapi_error\b|\b(?:UNAVAILABLE|INTERNAL)\b/],
-  ["server_error", /internal server error|server[- ]side (?:issue|error)|bad gateway|service unavailable|gateway time-?out|internal error|upstream (?:error|connect)/i],
-  ["timeout", /timed out|timeout/i],
+  ["server_error", /internal server error|server[- ]side (?:issue|error)|bad gateway|service unavailable|gateway time-?out|internal error|upstream (?:error|connect)|empty response from model/i],
+  ["timeout", /timed out|timeout|did not answer (?:within|the message in)\b/i],
   // A process that could not start or ended is told before the app's
   // refusals and cancels, whose words its text can also carry.
   ["cli_exit", /stopped before it returned a response|ended the turn without a reply|exited with code|process exited|after signal|crash|SIGSEGV|SIGABRT|SIGKILL|command line is too long|ENAMETOOLONG|EINVAL|EPIPE|transport channel closed|stdin is closed|process is not running|could not be read|run was interrupted before a response|\bFatal error: /i],
   ["refused", /was not sent|did not start|is not available for|cannot start: |no machine to run on|has no chat session|is not a CLI agent|choose another mode/i],
-  ["bad_request", /(?:API Error|HTTP|[Ss]tatus)[: ]+4\d\d\b|invalid_request_error|not_found_error|invalid request|bad request|issue with the selected model|\bmodel\b[^\n]{0,60}\b(?:not found|does not exist|is not supported|not available)|unsupported (?:model|parameter|value)|invalid (?:model|parameter)\b/i],
+  ["bad_request", /(?:API Error|HTTP|[Ss]tatus)[: ]+4\d\d\b|invalid_request_error|not_found_error|invalid request|bad request|issue with the selected model|\bmodel\b[^\n]{0,60}\b(?:not found|does not exist|is not supported|not available)|unsupported (?:model|parameter|value)|invalid (?:model|parameter)\b|unknown model\b/i],
   // The app's own words for a cancel it did not record as the User's Stop.
   ["cancelled", /(?:was|run|turn|process) (?:was )?cancell?ed\b|stopped by user/i],
   // The reply says only that it failed: no reason after the sentence.
-  ["no_reason", /failed before it returned a response\.|run failed before a response was produced\.|reported an error without saying what it was|see debug logs|codex app-server (?:reported an error|turn failed)\b|\b(?:thread|turn)\/[a-zA-Z/]+ failed\b/i]
+  ["no_reason", /failed before it returned a response\.|run failed before a response was produced\.|reported an error without saying what it was|see debug logs|codex app-server (?:reported an error|turn failed)\b|\b(?:thread|turn|session)\/[a-zA-Z/]+ failed\b|returned no session id|has no session to continue/i]
 ];
 
 /** The class of a failed turn, from what its reply says. */
 export function usageFailureKind(text: unknown): UsageFailureKind {
   if (typeof text !== "string" || !text.trim()) return "other";
+  // An ACP agent (Grok, Antigravity) wraps its error in JSON-RPC's "Internal
+  // error: …": the kind is in what it wraps, and the wrapper only if nothing is.
+  const unwrapped = text.replace(/\bInternal error: (?=\S)/, "");
   for (const [kind, pattern] of FAILURE_PATTERNS) {
-    if (pattern.test(text)) return kind;
+    if (pattern.test(unwrapped)) return kind;
   }
-  return "other";
+  return unwrapped === text ? "other" : "server_error";
 }
 
 /** A member's reply as the usage signals read it. */
