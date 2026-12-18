@@ -2,6 +2,7 @@ import { useState } from "react";
 import { CaretRightIcon, PlusIcon, PushPinIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ACCORD_NEEDS_AGENT_LINE, ACCORD_NEEDS_AGENT_SETUP_LINE } from "../../../shared/accordCandidates";
 import { CLI_PROVIDER_SETUP } from "../../../shared/cliReadiness";
@@ -150,7 +151,15 @@ function SubagentAddMember(props: { provider: SubagentPanelProvider; onAdded: ()
     if (ok) props.onAdded();
   };
   const label = `New ${props.provider.label} member`;
-  return <IconButton icon={PlusIcon} label={label} tooltip={label} disabled={busy} onClick={() => void add()} data-testid="chat-subagent-add-member" />;
+  return (
+    <IconButton icon={busy ? AddingMemberSpinner : PlusIcon} label={label} tooltip={label} disabled={busy}
+      onClick={() => void add()} data-testid="chat-subagent-add-member" data-busy={busy ? "true" : undefined} />
+  );
+}
+
+/** Adding takes seconds (the CLI is checked first), so the + turns into the app's spinner meanwhile. */
+function AddingMemberSpinner(props: { className?: string }): JSX.Element {
+  return <Spinner className={props.className} />;
 }
 
 /** How many of its sessions work now (amber while one waits for the User). */
