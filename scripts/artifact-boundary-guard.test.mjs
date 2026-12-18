@@ -99,7 +99,8 @@ test("generic artifact surfaces contain no workflow-specific terminology", () =>
     between(
       "src/preload/index.ts",
       "  listArtifacts: (request: ListArtifactsRequest)",
-      "  onReviewProgress: (callback:"
+      // Without its parameter type since ad027337: the bridge's type gives it.
+      "  onReviewProgress: (callback"
     )
   );
   const dispatchSource = source("src/main/appToolWiring.ts");
