@@ -602,11 +602,9 @@ test("agent message fence boundaries remain opt-in for Codex", () => {
 
 test("codex app-server: an error Codex retries itself does not end the turn; it is the turn's status row until the stream comes back", () => {
   const runner = makeRunner() as any;
-  const outputs: any[] = [];
-  const rejected: Error[] = [];
+  const outputs: any[] = [], rejected: Error[] = [];
   const pending = makeCodexPendingTurn({ threadId: "thread-1", turnId: "turn-1", onOutput: (event: any) => outputs.push(event) });
-  const send = (method: string, params: Record<string, unknown>): void => cliParts(runner).codexAppServerNotifications.handleCodexAppServerNotification(
-    { method, params: { threadId: "thread-1", turnId: "turn-1", ...params } }, { id: "p1", label: "Agent" }, pending, () => pending, (error: Error) => rejected.push(error));
+  const send = (method: string, params: Record<string, unknown>): void => cliParts(runner).codexAppServerNotifications.handleCodexAppServerNotification({ method, params: { threadId: "thread-1", turnId: "turn-1", ...params } }, { id: "p1", label: "Agent" }, pending, () => pending, (error: Error) => rejected.push(error));
   const error = (willRetry: boolean, message: string, codexErrorInfo?: unknown) => send("error", { willRetry, error: { message, codexErrorInfo, additionalDetails: "error sending request" } });
   const rows = () => outputs.filter((event) => event.activityKind === "status").map((event) => [event.text.trim(), event.activityStatus, event.activityItemId]);
   error(true, "Reconnecting... 1/5");

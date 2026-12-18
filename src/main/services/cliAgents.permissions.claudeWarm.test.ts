@@ -523,8 +523,7 @@ test("claude warm: Claude Code retrying a failed API request is one status row i
   };
   const retry = (attempt: number, delay: number, status: number | null, parent?: string) => ({ type: "system", subtype: "api_retry", attempt, max_retries: 10, retry_delay_ms: delay, error_status: status, ...(parent ? { parent_tool_use_id: parent } : {}) });
   const recovered = rowsOf([retry(1, 600, null), retry(2, 1200, 529), retry(1, 500, 429, "toolu_x"), { type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "Done." }] } }]);
-  assert.deepEqual(recovered.rows, [["API error · retrying in 1s · attempt 1/10", "started"], ["API overloaded · retrying in 1s · attempt 2/10", "started"],
-    ["API overloaded · retrying in 1s · attempt 2/10", "completed"]], "a subagent's retries are its own");
+  assert.deepEqual(recovered.rows, [["API error · retrying in 1s · attempt 1/10", "started"], ["API overloaded · retrying in 1s · attempt 2/10", "started"], ["API overloaded · retrying in 1s · attempt 2/10", "completed"]], "a subagent's retries are its own");
   assert.equal(recovered.resolved.length, 0, "a retry does not end the reply");
   const lost = rowsOf([retry(10, 0, null), { type: "result", subtype: "success", is_error: true, result: "API Error: Connection error." }]);
   assert.deepEqual(lost.rows, [["API error · retrying… · attempt 10/10", "started"], ["API error · retrying… · attempt 10/10", "failed"]]);

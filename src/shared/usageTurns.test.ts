@@ -5,8 +5,17 @@ import {
 } from "./usageTurns";
 
 test("a failed turn's class comes from what its reply says, as the chat shows it", () => {
-  const codexFailed = (kind: string, ...texts: string[]): Array<[string, string]> =>
-    texts.map((text) => [`@codex run failed before a response was produced: ${text}`, kind]);
+  // Codex's own texts (codex-rs protocol/src/error.rs) and Grok's (grok 1.0.112, its API errors wrapped in JSON-RPC's "Internal error: ") that fell to "other" or to the wrapper's kind.
+  const providerTexts: Record<string, Record<string, string[]>> = {
+    limit: { codex: ["You hit your spend cap set in your workspace.", "To use Codex with your ChatGPT plan, upgrade to Plus: https://chatgpt.com/explore/plus.", "Selected model is at capacity. Please try a different model.", "Policy-restricted capacity is unavailable.", "We\u2019re currently experiencing high demand, which may cause temporary errors.", "budget reached"], grok: ["Internal error: API error (status 402 Payment Required): Grok Build usage balance exhausted", "requires SuperGrok: upgrade at https://grok.com/supergrok", "Tier: SuperGrok subscription required"] },
+    network: { codex: ["Connection failed: error sending request for url (https://chatgpt.com/backend-api/codex/responses)", "Error while reading the server response: error decoding response body", "An existing connection was forcibly closed by the remote host. (os error 10054)", "Access blocked by Cloudflare. This usually happens when connecting from a restricted region (status 403 Forbidden)"] },
+    sign_in: { codex: ["Missing environment variable: `OPENAI_API_KEY`."], grok: ["Internal error: API error (status 401 Unauthorized): token expired", "Internal error: API error (status 403 Forbidden): access denied", "Internal error: API error (status 400 Bad Request): invalid-argument: Incorrect API key provided."] },
+    cli_exit: { codex: ["internal error; agent loop died unexpectedly", "turn aborted. Something went wrong? Hit `/feedback` to report the issue.", "no thread with id: 0199a1b2", "Fatal error: thread state lost", "codex app-server did not return a thread id"] },
+    no_reason: { codex: ["turn/start failed", "codex app-server reported an error", "codex app-server turn failed"], grok: ["grok session/prompt failed", "grok session/new returned no session id", "Grok has no session to continue."] },
+    bad_request: { grok: ["Internal error: API error (status 400 Bad Request): invalid-argument: bad tool schema", "Internal error: API error (status 404 Not Found): no such route", "Invalid params: unknown model id"] },
+    server_error: { grok: ["Internal error: API error (status 503 Service Unavailable): try later", "Internal error: empty response from model (grok-4.6)", "Internal error: something unexpected", "Internal error"] },
+    timeout: { grok: ["Internal error: The model did not answer within 300s, the headless retry deadline.", "Grok did not answer the message in 30000 ms."] }
+  };
   const cases: Array<[string, string]> = [
     // 1.11.16 on Windows: a Claude Code installed through npm runs through
     // cmd.exe, whose 8,191 characters the instructions did not fit.
@@ -74,12 +83,7 @@ test("a failed turn's class comes from what its reply says, as the chat shows it
     ["@x: Claude Code exited with code 143 (request cancelled by SIGTERM)", "cli_exit"],
     ["@codex: Could not resolve proxy: corp-proxy.local", "network"],
     ["@x did not start on this request: codex exited with code 127", "cli_exit"],
-    // Codex's own texts (codex-rs protocol/src/error.rs) that fell to "other".
-    ...codexFailed("limit", "You hit your spend cap set in your workspace.", "To use Codex with your ChatGPT plan, upgrade to Plus: https://chatgpt.com/explore/plus.", "Selected model is at capacity. Please try a different model.", "Policy-restricted capacity is unavailable.", "We\u2019re currently experiencing high demand, which may cause temporary errors.", "budget reached"),
-    ...codexFailed("network", "Connection failed: error sending request for url (https://chatgpt.com/backend-api/codex/responses)", "Error while reading the server response: error decoding response body", "An existing connection was forcibly closed by the remote host. (os error 10054)", "Access blocked by Cloudflare. This usually happens when connecting from a restricted region (status 403 Forbidden)"),
-    ...codexFailed("sign_in", "Missing environment variable: `OPENAI_API_KEY`."),
-    ...codexFailed("cli_exit", "internal error; agent loop died unexpectedly", "turn aborted. Something went wrong? Hit `/feedback` to report the issue.", "no thread with id: 0199a1b2", "Fatal error: thread state lost", "codex app-server did not return a thread id"),
-    ...codexFailed("no_reason", "turn/start failed", "codex app-server reported an error", "codex app-server turn failed"),
+    ...Object.entries(providerTexts).flatMap(([kind, byHandle]) => Object.entries(byHandle).flatMap(([handle, texts]) => texts.map((text): [string, string] => [`@${handle} run failed before a response was produced: ${text}`, kind]))),
     // What these rules must not take: an MCP server's 403 is still sign-in.
     ["@main: MCP server github: 403 Forbidden", "sign_in"],
     ["@g: 429 Too Many Requests: quota exceeded for project using GEMINI_API_KEY", "limit"],
