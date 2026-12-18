@@ -42,7 +42,7 @@ import {
   type HubMachineEnrollRequest, type HubMachineEnrollResponse, type HubMachineInvite, type HubMachineJoinCheckResponse
 } from "../../shared/machineJoin";
 import {
-  MACHINE_DISK_KEY_CONFIRM_PATH, MACHINE_DISK_KEY_PATH, MACHINE_STARTS_CONFIRM_PATH, MACHINE_STARTS_PATH, type MachineDiskKeyConfirmRequest,
+  MACHINE_DISK_KEY_CONFIRM_PATH, MACHINE_DISK_KEY_MOVE_PATH, MACHINE_DISK_KEY_PATH, MACHINE_STARTS_CONFIRM_PATH, MACHINE_STARTS_PATH, type MachineDiskKeyConfirmRequest, type MachineDiskKeyMoveRequest,
   type MachineDiskKeyNextRequest, type MachineDiskKeyRecord, type MachineDiskKeyState, type MachineStartsResponse
 } from "../../shared/machineDiskKey";
 
@@ -399,6 +399,17 @@ export class HubClient {
 
   confirmMachineDiskKey(generation: number, mac: string): Promise<{ ok: boolean }> {
     return this.request("POST", MACHINE_DISK_KEY_CONFIRM_PATH, JSON.stringify({ generation, mac } satisfies MachineDiskKeyConfirmRequest), "application/json");
+  }
+
+  /** Its owner's server moved (§11): the record the server before kept,
+   *  kept on this one as it was. */
+  moveMachineDiskKey(record: MachineDiskKeyRecord): Promise<{ ok: boolean }> {
+    return this.request("PUT", MACHINE_DISK_KEY_MOVE_PATH, JSON.stringify({ record } satisfies MachineDiskKeyMoveRequest), "application/json");
+  }
+
+  /** The server this machine moved from forgets its record. */
+  forgetMachineDiskKey(): Promise<{ ok: boolean }> {
+    return this.request("DELETE", MACHINE_DISK_KEY_PATH);
   }
 
   /** A machine joining by a Server link, before it is on the roster: these

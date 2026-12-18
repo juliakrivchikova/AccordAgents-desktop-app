@@ -43,6 +43,7 @@ export function normalizeMachines(value: unknown): MachineRecord[] | undefined {
       ...(typeof record.lastSeenAt === "string" ? { lastSeenAt: record.lastSeenAt } : {}),
       ...(record.lastHello && typeof record.lastHello === "object" ? { lastHello: record.lastHello } : {}),
       ...(record.lastReport && typeof record.lastReport === "object" && record.lastReport.version === 1 ? { lastReport: record.lastReport } : {}),
+      ...(serverMoveOf(record.serverMove) ?? {}),
       ...(typeof record.devicePublicKeyDerBase64 === "string" && record.devicePublicKeyDerBase64 ? { devicePublicKeyDerBase64: record.devicePublicKeyDerBase64 } : {})
     }];
   });
@@ -52,4 +53,14 @@ export function normalizeMachines(value: unknown): MachineRecord[] | undefined {
 export function removeDeviceTrust(stored: StoredSettings, deviceId: string): void {
   stored.trustedDevices = (stored.trustedDevices ?? []).filter(entry => entry.deviceId !== deviceId);
   stored.machineDeviceRevocations = { ...stored.machineDeviceRevocations, [deviceId]: new Date().toISOString() };
+}
+
+/** Where a machine still reads its document while its owner's server moved:
+ *  kept until it greets from the new one (an old pairing may name no id or key). */
+function serverMoveOf(value: unknown): Pick<MachineRecord, "serverMove"> | undefined {
+  const move = value as MachineRecord["serverMove"] | undefined;
+  const from = move?.from;
+  if (!move || typeof move.since !== "string" || !from || typeof from.url !== "string" || !from.url
+    || typeof from.hubId !== "string" || typeof from.hubKey !== "string") return undefined;
+  return { serverMove: { from: { url: from.url, hubId: from.hubId, hubKey: from.hubKey }, since: move.since } };
 }

@@ -25,7 +25,7 @@ import {
   HUB_MACHINE_RUNTIME_PATH
 } from "../../shared/machineJoin";
 import {
-  MACHINE_DISK_KEY_CONFIRM_PATH, MACHINE_DISK_KEY_PATH, MACHINE_STARTS_CONFIRM_PATH, MACHINE_STARTS_PATH, MACHINE_UNLOCK_NONCE_PATH, MACHINE_UNLOCK_PATH
+  MACHINE_DISK_KEY_CONFIRM_PATH, MACHINE_DISK_KEY_MOVE_PATH, MACHINE_DISK_KEY_PATH, MACHINE_STARTS_CONFIRM_PATH, MACHINE_STARTS_PATH, MACHINE_UNLOCK_NONCE_PATH, MACHINE_UNLOCK_PATH
 } from "../../shared/machineDiskKey";
 import type { HubServerModules } from "./modules";
 import type { HubServerDependencies } from "./dependencies";
@@ -151,6 +151,10 @@ export class RequestRouter {
       }
       if (url.pathname === MACHINE_DISK_KEY_PATH && request.method === "GET") return json(response, 200, await this.server.machineDiskKeys.diskKey(device));
       if (url.pathname === MACHINE_DISK_KEY_PATH && request.method === "PUT") return json(response, 200, await this.server.machineDiskKeys.putNext(device, parseJson(body)));
+      if (url.pathname === MACHINE_DISK_KEY_PATH && request.method === "DELETE") return json(response, 200, await this.server.machineDiskKeys.forget(device));
+      if (url.pathname === MACHINE_DISK_KEY_MOVE_PATH && request.method === "PUT") {
+        return json(response, 200, await this.server.machineDiskKeys.moveIn(device, parseJson(body)));
+      }
       if (url.pathname === MACHINE_DISK_KEY_CONFIRM_PATH && request.method === "POST") {
         return json(response, 200, await this.server.machineDiskKeys.confirmNext(device, parseJson(body)));
       }

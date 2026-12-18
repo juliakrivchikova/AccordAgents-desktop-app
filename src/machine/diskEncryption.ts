@@ -3,8 +3,10 @@ import { chmod, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/
 import path from "node:path";
 import { MACHINE_BOOTSTRAP_PATH, MACHINE_LOADER_PATH } from "../main/services/machineBootstrap";
 import {
-  HOSTED_STATE_UNIT, LOADER_ENCRYPTING_LINE, MACHINE_DISK_HOOK_PATH, MACHINE_DISK_KEY_FILE, MACHINE_DISK_KEYSCRIPT_PATH, MACHINE_DISK_MAPPER, MACHINE_DISK_STATE_DIR, MACHINE_DISK_UNLOCK_PATH,
-  machineDiskInitramfsHook, machineDiskKeyscript, machineDiskLibScript, machineDiskPassFunctions, machineDiskUnlockScript
+  HOSTED_STATE_UNIT, LOADER_ENCRYPTING_LINE, MACHINE_DISK_HOOK_PATH, MACHINE_DISK_INITRAMFS_NEEDS, MACHINE_DISK_KEY_FILE, MACHINE_DISK_KEYSCRIPT_PATH,
+  MACHINE_DISK_MAPPER, MACHINE_DISK_STATE_DIR, MACHINE_DISK_UNLOCK_PATH, MACHINE_DISK_WATCHDOG_PATH, MACHINE_DISK_WATCHDOG_STOP_PATH,
+  machineDiskInitramfsHook, machineDiskKeyscript, machineDiskLibScript, machineDiskPassFunctions, machineDiskUnlockScript,
+  machineDiskWatchdogScript, machineDiskWatchdogStopScript
 } from "../main/services/machineDiskScripts";
 import { MACHINE_ROOT_HELPER_PATH } from "../main/services/machineRootHelper";
 import { isHex32 } from "../shared/machineDiskKey";
@@ -186,13 +188,24 @@ async function configureNewRoot(disk: Disk): Promise<void> {
   await writeIn(MACHINE_DISK_UNLOCK_PATH, machineDiskUnlockScript(), 0o755);
   await writeIn(MACHINE_DISK_KEYSCRIPT_PATH, machineDiskKeyscript(), 0o755);
   await writeIn(MACHINE_DISK_HOOK_PATH, machineDiskInitramfsHook(), 0o755);
-  // Kernel and initramfs stay as they are until they update with a trial boot (§11).
+  await writeIn(MACHINE_DISK_WATCHDOG_PATH, machineDiskWatchdogScript(), 0o755);
+  await writeIn(MACHINE_DISK_WATCHDOG_STOP_PATH, machineDiskWatchdogStopScript(), 0o755);
+  // Kernel and initramfs change only with a trial boot (§11): a kernel's
+  // own package brings its initramfs, an update of anything else leaves the
+  // one that boots as it is; a newer kernel boots once, and the menu's
+  // default moves to it only once the machine started on it (the root
+  // helper's kernel-trial and kernel-confirm). A panic restarts the machine.
   const conf = `${NEW_ROOT}/etc/initramfs-tools/update-initramfs.conf`;
   await writeFile(conf, (await readFile(conf, "utf8")).replace(/^update_initramfs=.*$/m, "update_initramfs=no"));
-  const kernelPackages = (await output("chroot", [NEW_ROOT, "dpkg-query", "-W", "-f", "${db:Status-Abbrev} ${Package}\\n"])).split("\n")
-    .map((line) => line.trim().split(/\s+/)).filter(([status, name]) => status === "ii" && /^linux-(image|modules|virtual|generic|headers)/.test(name ?? ""))
-    .map(([, name]) => name!);
-  if (kernelPackages.length) await chroot(["apt-mark", "hold", ...kernelPackages]);
+  await writeIn("/etc/default/grub.d/90-accordagents.cfg", [
+    "# AccordAgents: a new kernel boots once on trial; the default is the kernel the machine last started on.",
+    "GRUB_DEFAULT=saved", "GRUB_SAVEDEFAULT=false", "GRUB_DISABLE_SUBMENU=y", "GRUB_DISABLE_RECOVERY=true",
+    "GRUB_TIMEOUT=0", "GRUB_RECORDFAIL_TIMEOUT=0", 'GRUB_CMDLINE_LINUX_DEFAULT="${GRUB_CMDLINE_LINUX_DEFAULT:-} panic=10"', ""
+  ].join("\n"), 0o644);
+  await writeIn("/etc/apt/apt.conf.d/90accordagents-kernel", [
+    "// AccordAgents: a kernel just installed boots once on trial at the next start.",
+    `DPkg::Post-Invoke { "if [ -x ${MACHINE_ROOT_HELPER_PATH} ]; then ${MACHINE_ROOT_HELPER_PATH} kernel-trial || true; fi"; };`, ""
+  ].join("\n"), 0o644);
   // Closed to its Mac: no cloud-init, no Lima user, its key or its boot
   // script, no sshd, no console login; port 22 accepts and closes, so Lima
   // can still stop the machine.
@@ -251,8 +264,8 @@ async function switchBoot(): Promise<void> {
     const initrd = `/boot/initrd.img-${version}`;
     await chroot(["mkinitramfs", "-o", `${initrd}.accordagents`, version]);
     const listed = await output("chroot", [NEW_ROOT, "lsinitramfs", `${initrd}.accordagents`]);
-    for (const needed of [MACHINE_DISK_UNLOCK_PATH, MACHINE_DISK_KEYSCRIPT_PATH, "bin/curl", "bin/openssl", "cryptsetup", "cryptroot/crypttab"]) {
-      if (!listed.includes(needed.replace(/^\//, ""))) throw new Error(`The new initramfs has no ${needed}.`);
+    for (const needed of MACHINE_DISK_INITRAMFS_NEEDS) {
+      if (!listed.includes(needed)) throw new Error(`The new initramfs has no ${needed}.`);
     }
   }
   if (!existsSync("/boot/grub/grub.cfg.before-encryption")) await run("cp", ["-p", "/boot/grub/grub.cfg", "/boot/grub/grub.cfg.before-encryption"]);
@@ -263,8 +276,26 @@ async function switchBoot(): Promise<void> {
     await run("cp", ["-p", "/boot/grub/grub.cfg.before-encryption", "/boot/grub/grub.cfg"]);
     throw new Error(`GRUB did not point at the encrypted root (${roots.join(", ") || "no entry"}).`);
   }
+  // It boots the kernel it runs on now, the one known to work (§11).
+  const running = (await output("uname", ["-r"])).trim();
+  const kernel = versions.includes(running) ? running : [...versions].sort(compareKernelVersions).at(-1)!;
+  const entry = (await readFile("/boot/grub/grub.cfg", "utf8")).match(new RegExp(`\\$menuentry_id_option '(gnulinux-${kernel.replace(/[.]/g, "\\.")}-advanced-[^']+)'`))?.[1];
+  if (!entry) throw new Error(`GRUB's menu has no entry of its own for the kernel ${kernel}.`);
+  await chroot(["grub-set-default", entry]);
   await writeFile(SWITCHED, `${new Date().toISOString()}\n`);
   await run("sync", []);
+}
+
+/** Kernel versions by their numbers, as `sort -V` orders them (6.8.0-10 after 6.8.0-9). */
+export function compareKernelVersions(a: string, b: string): number {
+  const parts = (version: string) => version.split(/[.-]/);
+  const [left, right] = [parts(a), parts(b)];
+  for (let i = 0; i < Math.max(left.length, right.length); i += 1) {
+    const [x, y] = [left[i] ?? "", right[i] ?? ""];
+    const difference = /^\d+$/.test(x) && /^\d+$/.test(y) ? Number(x) - Number(y) : x.localeCompare(y);
+    if (difference) return difference;
+  }
+  return 0;
 }
 
 /**

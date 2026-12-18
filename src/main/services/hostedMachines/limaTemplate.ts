@@ -104,6 +104,12 @@ export function hostedProvisionScript(name: string, loader: string): string {
   return [
     "#!/bin/bash",
     "set -euo pipefail",
+    // While it is made, its open system installs nothing by itself: a kernel
+    // installed there would land on the /boot its encrypted system boots
+    // from (agreement on disk encryption, §11). Only for this boot: the
+    // encrypted system, a copy without /run, updates as usual.
+    "systemctl stop apt-daily.timer apt-daily-upgrade.timer >/dev/null 2>&1 || true",
+    "systemctl mask --runtime apt-daily.timer apt-daily-upgrade.timer >/dev/null 2>&1 || true",
     `if [ -e ${DIR}/hosted-join.sh ]; then exit 0; fi`,
     `install -d -m 755 ${DIR}`,
     "install -d -m 700 /var/lib/accordagents",

@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { CommandError, runCommand } from "../main/services/command";
 import type { HubClient } from "../main/services/hubClient";
 import { HubHttpError } from "../main/services/hubClient";
@@ -44,6 +44,16 @@ export function rootHelper(): DiskPassHelper {
       throw error instanceof CommandError ? new Error(error.result.stderr.trim() || error.message) : error;
     }
   };
+}
+
+/** Whether the root helper this machine has knows an action: one installed
+ *  with an older program lacks the newer ones until it is installed again. */
+export function rootHelperKnows(action: string, helperPath = MACHINE_ROOT_HELPER_PATH): boolean {
+  try {
+    return readFileSync(helperPath, "utf8").includes(`\n  ${action})`);
+  } catch {
+    return false;
+  }
 }
 
 /** Whether this machine's disk is one the agreement encrypts. */
@@ -97,6 +107,14 @@ export async function changeDiskPass(hub: DiskPassHub, helper: DiskPassHelper): 
   }
 }
 
+/** The pass changes of a running machine. */
+export interface DiskPassChanges {
+  stop(): void;
+  /** No change starts until the release it gives; it resolves once none runs
+   *  (a move to another server copies a record no change may follow). */
+  hold(): Promise<() => void>;
+}
+
 /** After the machine starts (its disk was just unlocked), then every hour.
  *  A server out of reach puts the change off. */
 export function startDiskPassChanges(options: {
@@ -104,27 +122,35 @@ export function startDiskPassChanges(options: {
   helper?: DiskPassHelper;
   log: (event: string, data: Record<string, unknown>) => void;
   everyMs?: number;
-}): () => void {
+}): DiskPassChanges {
   const helper = options.helper ?? rootHelper();
-  let running = false;
+  let current: Promise<void> | undefined;
   let stopped = false;
-  const run = async (): Promise<void> => {
-    if (running || stopped) return;
-    running = true;
-    try {
-      const result = await changeDiskPass(options.hub(), helper);
-      options.log(result === "changed" ? "machine.disk-pass.changed" : "machine.disk-pass.none", {});
-    } catch (error) {
-      options.log("machine.disk-pass.failed", { message: error instanceof Error ? error.message : String(error) });
-    } finally {
-      running = false;
-    }
+  let holds = 0;
+  const run = (): void => {
+    if (current || stopped || holds) return;
+    current = changeDiskPass(options.hub(), helper).then(
+      (result) => options.log(result === "changed" ? "machine.disk-pass.changed" : "machine.disk-pass.none", {}),
+      (error: unknown) => options.log("machine.disk-pass.failed", { message: error instanceof Error ? error.message : String(error) })
+    ).finally(() => { current = undefined; });
   };
-  void run();
-  const timer = setInterval(() => void run(), options.everyMs ?? DISK_PASS_CHANGE_MS);
+  run();
+  const timer = setInterval(run, options.everyMs ?? DISK_PASS_CHANGE_MS);
   timer.unref?.();
-  return () => {
-    stopped = true;
-    clearInterval(timer);
+  return {
+    stop: () => {
+      stopped = true;
+      clearInterval(timer);
+    },
+    hold: async () => {
+      holds += 1;
+      await current;
+      let released = false;
+      return () => {
+        if (released) return;
+        released = true;
+        holds -= 1;
+      };
+    }
   };
 }

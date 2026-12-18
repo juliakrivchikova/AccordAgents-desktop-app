@@ -1,8 +1,9 @@
-import type { MachineRecord } from "../../../../shared/machineLink";
+import type { MachineRecord, MachineServerAddress } from "../../../../shared/machineLink";
 import type { MachineInstallRecord } from "../../../../shared/machineInstall";
 import type { MobilePairingPackage } from "../../../../shared/mobilePairing";
 import { assertRecoverableMachineEnrollment } from "../../../../shared/machineEnrollmentRecovery";
 import { isDeepStrictEqual } from "node:util";
+import { sameHubUrl } from "../../../../shared/machineJoin";
 import type { SettingsModules } from "../modules";
 
 /** The machines added to this computer and what is installed on them. */
@@ -35,12 +36,19 @@ export class MachineRegistry {
    *  still one of this computer's machines: a message handled as it was being
    *  removed must not bring it back, and with it its place on the server's
    *  roster. False when it is gone. */
-  async updateMachine(record: MachineRecord): Promise<boolean> {
+  /** `serverMoveDone`: it greeted on the server this computer uses, so its
+   *  move there ends in this same write. */
+  async updateMachine(record: MachineRecord, options: { serverMoveDone?: boolean } = {}): Promise<boolean> {
     const stored = await this.settings.settingsStore.readStored();
     // Checked and changed with no wait between them, so a removal cannot
     // slip in after the check.
-    if (!(stored.machines ?? []).some((machine) => machine.id === record.id)) return false;
-    stored.machines = [...(stored.machines ?? []).filter((machine) => machine.id !== record.id), { ...record }];
+    const current = (stored.machines ?? []).find((machine) => machine.id === record.id);
+    if (!current) return false;
+    // A move to its owner's new server is only this registry's to start and
+    // end: a record written from an older copy keeps it.
+    const { serverMove: _ignored, ...rest } = record;
+    const move = options.serverMoveDone ? undefined : current.serverMove;
+    stored.machines = [...(stored.machines ?? []).filter((machine) => machine.id !== record.id), { ...rest, ...(move ? { serverMove: move } : {}) }];
     await this.settings.settingsStore.writeStored(stored);
     return true;
   }
@@ -88,6 +96,32 @@ export class MachineRegistry {
       encryptedMachinePairings: this.settings.secrets.sealJson(JSON.stringify(pairings))
     }, true);
     return restored;
+  }
+
+  /**
+   * Its owner's server moved (agreement «единый механизм…», 2.2): the
+   * machine's pairing names the new server, so this computer meets it there,
+   * and the record keeps the server it is on until it greets on the new one.
+   * Nothing changes for a machine already there.
+   */
+  async moveMachineServer(id: string, to: MachineServerAddress, since: string): Promise<MachineRecord | undefined> {
+    const stored = await this.settings.settingsStore.readStored();
+    if (this.settings.settingsStore.readError) throw new Error("Settings could not be read; nothing was changed.");
+    const record = stored.machines?.find((machine) => machine.id === id);
+    const pairings = this.settings.machineSnapshot.readMachinePairings(stored);
+    const pairing = record ? pairings[record.pairingKey] : undefined;
+    if (!record || !pairing) return undefined;
+    if (sameHubUrl(pairing.hubUrl ?? "", to.url)) return { ...record };
+    const moved: MachineRecord = {
+      ...record,
+      serverMove: record.serverMove ?? { from: { url: pairing.hubUrl ?? "", hubId: pairing.hubId ?? "", hubKey: pairing.hubKey ?? "" }, since }
+    };
+    pairings[record.pairingKey] = { ...pairing, hubUrl: to.url, hubId: to.hubId, hubKey: to.hubKey };
+    await this.settings.settingsStore.writeStored({ ...stored,
+      machines: stored.machines!.map((machine) => machine.id === id ? moved : machine),
+      encryptedMachinePairings: this.settings.secrets.sealJson(JSON.stringify(pairings))
+    }, true);
+    return moved;
   }
 
   async removeMachine(id: string): Promise<MachineRecord[]> {

@@ -14,7 +14,7 @@
  */
 
 import type { CliStartDefaultsByKind } from "../../shared/cliStartDefaults";
-import type { MachineMaintenanceOperation, MachineReport } from "../../shared/machineMaintenance";
+import type { MachineMaintenanceOp, MachineMaintenanceOperation, MachineReport } from "../../shared/machineMaintenance";
 import type { MachineOperationCall } from "./machineLink/machineOperations";
 import type { MachineMemberRestartSupport, MemberProcessFeature } from "../../shared/memberRestart";
 import type { MachineSessionMoveTarget } from "../../shared/memberSessionMove";
@@ -204,6 +204,11 @@ export class MachineLinkService {
   /** One maintenance operation the machine does itself (machineLink/machineOperations.ts). */
   operateMachine(machineId: string, operation: MachineMaintenanceOperation, call?: MachineOperationCall): Promise<unknown> {
     return this.modules.machineOperations.operate(machineId, operation, call);
+  }
+
+  /** The machine's program does this operation itself (its last hello says so). */
+  machineSupports(machineId: string, op: MachineMaintenanceOp): boolean {
+    return this.modules.machineOperations.supports(machineId, op);
   }
 
   machineOperationInput(machineId: string, requestId: string, value: string): Promise<void> {

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash, createHmac, generateKeyPairSync, hkdfSync, randomBytes, sign } from "node:crypto";
+import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -10,8 +11,11 @@ import test from "node:test";
 import {
   machineDiskConfirmInfo, machineDiskKeyConfirmText, machineDiskKeyRecordText, machineDiskWrapInfo, machineUnlockText, type MachineDiskKeyRecord
 } from "../../shared/machineDiskKey";
-import { MACHINE_DISK_KEY_FILE, MACHINE_DISK_PASS_KEPT_SECONDS, MACHINE_DISK_STATE_DIR, machineDiskLibScript, machineDiskPassFunctions, machineDiskUnlockScript } from "./machineDiskScripts";
-import { machineRootHelperScript } from "./machineRootHelper";
+import {
+  MACHINE_DISK_INITRAMFS_NEEDS, MACHINE_DISK_KEY_FILE, MACHINE_DISK_PASS_KEPT_SECONDS, MACHINE_DISK_STATE_DIR, MACHINE_DISK_UNLOCK_STARTED, MACHINE_DISK_WATCHDOG_SECONDS,
+  machineDiskLibScript, machineDiskPassFunctions, machineDiskUnlockScript, machineDiskWatchdogScript, machineDiskWatchdogStopScript
+} from "./machineDiskScripts";
+import { MACHINE_KERNEL_TRIED_PATH, machineRootHelperScript } from "./machineRootHelper";
 
 /**
  * The disk's shell (agreement on disk encryption, §6, §7) against what the
@@ -258,4 +262,146 @@ test("a disk that cannot be finished after its unlock says so on its console, so
   assert.notEqual(run.status, 0);
   assert.match(run.stderr, /The partition under \/dev\/mapper\/aa-root-qa-none is not known/);
   assert.match(await readFile(consoleFile, "utf8"), /^accordagents-state disk-failed Its encrypted disk could not be finished\.$/m);
+});
+
+/** The root helper's kernel actions over a /boot of fakes: GRUB's tools write what they were asked. */
+async function kernelStand(t: test.TestContext) {
+  const dir = await mkdtemp(path.join(tmpdir(), "accord-kernel-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const boot = path.join(dir, "boot");
+  execFileSync("mkdir", ["-p", path.join(boot, "grub"), path.join(dir, "bin"), path.join(dir, "state")]);
+  const entry = (version: string) => `gnulinux-${version}-advanced-0f4c`;
+  const fake = (name: string, body: string) => writeFile(path.join(dir, "bin", name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  await fake("uname", `cat ${q(path.join(dir, "running"))}`);
+  await fake("lsinitramfs", `f=${q(dir)}/listing-$(basename "$1"); [ -f "$f" ] && cat "$f"`);
+  await fake("grub-reboot", `echo "next $1" >> ${q(path.join(dir, "calls"))}`);
+  await fake("grub-set-default", `echo "default $1" >> ${q(path.join(dir, "calls"))}; echo "$1" > ${q(path.join(dir, "saved"))}`);
+  await fake("grub-editenv", `echo "saved_entry=$(cat ${q(path.join(dir, "saved"))})"`);
+  const kernel = async (version: string, listing: string[] | undefined) => {
+    await writeFile(path.join(boot, `vmlinuz-${version}`), "kernel");
+    await writeFile(path.join(boot, `initrd.img-${version}`), "initramfs");
+    if (listing) await writeFile(path.join(dir, `listing-initrd.img-${version}`), listing.join("\n"));
+    const menu = (await readFile(path.join(boot, "grub", "grub.cfg"), "utf8").catch(() => ""));
+    await writeFile(path.join(boot, "grub", "grub.cfg"),
+      `${menu}menuentry 'Ubuntu, with Linux ${version}' --class ubuntu $menuentry_id_option '${entry(version)}' {\n\tlinux /vmlinuz-${version} root=UUID=0f4c ro panic=10\n}\n`);
+  };
+  const helper = machineRootHelperScript()
+    .replace("BOOT=/boot", `BOOT=${q(boot)}`)
+    .replace(`KERNEL_TRIED=${MACHINE_KERNEL_TRIED_PATH}`, `KERNEL_TRIED=${q(path.join(dir, "kernel-tried"))}`)
+    .replace(`STATE_DIR=${MACHINE_DISK_STATE_DIR}`, `STATE_DIR=${q(path.join(dir, "state"))}`);
+  const action = async (name: string, running: string) => {
+    await writeFile(path.join(dir, "running"), running);
+    return spawnSync("bash", ["-c", helper, "helper", name], { encoding: "utf8", env: { ...process.env, PATH: `${path.join(dir, "bin")}:${process.env.PATH}` } });
+  };
+  const calls = async () => (await readFile(path.join(dir, "calls"), "utf8").catch(() => "")).trim().split("\n").filter(Boolean);
+  await writeFile(path.join(dir, "saved"), entry("6.8.0-147-generic"));
+  return { kernel, action, calls, entry, dir };
+}
+
+const SOUND = MACHINE_DISK_INITRAMFS_NEEDS.map((needed) => `usr/${needed}`);
+
+test("a newer kernel boots once on trial and is the one that boots only once the machine started on it", async (t) => {
+  const stand = await kernelStand(t);
+  await stand.kernel("6.8.0-147-generic", SOUND);
+  await stand.kernel("6.8.0-155-generic", SOUND);
+  let run = await stand.action("kernel-trial", "6.8.0-147-generic");
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(await stand.calls(), [`next ${stand.entry("6.8.0-155-generic")}`]);
+  // A trial is given once: the start it was given to went back to the kernel before (a panic, no unlock, a hang).
+  run = await stand.action("kernel-trial", "6.8.0-147-generic");
+  run = await stand.action("kernel-confirm", "6.8.0-147-generic");
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(await stand.calls(), [`next ${stand.entry("6.8.0-155-generic")}`], "no second trial, and the kernel before stays the default");
+  // A start on it that reached its server: it is the default from now on.
+  run = await stand.action("kernel-confirm", "6.8.0-155-generic");
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual((await stand.calls()).slice(1), [`default ${stand.entry("6.8.0-155-generic")}`]);
+});
+
+test("a kernel whose initramfs lacks the unlock, or cannot be read, never boots", async (t) => {
+  const stand = await kernelStand(t);
+  await stand.kernel("6.8.0-147-generic", SOUND);
+  await stand.kernel("6.8.0-160-generic", SOUND.filter((line) => !line.endsWith("disk-keyscript")));
+  let run = await stand.action("kernel-trial", "6.8.0-147-generic");
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stderr, /6\.8\.0-160-generic does not boot: its initramfs has no usr\/local\/lib\/accordagents\/disk-keyscript\./);
+  await stand.kernel("6.8.0-161-generic", undefined);
+  run = await stand.action("kernel-trial", "6.8.0-147-generic");
+  assert.match(run.stderr, /6\.8\.0-161-generic does not boot: its initramfs cannot be read\./);
+  assert.deepEqual(await stand.calls(), []);
+  assert.equal(await readFile(path.join(stand.dir, "kernel-tried"), "utf8"), "6.8.0-160-generic\n6.8.0-161-generic\n");
+});
+
+test("a start that does not reach its unlock in time restarts; one that does is left alone", async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), "accord-watchdog-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await writeFile(path.join(dir, "reboot"), `#!/bin/sh\necho "$@" > ${q(path.join(dir, "rebooted"))}\n`, { mode: 0o755 });
+  const fast = (script: string) => script.replaceAll("/run/", `${dir}/`).replace(`-lt ${MACHINE_DISK_WATCHDOG_SECONDS}`, "-lt 6").replace("sleep 2", "sleep 0.1");
+  const env = { ...process.env, PATH: `${dir}:${process.env.PATH}` };
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 1500));
+  spawnSync("sh", ["-c", fast(machineDiskWatchdogScript())], { env });
+  // Its loop runs on its own: waited for, however busy this computer is.
+  for (let waited = 0; waited < 20_000 && !existsSync(path.join(dir, "rebooted")); waited += 100) await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal((await readFile(path.join(dir, "rebooted"), "utf8")).trim(), "-f");
+  await rm(path.join(dir, "rebooted"));
+  await writeFile(path.join(dir, path.basename(MACHINE_DISK_UNLOCK_STARTED)), "");
+  spawnSync("sh", ["-c", fast(machineDiskWatchdogScript())], { env });
+  await settle();
+  await rm(path.join(dir, path.basename(MACHINE_DISK_UNLOCK_STARTED)));
+  spawnSync("sh", ["-c", fast(machineDiskWatchdogScript())], { env });
+  spawnSync("sh", ["-c", fast(machineDiskWatchdogStopScript())], { env });
+  await settle();
+  await assert.rejects(readFile(path.join(dir, "rebooted")), "no restart once the unlock began, or once the system took over");
+});
+
+test("a removed machine erases its disk's key slots and forgets its key; without its key it erases nothing", async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), "accord-retire-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const keyFile = path.join(dir, "disk.key");
+  const calls = path.join(dir, "calls");
+  await writeFile(keyFile, hex(), { mode: 0o600 });
+  await writeFile(path.join(dir, "findmnt"), "#!/bin/sh\necho /dev/mapper/aa-root\n", { mode: 0o755 });
+  await writeFile(path.join(dir, "lsblk"), "#!/bin/sh\necho crypt\n", { mode: 0o755 });
+  await writeFile(path.join(dir, "cryptsetup"), `#!/bin/sh\necho "$@" >> ${q(calls)}\n`, { mode: 0o755 });
+  // The kernel names the partition under the encrypted root (/sys, not here).
+  const helper = machineRootHelperScript()
+    .replace(`KEY_FILE=${MACHINE_DISK_KEY_FILE}`, `KEY_FILE=${q(keyFile)}`)
+    .replace(`STATE_DIR=${MACHINE_DISK_STATE_DIR}`, `STATE_DIR=${q(dir)}`)
+    .replace("crypt_part() {", "crypt_part() { echo /dev/vda2; }\ncrypt_part_of_the_kernel() {");
+  const run = () => spawnSync("bash", ["-c", helper, "helper", "disk-retire"], { encoding: "utf8", env: { ...process.env, PATH: `${dir}:${process.env.PATH}` } });
+  let done = run();
+  assert.equal(done.status, 0, done.stderr);
+  assert.equal((await readFile(calls, "utf8")).trim(), "luksErase -q /dev/vda2");
+  await assert.rejects(readFile(keyFile), "its key is gone from /run");
+  done = run();
+  assert.equal(done.status, 3);
+  assert.match(done.stderr, /not encrypted/);
+  assert.equal((await readFile(calls, "utf8")).trim(), "luksErase -q /dev/vda2", "nothing erased a second time");
+});
+
+test("a machine whose server moved names the new one in both copies on /boot and keeps its passes; nothing else is taken for a server", { skip }, async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), "accord-server-move-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const keyFile = path.join(dir, "disk.key");
+  await writeFile(keyFile, hex(), { mode: 0o600 });
+  const [p1, p2] = [hex(), hex()];
+  const head = (hub: string, id: string, key: string) => `accordagents-disk 1\nhub ${hub}\nhubid ${id}\nhubkey ${key}\ndevice device-1`;
+  const passes = `pass 1 ${p1} 1800000000\npass 2 ${p2} 0`;
+  sh(`printf '%s\\n' ${q(`${head("https://old.example", "hub-old", "b2xk")}\n${passes}`)} | aa_state_write ${q(dir)}`);
+  const helper = machineRootHelperScript()
+    .replace(`KEY_FILE=${MACHINE_DISK_KEY_FILE}`, `KEY_FILE=${q(keyFile)}`)
+    .replace(`STATE_DIR=${MACHINE_DISK_STATE_DIR}`, `STATE_DIR=${q(dir)}`);
+  const run = (...args: string[]) => spawnSync("bash", ["-c", helper, "helper", "disk-server", ...args], { encoding: "utf8" });
+  const moved = `${head("https://new.example:8443", "hub-new", "bmV3+/w==")}\n${passes}`;
+  let done = run("https://new.example:8443", "hub-new", "bmV3+/w==");
+  assert.equal(done.status, 0, done.stderr);
+  assert.equal(sh(`aa_state_read ${q(dir)}`).out.trim(), moved);
+  for (const copy of ["state.1", "state.2"]) assert.match(await readFile(path.join(dir, copy), "utf8"), /^hub https:\/\/new\.example:8443$/m, copy);
+  for (const args of [["https://x.example;reboot", "hub-x", "eA=="], ["file:///etc", "hub-x", "eA=="], ["https://x.example", "hub x", "eA=="], ["https://x.example", "hub-x", ""]]) {
+    done = run(...args);
+    assert.equal(done.status, 2, args.join(" "));
+  }
+  assert.equal(sh(`aa_state_read ${q(dir)}`).out.trim(), moved, "a refused server changed nothing");
+  await rm(keyFile);
+  assert.equal(run("https://x.example", "hub-x", "eA==").status, 3, "a disk that is not encrypted has no server on /boot");
 });

@@ -14,6 +14,7 @@ import { createMachineAgentSetup } from "./machineAgentSetup";
 import { publishHubRoster } from "./hubRoster";
 import { MACHINE_ENROLLMENT_TTL_MINUTES, machineListResult } from "./machineRequests";
 import { refuseRemovedMachineClaim } from "./machineInvites";
+import { sameHubUrl } from "../../shared/machineJoin";
 import { sendToMainWindow } from "./windowState";
 import type { DesktopApp } from "./desktopApp";
 
@@ -67,6 +68,8 @@ export async function removeMachine(desktopApp: DesktopApp, id: string): Promise
   const record = (await desktopApp.settingsService.listMachines()).find((machine) => machine.id === id);
   // A remote VM still being accepted would be made again from its claim.
   if (record) await refuseRemovedMachineClaim(desktopApp, record);
+  // Erasing cannot be undone: only after what can still refuse the removal on the server.
+  await retireEncryptedMachine(desktopApp, id);
   await desktopApp.machineLinkService?.disconnectMachine(id);
   try {
     // Every device that was handed this machine's power key loses the handoff
@@ -93,6 +96,64 @@ export async function removeMachine(desktopApp: DesktopApp, id: string): Promise
   const result = await machineListResult(desktopApp);
   sendToMainWindow(desktopApp, "machines:updated", result);
   return result;
+}
+
+/** How long an encrypted VM may take to erase its disk key. */
+const RETIRE_WAIT_MS = 60_000;
+
+/**
+ * An encrypted VM its owner removes erases its disk's key slots and powers
+ * off first, when it is connected (agreement on disk encryption, §11). It is
+ * removed either way: its server forgets its key record with the roster, so
+ * no start of it is given the key again.
+ */
+async function retireEncryptedMachine(desktopApp: DesktopApp, id: string): Promise<void> {
+  const link = desktopApp.machineLinkService;
+  if (!link?.machineSupports(id, "machine.retire")) return;
+  try {
+    // Waited for by its silence, never cancelled: an erase is not stopped halfway.
+    await link.operateMachine(id, { op: "machine.retire" }, { silenceMs: RETIRE_WAIT_MS });
+    void desktopApp.debugLogService.write("machine.retired", { machineId: id });
+  } catch (error) {
+    void desktopApp.debugLogService.write("machine.retire-failed", { machineId: id, message: error instanceof Error ? error.message : String(error) });
+  }
+}
+
+/**
+ * The User's server changed (agreement «единый механизм…», 2.2): each machine
+ * of this computer whose program follows its server is met on the new one
+ * from now on, and its document on the server it is still on tells it to
+ * move (settingsPublication.ts) until it greets here. A machine whose
+ * program cannot follow stays as it is.
+ */
+export async function moveMachinesToServer(desktopApp: DesktopApp): Promise<void> {
+  const link = desktopApp.machineLinkService;
+  const hub = await desktopApp.settingsService.getHubConfig().catch(() => undefined);
+  if (!link || !hub?.hubId || !hub.hubKey) return;
+  const to = { url: hub.url, hubId: hub.hubId, hubKey: hub.hubKey };
+  const me = (await desktopApp.deviceIdentityService.getOrCreateDeviceIdentity()).originId;
+  let moved = 0;
+  for (const record of await desktopApp.settingsService.listMachines()) {
+    const pairing = await desktopApp.settingsService.getMachinePairing(record.pairingKey);
+    if (!pairing?.hubUrl || pairing.issuer.originId !== me || record.lastHello?.maintenance?.followsServer !== true) continue;
+    // The same address is the same server (a machine set up before servers had keys names none).
+    if (sameHubUrl(pairing.hubUrl, to.url)) continue;
+    try {
+      await link.disconnectMachine(record.id);
+      const saved = await desktopApp.settingsService.moveMachineServer(record.id, to, new Date().toISOString());
+      if (saved) await link.connectMachine(saved);
+      moved += 1;
+    } catch (error) {
+      void desktopApp.debugLogService.write("machine.server-move.error", { machineId: record.id, message: error instanceof Error ? error.message : String(error) });
+      await link.connectMachine(record).catch(() => undefined);
+    }
+  }
+  if (!moved) return;
+  void desktopApp.debugLogService.write("machine.server-move.started", { machines: moved, to: to.url });
+  publishHubRoster(desktopApp);
+  void link.syncSettings().catch((error: unknown) => {
+    void desktopApp.debugLogService.write("machine.server-move.publish-error", { message: error instanceof Error ? error.message : String(error) });
+  });
 }
 
 /** What the shared relay set up is taken off this desktop (see

@@ -6,6 +6,7 @@ import { PlanUsageLink } from "../services/planUsageLink";
 import { sendToMainWindow } from "./windowState";
 import { compareVersions } from "../../shared/machineInstall";
 import { publishHubRoster, scheduleEnrolledPhones } from "./hubRoster";
+import { moveMachinesToServer } from "./machines";
 import type { DesktopApp } from "./desktopApp";
 
 const HUB_PROGRAM_UPDATE_DELAY_MS = 60_000;
@@ -58,6 +59,10 @@ export async function startHubLink(desktopApp: DesktopApp): Promise<void> {
   desktopApp.hubMemberRulesPublisher.reset();
   desktopApp.planUsageLink.serverChanged();
   publishHubRoster(desktopApp);
+  // Machines that follow their server are met on this one from now on.
+  void moveMachinesToServer(desktopApp).catch((error: unknown) => {
+    void desktopApp.debugLogService.write("machine.server-move.error", { message: error instanceof Error ? error.message : String(error) });
+  });
   // Phones that paired while this desktop was away are on the server's
   // roster: learned now, and the roster is read again from then on.
   scheduleEnrolledPhones(desktopApp, 0);

@@ -43,6 +43,15 @@ await build({
   bundle: true, format: "cjs", platform: "node", target: ["node20"], minify: true,
   external: externals, logLevel: "warning"
 });
+// An AWS instance's: without the disk encryption only a virtual machine made
+// from a Server link does, so its start-up data stays within AWS's 16 KB.
+await build({
+  entryPoints: [path.join(repoRoot, "src/machine/loader.ts")],
+  outfile: path.join(outdir, "accordagents-loader-aws.cjs"),
+  bundle: true, format: "cjs", platform: "node", target: ["node20"], minify: true,
+  define: { "process.env.ACCORDAGENTS_LOADER_FOR_AWS": "\"1\"" },
+  external: externals, logLevel: "warning"
+});
 
 // The provider supervisor has an independent OS lifetime and must remain an
 // executable beside the main bundle (not inline in its module graph).

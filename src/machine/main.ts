@@ -20,7 +20,7 @@ import path from "node:path";
 import { artifactMembersForConversation } from "../shared/artifacts";
 import { assertMobilePairingPackage, type MobilePairingPackage } from "../shared/mobilePairing";
 import { deriveMachineChannelKey } from "../shared/machineChannelKey";
-import { isMachineSettingsDocument } from "../shared/machineLink";
+import { isMachineServerAddress, isMachineSettingsDocument, type MachineServerAddress } from "../shared/machineLink";
 import { isMachineAgentSetupPack } from "../shared/machineAgentSetup";
 import { MachineAgentSetupApplier } from "./agentSetup";
 import { createArtifactToolDispatcher, urgentAlertOutboxStore, wireArtifactToolHandler, wireChatAppToolHandlers, wireMemoryToolHandler, wireTaskToolHandler, wireUrgentAlertToolHandler } from "../main/appToolWiring";
@@ -60,7 +60,10 @@ import { UserSkillsService } from "../main/services/userSkills";
 import { ScriptService, handleScriptsOperation } from "../main/services/scripts";
 import { HubTunnelClient } from "../main/services/hubTunnelClient";
 import { finishSetupCommand, runMachineJoin } from "./join";
-import { isEncryptedMachine, startDiskPassChanges } from "./diskPass";
+import { machineRootHelperScript } from "../main/services/machineRootHelper";
+import { isEncryptedMachine, rootHelper, rootHelperKnows, startDiskPassChanges, type DiskPassChanges } from "./diskPass";
+import { startKernelChecks } from "./kernelTrial";
+import { finishServerMove, moveToServer, namesAnotherServer } from "./serverMove";
 import { MachineJoinRefused } from "../main/services/machineJoinClient";
 import { MACHINE_JOIN_REFUSED_EXIT_CODE } from "../shared/machineJoin";
 import { HubClient } from "../main/services/hubClient";
@@ -69,7 +72,7 @@ import { PlanUsageLink } from "../main/services/planUsageLink";
 import { ScriptSecretStore, ScriptStore } from "../main/services/scriptStore";
 import { machineScriptHostPhrase } from "../shared/scripts";
 import { MachineOperationRunner } from "../main/services/machineOperations/runner";
-import { MACHINE_OPERATIONS, applyGitIdentity, machineMaintenanceHandler, takePowerKeyFromDocument } from "./maintenance";
+import { machineOperations, applyGitIdentity, machineMaintenanceHandler, takePowerKeyFromDocument } from "./maintenance";
 
 interface MachineArgs {
   enrollmentPath: string;
@@ -88,6 +91,8 @@ interface MachineArgs {
   join?: boolean;
   /** With --join: an encrypted VM's first disk key record (a JSON file). */
   diskKeyPath?: string;
+  /** Setup only: print the root helper this program uses, for its loader to install. */
+  rootHelper?: boolean;
 }
 
 function parseArgs(argv: string[]): MachineArgs {
@@ -135,6 +140,8 @@ function parseArgs(argv: string[]): MachineArgs {
       join = true;
     } else if (arg === "--disk-key") {
       diskKeyPath = next();
+    } else if (arg === "--root-helper") {
+      return { enrollmentPath: "", rootHelper: true };
     } else if (arg === "--help" || arg === "-h") {
       console.log("Usage: accordagents-machine --enrollment <pairing.json> [--user-data <dir>] [--name <machine name>]\nSetup only: accordagents-machine --check-power (bounded JSON on stdin; asks AWS, writes nothing)\nSetup only: accordagents-machine --configure-power --user-data <dir> (bounded JSON on stdin; keys never in argv)\nSetup only: accordagents-machine --revert-power --user-data <dir> (puts back the key the last --configure-power replaced)\nSetup only: accordagents-machine --join --user-data <dir> [--name <machine name>] [--enrollment <path>] [--disk-key <record.json>] (the Server link on stdin; waits until its owner accepts this machine)");
       process.exit(0);
@@ -209,6 +216,10 @@ async function printDeviceIdentity(args: MachineArgs): Promise<void> {
 
 
 const POWER_KEY_CHECK_RETRY_MS = 5_000;
+/** A move to its owner's new server that could not be checked is tried again
+ *  this often; the server it left is asked to forget its key this often. */
+const SERVER_MOVE_RETRY_MS = 5 * 60_000;
+const SERVER_MOVE_FORGET_RETRY_MS = 60 * 60_000;
 
 /** The power key the installer pipes in: bounded, valid, and for this very
  * instance (IMDSv2). Anything wrong with it is a refusal, not a retry. */
@@ -529,10 +540,14 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
     },
     plugins: () => pluginMirror.currentReports(),
     maintenance: {
-      operations: MACHINE_OPERATIONS,
+      operations: machineOperations(isEncryptedMachine()),
+      followsServer: !isEncryptedMachine() || rootHelperKnows("disk-server"),
       request: (body) => operations.request(body),
       input: (body) => operations.input(body),
-      report: () => ({ version: 1, at: new Date().toISOString(), appVersion: platform.appVersion(), operations: operations.summaries() }),
+      report: () => ({
+        version: 1, at: new Date().toISOString(), appVersion: platform.appVersion(),
+        ...(isEncryptedMachine() ? { diskEncrypted: true } : {}), operations: operations.summaries()
+      }),
       busy: () => operations.busy(),
       powerKey: () => ({ ...(heldPowerKeyId ? { powerKeyId: heldPowerKeyId } : {}), ...(refusedPowerKeyId ? { powerKeyRefusedId: refusedPowerKeyId } : {}) })
     }
@@ -609,6 +624,37 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
   /** A new stop key was saved: the program restarts once nothing runs, so
    *  its idle stop runs with it (the service manager starts it again). */
   let restartWhenIdle = false;
+  /** Its owner's server moved: once it moved, this program starts again on
+   *  the new one when idle; a move that could not be checked is tried again. */
+  let moving: Promise<void> | undefined;
+  /** The server its latest document names: a move tried again goes there. */
+  let moveTarget: MachineServerAddress | undefined;
+  /** An encrypted VM's pass changes, started once it is identified: a move
+   *  waits for that, so it holds them. */
+  let diskPassChanges: DiskPassChanges | undefined;
+  let markIdentified: () => void = () => undefined;
+  const identified = new Promise<void>((resolve) => { markIdentified = resolve; });
+  const moveServer = (target: MachineServerAddress): void => {
+    moveTarget = target;
+    if (moving || restartWhenIdle) return;
+    moving = (async () => {
+      // The record it copies is the last one on the server it leaves: no
+      // change of pass there from now on, until it starts on the new one.
+      await identified;
+      const release = await diskPassChanges?.hold();
+      try {
+        await moveToServer({
+          target, enrollmentPath: args.enrollmentPath, userDataDir: userDataPath(), identity: deviceIdentity, current: hubClient,
+          encrypted: isEncryptedMachine(), helper: rootHelper(), log
+        });
+        restartWhenIdle = true;
+      } catch (error) {
+        release?.();
+        log("machine.server-move.failed", { message: error instanceof Error ? error.message : String(error) });
+        setTimeout(() => { moving = undefined; if (moveTarget) moveServer(moveTarget); }, SERVER_MOVE_RETRY_MS).unref?.();
+      }
+    })();
+  };
   const refusedPowerKeys = new Set<string>();
   // The settings the computer published for this machine on the User's
   // server, sealed for it alone.
@@ -620,6 +666,14 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
       return document;
     },
     apply: async (document) => {
+      // Its owner's server moved: the machine goes there first, and reads
+      // its settings there (agreement «единый механизм…», 2.2).
+      const server = document.maintenance?.server;
+      if (isMachineServerAddress(server) && namesAnotherServer(enrollment, server)) {
+        moveServer(server);
+        return;
+      }
+      moveTarget = undefined;
       await cliAgentRunner.rememberPlanUsageEnvironment();
       await settingsService.importMachineSettingsSnapshot(document.settings);
       chatService.setMachineProjects(document.projects);
@@ -730,6 +784,12 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
   let stopping = false;
   let stopMachine: (() => Promise<void>) | undefined;
   let stopDiskPass: (() => void) | undefined;
+  // Moved here from another server: that one forgets its disk key record,
+  // asked again every hour until it did.
+  const forgetLeftServer = async (): Promise<void> => {
+    if (stopping || await finishServerMove({ userDataDir: userDataPath(), identity: deviceIdentity, log, serverUrl: enrollment.hubUrl }).catch(() => false)) return;
+    setTimeout(() => void forgetLeftServer(), SERVER_MOVE_FORGET_RETRY_MS).unref?.();
+  };
   const linking = (async () => {
     for (let attempt = 1; !stopping; attempt += 1) {
       try {
@@ -737,8 +797,16 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
         if (me.role !== "machine" || !me.machineId) throw new Error(`The server knows this device as ${me.role}, not as a machine.`);
         chatService.setHostMachineId(me.machineId);
         log("machine.server.identified", { machineId: me.machineId, attempt });
-        // An encrypted VM's pass changes once it is in, and every hour.
-        if (isEncryptedMachine()) stopDiskPass = startDiskPassChanges({ hub: () => hubClient, log });
+        // An encrypted VM's pass changes once it is in, and every hour; the
+        // kernel it started on is the one that boots, a newer one gets its trial.
+        void forgetLeftServer();
+        if (isEncryptedMachine()) {
+          const passChanges = startDiskPassChanges({ hub: () => hubClient, log });
+          diskPassChanges = passChanges;
+          const stopKernel = startKernelChecks({ log });
+          stopDiskPass = () => { passChanges.stop(); stopKernel(); };
+        }
+        markIdentified();
         break;
       } catch (error) {
         log("machine.server.identify-failed", { attempt, message: error instanceof Error ? error.message : String(error) });
@@ -850,7 +918,7 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
     if (!restartWhenIdle || stopping) return;
     void host.hasWorkForIdleStop({ countKeepAwake: false }).then(async (busy) => {
       if (busy || stopping) return;
-      log("machine.restart.new-power-key", {});
+      log("machine.restart.when-idle", {});
       await stopMachine!();
       process.exit(0);
     }).catch((error: unknown) => log("machine.restart.error", { message: error instanceof Error ? error.message : String(error) }));
@@ -863,6 +931,7 @@ if (require.main === module) {
   const args = parseArgs(process.argv.slice(2));
   (args.maintenanceCommand ? runMachineMaintenance(args).then(() => undefined) :
     args.deviceIdentity ? printDeviceIdentity(args).then(() => undefined) :
+    args.rootHelper ? finishSetupCommand({ script: machineRootHelperScript() }) :
     args.join ? runMachineJoin({ ...args, enrollmentPath: args.enrollmentPath ? path.resolve(args.enrollmentPath) : undefined }).then(() => undefined) :
     args.configurePower ? configureMachinePower(args).then(() => undefined) :
     args.checkPower ? checkMachinePower().then(() => undefined) :

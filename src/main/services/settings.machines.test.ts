@@ -710,3 +710,34 @@ test("what a machine says while it is being removed does not bring it back", asy
     assert.deepEqual(await service.listMachines(), []);
   } finally { setHostPlatform(undefined); await rm(dir, { recursive: true, force: true }); }
 });
+
+test("a machine that follows its owner's server is paired through the new one at once, and keeps the one it is on until it greets from there", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "accord-machine-move-"));
+  const service = new SettingsService();
+  settingsDependencies(service).settingsPath = path.join(dir, "settings.json");
+  setHostPlatform(createHeadlessPlatform({ userDataDir: dir, appVersion: "test" }));
+  try {
+    const pairing = { version: 1, purpose: "machine-host", rendezvousId: "room-vm", hubUrl: "https://old.example/", hubId: "hub-old", hubKey: "b2xk" } as never;
+    await service.saveMachine({ id: "vm", name: "VM", pairingKey: "room-vm", createdAt: new Date().toISOString(), deviceId: "device-vm" }, pairing);
+    const b = { url: "https://b.example", hubId: "hub-b", hubKey: "Yg==" };
+    assert.equal((await service.moveMachineServer("vm", { ...b, url: "https://old.example" }, "2026-12-18T00:00:00.000Z"))?.serverMove, undefined, "the same server, written without its slash");
+    const moved = await service.moveMachineServer("vm", b, "2026-12-18T00:00:00.000Z");
+    assert.deepEqual(moved?.serverMove, { from: { url: "https://old.example/", hubId: "hub-old", hubKey: "b2xk" }, since: "2026-12-18T00:00:00.000Z" });
+    const read = new SettingsService();
+    settingsDependencies(read).settingsPath = path.join(dir, "settings.json");
+    assert.deepEqual(await read.getMachinePairing("room-vm"), { ...(pairing as object), hubUrl: b.url, hubId: b.hubId, hubKey: b.hubKey });
+    // Moved again before it moved: it still reads its document where it is.
+    await read.moveMachineServer("vm", { url: "https://c.example", hubId: "hub-c", hubKey: "Yw==" }, "2026-12-19T00:00:00.000Z");
+    assert.deepEqual((await read.listMachines())[0]?.serverMove?.from.url, "https://old.example/");
+    assert.equal(await read.moveMachineServer("gone", b, "2026-12-19T00:00:00.000Z"), undefined);
+    // A greeting saved from a copy of the record older than the move keeps it;
+    // only a greeting on the new server ends it.
+    const { serverMove: _move, ...older } = (await read.listMachines())[0]!;
+    assert.equal(await read.updateMachine({ ...older, name: "VM 2" }), true);
+    assert.equal((await read.listMachines())[0]?.serverMove?.from.url, "https://old.example/");
+    assert.equal((await read.listMachines())[0]?.name, "VM 2");
+    assert.equal(await read.updateMachine({ ...older, name: "VM 2", lastSeenAt: "2026-12-19T00:01:00.000Z" }, { serverMoveDone: true }), true);
+    assert.equal((await read.listMachines())[0]?.serverMove, undefined);
+    assert.equal((await read.listMachines())[0]?.name, "VM 2");
+  } finally { setHostPlatform(undefined); await rm(dir, { recursive: true, force: true }); }
+});

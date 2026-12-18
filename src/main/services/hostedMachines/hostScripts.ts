@@ -15,6 +15,16 @@ import {
  */
 
 const END = "ACCORDAGENTS_COMMAND_END";
+/** The background service looks at its machines every 30 seconds. */
+export const HOSTED_SERVICE_ROUND_SECONDS = 30;
+/** Rounds a running machine may say nothing on its console, outside a wait
+ *  for its owner or its server, before it is taken as hung (20 minutes: it
+ *  says what it uses every 5, limaTemplate.ts). */
+export const HOSTED_HUNG_ROUNDS = 40;
+/** What a machine's unlock says while it waits, silent for as long as it
+ *  takes (machineDiskScripts.ts, disk-unlock). */
+const WAITING_LINES = ["waiting-start", "waiting-server", "removed", "old-copy", "running", "disk-failed"]
+  .map((state) => `"accordagents-state ${state}"*`).join("|");
 
 /** The machines' own command. Its folder is found from where it lies, so a
  *  test copy under another folder runs it unchanged. Lima is never given a
@@ -119,6 +129,31 @@ case "$cmd" in
     # never in Lima's settings, an argument or a file on this Mac.
     vm "\${1:-}"
     head -c 4096 | "$LIMACTL" shell --workdir / "$1" sudo -n sh -c 'install -d -m 700 /run/accordagents && umask 077 && cat > /run/accordagents/join.line.new && mv -f /run/accordagents/join.line.new /run/accordagents/join.line' ;;
+  watch)
+    # watch <machine>: the service's look, each round, at a running machine.
+    # One that said nothing on its console for ${HOSTED_HUNG_ROUNDS} rounds of this Mac's
+    # awake time, outside a wait for its owner or its server, is hung: its
+    # process is ended and the service starts it again (agreements on one
+    # maintenance mechanism, 2.7, and on disk encryption, §11: a kernel that
+    # hangs on trial gives way to the one before). Rounds, not the clock: a
+    # Mac that slept stopped its machines too.
+    vm "\${1:-}"
+    d=$(dir "$1"); f="$d/accordagents.quiet"
+    alive "$1" || { rm -f "$f"; exit 0; }
+    size=$({ wc -c < "$d/serialv.log"; } 2>/dev/null | tr -d ' ' || true)
+    last=$({ grep -a '^accordagents-' "$d/serialv.log" 2>/dev/null || true; } | tail -n 1)
+    case "$last" in ${WAITING_LINES}) rm -f "$f"; exit 0 ;; esac
+    was=""; n=0
+    [ -f "$f" ] && read -r was n < "$f" || true
+    [[ "$n" =~ ^[0-9]{1,6}$ ]] || n=0
+    if [ "\${size:-0}" = "$was" ]; then n=$((n + 1)); else n=0; fi
+    if [ "$n" -lt ${HOSTED_HUNG_ROUNDS} ]; then echo "\${size:-0} $n" > "$f"; exit 0; fi
+    rm -f "$f"
+    mkdir "$d/accordagents.lock" 2>/dev/null || exit 0
+    LOCKED="$d/accordagents.lock"
+    trap 'rmdir "$LOCKED" 2>/dev/null || true' EXIT
+    echo "$(date -u +%FT%TZ) $1 said nothing for $((n * ${HOSTED_SERVICE_ROUND_SECONDS} / 60)) minutes: it is hung, and starts again"
+    "$LIMACTL" stop --force "$1" ;;
   delete)
     vm "\${1:-}"; lock "$1"
     rm -f "$(dir "$1")/accordagents.autostart"
@@ -126,8 +161,9 @@ case "$cmd" in
     LOCKED=/nonexistent ;;
   serve)
     # The background service: every machine that should run is started with
-    # the Mac and again when its process ended. It does not wait for Lima to
-    # call a machine ready: a machine closed to this Mac never is.
+    # the Mac and again when its process ended, and a hung one is ended
+    # (watch). It does not wait for Lima to call a machine ready: a machine
+    # closed to this Mac never is.
     exec >>"$HOME/service.log" 2>&1
     while true; do
       for d in "$LIMA_HOME"/aa-*; do
@@ -135,11 +171,11 @@ case "$cmd" in
         # Being changed or started already.
         [ -d "$d/accordagents.lock" ] && continue
         name=$(basename "$d")
-        alive "$name" && continue
+        if alive "$name"; then "$0" watch "$name" </dev/null || true; continue; fi
         echo "$(date -u +%FT%TZ) starting $name"
         "$0" start "$name" 600 running </dev/null &
       done
-      sleep 30
+      sleep ${HOSTED_SERVICE_ROUND_SECONDS}
     done ;;
   *)
     fail "Unknown command: $cmd" ;;

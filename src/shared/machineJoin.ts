@@ -244,6 +244,12 @@ export function normalHubUrl(hubUrl: string): string {
   }
 }
 
+/** Whether two addresses name the same server (a machine's owner moved
+ *  servers only when they do not). */
+export function sameHubUrl(a: string, b: string): boolean {
+  return normalHubUrl(a) === normalHubUrl(b);
+}
+
 /** A pasted link read back; undefined when it is not one. */
 export function parseMachineServerLink(text: string): { hubUrl: string; secret: string } | undefined {
   let url: URL;

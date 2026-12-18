@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
-import { machineSigningKey, type MachineMaintenanceDocument, type MachineSettingsDocument, type MachineSettingsSnapshot } from "../../../shared/machineLink";
+import { machineSigningKey, type MachineMaintenanceDocument, type MachineRecord, type MachineSettingsDocument, type MachineSettingsSnapshot } from "../../../shared/machineLink";
+import type { DeviceIdentityRecord } from "../storage";
 import { deriveMachineChannelKey } from "../../../shared/machineChannelKey";
+import { sameHubUrl } from "../../../shared/machineJoin";
 import { agentSetupBodies } from "../../../shared/machineAgentSetup";
 import { HubHttpError } from "../hubClient";
 import { sealChannelPayload } from "../machineChannelSealing";
@@ -61,16 +63,18 @@ export class SettingsPublication {
         const projects = await this.deps.options.machineProjects?.(record.id) ?? {};
         const plugins = this.deps.options.machinePlugins?.();
         const digest = createHash("sha256").update(JSON.stringify([machineSettingsKey(snapshot), projects, plugins ?? null, maintenance, machineKey, pairing.hubUrl, pairing.rendezvousId])).digest("hex");
-        if (this.publishedSettings.get(record.id) === digest) continue;
-        const document: MachineSettingsDocument = { version: 1, settings: snapshot, projects, ...(plugins ? { plugins } : {}), maintenance };
-        const sealed = await sealChannelPayload(document, deriveMachineChannelKey(identity, machineKey, pairing.rendezvousId));
-        await publish(record.id, sealed, agentSetupBodies(maintenance.agentSetup)).catch(async (error: unknown) => {
-          const missing = error instanceof HubHttpError && error.status === 409 ? error.detail.missing : undefined;
-          if (Array.isArray(missing)) await this.deps.options.agentSetupBodiesMissing?.(missing.filter((hash): hash is string => typeof hash === "string"));
-          throw error;
-        });
-        this.publishedSettings.set(record.id, digest);
-        void this.deps.debugLogs.write("machine-link.settings.published", { machineId: record.id, bytes: sealed.length });
+        if (this.publishedSettings.get(record.id) !== digest) {
+          const document: MachineSettingsDocument = { version: 1, settings: snapshot, projects, ...(plugins ? { plugins } : {}), maintenance };
+          const sealed = await sealChannelPayload(document, deriveMachineChannelKey(identity, machineKey, pairing.rendezvousId));
+          await publish(record.id, sealed, agentSetupBodies(maintenance.agentSetup)).catch(async (error: unknown) => {
+            const missing = error instanceof HubHttpError && error.status === 409 ? error.detail.missing : undefined;
+            if (Array.isArray(missing)) await this.deps.options.agentSetupBodiesMissing?.(missing.filter((hash): hash is string => typeof hash === "string"));
+            throw error;
+          });
+          this.publishedSettings.set(record.id, digest);
+          void this.deps.debugLogs.write("machine-link.settings.published", { machineId: record.id, bytes: sealed.length });
+        }
+        await this.publishMove(this.link.machineConnections.machineRecord(record.id) ?? record, snapshot, maintenance, identity, machineKey, pairing.rendezvousId);
       } catch (error) {
         failures.push(`${record.name}: ${errorMessage(error)}`);
       }
@@ -78,15 +82,35 @@ export class SettingsPublication {
     if (failures.length) throw new Error(`Settings could not be published for ${failures.join("; ")}`);
   }
 
+  /**
+   * Its owner's server moved and the machine is still on the one before
+   * (agreement «единый механизм…», 2.2): its document there names the new
+   * one, and nothing else it would apply. Only a program that follows its
+   * server is told; another one is set up again.
+   */
+  private async publishMove(record: MachineRecord, snapshot: MachineSettingsSnapshot, maintenance: MachineMaintenanceDocument,
+    identity: DeviceIdentityRecord, machineKey: string, rendezvousId: string): Promise<void> {
+    const from = record.serverMove?.from;
+    const publish = this.deps.options.publishSettingsOn;
+    if (!from?.url || !publish || !maintenance.server || record.lastHello?.maintenance?.followsServer !== true) return;
+    if (sameHubUrl(from.url, maintenance.server.url)) return;
+    const digest = createHash("sha256").update(JSON.stringify([from, maintenance.server, machineKey, rendezvousId])).digest("hex");
+    if (this.publishedSettings.get(`${record.id}@move`) === digest) return;
+    const document: MachineSettingsDocument = { version: 1, settings: snapshot, projects: {}, maintenance: { server: maintenance.server } };
+    await publish(from, record.id, await sealChannelPayload(document, deriveMachineChannelKey(identity, machineKey, rendezvousId)));
+    this.publishedSettings.set(`${record.id}@move`, digest);
+    void this.deps.debugLogs.write("machine-link.server-move.published", { machineId: record.id, from: from.url });
+  }
+
   // --- the room -------------------------------------------------------------
 
   /** Saves the machine's record (its greeting, its identity) while it is
    *  still one of this computer's machines: a message handled as it was being
    *  removed does not bring it back. */
-  persistRecord(connection: MachineConnection, required = false): Promise<void> {
+  persistRecord(connection: MachineConnection, required = false, options: { serverMoveDone?: boolean } = {}): Promise<void> {
     const record = connection.record;
     const write = connection.persist
-      .then(() => this.deps.settings.updateMachine(record))
+      .then(() => this.deps.settings.updateMachine(record, options))
       .then((saved) => { if (!saved) throw new Error("The machine was removed."); });
     connection.persist = write.catch((error: unknown) => {
       void this.deps.debugLogs.write("machine-link.record.save-error", { machineId: record.id, message: errorMessage(error) });

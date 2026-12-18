@@ -5,6 +5,7 @@ import { ChatImagePreviews } from "../services/chatImagePreviews";
 import path from "node:path";
 import { app, BrowserWindow, dialog, powerMonitor, protocol } from "electron";
 import { createBackgroundTray } from "../backgroundTray";
+import { HubClient } from "../services/hubClient";
 import { HubTunnelClient } from "../services/hubTunnelClient";
 import { MachineLinkService } from "../services/machineLink";
 import { machinePowerNeedsDelivery } from "../services/machineInstaller";
@@ -236,6 +237,12 @@ export function startWhenReady(desktopApp: DesktopApp): void {
           if (!client) throw new Error("This computer is not linked to your server.");
           await client.putMachineSettings({ machineId, sealed, ...(bodies.length ? { bodies } : {}) });
         },
+        // A machine still on the server this computer left learns there where it moved.
+        publishSettingsOn: async (server, machineId, sealed) => {
+          const client = new HubClient({ url: server.url, identity: () => desktopApp.deviceIdentityService.getOrCreateDeviceIdentity(),
+            expect: async () => ({ hubId: server.hubId, hubKey: server.hubKey }) });
+          await client.putMachineSettings({ machineId, sealed });
+        },
         agentSetupBodiesMissing: (missing) => agentSetupBodiesMissing(desktopApp, missing),
         // Where this desktop's projects were copied on each machine.
         machineProjects: async (machineId) => (await desktopApp.settingsService.listMachineInstalls()).find((record) => record.machineId === machineId)?.projects ?? {},
@@ -250,7 +257,10 @@ export function startWhenReady(desktopApp: DesktopApp): void {
           // A machine whose program takes the agent setup from here gets it
           // through the server (rules, MCP servers, skills).
           const agentSetup = await agentSetupFor(desktopApp, machine);
-          return { gitIdentity: await defaultLocalGitIdentity(), ...(power ? { power } : {}), ...(agentSetup ? { agentSetup } : {}) };
+          // The server this computer uses now: a machine on another one moves to it.
+          const hub = await desktopApp.settingsService.getHubConfig().catch(() => undefined);
+          const server = hub?.hubId && hub.hubKey ? { url: hub.url, hubId: hub.hubId, hubKey: hub.hubKey } : undefined;
+          return { gitIdentity: await defaultLocalGitIdentity(), ...(power ? { power } : {}), ...(agentSetup ? { agentSetup } : {}), ...(server ? { server } : {}) };
         }
       });
       const machineLink = desktopApp.machineLinkService;

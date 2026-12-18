@@ -1,6 +1,6 @@
 import path from "node:path";
 import { userDataPath } from "../platform";
-import type { MachineRecord, MachineSettingsSnapshot } from "../../shared/machineLink";
+import type { MachineRecord, MachineServerAddress, MachineSettingsSnapshot } from "../../shared/machineLink";
 import type { EnvironmentNameState, EnvironmentSaveResult } from "../../shared/environmentSave";
 import type { TrustedDeviceRecord } from "../../shared/machineTrust";
 import type { MachineInstallRecord } from "../../shared/machineInstall";
@@ -293,8 +293,13 @@ export class SettingsService {
   }
 
   /** Only while it is still one of this computer's machines; false when gone. */
-  updateMachine(record: MachineRecord): Promise<boolean> {
-    return this.modules.machineRegistry.updateMachine(record);
+  updateMachine(record: MachineRecord, options?: { serverMoveDone?: boolean }): Promise<boolean> {
+    return this.modules.machineRegistry.updateMachine(record, options);
+  }
+
+  /** Its owner's server moved: the machine's pairing names the new one (machineRegistry.ts). */
+  moveMachineServer(id: string, to: MachineServerAddress, since: string): Promise<MachineRecord | undefined> {
+    return this.modules.machineRegistry.moveMachineServer(id, to, since);
   }
 
   restoreMachineEnrollment(id: string, requested: MobilePairingPackage, installed: MobilePairingPackage, installedMachineId = id): Promise<MachineRecord> {

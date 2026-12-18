@@ -93,6 +93,14 @@ export interface MachineDiskKeyConfirmRequest {
   mac: string;
 }
 
+/** PUT /v1/machine/disk-key/move (the machine, signed, on this server's
+ *  roster): the record its owner's server before kept, kept here as it was
+ *  (§11, its owner's server moved). DELETE /v1/machine/disk-key (signed):
+ *  the server it moved from forgets it. */
+export interface MachineDiskKeyMoveRequest {
+  record: MachineDiskKeyRecord;
+}
+
 /** A start waiting for the owner, as her devices list it. */
 export interface MachineStartRequestView {
   requestId: string;
@@ -141,6 +149,7 @@ export const MACHINE_UNLOCK_NONCE_PATH = "/v1/machine/unlock/nonce";
 export const MACHINE_UNLOCK_PATH = "/v1/machine/unlock";
 export const MACHINE_DISK_KEY_PATH = "/v1/machine/disk-key";
 export const MACHINE_DISK_KEY_CONFIRM_PATH = "/v1/machine/disk-key/confirm";
+export const MACHINE_DISK_KEY_MOVE_PATH = "/v1/machine/disk-key/move";
 export const MACHINE_STARTS_PATH = "/v1/machine-starts";
 export const MACHINE_STARTS_CONFIRM_PATH = "/v1/machine-starts/confirm";
 

@@ -162,7 +162,7 @@ test("the owner's computer takes a proof only from the instance it launched, for
 });
 
 test("an AWS instance's start-up data fits AWS's 16 KB with the real loader, and the start line waits where only root reads it", () => {
-  const loaderPath = path.resolve(__dirname, "../../machine/accordagents-loader.cjs");
+  const loaderPath = path.resolve(__dirname, "../../machine/accordagents-loader-aws.cjs");
   const loader = existsSync(loaderPath) ? readFileSync(loaderPath, "utf8") : "x".repeat(20_000);
   const params = makeAwsMachineInvite({
     identity: createDeviceIdentity(new Date().toISOString()), hub: { url: "https://203.0.113.7:8443", hubId: "hub-1", hubKey: "k".repeat(124) }, ownerName: "Lena", runtime

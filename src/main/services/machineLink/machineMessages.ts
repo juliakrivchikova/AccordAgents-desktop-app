@@ -216,13 +216,16 @@ export class MachineMessages {
     // A runtime that just started greets before its CLIs have said what they
     // start in: what it said before stays until it says it again.
     const previousStart = connection.record.lastHello?.cliStartDefaults;
+    // It greets on the server this computer is linked to: a move to it is done.
+    const { serverMove, ...kept } = connection.record;
+    if (serverMove) void this.deps.debugLogs.write("machine-link.server-moved", { machineId: kept.id, from: serverMove.from.url });
     connection.record = {
-      ...connection.record,
+      ...kept,
       deviceId: hello.deviceId,
       lastSeenAt: this.deps.now().toISOString(),
       lastHello: rest.cliStartDefaults || !previousStart || rest.cliModesSupported !== true ? rest : { ...rest, cliStartDefaults: previousStart }
     };
-    await this.link.settingsPublication.persistRecord(connection, true);
+    await this.link.settingsPublication.persistRecord(connection, true, { serverMoveDone: true });
     if (this.deps.options.desktopDeviceId === connection.pairing.issuer.originId) {
       await this.send(connection, { type: "machine.hello.ack", desktopDeviceId: this.deps.options.desktopDeviceId, appVersion: this.deps.options.appVersion,
         machineId: connection.record.id, machineName: connection.record.name });

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -12,7 +12,7 @@ import { commandFailure, HostedMachines } from "./hostedMachines";
 import type { HostedPreparation } from "./hostedPrepare";
 import { hostedCapacity, hostedSizeLimits, MACHINE_WAITING_OWNER_LINE, parseHostedStatus } from "./hostedStatus";
 import { HOSTED_IMAGE, hostedLayout } from "./hostLayout";
-import { hostedCommandScript, hostedPrepareScript, hostedQaPrepareScript } from "./hostScripts";
+import { HOSTED_HUNG_ROUNDS, hostedCommandScript, hostedPrepareScript, hostedQaPrepareScript } from "./hostScripts";
 import { hostedLimaYaml, hostedProvisionScript } from "./limaTemplate";
 
 const GIB = 1024 ** 3;
@@ -200,6 +200,44 @@ test("the command reads a machine that has said nothing yet (just started, its c
     const run = spawnSync("bash", [path.join(root, "bin", "accordagents-vms"), "status"], { encoding: "utf8" });
     assert.equal(run.status, 0, run.stderr);
     assert.deepEqual(parseHostedStatus(run.stdout).map((item) => [item.id, item.name, item.state]), [[VM, "Lena", "starting"]]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("the service ends a running machine that said nothing for 20 minutes, never one waiting for its owner or its server", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "hosted-watch-"));
+  try {
+    const vm = path.join(root, "VMs", "lima", VM);
+    mkdirSync(path.join(root, "bin"), { recursive: true });
+    mkdirSync(path.join(root, "lima", "2.3.1", "bin"), { recursive: true });
+    symlinkSync("2.3.1", path.join(root, "lima", "current"));
+    writeFileSync(path.join(root, "lima", "2.3.1", "bin", "limactl"), `#!/bin/sh\necho "$@" >> ${JSON.stringify(path.join(root, "limactl.calls"))}\n`);
+    chmodSync(path.join(root, "lima", "2.3.1", "bin", "limactl"), 0o755);
+    mkdirSync(vm, { recursive: true });
+    writeFileSync(path.join(vm, "lima.yaml"), "vmType: vz\n");
+    // Its process runs (this test's own).
+    writeFileSync(path.join(vm, "ha.pid"), String(process.pid));
+    writeFileSync(path.join(root, "bin", "accordagents-vms"), hostedCommandScript());
+    const watch = () => {
+      const run = spawnSync("bash", [path.join(root, "bin", "accordagents-vms"), "watch", VM], { encoding: "utf8" });
+      assert.equal(run.status, 0, run.stderr);
+    };
+    const stops = () => { try { return readFileSync(path.join(root, "limactl.calls"), "utf8").trim().split("\n").filter(Boolean); } catch { return []; } };
+    const screen = (text: string) => writeFileSync(path.join(vm, "serialv.log"), text);
+    // Waiting for its owner's yes: silent for as long as that takes.
+    screen("\naccordagents-step unlock\n\naccordagents-state waiting-start\n");
+    for (let round = 0; round < HOSTED_HUNG_ROUNDS + 5; round += 1) watch();
+    assert.deepEqual(stops(), []);
+    // Started (a trial kernel, say), then nothing: hung.
+    screen("\naccordagents-step unlock\n\naccordagents-state unlocked\n");
+    for (let round = 0; round < HOSTED_HUNG_ROUNDS; round += 1) watch();
+    // A line in time starts the count again.
+    screen("\naccordagents-step unlock\n\naccordagents-state unlocked\n\naccordagents-usage memory=1 disk=1\n");
+    for (let round = 0; round < HOSTED_HUNG_ROUNDS; round += 1) watch();
+    assert.deepEqual(stops(), []);
+    watch();
+    assert.deepEqual(stops(), [`stop --force ${VM}`]);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

@@ -100,6 +100,9 @@ export interface MachineHostOptions {
    *  server (machineOperations/runner.ts). */
   maintenance?: {
     operations: MachineMaintenanceOp[];
+    /** Whether it can move to its owner's next server (an encrypted VM whose
+     *  root helper cannot name another server on its boot cannot). */
+    followsServer?: boolean;
     /** Its stop key and the last one it refused (hello.maintenance). */
     powerKey?(): { powerKeyId?: string; powerKeyRefusedId?: string };
     request(body: MachineMaintenanceRequestBody): void;
@@ -735,7 +738,7 @@ export class MachineHostService {
       liveModeChangeSupported: true,
       fileAttachmentsSupported: true,
       ...(this.options.plugins ? { pluginMirrorSupported: true } : {}),
-      ...(this.options.maintenance ? { maintenance: { operations: this.options.maintenance.operations, ...this.options.maintenance.powerKey?.() } } : {}),
+      ...(this.options.maintenance ? { maintenance: { operations: this.options.maintenance.operations, followsServer: this.options.maintenance.followsServer !== false, ...this.options.maintenance.powerKey?.() } } : {}),
       ...(startDefaults ? { cliStartDefaults: startDefaults } : {}),
       ...(this.options.scripts ? {
         scriptsSupported: true,

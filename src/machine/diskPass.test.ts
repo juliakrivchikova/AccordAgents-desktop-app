@@ -105,3 +105,9 @@ test("a change cut short goes on from what the server holds, and a machine its s
   assert.deepEqual(vm.calls, ["disk-pass-done 1", "disk-pass-check 2", "disk-pass-done 2"], "nothing filed twice");
   assert.equal(await changeDiskPass(server(undefined).hub, machine().helper), "none");
 });
+
+test("with the kernel it runs gone, an encrypted VM boots the newest one by its numbers", async () => {
+  const { compareKernelVersions } = await import("./diskEncryption");
+  assert.deepEqual(["6.8.0-10-generic", "6.8.0-9-generic", "6.8.0-100-generic", "6.10.0-1-generic"].sort(compareKernelVersions),
+    ["6.8.0-9-generic", "6.8.0-10-generic", "6.8.0-100-generic", "6.10.0-1-generic"]);
+});

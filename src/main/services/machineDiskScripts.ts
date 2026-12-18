@@ -35,6 +35,19 @@ export const HOSTED_STATE_UNIT = "accordagents-hosted-state";
 export const LOADER_RESTARTING_EXIT_CODE = 3;
 /** What the loader says when it starts on the disk (the hosted setup shows it as a step). */
 export const LOADER_ENCRYPTING_LINE = "Encrypting the disk.";
+/** What the keyscript leaves in the initramfs's memory as it begins: the
+ *  initramfs watchdog's sign that this start reached its unlock (§11). */
+export const MACHINE_DISK_UNLOCK_STARTED = "/run/accordagents-unlock-started";
+export const MACHINE_DISK_WATCHDOG_PATH = "/etc/initramfs-tools/scripts/init-top/accordagents-watchdog";
+export const MACHINE_DISK_WATCHDOG_STOP_PATH = "/etc/initramfs-tools/scripts/init-bottom/accordagents-watchdog";
+/** How long a start may take to reach its unlock before the initramfs restarts it. */
+export const MACHINE_DISK_WATCHDOG_SECONDS = 180;
+/** What an initramfs holds before a kernel boots with it: its unlock, what
+ *  the unlock runs, cryptroot with this disk's line, and the watchdog. */
+export const MACHINE_DISK_INITRAMFS_NEEDS = [
+  MACHINE_DISK_UNLOCK_PATH, MACHINE_DISK_KEYSCRIPT_PATH, "bin/curl", "bin/openssl", "cryptsetup", "cryptroot/crypttab",
+  "scripts/init-top/accordagents-watchdog", "scripts/init-bottom/accordagents-watchdog"
+].map((needed) => needed.replace(/^\//, ""));
 /** A pass that stopped being current is kept this long (§6: the support
  *  window of a server restored from a snapshot). */
 export const MACHINE_DISK_PASS_KEPT_SECONDS = 7 * 24 * 60 * 60;
@@ -172,6 +185,22 @@ aa_first_record() {
   printf '1 %s\n' "$(aa_record "$p" 1 "$k")"
 }
 
+# Its owner's server moved (§11): /boot names the new one, its passes kept.
+aa_server_set() {
+  local dir="$1" hub="$2" hubid="$3" hubkey="$4" state updated
+  [ -n "$hub" ] && [ -n "$hubid" ] && [ -n "$hubkey" ] || { echo "No server named." >&2; return 2; }
+  state=$(aa_state_read "$dir") || { echo "The disk's state cannot be read." >&2; return 3; }
+  updated=$(printf '%s\n' "$state" | awk -v hub="$hub" -v hubid="$hubid" -v hubkey="$hubkey" '
+    $1 == "hub" { print "hub " hub; next }
+    $1 == "hubid" { print "hubid " hubid; next }
+    $1 == "hubkey" { print "hubkey " hubkey; next }
+    { print }')
+  [ "$updated" = "$state" ] && return 0
+  printf '%s\n' "$updated" | aa_state_write "$dir" || { echo "The new server could not be saved." >&2; return 3; }
+  state=$(aa_state_read "$dir") && [ "$(aa_state_get "$state" hub)" = "$hub" ] && [ "$(aa_state_get "$state" hubid)" = "$hubid" ] \
+    && [ "$(aa_state_get "$state" hubkey)" = "$hubkey" ] || { echo "The new server did not save." >&2; return 3; }
+}
+
 # <g> is current on the server: every pass before it stopped now, and one
 # that stopped more than seven days ago is forgotten.
 aa_pass_done() {
@@ -302,6 +331,7 @@ export function machineDiskKeyscript(): string {
 . /scripts/functions
 say() { printf '\naccordagents-%s %s\n' "$1" "$2" > /dev/hvc0 2>/dev/null || true; }
 say step unlock
+: > ${MACHINE_DISK_UNLOCK_STARTED}
 configure_networking >/dev/null 2>&1 || true
 : > /etc/resolv.conf
 for f in /run/net-*.conf; do
@@ -345,6 +375,44 @@ mkdir -p "$DESTDIR/etc/ssl/certs" "$DESTDIR/usr/lib/ssl"
 cp /etc/ssl/certs/ca-certificates.crt "$DESTDIR/etc/ssl/certs/ca-certificates.crt"
 [ -f /usr/lib/ssl/openssl.cnf ] && cp /usr/lib/ssl/openssl.cnf "$DESTDIR/usr/lib/ssl/openssl.cnf"
 echo "hosts: files dns" > "$DESTDIR/etc/nsswitch.conf"
+exit 0
+`;
+}
+
+/**
+ * The initramfs's watchdog (§11): a start whose unlock has not begun within
+ * MACHINE_DISK_WATCHDOG_SECONDS restarts, so a new kernel on trial that
+ * cannot reach it goes back to the one before (GRUB boots the trial once).
+ * The one in init-bottom ends it before the system takes over.
+ */
+export function machineDiskWatchdogScript(): string {
+  return String.raw`#!/bin/sh
+# AccordAgents machine: a start that does not reach its unlock restarts. Written by AccordAgents.
+PREREQ=""
+prereqs() { echo "$PREREQ"; }
+case "$1" in prereqs) prereqs; exit 0 ;; esac
+(
+  n=0
+  while [ $n -lt ${MACHINE_DISK_WATCHDOG_SECONDS} ]; do
+    [ -e ${MACHINE_DISK_UNLOCK_STARTED} ] && exit 0
+    sleep 2
+    n=$((n + 2))
+  done
+  reboot -f
+) </dev/null >/dev/null 2>&1 &
+echo $! > /run/accordagents-watchdog.pid
+exit 0
+`;
+}
+
+export function machineDiskWatchdogStopScript(): string {
+  return String.raw`#!/bin/sh
+# AccordAgents machine: the start reached its system; its watchdog ends. Written by AccordAgents.
+PREREQ=""
+prereqs() { echo "$PREREQ"; }
+case "$1" in prereqs) prereqs; exit 0 ;; esac
+[ -f /run/accordagents-watchdog.pid ] && kill "$(cat /run/accordagents-watchdog.pid)" 2>/dev/null
+rm -f /run/accordagents-watchdog.pid
 exit 0
 `;
 }

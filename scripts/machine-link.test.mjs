@@ -562,3 +562,40 @@ test("an operation asked as the machine just connected waits for its hello and i
   assert.deepEqual(await asked, { ok: true });
   link.close();
 });
+
+test("while its owner's server moved, a machine that follows its server finds the new one in its document on the one it is on, and nothing else there", async () => {
+  const machineA = createDeviceIdentity(new Date().toISOString());
+  const machineB = createDeviceIdentity(new Date().toISOString());
+  const pairingA = offlinePairing();
+  const pairingB = offlinePairing();
+  const createdAt = new Date().toISOString();
+  const from = { url: "https://old.example", hubId: "hub-old", hubKey: "b2xk" };
+  const to = { url: "https://new.example", hubId: "hub-new", hubKey: "bmV3" };
+  const follows = { maintenance: { operations: [], followsServer: true } };
+  const records = [
+    { id: "a", name: "A", deviceId: machineA.originId, devicePublicKeyDerBase64: machineA.publicKeyDerBase64, pairingKey: pairingA.rendezvousId, createdAt,
+      lastHello: follows, serverMove: { from, since: createdAt } },
+    // B's program cannot follow its server: it is set up again, never told.
+    { id: "b", name: "B", deviceId: machineB.originId, devicePublicKeyDerBase64: machineB.publicKeyDerBase64, pairingKey: pairingB.rendezvousId, createdAt,
+      lastHello: { maintenance: { operations: [] } }, serverMove: { from, since: createdAt } }
+  ];
+  const published = [];
+  const onOld = [];
+  const link = new MachineLinkService(machineSettings(records, [pairingA, pairingB]), { write: async () => undefined }, {
+    appVersion: "test", desktopDeviceId: DESKTOP_ID, deviceIdentity: desktopEvents.deviceIdentity,
+    publishSettings: async (machineId, sealed) => { published.push({ machineId, sealed }); },
+    publishSettingsOn: async (server, machineId, sealed) => { onOld.push({ server, machineId, sealed }); },
+    machineMaintenance: async () => ({ server: to }),
+    machineProjects: async () => ({ "/Users/me/project": "/home/a/project" })
+  });
+  await link.syncSettings();
+  assert.deepEqual(published.map((item) => item.machineId).sort(), ["a", "b"], "on the new server, as every machine");
+  assert.deepEqual(onOld.map((item) => [item.server.url, item.machineId]), [[from.url, "a"]]);
+  const document = await openChannelPayload(onOld[0].sealed, deriveMachineChannelKey(machineA, DESKTOP_ISSUER.publicKeyDerBase64, pairingA.rendezvousId));
+  assert.equal(isMachineSettingsDocument(document), true);
+  assert.deepEqual(document.maintenance, { server: to }, "where to go, and nothing it would apply");
+  assert.deepEqual(document.projects, {});
+  await link.syncSettings();
+  assert.equal(onOld.length, 1, "told once");
+  link.close();
+});

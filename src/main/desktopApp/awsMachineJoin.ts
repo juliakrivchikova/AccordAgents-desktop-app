@@ -51,7 +51,7 @@ export async function createAwsMachine(desktopApp: DesktopApp, request: CreateAw
   const runtime = await machineRuntimeArchive(payload);
   const made = makeAwsMachineInvite({ ...owner, runtime: runtime.offer });
   const envKey = machineEnvKey(owner.identity.originId);
-  const userData = host ? undefined : machineAwsUserData({ loader: await machineLoader(payload.dir), params: made.params, name });
+  const userData = host ? undefined : machineAwsUserData({ loader: await machineLoader(payload.dir, "aws"), params: made.params, name });
   await desktopApp.settingsService.saveMachineInvite({
     inviteId: made.invite.inviteId, issuedAt: made.invite.issuedAt, expiresAt: made.invite.expiresAt,
     aws: { region: credentials.region, challenge: made.challenge,
@@ -111,9 +111,10 @@ async function settledState(ec2: Ec2Client, host: AwsMachineHostInfo): Promise<s
 
 const STOPPING_WAIT_MS = 3 * 60_000;
 
-/** The loader a new machine runs (src/machine/loader.ts), from this app's build. */
-export async function machineLoader(dir: string): Promise<string> {
-  return readFile(path.join(dir, "accordagents-loader.cjs"), "utf8").catch(() => {
+/** The loader a new machine runs (src/machine/loader.ts), from this app's
+ *  build; an AWS instance's leaves out the disk encryption it never does. */
+export async function machineLoader(dir: string, kind: "link" | "aws" = "link"): Promise<string> {
+  return readFile(path.join(dir, kind === "aws" ? "accordagents-loader-aws.cjs" : "accordagents-loader.cjs"), "utf8").catch(() => {
     throw new Error(`The machine loader is missing from ${dir}. Build it with npm run build:machine first.`);
   });
 }

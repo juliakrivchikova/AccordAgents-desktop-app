@@ -13,7 +13,7 @@ import { machineClaimConfirmation, machineJoinKeys, newMachineJoinSecret } from 
 import { sealChannelPayload } from "../main/services/machineChannelSealing";
 import { StorageService } from "../main/services/storage";
 import {
-  MACHINE_DISK_KEY_CONFIRM_PATH, MACHINE_DISK_KEY_PATH, MACHINE_STARTS_CONFIRM_PATH, MACHINE_STARTS_PATH, MACHINE_UNLOCK_NONCE_PATH, MACHINE_UNLOCK_PATH,
+  MACHINE_DISK_KEY_CONFIRM_PATH, MACHINE_DISK_KEY_MOVE_PATH, MACHINE_DISK_KEY_PATH, MACHINE_STARTS_CONFIRM_PATH, MACHINE_STARTS_PATH, MACHINE_UNLOCK_NONCE_PATH, MACHINE_UNLOCK_PATH,
   machineDiskConfirmInfo, machineDiskKeyConfirmText, machineDiskKeyRecordText, machineDiskWrapInfo, machineUnlockText, type MachineDiskKeyRecord,
   type MachineStartsResponse
 } from "../shared/machineDiskKey";
@@ -22,6 +22,21 @@ import { composeHub } from "./main";
 import { pairPhone } from "./test/hubPhoneFixtures";
 
 type Identity = HubSigningIdentity;
+
+/** The servers open on each data folder: closed before the folder goes. */
+const openOn = new Map<string, Array<() => Promise<void>>>();
+
+/** A data folder for servers, removed once every server on it closed (a
+ *  test's hooks run in the order they were added, before its servers'). */
+async function dataDir(t: test.TestContext, prefix = "accord-disk-keys-"): Promise<string> {
+  const dir = await mkdtemp(path.join(tmpdir(), prefix));
+  t.after(async () => {
+    for (const close of openOn.get(dir) ?? []) await close();
+    openOn.delete(dir);
+    await rm(dir, { recursive: true, force: true });
+  });
+  return dir;
+}
 
 /** A server on a data folder that outlives it: restarted, or restored from a
  *  copy of its database, on the instance it says it runs on. */
@@ -50,6 +65,7 @@ async function server(t: test.TestContext, dir: string, owner: Identity & { orig
     await composed.close();
   };
   t.after(close);
+  openOn.set(dir, [...(openOn.get(dir) ?? []), close]);
   const call = async (identity: Identity, method: string, pathWithQuery: string, body?: unknown) => {
     const text = body === undefined ? "" : JSON.stringify(body);
     const response = await fetch(`${base}${pathWithQuery}`, {
@@ -68,8 +84,7 @@ async function server(t: test.TestContext, dir: string, owner: Identity & { orig
 type Server = Awaited<ReturnType<typeof server>>;
 
 async function freshServer(t: test.TestContext, instanceId?: string) {
-  const dir = await mkdtemp(path.join(tmpdir(), "accord-disk-keys-"));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  const dir = await dataDir(t);
   return { dir, s: await server(t, dir, createDeviceIdentity(new Date().toISOString()), instanceId) };
 }
 
@@ -423,8 +438,7 @@ test("polling every 5 seconds stays within the limits, for many machines behind 
 });
 
 test("a server restored from a snapshot releases nothing until its owner's computer puts its roster, which takes off a machine removed since", async (t) => {
-  const dir = await mkdtemp(path.join(tmpdir(), "accord-disk-keys-"));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  const dir = await dataDir(t);
   const owner = createDeviceIdentity(new Date().toISOString());
   let s = await server(t, dir, owner, "i-0aaaaaaaaaaaaaaaa");
   const kept = new Machine();
@@ -466,8 +480,7 @@ test("a server restored from a snapshot releases nothing until its owner's compu
 });
 
 test("a restart keeps a start and its yes; the number from before it is asked again", async (t) => {
-  const dir = await mkdtemp(path.join(tmpdir(), "accord-disk-keys-"));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  const dir = await dataDir(t);
   const owner = createDeviceIdentity(new Date().toISOString());
   let s = await server(t, dir, owner, "i-0cccccccccccccccc");
   const machine = new Machine();
@@ -497,4 +510,52 @@ test("a start rings a phone that sees the whole account, not one of a chat", asy
   await poll(s, machine, newStart());
   await new Promise((resolve) => setTimeout(resolve, 300));
   assert.deepEqual(s.rings, ["https://fcm.googleapis.com/fcm/send/whole"]);
+});
+
+test("a machine whose owner's server moved brings its record once, a damaged copy is seen, and the server it left never releases its key", async (t) => {
+  const old = await freshServer(t);
+  const machine = new Machine();
+  const filed = await claim(old.s, machine);
+  await accept(old.s, machine, filed.invite.inviteId);
+  const record = ((await old.s.call(machine.identity, "GET", MACHINE_DISK_KEY_PATH)).body as { current: MachineDiskKeyRecord }).current;
+
+  // The new server: its owner put the machine on its roster.
+  const dir = await dataDir(t, "accord-disk-keys-moved-");
+  const s = await server(t, dir, old.s.owner);
+  assert.equal((await s.call(s.owner, "PUT", "/v1/roster", { devices: roster(s, [machine]) })).status, 200);
+  // Not the machine, or not on the roster: nothing is kept.
+  const stranger = new Machine();
+  assert.equal((await s.call(stranger.identity, "PUT", MACHINE_DISK_KEY_MOVE_PATH, { record })).status, 401);
+  assert.equal((await s.call(s.owner, "PUT", MACHINE_DISK_KEY_MOVE_PATH, { record })).status, 403);
+  // Kept as it was; the same again (a lost answer) is the same yes; another is refused.
+  assert.equal((await s.call(machine.identity, "PUT", MACHINE_DISK_KEY_MOVE_PATH, { record })).status, 200);
+  assert.equal((await s.call(machine.identity, "PUT", MACHINE_DISK_KEY_MOVE_PATH, { record })).status, 200);
+  assert.equal((await s.call(machine.identity, "PUT", MACHINE_DISK_KEY_MOVE_PATH, { record: { ...record, wrappedKey: randomBytes(32).toString("hex") } })).status, 409);
+  // The machine reads it back: exactly its record (no key is released to read it).
+  const kept = ((await s.call(machine.identity, "GET", MACHINE_DISK_KEY_PATH)).body as { current: MachineDiskKeyRecord }).current;
+  assert.equal(machineDiskKeyRecordText(machine.deviceId, kept), machineDiskKeyRecordText(machine.deviceId, record));
+  // Its next start there waits for its owner and gets its key.
+  const boot = newStart();
+  assert.equal((await poll(s, machine, boot)).body.state, "waiting-owner");
+  assert.equal((await confirmStart(s)).status, 200);
+  assert.deepEqual(machine.unwrap(1, (await poll(s, machine, boot)).body.wrappedKey as string), machine.k);
+
+  // The server it left forgets it: a start there is refused, even confirmed.
+  assert.equal((await old.s.call(machine.identity, "DELETE", MACHINE_DISK_KEY_PATH)).status, 200);
+  assert.equal((await old.s.call(machine.identity, "DELETE", MACHINE_DISK_KEY_PATH)).status, 200, "forgotten twice is still forgotten");
+  assert.equal((await poll(old.s, machine, newStart())).status, 410, "as for a removed machine");
+  assert.equal(sql(old.s, "select count(*) from hub_machine_disk_keys;"), "0");
+});
+
+test("a server's damaged copy of a moved record does not open the key, so the machine does not move", async (t) => {
+  const { s } = await freshServer(t);
+  const machine = new Machine();
+  const record = machine.record(4);
+  assert.equal((await s.call(s.owner, "PUT", "/v1/roster", { devices: roster(s, [machine]) })).status, 200);
+  // As if the server stored C right and K⊕W damaged: what the machine reads back differs from what it sent.
+  const damaged = { ...record, wrappedKey: randomBytes(32).toString("hex") };
+  assert.equal((await s.call(machine.identity, "PUT", MACHINE_DISK_KEY_MOVE_PATH, { record: damaged })).status, 200);
+  const kept = ((await s.call(machine.identity, "GET", MACHINE_DISK_KEY_PATH)).body as { current: MachineDiskKeyRecord }).current;
+  assert.notEqual(sha256Hex(machineDiskKeyRecordText(machine.deviceId, kept)), sha256Hex(machineDiskKeyRecordText(machine.deviceId, record)));
+  assert.notDeepEqual(machine.unwrap(4, kept.wrappedKey), machine.k);
 });

@@ -1,4 +1,6 @@
-import { MACHINE_DISK_KEY_FILE, MACHINE_DISK_STATE_DIR, machineDiskLibScript, machineDiskPassFunctions } from "./machineDiskScripts";
+import {
+  MACHINE_DISK_INITRAMFS_NEEDS, MACHINE_DISK_KEY_FILE, MACHINE_DISK_STATE_DIR, machineDiskLibScript, machineDiskPassFunctions
+} from "./machineDiskScripts";
 
 /**
  * The machine's root helper (agreement «единый механизм…», 2.1 and
@@ -10,6 +12,8 @@ import { MACHINE_DISK_KEY_FILE, MACHINE_DISK_STATE_DIR, machineDiskLibScript, ma
  */
 
 export const MACHINE_ROOT_HELPER_PATH = "/usr/local/libexec/accordagents-helper";
+/** The kernels an encrypted VM gave a trial, one version a line, on its encrypted disk. */
+export const MACHINE_KERNEL_TRIED_PATH = "/var/lib/accordagents/kernel-tried";
 
 /** The packages the helper installs, all from the system's own archive. */
 export const MACHINE_HELPER_APT_PACKAGES = ["rsync", "git", "gh", "openjdk-21-jdk", "build-essential", "xvfb", "sqlite3", "python3"] as const;
@@ -28,7 +32,17 @@ export type MachineRootAction =
   /** An encrypted VM's pass (agreement on disk encryption, §6). */
   | { action: "disk-pass-next"; generation: number }
   | { action: "disk-pass-check"; generation: number; confirmKey: string; wrappedKey: string }
-  | { action: "disk-pass-done"; generation: number };
+  | { action: "disk-pass-done"; generation: number }
+  /** Its kernel (§11): a newer one boots once on trial; the one it started
+   *  on and reached its server with becomes the one that boots. */
+  | { action: "kernel-trial" }
+  | { action: "kernel-confirm" }
+  /** Its owner removed it (§11): its disk's key slots are erased, then it
+   *  powers off. */
+  | { action: "disk-retire" }
+  | { action: "poweroff" }
+  /** Its owner's server moved (§11): its boot asks the new one. */
+  | { action: "disk-server"; url: string; hubId: string; hubKey: string };
 
 /** The command line that asks the helper for one action. */
 export function machineRootCommand(request: MachineRootAction): string {
@@ -37,6 +51,7 @@ export function machineRootCommand(request: MachineRootAction): string {
     : request.action === "grow-filesystem" ? [String(Math.floor(request.sizeGb))]
     : request.action === "disk-pass-check" ? [String(request.generation), request.confirmKey, request.wrappedKey]
     : request.action === "disk-pass-next" || request.action === "disk-pass-done" ? [String(request.generation)]
+    : request.action === "disk-server" ? [request.url, request.hubId, request.hubKey]
     : [];
   return ["sudo", "-n", MACHINE_ROOT_HELPER_PATH, request.action, ...args].join(" ");
 }
@@ -81,6 +96,23 @@ ${machineDiskLibScript()}
 ${machineDiskPassFunctions()}
 STATE_DIR=${MACHINE_DISK_STATE_DIR}
 KEY_FILE=${MACHINE_DISK_KEY_FILE}
+BOOT=/boot
+KERNEL_TRIED=${MACHINE_KERNEL_TRIED_PATH}
+# The kernels with their initramfs on /boot, oldest first.
+kernels() {
+  local f v
+  for f in "$BOOT"/vmlinuz-*; do
+    v="\${f#"$BOOT"/vmlinuz-}"
+    [ -f "$BOOT/initrd.img-$v" ] && echo "$v"
+  done | sort -V
+}
+newer() { [ "$1" != "$2" ] && [ "$(printf '%s\\n%s\\n' "$1" "$2" | sort -V | tail -n 1)" = "$1" ]; }
+# A kernel's own entry in the menu update-grub wrote (submenus are off, §11).
+kernel_entry() {
+  awk -v want="gnulinux-$1-advanced-" '/^[[:space:]]*menuentry / {
+    n = split($0, part, "\\047"); for (i = 2; i <= n; i += 2) if (index(part[i], want) == 1) { print part[i]; exit }
+  }' "$BOOT/grub/grub.cfg" | grep .
+}
 # The partition under an encrypted device: lsblk names no parent for one
 # (its PKNAME is empty, with or without -d), the kernel does.
 crypt_part() {
@@ -177,6 +209,64 @@ ${headlessBrowserInstallScript().split("\n").map((line) => `    ${line}`).join("
     ;;
   disk-pass-done)
     aa_pass_done "$STATE_DIR" "\${1:-}"
+    ;;
+  kernel-trial)
+    # A newer kernel boots once, at the machine's next start, while the one
+    # it runs on stays the one that boots (agreement on disk encryption,
+    # §11). Run after every dpkg run and by the machine's program; a kernel
+    # is given one trial.
+    [ -d "$STATE_DIR" ] || exit 0
+    running="$(uname -r)"
+    newest="$(kernels | tail -n 1)"
+    [ -n "$newest" ] && newer "$newest" "$running" || exit 0
+    if [ -f "$KERNEL_TRIED" ] && grep -qxF "$newest" "$KERNEL_TRIED"; then exit 0; fi
+    # Not in the menu yet: update-grub has not run for it.
+    entry="$(kernel_entry "$newest")" || exit 0
+    problem=""
+    if listed="$(lsinitramfs "$BOOT/initrd.img-$newest" 2>/dev/null)"; then
+      for needed in ${MACHINE_DISK_INITRAMFS_NEEDS.join(" ")}; do
+        printf '%s\\n' "$listed" | grep -qF "$needed" || problem="its initramfs has no $needed"
+      done
+    else
+      problem="its initramfs cannot be read"
+    fi
+    if [ -z "$problem" ]; then grub-reboot "$entry"; fi
+    mkdir -p "$(dirname "$KERNEL_TRIED")"
+    echo "$newest" >> "$KERNEL_TRIED"
+    if [ -n "$problem" ]; then echo "The kernel $newest does not boot: $problem." >&2; exit 0; fi
+    echo "The kernel $newest boots once at the next start."
+    ;;
+  kernel-confirm)
+    # The machine started on this kernel, unlocked its disk and its program
+    # reached its server: this kernel is the one that boots (§11).
+    [ -d "$STATE_DIR" ] || exit 0
+    running="$(uname -r)"
+    entry="$(kernel_entry "$running")" || { echo "GRUB's menu has no entry for the running kernel $running." >&2; exit 3; }
+    if [ "$(grub-editenv "$BOOT/grub/grubenv" list | sed -n 's/^saved_entry=//p')" != "$entry" ]; then
+      grub-set-default "$entry"
+      echo "The kernel $running is the one that boots."
+    fi
+    ;;
+  disk-server)
+    [ -s "$KEY_FILE" ] || { echo "This machine's disk is not encrypted." >&2; exit 3; }
+    [[ "\${1:-}" =~ ^https?://[A-Za-z0-9.:/_-]+$ ]] && [[ "\${2:-}" =~ ^[A-Za-z0-9_.:-]{1,200}$ ]] && [[ "\${3:-}" =~ ^[A-Za-z0-9+/=]+$ ]] && [ "\${#3}" -le 400 ] \
+      || { echo "Not a server." >&2; exit 2; }
+    aa_server_set "$STATE_DIR" "$1" "$2" "$3"
+    ;;
+  disk-retire)
+    # Its owner removed this machine (agreement on disk encryption, §11):
+    # no key opens its disk again. The system running now keeps its volume
+    # key until it powers off.
+    [ -s "$KEY_FILE" ] || { echo "This machine's disk is not encrypted." >&2; exit 3; }
+    root="$(findmnt -n -o SOURCE /)"
+    [ "$(lsblk -n -d -o TYPE "$root" | tr -d '[:space:]')" = crypt ] || { echo "This machine's disk is not encrypted." >&2; exit 3; }
+    part="$(crypt_part "$root")"
+    cryptsetup luksErase -q "$part"
+    shred -u "$KEY_FILE" 2>/dev/null || rm -f "$KEY_FILE"
+    sync
+    ;;
+  poweroff)
+    systemctl poweroff
     ;;
   reboot)
     systemctl reboot

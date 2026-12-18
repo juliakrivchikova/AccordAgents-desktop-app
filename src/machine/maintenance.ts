@@ -16,9 +16,16 @@ import type { MachineOperationContext, MachineOperationHandler } from "../main/s
 import { remoteProfileCommand } from "../main/services/remoteWorkerTarget";
 import { shellQuotePosix } from "../main/services/cloudRunWorkers";
 import type { MachineAgentSetupApplier } from "./agentSetup";
+import { isEncryptedMachine, rootHelper, rootHelperKnows, type DiskPassHelper } from "./diskPass";
 
 /** What this program does itself (said in its hello). */
 export const MACHINE_OPERATIONS: MachineMaintenanceOp[] = ["checks", "tools.setup", "disk", "disk.grow", "reboot", "agents.setup", "sign-in"];
+
+/** The operations of this machine: a VM whose disk is encrypted also erases
+ *  its key when its owner removes it, once its root helper can. */
+export function machineOperations(encrypted: boolean, helperKnows: (action: string) => boolean = rootHelperKnows): MachineMaintenanceOp[] {
+  return encrypted && helperKnows("disk-retire") ? [...MACHINE_OPERATIONS, "machine.retire"] : MACHINE_OPERATIONS;
+}
 
 const DISK_READ_TIMEOUT_MS = 4 * 60_000;
 const DISK_CHANGE_TIMEOUT_MS = 5 * 60_000;
@@ -81,6 +88,15 @@ export function machineMaintenanceHandler(folders: MachineMaintenanceFolders, gi
         // Its answer goes first; the restart follows a moment later.
         setTimeout(() => { void runCommand("bash", ["-c", machineRootCommand({ action: "reboot" })], { timeoutMs: 60_000 }).catch(() => undefined); }, 2_000).unref?.();
         return { rebooting: true };
+      case "machine.retire": {
+        if (!(timing.encrypted ?? isEncryptedMachine)()) throw new Error("This machine's disk is not encrypted: it has no key to erase.");
+        context.progress({ phase: "Erasing the disk key" });
+        const helper = timing.helper ?? rootHelper();
+        await helper(["disk-retire"]);
+        // Its answer goes first; it powers off a moment later.
+        setTimeout(() => { void helper(["poweroff"]).catch(() => undefined); }, timing.powerOffAfterMs ?? 2_000).unref?.();
+        return { retired: true };
+      }
     }
   };
 }
@@ -97,6 +113,11 @@ export interface SignInTiming {
   pathFirst?: string;
   /** Where the root helper is looked for (a test's own path). */
   rootHelperPath?: string;
+  /** Whether this machine's disk is encrypted, the root helper, and how soon
+   *  a retired machine powers off (a test's own). */
+  encrypted?: () => boolean;
+  helper?: DiskPassHelper;
+  powerOffAfterMs?: number;
 }
 
 /**

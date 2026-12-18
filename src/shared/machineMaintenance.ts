@@ -53,7 +53,12 @@ export type MachineMaintenanceOperation =
    *  --device-auth`); its page and code come as the step's interaction, and
    *  Claude's code goes back as input. The CLI keeps the sign-in on the
    *  machine (agreement «единый механизм…», 2.4). */
-  | { op: "sign-in"; provider: CloudCliKind };
+  | { op: "sign-in"; provider: CloudCliKind }
+  /** Its owner removes an encrypted VM (agreement on disk encryption, §11):
+   *  it erases its disk's key slots and powers off. Only a VM whose disk is
+   *  encrypted does it (its hello lists it); its owner's server forgets its
+   *  key record as it leaves the roster. */
+  | { op: "machine.retire" };
 
 export type MachineMaintenanceOp = MachineMaintenanceOperation["op"];
 
@@ -62,7 +67,7 @@ export type MachineMaintenanceOp = MachineMaintenanceOperation["op"];
  *  from its settings, so in the queue it would keep a second request for the
  *  same bundle from seeing how far it got, and tools, disk and reboot behind a
  *  long download (QA on AWS, 2026-12-18). */
-export const MACHINE_CHANGING_OPS: ReadonlySet<MachineMaintenanceOp> = new Set<MachineMaintenanceOp>(["tools.setup", "disk.grow", "reboot"]);
+export const MACHINE_CHANGING_OPS: ReadonlySet<MachineMaintenanceOp> = new Set<MachineMaintenanceOp>(["tools.setup", "disk.grow", "reboot", "machine.retire"]);
 
 export function machineOperationChanges(operation: MachineMaintenanceOperation): boolean {
   if (operation.op === "disk") return operation.request.mode === "clean" || operation.request.mode === "delete";
@@ -151,6 +156,9 @@ export interface MachineReport {
   version: 1;
   at: string;
   appVersion: string;
+  /** Its disk is encrypted with a key its owner's server keeps (a VM on a
+   *  Mac, agreement on disk encryption); absent elsewhere. */
+  diskEncrypted?: boolean;
   /** The operations it ran lately, newest first. */
   operations: MachineOperationSummary[];
 }
@@ -181,6 +189,7 @@ export function isMachineMaintenanceOperation(value: unknown): value is MachineM
     }
     case "disk.grow":
     case "reboot":
+    case "machine.retire":
       return true;
     case "agents.setup":
       return typeof (value as { fingerprint?: unknown }).fingerprint === "string" && /^[0-9a-f]{64}$/.test((value as { fingerprint: string }).fingerprint);

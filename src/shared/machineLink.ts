@@ -77,6 +77,24 @@ export interface MachineMaintenanceDocument {
    *  takes it from here (its hello lists "agents.setup"); checked with
    *  isMachineAgentSetupPack where it is used. */
   agentSetup?: MachineAgentSetupPack;
+  /** The server its owner's computer uses now. Another one than the machine
+   *  is on: its owner's server moved, and the machine moves to it (2.2). */
+  server?: MachineServerAddress;
+}
+
+/** A server as a machine pins it: where it is, its id and its key. */
+export interface MachineServerAddress {
+  url: string;
+  hubId: string;
+  hubKey: string;
+}
+
+export function isMachineServerAddress(value: unknown): value is MachineServerAddress {
+  if (!value || typeof value !== "object") return false;
+  const address = value as Partial<MachineServerAddress>;
+  return typeof address.url === "string" && /^https?:\/\/[A-Za-z0-9.:/_-]+$/.test(address.url) && address.url.length <= 500
+    && typeof address.hubId === "string" && /^[A-Za-z0-9_.:-]{1,200}$/.test(address.hubId)
+    && typeof address.hubKey === "string" && /^[A-Za-z0-9+/=]{1,400}$/.test(address.hubKey);
 }
 
 export function isMachineSettingsDocument(value: unknown): value is MachineSettingsDocument {
@@ -125,6 +143,9 @@ export interface MachineHelloBody {
      *  it refused, by their AWS access key ids (no secret). */
     powerKeyId?: string;
     powerKeyRefusedId?: string;
+    /** It moves to the server its document names (2.2): its owner's
+     *  computer tells it on the server it is on when that server is left. */
+    followsServer?: boolean;
   };
   /** This runtime restarts its members' CLI processes when the User asks
    *  (a turn with request kind "restart"); absent before that existed, when
@@ -594,6 +615,10 @@ export interface MachineRecord {
   pairingKey: string;
   createdAt: string;
   lastSeenAt?: string;
+  /** Its owner's server moved: until it greets on the new one, its document
+   *  on the server it is on tells it where to go (agreement «единый
+   *  механизм…», 2.2). */
+  serverMove?: { from: MachineServerAddress; since: string };
   lastHello?: Omit<MachineHelloBody, "type">;
   /** Where the plugins it was given stand there, as it last said
    *  (machine.plugins.state), kept for while it is away. */

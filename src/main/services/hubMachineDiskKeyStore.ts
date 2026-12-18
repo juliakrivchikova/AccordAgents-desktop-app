@@ -202,6 +202,48 @@ export class HubMachineDiskKeyStore {
     `);
   }
 
+  /**
+   * A machine on this server's roster moved here from its owner's server
+   * before (agreement on disk encryption, §11): its record is kept as it was
+   * there, once. True when the record this server keeps is exactly that one
+   * (put now, or by the same move before).
+   */
+  async adoptMoved(deviceId: string, record: MachineDiskKeyRecord, now: string): Promise<boolean> {
+    await this.init();
+    const device = quote(deviceId);
+    const rows = await this.database.query<{ held: number }>(`
+      begin immediate;
+      insert into hub_machine_disk_key_machines(device_id, created_at, on_roster_at)
+        select ${device}, ${quote(now)}, ${quote(now)} where exists (select 1 from hub_devices where device_id = ${device} and role = 'machine')
+        on conflict(device_id) do nothing;
+      insert into hub_machine_disk_keys(device_id, generation, confirm_key, wrapped_key, pending, created_at)
+        select ${device}, ${record.generation}, ${quote(record.confirmKey)}, ${quote(record.wrappedKey)}, 0, ${quote(now)}
+        where exists (select 1 from hub_machine_disk_key_machines where device_id = ${device})
+          and (select count(*) from hub_machine_disk_keys where device_id = ${device}) = 0;
+      commit;
+      select count(*) as held from hub_machine_disk_keys where device_id = ${device} and pending = 0 and generation = ${record.generation}
+        and confirm_key = ${quote(record.confirmKey)} and wrapped_key = ${quote(record.wrappedKey)}
+        and (select count(*) from hub_machine_disk_keys where device_id = ${device}) = 1;
+    `);
+    return Number(rows[0]?.held ?? 0) === 1;
+  }
+
+  /** The machine moved to another server: this one forgets its record, what
+   *  it released, its starts and its events, and never releases its key. */
+  async forget(deviceId: string): Promise<void> {
+    await this.init();
+    const device = quote(deviceId);
+    await this.database.execute(`
+      begin immediate;
+      delete from hub_machine_disk_keys where device_id = ${device};
+      delete from hub_machine_disk_key_releases where device_id = ${device};
+      delete from hub_machine_starts where device_id = ${device};
+      delete from hub_machine_key_events where device_id = ${device};
+      delete from hub_machine_disk_key_machines where device_id = ${device};
+      commit;
+    `);
+  }
+
   async start(deviceId: string): Promise<StoredMachineStart | undefined> {
     await this.init();
     const rows = await this.database.query<StartRow>(`select ${START_COLUMNS} from hub_machine_starts where device_id = ${quote(deviceId)};`);

@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { MACHINE_ROOT_HELPER_PATH, machineRootHelperScript, machineRootHelperSudoers } from "../main/services/machineRootHelper";
+import { MACHINE_ROOT_HELPER_PATH, machineRootHelperSudoers } from "../main/services/machineRootHelper";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
@@ -21,7 +21,7 @@ import {
 } from "../main/services/machineEnvTags";
 import { awsInstanceTags } from "./instanceTags";
 import { CommandFailed, Refused, output, run, say, writeAll } from "./loaderSteps";
-import { encryptAndSetUp, firstDiskKeyRecord } from "./diskEncryption";
+import type * as DiskEncryption from "./diskEncryption";
 import { HOSTED_JOINED_PATH, LOADER_RESTARTING_EXIT_CODE } from "../main/services/machineDiskScripts";
 
 /**
@@ -182,6 +182,27 @@ function machineLayout(home: string, start: JoinStart): { layout: MachineInstall
   return { layout, profileHome: `${layout.installRoot}/home`, key };
 }
 
+/** Only a virtual machine made from a Server link encrypts its disk. An AWS
+ *  instance's loader is built without it (scripts/build-machine-bundle.mjs):
+ *  its start-up data holds at most 16 KB. */
+function diskEncryption(): typeof DiskEncryption {
+  if (process.env.ACCORDAGENTS_LOADER_FOR_AWS !== "1") return require("./diskEncryption") as typeof DiskEncryption;
+  throw new Refused("This loader does not encrypt a disk.");
+}
+
+/** The only root this machine's maintenance uses (machineRootHelper.ts), as
+ *  the program just installed has it: the loader stays small, and the helper
+ *  is the one its program asks for. */
+async function installRootHelper(user: string, program: string): Promise<void> {
+  const printed = await output(process.execPath, [program, "--root-helper"], { user });
+  const script = (JSON.parse(printed.trim().split("\n").pop() ?? "{}") as { script?: unknown }).script;
+  if (typeof script !== "string" || !script.startsWith("#!/bin/bash\n")) throw new Error("The machine program gave no root helper.");
+  await mkdir(path.dirname(MACHINE_ROOT_HELPER_PATH), { recursive: true, mode: 0o755 });
+  await writeFile(`${MACHINE_ROOT_HELPER_PATH}.new`, script, { mode: 0o755 });
+  await rename(`${MACHINE_ROOT_HELPER_PATH}.new`, MACHINE_ROOT_HELPER_PATH);
+  await writeFile(`/etc/sudoers.d/91-accordagents-helper-${user}`, machineRootHelperSudoers(user), { mode: 0o440 });
+}
+
 /** Sets up one machine from what it was given, up to its running service.
  *  In the encrypted root being made (`inNewRoot`), its claim carries the
  *  disk's first key record, and the service is only enabled: it starts with
@@ -193,11 +214,6 @@ async function setUp(options: LoaderOptions, start: JoinStart, linkText: string)
     await run("useradd", ["--create-home", "--shell", "/bin/bash", options.user]);
     await writeFile(`/etc/sudoers.d/90-accordagents-${options.user}`, `${options.user} ALL=(ALL) NOPASSWD:ALL\n`, { mode: 0o440 });
   }
-  // The only root this machine's maintenance uses (machineRootHelper.ts).
-  await mkdir(path.dirname(MACHINE_ROOT_HELPER_PATH), { recursive: true, mode: 0o755 });
-  await writeFile(`${MACHINE_ROOT_HELPER_PATH}.new`, machineRootHelperScript(), { mode: 0o755 });
-  await rename(`${MACHINE_ROOT_HELPER_PATH}.new`, MACHINE_ROOT_HELPER_PATH);
-  await writeFile(`/etc/sudoers.d/91-accordagents-helper-${options.user}`, machineRootHelperSudoers(options.user), { mode: 0o440 });
   const { layout, profileHome, key } = machineLayout(home, start);
   await run("install", ["-d", "-o", options.user, "-g", options.user, "-m", "700", layout.installRoot, layout.releasesDir,
     path.dirname(layout.userDataDir), layout.userDataDir, ...(profileHome ? [profileHome] : [])]);
@@ -214,6 +230,7 @@ async function setUp(options: LoaderOptions, start: JoinStart, linkText: string)
     })
   });
   const program = `${layout.currentLink}/accordagents-machine.cjs`;
+  await installRootHelper(options.user, program);
   let diskKey: string[] = [];
   if (options.inNewRoot) {
     const printed = await output(process.execPath, [program, "--device-identity", "--user-data", layout.userDataDir], { user: options.user });
@@ -221,7 +238,7 @@ async function setUp(options: LoaderOptions, start: JoinStart, linkText: string)
     if (typeof identity.originId !== "string") throw new Error("The machine's identity was not made.");
     // The record is made as root; the join runs as the machine's user, which
     // reads its own copy (the record holds no secret without /boot's pass).
-    const record = await firstDiskKeyRecord({ url: hubUrl, hubId, hubKey }, identity.originId);
+    const record = await diskEncryption().firstDiskKeyRecord({ url: hubUrl, hubId, hubKey }, identity.originId);
     const ownCopy = path.join(layout.installRoot, "disk-key-record.json");
     await run("install", ["-o", options.user, "-g", options.user, "-m", "600", record, ownCopy]);
     diskKey = ["--disk-key", ownCopy];
@@ -331,7 +348,7 @@ async function main(): Promise<void> {
   if (!start) throw new Refused("Give the Server link on stdin.");
   if (options.encrypt) {
     if (start.kind !== "link") throw new Refused("Only a machine made from a Server link encrypts its disk.");
-    await encryptAndSetUp(options, linkText);
+    await diskEncryption().encryptAndSetUp(options, linkText);
     process.exit(LOADER_RESTARTING_EXIT_CODE);
   }
   await setUp(options, start, linkText);

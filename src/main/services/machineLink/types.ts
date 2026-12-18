@@ -1,4 +1,4 @@
-import type { MachineMaintenanceDocument, MachineRecord } from "../../../shared/machineLink";
+import type { MachineMaintenanceDocument, MachineRecord, MachineServerAddress } from "../../../shared/machineLink";
 import type { MobilePairingPackage } from "../../../shared/mobilePairing";
 import type { ChatBackgroundTasksEvent, ReviewProgress } from "../../../shared/types";
 import type { TunnelClient } from "../hubTunnelClient";
@@ -31,6 +31,9 @@ export interface MachineLinkOptions {
   /** Puts one machine's settings, sealed for it, on the User's server, with
    *  the bodies they name (its parts of the agent setup) for it to keep. */
   publishSettings?: (machineId: string, sealed: string, bodies: string[]) => Promise<void>;
+  /** Puts a machine's document on another server than this computer's: the
+   *  one the machine is still on while its owner's server moved. */
+  publishSettingsOn?: (server: MachineServerAddress, machineId: string, sealed: string) => Promise<void>;
   /** The server does not have these bodies a machine's settings name: they
    *  go up again (the settings were not published). */
   agentSetupBodiesMissing?: (blobHashes: string[]) => Promise<void>;

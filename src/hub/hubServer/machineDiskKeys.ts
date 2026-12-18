@@ -3,7 +3,7 @@ import type { HubDevice } from "../../shared/hubProtocol";
 import {
   MACHINE_KEY_EVENT_KEPT_MS, MACHINE_START_CONFIRMATION_MS, MACHINE_START_SHOWN_MS, MACHINE_UNLOCK_POLL_MS, canonicalMachineDiskKeyRecord, isHex32,
   isMachineDiskKeyRecord, machineDiskKeyConfirmText, machineDiskKeyRecordText, machineUnlockText, type MachineDiskKeyConfirmRequest,
-  type MachineDiskKeyNextRequest, type MachineDiskKeyRecord, type MachineDiskKeyState, type MachineStartConfirmRequest, type MachineStartsResponse,
+  type MachineDiskKeyMoveRequest, type MachineDiskKeyNextRequest, type MachineDiskKeyRecord, type MachineDiskKeyState, type MachineStartConfirmRequest, type MachineStartsResponse,
   type MachineUnlockNonceResponse, type MachineUnlockRefusal, type MachineUnlockResponse
 } from "../../shared/machineDiskKey";
 import { sha256Hex } from "../../main/services/hubAuth";
@@ -254,6 +254,25 @@ export class MachineDiskKeys {
     // Confirmed already (its answer was lost): the same yes again.
     if (!next && current && current.generation === body.generation && proves(current)) return { ok: true };
     throw new HubRequestError(409, "That record is not waiting to be confirmed.");
+  }
+
+  /** Its owner's server moved here (§11): the machine brings the record its
+   *  server before kept, once; the same record again is the same yes. */
+  async moveIn(device: HubDevice, value: unknown): Promise<{ ok: true }> {
+    if (device.role !== "machine") throw new HubRequestError(403, "Only a machine brings its disk key record.");
+    const body = value as Partial<MachineDiskKeyMoveRequest> | undefined;
+    if (!body || !isMachineDiskKeyRecord(body.record)) throw new HubRequestError(400, "Invalid disk key record.");
+    if (!await this.store.adoptMoved(device.deviceId, canonicalMachineDiskKeyRecord(body.record), this.iso())) {
+      throw new HubRequestError(409, "This server keeps another disk key record for this machine.");
+    }
+    return { ok: true };
+  }
+
+  /** The machine moved to another server: this one never releases its key. */
+  async forget(device: HubDevice): Promise<{ ok: true }> {
+    if (device.role !== "machine") throw new HubRequestError(403, "Only a machine gives up its disk key record.");
+    await this.store.forget(device.deviceId);
+    return { ok: true };
   }
 
   /** The starts that wait for the owner, and copies that tried to start. */
