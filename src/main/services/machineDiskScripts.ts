@@ -29,6 +29,8 @@ export const MACHINE_DISK_HOOK_PATH = "/etc/initramfs-tools/hooks/accordagents-d
 /** The hosted setup's mark that the machine joined (limaTemplate.ts): on
  *  the encrypted root, the setup does not run again. */
 export const HOSTED_JOINED_PATH = "/var/lib/accordagents/joined";
+/** The hosted unit that says "state ready" on the console once the machine joined. */
+export const HOSTED_STATE_UNIT = "accordagents-hosted-state";
 /** The loader's exit when the machine restarts into its encrypted disk. */
 export const LOADER_RESTARTING_EXIT_CODE = 3;
 /** What the loader says when it starts on the disk (the hosted setup shows it as a step). */

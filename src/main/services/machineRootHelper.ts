@@ -81,6 +81,14 @@ ${machineDiskLibScript()}
 ${machineDiskPassFunctions()}
 STATE_DIR=${MACHINE_DISK_STATE_DIR}
 KEY_FILE=${MACHINE_DISK_KEY_FILE}
+# The partition under an encrypted device: lsblk names no parent for one
+# (its PKNAME is empty, with or without -d), the kernel does.
+crypt_part() {
+  local under
+  under=(/sys/class/block/"$(basename "$(readlink -f "$1")")"/slaves/*)
+  [ "\${#under[@]}" -eq 1 ] && [ -e "\${under[0]}" ] || { echo "The partition under $1 is not known." >&2; return 3; }
+  echo "/dev/$(basename "\${under[0]}")"
+}
 # The root's partition, the encryption over it when there is one, and its
 # file system, each grown to what is under it. Run again, it changes nothing.
 grow_root() {
@@ -89,7 +97,7 @@ grow_root() {
   dev="$root"
   if [ "$(lsblk -n -d -o TYPE "$root" | tr -d '[:space:]')" = crypt ]; then
     crypt="$(basename "$root")"
-    dev="/dev/$(lsblk -n -d -o PKNAME "$root" | tr -d '[:space:]')"
+    dev="$(crypt_part "$root")" || return 3
   fi
   parent="$(lsblk -n -d -o PKNAME "$dev" | head -1 | tr -d '[:space:]')"
   if [ -n "$parent" ]; then
@@ -142,9 +150,11 @@ ${headlessBrowserInstallScript().split("\n").map((line) => `    ${line}`).join("
     # An encrypted VM after every unlock (§5.6, §10): the image's open root
     # is wiped once, then the disk takes the space its Mac gave it.
     [ -s "$KEY_FILE" ] || exit 0
+    # Its admin sees a disk not finished; its "ready" waits for this (diskEncryption.ts).
+    trap '[ "$?" -eq 0 ] || aa_say state "disk-failed Its encrypted disk could not be finished."' EXIT
     root="$(findmnt -n -o SOURCE /)"
     [ "$(lsblk -n -d -o TYPE "$root" | tr -d '[:space:]')" = crypt ] || exit 0
-    part="/dev/$(lsblk -n -d -o PKNAME "$root" | tr -d '[:space:]')"
+    part="$(crypt_part "$root")"
     disk="/dev/$(lsblk -n -d -o PKNAME "$part" | tr -d '[:space:]')"
     if [ ! -e "$STATE_DIR/created" ]; then
       [ "$(lsblk -n -d -o PARTN "$part" | tr -d '[:space:]')" = 2 ] || { echo "The encrypted root is not where this machine made it." >&2; exit 3; }
@@ -154,6 +164,7 @@ ${headlessBrowserInstallScript().split("\n").map((line) => `    ${line}`).join("
         sgdisk -d 1 "$disk" >/dev/null
         partx -d --nr 1 "$disk" 2>/dev/null || true
       fi
+      rm -f "$STATE_DIR/claiming"
       touch "$STATE_DIR/created"; sync
     fi
     grow_root

@@ -10,7 +10,8 @@ import test from "node:test";
 import {
   machineDiskConfirmInfo, machineDiskKeyConfirmText, machineDiskKeyRecordText, machineDiskWrapInfo, machineUnlockText, type MachineDiskKeyRecord
 } from "../../shared/machineDiskKey";
-import { MACHINE_DISK_PASS_KEPT_SECONDS, machineDiskLibScript, machineDiskPassFunctions, machineDiskUnlockScript } from "./machineDiskScripts";
+import { MACHINE_DISK_KEY_FILE, MACHINE_DISK_PASS_KEPT_SECONDS, MACHINE_DISK_STATE_DIR, machineDiskLibScript, machineDiskPassFunctions, machineDiskUnlockScript } from "./machineDiskScripts";
+import { machineRootHelperScript } from "./machineRootHelper";
 
 /**
  * The disk's shell (agreement on disk encryption, §6, §7) against what the
@@ -238,4 +239,23 @@ test("an old copy, a removed machine and a copy of a running one each say so and
   const wrong = await fakeServer(t, (body) => body.step === "nonce" ? { status: 200 } : { status: 200, body: { state: "released", generation: 2, wrappedKey: hex() } });
   const refused = await unlock(t, wrong, pass, { until: /disk-failed/ });
   assert.equal(refused.out, "");
+});
+
+test("a disk that cannot be finished after its unlock says so on its console, so its machine is not shown ready", async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), "accord-disk-boot-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const consoleFile = path.join(dir, "console");
+  const keyFile = path.join(dir, "disk.key");
+  await writeFile(keyFile, hex(), { mode: 0o600 });
+  // Its root is an encryption whose partition the kernel does not name (no such device here).
+  await writeFile(path.join(dir, "findmnt"), "#!/bin/sh\necho /dev/mapper/aa-root-qa-none\n", { mode: 0o755 });
+  await writeFile(path.join(dir, "lsblk"), "#!/bin/sh\necho crypt\n", { mode: 0o755 });
+  const helper = machineRootHelperScript()
+    .replaceAll("> /dev/hvc0", `>> ${consoleFile}`)
+    .replace(`KEY_FILE=${MACHINE_DISK_KEY_FILE}`, `KEY_FILE=${keyFile}`)
+    .replace(`STATE_DIR=${MACHINE_DISK_STATE_DIR}`, `STATE_DIR=${dir}`);
+  const run = spawnSync("bash", ["-c", helper, "helper", "disk-boot"], { encoding: "utf8", env: { ...process.env, PATH: `${dir}:${process.env.PATH}` } });
+  assert.notEqual(run.status, 0);
+  assert.match(run.stderr, /The partition under \/dev\/mapper\/aa-root-qa-none is not known/);
+  assert.match(await readFile(consoleFile, "utf8"), /^accordagents-state disk-failed Its encrypted disk could not be finished\.$/m);
 });

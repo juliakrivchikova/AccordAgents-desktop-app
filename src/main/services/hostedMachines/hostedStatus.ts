@@ -154,6 +154,9 @@ function toVm(id: string, vm: Collected): HostedVm {
     state = "failed";
   } else if (progress.state === "failed") {
     state = "setting-up";
+  } else if (progress.step === "unlock") {
+    // Every start of an encrypted machine opens its disk first: it starts, it is not set up again.
+    state = "starting";
   } else if (progress.step) {
     state = "setting-up";
   } else {

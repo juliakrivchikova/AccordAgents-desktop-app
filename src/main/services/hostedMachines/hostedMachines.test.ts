@@ -223,10 +223,11 @@ test("an encrypted machine's boot lines say where its start stands, and a machin
   assert.equal(at("state removed").state, "removed");
   assert.equal(at("state old-copy").state, "old-copy");
   assert.equal(at("state unlocked").state, "starting");
+  assert.equal(at("step unlock").state, "starting", "opening its disk, it starts; it is not set up again");
   assert.equal(at("state unlocked", "state ready").state, "running");
   assert.deepEqual([at("state disk-failed Its boot partition cannot be read.").state, at("state disk-failed Its boot partition cannot be read.").detail],
     ["failed", "Its boot partition cannot be read."]);
-  assert.equal(at("state constructor").state, "setting-up", "a word of its own is no state");
+  assert.equal(at("state constructor").state, "starting", "a word of its own is no state");
 
   // Its restart from the encrypted disk stops it under Apple's virtualization: it is started again, not waited for.
   const ui = stand({ status: [

@@ -3,7 +3,7 @@ import { chmod, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/
 import path from "node:path";
 import { MACHINE_BOOTSTRAP_PATH, MACHINE_LOADER_PATH } from "../main/services/machineBootstrap";
 import {
-  LOADER_ENCRYPTING_LINE, MACHINE_DISK_HOOK_PATH, MACHINE_DISK_KEY_FILE, MACHINE_DISK_KEYSCRIPT_PATH, MACHINE_DISK_MAPPER, MACHINE_DISK_STATE_DIR, MACHINE_DISK_UNLOCK_PATH,
+  HOSTED_STATE_UNIT, LOADER_ENCRYPTING_LINE, MACHINE_DISK_HOOK_PATH, MACHINE_DISK_KEY_FILE, MACHINE_DISK_KEYSCRIPT_PATH, MACHINE_DISK_MAPPER, MACHINE_DISK_STATE_DIR, MACHINE_DISK_UNLOCK_PATH,
   machineDiskInitramfsHook, machineDiskKeyscript, machineDiskLibScript, machineDiskPassFunctions, machineDiskUnlockScript
 } from "../main/services/machineDiskScripts";
 import { MACHINE_ROOT_HELPER_PATH } from "../main/services/machineRootHelper";
@@ -213,6 +213,11 @@ async function configureNewRoot(disk: Disk): Promise<void> {
     "After=local-fs.target", "Before=multi-user.target",
     "[Service]", "Type=oneshot", `ExecStart=${MACHINE_ROOT_HELPER_PATH} disk-boot`,
     "[Install]", "WantedBy=multi-user.target", ""
+  ].join("\n"), 0o644);
+  // A disk not finished (its open system not wiped, or not grown) is no
+  // ready machine: the console keeps the helper's disk-failed line.
+  await writeIn(`/etc/systemd/system/${HOSTED_STATE_UNIT}.service.d/accordagents-disk.conf`, [
+    "[Unit]", `Requires=${DISK_BOOT_UNIT}.service`, `After=${DISK_BOOT_UNIT}.service`, ""
   ].join("\n"), 0o644);
   await run("systemctl", ["--root", NEW_ROOT, "mask", "ssh.service", "ssh.socket", "getty@.service", "serial-getty@.service", "console-getty.service"]);
   await run("systemctl", ["--root", NEW_ROOT, "enable", `${PORT22}.socket`, `${DISK_BOOT_UNIT}.service`]);

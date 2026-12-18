@@ -1,6 +1,6 @@
 import { shellQuotePosix } from "../../../shared/shellQuote";
 import { MACHINE_BOOTSTRAP_PATH, MACHINE_LOADER_PATH, machineBootstrapScript } from "../machineBootstrap";
-import { HOSTED_JOINED_PATH, LOADER_ENCRYPTING_LINE, LOADER_RESTARTING_EXIT_CODE } from "../machineDiskScripts";
+import { HOSTED_JOINED_PATH, HOSTED_STATE_UNIT, LOADER_ENCRYPTING_LINE, LOADER_RESTARTING_EXIT_CODE } from "../machineDiskScripts";
 import { HOSTED_IMAGE } from "./hostLayout";
 
 /**
@@ -36,7 +36,7 @@ const JOINED = HOSTED_JOINED_PATH;
 const SETUP_LOG = "/var/log/accordagents-setup.log";
 const JOIN_UNIT = "accordagents-hosted-join";
 const USAGE_UNIT = "accordagents-usage";
-const STATE_UNIT = "accordagents-hosted-state";
+const STATE_UNIT = HOSTED_STATE_UNIT;
 
 /** The line the loader says when it starts joining (src/machine/loader.ts). */
 export const LOADER_JOINING_LINE = "Joining its owner's server.";
