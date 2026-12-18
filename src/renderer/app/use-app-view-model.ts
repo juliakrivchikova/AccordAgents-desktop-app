@@ -1,12 +1,12 @@
 import { useMemo } from "react";
 import type { ChatParticipant, Conversation } from "../../shared/types";
-import { buildChatParticipantStatusMap, chatMemberIdsWithLiveWork, compactingInTurn } from "../../shared/chatRosterStatus";
+import { buildChatParticipantStatusMap, chatMemberIdsWithLiveWork } from "../../shared/chatRosterStatus";
 import { useChatBackgroundTasks } from "../components/chat/use-chat-background-tasks";
 import { chatParticipants } from "../components/chat/chat-conversation-data";
 import { archivedChatSummaries, buildProjectSessionGroups, pinnedChatSummaries, recentChatSummaries } from "./conversation-summaries";
 import type { AppState } from "./app-state";
 import { useDelayedFlag } from "@/components/ui/delayed";
-import { useMessagesLiveProgress } from "./use-progress-store";
+import { useMembersCompactingInTurn } from "./use-progress-store";
 import { warningDismissScope, warningNoticeEntries } from "./warnings";
 import { sessionsViewNamesOf, sessionsViewText, type SessionsViewNames } from "../../shared/sessionsViewText";
 
@@ -63,9 +63,7 @@ export function useAppViewModel(state: AppState) {
   const runningReplyIds = useMemo(() => activeChatConversation?.messages
     .filter((message) => message.role === "participant" && message.status === "pending").map((message) => message.id) ?? NO_MESSAGE_IDS,
   [activeChatConversation]);
-  const runningReplies = useMessagesLiveProgress(runningReplyIds);
-  const compactingInTurns = useMemo(() => new Set([...runningReplies.values()]
-    .flatMap((live) => live.participantId && compactingInTurn(live.activityEvents) ? [live.participantId] : [])), [runningReplies]);
+  const compactingInTurns = useMembersCompactingInTurn(runningReplyIds);
   const participantStatusById = useMemo(
     () => buildChatParticipantStatusMap(activeChatConversation, participantBackgroundTasksById, compactingInTurns),
     [activeChatConversation, participantBackgroundTasksById, compactingInTurns]

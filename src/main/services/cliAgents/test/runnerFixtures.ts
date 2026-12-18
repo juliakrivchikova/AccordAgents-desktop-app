@@ -236,7 +236,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
     return;
   }
   if (text === "Fill then fail.") {
-    // An attempt with too little to compact (over at once), then compacting on its own, then failing in the same step.
+    // An attempt with too little to compact (over at once), then a compaction told only by its boundary (an older CLI), then a failure.
     send({ type: "system", subtype: "init", session_id: "fixture-session" });
     send({ type: "system", subtype: "status", status: "compacting", session_id: "fixture-session" });
     send({ type: "system", subtype: "status", status: null, compact_result: "failed", compact_error: "too_few_groups", session_id: "fixture-session" });

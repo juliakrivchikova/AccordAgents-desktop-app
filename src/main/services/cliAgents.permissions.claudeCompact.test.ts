@@ -136,7 +136,7 @@ test("each compaction the member's live Claude Code process runs is told once, w
     const failedOutput: CliAgentOutputEvent[] = [];
     const failed = await runner.run(participant, "Fill then fail.", fixtureDir, undefined, "chat", undefined, { agentMode: "default", warm, sessionId: "fixture-session", onOutput: (event: CliAgentOutputEvent) => failedOutput.push(event) });
     assert.equal(failed.ok, false, JSON.stringify(failed));
-    assert.deepEqual(rows(failedOutput), [], "an attempt over at once shows nothing, as in its terminal");
+    assert.deepEqual(rows(failedOutput), ["turn-compaction completed Conversation compacted"], "nothing for an attempt over at once; one told only by its boundary leaves its line");
     assert.equal(take(), 1, "a reply that failed after compacting still counts");
     const subagentOutput: CliAgentOutputEvent[] = [];
     const subagent = await runner.run(participant, "Subagent compacts.", fixtureDir, undefined, "chat", undefined, { agentMode: "default", warm, sessionId: "fixture-session", onOutput: (event: CliAgentOutputEvent) => subagentOutput.push(event) });

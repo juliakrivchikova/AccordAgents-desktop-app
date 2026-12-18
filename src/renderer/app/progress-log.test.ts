@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { createElement } from "react";
+import { act, create } from "react-test-renderer";
+import { TURN_COMPACTION_ITEM_PREFIX } from "../../shared/chatRosterStatus";
 import type { ChatAgentActivityEvent, ReviewProgress } from "../../shared/types";
 import { chatThinkingRows, liveMessageProgressById } from "../components/chat/chat-conversation-progress";
 import { PROGRESS_LOG_LIMIT, appendProgress } from "./progress-log";
@@ -16,6 +19,7 @@ import {
   subscribeRestartingMembers,
   subscribeRunProgress
 } from "./progress-store";
+import { useMembersCompactingInTurn } from "./use-progress-store";
 
 function step(runId: string, sequence: number): ChatAgentActivityEvent {
   return {
@@ -217,4 +221,20 @@ test("progress store isolates background chats and lets them catch up on demand 
     for (const unsub of unsubs) unsub();
     clearProgressStore();
   }
+});
+
+test("who compacts in their turn changes the app only at a compaction, not at each frame of a reply", () => {
+  clearProgressStore();
+  const seen: string[] = [];
+  const Probe = () => { seen.push([...useMembersCompactingInTurn(["reply-c"])].join(",")); return null; };
+  let root!: ReturnType<typeof create>;
+  act(() => { root = create(createElement(Probe)); });
+  for (const [steps, compaction] of [[1], [2], [3, "started"], [4, "started"], [5, "completed"]] as const) {
+    const item = flush("run-c", steps, { messageId: "reply-c", text: "x".repeat(steps) });
+    if (compaction) item.agentProgress!.activityEvents!.push({ ...step("run-c", 9), kind: "status", itemId: `${TURN_COMPACTION_ITEM_PREFIX}1`, status: compaction });
+    act(() => { recordProgress(item); flushProgressStoreNow(); });
+  }
+  assert.deepEqual(seen, ["", "main", ""]);
+  act(() => root.unmount());
+  clearProgressStore();
 });
