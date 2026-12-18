@@ -92,7 +92,7 @@ export function sharedFieldsOf(conversation: Conversation): HubConversationField
 
 /** The message as the server keeps it: a device's own bookkeeping removed,
  *  the server's set, reactions only as the reactions operation left them. */
-export function storedMessage(message: ChatMessage, server: { serverSeq: number; serverWriter: string; reactions?: ChatMessageReactions }): ChatMessage {
+export function storedMessage(message: ChatMessage, server: { serverSeq: number; serverWriter: string; reactions?: ChatMessageReactions; queueEdit?: unknown }): ChatMessage {
   const metadata: Record<string, unknown> = { ...(message.metadata ?? {}) };
   for (const key of LOCAL_MESSAGE_METADATA_KEYS) delete metadata[key];
   delete metadata.reactions;
@@ -103,6 +103,11 @@ export function storedMessage(message: ChatMessage, server: { serverSeq: number;
     delete metadata.urgentAlert;
     delete metadata.taskNotice;
   }
+  // How the members' devices answered her edit of a queued message: only
+  // her server writes it, from their answers (turn.edit); a device's copy
+  // keeps what it holds.
+  delete metadata.queueEdit;
+  if (server.queueEdit) metadata.queueEdit = server.queueEdit;
   if (server.reactions && Object.keys(server.reactions).length) metadata.reactions = server.reactions;
   metadata.serverSeq = server.serverSeq;
   metadata.serverWriter = server.serverWriter;

@@ -1,5 +1,7 @@
-import type { ChatMessage, EditQueuedMessageRequest, EditQueuedMessageResult } from "../../../../shared/types";
+import type { HubOp, HubTurn } from "../../../../shared/hubOps";
+import type { ChatMessage, Conversation, EditQueuedMessageRequest, EditQueuedMessageResult } from "../../../../shared/types";
 import { userQueueOf, waitingMessages } from "../../../../shared/waitingMessages";
+import { newOpId } from "../../chatServerOps";
 import { CLAUDE_WARM_WITHDRAWN_MESSAGE } from "../../cliAgents/claude/constants";
 import type { ParticipantRunResult } from "../../providers";
 import { chatParticipants } from "../members/identity";
@@ -12,6 +14,7 @@ const EDIT_HOLD_MS = 10 * 60_000;
 const TAKEN = "This message was already taken.";
 const IN_ITS_OWN_QUEUE = "It is already with the agent, in its own queue: remove it from the queue and send it again instead.";
 const ANOTHER_EDIT = "Another edit of this agent's queued messages is still going on: try again once it is saved or cancelled.";
+const ELSEWHERE = "Its agent runs on another device: edit it from your phone, or remove it from the queue and send it again.";
 
 interface Hold {
   release: () => void;
@@ -47,8 +50,7 @@ interface WriteOrder {
  * queue already: it and what was written after it are taken out of that queue
  * (withdrawClaudeWarmReply) and written again in order (WriteOrder,
  * runInOrder). Save puts the new text in the message, then the member takes it
- * as it would have. A message with a member on another device is not held
- * (its × still takes it back).
+ * as it would have. Her other devices ask it of the member's (editFromServer).
  */
 export class QueueEdits {
   private readonly holds = new Map<string, Hold>();
@@ -59,9 +61,18 @@ export class QueueEdits {
   private readonly withdrawing = new Map<string, Promise<boolean>>();
   private watchingRuns = false;
 
-  constructor(private readonly chat: Pick<ChatModules, "activeRuns" | "host" | "store" | "turnQueue">) {}
+  constructor(private readonly chat: Pick<ChatModules, "activeRuns" | "host" | "serverLink" | "serverTurns" | "store" | "turnQueue">) {}
 
-  async edit(request: EditQueuedMessageRequest): Promise<EditQueuedMessageResult> {
+  /** Her edit asked on another device of hers (turn.edit: the phone's pencil), done here as one asked here while still
+   *  in time; a refusal is answered on her server, as a saved text is (edit). */
+  async editFromServer(turn: HubTurn): Promise<void> {
+    const asked = turn.editRequest!;
+    if (!(Date.now() - Date.parse(asked.requestedAt) < EDIT_HOLD_MS)) return;
+    const result = await this.edit({ conversationId: turn.conversationId, messageId: turn.messageId, action: asked.action, content: asked.content }, asked.editId);
+    if (!result.ok) this.answer(turn.conversationId, turn.messageId, [turn], asked.editId, { action: "refused", reason: result.reason });
+  }
+
+  async edit(request: EditQueuedMessageRequest, editId = newOpId()): Promise<EditQueuedMessageResult> {
     const key = `${request.conversationId}:${request.messageId}`;
     if (request.action === "cancel") {
       this.release(key);
@@ -91,6 +102,7 @@ export class QueueEdits {
         message.metadata = { ...message.metadata, editedAt: new Date().toISOString() };
         conversation.updatedAt = new Date().toISOString();
         this.chat.store.queueSnapshot(conversation);
+        this.answer(conversation.id, message.id, this.turnsHere(conversation, message.id), editId, { action: "saved", content });
       }
       result = { ok: true };
     });
@@ -101,6 +113,20 @@ export class QueueEdits {
       return { ok: false, reason: TAKEN };
     }
     return result;
+  }
+
+  /** Said on her server for her message's turns here: a refusal, for the device she edits on; a saved text, which her
+   *  server writes into her message even when another device of hers wrote it (only that device may change it). */
+  private answer(conversationId: string, messageId: string, turns: Array<Pick<HubTurn, "runId" | "participantId">>, editId: string, answer: Pick<Extract<HubOp, { kind: "turn.edit" }>, "action" | "content" | "reason">): void {
+    void this.chat.serverLink.current?.enqueue(turns.map(({ runId, participantId }) => ({ opId: newOpId(), kind: "turn.edit", conversationId, runId, messageId, participantId, editId, ...answer }))).catch(() => undefined);
+  }
+
+  /** The turns of the members here that her message waits for, by their ids on her server. */
+  private turnsHere(conversation: Conversation, messageId: string): Array<Pick<HubTurn, "runId" | "participantId">> {
+    return chatParticipants(conversation).filter((member) => this.chat.host.runsHere(member)).flatMap((member) => {
+      const runId = waitingMessages(conversation.messages, member.id).get(messageId)?.runId;
+      return runId ? [{ runId: this.chat.serverTurns.serverRunIdOfLocalRun(runId) ?? runId, participantId: member.id }] : [];
+    });
   }
 
   /** A run waits here while its message is held for an edit, and while a
@@ -142,14 +168,8 @@ export class QueueEdits {
 
   /** Runs a Claude Code member's CLI call in its place: it waits while her edit keeps the member's messages in
    *  order, and goes again, with what she saved, each time her edit took its message out of the CLI's queue. */
-  async runInOrder(
-    conversationId: string,
-    participantId: string,
-    runId: string,
-    trigger: ChatMessage,
-    signal: AbortSignal | undefined,
-    run: (edited: boolean) => Promise<ParticipantRunResult>
-  ): Promise<ParticipantRunResult> {
+  async runInOrder(conversationId: string, participantId: string, runId: string, trigger: ChatMessage, signal: AbortSignal | undefined,
+    run: (edited: boolean) => Promise<ParticipantRunResult>): Promise<ParticipantRunResult> {
     try {
       let result = await run(await this.waitForWriteTurn(conversationId, participantId, runId, trigger, signal));
       while (result.error === CLAUDE_WARM_WITHDRAWN_MESSAGE && !signal?.aborted) {
@@ -181,18 +201,14 @@ export class QueueEdits {
 
   /** The members whose CLI has the message in its own queue (Claude Code here): theirs are kept in order; a refusal
    *  when the message cannot be held for one of its members. */
-  private membersToOrder(
-    conversationId: string,
-    messages: readonly ChatMessage[],
-    message: ChatMessage,
-    members: ReturnType<typeof chatParticipants>,
-    holdKey: string
-  ): string | string[] {
+  private membersToOrder(conversationId: string, messages: readonly ChatMessage[], message: ChatMessage, members: ReturnType<typeof chatParticipants>,
+    holdKey: string): string | string[] {
     const ordered: string[] = [];
     for (const member of members) {
       const waiting = waitingMessages(messages, member.id).get(message.id);
       if (!waiting || (this.chat.host.runsHere(member) && this.chat.turnQueue.waitsForPlace(waiting.runId))) continue;
-      if (!this.chat.host.runsHere(member) || member.kind !== "claude-code" || !this.chat.activeRuns.waitingRunIds.has(waiting.runId)) return IN_ITS_OWN_QUEUE;
+      if (!this.chat.host.runsHere(member)) return ELSEWHERE;
+      if (member.kind !== "claude-code" || !this.chat.activeRuns.waitingRunIds.has(waiting.runId)) return IN_ITS_OWN_QUEUE;
       const kept = this.orders.get(`${conversationId}:${member.id}`);
       if (kept && (kept.holdKey !== holdKey || kept.isReleased)) return ANOTHER_EDIT;
       ordered.push(member.id);

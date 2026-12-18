@@ -260,6 +260,9 @@ export interface ChatMessageMetadata {
   /** Her queued message's text was edited then (the queue's pencil): the
    *  latest edit is its text in every copy (mergeStoredChat.ts). */
   editedAt?: string;
+  /** Her edit of this queued message asked from another device: how each
+   *  member's device answered it (only her server writes this; turn.edit). */
+  queueEdit?: { editId: string; states: Record<string, "refused" | "saved">; reason?: string };
   /** When a reply that waited behind its member's turn before it began its
    *  own turn: its "Working for …" counts from here, not from when it was
    *  queued (desktop and phone). */

@@ -6,6 +6,7 @@ import {
 } from "../chat/chatScroll.js";
 import { loadEarlierMessages } from "../chat/loadEarlier.js";
 import { startThinkingClock } from "../chat/messageRows.js";
+import { editingQueuedMessage, saveQueueEdit } from "../chat/queueEdit.js";
 import { render } from "../chat/render.js";
 import { wireStreamView } from "../chat/streamView.js";
 import { wireChatActionsSheet } from "../chats/chatListView.js";
@@ -631,6 +632,8 @@ export async function init() {
       void sendComposer();
     });
     async function submitComposer() {
+      // Send while she edits a queued message saves the edit (queueEdit.js).
+      if (editingQueuedMessage()) return saveQueueEdit();
       const content = input.value.trim();
       const conversationId = selectedConversationId();
       // Wait while picked attachments are still being read, and refuse before

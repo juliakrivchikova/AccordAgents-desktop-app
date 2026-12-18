@@ -112,10 +112,25 @@
   white-space: nowrap;
 }
 
+.queue-dock-status.is-edit {
+  white-space: normal;
+}
+
+.queue-dock-edit-actions {
+  display: inline-flex;
+  gap: 4px;
+  margin-left: 6px;
+}
+
 .queue-dock-item {
   display: flex;
   align-items: center;
   gap: 4px;
+}
+
+.queue-dock-item[data-editing="true"] .queue-dock-text {
+  color: var(--mut);
+  font-style: italic;
 }
 
 .queue-dock-text {

@@ -63,7 +63,7 @@ export class ServerTurns {
   constructor(
     private readonly chat: Pick<
       ChatModules,
-      | "activeRuns" | "appQuit" | "compaction" | "host" | "memberMoves" | "memberRestart" | "members" | "participantBatch"
+      | "activeRuns" | "appQuit" | "compaction" | "host" | "memberMoves" | "memberRestart" | "members" | "participantBatch" | "queueEdits"
       | "runCancel" | "selfCompaction" | "selfCompactionResumes" | "serverChat" | "serverLink" | "store" | "titles" | "turnQueue"
     >,
     private readonly deps: Pick<ChatDependencies, "debugLogs" | "onReviewProgress" | "settings" | "storage">
@@ -149,6 +149,10 @@ export class ServerTurns {
     if (turn.state === "claimed" && turn.sendNowRequestedAt && !turn.stopRequestedAt && turn.executorDeviceId === me) {
       const waiting = turn.sendNowWaitingRunId;
       void this.chat.runCancel.sendNow(this.localRunOfServer.get(turn.runId) ?? turn.runId, waiting ? this.localRunOfServer.get(waiting) ?? waiting : undefined);
+      return;
+    }
+    if (turn.state === "claimed" && turn.editRequest && !turn.stopRequestedAt && turn.executorDeviceId === me) {
+      void this.chat.queueEdits.editFromServer(turn).catch(() => undefined);
       return;
     }
     if (turn.state === "claimed" && turn.withdrawRequestedAt && !turn.stopRequestedAt && turn.executorDeviceId === me) {

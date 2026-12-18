@@ -425,7 +425,7 @@ test("her messages no member has taken yet wait above the composer on the phone,
     queued: (document.getElementById("message-list").innerText.match(/Queued/g) || []).length, status: document.querySelector("#queue-dock .queue-dock-status").textContent,
     items: ${queue}.map((item) => [item.querySelector(".queue-dock-text").textContent, item.querySelector(".queue-dock-to")?.textContent || "",
       [...item.querySelectorAll("button")].map((button) => [button.textContent, button.getAttribute("aria-label"), button.disabled, button.getBoundingClientRect().height >= 36])]) })`);
-  const buttons = [["Send now", "Send this message now", false, true], ["×", "Remove from queue", false, true]];
+  const buttons = [["Send now", "Send this message now", false, true], ["\u270E", "Edit in composer", false, true], ["×", "Remove from queue", false, true]];
   // A message to several members names those besides the main session (by their task's title: Agent).
   assert.deepEqual(waiting, { rows: 0, queued: 0, status: "2 messages queued. Will send after the current response.",
     items: [["And the signup page", "", buttons], ["Both of you: the footer", "Agent", buttons]] });
@@ -454,6 +454,71 @@ test("her messages no member has taken yet wait above the composer on the phone,
   await app.evaluate(`document.getElementById("send-button").dispatchEvent(new PointerEvent("pointerup", { bubbles: true, cancelable: true }))`);
   const stopDrew = await waitForOp(hub, (op) => op.kind === "turn.stop" && op.participantId === DREW.id);
   assert.equal(stopDrew.messageId, "u3", "the member's run, named by the message it answers");
+});
+
+test("the queue's pencil on the phone: her message in the composer, held by its member's device until Send saves it; her draft comes back; a refusal says why and keeps her edit", { timeout: 240_000 }, async (t) => {
+  const hub = await startMobileHub();
+  const site = await serveMobileShell({ port: 8434, hubOrigins: [hub.base] });
+  const profile = await tempProfile("aa-mobile-sessions-edit-");
+  const chrome = launchChrome({ port: 9594, profile, url: `${site.origin}/` });
+  let app;
+  t.after(async () => {
+    app?.close();
+    chrome.kill("SIGKILL");
+    await site.close();
+    await hub.close();
+    await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  });
+  const waitingFor = (messageId, minutesAgo) => ({ id: `q-${messageId}`, role: "participant", participantId: MAIN.id, participantLabel: "@main", content: "", status: "pending",
+    createdAt: at(minutesAgo), metadata: { runId: `turn-${messageId}-${MAIN.id}`, sourceMessageId: messageId, turnQueued: true } });
+  const u2 = { id: "u2", role: "user", content: "And the signup page", status: "done", createdAt: at(1), metadata: { deliveryTargets: [MAIN.id] } };
+  const u3 = { id: "u3", role: "user", content: "Then the tests", status: "done", createdAt: at(0.8), metadata: { deliveryTargets: [MAIN.id] } };
+  await hub.createChat("conv-edit", {
+    title: "Edit", participants: [MAIN], createdAt: at(31), metadata: { mainSessionParticipantId: MAIN.id, chatView: "sessions" },
+    messages: [{ id: "u1", role: "user", content: "Fix the login page", status: "done", createdAt: at(3), metadata: { deliveryTargets: [MAIN.id] } }, running({ createdAt: at(2) }),
+      u2, waitingFor("u2", 0.9), u3, waitingFor("u3", 0.7)]
+  });
+  for (const id of ["u1", "u2", "u3"]) await hub.claimTurn("conv-edit", id, MAIN.id);
+  app = await attachApp({ port: 9594 });
+  await pairPage(app, { hub, siteOrigin: site.origin, query: "qa=1" });
+  await openChat(app, "conv-edit");
+  const queue = `[...document.querySelectorAll("#queue-dock .queue-dock-item")]`;
+  const status = `document.querySelector("#queue-dock .queue-dock-status").textContent`;
+  const composer = `document.getElementById("composer-input").value`;
+  const type = (text) => app.evaluate(`(() => { const input = document.getElementById("composer-input"); input.value = ${JSON.stringify(text)}; input.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+  await app.waitFor(`${queue}.length === 2`, "two messages queued");
+  await type("my half-written draft");
+
+  // --- the pencil: her message into the composer, held where it waits
+  await app.evaluate(`${queue}[0].querySelector(".is-edit").click()`);
+  await app.waitFor(`${composer} === "And the signup page"`, "her message in the composer");
+  assert.match(await app.evaluate(status), /^Editing a queued message: it and what was sent after it wait until you save\.SaveCancel$/);
+  const hold = await waitForOp(hub, (op) => op.kind === "turn.edit" && op.action === "hold");
+  assert.deepEqual([hold.messageId, hold.runId, hold.participantId], ["u2", `turn-u2-${MAIN.id}`, MAIN.id], "asked of the member's device by its turn");
+  assert.equal(await app.evaluate(`${queue}[0].dataset.editing`), "true");
+
+  // --- Send saves it: the text goes to the member's device, her draft comes back
+  await type("And the signup page, with the new logo");
+  await app.evaluate(`document.getElementById("send-button").dispatchEvent(new PointerEvent("pointerup", { bubbles: true, cancelable: true }))`);
+  const save = await waitForOp(hub, (op) => op.kind === "turn.edit" && op.action === "save");
+  assert.deepEqual([save.messageId, save.editId, save.content], ["u2", hold.editId, "And the signup page, with the new logo"]);
+  await app.waitFor(`${composer} === "my half-written draft"`, "her draft back");
+  assert.equal(hub.opsRequests.some((request) => (request.ops || []).some((op) => op.kind === "message.create" && /new logo/.test(op.message?.content || ""))), false, "nothing new sent");
+  // Its device saved it, and her server wrote the text into her message.
+  await hub.answerEdit("conv-edit", "u2", MAIN.id, save.editId, "saved", { content: save.content });
+  await app.waitFor(`${queue}[0].querySelector(".queue-dock-text").textContent === "And the signup page, with the new logo"`, "the queue shows the saved text");
+  assert.equal(await app.evaluate(status), "2 messages queued. Will send after the current response.");
+
+  // --- refused by the member's device: why, and her edit stays in the composer
+  await type("");
+  await app.evaluate(`${queue}[1].querySelector(".is-edit").click()`);
+  const second = await waitForOp(hub, (op) => op.kind === "turn.edit" && op.action === "hold" && op.messageId === "u3");
+  await type("Then the tests, all of them");
+  const reason = "Another edit of this agent's queued messages is still going on: try again once it is saved or cancelled.";
+  await hub.answerEdit("conv-edit", "u3", MAIN.id, second.editId, "refused", { reason });
+  await app.waitFor(`${status} === ${JSON.stringify(reason)}`, "the refusal, above the composer");
+  assert.equal(await app.evaluate(composer), "Then the tests, all of them", "her edit stays");
+  assert.equal(await app.evaluate(`${queue}[1].querySelector(".is-edit").disabled`), false, "the pencil again");
 });
 
 test("a running reply whose turn waits on the User's card says Waiting for you on the phone instead of Working for, and Working for again once she answers", { timeout: 240_000 }, async (t) => {

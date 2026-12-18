@@ -324,6 +324,7 @@ export async function render(connectionStatus) {
       ...(entry.sourceMessageId ? { sourceMessageId: entry.sourceMessageId } : {}),
       // What the sessions view places the row by and draws its task card from.
       ...(Array.isArray(entry.addressees) && entry.addressees.length ? { addressees: entry.addressees } : {}),
+      ...(entry.queueEdit ? { queueEdit: entry.queueEdit } : {}),
       ...(entry.participantRequest ? { participantRequest: entry.participantRequest } : {}),
       ...(Array.isArray(entry.interimPosts) && entry.interimPosts.length ? { interimPosts: entry.interimPosts } : {}),
       ...(entry.accordLaunchByMainSession ? { accordLaunchByMainSession: true } : {}),

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { chatParts } from "./chat/test/chatParts";
+import type { HubOp, HubTurn } from "../../shared/hubOps";
 import type { ChatMessage } from "../../shared/types";
 import { CLAUDE_WARM_WITHDRAWN_MESSAGE } from "./cliAgents/claude/constants";
 import { chatConversation, chatParticipant, testService, waitFor } from "./chat/test/permissionFixtures";
@@ -40,6 +41,51 @@ test("her queued message held for an edit waits with what was sent after it; sav
   assert.equal(storage.current.messages.find((message: ChatMessage) => message.id === second)?.content, "@codex second, edited");
   const taken = await service.editQueuedMessage({ conversationId: conversation.id, messageId: second, action: "hold" });
   assert.equal(taken.ok, false, "one a member took is not edited");
+});
+
+test("her edit asked from her phone (turn.edit) is done here as one asked here; the saved text and a late edit's refusal are answered on her server", async () => {
+  const participant = chatParticipant("codex-cli");
+  const conversation = chatConversation([participant]);
+  const prompts: string[] = [];
+  let releaseFirst!: () => void;
+  const firstCanFinish = new Promise<void>((resolve) => { releaseFirst = resolve; });
+  const { service, storage, tempRoot } = testService({
+    conversation,
+    run: async (runParticipant, prompt) => {
+      prompts.push(prompt);
+      if (prompts.length === 1) await firstCanFinish;
+      return { participant: runParticipant, ok: true, content: `reply ${prompts.length}`, durationMs: 1, sessionId: `session-${prompts.length}` };
+    }
+  });
+  const parts = chatParts(service);
+  parts.chatHistory.ensureHistoryFiles = async () => tempRoot;
+  await service.sendMessage({ conversationId: conversation.id, runId: "first-send", content: "@codex first" });
+  await waitFor(() => prompts.length === 1);
+  await service.sendMessage({ conversationId: conversation.id, runId: "second-send", content: "@codex second" });
+  await waitFor(() => storage.current.messages.some((message: ChatMessage) => message.metadata?.turnQueued));
+  const second = storage.current.messages.find((message: ChatMessage) => message.metadata?.turnQueued)!.metadata!.sourceMessageId!;
+  const answers: Array<Extract<HubOp, { kind: "turn.edit" }>> = [];
+  const link = { enqueue: async (ops: HubOp[]) => { answers.push(...ops.filter((op) => op.kind === "turn.edit") as never[]); } } as never;
+  // Saves here as without a server: this test's storage keeps no server queue.
+  parts.serverLink.serverQueue = () => undefined;
+  const asked = (action: "hold" | "save", content?: string): HubTurn => ({ runId: "turn-second", conversationId: conversation.id, messageId: second, participantId: participant.id,
+    state: "claimed", editRequest: { editId: "e1", action, requestedAt: new Date().toISOString(), ...(content ? { content } : {}) } });
+  await parts.queueEdits.editFromServer(asked("hold"));
+  releaseFirst();
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  assert.equal(prompts.length, 1, "held from her phone: it does not go");
+  parts.serverLink.current = link;
+  await parts.queueEdits.editFromServer(asked("save", "@codex second, from the phone"));
+  parts.serverLink.current = undefined;
+  await waitFor(() => prompts.length === 2);
+  assert.match(prompts[1]!, /second, from the phone/);
+  assert.deepEqual(answers.map((op) => [op.action, op.content, op.editId, op.participantId]), [["saved", "@codex second, from the phone", "e1", participant.id]],
+    "her server writes the text, whichever device wrote her message");
+  parts.serverLink.current = link;
+  await parts.queueEdits.editFromServer({ ...asked("save", "too late"), runId: "turn-x" });
+  parts.serverLink.current = undefined;
+  assert.deepEqual(answers.slice(1).map((op) => [op.action, op.runId, Boolean(op.reason)]), [["refused", "turn-x", true]], "too late: refused, and nothing changed");
+  assert.equal(storage.current.messages.find((message: ChatMessage) => message.id === second)?.content, "@codex second, from the phone");
 });
 
 /** A Claude Code member's live CLI as the app sees it: a message is written to its queue at once, a step takes
