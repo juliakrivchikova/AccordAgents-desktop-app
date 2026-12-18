@@ -4,6 +4,13 @@ No source file is longer than 1000 lines (`make lint-lines`,
 `scripts/file-lengths.test.mjs`). A file that grows past it is cut by subject,
 never by line count alone.
 
+No line limit is ever raised to make a change fit (the User, 2026-12-18): not
+the 1000-line file limit, not the 400 lines of a renderer file, not a
+subsystem's ceiling in `scripts/line-ratchets.json`, not its
+`maxTestToProdRatio`. Reaching a limit means refactoring: extract the
+abstractions the code shares, remove the duplication, cut by subject. Tests are
+refactored the same way.
+
 ## A service in parts
 
 A service that outgrew one file is a facade and a folder of the same name:
