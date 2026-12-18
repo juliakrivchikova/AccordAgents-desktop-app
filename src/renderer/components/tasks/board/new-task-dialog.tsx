@@ -9,13 +9,24 @@ import { AppSelect } from "../../primitives";
 import { tasksRequest } from "../use-tasks";
 
 /** New task (the User's concept, 2026-12-01): into the board's backlog with
- *  no chat and no assignee; Start gives it a chat later. */
-export const NewTaskDialog = (props: { board: TaskBoard; onClose: () => void; onCreated: (task: TaskRecord) => void }): JSX.Element => {
+ *  no chat and no assignee; Start gives it a chat later. With several
+ *  projects on the board, she picks which one (the User, 2026-12-19). */
+export const NewTaskDialog = (props: { boards: readonly TaskBoard[]; onClose: () => void; onCreated: (task: TaskRecord) => void }): JSX.Element => {
+  const [project, setProject] = useState(props.boards[0]!.project);
+  const board = props.boards.find((entry) => entry.project === project) ?? props.boards[0]!;
   const [title, setTitle] = useState("");
   // Every task has a type: the board's first unless she picks another; Major
   // unless she picks another priority (the User, 2026-12-02).
-  const [type, setType] = useState(props.board.types[0]?.id ?? "");
-  const [priority, setPriority] = useState(defaultTaskPriority(props.board)?.id ?? "");
+  const [type, setType] = useState(board.types[0]?.id ?? "");
+  const [priority, setPriority] = useState(defaultTaskPriority(board)?.id ?? "");
+  // Another project's board has its own types and priorities.
+  const pickProject = (next: string): void => {
+    const picked = props.boards.find((entry) => entry.project === next);
+    if (!picked) return;
+    setProject(next);
+    setType(picked.types[0]?.id ?? "");
+    setPriority(defaultTaskPriority(picked)?.id ?? "");
+  };
   const [notes, setNotes] = useState("");
   const [error, setError] = useState<string>();
   const [saving, setSaving] = useState(false);
@@ -23,7 +34,7 @@ export const NewTaskDialog = (props: { board: TaskBoard; onClose: () => void; on
     if (!title.trim()) return;
     setSaving(true);
     const result = await tasksRequest<TaskRecord>({
-      action: "create", requestId: crypto.randomUUID(), project: props.board.project, title: title.trim(), notes,
+      action: "create", requestId: crypto.randomUUID(), project: board.project, title: title.trim(), notes,
       ...(type ? { type } : {}), priority: priority || null
     });
     setSaving(false);
@@ -38,19 +49,23 @@ export const NewTaskDialog = (props: { board: TaskBoard; onClose: () => void; on
     <Dialog open onOpenChange={(open) => { if (!open) props.onClose(); }}>
       <DialogContent className="sm:max-w-[520px]" data-testid="tasks-new-task">
         <DialogHeader>
-          <DialogTitle>New task in {taskProjectName(props.board.project)}</DialogTitle>
+          <DialogTitle>{props.boards.length > 1 ? "New task" : `New task in ${taskProjectName(board.project)}`}</DialogTitle>
         </DialogHeader>
         <form className="task-text-form" onSubmit={(event) => { event.preventDefault(); void create(); }}>
           <Input autoFocus aria-label="Title" placeholder="Title" value={title} maxLength={TASK_TITLE_MAX_CHARS} onChange={(event) => setTitle(event.target.value)} />
           <div className="tasks-new-task-pickers">
+            {props.boards.length > 1 && (
+              <AppSelect size="sm" value={board.project} placeholder="Project" ariaLabel="Project" onValueChange={pickProject} testId="tasks-new-task-project"
+                options={props.boards.map((entry) => ({ value: entry.project, label: taskProjectName(entry.project) }))} />
+            )}
             <AppSelect size="sm" value={type} placeholder="Type" ariaLabel="Type"
-              options={props.board.types.map((entry) => ({ value: entry.id, label: entry.name }))} onValueChange={setType} testId="tasks-new-task-type" />
+              options={board.types.map((entry) => ({ value: entry.id, label: entry.name }))} onValueChange={setType} testId="tasks-new-task-type" />
             <AppSelect size="sm" value={priority} placeholder="Priority" ariaLabel="Priority"
-              options={[...props.board.priorities.map((entry) => ({ value: entry.id, label: entry.name })), { value: "", label: "No priority" }]} onValueChange={setPriority}
+              options={[...board.priorities.map((entry) => ({ value: entry.id, label: entry.name })), { value: "", label: "No priority" }]} onValueChange={setPriority}
               testId="tasks-new-task-priority" />
           </div>
           <Textarea aria-label="Notes" placeholder="Notes" rows={6} maxLength={TASK_NOTES_MAX_CHARS} value={notes} onChange={(event) => setNotes(event.target.value)} />
-          <p className="task-muted">It lands in {backlogColumn(props.board).name}. Start it from there to give it a chat.</p>
+          <p className="task-muted">It lands in {backlogColumn(board).name}. Start it from there to give it a chat.</p>
           {error && <p className="task-error" role="alert">{error}</p>}
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={props.onClose}>Cancel</Button>

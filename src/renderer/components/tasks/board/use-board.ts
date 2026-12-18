@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 
-import type { TaskLive, TaskProjectsValue, TaskSummary, TasksBoardTarget } from "../../../../shared/tasks";
+import type { TaskBoard, TaskListValue, TaskLive, TaskProjectsValue, TaskResult, TaskSummary, TasksBoardTarget } from "../../../../shared/tasks";
 import type { ConversationSummary } from "../../../../shared/types";
-import { tasksRequest, useTasksRead } from "../use-tasks";
+import { tasksRequest, useTasksRead, type Loaded } from "../use-tasks";
+import type { BoardFilterValues } from "./board-filters-state";
+import { joinBoards, joinProjectLists, projectFilterQuery, type JoinedBoard, type ProjectList } from "./board-projects";
 
 /** Where the board window opened: its page's hash ("#tasks?project=…"). */
 export function boardTargetFromHash(hash: string): TasksBoardTarget {
@@ -30,6 +32,91 @@ export function useBoardTarget(): TasksBoardTarget & { nonce: number } {
 export function useTaskProjects(): TaskProjectsValue["projects"] {
   const { value } = useTasksRead<TaskProjectsValue>("projects", () => tasksRequest<TaskProjectsValue>({ action: "projects" }));
   return value?.projects ?? [];
+}
+
+/** What the board asks of the projects it shows. */
+export interface BoardListsAsk {
+  projects: readonly string[];
+  /** The filters chosen, with the ids of the joined board. */
+  kept: BoardFilterValues;
+  chats: readonly string[];
+  words: string;
+  doneLimit: number;
+}
+
+export interface BoardListsValue extends JoinedBoard {
+  lists: ProjectList[];
+  /** Projects left out: their list could not be read, and why. */
+  failed?: { projects: string[]; message: string };
+}
+
+interface ProjectRead {
+  project: string;
+  excluded: boolean;
+  result: TaskResult<TaskListValue>;
+  /** The board its filters were put in its own ids by. */
+  askedBy?: TaskBoard;
+}
+
+function readProjects(ask: BoardListsAsk, boards: ReadonlyMap<string, TaskBoard>): Promise<ProjectRead[]> {
+  const known = ask.projects.flatMap((project) => boards.get(project) ?? []);
+  const joined = known.length ? { ...joinBoards(known), boards } : undefined;
+  return Promise.all(ask.projects.map(async (project) => {
+    const { query, excluded } = projectFilterQuery(ask.kept, ask.chats, project, joined);
+    const result = await tasksRequest<TaskListValue>({
+      action: "list", project, ...query, filterChoices: true, ...(ask.words ? { query: ask.words } : {}), doneLimit: ask.doneLimit
+    });
+    return { project, excluded, result, ...(boards.has(project) ? { askedBy: boards.get(project) } : {}) };
+  }));
+}
+
+/** Each project asked for the filters in its own ids, read off its board:
+ *  boards not known yet are read first, and a project whose board changed
+ *  meanwhile is asked again once. A project that cannot be read again keeps
+ *  its last list for the same ask, as one project's board keeps its value;
+ *  one with none is left out, and says so. */
+async function readBoardLists(ask: BoardListsAsk, last: { key: string; value: BoardListsValue } | undefined): Promise<TaskResult<BoardListsValue>> {
+  const boards = new Map(last?.value.boards);
+  const before = last?.key === JSON.stringify(ask) ? last.value : undefined;
+  const missing = ask.projects.filter((project) => !boards.has(project));
+  // One project is asked in its own ids anyway.
+  if (ask.projects.length > 1 && missing.length) {
+    const read = await Promise.all(missing.map((project) => tasksRequest<TaskBoard>({ action: "board", project })));
+    read.forEach((result, at) => { if (result.ok) boards.set(missing[at]!, result.value); });
+  }
+  let reads = await readProjects(ask, boards);
+  const changed = reads.filter((read) => read.result.ok && read.result.value.board.version !== read.askedBy?.version);
+  if (ask.projects.length > 1 && changed.length) {
+    for (const read of changed) if (read.result.ok) boards.set(read.project, read.result.value.board);
+    reads = await readProjects(ask, boards);
+  }
+  const lists: ProjectList[] = [];
+  const failed: string[] = [];
+  let message: string | undefined;
+  for (const read of reads) {
+    if (read.result.ok) {
+      lists.push({ project: read.project, value: read.result.value, ...(read.excluded ? { excluded: true } : {}) });
+      continue;
+    }
+    message = read.result.error.message;
+    const kept = before?.lists.find((list) => list.project === read.project);
+    if (kept) lists.push(kept);
+    else failed.push(read.project);
+  }
+  if (!lists.length) return { ok: false, error: { code: "server_unavailable", message: message ?? "No project to show." } };
+  const value: BoardListsValue = { ...joinProjectLists(lists), lists };
+  if (failed.length) value.failed = { projects: failed, message: message! };
+
+  return { ok: true, value };
+}
+
+/** The tasks of the projects shown as one board (joinProjectLists), kept current. */
+export function useBoardLists(ask: BoardListsAsk | undefined): Loaded<BoardListsValue> {
+  const last = useRef<{ key: string; value: BoardListsValue }>();
+  const key = ask ? JSON.stringify(ask) : undefined;
+  const { set: _set, ...loaded } = useTasksRead<BoardListsValue>(key, () => readBoardLists(ask!, last.current));
+  if (loaded.value && key !== undefined) last.current = { key, value: loaded.value };
+  return loaded;
 }
 
 /** The chats as this computer lists them, read again when tasks change: a

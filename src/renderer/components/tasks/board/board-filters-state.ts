@@ -1,11 +1,12 @@
 import { useCallback, useState } from "react";
 
-import { TASK_NOT_ASSIGNED, type TaskBoard, type TaskListQuery, type TaskSummary } from "../../../../shared/tasks";
+import { TASK_NOT_ASSIGNED, type TaskBoard, type TaskSummary } from "../../../../shared/tasks";
 
 /**
  * The board's filters (the User, 2026-12-03): several values of each field
  * at once, none meaning all. Type, priority, assignee, column and the
- * board's list fields are remembered per project on this computer; the chat
+ * board's list fields are remembered per choice of projects on this computer
+ * (one project's under its name, projectsScope); the chat
  * is not (it follows where the board was opened: a chat's Open board shows
  * that chat, the sidebar every chat; the User, 2026-12-03).
  */
@@ -116,21 +117,6 @@ export function filteredBoardTasks(tasks: readonly TaskSummary[], filters: Board
     }
     return true;
   });
-}
-
-/** What the board asks the server for its filters and chats (the server
- *  leaves out what the board no longer has); one chat goes as `chat` too,
- *  which a server from before the others knows. */
-export function listFilterQuery(filters: BoardFilterValues, chats: readonly string[]): Partial<TaskListQuery> {
-  const fieldValues = Object.fromEntries(Object.entries(filters.fields).filter(([, values]) => values.length > 0));
-  return {
-    ...(chats.length === 1 ? { chat: chats[0] } : chats.length > 1 ? { chats: [...chats] } : {}),
-    ...(filters.columns.length ? { columns: filters.columns } : {}),
-    ...(filters.types.length ? { types: filters.types } : {}),
-    ...(filters.priorities.length ? { priorities: filters.priorities } : {}),
-    ...(filters.assignees.length ? { assignees: filters.assignees } : {}),
-    ...(Object.keys(fieldValues).length ? { fieldValues } : {})
-  };
 }
 
 /** Who the assignee filter offers: everyone the tasks of the chats shown

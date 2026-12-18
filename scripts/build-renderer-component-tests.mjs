@@ -77,6 +77,7 @@ await build({
     "renderer/components/tasks/board/board.test.tsx",
     "renderer/components/tasks/board/board-settings.test.tsx",
     "renderer/components/tasks/board/board-filters.test.tsx",
+    "renderer/components/tasks/board/board-projects.test.tsx",
     "renderer/components/chat/chat-background-tasks-line.test.tsx",
     "renderer/components/chat/chat-composer-controls.test.tsx",
     "renderer/components/chat/chat-composer-controls.menus.test.tsx",
