@@ -124,8 +124,12 @@ async function joinOnce(args: { machineName?: string; enrollmentPath?: string; d
 
 /** An encrypted VM's first disk key record, as its loader wrote it. */
 async function readDiskKey(file: string): Promise<MachineDiskKeyRecord> {
+  let text: string;
+  try { text = await readFile(file, "utf8"); } catch (error) {
+    throw new Error(`${file} cannot be read: ${error instanceof Error ? error.message : String(error)}`);
+  }
   let parsed: unknown;
-  try { parsed = JSON.parse(await readFile(file, "utf8")); } catch { parsed = undefined; }
+  try { parsed = JSON.parse(text); } catch { parsed = undefined; }
   if (!isMachineDiskKeyRecord(parsed)) throw new Error(`${file} is not a disk key record.`);
   return canonicalMachineDiskKeyRecord(parsed);
 }

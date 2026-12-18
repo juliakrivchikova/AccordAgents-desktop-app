@@ -6,6 +6,9 @@ import { nodeSourceInstallLines } from "./nodeSourceInstall";
 /** Where the bootstrap leaves the loader on the machine. */
 export const MACHINE_LOADER_PATH = "/usr/local/lib/accordagents/loader.cjs";
 
+/** Where a machine keeps its bootstrap, to run it again. */
+export const MACHINE_BOOTSTRAP_PATH = "/usr/local/lib/accordagents/bootstrap.sh";
+
 const LOADER_END = "ACCORDAGENTS_LOADER_END";
 
 /**
@@ -15,6 +18,11 @@ const LOADER_END = "ACCORDAGENTS_LOADER_END";
  * far, then the loader (`src/machine/loader.ts`) written where it is run
  * from. Nothing in it is secret: a Server link reaches the loader on stdin.
  * Run again, it does only what is missing.
+ *
+ * Run as `bootstrap.sh node`, it installs Node alone: a virtual machine runs
+ * its loader on the image's small open root, and everything else goes onto
+ * its encrypted disk (agreement on disk encryption, §5.3; the loader runs
+ * the whole bootstrap there).
  */
 export function machineBootstrapScript(loader: string): string {
   if (loader.split("\n").some((line) => line.trim() === LOADER_END)) throw new Error("The loader cannot be embedded.");
@@ -25,11 +33,16 @@ export function machineBootstrapScript(loader: string): string {
     "APT='apt-get -o DPkg::Lock::Timeout=600 -y -q'",
     "say() { printf 'accordagents: %s\\n' \"$*\"; }",
     "exec </dev/null",
+    "ONLY=${1:-}",
     "say 'Installing system packages.'",
     // A setup cut short in the middle of dpkg (a reboot) is finished first:
     // apt refuses to run until it is (AWS QA 2026-12-18). The lock may be
     // another apt's for a while.
     "for _ in $(seq 1 60); do dpkg --configure -a >/dev/null 2>&1 && break; sleep 10; done",
+    "if [ \"$ONLY\" = node ]; then",
+    ...nodeSourceInstallLines().map((line) => `  ${line}`),
+    "  $APT clean",
+    "else",
     // storage.ts shells out to the sqlite3 CLI; Xvfb gives Electron QA a display.
     "need=''; for p in git rsync build-essential curl ca-certificates gnupg sqlite3 cloud-guest-utils xvfb; do dpkg-query -W -f='${Status}' $p 2>/dev/null | grep -q 'ok installed' || need=\"$need $p\"; done",
     "if [ -n \"$need\" ]; then $APT update >/dev/null && $APT install $need >/dev/null; fi",
@@ -48,6 +61,7 @@ export function machineBootstrapScript(loader: string): string {
     "fi",
     // Codex's sandbox needs unprivileged user namespaces (Ubuntu 24.04 limits them).
     "sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 >/dev/null 2>&1 && echo kernel.apparmor_restrict_unprivileged_userns=0 > /etc/sysctl.d/99-accordagents-userns.conf || true",
+    "fi",
     `install -d -m 755 ${dirname(MACHINE_LOADER_PATH)}`,
     `cat > ${MACHINE_LOADER_PATH}.new <<'${LOADER_END}'`,
     loader.replace(/\n?$/, ""),
@@ -65,7 +79,7 @@ function dirname(file: string): string {
 /** AWS takes at most this much start-up data, before base64. */
 export const AWS_USER_DATA_MAX_BYTES = 16 * 1024;
 const JOIN_LINE = "/var/lib/accordagents/join.line";
-const JOIN_BOOTSTRAP = "/usr/local/lib/accordagents/bootstrap.sh";
+const JOIN_BOOTSTRAP = MACHINE_BOOTSTRAP_PATH;
 const JOIN_SCRIPT = "/usr/local/lib/accordagents/join.sh";
 const JOIN_UNIT = "accordagents-join.service";
 const JOIN_END = "ACCORDAGENTS_JOIN_END";

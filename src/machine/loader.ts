@@ -219,7 +219,12 @@ async function setUp(options: LoaderOptions, start: JoinStart, linkText: string)
     const printed = await output(process.execPath, [program, "--device-identity", "--user-data", layout.userDataDir], { user: options.user });
     const identity = JSON.parse(printed.trim().split("\n").pop() ?? "{}") as { originId?: unknown };
     if (typeof identity.originId !== "string") throw new Error("The machine's identity was not made.");
-    diskKey = ["--disk-key", await firstDiskKeyRecord({ url: hubUrl, hubId, hubKey }, identity.originId)];
+    // The record is made as root; the join runs as the machine's user, which
+    // reads its own copy (the record holds no secret without /boot's pass).
+    const record = await firstDiskKeyRecord({ url: hubUrl, hubId, hubKey }, identity.originId);
+    const ownCopy = path.join(layout.installRoot, "disk-key-record.json");
+    await run("install", ["-o", options.user, "-g", options.user, "-m", "600", record, ownCopy]);
+    diskKey = ["--disk-key", ownCopy];
   }
   say("Joining its owner's server.");
   const inviteId = start.kind === "aws" ? start.params.package.inviteId : undefined;
@@ -231,6 +236,8 @@ async function setUp(options: LoaderOptions, start: JoinStart, linkText: string)
     if (!(error instanceof CommandFailed && error.code === MACHINE_JOIN_REFUSED_EXIT_CODE)) throw error;
     if (key && inviteId) await noteEnvironment(key, inviteId, "refused");
     throw new Refused("This machine was not accepted.");
+  }).finally(async () => {
+    if (diskKey.length) await rm(diskKey[1]!, { force: true });
   });
   say("Starting the machine.");
   await writeFile(`/etc/systemd/system/${layout.serviceName}.service`, machineServiceUnit({

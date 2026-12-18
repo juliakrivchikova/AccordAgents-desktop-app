@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { chmod, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { MACHINE_LOADER_PATH } from "../main/services/machineBootstrap";
+import { MACHINE_BOOTSTRAP_PATH, MACHINE_LOADER_PATH } from "../main/services/machineBootstrap";
 import {
   LOADER_ENCRYPTING_LINE, MACHINE_DISK_HOOK_PATH, MACHINE_DISK_KEY_FILE, MACHINE_DISK_KEYSCRIPT_PATH, MACHINE_DISK_MAPPER, MACHINE_DISK_STATE_DIR, MACHINE_DISK_UNLOCK_PATH,
   machineDiskInitramfsHook, machineDiskKeyscript, machineDiskLibScript, machineDiskPassFunctions, machineDiskUnlockScript
@@ -17,9 +17,10 @@ import { CommandFailed, Refused, output, run, say } from "./loaderSteps";
  *
  * 1. A second partition takes the rest of the disk; K and the first pass are
  *    made in memory; LUKS2 over it; the system is copied in.
- * 2. In the new root (chroot): the program, its identity and its join go
- *    there and nowhere else, and the machine is closed to its Mac (§9) before
- *    it ever boots from it.
+ * 2. In the new root (chroot): the system packages, the program, its identity
+ *    and its join go there and nowhere else (the open root got Node alone, to
+ *    run this loader), and the machine is closed to its Mac (§9) before it
+ *    ever boots from it.
  * 3. The pass and the server go on /boot; the claim carries the key's record
  *    and its hash; the machine goes on only when the server stored that very
  *    record (--join checks it).
@@ -277,6 +278,9 @@ export async function encryptAndSetUp(options: { user: string; name: string }, l
   }
   await openAndCopy(disk);
   await configureNewRoot(disk);
+  // What a machine needs goes onto the encrypted disk, not the small open
+  // root it was copied from (§5.3); run again, it does only what is missing.
+  await chroot(["/bin/bash", MACHINE_BOOTSTRAP_PATH], { lines: (line) => process.stdout.write(`${line}\n`) });
   // The program, its identity, the claim with the disk's record: all on the
   // encrypted disk, by this same loader run inside it.
   await chroot([process.execPath, MACHINE_LOADER_PATH, "--user", options.user, "--name", options.name, "--in-new-root"], {

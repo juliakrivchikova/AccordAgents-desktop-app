@@ -1,5 +1,5 @@
 import { shellQuotePosix } from "../../../shared/shellQuote";
-import { MACHINE_LOADER_PATH, machineBootstrapScript } from "../machineBootstrap";
+import { MACHINE_BOOTSTRAP_PATH, MACHINE_LOADER_PATH, machineBootstrapScript } from "../machineBootstrap";
 import { HOSTED_JOINED_PATH, LOADER_ENCRYPTING_LINE, LOADER_RESTARTING_EXIT_CODE } from "../machineDiskScripts";
 import { HOSTED_IMAGE } from "./hostLayout";
 
@@ -30,7 +30,7 @@ const DIR = "/usr/local/lib/accordagents";
 const SAY = `${DIR}/say`;
 const USAGE = `${DIR}/usage`;
 const JOIN = `${DIR}/hosted-join.sh`;
-const BOOTSTRAP = `${DIR}/bootstrap.sh`;
+const BOOTSTRAP = MACHINE_BOOTSTRAP_PATH;
 const LINK = "/run/accordagents/join.line";
 const JOINED = HOSTED_JOINED_PATH;
 const SETUP_LOG = "/var/log/accordagents-setup.log";
@@ -201,7 +201,9 @@ function hostedJoinScript(name: string): string {
     // stays in the machine's log, and its last line says why one stopped.
     `LOG=${SETUP_LOG}`,
     "touch \"$LOG\" && chmod 600 \"$LOG\"",
-    `/bin/bash ${BOOTSTRAP} 2>&1 | while IFS= read -r line; do echo "$line" >> "$LOG"; case "$line" in "accordagents: "*) say say "\${line#accordagents: }";; esac; done`,
+    // Node alone on the image's small open root: the rest goes onto the
+    // encrypted disk (src/machine/diskEncryption.ts).
+    `/bin/bash ${BOOTSTRAP} node 2>&1 | while IFS= read -r line; do echo "$line" >> "$LOG"; case "$line" in "accordagents: "*) say say "\${line#accordagents: }";; esac; done`,
     "code=${PIPESTATUS[0]}",
     "if [ \"$code\" -ne 0 ]; then say state failed \"The system packages did not install: $(tail -n 1 \"$LOG\")\"; exit 1; fi",
     `node ${MACHINE_LOADER_PATH} --encrypt --user ubuntu --name ${shellQuotePosix(name)} < ${LINK} 2>&1 | while IFS= read -r line; do`,
