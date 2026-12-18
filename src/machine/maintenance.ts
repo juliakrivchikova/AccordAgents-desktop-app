@@ -1,9 +1,11 @@
 import { userInfo } from "node:os";
-import { canonicalJson, type MachineMaintenanceOp, type MachineMaintenanceOperation, type MachineToolsScope } from "../shared/machineMaintenance";
+import {
+  canonicalJson, MACHINE_SIGN_IN_GONE_MS, type MachineMaintenanceOp, type MachineMaintenanceOperation, type MachineToolsScope
+} from "../shared/machineMaintenance";
 import { assertAwsMachinePowerConfig, MACHINE_POWER_KEY_CHECK_MS, MachinePowerRefusal, type AwsMachinePowerConfig } from "../shared/machinePower";
 import { AwsMachinePowerClient, verifyMachinePowerKey } from "../shared/awsMachinePowerClient";
 import { assertCurrentAwsMachine } from "../main/services/awsMachineIdentity";
-import type { CloudRunWorkerSettings } from "../shared/types";
+import type { CloudCliKind, CloudRunWorkerSettings } from "../shared/types";
 import { parseLastJson } from "../main/services/awsInstanceDisk";
 import { awsInstanceDiskScript } from "../main/services/awsInstanceDiskScript";
 import { CloudRunDoctorService, type CloudRunDoctorOptions, type CloudRunSshExecRequest } from "../main/services/cloudRunDoctor";
@@ -11,10 +13,11 @@ import { runCommand } from "../main/services/command";
 import { machineRootCommand } from "../main/services/machineRootHelper";
 import type { MachineOperationContext, MachineOperationHandler } from "../main/services/machineOperations/runner";
 import { remoteProfileCommand } from "../main/services/remoteWorkerTarget";
+import { shellQuotePosix } from "../main/services/cloudRunWorkers";
 import type { MachineAgentSetupApplier } from "./agentSetup";
 
 /** What this program does itself (said in its hello). */
-export const MACHINE_OPERATIONS: MachineMaintenanceOp[] = ["checks", "tools.setup", "disk", "disk.grow", "reboot", "agents.setup"];
+export const MACHINE_OPERATIONS: MachineMaintenanceOp[] = ["checks", "tools.setup", "disk", "disk.grow", "reboot", "agents.setup", "sign-in"];
 
 const DISK_READ_TIMEOUT_MS = 4 * 60_000;
 const DISK_CHANGE_TIMEOUT_MS = 5 * 60_000;
@@ -34,9 +37,9 @@ export interface MachineMaintenanceFolders {
  * machine itself, as root only through its root helper.
  */
 export function machineMaintenanceHandler(folders: MachineMaintenanceFolders, gitIdentity: () => { name?: string; email?: string },
-  agentSetup: Pick<MachineAgentSetupApplier, "waitFor">): MachineOperationHandler {
+  agentSetup: Pick<MachineAgentSetupApplier, "waitFor">, timing: SignInTiming = {}): MachineOperationHandler {
   const doctor = new CloudRunDoctorService({
-    sshExec: localExec,
+    sshExec: (request) => localExec(request, timing.pathFirst),
     rootCommand: machineRootCommand,
     localGitIdentity: async () => gitIdentity()
   });
@@ -70,6 +73,8 @@ export function machineMaintenanceHandler(folders: MachineMaintenanceFolders, gi
       case "agents.setup":
         context.progress({ phase: "Agent setup" });
         return agentSetup.waitFor(operation.fingerprint, context.signal, (message) => { context.progress({ phase: "Agent setup", message }); });
+      case "sign-in":
+        return signInHere(doctor, settings, folders, operation.provider, context, timing);
       case "reboot":
         context.progress({ phase: "Restarting the machine" });
         // Its answer goes first; the restart follows a moment later.
@@ -79,10 +84,90 @@ export function machineMaintenanceHandler(folders: MachineMaintenanceFolders, gi
   };
 }
 
+const CLI_NAME: Record<CloudCliKind, string> = { "claude-code": "Claude Code", "codex-cli": "Codex", "grok-cli": "Grok" };
+
+/** How long a sign-in goes on without a word from its computer, and how
+ *  often that is looked at (shorter in tests). */
+export interface SignInTiming {
+  goneMs?: number;
+  watchMs?: number;
+  /** A folder looked in first for the CLIs (a test's stand-ins, never the
+   *  computer's own). */
+  pathFirst?: string;
+}
+
+/**
+ * A CLI's own sign-in here, in the members' profile, for the computer that
+ * asked: the page and code it shows go to that computer as the step's
+ * interaction, and Claude's code comes back as input, to the sign-in's own
+ * process only. Cancel, the CLI's time limit, or the computer no longer
+ * waiting (no word for a minute) ends the sign-in's process (agreement
+ * «единый механизм…», 2.4).
+ */
+async function signInHere(doctor: CloudRunDoctorService, settings: CloudRunWorkerSettings, folders: MachineMaintenanceFolders,
+  provider: CloudCliKind, context: MachineOperationContext, timing: SignInTiming): Promise<{ signedIn: true }> {
+  const name = CLI_NAME[provider];
+  const phase = `Sign in to ${name}`;
+  let signInId: string | undefined;
+  let gone = false;
+  let asking = false;
+  const stop = (): void => { if (signInId) doctor.cancelAuth(signInId); };
+  context.signal.addEventListener("abort", stop, { once: true });
+  const watch = setInterval(() => {
+    if (Date.now() - context.heardAt() <= (timing.goneMs ?? MACHINE_SIGN_IN_GONE_MS)) return;
+    gone = true;
+    stop();
+  }, timing.watchMs ?? 5_000);
+  watch.unref?.();
+  // Claude's code, asked for again as long as the sign-in refuses what came.
+  const askForCode = async (url: string, id: string): Promise<void> => {
+    let message = "Open the sign-in page, approve access, then paste the code Claude shows.";
+    for (;;) {
+      const value = await context.input({ phase, message, interaction: { url, prompt: "Code from Claude" } });
+      try {
+        doctor.submitAuthCode(id, value);
+        context.progress({ phase, message: "Checking the Claude Code sign-in…" });
+        return;
+      } catch (error) {
+        message = error instanceof Error ? error.message : String(error);
+      }
+    }
+  };
+  try {
+    context.progress({ phase, message: `Starting the ${name} sign-in…` });
+    await doctor.signIn(settings, provider, (step) => {
+      if (step.authRequestId) signInId = step.authRequestId;
+      // Stopped while it was starting: its id is known only now.
+      if (context.signal.aborted || gone) {
+        stop();
+        return;
+      }
+      if (!step.authUrl) return;
+      if (provider !== "claude-code") {
+        context.progress({ phase, message: step.authCode ? `Enter the code on the ${name} page.` : `Waiting for the ${name} code…`,
+          interaction: { url: step.authUrl, ...(step.authCode ? { code: step.authCode } : {}) } });
+        return;
+      }
+      if (asking || !signInId) return;
+      asking = true;
+      void askForCode(step.authUrl, signInId).catch(() => undefined);
+    }, { profileHome: folders.profileHome });
+    return { signedIn: true };
+  } catch (error) {
+    if (gone) throw new Error(`The computer that asked for the ${name} sign-in stopped waiting for it, so it was ended.`);
+    if (context.signal.aborted) throw new Error("Stopped.");
+    throw error;
+  } finally {
+    clearInterval(watch);
+    context.signal.removeEventListener("abort", stop);
+  }
+}
+
 /** A command the doctor would have run over SSH, run here in the members'
  *  profile, as it was there. */
-async function localExec(request: CloudRunSshExecRequest): Promise<string> {
-  const result = await runCommand("bash", ["-c", remoteProfileCommand(request.worker.profileHome, request.command)], {
+async function localExec(request: CloudRunSshExecRequest, pathFirst?: string): Promise<string> {
+  const command = remoteProfileCommand(request.worker.profileHome, request.command);
+  const result = await runCommand("bash", ["-c", pathFirst ? `export PATH=${shellQuotePosix(pathFirst)}:"$PATH"; ${command}` : command], {
     timeoutMs: request.timeoutMs,
     ...(request.onStdout ? { onStdout: request.onStdout } : {}),
     ...(request.inputStream ? { inputStream: request.inputStream } : {}),

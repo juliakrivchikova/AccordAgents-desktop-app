@@ -48,7 +48,7 @@ interface Options {
   /** The configured instance joined the User's server by itself: its
    *  machine, made ready for the provider through the server; undefined for
    *  an instance reached over SSH. */
-  joined?(request: { provider: CloudCliKind; startStopped: boolean }, report: (message: string) => void): Promise<MachineRecord | undefined>;
+  joined?(request: { provider: CloudCliKind; startStopped: boolean }, report: (snapshot: Omit<CloudRunPreparationProgress, "operationId">) => void): Promise<MachineRecord | undefined>;
 }
 
 interface PreparedMachine {
@@ -333,9 +333,9 @@ export class CloudRunPreparationService {
   private async prepareJoined(request: PrepareCloudRunRequest, progress: (snapshot: CloudRunPreparationProgress) => void,
     startStopped: boolean): Promise<PrepareCloudRunResult | undefined> {
     if (!this.options.joined) return undefined;
-    const say = (message: string): void => {
-      this.publish(request, "preparing", { message });
-      progress({ operationId: request.operationId, message });
+    const say = (snapshot: Omit<CloudRunPreparationProgress, "operationId">): void => {
+      this.publish(request, "preparing", snapshot);
+      progress({ operationId: request.operationId, ...snapshot });
     };
     try {
       const machine = await this.options.joined({ provider: request.provider, startStopped }, say);

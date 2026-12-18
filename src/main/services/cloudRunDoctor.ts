@@ -293,6 +293,32 @@ export class CloudRunDoctorService {
     return this.diagnose(scopedSettings, scopedOptions);
   }
 
+  /**
+   * One CLI's own sign-in and nothing else, as the setup runs it: a machine
+   * runs this for the computer that asked, through the server (agreement
+   * «единый механизм…», 2.4). Its steps carry the sign-in page and code as
+   * the setup's do. Throws when the sign-in did not complete.
+   */
+  async signIn(
+    settings: CloudRunWorkerSettings,
+    provider: CloudCliKind,
+    onProgress: (progress: CloudRunWorkerSetupProgress) => void | Promise<unknown>,
+    options: CloudRunDoctorOptions = {}
+  ): Promise<void> {
+    const worker = await this.resolveWorker(settings, options);
+    if (!worker) throw new Error("Worker host is not configured.");
+    if (provider === "claude-code") {
+      await this.claudeAuth.run(worker, onProgress);
+      return;
+    }
+    let ended: { outcome: NonNullable<CloudRunWorkerSetupProgress["signInOutcome"]>; message: string } | undefined;
+    await this.runDeviceAuth(worker, (stage, message, extra = {}) => {
+      if (extra.signInOutcome) ended = { outcome: extra.signInOutcome, message };
+      return onProgress({ stage, message, ...extra });
+    }, provider);
+    if (ended?.outcome !== "completed") throw new Error(ended?.message ?? "The sign-in did not complete.");
+  }
+
   async waitForCloudInit(
     settings: CloudRunWorkerSettings,
     onProgress?: (progress: CloudRunWorkerSetupProgress) => void | Promise<unknown>

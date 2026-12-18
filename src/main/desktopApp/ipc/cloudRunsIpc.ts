@@ -14,7 +14,8 @@ import { inspectCloudMachine, machineListResult, testCloudRunWorker, withCloudRu
 import { DESKTOP_LINK_STARTUP_GRACE_MS } from "../usageSignals";
 import { sendToMainWindow } from "../windowState";
 import type { DesktopApp } from "../desktopApp";
-import { operateAwsMachine } from "../awsJoinedMachine";
+import { awsJoinedEnvironment, operateAwsMachine } from "../awsJoinedMachine";
+import { SIGN_IN_STAGE } from "../../services/machineSignIns";
 import { machineDoctorReport } from "../../services/awsWorkerSetup";
 
 /** The configured instance, when it joined the server by itself. */
@@ -65,13 +66,19 @@ export function registerCloudRunsIpc(desktopApp: DesktopApp): void {
       const signedInByKey = providersSignedInByKey(await desktopApp.settingsService.listAgentEnvironmentVariables());
       const joined = managedAws ? joinedInstanceId(settings.cloudRuns.awsHandle) : undefined;
       if (joined) {
-        // Its machine installs what is missing itself. Signing in there is
-        // its own operation (stage 3 of the agreement), not here yet.
-        if (signIn) throw new Error("Signing in on this instance is not available yet.");
-        return machineDoctorReport(await operateAwsMachine(desktopApp, joined, { op: "tools.setup", scope: { providers: enabledCloudProviders(settings.providers), signedInByKey } }, {
+        // Its machine installs what is missing itself, then signs the one
+        // provider in, both asked through the server.
+        const scope = { providers: enabledCloudProviders(settings.providers), signedInByKey };
+        const report = machineDoctorReport(await operateAwsMachine(desktopApp, joined, { op: "tools.setup", scope }, {
           onProgress: (progress) => { if (progress.message) publish({ stage: progress.phase, message: progress.message }); },
           silenceMs: 15 * 60_000
         }));
+        if (!signIn || report.checks.find((check) => check.id === SIGN_IN_STAGE[signIn])?.status === "pass") return report;
+        const machineId = (await awsJoinedEnvironment(desktopApp, joined)).machineId;
+        if (!machineId) throw new Error("This computer's machine on the instance is not set up yet. Finish the setup on this page.");
+        await desktopApp.machineSignIns.run(machineId, signIn, publish);
+        publish({ stage: "diagnose", message: "Checking the instance again…" });
+        return machineDoctorReport(await operateAwsMachine(desktopApp, joined, { op: "checks", scope }));
       }
       return withCloudRunWorker(desktopApp, request, worker => desktopApp.cloudRunDoctorService.setup(worker, publish, {
         requirePersistentStorage: managedAws,
@@ -84,11 +91,16 @@ export function registerCloudRunsIpc(desktopApp: DesktopApp): void {
 
   ipcMain.handle("cloud-runs:get-setup-progress", () => desktopApp.cloudRunSetupSession.getProgress());
 
+  // A sign-in on a machine that joined the server by itself goes through it;
+  // one over SSH stays with the doctor.
   ipcMain.handle("cloud-runs:submit-auth-code", (_event, request: { requestId: string; code: string }) =>
-    desktopApp.cloudRunDoctorService.submitAuthCode(request?.requestId, request?.code));
+    desktopApp.machineSignIns.isActive(request?.requestId) ? desktopApp.machineSignIns.submit(request.requestId, request.code)
+      : desktopApp.cloudRunDoctorService.submitAuthCode(request?.requestId, request?.code));
 
-  ipcMain.handle("cloud-runs:cancel-auth", (_event, requestId: string) => desktopApp.cloudRunDoctorService.cancelAuth(requestId));
-  ipcMain.handle("cloud-runs:is-auth-active", (_event, requestId: string) => desktopApp.cloudRunDoctorService.isAuthActive(requestId));
+  ipcMain.handle("cloud-runs:cancel-auth", (_event, requestId: string) => desktopApp.machineSignIns.isActive(requestId)
+    ? desktopApp.machineSignIns.cancel(requestId) : desktopApp.cloudRunDoctorService.cancelAuth(requestId));
+  ipcMain.handle("cloud-runs:is-auth-active", (_event, requestId: string) =>
+    desktopApp.machineSignIns.isActive(requestId) || desktopApp.cloudRunDoctorService.isAuthActive(requestId));
 
   ipcMain.handle("cloud-runs:aws-bootstrap-command", (_event, region: string, recoveryOperationId?: string) =>
     desktopApp.cloudRunAwsService.bootstrapCommand(String(region ?? "").trim() || "us-east-1", recoveryOperationId));

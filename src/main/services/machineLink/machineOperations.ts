@@ -20,6 +20,11 @@ export interface MachineOperationCall {
   onProgress?: (progress: MachineOperationProgress) => void;
   signal?: AbortSignal;
   silenceMs?: number;
+  /** Told the request's id as it is asked, for the input it may wait for. */
+  onRequest?: (requestId: string) => void;
+  /** Says this often that this computer still waits (a sign-in ends on the
+   *  machine when that stops). */
+  aliveEveryMs?: number;
 }
 
 /** One operation this computer waits for. */
@@ -32,6 +37,7 @@ export interface PendingMachineOperation {
   onProgress?: (progress: MachineOperationProgress) => void;
   silenceMs: number;
   timer?: ReturnType<typeof setTimeout>;
+  alive?: ReturnType<typeof setInterval>;
 }
 
 /**
@@ -94,6 +100,14 @@ export class MachineOperations {
         silenceMs: call.silenceMs ?? SILENCE_MS
       };
       connection.pendingOperations.set(pending.requestId, pending);
+      if (call.aliveEveryMs) {
+        pending.alive = setInterval(() => {
+          void this.link.machineMessages.send(connection, { type: "machine.maintenance.input", requestId: pending.requestId, input: { kind: "alive" } })
+            .catch(() => undefined);
+        }, call.aliveEveryMs);
+        pending.alive.unref?.();
+      }
+      try { call.onRequest?.(pending.requestId); } catch { /* a listener never breaks the link */ }
       call.signal?.addEventListener("abort", () => {
         if (!connection.pendingOperations.has(pending.requestId)) return;
         void this.link.machineMessages.send(connection, {
@@ -186,6 +200,7 @@ export class MachineOperations {
     if (connection.pendingOperations.get(pending.requestId) !== pending) return;
     connection.pendingOperations.delete(pending.requestId);
     if (pending.timer) clearTimeout(pending.timer);
+    if (pending.alive) clearInterval(pending.alive);
     if (error) {
       void this.deps.debugLogs.write("machine-link.operation.failed", { machineId: connection.record.id, op: pending.operation.op, message: error.message });
       pending.reject(error);

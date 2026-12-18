@@ -47,7 +47,13 @@ export type MachineMaintenanceOperation =
    *  the members' own, once settings naming this bundle have arrived
    *  (shared/machineAgentSetup.ts). The machine does it by itself when its
    *  settings arrive; asked, it says when it is done. */
-  | { op: "agents.setup"; fingerprint: string };
+  | { op: "agents.setup"; fingerprint: string }
+  /** Signs a CLI in on the machine with its own sign-in, in the members'
+   *  HOME (`claude auth login`, `codex login --device-auth`, `grok login
+   *  --device-auth`); its page and code come as the step's interaction, and
+   *  Claude's code goes back as input. The CLI keeps the sign-in on the
+   *  machine (agreement «единый механизм…», 2.4). */
+  | { op: "sign-in"; provider: CloudCliKind };
 
 export type MachineMaintenanceOp = MachineMaintenanceOperation["op"];
 
@@ -105,8 +111,16 @@ export interface MachineMaintenanceProgressBody extends MachineOperationProgress
 export interface MachineMaintenanceInputBody {
   type: "machine.maintenance.input";
   requestId: string;
-  input: { kind: "text"; value: string } | { kind: "cancel" };
+  input: { kind: "text"; value: string } | { kind: "cancel" }
+    /** The computer still waits for it: a sign-in ends when this stops
+     *  coming, so none is left running after its computer went away. */
+    | { kind: "alive" };
 }
+
+/** How often a computer that waits for a sign-in says it still does, and how
+ *  long the machine waits without a word before it ends the sign-in. */
+export const MACHINE_SIGN_IN_ALIVE_MS = 15_000;
+export const MACHINE_SIGN_IN_GONE_MS = 60_000;
 
 export type MachineOperationEnd = "done" | "failed" | "cancelled" | "interrupted" | "refused";
 
@@ -170,6 +184,8 @@ export function isMachineMaintenanceOperation(value: unknown): value is MachineM
       return true;
     case "agents.setup":
       return typeof (value as { fingerprint?: unknown }).fingerprint === "string" && /^[0-9a-f]{64}$/.test((value as { fingerprint: string }).fingerprint);
+    case "sign-in":
+      return CLOUD_CLIS.has(String((value as { provider?: unknown }).provider));
     default:
       return false;
   }

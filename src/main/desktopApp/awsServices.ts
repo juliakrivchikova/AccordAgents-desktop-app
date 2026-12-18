@@ -68,7 +68,8 @@ export function createAwsServices(desktopApp: DesktopApp): void {
         if (!link) return Promise.reject(new Error("The connection to your server has not started yet. Try again in a minute."));
         // Installing the tools can be quiet for minutes at a time.
         return link.operateMachine(machineId, operation, { onProgress, silenceMs: 15 * 60_000 });
-      }
+      },
+      signIn: (machineId, provider, publish) => desktopApp.machineSignIns.run(machineId, provider, publish)
     }
   });
 

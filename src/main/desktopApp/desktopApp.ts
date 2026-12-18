@@ -35,6 +35,7 @@ import type { AgentEnvironmentService } from "../services/agentEnvironment";
 import type { UsageMilestones } from "../services/usageMilestones";
 import type { MachineRecoveryService } from "../services/machineRecovery";
 import type { CloudRunDoctorService } from "../services/cloudRunDoctor";
+import type { MachineSignIns } from "../services/machineSignIns";
 import type { CloudRunSetupSession } from "../services/cloudRunSetupSession";
 import type { LocalCliSignInService } from "../services/localCliSignIn";
 import type { CloudRunAwsService } from "../services/cloudRunAws";
@@ -121,6 +122,8 @@ export interface DesktopApp {
   chatService: ChatService;
   chatWindowUpdates: ChatWindowUpdates;
   cloudRunDoctorService: CloudRunDoctorService;
+  /** Sign-ins on machines that joined the server by themselves, through it. */
+  machineSignIns: MachineSignIns;
   cloudRunSetupSession: CloudRunSetupSession;
   hubClient: HubClient | undefined;
   /** The plan usage rings: this computer's CLI accounts and the machines' through the server. */

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { AwsWorkerOperationSnapshot, AwsWorkerStartRequest, AwsWorkerStatus } from "../../shared/types";
+import type { AwsWorkerOperationSnapshot, AwsWorkerStartRequest, AwsWorkerStatus, CloudRunWorkerSetupProgress } from "../../shared/types";
 import { AwsWorkerSetupService } from "./awsWorkerSetup";
 import type { PreparedAwsWorker } from "./cloudRunAws";
 import { CloudRunDoctorService } from "./cloudRunDoctor";
@@ -687,7 +687,13 @@ test("an instance that joined the server by itself: its machine joins, then inst
       operate: async (machineId: string, operation: unknown, onProgress: (progress: { phase: string; message?: string }) => void) => {
         calls.push(`${machineId}:${JSON.stringify(operation)}`);
         onProgress({ phase: "tools", message: "Installing Codex…" });
-        return { ok: true, message: "Ready.", checks: [{ id: "codex", label: "Codex", status: "pass" }] };
+        return { ok: true, message: "Ready.", checks: [{ id: "codex", label: "Codex", status: "pass" }, { id: "codex-auth", label: "Codex signed in", status: "warn" }] };
+      },
+      signIn: async (machineId: string, provider: string, publish: (progress: CloudRunWorkerSetupProgress) => Promise<unknown> | void) => {
+        calls.push(`sign-in:${machineId}:${provider}`);
+        await publish({ stage: "codex-auth", message: "Enter the code on the Codex page.", authUrl: "https://auth.example/device", authCode: "ABCD-EFGH",
+          authProvider: "codex-cli", authRequestId: "sign-in-1" });
+        return { outcome: "completed" as const, message: "Codex sign-in completed." };
       }
     }
   };
@@ -695,9 +701,37 @@ test("an instance that joined the server by itself: its machine joins, then inst
   const result = await service.start({ operationId: "aws-joined" });
   assert.equal(result.operation.phase, "ready", result.operation.message);
   assert.deepEqual(started, ["running"]);
-  assert.deepEqual(calls, ["add:i-shared", `m-aws:${JSON.stringify({ op: "tools.setup", scope: { providers: ["codex-cli"], signedInByKey: [] } })}`]);
-  assert.deepEqual(result.operation.setupSteps?.map((step) => [step.id, step.state]), [["instance", "done"], ["program", "done"], ["tools", "done"]]);
+  assert.deepEqual(calls, ["add:i-shared", `m-aws:${JSON.stringify({ op: "tools.setup", scope: { providers: ["codex-cli"], signedInByKey: [] } })}`, "sign-in:m-aws:codex-cli"]);
+  assert.deepEqual(result.operation.setupSteps?.map((step) => [step.id, step.state]), [["instance", "done"], ["program", "done"], ["tools", "done"], ["sign-in-codex", "done"]]);
   assert.ok(saved.some((value) => value.message === "Installing Codex…" && value.setupSteps?.find((step) => step.id === "tools")?.state === "current"));
+  // The page and code are in the window while the sign-in waits, and gone after.
+  assert.ok(saved.some((value) => value.authCode === "ABCD-EFGH" && value.authRequestId === "sign-in-1"
+    && value.setupSteps?.find((step) => step.id === "sign-in-codex")?.state === "current"));
+  assert.equal(result.operation.authUrl, undefined);
+});
+
+test("a joined instance's skipped sign-in is skipped in the steps, said in Ready, and not asked again by a retry", async () => {
+  let previous: AwsWorkerOperationSnapshot | undefined;
+  const settings = { ...PROVIDER_SETTINGS, getAwsWorkerOperation: async () => previous, listAgentEnvironmentVariables: async () => [],
+    saveAwsWorkerOperation: async (value: AwsWorkerOperationSnapshot) => { previous = value; } };
+  const aws = { ...RUNNING_AWS, prepareWorker: async () => ({ ...PREPARED, handle: { ...PREPARED.handle, keyName: "", joined: true } }),
+    ensureJoinedRunning: async () => undefined };
+  let signIns = 0;
+  const program = { installed: async () => false, install: async () => undefined, joined: {
+    pollMs: 1,
+    environment: async () => ({ machineId: "m-aws", connected: true, seen: false }),
+    addEnvironment: async () => undefined,
+    operate: async () => ({ ok: true, message: "Ready.", checks: [{ id: "codex-auth", label: "Codex signed in", status: "warn" }] }),
+    signIn: async () => { signIns++; return { outcome: "skipped" as const, message: "Codex sign-in skipped." }; }
+  } };
+  const service = new AwsWorkerSetupService(aws as any, new CloudRunDoctorService({ sshExec: async () => "" }), settings as any, program);
+  const first = await service.start({ operationId: "aws-joined-skip" });
+  assert.equal(first.operation.phase, "ready");
+  assert.match(first.operation.message, /Codex is not signed in/);
+  assert.deepEqual(first.operation.setupSteps?.find((step) => step.id === "sign-in-codex")?.state, "skipped");
+  const again = await service.start({ operationId: "aws-joined-skip" });
+  assert.equal(again.operation.phase, "ready");
+  assert.equal(signIns, 1);
 });
 
 test("a joined instance whose machine reports missing tools ends with the tools step failed and a retry", async () => {
@@ -709,7 +743,8 @@ test("a joined instance whose machine reports missing tools ends with the tools 
     pollMs: 1,
     environment: async () => ({ machineId: "m-aws", connected: true, seen: true }),
     addEnvironment: async () => { throw new Error("its environment is there"); },
-    operate: async () => ({ ok: false, message: "Codex is not installed.", checks: [{ id: "codex", label: "Codex", status: "fail" }] })
+    operate: async () => ({ ok: false, message: "Codex is not installed.", checks: [{ id: "codex", label: "Codex", status: "fail" }] }),
+    signIn: async () => { throw new Error("no sign-in after tools that failed"); }
   } };
   const service = new AwsWorkerSetupService(aws as any, new CloudRunDoctorService({ sshExec: async () => "" }), settings as any, program);
   const result = await service.start({ operationId: "aws-joined-fail" });

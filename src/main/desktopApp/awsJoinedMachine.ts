@@ -8,6 +8,8 @@ import { SET_UP_SERVER_FOR_MACHINES } from "./machines";
 import type { MachineOperationCall } from "../services/machineLink/machineOperations";
 import type { DesktopApp } from "./desktopApp";
 import { ensureMachineAgentSetup } from "./machineAgentSetup";
+import { SIGN_IN_STAGE } from "../services/machineSignIns";
+import type { CloudRunPreparationProgress } from "../../shared/cloudRunPreparation";
 
 /** The name this computer's machine on its AWS instance gets, as a machine
  *  set up by the AWS page always had. */
@@ -68,7 +70,8 @@ const readyProviders = new Map<string, Set<CloudCliKind>>();
  * instance did not join by itself.
  */
 export async function prepareJoinedCloudRun(desktopApp: DesktopApp, request: { provider: CloudCliKind; startStopped: boolean },
-  say: (message: string) => void): Promise<MachineRecord | undefined> {
+  report: (snapshot: Omit<CloudRunPreparationProgress, "operationId">) => void): Promise<MachineRecord | undefined> {
+  const say = (message: string): void => report({ message });
   const handle = (await desktopApp.settingsService.getPublicSettings()).cloudRuns.awsHandle;
   if (!handle?.joined) return undefined;
   if (!await desktopApp.settingsService.getHubConfig()) throw new Error(SET_UP_SERVER_FOR_MACHINES);
@@ -97,14 +100,22 @@ export async function prepareJoinedCloudRun(desktopApp: DesktopApp, request: { p
   if (readyProviders.get(runKey)?.has(request.provider)) return machine;
   const scope = { providers: [request.provider], signedInByKey: providersSignedInByKey(await desktopApp.settingsService.listAgentEnvironmentVariables()) };
   say("Checking the provider on your cloud machine…");
-  let report = machineDoctorReport(await operateAwsMachine(desktopApp, handle.instanceId, { op: "checks", scope }));
-  if (!report.ok) {
-    report = machineDoctorReport(await operateAwsMachine(desktopApp, handle.instanceId, { op: "tools.setup", scope }, {
+  let checked = machineDoctorReport(await operateAwsMachine(desktopApp, handle.instanceId, { op: "checks", scope }));
+  if (!checked.ok) {
+    checked = machineDoctorReport(await operateAwsMachine(desktopApp, handle.instanceId, { op: "tools.setup", scope }, {
       onProgress: (progress) => { if (progress.message) say(progress.message); },
       silenceMs: 15 * 60_000
     }));
   }
-  if (!report.ok) throw new Error(report.message);
+  if (!checked.ok) throw new Error(checked.message);
+  // Not signed in yet: its own sign-in, through the server, as the setup over
+  // SSH signed the turn's provider in.
+  if (checked.checks.find((check) => check.id === SIGN_IN_STAGE[request.provider])?.status !== "pass") {
+    const ended = await desktopApp.machineSignIns.run(machine.id, request.provider, (step) => report({
+      message: step.message, authUrl: step.authUrl, authCode: step.authCode, authProvider: step.authProvider, authRequestId: step.authRequestId
+    }));
+    if (ended.outcome !== "completed") throw new Error(ended.message);
+  }
   readyProviders.set(runKey, new Set([...readyProviders.get(runKey) ?? [], request.provider]));
   return machine;
 }

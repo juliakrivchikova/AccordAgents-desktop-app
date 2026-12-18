@@ -26,11 +26,7 @@ export class CloudRunClaudeAuth {
   submit(requestId: string, value: string): void {
     const login = this.pending.get(requestId);
     if (!login || login.abort.signal.aborted) throw new Error("This sign-in expired or was interrupted. Start sign-in again.");
-    const code = typeof value === "string" ? value.trim() : "";
-    if (!/^[A-Za-z0-9_-]+#[A-Za-z0-9_-]+$/.test(code) || code.length > 4096) {
-      throw new Error("Paste the complete sign-in code from the Claude page, including the part after #.");
-    }
-    if (!login.state || code.split("#")[1] !== login.state) throw new Error("This code belongs to another sign-in. Use the page opened for this request.");
+    const code = claudeSignInCode(value, login.state);
     const hash = createHash("sha256").update(code).digest("hex");
     if (login.submittedHash === hash) return;
     if (login.submittedHash) throw new Error("Claude is already checking the submitted code. Wait for the result.");
@@ -100,6 +96,17 @@ export class CloudRunClaudeAuth {
       login.input.destroy();
     }
   }
+}
+
+/** The code Claude's page shows for the sign-in whose page carried `state`,
+ *  trimmed; throws, with what to do, for anything else. */
+export function claudeSignInCode(value: unknown, state: string | undefined): string {
+  const code = typeof value === "string" ? value.trim() : "";
+  if (!/^[A-Za-z0-9_-]+#[A-Za-z0-9_-]+$/.test(code) || code.length > 4096) {
+    throw new Error("Paste the complete sign-in code from the Claude page, including the part after #.");
+  }
+  if (!state || code.split("#")[1] !== state) throw new Error("This code belongs to another sign-in. Use the page opened for this request.");
+  return code;
 }
 
 /** EOF on SSH input, cancellation and timeout all terminate the native login;

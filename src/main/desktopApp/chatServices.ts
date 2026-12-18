@@ -8,6 +8,7 @@ import { ArtifactClient } from "../services/artifactClient";
 import { ArtifactStore } from "../services/artifactStore";
 import { ChatService } from "../services/chat";
 import { CloudRunDoctorService } from "../services/cloudRunDoctor";
+import { MachineSignIns } from "../services/machineSignIns";
 import { CloudRunSetupSession } from "../services/cloudRunSetupSession";
 import { sendToMainWindow } from "./windowState";
 import { openExternalUrl } from "./windows";
@@ -67,6 +68,10 @@ export function createChatServices(desktopApp: DesktopApp): void {
     logger: (event, payload) => {
       void desktopApp.debugLogService.write(event, payload);
     }
+  });
+
+  desktopApp.machineSignIns = new MachineSignIns(() => desktopApp.machineLinkService, (url) => {
+    void openExternalUrl(url).catch(() => undefined);
   });
 
   desktopApp.cloudRunSetupSession = new CloudRunSetupSession();

@@ -15,6 +15,9 @@ export interface MachineOperationContext {
   /** Says what the User is asked for and waits for the text the computer
    *  sends back (a sign-in code); rejects when the operation is stopped. */
   input(ask: MachineOperationProgress): Promise<string>;
+  /** When the computer that asked was last heard about this operation (its
+   *  request, or input of any kind, `alive` included). */
+  heardAt(): number;
 }
 
 export type MachineOperationHandler = (operation: MachineMaintenanceOperation, context: MachineOperationContext) => Promise<unknown>;
@@ -39,6 +42,7 @@ const CLOCK_SKEW_MS = 30_000;
 
 interface LiveOperation {
   controller: AbortController;
+  heardAt: number;
   waitingInput?: { resolve: (value: string) => void; reject: (error: Error) => void };
 }
 
@@ -79,7 +83,11 @@ export class MachineOperationRunner {
     const known = this.journal.get(body.requestId);
     if (known) {
       if (known.hash !== hash) refuse("That request was already used for another operation.");
-      else this.repeat(known);
+      else {
+        const live = this.live.get(body.requestId);
+        if (live) live.heardAt = this.now().getTime();
+        this.repeat(known);
+      }
       return;
     }
     if (body.instanceId && body.instanceId !== this.options.instanceId()) {
@@ -99,7 +107,7 @@ export class MachineOperationRunner {
     }
     const operation = body.operation;
     this.journal.add({ requestId: body.requestId, hash, op: operation.op, state: "waiting", startedAt: this.now().toISOString(), seq: 0 });
-    const live: LiveOperation = { controller: new AbortController() };
+    const live: LiveOperation = { controller: new AbortController(), heardAt: this.now().getTime() };
     this.live.set(body.requestId, live);
     const go = (): Promise<void> => this.run(body.requestId, operation, live);
     if (!changing) {
@@ -117,6 +125,7 @@ export class MachineOperationRunner {
   input(body: MachineMaintenanceInputBody): void {
     const live = this.live.get(body.requestId);
     if (!live || !body.input || typeof body.input !== "object") return;
+    live.heardAt = this.now().getTime();
     if (body.input.kind === "cancel") {
       live.controller.abort();
       const waiting = live.waitingInput;
@@ -148,7 +157,8 @@ export class MachineOperationRunner {
         }
         live.waitingInput = { resolve, reject };
         this.progress(requestId, ask, true);
-      })
+      }),
+      heardAt: () => live.heardAt
     };
     try {
       const result = await this.options.handle(operation, context);

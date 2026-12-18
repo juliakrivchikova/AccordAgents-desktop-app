@@ -86,9 +86,17 @@ export class OperationJournal {
   private save(): void {
     mkdirSync(path.dirname(this.file), { recursive: true, mode: 0o700 });
     const temp = `${this.file}.${process.pid}.tmp`;
-    writeFileSync(temp, JSON.stringify({ version: 1, entries: this.entries }), { mode: 0o600 });
+    // What a sign-in shows the User (its page, its device code) is for the
+    // computer that waits for it, not for the disk.
+    const entries = this.entries.map(({ last, ...entry }) => last ? { ...entry, last: withoutInteraction(last) } : entry);
+    writeFileSync(temp, JSON.stringify({ version: 1, entries }), { mode: 0o600 });
     renameSync(temp, this.file);
   }
+}
+
+function withoutInteraction(progress: MachineOperationProgress): MachineOperationProgress {
+  const { interaction: _interaction, ...rest } = progress;
+  return rest;
 }
 
 function read(file: string): JournalEntry[] {
