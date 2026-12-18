@@ -95,6 +95,7 @@
     "lint:renderer-unused": "npm run lint:renderer-unused:locals && npm run lint:renderer-orphans",
     "lint:renderer-unused:locals": "tsc --noEmit -p tsconfig.renderer.json --noUnusedLocals --noUnusedParameters false",
     "typecheck": "tsc --noEmit -p tsconfig.renderer.json && tsc --noEmit -p tsconfig.main.json",
+    "check": "node scripts/check.mjs",
     "release:patch": "node scripts/release-mac-arm64.mjs patch",
     "release:beta": "node scripts/release-mac-arm64.mjs beta",
     "release:minor": "node scripts/release-mac-arm64.mjs minor",
