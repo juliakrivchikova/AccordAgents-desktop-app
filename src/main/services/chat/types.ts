@@ -117,7 +117,9 @@ export interface ChatAppMcpActor {
 /** What the main session asks for when it gives a new member a task
  *  (app_chat_delegate_task). */
 export interface ChatTaskDelegationInput {
-  task: string;
+  /** Left out only for a new member User asked to add without a task: it
+   *  joins the chat and waits (the User, 2026-12-18). */
+  task?: string;
   /** Its short title (sessionsTaskTitle), as given. */
   title?: string;
   start?: "clean" | "fork";

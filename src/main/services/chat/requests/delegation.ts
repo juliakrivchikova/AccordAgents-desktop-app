@@ -81,11 +81,13 @@ export class Delegation {
     // Every task has a type of its board (the User, 2026-12-02): checked
     // before a member is added or asked.
     // Off the board (onBoard false) the work has no task, so no type.
-    const typeRefused = input.onBoard === false ? undefined
+    const typeRefused = input.onBoard === false || !input.task ? undefined
       : await this.chat.tasks.typeRefusal({ conversationId: conversation.id, mainId: caller.id, type: input.type, rework: Boolean(input.taskId), description: input.description });
     if (typeRefused) return delegationRefusal("invalid_request", typeRefused);
     // A member already in the chat, or the main session itself: no member is added.
-    if (input.assignee) return this.delegateToMember(actor, conversation, caller, input);
+    if (input.assignee) {
+      return hasTask(input) ? this.delegateToMember(actor, conversation, caller, input) : delegationRefusal("invalid_request", "The delegation needs a task.");
+    }
     const taskId = input.taskId ?? randomUUID();
     const manage = await this.chat.permissionRequests.manageRolesParticipantsPermissionForParticipant(caller);
     if (manage !== "allow") {
@@ -148,13 +150,17 @@ export class Delegation {
     if (refusal) {
       return refusal;
     }
+    const givenTask = input.task;
+    if (!givenTask) {
+      return this.memberAddedWithoutTask(conversation, caller, joined.child);
+    }
     // The task is on the board before its member is asked: the member is
     // told its id only when there is one (no server, or one that refused it,
     // leaves the member a plain request). Settled before the request is
     // written, so every device running the member reads the same.
     const batchId = randomUUID();
     const task: Record<string, unknown> = input.onBoard === false ? { onBoard: false } : await this.chat.tasks.delegated({
-      conversationId: conversation.id, mainId: caller.id, taskId, rework: Boolean(input.taskId), title: input.title ?? firstLine(input.task),
+      conversationId: conversation.id, mainId: caller.id, taskId, rework: Boolean(input.taskId), title: input.title ?? firstLine(givenTask),
       description: input.description ?? "", ...(input.type ? { type: input.type } : {}), ...(input.priority ? { priority: input.priority } : {}),
       ...(input.checklist ? { checklist: input.checklist } : {}), assignee: { participantId: joined.child.id, handle: joined.child.handle }, requestId: `delegate-${batchId}`
     });
@@ -176,7 +182,7 @@ export class Delegation {
         targetParticipantId: child.id,
         targetHandle: child.handle,
         targetKind: child.kind,
-        prompt: input.task,
+        prompt: givenTask,
         ...(input.title ? { title: input.title } : {}),
         reason: input.reason,
         ...(made ? { taskId, ...(taskPart === true ? { taskPart: true } : {}) } : {}),
@@ -213,7 +219,7 @@ export class Delegation {
       );
       recordPreparedParticipantRequest(conversation, callerNow, {
         request: {
-          requests: [{ target: child.handle, prompt: input.task, reason: input.reason }],
+          requests: [{ target: child.handle, prompt: givenTask, reason: input.reason }],
           resumeRequester: true,
           source: "mcp",
           requestMessageId: requestMessage.id,
@@ -268,13 +274,30 @@ export class Delegation {
   }
 
   /**
+   * A member User asked to add without a task (the User, 2026-12-18): it is
+   * in the chat now and nothing was sent to it, so nothing runs and nothing
+   * goes on the board until she writes to it or the main session gives it
+   * work.
+   */
+  private async memberAddedWithoutTask(conversation: Conversation, caller: ChatParticipant, child: ChatParticipant): Promise<Record<string, unknown>> {
+    const runtime = await this.delegatedRuntime(participantForRun(conversation, child));
+    void this.deps.debugLogs.write("chat.main-session.member-added", {
+      conversationId: conversation.id,
+      requesterParticipantId: caller.id,
+      participantId: child.id,
+      ...runtime
+    });
+    return { ok: true, participantId: child.id, handle: `@${child.handle}`, ...runtime, status: "added", note: MEMBER_ADDED_WITHOUT_TASK_NOTE };
+  }
+
+  /**
    * A delegated task for a member already in the chat (its brief goes as a
    * member request, as app_chat_request_participants sends one) or for the
    * main session itself (nothing is sent: it works on it now). Either way
    * the task is on the board, in the backlog until its assignee takes it up
    * and moves it to In progress itself (the User, 2026-12-02).
    */
-  private async delegateToMember(actor: ChatAppMcpActor, conversation: Conversation, caller: ChatParticipant, input: ChatTaskDelegationInput): Promise<Record<string, unknown>> {
+  private async delegateToMember(actor: ChatAppMcpActor, conversation: Conversation, caller: ChatParticipant, input: GivenTaskInput): Promise<Record<string, unknown>> {
     const handle = (input.assignee ?? "").toLowerCase();
     const self = handle === "self" || handle === caller.handle.toLowerCase();
     const target = self ? caller : chatParticipants(conversation).find((participant) => participant.handle.toLowerCase() === handle);
@@ -654,6 +677,16 @@ interface DelegatedRuntime {
   agentMode: ChatAgentMode;
   requested: { model: string | null; reasoningEffort: string | null };
 }
+
+/** A delegation that carries a task: every one but a new member added
+ *  without a task. */
+type GivenTaskInput = ChatTaskDelegationInput & { task: string };
+
+function hasTask(input: ChatTaskDelegationInput): input is GivenTaskInput {
+  return Boolean(input.task);
+}
+
+const MEMBER_ADDED_WITHOUT_TASK_NOTE = "Added without a task: nothing was sent to it and nothing runs. It waits until User writes to it in its session, or until you give it work (app_chat_delegate_task with its handle as assignee, or app_chat_request_participants).";
 
 /** A brief's first line, as the task's title when none was given. */
 function firstLine(text: string): string {

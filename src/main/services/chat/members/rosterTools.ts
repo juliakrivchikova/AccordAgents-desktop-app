@@ -314,7 +314,8 @@ export class RosterTools {
     const conversation = await this.chat.store.requireChat(actor.conversationId);
     if (isSessionsChat(conversation)) {
       // No roles, saved members or ways to add a member here (the User,
-      // 2026-12-06): a new member comes in with a task.
+      // 2026-12-06): a new member comes in with app_chat_delegate_task, with a
+      // task or, when the User asked for none, without one (2026-12-18).
       const member = (participant: ChatRosterCurrentParticipant) => rosterParticipantWithoutRoles(conversation, participant);
       return {
         conversationId: roster.conversationId,
