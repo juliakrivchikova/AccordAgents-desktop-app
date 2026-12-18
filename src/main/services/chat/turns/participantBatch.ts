@@ -23,7 +23,7 @@ export class ParticipantBatch {
     private readonly chat: Pick<
       ChatModules,
       | "activeRuns" | "agentEnvironment" | "appQuit" | "approvalDecisions" | "chatHistory" | "members" | "messageSending"
-      | "participantRequests" | "pendingReplies" | "promptContext" | "serverLink" | "serverPlaceholders" | "serverTurns"
+      | "participantRequests" | "pendingReplies" | "promptContext" | "queueEdits" | "serverLink" | "serverPlaceholders" | "serverTurns"
       | "store" | "titles" | "turnQueue"
     >
   ) {}
@@ -165,7 +165,8 @@ export class ParticipantBatch {
         // Its CLI holds a message sent while the member works (behindMemberTurn)
         // where the CLI runs: a member on a machine says so on its own bubble
         // (turnQueued), which replaces this one; a local mark here would stay.
-        const queuedHere = turnReservation.queued || (serverTurn.kind !== "remote" && Boolean(turnReservation.behindMemberTurn));
+        // So does one to a member whose messages wait for her edit (QueueEdits.keepsOrder).
+        const queuedHere = turnReservation.queued || (serverTurn.kind !== "remote" && (Boolean(turnReservation.behindMemberTurn) || this.chat.queueEdits.keepsOrder(conversation.id, participant.id)));
         // Its reply shows queued from now: taken back, it stops nothing (ActiveRuns.messageWaits).
         if (queuedHere && isTakeableMessage(triggerMessage, participant.id)) this.chat.activeRuns.waitingRunIds.add(targetRunId);
         // Pre-create the pending message inside the shared mutation queue, before

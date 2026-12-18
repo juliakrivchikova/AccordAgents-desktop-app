@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { chatParts } from "./chat/test/chatParts";
 import type { ChatMessage } from "../../shared/types";
+import { CLAUDE_WARM_WITHDRAWN_MESSAGE } from "./cliAgents/claude/constants";
 import { chatConversation, chatParticipant, testService, waitFor } from "./chat/test/permissionFixtures";
 
 test("her queued message held for an edit waits with what was sent after it; saved, it goes with the new text, in order", async () => {
@@ -39,4 +40,115 @@ test("her queued message held for an edit waits with what was sent after it; sav
   assert.equal(storage.current.messages.find((message: ChatMessage) => message.id === second)?.content, "@codex second, edited");
   const taken = await service.editQueuedMessage({ conversationId: conversation.id, messageId: second, action: "hold" });
   assert.equal(taken.ok, false, "one a member took is not edited");
+});
+
+/** A Claude Code member's live CLI as the app sees it: a message is written to its queue at once, a step takes
+ *  them in order, and one still waiting can be taken out again (withdrawClaudeWarmReply). */
+function claudeCli() {
+  const written: string[] = [];
+  type Entry = { text: string; started: boolean; start: () => void; finish: (result: unknown) => void; takenOnWithdraw?: boolean };
+  const queue: Entry[] = [];
+  let running: Entry | undefined;
+  const takeNext = (): void => {
+    if (running || queue.length === 0) return;
+    running = queue.shift()!;
+    running.start();
+  };
+  const cli = {
+    written,
+    takeOnWithdraw: new Set<string>(),
+    /** The step running now ends; the CLI takes the next message. */
+    finishRunning(): void {
+      const done = running;
+      running = undefined;
+      done?.finish("done");
+      takeNext();
+    },
+    run: async (participant: unknown, prompt: string, _path: unknown, _timeout: unknown, _kind: unknown, signal: AbortSignal | undefined, options: any) => {
+      const text = prompt.split("\n").filter(Boolean).at(-1) ?? prompt;
+      return await new Promise((resolve) => {
+        const entry: Entry = {
+          text,
+          started: false,
+          start: () => { entry.started = true; options?.warm?.onReplyStarted?.(); },
+          finish: (how) => resolve(how === "withdrawn"
+            ? { participant, ok: false, content: "", error: CLAUDE_WARM_WITHDRAWN_MESSAGE, durationMs: 1 }
+            : { participant, ok: true, content: `Done: ${text}`, durationMs: 1 })
+        };
+        queue.push(entry);
+        written.push(text);
+        options?.warm?.onWithdrawable?.(async () => {
+          if (entry.started || !queue.includes(entry)) return false;
+          if (cli.takeOnWithdraw.has(text)) {
+            queue.splice(queue.indexOf(entry), 1);
+            queue.unshift(entry);
+            cli.finishRunning();
+            return false;
+          }
+          queue.splice(queue.indexOf(entry), 1);
+          entry.finish("withdrawn");
+          return true;
+        });
+        options?.warm?.onMessageWritten?.();
+        signal?.addEventListener("abort", () => { if (!entry.started) { queue.splice(queue.indexOf(entry), 1); entry.finish("withdrawn"); } }, { once: true });
+        takeNext();
+      });
+    }
+  };
+  return cli;
+}
+
+test("a Claude Code member's queued message held for an edit: it and what follows leave its CLI's queue, what she sends meanwhile waits, and all are written again in order", async () => {
+  const participant = chatParticipant("claude-code");
+  const conversation = chatConversation([participant]);
+  const cli = claudeCli();
+  const { service, storage, tempRoot } = testService({ conversation, run: cli.run });
+  chatParts(service).chatHistory.ensureHistoryFiles = async () => tempRoot;
+  const queued = (): ChatMessage[] => storage.current.messages.filter((message: ChatMessage) => message.role === "participant" && message.metadata?.turnQueued);
+  const send = async (text: string): Promise<void> => {
+    await service.sendMessage({ conversationId: conversation.id, runId: `send-${text}`, content: `@drew ${text}` });
+  };
+  await send("first");
+  await waitFor(() => cli.written.length === 1);
+  await send("second");
+  await waitFor(() => cli.written.length === 2);
+  await send("third");
+  await waitFor(() => cli.written.length === 3 && queued().length === 2);
+  const second = queued()[0]!.metadata!.sourceMessageId!;
+  assert.deepEqual(await service.editQueuedMessage({ conversationId: conversation.id, messageId: second, action: "hold" }), { ok: true, content: "@drew second" });
+  await send("fourth");
+  await waitFor(() => queued().length === 3);
+  cli.finishRunning();
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  assert.deepEqual(cli.written, ["@drew first", "@drew second", "@drew third"], "held: nothing more is written, the fourth waits too");
+  assert.deepEqual(await service.editQueuedMessage({ conversationId: conversation.id, messageId: second, action: "save", content: "@drew second, edited" }), { ok: true });
+  await waitFor(() => cli.written.length === 6);
+  assert.deepEqual(cli.written.slice(3), ["@drew second, edited", "@drew third", "@drew fourth"], "written again in the order she sent them");
+  for (let step = 0; step < 3; step += 1) cli.finishRunning();
+  await waitFor(() => ["second, edited", "third", "fourth"].every((text) => storage.current.messages.some((message: ChatMessage) => message.content === `Done: @drew ${text}`)));
+  assert.equal(storage.current.messages.filter((message: ChatMessage) => message.role === "participant" && message.status === "error").length, 0, "no reply failed");
+});
+
+test("a Claude Code member's queued message its CLI took as she pressed the pencil is not edited, and what came after it goes on in order", async () => {
+  const participant = chatParticipant("claude-code");
+  const conversation = chatConversation([participant]);
+  const cli = claudeCli();
+  const { service, storage, tempRoot } = testService({ conversation, run: cli.run });
+  chatParts(service).chatHistory.ensureHistoryFiles = async () => tempRoot;
+  const queued = (): ChatMessage[] => storage.current.messages.filter((message: ChatMessage) => message.role === "participant" && message.metadata?.turnQueued);
+  for (const text of ["first", "second", "third"]) {
+    await service.sendMessage({ conversationId: conversation.id, runId: `send-${text}`, content: `@drew ${text}` });
+    await waitFor(() => cli.written.length === ["first", "second", "third"].indexOf(text) + 1);
+  }
+  await waitFor(() => queued().length === 2);
+  const second = queued()[0]!.metadata!.sourceMessageId!;
+  cli.takeOnWithdraw.add("@drew second");
+  const held = await service.editQueuedMessage({ conversationId: conversation.id, messageId: second, action: "hold" });
+  assert.equal(held.ok, false);
+  assert.equal(held.reason, "This message was already taken.");
+  await waitFor(() => cli.written.length === 4);
+  assert.equal(cli.written[3], "@drew third", "the one taken out behind it is written again at once");
+  cli.finishRunning();
+  cli.finishRunning();
+  await waitFor(() => storage.current.messages.some((message: ChatMessage) => message.content === "Done: @drew third"));
 });

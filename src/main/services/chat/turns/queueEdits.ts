@@ -1,5 +1,7 @@
 import type { ChatMessage, EditQueuedMessageRequest, EditQueuedMessageResult } from "../../../../shared/types";
 import { userQueueOf, waitingMessages } from "../../../../shared/waitingMessages";
+import { CLAUDE_WARM_WITHDRAWN_MESSAGE } from "../../cliAgents/claude/constants";
+import type { ParticipantRunResult } from "../../providers";
 import { chatParticipants } from "../members/identity";
 import type { ChatModules } from "../modules";
 
@@ -7,26 +9,57 @@ import type { ChatModules } from "../modules";
  *  mid-edit): then it goes as it was. */
 const EDIT_HOLD_MS = 10 * 60_000;
 
+const TAKEN = "This message was already taken.";
+const IN_ITS_OWN_QUEUE = "It is already with the agent, in its own queue: remove it from the queue and send it again instead.";
+const ANOTHER_EDIT = "Another edit of this agent's queued messages is still going on: try again once it is saved or cancelled.";
+
 interface Hold {
   release: () => void;
   released: Promise<void>;
   timer: ReturnType<typeof setTimeout>;
 }
 
+/** One of a Claude Code member's messages kept in order while she edits one of them. */
+interface OrderedRun {
+  runId: string;
+  /** Written again in its place (or its run ended, or a step took it first). */
+  done: Promise<void>;
+  finish: () => void;
+}
+
+/** A Claude Code member's messages from the one she edits on: its CLI holds
+ *  them in its own queue, so they are taken out of it (written ones) or kept
+ *  from it (the rest), and written again in this order once she saves or
+ *  cancels; the member's later messages wait for the last of them. */
+interface WriteOrder {
+  holdKey: string;
+  released: Promise<void>;
+  isReleased: boolean;
+  runs: OrderedRun[];
+}
+
 /**
  * Her queued message being edited (the queue's pencil; the User, 2026-12-18:
  * while she edits it, it cannot go, nor can what was sent after it, and the
- * order never changes). Its run keeps its member's place and waits there
- * (waitWhileHeld), so every later turn of that member waits behind it; Save
- * puts the new text in the message, then the member takes it as it would
- * have. Only a message waiting in this app's own queue for members running
- * here can be held: one already handed to a Claude Code member's live CLI or
- * to a member on another device is not (its × still takes it back).
+ * order never changes). A run waiting in this app's queue keeps its member's
+ * place and waits there (waitWhileHeld), so every later turn of that member
+ * waits behind it. A Claude Code member's CLI has the message in its own
+ * queue already: it and what was written after it are taken out of that queue
+ * (withdrawClaudeWarmReply) and written again in order (WriteOrder,
+ * runInOrder). Save puts the new text in the message, then the member takes it
+ * as it would have. A message with a member on another device is not held
+ * (its × still takes it back).
  */
 export class QueueEdits {
   private readonly holds = new Map<string, Hold>();
+  private readonly orders = new Map<string, WriteOrder>();
+  /** Takes a run's message out of its Claude Code CLI's queue (CliAgentWarmOptions.onWithdrawable). */
+  private readonly withdrawables = new Map<string, () => Promise<boolean>>();
+  /** Asked of the CLI and not answered yet: asked again, the same answer. */
+  private readonly withdrawing = new Map<string, Promise<boolean>>();
+  private watchingRuns = false;
 
-  constructor(private readonly chat: Pick<ChatModules, "host" | "store" | "turnQueue">) {}
+  constructor(private readonly chat: Pick<ChatModules, "activeRuns" | "host" | "store" | "turnQueue">) {}
 
   async edit(request: EditQueuedMessageRequest): Promise<EditQueuedMessageResult> {
     const key = `${request.conversationId}:${request.messageId}`;
@@ -35,17 +68,19 @@ export class QueueEdits {
       return { ok: true };
     }
     const conversation = await this.chat.store.requireChat(request.conversationId);
-    let result: EditQueuedMessageResult = { ok: false, reason: request.action === "hold" ? "This message was already taken." : "It was already taken as it was: your edit stays in the composer." };
+    let result: EditQueuedMessageResult = { ok: false, reason: request.action === "hold" ? TAKEN : "It was already taken as it was: your edit stays in the composer." };
+    let orders: WriteOrder[] = [];
     await this.chat.store.withChatMutation(conversation, async () => {
       const message = conversation.messages.find((item) => item.id === request.messageId);
       if (!message || message.role !== "user" || !userQueueOf(conversation.messages).queued.has(message.id)) return;
       if (request.action === "hold") {
-        const refused = this.refusal(conversation.messages, message, chatParticipants(conversation));
-        if (refused) {
-          result = { ok: false, reason: refused };
+        const ordered = this.membersToOrder(conversation.id, conversation.messages, message, chatParticipants(conversation), key);
+        if (typeof ordered === "string") {
+          result = { ok: false, reason: ordered };
           return;
         }
         this.hold(key);
+        orders = ordered.map((participantId) => this.keepOrder(conversation.id, participantId, conversation.messages, message.id, key));
         result = { ok: true, content: message.content };
         return;
       }
@@ -60,33 +95,170 @@ export class QueueEdits {
       result = { ok: true };
     });
     if (request.action === "save") this.release(key);
+    for (const order of orders) {
+      if (await this.withdraw(order)) continue;
+      this.release(key);
+      return { ok: false, reason: TAKEN };
+    }
     return result;
   }
 
-  /** A run waits here while its message is held for an edit; then it goes
-   *  with the text she saved. */
-  async waitWhileHeld(conversationId: string, trigger: ChatMessage, signal: AbortSignal): Promise<void> {
+  /** A run waits here while its message is held for an edit, and while a
+   *  Claude Code member's earlier messages wait to be written again; then it
+   *  goes with the text she saved. True when it waited for such messages. */
+  async waitWhileHeld(conversationId: string, participantId: string, runId: string, trigger: ChatMessage, signal: AbortSignal): Promise<boolean> {
     const hold = this.holds.get(`${conversationId}:${trigger.id}`);
-    if (!hold) return;
-    await new Promise<void>((resolve) => {
-      signal.addEventListener("abort", () => resolve(), { once: true });
-      void hold.released.then(resolve);
-    });
-    if (signal.aborted) return;
+    const ordered = this.keepsOrder(conversationId, participantId);
+    if (hold) await untilAborted(hold.released, signal);
+    await this.waitForWriteTurn(conversationId, participantId, runId, trigger, signal);
+    if (!hold || signal.aborted) return ordered;
     const conversation = await this.chat.store.requireChat(conversationId).catch(() => undefined);
     const saved = conversation?.messages.find((item) => item.id === trigger.id)?.content;
     if (saved) trigger.content = saved;
+    return ordered;
   }
 
-  private refusal(messages: readonly ChatMessage[], message: ChatMessage, members: ReturnType<typeof chatParticipants>): string | undefined {
+  /** Whether a Claude Code member's messages are kept in order for an edit: one sent to it now waits too. */
+  keepsOrder(conversationId: string, participantId: string): boolean {
+    return this.orders.has(`${conversationId}:${participantId}`);
+  }
+
+  /** A run's message reached its Claude Code CLI's queue, from where it can be taken out again. */
+  withdrawable(runId: string, withdraw: () => Promise<boolean>): void {
+    this.withdrawables.set(runId, withdraw);
+    this.watchRuns();
+  }
+
+  /** A run's message was written to its Claude Code CLI: in its place once she ended the edit; written while she
+   *  edits (it was on its way), it is taken out again, unless a step took it already. */
+  written(runId: string): void {
+    for (const order of this.orders.values()) {
+      const run = order.runs.find((item) => item.runId === runId);
+      if (!run) continue;
+      if (order.isReleased) run.finish();
+      else void this.withdrawRun(runId).then((out) => out || run.finish());
+    }
+  }
+
+  /** Runs a Claude Code member's CLI call in its place: it waits while her edit keeps the member's messages in
+   *  order, and goes again, with what she saved, each time her edit took its message out of the CLI's queue. */
+  async runInOrder(
+    conversationId: string,
+    participantId: string,
+    runId: string,
+    trigger: ChatMessage,
+    signal: AbortSignal | undefined,
+    run: (edited: boolean) => Promise<ParticipantRunResult>
+  ): Promise<ParticipantRunResult> {
+    try {
+      let result = await run(await this.waitForWriteTurn(conversationId, participantId, runId, trigger, signal));
+      while (result.error === CLAUDE_WARM_WITHDRAWN_MESSAGE && !signal?.aborted) {
+        const edited = await this.waitForWriteTurn(conversationId, participantId, runId, trigger, signal);
+        if (signal?.aborted) break;
+        result = await run(edited);
+      }
+      return result;
+    } finally {
+      this.withdrawables.delete(runId);
+    }
+  }
+
+  /** Waits for its place in a Claude Code member's write order (one not in it waits for all of it); true when she
+   *  changed its text meanwhile (trigger now holds it). */
+  private async waitForWriteTurn(conversationId: string, participantId: string, runId: string, trigger: ChatMessage, signal: AbortSignal | undefined): Promise<boolean> {
+    const order = this.orders.get(`${conversationId}:${participantId}`);
+    if (!order) return false;
+    const index = order.runs.findIndex((run) => run.runId === runId);
+    await untilAborted(Promise.all([order.released, ...(index < 0 ? order.runs : order.runs.slice(0, index)).map((run) => run.done)]), signal);
+    if (signal?.aborted) order.runs[index]?.finish();
+    if (signal?.aborted || index < 0) return false;
+    const conversation = await this.chat.store.requireChat(conversationId).catch(() => undefined);
+    const saved = conversation?.messages.find((item) => item.id === trigger.id)?.content;
+    if (!saved || saved === trigger.content) return false;
+    trigger.content = saved;
+    return true;
+  }
+
+  /** The members whose CLI has the message in its own queue (Claude Code here): theirs are kept in order; a refusal
+   *  when the message cannot be held for one of its members. */
+  private membersToOrder(
+    conversationId: string,
+    messages: readonly ChatMessage[],
+    message: ChatMessage,
+    members: ReturnType<typeof chatParticipants>,
+    holdKey: string
+  ): string | string[] {
+    const ordered: string[] = [];
     for (const member of members) {
       const waiting = waitingMessages(messages, member.id).get(message.id);
-      if (!waiting) continue;
-      if (!this.chat.host.runsHere(member) || !this.chat.turnQueue.waitsForPlace(waiting.runId)) {
-        return "It is already with the agent, in its own queue: remove it from the queue and send it again instead.";
-      }
+      if (!waiting || (this.chat.host.runsHere(member) && this.chat.turnQueue.waitsForPlace(waiting.runId))) continue;
+      if (!this.chat.host.runsHere(member) || member.kind !== "claude-code" || !this.chat.activeRuns.waitingRunIds.has(waiting.runId)) return IN_ITS_OWN_QUEUE;
+      const kept = this.orders.get(`${conversationId}:${member.id}`);
+      if (kept && (kept.holdKey !== holdKey || kept.isReleased)) return ANOTHER_EDIT;
+      ordered.push(member.id);
     }
-    return undefined;
+    return ordered;
+  }
+
+  /** The member's messages from this one on, in the order they were sent (a second window's hold of the same
+   *  message keeps the order it made). */
+  private keepOrder(conversationId: string, participantId: string, messages: readonly ChatMessage[], messageId: string, holdKey: string): WriteOrder {
+    const key = `${conversationId}:${participantId}`;
+    const kept = this.orders.get(key);
+    if (kept) return kept;
+    const waiting = waitingMessages(messages, participantId);
+    const from = messages.findIndex((item) => item.id === messageId);
+    const order: WriteOrder = { holdKey, released: this.holds.get(holdKey)!.released, isReleased: false, runs: [] };
+    for (const item of messages.slice(from)) {
+      const runId = waiting.get(item.id)?.runId;
+      if (!runId) continue;
+      let finish = (): void => undefined;
+      const done = new Promise<void>((resolve) => { finish = resolve; });
+      order.runs.push({ runId, done, finish });
+    }
+    this.orders.set(key, order);
+    this.watchRuns();
+    void order.released.then(() => { order.isReleased = true; });
+    void Promise.all([order.released, ...order.runs.map((run) => run.done)]).then(() => {
+      if (this.orders.get(key) === order) this.orders.delete(key);
+    });
+    return order;
+  }
+
+  /** Takes the order's messages that are in the CLI's queue out of it, the last first, so the CLI, taking its queue
+   *  from the front meanwhile, never takes a later one before an earlier one: false when a step took hers already
+   *  (those it took are done; the rest are written again once the hold is let go). */
+  private async withdraw(order: WriteOrder): Promise<boolean> {
+    for (let index = order.runs.length - 1; index >= 0; index -= 1) {
+      const run = order.runs[index]!;
+      if (!this.inCli(run.runId)) continue;
+      if (await this.withdrawRun(run.runId)) continue;
+      for (const taken of order.runs.slice(0, index + 1)) taken.finish();
+      return false;
+    }
+    return true;
+  }
+
+  private withdrawRun(runId: string): Promise<boolean> {
+    const pending = this.withdrawing.get(runId) ?? this.withdrawables.get(runId)?.() ?? Promise.resolve(false);
+    this.withdrawing.set(runId, pending);
+    void pending.then(() => { if (this.withdrawing.get(runId) === pending) this.withdrawing.delete(runId); });
+    return pending;
+  }
+
+  /** A run that ended is done in any order it was kept in, and nothing takes its message out any more. */
+  private watchRuns(): void {
+    if (this.watchingRuns) return;
+    this.watchingRuns = true;
+    this.chat.activeRuns.onParticipantRunSettled(({ runId }) => {
+      this.withdrawables.delete(runId);
+      for (const order of this.orders.values()) order.runs.find((run) => run.runId === runId)?.finish();
+    });
+  }
+
+  /** Its message is in its CLI now: written there, and the CLI has not returned it (taken out, or answered). */
+  private inCli(runId: string): boolean {
+    return this.chat.activeRuns.promptSentRunIds.has(runId) && !this.chat.activeRuns.cliReturnedRunIds.has(runId);
   }
 
   /** Held again (a second window): the same hold, its time counted anew; letting it go here would let the run go with the old text. */
@@ -107,4 +279,12 @@ export class QueueEdits {
     clearTimeout(hold.timer);
     hold.release();
   }
+}
+
+async function untilAborted(wait: Promise<unknown>, signal: AbortSignal | undefined): Promise<void> {
+  if (signal?.aborted) return;
+  await new Promise<void>((resolve) => {
+    signal?.addEventListener("abort", () => resolve(), { once: true });
+    void wait.then(() => resolve());
+  });
 }

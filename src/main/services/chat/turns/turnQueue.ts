@@ -204,8 +204,11 @@ export class TurnQueue {
         void this.chat.runCancel.deliverNow(conversation.id, participant.id, runId, "interrupt-and-restart", triggerMessage.id).catch(() => undefined);
       }
       await waitForParticipantTurnReservation(reservation, turnController.signal);
-      // Her message held for an edit keeps the member's place until she saves or cancels (queueEdits.ts).
-      await this.chat.queueEdits.waitWhileHeld(conversation.id, triggerMessage, turnController.signal);
+      // Her message held for an edit keeps the member's place until she saves or cancels (queueEdits.ts); one to a
+      // Claude Code member whose messages were taken out of its CLI's queue for that waits for them, behind its turn.
+      if (await this.chat.queueEdits.waitWhileHeld(conversation.id, participant.id, runId, triggerMessage, turnController.signal) && held?.joinNow) {
+        held.joinedBehind = [...(this.runningTurns.get(runKey) ?? [])].some((turn) => turn !== held && !turn.operation);
+      }
       if (turnController.signal.aborted) {
         throw new Error("Chat run cancelled.");
       }

@@ -303,7 +303,7 @@ export function ChatSessionsRightPanel(props: {
         ? { statusLabel: props.stoppingWaits?.has(memberId) ? WAITING_TASK_STOPPING_LABEL : sessionsOwnRequestWaitLabel(ownWait) } : {})}
       waiting={waiting}
       sendNow={sendNow}
-      queue={<ChatComposerQueue items={queue} onTakeBack={messageContext.onStopRun} onSendNow={messageContext.onSendNow} />}
+      queue={(edit) => <ChatComposerQueue items={queue} onTakeBack={messageContext.onStopRun} onSendNow={messageContext.onSendNow} edit={edit} />}
       onBack={rightPanel.openMembers}
       onClose={rightPanel.close}
     />
