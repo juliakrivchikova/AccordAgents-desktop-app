@@ -389,15 +389,20 @@ const bridge: AppBridge = {
   saveUnsavedFileEdit: (edit) => ipcRenderer.invoke("files:unsaved-save", edit),
   clearUnsavedFileEdit: (realPath) => ipcRenderer.invoke("files:unsaved-clear", realPath),
   listUnsavedFileEdits: () => ipcRenderer.invoke("files:unsaved-list"),
-  loadComposerDrafts: (browser) => ipcRenderer.invoke("drafts:load", browser),
-  writeComposerDrafts: (writes) => ipcRenderer.invoke("drafts:write", writes),
-  writeComposerDraftsOnClose: (writes) => ipcRenderer.send("drafts:write-on-close", writes),
+  loadComposerDrafts: (browser, page) => ipcRenderer.invoke("drafts:load", browser, page),
+  writeComposerDrafts: (writes, page) => ipcRenderer.invoke("drafts:write", writes, page),
+  writeComposerDraftsOnClose: (writes, page) => ipcRenderer.send("drafts:write-on-close", writes, page),
   onFlushFileEdits: (callback) => {
     const listener = (_event: Electron.IpcRendererEvent, requestId: string) => callback(requestId);
     ipcRenderer.on("files:flush", listener);
     return () => ipcRenderer.removeListener("files:flush", listener);
   },
   fileEditsFlushed: (requestId) => ipcRenderer.send("files:flush-done", requestId),
+  onFileEditsFlushCancelled: (callback) => {
+    const listener = (_event: Electron.IpcRendererEvent, requestId: string) => callback(requestId);
+    ipcRenderer.on("files:flush-cancelled", listener);
+    return () => ipcRenderer.removeListener("files:flush-cancelled", listener);
+  },
   setBetaUpdates: (enabled: boolean) => ipcRenderer.invoke("settings:set-beta-updates", enabled),
   setCrashReports: (enabled: boolean) => ipcRenderer.invoke("settings:set-crash-reports", enabled),
   setClaudeSilentTurnReminderEveryMinute: (enabled: boolean) => ipcRenderer.invoke("settings:set-claude-silent-turn-reminder", enabled),

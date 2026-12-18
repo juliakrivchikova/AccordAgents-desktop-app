@@ -23,6 +23,8 @@ const QUIT_USAGE_SEND_MS = 1_500;
  *  reach will-quit before it counts as cancelled. */
 const QUIT_CANCEL_DETECT_MS = 5_000;
 
+const CLOSING_DRAFTS_MIN_MS = 500;
+
 /** Ends members' turns and closes everything before the app goes. */
 export function listenToQuit(desktopApp: DesktopApp): void {
   app.on("before-quit", (event) => {
@@ -88,16 +90,43 @@ export function listenToQuit(desktopApp: DesktopApp): void {
     });
   });
 
-  app.on("will-quit", () => {
+  app.on("will-quit", (event) => {
     desktopApp.debugLogService.writeNow("app-quit.will-quit", { forUpdate: desktopApp.quittingForUpdate });
     if (desktopApp.quitCancelTimer) clearTimeout(desktopApp.quitCancelTimer);
     desktopApp.quitCancelTimer = undefined;
+    if (waitForClosingDrafts(desktopApp, event)) return;
     stopWhatEndsWithTheApp(desktopApp);
   });
 
   app.on("quit", (_event, exitCode) => {
     desktopApp.debugLogService.writeNow("app-quit.quit", { exitCode, forUpdate: desktopApp.quittingForUpdate });
   });
+}
+
+let closingDraftsAwaited = false;
+
+/** The composer drafts a closing window sent last (a change the app made
+ *  after its save: a sent draft cleared, a picture read late) are written
+ *  before the app goes: until the deadline of that save, not past it (the
+ *  quit waits for drafts that long in all), or CLOSING_DRAFTS_MIN_MS when no
+ *  save set one. Then the quit goes on. Not for an update's restart, whose
+ *  installer waits for this quit: it saved before its windows closed
+ *  (startup.ts). */
+function waitForClosingDrafts(desktopApp: DesktopApp, event: Electron.Event): boolean {
+  if (closingDraftsAwaited || desktopApp.quittingForUpdate || !desktopApp.composerDraftStore?.busy()) return false;
+  const deadline = desktopApp.composerDraftsDeadline;
+  const wait = deadline === undefined ? CLOSING_DRAFTS_MIN_MS : deadline - Date.now();
+  if (wait <= 0) return false;
+  closingDraftsAwaited = true;
+  event.preventDefault();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  void Promise.race([desktopApp.composerDraftStore.idle(), new Promise<void>((resolve) => { timer = setTimeout(resolve, wait); })]).finally(() => {
+    clearTimeout(timer);
+    desktopApp.debugLogService.writeNow("app-quit.drafts-written", { waitedUpToMs: wait });
+    app.quit();
+  });
+
+  return true;
 }
 
 let endedWithTheApp = false;
@@ -217,6 +246,8 @@ export function quitWasCancelled(desktopApp: DesktopApp, reason: string): void {
     desktopApp.mainWindow = desktopApp.mainWindowLetGoByQuit;
   }
   desktopApp.mainWindowLetGoByQuit = undefined;
+  // Its composers take typing again.
+  desktopApp.fileEditFlusher.cancel();
   // The next quit asks about the terminal's commands again.
   desktopApp.quitConfirmation.revoke();
   // Once the quit's own steps have really ended (they may outlast its time

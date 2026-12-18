@@ -172,6 +172,10 @@ export function createCoreServices(desktopApp: DesktopApp): void {
       window.webContents.send("files:flush", requestId);
       return true;
     },
+    cancel: (requestId) => {
+      const window = desktopApp.mainWindow;
+      if (window && !window.isDestroyed() && !window.webContents.isDestroyed()) window.webContents.send("files:flush-cancelled", requestId);
+    },
     log: (event, payload) => { void desktopApp.debugLogService.write(event, payload); }
   });
 
@@ -274,17 +278,19 @@ function installQuitSignalHandlers(desktopApp: DesktopApp): void {
  * window that does not answer loses nothing; it is offered again at the next start.
  */
 export function flushRendererFileEdits(desktopApp: DesktopApp): Promise<void> {
-  return desktopApp.fileEditFlusher.flush(FILE_EDIT_FLUSH_TIMEOUT_MS).then(() => composerDraftsWritten(desktopApp));
+  const deadline = Date.now() + FILE_EDIT_FLUSH_TIMEOUT_MS;
+  desktopApp.composerDraftsDeadline = deadline;
+  return desktopApp.fileEditFlusher.flush(FILE_EDIT_FLUSH_TIMEOUT_MS).then(() => composerDraftsWritten(desktopApp, deadline));
 }
 
 /** The composer drafts the window sent (its flush sends them) are on disk,
- *  or failed, before the window closes or the app quits: at most
- *  FILE_EDIT_FLUSH_TIMEOUT_MS more. */
-function composerDraftsWritten(desktopApp: DesktopApp): Promise<void> {
+ *  or failed, before the window closes or the app quits: within the same
+ *  FILE_EDIT_FLUSH_TIMEOUT_MS as the window's save. */
+function composerDraftsWritten(desktopApp: DesktopApp, deadline: number): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   return Promise.race([
     desktopApp.composerDraftStore.idle(),
-    new Promise<void>((resolve) => { timer = setTimeout(resolve, FILE_EDIT_FLUSH_TIMEOUT_MS); })
+    new Promise<void>((resolve) => { timer = setTimeout(resolve, Math.max(0, deadline - Date.now())); })
   ]).finally(() => clearTimeout(timer));
 }
 

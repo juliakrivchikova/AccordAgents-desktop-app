@@ -3,7 +3,7 @@ import { cp, mkdir, readdir, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { WebContentsView, type WebContents } from "electron";
 import type { ComposerDraftEntry } from "../../shared/types";
-import { DRAFT_GENERATION_KEY, DRAFT_GENERATION_ROW, draftFromJson, UNDEFINED_MARK } from "../../shared/composerDraftCodec";
+import { draftFromJson, draftKeyOfRow, UNDEFINED_MARK } from "../../shared/composerDraftCodec";
 import type { BrowserDraftCopy, BrowserDraftImporter } from "./composerDrafts";
 import { refuseWhenDataGone } from "./databaseFileGuard";
 
@@ -15,7 +15,8 @@ const READ_TIMEOUT_MS = 15_000;
 const PAGE_CHARS = 64 * 1024 * 1024;
 
 /** Reads the drafts store of the window's IndexedDB in the page and keeps
- *  its rows there (`drafts`); returns how many. */
+ *  its rows there (`drafts`), named in the main process (draftKeyOfRow);
+ *  returns how many. */
 const READ_SCRIPT = `(async () => {
   const db = await new Promise((resolve, reject) => {
     const request = indexedDB.open("accordagents-composer-drafts");
@@ -27,9 +28,7 @@ const READ_SCRIPT = `(async () => {
     const store = db.transaction("drafts", "readonly").objectStore("drafts");
     const get = (request) => new Promise((resolve, reject) => { request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
     const [keys, values] = await Promise.all([get(store.getAllKeys()), get(store.getAll())]);
-    const generation = (key) => Array.isArray(key) && key.length === 1 && key[0] === ${JSON.stringify(DRAFT_GENERATION_ROW[0])};
-    globalThis.drafts = keys.flatMap((key, index) => typeof key === "string" ? [[key, values[index]]]
-      : generation(key) ? [[${JSON.stringify(DRAFT_GENERATION_KEY)}, values[index]]] : []);
+    globalThis.drafts = keys.flatMap((key, index) => typeof key === "string" || Array.isArray(key) ? [[key, values[index]]] : []);
     return globalThis.drafts.length;
   } finally {
     db.close();
@@ -114,7 +113,10 @@ async function readPages(contents: WebContents, page: string): Promise<ComposerD
   const entries: ComposerDraftEntry[] = [];
   for (let start = 0; start < count;) {
     const page = await contents.executeJavaScript(pageScript(start)) as { next: number; text: string };
-    for (const row of JSON.parse(page.text) as ComposerDraftEntry[]) entries.push({ key: row.key, value: draftFromJson(row.value) });
+    for (const row of JSON.parse(page.text) as Array<{ key: unknown; value: unknown }>) {
+      const key = draftKeyOfRow(row.key);
+      if (key !== undefined) entries.push({ key, value: draftFromJson(row.value) });
+    }
     start = page.next;
   }
   return entries;

@@ -18,6 +18,59 @@ export const UNDEFINED_MARK = "$accordagents-undefined";
 export const DRAFT_GENERATION_KEY = "\u0000accordagents-drafts-generation";
 export const DRAFT_GENERATION_ROW: readonly string[] = ["accordagents-drafts-generation"];
 
+/** An IndexedDB value the window replaced while it was in no other place,
+ *  kept in the same database under a key 1.11.23 does not read
+ *  (`[DRAFT_ASIDE_ROW, draft, id]`) until the profile keeps it aside. Between
+ *  the window and the main process it travels as an aside key. The parts of
+ *  one composer's version share an id: kept aside together, as one version. */
+const DRAFT_ASIDE_ROW = "accordagents-drafts-aside";
+const DRAFT_ASIDE_PREFIX = "\u0000accordagents-drafts-aside\u0000";
+
+/** A composer's parts (keys are `<part>|<composer>`); the New chat screen's
+ *  files are kept per folder (`files|new:<folder>`). */
+export const DRAFT_PARTS = ["text", "skills", "plugins", "files", "images", "provider", "overrides", "overrideFor", "folder"] as const;
+
+export function draftAsideKey(draft: string, id: string): string {
+  return `${DRAFT_ASIDE_PREFIX}${id}\u0000${draft}`;
+}
+
+/** The version an aside key belongs to; undefined for any other key. */
+export function asideIdOf(key: string): string | undefined {
+  const draft = asideDraftOf(key);
+  return draft === undefined ? undefined : key.slice(DRAFT_ASIDE_PREFIX.length, key.length - draft.length - 1);
+}
+
+/** The draft an aside key keeps a value of; undefined for any other key. */
+export function asideDraftOf(key: string): string | undefined {
+  if (!key.startsWith(DRAFT_ASIDE_PREFIX)) return undefined;
+  const rest = key.slice(DRAFT_ASIDE_PREFIX.length);
+  const split = rest.indexOf("\u0000");
+  return split > 0 && split < rest.length - 1 ? rest.slice(split + 1) : undefined;
+}
+
+/** A row only IndexedDB holds: the generation mark or a value kept aside. */
+export function browserOnlyDraftKey(key: string): boolean {
+  return key === DRAFT_GENERATION_KEY || asideDraftOf(key) !== undefined;
+}
+
+/** The IndexedDB key of a row the window and the main process name by `key`. */
+export function draftRowKey(key: string): string | string[] {
+  if (key === DRAFT_GENERATION_KEY) return [...DRAFT_GENERATION_ROW];
+  const draft = asideDraftOf(key);
+  const id = asideIdOf(key);
+  return draft === undefined || id === undefined ? key : [DRAFT_ASIDE_ROW, draft, id];
+}
+
+/** The name of an IndexedDB row; undefined for a row that is not the app's. */
+export function draftKeyOfRow(row: unknown): string | undefined {
+  if (typeof row === "string") return row;
+  if (!Array.isArray(row)) return undefined;
+  if (row.length === 1 && row[0] === DRAFT_GENERATION_ROW[0]) return DRAFT_GENERATION_KEY;
+  const [kind, draft, id] = row as unknown[];
+  return row.length === 3 && kind === DRAFT_ASIDE_ROW && typeof draft === "string" && draft !== "" && typeof id === "string" && id !== "" && !id.includes("\u0000")
+    ? draftAsideKey(draft, id) : undefined;
+}
+
 /** The composer a draft belongs to (keys are `<part>|<composer>`); the New
  *  chat screen's files, kept per folder (`files|new:<folder>`), belong to `new`. */
 export function draftComposer(key: string): string {
