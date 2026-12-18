@@ -5,6 +5,7 @@ import { DeviceRequests } from "./deviceRequests";
 import { HttpListeners } from "./httpListeners";
 import { LiveSockets } from "./liveSockets";
 import { MachineEnrollment } from "./machineEnrollment";
+import { MachineDiskKeys } from "./machineDiskKeys";
 import { PhoneEnrollment } from "./phoneEnrollment";
 import { RequestRouter } from "./requestRouter";
 import { Rooms } from "./rooms";
@@ -20,6 +21,7 @@ export interface HubServerModules {
   readonly blobFragments: BlobFragments;
   readonly phoneEnrollment: PhoneEnrollment;
   readonly machineEnrollment: MachineEnrollment;
+  readonly machineDiskKeys: MachineDiskKeys;
 }
 
 /** Builds every part around one registry: parts call each other only once all of them exist. */
@@ -34,5 +36,6 @@ export function createHubServerModules(deps: HubServerDependencies): HubServerMo
   modules.blobFragments = new BlobFragments(deps);
   modules.phoneEnrollment = new PhoneEnrollment(modules, deps);
   modules.machineEnrollment = new MachineEnrollment(modules, deps);
+  modules.machineDiskKeys = new MachineDiskKeys(modules, deps);
   return modules;
 }

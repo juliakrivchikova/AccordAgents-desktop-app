@@ -2,10 +2,12 @@ import {
   MACHINE_CLAIM_KEPT_MS, MACHINE_INVITE_LIFETIME_MS, isMachineAwsProof, type HubMachineClaim, type HubMachineClaimRecord, type HubMachineClaimState,
   type HubMachineInvite
 } from "../../shared/machineJoin";
+import type { MachineDiskKeyRecord } from "../../shared/machineDiskKey";
+import { machineDiskKeyClaimSql, machineDiskKeyRosterSql } from "./hubMachineDiskKeyStore";
 
 /** On the User's server: the Server links the owner registered and the one
  *  machine that claimed each (shared/machineJoin.ts). */
-const SCHEMA_SQL = `
+export const HUB_MACHINE_JOIN_SCHEMA_SQL = `
   create table if not exists hub_machine_invites (
     invite_id text primary key,
     token_hash text not null unique,
@@ -62,7 +64,7 @@ export class HubMachineJoinStore {
   private async init(): Promise<void> {
     this.ready ??= (async () => {
       await this.database.init();
-      await this.database.execute(SCHEMA_SQL);
+      await this.database.execute(HUB_MACHINE_JOIN_SCHEMA_SQL);
       // Tables made before AWS instances joined this way.
       const columns = await this.database.query<{ name: string }>("pragma table_info(hub_machine_invites);");
       if (!columns.some((column) => column.name === "challenge")) await this.database.execute("alter table hub_machine_invites add column challenge text;");
@@ -86,7 +88,10 @@ export class HubMachineJoinStore {
           ${quote(invite.expiresAt)}, ${quote(now)}, ${challenge ? quote(challenge) : "null"})
       on conflict(invite_id) do nothing;
       delete from hub_machine_invites where device_id is null and expires_at < ${quote(new Date(at - MACHINE_INVITE_LIFETIME_MS).toISOString())};
+      begin immediate;
       delete from hub_machine_invites where device_id is not null and coalesce(settled_at, claimed_at) < ${quote(new Date(at - MACHINE_CLAIM_KEPT_MS).toISOString())};
+      ${machineDiskKeyRosterSql(now)}
+      commit;
     `);
   }
 
@@ -99,12 +104,18 @@ export class HubMachineJoinStore {
   /** One machine claims an unclaimed, unexpired invite; false when another
    *  claimed it first (or it lapsed). One statement, so two machines with the
    *  same link cannot both hold it. */
-  async claim(inviteId: string, claim: HubMachineClaim, claimSignature: string, confirmation: string, now: string): Promise<boolean> {
+  async claim(inviteId: string, claim: HubMachineClaim, claimSignature: string, confirmation: string, now: string, diskKey?: MachineDiskKeyRecord): Promise<boolean> {
     await this.init();
+    // A disk key record goes in with the claim, in its transaction, and only
+    // when this statement is the one that claimed the link.
     const rows = await this.database.query<{ held: number }>(`
+      begin immediate;
       update hub_machine_invites set device_id = ${quote(claim.deviceId)}, claim_json = ${quote(JSON.stringify(claim))},
           claim_signature = ${quote(claimSignature)}, confirmation = ${quote(confirmation)}, claimed_at = ${quote(now)}, state = 'pending'
         where invite_id = ${quote(inviteId)} and device_id is null and expires_at > ${quote(now)};
+      ${diskKey ? machineDiskKeyClaimSql(claim.deviceId, diskKey, now,
+        `exists (select 1 from hub_machine_invites where invite_id = ${quote(inviteId)} and device_id = ${quote(claim.deviceId)} and claimed_at = ${quote(now)})`) : ""}
+      commit;
       select count(*) as held from hub_machine_invites where invite_id = ${quote(inviteId)} and device_id = ${quote(claim.deviceId)};
     `);
     return Number(rows[0]?.held ?? 0) === 1;
@@ -174,8 +185,12 @@ export class HubMachineJoinStore {
   async settle(inviteId: string, deviceId: string, outcome: "accepted" | "refused", sealedEnrollment: string | undefined, now: string): Promise<boolean> {
     await this.init();
     const rows = await this.database.query<{ settled: number }>(`
+      begin immediate;
       update hub_machine_invites set state = ${quote(outcome)}, sealed_enrollment = ${sealedEnrollment ? quote(sealedEnrollment) : "null"}, settled_at = ${quote(now)}
         where invite_id = ${quote(inviteId)} and device_id = ${quote(deviceId)} and state = 'pending';
+      -- A refused machine's disk key record goes with the refusal.
+      ${machineDiskKeyRosterSql(now)}
+      commit;
       select count(*) as settled from hub_machine_invites where invite_id = ${quote(inviteId)} and device_id = ${quote(deviceId)} and state = ${quote(outcome)};
     `);
     return Number(rows[0]?.settled ?? 0) === 1;

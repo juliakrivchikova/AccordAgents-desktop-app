@@ -3,8 +3,9 @@ import { HUB_AUTH_MAX_SKEW_MS, type HubDevice } from "../../shared/hubProtocol";
 import {
   canonicalMachineClaim, canonicalMachineInvite, hubMachineClaimSigningText, hubMachineInviteSigningText, isHubMachineClaim, isHubMachineInvite,
   isMachineAwsProof, isMachineInviteId, isMachineJoinNonce, MACHINE_CLAIM_KEPT_MS, MACHINE_INVITE_LIFETIME_MS, type HubMachineClaimSettlement,
-  type HubMachineEnrollRequest, type HubMachineEnrollResponse, type HubMachineJoinCheckResponse
+  type HubMachineClaim, type HubMachineEnrollRequest, type HubMachineEnrollResponse, type HubMachineJoinCheckResponse
 } from "../../shared/machineJoin";
+import { canonicalMachineDiskKeyRecord, isMachineDiskKeyRecord, machineDiskKeyRecordText } from "../../shared/machineDiskKey";
 import { deviceIdForPublicKey, sha256Hex, verifyHubText } from "../../main/services/hubAuth";
 import { ENROLL_ATTEMPTS_ALL } from "./constants";
 import { HubRequestError } from "./httpAnswers";
@@ -151,6 +152,12 @@ export class MachineEnrollment {
     if (!byLink && (!proof || proof.length > PROOF_MAX_LENGTH)) throw refused();
     const claim = canonicalMachineClaim(request.claim);
     if (claim.hubId !== this.deps.options.hubId || deviceIdForPublicKey(claim.publicKeyDerBase64) !== claim.deviceId) throw refused();
+    // A virtual machine's disk key record: exactly the one its claim names.
+    const diskKey = request.diskKey === undefined ? undefined : isMachineDiskKeyRecord(request.diskKey) ? canonicalMachineDiskKeyRecord(request.diskKey) : null;
+    if (diskKey === null || Boolean(diskKey) !== Boolean(claim.diskKeyHash) ||
+        (diskKey && sha256Hex(machineDiskKeyRecordText(claim.deviceId, diskKey)) !== claim.diskKeyHash)) {
+      throw refused();
+    }
     if (!verifyHubText(claim.publicKeyDerBase64, hubMachineClaimSigningText(claim), request.claimSignature)) {
       throw new HubRequestError(400, "The join request's signature does not verify.");
     }
@@ -170,9 +177,11 @@ export class MachineEnrollment {
       if (current && stored.claim.state === "pending" && stored.claim.confirmation !== proof) {
         await joins.replaceProof(stored.invite.inviteId, claim.deviceId, proof!, signed!);
       }
+      // Sent again, a claim never changes or brings back a disk key record.
       return {
         ok: true, state: stored.claim.state, ...challenge,
-        ...(stored.claim.state === "accepted" && stored.claim.sealedEnrollment ? { sealedEnrollment: stored.claim.sealedEnrollment } : {})
+        ...(stored.claim.state === "accepted" && stored.claim.sealedEnrollment ? { sealedEnrollment: stored.claim.sealedEnrollment } : {}),
+        ...await this.storedDiskKeyHash(claim)
       };
     }
     if (proof && !current) return { ok: true, state: "pending", ...challenge };
@@ -187,14 +196,22 @@ export class MachineEnrollment {
       throw new HubRequestError(409, "This machine is already connected to this server.");
     }
     const at = new Date(now).toISOString();
-    if (!await joins.claim(stored.invite.inviteId, claim, request.claimSignature, proof ?? request.confirmation!, at)) throw gone();
+    if (!await joins.claim(stored.invite.inviteId, claim, request.claimSignature, proof ?? request.confirmation!, at, diskKey)) throw gone();
     // Claimed: the machine may still be setting up when the link lapses, so
     // its program stays as long as the claim does.
     if (stored.invite.runtime) {
       await this.deps.options.storage.deviceEventBlobs().pin([stored.invite.runtime.blobHash], RUNTIME_PIN, now + MACHINE_CLAIM_KEPT_MS).catch(() => undefined);
     }
     this.deps.options.debugLog?.("hub.machine.claimed", { deviceId: claim.deviceId, inviteId: stored.invite.inviteId });
-    return { ok: true, state: "pending", ...challenge };
+    return { ok: true, state: "pending", ...challenge, ...await this.storedDiskKeyHash(claim) };
+  }
+
+  /** The hash of the disk key record as the server stored it (read back,
+   *  not echoed), for a claim that filed one. */
+  private async storedDiskKeyHash(claim: HubMachineClaim): Promise<{ diskKeyHash?: string }> {
+    if (!claim.diskKeyHash) return {};
+    const kept = (await this.deps.options.storage.hubMachineDiskKeys().keys(claim.deviceId)).current;
+    return kept ? { diskKeyHash: sha256Hex(machineDiskKeyRecordText(claim.deviceId, kept)) } : {};
   }
 
   /** The owner accepts (with the machine's sealed enrollment) or refuses a claim. */

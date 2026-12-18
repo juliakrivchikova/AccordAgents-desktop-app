@@ -9,6 +9,7 @@ import type { HubOps } from "../hubOps";
 import type { HubMemory } from "../hubMemory";
 import type { HubTasks } from "../hubTasks";
 import type { HubAlerts } from "../hubAlerts";
+import type { MachineKeyNotice } from "./machineDiskKeys";
 
 export interface HubServerOptions {
   hubId: string;
@@ -34,6 +35,9 @@ export interface HubServerOptions {
   tasks?: HubTasks;
   /** Urgent alerts: Telegram and calls (shared/urgentAlerts.ts). */
   alerts?: HubAlerts;
+  /** A machine's start waits for its owner, or a copy tried one: her
+   *  phones are rung. */
+  onMachineKeyNotice?: (notice: MachineKeyNotice) => void;
   now?: () => number;
   debugLog?: (event: string, payload: Record<string, unknown>) => void;
 }

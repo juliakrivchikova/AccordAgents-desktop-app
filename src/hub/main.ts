@@ -17,6 +17,8 @@ import { HubChangeFeed, HubPhoneApi } from "./hubPhone";
 import { HubProgress, HubWaker, cardNotice, phoneMessageHomes, replyNotice, turnHomes } from "./hubPhoneState";
 import { isDeviceEventBlobReference } from "../shared/deviceEventBlobs";
 import { HubServer } from "./hubServer";
+import type { MachineKeyNotice } from "./hubServer/machineDiskKeys";
+import { readCloudInstanceId } from "./hubInstance";
 import { MACHINE_SETTINGS_PIN_REASON } from "./hubServer/requestChecks";
 import { loadOrCreateHubKey, type HubKey } from "./hubKey";
 
@@ -99,6 +101,15 @@ export function hubId(dir = userDataPath()): string {
  * and rung for. Shared by the program, the server inside the app and their
  * tests, so a test runs the hub as it is put together.
  */
+/** What a phone's notification says about a machine's disk key (agreement on
+ *  disk encryption, 12; the words are settled with the mockups v16). */
+function machineKeyNotice(notice: MachineKeyNotice): Parameters<ReturnType<StorageService["hub"]>["addNotice"]>[0] {
+  return {
+    conversationId: "", kind: "machine", title: notice.machineName, createdAt: new Date().toISOString(),
+    body: notice.kind === "start" ? "Waits for you to confirm its start." : "A copy of this machine tried to start while the machine is running."
+  };
+}
+
 export function composeHub(options: {
   storage: StorageService;
   hubId: string;
@@ -272,7 +283,12 @@ export function composeHub(options: {
     ops,
     memory,
     tasks,
-    alerts
+    alerts,
+    // A machine's start waits for the owner, or a copy tried one: her
+    // phones that see the whole account are rung (none of one chat).
+    onMachineKeyNotice: (notice) => {
+      void notify(machineKeyNotice(notice)).catch((error) => log("hub.notice.error", { message: error instanceof Error ? error.message : String(error) }));
+    }
   });
   waker.start();
   void semantic.start().catch((error: unknown) => log("hub.semantic.start-error", { message: error instanceof Error ? error.message : String(error) }));
@@ -332,6 +348,10 @@ export async function startHub(args: HubArgs): Promise<() => Promise<void>> {
     ec2Endpoint: loopbackEndpoint(process.env.ACCORDAGENTS_HUB_EC2_ENDPOINT)
   });
   const { server } = hub;
+  // Before it answers anyone: a server on another instance than last time
+  // was restored from a snapshot, and releases no disk key until its owner's
+  // computer checks the roster with it.
+  await server.noteInstance(await readCloudInstanceId());
   const https = Boolean(args.cert && args.key && existsSync(args.cert) && existsSync(args.key));
   if (https) {
     await server.listenHttps(args.httpsPort, { cert: args.cert!, key: args.key! }, args.host);

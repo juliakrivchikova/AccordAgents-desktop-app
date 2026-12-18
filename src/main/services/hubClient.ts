@@ -41,6 +41,7 @@ import {
   HUB_MACHINE_JOIN_PATH, type HubMachineClaimSettlement,
   type HubMachineEnrollRequest, type HubMachineEnrollResponse, type HubMachineInvite, type HubMachineJoinCheckResponse
 } from "../../shared/machineJoin";
+import { MACHINE_STARTS_CONFIRM_PATH, MACHINE_STARTS_PATH, type MachineStartsResponse } from "../../shared/machineDiskKey";
 
 
 const REQUEST_TIMEOUT_MS = 30_000;
@@ -370,6 +371,17 @@ export class HubClient {
   /** Accepts or refuses a machine that claimed one of this desktop's links (owner only). */
   settleMachineClaim(settlement: HubMachineClaimSettlement): Promise<{ ok: boolean }> {
     return this.request("PUT", HUB_MACHINE_CLAIMS_PATH, JSON.stringify(settlement), "application/json");
+  }
+
+  /** The owner's devices: virtual machines' starts that wait for a yes, and
+   *  copies that tried to start (shared/machineDiskKey.ts). */
+  machineStarts(): Promise<MachineStartsResponse> {
+    return this.request<MachineStartsResponse>("GET", MACHINE_STARTS_PATH);
+  }
+
+  /** The owner's explicit yes to one start. */
+  confirmMachineStart(requestId: string, startHash: string): Promise<{ ok: boolean }> {
+    return this.request("POST", MACHINE_STARTS_CONFIRM_PATH, JSON.stringify({ requestId, startHash }), "application/json");
   }
 
   /** A machine joining by a Server link, before it is on the roster: these

@@ -84,6 +84,12 @@ export function scheduleEnrolledPhones(desktopApp: DesktopApp, delayMs: number):
         // Phones and machines are admitted apart: a phone that fails does
         // not hold a machine back, nor the other way round.
         await desktopApp.hubClient.roster().then(async (roster) => {
+          // The server was restored from a snapshot: this computer's own list
+          // goes up again, and the server releases disk keys after it.
+          if (roster.diskKeysLocked) {
+            void desktopApp.debugLogService.write("hub.roster.disk-keys-locked", {});
+            publishHubRoster(desktopApp);
+          }
           await admitEnrolledPhones(desktopApp, roster).catch(failed("hub.phone.roster-read-error"));
           // Machines that claimed this computer's Server links (machineInvites.ts).
           await admitMachineClaims(desktopApp, roster).catch(failed("machine.claim.error"));

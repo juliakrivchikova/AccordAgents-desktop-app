@@ -24,13 +24,16 @@ import {
   HUB_MACHINE_CHALLENGE_PATH, HUB_MACHINE_CLAIMS_PATH, HUB_MACHINE_ENROLL_PATH, HUB_MACHINE_INVITE_REVOKE_PATH, HUB_MACHINE_INVITES_PATH, HUB_MACHINE_JOIN_PATH,
   HUB_MACHINE_RUNTIME_PATH
 } from "../../shared/machineJoin";
+import {
+  MACHINE_DISK_KEY_CONFIRM_PATH, MACHINE_DISK_KEY_PATH, MACHINE_STARTS_CONFIRM_PATH, MACHINE_STARTS_PATH, MACHINE_UNLOCK_NONCE_PATH, MACHINE_UNLOCK_PATH
+} from "../../shared/machineDiskKey";
 import type { HubServerModules } from "./modules";
 import type { HubServerDependencies } from "./dependencies";
 
 /** Answers each request. */
 export class RequestRouter {
   constructor(
-    private readonly server: Pick<HubServerModules, "blobFragments" | "deviceAuth" | "deviceRequests" | "liveSockets" | "phoneEnrollment" | "machineEnrollment">,
+    private readonly server: Pick<HubServerModules, "blobFragments" | "deviceAuth" | "deviceRequests" | "liveSockets" | "phoneEnrollment" | "machineEnrollment" | "machineDiskKeys">,
     private readonly deps: Pick<HubServerDependencies, "now" | "options">
   ) {}
 
@@ -93,6 +96,16 @@ export class RequestRouter {
           ? await this.server.machineEnrollment.check(body)
           : await this.server.machineEnrollment.enroll(body));
       }
+      if (request.method === "POST" && (url.pathname === MACHINE_UNLOCK_NONCE_PATH || url.pathname === MACHINE_UNLOCK_PATH)) {
+        // Unsigned: a virtual machine asking for its disk key from its boot
+        // has nothing but its pass (shared/machineDiskKey.ts).
+        const address = request.socket.remoteAddress ?? "";
+        this.server.machineDiskKeys.limit(address);
+        const body = parseJson(await readBody(request, ENROLL_MAX_BODY_BYTES));
+        return json(response, 200, url.pathname === MACHINE_UNLOCK_NONCE_PATH
+          ? await this.server.machineDiskKeys.nonce(body)
+          : await this.server.machineDiskKeys.unlock(body, address));
+      }
       if (request.method === "POST" && url.pathname === HUB_MACHINE_RUNTIME_PATH) {
         // The machine program a link names, whole, fragment by fragment from
         // storage; the machine checks it against the link's sealed package.
@@ -135,6 +148,15 @@ export class RequestRouter {
         return json(response, 200, {
           deviceId: device.deviceId, role: device.role, name: device.name, ...(device.machineId ? { machineId: device.machineId } : {})
         } satisfies HubMe);
+      }
+      if (url.pathname === MACHINE_DISK_KEY_PATH && request.method === "GET") return json(response, 200, await this.server.machineDiskKeys.diskKey(device));
+      if (url.pathname === MACHINE_DISK_KEY_PATH && request.method === "PUT") return json(response, 200, await this.server.machineDiskKeys.putNext(device, parseJson(body)));
+      if (url.pathname === MACHINE_DISK_KEY_CONFIRM_PATH && request.method === "POST") {
+        return json(response, 200, await this.server.machineDiskKeys.confirmNext(device, parseJson(body)));
+      }
+      if (url.pathname === MACHINE_STARTS_PATH && request.method === "GET") return json(response, 200, await this.server.machineDiskKeys.starts(device));
+      if (url.pathname === MACHINE_STARTS_CONFIRM_PATH && request.method === "POST") {
+        return json(response, 200, await this.server.machineDiskKeys.confirmStart(device, parseJson(body)));
       }
       if (url.pathname === HUB_MACHINE_SETTINGS_PATH) {
         status = await this.server.deviceRequests.handleMachineSettings(request, response, url, device, body);
@@ -214,7 +236,8 @@ export class RequestRouter {
             devices: await this.deps.options.storage.hub().devices(),
             enrollments: await this.deps.options.storage.hub().phoneEnrollments(),
             machineClaims: await this.deps.options.storage.hubMachineJoin().pendingClaims(),
-            feedReads: [...(await this.deps.options.storage.hubOps().cursorTimes())].map(([deviceId, read]) => ({ deviceId, readAt: read.updatedAt }))
+            feedReads: [...(await this.deps.options.storage.hubOps().cursorTimes())].map(([deviceId, read]) => ({ deviceId, readAt: read.updatedAt })),
+            ...(await this.server.machineDiskKeys.locked() ? { diskKeysLocked: true } : {})
           } satisfies HubRosterResponse);
         }
         if (request.method === "PUT") {
@@ -224,6 +247,9 @@ export class RequestRouter {
           await this.deps.options.storage.hub().replaceRoster(devices, new Date(this.deps.now()).toISOString(), resolved);
           this.server.deviceAuth.invalidateRoster();
           await this.server.liveSockets.disconnectRemoved();
+          // The owner's own list stands: a server restored from a snapshot
+          // releases disk keys again.
+          await this.server.machineDiskKeys.rosterChecked();
           return json(response, 200, { devices: await this.deps.options.storage.hub().devices() });
         }
       }

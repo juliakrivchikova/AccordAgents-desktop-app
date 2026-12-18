@@ -132,6 +132,9 @@ export interface HubRosterResponse {
   /** When each device that read the server's feed last did (a machine that
    *  works for the phone while the desktop is closed is active too). */
   feedReads?: Array<{ deviceId: string; readAt: string }>;
+  /** The server was restored from a snapshot: it releases no virtual
+   *  machine's disk key until the owner's computer puts its roster again. */
+  diskKeysLocked?: true;
 }
 
 export interface HubPhoneEnrollmentRecord {

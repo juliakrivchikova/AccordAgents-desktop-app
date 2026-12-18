@@ -1,5 +1,6 @@
 import { isDeviceEventBlobReference, type DeviceEventBlobReference } from "./deviceEventBlobs";
 import { isAcceptableHubUrl } from "./hubProtocol";
+import { isHex32, type MachineDiskKeyRecord } from "./machineDiskKey";
 import { stableJson } from "./stableJson";
 
 /**
@@ -89,6 +90,10 @@ export interface HubMachineClaim {
   /** `linux-arm64`, `linux-x64`… */
   platform: string;
   claimedAt: string;
+  /** A virtual machine with an encrypted disk: the hash of the key record
+   *  it files with this claim (shared/machineDiskKey.ts), so the server
+   *  keeps exactly what the machine signed. */
+  diskKeyHash?: string;
 }
 
 /** What the owner's computer puts in an AWS instance's start-up data: one
@@ -136,6 +141,9 @@ export interface HubMachineEnrollRequest {
   confirmation?: string;
   /** An AWS instance's, over the challenge it was given. */
   awsProof?: MachineAwsProof;
+  /** Its disk's key record, whose hash the claim names: kept with the first
+   *  claim only, never changed or brought back by one sent again. */
+  diskKey?: MachineDiskKeyRecord;
 }
 
 export type HubMachineClaimState = "pending" | "accepted" | "refused";
@@ -148,6 +156,10 @@ export interface HubMachineEnrollResponse {
   /** An AWS instance's current challenge: one other than the one it signed
    *  asks for a fresh proof (the owner's computer found the last expired). */
   challenge?: string;
+  /** The hash of the disk key record the server keeps for this machine,
+   *  taken over what it stored: the machine switches to its encrypted disk
+   *  only when it is its own. */
+  diskKeyHash?: string;
 }
 
 /** A claim as the owner reads it with its roster. */
@@ -320,7 +332,8 @@ export function isHubMachineClaim(value: unknown): value is HubMachineClaim {
   const claim = value as Partial<HubMachineClaim> | undefined;
   return Boolean(claim) && claim!.version === 1 && isMachineInviteId(claim!.inviteId) && text(claim!.hubId, 200) &&
     text(claim!.deviceId, 200) && text(claim!.publicKeyDerBase64, 200) && text(claim!.name, 100) &&
-    typeof claim!.platform === "string" && /^[a-z0-9]+-[a-z0-9_]+$/.test(claim!.platform) && claim!.platform.length <= 40 && time(claim!.claimedAt);
+    typeof claim!.platform === "string" && /^[a-z0-9]+-[a-z0-9_]+$/.test(claim!.platform) && claim!.platform.length <= 40 && time(claim!.claimedAt) &&
+    (claim!.diskKeyHash === undefined || isHex32(claim!.diskKeyHash));
 }
 
 /** Only the fields the protocol names, in their order: what is signed and
@@ -328,7 +341,8 @@ export function isHubMachineClaim(value: unknown): value is HubMachineClaim {
 export function canonicalMachineClaim(claim: HubMachineClaim): HubMachineClaim {
   return {
     version: 1, inviteId: claim.inviteId, hubId: claim.hubId, deviceId: claim.deviceId, publicKeyDerBase64: claim.publicKeyDerBase64,
-    name: claim.name, platform: claim.platform, claimedAt: claim.claimedAt
+    name: claim.name, platform: claim.platform, claimedAt: claim.claimedAt,
+    ...(claim.diskKeyHash ? { diskKeyHash: claim.diskKeyHash } : {})
   };
 }
 

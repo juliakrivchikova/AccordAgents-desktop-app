@@ -8,6 +8,7 @@ import type { ChatSearchDocument } from "../../shared/chatSearchDocuments";
 import { DeviceEventBlobStorage } from "./deviceEventBlobStorage";
 import { HubStorage } from "./hubStorage";
 import type { HubMachineJoinStore } from "./hubMachineJoinStore";
+import type { HubMachineDiskKeyStore } from "./hubMachineDiskKeyStore";
 import { HubOpsStore } from "./hubOpsStore";
 import { HubClientOpsStore } from "./hubOpsClient";
 import { NativeCommandStore } from "./nativeCommandStore";
@@ -368,6 +369,10 @@ export class StorageService {
   /** On the User's server: Server links and the machines that claimed them. */
   hubMachineJoin(): HubMachineJoinStore {
     return this.modules.relatedStores.hubMachineJoin();
+  }
+
+  hubMachineDiskKeys(): HubMachineDiskKeyStore {
+    return this.modules.relatedStores.hubMachineDiskKeys();
   }
 
   /** This device's operations for the User's server, and its failed sends. */
