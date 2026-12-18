@@ -5,7 +5,7 @@ import path from "node:path";
 import { pipeline } from "node:stream/promises";
 import type { DeviceEventBlobReference } from "../../../shared/deviceEventBlobs";
 import {
-  AGENT_SETUP_PIECE_BYTES, MACHINE_AGENT_SETUP_VERSION, isMachineAgentSetupPack,
+  AGENT_SETUP_PIECE_BYTES, MACHINE_AGENT_SETUP_VERSION, isMachineAgentSetupPack, isMachineAgentSetupUnit,
   type MachineAgentSetupPack, type MachineAgentSetupUnit
 } from "../../../shared/machineAgentSetup";
 import { buildPortableAgentSetupBundle, preparePortableAgentSetupInvocation, resolvePortableAgentSetupRoots } from "../remoteAgentSetup/bundle";
@@ -30,7 +30,14 @@ export interface MachineAgentSetupPublisherOptions {
 interface PublisherCache {
   version: 1;
   current?: MachineAgentSetupPack;
+  /** Units put up by a refresh that has not finished (the computer closed,
+   *  a failure): the next one does not send them again while the server
+   *  still keeps an upload (a day). */
+  sent?: Record<string, { unit: MachineAgentSetupUnit; at: number }>;
 }
+
+/** Under the day the server keeps an upload nothing names yet. */
+const SENT_REUSE_MS = 20 * 60 * 60_000;
 
 export interface AgentSetupRefresh {
   pack: MachineAgentSetupPack;
@@ -71,7 +78,8 @@ export class MachineAgentSetupPublisher {
     const missing = new Set(blobHashes);
     const cache = await this.load();
     if (!cache.current?.units.some((unit) => unit.pieces.some((piece) => missing.has(piece.blobHash)))) return;
-    await this.save({ version: 1, current: { ...cache.current, sourceFingerprint: "", units: cache.current.units.filter((unit) => !unit.pieces.some((piece) => missing.has(piece.blobHash))) } });
+    await this.save({ version: 1, current: { ...cache.current, sourceFingerprint: "", units: cache.current.units.filter((unit) => !unit.pieces.some((piece) => missing.has(piece.blobHash))) },
+      sent: Object.fromEntries(Object.entries(cache.sent ?? {}).filter(([, entry]) => !entry.unit.pieces.some((piece) => missing.has(piece.blobHash)))) });
   }
 
   private say(message: string): void {
@@ -91,7 +99,11 @@ export class MachineAgentSetupPublisher {
       ...(this.options.tempDir ? { tempDir: this.options.tempDir } : {}) });
     try {
       const plans = await agentSetupUnits(bundle.localPath, bundle.manifest, signal);
-      const known = new Map((cache.current?.units ?? []).map((unit) => [unit.hash, unit]));
+      const known = new Map([
+        ...Object.values(cache.sent ?? {}).filter((entry) => Date.now() - entry.at < SENT_REUSE_MS).map((entry) => [entry.unit.hash, entry.unit] as const),
+        ...(cache.current?.units ?? []).map((unit) => [unit.hash, unit] as const)
+      ]);
+      const sentNow: NonNullable<PublisherCache["sent"]> = { ...cache.sent ?? {} };
       const toSend = plans.filter((plan) => !known.has(plan.hash));
       const total = toSend.reduce((sum, plan) => sum + plan.contentBytes, 0);
       let sent = 0;
@@ -99,10 +111,13 @@ export class MachineAgentSetupPublisher {
       for (const plan of plans) {
         const kept = known.get(plan.hash);
         if (kept) { units.push({ ...kept, roots: plan.roots }); continue; }
-        units.push(await this.sendUnit(bundle.localPath, plan, signal, (bytes) => {
+        const unit = await this.sendUnit(bundle.localPath, plan, signal, (bytes) => {
           sent += bytes;
           if (total > 0) this.say(`Putting your agent setup on your server… ${Math.min(99, Math.floor((sent / total) * 100))}%`);
-        }));
+        });
+        units.push(unit);
+        sentNow[unit.hash] = { unit, at: Date.now() };
+        await this.save({ ...cache, sent: sentNow });
       }
       const pack: MachineAgentSetupPack = { version: MACHINE_AGENT_SETUP_VERSION, fingerprint: bundle.fingerprint, sourceFingerprint, units };
       await this.save({ version: 1, current: pack });
@@ -153,7 +168,9 @@ export class MachineAgentSetupPublisher {
   private async load(): Promise<PublisherCache> {
     try {
       const parsed = JSON.parse(await readFile(this.options.cachePath, "utf8")) as Partial<PublisherCache>;
-      return { version: 1, ...(isMachineAgentSetupPack(parsed.current) ? { current: parsed.current } : {}) };
+      const sent = Object.fromEntries(Object.entries(parsed.sent && typeof parsed.sent === "object" ? parsed.sent : {})
+        .filter(([, entry]) => isMachineAgentSetupUnit(entry?.unit) && typeof entry.at === "number"));
+      return { version: 1, ...(isMachineAgentSetupPack(parsed.current) ? { current: parsed.current } : {}), ...(Object.keys(sent).length ? { sent } : {}) };
     } catch {
       return { version: 1 };
     }

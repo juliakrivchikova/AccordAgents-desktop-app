@@ -50,10 +50,10 @@ export function isMachineAgentSetupPack(value: unknown): value is MachineAgentSe
   if (!value || typeof value !== "object") return false;
   const pack = value as Partial<MachineAgentSetupPack>;
   return pack.version === MACHINE_AGENT_SETUP_VERSION && typeof pack.fingerprint === "string" && HEX64.test(pack.fingerprint) &&
-    typeof pack.sourceFingerprint === "string" && Array.isArray(pack.units) && pack.units.every(isUnit);
+    typeof pack.sourceFingerprint === "string" && Array.isArray(pack.units) && pack.units.every(isMachineAgentSetupUnit);
 }
 
-function isUnit(value: unknown): value is MachineAgentSetupUnit {
+export function isMachineAgentSetupUnit(value: unknown): value is MachineAgentSetupUnit {
   if (!value || typeof value !== "object") return false;
   const unit = value as Partial<MachineAgentSetupUnit>;
   return typeof unit.hash === "string" && HEX64.test(unit.hash) && typeof unit.key === "string" && KEY.test(unit.key) &&

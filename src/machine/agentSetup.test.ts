@@ -129,3 +129,31 @@ test("the operation waits for the settings that name its bundle", async (t) => {
   cancel.abort(new Error("Cancelled."));
   await assert.rejects(other, /Cancelled/);
 });
+
+test("a refresh cut short does not send again what it had sent, and a failed piece is sent again", async (t) => {
+  const s = await stand(t);
+  let calls = 0;
+  const original = s.server.set.bind(s.server);
+  // The connection drops once in the middle, then the computer closes.
+  s.server.set = (hash, bytes) => {
+    calls += 1;
+    if (calls === 2) throw Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" });
+    if (calls === 4) throw Object.assign(new Error("The hub refused (403)."), { status: 403 });
+    return original(hash, bytes);
+  };
+  await assert.rejects(s.publisher.refresh(), /refused/);
+  // The piece the dropped connection cut was sent again.
+  const first = new Set(s.uploads);
+  assert.equal(first.size, 2);
+  s.server.set = original;
+  s.uploads.length = 0;
+  const { pack } = await s.publisher.refresh();
+  const kept = agentSetupBodies(pack).filter((hash) => first.has(hash));
+  // A whole unit sent before the failure is not sent again; the unit cut
+  // in the middle is.
+  assert.ok(kept.length >= 1, "a unit sent before the failure is reused");
+  assert.equal(s.uploads.some((hash) => first.has(hash)), false);
+  assert.equal(s.uploads.length + kept.length, agentSetupBodies(pack).length);
+  await s.deliver(pack);
+  assert.equal(await readFile(path.join(s.profileHome, ".claude", "CLAUDE.md"), "utf8"), "Be brief.\n");
+});
