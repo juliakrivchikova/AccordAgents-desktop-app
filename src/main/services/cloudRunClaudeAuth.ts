@@ -64,13 +64,15 @@ export class CloudRunClaudeAuth {
           });
           const url = urls.find(value => /\/(?:cai\/)?oauth\/authorize$/.test(value.pathname));
           if (!url) return;
+          // Claude Code 2.1.352 prints a short page (`/oauth/authorize?<id>`)
+          // without its state: that page is Claude's own as much as the long one.
           if (!["claude.ai", "claude.com", "console.anthropic.com", "platform.claude.com"].includes(url.hostname)
-            || url.username || url.password || (url.port && url.port !== "443") || !url.searchParams.get("state")) {
+            || url.username || url.password || (url.port && url.port !== "443")) {
             unsupportedPage = true; login.abort.abort();
             return;
           }
           opened = true;
-          login.state = url.searchParams.get("state")!;
+          login.state = url.searchParams.get("state") ?? undefined;
           published = Promise.resolve().then(() => progress({ stage: "claude-auth",
             message: "Sign in to Claude in your browser, then paste the code here if prompted.",
             authProvider: "claude-code", authUrl: url.href, authRequestId: id })).then(() => {
@@ -98,14 +100,17 @@ export class CloudRunClaudeAuth {
   }
 }
 
-/** The code Claude's page shows for the sign-in whose page carried `state`,
- *  trimmed; throws, with what to do, for anything else. */
+/** The code Claude's page shows, trimmed; throws, with what to do, for
+ *  anything else. A page that carried `state` takes only its own code; the
+ *  short page of Claude Code 2.1.352 carries none, so only Claude itself can
+ *  tell its code from another sign-in's (it refuses one, as in its terminal). */
 export function claudeSignInCode(value: unknown, state: string | undefined): string {
   const code = typeof value === "string" ? value.trim() : "";
-  if (!/^[A-Za-z0-9_-]+#[A-Za-z0-9_-]+$/.test(code) || code.length > 4096) {
+  const shape = state ? /^[A-Za-z0-9_-]+#[A-Za-z0-9_-]+$/ : /^[A-Za-z0-9_-]+(?:#[A-Za-z0-9_-]+)?$/;
+  if (!shape.test(code) || code.length > 4096) {
     throw new Error("Paste the complete sign-in code from the Claude page, including the part after #.");
   }
-  if (!state || code.split("#")[1] !== state) throw new Error("This code belongs to another sign-in. Use the page opened for this request.");
+  if (state && code.split("#")[1] !== state) throw new Error("This code belongs to another sign-in. Use the page opened for this request.");
   return code;
 }
 

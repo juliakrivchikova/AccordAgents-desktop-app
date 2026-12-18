@@ -3,6 +3,7 @@ import { PassThrough } from "node:stream";
 
 import { CLI_PROVIDER_SETUP, isCliSignInKind, isCliSignInRunning } from "../../shared/cliReadiness";
 import type { CliSignInKind, CliSignInState } from "../../shared/types";
+import { claudeSignInCode } from "./cloudRunClaudeAuth";
 import { CommandError, lookupCommand, refreshLoginShellEnv, runCommand, type CommandEnvironmentOptions } from "./command";
 
 /** The CLI waits for the browser; a sign-in nobody finishes is stopped then. */
@@ -103,13 +104,7 @@ export class LocalCliSignInService {
     if (signIn.state.kind !== "claude-code" || !signIn.state.pageGivesCode) {
       throw new Error("This sign-in does not take a code.");
     }
-    const code = typeof value === "string" ? value.trim() : "";
-    if (code.length > 4096 || !/^[A-Za-z0-9_-]+#[A-Za-z0-9_-]+$/.test(code)) {
-      throw new Error("Paste the complete code from the Claude page, including the part after #.");
-    }
-    if (!signIn.codeState || code.split("#")[1] !== signIn.codeState) {
-      throw new Error("This code belongs to another sign-in. Use the page opened from here.");
-    }
+    const code = claudeSignInCode(value, signIn.codeState);
     const hash = createHash("sha256").update(code).digest("hex");
     if (signIn.submittedHash === hash) {
       return;
@@ -222,7 +217,7 @@ export class LocalCliSignInService {
       return;
     }
     signIn.codeState = page.givesCode ? page.url.searchParams.get("state") ?? undefined : undefined;
-    this.update(signIn, { pageUrl: page.url.href, pageGivesCode: page.givesCode && Boolean(signIn.codeState) });
+    this.update(signIn, { pageUrl: page.url.href, pageGivesCode: page.givesCode });
   }
 
   private finish(

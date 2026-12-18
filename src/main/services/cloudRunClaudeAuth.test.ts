@@ -50,6 +50,22 @@ test("split native URL produces one scoped challenge; replies use stdin and repe
   assert.throws(() => f.service.submit(ids[0], "code#state_one"), /expired or was interrupted/);
 });
 
+// Claude Code 2.1.352 prints `/oauth/authorize?<id>` with no state: it was
+// refused as an unsupported page, so no cloud machine could sign Claude in.
+test("Claude's short sign-in page without its state is shown and its code goes to the CLI", async () => {
+  const f = pendingExec(); const ids: string[] = [];
+  const run = f.service.run(worker, p => { if (p.authUrl && p.authRequestId) ids.push(p.authRequestId); });
+  await tick();
+  f.request.onStdout?.("If the browser didn't open, visit:\nhttps://claude.ai/oauth/authorize?z-KmY-HaRwbim\nPaste code here if prompted > ");
+  await tick(); assert.equal(ids.length, 1);
+  const input: string[] = [];
+  f.request.inputStream?.on("data", chunk => input.push(String(chunk)));
+  assert.throws(() => f.service.submit(ids[0], "code#a\nINJECT"), /complete sign-in code/);
+  f.service.submit(ids[0], "code#whatever");
+  assert.deepEqual(input, ["code#whatever\n"]);
+  f.finish(); await run;
+});
+
 test("cancel releases the worker, invalidates the challenge, and a new attempt gets a new id", async () => {
   const f = pendingExec(); const ids: string[] = [];
   const run = f.service.run(worker, p => { if (p.authUrl && p.authRequestId) ids.push(p.authRequestId); });
