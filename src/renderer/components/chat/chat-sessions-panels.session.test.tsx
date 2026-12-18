@@ -185,7 +185,7 @@ test("opened at a message, a member's session scrolls to it and marks it for a m
   act(() => renderer!.unmount());
 });
 
-test("the side panel has no title and no main session row, says nothing when empty; a member's session has its settings and its model chip in its composer", () => {
+test("the side panel has no title and no main session row, says nothing when empty; a member's session has its settings and its model chip in its composer", async () => {
   const messages = sessionsMessages();
   let renderer: ReturnType<typeof create> | undefined;
   act(() => {
@@ -210,6 +210,7 @@ test("the side panel has no title and no main session row, says nothing when emp
 
   // A new chat's Agents are every ready CLI, with no Add step and no scope
   // switch (the User, 2026-11-26); none ready says so and offers Set up.
+  const added: string[] = [];
   const agentsPanel = (ready: string[]): ReturnType<typeof create> => {
     const agents = ["codex-cli", "claude-code", "gemini-cli", "grok-cli"].map((kind) => (ready.includes(kind)
       ? { kind, label: kind, installed: true, detection: "detected", runnable: "ready", authentication: "ready" }
@@ -218,7 +219,7 @@ test("the side panel has no title and no main session row, says nothing when emp
     act(() => {
       created = create(
         <TooltipProvider>
-          <SubagentProvidersContext.Provider value={{ agents, providers: [], hosts: [], update: async () => true, openSetup: noop }}>
+          <SubagentProvidersContext.Provider value={{ agents, providers: [], hosts: [], update: async () => true, addMember: async (kind) => { added.push(kind); return true; }, openSetup: noop }}>
             <ChatMembersPanel rows={{ current: [], previous: [] }} activity={sessionsMemberActivity([])} runIdsByParticipantId={new Map()}
               subagents={{ thread: { entries: [] } }} memberTitle={() => ""} onOpenMember={noop} onClose={noop} />
           </SubagentProvidersContext.Provider>
@@ -238,6 +239,11 @@ test("the side panel has no title and no main session row, says nothing when emp
     act(() => ring.props.onClick());
   }
   assert.equal(listed.root.findAll(byTestId("chat-subagent-add")).length, 0, "nothing to add");
+  const plus = listed.root.findAll(byTestId("chat-subagent-add-member"));
+  assert.equal(plus.length, 2, "a + on every ready CLI's row");
+  await act(async () => { plus[1]!.props.onClick({ defaultPrevented: false }); });
+  assert.deepEqual(added, ["codex-cli"], "+ adds a member on that CLI, nothing asked");
+  assert.equal(listed.root.findAll(byTestId("chat-subagent-toggle"))[1]!.props["aria-expanded"], true, "its row opens on the new member");
   assert.equal(listed.root.findAll(byTestId("chat-subagents-empty")).length, 0);
   act(() => listed.unmount());
   const empty = agentsPanel([]);

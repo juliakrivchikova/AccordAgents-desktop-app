@@ -126,6 +126,11 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   An effort set alone (in the panel or General) goes with the CLI's own model,
   which it was chosen for; the main session's effort goes only with its own
   model (`Delegation.newMemberInput`, the panel's `SubagentValues`).
+  Each listed CLI's row has its own + ("New … member", the User,
+  2026-12-18): it adds a member on that CLI at once, on the model and effort
+  the main session's task would give it, with no task and nothing asked; the
+  row opens on it and it waits for the User or the main session
+  (`Delegation.addAgentMemberByUser`, `addChatParticipant` with `agent`).
   A task without a provider goes to the
   main session's own CLI when it is in the list, else to the first one; a CLI
   the chat took out is refused (`provider_not_in_chat`), one that is not ready

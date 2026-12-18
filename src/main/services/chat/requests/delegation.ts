@@ -359,14 +359,10 @@ export class Delegation {
     kinds: readonly ChatProviderKind[],
     chosen: ReadonlyMap<ChatProviderKind, AccordAgentRuntime> = new Map()
   ): Promise<PreparedAccordMembers> {
-    const main = accordMainSession(conversation);
+    const main = chatMainSession(conversation);
     const settings = await this.deps.settings.getPublicSettings();
     const agents = await this.readiness();
-    // Where the main session's members run: here, or on its machine, whose
-    // CLIs are those it said it has (this computer's are not the machine's).
-    const ready = this.chat.host.ownsParticipant(main)
-      ? readySubagentKinds(agents, settings, main)
-      : subagentReadyOnMachine(subagentMachineOf(main, await this.deps.settings.listMachines()));
+    const ready = await this.readyWhereMembersRun(main, settings, agents);
     const unique = [...new Set(kinds)];
     assertAccordProviders(conversation, unique, settings, ready);
     const manage = await this.chat.permissionRequests.manageRolesParticipantsPermissionForParticipant(main);
@@ -387,16 +383,53 @@ export class Delegation {
     if (prepared.members.length === 0) {
       return [];
     }
-    const main = accordMainSession(conversation);
+    const main = chatMainSession(conversation);
     // The CLIs as read before the queue: probing them again here would hold it.
     assertAccordProviders(conversation, prepared.members.map((member) => member.item.kind), prepared.settings, prepared.ready);
     const added: ChatParticipant[] = [];
     for (const member of prepared.members) {
-      const { child, session } = await this.addNewMember(conversation, main, member, prepared.settings, { byUser: true });
+      const { child, session } = await this.addNewMember(conversation, main, member, prepared.settings, { byUser: "accord" });
       upsertSession(conversation, session);
       added.push(child);
     }
     return added;
+  }
+
+  /**
+   * A member the User adds herself with + on a CLI's row in the side panel's
+   * Agents (the User, 2026-12-18): made as the main session makes its
+   * members, on the row's model and effort, where the main session's members
+   * run. Nothing is sent to it: it waits until she writes to it.
+   */
+  async addAgentMemberByUser(conversationId: string, kind: ChatProviderKind): Promise<Conversation> {
+    const conversation = await this.chat.store.requireChat(conversationId);
+    const main = chatMainSession(conversation);
+    const settings = await this.deps.settings.getPublicSettings();
+    const agents = await this.readiness();
+    const ready = await this.readyWhereMembersRun(main, settings, agents);
+    const manage = await this.chat.permissionRequests.manageRolesParticipantsPermissionForParticipant(main);
+    const prepared = await this.newMemberInput(conversation, main, manage, settings, { kind, start: "clean" }, { agents, ready });
+    if ("refusal" in prepared) {
+      throw new Error(String(prepared.refusal.reason));
+    }
+    await this.chat.store.saveChatChange(conversation, async () => {
+      // The User may have taken the CLI out of the chat while its CLIs were checked.
+      if (subagentRemovedInChat(chatSubagentProvidersOf(conversation.metadata), kind)) {
+        throw new Error(`${CLI_PROVIDER_SETUP[kind].label} is not in this chat's Agents list any more.`);
+      }
+      const { session } = await this.addNewMember(conversation, chatMainSession(conversation), prepared, settings, { byUser: "agents" });
+      upsertSession(conversation, session);
+    });
+    return conversation;
+  }
+
+  /** The CLIs ready where the main session's members run: here, or on its
+   *  machine, whose CLIs are those it said it has (this computer's are not
+   *  the machine's). */
+  private async readyWhereMembersRun(main: ChatParticipant, settings: AppSettings, agents: AgentHealth[]): Promise<readonly ChatProviderKind[]> {
+    return this.chat.host.ownsParticipant(main)
+      ? readySubagentKinds(agents, settings, main)
+      : subagentReadyOnMachine(subagentMachineOf(main, await this.deps.settings.listMachines()));
   }
 
   /** What the main session's new member is made of: its CLI from the chat's
@@ -555,7 +588,8 @@ export class Delegation {
     mainSession: ChatParticipant,
     prepared: PreparedMember,
     settings: AppSettings,
-    options: { reason?: string; title?: string; byUser?: boolean }
+    /** byUser: the User added it, for an Accord or from the Agents list. */
+    options: { reason?: string; title?: string; byUser?: "accord" | "agents" }
   ): Promise<{ child: ChatParticipant; session: ChatParticipantSession }> {
     const handles = new Set(chatParticipants(conversation).map((participant) => participant.handle.toLowerCase()));
     const [validated] = await this.chat.creation.validateParticipants(
@@ -584,7 +618,8 @@ export class Delegation {
     }), mainSession.id);
     const child = withTaskTitle(conversation, marked, options.title);
     if (options.byUser) {
-      conversation.messages.push(createChatMessage("system", `Added @${child.handle} to the chat for the Accord.`, undefined, { threadId: "system" }));
+      const purpose = options.byUser === "accord" ? " for the Accord" : "";
+      conversation.messages.push(createChatMessage("system", `Added @${child.handle} to the chat${purpose}.`, undefined, { threadId: "system" }));
     } else {
       // Recorded as the member change the main session made under its
       // Manage members "allow", one-off (not saved as a preset).
@@ -617,10 +652,10 @@ export interface PreparedAccordMembers {
   members: PreparedMember[];
 }
 
-function accordMainSession(conversation: Conversation): ChatParticipant {
+function chatMainSession(conversation: Conversation): ChatParticipant {
   const main = chatParticipants(conversation).find((participant) => isMainSessionParticipant(conversation.metadata, participant.id));
   if (!main) {
-    throw new Error("Only a chat with a main session adds agents for an Accord.");
+    throw new Error("Only a chat with a main session adds members from its Agents list.");
   }
   return main;
 }

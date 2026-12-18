@@ -97,6 +97,7 @@ export function ChatSubagentsSection(props: {
       )}
       {props.providers.map((provider) => (
         <SubagentRow key={provider.kind} provider={provider} open={open.has(provider.kind)} onToggle={() => toggle(provider.kind)}
+          onMemberAdded={() => setOpen((current) => new Set(current).add(provider.kind))}
           main={props.main} machines={props.machines} renderRow={props.renderRow} />
       ))}
     </div>
@@ -107,6 +108,8 @@ function SubagentRow(props: {
   provider: SubagentPanelProvider;
   open: boolean;
   onToggle: () => void;
+  /** A member was added on it with +: its sessions show, the new one among them. */
+  onMemberAdded: () => void;
   main?: SubagentMainSession;
   machines: MachineListResult;
   renderRow: (row: SessionsMemberRow) => JSX.Element;
@@ -122,6 +125,7 @@ function SubagentRow(props: {
           {!props.open && <SubagentCount provider={provider} />}
         </button>
         <SubagentValues provider={provider} main={props.main} machines={props.machines} />
+        {!provider.offList && <SubagentAddMember provider={provider} onAdded={props.onMemberAdded} />}
         {!provider.offList && <ChatSubagentSettings provider={provider} />}
       </div>
       {props.open && (provider.rows.length > 0
@@ -129,6 +133,24 @@ function SubagentRow(props: {
         : <p className="chat-subagent-none">{provider.offList ? "Not in this thread's agents any more." : "No tasks yet."}</p>)}
     </div>
   );
+}
+
+/** + on a CLI's row (the User, 2026-12-18): a new member on that CLI, on the
+ *  row's model and effort, that waits until she writes to it. */
+function SubagentAddMember(props: { provider: SubagentPanelProvider; onAdded: () => void }): JSX.Element | null {
+  const actions = useSubagentProvidersActions();
+  const [busy, setBusy] = useState(false);
+  if (!actions) {
+    return null;
+  }
+  const add = async (): Promise<void> => {
+    setBusy(true);
+    const ok = await actions.addMember(props.provider.kind);
+    setBusy(false);
+    if (ok) props.onAdded();
+  };
+  const label = `New ${props.provider.label} member`;
+  return <IconButton icon={PlusIcon} label={label} tooltip={label} disabled={busy} onClick={() => void add()} data-testid="chat-subagent-add-member" />;
 }
 
 /** How many of its sessions work now (amber while one waits for the User). */
