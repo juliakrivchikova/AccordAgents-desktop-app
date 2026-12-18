@@ -38,8 +38,6 @@ export interface MachineAgentSetupPack {
   /** The bundle's fingerprint, as its manifest says (the same the SSH path
    *  activates under). */
   fingerprint: string;
-  /** What the computer built it from (stat-only), to tell whether it changed. */
-  sourceFingerprint: string;
   units: MachineAgentSetupUnit[];
 }
 
@@ -50,7 +48,7 @@ export function isMachineAgentSetupPack(value: unknown): value is MachineAgentSe
   if (!value || typeof value !== "object") return false;
   const pack = value as Partial<MachineAgentSetupPack>;
   return pack.version === MACHINE_AGENT_SETUP_VERSION && typeof pack.fingerprint === "string" && HEX64.test(pack.fingerprint) &&
-    typeof pack.sourceFingerprint === "string" && Array.isArray(pack.units) && pack.units.every(isMachineAgentSetupUnit);
+    Array.isArray(pack.units) && pack.units.every(isMachineAgentSetupUnit);
 }
 
 export function isMachineAgentSetupUnit(value: unknown): value is MachineAgentSetupUnit {

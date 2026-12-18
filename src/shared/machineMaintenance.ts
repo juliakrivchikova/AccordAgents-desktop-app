@@ -51,8 +51,12 @@ export type MachineMaintenanceOperation =
 
 export type MachineMaintenanceOp = MachineMaintenanceOperation["op"];
 
-/** Operations that change the machine: they run one at a time, in order. */
-export const MACHINE_CHANGING_OPS: ReadonlySet<MachineMaintenanceOp> = new Set<MachineMaintenanceOp>(["tools.setup", "disk.grow", "reboot", "agents.setup"]);
+/** Operations that change the machine: they run one at a time, in order.
+ *  Not agents.setup: it only waits for the bundle the machine makes by itself
+ *  from its settings, so in the queue it would keep a second request for the
+ *  same bundle from seeing how far it got, and tools, disk and reboot behind a
+ *  long download (QA on AWS, 2026-12-18). */
+export const MACHINE_CHANGING_OPS: ReadonlySet<MachineMaintenanceOp> = new Set<MachineMaintenanceOp>(["tools.setup", "disk.grow", "reboot"]);
 
 export function machineOperationChanges(operation: MachineMaintenanceOperation): boolean {
   if (operation.op === "disk") return operation.request.mode === "clean" || operation.request.mode === "delete";

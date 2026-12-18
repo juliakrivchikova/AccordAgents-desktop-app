@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, readlink, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readlink, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -7,7 +7,10 @@ import type { DeviceEventBlobReference } from "../shared/deviceEventBlobs";
 import { agentSetupBodies, isMachineAgentSetupPack, type MachineAgentSetupPack } from "../shared/machineAgentSetup";
 import { blobReferenceOf } from "../main/services/hubClient";
 import { MachineAgentSetupPublisher } from "../main/services/machineAgentSetup/publisher";
+import { MachineOperationRunner } from "../main/services/machineOperations/runner";
+import type { MachineMaintenanceProgressBody, MachineMaintenanceResultBody } from "../shared/machineMaintenance";
 import { MachineAgentSetupApplier } from "./agentSetup";
+import { machineMaintenanceHandler } from "./maintenance";
 
 /** The computer with an agent setup, a server that keeps bodies, and a
  *  machine that takes the setup from the server. */
@@ -24,6 +27,8 @@ async function stand(t: test.TestContext) {
   const server = new Map<string, Buffer>();
   const uploads: string[] = [];
   const downloads: string[] = [];
+  /** While set, the machine's downloads wait for it. */
+  const control: { hold?: Promise<void> } = {};
   const publisher = new MachineAgentSetupPublisher({
     cachePath: path.join(root, "computer-data", "machine-agent-setup.json"),
     tempDir: path.join(root, "tmp"),
@@ -41,6 +46,7 @@ async function stand(t: test.TestContext) {
     setupRoot: path.join(root, "machine", "program", "agent-setup"),
     profileHome,
     download: async (reference: DeviceEventBlobReference) => {
+      if (control.hold) await control.hold;
       downloads.push(reference.blobHash);
       const bytes = server.get(reference.blobHash);
       if (!bytes) throw new Error("The hub could not give a fragment (404).");
@@ -57,7 +63,7 @@ async function stand(t: test.TestContext) {
     await applier.waitFor(pack.fingerprint, new AbortController().signal, (message) => messages.push(message));
     return messages;
   };
-  return { root, home, server, uploads, downloads, publisher, applier, profileHome, deliver };
+  return { root, home, server, uploads, downloads, publisher, applier, profileHome, deliver, control };
 }
 
 test("the agent setup reaches a machine through the server, and a change sends only what changed", async (t) => {
@@ -79,6 +85,14 @@ test("the agent setup reaches a machine through the server, and a change sends o
 
   // Nothing changed: nothing goes up.
   s.uploads.length = 0;
+  assert.equal((await s.publisher.refresh()).changed, false);
+  assert.deepEqual(s.uploads, []);
+
+  // Rewritten as it was (Claude Code does so to the skills it syncs, every few
+  // minutes): nothing is built again or goes up.
+  const touched = path.join(s.home, ".claude", "skills", "small", "SKILL.md");
+  await writeFile(touched, "# Small\n");
+  await utimes(touched, new Date(), new Date(Date.now() + 60_000));
   assert.equal((await s.publisher.refresh()).changed, false);
   assert.deepEqual(s.uploads, []);
 
@@ -128,6 +142,34 @@ test("the operation waits for the settings that name its bundle", async (t) => {
   const other = s.applier.waitFor("0".repeat(64), cancel.signal, () => undefined);
   cancel.abort(new Error("Cancelled."));
   await assert.rejects(other, /Cancelled/);
+});
+
+test("a second request for the agent setup, made while the first still waits for it, sees how far it got", async (t) => {
+  // The computer that asked first went away (restarted) while the machine was
+  // getting a large setup; the next one asked again and saw no progress, as
+  // the request queued behind the first (QA on AWS, 2026-12-18).
+  const s = await stand(t);
+  const { pack } = await s.publisher.refresh();
+  let release!: () => void;
+  s.control.hold = new Promise<void>((resolve) => { release = resolve; });
+  const sent: Array<MachineMaintenanceProgressBody | MachineMaintenanceResultBody> = [];
+  const runner = new MachineOperationRunner({
+    journalPath: path.join(s.root, "machine", "journal.json"),
+    instanceId: () => "run-1",
+    handle: machineMaintenanceHandler({ installRoot: path.join(s.root, "machine", "program"), userDataDir: path.join(s.root, "machine", "data") }, () => ({}), s.applier),
+    send: async (body) => { sent.push(body); }
+  });
+  const ask = (requestId: string) => runner.request({ type: "machine.maintenance.request", requestId, instanceId: "run-1",
+    expiresAt: new Date(Date.now() + 60_000).toISOString(), operation: { op: "agents.setup", fingerprint: pack.fingerprint } });
+  ask("first");
+  s.applier.want(pack);
+  ask("second");
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  release();
+  while (sent.filter((body) => body.type === "machine.maintenance.result").length < 2) await new Promise((resolve) => setTimeout(resolve, 20));
+  const messages = (requestId: string) => sent.flatMap((body) => body.type === "machine.maintenance.progress" && body.requestId === requestId && body.message ? [body.message] : []);
+  assert.ok(messages("second").some((message) => /from your server… \d+%/.test(message)), JSON.stringify(messages("second")));
+  assert.deepEqual(sent.filter((body): body is MachineMaintenanceResultBody => body.type === "machine.maintenance.result").map((body) => body.ok), [true, true]);
 });
 
 test("a refresh cut short does not send again what it had sent, and a failed piece is sent again", async (t) => {

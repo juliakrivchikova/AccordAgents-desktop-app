@@ -9,7 +9,9 @@ import {
   type MachineAgentSetupPack, type MachineAgentSetupUnit
 } from "../../../shared/machineAgentSetup";
 import { buildPortableAgentSetupBundle, preparePortableAgentSetupInvocation, resolvePortableAgentSetupRoots } from "../remoteAgentSetup/bundle";
-import { computePortableAgentSetupSourceFingerprint } from "../remoteAgentSetup/fingerprint";
+import {
+  computePortableAgentSetupSourceContentFingerprint, computePortableAgentSetupSourceFingerprint, type PortableSourceFileHashes
+} from "../remoteAgentSetup/fingerprint";
 import { tarArchive } from "../tarArchive";
 import { newUnitKey, sealAgentSetupPiece, withTransferRetries } from "./pieces";
 import { agentSetupUnits, type AgentSetupUnitPlan } from "./units";
@@ -30,6 +32,9 @@ export interface MachineAgentSetupPublisherOptions {
 interface PublisherCache {
   version: 1;
   current?: MachineAgentSetupPack;
+  /** What the current pack was built from: its sources' stat fingerprint
+   *  (cheap) and their content fingerprint (for when only the stat moved). */
+  source?: { stat: string; content: string };
   /** Units put up by a refresh that has not finished (the computer closed,
    *  a failure): the next one does not send them again while the server
    *  still keeps an upload (a day). */
@@ -55,6 +60,8 @@ export interface AgentSetupRefresh {
 export class MachineAgentSetupPublisher {
   private running?: Promise<AgentSetupRefresh>;
   private progressListeners = new Set<(message: string) => void>();
+  /** Source files read so far: a later look reads only what moved. */
+  private readonly fileHashes: PortableSourceFileHashes = new Map();
 
   constructor(private readonly options: MachineAgentSetupPublisherOptions) {}
 
@@ -78,7 +85,8 @@ export class MachineAgentSetupPublisher {
     const missing = new Set(blobHashes);
     const cache = await this.load();
     if (!cache.current?.units.some((unit) => unit.pieces.some((piece) => missing.has(piece.blobHash)))) return;
-    await this.save({ version: 1, current: { ...cache.current, sourceFingerprint: "", units: cache.current.units.filter((unit) => !unit.pieces.some((piece) => missing.has(piece.blobHash))) },
+    // Without its source: the next refresh builds again and puts them up.
+    await this.save({ version: 1, current: { ...cache.current, units: cache.current.units.filter((unit) => !unit.pieces.some((piece) => missing.has(piece.blobHash))) },
       sent: Object.fromEntries(Object.entries(cache.sent ?? {}).filter(([, entry]) => !entry.unit.pieces.some((piece) => missing.has(piece.blobHash)))) });
   }
 
@@ -92,7 +100,13 @@ export class MachineAgentSetupPublisher {
     const preparedInvocation = await preparePortableAgentSetupInvocation(roots, signal);
     const sourceFingerprint = await computePortableAgentSetupSourceFingerprint(roots, signal, preparedInvocation);
     const cache = await this.load();
-    if (cache.current && cache.current.sourceFingerprint === sourceFingerprint) return { pack: cache.current, changed: false };
+    if (cache.current && cache.source?.stat === sourceFingerprint) return { pack: cache.current, changed: false };
+    const contentFingerprint = await computePortableAgentSetupSourceContentFingerprint(roots, signal, preparedInvocation, this.fileHashes);
+    if (cache.current && cache.source?.content === contentFingerprint) {
+      // Touched, not changed: nothing to build or put up.
+      await this.save({ ...cache, source: { stat: sourceFingerprint, content: contentFingerprint } });
+      return { pack: cache.current, changed: false };
+    }
     const startedAt = Date.now();
     this.say("Packing your agent setup (rules, MCP servers, skills)…");
     const bundle = await buildPortableAgentSetupBundle({ ...roots, sourceFingerprint, preparedInvocation, signal,
@@ -119,8 +133,8 @@ export class MachineAgentSetupPublisher {
         sentNow[unit.hash] = { unit, at: Date.now() };
         await this.save({ ...cache, sent: sentNow });
       }
-      const pack: MachineAgentSetupPack = { version: MACHINE_AGENT_SETUP_VERSION, fingerprint: bundle.fingerprint, sourceFingerprint, units };
-      await this.save({ version: 1, current: pack });
+      const pack: MachineAgentSetupPack = { version: MACHINE_AGENT_SETUP_VERSION, fingerprint: bundle.fingerprint, units };
+      await this.save({ version: 1, current: pack, source: { stat: sourceFingerprint, content: contentFingerprint } });
       this.options.log?.("machine-agent-setup.published", {
         units: units.length, sentUnits: toSend.length, sentBytes: total, fileCount: bundle.manifest.fileCount,
         totalBytes: bundle.manifest.totalBytes, durationMs: Date.now() - startedAt
@@ -170,7 +184,14 @@ export class MachineAgentSetupPublisher {
       const parsed = JSON.parse(await readFile(this.options.cachePath, "utf8")) as Partial<PublisherCache>;
       const sent = Object.fromEntries(Object.entries(parsed.sent && typeof parsed.sent === "object" ? parsed.sent : {})
         .filter(([, entry]) => isMachineAgentSetupUnit(entry?.unit) && typeof entry.at === "number"));
-      return { version: 1, ...(isMachineAgentSetupPack(parsed.current) ? { current: parsed.current } : {}), ...(Object.keys(sent).length ? { sent } : {}) };
+      const source = parsed.source && typeof parsed.source.stat === "string" && typeof parsed.source.content === "string"
+        ? { stat: parsed.source.stat, content: parsed.source.content } : undefined;
+      return {
+        version: 1,
+        ...(isMachineAgentSetupPack(parsed.current) ? { current: { version: parsed.current.version, fingerprint: parsed.current.fingerprint, units: parsed.current.units } } : {}),
+        ...(source ? { source } : {}),
+        ...(Object.keys(sent).length ? { sent } : {})
+      };
     } catch {
       return { version: 1 };
     }

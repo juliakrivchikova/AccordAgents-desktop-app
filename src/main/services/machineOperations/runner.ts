@@ -105,7 +105,9 @@ export class MachineOperationRunner {
     if (!changing) {
       void go();
     } else {
-      this.progress(body.requestId, { phase: "Waiting for another change on this machine to finish" }, true);
+      // With a message: the computer shows only steps that have one.
+      this.progress(body.requestId, { phase: "Waiting for another change on this machine to finish",
+        message: "Waiting for another change on this machine to finish…" }, true);
       const turn = this.changes.then(go, go);
       this.changes = turn.catch(() => undefined);
     }
