@@ -792,7 +792,15 @@ export function approvalHoldsTurn(approval: Partial<Pick<ChatAppToolApproval, "t
 export interface SessionsMemberRow {
   participant: ChatParticipant;
   status: SessionsWorkStatus;
+  /** Its state in words where its status's name says too little. */
+  statusLabel?: string;
   task?: SessionsMemberTask;
+}
+
+/** A running member that compacts its context, by /compact or inside its
+ *  turn, reads "Compacting", as its CLI says it (the User, 2026-12-18). */
+export function sessionsMemberStatusLabel(memberStatus: ChatParticipantRosterStatus | undefined, status: SessionsWorkStatus): string | undefined {
+  return memberStatus === "compacting" && status === "running" ? "Compacting" : undefined;
 }
 
 /** The members panel: every member but the main session; while some member
@@ -817,7 +825,8 @@ export function sessionsMemberRows(
     const task = tasks.get(participant.id);
     const status = sessionsMemberStatus(statusById.get(participant.id), task?.item, finishedAt?.get(participant.id), waitingForUser?.has(participant.id) === true,
       ownRequestWaits?.has(participant.id) === true);
-    return [{ participant, status, ...(task ? { task } : {}) }];
+    const statusLabel = sessionsMemberStatusLabel(statusById.get(participant.id), status);
+    return [{ participant, status, ...(statusLabel ? { statusLabel } : {}), ...(task ? { task } : {}) }];
   });
   if (!rows.some((row) => row.status === "running" || row.status === "waiting")) {
     return { current: rows, previous: [] };

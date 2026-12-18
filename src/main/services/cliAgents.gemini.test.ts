@@ -35,7 +35,7 @@ import {
   type GeminiTranscriptStep
 } from "./geminiExec";
 import { startGeminiRunTail } from "./cliAgents/gemini/runTail";
-import type { CliAgentOutputEvent, CliAgentRunOptions } from "./cliAgents/types";
+import type { CliAgentOutputEvent, CliAgentRunOptions, CliRun } from "./cliAgents/types";
 
 const participant = {
   id: "participant-gemini",
@@ -650,13 +650,7 @@ test("compactGeminiSession on a Gemini API key (print mode): aborts when resume 
       sessionRestarted: true
     };
   };
-  const result = await cliParts(runner).geminiRuns.compactGeminiSession(
-    onKey,
-    undefined,
-    "chat",
-    undefined,
-    { sessionId: "lost-session" }
-  );
+  const result = await cliParts(runner).geminiRuns.compactGeminiSession({ participant: onKey, repoPath: undefined, kind: "chat", signal: undefined, options: { sessionId: "lost-session" } });
   assert.equal(calls, 1);
   assert.equal(result.ok, false);
   assert.equal(result.sessionId, "lost-session");
@@ -782,7 +776,8 @@ test("agy's other calls and earlier transcripts: their target named, a typed exe
   const older = geminiTranscriptStepReader("o");
   assert.equal(older(JSON.stringify({ step_index: 2, type: "PLANNER_RESPONSE", tool_calls: [{ name: "view_file", args: { AbsolutePath: "\"/a.ts\"" } }] })).length, 1);
   assert.deepEqual(older("{\"step_index\":3,\"type\":\"VIEW_FILE\",\"status\":\"DONE\"}"), []);
-  assert.deepEqual(older("{\"step_index\":4,\"type\":\"CHECKPOINT\",\"status\":\"DONE\"}"), []);
+  // Its automatic compaction, in its terminal's words.
+  assert.deepEqual(older("{\"step_index\":4,\"type\":\"CHECKPOINT\",\"status\":\"DONE\"}").map((step) => "label" in step && step.label), ["Conversation compacted"]);
   // An error is said; it does not answer a call.
   assert.deepEqual(older("{\"step_index\":5,\"type\":\"ERROR_MESSAGE\",\"status\":\"DONE\"}"), [{ label: "Handling a tool error", kind: "tool" }]);
   // A step no call was read for (a resumed turn's first lines) keeps its words.
@@ -981,7 +976,7 @@ test("a member on agy's sign-in gets the message's pictures as ACP image blocks;
     assert.doesNotMatch(blocks[0].text, /Attached pictures/);
 
     let printed: { prompt: string; options: CliAgentRunOptions } | undefined;
-    cliParts(runner).geminiRuns.runGeminiOneShot = async (member: ParticipantConfig, prompt: string, _repo: unknown, _kind: unknown, _signal: unknown, options: CliAgentRunOptions) => {
+    cliParts(runner).geminiRuns.runGeminiOneShot = async ({ participant: member, prompt, options }: CliRun) => {
       printed = { prompt, options };
       return { participant: member, ok: true, content: "named" };
     };

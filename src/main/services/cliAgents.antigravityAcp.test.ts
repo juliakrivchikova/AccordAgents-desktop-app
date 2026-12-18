@@ -11,7 +11,7 @@ import { withoutGoalMarker } from "./cliAgents/gemini/geminiRuns";
 import { acpAutoAnswer } from "./cliAgents/acp/acpRights";
 import type { CliAgentRunOptions, WarmAgentEntry } from "./cliAgents/types";
 import { CliAgentRunner } from "./cliAgents";
-import { cliParts } from "./cliAgents/test/cliParts";
+import { afterStart, cliParts, startRow } from "./cliAgents/test/cliParts";
 import { WarmAgentClose } from "./cliAgents/warm/warmAgentClose";
 import { WarmAgents } from "./cliAgents/warm/warmAgents";
 import { warmAgentScopeKey } from "./cliAgents/warm/warmKeys";
@@ -65,7 +65,7 @@ test("in its Default mode agy asks the User for a write on a card, and the turn 
     let asked: string | undefined;
     const result = await entry.run("please WRITE", undefined, (event) => {
       if (event.fileEdit) edited.push(`${event.fileEdit.edit.kind}:${event.fileEdit.path}`);
-      else if (event.kind === "tool") rows.push(`${event.activityStatus}:${event.text.trim()}`);
+      else if (event.kind === "tool") rows.push(`${event.activityRemove ? "removed" : event.activityStatus}:${event.text.trim()}`);
     }, undefined, undefined, undefined, async (request) => {
       asked = request.method;
       return { outcome: { outcome: "selected", optionId: "allow" } };
@@ -74,7 +74,7 @@ test("in its Default mode agy asks the User for a write on a card, and the turn 
     assert.equal(result.ok, true);
     assert.equal(result.content, "Hello\n\nDone.");
     assert.equal(result.sessionId, "known-session");
-    assert.deepEqual(rows, ["started:Writing hello.txt", "completed:Writing hello.txt"]);
+    assert.deepEqual(rows, ["started:Starting Antigravity", "removed:Starting Antigravity", "started:Writing hello.txt", "completed:Writing hello.txt"]);
     // The write it asked about counts as the reply's change once it completed.
     assert.equal(edited.length, 1);
     assert.match(edited[0]!, /^create:.*hello\.txt$/);
@@ -401,7 +401,7 @@ const steer = (entry: WarmAgentEntry, prompt: string, signal?: AbortSignal, onTa
 async function working(entry: WarmAgentEntry, prompt: string, signal?: AbortSignal, onRequest?: Parameters<WarmAgentEntry["run"]>[6], onOutput?: Parameters<WarmAgentEntry["run"]>[2]): Promise<{ reply: Promise<ParticipantRunResult> }> {
   let began!: () => void;
   const begun = new Promise<void>((resolve) => { began = resolve; });
-  const reply = entry.run(prompt, signal, (...event) => { onOutput?.(...event); began(); }, undefined, undefined, undefined, onRequest, undefined, undefined);
+  const reply = entry.run(prompt, signal, (...event) => { onOutput?.(...event); afterStart(began)(event[0]); }, undefined, undefined, undefined, onRequest, undefined, undefined);
   reply.catch(() => undefined);
   await Promise.race([begun, reply.then(() => undefined, () => undefined)]);
   return { reply };
@@ -502,9 +502,9 @@ async function withAgyRunner<T>(
   });
   const log = async () => (await readFile(logFile, "utf8").catch(() => "")).split("\n").filter(Boolean).map((line) => JSON.parse(line));
   try {
-    const runAcp = (prompt: string, extra: CliAgentRunOptions = {}, signal?: AbortSignal) => (cliParts(runner).geminiRuns as any).acp.run(participant, prompt, dir, "chat", signal, {
+    const runAcp = (prompt: string, extra: CliAgentRunOptions = {}, signal?: AbortSignal) => (cliParts(runner).geminiRuns as any).acp.run({ participant, prompt, repoPath: dir, kind: "chat", signal, options: {
       ...access("default"), sessionId: "known-session", warm, ...extra
-    }) as Promise<ParticipantRunResult>;
+    } }) as Promise<ParticipantRunResult>;
     const result = await work(run, log, runner, runAcp);
     assert.equal((await log()).some((message) => message.method === "initialize"), true, "the fake agy ran");
     return result;
@@ -518,7 +518,7 @@ test("a request delivered now to an agy member goes into its running turn throug
   await withAgyRunner(async (run, log) => {
     let streamed!: () => void;
     const working = new Promise<void>((resolve) => { streamed = resolve; });
-    const first = run("SLOW", { onOutput: () => streamed() });
+    const first = run("SLOW", { onOutput: afterStart(streamed) });
     await working;
     const outcomes: string[] = [];
     const second = await run("Correction", { steerIntoRunningTurn: (outcome) => outcomes.push(outcome) });
@@ -543,7 +543,7 @@ test("the idle timer the reply that was taken over arms never closes agy while t
   await withAgyRunner(async (run, _log, runner) => {
     let streamed!: () => void;
     const working = new Promise<void>((resolve) => { streamed = resolve; });
-    const first = run("SLOW", { onOutput: () => streamed() });
+    const first = run("SLOW", { onOutput: afterStart(streamed) });
     await working;
     const second = run("LATER please", { steerIntoRunningTurn: () => undefined });
     assert.equal((await first).turnContinues, true);
@@ -565,7 +565,7 @@ test("a reply that finds the app's tools missing retires agy only after the mess
     };
     let streamed!: () => void;
     const working = new Promise<void>((resolve) => { streamed = resolve; });
-    const first = runAcp("SLOW", { appMcp, onOutput: () => streamed() });
+    const first = runAcp("SLOW", { appMcp, onOutput: afterStart(streamed) });
     await working;
     const second = runAcp("LATER please", { appMcp, steerIntoRunningTurn: () => undefined });
     const before = await first;
@@ -626,7 +626,7 @@ test("a turn that ends here before agy answered it (its time ran out) never hand
     let working!: () => void;
     const holding = new Promise<void>((resolve) => { working = resolve; });
     // Its time (1.5 s) runs from its prompt: the message is sent as agy works on it.
-    const first = entry.run("HOLDJOIN5000", undefined, () => working(), undefined, 1_500, undefined, undefined, undefined, undefined);
+    const first = entry.run("HOLDJOIN5000", undefined, afterStart(working), undefined, 1_500, undefined, undefined, undefined, undefined);
     await holding;
     const joining = steer(entry, "Correction");
     await assert.rejects(first, /timed out/);
@@ -658,7 +658,7 @@ test("Stop of the turn a request delivered now was joining is a stop for that re
     const controller = new AbortController();
     let began!: () => void;
     const begun = new Promise<void>((resolve) => { began = resolve; });
-    const first = runAcp("HOLDJOIN5000", { onOutput: () => began() }, controller.signal);
+    const first = runAcp("HOLDJOIN5000", { onOutput: afterStart(began) }, controller.signal);
     await begun;
     const outcomes: string[] = [];
     let sent = false;
@@ -736,7 +736,7 @@ test("agy's own compaction is read from its transcript (its CHECKPOINT step), no
     await withFakeAgy(async (start) => {
       const env = { FAKE_AGY_TRANSCRIPTS: "1", HOME: home };
       type Row = { text: string; detail?: string };
-      const rows = (events: Row[]) => (event: { kind: string; text: string; activityDetail?: string }) => { if (event.kind === "tool") events.push({ text: event.text.trim(), detail: event.activityDetail }); };
+      const rows = (events: Row[]) => (event: { kind: string; text: string; activityDetail?: string; activityItemId?: string }) => { if (event.kind === "tool" && !startRow(event)) events.push({ text: event.text.trim(), detail: event.activityDetail }); };
       const counted: string[] = []; let countedAt = "";
       const member = start({ ...access("default"), sessionId: "known-session" }, participant, env, (scopeKey) => { counted.push(scopeKey); countedAt = new Date().toISOString(); });
       const turn = (word: string, events: Row[]) => member.entry.run(word, undefined, rows(events), undefined, undefined, undefined, undefined, undefined, undefined);
@@ -865,7 +865,7 @@ test("after the app closed, what agy recorded since the chat last read its trans
       assert.deepEqual([read.compactions, read.mark!.size > saved.size, twice], [1, true, [1, 0]]); // twice with none alive from one copy (Send now): once
       // A process started on the session reads on from the chat's mark: counted once, no row; past it, nothing.
       const rows: string[] = [];
-      await member(saved).run("SMALL_TURN", undefined, (event) => { if (event.kind === "tool") rows.push(event.text); }, undefined, undefined, undefined, undefined, undefined, undefined);
+      await member(saved).run("SMALL_TURN", undefined, (event) => { if (event.kind === "tool" && !startRow(event)) rows.push(event.text); }, undefined, undefined, undefined, undefined, undefined, undefined);
       await run(member(read.mark), "SMALL_TURN");
       assert.deepEqual([counted.length, rows], [1, []]);
     });

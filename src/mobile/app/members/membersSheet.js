@@ -63,6 +63,9 @@ export function updateMembersSheetTargets(conversationId, chat, entries) {
   const runningApi = self.AccordMobileRunningTurns;
   if (!runningApi || !conversationId || !chat) return;
   let running = new Map();
+  // Running replies whose member compacts its context now.
+  const compactingIds = new Set(entries.filter(function (entry) { return entry && entry.compacting && entry.status === "pending"; })
+    .flatMap(function (entry) { return [entry.messageId, entry.sourceId].filter(Boolean); }));
   try {
     const turns = runningApi.runningTurns({
       entries: withListActivity(entries, [chat], loadListActivitySeen()),
@@ -71,7 +74,7 @@ export function updateMembersSheetTargets(conversationId, chat, entries) {
     });
     for (const row of turns) {
       if (row.handle && row.openMessageId && !running.has(memberHandleKey(row.handle))) {
-        running.set(memberHandleKey(row.handle), { messageId: row.openMessageId, threadRootId: row.openThreadRootId });
+        running.set(memberHandleKey(row.handle), { messageId: row.openMessageId, threadRootId: row.openThreadRootId, compacting: compactingIds.has(row.openMessageId) });
       }
     }
   } catch {
@@ -221,7 +224,8 @@ function renderSessionsMembersSheet(state, list, title) {
       canStop: sessionsCanStop(state, [id]),
       stopping: sessionsStopping(state, [id]),
       ...(ownWait ? { waitsOnOwnRequests: true } : {}),
-      ...(ownWait && typeof shared.sessionsOwnRequestWaitLabel === "function" ? { statusLabel: shared.sessionsOwnRequestWaitLabel(ownWait) } : {})
+      ...(ownWait && typeof shared.sessionsOwnRequestWaitLabel === "function" ? { statusLabel: shared.sessionsOwnRequestWaitLabel(ownWait) }
+        : row.statusLabel ? { statusLabel: row.statusLabel } : {})
     };
   };
   const current = rows.current.map(describe);
@@ -410,7 +414,7 @@ function renderMembersSheet(chat) {
       const dot = document.createElement("span");
       dot.className = "mobile-live-dot";
       dot.setAttribute("aria-hidden", "true");
-      status.append(dot, document.createTextNode("Running"));
+      status.append(dot, document.createTextNode(targets.running.get(key).compacting ? "Compacting" : "Running"));
       nameLine.append(status);
       row.dataset.running = "1";
     }

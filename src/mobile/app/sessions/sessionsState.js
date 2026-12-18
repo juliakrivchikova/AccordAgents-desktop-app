@@ -281,7 +281,7 @@ export function sessionsStateFor(conversationId, chat, rows) {
   const runsByMember = new Map();
   rows.forEach(function (row, position) {
     if (row.author !== "agent" || !row.participantId) return;
-    if (row.status === "Running") statusById.set(row.participantId, "running");
+    if (row.status === "Running") statusById.set(row.participantId, row.compacting || statusById.get(row.participantId) === "compacting" ? "compacting" : "running");
     else if (messages[position].metadata.pendingChoice && !statusById.has(row.participantId)) statusById.set(row.participantId, "pending");
     // Its turn, asked, queued or answering, with text or not yet: stopped
     // by its run, as the desktop stops a member by its run ids.

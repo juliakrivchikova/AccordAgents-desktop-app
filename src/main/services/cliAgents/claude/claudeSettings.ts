@@ -24,7 +24,7 @@ export class ClaudeSettings {
   private claudeVersionRequest?: Promise<string | undefined>;
   /** Per Claude executable: whether its CLI has `--prompt-suggestions`. An
    *  older CLI rejects the unknown flag and would fail every turn. */
-  private readonly claudePromptSuggestionsSupport = new Map<string, Promise<boolean>>();
+  private readonly claudeHelpText = new Map<string, Promise<string>>();
 
   constructor(
     private readonly cli: Pick<CliModules, "cliRuns" | "warmAgents">,
@@ -145,35 +145,26 @@ export class ClaudeSettings {
     })).catch(() => undefined);
   }
 
-  claudeSupportsPromptSuggestions(claudeExecutable: string): Promise<boolean> {
-    let request = this.claudePromptSuggestionsSupport.get(claudeExecutable);
-    if (!request) {
-      request = readCliHelpText(
-        claudeExecutable,
-        commandEnvironment({}, CLAUDE_CODE_COMMAND_ENV_OPTIONS),
-        CLAUDE_MODEL_PROBE_TIMEOUT_MS
-      )
-        .then((help) => {
-          const supported = /(^|\s)--prompt-suggestions\b/m.test(help);
-          void this.cli.cliRuns.writeDebugLog("cli.claude.prompt-suggestions-probe", {
-            executable: claudeExecutable,
-            supported,
-            helpChars: help.length
-          });
-          return supported;
-        })
-        .catch((error: unknown) => {
-          void this.cli.cliRuns.writeDebugLog("cli.claude.prompt-suggestions-probe-failed", {
-            executable: claudeExecutable,
-            message: error instanceof Error ? error.message.slice(0, 300) : String(error)
-          });
-          // Ask again next time rather than keep suggestions off for the session.
-          this.claudePromptSuggestionsSupport.delete(claudeExecutable);
-          return false;
+  /** Whether its `--help` lists `flag` (an older Claude Code that does not would refuse to start with it). */
+  claudeSupportsFlag(claudeExecutable: string, flag: string): Promise<boolean> {
+    let help = this.claudeHelpText.get(claudeExecutable);
+    if (!help) {
+      help = readCliHelpText(claudeExecutable, commandEnvironment({}, CLAUDE_CODE_COMMAND_ENV_OPTIONS), CLAUDE_MODEL_PROBE_TIMEOUT_MS).catch((error: unknown) => {
+        void this.cli.cliRuns.writeDebugLog("cli.claude.help-probe-failed", {
+          executable: claudeExecutable,
+          message: error instanceof Error ? error.message.slice(0, 300) : String(error)
         });
-      this.claudePromptSuggestionsSupport.set(claudeExecutable, request);
+        // Ask again next time rather than keep its flags off for the session.
+        this.claudeHelpText.delete(claudeExecutable);
+        return "";
+      });
+      this.claudeHelpText.set(claudeExecutable, help);
     }
-    return request;
+    return help.then((text) => {
+      const supported = new RegExp(`(^|\\s)${flag}\\b`, "m").test(text);
+      void this.cli.cliRuns.writeDebugLog("cli.claude.flag-probe", { executable: claudeExecutable, flag, supported, helpChars: text.length });
+      return supported;
+    });
   }
 
   private claudeVersionForDiagnostics(): Promise<string | undefined> {

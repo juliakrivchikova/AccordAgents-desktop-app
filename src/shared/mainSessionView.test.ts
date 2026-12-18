@@ -200,6 +200,9 @@ test("the members panel lists every member but the main session; ended ones unde
   const rows = sessionsMemberRows(participants, "p-main", statuses, tasks);
   assert.deepEqual(rows.current.map((row) => [row.participant.handle, row.status]), [["drew", "running"], ["taylor", "idle"]]);
   assert.deepEqual(rows.previous.map((row) => [row.participant.handle, row.status]), [["gera", "done"]]);
+  // Compacting its context, it runs and says so in its CLI's word.
+  const compacting = sessionsMemberRows(participants, "p-main", new Map([["p-drew", "compacting" as const]]), tasks);
+  assert.deepEqual(compacting.current.map((row) => [row.participant.handle, row.status, row.statusLabel]), [["drew", "running", "Compacting"], ["taylor", "idle", undefined]]);
 });
 
 test("with nobody running or waiting, the members panel lists every member directly: no Previous group", () => {

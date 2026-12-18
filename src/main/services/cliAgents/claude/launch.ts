@@ -10,7 +10,6 @@ import { errorText } from "../runs/outputText";
 import { agentModeForRun, permissionsForRun } from "../runs/runEnvironment";
 import type { CliAgentAppMcpOptions, CliAgentImageInput, CliAgentRunOptions } from "../types";
 
-const APP_PERMISSIONS_REQUEST_CHANGE_TOOL = "app_permissions_request_change";
 const APP_TOOL_PERMISSION_TOOL = "app_tool_permission";
 const APP_TOOL_PERMISSION_MCP_TOOL = `mcp__accord_agents__${APP_TOOL_PERMISSION_TOOL}`;
 
@@ -52,13 +51,16 @@ export function claudeLaunchArgs(
   promptSuggestions = false,
   /** Where the member's instructions were written instead of the command
    *  line (claudeInstructionsGoInFile). */
-  instructionsFile?: string
+  instructionsFile?: string,
+  /** Its hooks while they run, as its terminal shows them (claudeNotices.ts), from a CLI that has the flag. */
+  hookEvents = false
 ): string[] {
   const args = transport === "warm"
     ? [
         "-p",
         "--verbose",
         "--include-partial-messages",
+        ...(hookEvents ? ["--include-hook-events"] : []),
         "--input-format",
         "stream-json",
         "--output-format",
@@ -455,10 +457,6 @@ function claudeToolNameFromAllowedTool(toolRule: string): string | undefined {
 function claudeBashPermissionRule(rule: ChatShellPermissionRule): string {
   const pattern = rule.pattern.trim();
   return rule.match === "prefix" ? `Bash(${pattern}:*)` : `Bash(${pattern})`;
-}
-
-function canRequestPermissionChanges(options: CliAgentRunOptions): boolean {
-  return Boolean(options.appMcp?.toolNames.includes(APP_PERMISSIONS_REQUEST_CHANGE_TOOL));
 }
 
 export function isClaudeAgentFlagUnsupported(error: unknown): boolean {

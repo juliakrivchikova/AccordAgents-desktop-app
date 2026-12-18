@@ -124,14 +124,7 @@ input.on("line", (line) => {
     await rm(fixtureDir, { recursive: true, force: true });
   });
 
-  const result = await cliParts(runner).codexRuns.runCodexAppServerWarmOrOneShot(
-    { id: "participant-warm-tree", kind: "codex-cli", label: "Codex" },
-    "Reply with done.",
-    fixtureDir,
-    undefined,
-    "chat",
-    undefined,
-    {
+  const result = await cliParts(runner).codexRuns.runCodexAppServerWarmOrOneShot({ participant: { id: "participant-warm-tree", kind: "codex-cli", label: "Codex" }, prompt: "Reply with done.", repoPath: fixtureDir, diffMode: undefined, kind: "chat", signal: undefined, options: {
       agentMode: "default",
       warm: {
         conversationId: "conversation-warm-tree",
@@ -139,8 +132,7 @@ input.on("line", (line) => {
         contextKey: "context-warm-tree",
         idleTimeoutMs: 60_000
       }
-    }
-  );
+    } });
   assert.equal(result.ok, true, JSON.stringify(result));
   helperPid = Number.parseInt((await readFile(helperPidFile, "utf8")).trim(), 10);
   assert.equal(testProcessExists(helperPid), true);
@@ -183,14 +175,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
   // Shell readiness can take up to its own eight-second timeout; it is a
   // fixture prerequisite, not part of this four-second provider-start check.
   await ensureLoginShellEnvPrimed();
-  const runs = participants.map((participant) => cliParts(runner).codexRuns.runCodexAppServerWarmOrOneShot(
-    participant,
-    "Keep responding until the app closes.",
-    fixtureDir,
-    undefined,
-    "chat",
-    undefined,
-    {
+  const runs = participants.map((participant) => cliParts(runner).codexRuns.runCodexAppServerWarmOrOneShot({ participant, prompt: "Keep responding until the app closes.", repoPath: fixtureDir, diffMode: undefined, kind: "chat", signal: undefined, options: {
       agentMode: "default",
       warm: {
         conversationId: `conversation-${participant.id}`,
@@ -198,8 +183,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
         contextKey: `context-${participant.id}`,
         idleTimeoutMs: 60_000
       }
-    }
-  ));
+    } }));
 
   const earlyResults: unknown[] = [];
   for (const run of runs) void run.then((result: unknown) => earlyResults.push(result), (error: unknown) => earlyResults.push(String(error)));
@@ -233,8 +217,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
   assert.equal(runner.hasActiveNativeWork(), false);
   const releaseIdle = runner.fenceIdleNativeAdmissions();
   assert.equal(typeof releaseIdle, "function");
-  const refused = await cliParts(runner).codexRuns.runCodexAppServerWarmOrOneShot(participants[0], "Must stay queued.", fixtureDir, undefined,
-    "chat", undefined, { agentMode: "default", warm: { conversationId: "idle-fenced", participantId: participants[0].id, contextKey: "idle-fenced", idleTimeoutMs: 60_000 } });
+  const refused = await cliParts(runner).codexRuns.runCodexAppServerWarmOrOneShot({ participant: participants[0], prompt: "Must stay queued.", repoPath: fixtureDir, diffMode: undefined, kind: "chat", signal: undefined, options: { agentMode: "default", warm: { conversationId: "idle-fenced", participantId: participants[0].id, contextKey: "idle-fenced", idleTimeoutMs: 60_000 } } });
   assert.equal(refused.ok, false);
   assert.equal((await readFile(pidFile, "utf8")).trim().split(/\r?\n/).length, participants.length, "a fenced command never spawns a replacement provider");
   releaseIdle();
@@ -829,12 +812,11 @@ test("shutdown waits for pre-spawn preparation and refuses its late provider cre
     let constructed = 0;
     cliParts(runner).codexAppServer.constructCodexAppServerWarmAgent = async () => { constructed++; throw new Error("must not spawn"); };
     cliParts(runner).claudeProcess.constructClaudeWarmAgent = async () => { constructed++; throw new Error("must not spawn"); };
-    const args = [{ id: "held", label: "Held", kind }, "message", undefined,
-      ...(kind === "codex-cli" ? [undefined] : []), "chat", undefined,
-      { warm: { conversationId: "preparing", participantId: "held", contextKey: "test", idleTimeoutMs: 1000 } }];
+    const run = { participant: { id: "held", label: "Held", kind }, prompt: "message", repoPath: undefined, kind: "chat",
+      options: { warm: { conversationId: "preparing", participantId: "held", contextKey: "test", idleTimeoutMs: 1000 } } };
     const running = kind === "codex-cli"
-      ? cliParts(runner).codexRuns.runCodexAppServerWarmOrOneShot(...args)
-      : cliParts(runner).claudeRuns.runClaudeWarmOrOneShot(...args);
+      ? cliParts(runner).codexRuns.runCodexAppServerWarmOrOneShot(run)
+      : cliParts(runner).claudeRuns.runClaudeWarmOrOneShot(run);
     assert.equal(runner.hasActiveNativeWork(), true);
     let closed = false;
     const closing = runner.shutdownWarmAgents().then(() => { closed = true; });

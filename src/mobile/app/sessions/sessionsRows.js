@@ -169,7 +169,9 @@ export function sessionsMemberSessionRows(state, member) {
       detail: sessionsMemberDetailOf(member),
       location: member.former ? "" : memberLocationLabel(member),
       status: status,
-      ...(ownWait && typeof shared.sessionsOwnRequestWaitLabel === "function" ? { statusLabel: shared.sessionsOwnRequestWaitLabel(ownWait) } : {}),
+      ...(ownWait && typeof shared.sessionsOwnRequestWaitLabel === "function" ? { statusLabel: shared.sessionsOwnRequestWaitLabel(ownWait) }
+        : !member.former && typeof shared.sessionsMemberStatusLabel === "function" && shared.sessionsMemberStatusLabel(state.statusById.get(participantId), status)
+          ? { statusLabel: shared.sessionsMemberStatusLabel(state.statusById.get(participantId), status) } : {}),
       since: status === "running" ? sessionsMemberSince(state, participantId) : undefined,
       canStop: !member.former && sessionsCanStop(state, [participantId]),
       stopping: !member.former && sessionsStopping(state, [participantId])

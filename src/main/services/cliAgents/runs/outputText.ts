@@ -4,7 +4,8 @@ import type { ChatAgentActivityEvent, ChatAgentActivityKind, ParticipantConfig }
 import { CommandError } from "../../command";
 import { MAX_CLI_ERROR_CHARS } from "../constants";
 import { asRecord, stringField } from "./records";
-import type { CliAgentCompactResult, CliAgentOutputCallback, CliAgentOutputKind, CliAgentSessionIdCallback } from "../types";
+import type { ParticipantRunResult } from "../../providers";
+import type { CliAgentCompactResult, CliAgentOutputCallback, CliAgentOutputKind, CliAgentRunOptions, CliAgentSessionIdCallback, CliRun } from "../types";
 
 const MAX_CLI_ERROR_LINES = 8;
 const MAX_CLI_EVENT_SUMMARIES = 2;
@@ -46,26 +47,30 @@ export interface CliStatusRow {
   label: string;
 }
 
-export type CliStatusRows = { retryRow?: CliStatusRow; compactionRow?: CliStatusRow; waitRow?: CliStatusRow };
+export type CliStatusRows = { retryRow?: CliStatusRow; compactionRow?: CliStatusRow; waitRow?: CliStatusRow; startRow?: CliStatusRow; mcpRow?: CliStatusRow };
 /** A compaction's row says so by its id (chatRosterStatus.ts): its member shows as compacting. */
-const ROW_ID_PREFIX: Record<keyof CliStatusRows, string> = { retryRow: "cli-retry-", compactionRow: TURN_COMPACTION_ITEM_PREFIX, waitRow: "cli-wait-" };
+const ROW_ID_PREFIX: Record<keyof CliStatusRows, string> = { retryRow: "cli-retry-", compactionRow: TURN_COMPACTION_ITEM_PREFIX, waitRow: "cli-wait-", startRow: "cli-start-", mcpRow: "cli-mcp-" };
 
 /** A row about the run itself, not a step; `itemId` ties its start to its end. */
 export function emitStatusRow(onOutput: CliAgentOutputCallback | undefined, label: string, status: ChatAgentActivityEvent["status"], itemId?: string, detail?: string): void {
   emitLiveOutput(onOutput, "tool", `${label}\n`, undefined, { activityKind: "status", activityStatus: status, ...(itemId ? { activityItemId: itemId } : {}), ...(detail ? { activityDetail: detail } : {}) });
 }
 
+/** Nothing to show it in (a `/compact`'s own turn): no row. */
 export function showCliStatusRow(rows: CliStatusRows, onOutput: CliAgentOutputCallback | undefined, label: string, detail?: string, key: keyof CliStatusRows = "retryRow"): void {
+  if (!onOutput) return;
   const row = rows[key] = { itemId: rows[key]?.itemId ?? `${ROW_ID_PREFIX[key]}${randomUUID()}`, label };
   emitStatusRow(onOutput, label, "started", row.itemId, detail);
 }
 
-/** `label`: its last words ("Context compacted"), else the ones it had. */
-export function endCliStatusRow(rows: CliStatusRows, onOutput: CliAgentOutputCallback | undefined, status: "completed" | "failed", key: keyof CliStatusRows = "retryRow", label?: string): void {
+/** `label`: its last words ("Context compacted"), else the ones it had; `remove`: the row goes, as a CLI's
+ *  status line that only showed while it lasted (starting, MCP servers starting). */
+export function endCliStatusRow(rows: CliStatusRows, onOutput: CliAgentOutputCallback | undefined, status: "completed" | "failed" | "remove", key: keyof CliStatusRows = "retryRow", label?: string, detail?: string): void {
   const row = rows[key];
   if (!row) return;
   rows[key] = undefined;
-  emitStatusRow(onOutput, label ?? row.label, status, row.itemId);
+  if (status === "remove") onOutput?.({ kind: "tool", text: row.label, activityItemId: row.itemId, activityRemove: true });
+  else emitStatusRow(onOutput, label ?? row.label, status, row.itemId, detail);
 }
 
 /** A CLI's warning ("⚠ …" in Codex's terminal) where it came, in its own words. */
@@ -119,6 +124,30 @@ export function isResumeMiss(error: unknown): boolean {
 export function resumeOnlyMissError(cliLabel: string, error: unknown): Error {
   const cause = errorText(error).trim();
   return new Error(`Could not continue the ${cliLabel} session${cause ? `: ${cause}` : ""}. The chat keeps its history; nothing ran.`);
+}
+
+/** What a one-shot run started again (without its role, or on a new session) keeps of its options: `keys`. */
+export function keptOptions(options: CliAgentRunOptions, keys: ReadonlyArray<keyof CliAgentRunOptions>): CliAgentRunOptions {
+  return Object.fromEntries(keys.map((key) => [key, options[key]]));
+}
+
+/**
+ * A one-shot run its CLI refused, started again as its CLI would go on: with the role's instructions in the prompt
+ * when the CLI refused them as instructions (`roleRefused`, told by `roleWarning`), or on a new session when the one
+ * it resumes is gone (`sessionLost`; a must-resume run fails instead). Undefined for any other failure.
+ */
+export async function rerunOneShot(
+  run: CliRun, error: unknown, again: CliAgentRunOptions, rerun: (next: CliRun) => Promise<ParticipantRunResult>,
+  how: { cli: string; sessionLost: boolean; roleRefused?: boolean; roleWarning?: string; roleKeeps?: CliAgentRunOptions }
+): Promise<ParticipantRunResult | undefined> {
+  const { options } = run;
+  if (options.role && how.roleRefused) {
+    const fallback = await rerun({ ...run, prompt: options.role.promptFallbackPrompt, options: { ...again, ...how.roleKeeps, resumeFallbackPrompt: options.resumeFallbackPrompt } });
+    return { ...fallback, roleRuntime: "prompt-fallback", warnings: [...(fallback.warnings ?? []), `${run.participant.label}: ${how.roleWarning}`] };
+  }
+  if (!how.sessionLost) return undefined;
+  if (options.resumeOnly) throw resumeOnlyMissError(how.cli, error);
+  return { ...await rerun({ ...run, prompt: options.resumeFallbackPrompt ?? run.prompt, options: { ...again, role: options.role } }), sessionRestarted: true };
 }
 
 /** A run's result with `warnings` added after its own. */

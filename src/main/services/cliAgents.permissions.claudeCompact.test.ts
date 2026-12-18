@@ -59,14 +59,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
   };
   let approvalAborted = false;
   try {
-    const first = await cliParts(runner).codexRuns.runCodexAppServerWarmOrOneShot(
-      participant,
-      "Attempt the protected command.",
-      fixtureDir,
-      undefined,
-      "chat",
-      undefined,
-      {
+    const first = await cliParts(runner).codexRuns.runCodexAppServerWarmOrOneShot({ participant, prompt: "Attempt the protected command.", repoPath: fixtureDir, diffMode: undefined, kind: "chat", signal: undefined, options: {
         agentMode: "auto",
         warm,
         onCodexServerRequest: (request: { signal: AbortSignal; responseDelivered: Promise<void> }) => {
@@ -78,8 +71,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
             }, { once: true });
           });
         }
-      }
-    );
+      } });
     assert.equal(first.ok, true, JSON.stringify(first));
     assert.equal(approvalAborted, false);
 
@@ -564,7 +556,7 @@ test("claude compact with no live process starts the member's process as its tur
     warm: COMPACT_WARM
   };
 
-  const result = await cliParts(runner).claudeRuns.compactClaudeSession(participant, "/repo", "chat", undefined, options);
+  const result = await cliParts(runner).claudeRuns.compactClaudeSession({ participant, repoPath: "/repo", kind: "chat", signal: undefined, options });
 
   assert.equal(result.ok, true);
   assert.deepEqual(calls, [{ prompt: "/compact", timeoutMs: 2 * 60 * 60_000, allowEmptyContent: true, observers: ["onSelfResumedTurn", "onBackgroundTasksChanged"] }]);
@@ -586,17 +578,11 @@ test("claude compact instructions are sent as part of the native compact command
   const { entry, calls } = fakeCompactionProcess({ postTokens: 9000 });
   startsFakeMemberProcess(runner, entry);
 
-  const result = await cliParts(runner).claudeRuns.compactClaudeSession(
-    { kind: "claude-code", label: "@claude", model: "claude-opus-5-5[1m]" },
-    "/repo",
-    "chat",
-    undefined,
-    {
+  const result = await cliParts(runner).claudeRuns.compactClaudeSession({ participant: { kind: "claude-code", label: "@claude", model: "claude-opus-5-5[1m]" }, repoPath: "/repo", kind: "chat", signal: undefined, options: {
       sessionId: "session-1",
       compactInstructions: "keep focus on user approval and test output",
       warm: COMPACT_WARM
-    }
-  );
+    } });
 
   assert.equal(result.ok, true);
   assert.equal(calls[0].prompt, "/compact keep focus on user approval and test output");
@@ -611,13 +597,13 @@ test("claude compact reports the CLI's failure as the compaction's and keeps the
   const closed: string[] = [];
   cliParts(runner).warmAgentClose.closeWarmAgent = async (_entry: unknown, reason: string) => { closed.push(reason); };
   const options = { sessionId: "session-1", warm: COMPACT_WARM };
-  const result = await cliParts(runner).claudeRuns.compactClaudeSession({ kind: "claude-code", label: "@claude" }, "/repo", "chat", undefined, options);
+  const result = await cliParts(runner).claudeRuns.compactClaudeSession({ participant: { kind: "claude-code", label: "@claude" }, repoPath: "/repo", kind: "chat", signal: undefined, options });
   assert.equal(result.ok, false);
   assert.equal(result.error, "compaction failed");
   assert.equal(cliParts(runner).warmAgents.entries.get(entry.key), entry, "still the member's process");
   assert.ok(entry.idleTimer, "with its idle timer");
   entry.run = async () => { entry.unusable = true; throw new Error("claude warm process exited with code 1"); };
-  const crashed = await cliParts(runner).claudeRuns.compactClaudeSession({ kind: "claude-code", label: "@claude" }, "/repo", "chat", undefined, options);
+  const crashed = await cliParts(runner).claudeRuns.compactClaudeSession({ participant: { kind: "claude-code", label: "@claude" }, repoPath: "/repo", kind: "chat", signal: undefined, options });
   assert.equal(crashed.ok, false);
   assert.match(crashed.error, /exited with code 1/);
   assert.deepEqual(closed, ["unusable"]);
@@ -635,7 +621,7 @@ test("claude compact that waited for a process with other settings does not star
     whenIdle: async () => { cliParts(runner).warmAgents.warmShutdown = true; }
   };
   cliParts(runner).warmAgents.entries.set(busy.key, busy);
-  const result = await cliParts(runner).claudeRuns.compactClaudeSession({ kind: "claude-code", label: "@claude" }, "/repo", "chat", undefined, { sessionId: "session-1", warm: COMPACT_WARM });
+  const result = await cliParts(runner).claudeRuns.compactClaudeSession({ participant: { kind: "claude-code", label: "@claude" }, repoPath: "/repo", kind: "chat", signal: undefined, options: { sessionId: "session-1", warm: COMPACT_WARM } });
   assert.equal(result.ok, false);
   assert.match(result.error, /shutting down/);
   assert.equal(created, false);
@@ -645,7 +631,7 @@ test("claude compact that waited for a process with other settings does not star
 test("claude compact without a member session has nothing to compact", async () => {
   const runner = makeRunner() as any;
   cliParts(runner).claudeProcess.createClaudeWarmAgent = async () => assert.fail("no process is started without a member session");
-  const result = await cliParts(runner).claudeRuns.compactClaudeSession({ kind: "claude-code", label: "@claude" }, "/repo", "chat", undefined, { sessionId: "session-1" });
+  const result = await cliParts(runner).claudeRuns.compactClaudeSession({ participant: { kind: "claude-code", label: "@claude" }, repoPath: "/repo", kind: "chat", signal: undefined, options: { sessionId: "session-1" } });
   assert.equal(result.ok, false);
   assert.equal(result.error, "@claude has no chat session to compact.");
 });

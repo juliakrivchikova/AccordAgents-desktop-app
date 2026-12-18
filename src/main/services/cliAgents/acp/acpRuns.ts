@@ -4,7 +4,7 @@ import { commandEnvironment, ensureLoginShellEnvPrimed } from "../../command";
 import type { ParticipantRunResult } from "../../providers";
 import { errorText, failedCompact } from "../runs/outputText";
 import { agentRunEnv, withAppMcpClientStatus } from "../runs/runEnvironment";
-import type { CliAgentCompactResult, CliAgentRunOptions, WarmAgentEntry } from "../types";
+import type { CliAgentCompactResult, CliAgentRunOptions, CliCompaction, CliRun, WarmAgentEntry } from "../types";
 import { NATIVE_SESSIONS_SHUTTING_DOWN } from "../warm/warmAgents";
 import { processExited, warmAgentKey, warmAgentScopeKey, withoutWarm } from "../warm/warmKeys";
 import type { CliModules } from "../modules";
@@ -38,17 +38,11 @@ export class AcpRuns {
     private readonly provider: AcpRunsProvider
   ) {}
 
-  async run(
-    participant: ParticipantConfig,
-    prompt: string,
-    repoPath: string | undefined,
-    kind: ConversationKind,
-    signal: AbortSignal | undefined,
-    options: CliAgentRunOptions
-  ): Promise<ParticipantRunResult> {
+  async run(run: CliRun): Promise<ParticipantRunResult> {
+    const { participant, prompt, repoPath, kind, signal, options } = run;
     const warm = options.warm;
     if (!warm || kind !== "chat") {
-      return this.runOnce(participant, prompt, repoPath, kind, signal, options);
+      return this.runOnce({ participant, prompt, repoPath, kind, signal, options });
     }
     const key = this.warmKey(participant, repoPath, kind, options);
     const scopeKey = warmAgentScopeKey(warm);
@@ -112,13 +106,8 @@ export class AcpRuns {
     return this.cli.warmAgents.admitWarmRun(live, task, steering);
   }
 
-  async compact(
-    participant: ParticipantConfig,
-    repoPath: string | undefined,
-    kind: ConversationKind,
-    signal: AbortSignal | undefined,
-    options: CliAgentRunOptions
-  ): Promise<CliAgentCompactResult> {
+  async compact(run: CliCompaction): Promise<CliAgentCompactResult> {
+    const { participant, repoPath, kind, signal, options } = run;
     const warm = options.warm;
     let entry: WarmAgentEntry;
     let key: string | undefined;
@@ -228,14 +217,8 @@ export class AcpRuns {
   }
 
   /** A run outside a chat (a legacy review): one process for the one turn. */
-  private async runOnce(
-    participant: ParticipantConfig,
-    prompt: string,
-    repoPath: string | undefined,
-    kind: ConversationKind,
-    signal: AbortSignal | undefined,
-    options: CliAgentRunOptions
-  ): Promise<ParticipantRunResult> {
+  private async runOnce(run: CliRun): Promise<ParticipantRunResult> {
+    const { participant, prompt, repoPath, kind, signal, options } = run;
     let entry: WarmAgentEntry | undefined;
     try {
       entry = await this.spawn(`once:${randomUUID()}`, `once:${participant.id}`, participant, repoPath, kind, withoutWarm(options));

@@ -534,6 +534,8 @@ export function geminiTranscriptStepReader(conversationId: string, cwd?: string 
       });
       return unanswered.flatMap((call) => call.step ? [call.step] : []);
     }
+    // agy's automatic compaction as it is written, in its terminal's words (print mode has no /compact of its own).
+    if (type === "CHECKPOINT") return [{ label: "Conversation compacted", kind: "status", detail: "Automatic", status: "completed" }];
     if (type === "SYSTEM_MESSAGE") {
       const finished = typeof record.content === "string" ? GEMINI_TASK_FINISHED_PATTERN.exec(record.content) : null;
       const call = finished ? background.get(Number(finished[1])) : undefined;

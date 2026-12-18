@@ -692,10 +692,10 @@ test("claude warm: Stop while a message waits for the member's busy process to a
   const outputs: Array<{ text: string; activityStatus?: string }> = [];
   const controller = new AbortController();
   const participant = { id: "claude-settings", kind: "claude-code", label: "Claude" };
-  const running = cliParts(runner).claudeRuns.runClaudeWarmOrOneShot(participant, "Hello", undefined, "chat", controller.signal, {
+  const running = cliParts(runner).claudeRuns.runClaudeWarmOrOneShot({ participant, prompt: "Hello", repoPath: undefined, kind: "chat", signal: controller.signal, options: {
     warm: { conversationId: "conversation-settings", participantId: participant.id, contextKey: "new-settings", idleTimeoutMs: 60_000 },
     onOutput: (event: { text: string; activityStatus?: string }) => outputs.push(event)
-  });
+  } });
   await new Promise((resolve) => setTimeout(resolve, 20));
   assert.ok(outputs.some((event) => /before applying the changed settings/.test(event.text) && event.activityStatus === "started"));
   controller.abort(new Error("Stopped by user."));

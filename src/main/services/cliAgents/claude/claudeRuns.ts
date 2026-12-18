@@ -19,10 +19,7 @@ import {
   claudeLaunchArgs, claudeOwnMode, claudePermissionMode, claudeToolConfig, isClaudeAgentFlagUnsupported,
   isClaudePermissionModeUnsupported, withClaudePermissionMode
 } from "./launch";
-import {
-  claudeJsonResult, compactClaudeThroughProcess, extractClaudeSessionId, extractClaudeText, handleClaudeOneShotStreamChunk,
-  handleClaudeOneShotStreamLine
-} from "./output";
+import { claudeJsonResult, compactClaudeThroughProcess, extractClaudeSessionId, extractClaudeText, handleClaudeOneShotStreamChunk } from "./output";
 import {
   CLAUDE_PERMISSION_MODE_LABELS, ClaudeControlError, type ClaudePermissionMode, isClaudeAutoModeRefusal, isClaudePermissionMode
 } from "./permissionModes";
@@ -30,12 +27,14 @@ import { notifyClaudeReplyStarted } from "./replies";
 import type { ClaudeOneShotStreamState } from "./types";
 import { SESSION_LOG_RETRIES } from "../constants";
 import { forkCopyNotMade, isForkSourceMissingError } from "../runs/forkSource";
-import { emitLiveOutput, errorText, failedCompact, isResumeMiss, reportSessionId, resumeOnlyMissError } from "../runs/outputText";
+import { emitLiveOutput, errorText, failedCompact, isResumeMiss, reportSessionId, keptOptions, rerunOneShot } from "../runs/outputText";
 import { stringField } from "../runs/records";
 import {
   agentRunEnv, normalizedExtraReadableDirs, promptWithImageFallback, withAppMcpClientStatus
 } from "../runs/runEnvironment";
-import type { CliAgentCompactResult, CliAgentOutputCallback, CliAgentRunOptions, CliAgentWarmOptions, WarmAgentEntry } from "../types";
+import type {
+  CliAgentCompactResult, CliAgentOutputCallback, CliAgentRunOptions, CliAgentWarmOptions, CliCompaction, CliRun, WarmAgentEntry
+} from "../types";
 import { canTakeTurns, warmAgentKey, warmAgentScopeKey, withoutWarm } from "../warm/warmKeys";
 import type { CliModules } from "../modules";
 import { NATIVE_SESSIONS_SHUTTING_DOWN } from "../warm/warmAgents";
@@ -55,17 +54,11 @@ export class ClaudeRuns {
     >
   ) {}
 
-  async runClaude(
-    participant: ParticipantConfig,
-    prompt: string,
-    repoPath: string | undefined,
-    kind: ConversationKind,
-    signal?: AbortSignal,
-    options: CliAgentRunOptions = {}
-  ): Promise<ParticipantRunResult> {
+  async runClaude(run: CliRun): Promise<ParticipantRunResult> {
+    const { participant, prompt, repoPath, kind, signal, options } = run;
     const { forkCut, onForkCutMissed, ...rest } = options;
     if (!forkCut || !options.forkFromSessionId || options.sessionId) {
-      return this.runClaudeTurn(participant, prompt, repoPath, kind, signal, rest);
+      return this.runClaudeTurn({ participant, prompt, repoPath, kind, signal, options: rest });
     }
     // Fork to new chat: the copy ends with the reply the User saw last, in
     // the session that reply was in (the member's own now, unless its
@@ -85,7 +78,7 @@ export class ClaudeRuns {
     // turn that may last hours, and an app that may stop during it).
     const whole = async (reason: string): Promise<ParticipantRunResult> => {
       onForkCutMissed?.(reason);
-      const result = await this.runClaudeTurn(participant, prompt, repoPath, kind, signal, rest);
+      const result = await this.runClaudeTurn({ participant, prompt, repoPath, kind, signal, options: rest });
       return { ...result, forkCutMissed: reason };
     };
     if (cut.kind === "gone") {
@@ -93,11 +86,11 @@ export class ClaudeRuns {
       // either ("No conversation found") and the member starts clean: no
       // word that the copy may hold more. Made after all, it says so with
       // the turn.
-      const result = await this.runClaudeTurn(participant, prompt, repoPath, kind, signal, rest);
+      const result = await this.runClaudeTurn({ participant, prompt, repoPath, kind, signal, options: rest });
       return result.ok || !forkCopyNotMade(result) ? { ...result, forkCutMissed: cut.reason } : result;
     }
     if (cut.kind === "missed") return whole(cut.reason);
-    const result = await this.runClaudeTurn(participant, prompt, repoPath, kind, signal, { ...rest, forkFromSessionId: replySession, forkResumeAt: cut.at });
+    const result = await this.runClaudeTurn({ participant, prompt, repoPath, kind, signal, options: { ...rest, forkFromSessionId: replySession, forkResumeAt: cut.at } });
     const unsupported = isForkCutUnsupportedError(result.error);
     if (result.ok || signal?.aborted || (!unsupported && !isForkCutMissingError(result.error))) {
       return result;
@@ -138,14 +131,8 @@ export class ClaudeRuns {
     }
   }
 
-  private async runClaudeTurn(
-    participant: ParticipantConfig,
-    prompt: string,
-    repoPath: string | undefined,
-    kind: ConversationKind,
-    signal?: AbortSignal,
-    options: CliAgentRunOptions = {}
-  ): Promise<ParticipantRunResult> {
+  private async runClaudeTurn(run: CliRun): Promise<ParticipantRunResult> {
+    const { participant, prompt, repoPath, kind, signal, options } = run;
     if (options.nativeGoal) {
       // The goal runs in its own process on the same session; the member's
       // warm process must not be writing to that session at the same time.
@@ -153,12 +140,12 @@ export class ClaudeRuns {
       if (!idle || signal?.aborted) {
         return this.cli.cliRuns.failed(participant, new Error(CLAUDE_WARM_CANCELLED_MESSAGE));
       }
-      return this.runClaudeOneShot(participant, prompt, repoPath, kind, signal, withoutWarm(options));
+      return this.runClaudeOneShot({ participant, prompt, repoPath, kind, signal, options: withoutWarm(options) });
     }
     if (options.warm && kind === "chat") {
-      return this.runClaudeWarmOrOneShot(participant, prompt, repoPath, kind, signal, options);
+      return this.runClaudeWarmOrOneShot({ participant, prompt, repoPath, kind, signal, options });
     }
-    return this.runClaudeOneShot(participant, prompt, repoPath, kind, signal, options);
+    return this.runClaudeOneShot({ participant, prompt, repoPath, kind, signal, options });
   }
 
   /**
@@ -179,13 +166,8 @@ export class ClaudeRuns {
    * only once nothing runs in it; while it carries background work, the
    * compaction runs in it instead of waiting for that work.
    */
-  async compactClaudeSession(
-    participant: ParticipantConfig,
-    repoPath: string | undefined,
-    kind: ConversationKind,
-    signal: AbortSignal | undefined,
-    options: CliAgentRunOptions
-  ): Promise<CliAgentCompactResult> {
+  async compactClaudeSession(run: CliCompaction): Promise<CliAgentCompactResult> {
+    const { participant, repoPath, kind, signal, options } = run;
     const warm = options.warm;
     if (!warm) {
       return { participant, ok: false, error: `${participant.label} has no chat session to compact.` };
@@ -252,14 +234,8 @@ export class ClaudeRuns {
     }
   }
 
-  private async runClaudeOneShot(
-    participant: ParticipantConfig,
-    prompt: string,
-    repoPath: string | undefined,
-    kind: ConversationKind,
-    signal?: AbortSignal,
-    options: CliAgentRunOptions = {}
-  ): Promise<ParticipantRunResult> {
+  private async runClaudeOneShot(run: CliRun): Promise<ParticipantRunResult> {
+    const { participant, prompt, repoPath, kind, signal, options } = run;
     const startedAt = Date.now();
     const newSessionId = options.persistSession && !options.sessionId ? randomUUID() : undefined;
     const extraReadableDirs = normalizedExtraReadableDirs(options.extraReadableDirs);
@@ -296,7 +272,6 @@ export class ClaudeRuns {
       reportSessionId(options.onSessionId, newSessionId);
       const streamState: ClaudeOneShotStreamState | undefined = options.nativeGoal
         ? {
-            buffer: "",
             streamedText: "",
             toolContext: {},
             messages: [],
@@ -336,10 +311,7 @@ export class ClaudeRuns {
       claudeRunning = false;
       // Plain --output-format json is a single result, including the complete answer.
       if (stdoutFile && result.stdout.length >= CLI_DIAGNOSTIC_TAIL_CHARS) result.stdout = await readFile(stdoutFile, "utf8");
-      if (streamState?.buffer.trim()) {
-        handleClaudeOneShotStreamLine(streamState.buffer, streamState, participant, options);
-        streamState.buffer = "";
-      }
+      streamState?.lines?.();
       if (streamState?.error) {
         throw new Error(streamState.error);
       }
@@ -392,44 +364,18 @@ export class ClaudeRuns {
           Date.now() - startedAt
         );
       }
-      // What a run started again (without its role, or its lost session) keeps.
-      const again: CliAgentRunOptions = {
-        persistSession: options.persistSession,
-        extraReadableDirs: options.extraReadableDirs,
-        memberSkillsDir: options.memberSkillsDir,
-        images: options.images,
-        agentMode: options.agentMode,
-        permissions: options.permissions,
-        appMcp: options.appMcp,
-        agentEnv: options.agentEnv,
-        claudeEnvDefaults: options.claudeEnvDefaults,
-        agentEnvKey: options.agentEnvKey,
-        onOutput: options.onOutput,
-        onSessionId: options.onSessionId,
-        timeoutMs: options.timeoutMs,
-        nativeGoal: options.nativeGoal,
-        onProviderActivity: options.onProviderActivity
-      };
-      if (options.role && !options.sessionId && !options.forkFromSessionId && isClaudeAgentFlagUnsupported(error)) {
-        const fallback = await this.runClaudeOneShot(participant, options.role.promptFallbackPrompt, repoPath, kind, signal,
-          { ...again, resumeFallbackPrompt: options.resumeFallbackPrompt });
-        return {
-          ...fallback,
-          roleRuntime: "prompt-fallback",
-          warnings: [
-            ...(fallback.warnings ?? []),
-            `${participant.label}: Claude Code rejected --append-system-prompt; used prompt fallback for role instructions.`
-          ]
-        };
-      }
+      const again = keptOptions(options, ["persistSession", "extraReadableDirs", "memberSkillsDir", "images", "agentMode", "permissions", "appMcp",
+        "agentEnv", "claudeEnvDefaults", "agentEnvKey", "onOutput", "onSessionId", "timeoutMs", "nativeGoal", "onProviderActivity"]);
       // The session it resumes or forks is gone: a new one from the saved
       // chat context, as the warning that follows says. A fork only when its
       // source is gone (not for any other "not found").
-      if (options.sessionId ? isResumeMiss(error) : Boolean(options.forkFromSessionId) && isForkSourceMissingError(errorText(error))) {
-        if (options.resumeOnly) throw resumeOnlyMissError("Claude Code", error);
-        const restarted = await this.runClaudeOneShot(participant, options.resumeFallbackPrompt ?? prompt, repoPath, kind, signal, { ...again, role: options.role });
-        return { ...restarted, sessionRestarted: true };
-      }
+      const rerun = await rerunOneShot(run, error, again, (next) => this.runClaudeOneShot(next), {
+        cli: "Claude Code",
+        roleRefused: !options.sessionId && !options.forkFromSessionId && isClaudeAgentFlagUnsupported(error),
+        roleWarning: "Claude Code rejected --append-system-prompt; used prompt fallback for role instructions.",
+        sessionLost: options.sessionId ? isResumeMiss(error) : Boolean(options.forkFromSessionId) && isForkSourceMissingError(errorText(error))
+      });
+      if (rerun) return rerun;
       // A failed run kept only the tail of its single JSON result in memory:
       // its denied actions are read from the whole file.
       const stdout = claudeRunning && stdoutFile && error instanceof CommandError && error.result.stdout.length >= CLI_DIAGNOSTIC_TAIL_CHARS
@@ -446,20 +392,15 @@ export class ClaudeRuns {
     }
   }
 
-  private async runClaudeWarmOrOneShot(
-    participant: ParticipantConfig,
-    prompt: string,
-    repoPath: string | undefined,
-    kind: ConversationKind,
-    signal: AbortSignal | undefined,
-    options: CliAgentRunOptions
-  ): Promise<ParticipantRunResult> {
+  private async runClaudeWarmOrOneShot(run: CliRun): Promise<ParticipantRunResult> {
+    const { participant, prompt, repoPath, kind, signal } = run;
+    let { options } = run;
     if (this.cli.warmAgents.admissionClosed(options.warm?.conversationId)) {
       return this.cli.cliRuns.failed(participant, new Error(NATIVE_SESSIONS_SHUTTING_DOWN));
     }
     const warm = options.warm;
     if (!warm) {
-      return this.runClaudeOneShot(participant, prompt, repoPath, kind, signal, options);
+      return this.runClaudeOneShot({ participant, prompt, repoPath, kind, signal, options });
     }
     // The member's mode as it is now chooses its process, as the alignment
     // below switches it to that mode: Bypass permissions needs a process

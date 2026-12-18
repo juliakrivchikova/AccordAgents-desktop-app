@@ -6,6 +6,7 @@ import type { ParticipantRunResult } from "../../providers";
 
 /** agy's own question tool. */
 const ANTIGRAVITY_ASK_QUESTION_TOOL = "ask_question";
+const ANTIGRAVITY_TRANSCRIPT_POLL_MS = 3_000;
 import { chatAgentModeForKind, effectiveChatAgentPermissionsForProvider, normalizeChatAgentPermissions } from "../../../../shared/agentPermissions";
 import { ANTIGRAVITY_PERMISSION_APPROVAL_METHOD } from "../../../../shared/codexApproval";
 import { geminiModelId } from "../../../../shared/geminiModels";
@@ -251,8 +252,16 @@ export class AntigravityAcpProcess extends AcpAgentProcess {
     return read.steps;
   }
 
+  /** agy writes its automatic compaction as it ends: read while a turn runs, it shows then, not at the turn's end. */
+  private transcriptPoll?: NodeJS.Timeout;
+
   protected override turnOpened(turn: AcpTurn): void {
     this.openedAt.set(turn, new Date().toISOString().slice(0, 19));
+    this.transcriptPoll ??= setInterval(() => {
+      const running = this.turn;
+      if (running && !running.ended && !running.compaction) this.countTurnSteps(running);
+      else if (!running) this.transcriptPoll = void clearInterval(this.transcriptPoll);
+    }, ANTIGRAVITY_TRANSCRIPT_POLL_MS).unref();
     if (this.transcriptMark?.sessionId === turn.sessionId) return;
     // New to the session: it reads on from where the chat last read it (WarmAgents.readMemberRecords); one agy
     // recorded meanwhile is counted. With no such mark, from the transcript's end.

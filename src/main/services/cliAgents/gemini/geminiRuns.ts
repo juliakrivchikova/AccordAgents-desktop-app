@@ -4,7 +4,7 @@ import { constants } from "node:fs";
 import { access, mkdtemp, rm } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
-import type { AgentContextUsage, ConversationKind, ParticipantConfig } from "../../../../shared/types";
+import type { AgentContextUsage, ParticipantConfig } from "../../../../shared/types";
 import { commandEnvironment, runCommand, spawnCommand } from "../../command";
 import {
   buildGeminiExecInvocation, buildGeminiInteractiveGoalInvocation, type GeminiExecOptions, geminiHeadlessDenial, geminiPrompt, geminiTranscriptPathForConversation,
@@ -24,10 +24,10 @@ import {
   startGeminiGoalRunTail, startGeminiRunTail, writeGeminiSessionSettings
 } from "./runTail";
 import { ANSI_ESCAPE_RE } from "../models/claudeModelProbe";
-import { errorText, reportSessionId, resumeOnlyMissError, truncateText, withWarnings } from "../runs/outputText";
+import { errorText, reportSessionId, keptOptions, rerunOneShot, truncateText, withWarnings } from "../runs/outputText";
 import { readOptionalFile } from "../runs/records";
 import { agentRunEnv, promptWithImageFallback, withAppMcpClientStatus } from "../runs/runEnvironment";
-import type { CliAgentCompactResult, CliAgentRoleOptions, CliAgentRunOptions } from "../types";
+import type { CliAgentCompactResult, CliAgentRoleOptions, CliAgentRunOptions, CliCompaction, CliRun } from "../types";
 import { withoutWarm } from "../warm/warmKeys";
 import type { CliModules } from "../modules";
 import type { CliDependencies } from "../dependencies";
@@ -54,19 +54,13 @@ export class GeminiRuns {
     this.acp = new AcpRuns(cli, deps, ANTIGRAVITY_ACP);
   }
 
-  async runGemini(
-    participant: ParticipantConfig,
-    prompt: string,
-    repoPath: string | undefined,
-    kind: ConversationKind,
-    signal?: AbortSignal,
-    options: CliAgentRunOptions = {}
-  ): Promise<ParticipantRunResult> {
+  async runGemini(run: CliRun): Promise<ParticipantRunResult> {
+    const { participant, prompt, repoPath, kind, signal, options } = run;
     // agy over ACP takes the message's pictures as image blocks, a goal's
     // too, as a picture pasted into its terminal goes (agy 1.5.21
     // `promptCapabilities.image`, checked 2026-12-01).
     if (antigravityRunsOverAcp(participant)) {
-      return this.runOverAcp(participant, prompt, repoPath, kind, signal, options);
+      return this.runOverAcp({ participant, prompt, repoPath, kind, signal, options });
     }
     // Print mode takes no pictures: they are named after the prompt for the
     // app's attachment tools.
@@ -77,31 +71,25 @@ export class GeminiRuns {
       ? withoutImages
       : { ...withoutImages, resumeFallbackPrompt: promptWithImageFallback(withoutImages.resumeFallbackPrompt, images) };
     if (rest.nativeGoal) {
-      return this.runGeminiNativeGoal(participant, promptWithImages, repoPath, kind, signal, withoutWarm(rest));
+      return this.runGeminiNativeGoal({ participant, prompt: promptWithImages, repoPath, kind, signal, options: withoutWarm(rest) });
     }
     // Antigravity has no warm stdio protocol; print-mode one-shots with
     // `--conversation <id>` resume carry the session across turns.
-    return this.runGeminiOneShot(participant, promptWithImages, repoPath, kind, signal, withoutWarm(rest));
+    return this.runGeminiOneShot({ participant, prompt: promptWithImages, repoPath, kind, signal, options: withoutWarm(rest) });
   }
 
   /** A turn or a goal in the member's `agy acp` session. A goal is agy's
    *  own `/goal` command, as typed in its terminal: its first message too
    *  (the member's instructions) and the one a lost session starts over with. */
-  private async runOverAcp(
-    participant: ParticipantConfig,
-    prompt: string,
-    repoPath: string | undefined,
-    kind: ConversationKind,
-    signal: AbortSignal | undefined,
-    options: CliAgentRunOptions
-  ): Promise<ParticipantRunResult> {
+  private async runOverAcp(run: CliRun): Promise<ParticipantRunResult> {
+    const { participant, prompt, repoPath, kind, signal, options } = run;
     const warnings = await this.appToolWarnings(participant, options);
     const goal = (text: string): string => options.nativeGoal ? `/goal ${text}` : text;
-    const result = await this.acp.run(participant, goal(geminiPrompt(prompt, repoPath, kind)), repoPath, kind, signal, {
+    const result = await this.acp.run({ participant, prompt: goal(geminiPrompt(prompt, repoPath, kind)), repoPath, kind, signal, options: {
       ...options,
       ...(options.role ? { role: { ...options.role, promptFallbackPrompt: goal(options.role.promptFallbackPrompt) } } : {}),
       ...(options.resumeFallbackPrompt !== undefined ? { resumeFallbackPrompt: goal(options.resumeFallbackPrompt) } : {})
-    });
+    } });
     if (result.ok && result.sessionId && result.contextUsage) this.geminiSessionUsage.set(result.sessionId, result.contextUsage);
     // agy ends a met goal with a marker its terminal does not show.
     const shown = options.nativeGoal && result.ok ? { ...result, content: withoutGoalMarker(result.content) } : result;
@@ -117,14 +105,8 @@ export class GeminiRuns {
       : [];
   }
 
-  private async runGeminiNativeGoal(
-    participant: ParticipantConfig,
-    prompt: string,
-    repoPath: string | undefined,
-    kind: ConversationKind,
-    signal?: AbortSignal,
-    options: CliAgentRunOptions = {}
-  ): Promise<ParticipantRunResult> {
+  private async runGeminiNativeGoal(run: CliRun): Promise<ParticipantRunResult> {
+    const { participant, prompt, repoPath, kind, signal, options } = run;
     const startedAt = Date.now();
     const warnings: string[] = [];
     if (process.platform !== "darwin") {
@@ -191,14 +173,15 @@ export class GeminiRuns {
           broker.stdin.write(value);
         }
       };
-      const scheduleWrite = (value: string, delayMs: number): void => {
+      const later = (then: () => void, delayMs: number): void => {
         const timer = setTimeout(() => {
           cleanupTimers.delete(timer);
-          writeIfOpen(value);
+          then();
         }, delayMs);
         cleanupTimers.add(timer);
         timer.unref();
       };
+      const scheduleWrite = (value: string, delayMs: number): void => later(() => writeIfOpen(value), delayMs);
       const requestCleanExit = (): void => {
         if (cleanExitRequested || aborted) {
           return;
@@ -270,23 +253,17 @@ export class GeminiRuns {
         aborted = true;
         writeIfOpen("\u001b");
         const toolPids = antigravityToolDescendantPids(broker.pid);
-        const terminateTimer = setTimeout(() => {
-          cleanupTimers.delete(terminateTimer);
+        later(() => {
           this.terminateProcessIds(toolPids, "SIGTERM");
           writeIfOpen("\u0004");
         }, 250);
-        cleanupTimers.add(terminateTimer);
-        terminateTimer.unref();
         scheduleWrite("\u0004", 900);
-        const killTimer = setTimeout(() => {
-          cleanupTimers.delete(killTimer);
+        later(() => {
           this.terminateProcessIds(antigravityDescendantPids(broker.pid), "SIGKILL");
           if (broker.exitCode === null) {
             broker.kill("SIGTERM");
           }
         }, ANTIGRAVITY_GOAL_CANCEL_GRACE_MS);
-        cleanupTimers.add(killTimer);
-        killTimer.unref();
       };
       signal?.addEventListener("abort", abort, { once: true });
       if (signal?.aborted) {
@@ -300,9 +277,7 @@ export class GeminiRuns {
       const detectedSessionId = tail.sessionId();
       tail.stop();
       tail = undefined;
-      for (const timer of cleanupTimers) {
-        clearTimeout(timer);
-      }
+      cleanupTimers.forEach((timer) => clearTimeout(timer));
       cleanupTimers.clear();
       const sessionId = detectedSessionId ??
         cleanTranscript.match(ANTIGRAVITY_CONVERSATION_RE)?.[1]?.toLowerCase() ??
@@ -335,9 +310,7 @@ export class GeminiRuns {
       return withWarnings(this.cli.cliRuns.failed(participant, error, Date.now() - startedAt), warnings);
     } finally {
       tail?.stop();
-      for (const timer of cleanupTimers) {
-        clearTimeout(timer);
-      }
+      cleanupTimers.forEach((timer) => clearTimeout(timer));
       if (child && child.exitCode === null && !child.killed) {
         this.terminateProcessIds(antigravityDescendantPids(child.pid), "SIGKILL");
         child.kill("SIGKILL");
@@ -348,14 +321,8 @@ export class GeminiRuns {
     }
   }
 
-  private async runGeminiOneShot(
-    participant: ParticipantConfig,
-    prompt: string,
-    repoPath: string | undefined,
-    kind: ConversationKind,
-    signal?: AbortSignal,
-    options: CliAgentRunOptions = {}
-  ): Promise<ParticipantRunResult> {
+  private async runGeminiOneShot(run: CliRun): Promise<ParticipantRunResult> {
+    const { participant, prompt, repoPath, kind, signal, options } = run;
     const startedAt = Date.now();
     const warnings = await this.appToolWarnings(participant, options);
     // agy has no native role/agent registration for print mode, so role
@@ -446,27 +413,13 @@ export class GeminiRuns {
       }, participant, options);
       return withWarnings(runResult, warnings);
     } catch (error) {
-      if (options.sessionId && (error instanceof CliGeminiResumeMissError || isGeminiResumeMissText(errorText(error)))) {
-        if (options.resumeOnly) throw resumeOnlyMissError("Antigravity", error);
-        const restarted = await this.runGeminiOneShot(participant, options.resumeFallbackPrompt ?? prompt, repoPath, kind, signal, {
-          persistSession: options.persistSession,
-          extraReadableDirs: options.extraReadableDirs,
-          memberSkillsDir: options.memberSkillsDir,
-          role: options.role,
-          agentMode: options.agentMode,
-          permissions: options.permissions,
-          appMcp: options.appMcp,
-          agentEnv: options.agentEnv,
-          agentEnvKey: options.agentEnvKey,
-          onSessionId: options.onSessionId,
-          // Keep live output and the caller's deadline on the restarted run;
-          // dropping them left restarts silent in the chat UI.
-          onOutput: options.onOutput,
-          timeoutMs: options.timeoutMs,
-          allowEmptyContent: options.allowEmptyContent
-        });
-        return { ...restarted, sessionRestarted: true };
-      }
+      // Live output and the caller's deadline go on with the restarted run; dropping them left restarts silent in the chat UI.
+      const again = keptOptions(options, ["persistSession", "extraReadableDirs", "memberSkillsDir", "agentMode", "permissions", "appMcp", "agentEnv",
+        "agentEnvKey", "onSessionId", "onOutput", "timeoutMs", "allowEmptyContent"]);
+      const rerun = await rerunOneShot(run, error, again, (next) => this.runGeminiOneShot(next), {
+        cli: "Antigravity", sessionLost: Boolean(options.sessionId) && (error instanceof CliGeminiResumeMissError || isGeminiResumeMissText(errorText(error)))
+      });
+      if (rerun) return rerun;
       return withWarnings(this.cli.cliRuns.failed(participant, error, Date.now() - startedAt), warnings);
     } finally {
       if (logDir) {
@@ -506,16 +459,11 @@ export class GeminiRuns {
     }
   }
 
-  async compactGeminiSession(
-    participant: ParticipantConfig,
-    repoPath: string | undefined,
-    kind: ConversationKind,
-    signal: AbortSignal | undefined,
-    options: CliAgentRunOptions
-  ): Promise<CliAgentCompactResult> {
+  async compactGeminiSession(run: CliCompaction): Promise<CliAgentCompactResult> {
+    const { participant, repoPath, kind, signal, options } = run;
     // agy's own /compact, as typed in its terminal: the session stays.
     if (antigravityRunsOverAcp(participant)) {
-      const result = await this.acp.compact(participant, repoPath, kind, signal, options);
+      const result = await this.acp.compact({ participant, repoPath, kind, signal, options });
       // Its figure from before is not the session's any more: the one the
       // compaction gave, or none until its next turn gives one.
       if (options.sessionId && (result.ok || result.contextCompacted)) {
@@ -546,7 +494,7 @@ export class GeminiRuns {
       timeoutMs
     };
     const notCompacted = (sessionId: string | undefined, error: string): CliAgentCompactResult => ({ participant, ok: false, sessionId, providerNative: false, error });
-    const summaryRun = await this.runGeminiOneShot(participant, summaryPrompt, repoPath, kind, signal, { ...runs, sessionId: options.sessionId });
+    const summaryRun = await this.runGeminiOneShot({ participant, prompt: summaryPrompt, repoPath, kind, signal, options: { ...runs, sessionId: options.sessionId } });
     if (summaryRun.sessionRestarted) {
       return notCompacted(options.sessionId, "The previous Antigravity conversation is unavailable; compaction was aborted.");
     }
@@ -569,7 +517,7 @@ export class GeminiRuns {
       "Reply with a single short sentence confirming you are ready to continue.",
       `<<<END APP ${nonce}>>>`
     ].join("\n");
-    const seeded = await this.runGeminiOneShot(participant, seedPrompt, repoPath, kind, signal, { ...runs, onSessionId: options.onSessionId, allowEmptyContent: true });
+    const seeded = await this.runGeminiOneShot({ participant, prompt: seedPrompt, repoPath, kind, signal, options: { ...runs, onSessionId: options.onSessionId, allowEmptyContent: true } });
     if (!seeded.ok || !seeded.sessionId) {
       return notCompacted(options.sessionId, seeded.error ?? "Antigravity CLI compaction could not start the follow-up conversation.");
     }

@@ -3,10 +3,14 @@ import assert from "node:assert/strict";
 import { chmod, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { CliAgentRunner } from "../../cliAgents";
+import { cliParts } from "./cliParts";
 import { defaultChatAgentPermissions } from "../../../../shared/agentPermissions";
 
 export function makeRunner(): CliAgentRunner {
-  return new CliAgentRunner();
+  const runner = new CliAgentRunner();
+  // Their stand-ins have no `--help`: no flag Claude Code may lack (cliAgents.promptSuggestions.test.ts reads a real help).
+  cliParts(runner).claudeSettings.claudeSupportsFlag = async () => false;
+  return runner;
 }
 
 export async function writeCodexAppServerFixture(fixtureDir: string, source: string): Promise<string> {
