@@ -5,6 +5,8 @@ import {
 } from "./usageTurns";
 
 test("a failed turn's class comes from what its reply says, as the chat shows it", () => {
+  const codexFailed = (kind: string, ...texts: string[]): Array<[string, string]> =>
+    texts.map((text) => [`@codex run failed before a response was produced: ${text}`, kind]);
   const cases: Array<[string, string]> = [
     // 1.11.16 on Windows: a Claude Code installed through npm runs through
     // cmd.exe, whose 8,191 characters the instructions did not fit.
@@ -73,25 +75,11 @@ test("a failed turn's class comes from what its reply says, as the chat shows it
     ["@codex: Could not resolve proxy: corp-proxy.local", "network"],
     ["@x did not start on this request: codex exited with code 127", "cli_exit"],
     // Codex's own texts (codex-rs protocol/src/error.rs) that fell to "other".
-    ["@codex run failed before a response was produced: You hit your spend cap set in your workspace. Increase your spend cap to continue.", "limit"],
-    ["@codex run failed before a response was produced: To use Codex with your ChatGPT plan, upgrade to Plus: https://chatgpt.com/explore/plus.", "limit"],
-    ["@codex run failed before a response was produced: Selected model is at capacity. Please try a different model.", "limit"],
-    ["@codex run failed before a response was produced: Policy-restricted capacity is unavailable. Please try again later.", "limit"],
-    ["@codex run failed before a response was produced: We\u2019re currently experiencing high demand, which may cause temporary errors.", "limit"],
-    ["@codex run failed before a response was produced: budget reached", "limit"],
-    ["@codex run failed before a response was produced: Connection failed: error sending request for url (https://chatgpt.com/backend-api/codex/responses)", "network"],
-    ["@codex run failed before a response was produced: Error while reading the server response: error decoding response body", "network"],
-    ["@codex run failed before a response was produced: An existing connection was forcibly closed by the remote host. (os error 10054)", "network"],
-    ["@codex run failed before a response was produced: Access blocked by Cloudflare. This usually happens when connecting from a restricted region (status 403 Forbidden)", "network"],
-    ["@codex run failed before a response was produced: Missing environment variable: `OPENAI_API_KEY`.", "sign_in"],
-    ["@codex run failed before a response was produced: internal error; agent loop died unexpectedly", "cli_exit"],
-    ["@codex run failed before a response was produced: turn aborted. Something went wrong? Hit `/feedback` to report the issue.", "cli_exit"],
-    ["@codex run failed before a response was produced: no thread with id: 0199a1b2", "cli_exit"],
-    ["@codex run failed before a response was produced: Fatal error: thread state lost", "cli_exit"],
-    ["@codex run failed before a response was produced: codex app-server did not return a thread id", "cli_exit"],
-    ["@codex run failed before a response was produced: turn/start failed", "no_reason"],
-    ["@codex run failed before a response was produced: codex app-server reported an error", "no_reason"],
-    ["@codex run failed before a response was produced: codex app-server turn failed", "no_reason"],
+    ...codexFailed("limit", "You hit your spend cap set in your workspace.", "To use Codex with your ChatGPT plan, upgrade to Plus: https://chatgpt.com/explore/plus.", "Selected model is at capacity. Please try a different model.", "Policy-restricted capacity is unavailable.", "We\u2019re currently experiencing high demand, which may cause temporary errors.", "budget reached"),
+    ...codexFailed("network", "Connection failed: error sending request for url (https://chatgpt.com/backend-api/codex/responses)", "Error while reading the server response: error decoding response body", "An existing connection was forcibly closed by the remote host. (os error 10054)", "Access blocked by Cloudflare. This usually happens when connecting from a restricted region (status 403 Forbidden)"),
+    ...codexFailed("sign_in", "Missing environment variable: `OPENAI_API_KEY`."),
+    ...codexFailed("cli_exit", "internal error; agent loop died unexpectedly", "turn aborted. Something went wrong? Hit `/feedback` to report the issue.", "no thread with id: 0199a1b2", "Fatal error: thread state lost", "codex app-server did not return a thread id"),
+    ...codexFailed("no_reason", "turn/start failed", "codex app-server reported an error", "codex app-server turn failed"),
     // What these rules must not take: an MCP server's 403 is still sign-in.
     ["@main: MCP server github: 403 Forbidden", "sign_in"],
     ["@g: 429 Too Many Requests: quota exceeded for project using GEMINI_API_KEY", "limit"],
