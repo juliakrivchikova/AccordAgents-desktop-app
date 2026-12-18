@@ -33,6 +33,34 @@ export function machineRootCommand(request: MachineRootAction): string {
   return ["sudo", "-n", MACHINE_ROOT_HELPER_PATH, request.action, ...args].join(" ");
 }
 
+/** The Playwright release whose Chromium an arm64 machine gets. */
+export const MACHINE_PLAYWRIGHT_VERSION = "1.66.1";
+
+/**
+ * Installs the headless browser, as root: Google Chrome's package on amd64;
+ * on arm64, where Google has no Linux package (every Linux VM on a Mac),
+ * Chromium as Playwright builds it, with what it needs from the system's
+ * archive, as `chromium` on the PATH.
+ */
+export function headlessBrowserInstallScript(): string {
+  return `arch="$(dpkg --print-architecture)"
+if [ "$arch" = amd64 ]; then
+  tmp="$(mktemp -d)"
+  trap 'rm -rf "$tmp"' EXIT
+  curl -fsSL -o "$tmp/chrome.deb" https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$tmp/chrome.deb"
+elif [ "$arch" = arm64 ]; then
+  dir=/opt/accordagents/chromium
+  PLAYWRIGHT_BROWSERS_PATH="$dir" npx -y playwright@${MACHINE_PLAYWRIGHT_VERSION} install --with-deps chromium
+  bin="$(find "$dir" -path '*/chrome-linux*/chrome' -type f | sort | tail -1)"
+  [ -n "$bin" ] || { echo "Chromium did not install." >&2; exit 3; }
+  ln -sfn "$bin" /usr/local/bin/chromium
+else
+  echo "No headless browser package for $arch." >&2
+  exit 3
+fi`;
+}
+
 /** The helper itself, written root-owned by the loader. */
 export function machineRootHelperScript(): string {
   const apt = MACHINE_HELPER_APT_PACKAGES.join("|");
@@ -57,12 +85,7 @@ case "$action" in
     apt-get install -y -qq nodejs
     ;;
   chrome)
-    arch="$(dpkg --print-architecture)"
-    [ "$arch" = amd64 ] || { echo "Google Chrome has no package for $arch." >&2; exit 3; }
-    tmp="$(mktemp -d)"
-    trap 'rm -rf "$tmp"' EXIT
-    curl -fsSL -o "$tmp/chrome.deb" https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
-    apt-get install -y -qq "$tmp/chrome.deb"
+${headlessBrowserInstallScript().split("\n").map((line) => `    ${line}`).join("\n")}
     ;;
   npm-global)
     case "\${1:-}" in ${npm}) npm install -g "$1" ;; *) echo "Not a CLI this machine installs: \${1:-}" >&2; exit 2 ;; esac

@@ -6,6 +6,7 @@ import {
   type MachineOperationSummary
 } from "../../../shared/machineMaintenance";
 import { KEPT_RESULT_BYTES, OperationJournal, type JournalEntry } from "./journal";
+import { errorMessage } from "../machineInstaller/failureText";
 
 /** What an operation gets to report its steps and to ask the User. */
 export interface MachineOperationContext {
@@ -164,7 +165,8 @@ export class MachineOperationRunner {
       const result = await this.options.handle(operation, context);
       this.finish(requestId, live.controller.signal.aborted ? "cancelled" : "done", { result });
     } catch (error) {
-      this.finish(requestId, live.controller.signal.aborted ? "cancelled" : "failed", { error: error instanceof Error ? error.message : String(error) });
+      // A command's own last words, not only "bash exited with code 1".
+      this.finish(requestId, live.controller.signal.aborted ? "cancelled" : "failed", { error: errorMessage(error) });
     } finally {
       this.live.delete(requestId);
     }

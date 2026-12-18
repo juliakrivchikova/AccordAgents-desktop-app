@@ -1,4 +1,4 @@
-import type { MachineHelperAptPackage, MachineRootAction } from "./machineRootHelper";
+import { headlessBrowserInstallScript, type MachineHelperAptPackage, type MachineRootAction } from "./machineRootHelper";
 import type {
   ChatProviderKind,
   CloudCliKind,
@@ -228,8 +228,8 @@ export class CloudRunDoctorService {
         // Ubuntu's `chromium` is snap-backed and unreliable on a headless EC2
         // box, so install Google's .deb. It also pulls the GTK/NSS/ALSA stack
         // Electron needs, which is why this runs before any Electron QA.
-        await progress("browser", "Installing Google Chrome (headless browser QA)…");
-        await this.fix(worker, this.root({ action: "chrome" }, "tmp=\"$(mktemp -d)\" && curl -fsSL -o \"$tmp/chrome.deb\" https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb && sudo -n DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \"$tmp/chrome.deb\" && rm -rf \"$tmp\""));
+        await progress("browser", "Installing the headless browser for browser QA…");
+        await this.fix(worker, this.root({ action: "chrome" }, `sudo -n bash -c ${shellQuotePosix(headlessBrowserInstallScript())}`));
       }
       if (blocking("codex")) {
         await progress("codex", "Installing the Codex CLI…");

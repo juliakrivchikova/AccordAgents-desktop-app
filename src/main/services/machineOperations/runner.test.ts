@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import type { MachineMaintenanceOperation, MachineMaintenanceProgressBody, MachineMaintenanceRequestBody, MachineMaintenanceResultBody } from "../../../shared/machineMaintenance";
+import { CommandError } from "../command";
 import { MachineOperationRunner, type MachineOperationHandler } from "./runner";
 
 type Sent = MachineMaintenanceProgressBody | MachineMaintenanceResultBody;
@@ -144,5 +145,15 @@ test("a text input reaches the operation waiting for it", async () => {
   runner.input({ type: "machine.maintenance.input", requestId: "signin", input: { kind: "text", value: "1234" } });
   await settle();
   assert.equal(results(sent).at(-1)!.result, "got 1234");
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test("a failed command says its own last words, not only how it exited", async () => {
+  const { runner, sent, dir } = stand(async () => {
+    throw new CommandError("bash exited with code 1", { command: "bash", args: [], stdout: "", stderr: "Reading package lists...\nE: Unable to locate package openjdk-21-jdk\n", exitCode: 1, timedOut: false });
+  });
+  runner.request(request("a", { op: "tools.setup", scope: {} }));
+  await settle();
+  assert.equal(results(sent)[0]?.error, "bash exited with code 1: E: Unable to locate package openjdk-21-jdk");
   rmSync(dir, { recursive: true, force: true });
 });

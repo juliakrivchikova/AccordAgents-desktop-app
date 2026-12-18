@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { userInfo } from "node:os";
 import {
   canonicalJson, MACHINE_SIGN_IN_GONE_MS, type MachineMaintenanceOp, type MachineMaintenanceOperation, type MachineToolsScope
@@ -10,7 +11,7 @@ import { parseLastJson } from "../main/services/awsInstanceDisk";
 import { awsInstanceDiskScript } from "../main/services/awsInstanceDiskScript";
 import { CloudRunDoctorService, type CloudRunDoctorOptions, type CloudRunSshExecRequest } from "../main/services/cloudRunDoctor";
 import { runCommand } from "../main/services/command";
-import { machineRootCommand } from "../main/services/machineRootHelper";
+import { MACHINE_ROOT_HELPER_PATH, machineRootCommand, type MachineRootAction } from "../main/services/machineRootHelper";
 import type { MachineOperationContext, MachineOperationHandler } from "../main/services/machineOperations/runner";
 import { remoteProfileCommand } from "../main/services/remoteWorkerTarget";
 import { shellQuotePosix } from "../main/services/cloudRunWorkers";
@@ -40,7 +41,7 @@ export function machineMaintenanceHandler(folders: MachineMaintenanceFolders, gi
   agentSetup: Pick<MachineAgentSetupApplier, "waitFor">, timing: SignInTiming = {}): MachineOperationHandler {
   const doctor = new CloudRunDoctorService({
     sshExec: (request) => localExec(request, timing.pathFirst),
-    rootCommand: machineRootCommand,
+    rootCommand: (request) => rootCommandHere(request, timing.rootHelperPath ?? MACHINE_ROOT_HELPER_PATH),
     localGitIdentity: async () => gitIdentity()
   });
   const settings: CloudRunWorkerSettings = { host: "localhost", workerRoot: folders.installRoot };
@@ -94,6 +95,20 @@ export interface SignInTiming {
   /** A folder looked in first for the CLIs (a test's stand-ins, never the
    *  computer's own). */
   pathFirst?: string;
+  /** Where the root helper is looked for (a test's own path). */
+  rootHelperPath?: string;
+}
+
+/**
+ * The helper's command for an install as root. A machine set up by hand has
+ * no helper (only the loader writes it), and its program runs nothing else
+ * as root: that is said in words, not as "sudo exited with code 1".
+ */
+function rootCommandHere(request: MachineRootAction, helperPath: string): string {
+  if (!existsSync(helperPath)) {
+    throw new Error("This machine cannot install tools as root: it was set up by hand, without the AccordAgents helper. Install what is missing on it yourself, then check again.");
+  }
+  return machineRootCommand(request);
 }
 
 /**
