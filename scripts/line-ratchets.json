@@ -2,7 +2,7 @@
   "maxTestToProdRatio": 0.54,
   "subsystems": {
     "src/main/services/chat": 43850,
-    "src/main/services/cliAgents": 17170,
+    "src/main/services/cliAgents": 17070,
     "src/main/services/settings": 5680,
     "src/main/services/storage": 3830,
     "src/main/desktopApp": 5960,
