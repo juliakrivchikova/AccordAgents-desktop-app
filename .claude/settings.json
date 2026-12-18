@@ -4,8 +4,17 @@
       "Bash(gh pr list:*)",
       "Bash(gh pr view:*)",
       "Bash(gh pr diff:*)",
-      "Bash(gh pr checks:*)",
-      "Bash(gh pr merge:*)"
+      "Bash(gh pr checks:*)"
+    ],
+    "deny": [
+      "Read(/.env)",
+      "Read(/.env.local)",
+      "Bash(launchctl submit *)",
+      "Bash(screencapture *)",
+      "Bash(git * --hard*)",
+      "Bash(git clean *)",
+      "Bash(git stash drop *)",
+      "Bash(git stash clear *)"
     ]
   }
 }
