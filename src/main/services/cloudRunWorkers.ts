@@ -195,9 +195,7 @@ function sshControlDirectory(): string | null {
   return cachedSshControlDirectory;
 }
 
-export function shellQuotePosix(value: string): string {
-  return `'${value.replace(/'/g, `'\\''`)}'`;
-}
+export { shellQuotePosix } from "../../shared/shellQuote";
 
 export function validateCloudRunSshWorkerFields(
   worker: Pick<RemoteRunWorkerTarget, "host" | "user" | "identityFile">

@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { gzipSync } from "node:zlib";
+import { promisify } from "node:util";
+import { gzip } from "node:zlib";
 import { BLOB_FRAGMENT_MAX_BYTES } from "../../shared/deviceEventBlobs";
 import { MACHINE_RUNTIME_ARCHIVE_MAX_BYTES, type MachineRuntimeOffer } from "../../shared/machineJoin";
 import { readMachineBundle } from "./machineInstaller/machineBundle";
@@ -16,11 +17,12 @@ const BLOCK = 512;
  * .tar.gz that is the same bytes every time for the same release, so its
  * hash names it on the server and a second link reuses what is there.
  */
-export function machineRuntimeArchive(location: MachineRuntimePayloadLocation): { offer: MachineRuntimeOffer; bytes: Buffer } {
+export async function machineRuntimeArchive(location: MachineRuntimePayloadLocation): Promise<MachineRuntimeArchive> {
   const bundle = readMachineBundle(location.dir, { source: location.source, expectVersion: location.expectVersion });
   const cached = archives.get(bundle.digest);
   if (cached) return cached;
-  const bytes = gzipSync(tarOf(bundle.dir), { level: 9 });
+  // Compressed off the main thread: the desktop keeps answering meanwhile.
+  const bytes = await gzipAsync(tarOf(bundle.dir), { level: 9 });
   if (bytes.length > MACHINE_RUNTIME_ARCHIVE_MAX_BYTES) throw new Error(`The machine program is ${bytes.length} bytes, more than a server keeps for machines.`);
   const made = {
     bytes,
@@ -39,7 +41,13 @@ export function machineRuntimeArchive(location: MachineRuntimePayloadLocation): 
   return made;
 }
 
-const archives = new Map<string, { offer: MachineRuntimeOffer; bytes: Buffer }>();
+export interface MachineRuntimeArchive {
+  offer: MachineRuntimeOffer;
+  bytes: Buffer;
+}
+
+const archives = new Map<string, MachineRuntimeArchive>();
+const gzipAsync = promisify(gzip);
 
 /** A ustar archive of a release's files and directories, in name order, with
  *  no times or owners: `node_modules` is installed on the machine, and a

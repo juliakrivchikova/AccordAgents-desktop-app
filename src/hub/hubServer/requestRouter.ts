@@ -103,7 +103,7 @@ export class RequestRouter {
           // A fragment gone midway leaves the answer short; the machine's
           // length and hash checks refuse it.
           if (!part) break;
-          if (!response.write(part)) await new Promise((resolve) => { response.once("drain", resolve); response.once("close", resolve); });
+          if (!response.write(part)) await drainedOrClosed(response);
         }
         response.end();
         return;
@@ -306,4 +306,18 @@ export class RequestRouter {
     response.writeHead(200, { "content-type": "text/plain" });
     response.end(readFileSync(file));
   }
+}
+
+/** Room in the answer's buffer again, or the answer gone; no listener stays
+ *  behind, however many fragments wait for it. */
+function drainedOrClosed(response: ServerResponse): Promise<void> {
+  return new Promise((resolve) => {
+    const done = (): void => {
+      response.off("drain", done);
+      response.off("close", done);
+      resolve();
+    };
+    response.on("drain", done);
+    response.on("close", done);
+  });
 }

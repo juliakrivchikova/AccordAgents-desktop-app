@@ -15,7 +15,7 @@
  *     participant-created worktree. An upgrade replaces code and nothing else.
  */
 
-import { shellQuotePosix } from "./cloudRunWorkers";
+import { shellQuotePosix } from "../../shared/shellQuote";
 import { machineProfileVariables } from "../../shared/machineInstall";
 import type {
   MachineDrainReport,

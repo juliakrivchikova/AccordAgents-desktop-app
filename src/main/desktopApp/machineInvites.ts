@@ -5,10 +5,10 @@ import { promisify } from "node:util";
 import { MACHINE_CLAIM_POLL_MS, type HubMachineClaimRecord } from "../../shared/machineJoin";
 import type { HubRosterResponse } from "../../shared/hubProtocol";
 import type { CreateMachineInviteResult } from "../../shared/machineLink";
-import { HubHttpError } from "../services/hubClient";
+import { HubHttpError, type HubClient } from "../services/hubClient";
 import { machineName } from "../services/machineJoinClient";
 import { machineClaimRefusal, makeMachineInvite, sealMachineEnrollment } from "../services/machineJoinOwner";
-import { machineRuntimeArchive } from "../services/machineRuntimeArchive";
+import { machineRuntimeArchive, type MachineRuntimeArchive } from "../services/machineRuntimeArchive";
 import { SET_UP_SERVER_FOR_MACHINES, createMachine, machineRuntimePayload, requireMachineLink } from "./machines";
 import { machineListResult } from "./machineRequests";
 import { publishHubRoster, scheduleEnrolledPhones } from "./hubRoster";
@@ -41,8 +41,7 @@ export async function createMachineInvite(desktopApp: DesktopApp): Promise<Creat
   const identity = await desktopApp.deviceIdentityService.getOrCreateDeviceIdentity();
   // The program the machine installs goes to the server first; the link's
   // package names it, so the server cannot give the machine another one.
-  const runtime = machineRuntimeArchive(machineRuntimePayload());
-  await client.uploadBytes(runtime.bytes, runtime.offer.archive);
+  const runtime = await machineRuntimeArchive(machineRuntimePayload());
   const made = await makeMachineInvite({
     identity, hub: { url: hub.url, hubId: hub.hubId, hubKey: hub.hubKey }, ownerName: await ownerName(), runtime: runtime.offer
   });
@@ -50,7 +49,7 @@ export async function createMachineInvite(desktopApp: DesktopApp): Promise<Creat
     inviteId: made.invite.inviteId, issuedAt: made.invite.issuedAt, expiresAt: made.invite.expiresAt, confirmKey: made.confirmKey
   });
   try {
-    await client.putMachineInvite(made.invite, made.signature, made.sealedPackage);
+    await putInvite(client, hub.hubId, runtime, made);
   } catch (error) {
     // The server does not have it, so nothing can claim it: not kept, and
     // the roster is not read faster for it.
@@ -65,6 +64,31 @@ export async function createMachineInvite(desktopApp: DesktopApp): Promise<Creat
   // link waits to be used, so the machine is accepted soon after.
   scheduleEnrolledPhones(desktopApp, MACHINE_CLAIM_POLL_MS);
   return { link: made.link, expiresAt: made.invite.expiresAt };
+}
+
+/** The machine programs this desktop has put on a server in this run. A
+ *  second link does not send them again: the server keeps one while a link or
+ *  a claim names it, and says when it no longer has it (409), and then it is
+ *  sent again. Each fragment sent to a server that has the whole program
+ *  makes it read the program through once more. */
+const runtimeOnServer = new Set<string>();
+
+async function putInvite(
+  client: HubClient, hubId: string, runtime: MachineRuntimeArchive, made: Awaited<ReturnType<typeof makeMachineInvite>>
+): Promise<void> {
+  const key = `${hubId} ${runtime.offer.archive.blobHash}`;
+  const known = runtimeOnServer.has(key);
+  if (!known) await client.uploadBytes(runtime.bytes, runtime.offer.archive);
+  runtimeOnServer.add(key);
+  try {
+    await client.putMachineInvite(made.invite, made.signature, made.sealedPackage);
+  } catch (error) {
+    runtimeOnServer.delete(key);
+    if (!known || !(error instanceof HubHttpError && error.status === 409)) throw error;
+    await client.uploadBytes(runtime.bytes, runtime.offer.archive);
+    runtimeOnServer.add(key);
+    await client.putMachineInvite(made.invite, made.signature, made.sealedPackage);
+  }
 }
 
 /** True while a link this computer made may still be claimed or is being

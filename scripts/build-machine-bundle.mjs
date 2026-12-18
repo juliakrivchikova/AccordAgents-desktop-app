@@ -35,8 +35,6 @@ const result = await build({
   metafile: true
 });
 
-// The provider supervisor has an independent OS lifetime and must remain an
-// executable beside the main bundle (not inline in its module graph).
 // The loader a new machine runs before it has the program: small, because
 // an AWS instance gets it in its start-up data (16 KB with the bootstrap).
 await build({
@@ -46,6 +44,8 @@ await build({
   external: externals, logLevel: "warning"
 });
 
+// The provider supervisor has an independent OS lifetime and must remain an
+// executable beside the main bundle (not inline in its module graph).
 await build({
   entryPoints: [path.join(repoRoot, "src/main/services/nativeProcessSupervisor.ts")],
   outfile: path.join(outdir, "nativeProcessSupervisor.cjs"),

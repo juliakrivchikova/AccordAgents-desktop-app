@@ -10,8 +10,8 @@ import {
 } from "../shared/machineJoin";
 import { openChannelPayload } from "../main/services/machineChannelSealing";
 import { machineJoinKeys } from "../main/services/machineJoinCrypto";
-import { readMachineBundle } from "../main/services/machineInstaller/machineBundle";
-import { DEFAULT_MACHINE_SERVICE_NAME, machineInstallLayout, machineServiceUnit } from "../main/services/machineInstallScripts";
+import { readMachineBundle, releaseName } from "../main/services/machineInstaller/machineBundle";
+import { DEFAULT_MACHINE_SERVICE_NAME, machineActivateReleaseScript, machineInstallLayout, machineServiceUnit } from "../main/services/machineInstallScripts";
 
 /**
  * The machine loader (agreement «единый механизм обслуживания машин через
@@ -107,7 +107,7 @@ async function run(command: string, args: string[], options: { user?: string; cw
 
 /** The release in place, checked: downloaded only when it is not there yet. */
 async function installRelease(releasesDir: string, offer: MachineRuntimeOffer, hubUrl: string, token: string, user: string): Promise<string> {
-  const release = path.join(releasesDir, offer.digest);
+  const release = path.join(releasesDir, releaseName(offer));
   const intact = (dir: string): boolean => {
     try { return readMachineBundle(dir).digest === offer.digest; } catch { return false; }
   };
@@ -117,7 +117,7 @@ async function installRelease(releasesDir: string, offer: MachineRuntimeOffer, h
   if (bytes.length !== offer.archive.byteLength || `sha256:${createHash("sha256").update(bytes).digest("hex")}` !== offer.archive.blobHash) {
     throw new Error("The machine program from the server does not match what its owner named. Run this again; if it keeps failing, ask for a new link.");
   }
-  const partial = path.join(releasesDir, `.${offer.digest}.partial`);
+  const partial = path.join(releasesDir, `.${releaseName(offer)}.partial`);
   await rm(partial, { recursive: true, force: true });
   await mkdir(partial, { recursive: true, mode: 0o755 });
   await extract(bytes, partial);
@@ -161,8 +161,14 @@ async function main(): Promise<void> {
   const release = await installRelease(layout.releasesDir, offer, link.hubUrl, keys.token, options.user);
   say("Installing its packages.");
   await run("npm", ["ci", "--omit=dev", "--no-audit", "--no-fund", "--loglevel=error"], { user: options.user, cwd: release });
-  await run("ln", ["-sfn", release, `${layout.currentLink}.pending`], { user: options.user });
-  await run("mv", ["-Tf", `${layout.currentLink}.pending`, layout.currentLink], { user: options.user });
+  // As the desktop activates a release, with its record of what is
+  // installed, so a later upgrade from Settings sees this one.
+  await run("bash", ["-s"], {
+    user: options.user, cwd: home,
+    input: machineActivateReleaseScript(layout, path.basename(release), {
+      version: offer.version, digest: offer.digest, installedAt: new Date().toISOString()
+    })
+  });
   say("Joining its owner's server.");
   await run(process.execPath, [`${layout.currentLink}/accordagents-machine.cjs`, "--join", "--user-data", layout.userDataDir,
     "--enrollment", layout.enrollmentPath, "--name", options.name], {
