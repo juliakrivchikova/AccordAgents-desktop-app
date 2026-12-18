@@ -29,10 +29,10 @@ function lastProjects(): string[] {
     const kept = globalThis.localStorage?.getItem(LAST_PROJECTS_KEY);
     if (kept === null || kept === undefined) {
       const one = globalThis.localStorage?.getItem(LAST_PROJECT_KEY);
-      return one === null || one === undefined ? [] : [one];
+      return one === null || one === undefined ? [] : [one.trim()];
     }
     const parsed = JSON.parse(kept) as unknown;
-    return Array.isArray(parsed) ? parsed.filter((project): project is string => typeof project === "string") : [];
+    return Array.isArray(parsed) ? parsed.filter((project): project is string => typeof project === "string").map((project) => project.trim()) : [];
   } catch {
     return [];
   }
@@ -47,7 +47,8 @@ export const TasksBoardApp = (): JSX.Element => {
   const target = useBoardTarget();
   const projects = useTaskProjects();
   const summaries = useChatSummaries();
-  const [chosen, setChosen] = useState<string[]>(() => target.project !== undefined ? [target.project] : lastProjects());
+  // As the server names projects (a chat's folder may come with spaces).
+  const [chosen, setChosen] = useState<string[]>(() => target.project !== undefined ? [target.project.trim()] : lastProjects());
   // The chats shown: where the board was opened, not remembered (the User, 2026-12-03).
   const [chats, setChats] = useState<string[]>(target.chat ? [target.chat] : []);
   const [query, setQuery] = useState("");
@@ -61,7 +62,7 @@ export const TasksBoardApp = (): JSX.Element => {
   // project's remembered filters stay.
   useEffect(() => {
     if (target.nonce === 0) return;
-    if (target.project !== undefined) setChosen([target.project]);
+    if (target.project !== undefined) setChosen([target.project.trim()]);
     setChats(target.chat ? [target.chat] : []);
     setOpenTaskId(target.taskId);
   }, [target]);

@@ -6,9 +6,9 @@ import { liveFilters, type BoardFilterValues } from "./board-filters-state";
  * is chosen as the other filters are, several at once, none meaning every
  * project. Their columns, types, priorities and list fields are joined by
  * name: A's columns B and C with D's C and E are B, C, E, and C holds the
- * tasks of both. An entry of the joined board has the id of the first entry
- * of that name, so one project's board stays as it is, and its remembered
- * filters with it.
+ * tasks of both. An entry of a joined board has its name for id (filters
+ * kept for several projects mean the same whatever projects come and go);
+ * one project's board stays as it is, ids and remembered filters too.
  */
 
 type Entry = { id: string; name: string };
@@ -37,14 +37,8 @@ export interface JoinedBoard {
   boards: ReadonlyMap<string, TaskBoard>;
 }
 
-function nameKey(name: string): string {
-  return name.trim().toLocaleLowerCase();
-}
-
-function freeId(id: string, used: ReadonlySet<string>): string {
-  let suffix = 2;
-  while (used.has(`${id}~${suffix}`)) suffix += 1;
-  return `${id}~${suffix}`;
+function nameId(name: string): string {
+  return `name:${name.trim().toLocaleLowerCase()}`;
 }
 
 /** The entries of every board joined by name (one board: as it is). A
@@ -56,10 +50,8 @@ function joinEntries<T extends Entry>(
   merged: (kept: T, next: T) => T = (kept) => kept
 ): { entries: T[]; ids: Map<string, Map<string, string>> } {
   const joined: T[] = [];
-  const byKey = new Map<string, string>();
-  const used = new Set<string>();
   const ids = new Map<string, Map<string, string>>();
-  const keyOf = (entry: T): string => boards.length === 1 ? `id:${entry.id}` : nameKey(entry.name);
+  const idOf = (entry: T): string => boards.length === 1 ? entry.id : nameId(entry.name);
   const indexOf = (id: string): number => joined.findIndex((kept) => kept.id === id);
   for (const board of boards) {
     const own = ids.get(board.project) ?? new Map<string, string>();
@@ -67,19 +59,15 @@ function joinEntries<T extends Entry>(
     const entries = entriesOf(board);
     let previous: string | undefined;
     entries.forEach((entry, index) => {
-      const found = byKey.get(keyOf(entry));
-      if (found !== undefined) {
-        joined[indexOf(found)] = merged(joined[indexOf(found)]!, entry);
-        own.set(entry.id, found);
-        previous = found;
+      const id = idOf(entry);
+      own.set(entry.id, id);
+      if (indexOf(id) >= 0) {
+        joined[indexOf(id)] = merged(joined[indexOf(id)]!, entry);
+        previous = id;
         return;
       }
-      const id = used.has(entry.id) ? freeId(entry.id, used) : entry.id;
-      const next = entries.slice(index + 1).map((later) => byKey.get(keyOf(later))).find((later) => later !== undefined);
+      const next = entries.slice(index + 1).map(idOf).find((later) => indexOf(later) >= 0);
       joined.splice(previous !== undefined ? indexOf(previous) + 1 : next !== undefined ? indexOf(next) : joined.length, 0, { ...entry, id });
-      used.add(id);
-      byKey.set(keyOf(entry), id);
-      own.set(entry.id, id);
       previous = id;
     });
   }
@@ -138,7 +126,9 @@ export function joinProjectLists(lists: readonly ProjectList[]): JoinedBoard {
     : undefined;
   return {
     board,
-    tasks: counted.flatMap((list) => list.value.tasks.map((task) => joinedTask(task, ids))),
+    // Newest first, as the server gives one project's.
+    tasks: counted.flatMap((list) => list.value.tasks.map((task) => joinedTask(task, ids)))
+      .sort((left, right) => lists.length > 1 ? right.updatedAt.localeCompare(left.updatedAt) : 0),
     doneTotals,
     ...(lists.some((list) => list.value.chats) ? { chats: [...chats.values()] } : {}),
     ...(assignees ? { assignees } : {}),
@@ -174,10 +164,11 @@ export function projectFilterQuery(
     (filters.priorities.length > 0 && !priorities.length);
   for (const [field, values] of Object.entries(filters.fields)) {
     if (!values.length) continue;
-    // Only the values its own field has: the server would take one it lacks for none chosen.
+    // Only the values its own list field has: the server takes one it lacks,
+    // or a field of another kind, for none chosen.
     for (const id of own("fields", [field])) {
-      const offered = board?.fields.find((entry) => entry.id === id)?.values;
-      const asked = offered ? values.filter((value) => offered.includes(value)) : [...values];
+      const offered = board?.fields.find((entry) => entry.id === id && entry.kind === "list")?.values ?? [];
+      const asked = board ? values.filter((value) => offered.includes(value)) : [...values];
       if (asked.length) fieldValues[id] = asked;
     }
     if (!Object.keys(fieldValues).some((id) => joined ? joinedId(joined.ids, "fields", project, id) === field : id === field)) excluded = true;

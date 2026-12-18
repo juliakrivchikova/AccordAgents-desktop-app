@@ -46,7 +46,7 @@ export interface BoardListsAsk {
 
 export interface BoardListsValue extends JoinedBoard {
   lists: ProjectList[];
-  /** Projects whose list could not be read this time (their last one stays), and why. */
+  /** Projects left out: their list could not be read, and why. */
   failed?: { projects: string[]; message: string };
 }
 
@@ -72,10 +72,12 @@ function readProjects(ask: BoardListsAsk, boards: ReadonlyMap<string, TaskBoard>
 
 /** Each project asked for the filters in its own ids, read off its board:
  *  boards not known yet are read first, and a project whose board changed
- *  meanwhile is asked again once. A project that cannot be read keeps its
- *  last list, and says so. */
-async function readBoardLists(ask: BoardListsAsk, last: BoardListsValue | undefined): Promise<TaskResult<BoardListsValue>> {
-  const boards = new Map(last?.boards);
+ *  meanwhile is asked again once. A project that cannot be read again keeps
+ *  its last list for the same ask, as one project's board keeps its value;
+ *  one with none is left out, and says so. */
+async function readBoardLists(ask: BoardListsAsk, last: { key: string; value: BoardListsValue } | undefined): Promise<TaskResult<BoardListsValue>> {
+  const boards = new Map(last?.value.boards);
+  const before = last?.key === JSON.stringify(ask) ? last.value : undefined;
   const missing = ask.projects.filter((project) => !boards.has(project));
   // One project is asked in its own ids anyway.
   if (ask.projects.length > 1 && missing.length) {
@@ -96,24 +98,24 @@ async function readBoardLists(ask: BoardListsAsk, last: BoardListsValue | undefi
       lists.push({ project: read.project, value: read.result.value, ...(read.excluded ? { excluded: true } : {}) });
       continue;
     }
-    failed.push(read.project);
     message = read.result.error.message;
-    const before = last?.lists.find((list) => list.project === read.project);
-    if (before) lists.push(before);
+    const kept = before?.lists.find((list) => list.project === read.project);
+    if (kept) lists.push(kept);
+    else failed.push(read.project);
   }
   if (!lists.length) return { ok: false, error: { code: "server_unavailable", message: message ?? "No project to show." } };
   const value: BoardListsValue = { ...joinProjectLists(lists), lists };
-  if (message !== undefined) value.failed = { projects: failed, message };
+  if (failed.length) value.failed = { projects: failed, message: message! };
 
   return { ok: true, value };
 }
 
 /** The tasks of the projects shown as one board (joinProjectLists), kept current. */
 export function useBoardLists(ask: BoardListsAsk | undefined): Loaded<BoardListsValue> {
-  const last = useRef<BoardListsValue>();
+  const last = useRef<{ key: string; value: BoardListsValue }>();
   const key = ask ? JSON.stringify(ask) : undefined;
   const { set: _set, ...loaded } = useTasksRead<BoardListsValue>(key, () => readBoardLists(ask!, last.current));
-  if (loaded.value) last.current = loaded.value;
+  if (loaded.value && key !== undefined) last.current = { key, value: loaded.value };
   return loaded;
 }
 

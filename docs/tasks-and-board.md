@@ -36,11 +36,13 @@ machines and members reach them through it; nothing keeps a copy.
   choice is kept in `accordagents.tasks.boardProjects.v2`. Several projects
   show as one board (`board/board-projects.ts`): their columns, types,
   priorities and list fields are joined by name (A's columns B and C with D's
-  C and E are B, C, E, and C holds the tasks of both), each entry with the id
-  of the first project's entry of that name, so one project's board is its
-  own as before. The board reads each project's list (`useBoardLists`), asks
+  C and E are B, C, E, and C holds the tasks of both), each entry with its
+  name for id (filters kept for several projects mean the same whatever
+  projects come and go); one project's board is its own as before, ids
+  included. The board reads each project's list (`useBoardLists`), asks
   each for the filters in its own ids, and leaves out the tasks of a project
-  that has none of a filter's values. A card names its project while several
+  that has none of a filter's values. A read that fails keeps a project's
+  last list for the same ask; a project with none is left out with a notice. A card names its project while several
   are shown; a task opened, New task and Board settings work on one
   project's own board (the last two ask which). The board's filters
   (`board/board-filters-state.ts`, `board/board-filters.tsx`) take several

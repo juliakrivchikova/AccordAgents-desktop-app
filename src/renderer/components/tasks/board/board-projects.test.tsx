@@ -43,12 +43,13 @@ const siteTasks = [
 ];
 const list = (board: TaskBoard, tasks: TaskSummary[], doneTotals: Record<string, number>): TaskListValue => ({ board, tasks, doneTotals });
 
-test("projects' boards join by name, each project's new entries after its entry before them; one project's board stays as it is", () => {
+test("projects' boards join by name, a project's new entry next to its neighbour; one project's board stays as it is", () => {
   const { board, ids } = joinBoards([app, site]);
-  assert.deepEqual(board.columns.map((column) => [column.id, column.name]), [["todo", "To do"], ["doing~2", "Review"], ["doing", "Doing"], ["done", "Done"]]);
-  assert.deepEqual(board.types.map((type) => type.id), ["bug", "feature"]);
-  assert.deepEqual(board.fields.map((field) => [field.id, field.values]), [["size", ["S", "M"]]]);
-  assert.deepEqual([...ids.columns.get("/work/site")!], [["doing", "doing~2"], ["work", "doing"], ["closed", "done"]]);
+  // Named by their names: filters kept for several projects mean the same whatever projects come and go.
+  assert.deepEqual(board.columns.map((column) => [column.id, column.name]), [["name:to do", "To do"], ["name:review", "Review"], ["name:doing", "Doing"], ["name:done", "Done"]]);
+  assert.deepEqual(board.types.map((type) => type.id), ["name:bug", "name:feature"]);
+  assert.deepEqual(board.fields.map((field) => [field.id, field.values]), [["name:size", ["S", "M"]]]);
+  assert.deepEqual([...ids.columns.get("/work/site")!], [["doing", "name:review"], ["work", "name:doing"], ["closed", "name:done"]]);
   assert.deepEqual(joinBoards([site]).board.columns, site.columns, "one project: no join by name");
 
   const joined = joinProjectLists([
@@ -56,24 +57,28 @@ test("projects' boards join by name, each project's new entries after its entry 
     { project: "/work/site", value: list(site, siteTasks, { closed: 3 }) }
   ]);
   assert.deepEqual(joined.tasks.map((item) => [item.id, item.column, item.type, item.fields]),
-    [["app-doing", "doing", "bug", { size: "S" }], ["site-review", "doing~2", "feature", {}], ["site-work", "doing", "bug", { size: "M" }]]);
-  assert.deepEqual(joined.doneTotals, { done: 5 });
+    [["app-doing", "name:doing", "name:bug", { "name:size": "S" }], ["site-review", "name:review", "name:feature", {}], ["site-work", "name:doing", "name:bug", { "name:size": "M" }]]);
+  assert.deepEqual(joined.doneTotals, { "name:done": 5 });
   assert.equal(joined.boards.get("/work/site"), site, "a project's own board for its task, New task and settings");
   const excluded = joinProjectLists([
     { project: "/work/app", value: list(app, appTasks, { done: 2 }) },
     { project: "/work/site", value: list(site, siteTasks, { closed: 3 }), excluded: true }
   ]);
-  assert.deepEqual([excluded.tasks.map((item) => item.id), excluded.doneTotals, excluded.board.columns.length], [["app-doing"], { done: 2 }, 4],
+  assert.deepEqual([excluded.tasks.map((item) => item.id), excluded.doneTotals, excluded.board.columns.length], [["app-doing"], { "name:done": 2 }, 4],
     "a project the filters leave nothing of: its columns, none of its tasks");
 });
 
 test("each project is asked for the filters in its own ids; one with nothing chosen of its own gives no tasks", () => {
   const joined = { ...joinBoards([app, site]), boards: new Map([["/work/app", app], ["/work/site", site]]) };
-  const kept = { ...NO_FILTERS, columns: ["doing"], types: ["bug"], fields: { size: ["M"] } };
+  const kept = { ...NO_FILTERS, columns: ["name:doing"], types: ["name:bug"], fields: { "name:size": ["M"] } };
   assert.deepEqual(projectFilterQuery(kept, ["chat-1"], "/work/site", joined),
     { query: { chat: "chat-1", columns: ["work"], types: ["defect"], fieldValues: { estimate: ["M"] } }, excluded: false });
   assert.equal(projectFilterQuery(kept, [], "/work/app", joined).excluded, true, "its Size has no M");
-  assert.equal(projectFilterQuery({ ...NO_FILTERS, columns: ["doing~2"] }, [], "/work/app", joined).excluded, true, "it has no Review column");
+  assert.equal(projectFilterQuery({ ...NO_FILTERS, columns: ["name:review"] }, [], "/work/app", joined).excluded, true, "it has no Review column");
+  const textSize: TaskBoard = { ...site, fields: [{ id: "estimate", name: "Size", kind: "text", onCards: false }] };
+  const withText = { ...joinBoards([app, textSize]), boards: new Map([["/work/app", app], ["/work/site", textSize]]) };
+  assert.equal(projectFilterQuery({ ...NO_FILTERS, fields: { "name:size": ["S"] } }, [], "/work/site", withText).excluded, true,
+    "its Size is text: the server would filter nothing, so it gives no tasks");
   assert.deepEqual(projectFilterQuery({ ...NO_FILTERS, columns: ["gone"] }, [], "/work/app", joined), { query: {}, excluded: false },
     "a value gone from every board filters nothing");
   assert.deepEqual([projectsScope(["/work/app"]), projectsScope(["/work/site", "/work/app"]), projectsScope([])],
@@ -109,11 +114,11 @@ test("the board shows every project when none is chosen, its cards marked with t
     assert.equal(host.querySelector("[data-testid=tasks-board-project]")?.textContent, "All projects");
     assert.deepEqual(asked.filter((call) => call.startsWith("list")).sort(), ["list /work/app", "list /work/site"]);
     const columns = [...host.querySelectorAll<HTMLElement>("[data-testid=tasks-board-column]")];
-    assert.deepEqual(columns.map((column) => column.dataset.columnId), ["todo", "doing~2", "doing", "done"]);
-    const doing = host.querySelector("[data-column-id=doing]")!;
+    assert.deepEqual(columns.map((column) => column.dataset.columnId), ["name:to do", "name:review", "name:doing", "name:done"]);
+    const doing = host.querySelector("[data-column-id='name:doing']")!;
     assert.deepEqual([...doing.querySelectorAll("[data-testid=tasks-board-card]")].map((card) => card.getAttribute("data-task-id")), ["app-doing", "site-work"]);
     assert.deepEqual([...doing.querySelectorAll("[data-testid=tasks-board-card-project]")].map((chip) => chip.textContent), ["app", "site"]);
-    assert.match(host.querySelector("[data-column-id=done]")?.textContent ?? "", /Done5/);
+    assert.match(host.querySelector("[data-column-id='name:done']")?.textContent ?? "", /Done5/);
     await act(async () => { host.querySelector<HTMLButtonElement>("[data-testid=tasks-board-new]")!.click(); });
     await settle();
     assert.ok(document.querySelector("[data-testid=tasks-new-task-project]"), "several projects: New task asks which");
