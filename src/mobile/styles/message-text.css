@@ -101,6 +101,11 @@
   font: 400 18px/1 var(--sans);
 }
 
+.message-waiting-action > svg {
+  display: block;
+  margin: auto;
+}
+
 .message-waiting-action:disabled {
   opacity: 0.5;
 }
@@ -266,4 +271,62 @@
   align-items: center;
   gap: 9px;
   position: relative;
+}
+
+/* Her queue, as Claude desktop's (queueRows.js): faded, its controls on a
+   tap, Send N now under the last one, her edit where it stands. */
+.message-row.is-queued .message-bubble {
+  opacity: 0.55;
+}
+
+.message-queued-actions,
+.message-queued-send {
+  display: flex;
+  flex-basis: 100%;
+  justify-content: flex-end;
+  margin-top: -6px;
+}
+
+.message-row:not(.is-open) .message-queued-actions {
+  display: none;
+}
+
+.message-row.is-editing .message-bubble {
+  display: none;
+}
+
+.message-queued-editor {
+  display: flex;
+  flex-basis: 100%;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.message-queued-editor-text {
+  min-height: 4.5em;
+  padding: 10px 14px;
+  border: 1px solid var(--bd);
+  border-radius: 14px;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  resize: none;
+  field-sizing: content;
+}
+
+.message-queued-editor-hint {
+  color: var(--mut);
+  font: 400 12px var(--sans);
+}
+
+.message-queued-editor-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.message-queued-editor-reason {
+  margin-right: auto;
+  color: var(--danger);
+  font: 400 12px var(--sans);
 }

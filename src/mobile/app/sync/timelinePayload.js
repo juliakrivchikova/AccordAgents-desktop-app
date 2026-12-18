@@ -412,6 +412,8 @@ export async function handleRelayTimelinePayload(payload, fallbackConversationId
       ...(role === "you" && Array.isArray(event.addressees) ? { addressees: event.addressees.filter(function (id) {
         return typeof id === "string" && id;
       }).slice(0, 16) } : {}),
+      // Her queued message: how the members' devices answered her edit of it (queueEdit.js).
+      ...(role === "you" && event.queueEdit && typeof event.queueEdit.editId === "string" ? { queueEdit: event.queueEdit } : {}),
       // A member's request: its task card and the members list read it.
       ...(role === "participant" ? taskBatchOfEvent(event) : {}),
       ...interimPosts,

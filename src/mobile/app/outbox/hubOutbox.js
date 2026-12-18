@@ -341,6 +341,11 @@ async function operationOf(entry, client) {
     if (payload.sendNow && !entry.olderSendNow) return { ...named, kind: "turn.sendNow", ...waiting };
     return { ...named, kind: "turn.stop", ...(payload.sendNow ? { sendNow: true, ...waiting } : payload.memberStop ? { memberStop: true } : {}) };
   }
+  // Her edit of a queued message, asked of the member's device (queueEdit.js).
+  if (entry.kind === "turn.edit") {
+    return { ...base, kind: "turn.edit", runId: payload.runId, messageId: payload.messageId, participantId: payload.participantId, editId: payload.editId, action: payload.action,
+      ...(typeof payload.content === "string" ? { content: payload.content } : {}) };
+  }
   // The User's Stop of a member waiting on its own requests in a task: the
   // device that wrote the task ends it.
   if (entry.kind === "request.stop") return { ...base, kind: "request.stop", requestMessageId: payload.requestMessageId, participantId: payload.participantId };

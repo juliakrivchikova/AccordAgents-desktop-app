@@ -47,6 +47,8 @@ export function sendFailureRecord(entry, failure, attempt) {
     const chat = loadChats().find(function (item) { return item.id === entry.conversationId; });
     const member = chat && Array.isArray(chat.members) ? chat.members.find(function (item) { return item.id === payload.participantId; }) : undefined;
     text = (payload.sendNow ? "Send now" : "Stop") + (member ? " @" + member.handle : "");
+  } else if (entry.kind === "turn.edit") {
+    text = "Edit a queued message";
   } else if (entry.kind === "card.answer") {
     text = String(payload.label || "Your answer");
   } else if (entry.kind === "conversation.create") {

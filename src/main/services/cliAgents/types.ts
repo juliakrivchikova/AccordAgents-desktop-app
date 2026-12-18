@@ -155,6 +155,7 @@ export interface CliAgentWarmOptions {
   /** Claude: this run's message was written to the CLI (it is in the CLI's
    *  queue from now on, in the order messages were written). */
   onMessageWritten?: () => void;
+  /** Claude: takes this run's message out of the CLI's queue while she edits it (withdrawClaudeWarmReply). */ onWithdrawable?: (withdraw: () => Promise<boolean>) => void;
   /** Claude: after this run's reply ended, the CLI predicted the User's next prompt (`--prompt-suggestions`, as the
    *  dedicated CLI offers one in its input). Given only when the caller shows suggestions; the process is started
    *  with the flag only then and only when the CLI supports it. */
@@ -415,6 +416,7 @@ export interface ClaudeWarmRunContext {
   onReplyStarted?: (start?: CliAgentReplyStart) => void;
   /** This run's message went to the CLI (Claude: written to its queue; Codex: started as its turn). */
   onMessageWritten?: () => void;
+  onWithdrawable?: (withdraw: () => Promise<boolean>) => void;
   onPromptSuggestion?: (suggestion: string) => void;
   allowEmptyContent?: boolean;
   roleRuntime?: ParticipantRunResult["roleRuntime"];
@@ -446,6 +448,7 @@ export interface ClaudeWarmReply {
   settled: boolean;
   /** Stop was requested: an interrupt (running) or a queue removal (waiting). */
   stopRequested: boolean;
+  /** Taken out of the queue for her edit (withdrawClaudeWarmReply): told whether the CLI dropped it. */ withdrawn?: (dropped: boolean) => void;
   startedAt: number;
   messages: string[];
   streamedText: string;

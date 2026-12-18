@@ -85,6 +85,7 @@ await build({
     "renderer/components/chat/chat-sessions-identity.test.tsx",
     "renderer/components/chat/chat-sessions-accord.test.tsx",
     "renderer/components/chat/chat-sessions-activity.test.tsx",
+    "renderer/components/chat/use-queued-message-edit.test.tsx",
     "renderer/components/chat/chat-live-steps.test.tsx",
     "renderer/components/chat/chat-live-steps-order.test.tsx",
     "renderer/components/chat/chat-reply-cards.test.tsx",

@@ -1,12 +1,9 @@
-import { claudeMemberSessionName } from "./promptSections";
 import { memberPlanSeed, settleReplyFileChanges } from "./pendingReplies";
 import { applyChatAccessOptionById } from "../../../../shared/chatAccessModes";
 import { ARCHIVE_STOP, MEMBER_STOP } from "../requests/requestAnswers";
 import { memberMovedNote } from "../../../../shared/memberSessionMove";
 import { isMainSessionChat, mainSessionParticipantId } from "../../../../shared/mainSession";
-import type {
-  ChatAgentPermissions, ChatMessage, ChatExecutionLeaseMetadata, ChatParticipant, ChatPendingMention, Conversation
-} from "../../../../shared/types";
+import type { ChatAgentPermissions, ChatMessage, ChatExecutionLeaseMetadata, ChatParticipant, ChatPendingMention, Conversation } from "../../../../shared/types";
 import { effectiveChatAgentPermissionsForProvider, normalizeChatAgentPermissions } from "../../../../shared/agentPermissions";
 import { parseNativeGoalCommand } from "../../../../shared/nativeGoalCommand";
 import { chatParticipantHome, chatParticipantHomeUnassignedMessage } from "../../../../shared/chatParticipantHome";
@@ -19,9 +16,7 @@ import { updateParticipantContextUsage } from "../compaction/contextUsage";
 import { updateParticipantToolSurface } from "../members/toolSurfaces";
 import { CHAT_WARM_AGENT_IDLE_TIMEOUT_MS } from "../constants";
 import { missingRunFolderText, startFailedOnMissingPath } from "../host/runFolders";
-import {
-  claudeMemberMode, cliParticipantWithHost, lockParticipantRoleVersion, participantForRun, upsertSession
-} from "../members/identity";
+import { claudeMemberMode, cliParticipantWithHost, lockParticipantRoleVersion, participantForRun, upsertSession } from "../members/identity";
 import {
   agentModeForSession, appMcpClientGenerationIdFor, cliParticipantForSession, participantTurnMode,
   runPathForParticipant, warmAgentContextKey
@@ -38,7 +33,7 @@ import {
   commitPromptContextPointerAdvance, forgetPromptContextPointers, promptContextScopeForTrigger, waitForEarlierMessages
 } from "./promptContextRecords";
 import {
-  appMcpToolInventoryKeyFor, appMcpToolNamesFor, appToolCapabilitiesForRun, combinedChainRootIds,
+  appMcpToolInventoryKeyFor, appMcpToolNamesFor, appToolCapabilitiesForRun, claudeMemberSessionName, combinedChainRootIds,
   combinedRequestDepth, newMessageNonce, preauthorizedAppMcpToolNamesFor
 } from "./promptSections";
 import {
@@ -63,7 +58,7 @@ export class ParticipantTurn {
       ChatModules,
       | "accord" | "activeRuns" | "agentEnvironment" | "appMcpGrants" | "appQuit" | "approvalDecisions" | "attachments" | "backgroundTasks"
       | "chatHistory" | "choiceExpiry" | "claudeModes" | "codexApprovals" | "compactionRight" | "environmentSaves" | "executorLeases" | "forks" | "host"
-      | "memberSessions" | "pendingReplies" | "permissionRequests" | "promptContext" | "promptSuggestions" | "questionMessages" | "requestSettling" | "scheduledTasks"
+      | "memberSessions" | "pendingReplies" | "permissionRequests" | "promptContext" | "promptSuggestions" | "questionMessages" | "queueEdits" | "requestSettling" | "scheduledTasks"
       | "selfCompactionResumes" | "selfResumedTurns" | "store" | "tasks" | "turnPrompt"
     >,
     private readonly deps: Pick<ChatDependencies, "appMcp" | "cliRunner" | "debugLogs">
@@ -161,7 +156,7 @@ export class ParticipantTurn {
     // One nonce for everything this message carries (buildPromptParts).
     const turnNonce = newMessageNonce();
     const requestDepth = combinedRequestDepth(options.participantRequestDepth, options.combinedTriggers);
-    const preparedPromptContext = await this.chat.promptContext.preparePromptContextForRun(
+    const prepareContext = () => this.chat.promptContext.preparePromptContextForRun(
       conversation,
       promptConversation,
       participant,
@@ -173,6 +168,7 @@ export class ParticipantTurn {
       turnNonce,
       options.combinedTriggers?.map((message) => message.id)
     );
+    let preparedPromptContext = await prepareContext();
     const agentMode = agentModeForSession(session, participant);
     // A once-only approval is used by one turn: one that another turn of the
     // member still running has already applied is not applied again.
@@ -291,10 +287,10 @@ export class ParticipantTurn {
           ...(forkSource ? { identityNoteBlock: forkStartedCleanIdentityNote(conversation, participant, session) } : {})
         })
       : undefined;
-    const [primary, promptFallbackPrompt, resumeFallbackPrompt] = [buildPrimary(), buildFallback(), buildResumeFallback()];
+    let [primary, promptFallbackPrompt, resumeFallbackPrompt] = [buildPrimary(), buildFallback(), buildResumeFallback()];
     const combinedRequestMessageIds = imageOptions.combinedTriggers?.map((message) => message.id);
     if (combinedRequestMessageIds) void this.deps.debugLogs.write("chat.requests.combined", { conversationId: conversation.id, participantId: participant.id, runId, triggerMessageId: triggerMessage.id, combinedRequestMessageIds });
-    const prompt = primary.prompt;
+    let prompt = primary.prompt;
     const role = usePromptRole ? undefined : this.chat.agentEnvironment.cliRoleOptions(conversation, participant, session, access, workspacePath, promptFallbackPrompt,
       memoryNotesNow.instructionsList);
     void this.deps.debugLogs.write("chat.prompt.size", {
@@ -630,7 +626,8 @@ export class ParticipantTurn {
           // Always: a message that waited in the live CLI stops waiting only here
           // (waitingRunIds, its queue marks), whatever else its start does.
           onReplyStarted,
-          onMessageWritten: () => { this.chat.activeRuns.promptSent(runId); takenLater = true; cliTook(); options.writeGate?.markWritten(); options.onCliMessageWritten?.(); },
+          onMessageWritten: () => { this.chat.activeRuns.promptSent(runId); takenLater = true; cliTook(); options.writeGate?.markWritten(); options.onCliMessageWritten?.(); this.chat.queueEdits.written(runId); },
+          onWithdrawable: (withdraw) => this.chat.queueEdits.withdrawable(runId, withdraw),
           onPromptSuggestion: (text) => this.chat.promptSuggestions.receiveMemberPromptSuggestion({
             conversationId: conversation.id,
             participantId: participant.id,
@@ -651,7 +648,11 @@ export class ParticipantTurn {
         this.chat.activeRuns.cliRunsAgain(runId);
         try { return await runCliOnce(clean); } finally { this.chat.activeRuns.cliReturnedRunIds.add(runId); }
       };
-      let result = await runCli();
+      // In its place among her messages to the member while she edits one of them (QueueEdits), made again with what she saved.
+      let result = await this.chat.queueEdits.runInOrder(conversation.id, participant.id, runId, promptTriggerMessage, signal, async (kept) => {
+        if (kept) { preparedPromptContext = await prepareContext(); [primary, promptFallbackPrompt, resumeFallbackPrompt] = [buildPrimary(), buildFallback(), buildResumeFallback()]; prompt = primary.prompt; if (role) role.promptFallbackPrompt = promptFallbackPrompt; }
+        return runCli();
+      });
       if (!this.chat.host.machineRuntime) {
         this.chat.promptSuggestions.suggestions.replyEnded(conversation.id, participant.id, runId);
       }

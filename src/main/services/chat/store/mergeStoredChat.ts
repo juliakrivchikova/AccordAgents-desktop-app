@@ -76,6 +76,25 @@ function mergeStoredChatMessage(
   current: ChatMessage,
   adopt: (message: ChatMessage) => ChatMessage = (message) => message
 ): ChatMessage {
+  return withLatestEdit(mergeStoredChatMessageCopies(stored, current, adopt), stored, current);
+}
+
+/** Her queued message edited (QueueEdits): its latest text wins over a copy
+ *  a turn held from before the edit. */
+function withLatestEdit(merged: ChatMessage, stored: ChatMessage, current: ChatMessage): ChatMessage {
+  const edit = (stored.metadata?.editedAt ?? "") > (current.metadata?.editedAt ?? "") ? stored : current;
+  const editedAt = edit.metadata?.editedAt;
+  if (!editedAt || (merged.content === edit.content && merged.metadata?.editedAt === editedAt)) return merged;
+  merged.content = edit.content;
+  merged.metadata = { ...merged.metadata, editedAt };
+  return merged;
+}
+
+function mergeStoredChatMessageCopies(
+  stored: ChatMessage,
+  current: ChatMessage,
+  adopt: (message: ChatMessage) => ChatMessage
+): ChatMessage {
   const chosen = preferredChatMessageForRefresh(stored, current);
   const preferred = chosen === stored ? adopt(stored) : chosen;
   if (chosen === stored && (stored.status !== current.status || placeholderReplaced(stored, current))) {
