@@ -65,6 +65,8 @@ import { ServerChatLink } from "../main/services/serverChatLink";
 import { PlanUsageLink } from "../main/services/planUsageLink";
 import { ScriptSecretStore, ScriptStore } from "../main/services/scriptStore";
 import { machineScriptHostPhrase } from "../shared/scripts";
+import { MachineOperationRunner } from "../main/services/machineOperations/runner";
+import { MACHINE_OPERATIONS, applyGitIdentity, machineMaintenanceHandler } from "./maintenance";
 
 interface MachineArgs {
   enrollmentPath: string;
@@ -436,6 +438,18 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
     artifacts: artifactService,
     log
   });
+  // Maintenance its computer asks for through the server, done here
+  // (agreement «единый механизм…», 2.1); the git identity comes with its settings.
+  let gitIdentity: { name?: string; email?: string } = {};
+  const operations = new MachineOperationRunner({
+    journalPath: path.join(userDataPath(), "maintenance-journal.json"),
+    instanceId: () => host.runtimeInstanceId,
+    handle: machineMaintenanceHandler({ installRoot: process.cwd(), userDataDir: userDataPath(),
+      ...(process.env.ACCORD_AGENTS_MACHINE_PROFILE_HOME ? { profileHome: process.env.ACCORD_AGENTS_MACHINE_PROFILE_HOME } : {}) }, () => gitIdentity),
+    send: (body) => host.sendMaintenance(body),
+    changeRefused: () => host.goingDown() ? "The machine is stopping; try again once it is back." : undefined,
+    onChanged: () => host.noteReportChanged()
+  });
   const host: MachineHostService = new MachineHostService(chatService, debugLogService, {
     pairing: enrollment,
     deviceId: identity.originId,
@@ -490,7 +504,14 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
       keepsHostAwake: () => scriptService.keepsHostAwake(),
       scheduledCount: () => scriptService.scheduledCount(),
     },
-    plugins: () => pluginMirror.currentReports()
+    plugins: () => pluginMirror.currentReports(),
+    maintenance: {
+      operations: MACHINE_OPERATIONS,
+      request: (body) => operations.request(body),
+      input: (body) => operations.input(body),
+      report: () => ({ version: 1, at: new Date().toISOString(), appVersion: platform.appVersion(), operations: operations.summaries() }),
+      busy: () => operations.busy()
+    }
   });
   goingDown = () => host.goingDown();
   hostRef = host;
@@ -578,6 +599,8 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
       cliMemorySync.projectsChanged();
       // Installs take minutes: they run on their own, not before the turn.
       void pluginMirror.setWanted(pluginMirrorSetFromWire(document.plugins));
+      gitIdentity = document.maintenance?.gitIdentity ?? {};
+      void applyGitIdentity(gitIdentity).catch((error: unknown) => log("machine.git-identity.error", { message: error instanceof Error ? error.message : String(error) }));
     },
     onImported: async () => {
       cliAgentRunner.setRunTimeoutMs(await settingsService.getCliAgentRunTimeoutMs());

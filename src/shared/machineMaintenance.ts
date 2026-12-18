@@ -1,0 +1,187 @@
+/**
+ * Maintenance of a machine through the User's server (agreement «единый
+ * механизм обслуживания машин через сервер», 2.1): the computer that accepted
+ * the machine asks for one operation from a closed catalog, the machine does
+ * it itself and says how it goes. There is no remote shell: every operation
+ * is typed here and carried out by code in the machine's own program.
+ *
+ * A request is kept in the machine's journal under its id with a hash of its
+ * operation. The same request sent again (a lost answer, the computer back
+ * after a restart) returns where it stands or its result and never runs it a
+ * second time; another operation under the same id is refused. An operation
+ * goes on when the computer leaves; the machine's report says how it ended.
+ */
+
+import type { AwsDiskChosenWork, AwsDiskCleanCategory, ChatProviderKind, CloudCliKind } from "./types";
+
+/** What the disk operation is asked to do: the same requests the disk script
+ *  takes (src/main/services/awsInstanceDiskScript.ts), without the folders,
+ *  which the machine knows itself. */
+export type MachineDiskRequest =
+  | { mode: "report" }
+  | { mode: "list"; arg: string }
+  | { mode: "clean"; arg: AwsDiskCleanCategory }
+  | { mode: "delete"; arg: string[]; withWork: AwsDiskChosenWork };
+
+/** Which CLIs the checks and the tools are for. */
+export interface MachineToolsScope {
+  /** The CLIs members on the machine use: installed, and their sign-ins checked. */
+  providers?: ChatProviderKind[];
+  /** CLIs signed in by a key among the members' variables (Grok's XAI_API_KEY). */
+  signedInByKey?: CloudCliKind[];
+}
+
+/** The closed catalog. */
+export type MachineMaintenanceOperation =
+  /** The machine checks itself: tools, CLIs and their sign-ins, sandbox,
+   *  browser (the checks cloudRunDoctor.ts made over SSH). */
+  | { op: "checks"; scope: MachineToolsScope }
+  /** Installs what the checks found missing and checks again. No sign-in. */
+  | { op: "tools.setup"; scope: MachineToolsScope }
+  | { op: "disk"; request: MachineDiskRequest }
+  /** Grows the partition and file system to the volume's size (after the
+   *  volume grew in AWS, or a VM's disk on its Mac). */
+  | { op: "disk.grow" }
+  | { op: "reboot" };
+
+export type MachineMaintenanceOp = MachineMaintenanceOperation["op"];
+
+/** Operations that change the machine: they run one at a time, in order. */
+export const MACHINE_CHANGING_OPS: ReadonlySet<MachineMaintenanceOp> = new Set<MachineMaintenanceOp>(["tools.setup", "disk.grow", "reboot"]);
+
+export function machineOperationChanges(operation: MachineMaintenanceOperation): boolean {
+  if (operation.op === "disk") return operation.request.mode === "clean" || operation.request.mode === "delete";
+  return MACHINE_CHANGING_OPS.has(operation.op);
+}
+
+/** Something the User has to do for the operation to go on: open a page,
+ *  read a code, paste one back. */
+export interface MachineOperationInteraction {
+  url?: string;
+  code?: string;
+  /** What she is asked for, when the operation waits for her input. */
+  prompt?: string;
+}
+
+export interface MachineOperationProgress {
+  phase: string;
+  message?: string;
+  percent?: number;
+  interaction?: MachineOperationInteraction;
+}
+
+/** Computer → machine: do this, unless it was asked already. */
+export interface MachineMaintenanceRequestBody {
+  type: "machine.maintenance.request";
+  requestId: string;
+  /** The runtime the computer last heard from: a new request made for an
+   *  earlier run of the program is refused. Not checked when the request is
+   *  in the journal already. */
+  instanceId?: string;
+  /** A new request is not started after this. */
+  expiresAt: string;
+  operation: MachineMaintenanceOperation;
+}
+
+/** Machine → computer: where an operation stands. `seq` grows by one with
+ *  every step, so a step heard twice is told apart. */
+export interface MachineMaintenanceProgressBody extends MachineOperationProgress {
+  type: "machine.maintenance.progress";
+  requestId: string;
+  seq: number;
+}
+
+/** Computer → machine: what the operation waits for (a sign-in code), or
+ *  stop it. */
+export interface MachineMaintenanceInputBody {
+  type: "machine.maintenance.input";
+  requestId: string;
+  input: { kind: "text"; value: string } | { kind: "cancel" };
+}
+
+export type MachineOperationEnd = "done" | "failed" | "cancelled" | "interrupted" | "refused";
+
+/** Machine → computer: how an operation ended (or why it was not started). */
+export interface MachineMaintenanceResultBody {
+  type: "machine.maintenance.result";
+  requestId: string;
+  ok: boolean;
+  end: MachineOperationEnd;
+  error?: string;
+  result?: unknown;
+}
+
+/** One operation as the machine's report lists it, without its result. */
+export interface MachineOperationSummary {
+  requestId: string;
+  op: MachineMaintenanceOp;
+  state: "waiting" | "running" | MachineOperationEnd;
+  startedAt: string;
+  endedAt?: string;
+  phase?: string;
+  error?: string;
+}
+
+/** Machine → computer: how the machine is, sent when the computer greets it
+ *  and when something in it changed. It replaces asking the machine over SSH. */
+export interface MachineReport {
+  version: 1;
+  at: string;
+  appVersion: string;
+  /** The operations it ran lately, newest first. */
+  operations: MachineOperationSummary[];
+}
+
+export interface MachineReportBody {
+  type: "machine.report";
+  report: MachineReport;
+}
+
+const DISK_MODES = new Set(["report", "list", "clean", "delete"]);
+
+/** Only what the catalog has, in the shape it has it: anything else from
+ *  the wire is refused before it reaches the code that does it. */
+export function isMachineMaintenanceOperation(value: unknown): value is MachineMaintenanceOperation {
+  if (!value || typeof value !== "object") return false;
+  const operation = value as { op?: unknown; request?: { mode?: unknown; arg?: unknown; withWork?: unknown } };
+  switch (operation.op) {
+    case "checks":
+    case "tools.setup":
+      return isToolsScope((value as { scope?: unknown }).scope);
+    case "disk": {
+      const request = operation.request;
+      if (!request || typeof request !== "object" || !DISK_MODES.has(String(request.mode))) return false;
+      if (request.mode === "report") return true;
+      if (request.mode === "list" || request.mode === "clean") return typeof request.arg === "string";
+      return Array.isArray(request.arg) && request.arg.every((item) => typeof item === "string")
+        && Boolean(request.withWork) && typeof request.withWork === "object";
+    }
+    case "disk.grow":
+    case "reboot":
+      return true;
+    default:
+      return false;
+  }
+}
+
+const PROVIDERS = new Set(["codex-cli", "claude-code", "grok-cli", "gemini-cli"]);
+const CLOUD_CLIS = new Set(["codex-cli", "claude-code", "grok-cli"]);
+
+function isToolsScope(value: unknown): value is MachineToolsScope {
+  if (!value || typeof value !== "object") return false;
+  const scope = value as { providers?: unknown; signedInByKey?: unknown };
+  const list = (items: unknown, allowed: Set<string>): boolean => items === undefined
+    || (Array.isArray(items) && items.length <= 8 && items.every((item) => typeof item === "string" && allowed.has(item)));
+  return list(scope.providers, PROVIDERS) && list(scope.signedInByKey, CLOUD_CLIS);
+}
+
+/** The JSON of a value with its keys in order: the same operation hashes the
+ *  same whatever order its fields came in. */
+export function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  if (value && typeof value === "object") {
+    return `{${Object.keys(value).sort().filter((key) => (value as Record<string, unknown>)[key] !== undefined)
+      .map((key) => `${JSON.stringify(key)}:${canonicalJson((value as Record<string, unknown>)[key])}`).join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
+}

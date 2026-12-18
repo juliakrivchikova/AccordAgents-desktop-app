@@ -23,7 +23,7 @@ export class MachineMessages {
   private readonly seenMessageIds = new Set<string>();
 
   constructor(
-    private readonly link: Pick<MachineLinkModules, "machineConnections" | "machineScripts" | "settingsPublication" | "turnHolds">,
+    private readonly link: Pick<MachineLinkModules, "machineConnections" | "machineScripts" | "machineOperations" | "settingsPublication" | "turnHolds">,
     private readonly deps: Pick<MachineLinkDependencies, "debugLogs" | "now" | "options">
   ) {}
 
@@ -127,6 +127,16 @@ export class MachineMessages {
         }
         return;
       }
+      case "machine.maintenance.progress":
+        this.link.machineOperations.receiveProgress(connection, body);
+        return;
+      case "machine.maintenance.result":
+        this.link.machineOperations.receiveResult(connection, body);
+        return;
+      case "machine.report":
+        await this.link.machineOperations.receiveReport(connection, body.report);
+        this.link.machineConnections.emitStatus();
+        return;
       case "machine.scripts.changed":
         for (const listener of this.link.machineScripts.scriptsChangedListeners) {
           try { listener(connection.record.id); } catch { /* a listener failure never breaks the link */ }
@@ -220,6 +230,8 @@ export class MachineMessages {
       // A runtime that greets while its turns are held (the new one an update
       // started) holds them too until the update is done.
       this.link.turnHolds.sendTurnHold(connection.record.id);
+      // What it was doing for this computer is asked again; it answers from its journal.
+      this.link.machineOperations.askAgain(connection);
       // Its settings on the server, sealed for the key it greeted with.
       void this.link.settingsPublication.syncSettings().catch((error: unknown) => {
         void this.deps.debugLogs.write("machine-link.settings.sync-error", { machineId: connection.record.id, message: errorMessage(error) });

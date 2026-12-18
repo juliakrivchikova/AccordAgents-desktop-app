@@ -1,4 +1,5 @@
 import { noteUsageProgress, publishDesktopProgress } from "./chatServices";
+import { defaultLocalGitIdentity } from "../services/cloudRunDoctor";
 import { ipcMain } from "electron";
 import { ChatImagePreviews } from "../services/chatImagePreviews";
 import path from "node:path";
@@ -237,7 +238,9 @@ export function startWhenReady(desktopApp: DesktopApp): void {
         // Where this desktop's projects were copied on each machine.
         machineProjects: async (machineId) => (await desktopApp.settingsService.listMachineInstalls()).find((record) => record.machineId === machineId)?.projects ?? {},
         // Its machines have the plugins this computer has (shared/pluginMirror.ts).
-        machinePlugins: () => desktopApp.pluginMirror.current()
+        machinePlugins: () => desktopApp.pluginMirror.current(),
+        // Commits made on its machines carry this computer's git identity.
+        machineMaintenance: async () => ({ gitIdentity: await defaultLocalGitIdentity() })
       });
       const machineLink = desktopApp.machineLinkService;
       // Settings → Plugins follows where they stand on each machine; a

@@ -14,15 +14,15 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import os from "node:os";
-import path from "node:path";
 import {
   MACHINE_LINK_PROTOCOL, backgroundTasksToWire, isMachineLinkEnvelope, type MachineAttachmentResultBody, type MachineEnvironmentAnswerBody,
   type MachineEnvironmentSaveBody, type MachineEnvironmentStateBody, type MachineHelloBody, type MachineLinkEnvelope, type MachineLinkMessage,
-  type MachineScriptsOperation, type MachineScriptsRequestBody
+  type MachineScriptsOperation
 } from "../../shared/machineLink";
+import { MachineScriptRequests } from "./machineHostScripts";
 import type { MachinePluginReport } from "../../shared/pluginMirror";
+import type { MachineMaintenanceInputBody, MachineMaintenanceOp, MachineMaintenanceProgressBody, MachineMaintenanceRequestBody, MachineMaintenanceResultBody, MachineReport } from "../../shared/machineMaintenance";
 import type { MobilePairingPackage } from "../../shared/mobilePairing";
 import { isEnvironmentNameState, isEnvironmentSaveResult, type EnvironmentNameState, type EnvironmentSaveResult } from "../../shared/environmentSave";
 import type { CliStartDefaultsByKind } from "../../shared/cliStartDefaults";
@@ -33,7 +33,7 @@ import type { NativeRuntimeIdentity } from "../../shared/nativeCommands";
 import type { ChatService } from "./chat";
 import type { DebugLogService } from "./debugLogs";
 import type { DeviceIdentityRecord, StorageService } from "./storage";
-import { advanceInstanceSequence } from "./machineTurnOutcome";
+import { nextInstanceSequenceInFile } from "./machineTurnOutcome";
 import { openChannelPayload, openMachinePayload, sealMachinePayload } from "./machineChannelSealing";
 import type { TunnelClient } from "./hubTunnelClient";
 import { signMachineControl, verifyMachineControl, machineControlSender } from "./machineControlAuthentication";
@@ -96,6 +96,16 @@ export interface MachineHostOptions {
   };
   /** Where the plugins its computer gave it stand (shared/pluginMirror.ts). */
   plugins?: () => MachinePluginReport[];
+  /** Maintenance this machine does itself, asked by its computer through the
+   *  server (machineOperations/runner.ts). */
+  maintenance?: {
+    operations: MachineMaintenanceOp[];
+    request(body: MachineMaintenanceRequestBody): void;
+    input(body: MachineMaintenanceInputBody): void;
+    report(): MachineReport;
+    /** An operation is under way: the machine is not idle. */
+    busy(): boolean;
+  };
 }
 
 /** How long one part of a picture may take to arrive from the desktop before
@@ -107,16 +117,12 @@ const ATTACHMENT_PART_TIMEOUT_MS = 120_000;
 const ENVIRONMENT_SAVE_TIMEOUT_MS = 30_000;
 /** One run changes several things at once; the desktop hears about them together. */
 const SCRIPTS_CHANGED_COALESCE_MS = 250;
-/** How far the desktop's clock may be ahead of this machine's when it dates a request. */
-const SCRIPTS_REQUEST_CLOCK_SKEW_MS = 30_000;
 /** How often a running member's text goes to the server for the phone. */
 const SERVER_PROGRESS_TEXT_FLUSH_MS = 1_000;
 /** How often it goes to the computer's window (as a local member's does). */
 const LIVE_PROGRESS_TEXT_FLUSH_MS = 100;
 /** Runs whose progress is sent at once, at most (the oldest stop). */
 const PROGRESS_RUNS_MAX = 32;
-
-const changesScripts = (operation: MachineScriptsOperation): boolean => operation.op !== "list" && operation.op !== "revision" && operation.op !== "runs";
 
 interface MachineAttachmentBytes { dataBase64: string; mediaType?: string; fileName?: string }
 
@@ -186,8 +192,7 @@ export class MachineHostService {
   /** The CLIs' start defaults said in the hello (a read that changes them
    *  greets again). */
   private readonly startDefaults?: CliStartDefaultsFeed;
-  /** Script operations run one at a time, in order, off the inbound chain. */
-  private scriptsQueue: Promise<void> = Promise.resolve();
+  private readonly scriptRequests: MachineScriptRequests;
   private readonly approvalExecutor: MachineApprovalExecutor;
   private readonly choiceExecutor: MachineChoiceExecutor;
   private readonly mentionExecutor: MachineMentionExecutor;
@@ -199,7 +204,9 @@ export class MachineHostService {
   ) {
     this.now = options.now ?? (() => new Date());
     if (options.readCliStartDefaults) this.startDefaults = new CliStartDefaultsFeed(options.readCliStartDefaults);
-    const sequence = this.nextInstanceSequence();
+    this.scriptRequests = new MachineScriptRequests({ scripts: options.scripts, instanceId: this.instanceId, now: this.now,
+      stopping: () => this.idleFenced || Boolean(this.options.hostStopCommitted?.()), send: (reply, to) => this.send(reply, to) });
+    const sequence = nextInstanceSequenceInFile(options.instancePath);
     this.instanceSequence = sequence.sequence;
     if (sequence.error) void this.debugLogs.write("machine-host.instance.unavailable", { message: sequence.error });
     const pairing = options.pairing;
@@ -404,7 +411,7 @@ export class MachineHostService {
     // An enabled scheduled script must find the machine awake at its next
     // due time. This vetoes idle stop only; it is not a run, so the desktop's
     // update gate (hello run ids) does not wait for it.
-    if (this.options.scripts?.keepsHostAwake()) return true;
+    if (this.options.scripts?.keepsHostAwake() || this.options.maintenance?.busy()) return true;
     // A desktop's hold (an update about to run) keeps it on, as the update's
     // own maintenance does: a turn it turned down meanwhile is taken when the
     // hold ends, and other programs on the instance see it busy.
@@ -443,7 +450,7 @@ export class MachineHostService {
       await this.inbound;
       // A script request already taken (switching one on) is part of what
       // decides whether this machine may stop.
-      await this.scriptsQueue;
+      await this.scriptRequests.queue;
       if (await this.hasWorkForIdleStop()) return undefined;
       releaseNative = request.fenceNative();
       if (!releaseNative) return undefined;
@@ -726,6 +733,7 @@ export class MachineHostService {
       liveModeChangeSupported: true,
       fileAttachmentsSupported: true,
       ...(this.options.plugins ? { pluginMirrorSupported: true } : {}),
+      ...(this.options.maintenance ? { maintenance: { operations: this.options.maintenance.operations } } : {}),
       ...(startDefaults ? { cliStartDefaults: startDefaults } : {}),
       ...(this.options.scripts ? {
         scriptsSupported: true,
@@ -737,6 +745,23 @@ export class MachineHostService {
     // now, and where its plugins stand here.
     this.sendMemberBackgroundSnapshot(to);
     this.notePluginsChanged(to);
+    this.noteReportChanged(to);
+  }
+
+  /** This runtime's id, as its hello says it (maintenance requests name it). */
+  get runtimeInstanceId(): string {
+    return this.instanceId;
+  }
+
+  /** A maintenance operation's step or end, to the computer if it is here. */
+  async sendMaintenance(body: MachineMaintenanceProgressBody | MachineMaintenanceResultBody): Promise<void> {
+    if (!this.closed && this.desktopDeviceId) await this.send(body);
+  }
+
+  /** Tells the computer how this machine is (best effort, as plugins). */
+  noteReportChanged(to?: string): void {
+    if (this.closed || !this.options.maintenance || !(to ?? this.desktopDeviceId)) return;
+    void this.send({ type: "machine.report", report: this.options.maintenance.report() }, to).catch(() => undefined);
   }
 
   /** Tells the desktop where its plugins stand here (best effort: a desktop
@@ -849,43 +874,6 @@ export class MachineHostService {
     this.scriptsChangedTimer.unref?.();
   }
 
-  /** One desktop request on this machine's scripts, always answered. A
-   *  request made for an earlier run of this runtime is refused, so a frame
-   *  kept and replayed after a restart changes nothing. */
-  private answerScriptsRequest(body: MachineScriptsRequestBody, replyTo: string | undefined): void {
-    const fail = (error: string): MachineLinkMessage => ({ type: "machine.scripts.result", requestId: body.requestId, ok: false, error });
-    const answer = async (): Promise<void> => {
-      const scripts = this.options.scripts;
-      const expiresAt = typeof body.expiresAt === "string" ? Date.parse(body.expiresAt) : Number.NaN;
-      let reply: MachineLinkMessage;
-      if (!scripts) {
-        reply = fail("This machine runtime does not host scheduled tasks; upgrade it.");
-      } else if (body.instanceId !== this.instanceId) {
-        reply = fail("The machine restarted since this was asked; try again.");
-      } else if (!Number.isFinite(expiresAt) || this.now().getTime() > expiresAt + SCRIPTS_REQUEST_CLOCK_SKEW_MS) {
-        // The desktop has stopped waiting for it: doing it now would be a
-        // change the User was told did not happen.
-        reply = fail("This request is too old; nothing was changed.");
-      } else if (changesScripts(body.operation) && (this.idleFenced || this.options.hostStopCommitted?.())) {
-        reply = fail("The machine is stopping after being idle; try again when it is awake.");
-      } else {
-        try {
-          reply = { type: "machine.scripts.result", requestId: body.requestId, ok: true, result: await scripts.handle(body.operation) };
-        } catch (error) {
-          reply = fail(errorMessage(error));
-        }
-      }
-      await this.send(reply, replyTo).catch(() => undefined);
-    };
-    if (!changesScripts(body.operation)) {
-      // Reads need no order.
-      void answer().catch(() => undefined);
-      return;
-    }
-    const run = this.scriptsQueue.then(answer);
-    this.scriptsQueue = run.catch(() => undefined);
-  }
-
   // --- the room -------------------------------------------------------------
 
   private async handleMessage(ciphertext: string): Promise<void> {
@@ -948,7 +936,13 @@ export class MachineHostService {
         this.releaseTurns("released");
         return;
       case "machine.scripts.request":
-        this.answerScriptsRequest(body, replyTo);
+        this.scriptRequests.answer(body, replyTo);
+        return;
+      case "machine.maintenance.request":
+        this.options.maintenance?.request(body);
+        return;
+      case "machine.maintenance.input":
+        this.options.maintenance?.input(body);
         return;
       default:
         return;
@@ -975,21 +969,6 @@ export class MachineHostService {
     const signed = signMachineControl(envelope, identity, this.options.pairing.rendezvousId, to);
     const ciphertext = await sealMachinePayload(signed, identity, this.options.pairing.issuer.publicKeyDerBase64, this.options.pairing.rendezvousId);
     await this.client.sendCiphertext({ logicalMessageId: envelope.messageId, ciphertext, to });
-  }
-
-  private nextInstanceSequence(): { sequence?: number; error?: string } {
-    const file = this.options.instancePath;
-    if (!file) return { sequence: Date.now() };
-    return advanceInstanceSequence({
-      read: () => readFileSync(file, "utf8"),
-      write: (content) => {
-        mkdirSync(path.dirname(file), { recursive: true });
-        const temp = `${file}.${process.pid}.tmp`;
-        writeFileSync(temp, content, "utf8");
-        renameSync(temp, file);
-      },
-      now: () => Date.now()
-    });
   }
 }
 

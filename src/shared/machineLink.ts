@@ -17,6 +17,10 @@ import type { ChatBackgroundTask, ChatMessage, ChatProviderKind } from "./types"
 import type { MachineProgressFrame } from "./machineProgress";
 import type { TrustedDeviceRecord } from "./machineTrust";
 import type { MachinePluginReport, MachinePluginsStateBody } from "./pluginMirror";
+import type {
+  MachineMaintenanceInputBody, MachineMaintenanceOp, MachineMaintenanceProgressBody, MachineMaintenanceRequestBody,
+  MachineMaintenanceResultBody, MachineReport, MachineReportBody
+} from "./machineMaintenance";
 
 export const MACHINE_LINK_PROTOCOL = "accord-machine-link-v1";
 
@@ -54,6 +58,15 @@ export interface MachineSettingsDocument {
    *  machine cannot use never stops the rest of this document. Absent from a
    *  computer from before: the machine keeps its plugins as they are. */
   plugins?: unknown;
+  /** What the machine keeps itself to (agreement «единый механизм…», 2.1):
+   *  absent from a computer from before. */
+  maintenance?: MachineMaintenanceDocument;
+}
+
+/** The maintenance part of a machine's document. */
+export interface MachineMaintenanceDocument {
+  /** The computer's git identity, for commits made on the machine. */
+  gitIdentity?: { name?: string; email?: string };
 }
 
 export function isMachineSettingsDocument(value: unknown): value is MachineSettingsDocument {
@@ -93,6 +106,10 @@ export interface MachineHelloBody {
   unsentWarning?: string;
   /** This runtime hosts scheduled scripts (absent before scripts existed). */
   scriptsSupported?: boolean;
+  /** The maintenance operations this runtime does itself through the
+   *  server (shared/machineMaintenance.ts); absent before they existed, when
+   *  the computer that set it up maintains it over SSH. */
+  maintenance?: { operations: MachineMaintenanceOp[] };
   /** This runtime restarts its members' CLI processes when the User asks
    *  (a turn with request kind "restart"); absent before that existed, when
    *  such a turn would be taken as an ordinary turn of the member. */
@@ -393,7 +410,12 @@ export type MachineLinkMessage =
   | MachineEnvironmentSaveBody
   | MachineEnvironmentStateBody
   | MachineEnvironmentAnswerBody
-  | MachinePluginsStateBody;
+  | MachinePluginsStateBody
+  | MachineMaintenanceRequestBody
+  | MachineMaintenanceProgressBody
+  | MachineMaintenanceInputBody
+  | MachineMaintenanceResultBody
+  | MachineReportBody;
 
 export type MachineLinkMessageType = MachineLinkMessage["type"];
 
@@ -420,6 +442,11 @@ const MESSAGE_TYPE_TABLE: Record<MachineLinkMessageType, true> = {
   "machine.environment.state": true,
   "machine.environment.answer": true,
   "machine.plugins.state": true,
+  "machine.maintenance.request": true,
+  "machine.maintenance.progress": true,
+  "machine.maintenance.input": true,
+  "machine.maintenance.result": true,
+  "machine.report": true,
 };
 
 const MESSAGE_TYPES: ReadonlySet<string> = new Set<string>(Object.keys(MESSAGE_TYPE_TABLE));
@@ -555,4 +582,6 @@ export interface MachineRecord {
   /** Where the plugins it was given stand there, as it last said
    *  (machine.plugins.state), kept for while it is away. */
   plugins?: MachinePluginReport[];
+  /** How it said it is, last time (machine.report), kept for while it is away. */
+  lastReport?: MachineReport;
 }

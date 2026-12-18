@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { MACHINE_ROOT_HELPER_PATH, machineRootHelperScript, machineRootHelperSudoers } from "../main/services/machineRootHelper";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
@@ -210,6 +211,11 @@ async function setUp(options: LoaderOptions, start: JoinStart, linkText: string)
     await run("useradd", ["--create-home", "--shell", "/bin/bash", options.user]);
     await writeFile(`/etc/sudoers.d/90-accordagents-${options.user}`, `${options.user} ALL=(ALL) NOPASSWD:ALL\n`, { mode: 0o440 });
   }
+  // The only root this machine's maintenance uses (machineRootHelper.ts).
+  await mkdir(path.dirname(MACHINE_ROOT_HELPER_PATH), { recursive: true, mode: 0o755 });
+  await writeFile(`${MACHINE_ROOT_HELPER_PATH}.new`, machineRootHelperScript(), { mode: 0o755 });
+  await rename(`${MACHINE_ROOT_HELPER_PATH}.new`, MACHINE_ROOT_HELPER_PATH);
+  await writeFile(`/etc/sudoers.d/91-accordagents-helper-${options.user}`, machineRootHelperSudoers(options.user), { mode: 0o440 });
   const { layout, profileHome, key } = machineLayout(home, start);
   await run("install", ["-d", "-o", options.user, "-g", options.user, "-m", "700", layout.installRoot, layout.releasesDir,
     path.dirname(layout.userDataDir), layout.userDataDir, ...(profileHome ? [profileHome] : [])]);

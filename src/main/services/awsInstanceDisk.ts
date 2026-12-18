@@ -165,7 +165,7 @@ function connectionFailure(error: unknown): boolean {
   return !(error instanceof CommandError && (error.result.timedOut || error.result.exitCode === 124)) && isTransientSshError(error);
 }
 
-function parseLastJson(stdout: string): unknown {
+export function parseLastJson(stdout: string): unknown {
   const lines = stdout.trim().split("\n").reverse();
   for (const line of lines) {
     const text = line.trim();

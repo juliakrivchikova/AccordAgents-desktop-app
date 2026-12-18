@@ -1,10 +1,11 @@
-import type { MachineRecord } from "../../../shared/machineLink";
+import type { MachineMaintenanceDocument, MachineRecord } from "../../../shared/machineLink";
 import type { MobilePairingPackage } from "../../../shared/mobilePairing";
 import type { ChatBackgroundTasksEvent, ReviewProgress } from "../../../shared/types";
 import type { TunnelClient } from "../hubTunnelClient";
 import type { DeviceIdentityService } from "../deviceIdentity";
 import type { EnvironmentNameState, EnvironmentSaveResult } from "../../../shared/environmentSave";
 import type { PluginMirrorSet } from "../../../shared/pluginMirror";
+import type { PendingMachineOperation } from "./machineOperations";
 
 export interface MachineLinkOptions {
   appVersion: string;
@@ -34,6 +35,8 @@ export interface MachineLinkOptions {
   /** The plugins this desktop's CLIs have, for its machines to have too
    *  (shared/pluginMirror.ts); undefined until they were read. */
   machinePlugins?: () => PluginMirrorSet | undefined;
+  /** The maintenance part of each machine's document (git identity…). */
+  machineMaintenance?: () => Promise<MachineMaintenanceDocument>;
   now?: () => Date;
 }
 
@@ -78,6 +81,8 @@ export interface MachineConnection {
   latestInstanceSequence?: number;
   /** Requests waiting for the machine's answer (scheduled scripts). */
   pendingScripts: Map<string, { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>;
+  /** Maintenance operations waiting for the machine's word, by request id. */
+  pendingOperations: Map<string, PendingMachineOperation>;
   /** Live progress being decoded, by run: the stream and its newest state. */
   progress: Map<string, { streamId: string; sequence: number; progress: ReviewProgress }>;
 }

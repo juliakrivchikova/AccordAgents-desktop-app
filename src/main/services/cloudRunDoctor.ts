@@ -1,3 +1,4 @@
+import type { MachineHelperAptPackage, MachineRootAction } from "./machineRootHelper";
 import type {
   ChatProviderKind,
   CloudCliKind,
@@ -58,7 +59,7 @@ const CHECK_LABELS: Record<CloudRunWorkerCheckId, string> = {
   "sqlite3": "sqlite3 CLI"
 };
 
-interface CloudRunDoctorOptions {
+export interface CloudRunDoctorOptions {
   requirePersistentStorage?: boolean;
   requiredProviderKind?: ChatProviderKind;
   requiredProviderKinds?: ChatProviderKind[];
@@ -97,6 +98,9 @@ export interface CloudRunDoctorServiceOptions {
   logger?: (event: string, payload: Record<string, unknown>) => void;
   /** Covers AWS Start/Check/Set up as well as the participant picker. */
   environmentForWorker?: (worker: RemoteRunWorkerTarget, readOnly: boolean) => Promise<{ profileHome?: string; workerRoot?: string }>;
+  /** On the machine itself: what it does as root goes through its root
+   *  helper (machineRootHelper.ts) instead of sudo over SSH. */
+  rootCommand?: (request: MachineRootAction) => string;
 }
 
 export class CloudRunDoctorService {
@@ -105,6 +109,7 @@ export class CloudRunDoctorService {
   private readonly openExternal?: (url: string) => void;
   private readonly logger?: (event: string, payload: Record<string, unknown>) => void;
   private readonly environmentForWorker?: CloudRunDoctorServiceOptions["environmentForWorker"];
+  private readonly rootCommand?: CloudRunDoctorServiceOptions["rootCommand"];
   private readonly claudeAuth: CloudRunClaudeAuth;
   /** Codex and Grok sign-ins waiting on the User, by request id, so Skip ends them. */
   private readonly deviceLogins = new Map<string, AbortController>();
@@ -115,6 +120,7 @@ export class CloudRunDoctorService {
     this.openExternal = options.openExternal;
     this.logger = options.logger;
     this.environmentForWorker = options.environmentForWorker;
+    this.rootCommand = options.rootCommand;
     this.claudeAuth = new CloudRunClaudeAuth(this.sshExec, this.openExternal);
   }
 
@@ -193,7 +199,7 @@ export class CloudRunDoctorService {
     }
     const hasSudo = !failing("sudo");
 
-    const aptPackages: string[] = [];
+    const aptPackages: MachineHelperAptPackage[] = [];
     if (failing("rsync")) aptPackages.push("rsync");
     if (failing("git")) aptPackages.push("git");
     if (failing("gh")) aptPackages.push("gh");
@@ -209,32 +215,33 @@ export class CloudRunDoctorService {
     if (hasSudo) {
       if (aptPackages.length > 0) {
         await progress("apt", `Installing ${aptPackages.join(", ")}…`);
-        await this.fix(worker, `sudo -n DEBIAN_FRONTEND=noninteractive apt-get update -qq && sudo -n DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ${aptPackages.join(" ")}`);
+        await this.fix(worker, this.root({ action: "apt", packages: aptPackages },
+          `sudo -n DEBIAN_FRONTEND=noninteractive apt-get update -qq && sudo -n DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ${aptPackages.join(" ")}`));
       }
       if (failing("node")) {
         // Distro nodejs is too old for the codex npm wrapper; use NodeSource 22
         // to match the proven worker provisioning.
         await progress("node", "Installing Node.js 22 (NodeSource)…");
-        await this.fix(worker, "curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -nE bash - && sudo -n DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nodejs");
+        await this.fix(worker, this.root({ action: "node22" }, "curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -nE bash - && sudo -n DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nodejs"));
       }
       if (failing("browser")) {
         // Ubuntu's `chromium` is snap-backed and unreliable on a headless EC2
         // box, so install Google's .deb. It also pulls the GTK/NSS/ALSA stack
         // Electron needs, which is why this runs before any Electron QA.
         await progress("browser", "Installing Google Chrome (headless browser QA)…");
-        await this.fix(worker, "tmp=\"$(mktemp -d)\" && curl -fsSL -o \"$tmp/chrome.deb\" https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb && sudo -n DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \"$tmp/chrome.deb\" && rm -rf \"$tmp\"");
+        await this.fix(worker, this.root({ action: "chrome" }, "tmp=\"$(mktemp -d)\" && curl -fsSL -o \"$tmp/chrome.deb\" https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb && sudo -n DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \"$tmp/chrome.deb\" && rm -rf \"$tmp\""));
       }
       if (blocking("codex")) {
         await progress("codex", "Installing the Codex CLI…");
-        await this.fix(worker, "sudo -n npm install -g @openai/codex");
+        await this.fix(worker, this.root({ action: "npm-global", package: "@openai/codex" }, "sudo -n npm install -g @openai/codex"));
       }
       if (blocking("claude")) {
         await progress("claude", "Installing the Claude Code CLI…");
-        await this.fix(worker, "sudo -n npm install -g @anthropic-ai/claude-code");
+        await this.fix(worker, this.root({ action: "npm-global", package: "@anthropic-ai/claude-code" }, "sudo -n npm install -g @anthropic-ai/claude-code"));
       }
       if (failing("userns")) {
         await progress("userns", "Allowing unprivileged user namespaces (required by the Codex sandbox)…");
-        await this.fix(worker, "sudo -n sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 && printf 'kernel.apparmor_restrict_unprivileged_userns=0\\n' | sudo -n tee /etc/sysctl.d/99-accordagents-userns.conf > /dev/null");
+        await this.fix(worker, this.root({ action: "userns" }, "sudo -n sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 && printf 'kernel.apparmor_restrict_unprivileged_userns=0\\n' | sudo -n tee /etc/sysctl.d/99-accordagents-userns.conf > /dev/null"));
       }
     }
     // Grok's own installer needs no sudo: it puts grok in ~/.grok/bin of the
@@ -298,6 +305,10 @@ export class CloudRunDoctorService {
       command: "command -v cloud-init >/dev/null 2>&1 && sudo -n cloud-init status --wait >/dev/null || true",
       timeoutMs: 10 * 60_000
     });
+  }
+
+  private root(request: MachineRootAction, overSsh: string): string {
+    return this.rootCommand ? this.rootCommand(request) : overSsh;
   }
 
   private async fix(worker: RemoteRunWorkerTarget, command: string): Promise<void> {
@@ -718,7 +729,8 @@ function withoutServerAliveOptions(args: string[]): string[] {
   return next;
 }
 
-async function defaultLocalGitIdentity(): Promise<{ name?: string; email?: string }> {
+/** This computer's git identity (`git config --global`). */
+export async function defaultLocalGitIdentity(): Promise<{ name?: string; email?: string }> {
   const read = async (key: string): Promise<string | undefined> => {
     try {
       const result = await runCommand("git", ["config", "--global", key], { timeoutMs: 10_000 });

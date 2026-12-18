@@ -21,7 +21,7 @@ export class MachineConnections {
   closed = false;
 
   constructor(
-    private readonly link: Pick<MachineLinkModules, "machineMessages" | "settingsPublication" | "turnHolds">,
+    private readonly link: Pick<MachineLinkModules, "machineMessages" | "machineOperations" | "settingsPublication" | "turnHolds">,
     private readonly deps: Pick<MachineLinkDependencies, "debugLogs" | "options" | "settings">
   ) {}
 
@@ -101,6 +101,7 @@ export class MachineConnections {
       outbound: Promise.resolve(),
       helloSeen: false,
       pendingScripts: new Map(),
+      pendingOperations: new Map(),
       progress: new Map()
     };
     this.connections.set(record.id, connection);
@@ -159,6 +160,7 @@ export class MachineConnections {
     this.connections.delete(machineId);
     if (connection.helloRequestTimer) clearTimeout(connection.helloRequestTimer);
     rejectPendingScripts(connection, "The machine was removed.");
+    this.link.machineOperations.dropAll(connection, "The machine was removed.");
     connection.client.close();
     this.link.machineMessages.emitMemberBackground({ machineId, snapshot: [] });
     this.emitStatus();

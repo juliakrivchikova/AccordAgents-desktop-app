@@ -1,0 +1,171 @@
+import { randomUUID } from "node:crypto";
+import type {
+  MachineMaintenanceOp, MachineMaintenanceOperation, MachineMaintenanceProgressBody, MachineMaintenanceResultBody, MachineOperationProgress,
+  MachineReport
+} from "../../../shared/machineMaintenance";
+import type { MachineConnection } from "./types";
+import type { MachineLinkModules } from "./modules";
+import type { MachineLinkDependencies } from "./dependencies";
+
+/** How long a new request may wait to be started by the machine. */
+const START_WITHIN_MS = 60_000;
+/** How long an operation may say nothing before this computer stops waiting
+ *  (the machine goes on with it; its report says how it ended). */
+const SILENCE_MS = 3 * 60_000;
+
+export interface MachineOperationCall {
+  onProgress?: (progress: MachineOperationProgress) => void;
+  signal?: AbortSignal;
+  silenceMs?: number;
+}
+
+/** One operation this computer waits for. */
+export interface PendingMachineOperation {
+  requestId: string;
+  operation: MachineMaintenanceOperation;
+  seq: number;
+  resolve: (value: unknown) => void;
+  reject: (error: Error) => void;
+  onProgress?: (progress: MachineOperationProgress) => void;
+  silenceMs: number;
+  timer?: ReturnType<typeof setTimeout>;
+}
+
+/**
+ * Maintenance of this computer's machines through the server (agreement
+ * «единый механизм…», 2.1): one operation from the closed catalog, its steps
+ * as they come, its end. Only the computer that accepted the machine asks; the
+ * machine answers only it.
+ */
+export class MachineOperations {
+  private readonly reportListeners: Array<(machineId: string, report: MachineReport) => void> = [];
+
+  constructor(
+    private readonly link: Pick<MachineLinkModules, "machineConnections" | "machineMessages" | "settingsPublication">,
+    private readonly deps: Pick<MachineLinkDependencies, "now" | "options" | "debugLogs">
+  ) {}
+
+  /** The machine's program does this operation itself (its hello says so). */
+  supports(machineId: string, op: MachineMaintenanceOp): boolean {
+    const record = this.link.machineConnections.connections.get(machineId)?.record ?? this.link.machineConnections.machineRecord(machineId);
+    return Boolean(record?.lastHello?.maintenance?.operations?.includes(op));
+  }
+
+  operate(machineId: string, operation: MachineMaintenanceOperation, call: MachineOperationCall = {}): Promise<unknown> {
+    const connection = this.link.machineConnections.connections.get(machineId);
+    if (!connection) return Promise.reject(new Error("That machine is not set up on this computer."));
+    if (this.deps.options.desktopDeviceId !== connection.pairing.issuer.originId) {
+      return Promise.reject(new Error(`${connection.record.name} is maintained by the computer that set it up.`));
+    }
+    if (!connection.machineDeviceId) return Promise.reject(new Error(`${connection.record.name} is not connected right now.`));
+    if (!this.supports(machineId, operation.op)) {
+      return Promise.reject(new Error(`${connection.record.name} runs a program that cannot do this yet. Update its program and try again.`));
+    }
+    if (call.signal?.aborted) return Promise.reject(new Error("Stopped."));
+    return new Promise<unknown>((resolve, reject) => {
+      const pending: PendingMachineOperation = {
+        requestId: randomUUID(), operation, seq: -1, resolve, reject,
+        ...(call.onProgress ? { onProgress: call.onProgress } : {}),
+        silenceMs: call.silenceMs ?? SILENCE_MS
+      };
+      connection.pendingOperations.set(pending.requestId, pending);
+      call.signal?.addEventListener("abort", () => {
+        if (!connection.pendingOperations.has(pending.requestId)) return;
+        void this.link.machineMessages.send(connection, {
+          type: "machine.maintenance.input", requestId: pending.requestId, input: { kind: "cancel" }
+        }).catch(() => undefined);
+      }, { once: true });
+      this.arm(connection, pending);
+      void this.ask(connection, pending).catch((error: unknown) => this.settle(connection, pending, error instanceof Error ? error : new Error(String(error))));
+    });
+  }
+
+  /** Text the operation waits for (a sign-in code). */
+  async input(machineId: string, requestId: string, value: string): Promise<void> {
+    const connection = this.link.machineConnections.connections.get(machineId);
+    if (!connection?.pendingOperations.has(requestId)) throw new Error("That operation is not waiting any more.");
+    await this.link.machineMessages.send(connection, { type: "machine.maintenance.input", requestId, input: { kind: "text", value } });
+  }
+
+  receiveProgress(connection: MachineConnection, body: MachineMaintenanceProgressBody): void {
+    const pending = connection.pendingOperations.get(body.requestId);
+    if (!pending || typeof body.seq !== "number" || body.seq <= pending.seq || typeof body.phase !== "string") return;
+    pending.seq = body.seq;
+    this.arm(connection, pending);
+    try {
+      pending.onProgress?.({
+        phase: body.phase,
+        ...(typeof body.message === "string" ? { message: body.message } : {}),
+        ...(typeof body.percent === "number" ? { percent: body.percent } : {}),
+        ...(body.interaction && typeof body.interaction === "object" ? { interaction: body.interaction } : {})
+      });
+    } catch { /* a listener never breaks the link */ }
+  }
+
+  receiveResult(connection: MachineConnection, body: MachineMaintenanceResultBody): void {
+    const pending = connection.pendingOperations.get(body.requestId);
+    if (!pending) return;
+    if (body.ok) this.settle(connection, pending, undefined, body.result);
+    else this.settle(connection, pending, new Error(body.error || (body.end === "cancelled" ? "Stopped." : "The machine could not do it.")));
+  }
+
+  /** The machine's report: kept with it, for while it is away. */
+  async receiveReport(connection: MachineConnection, report: MachineReport): Promise<void> {
+    if (!report || report.version !== 1 || !Array.isArray(report.operations)) return;
+    connection.record = { ...connection.record, lastReport: { ...report, operations: report.operations.slice(0, 20) } };
+    await this.link.settingsPublication.persistRecord(connection);
+    for (const listener of this.reportListeners) {
+      try { listener(connection.record.id, connection.record.lastReport!); } catch { /* never breaks the link */ }
+    }
+  }
+
+  onReport(listener: (machineId: string, report: MachineReport) => void): () => void {
+    this.reportListeners.push(listener);
+    return () => { const index = this.reportListeners.indexOf(listener); if (index >= 0) this.reportListeners.splice(index, 1); };
+  }
+
+  /** The machine greeted (it came back, or its program restarted): every
+   *  operation still waited for is asked again, and the machine answers
+   *  from its journal without doing anything twice. */
+  askAgain(connection: MachineConnection): void {
+    for (const pending of connection.pendingOperations.values()) {
+      void this.ask(connection, pending).catch(() => undefined);
+    }
+  }
+
+  /** The machine was removed: nothing more will come. */
+  dropAll(connection: MachineConnection, reason: string): void {
+    for (const pending of [...connection.pendingOperations.values()]) this.settle(connection, pending, new Error(reason));
+  }
+
+  private ask(connection: MachineConnection, pending: PendingMachineOperation): Promise<void> {
+    const hello = connection.record.lastHello;
+    return this.link.machineMessages.send(connection, {
+      type: "machine.maintenance.request", requestId: pending.requestId,
+      ...(hello?.instanceId ? { instanceId: hello.instanceId } : {}),
+      expiresAt: new Date(this.deps.now().getTime() + START_WITHIN_MS).toISOString(),
+      operation: pending.operation
+    });
+  }
+
+  /** Waits for the next word from the machine, not for the whole operation. */
+  private arm(connection: MachineConnection, pending: PendingMachineOperation): void {
+    if (pending.timer) clearTimeout(pending.timer);
+    pending.timer = setTimeout(() => {
+      this.settle(connection, pending, new Error(`${connection.record.name} has not said anything about this for a while. It may still be doing it; its page shows how it ends.`));
+    }, pending.silenceMs);
+    pending.timer.unref?.();
+  }
+
+  private settle(connection: MachineConnection, pending: PendingMachineOperation, error?: Error, result?: unknown): void {
+    if (connection.pendingOperations.get(pending.requestId) !== pending) return;
+    connection.pendingOperations.delete(pending.requestId);
+    if (pending.timer) clearTimeout(pending.timer);
+    if (error) {
+      void this.deps.debugLogs.write("machine-link.operation.failed", { machineId: connection.record.id, op: pending.operation.op, message: error.message });
+      pending.reject(error);
+    } else {
+      pending.resolve(result);
+    }
+  }
+}

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { machineSigningKey, type MachineSettingsDocument, type MachineSettingsSnapshot } from "../../../shared/machineLink";
+import { machineSigningKey, type MachineMaintenanceDocument, type MachineSettingsDocument, type MachineSettingsSnapshot } from "../../../shared/machineLink";
 import { deriveMachineChannelKey } from "../../../shared/machineChannelKey";
 import { sealChannelPayload } from "../machineChannelSealing";
 import { errorMessage, machineSettingsKey } from "./linkText";
@@ -46,6 +46,7 @@ export class SettingsPublication {
     const publish = this.deps.options.publishSettings;
     if (!publish || this.link.machineConnections.closed) return;
     let snapshot: MachineSettingsSnapshot | undefined;
+    let maintenance: MachineMaintenanceDocument | undefined;
     const identity = await this.deps.options.deviceIdentity.getOrCreateDeviceIdentity();
     const failures: string[] = [];
     for (const record of await this.deps.settings.listMachines()) {
@@ -55,11 +56,12 @@ export class SettingsPublication {
       if (!pairing?.hubUrl || pairing.issuer.originId !== this.deps.options.desktopDeviceId) continue;
       try {
         snapshot ??= await this.deps.settings.exportMachineSettingsSnapshot();
+        maintenance ??= await this.deps.options.machineMaintenance?.() ?? {};
         const projects = await this.deps.options.machineProjects?.(record.id) ?? {};
         const plugins = this.deps.options.machinePlugins?.();
-        const digest = createHash("sha256").update(JSON.stringify([machineSettingsKey(snapshot), projects, plugins ?? null, machineKey, pairing.hubUrl, pairing.rendezvousId])).digest("hex");
+        const digest = createHash("sha256").update(JSON.stringify([machineSettingsKey(snapshot), projects, plugins ?? null, maintenance, machineKey, pairing.hubUrl, pairing.rendezvousId])).digest("hex");
         if (this.publishedSettings.get(record.id) === digest) continue;
-        const document: MachineSettingsDocument = { version: 1, settings: snapshot, projects, ...(plugins ? { plugins } : {}) };
+        const document: MachineSettingsDocument = { version: 1, settings: snapshot, projects, ...(plugins ? { plugins } : {}), maintenance };
         const sealed = await sealChannelPayload(document, deriveMachineChannelKey(identity, machineKey, pairing.rendezvousId));
         await publish(record.id, sealed);
         this.publishedSettings.set(record.id, digest);

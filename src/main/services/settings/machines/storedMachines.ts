@@ -42,6 +42,7 @@ export function normalizeMachines(value: unknown): MachineRecord[] | undefined {
       createdAt: typeof record.createdAt === "string" ? record.createdAt : new Date(0).toISOString(),
       ...(typeof record.lastSeenAt === "string" ? { lastSeenAt: record.lastSeenAt } : {}),
       ...(record.lastHello && typeof record.lastHello === "object" ? { lastHello: record.lastHello } : {}),
+      ...(record.lastReport && typeof record.lastReport === "object" && record.lastReport.version === 1 ? { lastReport: record.lastReport } : {}),
       ...(typeof record.devicePublicKeyDerBase64 === "string" && record.devicePublicKeyDerBase64 ? { devicePublicKeyDerBase64: record.devicePublicKeyDerBase64 } : {})
     }];
   });
