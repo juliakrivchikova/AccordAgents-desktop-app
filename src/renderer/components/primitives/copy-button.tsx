@@ -41,7 +41,10 @@ export function CopyButton(props: {
   const result = feedback.result;
   const copy = async (): Promise<void> => {
     if (!props.text) return;
-    props.onCopied?.(await feedback.copy(props.text));
+    // Copied first: an optional call does not evaluate its argument when
+    // there is no callback.
+    const next = await feedback.copy(props.text);
+    props.onCopied?.(next);
   };
   const tooltip = result === "copied" ? "Copied" : result === "failed" ? "Copy failed" : "Copy";
   return (
