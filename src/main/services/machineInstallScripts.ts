@@ -478,6 +478,18 @@ export interface MachineServiceUnitOptions {
   profileHome?: string;
 }
 
+/** A machine's name in a unit line: on one line, its `%` kept literal (systemd
+ *  reads `%x` as a specifier). */
+function systemdText(value: string): string {
+  return value.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/%/g, "%%");
+}
+
+/** One quoted word for `Environment=`: unquoted, systemd split a name with
+ *  spaces and the machine said only its first word (AWS QA 2026-12-18). */
+function systemdWord(value: string): string {
+  return `"${systemdText(value).replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+}
+
 /** The systemd unit. `KillSignal=SIGTERM` with a long stop timeout is not
  *  cosmetic: the runtime drains its outbox and its supervisor verifies that
  *  provider trees are gone on SIGTERM. A hard kill would leave a provider
@@ -486,7 +498,7 @@ export function machineServiceUnit(options: MachineServiceUnitOptions): string {
   const { layout } = options;
   const lines = [
     "[Unit]",
-    `Description=AccordAgents machine (${options.machineName})`,
+    `Description=AccordAgents machine (${systemdText(options.machineName)})`,
     "After=network-online.target",
     "Wants=network-online.target",
     "",
@@ -496,7 +508,7 @@ export function machineServiceUnit(options: MachineServiceUnitOptions): string {
     `Environment=HOME=${options.profileHome ?? options.home}`,
     `Environment=ACCORDAGENTS_MACHINE_ENROLLMENT=${layout.enrollmentPath}`,
     `Environment=ACCORDAGENTS_USER_DATA_DIR=${layout.userDataDir}`,
-    `Environment=ACCORDAGENTS_MACHINE_NAME=${options.machineName}`
+    `Environment=${systemdWord(`ACCORDAGENTS_MACHINE_NAME=${options.machineName}`)}`
   ];
   if (options.path) {
     lines.push(`Environment=PATH=${options.path}`);

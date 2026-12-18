@@ -58,6 +58,8 @@ import { UserSkillsService } from "../main/services/userSkills";
 import { ScriptService, handleScriptsOperation } from "../main/services/scripts";
 import { HubTunnelClient } from "../main/services/hubTunnelClient";
 import { finishSetupCommand, runMachineJoin } from "./join";
+import { MachineJoinRefused } from "../main/services/machineJoinClient";
+import { MACHINE_JOIN_REFUSED_EXIT_CODE } from "../shared/machineJoin";
 import { HubClient } from "../main/services/hubClient";
 import { ServerChatLink } from "../main/services/serverChatLink";
 import { PlanUsageLink } from "../main/services/planUsageLink";
@@ -807,6 +809,7 @@ if (require.main === module) {
     })
     .catch((error) => {
       console.error(error instanceof Error ? error.message : String(error));
-      process.exit(error instanceof MachinePowerRefusal ? MACHINE_POWER_REFUSED_EXIT_CODE : 1);
+      process.exit(error instanceof MachinePowerRefusal ? MACHINE_POWER_REFUSED_EXIT_CODE
+        : error instanceof MachineJoinRefused ? MACHINE_JOIN_REFUSED_EXIT_CODE : 1);
     });
 }

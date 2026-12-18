@@ -5,7 +5,8 @@ import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
 import path from "node:path";
 import {
-  HUB_MACHINE_JOIN_PATH, HUB_MACHINE_RUNTIME_PATH, isMachineJoinPackage, parseMachineJoinStart, type HubMachineJoinCheckResponse,
+  HUB_MACHINE_JOIN_PATH, HUB_MACHINE_RUNTIME_PATH, isMachineJoinPackage, MACHINE_JOIN_REFUSED_EXIT_CODE, parseMachineJoinStart,
+  type HubMachineJoinCheckResponse,
   type MachineRuntimeOffer
 } from "../shared/machineJoin";
 import { openChannelPayload } from "../main/services/machineChannelSealing";
@@ -75,6 +76,11 @@ async function post(url: string, body: unknown): Promise<Response> {
 
 class Refused extends Error {}
 
+/** A command that ended with an exit code other than 0. */
+class CommandFailed extends Error {
+  constructor(message: string, readonly code: number | null) { super(message); }
+}
+
 /** The program the link's sealed package names, as the server holds it. */
 async function runtimeOffer(hubUrl: string, token: string, sealKey: string): Promise<MachineRuntimeOffer> {
   const checked = await (await post(`${hubUrl}${HUB_MACHINE_JOIN_PATH}`, { token })).json() as HubMachineJoinCheckResponse;
@@ -100,8 +106,8 @@ async function run(command: string, args: string[], options: { user?: string; cw
     child.stdout.on("data", read);
     child.stderr.on("data", read);
     child.on("error", reject);
-    child.on("close", (code) => code === 0 ? resolve() : reject(new Error(`${command} ${args[0] ?? ""} failed (${code}): ${tail.trim().slice(-600)}`)));
-    child.stdin.end(options.input ?? "");
+    child.on("close", (code) => code === 0 ? resolve() : reject(new CommandFailed(`${command} ${args[0] ?? ""} failed (${code}): ${tail.trim().slice(-600)}`, code)));
+    writeAll(child.stdin, options.input ?? "");
   });
 }
 
@@ -144,8 +150,16 @@ async function extract(archive: Buffer, dir: string): Promise<void> {
     child.stderr.on("data", (chunk: Buffer) => { errors += chunk.toString("utf8"); });
     child.on("error", reject);
     child.on("close", (code) => code === 0 ? resolve() : reject(new Error(`The machine program could not be unpacked: ${errors.trim().slice(-400)}`)));
-    child.stdin.end(archive);
+    writeAll(child.stdin, archive);
   });
+}
+
+/** Gives a child its input. A child that exits without reading all of it
+ *  closes the pipe (EPIPE), which says nothing more than its exit code does;
+ *  unheard, that error ended the whole loader at random (AWS QA 2026-12-18). */
+function writeAll(stdin: NodeJS.WritableStream, input: string | Buffer): void {
+  stdin.on("error", () => undefined);
+  stdin.end(input);
 }
 
 async function main(): Promise<void> {
@@ -181,6 +195,9 @@ async function main(): Promise<void> {
   await run(process.execPath, [`${layout.currentLink}/accordagents-machine.cjs`, "--join", "--user-data", layout.userDataDir,
     "--enrollment", layout.enrollmentPath, "--name", options.name], {
     user: options.user, cwd: home, input: `${linkText}\n`, lines: (line) => { if (!line.startsWith("{")) say(line); }
+  }).catch((error: unknown) => {
+    // Refused for good: what it said is already above, and setup stops.
+    throw error instanceof CommandFailed && error.code === MACHINE_JOIN_REFUSED_EXIT_CODE ? new Refused("This machine was not accepted.") : error;
   });
   say("Starting the machine.");
   await writeFile(`/etc/systemd/system/${layout.serviceName}.service`, machineServiceUnit({
@@ -193,5 +210,5 @@ async function main(): Promise<void> {
 
 main().catch((error: unknown) => {
   say(error instanceof Error ? error.message : String(error));
-  process.exit(error instanceof Refused ? 2 : 1);
+  process.exit(error instanceof Refused ? MACHINE_JOIN_REFUSED_EXIT_CODE : 1);
 });

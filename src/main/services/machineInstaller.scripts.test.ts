@@ -105,6 +105,15 @@ test("the systemd unit carries HOME, the login PATH and a graceful stop", () => 
   assert.ok(!userUnit.includes("User=u\n"));
 });
 
+test("the systemd unit keeps a machine name with spaces, quotes and % whole", () => {
+  const unit = machineServiceUnit({
+    layout: LAYOUT, machineName: "AWS \"big\" box 100%\nUser=root", home: "/home/ubuntu", user: "ubuntu", nodePath: "/usr/bin/node"
+  });
+  assert.ok(unit.includes('Environment="ACCORDAGENTS_MACHINE_NAME=AWS \\"big\\" box 100%% User=root"\n'));
+  assert.ok(unit.includes("Description=AccordAgents machine (AWS \"big\" box 100%% User=root)\n"));
+  assert.ok(!unit.includes("\nUser=root"));
+});
+
 test("a deployment in its own directory gets its own unit, not the default one", async () => {
   // Regression: passing the default service name into the probe overrode the
   // name the machine derives, so a second deployment on one box installed

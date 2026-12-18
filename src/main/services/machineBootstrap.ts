@@ -26,8 +26,12 @@ export function machineBootstrapScript(loader: string): string {
     "say() { printf 'accordagents: %s\\n' \"$*\"; }",
     "exec </dev/null",
     "say 'Installing system packages.'",
+    // A setup cut short in the middle of dpkg (a reboot) is finished first:
+    // apt refuses to run until it is (AWS QA 2026-12-18). The lock may be
+    // another apt's for a while.
+    "for _ in $(seq 1 60); do dpkg --configure -a >/dev/null 2>&1 && break; sleep 10; done",
     // storage.ts shells out to the sqlite3 CLI; Xvfb gives Electron QA a display.
-    "need=''; for p in git rsync build-essential curl ca-certificates gnupg sqlite3 cloud-guest-utils xvfb; do dpkg -s $p >/dev/null 2>&1 || need=\"$need $p\"; done",
+    "need=''; for p in git rsync build-essential curl ca-certificates gnupg sqlite3 cloud-guest-utils xvfb; do dpkg-query -W -f='${Status}' $p 2>/dev/null | grep -q 'ok installed' || need=\"$need $p\"; done",
     "if [ -n \"$need\" ]; then $APT update >/dev/null && $APT install $need >/dev/null; fi",
     ...nodeSourceInstallLines(),
     "command -v codex >/dev/null 2>&1 || npm install -g --no-audit --no-fund @openai/codex >/dev/null",
@@ -61,33 +65,48 @@ function dirname(file: string): string {
 /** AWS takes at most this much start-up data, before base64. */
 export const AWS_USER_DATA_MAX_BYTES = 16 * 1024;
 const JOIN_LINE = "/var/lib/accordagents/join.line";
+const JOIN_BOOTSTRAP = "/usr/local/lib/accordagents/bootstrap.sh";
 const JOIN_SCRIPT = "/usr/local/lib/accordagents/join.sh";
 const JOIN_UNIT = "accordagents-join.service";
 const JOIN_END = "ACCORDAGENTS_JOIN_END";
+const BOOTSTRAP_END = "ACCORDAGENTS_BOOTSTRAP_END";
 
 /**
  * What a new AWS instance runs as root at its first boot (agreement «единый
  * механизм обслуживания машин через сервер», 2.2, «AWS — без секрета в
- * UserData»): the bootstrap, then the loader with its owner's start-up line
- * on stdin. The line waits in a file only root reads, and a setup unit runs
- * the loader until the machine is set up, so a failed or interrupted setup
- * goes on after a reboot; once it succeeds the line is removed. Gzipped:
- * cloud-init unpacks it, and AWS takes at most 16 KB.
+ * UserData»): it only writes the bootstrap, the owner's start-up line (in a
+ * file only root reads) and a setup unit, and starts the unit. The unit runs
+ * the bootstrap, then the loader with the line on stdin, until the machine is
+ * set up; once it succeeds the line is removed. cloud-init runs start-up data
+ * once per instance, even when a reboot cut it short, so nothing slow runs in
+ * it: a machine rebooted in the middle of its packages goes on from the unit
+ * (AWS QA 2026-12-18). Gzipped: cloud-init unpacks it, and AWS takes at most
+ * 16 KB.
  */
 export function machineAwsUserData(input: { loader: string; params: MachineAwsJoinParams; name: string; user?: string }): Buffer {
   const line = JSON.stringify(input.params);
   if (line.includes("\n") || line === JOIN_END) throw new Error("The start-up line cannot be embedded.");
+  const bootstrap = machineBootstrapScript(input.loader).replace(/\n$/, "");
+  if (bootstrap.split("\n").some((row) => row.trim() === BOOTSTRAP_END)) throw new Error("The bootstrap cannot be embedded.");
   const user = input.user ?? "ubuntu";
   const script = [
-    machineBootstrapScript(input.loader).replace(/\n$/, ""),
+    "#!/bin/bash",
+    "set -euo pipefail",
+    "install -d -m 755 /usr/local/lib/accordagents",
     "install -d -m 700 /var/lib/accordagents",
+    `cat > ${JOIN_BOOTSTRAP} <<'${BOOTSTRAP_END}'`,
+    bootstrap,
+    BOOTSTRAP_END,
     `umask 077; cat > ${JOIN_LINE} <<'${JOIN_END}'`,
     line,
     JOIN_END,
     "umask 022",
     `cat > ${JOIN_SCRIPT} <<'${JOIN_END}'`,
     "#!/bin/sh",
-    `node ${MACHINE_LOADER_PATH} --user ${shellQuotePosix(user)} --name ${shellQuotePosix(input.name)} < ${JOIN_LINE} && rm -f ${JOIN_LINE}`,
+    "set -e",
+    `/bin/bash ${JOIN_BOOTSTRAP}`,
+    `node ${MACHINE_LOADER_PATH} --user ${shellQuotePosix(user)} --name ${shellQuotePosix(input.name)} < ${JOIN_LINE}`,
+    `rm -f ${JOIN_LINE}`,
     JOIN_END,
     `chmod 755 ${JOIN_SCRIPT}`,
     `cat > /etc/systemd/system/${JOIN_UNIT} <<'${JOIN_END}'`,
@@ -110,7 +129,7 @@ export function machineAwsUserData(input: { loader: string; params: MachineAwsJo
     `systemctl enable ${JOIN_UNIT} >/dev/null 2>&1`,
     // Not waited for: cloud-init's own start-up is still running.
     `systemctl start --no-block ${JOIN_UNIT}`,
-    "say 'Setting up the machine (journalctl -u accordagents-join).'",
+    "echo 'accordagents: Setting up the machine (journalctl -u accordagents-join).'",
     ""
   ].join("\n");
   const data = gzipSync(Buffer.from(script, "utf8"), { level: 9 });

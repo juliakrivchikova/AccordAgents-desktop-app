@@ -178,6 +178,9 @@ export const HUB_MACHINE_INVITES_PATH = "/v1/machine-invites";
 export const HUB_MACHINE_CLAIMS_PATH = "/v1/machine-claims";
 export const HUB_MACHINE_JOIN_PATH = "/v1/machine/join";
 export const HUB_MACHINE_ENROLL_PATH = "/v1/machine/enroll";
+/** How `accordagents-machine --join` and the loader exit when the owner's
+ *  server or computer refused the machine for good: its setup stops trying. */
+export const MACHINE_JOIN_REFUSED_EXIT_CODE = 2;
 /** POST {token}: the program's archive, for a link that names one. */
 export const HUB_MACHINE_RUNTIME_PATH = "/v1/machine/runtime";
 /** PUT {inviteId, challenge} (owner): what an AWS instance signs next. */

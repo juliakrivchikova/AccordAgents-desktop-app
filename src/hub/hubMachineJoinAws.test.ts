@@ -172,4 +172,11 @@ test("an AWS instance's start-up data fits AWS's 16 KB with the real loader, and
   assert.ok(script.includes(`umask 077; cat > /var/lib/accordagents/join.line <<'ACCORDAGENTS_JOIN_END'\n${JSON.stringify(params)}\nACCORDAGENTS_JOIN_END`));
   assert.ok(script.includes("--name 'Lena'\\''s '\\''AWS'\\'' machine'"), "the name is one shell word");
   assert.ok(!script.includes("authorized_keys") && !/ssh/i.test(script.replace(/sshd?_|openssh/gi, "")), "nothing about SSH");
+  // cloud-init never runs start-up data again after a reboot cut it short:
+  // the packages are installed by the setup unit, which runs until it is done.
+  const [outside, bootstrap] = script.split(/<<'ACCORDAGENTS_BOOTSTRAP_END'\n|\nACCORDAGENTS_BOOTSTRAP_END\n/).reduce<[string, string]>(
+    ([out, inner], part, index) => index % 2 ? [out, inner + part] : [out + part, inner], ["", ""]);
+  assert.ok(bootstrap.includes("apt-get") && bootstrap.includes("loader.cjs"), "the bootstrap is written whole");
+  assert.ok(!outside.includes("apt-get") && !outside.includes("npm "), "nothing slow runs in cloud-init");
+  assert.ok(/#!\/bin\/sh\nset -e\n\/bin\/bash \/usr\/local\/lib\/accordagents\/bootstrap\.sh\nnode /.test(outside), "the unit runs the bootstrap, then the loader");
 });
