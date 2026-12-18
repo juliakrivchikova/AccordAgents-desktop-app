@@ -26,12 +26,15 @@ export function artifactNoteCardForEntry(entry) {
 }
 
 /** The note as the desktop shows it: a card with no avatar or author line,
- *  who did what inside it. The phone has no artifact viewer, so the card
- *  names the artifact as the note did and opens nothing. */
+ *  who did what inside it. A tap opens the document (artifactView.js). */
 export function artifactNoteCardElement(entry, card) {
   const shared = mobileSharedRules();
   const wrap = document.createElement("div");
   wrap.className = "artifact-note-card";
+  wrap.setAttribute("role", "button");
+  wrap.tabIndex = 0;
+  wrap.dataset.openArtifact = card.artifactId;
+  wrap.dataset.artifactLabel = card.label;
   const icon = document.createElement("span");
   icon.className = "artifact-note-icon";
   icon.append(lineIcon(ARTIFACT_NOTE_ICON_PATHS, 20));

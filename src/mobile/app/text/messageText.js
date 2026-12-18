@@ -1,5 +1,6 @@
 import { appendSessionsMentions, sessionsMemberChip, sessionsMentionPiecesOf } from "../sessions/sessionsCards.js";
 import { sessionsStateState } from "../sessions/sessionsState.js";
+import { artifactLinkElement } from "../chat/artifactView.js";
 
 // One test per kind of list item, used both to start a list and to end a
 // paragraph: a line that ends a paragraph always starts another block, so the
@@ -267,7 +268,7 @@ function appendInlineMarkdown(parent, text) {
 }
 
 function appendInlineLine(parent, source) {
-  const pattern = /(`([^`]+)`|\*\*([^*]+)\*\*|\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|\*([^*]+)\*)/g;
+  const pattern = /(`([^`]+)`|\*\*([^*]+)\*\*|\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|\*([^*]+)\*|\[([^\]\n]+)\]\((?:#artifact:|artifact:\/\/)([A-Za-z0-9][\w-]*)\)|#artifact:([A-Za-z0-9][\w-]*))/g;
   let cursor = 0;
   let match;
   while ((match = pattern.exec(source)) !== null) {
@@ -309,6 +310,8 @@ function appendInlineLine(parent, source) {
       const em = document.createElement("em");
       appendPlainText(em, match[6]);
       parent.append(em);
+    } else {
+      parent.append(artifactLinkElement(match[8] || match[9], match[7]));
     }
     cursor = pattern.lastIndex;
   }
