@@ -23,6 +23,7 @@ import { deriveMachineChannelKey } from "../shared/machineChannelKey";
 import { isMachineSettingsDocument } from "../shared/machineLink";
 import { createArtifactToolDispatcher, urgentAlertOutboxStore, wireArtifactToolHandler, wireChatAppToolHandlers, wireMemoryToolHandler, wireTaskToolHandler, wireUrgentAlertToolHandler } from "../main/appToolWiring";
 import { createHeadlessPlatform, setHostPlatform, userDataPath } from "../main/platform";
+import { claimMachineOwner } from "./machineOwner";
 import { AgentEnvironmentService } from "../main/services/agentEnvironment";
 import { AppMcpService } from "../main/services/appMcp";
 import { AppSkillsService } from "../main/services/appSkills";
@@ -275,6 +276,10 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
   const platform = createHeadlessPlatform({ userDataDir: args.userDataDir });
   setHostPlatform(platform);
   const enrollment = readEnrollment(args.enrollmentPath);
+  // A machine set up any way (the installer, an enrollment pasted by hand)
+  // names the owner whose data it keeps, so a Server link of another owner
+  // is refused on it too. Never refuses a start: only `--join` reads it.
+  await claimMachineOwner(userDataPath(), enrollment.issuer.originId).catch(() => undefined);
 
   const settingsService = new SettingsService({ profileHome: process.env.ACCORD_AGENTS_MACHINE_PROFILE_HOME });
   const storageService = new StorageService({ sqliteExecutable: "sqlite3" });

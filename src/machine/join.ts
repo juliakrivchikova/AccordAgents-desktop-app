@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
 import path from "node:path";
@@ -5,6 +6,7 @@ import { createHeadlessPlatform, setHostPlatform, userDataPath } from "../main/p
 import { DeviceIdentityService } from "../main/services/deviceIdentity";
 import { MachineJoinRefused, joinByServerLink } from "../main/services/machineJoinClient";
 import type { MachineJoinPackage } from "../shared/machineJoin";
+import { claimMachineOwner, releaseMachineOwner } from "./machineOwner";
 import { StorageService } from "../main/services/storage";
 
 /** The storage keeps a sqlite3 process open; a setup command prints its one
@@ -55,9 +57,20 @@ export async function runMachineJoin(args: { userDataDir?: string; machineName?:
   const storage = new StorageService({ sqliteExecutable: "sqlite3" });
   await storage.init();
   const identity = await new DeviceIdentityService(storage).getOrCreateDeviceIdentity();
+  // The owner is named in the data directory before anything is claimed,
+  // whatever enrollment path this run writes (agreed in the accord on this
+  // work, 2026-12-18); a claim that comes to nothing names nobody again.
+  let namedOwner: string | undefined;
   const enrollment = await joinByServerLink({
     link, identity, name: args.machineName || hostname(), platform: `${process.platform}-${process.arch}`,
-    beforeClaim: (joinPackage) => refuseAnotherOwner([enrollmentPath, path.join(userDataPath(), "enrollment.json")], joinPackage),
+    beforeClaim: async (joinPackage) => {
+      await refuseAnotherOwner([enrollmentPath, path.join(userDataPath(), "enrollment.json")], joinPackage);
+      const owner = await claimMachineOwner(userDataPath(), joinPackage.ownerDeviceId);
+      if (owner.kind === "other") {
+        throw new MachineJoinRefused(`This machine keeps another owner's data (${owner.file}). A machine serves one owner: make a new machine for this link. If it is the same owner on a new computer, remove that file and run this again.`);
+      }
+      if (owner.kind === "new") namedOwner = joinPackage.ownerDeviceId;
+    },
     onProgress: (progress) => {
       const line = progress.step === "checked" ? `Connecting to ${progress.ownerName}'s server.`
         : progress.step === "waiting" ? "Waiting for its owner's computer to accept this machine."
@@ -69,6 +82,7 @@ export async function runMachineJoin(args: { userDataDir?: string; machineName?:
     // this machine was waiting with before stays.
     if (error instanceof MachineJoinRefused) {
       await (given && kept && given !== kept ? writePrivate(pendingPath, kept) : rm(pendingPath, { force: true })).catch(() => undefined);
+      if (namedOwner) await releaseMachineOwner(userDataPath(), namedOwner).catch(() => undefined);
     }
     throw error;
   });
@@ -79,7 +93,7 @@ export async function runMachineJoin(args: { userDataDir?: string; machineName?:
 
 /** Written whole or not at all: a crash midway leaves the old file. */
 async function writePrivate(file: string, text: string): Promise<void> {
-  const partial = `${file}.${process.pid}.tmp`;
+  const partial = `${file}.${randomUUID()}.tmp`;
   await writeFile(partial, text, { mode: 0o600 });
   await chmod(partial, 0o600);
   await rename(partial, file);
