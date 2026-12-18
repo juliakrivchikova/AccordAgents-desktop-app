@@ -22,7 +22,7 @@ The dedicated CLI is the source of truth: do not invent app-specific semantics f
 
 This is an Electron desktop app built with TypeScript, React, and Vite. Main-process code lives in `src/main`, with service classes under `src/main/services`. The preload bridge is in `src/preload`, shared types and utilities are in `src/shared`, and the React renderer is in `src/renderer`. Renderer assets belong in `src/renderer/assets`. The app-wide style entrypoint is `src/renderer/styles/app.css`, which imports foundation/theme files and view-specific CSS under `src/renderer/styles/views`. Build output goes to `dist`; do not edit generated files by hand.
 
-The project limit is 1000 lines per source file and 400 for TypeScript files under `src/renderer`; a service that outgrew one file is a facade (`chat.ts`) and a folder of parts (`chat/`). Read `docs/code-structure.md` before adding to a service, `main.ts`, the phone app or a big test.
+The project limit is 1000 lines per source file and 400 for TypeScript files under `src/renderer`; a service that outgrew one file is a facade (`chat.ts`) and a folder of parts (`chat/`). No line limit (these, the subsystem ceilings in `scripts/line-ratchets.json`, `maxTestToProdRatio`) is ever raised to make a change fit: reaching one means refactoring (the User, 2026-12-18). Read `docs/code-structure.md` before adding to a service, `main.ts`, the phone app or a big test.
 
 For chat role presets, saved participants, and runtime participant sessions, read `docs/chat-roles-and-participants.md` before changing role or participant behavior.
 

@@ -4,16 +4,18 @@ import { spawnCommand } from "../../command";
 import { endOrphanedNativeSession, type OrphanedSessionEnd } from "../../nativeExecutorRecovery";
 import { spawnNativeProcess } from "../../nativeProcess";
 import { usesNativeProcessRegistry } from "../../nativeProcessRegistry";
-import { terminateCapturedPosixProcesses } from "../../processTermination";
 import { type ClaudePermissionMode, isClaudePermissionMode } from "../claude/permissionModes";
+import type { ParticipantRunResult } from "../../providers";
 import type { CliAgentOutputCallback, CliAgentRunOptions, CodexMcpSignIn, WarmAgentEntry } from "../types";
-import { claudeBypassKey, processExited, warmAgentKey, warmAgentScopeKey, warmConversationId, warmKeyAgentEnvKey } from "./warmKeys";
+import { canTakeTurns, claudeBypassKey, processExited, warmAgentKey, warmAgentScopeKey, warmConversationId, warmKeyAgentEnvKey } from "./warmKeys";
 import { WarmEnvironment } from "./warmEnvironment";
 import type { CliModules } from "../modules";
 import type { CliDependencies } from "../dependencies";
 import { memberSkillsGeneration } from "../../memberSkills";
 
 const NATIVE_GOAL_IDLE_WARNING_MS = 5 * 60_000;
+/** What a member's run or compaction that may not start says (WarmAgents.admissionClosed). */
+export const NATIVE_SESSIONS_SHUTTING_DOWN = "Native sessions are shutting down; this command did not start.";
 /** How long a live CLI may take to load its plugins again before a turn. */
 const PLUGINS_RELOAD_TIMEOUT_MS = 30_000;
 
@@ -108,6 +110,12 @@ export class WarmAgents {
     return this.conversationShutdowns.has(conversationId) || [...this.cli.warmAgentClose.failedWarmClosures].some(entry => warmConversationId(entry.key) === conversationId);
   }
 
+  /** No new native work starts: the machine stops after idle, the app quits,
+   *  or the chat (when given) closes. */
+  admissionClosed(conversationId?: string): boolean {
+    return this.cli.cliRuns.nativeAdmissionsFenced || Boolean(this.warmShutdown) || (conversationId !== undefined && this.conversationClosing(conversationId));
+  }
+
   terminateWarmAgentsImmediately(reason = "immediate shutdown"): void {
     const entries = new Set([
       ...this.entries.values(),
@@ -125,9 +133,7 @@ export class WarmAgents {
         });
       }
       this.clearWarmIdleTimer(entry);
-      const descendants = this.cli.warmAgentClose.capturedWarmAgentDescendants(entry);
-      terminateCapturedPosixProcesses(descendants, "SIGKILL", this.cli.warmAgentClose.readPosixProcessTableForTermination);
-      this.cli.warmAgentClose.terminateWarmAgentRoot(entry, "SIGKILL");
+      this.cli.warmAgentClose.terminateWarmAgentTree(entry, this.cli.warmAgentClose.capturedWarmAgentDescendants(entry), "SIGKILL");
     }
   }
 
@@ -140,8 +146,8 @@ export class WarmAgents {
   /** Track preparation from before its first await, including login-shell
    * readiness. Shutdown cannot finish while that work could still spawn. */
   beginWarmPreparation(key: string): () => void {
-    if (this.cli.cliRuns.nativeAdmissionsFenced || this.warmShutdown || this.conversationClosing(warmConversationId(key) ?? "")) {
-      throw new Error("Native sessions are shutting down; this command did not start.");
+    if (this.admissionClosed(warmConversationId(key))) {
+      throw new Error(NATIVE_SESSIONS_SHUTTING_DOWN);
     }
     let finish!: () => void;
     const entry = { key, done: new Promise<void>(resolve => { finish = resolve; }) };
@@ -175,6 +181,39 @@ export class WarmAgents {
       entry.queue = run.then(() => undefined, () => undefined);
     }
     return run;
+  }
+
+  /** A message's run on a member's process: into the turn running there
+   *  when it steers (steerIntoTurn), else after the process's previous run. */
+  admitWarmRun<T>(entry: WarmAgentEntry, task: () => Promise<T>, steering: CliAgentRunOptions["steerIntoRunningTurn"]): Promise<T> {
+    return steering ? this.trackWarmRun(entry, task, Promise.resolve()) : this.enqueueWarmRun(entry, task);
+  }
+
+  /** The member's other process (started with other settings than `key`)
+   *  whose turn runs: a message for the running turn is not taken there. */
+  runningOtherProcess(scopeKey: string, key: string): WarmAgentEntry | undefined {
+    return [...this.entries.values()].find((item) => item.scopeKey === scopeKey && item.key !== key && !item.closed && (item.activeRuns ?? 0) > 0);
+  }
+
+  /** Takes a message into the turn running on `entry` (WarmAgentEntry.steer),
+   *  as the CLI's own message typed mid-turn: its reply; undefined, once
+   *  `earlier` (that turn) is over, when the turn took none. */
+  async steerIntoTurn(
+    entry: WarmAgentEntry,
+    steering: NonNullable<CliAgentRunOptions["steerIntoRunningTurn"]>,
+    prompt: string,
+    signal: AbortSignal | undefined,
+    options: CliAgentRunOptions,
+    earlier: Promise<void>
+  ): Promise<ParticipantRunResult | undefined> {
+    const taken = await entry.steer?.(prompt, signal, options.onOutput, options.onSessionId, options.timeoutMs, options.onCodexServerRequest, options.images?.items, options.onPromptSent)
+      .catch(() => undefined);
+    const steered = taken === "after-turn" ? undefined : taken;
+    // Stopped meanwhile: nothing is cut for it.
+    if (!signal?.aborted || steered) steering(steered ? "steered" : taken === "after-turn" ? "after-turn" : "not-steered");
+    if (steered) return steered.reply;
+    await earlier.catch(() => undefined);
+    return undefined;
   }
 
   createTrackedWarmAgent(key: string, construct: () => Promise<WarmAgentEntry>, agentEnvGeneration?: number, memberSkillsDir?: string): Promise<WarmAgentEntry> {
@@ -461,6 +500,17 @@ export class WarmAgents {
     // environment, or by its idle timer): the next one starts once it has
     // gone, so two processes never hold the member's session at once.
     await this.environment.waitForClosing(scopeKey);
+  }
+
+  /** The process kept for `key` when a turn can run on it; one that closed,
+   *  broke, exited or is being retired (unless `withRetiring`) is closed
+   *  and forgotten, and a new one is to be started. */
+  async keptEntry(key: string, withRetiring = false): Promise<WarmAgentEntry | undefined> {
+    const kept = this.entries.get(key);
+    if (!kept || (canTakeTurns(kept) && (withRetiring || !kept.retiring))) return kept;
+    this.entries.delete(key);
+    await this.cli.warmAgentClose.closeWarmAgent(kept, kept.unusable ? "unusable" : "stale");
+    return undefined;
   }
 
   /** Retires a member's process after a run found it unusable (or without

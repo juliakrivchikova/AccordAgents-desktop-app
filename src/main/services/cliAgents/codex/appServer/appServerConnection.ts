@@ -219,34 +219,21 @@ export class AppServerConnection {
   listen(): void {
   this.launch.child.stdout.on("data", (chunk: string) => this.handleData(chunk, "stdout"));
   this.launch.child.stderr.on("data", (chunk: string) => this.handleData(chunk, "stderr"));
-  this.launch.child.stdin.on("error", (error) => {
-    this.closed = true;
-    this.server.turns.rejectPendingTurn(error);
-    this.server.turns.rejectPendingCompact(error);
-    this.server.guardian.rejectPendingGuardianApprovals(error);
-    for (const pending of this.pendingRequests.values()) {
-      pending.reject(error);
-    }
-    this.pendingRequests.clear();
-  });
-  this.launch.child.on("error", (error) => {
-    this.closed = true;
-    this.server.turns.rejectPendingTurn(error);
-    this.server.turns.rejectPendingCompact(error);
-    this.server.guardian.rejectPendingGuardianApprovals(error);
-    for (const pending of this.pendingRequests.values()) {
-      pending.reject(error);
-    }
-    this.pendingRequests.clear();
-  });
+  this.launch.child.stdin.on("error", (error) => this.closeWith(error));
+  this.launch.child.on("error", (error) => this.closeWith(error));
   this.launch.child.on("close", (exitCode, signal) => {
-    this.closed = true;
     const exitDetail = signal
       ? ` after signal ${signal}`
       : exitCode === null
         ? ""
         : ` with code ${exitCode}`;
-    const error = new Error(`codex app-server process exited${exitDetail}${!signal && this.stderr ? `: ${this.stderr}` : ""}`);
+    this.closeWith(new Error(`codex app-server process exited${exitDetail}${!signal && this.stderr ? `: ${this.stderr}` : ""}`));
+  });
+  }
+
+  /** The process can no longer answer: everything waiting on it fails with `error`. */
+  private closeWith(error: Error): void {
+    this.closed = true;
     this.server.turns.rejectPendingTurn(error);
     this.server.turns.rejectPendingCompact(error);
     this.server.guardian.rejectPendingGuardianApprovals(error);
@@ -254,6 +241,5 @@ export class AppServerConnection {
       pending.reject(error);
     }
     this.pendingRequests.clear();
-  });
   }
 }

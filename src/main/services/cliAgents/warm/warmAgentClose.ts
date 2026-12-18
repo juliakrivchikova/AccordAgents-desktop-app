@@ -114,12 +114,7 @@ export class WarmAgentClose {
       // remains in its process group. With no live group leader left to close
       // stdin gracefully, terminate that recorded work immediately.
       if (entry.hasLiveBackgroundWork?.()) {
-        terminateCapturedPosixProcesses(
-          this.capturedWarmAgentDescendants(entry),
-          "SIGKILL",
-          this.readPosixProcessTableForTermination
-        );
-        this.terminateWarmAgentRoot(entry, "SIGKILL");
+        this.terminateWarmAgentTree(entry, this.capturedWarmAgentDescendants(entry), "SIGKILL");
       }
       return;
     }
@@ -153,29 +148,14 @@ export class WarmAgentClose {
         // ignores its own graceful shutdown. Finish every process identity
         // captured before EOF, including tasks in a separate process group.
         if (entry.hasLiveBackgroundWork?.()) {
-          terminateCapturedPosixProcesses(
-            capturedBackgroundProcesses,
-            "SIGKILL",
-            this.readPosixProcessTableForTermination
-          );
-          this.terminateWarmAgentRoot(entry, "SIGKILL");
+          this.terminateWarmAgentTree(entry, capturedBackgroundProcesses, "SIGKILL");
         }
         return;
       }
-      terminateCapturedPosixProcesses(
-        capturedBackgroundProcesses,
-        "SIGTERM",
-        this.readPosixProcessTableForTermination
-      );
-      this.terminateWarmAgentRoot(entry, "SIGTERM");
+      this.terminateWarmAgentTree(entry, capturedBackgroundProcesses, "SIGTERM");
       await new Promise<void>((resolve) => {
         const timer = setTimeout(() => {
-          terminateCapturedPosixProcesses(
-            capturedBackgroundProcesses,
-            "SIGKILL",
-            this.readPosixProcessTableForTermination
-          );
-          this.terminateWarmAgentRoot(entry, "SIGKILL");
+          this.terminateWarmAgentTree(entry, capturedBackgroundProcesses, "SIGKILL");
           resolve();
         }, WARM_AGENT_KILL_GRACE_MS);
         timer.unref();
@@ -309,20 +289,24 @@ export class WarmAgentClose {
         }
         if (!signaled) {
           signaled = true;
-          terminateCapturedPosixProcesses(captured, "SIGTERM", () => rows);
-          this.terminateWarmAgentRoot(entry, "SIGTERM");
+          this.terminateWarmAgentTree(entry, captured, "SIGTERM", () => rows);
         }
         if (Date.now() - startedAt >= WARM_AGENT_KILL_GRACE_MS) {
           if (!escalated) {
             escalated = true;
             void this.cli.cliRuns.writeDebugLog("cli.codex-stop.escalating", { capturedProcessCount: captured.length });
           }
-          terminateCapturedPosixProcesses(captured, "SIGKILL", () => rows);
-          this.terminateWarmAgentRoot(entry, "SIGKILL");
+          this.terminateWarmAgentTree(entry, captured, "SIGKILL", () => rows);
         }
       }
       await new Promise<void>((resolve) => setTimeout(resolve, 50));
     }
+  }
+
+  /** Signals what was captured under a member's process, then the process itself. */
+  terminateWarmAgentTree(entry: WarmAgentEntry, captured: CapturedPosixProcess[], signal: NodeJS.Signals, readTable = this.readPosixProcessTableForTermination): void {
+    terminateCapturedPosixProcesses(captured, signal, readTable);
+    this.terminateWarmAgentRoot(entry, signal);
   }
 
   terminateWarmAgentRoot(entry: WarmAgentEntry, signal: NodeJS.Signals): void {

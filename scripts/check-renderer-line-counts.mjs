@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { REFACTOR_NOT_RAISE } from "./check-line-ratchets.mjs";
 
 const repoRoot = process.cwd();
 const rendererRoot = path.join(repoRoot, "src", "renderer");
@@ -44,6 +45,7 @@ if (oversized.length > 0) {
   for (const entry of oversized) {
     console.error(`  ${entry.lines.toString().padStart(4)} ${path.relative(repoRoot, entry.file)}`);
   }
+  console.error(REFACTOR_NOT_RAISE);
   process.exit(1);
 }
 

@@ -4,6 +4,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const EXTENSIONS = new Set([".ts", ".tsx", ".js", ".mjs", ".cjs", ".css", ".rs"]);
+/** What every line check says on failure (docs/code-structure.md). */
+export const REFACTOR_NOT_RAISE = "Refactor to fit: extract shared code, remove duplication, cut by subject. Never raise the limit (docs/code-structure.md).";
 const IGNORED_DIRS = new Set(["node_modules", "dist", "out", "signed", "target", ".git"]);
 
 export function isTestFile(relativePath) {
@@ -90,6 +92,7 @@ if (runAsScript()) {
   if (result.failures.length > 0) {
     console.error("Line ratchet check failed:");
     for (const line of result.failures) console.error(`  - ${line}`);
+    console.error(REFACTOR_NOT_RAISE);
     process.exit(1);
   }
   console.log(`Line ratchets passed (${result.totalProd} prod lines, test ratio ${(result.ratio * 100).toFixed(1)}%).`);

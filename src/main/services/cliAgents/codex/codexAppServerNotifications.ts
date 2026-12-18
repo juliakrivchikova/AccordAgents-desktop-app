@@ -5,11 +5,11 @@ import { codexContextFromEvent } from "../../cliContextUsage";
 import { codexFileChangeActivity } from "../../cliToolActivity";
 import {
   codexAppServerThreadId, codexAppServerToolSummary, codexAppServerTurnId, codexNativeGoalStatus, codexNativeGoalStatusLabel,
-  settleCodexNativeGoal
+  resolveCodexAppServerTurn, settleCodexNativeGoal
 } from "./appServerEvents";
 import {
   appendCodexAppServerAgentText, appendCodexAppServerAgentTextDelta, codexAppServerCompletedActivityDetail,
-  codexAppServerCompletedActivityOutput, codexAppServerFileChanges, codexAppServerFileChangesDetail, codexAppServerFinalContent,
+  codexAppServerCompletedActivityOutput, codexAppServerFileChanges, codexAppServerFileChangesDetail,
   codexAppServerSubagentDetail, flushCodexAppServerAgentText, normalizeCodexAppServerCompleteText, textWithAgentMessageBoundary
 } from "./appServerText";
 import { codexContextUsage } from "./execOutput";
@@ -333,17 +333,7 @@ export class CodexAppServerNotifications {
     if (!current) {
       return;
     }
-    const content = codexAppServerFinalContent(current);
-    current.resolve({
-      participant,
-      ok: true,
-      content,
-      durationMs: Date.now() - current.startedAt,
-      sessionId: current.threadId,
-      roleRuntime: undefined,
-      contextUsage: current.contextUsage,
-      ...(current.lastCompletedTurnId ? { sessionCut: current.lastCompletedTurnId } : {})
-    });
+    resolveCodexAppServerTurn(participant, current);
   }
 
   /** As the CLI's status line; a 429 says the server is busy, as it does. */
