@@ -78,12 +78,12 @@ export function waitingMessages(messages: readonly WaitingSource[], participantI
   return waiting;
 }
 
-/** The User's queue, as Claude Code desktop's above its composer (the User,
- *  2026-12-18: «сделай как в десктопе claude code»). `queued`: her messages no
- *  member they went to has taken yet; they wait above her composer, not in the
- *  timeline, until one takes them. `removed`: hers taken back from every
- *  member before any took them (its "Remove from queue"): they left the chat
- *  (removeTakenBackMessage), and no timeline shows them meanwhile. */
+/** The User's queue, as Claude desktop's (the User, 2026-12-18: «сделай все
+ *  как в клоде»). `queued`: her messages no member they went to has taken yet;
+ *  they stand faded at the bottom of the timeline until one takes them.
+ *  `removed`: hers taken back from every member before any took them (its ×):
+ *  they left the chat (removeTakenBackMessage), and no timeline shows them
+ *  meanwhile. */
 export function userQueueOf(messages: readonly WaitingSource[]): { queued: ReadonlySet<string>; removed: ReadonlySet<string> } {
   const hers = new Set(messages.filter((message) => message.role === "user").map((message) => message.id));
   const waiting = new Set<string>();

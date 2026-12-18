@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { orderTimelineBottom, timelinePlacedAt, withoutUserQueue } from "./timelineBottom";
+import { orderTimelineBottom, timelinePlacedAt, withoutRemovedMessages } from "./timelineBottom";
 import type { ChatMessage } from "./types";
 
 const at = (minute: number): string => `2026-12-13T10:${String(minute).padStart(2, "0")}:00.000Z`;
@@ -133,12 +133,12 @@ test("a reply a crash left running stays where it was; one her message overtook 
   assert.deepEqual(order(later), ["u1", "a1", "u2", "a2", "note"]);
 });
 
-test("her messages no member took yet wait in her queue, not in the timeline; those she removed from it are gone; a post or one a member took stays", () => {
+test("her messages she removed from her queue are gone; those still queued, a post and one a member took stay", () => {
   const hidden = { takenBack: { participantId: "main", messageId: "u3" }, hiddenFromTimeline: true };
   const messages = [
     message("u1", "user", 1), reply("a1", "main", "u1", 1, {}, "pending"), message("s2", "script", 2), reply("a2", "main", "s2", 2, { turnQueued: true }, "pending"),
     message("u3", "user", 3), message("line", "system", 3, { metadata: hidden }), message("u4", "user", 4), reply("a4", "main", "u4", 4, { turnQueued: true }, "pending"),
     reply("d4", "drew", "u4", 4, { turnQueued: true }, "pending"), message("u5", "user", 5), reply("a5", "main", "u5", 5, { turnQueued: true }, "pending"), reply("d5", "drew", "u5", 5, {}, "pending")
   ];
-  assert.deepEqual(withoutUserQueue(messages, (row) => row, messages).map((row) => row.id), ["u1", "a1", "s2", "a2", "line", "u5", "a5", "d5"]);
+  assert.deepEqual(withoutRemovedMessages(messages, (row) => row, messages).map((row) => row.id), ["u1", "a1", "s2", "a2", "line", "u4", "a4", "d4", "u5", "a5", "d5"]);
 });

@@ -1,6 +1,5 @@
 /* Keep the main composer aligned with the full-width stream. */
 .chat-main > .chat-composer > .chat-composer-shell,
-.chat-main > .chat-composer > .chat-composer-queue,
 .chat-main > .chat-composer > .chat-composer-status {
   width: 100%;
   max-width: none;

@@ -86,7 +86,7 @@ export class QueueEdits {
       return { ok: true };
     }
     const conversation = await this.chat.store.requireChat(request.conversationId);
-    let result: EditQueuedMessageResult = { ok: false, reason: request.action === "hold" ? TAKEN : "It was already taken as it was: your edit stays in the composer." };
+    let result: EditQueuedMessageResult = { ok: false, reason: request.action === "hold" ? TAKEN : "It was already taken as it was: copy your edit to send it again." };
     let orders: WriteOrder[] = [];
     await this.chat.store.withChatMutation(conversation, async () => {
       const message = conversation.messages.find((item) => item.id === request.messageId);

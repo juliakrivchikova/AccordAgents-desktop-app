@@ -12,8 +12,8 @@ import type { ChatAgentActivityEvent, ChatMessage } from "../../../shared/types"
 import { ChatMessageItem } from "./chat-message-item";
 import { newestActivityBlocks } from "./chat-activity-rows";
 import { ChatWaitingMessageActions } from "./chat-waiting-message";
-import { ChatComposerQueue, composerQueue } from "./chat-composer-queue";
-import { withoutUserQueue } from "../../../shared/timelineBottom";
+import { queuedRowsOf } from "./chat-queue";
+import { ChatQueueEditContext, QueueEditor } from "./use-queued-message-edit";
 import { chatTopLevelMessages } from "./chat-thread-data";
 import { DREW, MAIN, PARTICIPANTS, chatMessage, disclosure, sessionsConversation, sessionsMessages } from "./chat-sessions-fixtures.test";
 
@@ -189,29 +189,47 @@ test("a Claude Code member's live line names the step it is at; opened, its step
   assert.equal(rowsOf(root).length, 5, "opened, its rows");
 });
 
-test("a message no member has taken yet waits above the composer, not in the timeline: sent now or removed from the queue there; its reply has no row", () => {
+test("a message no member has taken yet stands faded at the bottom, as Claude's queue: copy, the pencil and × on hover, Send 1 now under it, edited where it stands; its reply has no row", async () => {
   const base = sessionsConversation();
   const running = chatMessage("main-running", "participant", 12, { participantId: MAIN.id, status: "pending", content: "", metadata: { runId: "run-running", sourceMessageId: "u-first" } } as Partial<ChatMessage>);
   const waiting = chatMessage("u-waiting", "user", 13, { content: "And the docs?" });
   const queued = chatMessage("main-queued", "participant", 13, { participantId: MAIN.id, status: "pending", content: "", metadata: { runId: "run-queued", sourceMessageId: "u-waiting", queuedBehind: { handle: "main" } } } as Partial<ChatMessage>);
   const messages = [...base.messages, running, waiting, queued];
   const sessions = sessionsOf({ ...base, messages });
-  assert.ok(!sessions.mainMessages.some((message) => message.id === "main-queued"), "no Queued row");
-  assert.deepEqual(withoutUserQueue(sessions.mainMessages, (message) => message, messages).filter((message) => ["main-running", "u-waiting"].includes(message.id)).map((message) => message.id), ["main-running"]);
-  const items = composerQueue(sessions.mainMessages, messages, (id) => (id === MAIN.id ? "" : sessions.memberTitle(id)));
-  assert.deepEqual(items.map((item) => [item.id, item.content, item.to]), [["u-waiting", "And the docs?", undefined]], "the main session is named by nothing");
+  const shown = sessions.mainMessages.map((message) => message.id);
+  assert.ok(shown.includes("main-running") && shown.includes("u-waiting"));
+  assert.ok(!shown.includes("main-queued"), "no Queued row");
+  const rows = queuedRowsOf(sessions.mainMessages, messages);
+  assert.deepEqual([...rows], [["u-waiting", { runIds: ["run-queued"], sendAll: { count: 1, runs: [["run-running", "run-queued"]] } }]]);
   const stopped: string[] = [];
   const sentNow: string[] = [];
+  const asked: string[] = [];
+  (window as unknown as { consensus: unknown }).consensus = { editQueuedMessage: async (request: { action: string; content?: string }) => {
+    asked.push([request.action, request.content].filter(Boolean).join(":"));
+    return request.action === "hold" ? { ok: true, content: "And the docs?" } : { ok: true };
+  } };
+  const editor = new QueueEditor("chat-sessions");
   let renderer: ReactTestRenderer | undefined;
-  act(() => { renderer = create(<TooltipProvider><ChatComposerQueue items={items} onTakeBack={(runId) => { stopped.push(runId); }} onSendNow={(runId, waitingRunId) => { sentNow.push(`${runId} for ${waitingRunId}`); }} /></TooltipProvider>); });
-  const button = (testId: string) => renderer!.root.find((node) => node.type === "button" && node.props?.["data-testid"] === testId);
-  assert.match(textOf(renderer!.root), /^1 message queued\. Will send after the current response\.And the docs\?Send now/);
-  act(() => button("chat-composer-queued-send-now").props.onClick({ defaultPrevented: false, preventDefault: noop, stopPropagation: noop }));
+  act(() => { renderer = create(<TooltipProvider><ChatQueueEditContext.Provider value={editor}><ChatMessageItem {...itemProps(waiting, { presentation: "sessions", queued: rows.get("u-waiting"),
+    onStopRun: (runId: string) => { stopped.push(runId); }, onSendNow: (runId: string, waitingRunId?: string) => { sentNow.push(`${runId} for ${waitingRunId}`); } })} /></ChatQueueEditContext.Provider></TooltipProvider>); });
+  const root = renderer!.root;
+  const press = (testId: string): void => act(() => root.find((node) => node.type === "button" && node.props?.["data-testid"] === testId).props.onClick({ defaultPrevented: false, preventDefault: noop, stopPropagation: noop }));
+  assert.ok(hasClass("is-queued")(root.find((node) => node.type === "article")));
+  assert.deepEqual(root.find(hasClass("message-actions")).findAll((node) => node.type === "button").map((node) => node.props["aria-label"]), ["Copy message", "Edit", "Remove from queue"]);
+  assert.match(textOf(root), /Send 1 now/);
+  press("chat-queue-send-all");
   assert.deepEqual([sentNow, stopped], [["run-running for run-queued"], []], "Send now names the running reply and the message that waits, and stops nothing");
-  assert.equal(button("chat-composer-queued-remove").props.disabled, true, "sent now, it is no longer removed from here");
-  act(() => renderer!.update(<TooltipProvider><ChatComposerQueue items={items.map((item) => ({ ...item, sendNow: item.sendNow.map((member) => ({ ...member, behind: undefined })) }))} onTakeBack={(runId) => { stopped.push(runId); }} /></TooltipProvider>));
-  act(() => button("chat-composer-queued-remove").props.onClick({ defaultPrevented: false, preventDefault: noop, stopPropagation: noop }));
-  assert.deepEqual(stopped, ["run-queued"], "Remove from queue takes it back from the member it waits for");
+  await act(async () => { await editor.start("u-waiting"); });
+  const field = (): ReactTestInstance => root.find((node) => node.type === "textarea");
+  assert.equal(field().props.value, "And the docs?", "edited where it stands");
+  assert.equal(root.findAll(hasClass("message-actions")).length, 0);
+  act(() => field().props.onChange({ target: { value: "And the docs, please?" } }));
+  await act(async () => { root.find((node) => node.type === "button" && node.props?.["data-testid"] === "chat-queued-editor-save").props.onClick(); });
+  assert.deepEqual(asked, ["hold", "save:And the docs, please?"]);
+  assert.equal(root.findAll((node) => node.type === "textarea").length, 0, "saved, it is a message again");
+  press("chat-queued-remove");
+  assert.deepEqual(stopped, ["run-queued"], "× takes it back from the member it waits for");
+  assert.equal(queuedRowsOf(sessions.mainMessages, messages, DREW.id).size, 0, "not in the queue of a member it was not sent to");
 });
 
 test("a message to several members keeps under it what can be done for each one that has not taken it yet, saying who; one taken by all names nobody", () => {

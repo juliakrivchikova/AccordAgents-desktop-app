@@ -10,14 +10,13 @@ import { TimelineLoadMoreRow } from "../conversation/timeline-primitives";
 import { IconButton } from "../primitives";
 import { ChatBackgroundTasksLine } from "./chat-background-tasks-line";
 import { ChatComposer, type ChatComposerSendNow } from "./chat-composer";
-import { NO_QUEUE_EDITS, type ChatQueueEdit, type QueueEditState } from "./chat-composer-queue";
-import { useQueuedMessageEdit } from "./use-queued-message-edit";
 import { LOAD_OLDER_ROW_ID } from "./chat-conversation-progress";
 import { ChatProviderMark, renderComposerMemberMark } from "./chat-member-mark";
 import { useSessionsViewNames, useSessionsViewText } from "./chat-sessions-links";
 import { sessionsMentionText } from "../../../shared/sessionsViewText";
 import { ChatMessageItem } from "./chat-message-item";
 import type { ChatWaitingLine } from "./chat-waiting-message";
+import type { ChatQueuedRow } from "./chat-queue";
 import { ChatVirtualPanelList, type ChatVirtualPanelListHandle } from "./chat-virtual-panel-list";
 import { draftKey, isEmptyDraftText, memberDraftKey, useStoredDraft } from "../../app/composer-draft-store";
 
@@ -115,11 +114,9 @@ export function ChatMemberSessionPanel(props: {
   /** The User's messages to it that it has not taken yet, by message id
    *  (chatWaitingLines: its own session names nobody). */
   waiting?: ReadonlyMap<string, readonly ChatWaitingLine[]>;
+  /** What it has not taken yet of her messages (queuedRowsOf). */
+  queued?: ReadonlyMap<string, ChatQueuedRow>;
   sendNow?: ChatComposerSendNow;
-  /** What it has not taken yet, above its composer (ChatComposerQueue), with its pencil editing in this composer. */
-  queue?: (edit: ChatQueueEdit) => ReactNode;
-  /** What its pencil watches (queueEditStates). */
-  queueEdits?: readonly QueueEditState[];
   onBack: () => void;
   onClose: () => void;
 }): JSX.Element {
@@ -127,7 +124,6 @@ export function ChatMemberSessionPanel(props: {
   // Its unsent draft, kept across chat switches and app restarts.
   const composerKey = memberDraftKey(props.conversationId, member.id);
   const [draft, setDraft] = useStoredDraft<string>(draftKey("text", composerKey), "", isEmptyDraftText);
-  const edit = useQueuedMessageEdit(props.conversationId, draft, setDraft, props.queueEdits ?? NO_QUEUE_EDITS);
   // Stop is in the composer, as the main session's: the button becomes Stop while
   // a run of this member is live, and stops the runs the header's button did (its
   // accessible name too, so it is told apart from the main composer's).
@@ -208,6 +204,7 @@ export function ChatMemberSessionPanel(props: {
         presentation="sessions"
         authorMark={mainSession ? mainSessionMark(mainSession) : undefined}
         waiting={props.waiting?.get(message.id)}
+        queued={props.queued?.get(message.id)}
         onOpenThread={undefined}
       />
     );
@@ -220,7 +217,6 @@ export function ChatMemberSessionPanel(props: {
     contentOverride?: string,
     fileAttachments: ChatFileInput[] = []
   ): Promise<boolean> {
-    if (edit.editing) return edit.save(contentOverride ?? draft, imageAttachments.length + fileAttachments.length);
     let typed = draft || (contentOverride ?? "");
     const content = (contentOverride ?? draft).trim();
     if (!content && imageAttachments.length === 0 && fileAttachments.length === 0 && skillMentions.length === 0) {
@@ -298,7 +294,6 @@ export function ChatMemberSessionPanel(props: {
           stop={stop}
           placeholder={`Message ${props.title}...`}
           sendNow={props.sendNow}
-          queue={props.queue?.({ editing: edit.editing, refusal: edit.refusal, onEdit: (id) => void edit.start(id), onSave: () => void edit.save(draft), onCancel: edit.cancel })}
           footerChip={props.chip}
           below={<>
             {/* Its turn is over and its task waits on requests it made: what

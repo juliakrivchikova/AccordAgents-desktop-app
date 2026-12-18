@@ -16,8 +16,6 @@ import type {
 import { RunStatusLine } from "../conversation/timeline-primitives";
 import { ChatBackgroundTasksLine } from "./chat-background-tasks-line";
 import { ChatComposer, type ChatComposerPicks, type ChatComposerSendNow } from "./chat-composer";
-import { ChatComposerQueue, NO_QUEUE_EDITS, type ChatQueuedMessage, type QueueEditState } from "./chat-composer-queue";
-import { useQueuedMessageEdit } from "./use-queued-message-edit";
 import { renderComposerMemberMark } from "./chat-member-mark";
 import { chatRoleLabel } from "./chat-conversation-data";
 import { sessionsComposerSuggestions } from "./use-chat-composer-suggestions";
@@ -62,9 +60,6 @@ export interface ChatViewMainComposerProps {
   isRunning: boolean;
   onStopRun?: (runId: string, options?: CancelReviewOptions) => void;
   sendNow?: ChatComposerSendNow;
-  queue?: readonly ChatQueuedMessage[];
-  queueEdits?: readonly QueueEditState[];
-  onSendNow?: (runId: string, waitingRunId?: string) => void;
   onJumpToParticipantLastMessage: (participantId: string) => void;
   participants: ChatParticipant[];
   promptSuggestions: ChatViewModel["promptSuggestions"]["suggestions"];
@@ -90,7 +85,7 @@ export const ChatViewMainComposer = memo(function ChatViewMainComposer(props: Ch
   const {
     conversationId, repoPath, savedPrompts, chatRoleConfigs, composerPicks,
     accordDisabledReason, accordNeedsAgent, onOpenAccord, renderMemberChip, isRunning,
-    onStopRun, sendNow, queue = [], queueEdits = NO_QUEUE_EDITS, onSendNow, onJumpToParticipantLastMessage, participants, promptSuggestions,
+    onStopRun, sendNow, onJumpToParticipantLastMessage, participants, promptSuggestions,
     activeRunSummary, activeRunParticipantRows, stopWaiting, waitingTaskRows, mainSessionId,
     heldAll, heldLiveRuns, heldMembers, working, repo, setRepo, explicitLatestComposerProgress,
     hasPendingParticipantMessage, openAgentsToAdd, sendDraft
@@ -103,10 +98,6 @@ export const ChatViewMainComposer = memo(function ChatViewMainComposer(props: Ch
   );
   const draft = props.draft ?? storedText;
   const onDraftChange = props.onDraftChange ?? setStoredText;
-  const edit = useQueuedMessageEdit(conversationId, draft, onDraftChange, queueEdits);
-  const onSend = edit.editing
-    ? async (...[, images, , content, files]: Parameters<typeof sendDraft>) => edit.save(content ?? draft, (images?.length ?? 0) + (files?.length ?? 0))
-    : sendDraft;
   const suggestions = useMemo(
     () => sessionsComposerSuggestions(promptSuggestions, mainSessionId),
     [promptSuggestions, mainSessionId]
@@ -177,7 +168,7 @@ export const ChatViewMainComposer = memo(function ChatViewMainComposer(props: Ch
       picks={composerPicks}
       suggestions={suggestions}
       onDraftChange={onDraftChange}
-      onSend={onSend}
+      onSend={sendDraft}
       accordDisabledReason={accordDisabledReason}
       {...(accordNeedsAgent && mainSessionId ? { accordHint: ACCORD_NEEDS_AGENT_TOOLTIP, onOpenAccord: openAgentsToAdd } : { onOpenAccord })}
       isRunning={working}
@@ -193,8 +184,6 @@ export const ChatViewMainComposer = memo(function ChatViewMainComposer(props: Ch
       {...sessionsProps}
       footerChip={footerChip}
       status={statusNode}
-      queue={<ChatComposerQueue items={queue} onTakeBack={onStopRun} onSendNow={onSendNow}
-        edit={{ editing: edit.editing, refusal: edit.refusal, onEdit: (id) => void edit.start(id), onSave: () => void edit.save(draft), onCancel: edit.cancel }} />}
       contextLead={contextLead}
       testId="chat-main-composer"
       below={below}

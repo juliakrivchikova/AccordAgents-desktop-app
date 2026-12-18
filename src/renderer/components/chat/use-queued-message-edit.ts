@@ -1,131 +1,129 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useSyncExternalStore } from "react";
 
-import type { QueueEditState } from "./chat-composer-queue";
+import type { EditQueuedMessageRequest } from "../../../shared/types";
+import type { QueueEditState } from "./chat-queue";
 
-interface Editing {
+/** Her edit of one queued message, as its row shows it. */
+export interface QueueEdit {
   messageId: string;
-  stash: string;
-  restore: (value: string) => void;
+  /** holding: asked to hold it where it waits; editing: hers to change;
+   *  saving: saved, a member on another device has not answered yet;
+   *  refused: it could not be held or saved (`reason`), her text kept to copy. */
+  phase: "holding" | "editing" | "saving" | "refused";
+  content: string;
+  reason?: string;
   /** Asked of a member on another device: its answer comes on her message (QueueEditState). */
   editId?: string;
-  /** Saved: the text, kept until that device answers. */
-  content?: string;
 }
 
 /**
- * The queue's pencil (the User, 2026-12-18): her message goes into the
- * composer to edit, held where it waits, with what was sent after it, until
- * she saves (Enter) or cancels (Esc); the order never changes
- * (chat/turns/queueEdits.ts). What she was typing comes back after; an edit
- * that came too late stays in the composer. Leaving the chat mid-edit cancels it.
- * A member on another device answers later, on her message (`states`): a refusal
- * ends the edit with why, her text kept in the composer.
+ * The queue's pencil (the User, 2026-12-18: «сделай все как в клоде, но с
+ * возможностью редактировать еще не отправленное», the edit «как на скриншоте
+ * клода»): her message is edited where it stands in the timeline, held where
+ * it waits, with what was sent after it, until she saves (Enter) or cancels
+ * (Esc); the order never changes (chat/turns/queueEdits.ts). One edit at a
+ * time in a chat, the same in the main timeline and a member's session;
+ * leaving the chat cancels it. A member on another device answers later, on
+ * her message: a refusal says why and keeps her text to copy.
  */
-export function useQueuedMessageEdit(conversationId: string, draft: string, onDraftChange: (value: string) => void, states: readonly QueueEditState[]) {
-  const [editing, setEditing] = useState<Editing>();
-  const [refusal, setRefusal] = useState<string>();
-  const editingRef = useRef(editing);
-  editingRef.current = editing;
-  const [saved, setSaved] = useState<Editing>();
-  const savedRef = useRef(saved);
-  savedRef.current = saved;
-  const latestRef = useRef({ conversationId, draft, onDraftChange });
-  latestRef.current = { conversationId, draft, onDraftChange };
+export class QueueEditor {
+  private current?: QueueEdit;
+  private states: readonly QueueEditState[] = [];
+  private readonly listeners = new Set<() => void>();
 
-  const start = useCallback(async (messageId: string): Promise<void> => {
-    if (editingRef.current) return;
-    const result = await window.consensus.editQueuedMessage({ conversationId, messageId, action: "hold" });
-    const latest = latestRef.current;
-    if (result.ok && (latest.conversationId !== conversationId || editingRef.current)) {
-      void window.consensus.editQueuedMessage({ conversationId, messageId, action: "cancel" });
+  constructor(private readonly conversationId: string) {}
+
+  readonly subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
+
+  readonly of = (messageId: string): QueueEdit | undefined => (this.current?.messageId === messageId ? this.current : undefined);
+
+  readonly start = async (messageId: string): Promise<void> => {
+    if (this.current?.messageId === messageId && this.current.phase !== "refused") return;
+    this.cancel();
+    const holding: QueueEdit = { messageId, phase: "holding", content: "" };
+    this.set(holding);
+    const result = await this.ask(messageId, "hold");
+    if (this.current !== holding) {
+      if (result.ok) void this.ask(messageId, "cancel", result.editId);
       return;
     }
-    setRefusal(result.ok ? undefined : result.reason);
-    if (!result.ok) return;
-    const next = { messageId, stash: latest.draft, restore: latest.onDraftChange, ...(result.editId ? { editId: result.editId } : {}) };
-    editingRef.current = next;
-    setEditing(next);
-    next.restore(result.content ?? "");
-  }, [conversationId]);
-
-  const end = useCallback(async (content?: string, attachments = 0): Promise<boolean> => {
-    const current = editingRef.current;
-    if (!current || (content !== undefined && !content.trim())) return false;
-    if (attachments > 0) {
-      setRefusal(ONLY_TEXT);
-      return false;
-    }
-    editingRef.current = undefined;
-    setEditing(undefined);
-    const result = await window.consensus.editQueuedMessage({ conversationId, messageId: current.messageId, action: content === undefined ? "cancel" : "save", content,
-      ...(current.editId ? { editId: current.editId } : {}) });
-    setRefusal(result.ok ? undefined : result.reason);
-    if (result.ok || content === undefined) current.restore(current.stash);
-    if (result.ok && content !== undefined && current.editId) setSaved({ ...current, content: content.trim() });
-    return result.ok;
-  }, [conversationId]);
-
-  // A member elsewhere answered on her message (read also as the edit starts or is saved: it may have come meanwhile).
-  useEffect(() => {
-    for (const watched of [editingRef.current, savedRef.current]) {
-      if (!watched?.editId) continue;
-      const state = states.find((item) => item.id === watched.messageId);
-      const answer = state?.answer?.editId === watched.editId ? state.answer : undefined;
-      const said = Object.values(answer?.states ?? {});
-      if (watched === savedRef.current && !said.includes("refused")) {
-        if (said.includes("saved")) setSaved(undefined);
-        continue;
-      }
-      if (!said.includes("refused") && state?.queued) continue;
-      setRefusal(answer?.reason && answer.reason !== TAKEN ? answer.reason : TOO_LATE);
-      if (watched === savedRef.current) {
-        savedRef.current = undefined;
-        setSaved(undefined);
-        if (!latestRef.current.draft.trim()) watched.restore(watched.content ?? "");
-        continue;
-      }
-      editingRef.current = undefined;
-      setEditing(undefined);
-      void window.consensus.editQueuedMessage({ conversationId, messageId: watched.messageId, action: "cancel", editId: watched.editId });
-    }
-  }, [conversationId, states, editing, saved]);
-
-  useEffect(() => () => {
-    const current = editingRef.current;
-    setSaved(undefined);
-    setRefusal(undefined);
-    if (!current) return;
-    editingRef.current = undefined;
-    setEditing(undefined);
-    current.restore(current.stash);
-    void window.consensus.editQueuedMessage({ conversationId, messageId: current.messageId, action: "cancel", ...(current.editId ? { editId: current.editId } : {}) });
-  }, [conversationId]);
-
-  useEffect(() => {
-    if (!refusal) return undefined;
-    const timer = setTimeout(() => setRefusal(undefined), REFUSAL_SHOWN_MS);
-    return () => clearTimeout(timer);
-  }, [refusal]);
-
-  useEffect(() => {
-    if (!editing) return undefined;
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key === "Escape" && !event.defaultPrevented) void end();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [editing, end]);
-
-  return {
-    editing: editing?.messageId,
-    refusal,
-    start,
-    save: (content: string, attachments?: number) => end(content, attachments),
-    cancel: () => void end()
+    this.set(result.ok
+      ? { messageId, phase: "editing", content: result.content ?? "", ...(result.editId ? { editId: result.editId } : {}) }
+      : { messageId, phase: "refused", content: "", reason: result.reason });
+    this.watch(this.states);
   };
+
+  readonly save = async (content: string): Promise<void> => {
+    const editing = this.current;
+    if (editing?.phase !== "editing" || !content.trim()) return;
+    const saving: QueueEdit = { ...editing, phase: "saving", content };
+    this.set(saving);
+    const result = await this.ask(editing.messageId, "save", editing.editId, content);
+    if (this.current !== saving) return;
+    if (!result.ok) this.set({ ...saving, phase: "refused", reason: result.reason });
+    else if (!editing.editId) this.set(undefined);
+  };
+
+  /** Cancel (Esc), or close a refused one. */
+  readonly cancel = (): void => {
+    const edit = this.current;
+    if (!edit) return;
+    this.set(undefined);
+    if (edit.phase === "editing") void this.ask(edit.messageId, "cancel", edit.editId);
+  };
+
+  /** What a member on another device answered on her message, or that it left the queue meanwhile. */
+  readonly watch = (states: readonly QueueEditState[]): void => {
+    this.states = states;
+    const edit = this.current;
+    if (!edit?.editId || (edit.phase !== "editing" && edit.phase !== "saving")) return;
+    const state = states.find((item) => item.id === edit.messageId);
+    const answer = state?.answer?.editId === edit.editId ? state.answer : undefined;
+    const said = Object.values(answer?.states ?? {});
+    if (said.includes("refused") || (edit.phase === "editing" && !state?.queued)) {
+      this.set({ ...edit, phase: "refused", reason: answer?.reason && answer.reason !== TAKEN ? answer.reason : TOO_LATE });
+      if (edit.phase === "editing") void this.ask(edit.messageId, "cancel", edit.editId);
+    } else if (edit.phase === "saving" && said.includes("saved")) {
+      this.set(undefined);
+    }
+  };
+
+  private set(next: QueueEdit | undefined): void {
+    this.current = next;
+    for (const listener of [...this.listeners]) listener();
+  }
+
+  private ask(messageId: string, action: EditQueuedMessageRequest["action"], editId?: string, content?: string) {
+    return window.consensus.editQueuedMessage({
+      conversationId: this.conversationId, messageId, action, ...(content !== undefined ? { content } : {}), ...(editId ? { editId } : {})
+    });
+  }
 }
 
-const REFUSAL_SHOWN_MS = 10_000;
+export const ChatQueueEditContext = createContext<QueueEditor | undefined>(undefined);
+
+/** A chat's queue editor for its timelines (ChatQueueEditContext), watching
+ *  `states` (queueEditStates) for answers from a member on another device. */
+export function useQueueEditor(conversationId: string, states: readonly QueueEditState[]): QueueEditor {
+  const editor = useMemo(() => new QueueEditor(conversationId), [conversationId]);
+  useEffect(() => () => editor.cancel(), [editor]);
+  useEffect(() => editor.watch(states), [editor, states]);
+
+  return editor;
+}
+
+/** Her edit of this message, if she is editing it. */
+export function useQueueEditOf(messageId: string): QueueEdit | undefined {
+  const editor = useContext(ChatQueueEditContext);
+
+  return useSyncExternalStore(editor?.subscribe ?? NO_SUBSCRIPTION, () => editor?.of(messageId));
+}
+
+const NO_SUBSCRIPTION = (): (() => void) => () => undefined;
 const TAKEN = "This message was already taken.";
-const TOO_LATE = "It was already taken as it was: your edit stays in the composer.";
-const ONLY_TEXT = "Only the text of a queued message can be changed: send files and pictures in a new message.";
+const TOO_LATE = "It was already taken as it was: copy your edit to send it again.";

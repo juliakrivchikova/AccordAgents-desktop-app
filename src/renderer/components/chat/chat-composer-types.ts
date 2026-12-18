@@ -65,8 +65,6 @@ export interface ChatComposerProps {
   onStopWaiting?: (participantId: string) => void;
   onJumpToParticipantLastMessage?: (participantId: string) => void;
   status?: React.ReactNode;
-  /** Her messages no member has taken yet, above the text (ChatComposerQueue). */
-  queue?: React.ReactNode;
   className?: string;
   rows?: number;
   maxHeight?: number;

@@ -11,10 +11,9 @@ import { SubagentProvidersContext } from "./subagent-providers-context";
 import { ChatMembersPanel } from "./chat-members-panel";
 import { ChatMemberSessionPanel, type ChatMemberSendRequest } from "./chat-member-session-panel";
 import { ChatThreadPanel } from "./chat-thread-panel";
-import { ChatComposerQueue } from "./chat-composer-queue";
 import { draftKey, isEmptyDraftText, memberDraftKey, setStoredDraft, storedDraft } from "../../app/composer-draft-store";
 import { DREW, GERA, MAIN, PARTICIPANTS, chatMessage, sessionsMessages, disclosure } from "./chat-sessions-fixtures.test";
-import { click, noop, textOf, byTestId, openProviders, STATUSES, SETTINGS, renderLiveSession, sessionHead, renderSession } from "./chat-sessions-panels.test-helpers";
+import { noop, textOf, byTestId, openProviders, STATUSES, SETTINGS, renderLiveSession, sessionHead, renderSession } from "./chat-sessions-panels.test-helpers";
 
 test("a member's session shows its task folded to one line, its messages without avatars, and its composer writes to that member only", async () => {
   const messages = sessionsMessages();
@@ -351,36 +350,4 @@ test("D1: member session panel and thread panel virtualize 150-message histories
     window.requestAnimationFrame = prevRaf;
     window.cancelAnimationFrame = prevCancel;
   }
-});
-
-test("a member's queued message is edited in its own composer: the pencil holds it, Enter saves it there, and what she was typing comes back", async () => {
-  const calls: Array<Record<string, unknown>> = [];
-  const bridge = (window as unknown as { consensus: unknown }).consensus;
-  (window as unknown as { consensus: unknown }).consensus = new Proxy({}, {
-    get: (_target, name) => name === "editQueuedMessage"
-      ? async (request: Record<string, unknown>) => { calls.push(request); return request.action === "hold" ? { ok: true, content: "check the login too" } : { ok: true }; }
-      : (bridge as Record<string | symbol, unknown>)[name]
-  });
-  const key = draftKey("text", memberDraftKey("chat-sessions", DREW.id));
-  setStoredDraft(key, "half-typed", "", isEmptyDraftText);
-  const sent: ChatMemberSendRequest[] = [];
-  const item = { id: "queued-to-drew", content: "check the login too", waiting: [{ participantId: DREW.id, runId: "run-drew-queued" }], sendNow: [{ participantId: DREW.id, runId: "run-drew-queued" }] };
-  const renderer = renderLiveSession({
-    onSend: async (request) => { sent.push(request); return true; },
-    queue: (edit) => <ChatComposerQueue items={[item]} edit={edit} />
-  });
-  const root = renderer.root;
-  await act(async () => { root.find(byTestId("chat-composer-queued-edit")).props.onClick(click); });
-  assert.deepEqual(calls[0], { conversationId: "chat-sessions", messageId: "queued-to-drew", action: "hold" });
-  const composer = (): ReturnType<typeof root.find> => root.find((node) => node.props?.testId === "chat-member-composer");
-  assert.equal(composer().props.draft, "check the login too", "its text is in this member's composer");
-  act(() => composer().props.onDraftChange("check the login and logout too"));
-  let result: boolean | undefined;
-  await act(async () => { result = await composer().props.onSend([], [], [], undefined); });
-  assert.equal(result, true);
-  assert.deepEqual(calls[1], { conversationId: "chat-sessions", messageId: "queued-to-drew", action: "save", content: "check the login and logout too" });
-  assert.deepEqual(sent, [], "saved in place, not sent as a new message");
-  assert.equal(composer().props.draft, "half-typed", "what she was typing comes back");
-  act(() => renderer.unmount());
-  (window as unknown as { consensus: unknown }).consensus = bridge;
 });

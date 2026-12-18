@@ -218,7 +218,6 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
       {...{ [DICTATION_SESSION_ATTRIBUTE]: props.dictationSession ?? props.conversationId ?? "" }}
     >
       {props.status}
-      {props.queue}
       <ComposerFooterSlot.Provider value={footerSlot}>
       <div
         className="chat-composer-shell"
