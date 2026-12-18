@@ -3,7 +3,7 @@ import type { AwsWorkerCredentials } from "../../awsWorkerProvisioning";
 import type { AwsWorkerInstanceInfo } from "../../awsWorkerLifecycle";
 import type { SettingsService } from "../../settings";
 import { errorMessage } from "../access/errorText";
-import { AWS_INSTANCE_GONE_NOTICE, OLD_MACHINE_NOT_REMOVED, OLD_MACHINE_UNCONFIRMED, UNVERIFIED_REASON } from "../constants";
+import { AWS_INSTANCE_GONE_NOTICE, JOINED_INSTANCE_HAS_NO_SSH, OLD_MACHINE_NOT_REMOVED, OLD_MACHINE_UNCONFIRMED, UNVERIFIED_REASON } from "../constants";
 import { actualSpecFrom, workerSettings } from "../setup/workerSpec";
 import type { StoredAwsWorkerOperation } from "../types";
 import type { AwsModules } from "../modules";
@@ -143,6 +143,7 @@ export class WorkerStatus {
   /** Inspecting an instance (its setup, its disk) must never wake or prepare it. */
   async workerForInspection(): Promise<CloudRunWorkerSettings> {
     const { info, handle } = await this.existingWorker();
+    if (handle.joined) throw new Error(JOINED_INSTANCE_HAS_NO_SSH);
     if (info.state !== "running") {
       throw new Error(`The AWS instance is ${info.state}. Start the instance and wait until it is running before checking its runtime.`);
     }

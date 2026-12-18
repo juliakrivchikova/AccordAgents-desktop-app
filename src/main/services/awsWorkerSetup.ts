@@ -14,6 +14,8 @@ import { enabledCloudProviders, providersSignedInByKey, type CloudRunDoctorServi
 import { awsAuthorizationErrorDetails, isAwsAuthorizationError } from "./awsEc2Client";
 import type { CloudRunAwsService, PreparedAwsWorker } from "./cloudRunAws";
 import type { SettingsService } from "./settings";
+import type { MachineMaintenanceOperation, MachineOperationProgress } from "../../shared/machineMaintenance";
+import type { CloudRunWorkerDoctorReport } from "../../shared/types";
 
 /** The program this desktop runs on the instance, as setup needs it. */
 export interface AwsCloudProgram {
@@ -24,7 +26,37 @@ export interface AwsCloudProgram {
   /** Throws, with what to do, when the program could not be installed at all
    *  (there is no server of the User's for it to connect through). */
   ready?(): Promise<void>;
+  /** This computer's machine on an instance that joined the User's server
+   *  by itself (agreement «единый механизм…», 2.2). */
+  joined?: AwsJoinedProgram;
 }
+
+/** Where this computer's environment on a joined instance stands. */
+export interface AwsJoinedEnvironment {
+  machineId?: string;
+  /** Connected to this computer through the server now. */
+  connected?: boolean;
+  /** Has connected at least once. */
+  seen?: boolean;
+  /** An invite of this computer's waits for the instance to claim it. */
+  pending?: boolean;
+  /** Why the instance was not let in. */
+  refused?: string;
+}
+
+export interface AwsJoinedProgram {
+  environment(instanceId: string): Promise<AwsJoinedEnvironment>;
+  /** Adds this computer's environment to an instance another computer's
+   *  machine is on (its tags carry this computer's invite). */
+  addEnvironment(instanceId: string): Promise<void>;
+  /** One operation of the catalog on that machine, through the server. */
+  operate(machineId: string, operation: MachineMaintenanceOperation, onProgress: (progress: MachineOperationProgress) => void): Promise<unknown>;
+  /** How often the environment is looked at while it joins (tests). */
+  pollMs?: number;
+}
+
+/** How long the setup waits for a new instance to set itself up and join. */
+const JOIN_WAIT_MS = 25 * 60_000;
 
 const SIGN_IN_STEP: Record<CloudCliKind, AwsSetupStepId> = {
   "codex-cli": "sign-in-codex",
@@ -203,6 +235,7 @@ export class AwsWorkerSetupService {
         });
         return { operation, status: await this.aws.status() };
       }
+      if (prepared.handle.joined) return await this.runJoined(prepared, { emit, setStep, currentStep, steps: () => steps, setSteps: (next) => { steps = next; } });
       await emit("waiting-running", "Waiting for the instance to be running and reachable…");
       const worker = await this.aws.ensurePreparedRunning(prepared);
       // The first setup of this desktop on the instance also signs the agents
@@ -333,6 +366,88 @@ export class AwsWorkerSetupService {
     }
   }
 
+  /**
+   * Setup of an instance that joined the User's server by itself: once it
+   * runs, this computer's machine on it joins (a new instance sets itself up
+   * first; one another computer's machine is on gets this computer's
+   * environment added), then it installs the tools itself, asked through the
+   * server. Nothing reaches the instance over SSH.
+   */
+  private async runJoined(prepared: PreparedAwsWorker, ui: {
+    emit: (phase: AwsWorkerOperationSnapshot["phase"], message: string, extra?: Partial<AwsWorkerOperationSnapshot>) => Promise<AwsWorkerOperationSnapshot>;
+    setStep: (id: AwsSetupStepId, state: AwsSetupStep["state"], detail?: string) => void;
+    currentStep: () => AwsSetupStep | undefined;
+    steps: () => AwsSetupStep[] | undefined;
+    setSteps: (steps: AwsSetupStep[]) => void;
+  }): Promise<AwsWorkerStartResult> {
+    const joined = this.program?.joined;
+    if (!joined) throw new Error("This computer cannot set up an instance that joins your server by itself.");
+    const instanceId = prepared.info.instanceId;
+    await ui.emit("waiting-running", "Waiting for the instance to be running…");
+    await this.aws.ensureJoinedRunning(prepared);
+    let environment = await joined.environment(instanceId);
+    const onboarding = !environment.seen;
+    ui.setStep("instance", "done", `${prepared.actualSpec.instanceType} · ${prepared.actualSpec.rootVolumeSizeGb} GiB disk · ${prepared.handle.region}`);
+    ui.setSteps([
+      ...(ui.steps() ?? []),
+      ...(onboarding ? [{ id: "program" as const, state: "current" as const, startedAt: this.now().toISOString() }] : []),
+      { id: "tools", state: onboarding ? "pending" : "current", ...(onboarding ? {} : { startedAt: this.now().toISOString() }) }
+    ]);
+    const say = async (message: string): Promise<void> => {
+      const current = ui.currentStep();
+      if (current) ui.setStep(current.id, "current", message);
+      await ui.emit("setting-up", message);
+    };
+    if (environment.refused) throw new Error(environment.refused);
+    if (!environment.machineId && !environment.pending) {
+      // Another computer's machine is on it: this computer's environment is
+      // added to it. One this computer launched has its invite pending.
+      await say("Adding this computer's environment to the instance…");
+      await joined.addEnvironment(instanceId);
+      environment = await joined.environment(instanceId);
+    }
+    const deadline = this.now().getTime() + JOIN_WAIT_MS;
+    let said = "";
+    while (!(environment.machineId && environment.connected)) {
+      if (environment.refused) throw new Error(environment.refused);
+      if (!environment.machineId && !environment.pending) throw new Error("The instance's invite to your server lapsed before it joined. Try again.");
+      if (this.now().getTime() >= deadline) {
+        throw new Error(environment.machineId
+          ? "The instance joined your server but its machine is not connected now. Check that the instance is running, then try again."
+          : "The instance did not join your server in time. Check it in the AWS console, then try again.");
+      }
+      const message = environment.machineId ? "Connecting to your server…" : "The instance is installing the AccordAgents program and joining your server…";
+      if (message !== said) { said = message; await say(message); }
+      await new Promise((resolve) => setTimeout(resolve, joined.pollMs ?? 3_000));
+      environment = await joined.environment(instanceId);
+    }
+    const machineId = environment.machineId;
+    if (onboarding) {
+      ui.setStep("program", "done", "Installed and connected.");
+      ui.setStep("tools", "current", "Setting up the tools the agents use…");
+    }
+    await ui.emit("setting-up", "Setting up the tools the agents use…");
+    const enabled = enabledCloudProviders((await this.settings.getPublicSettings()).providers);
+    const signedInByKey = providersSignedInByKey((await this.settings.listAgentEnvironmentVariables?.()) ?? []);
+    let writes: Promise<unknown> = Promise.resolve();
+    const result = await joined.operate(machineId, { op: "tools.setup", scope: { providers: enabled, signedInByKey } }, (progress) => {
+      if (!progress.message) return;
+      ui.setStep("tools", "current", progress.message);
+      writes = writes.then(() => ui.emit("setting-up", progress.message!)).catch(() => undefined);
+    });
+    await writes;
+    const report = machineDoctorReport(result);
+    if (!report.ok) {
+      const missing = report.checks.filter((check) => check.status === "fail").map((check) => check.label);
+      ui.setStep("tools", "failed", missing.length ? `Not ready: ${missing.join(", ")}.` : report.message);
+      const operation = await ui.emit("error", report.message, { error: report.message, retryable: true });
+      return { operation, status: await this.aws.status(), report };
+    }
+    ui.setStep("tools", "done", "Installed.");
+    const operation = await ui.emit("ready", "Ready.");
+    return { operation, status: await this.aws.status(), report };
+  }
+
   private async resolveMismatch(
     request: AwsWorkerStartRequest,
     prepared: PreparedAwsWorker,
@@ -361,6 +476,15 @@ export class AwsWorkerSetupService {
     await emit("starting", "Recreating the shared worker at the configured size…");
     return this.aws.recreateWorker(prepared, request.expectedInstanceId ?? "", request.operationId);
   }
+}
+
+/** The doctor's report a machine answered with. */
+export function machineDoctorReport(value: unknown): CloudRunWorkerDoctorReport {
+  const report = value as Partial<CloudRunWorkerDoctorReport> | undefined;
+  if (!report || typeof report.ok !== "boolean" || typeof report.message !== "string" || !Array.isArray(report.checks)) {
+    throw new Error("The instance's machine answered without its checks.");
+  }
+  return report as CloudRunWorkerDoctorReport;
 }
 
 /** Ready, and what is left for later, in one sentence. */

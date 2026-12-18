@@ -8,6 +8,7 @@ import { isMachineAutoUpgradeOperation, isMachineRecoveryOperation } from "../..
 import { SET_UP_SERVER_FOR_MACHINES, createMachine, machineRuntimePayload, requireMachineLink } from "./machines";
 import { sendToMainWindow } from "./windowState";
 import type { DesktopApp } from "./desktopApp";
+import { prepareJoinedCloudRun } from "./awsJoinedMachine";
 
 export function createMachineSetup(desktopApp: DesktopApp): void {
   desktopApp.machineInstallerService = new MachineInstallerService({
@@ -99,7 +100,8 @@ export function createMachineSetup(desktopApp: DesktopApp): void {
       let report = await desktopApp.cloudRunDoctorService.diagnose(scopedWorker, options);
       if (!report.ok) report = await desktopApp.cloudRunDoctorService.setup(scopedWorker, progress, options);
       if (!report.ok) throw new Error(report.message);
-    }
+    },
+    joined: (request, report) => prepareJoinedCloudRun(desktopApp, request, report)
   });
 
   void desktopApp.machineInstallerService.recoverInterruptedOperation();

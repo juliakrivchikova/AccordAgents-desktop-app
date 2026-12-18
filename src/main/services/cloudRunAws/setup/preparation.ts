@@ -8,7 +8,8 @@ import type { AwsWorkerCredentials } from "../../awsWorkerProvisioning";
 import type { AwsWorkerInstanceInfo } from "../../awsWorkerLifecycle";
 import type { SettingsService } from "../../settings";
 import { errorMessage } from "../access/errorText";
-import { credentialsForHandle, handleFromInfo } from "../access/handles";
+import { JOINED_INSTANCE_HAS_NO_SSH } from "../constants";
+import { credentialsForHandle, handleFromInfo, joinedHandleFromInfo } from "../access/handles";
 import { actualSpecFrom, multipleWorkerError, replacementLaunchToken, specMismatch, withRetainedKeys, workerSettings } from "./workerSpec";
 import type { PrepareAwsWorkerRequest, PreparedAwsWorker } from "../types";
 import type { AwsModules } from "../modules";
@@ -21,7 +22,7 @@ export class Preparation {
 
   constructor(
     private readonly aws: Pick<AwsModules, "ec2Access" | "goneInstances" | "leavingMachines" | "workerStatus">,
-    private readonly deps: Pick<AwsDependencies, "generateKeyMaterial" | "lifecycle" | "settings" | "wait" | "workerAccess">
+    private readonly deps: Pick<AwsDependencies, "generateKeyMaterial" | "joinedLaunch" | "lifecycle" | "settings" | "wait" | "workerAccess">
   ) {}
 
   // Compatibility entry point for older renderer callers. The new UI calls
@@ -92,7 +93,19 @@ export class Preparation {
     let created = false;
     let info = matches[0];
     let handle: AwsWorkerHandleInfo;
-    if (!info) {
+    if (!info && this.deps.joinedLaunch) {
+      // A new instance joins the User's server by itself. A retry after a
+      // launch whose answer was lost finds that instance by its tags above.
+      const launched = await this.deps.joinedLaunch(credentials, { instanceType: desiredType, rootVolumeSizeGb: desiredDisk });
+      created = true;
+      info = await this.reconcileCreatedWorker(credentials, launched.instanceId);
+      info = { ...info, region: info.region ?? credentials.region, instanceType: info.instanceType ?? desiredType, rootVolumeSizeGb: info.rootVolumeSizeGb ?? desiredDisk };
+      handle = joinedHandleFromInfo(info, true);
+    } else if (info && !info.keyName) {
+      // Launched without a key pair: it joined the server by itself, and
+      // this computer reaches it only through the server.
+      handle = joinedHandleFromInfo(info, false);
+    } else if (!info) {
       const persistedToken = await (this.deps.settings as SettingsService & {
         getAwsWorkerProvisioningToken?: () => Promise<string | undefined>;
         saveAwsWorkerProvisioningToken?: (token: string | undefined) => Promise<void>;
@@ -213,6 +226,7 @@ export class Preparation {
 
   async ensurePreparedRunning(prepared: Pick<PreparedAwsWorker, "credentials" | "handle">,
     options: { start?: boolean } = {}): Promise<CloudRunWorkerSettings> {
+    if (prepared.handle.joined) throw new Error(JOINED_INSTANCE_HAS_NO_SSH);
     const deviceId = await (this.deps.settings as SettingsService & { getCloudRunsDeviceId?: () => Promise<string> }).getCloudRunsDeviceId?.() ?? "legacy";
     const running = await this.deps.lifecycle.ensureRunning(credentialsForHandle(prepared.credentials, prepared.handle), this.aws.ec2Access.toHandle(prepared.handle),
       deviceId, options);
@@ -235,6 +249,12 @@ export class Preparation {
       await this.deps.settings.saveAwsWorkerHandle(prepared.handle);
     }
     return workerSettings(running.publicIp as string, key.privateKeyPath, deviceId, running.instanceId);
+  }
+
+  /** A joined instance running, started when it is stopped (unless told
+   *  not to). Nothing is let in: its machine reaches out by itself. */
+  async ensureJoinedRunning(prepared: Pick<PreparedAwsWorker, "credentials" | "handle">, options: { start?: boolean } = {}): Promise<void> {
+    await this.deps.lifecycle.ensureRunning(credentialsForHandle(prepared.credentials, prepared.handle), this.aws.ec2Access.toHandle(prepared.handle), undefined, options);
   }
 
   private async reconcileCreatedWorker(

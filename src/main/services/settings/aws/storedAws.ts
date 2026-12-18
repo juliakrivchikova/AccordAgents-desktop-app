@@ -40,7 +40,8 @@ export function normalizeAwsWorkerHandle(value: unknown): AwsWorkerHandleInfo | 
   const securityGroupId = typeof record.securityGroupId === "string" ? record.securityGroupId.trim() : "";
   const keyName = typeof record.keyName === "string" ? record.keyName.trim() : "";
   const region = typeof record.region === "string" ? record.region.trim() : "";
-  if (!instanceId || !securityGroupId || !keyName || !region) {
+  const joined = record.joined === true;
+  if (!instanceId || !securityGroupId || (!keyName && !joined) || !region) {
     return undefined;
   }
   const rootVolumeSizeGb = normalizeOptionalAwsRootVolumeSizeGb(record.rootVolumeSizeGb);
@@ -48,12 +49,14 @@ export function normalizeAwsWorkerHandle(value: unknown): AwsWorkerHandleInfo | 
     instanceId,
     securityGroupId,
     keyName,
-    accessKeyName: typeof record.accessKeyName === "string" && record.accessKeyName.trim()
-      ? record.accessKeyName.trim()
-      : keyName,
-    launchKeyName: typeof record.launchKeyName === "string" && record.launchKeyName.trim()
-      ? record.launchKeyName.trim()
-      : keyName,
+    ...(joined ? { joined: true } : {
+      accessKeyName: typeof record.accessKeyName === "string" && record.accessKeyName.trim()
+        ? record.accessKeyName.trim()
+        : keyName,
+      launchKeyName: typeof record.launchKeyName === "string" && record.launchKeyName.trim()
+        ? record.launchKeyName.trim()
+        : keyName
+    }),
     region,
     instanceType: normalizeAwsInstanceType(record.instanceType),
     ...(rootVolumeSizeGb ? { rootVolumeSizeGb } : {}),

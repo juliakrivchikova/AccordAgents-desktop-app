@@ -100,6 +100,8 @@ export interface MachineHostOptions {
    *  server (machineOperations/runner.ts). */
   maintenance?: {
     operations: MachineMaintenanceOp[];
+    /** Its stop key and the last one it refused (hello.maintenance). */
+    powerKey?(): { powerKeyId?: string; powerKeyRefusedId?: string };
     request(body: MachineMaintenanceRequestBody): void;
     input(body: MachineMaintenanceInputBody): void;
     report(): MachineReport;
@@ -407,11 +409,11 @@ export class MachineHostService {
 
   /** All work of this runtime: members running, scripts that keep it awake,
    *  and anything it wrote that the server has not taken yet. */
-  async hasWorkForIdleStop(): Promise<boolean> {
+  async hasWorkForIdleStop(options: { countKeepAwake?: boolean } = {}): Promise<boolean> {
     // An enabled scheduled script must find the machine awake at its next
     // due time. This vetoes idle stop only; it is not a run, so the desktop's
-    // update gate (hello run ids) does not wait for it.
-    if (this.options.scripts?.keepsHostAwake() || this.options.maintenance?.busy()) return true;
+    // update gate (hello run ids) does not wait for it, nor does a restart.
+    if ((options.countKeepAwake !== false && this.options.scripts?.keepsHostAwake()) || this.options.maintenance?.busy()) return true;
     // A desktop's hold (an update about to run) keeps it on, as the update's
     // own maintenance does: a turn it turned down meanwhile is taken when the
     // hold ends, and other programs on the instance see it busy.
@@ -733,7 +735,7 @@ export class MachineHostService {
       liveModeChangeSupported: true,
       fileAttachmentsSupported: true,
       ...(this.options.plugins ? { pluginMirrorSupported: true } : {}),
-      ...(this.options.maintenance ? { maintenance: { operations: this.options.maintenance.operations } } : {}),
+      ...(this.options.maintenance ? { maintenance: { operations: this.options.maintenance.operations, ...this.options.maintenance.powerKey?.() } } : {}),
       ...(startDefaults ? { cliStartDefaults: startDefaults } : {}),
       ...(this.options.scripts ? {
         scriptsSupported: true,

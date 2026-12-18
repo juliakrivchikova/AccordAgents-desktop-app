@@ -36,7 +36,7 @@ export interface MachineLinkOptions {
    *  (shared/pluginMirror.ts); undefined until they were read. */
   machinePlugins?: () => PluginMirrorSet | undefined;
   /** The maintenance part of each machine's document (git identity…). */
-  machineMaintenance?: () => Promise<MachineMaintenanceDocument>;
+  machineMaintenance?: (machineId: string) => Promise<MachineMaintenanceDocument>;
   now?: () => Date;
 }
 

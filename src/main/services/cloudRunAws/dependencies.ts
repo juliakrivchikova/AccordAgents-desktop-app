@@ -7,6 +7,7 @@ import { generateAwsWorkerKeyMaterial } from "../awsEc2Client";
 import { AwsWorkerAccess } from "../awsWorkerAccess";
 import type { SettingsService } from "../settings";
 import type { MachineRecoveryFailure } from "../machineRecovery";
+import type { JoinedAwsLaunch, JoinedAwsOperate } from "./types";
 
 /** What the AWS service is given by the app. */
 export interface AwsDependencies {
@@ -27,4 +28,6 @@ export interface AwsDependencies {
   readonly machinesReady?: (() => Promise<void>) | undefined;
   readonly now: () => number;
   readonly automaticStopOwnerId: string;
+  readonly joinedLaunch?: JoinedAwsLaunch | undefined;
+  readonly joinedOperate?: JoinedAwsOperate | undefined;
 }

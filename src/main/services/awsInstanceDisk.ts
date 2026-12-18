@@ -6,6 +6,7 @@ import type {
   AwsDiskReport,
   CloudRunWorkerSettings
 } from "../../shared/types";
+import type { MachineDiskRequest } from "../../shared/machineMaintenance";
 import { awsInstanceDiskScript, type AwsInstanceDiskRequest } from "./awsInstanceDiskScript";
 import { buildCloudRunSshTarget, cloudRunSshOptionArgs, cloudRunWorkerTargetFromSettings } from "./cloudRunWorkers";
 import { CommandError, commandFailureDetail, runCommand } from "./command";
@@ -34,6 +35,10 @@ export interface AwsInstanceDiskOptions {
   worker: () => Promise<CloudRunWorkerSettings>;
   program: () => Promise<AwsInstanceProgramFolders>;
   exec?: AwsInstanceDiskExec;
+  /** The instance's own machine, when the instance joined the User's server
+   *  by itself: it does the same work, asked through the server, and
+   *  nothing goes over SSH. `key` names the instance. */
+  machine?: () => Promise<{ key: string; run: (request: MachineDiskRequest) => Promise<unknown> } | undefined>;
   log?: (event: string, data: Record<string, unknown>) => void;
   /** Told what a change removed, before the change is reported done, so a
    *  project copy that went is forgotten before the User sends anything. */
@@ -63,14 +68,14 @@ export class AwsInstanceDiskService {
    *  measure again; callers share one measurement in flight unless a change
    *  happened after it started. */
   async report(options: { refresh?: boolean } = {}): Promise<AwsDiskReport> {
-    const worker = await this.options.worker();
-    const instanceKey = worker.hostKeyAlias ?? worker.host ?? "";
+    const target = await this.target();
+    const instanceKey = target.key;
     if (!options.refresh && this.last?.instanceKey === instanceKey && Date.now() - this.last.report.measuredAt < REUSE_MS) {
       return this.last.report;
     }
     if (this.measuring?.instanceKey === instanceKey && this.measuring.changes === this.changes) return this.measuring.promise;
     const changes = this.changes;
-    const promise = this.serial(() => this.run<AwsDiskReport>(worker, { mode: "report" }, READ_TIMEOUT_MS, true))
+    const promise = this.serial(() => this.run<AwsDiskReport>(target, { mode: "report" }, READ_TIMEOUT_MS, true))
       .then((report) => {
         if (changes === this.changes) this.last = { instanceKey, report };
         return report;
@@ -84,7 +89,7 @@ export class AwsInstanceDiskService {
    *  cloud run files and the project copies. */
   list(path?: string): Promise<AwsDiskListing> {
     if (path !== undefined && (typeof path !== "string" || path.includes("\0"))) throw new Error("Choose a folder on the instance.");
-    return this.serial(async () => this.run<AwsDiskListing>(await this.options.worker(), { mode: "list", arg: path ?? "" }, READ_TIMEOUT_MS, true));
+    return this.serial(async () => this.run<AwsDiskListing>(await this.target(), { mode: "list", arg: path ?? "" }, READ_TIMEOUT_MS, true));
   }
 
   clean(category: AwsDiskCleanCategory): Promise<AwsDiskChangeResult> {
@@ -112,7 +117,7 @@ export class AwsInstanceDiskService {
     this.changes += 1;
     this.last = undefined;
     const result = await this.serial(async () => {
-      const outcome = await this.run<AwsDiskChangeResult>(await this.options.worker(), request, CHANGE_TIMEOUT_MS, false);
+      const outcome = await this.run<AwsDiskChangeResult>(await this.target(), request, CHANGE_TIMEOUT_MS, false);
       logged(outcome);
       return outcome;
     });
@@ -133,7 +138,17 @@ export class AwsInstanceDiskService {
     return next;
   }
 
-  private async run<T>(worker: CloudRunWorkerSettings, request: Omit<AwsInstanceDiskRequest, "root" | "data">, timeoutMs: number, retry: boolean): Promise<T> {
+  /** Where the work goes: the instance's own machine, or SSH. */
+  private async target(): Promise<DiskTarget> {
+    const machine = await this.options.machine?.();
+    if (machine) return { key: machine.key, machine: machine.run };
+    const worker = await this.options.worker();
+    return { key: worker.hostKeyAlias ?? worker.host ?? "", worker };
+  }
+
+  private async run<T>(target: DiskTarget, request: Omit<AwsInstanceDiskRequest, "root" | "data">, timeoutMs: number, retry: boolean): Promise<T> {
+    if (target.machine) return checkedAnswer<T>(await target.machine(machineDiskRequest(request)));
+    const worker = target.worker!;
     const program = await this.options.program();
     const script = awsInstanceDiskScript({ ...request, root: program.root, data: program.data });
     const remoteSeconds = Math.max(1, Math.floor((timeoutMs - REMOTE_MARGIN_MS) / 1000));
@@ -148,10 +163,27 @@ export class AwsInstanceDiskService {
     } catch (error) {
       throw new Error(diskCommandError(error));
     }
-    const parsed = parseLastJson(stdout) as ({ ok?: boolean; error?: string } & T) | undefined;
-    if (!parsed) throw new Error("The instance did not answer with its disk details. Try again.");
-    if (parsed.ok === false) throw new Error(parsed.error ? `The instance refused: ${parsed.error}.` : "The instance refused the request.");
-    return parsed;
+    return checkedAnswer<T>(parseLastJson(stdout));
+  }
+}
+
+type DiskTarget = { key: string; worker?: CloudRunWorkerSettings; machine?: (request: MachineDiskRequest) => Promise<unknown> };
+
+/** The disk script's answer, the same from SSH and from the machine. */
+function checkedAnswer<T>(value: unknown): T {
+  const parsed = value as ({ ok?: boolean; error?: string } & T) | undefined;
+  if (!parsed || typeof parsed !== "object") throw new Error("The instance did not answer with its disk details. Try again.");
+  if (parsed.ok === false) throw new Error(parsed.error ? `The instance refused: ${parsed.error}.` : "The instance refused the request.");
+  return parsed;
+}
+
+/** The request as the machine's catalog takes it. */
+function machineDiskRequest(request: Omit<AwsInstanceDiskRequest, "root" | "data">): MachineDiskRequest {
+  switch (request.mode) {
+    case "report": return { mode: "report" };
+    case "list": return { mode: "list", arg: typeof request.arg === "string" ? request.arg : "" };
+    case "clean": return { mode: "clean", arg: request.arg as AwsDiskCleanCategory };
+    case "delete": return { mode: "delete", arg: request.arg as string[], withWork: (request.withWork ?? {}) as AwsDiskChosenWork };
   }
 }
 

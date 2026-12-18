@@ -1,4 +1,7 @@
-import type { MachineMaintenanceOp, MachineMaintenanceOperation, MachineToolsScope } from "../shared/machineMaintenance";
+import { canonicalJson, type MachineMaintenanceOp, type MachineMaintenanceOperation, type MachineToolsScope } from "../shared/machineMaintenance";
+import { assertAwsMachinePowerConfig, MACHINE_POWER_KEY_CHECK_MS, MachinePowerRefusal, type AwsMachinePowerConfig } from "../shared/machinePower";
+import { AwsMachinePowerClient, verifyMachinePowerKey } from "../shared/awsMachinePowerClient";
+import { assertCurrentAwsMachine } from "../main/services/awsMachineIdentity";
 import type { CloudRunWorkerSettings } from "../shared/types";
 import { parseLastJson } from "../main/services/awsInstanceDisk";
 import { awsInstanceDiskScript } from "../main/services/awsInstanceDiskScript";
@@ -92,9 +95,10 @@ async function runDiskScript(folders: MachineMaintenanceFolders, request: Extrac
   const result = await runCommand("bash", ["-c", `command -v timeout >/dev/null 2>&1 && exec timeout -k 10 ${seconds} python3 - || exec python3 -`], {
     input: script, timeoutMs, signal
   });
-  const parsed = parseLastJson(result.stdout) as { ok?: boolean; error?: string } | undefined;
+  // Its refusal is an answer too: the computer reads it as it reads one
+  // that came over SSH.
+  const parsed = parseLastJson(result.stdout);
   if (!parsed) throw new Error("The disk check did not answer.");
-  if (parsed.ok === false) throw new Error(parsed.error ? `Refused: ${parsed.error}.` : "Refused.");
   return parsed;
 }
 
@@ -117,4 +121,48 @@ export async function applyGitIdentity(identity: { name?: string; email?: string
     const current = await runCommand("git", ["config", "--global", key], { timeoutMs: 10_000 }).then((result) => result.stdout.trim(), () => "");
     if (current !== wanted) await runCommand("git", ["config", "--global", key, wanted], { timeoutMs: 10_000 });
   }
+}
+
+/**
+ * A stop key from the computer's document, for an instance that joined the
+ * server by itself: checked as the installer checks one (for this very
+ * instance, and AWS lets it stop it), then saved. True when a new key was
+ * saved: the program then restarts once idle, so its idle stop runs with it.
+ * A key AWS or this instance refused is not tried again.
+ */
+export async function takePowerKeyFromDocument(config: AwsMachinePowerConfig | undefined, deps: {
+  current: () => Promise<AwsMachinePowerConfig | undefined>;
+  save: (config: AwsMachinePowerConfig) => Promise<void>;
+  refused: Set<string>;
+  log: (event: string, data: Record<string, unknown>) => void;
+  /** Told the id of a key refused for good. */
+  onRefused?: (keyId: string) => void;
+}): Promise<boolean> {
+  if (!config) return false;
+  const current = await deps.current();
+  if (current && canonicalJson(current) === canonicalJson(config)) return false;
+  const id = canonicalJson(config);
+  if (deps.refused.has(id)) return false;
+  let client: AwsMachinePowerClient | undefined;
+  try {
+    assertAwsMachinePowerConfig(config);
+    client = new AwsMachinePowerClient(config);
+    await assertCurrentAwsMachine(config);
+    await verifyMachinePowerKey(client, { deadlineMs: MACHINE_POWER_KEY_CHECK_MS, retryMs: 5_000 });
+  } catch (error) {
+    // A malformed key or AWS's no is final; anything else is tried with
+    // the next document.
+    if (error instanceof MachinePowerRefusal || !client) {
+      deps.refused.add(id);
+      const keyId = (config as Partial<AwsMachinePowerConfig>).credentials?.accessKeyId;
+      if (typeof keyId === "string") deps.onRefused?.(keyId);
+    }
+    deps.log("machine.power-key.refused", { message: error instanceof Error ? error.message : String(error) });
+    return false;
+  } finally {
+    client?.close();
+  }
+  await deps.save(config);
+  deps.log("machine.power-key.taken", {});
+  return true;
 }

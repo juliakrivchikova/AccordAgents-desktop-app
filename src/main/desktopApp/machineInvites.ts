@@ -208,7 +208,9 @@ async function admitMachineClaim(desktopApp: DesktopApp, roster: HubRosterRespon
     })).machineId!;
     const machine = machines.find((item) => item.id === machineId);
     if (machine) await requireMachineLink(desktopApp).connectMachine(machine);
-    else await createMachine(desktopApp, { name: machineName(record.claim.name) }, undefined, { id: machineId, inviteId: record.invite.inviteId });
+    // An AWS machine is its instance's: the AWS page, its power and its idle
+    // stop find it by that.
+    else await createMachine(desktopApp, { name: machineName(record.claim.name) }, invite!.aws?.instanceId, { id: machineId, inviteId: record.invite.inviteId });
     await requireMachineLink(desktopApp).adoptMachineIdentity(machineId, { originId: deviceId, publicKeyDerBase64: record.claim.publicKeyDerBase64 });
   }
   // The machine reads nothing until the server's roster names it: the

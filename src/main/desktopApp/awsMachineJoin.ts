@@ -5,7 +5,7 @@ import type { CreateAwsMachineRequest, CreateAwsMachineResult } from "../../shar
 import { createAwsEc2Client, type AwsMachineHostInfo } from "../services/awsEc2Client";
 import type { Ec2Client } from "../services/awsWorkerLifecycle";
 import { machineEnvKey, machineEnvTagKeys, machineEnvTags } from "../services/machineEnvTags";
-import { UBUNTU_2404_NAME_PATTERN, UBUNTU_2404_OWNER } from "../services/awsWorkerProvisioning";
+import { UBUNTU_2404_NAME_PATTERN, UBUNTU_2404_OWNER, type AwsWorkerCredentials } from "../services/awsWorkerProvisioning";
 import type { HubClient } from "../services/hubClient";
 import { machineAwsUserData } from "../services/machineBootstrap";
 import { checkMachineAwsProof } from "../services/machineAwsProof";
@@ -37,8 +37,11 @@ const MACHINE_SECURITY_GROUP = "accordagents-machine-sg";
  * the same invite goes in the instance's tags (machineEnvTags.ts), which the
  * instance reads from inside, and it claims it as it claims its first.
  */
-export async function createAwsMachine(desktopApp: DesktopApp, request: CreateAwsMachineRequest): Promise<CreateAwsMachineResult> {
-  const credentials = await desktopApp.settingsService.getAwsWorkerCredentials();
+export async function createAwsMachine(desktopApp: DesktopApp, request: CreateAwsMachineRequest,
+  given?: AwsWorkerCredentials): Promise<CreateAwsMachineResult> {
+  // The AWS page's setup launches with the keys it was just given, saved
+  // only once the instance is there.
+  const credentials = given ?? await desktopApp.settingsService.getAwsWorkerCredentials();
   if (!credentials) throw new Error("Connect your AWS account first.");
   const name = request.name.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 100) || "AWS machine";
   const { client, hubId, owner } = await machineInviteOwner(desktopApp);

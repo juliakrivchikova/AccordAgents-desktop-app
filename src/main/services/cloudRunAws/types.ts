@@ -2,6 +2,7 @@ import type {
   AwsWorkerActualSpec, AwsWorkerHandleInfo, AwsWorkerSpec, AwsWorkerSpecMismatch, CloudRunWorkerSettings
 } from "../../../shared/types";
 import type { AwsWorkerCredentials } from "../awsWorkerProvisioning";
+import type { MachineMaintenanceOperation } from "../../../shared/machineMaintenance";
 import type { WorkerHostKey } from "../awsWorkerHostKeys";
 import type { AwsWorkerInstanceInfo, Ec2Client } from "../awsWorkerLifecycle";
 import { deleteGeneratedAwsWorkerKeyMaterial, generateAwsWorkerKeyMaterial } from "../awsEc2Client";
@@ -58,7 +59,18 @@ export interface CloudRunAwsServiceOptions {
   sshExec?: (worker: CloudRunWorkerSettings, command: string, timeoutMs: number) => Promise<void>;
   /** Whose Terminal the setup command is spelled for. */
   platform?: NodeJS.Platform;
+  /** Launches a new instance that joins the User's server by itself, with
+   *  no key pair and no inbound rule (agreement «единый механизм…», 2.2).
+   *  Without it a new instance is launched the old way, reached over SSH. */
+  joinedLaunch?: JoinedAwsLaunch;
+  joinedOperate?: JoinedAwsOperate;
 }
+
+export type JoinedAwsLaunch = (credentials: AwsWorkerCredentials, spec: { instanceType: string; rootVolumeSizeGb: number }) => Promise<{ instanceId: string }>;
+
+/** Asks this computer's machine on a joined instance for one operation of
+ *  the catalog, through the server, once it is connected. */
+export type JoinedAwsOperate = (instanceId: string, operation: MachineMaintenanceOperation) => Promise<unknown>;
 
 export interface PreparedAwsWorker {
   credentials: AwsWorkerCredentials;

@@ -14,6 +14,14 @@ import { inspectCloudMachine, machineListResult, testCloudRunWorker, withCloudRu
 import { DESKTOP_LINK_STARTUP_GRACE_MS } from "../usageSignals";
 import { sendToMainWindow } from "../windowState";
 import type { DesktopApp } from "../desktopApp";
+import { operateAwsMachine } from "../awsJoinedMachine";
+import { machineDoctorReport } from "../../services/awsWorkerSetup";
+
+/** The configured instance, when it joined the server by itself. */
+function joinedInstanceId(handle: { instanceId: string; joined?: boolean } | undefined): string | undefined {
+  return handle?.joined ? handle.instanceId : undefined;
+}
+
 
 export function registerCloudRunsIpc(desktopApp: DesktopApp): void {
   ipcMain.handle("settings:save-cloud-runs", (_event, update: CloudRunsSettingsUpdate) => desktopApp.settingsService.saveCloudRunsSettings(update));
@@ -28,6 +36,11 @@ export function registerCloudRunsIpc(desktopApp: DesktopApp): void {
       const settings = await desktopApp.settingsService.getPublicSettings();
       const managedAws = !request && settings.cloudRuns.mode === "aws";
       const signedInByKey = providersSignedInByKey(await desktopApp.settingsService.listAgentEnvironmentVariables());
+      // An instance that joined the server by itself checks itself.
+      const joined = managedAws ? joinedInstanceId(settings.cloudRuns.awsHandle) : undefined;
+      if (joined) {
+        return machineDoctorReport(await operateAwsMachine(desktopApp, joined, { op: "checks", scope: { providers: enabledCloudProviders(settings.providers), signedInByKey } }));
+      }
       // A provider the User has not signed in yet is offered, not an error:
       // only its members cannot run in the cloud until then.
       return await withCloudRunWorker(desktopApp, request, (worker) => desktopApp.cloudRunDoctorService.diagnose(worker, {
@@ -50,6 +63,16 @@ export function registerCloudRunsIpc(desktopApp: DesktopApp): void {
       // nobody; the others stay as they are.
       const signIn = isCloudCliKind(options?.signIn) ? options.signIn : undefined;
       const signedInByKey = providersSignedInByKey(await desktopApp.settingsService.listAgentEnvironmentVariables());
+      const joined = managedAws ? joinedInstanceId(settings.cloudRuns.awsHandle) : undefined;
+      if (joined) {
+        // Its machine installs what is missing itself. Signing in there is
+        // its own operation (stage 3 of the agreement), not here yet.
+        if (signIn) throw new Error("Signing in on this instance is not available yet.");
+        return machineDoctorReport(await operateAwsMachine(desktopApp, joined, { op: "tools.setup", scope: { providers: enabledCloudProviders(settings.providers), signedInByKey } }, {
+          onProgress: (progress) => { if (progress.message) publish({ stage: progress.phase, message: progress.message }); },
+          silenceMs: 15 * 60_000
+        }));
+      }
       return withCloudRunWorker(desktopApp, request, worker => desktopApp.cloudRunDoctorService.setup(worker, publish, {
         requirePersistentStorage: managedAws,
         requiredProviderKinds: enabledCloudProviders(settings.providers),
@@ -108,6 +131,12 @@ export function registerCloudRunsIpc(desktopApp: DesktopApp): void {
   });
 
   ipcMain.handle("cloud-runs:aws-reconnect-machine", async (_event, machineId?: string) => {
+    // A machine on an instance that joined the server by itself is never set
+    // up again over SSH: its stop key goes over with its settings once more.
+    if (joinedInstanceId((await desktopApp.settingsService.getPublicSettings()).cloudRuns.awsHandle)) {
+      await desktopApp.machineLinkService?.syncSettings();
+      return desktopApp.cloudRunAwsService.status();
+    }
     const record = typeof machineId === "string" && machineId
       ? await desktopApp.cloudRunAwsService.machineRecordOnInstance(machineId)
       : await desktopApp.cloudRunAwsService.autoStopMachineRecord();
@@ -146,6 +175,11 @@ export function registerCloudRunsIpc(desktopApp: DesktopApp): void {
 
   const awsInstanceDisk = new AwsInstanceDiskService({
     worker: () => desktopApp.cloudRunAwsService.workerForInspection(),
+    // An instance that joined the server by itself does its disk work itself.
+    machine: async () => {
+      const instanceId = joinedInstanceId((await desktopApp.settingsService.getPublicSettings()).cloudRuns.awsHandle);
+      return instanceId ? { key: instanceId, run: (request) => operateAwsMachine(desktopApp, instanceId, { op: "disk", request }) } : undefined;
+    },
     // A desktop set up before per-desktop folders keeps its recorded ones.
     program: async () => {
       const folder = cloudEnvironmentDirectory((await desktopApp.deviceIdentityService.getOrCreateDeviceIdentity()).originId);

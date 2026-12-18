@@ -46,7 +46,6 @@ export class SettingsPublication {
     const publish = this.deps.options.publishSettings;
     if (!publish || this.link.machineConnections.closed) return;
     let snapshot: MachineSettingsSnapshot | undefined;
-    let maintenance: MachineMaintenanceDocument | undefined;
     const identity = await this.deps.options.deviceIdentity.getOrCreateDeviceIdentity();
     const failures: string[] = [];
     for (const record of await this.deps.settings.listMachines()) {
@@ -56,7 +55,7 @@ export class SettingsPublication {
       if (!pairing?.hubUrl || pairing.issuer.originId !== this.deps.options.desktopDeviceId) continue;
       try {
         snapshot ??= await this.deps.settings.exportMachineSettingsSnapshot();
-        maintenance ??= await this.deps.options.machineMaintenance?.() ?? {};
+        const maintenance: MachineMaintenanceDocument = await this.deps.options.machineMaintenance?.(record.id) ?? {};
         const projects = await this.deps.options.machineProjects?.(record.id) ?? {};
         const plugins = this.deps.options.machinePlugins?.();
         const digest = createHash("sha256").update(JSON.stringify([machineSettingsKey(snapshot), projects, plugins ?? null, maintenance, machineKey, pairing.hubUrl, pairing.rendezvousId])).digest("hex");

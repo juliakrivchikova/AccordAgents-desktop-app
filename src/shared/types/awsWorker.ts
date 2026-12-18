@@ -20,6 +20,10 @@ export interface AwsWorkerHandleInfo {
   // box gets a new one on every stop/start, so stored run/session handles go
   // stale; this is the one place that tracks where the machine is NOW.
   lastKnownHost?: string;
+  /** The instance joined the User's server by itself (agreement «единый
+   *  механизм…», 2.2): no key pair, no port 22; this computer reaches its
+   *  machine only through the server. keyName is empty then. */
+  joined?: boolean;
   createdAt: string;
 }
 

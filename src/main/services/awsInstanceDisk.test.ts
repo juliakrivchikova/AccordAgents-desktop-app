@@ -638,3 +638,24 @@ test("listing a named folder that was never made answers with no entries and the
   assert.deepEqual(listing.entries, []);
   assert.ok((listing.space?.availableBytes ?? 0) > 0);
 });
+
+test("an instance that joined the server by itself is measured, cleaned and refused through its machine, never over SSH", async () => {
+  const asked: unknown[] = [];
+  let answer: unknown = { ok: true, measuredAt: Date.now(), disk: { totalBytes: 1, usedBytes: 1, availableBytes: 0 }, categories: [] };
+  const service = new AwsInstanceDiskService({
+    worker: async () => { throw new Error("no SSH worker for a joined instance"); },
+    program: async () => { throw new Error("its folders are the machine's own"); },
+    exec: async () => { throw new Error("no SSH"); },
+    machine: async () => ({ key: "i-joined", run: async (request) => { asked.push(request); return answer; } })
+  });
+  await service.report({ refresh: true });
+  answer = { ok: true, freedBytes: 0, failed: [] };
+  await service.clean("caches");
+  answer = { ok: false, error: "that copy holds unpushed work" };
+  await assert.rejects(service.remove(["/home/ubuntu/mirror"], { "/home/ubuntu/mirror": ["unpushed"] }), /The instance refused: that copy holds unpushed work\./);
+  assert.deepEqual(asked, [
+    { mode: "report" },
+    { mode: "clean", arg: "caches" },
+    { mode: "delete", arg: ["/home/ubuntu/mirror"], withWork: { "/home/ubuntu/mirror": ["unpushed"] } }
+  ]);
+});

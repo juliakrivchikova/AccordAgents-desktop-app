@@ -15,7 +15,7 @@ import { createWorkerLifecycle } from "./cloudRunAws/access/workerLifecycle";
 import type { CloudRunAwsServiceOptions } from "./cloudRunAws/types";
 import { createAwsModules, type AwsModules } from "./cloudRunAws/modules";
 
-export { AWS_INSTANCE_GONE_NOTICE } from "./cloudRunAws/constants";
+export { AWS_INSTANCE_GONE_NOTICE, JOINED_INSTANCE_HAS_NO_SSH } from "./cloudRunAws/constants";
 export type { CloudRunAwsServiceOptions, PreparedAwsWorker } from "./cloudRunAws/types";
 
 /** The User's own AWS machine. The work is done by the parts in ./cloudRunAws. */
@@ -43,7 +43,9 @@ export class CloudRunAwsService {
       privateKeyPathForKeyName: options.privateKeyPathForKeyName ?? resolveAwsWorkerPrivateKeyPath,
       wait: options.wait ?? ((delayMs) => new Promise((resolve) => setTimeout(resolve, delayMs))),
       sshExec: options.sshExec ?? defaultSshExec,
-      platform: options.platform ?? process.platform
+      platform: options.platform ?? process.platform,
+      joinedLaunch: options.joinedLaunch,
+      joinedOperate: options.joinedOperate
     });
   }
 
@@ -105,6 +107,19 @@ export class CloudRunAwsService {
   ensurePreparedRunning(prepared: Pick<PreparedAwsWorker, "credentials" | "handle">,
     options: { start?: boolean } = {}): Promise<CloudRunWorkerSettings> {
     return this.modules.preparation.ensurePreparedRunning(prepared, options);
+  }
+
+  /** The configured instance, joined to the server by itself, running
+   *  (started when it is stopped). */
+  async ensureJoinedInstanceRunning(): Promise<void> {
+    const { credentials, handle } = await this.modules.workerStatus.workerContext();
+    if (!credentials || !handle?.joined) throw new Error("The AWS instance is not configured. Connect it in Settings first.");
+    await this.modules.preparation.ensureJoinedRunning({ credentials, handle });
+  }
+
+  /** A joined instance running; nothing is let in. */
+  ensureJoinedRunning(prepared: Pick<PreparedAwsWorker, "credentials" | "handle">, options: { start?: boolean } = {}): Promise<void> {
+    return this.modules.preparation.ensureJoinedRunning(prepared, options);
   }
 
   status(): Promise<AwsWorkerStatus> {

@@ -12,6 +12,7 @@
  * (machineControlAuthentication, machineChannelSealing).
  */
 
+import type { AwsMachinePowerConfig } from "./machinePower";
 import type { CliStartDefaultsByKind } from "./cliStartDefaults";
 import type { ChatBackgroundTask, ChatMessage, ChatProviderKind } from "./types";
 import type { MachineProgressFrame } from "./machineProgress";
@@ -67,6 +68,10 @@ export interface MachineSettingsDocument {
 export interface MachineMaintenanceDocument {
   /** The computer's git identity, for commits made on the machine. */
   gitIdentity?: { name?: string; email?: string };
+  /** The key the machine stops its own AWS instance with when idle, for an
+   *  instance that joined the server by itself (the setup command made it;
+   *  an instance set up over SSH got it from its installer). */
+  power?: AwsMachinePowerConfig;
 }
 
 export function isMachineSettingsDocument(value: unknown): value is MachineSettingsDocument {
@@ -109,7 +114,13 @@ export interface MachineHelloBody {
   /** The maintenance operations this runtime does itself through the
    *  server (shared/machineMaintenance.ts); absent before they existed, when
    *  the computer that set it up maintains it over SSH. */
-  maintenance?: { operations: MachineMaintenanceOp[] };
+  maintenance?: {
+    operations: MachineMaintenanceOp[];
+    /** The stop key this program runs its idle stop with, and the last one
+     *  it refused, by their AWS access key ids (no secret). */
+    powerKeyId?: string;
+    powerKeyRefusedId?: string;
+  };
   /** This runtime restarts its members' CLI processes when the User asks
    *  (a turn with request kind "restart"); absent before that existed, when
    *  such a turn would be taken as an ordinary turn of the member. */

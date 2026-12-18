@@ -116,6 +116,8 @@ export interface AwsWorkerHandle {
   keyName: string;
   privateKeyPath: string;
   region: string;
+  /** Joined the User's server by itself: no key, no SSH ingress. */
+  joined?: boolean;
 }
 
 export interface AwsWorkerDeleteResult {
@@ -240,6 +242,14 @@ export class AwsWorkerLifecycle {
     if (info.state === "stopped") {
       this.log("aws-worker.starting", { instanceId: handle.instanceId });
       await client.startInstance(handle.instanceId);
+    }
+    if (handle.joined) {
+      // Its machine reaches out to the User's server by itself: nothing here
+      // needs its address, and nothing is let in.
+      info = await this.options.waitForState(() => client.describeInstance(handle.instanceId), (current) => current?.state === "running", RUNNING_WAIT_TIMEOUT_MS);
+      if (info?.state !== "running") throw new Error("The AWS instance did not start.");
+      this.log("aws-worker.running", { instanceId: handle.instanceId, joined: true });
+      return info;
     }
     info = await this.options.waitForState(
       () => client.describeInstance(handle.instanceId),
@@ -384,6 +394,10 @@ export class AwsWorkerLifecycle {
       }
     }
     result.terminationConfirmed = true;
+    // A joined instance had no key pair, and its security group is the one
+    // every machine of the app in this region shares (no inbound rule): it
+    // stays for the others.
+    if (handle.joined) return result;
     const keyFailed = await this.bestEffort("aws-worker.delete-key-pair", { keyName: handle.keyName }, () => client.deleteKeyPair(handle.keyName));
     if (keyFailed) {
       result.cleanupFailures.push({ event: "delete-key-pair", message: keyFailed });

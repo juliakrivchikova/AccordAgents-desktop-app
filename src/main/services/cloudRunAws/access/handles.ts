@@ -23,6 +23,13 @@ export function credentialsForHandle(credentials: AwsWorkerCredentials, handle: 
   return { ...credentials, region: handle.region };
 }
 
+/** The handle of an instance that joined the User's server by itself: no
+ *  key of this computer's goes with it. */
+export function joinedHandleFromInfo(info: AwsWorkerInstanceInfo, created: boolean, securityGroupId?: string): AwsWorkerHandleInfo {
+  const { accessKeyName: _access, launchKeyName: _launch, ...handle } = handleFromInfo(info, { keyName: "", privateKeyPath: "", securityGroupId, created });
+  return { ...handle, joined: true };
+}
+
 export function handleFromInfo(info: AwsWorkerInstanceInfo, options: {
   keyName: string;
   privateKeyPath: string;

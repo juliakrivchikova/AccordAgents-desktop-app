@@ -240,7 +240,13 @@ export function startWhenReady(desktopApp: DesktopApp): void {
         // Its machines have the plugins this computer has (shared/pluginMirror.ts).
         machinePlugins: () => desktopApp.pluginMirror.current(),
         // Commits made on its machines carry this computer's git identity.
-        machineMaintenance: async () => ({ gitIdentity: await defaultLocalGitIdentity() })
+        machineMaintenance: async (machineId) => {
+          const machine = (await desktopApp.settingsService.listMachines()).find((item) => item.id === machineId);
+          // A machine on an instance that joined the server by itself takes
+          // its stop key here; one set up over SSH got it from its installer.
+          const power = machine?.awsInstanceId && machine.joinedByLink ? await desktopApp.cloudRunAwsService.machinePowerFor(machineId).catch(() => undefined) : undefined;
+          return { gitIdentity: await defaultLocalGitIdentity(), ...(power ? { power } : {}) };
+        }
       });
       const machineLink = desktopApp.machineLinkService;
       // Settings → Plugins follows where they stand on each machine; a

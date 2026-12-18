@@ -6,6 +6,8 @@ import { SET_UP_SERVER_FOR_MACHINES, removeMachine } from "./machines";
 import { DESKTOP_LINK_STARTUP_GRACE_MS } from "./usageSignals";
 import { sendToMainWindow } from "./windowState";
 import type { DesktopApp } from "./desktopApp";
+import { createAwsMachine } from "./awsMachineJoin";
+import { AWS_MACHINE_NAME, awsJoinedEnvironment, operateAwsMachine } from "./awsJoinedMachine";
 
 export function createAwsServices(desktopApp: DesktopApp): void {
   /** Resolves once the machine link has started, or could not start. */
@@ -38,6 +40,10 @@ export function createAwsServices(desktopApp: DesktopApp): void {
     // has, takes its machines along exactly as Settings → Remove removes one.
     removeMachine: async (machineId) => { await removeMachine(desktopApp, machineId); },
     machinesReady: () => desktopApp.machineLinkReady,
+    // A new instance joins the User's server by itself; its machine does its
+    // own maintenance when this computer asks through the server.
+    joinedLaunch: async (credentials, spec) => createAwsMachine(desktopApp, { name: AWS_MACHINE_NAME, ...spec }, credentials),
+    joinedOperate: (instanceId, operation) => operateAwsMachine(desktopApp, instanceId, operation),
     logger: (event, payload) => {
       void desktopApp.debugLogService.write(event, payload);
     }
@@ -53,7 +59,17 @@ export function createAwsServices(desktopApp: DesktopApp): void {
       // Installed is installed: a list that cannot be sent now is sent later.
       void machineListResult(desktopApp).then((result) => sendToMainWindow(desktopApp, "machines:updated", result)).catch(() => undefined);
     },
-    ready: async () => { if (!await desktopApp.settingsService.getHubConfig()) throw new Error(SET_UP_SERVER_FOR_MACHINES); }
+    ready: async () => { if (!await desktopApp.settingsService.getHubConfig()) throw new Error(SET_UP_SERVER_FOR_MACHINES); },
+    joined: {
+      environment: (instanceId) => awsJoinedEnvironment(desktopApp, instanceId),
+      addEnvironment: async (instanceId) => { await createAwsMachine(desktopApp, { name: AWS_MACHINE_NAME, instanceId }); },
+      operate: (machineId, operation, onProgress) => {
+        const link = desktopApp.machineLinkService;
+        if (!link) return Promise.reject(new Error("The connection to your server has not started yet. Try again in a minute."));
+        // Installing the tools can be quiet for minutes at a time.
+        return link.operateMachine(machineId, operation, { onProgress, silenceMs: 15 * 60_000 });
+      }
+    }
   });
 
   void desktopApp.awsWorkerSetupService.recoverInterruptedOperation();

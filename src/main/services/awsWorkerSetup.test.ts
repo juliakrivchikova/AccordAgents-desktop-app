@@ -663,3 +663,59 @@ test("size Apply cannot shrink the current disk even through direct IPC", async 
   assert.match(result.operation.message, /cannot shrink/);
   assert.equal(prepares, 0);
 });
+
+test("an instance that joined the server by itself: its machine joins, then installs the tools itself, and nothing goes over SSH", async () => {
+  const saved: AwsWorkerOperationSnapshot[] = [];
+  const settings = { ...PROVIDER_SETTINGS, getAwsWorkerOperation: async () => undefined, listAgentEnvironmentVariables: async () => [],
+    saveAwsWorkerOperation: async (value: AwsWorkerOperationSnapshot) => { saved.push(value); } };
+  const joinedPrepared: PreparedAwsWorker = { ...PREPARED, handle: { ...PREPARED.handle, keyName: "", joined: true } };
+  const started: string[] = [];
+  const aws = { ...RUNNING_AWS, prepareWorker: async () => ({ ...joinedPrepared }),
+    ensurePreparedRunning: async () => { throw new Error("no SSH to a joined instance"); },
+    ensureJoinedRunning: async () => { started.push("running"); } };
+  // Another computer's machine is on it: this computer adds its environment,
+  // whose invite the instance claims, then its machine connects.
+  const environments = [{}, { pending: true }, { machineId: "m-aws" }, { machineId: "m-aws", connected: true }];
+  const calls: string[] = [];
+  const program = {
+    installed: async () => false,
+    install: async () => { throw new Error("the SSH install is not used"); },
+    joined: {
+      pollMs: 1,
+      environment: async () => environments.length > 1 ? environments.shift()! : environments[0],
+      addEnvironment: async (instanceId: string) => { calls.push(`add:${instanceId}`); },
+      operate: async (machineId: string, operation: unknown, onProgress: (progress: { phase: string; message?: string }) => void) => {
+        calls.push(`${machineId}:${JSON.stringify(operation)}`);
+        onProgress({ phase: "tools", message: "Installing Codex…" });
+        return { ok: true, message: "Ready.", checks: [{ id: "codex", label: "Codex", status: "pass" }] };
+      }
+    }
+  };
+  const service = new AwsWorkerSetupService(aws as any, new CloudRunDoctorService({ sshExec: async () => { throw new Error("no SSH"); } }), settings as any, program);
+  const result = await service.start({ operationId: "aws-joined" });
+  assert.equal(result.operation.phase, "ready", result.operation.message);
+  assert.deepEqual(started, ["running"]);
+  assert.deepEqual(calls, ["add:i-shared", `m-aws:${JSON.stringify({ op: "tools.setup", scope: { providers: ["codex-cli"], signedInByKey: [] } })}`]);
+  assert.deepEqual(result.operation.setupSteps?.map((step) => [step.id, step.state]), [["instance", "done"], ["program", "done"], ["tools", "done"]]);
+  assert.ok(saved.some((value) => value.message === "Installing Codex…" && value.setupSteps?.find((step) => step.id === "tools")?.state === "current"));
+});
+
+test("a joined instance whose machine reports missing tools ends with the tools step failed and a retry", async () => {
+  const settings = { ...PROVIDER_SETTINGS, getAwsWorkerOperation: async () => undefined, listAgentEnvironmentVariables: async () => [],
+    saveAwsWorkerOperation: async () => undefined };
+  const aws = { ...RUNNING_AWS, prepareWorker: async () => ({ ...PREPARED, handle: { ...PREPARED.handle, keyName: "", joined: true } }),
+    ensureJoinedRunning: async () => undefined };
+  const program = { installed: async () => true, install: async () => undefined, joined: {
+    pollMs: 1,
+    environment: async () => ({ machineId: "m-aws", connected: true, seen: true }),
+    addEnvironment: async () => { throw new Error("its environment is there"); },
+    operate: async () => ({ ok: false, message: "Codex is not installed.", checks: [{ id: "codex", label: "Codex", status: "fail" }] })
+  } };
+  const service = new AwsWorkerSetupService(aws as any, new CloudRunDoctorService({ sshExec: async () => "" }), settings as any, program);
+  const result = await service.start({ operationId: "aws-joined-fail" });
+  assert.equal(result.operation.phase, "error");
+  assert.equal(result.operation.retryable, true);
+  assert.deepEqual(result.operation.setupSteps?.map((step) => [step.id, step.state, step.detail]), [
+    ["instance", "done", "t3.small · 8 GiB disk · us-east-1"], ["tools", "failed", "Not ready: Codex."]
+  ]);
+});

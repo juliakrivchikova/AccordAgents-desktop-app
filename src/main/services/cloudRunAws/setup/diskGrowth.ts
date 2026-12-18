@@ -1,5 +1,5 @@
 import type { SettingsService } from "../../settings";
-import { handleFromInfo } from "../access/handles";
+import { handleFromInfo, joinedHandleFromInfo } from "../access/handles";
 import { actualSpecFrom, growRootFilesystemCommand, specMismatch } from "./workerSpec";
 import type { PreparedAwsWorker } from "../types";
 import type { AwsModules } from "../modules";
@@ -9,7 +9,7 @@ import type { AwsDependencies } from "../dependencies";
 export class DiskGrowth {
   constructor(
     private readonly aws: Pick<AwsModules, "ec2Access" | "preparation">,
-    private readonly deps: Pick<AwsDependencies, "settings" | "sshExec" | "wait">
+    private readonly deps: Pick<AwsDependencies, "joinedOperate" | "settings" | "sshExec" | "wait">
   ) {}
 
   async growDisk(prepared: PreparedAwsWorker): Promise<PreparedAwsWorker> {
@@ -65,10 +65,17 @@ export class DiskGrowth {
       }
       if (!expandable) throw new Error("Timed out waiting for the enlarged AWS volume to become usable.");
     }
-    const worker = await this.aws.preparation.ensurePreparedRunning(prepared);
-    await this.deps.sshExec(worker, growRootFilesystemCommand(targetSizeGb), 5 * 60_000);
+    if (prepared.handle.joined) {
+      // Its machine grows its own file system, asked through the server.
+      if (!this.deps.joinedOperate) throw new Error("This computer cannot reach that instance's machine.");
+      await this.aws.preparation.ensureJoinedRunning(prepared);
+      await this.deps.joinedOperate(prepared.info.instanceId, { op: "disk.grow" });
+    } else {
+      const worker = await this.aws.preparation.ensurePreparedRunning(prepared);
+      await this.deps.sshExec(worker, growRootFilesystemCommand(targetSizeGb), 5 * 60_000);
+    }
     const refreshed = await client.describeInstance(prepared.info.instanceId) ?? prepared.info;
-    const handle = handleFromInfo(refreshed, {
+    const handle = prepared.handle.joined ? joinedHandleFromInfo(refreshed, !prepared.handle.adopted, prepared.handle.securityGroupId) : handleFromInfo(refreshed, {
       keyName: prepared.handle.accessKeyName ?? prepared.handle.keyName,
       privateKeyPath: this.aws.ec2Access.privateKeyPath(prepared.handle),
       securityGroupId: prepared.handle.securityGroupId,

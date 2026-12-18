@@ -45,6 +45,10 @@ interface Options {
   prepareMachine(worker: CloudRunWorkerSettings, record: MachineInstallRecord): Promise<void>;
   prepareProvider(worker: CloudRunWorkerSettings, provider: PrepareCloudRunRequest["provider"], record: MachineInstallRecord,
     progress: (snapshot: Omit<CloudRunPreparationProgress, "operationId">) => void): Promise<void>;
+  /** The configured instance joined the User's server by itself: its
+   *  machine, made ready for the provider through the server; undefined for
+   *  an instance reached over SSH. */
+  joined?(request: { provider: CloudCliKind; startStopped: boolean }, report: (message: string) => void): Promise<MachineRecord | undefined>;
 }
 
 interface PreparedMachine {
@@ -263,6 +267,8 @@ export class CloudRunPreparationService {
       throw new Error("Choose a supported provider before preparing Cloud run.");
     }
     request = { ...request };
+    const joined = await this.prepareJoined(request, progress, Boolean(options.startStopped));
+    if (joined) return joined;
     let currentInstance: string | undefined;
     let prepared: PreparedMachine | undefined;
     try {
@@ -320,6 +326,27 @@ export class CloudRunPreparationService {
       throw error;
     }
     finally { this.listeners.delete(listener); }
+  }
+
+  /** A Cloud run member on an instance that joined the server by itself:
+   *  nothing goes over SSH; undefined for one that did not. */
+  private async prepareJoined(request: PrepareCloudRunRequest, progress: (snapshot: CloudRunPreparationProgress) => void,
+    startStopped: boolean): Promise<PrepareCloudRunResult | undefined> {
+    if (!this.options.joined) return undefined;
+    const say = (message: string): void => {
+      this.publish(request, "preparing", { message });
+      progress({ operationId: request.operationId, message });
+    };
+    try {
+      const machine = await this.options.joined({ provider: request.provider, startStopped }, say);
+      if (!machine) return undefined;
+      this.publish(request, "ready", { message: "Cloud run is ready." }, machine);
+      progress({ operationId: request.operationId, message: "Cloud run is ready." });
+      return { machine };
+    } catch (error) {
+      this.publish(request, "error", { message: error instanceof Error ? error.message : String(error) });
+      throw error;
+    }
   }
 
   /** The instance started so recently that its program may still be

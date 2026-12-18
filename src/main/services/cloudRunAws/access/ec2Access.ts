@@ -79,6 +79,7 @@ export class Ec2Access {
   }
 
   toHandle(info: AwsWorkerHandleInfo): AwsWorkerHandle {
+    if (info.joined) return { instanceId: info.instanceId, securityGroupId: info.securityGroupId, keyName: "", privateKeyPath: "", region: info.region, joined: true };
     return {
       instanceId: info.instanceId,
       securityGroupId: info.securityGroupId,
@@ -95,6 +96,7 @@ export class Ec2Access {
   }
 
   privateKeyPath(info: AwsWorkerHandleInfo): string {
+    if (info.joined) return "";
     return this.deps.privateKeyPathForKeyName(info.accessKeyName ?? info.keyName);
   }
 }

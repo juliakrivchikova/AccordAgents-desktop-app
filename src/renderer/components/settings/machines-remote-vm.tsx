@@ -57,9 +57,10 @@ export function RemoteVmLinkDialog(props: { link: RemoteVmLink | undefined; onCl
   );
 }
 
-/** The remote VMs that joined by a Server link. */
+/** The remote VMs that joined by a Server link. An AWS instance that joined
+ *  by itself is shown as the AWS instance, not here. */
 export function remoteVms(list: MachineListResult | undefined): MachineRecord[] {
-  return list?.machines.filter((machine) => machine.joinedByLink) ?? [];
+  return list?.machines.filter((machine) => machine.joinedByLink && !machine.awsInstanceId) ?? [];
 }
 
 /** Where a remote VM stands, the same in its row and on its page. */

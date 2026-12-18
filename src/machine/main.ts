@@ -66,7 +66,7 @@ import { PlanUsageLink } from "../main/services/planUsageLink";
 import { ScriptSecretStore, ScriptStore } from "../main/services/scriptStore";
 import { machineScriptHostPhrase } from "../shared/scripts";
 import { MachineOperationRunner } from "../main/services/machineOperations/runner";
-import { MACHINE_OPERATIONS, applyGitIdentity, machineMaintenanceHandler } from "./maintenance";
+import { MACHINE_OPERATIONS, applyGitIdentity, machineMaintenanceHandler, takePowerKeyFromDocument } from "./maintenance";
 
 interface MachineArgs {
   enrollmentPath: string;
@@ -450,6 +450,10 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
     changeRefused: () => host.goingDown() ? "The machine is stopping; try again once it is back." : undefined,
     onChanged: () => host.noteReportChanged()
   });
+  /** The stop key this program's idle stop runs with, and the last one it
+   *  refused, as its hello says (ids only). */
+  let heldPowerKeyId: string | undefined;
+  let refusedPowerKeyId: string | undefined;
   const host: MachineHostService = new MachineHostService(chatService, debugLogService, {
     pairing: enrollment,
     deviceId: identity.originId,
@@ -510,7 +514,8 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
       request: (body) => operations.request(body),
       input: (body) => operations.input(body),
       report: () => ({ version: 1, at: new Date().toISOString(), appVersion: platform.appVersion(), operations: operations.summaries() }),
-      busy: () => operations.busy()
+      busy: () => operations.busy(),
+      powerKey: () => ({ ...(heldPowerKeyId ? { powerKeyId: heldPowerKeyId } : {}), ...(refusedPowerKeyId ? { powerKeyRefusedId: refusedPowerKeyId } : {}) })
     }
   });
   goingDown = () => host.goingDown();
@@ -582,6 +587,10 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
     homeOverride: process.env.ACCORDAGENTS_CLI_MEMORY_HOME,
     log
   });
+  /** A new stop key was saved: the program restarts once nothing runs, so
+   *  its idle stop runs with it (the service manager starts it again). */
+  let restartWhenIdle = false;
+  const refusedPowerKeys = new Set<string>();
   // The settings the computer published for this machine on the User's
   // server, sealed for it alone.
   const machineSettings = new MachineServerSettings({
@@ -601,6 +610,12 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
       void pluginMirror.setWanted(pluginMirrorSetFromWire(document.plugins));
       gitIdentity = document.maintenance?.gitIdentity ?? {};
       void applyGitIdentity(gitIdentity).catch((error: unknown) => log("machine.git-identity.error", { message: error instanceof Error ? error.message : String(error) }));
+      // A stop key the setup command made, for an instance that joined the
+      // server by itself: taken, then this program restarts once idle.
+      void takePowerKeyFromDocument(document.maintenance?.power, {
+        current: () => settingsService.getMachinePower(), save: (config) => settingsService.saveMachinePower(config), refused: refusedPowerKeys, log,
+        onRefused: (keyId) => { refusedPowerKeyId = keyId; void host.publishPowerStatus().catch(() => undefined); }
+      }).then((taken) => { if (taken) restartWhenIdle = true; }, (error: unknown) => log("machine.power-key.error", { message: error instanceof Error ? error.message : String(error) }));
     },
     onImported: async () => {
       cliAgentRunner.setRunTimeoutMs(await settingsService.getCliAgentRunTimeoutMs());
@@ -651,6 +666,7 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
     void chatService.resumeServerCards({ messages: false }).catch((error) => log("machine.server-cards.resume-error", { message: error instanceof Error ? error.message : String(error) }));
   });
   const powerConfig = await settingsService.getMachinePower();
+  heldPowerKeyId = powerConfig?.credentials.accessKeyId;
   if (!powerConfig) {
     const priorPower = await storageService.machinePower().read();
     if (priorPower && await storageService.machinePower().stopFence(priorPower.bootId)) {
@@ -805,6 +821,16 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
     });
     return stopRequest;
   };
+  const restartTimer = setInterval(() => {
+    if (!restartWhenIdle || stopping) return;
+    void host.hasWorkForIdleStop({ countKeepAwake: false }).then(async (busy) => {
+      if (busy || stopping) return;
+      log("machine.restart.new-power-key", {});
+      await stopMachine!();
+      process.exit(0);
+    }).catch((error: unknown) => log("machine.restart.error", { message: error instanceof Error ? error.message : String(error) }));
+  }, 30_000);
+  restartTimer.unref();
   return stopMachine;
 }
 

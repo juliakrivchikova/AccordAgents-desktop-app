@@ -17,3 +17,7 @@ export const UNVERIFIED_REASON: Record<"refused" | "unreadable", string> = {
   refused: "AWS refused the keys its instance was made with",
   unreadable: "this computer can no longer read the keys its instance was made with"
 };
+
+/** Said by any SSH path that meets an instance that joined the server by
+ *  itself: its work goes through the server. */
+export const JOINED_INSTANCE_HAS_NO_SSH = "This AWS instance is reached through your server, not over SSH.";
