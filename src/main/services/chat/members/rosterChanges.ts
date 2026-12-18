@@ -277,23 +277,7 @@ export class RosterChanges {
       if (!participant || !id) {
         continue;
       }
-      presetParticipantConfigs.push({
-        id,
-        handle: participant.handle,
-        roleConfigId: participant.roleConfigId,
-        behaviorRuleIds: participant.behaviorRuleIds,
-        kind: participant.kind,
-        model: participant.model,
-        reasoningEffort: participant.reasoningEffort,
-        avatarId: participant.avatarId,
-        hostId: participant.hostId,
-        agentMode: participant.agentMode,
-        permissions: participant.permissions,
-        remoteExecution: preservedRemoteExecution(participant.remoteExecution),
-        skipToolchainPreflight: participant.skipToolchainPreflight === true,
-        autoWatchEnabled: participant.autoWatch === true,
-        updatedAt: new Date().toISOString()
-      });
+      presetParticipantConfigs.push({ id, ...memberSettings(participant), autoWatchEnabled: participant.autoWatch === true, updatedAt: new Date().toISOString() });
     }
     return {
       request: {
@@ -327,45 +311,12 @@ export class RosterChanges {
   async applyPreparedParticipantChange(conversation: Conversation, prepared: PreparedParticipantChange): Promise<ChatParticipant[]> {
     fitRosterAdditions(conversation, prepared.participants);
     for (const preset of prepared.presetParticipantConfigs) {
-      await this.deps.settings.saveChatParticipantConfig({
-        id: preset.id,
-        handle: preset.handle,
-        roleConfigId: preset.roleConfigId,
-        behaviorRuleIds: preset.behaviorRuleIds,
-        kind: preset.kind,
-        model: preset.model,
-        reasoningEffort: preset.reasoningEffort,
-        avatarId: preset.avatarId,
-        hostId: preset.hostId,
-        agentMode: preset.agentMode,
-        permissions: preset.permissions,
-        remoteExecution: preservedRemoteExecution(preset.remoteExecution),
-        skipToolchainPreflight: preset.skipToolchainPreflight === true,
-        autoWatchEnabled: preset.autoWatchEnabled
-      });
+      await this.deps.settings.saveChatParticipantConfig(presetUpdate(preset));
     }
     return this.applyPreparedRosterChange(conversation, {
       request: {
         reason: prepared.request.reason,
-        operations: prepared.participants.map((participant) => ({
-          type: "add",
-          participant: {
-            participantConfigId: participant.participantConfigId,
-            handle: participant.handle,
-            roleConfigId: participant.roleConfigId,
-            behaviorRuleIds: participant.behaviorRuleIds,
-            kind: participant.kind,
-            model: participant.model,
-            reasoningEffort: participant.reasoningEffort,
-            avatarId: participant.avatarId,
-            hostId: participant.hostId,
-            agentMode: participant.agentMode,
-            permissions: participant.permissions,
-            remoteExecution: preservedRemoteExecution(participant.remoteExecution),
-            skipToolchainPreflight: participant.skipToolchainPreflight === true,
-            autoWatch: participant.autoWatch === true
-          }
-        }))
+        operations: prepared.participants.map(addOperation)
       },
       participants: prepared.participants,
       summary: prepared.summary,
@@ -378,22 +329,7 @@ export class RosterChanges {
     prepared: PreparedRoleParticipantChange
   ): Promise<{ request: ChatRoleParticipantChangeRequest; participants: ChatParticipant[]; summary: string }> {
     fitRosterAdditions(conversation, prepared.participant.participants);
-    const participantUpdates: ChatParticipantConfigUpdate[] = prepared.participant.presetParticipantConfigs.map((preset) => ({
-      id: preset.id,
-      handle: preset.handle,
-      roleConfigId: preset.roleConfigId,
-      behaviorRuleIds: preset.behaviorRuleIds,
-      kind: preset.kind,
-      model: preset.model,
-      reasoningEffort: preset.reasoningEffort,
-      avatarId: preset.avatarId,
-      hostId: preset.hostId,
-      agentMode: preset.agentMode,
-      permissions: preset.permissions,
-      remoteExecution: preservedRemoteExecution(preset.remoteExecution),
-      skipToolchainPreflight: preset.skipToolchainPreflight === true,
-      autoWatchEnabled: preset.autoWatchEnabled
-    }));
+    const participantUpdates: ChatParticipantConfigUpdate[] = prepared.participant.presetParticipantConfigs.map(presetUpdate);
     const saved = await this.deps.settings.saveChatRoleParticipantConfigBatch(prepared.role.request.operations, participantUpdates);
     const remapRoleId = (roleConfigId: string): string => saved.roleIdByDraftRoleRef[roleConfigId] ?? roleConfigId;
     const participants = prepared.participant.participants.map((participant) => ({
@@ -403,25 +339,7 @@ export class RosterChanges {
     this.applyPreparedRosterChange(conversation, {
       request: {
         reason: prepared.participant.request.reason,
-        operations: participants.map((participant) => ({
-          type: "add",
-          participant: {
-            participantConfigId: participant.participantConfigId,
-            handle: participant.handle,
-            roleConfigId: participant.roleConfigId,
-            behaviorRuleIds: participant.behaviorRuleIds,
-            kind: participant.kind,
-            model: participant.model,
-            reasoningEffort: participant.reasoningEffort,
-            avatarId: participant.avatarId,
-            hostId: participant.hostId,
-            agentMode: participant.agentMode,
-            permissions: participant.permissions,
-            remoteExecution: preservedRemoteExecution(participant.remoteExecution),
-            skipToolchainPreflight: participant.skipToolchainPreflight === true,
-            autoWatch: participant.autoWatch === true
-          }
-        }))
+        operations: participants.map(addOperation)
       },
       participants,
       summary: prepared.participant.summary,
@@ -453,4 +371,30 @@ export class RosterChanges {
       summary: prepared.summary
     };
   }
+}
+
+/** What a member and its saved preset share, as both are written. */
+function memberSettings(source: ChatParticipant | ChatParticipantConfig) {
+  return {
+    handle: source.handle,
+    roleConfigId: source.roleConfigId,
+    behaviorRuleIds: source.behaviorRuleIds,
+    kind: source.kind,
+    model: source.model,
+    reasoningEffort: source.reasoningEffort,
+    avatarId: source.avatarId,
+    hostId: source.hostId,
+    agentMode: source.agentMode,
+    permissions: source.permissions,
+    remoteExecution: preservedRemoteExecution(source.remoteExecution),
+    skipToolchainPreflight: source.skipToolchainPreflight === true
+  };
+}
+
+function presetUpdate(preset: ChatParticipantConfig): ChatParticipantConfigUpdate {
+  return { id: preset.id, ...memberSettings(preset), autoWatchEnabled: preset.autoWatchEnabled };
+}
+
+function addOperation(participant: ChatParticipant): ChatRosterChangeRequest["operations"][number] {
+  return { type: "add", participant: { participantConfigId: participant.participantConfigId, ...memberSettings(participant), autoWatch: participant.autoWatch === true } };
 }
