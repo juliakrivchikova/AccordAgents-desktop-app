@@ -1,0 +1,214 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import test from "node:test";
+import type { HostedCreateSnapshot, HostedVm } from "../../../shared/types";
+import type { MachineJoinPackage } from "../../../shared/machineJoin";
+import type { CommandResult } from "../command";
+import type { CheckedServerLink } from "./hostedLink";
+import { commandFailure, HostedMachines } from "./hostedMachines";
+import type { HostedPreparation } from "./hostedPrepare";
+import { hostedCapacity, hostedSizeLimits, MACHINE_WAITING_OWNER_LINE, parseHostedStatus } from "./hostedStatus";
+import { HOSTED_IMAGE, hostedLayout } from "./hostLayout";
+import { hostedCommandScript, hostedPrepareScript, hostedQaPrepareScript } from "./hostScripts";
+import { hostedLimaYaml, hostedProvisionScript } from "./limaTemplate";
+
+const GIB = 1024 ** 3;
+const VM = "aa-0123456789";
+const LINK = "https://lena.example/join#the-secret-part";
+
+const lima = (status: string, id = VM): string => JSON.stringify({ name: id, status, cpus: 4, memory: 8 * GIB, disk: 100 * GIB });
+const meta = (id = VM): string => `meta ${id} ${Buffer.from(JSON.stringify({ name: "Lena", ownerName: "Lena", hubUrl: "https://lena.example", system: "Ubuntu 24.04", createdAt: "2026-12-18T10:00:00.000Z" })).toString("base64")}`;
+const said = (...lines: string[]): string[] => lines.map((line) => `line ${VM} accordagents-${line}`);
+
+function result(stdout = "", exitCode = 0, stderr = ""): CommandResult {
+  return { command: "accordagents-vms", args: [], stdout, stderr, exitCode, timedOut: false };
+}
+
+/** The machines' command as a script of answers, and a clock that moves only when the code sleeps. */
+function stand(options: {
+  startFails?: boolean; status: string[][]; claims?: Array<CheckedServerLink["state"]>; env?: NodeJS.ProcessEnv;
+  /** A machine already there and started. */
+  running?: boolean;
+  failStatus?: () => boolean;
+}) {
+  const calls: Array<{ file: string; args: string[]; input?: string }> = [];
+  const snapshots: HostedCreateSnapshot[] = [];
+  let clock = 0;
+  let statusCalls = 0;
+  let started = Boolean(options.running);
+  // The answers name VM; the machine made gets its own random id.
+  let made = VM;
+  let linkChecks = 0;
+  let finished: (snapshot: HostedCreateSnapshot) => void = () => undefined;
+  const done = new Promise<HostedCreateSnapshot>((resolve) => { finished = resolve; });
+  const layout = hostedLayout(options.env ?? { ACCORDAGENTS_HOSTED_ROOT: "/private/tmp/hosted-test" });
+  const pkg = { ownerName: "Lena Petrova", expiresAt: "2026-12-19T10:00:00.000Z", hubUrl: "https://lena.example" } as MachineJoinPackage;
+  const machines = new HostedMachines({
+    layout,
+    run: async (file, args, runOptions) => {
+      const command = layout.qa ? args : args.slice(4);
+      calls.push({ file, args, ...(runOptions?.input !== undefined ? { input: runOptions.input } : {}) });
+      if (command[0] === "start" && options.startFails) return result("", 1, 'time="2026-12-18" level=fatal msg="vz: \\"failed\\" to start"\n');
+      if (command[0] === "create") made = command[1]!;
+      if (command[0] === "start") started = true;
+      // Before its start the machine has said nothing (the size check reads the list too).
+      if (command[0] === "status" && options.failStatus?.()) return result("", 1, 'level=fatal msg="lima is busy"');
+      if (command[0] === "status") return result(started ? options.status[Math.min(statusCalls++, options.status.length - 1)]!.join("\n").replaceAll(VM, made) : "");
+      return result();
+    },
+    preparation: { status: async () => ({ prepared: true, missing: [], installed: true }) } as unknown as HostedPreparation,
+    loader: async () => "#!/bin/sh\necho loader\n",
+    thisMachine: async () => ({ model: "Mac Studio", chip: "Apple M2 Ultra", memoryBytes: 64 * GIB, cores: 24, diskBytes: 1000 * GIB, canHostMachines: true }),
+    diskSpace: async () => ({ totalBytes: 1000 * GIB, freeBytes: 800 * GIB }),
+    publishCreation: (snapshot) => { snapshots.push(snapshot); if (snapshot.phase !== "running") finished(snapshot); },
+    publishView: () => undefined,
+    checkLink: async (text) => {
+      assert.equal(text, LINK);
+      const state = linkChecks === 0 ? "open" : options.claims?.[Math.min(linkChecks - 1, options.claims.length - 1)] ?? "pending";
+      linkChecks += 1;
+      return { link: LINK, hubUrl: "https://lena.example", token: "t", package: pkg, state };
+    },
+    sleep: async (ms) => { clock += ms; },
+    now: () => clock
+  });
+  const commands = (): string[][] => calls.map((call) => layout.qa ? call.args : call.args.slice(4));
+  return { machines, calls, commands, snapshots, done };
+}
+
+const NEW = { link: LINK, name: "Lena", memoryGiB: 8, cpus: 4, diskGiB: 100 };
+
+test("a machine is made from a checked link: the link reaches it only on stdin, never in its template, and it is done once it says ready", async () => {
+  const ui = stand({ status: [
+    [lima("Running"), meta(), ...said("step program")],
+    [lima("Running"), meta(), ...said("step program", "step connect")],
+    [lima("Running"), meta(), ...said("step program", "step connect", "state ready")]
+  ], claims: ["accepted"] });
+  const started = await ui.machines.create(NEW);
+  assert.equal(started.ownerName, "Lena", "the owner by first name");
+  const final = await ui.done;
+  assert.equal(final.phase, "done");
+  assert.deepEqual(final.steps.map((step) => step.state), ["done", "done", "done", "done"]);
+  assert.deepEqual(ui.commands().map((command) => command[0]).filter((name) => name !== "status"), ["create", "meta", "start", "link"]);
+  const yaml = ui.calls.find((call) => call.args[0] === "create")!.input!;
+  assert.ok(!yaml.includes("the-secret-part"), "the template keeps no link");
+  assert.ok(yaml.includes(HOSTED_IMAGE.digest), "the system image is pinned");
+  assert.match(yaml, /^mounts: \[\]$/m);
+  assert.equal(ui.calls.find((call) => call.args[0] === "link")!.input, `${LINK}\n`);
+  assert.equal(JSON.parse(ui.calls.find((call) => call.args[0] === "meta")!.input!).hubUrl, "https://lena.example");
+});
+
+test("a machine whose system does not start is deleted, with Lima's own words; it never got the link", async () => {
+  const ui = stand({ startFails: true, status: [[]] });
+  await ui.machines.create(NEW);
+  const final = await ui.done;
+  assert.equal(final.phase, "error");
+  assert.equal(final.message, 'vz: "failed" to start');
+  assert.equal(final.steps.find((step) => step.id === "system")?.state, "failed");
+  assert.deepEqual(ui.commands().map((command) => command[0]).filter((name) => name !== "status"), ["create", "meta", "start", "delete"]);
+});
+
+test("a machine its owner's computer has not accepted in three minutes is left waiting, not deleted", async () => {
+  const ui = stand({ status: [[lima("Running"), meta(), ...said("step program", "step connect", `say ${MACHINE_WAITING_OWNER_LINE}`)]], claims: ["pending"] });
+  await ui.machines.create(NEW);
+  const final = await ui.done;
+  assert.equal(final.phase, "done");
+  assert.match(final.message, /waits until Lena opens AccordAgents/);
+  assert.ok(!ui.commands().some((command) => command[0] === "delete"));
+});
+
+test("a machine its owner's computer refused fails with that reason", async () => {
+  const ui = stand({ status: [[lima("Running"), meta(), ...said("step program", "step connect")]], claims: ["refused"] });
+  await ui.machines.create(NEW);
+  const final = await ui.done;
+  assert.equal(final.phase, "error");
+  assert.match(final.message, /Lena’s computer did not accept the machine/);
+});
+
+test("outside a test copy the command runs only as the machines' account, through sudo without a password", async () => {
+  const ui = stand({ status: [[]], env: {} });
+  await ui.machines.view();
+  assert.deepEqual(ui.calls[0], { file: "/usr/bin/sudo", args: ["-n", "-u", "_accordagentsvm", "/Library/AccordAgents/bin/accordagents-vms", "status"] });
+});
+
+test("the status of each machine comes from Lima and its own console lines; another machine's lines or a foreign VM do not count", () => {
+  const other = "aa-9999999999";
+  const vms = parseHostedStatus([
+    lima("Running"), meta(), `used ${VM} 12582912`, ...said("step program", "state ready", "usage memory=5368709120 disk=1"),
+    lima("Running", other), meta(other), `line ${other} accordagents-say ${MACHINE_WAITING_OWNER_LINE}`,
+    JSON.stringify({ name: "qa1", status: "Running" }), "line qa1 accordagents-state ready",
+    `line ${VM} accordagents-say \u001b[31mred\u0007`
+  ].join("\n"));
+  assert.deepEqual(vms.map((vm) => [vm.id, vm.state]), [[VM, "running"], [other, "waiting-owner"]]);
+  assert.equal(vms[0]!.diskUsedBytes, 12 * GIB);
+  assert.equal(vms[0]!.memoryUsedBytes, 5 * GIB);
+  assert.equal(vms[0]!.detail, "[31mred", "control characters are dropped from what a machine says");
+  const later = parseHostedStatus([lima("Running"), ...said("state ready", "step program")].join("\n"));
+  assert.equal(later[0]!.state, "setting-up", "a step after ready means it is setting up again");
+  assert.equal(parseHostedStatus([lima("Broken"), meta()].join("\n"))[0]!.state, "failed");
+  assert.equal(parseHostedStatus([lima("Stopped"), ...said("state ready")].join("\n"))[0]!.state, "stopped");
+});
+
+test("macOS keeps a sixteenth of the memory (at least 8 GB) and a tenth of the disk (at least 64 GB); a disk only grows", () => {
+  const vm: HostedVm = { id: VM, name: "Lena", ownerName: "Lena", system: "Ubuntu 24.04", memoryBytes: 16 * GIB, cpus: 4,
+    diskBytes: 200 * GIB, diskUsedBytes: 50 * GIB, memoryUsedBytes: 6 * GIB, state: "running" };
+  assert.equal(hostedCapacity({ memoryBytes: 16 * GIB, cores: 8, diskBytes: 500 * GIB, diskFreeBytes: 300 * GIB, vms: [] }).keptMemoryBytes, 8 * GIB);
+  const studio = hostedCapacity({ memoryBytes: 256 * GIB, cores: 24, diskBytes: 2000 * GIB, diskFreeBytes: 1000 * GIB, vms: [vm] });
+  assert.equal(studio.keptMemoryBytes, 16 * GIB);
+  assert.equal(studio.freeDiskBytes, (1000 - 150 - 200) * GIB, "free minus what the disk may still grow by, minus the reserve");
+  const resize = hostedSizeLimits(studio, [vm, { ...vm, id: "aa-9999999999", memoryBytes: 32 * GIB }], vm);
+  assert.equal(resize.minDiskGiB, 200);
+  assert.equal(resize.minMemoryGiB, 6, "not below what it uses");
+  assert.equal(resize.maxMemoryGiB, 256 - 16 - 32, "what the others have is not free");
+  assert.equal(hostedSizeLimits(studio, [vm]).minDiskGiB, 20);
+});
+
+test("Lima's failures are its own last words; a refused sudo asks to prepare this Mac again", () => {
+  assert.equal(commandFailure(result("", 1, "level=info msg=\"x\"\nlevel=fatal msg=\"instance \\\"aa\\\" not found\"\n")), 'instance "aa" not found');
+  assert.match(commandFailure(result("", 1, "sudo: a password is required\n")), /Prepare this Mac again/);
+});
+
+test("every script the app writes is valid shell", () => {
+  for (const [name, script] of Object.entries({
+    command: hostedCommandScript(), prepare: hostedPrepareScript("/Library/AccordAgents"), qa: hostedQaPrepareScript("/private/tmp/x"),
+    provision: hostedProvisionScript("Lena", "#!/bin/sh\necho loader\n")
+  })) {
+    const check = spawnSync("bash", ["-n"], { input: script, encoding: "utf8" });
+    assert.equal(check.status, 0, `${name}: ${check.stderr}`);
+  }
+  assert.throws(() => hostedLimaYaml({ name: "x", memoryGiB: 0, cpus: 1, diskGiB: 20 }, ""), /Not a size/);
+});
+
+test("the command reads a machine that has said nothing yet (just started, its console empty)", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "hosted-command-"));
+  try {
+    const vm = path.join(root, "VMs", "lima", VM);
+    mkdirSync(path.join(root, "bin"), { recursive: true });
+    mkdirSync(path.join(root, "lima", "2.3.1", "bin"), { recursive: true });
+    symlinkSync("2.3.1", path.join(root, "lima", "current"));
+    writeFileSync(path.join(root, "lima", "2.3.1", "bin", "limactl"), `#!/bin/sh\necho '${lima("Running")}'\n`);
+    chmodSync(path.join(root, "lima", "2.3.1", "bin", "limactl"), 0o755);
+    mkdirSync(vm, { recursive: true });
+    writeFileSync(path.join(vm, "lima.yaml"), "vmType: vz\n");
+    writeFileSync(path.join(vm, "accordagents.json"), JSON.stringify({ name: "Lena" }));
+    writeFileSync(path.join(vm, "serialv.log"), "Ubuntu boot lines only\n");
+    writeFileSync(path.join(root, "bin", "accordagents-vms"), hostedCommandScript());
+    const run = spawnSync("bash", [path.join(root, "bin", "accordagents-vms"), "status"], { encoding: "utf8" });
+    assert.equal(run.status, 0, run.stderr);
+    assert.deepEqual(parseHostedStatus(run.stdout).map((item) => [item.id, item.name, item.state]), [[VM, "Lena", "starting"]]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a list that cannot be read keeps the machines last read, with the reason", async () => {
+  let fails = false;
+  const ui = stand({ running: true, status: [[lima("Running"), meta(), ...said("state ready")]], failStatus: () => fails });
+  assert.deepEqual((await ui.machines.view()).vms.map((vm) => vm.state), ["running"]);
+  fails = true;
+  const view = await ui.machines.view();
+  assert.deepEqual(view.vms.map((vm) => vm.id), [VM]);
+  assert.equal(view.error, "lima is busy");
+});

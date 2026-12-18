@@ -1,3 +1,5 @@
+import { statfs } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { cloudEnvironmentDirectory } from "../services/cloudRunPreparation";
 import { app, ipcMain } from "electron";
@@ -12,6 +14,13 @@ import { MachineSignIns } from "../services/machineSignIns";
 import { RemoteVmSetup } from "../services/remoteVmSetup";
 import { enabledCloudProviders, providersSignedInByKey } from "../services/cloudRunDoctor";
 import { CloudRunSetupSession } from "../services/cloudRunSetupSession";
+import { runCommand } from "../services/command";
+import { HostedMachines } from "../services/hostedMachines/hostedMachines";
+import { HostedPreparation } from "../services/hostedMachines/hostedPrepare";
+import { hostedLayout } from "../services/hostedMachines/hostLayout";
+import { readThisMachine } from "../services/hostedMachines/thisMachine";
+import { machineLoader } from "./awsMachineJoin";
+import { machineRuntimePayload } from "./machines";
 import { sendToMainWindow } from "./windowState";
 import { openExternalUrl } from "./windows";
 import type { DesktopApp } from "./desktopApp";
@@ -84,6 +93,29 @@ export function createChatServices(desktopApp: DesktopApp): void {
       signedInByKey: providersSignedInByKey(await desktopApp.settingsService.listAgentEnvironmentVariables())
     }),
     publish: (snapshot) => sendToMainWindow(desktopApp, "machines:remote-vm-setup-progress", snapshot)
+  });
+
+  const hostedLayoutNow = hostedLayout();
+  const runHosted = (command: string, args: string[], options: { input?: string; timeoutMs?: number } = {}) =>
+    runCommand(command, args, { ...options, primeLoginShellEnv: false });
+  desktopApp.hostedPreparation = new HostedPreparation({
+    layout: hostedLayoutNow,
+    run: runHosted,
+    user: () => os.userInfo().username,
+    publish: (snapshot) => sendToMainWindow(desktopApp, "hosted:prepare-progress", snapshot)
+  });
+  desktopApp.hostedMachines = new HostedMachines({
+    layout: hostedLayoutNow,
+    run: runHosted,
+    preparation: desktopApp.hostedPreparation,
+    loader: () => machineLoader(machineRuntimePayload().dir),
+    thisMachine: readThisMachine,
+    diskSpace: async () => {
+      const volume = await statfs(hostedLayoutNow.qa ? hostedLayoutNow.root : "/");
+      return { totalBytes: volume.blocks * volume.bsize, freeBytes: volume.bavail * volume.bsize };
+    },
+    publishCreation: (snapshot) => sendToMainWindow(desktopApp, "hosted:create-progress", snapshot),
+    publishView: (view) => sendToMainWindow(desktopApp, "hosted:updated", view)
   });
 
   desktopApp.cloudRunSetupSession = new CloudRunSetupSession();

@@ -14,6 +14,7 @@ import { createMachineInvite } from "../machineInvites";
 import { createAwsMachine } from "../awsMachineJoin";
 import type { CreateAwsMachineRequest } from "../../../shared/machineLink";
 import { readThisMachine } from "../../services/hostedMachines/thisMachine";
+import type { CreateHostedVmRequest, ResizeHostedVmRequest } from "../../../shared/types";
 import { sendToMainWindow } from "../windowState";
 import type { DesktopApp } from "../desktopApp";
 
@@ -40,6 +41,17 @@ export function registerMachinesIpc(desktopApp: DesktopApp): void {
   ipcMain.handle("machines:remote-vm-checks", (_event, machineId: string) => desktopApp.remoteVmSetup.checks(assertMachineId(machineId)));
   ipcMain.handle("machines:remote-vm-setup", (_event, machineId: string) => desktopApp.remoteVmSetup.start(assertMachineId(machineId)));
   ipcMain.handle("machines:remote-vm-setups", () => desktopApp.remoteVmSetup.list());
+
+  // Virtual machines on this Mac (Hosted).
+  ipcMain.handle("hosted:view", () => desktopApp.hostedMachines.view());
+  ipcMain.handle("hosted:prepare", () => desktopApp.hostedPreparation.start());
+  ipcMain.handle("hosted:prepare-state", () => desktopApp.hostedPreparation.snapshot());
+  ipcMain.handle("hosted:check-link", (_event, link: unknown) => desktopApp.hostedMachines.checkLink(typeof link === "string" ? link.slice(0, 4096) : ""));
+  ipcMain.handle("hosted:limits", (_event, vmId: unknown) => desktopApp.hostedMachines.limits(typeof vmId === "string" ? vmId : undefined));
+  ipcMain.handle("hosted:create", (_event, request: CreateHostedVmRequest) => desktopApp.hostedMachines.create(request));
+  ipcMain.handle("hosted:creations", () => desktopApp.hostedMachines.listCreations());
+  ipcMain.handle("hosted:resize", (_event, request: ResizeHostedVmRequest) => desktopApp.hostedMachines.resize(request));
+  ipcMain.handle("hosted:delete", (_event, vmId: unknown) => desktopApp.hostedMachines.remove(typeof vmId === "string" ? vmId : ""));
 
   ipcMain.handle("machines:inactivity-questions", (): MachineInactivityQuestion[] => desktopApp.machineInactivityQuestions.list());
 

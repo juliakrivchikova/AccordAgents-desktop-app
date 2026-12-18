@@ -7,7 +7,8 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 
 import type {
   AwsDiskReport, AwsInstanceProjectProgress, AwsInstanceProjects, AwsWorkerOperationSnapshot, AwsWorkerStartRequest, AwsWorkerStatus, CloudRunWorkerDoctorReport,
-  CloudRunWorkerSetupProgress, CloudRunsSettings, RemoteVmSetupSnapshot, ThisMachineInfo
+  CloudRunWorkerSetupProgress, CloudRunsSettings, CreateHostedVmRequest, HostedCreateSnapshot, HostedMachinesView, HostedPrepareSnapshot,
+  RemoteVmSetupSnapshot, ThisMachineInfo
 } from "../../../shared/types";
 import { type MachinePage, MachinesSettingsPage } from "./machines-settings-page";
 import { SettingsView } from "./settings-view";
@@ -54,6 +55,13 @@ export const PROJECTS: AwsInstanceProjects = {
 
 export const THIS_MAC: ThisMachineInfo = { model: "MacBook Pro", chip: "Apple M4 Pro", memoryBytes: 48 * 1024 ** 3, cores: 14, diskBytes: 994_662_584_320, canHostMachines: true };
 
+const GIB = 1024 ** 3;
+/** Hosted on a Mac not prepared yet: 48 GB of memory, 8 GB kept for macOS. */
+export const HOSTED_NONE: HostedMachinesView = { host: { prepared: false, missing: ["Lima 2.3.1"], installed: false }, vms: [], capacity: {
+  memoryBytes: 48 * GIB, keptMemoryBytes: 8 * GIB, diskBytes: 1000 * GIB, keptDiskBytes: 100 * GIB, freeDiskBytes: 500 * GIB, cores: 14 } };
+export const LENA_VM = { id: "aa-lena000001", name: "Lena", ownerName: "Lena", system: "Ubuntu 24.04", memoryBytes: 16 * GIB, cpus: 4,
+  diskBytes: 100 * GIB, diskUsedBytes: 12 * GIB, memoryUsedBytes: 5 * GIB, state: "running" } as const;
+
 /** Machines as Settings shows it: the page of one machine opens from the list. */
 export function MachinesHost(props: { settings: CloudRunsSettings; onDeleted: () => Promise<void> }): JSX.Element {
   const [page, setPage] = useState<MachinePage>();
@@ -68,6 +76,9 @@ interface Bridge {
   projectProgress: Array<(progress: AwsInstanceProjectProgress) => void>;
   operations: Array<(operation: AwsWorkerOperationSnapshot) => void>;
   vmSetup: Array<(snapshot: RemoteVmSetupSnapshot) => void>;
+  hostedPrepare: Array<(snapshot: HostedPrepareSnapshot) => void>;
+  hostedCreate: Array<(snapshot: HostedCreateSnapshot) => void>;
+  hostedViews: Array<(view: HostedMachinesView) => void>;
 }
 
 /** The Settings sidebar's AWS dot, as the sidebar reads it. */
@@ -106,6 +117,8 @@ export async function mount(options: {
   /** A remote VM's checks, and its Finish setup. */
   vmChecks?: (machineId: string) => Promise<CloudRunWorkerDoctorReport>;
   vmSetup?: (machineId: string) => Promise<RemoteVmSetupSnapshot>;
+  /** Hosted: the machines on this Mac, read each time it is asked. */
+  hosted?: () => HostedMachinesView;
 } = {}) {
   assert.equal(globalThis.ACCORD_RENDERER_JSDOM, true, "run this test with scripts/renderer-jsdom-setup.mjs");
   if (mounted) { const previous = mounted; mounted = undefined; await act(async () => { previous.unmount(); }); }
@@ -113,7 +126,10 @@ export async function mount(options: {
   forgetThisMachine();
   clearAwsAttention();
   let status = options.status ?? RUNNING;
-  const bridge: Bridge = { calls: {}, progress: [], projectProgress: [], operations: [], vmSetup: [] };
+  const bridge: Bridge = { calls: {}, progress: [], projectProgress: [], operations: [], vmSetup: [], hostedPrepare: [], hostedCreate: [], hostedViews: [] };
+  const hostedView = (): HostedMachinesView => options.hosted?.() ?? HOSTED_NONE;
+  // As the main process does after a change: the new view goes out to every window.
+  const publishHosted = (): HostedMachinesView => { const next = hostedView(); for (const listener of bridge.hostedViews) listener(next); return next; };
   const record = (name: string, ...args: unknown[]): void => { (bridge.calls[name] ??= []).push(args); };
   (window as unknown as { consensus: unknown }).consensus = {
     getAwsWorkerStatus: options.getStatus ?? (async () => status),
@@ -146,6 +162,32 @@ export async function mount(options: {
     onRemoteVmSetupProgress: (listener: (snapshot: RemoteVmSetupSnapshot) => void) => {
       bridge.vmSetup.push(listener);
       return () => { bridge.vmSetup.splice(bridge.vmSetup.indexOf(listener), 1); };
+    },
+    getHostedMachines: async () => hostedView(),
+    getHostedPreparation: async () => undefined,
+    listHostedCreations: async () => [],
+    prepareHostedMac: async (): Promise<HostedPrepareSnapshot> => {
+      record("prepareHostedMac");
+      return { operationId: "prepare-1", phase: "running", message: "Preparing this Mac.", steps: [{ id: "check", state: "current" }] };
+    },
+    checkHostedLink: async (text: string) => { record("checkHostedLink", text); return { ok: true, ownerName: "Lena", expiresAt: new Date(Date.now() + 23.5 * 3_600_000).toISOString(), hubUrl: "https://lena.example" }; },
+    getHostedSizeLimits: async (vmId?: string) => {
+      record("getHostedSizeLimits", vmId);
+      return vmId ? { minMemoryGiB: 5, maxMemoryGiB: 40, minCpus: 1, maxCpus: 14, minDiskGiB: 100, maxDiskGiB: 600 }
+        : { minMemoryGiB: 2, maxMemoryGiB: 40, minCpus: 1, maxCpus: 14, minDiskGiB: 20, maxDiskGiB: 500 };
+    },
+    createHostedMachine: async (request: CreateHostedVmRequest): Promise<HostedCreateSnapshot> => {
+      record("createHostedMachine", request);
+      return { operationId: "create-1", vmId: "aa-new0000001", name: request.name, ownerName: "Lena", memoryGiB: request.memoryGiB, cpus: request.cpus,
+        diskGiB: request.diskGiB, phase: "running", message: "Creating the machine.", steps: [{ id: "create", state: "current" }] };
+    },
+    resizeHostedMachine: async (request: unknown) => { record("resizeHostedMachine", request); return publishHosted(); },
+    deleteHostedMachine: async (vmId: string) => { record("deleteHostedMachine", vmId); return publishHosted(); },
+    onHostedPrepareProgress: (listener: (snapshot: HostedPrepareSnapshot) => void) => { bridge.hostedPrepare.push(listener); return () => undefined; },
+    onHostedCreateProgress: (listener: (snapshot: HostedCreateSnapshot) => void) => { bridge.hostedCreate.push(listener); return () => undefined; },
+    onHostedMachinesUpdated: (listener: (view: HostedMachinesView) => void) => {
+      bridge.hostedViews.push(listener);
+      return () => { bridge.hostedViews.splice(bridge.hostedViews.indexOf(listener), 1); };
     },
     createMachineInvite: async () => { record("createMachineInvite"); return options.invite ? options.invite() : { link: "https://hub.example/join#secret", expiresAt: "2026-12-19T00:00:00.000Z" }; },
     listMachineInstalls: async () => options.installs ?? [],

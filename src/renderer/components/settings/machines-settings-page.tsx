@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { cleanIpcError } from "../../lib/ipc-error";
 import { PlusIcon } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import { LoadingBar } from "@/components/ui/loading-bar";
@@ -7,7 +8,10 @@ import { AwsConnectDialog } from "./aws-connect-section";
 import { AwsInstancePage } from "./aws-settings-page";
 import { AwsSetupProgressDialog, useAwsSetupView } from "./aws-setup-progress";
 import { AddMachineDialog } from "./machines-add-dialog";
-import { HostedEmpty, RemoteMachines } from "./machines-list";
+import { HostedBars, HostedMachines } from "./machines-hosted";
+import { HostedCreateDialog, HostedCreatingDialog, HostedPrepareDialog } from "./machines-hosted-create";
+import { HostedVmPage } from "./machines-hosted-page";
+import { RemoteMachines } from "./machines-list";
 import { RemoteVmLinkDialog, useRemoteVmLink } from "./machines-remote-vm";
 import { RemoteVmPage } from "./machines-remote-vm-page";
 import { RemoteVmSetupDialog } from "./machines-remote-vm-setup";
@@ -17,11 +21,12 @@ import { ThisMachineSection, useThisMachine } from "./this-machine-section";
 import { awsStatusNeedsAttention, clearAwsAttention, usePublishedAwsAttention } from "./use-aws-attention";
 import { useAwsInstanceChecks } from "./use-aws-instance-checks";
 import { useAwsWorkerControl } from "./use-aws-worker-control";
+import { useHostedMachines } from "./use-hosted-machines";
 import { useMachineList } from "./use-machine-list";
 
 /** The page of one machine, opened from the list; Settings shows its title
  *  and a way back. */
-export type MachinePage = { id: "aws"; title: string } | { id: "remote-vm"; machineId: string; title: string };
+export type MachinePage = { id: "aws"; title: string } | { id: "remote-vm"; machineId: string; title: string } | { id: "hosted"; vmId: string; title: string };
 
 type MachinesTab = "hosted" | "remote";
 const TABS: ReadonlyArray<{ key: MachinesTab; label: string }> = [{ key: "hosted", label: "Hosted" }, { key: "remote", label: "Remote" }];
@@ -54,6 +59,13 @@ export function MachinesSettingsPage(props: {
   const remoteVmLink = useRemoteVmLink();
   const machineList = useMachineList();
   const vmSetup = useRemoteVmSetup(machineList.machines);
+  const hosted = useHostedMachines(Boolean(thisMachine?.canHostMachines));
+  // Create machine on an unprepared Mac prepares it first (A2), then opens
+  // Create a machine (A3) once that preparation is done.
+  const [preparingId, setPreparingId] = useState<string>();
+  const [createOpen, setCreateOpen] = useState(false);
+  const [creationShown, setCreationShown] = useState<string>();
+  const [prepareError, setPrepareError] = useState<string>();
   const status = control.status;
   const attention = measuredProblem || Boolean(status && awsStatusNeedsAttention(status));
   // A first setup has no instance yet but already runs: a second one is not offered.
@@ -69,6 +81,18 @@ export function MachinesSettingsPage(props: {
   const vmGone = page?.id === "remote-vm" && (machineList.unavailable || Boolean(machineList.machines) && !vm);
   useEffect(() => { if (vmGone) onPage(undefined); }, [vmGone]);
   useEffect(() => { if (page?.id === "remote-vm" && vm && vm.name !== page.title) onPage({ ...page, title: vm.name }); }, [vm?.name]);
+  // Only a list read in full says a machine is gone; a failed read does not.
+  const hostedGone = page?.id === "hosted" && Boolean(hosted.view) && !hosted.view?.error && !hosted.view?.vms.some((item) => item.id === page.vmId);
+  useEffect(() => { if (hostedGone) onPage(undefined); }, [hostedGone]);
+  const prepared = hosted.preparation?.operationId === preparingId && hosted.preparation?.phase === "done";
+  useEffect(() => { if (prepared) { setPreparingId(undefined); setCreateOpen(true); } }, [prepared]);
+  const createMachine = (): void => {
+    setPrepareError(undefined);
+    if (hosted.view?.host.prepared) { setCreateOpen(true); return; }
+    void hosted.prepare().then((snapshot) => setPreparingId(snapshot.operationId))
+      .catch((failure: unknown) => setPrepareError(cleanIpcError(failure)));
+  };
+  const creation = hosted.creations.find((item) => item.operationId === creationShown);
 
   const dialogs = <>
     <AwsSetupProgressDialog control={control} view={setupView} />
@@ -79,8 +103,14 @@ export function MachinesSettingsPage(props: {
     <RemoteVmSetupDialog setup={vmSetup.dialog} />
     <AwsConnectDialog control={control} setupView={setupView} hasCredentials={props.settings.hasAwsCredentials}
       open={connecting} onClose={() => setConnecting(false)} />
+    <HostedPrepareDialog snapshot={hosted.preparation} open={Boolean(preparingId)} onClose={() => setPreparingId(undefined)}
+      onRetry={createMachine} />
+    <HostedCreateDialog open={createOpen} onClose={() => setCreateOpen(false)}
+      onCreated={(snapshot) => { setCreateOpen(false); hosted.track(snapshot); setCreationShown(snapshot.operationId); }} />
+    <HostedCreatingDialog snapshot={creation} open={Boolean(creation)} onClose={() => setCreationShown(undefined)} />
   </>;
   if (page?.id === "aws" && control.configured) return <>{dialogs}<AwsInstancePage control={control} setupView={setupView} checks={checks} /></>;
+  if (page?.id === "hosted") return <>{dialogs}<HostedVmPage view={hosted.view} vmId={page.vmId} onDeleted={() => onPage(undefined)} /></>;
   if (page?.id === "remote-vm") return <>{dialogs}<RemoteVmPage list={machineList.machines} machineId={page.machineId} onRemoved={() => onPage(undefined)} /></>;
   // The first read of this computer is quick; until it is in, the page
   // shows no tabs that would change under the pointer.
@@ -90,13 +120,13 @@ export function MachinesSettingsPage(props: {
   return (
     <div className="machines-page" data-testid="machines-page">
       {dialogs}
-      <ThisMachineSection info={thisMachine} />
+      <ThisMachineSection info={thisMachine}>{hosted.view ? <HostedBars view={hosted.view} /> : null}</ThisMachineSection>
       <section className="gen-section">
         <div className="roles-toolbar">
           {tabs.length > 1 ? <SettingsFilterTabs label="Machines" tabs={tabs} selected={shown} onSelect={setTab} testId="machines-tab" /> : null}
           <div className="roles-toolbar-spacer" />
           {shown === "hosted" ? (
-            <Button type="button" className="roles-new-button" data-testid="machines-create" disabled>
+            <Button type="button" className="roles-new-button" data-testid="machines-create" disabled={!hosted.view} onClick={createMachine}>
               <PlusIcon size={15} aria-hidden />
               Create machine
             </Button>
@@ -107,8 +137,14 @@ export function MachinesSettingsPage(props: {
             </Button>
           )}
         </div>
+        {prepareError && shown === "hosted" ? <div className="gen-row-error" role="alert" data-testid="machines-create-error">{prepareError}</div> : null}
         <div className="gen-card machines-list">
-          {shown === "hosted" ? <HostedEmpty /> : (
+          {shown === "hosted" ? <HostedMachines view={hosted.view} error={hosted.error} onOpen={(item) => {
+            // A machine still being created opens its steps, not its page.
+            const running = hosted.creations.find((made) => made.vmId === item.id && made.phase === "running");
+            if (running) setCreationShown(running.operationId);
+            else onPage({ id: "hosted", vmId: item.id, title: `${item.name} · Linux` });
+          }} /> : (
             <RemoteMachines control={control} setupView={setupView} connectOpen={connecting}
               attention={attention} list={machineList.machines} vmSetup={vmSetup}
               onOpenRemoteVm={(machine) => onPage({ id: "remote-vm", machineId: machine.id, title: machine.name })}

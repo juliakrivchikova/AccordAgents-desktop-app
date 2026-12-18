@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { act } from "react";
-import type { AwsWorkerOperationSnapshot, AwsWorkerStartRequest, AwsWorkerStatus, RemoteVmSetupSnapshot } from "../../../shared/types";
-import { RUNNING, THIS_MAC, mount, unmount } from "./aws-settings-page-harness.test";
+import type { AwsWorkerOperationSnapshot, AwsWorkerStartRequest, AwsWorkerStatus, HostedMachinesView, RemoteVmSetupSnapshot } from "../../../shared/types";
+import { HOSTED_NONE, LENA_VM, RUNNING, THIS_MAC, mount, unmount } from "./aws-settings-page-harness.test";
 
 test("Machines: This machine, then Remote with the AWS instance, whose row opens its page", async () => {
   const ui = await mount({ listOnly: true });
@@ -28,6 +28,57 @@ test("Hosted shows only on a computer that can run virtual machines", async () =
   const other = await mount({ listOnly: true, thisMachine: { ...THIS_MAC, canHostMachines: false } });
   assert.equal(other.find("machines-tab-hosted"), null);
   assert.ok(other.find("machines-add"));
+  await unmount();
+});
+
+test("Create machine on an unprepared Mac prepares it first, then takes the link and names the machine after its owner", async () => {
+  const ui = await mount({ listOnly: true });
+  await ui.click(ui.find("machines-tab-hosted"));
+  await ui.click(ui.find("machines-create"));
+  assert.equal(ui.bridge.calls.prepareHostedMac?.length, 1);
+  assert.ok(ui.find("hosted-prepare"));
+  assert.equal(ui.find("hosted-create"), null, "not before this Mac is prepared");
+  await act(async () => { for (const listener of ui.bridge.hostedPrepare) listener({ operationId: "prepare-1", phase: "done", message: "Prepared.", steps: [] }); });
+  await ui.settle();
+  assert.ok(ui.find("hosted-create"), "the preparation done, Create a machine opens");
+  assert.equal(ui.find<HTMLButtonElement>("hosted-create-submit")?.disabled, true, "not without a link");
+  await ui.type(ui.find<HTMLInputElement>("hosted-create-link"), " https://lena.example/join#secret ");
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 450)); });
+  await ui.settle();
+  assert.match(ui.find("hosted-create-link-ok")?.textContent ?? "", /Lena’s server · the link works for 23 more hours/);
+  assert.equal(ui.find<HTMLInputElement>("hosted-create-name")?.value, "Lena");
+  await ui.click(ui.find("hosted-create-submit"));
+  assert.deepEqual(ui.bridge.calls.createHostedMachine?.[0]?.[0], { link: "https://lena.example/join#secret", name: "Lena", memoryGiB: 8, cpus: 4, diskGiB: 100 });
+  assert.equal(ui.find("hosted-create"), null);
+  assert.match(ui.find("hosted-creating")?.textContent ?? "", /Creating Lena’s machine/);
+  await unmount();
+});
+
+test("A machine on this Mac: shared memory in This machine, a page that sizes it (the disk only grows) and deletes it", async () => {
+  let view: HostedMachinesView = { ...HOSTED_NONE, host: { prepared: true, missing: [], installed: true }, vms: [{ ...LENA_VM }] };
+  const ui = await mount({ listOnly: true, hosted: () => view });
+  assert.equal(ui.find("this-machine-memory")?.querySelector(".gen-row-desc")?.textContent, "16 GB given · 24 GB free · 8 GB kept for macOS");
+  await ui.click(ui.find("machines-tab-hosted"));
+  await ui.click(ui.find(`machines-hosted-${LENA_VM.id}`));
+  assert.equal(ui.find("hosted-vm-state")?.textContent, "Running");
+  assert.match(ui.find("hosted-vm-owner")?.textContent ?? "", /^Lena’s server/);
+  await ui.click(ui.find("hosted-vm-size"));
+  assert.equal(ui.find<HTMLButtonElement>("hosted-resize-submit")?.disabled, true, "nothing changed yet");
+  await act(async () => { ui.find("hosted-size-diskGiB")?.focus(); ui.find("hosted-size-diskGiB")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+  await ui.settle();
+  const disks = [...document.querySelectorAll<HTMLElement>("[role=option]")].map((item) => item.textContent?.trim());
+  assert.equal(disks[0], "100 GB", "the disk only grows");
+  await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+  await ui.settle();
+  await ui.choose(ui.find("hosted-size-memoryGiB"), "8 GB");
+  await ui.click(ui.find("hosted-resize-submit"));
+  assert.deepEqual(ui.bridge.calls.resizeHostedMachine?.[0]?.[0], { vmId: LENA_VM.id, memoryGiB: 8, cpus: 4, diskGiB: 100 });
+  assert.equal(ui.find("hosted-resize"), null);
+  await ui.click(ui.find("hosted-vm-delete"));
+  view = { ...view, vms: [] };
+  await ui.click(ui.find("hosted-vm-delete-dialog-confirm"));
+  assert.deepEqual(ui.bridge.calls.deleteHostedMachine?.[0], [LENA_VM.id]);
+  assert.ok(ui.find("machines-hosted-empty"), "back to the list, without it");
   await unmount();
 });
 

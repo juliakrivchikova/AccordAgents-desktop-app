@@ -1,0 +1,325 @@
+import { randomBytes, randomUUID } from "node:crypto";
+import type {
+  CreateHostedVmRequest, HostedCreateSnapshot, HostedCreateStep, HostedCreateStepId, HostedLinkCheck, HostedMachinesView,
+  HostedSizeLimits, HostedVm, ResizeHostedVmRequest, ThisMachineInfo
+} from "../../../shared/types";
+import type { CommandResult } from "../command";
+import { checkServerLink, serverOwnerName, type CheckedServerLink } from "./hostedLink";
+import type { HostedPreparation } from "./hostedPrepare";
+import { hostedCapacity, hostedSizeLimits, parseHostedStatus, type HostedVmMeta } from "./hostedStatus";
+import { HOSTED_IMAGE, isHostedVmId, type HostedLayout } from "./hostLayout";
+import { cleanName, hostedLimaYaml } from "./limaTemplate";
+
+/**
+ * The machines on this Mac (Settings → Machines → Hosted): created from a
+ * Server link (A3–A4), sized (A7) and deleted (A6), always through the
+ * machines' command as their service account. After creation this Mac does
+ * not talk to a machine: what it shows comes from Lima and from the lines
+ * the machine writes on its console; the link's server confirms the machine
+ * joined it.
+ */
+export interface HostedMachinesDeps {
+  layout: HostedLayout;
+  run: (command: string, args: string[], options?: { input?: string; timeoutMs?: number }) => Promise<CommandResult>;
+  preparation: HostedPreparation;
+  loader: () => Promise<string>;
+  thisMachine: () => Promise<ThisMachineInfo>;
+  diskSpace: () => Promise<{ totalBytes: number; freeBytes: number }>;
+  publishCreation: (snapshot: HostedCreateSnapshot) => void;
+  publishView: (view: HostedMachinesView) => void;
+  checkLink?: (text: string) => Promise<CheckedServerLink>;
+  sleep?: (ms: number) => Promise<void>;
+  now?: () => number;
+}
+
+const GIB = 1024 ** 3;
+const STEP_IDS: HostedCreateStepId[] = ["create", "system", "program", "connect"];
+/** Lima's first start downloads the system image (about 600 MB). */
+const START_TIMEOUT_S = 30 * 60;
+/** The machine's own setup: its packages, its program, joining. */
+const SETUP_TIMEOUT_MS = 60 * 60_000;
+/** Its owner's computer accepts it by itself when it is open; a machine
+ *  waits longer for one that is closed, without this window. */
+const OWNER_WAIT_MS = 3 * 60_000;
+
+interface Creation {
+  snapshot: HostedCreateSnapshot;
+  /** The Server link, in memory only, until the machine has it. */
+  link?: CheckedServerLink;
+}
+
+export class HostedMachines {
+  private readonly creations = new Map<string, Creation>();
+  private readonly busy = new Set<string>();
+  /** The last list read in full: a read that fails keeps the machines on screen. */
+  private lastVms: HostedVm[] = [];
+
+  constructor(private readonly deps: HostedMachinesDeps) {}
+
+  private get sleep(): (ms: number) => Promise<void> {
+    return this.deps.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+  }
+
+  private now(): number {
+    return this.deps.now?.() ?? Date.now();
+  }
+
+  /** The machines' command, as their account (or as the tester, on a test
+   *  copy). A failure says Lima's own last words. */
+  private async command(args: string[], options: { input?: string; timeoutMs?: number } = {}): Promise<string> {
+    const { layout } = this.deps;
+    const [file, argv] = layout.qa ? [layout.command, args] : ["/usr/bin/sudo", ["-n", "-u", layout.account, layout.command, ...args]];
+    const result = await this.deps.run(file, argv, { timeoutMs: options.timeoutMs ?? 120_000, ...(options.input !== undefined ? { input: options.input } : {}) });
+    if (result.exitCode !== 0) throw new Error(commandFailure(result));
+    return result.stdout;
+  }
+
+  async view(): Promise<HostedMachinesView> {
+    const [host, info, disk] = await Promise.all([this.deps.preparation.status(), this.deps.thisMachine(), this.deps.diskSpace()]);
+    let vms: HostedVm[] = [];
+    let error: string | undefined;
+    if (host.installed) {
+      try {
+        vms = this.lastVms = parseHostedStatus(await this.command(["status"], { timeoutMs: 30_000 }));
+      } catch (failure) {
+        vms = this.lastVms;
+        error = failure instanceof Error ? failure.message : String(failure);
+      }
+    }
+    // A machine being created shows its creation's step until Lima lists it.
+    for (const { snapshot } of this.creations.values()) {
+      if (snapshot.phase !== "running") continue;
+      const listed = vms.find((vm) => vm.id === snapshot.vmId);
+      const current = snapshot.steps.find((step) => step.state === "current");
+      const shown: HostedVm = listed ?? {
+        id: snapshot.vmId, name: snapshot.name, ownerName: snapshot.ownerName, system: HOSTED_IMAGE.system,
+        memoryBytes: snapshot.memoryGiB * GIB, cpus: snapshot.cpus, diskBytes: snapshot.diskGiB * GIB, state: "creating"
+      };
+      // What the machine says of itself wins once it says something an
+      // admin can act on (ready, waiting for its owner or its link).
+      const own = listed && ["running", "waiting-owner", "waiting-link", "failed"].includes(listed.state) ? listed.state : undefined;
+      const state = current?.id === "create" || current?.id === "system" ? "creating" : own ?? "setting-up";
+      vms = [...vms.filter((vm) => vm.id !== snapshot.vmId), { ...shown, state, ...(current?.detail ? { detail: current.detail } : {}) }];
+    }
+    const capacity = hostedCapacity({ memoryBytes: info.memoryBytes, cores: info.cores, diskBytes: disk.totalBytes, diskFreeBytes: disk.freeBytes, vms });
+    return { host, vms, capacity, ...(error ? { error } : {}) };
+  }
+
+  async limits(vmId?: string): Promise<HostedSizeLimits> {
+    const view = await this.view();
+    const vm = vmId ? view.vms.find((item) => item.id === vmId) : undefined;
+    if (vmId && !vm) throw new Error("This machine is not on this Mac any more.");
+    return hostedSizeLimits(view.capacity, view.vms, vm);
+  }
+
+  async checkLink(text: string): Promise<HostedLinkCheck> {
+    try {
+      const checked = await (this.deps.checkLink ?? checkServerLink)(text);
+      if (checked.state !== "open") return { ok: false, error: "This link was already used. Ask its owner for a new one." };
+      return { ok: true, ownerName: serverOwnerName(checked.package), expiresAt: checked.package.expiresAt, hubUrl: checked.hubUrl };
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  }
+
+  listCreations(): HostedCreateSnapshot[] {
+    return [...this.creations.values()].map((creation) => creation.snapshot);
+  }
+
+  /** A new machine from a checked link, within what this Mac has free. */
+  async create(request: CreateHostedVmRequest): Promise<HostedCreateSnapshot> {
+    const link = await (this.deps.checkLink ?? checkServerLink)(String(request?.link ?? ""));
+    if (link.state !== "open") throw new Error("This link was already used. Ask its owner for a new one.");
+    const limits = await this.limits();
+    checkSize(request, limits, "new");
+    const vmId = `aa-${randomBytes(10).toString("hex").replace(/[^a-z0-9]/g, "").slice(0, 10).padEnd(10, "0")}`;
+    const snapshot: HostedCreateSnapshot = {
+      operationId: randomUUID(), vmId, name: cleanName(String(request.name ?? "")), ownerName: serverOwnerName(link.package),
+      memoryGiB: request.memoryGiB, cpus: request.cpus, diskGiB: request.diskGiB,
+      phase: "running", message: "Creating the machine.", steps: STEP_IDS.map((id) => ({ id, state: "pending" }))
+    };
+    const creation: Creation = { snapshot, link };
+    this.creations.set(snapshot.operationId, creation);
+    this.busy.add(vmId);
+    void this.runCreation(creation).finally(() => {
+      this.busy.delete(vmId);
+      // The link is of no more use here, whatever happened.
+      creation.link = undefined;
+      void this.publishView();
+    });
+    this.emit(creation);
+    return snapshot;
+  }
+
+  private async runCreation(creation: Creation): Promise<void> {
+    const { vmId } = creation.snapshot;
+    let step: HostedCreateStepId = "create";
+    let created = false;
+    try {
+      this.setStep(creation, "create", "current");
+      const spec = { name: creation.snapshot.name, memoryGiB: creation.snapshot.memoryGiB, cpus: creation.snapshot.cpus, diskGiB: creation.snapshot.diskGiB };
+      await this.command(["create", vmId], { input: hostedLimaYaml(spec, await this.deps.loader()), timeoutMs: 5 * 60_000 });
+      created = true;
+      const meta: HostedVmMeta = {
+        name: creation.snapshot.name, ownerName: creation.snapshot.ownerName, hubUrl: creation.link!.hubUrl,
+        system: HOSTED_IMAGE.system, createdAt: new Date(this.now()).toISOString()
+      };
+      await this.command(["meta", vmId], { input: JSON.stringify(meta) });
+      this.setStep(creation, "create", "done");
+      step = "system";
+      this.setStep(creation, "system", "current", "The first machine on this Mac downloads Ubuntu (about 600 MB).");
+      await this.command(["start", vmId, String(START_TIMEOUT_S)], { timeoutMs: (START_TIMEOUT_S + 60) * 1000 });
+      this.setStep(creation, "system", "done");
+      step = "program";
+      this.setStep(creation, "program", "current");
+      await this.giveLink(creation);
+      step = await this.followSetup(creation);
+      creation.snapshot = { ...creation.snapshot, phase: "done" };
+      this.emit(creation);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.setStep(creation, step, "failed", message);
+      // Nothing of a machine that never got its link is worth keeping.
+      if (created && (step === "create" || step === "system")) await this.command(["delete", vmId], { timeoutMs: 5 * 60_000 }).catch(() => undefined);
+      creation.snapshot = { ...creation.snapshot, phase: "error", message };
+      this.emit(creation);
+    }
+  }
+
+  /** The link, from this process's memory to the machine's, on stdin. */
+  private async giveLink(creation: Creation): Promise<void> {
+    let lastError: unknown;
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      if (!creation.link) throw new Error("The link is gone from this computer. Delete the machine and create it again.");
+      try {
+        await this.command(["link", creation.snapshot.vmId], { input: `${creation.link.link}\n`, timeoutMs: 60_000 });
+        return;
+      } catch (error) {
+        lastError = error;
+        await this.sleep(5_000);
+      }
+    }
+    throw lastError instanceof Error ? lastError : new Error("The machine did not take its link.");
+  }
+
+  /** The machine's own setup, from its console lines, until its server
+   *  accepted it (or its owner's computer is not there to accept it). */
+  private async followSetup(creation: Creation): Promise<HostedCreateStepId> {
+    const started = this.now();
+    let step: HostedCreateStepId = "program";
+    let pendingSince: number | undefined;
+    let lastCheck = 0;
+    for (;;) {
+      await this.sleep(3_000);
+      const output = await this.command(["status"], { timeoutMs: 30_000 });
+      const vm = parseHostedStatus(output).find((item) => item.id === creation.snapshot.vmId);
+      if (!vm) throw new Error("The machine is gone from this Mac.");
+      if (vm.state === "waiting-link") await this.giveLink(creation);
+      if (vm.state === "failed" && vm.detail) throw new Error(vm.detail);
+      const said = vm.detail;
+      const reachedConnect = output.includes(`line ${creation.snapshot.vmId} accordagents-step connect`);
+      if (reachedConnect && step === "program") {
+        this.setStep(creation, "program", "done");
+        step = "connect";
+        this.setStep(creation, "connect", "current");
+      } else if (said) {
+        this.setStep(creation, step, "current", said);
+      }
+      if (vm.state === "running") {
+        this.setStep(creation, "program", "done");
+        this.setStep(creation, "connect", "done");
+        creation.snapshot = { ...creation.snapshot, message: `The machine is connected to ${creation.snapshot.ownerName}’s server.` };
+        return "connect";
+      }
+      // Its owner's server says how its claim stands.
+      if (step === "connect" && creation.link && this.now() - lastCheck > 15_000) {
+        lastCheck = this.now();
+        const claim = await (this.deps.checkLink ?? checkServerLink)(creation.link.link).then((checked) => checked.state, () => undefined);
+        if (claim === "refused") throw new Error(`${creation.snapshot.ownerName}’s computer did not accept the machine.`);
+        if (claim === "pending") pendingSince ??= this.now();
+        if (pendingSince !== undefined && this.now() - pendingSince > OWNER_WAIT_MS) {
+          this.setStep(creation, "connect", "done", `Waiting for ${creation.snapshot.ownerName}’s computer to accept it.`);
+          creation.snapshot = {
+            ...creation.snapshot,
+            message: `The machine waits until ${creation.snapshot.ownerName} opens AccordAgents; it connects then by itself.`
+          };
+          return "connect";
+        }
+      }
+      if (this.now() - started > SETUP_TIMEOUT_MS) throw new Error(`The machine's setup did not finish in an hour${said ? `: ${said}` : "."}`);
+    }
+  }
+
+  /** A new size (A7): memory and processors both ways, never below what
+   *  the machine uses; the disk only grows. The machine restarts. */
+  async resize(request: ResizeHostedVmRequest): Promise<HostedMachinesView> {
+    if (!isHostedVmId(request?.vmId)) throw new Error("Not a machine.");
+    if (this.busy.has(request.vmId)) throw new Error("The machine is busy with another change.");
+    const limits = await this.limits(request.vmId);
+    checkSize(request, limits, "resize");
+    this.busy.add(request.vmId);
+    try {
+      await this.command(["stop", request.vmId], { timeoutMs: 5 * 60_000 });
+      try {
+        await this.command(["size", request.vmId, String(request.memoryGiB), String(request.cpus), String(request.diskGiB)], { timeoutMs: 5 * 60_000 });
+      } finally {
+        // Back up whatever happened to its size: a machine is never left off.
+        await this.command(["start", request.vmId, "600"], { timeoutMs: 11 * 60_000 }).catch(() => undefined);
+      }
+    } finally {
+      this.busy.delete(request.vmId);
+    }
+    return this.publishView();
+  }
+
+  /** Delete (A6): the machine and its disk. Its owner's server and chats stay. */
+  async remove(vmId: string): Promise<HostedMachinesView> {
+    if (!isHostedVmId(vmId)) throw new Error("Not a machine.");
+    if (this.busy.has(vmId) && ![...this.creations.values()].some((creation) => creation.snapshot.vmId === vmId)) {
+      throw new Error("The machine is busy with another change.");
+    }
+    await this.command(["delete", vmId], { timeoutMs: 5 * 60_000 });
+    return this.publishView();
+  }
+
+  private async publishView(): Promise<HostedMachinesView> {
+    const view = await this.view();
+    this.deps.publishView(view);
+    return view;
+  }
+
+  private setStep(creation: Creation, id: HostedCreateStepId, state: HostedCreateStep["state"], detail?: string): void {
+    const steps = creation.snapshot.steps.map((step): HostedCreateStep => {
+      if (step.id !== id) return step;
+      if (step.state === state && step.detail === detail) return step;
+      return { id, state, ...(detail ? { detail } : {}), ...(state === "current" ? { startedAt: step.startedAt ?? new Date(this.now()).toISOString() } : {}) };
+    });
+    if (steps.every((step, index) => step === creation.snapshot.steps[index])) return;
+    creation.snapshot = { ...creation.snapshot, steps };
+    this.emit(creation);
+  }
+
+  private emit(creation: Creation): void {
+    this.deps.publishCreation(creation.snapshot);
+  }
+}
+
+function checkSize(request: { memoryGiB: number; cpus: number; diskGiB: number }, limits: HostedSizeLimits, kind: "new" | "resize"): void {
+  const whole = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value);
+  if (!whole(request.memoryGiB) || !whole(request.cpus) || !whole(request.diskGiB)) throw new Error("Give the size in whole numbers.");
+  if (request.memoryGiB < limits.minMemoryGiB) throw new Error(`Memory: at least ${limits.minMemoryGiB} GB${kind === "resize" ? " — the machine uses that" : ""}.`);
+  if (request.memoryGiB > limits.maxMemoryGiB) throw new Error(`Memory: this Mac has ${limits.maxMemoryGiB} GB free for it.`);
+  if (request.cpus < limits.minCpus || request.cpus > limits.maxCpus) throw new Error(`Processors: from ${limits.minCpus} to ${limits.maxCpus}.`);
+  if (request.diskGiB < limits.minDiskGiB) throw new Error(kind === "resize" ? `Disk: at least ${limits.minDiskGiB} GB — a disk only grows.` : `Disk: at least ${limits.minDiskGiB} GB.`);
+  if (request.diskGiB > limits.maxDiskGiB) throw new Error(`Disk: this Mac has room for ${limits.maxDiskGiB} GB.`);
+}
+
+/** Lima's last words, without its log decoration. */
+export function commandFailure(result: CommandResult): string {
+  if (result.timedOut) return "Lima did not answer in time.";
+  const lines = result.stderr.split("\n").map((line) => line.trim()).filter(Boolean);
+  const last = lines.pop() ?? "";
+  const message = /msg="((?:[^"\\]|\\.)*)"/.exec(last)?.[1]?.replace(/\\"/g, "\"") ?? last;
+  if (/^sudo: /.test(message)) return "This account may not manage the machines on this Mac. Prepare this Mac again.";
+  return message.slice(0, 400) || `Lima stopped (${result.exitCode}).`;
+}

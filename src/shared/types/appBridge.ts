@@ -417,6 +417,22 @@ export interface AppBridge {
   machineEnrollment(request: MachineEnrollmentRequest): Promise<CreateMachineResult>;
   /** A Server link for a remote VM (Remote → Add machine → Remote VM). */
   createMachineInvite(): Promise<import("../machineLink").CreateMachineInviteResult>;
+  /** Virtual machines on this Mac (Settings → Machines → Hosted). */
+  getHostedMachines(): Promise<import("./hostedMachines").HostedMachinesView>;
+  /** Prepares this Mac for machines once; the preparation that runs, if one does. */
+  prepareHostedMac(): Promise<import("./hostedMachines").HostedPrepareSnapshot>;
+  getHostedPreparation(): Promise<import("./hostedMachines").HostedPrepareSnapshot | undefined>;
+  onHostedPrepareProgress(callback: (snapshot: import("./hostedMachines").HostedPrepareSnapshot) => void): () => void;
+  /** A Server link checked with its server: whose it is, how long it works. */
+  checkHostedLink(link: string): Promise<import("./hostedMachines").HostedLinkCheck>;
+  /** What a new machine (no id) or this one may be given. */
+  getHostedSizeLimits(vmId?: string): Promise<import("./hostedMachines").HostedSizeLimits>;
+  createHostedMachine(request: import("./hostedMachines").CreateHostedVmRequest): Promise<import("./hostedMachines").HostedCreateSnapshot>;
+  listHostedCreations(): Promise<import("./hostedMachines").HostedCreateSnapshot[]>;
+  onHostedCreateProgress(callback: (snapshot: import("./hostedMachines").HostedCreateSnapshot) => void): () => void;
+  resizeHostedMachine(request: import("./hostedMachines").ResizeHostedVmRequest): Promise<import("./hostedMachines").HostedMachinesView>;
+  deleteHostedMachine(vmId: string): Promise<import("./hostedMachines").HostedMachinesView>;
+  onHostedMachinesUpdated(callback: (view: import("./hostedMachines").HostedMachinesView) => void): () => void;
   /** A new AWS instance that joins the User's server by itself. */
   createAwsMachine(request: import("../machineLink").CreateAwsMachineRequest): Promise<import("../machineLink").CreateAwsMachineResult>;
   onMachinesUpdated(callback: (result: MachineListResult) => void): () => void;

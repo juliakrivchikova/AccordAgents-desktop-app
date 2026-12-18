@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { ThisMachineInfo } from "../../../shared/types";
 
 // The last read, so coming back to Machines shows it at once; each visit asks
@@ -39,7 +39,7 @@ export function diskText(bytes: number): string {
 }
 
 /** Machines → This machine: the computer the app runs on. */
-export function ThisMachineSection(props: { info: ThisMachineInfo | null }): JSX.Element {
+export function ThisMachineSection(props: { info: ThisMachineInfo | null; children?: ReactNode }): JSX.Element {
   const info = props.info;
   return (
     <section className="gen-section" data-testid="this-machine">
@@ -58,6 +58,7 @@ export function ThisMachineSection(props: { info: ThisMachineInfo | null }): JSX
             </div>
           ) : null}
         </div>
+        {props.children}
       </div>
     </section>
   );

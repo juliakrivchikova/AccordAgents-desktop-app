@@ -37,6 +37,8 @@ import type { MachineRecoveryService } from "../services/machineRecovery";
 import type { CloudRunDoctorService } from "../services/cloudRunDoctor";
 import type { MachineSignIns } from "../services/machineSignIns";
 import type { RemoteVmSetup } from "../services/remoteVmSetup";
+import type { HostedMachines } from "../services/hostedMachines/hostedMachines";
+import type { HostedPreparation } from "../services/hostedMachines/hostedPrepare";
 import type { CloudRunSetupSession } from "../services/cloudRunSetupSession";
 import type { LocalCliSignInService } from "../services/localCliSignIn";
 import type { CloudRunAwsService } from "../services/cloudRunAws";
@@ -127,6 +129,9 @@ export interface DesktopApp {
   machineSignIns: MachineSignIns;
   /** Finish setup of the remote VMs, through the server. */
   remoteVmSetup: RemoteVmSetup;
+  /** Virtual machines on this Mac (Hosted) and preparing the Mac for them. */
+  hostedPreparation: HostedPreparation;
+  hostedMachines: HostedMachines;
   cloudRunSetupSession: CloudRunSetupSession;
   hubClient: HubClient | undefined;
   /** The plan usage rings: this computer's CLI accounts and the machines' through the server. */

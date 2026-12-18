@@ -1,0 +1,303 @@
+import {
+  HOSTED_ACCOUNT, HOSTED_ACCOUNT_REAL_NAME, HOSTED_NETWORK_LABEL, HOSTED_PF_ANCHOR, HOSTED_SERVICE_LABEL, LIMA_ARCHIVE_SHA256, LIMA_VERSION
+} from "./hostLayout";
+
+/**
+ * What preparing this Mac puts in place (plan «Виртуалки на Mac», «Подготовка
+ * Mac»; mockup A2), as shell the app writes:
+ * - the one command the admin's app runs as the service account, which only
+ *   drives Lima for the machines (create, start, stop, size, delete, hand a
+ *   new machine its Server link) and, as the background service, starts
+ *   every machine with the Mac and again when its process ended;
+ * - the root script that installs Lima, the hidden service account, that
+ *   command, the sudo rule for it, the background service and the network
+ *   rule that lets the machines reach only the internet.
+ */
+
+const END = "ACCORDAGENTS_COMMAND_END";
+
+/** The machines' own command. Its folder is found from where it lies, so a
+ *  test copy under another folder runs it unchanged. Lima is never given a
+ *  machine's Server link in its settings or its arguments: `link` passes it
+ *  on stdin to the machine's memory. */
+export function hostedCommandScript(): string {
+  return `#!/bin/bash
+# AccordAgents virtual machines: the only command the admin's AccordAgents runs
+# as the machines' service account. Written by AccordAgents; do not edit.
+set -euo pipefail
+umask 077
+ROOT=$(cd "$(dirname "$0")/.." && pwd -P)
+export HOME="$ROOT/VMs"
+export LIMA_HOME="$ROOT/VMs/lima"
+LIMACTL="$ROOT/lima/current/bin/limactl"
+cmd=\${1:-}
+[ $# -gt 0 ] && shift
+fail() { echo "$*" >&2; exit 64; }
+vm() { [[ "\${1:-}" =~ ^aa-[a-z0-9]{10}$ ]] || fail "Not a machine: \${1:-}"; }
+num() { [[ "\${1:-}" =~ ^[1-9][0-9]{0,4}$ ]] || fail "Not a number: \${1:-}"; }
+dir() { printf '%s/%s' "$LIMA_HOME" "$1"; }
+# One change of a machine at a time, the service's start included. A lock its
+# holder left behind when it died is taken after 15 minutes.
+lock() {
+  local d n=0
+  d="$(dir "$1")/accordagents.lock"
+  [ -d "$(dir "$1")" ] || fail "There is no machine $1."
+  until mkdir "$d" 2>/dev/null; do
+    if [ -n "$(find "$d" -maxdepth 0 -mmin +15 2>/dev/null)" ]; then rmdir "$d" 2>/dev/null || true; continue; fi
+    n=$((n + 1)); [ $n -lt 900 ] || { echo "The machine is busy with another change." >&2; exit 75; }
+    sleep 1
+  done
+  LOCKED=$d
+  trap 'rmdir "$LOCKED" 2>/dev/null || true' EXIT
+}
+alive() { local pid; pid=$(cat "$(dir "$1")/ha.pid" 2>/dev/null || true); [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; }
+case "$cmd" in
+  version)
+    "$LIMACTL" --version ;;
+  status)
+    # Lima's list, then for each machine the space its disk takes, what the
+    # admin called it and the last lines it wrote on its console.
+    mkdir -p "$LIMA_HOME"
+    "$LIMACTL" list --format json 2>/dev/null || true
+    for d in "$LIMA_HOME"/aa-*; do
+      [ -f "$d/lima.yaml" ] || continue
+      name=$(basename "$d")
+      echo "used $name $(du -sk "$d/disk" 2>/dev/null | cut -f1 || echo 0)"
+      if alive "$name"; then echo "alive $name"; fi
+      if [ -f "$d/accordagents.json" ]; then echo "meta $name $(head -c 4096 "$d/accordagents.json" | base64 | tr -d '\\n')"; fi
+      if [ -f "$d/serialv.log" ]; then
+        # A machine just started has said nothing yet: no line is no failure.
+        { grep -a '^accordagents-' "$d/serialv.log" 2>/dev/null || true; } | tail -n 40 | cut -c1-400 | while IFS= read -r line; do echo "line $name $line"; done
+      fi
+    done ;;
+  create)
+    vm "\${1:-}"
+    [ ! -e "$(dir "$1")" ] || fail "The machine $1 is there already."
+    mkdir -p "$LIMA_HOME"
+    f="$HOME/.new-$1.yaml"
+    head -c 4000000 > "$f"
+    "$LIMACTL" create --tty=false --name="$1" "$f" || { rm -f "$f"; exit 1; }
+    rm -f "$f" ;;
+  meta)
+    vm "\${1:-}"; lock "$1"
+    head -c 4096 > "$(dir "$1")/accordagents.json.new"
+    mv -f "$(dir "$1")/accordagents.json.new" "$(dir "$1")/accordagents.json" ;;
+  start)
+    vm "\${1:-}"; lock "$1"
+    touch "$(dir "$1")/accordagents.autostart"
+    if alive "$1"; then exit 0; fi
+    "$LIMACTL" start --tty=false --timeout="\${2:-600}s" "$1" ;;
+  stop)
+    vm "\${1:-}"; lock "$1"
+    rm -f "$(dir "$1")/accordagents.autostart"
+    if alive "$1"; then "$LIMACTL" stop "$1" || "$LIMACTL" stop --force "$1"; fi ;;
+  size)
+    vm "\${1:-}"; num "\${2:-}"; num "\${3:-}"; num "\${4:-}"; lock "$1"
+    if alive "$1"; then fail "Stop the machine before changing its size."; fi
+    "$LIMACTL" edit --tty=false --memory="$2" --cpus="$3" --disk="$4" "$1" ;;
+  link)
+    # The machine's Server link, from stdin to the machine's memory (/run):
+    # never in Lima's settings, an argument or a file on this Mac.
+    vm "\${1:-}"
+    head -c 4096 | "$LIMACTL" shell --workdir / "$1" sudo -n sh -c 'install -d -m 700 /run/accordagents && umask 077 && cat > /run/accordagents/join.line.new && mv -f /run/accordagents/join.line.new /run/accordagents/join.line' ;;
+  delete)
+    vm "\${1:-}"; lock "$1"
+    rm -f "$(dir "$1")/accordagents.autostart"
+    "$LIMACTL" delete --force "$1"
+    LOCKED=/nonexistent ;;
+  serve)
+    # The background service: every machine that should run is started with
+    # the Mac and again when its process ended. It does not wait for Lima to
+    # call a machine ready: a machine closed to this Mac never is.
+    exec >>"$HOME/service.log" 2>&1
+    while true; do
+      for d in "$LIMA_HOME"/aa-*; do
+        [ -f "$d/accordagents.autostart" ] || continue
+        # Being changed or started already.
+        [ -d "$d/accordagents.lock" ] && continue
+        name=$(basename "$d")
+        alive "$name" && continue
+        echo "$(date -u +%FT%TZ) starting $name"
+        "$0" start "$name" 600 </dev/null &
+      done
+      sleep 30
+    done ;;
+  *)
+    fail "Unknown command: $cmd" ;;
+esac
+`;
+}
+
+/** The network rule: the machines' traffic leaves this Mac through the
+ *  service account's sockets (Lima's user-mode network), so a rule on that
+ *  account closes this Mac, the other machines and the local network to
+ *  them, and leaves the internet (the User, 2026-12-17: «только интернет»).
+ *  Lima reaches each machine over loopback; that stays open to it. */
+export function hostedNetworkRules(): string {
+  return [
+    "# AccordAgents virtual machines reach only the internet. Written by AccordAgents.",
+    "table <accordagents-local> const { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, " +
+      "192.0.0.0/24, 192.0.2.0/24, 192.168.0.0/16, 198.18.0.0/15, 198.51.100.0/24, 203.0.113.0/24, 224.0.0.0/4, 240.0.0.0/4, " +
+      "::/127, fc00::/7, fe80::/10, ff00::/8 }",
+    `pass out quick proto tcp from 127.0.0.1 to 127.0.0.1 user ${HOSTED_ACCOUNT}`,
+    `block return out quick proto { tcp udp } from any to { self, <accordagents-local> } user ${HOSTED_ACCOUNT}`,
+    ""
+  ].join("\n");
+}
+
+function plist(label: string, body: string): string {
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>${label}</string>
+${body}
+</dict>
+</plist>
+`;
+}
+
+/** Root's script for preparing this Mac, run once with the admin's password.
+ *  Arguments: the admin's account, Lima's archive (checked here again, as
+ *  root, against its pinned SHA-256). Run again, it puts back only what is
+ *  missing or changed and leaves the machines as they are. Each step it
+ *  reaches prints `accordagents-step: <id>`. */
+export function hostedPrepareScript(root: string): string {
+  const command = hostedCommandScript();
+  if (command.split("\n").some((line) => line.trim() === END)) throw new Error("The command cannot be embedded.");
+  const serviceArgs = `<key>ProgramArguments</key><array><string>${root}/bin/accordagents-vms</string><string>serve</string></array>`;
+  const servicePlist = plist(HOSTED_SERVICE_LABEL, [
+    `  <key>UserName</key><string>${HOSTED_ACCOUNT}</string>`,
+    `  <key>GroupName</key><string>${HOSTED_ACCOUNT}</string>`,
+    `  ${serviceArgs}`,
+    "  <key>RunAtLoad</key><true/>",
+    "  <key>KeepAlive</key><true/>"
+  ].join("\n"));
+  const networkPlist = plist(HOSTED_NETWORK_LABEL, [
+    `  <key>ProgramArguments</key><array><string>/bin/sh</string><string>-c</string><string>` +
+      `/sbin/pfctl -s info 2&gt;/dev/null | grep -q 'Status: Enabled' || /sbin/pfctl -E; ` +
+      `/sbin/pfctl -a '${HOSTED_PF_ANCHOR}' -f '${root}/network.pf'</string></array>`,
+    "  <key>RunAtLoad</key><true/>",
+    // Again every minute: another program may turn the firewall off, and
+    // `self` is this Mac's addresses when the rule is read.
+    "  <key>StartInterval</key><integer>60</integer>"
+  ].join("\n"));
+  return `#!/bin/bash
+set -euo pipefail
+ADMIN=$1
+ARCHIVE=$2
+ROOT=${q(root)}
+ACCOUNT=${HOSTED_ACCOUNT}
+VERSION=${LIMA_VERSION}
+step() { printf 'accordagents-step: %s\\n' "$1"; }
+[ "$(id -u)" = 0 ] || { echo "Run as root." >&2; exit 77; }
+id "$ADMIN" >/dev/null 2>&1 || { echo "No account $ADMIN on this Mac." >&2; exit 64; }
+install -d -o root -g wheel -m 755 "$ROOT" "$ROOT/bin" "$ROOT/lima"
+
+step virtualization
+if [ ! -x "$ROOT/lima/$VERSION/bin/limactl" ]; then
+  [ "$(shasum -a 256 "$ARCHIVE" | cut -d' ' -f1)" = ${LIMA_ARCHIVE_SHA256} ] || { echo "The Lima download does not match its checksum. Try again." >&2; exit 1; }
+  tmp="$ROOT/lima/.$VERSION.new"
+  rm -rf "$tmp"; mkdir -m 755 "$tmp"
+  tar -xzf "$ARCHIVE" -C "$tmp" --no-same-owner
+  chown -R root:wheel "$tmp"; chmod -R go-w "$tmp"
+  rm -rf "$ROOT/lima/$VERSION"; mv "$tmp" "$ROOT/lima/$VERSION"
+fi
+ln -sfh "$VERSION" "$ROOT/lima/current"
+
+step service
+if ! dscl . -read "/Users/$ACCOUNT" >/dev/null 2>&1; then
+  uid=""
+  for n in $(seq 450 499); do
+    if [ -z "$(dscl . -search /Users UniqueID "$n" 2>/dev/null)" ] && [ -z "$(dscl . -search /Groups PrimaryGroupID "$n" 2>/dev/null)" ]; then uid=$n; break; fi
+  done
+  [ -n "$uid" ] || { echo "This Mac has no free id for the machines' account." >&2; exit 1; }
+  if ! dscl . -read "/Groups/$ACCOUNT" >/dev/null 2>&1; then
+    dscl . -create "/Groups/$ACCOUNT"
+    dscl . -create "/Groups/$ACCOUNT" PrimaryGroupID "$uid"
+    dscl . -create "/Groups/$ACCOUNT" Password '*'
+  fi
+  gid=$(dscl . -read "/Groups/$ACCOUNT" PrimaryGroupID | awk '{print $2}')
+  dscl . -create "/Users/$ACCOUNT"
+  dscl . -create "/Users/$ACCOUNT" UniqueID "$uid"
+  dscl . -create "/Users/$ACCOUNT" PrimaryGroupID "$gid"
+  dscl . -create "/Users/$ACCOUNT" UserShell /usr/bin/false
+  dscl . -create "/Users/$ACCOUNT" NFSHomeDirectory "$ROOT/VMs"
+  dscl . -create "/Users/$ACCOUNT" RealName ${q(HOSTED_ACCOUNT_REAL_NAME)}
+  dscl . -create "/Users/$ACCOUNT" Password '*'
+  dscl . -create "/Users/$ACCOUNT" IsHidden 1
+fi
+install -d -o "$ACCOUNT" -g "$ACCOUNT" -m 700 "$ROOT/VMs" "$ROOT/VMs/lima"
+cat > "$ROOT/bin/accordagents-vms.new" <<'${END}'
+${command.replace(/\n$/, "")}
+${END}
+chown root:wheel "$ROOT/bin/accordagents-vms.new"; chmod 755 "$ROOT/bin/accordagents-vms.new"
+mv -f "$ROOT/bin/accordagents-vms.new" "$ROOT/bin/accordagents-vms"
+printf '%s ALL=(%s) NOPASSWD: %s\\n' "$ADMIN" "$ACCOUNT" "$ROOT/bin/accordagents-vms" > /etc/sudoers.d/accordagents-vms.new
+chmod 440 /etc/sudoers.d/accordagents-vms.new
+visudo -cqf /etc/sudoers.d/accordagents-vms.new || { rm -f /etc/sudoers.d/accordagents-vms.new; echo "The sudo rule for the machines is not valid." >&2; exit 1; }
+mv -f /etc/sudoers.d/accordagents-vms.new /etc/sudoers.d/accordagents-vms
+# Their disks are encrypted with a key on each owner's server and cannot be
+# restored from a backup of this Mac (Accord 2, §4): kept out of Time Machine.
+tmutil addexclusion -p "$ROOT/VMs" >/dev/null 2>&1 || true
+cat > /Library/LaunchDaemons/${HOSTED_SERVICE_LABEL}.plist <<'${END}'
+${servicePlist.replace(/\n$/, "")}
+${END}
+chmod 644 /Library/LaunchDaemons/${HOSTED_SERVICE_LABEL}.plist
+launchctl bootout system/${HOSTED_SERVICE_LABEL} >/dev/null 2>&1 || true
+launchctl bootstrap system /Library/LaunchDaemons/${HOSTED_SERVICE_LABEL}.plist
+
+step network
+cat > "$ROOT/network.pf" <<'${END}'
+${hostedNetworkRules().replace(/\n$/, "")}
+${END}
+chmod 644 "$ROOT/network.pf"
+/sbin/pfctl -n -f "$ROOT/network.pf" >/dev/null 2>&1 || { echo "The network rule for the machines is not valid." >&2; exit 1; }
+cat > /Library/LaunchDaemons/${HOSTED_NETWORK_LABEL}.plist <<'${END}'
+${networkPlist.replace(/\n$/, "")}
+${END}
+chmod 644 /Library/LaunchDaemons/${HOSTED_NETWORK_LABEL}.plist
+launchctl bootout system/${HOSTED_NETWORK_LABEL} >/dev/null 2>&1 || true
+launchctl bootstrap system /Library/LaunchDaemons/${HOSTED_NETWORK_LABEL}.plist
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  /sbin/pfctl -a '${HOSTED_PF_ANCHOR}' -sr 2>/dev/null | grep -q block && break
+  sleep 1
+done
+/sbin/pfctl -a '${HOSTED_PF_ANCHOR}' -sr 2>/dev/null | grep -q block || { echo "The network rule for the machines did not take." >&2; exit 1; }
+/sbin/pfctl -s info 2>/dev/null | grep -q 'Status: Enabled' || { echo "The macOS firewall (pf) did not turn on." >&2; exit 1; }
+step done
+`;
+}
+
+/** A test copy's preparation: Lima and the command under the tester's
+ *  folder, nothing system-wide. */
+export function hostedQaPrepareScript(root: string): string {
+  const command = hostedCommandScript();
+  return `#!/bin/bash
+set -euo pipefail
+ARCHIVE=$2
+ROOT=${q(root)}
+VERSION=${LIMA_VERSION}
+step() { printf 'accordagents-step: %s\\n' "$1"; }
+mkdir -p "$ROOT/bin" "$ROOT/lima" "$ROOT/VMs/lima"
+step virtualization
+if [ ! -x "$ROOT/lima/$VERSION/bin/limactl" ]; then
+  [ "$(shasum -a 256 "$ARCHIVE" | cut -d' ' -f1)" = ${LIMA_ARCHIVE_SHA256} ] || { echo "The Lima download does not match its checksum." >&2; exit 1; }
+  rm -rf "$ROOT/lima/.$VERSION.new"; mkdir "$ROOT/lima/.$VERSION.new"
+  tar -xzf "$ARCHIVE" -C "$ROOT/lima/.$VERSION.new"
+  mv "$ROOT/lima/.$VERSION.new" "$ROOT/lima/$VERSION"
+fi
+ln -sfh "$VERSION" "$ROOT/lima/current"
+step service
+cat > "$ROOT/bin/accordagents-vms" <<'${END}'
+${command.replace(/\n$/, "")}
+${END}
+chmod 755 "$ROOT/bin/accordagents-vms"
+step network
+step done
+`;
+}
+
+function q(value: string): string {
+  return `'${value.replace(/'/g, "'\\''")}'`;
+}

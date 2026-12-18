@@ -146,11 +146,3 @@ export function MachinesEmpty(): JSX.Element {
       desc="Machines run your cloud members. Add one on your AWS, or a remote VM someone creates for you." />
   );
 }
-
-/** Hosted with no virtual machine on this Mac yet. */
-export function HostedEmpty(): JSX.Element {
-  return (
-    <Row testId="machines-hosted-empty" title="No virtual machines on this Mac yet"
-      desc="Each machine runs here and connects to the server whose link you paste when you create it. The first one also prepares this Mac." />
-  );
-}

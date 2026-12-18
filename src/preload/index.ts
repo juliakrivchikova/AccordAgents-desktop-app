@@ -613,6 +613,30 @@ const bridge: AppBridge = {
   removeMachine: (request: RemoveMachineRequest): Promise<MachineListResult> => ipcRenderer.invoke("machines:remove", request),
   machineEnrollment: (request: MachineEnrollmentRequest): Promise<CreateMachineResult> => ipcRenderer.invoke("machines:enrollment", request),
   createMachineInvite: (): Promise<import("../shared/machineLink").CreateMachineInviteResult> => ipcRenderer.invoke("machines:create-invite"),
+  getHostedMachines: () => ipcRenderer.invoke("hosted:view"),
+  prepareHostedMac: () => ipcRenderer.invoke("hosted:prepare"),
+  getHostedPreparation: () => ipcRenderer.invoke("hosted:prepare-state"),
+  checkHostedLink: (link) => ipcRenderer.invoke("hosted:check-link", link),
+  getHostedSizeLimits: (vmId) => ipcRenderer.invoke("hosted:limits", vmId),
+  createHostedMachine: (request) => ipcRenderer.invoke("hosted:create", request),
+  listHostedCreations: () => ipcRenderer.invoke("hosted:creations"),
+  resizeHostedMachine: (request) => ipcRenderer.invoke("hosted:resize", request),
+  deleteHostedMachine: (vmId) => ipcRenderer.invoke("hosted:delete", vmId),
+  onHostedPrepareProgress: (callback) => {
+    const listener = (_event: unknown, snapshot: import("../shared/types").HostedPrepareSnapshot): void => callback(snapshot);
+    ipcRenderer.on("hosted:prepare-progress", listener);
+    return () => ipcRenderer.off("hosted:prepare-progress", listener);
+  },
+  onHostedCreateProgress: (callback) => {
+    const listener = (_event: unknown, snapshot: import("../shared/types").HostedCreateSnapshot): void => callback(snapshot);
+    ipcRenderer.on("hosted:create-progress", listener);
+    return () => ipcRenderer.off("hosted:create-progress", listener);
+  },
+  onHostedMachinesUpdated: (callback) => {
+    const listener = (_event: unknown, view: import("../shared/types").HostedMachinesView): void => callback(view);
+    ipcRenderer.on("hosted:updated", listener);
+    return () => ipcRenderer.off("hosted:updated", listener);
+  },
   createAwsMachine: (request: import("../shared/machineLink").CreateAwsMachineRequest): Promise<import("../shared/machineLink").CreateAwsMachineResult> =>
     ipcRenderer.invoke("machines:create-aws", request),
   probeMachineInstall: (request: { machineId: string; target: MachineSshTarget }): Promise<MachineRuntimeProbe> =>

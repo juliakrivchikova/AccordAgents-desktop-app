@@ -111,7 +111,8 @@ async function settledState(ec2: Ec2Client, host: AwsMachineHostInfo): Promise<s
 
 const STOPPING_WAIT_MS = 3 * 60_000;
 
-async function machineLoader(dir: string): Promise<string> {
+/** The loader a new machine runs (src/machine/loader.ts), from this app's build. */
+export async function machineLoader(dir: string): Promise<string> {
   return readFile(path.join(dir, "accordagents-loader.cjs"), "utf8").catch(() => {
     throw new Error(`The machine loader is missing from ${dir}. Build it with npm run build:machine first.`);
   });
