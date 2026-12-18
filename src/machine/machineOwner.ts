@@ -73,11 +73,12 @@ export async function startForMachineOwner(userDataDir: string, ownerDeviceId: s
     if (await readOwner(path.join(userDataDir, MACHINE_OWNER_FILE)) === undefined) return undefined;
     throw error;
   });
+  const sameOwner = (file: string): string => `If it is the same owner on a new computer, name that computer in it (printf '%s\\n' ${shellWord(ownerDeviceId)} > ${shellWord(file)}) and start it again.`;
   if (owner?.kind === "other") {
-    throw new Error(`This machine keeps another owner's data (${owner.file}), and its enrollment is from a different computer. A machine serves one owner: make a new machine for that computer. If it is the same owner on a new computer, remove that file and start it again.`);
+    throw new Error(`This machine keeps another owner's data (${owner.file}), and its enrollment is from a different computer. A machine serves one owner: make a new machine for that computer. ${sameOwner(owner.file)}`);
   }
   if (owner?.kind === "unreadable") {
-    throw new Error(`${owner.file} cannot be read (${await ownerRecordProblem(owner.file)}), so it is not known whose machine this is. Make it readable by the user this machine runs as, or if this machine is this enrollment's, remove that file, and start it again.`);
+    throw new Error(`${owner.file} cannot be read (${await ownerRecordProblem(owner.file)}), so it is not known whose machine this is. Make it readable by the user this machine runs as. ${sameOwner(owner.file)}`);
   }
   // A machine ran here: once its owner is recorded, --join's note goes.
   if (owner) await rm(path.join(userDataDir, MACHINE_JOIN_FRESH_FILE), { force: true }).catch(() => undefined);
