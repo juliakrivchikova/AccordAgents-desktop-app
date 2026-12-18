@@ -427,7 +427,9 @@ export class AwsWorkerSetupService {
       if (this.now().getTime() >= deadline) {
         throw new Error(environment.machineId
           ? "The instance joined your server but its machine is not connected now. Check that the instance is running, then try again."
-          : "The instance did not join your server in time. Check it in the AWS console, then try again.");
+          // Nothing reaches an instance that never joined: it is replaced
+          // (agreement «единый механизм…», 2.7.5 (a)).
+          : `The instance did not join your server in ${JOIN_WAIT_MS / 60_000} minutes, and nothing else reaches it. Delete the instance on this page, then set it up again.`);
       }
       const message = environment.machineId ? "Connecting to your server…" : "The instance is installing the AccordAgents program and joining your server…";
       if (message !== said) { said = message; await say(message); }
