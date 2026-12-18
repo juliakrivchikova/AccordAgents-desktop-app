@@ -3,7 +3,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { PHONE_LIVE_HEAD_KEPT, PHONE_LIVE_PIECES_MAX, PHONE_LIVE_ROWS_MAX, chatLiveReplyPieces, phoneLiveOrder, type PhoneLivePiece } from "./liveReplyOrder";
+import { PHONE_LIVE_HEAD_KEPT, PHONE_LIVE_PIECES_MAX, PHONE_LIVE_ROWS_MAX, chatLiveReplyPieces, finishedTurnBlocks, phoneLiveOrder, phoneWorkedOrder, type PhoneLivePiece } from "./liveReplyOrder";
+import { chatProcessingTranscriptView } from "./processingTranscript";
 import type { ChatAgentActivityEvent, ChatInterimPost } from "./types";
 
 let sequence = 0;
@@ -128,4 +129,15 @@ test("a long reply's early posts and notices stay on the phone: kept before the 
   assert.ok(many.pieces.length <= PHONE_LIVE_PIECES_MAX + 2 * PHONE_LIVE_HEAD_KEPT + 1, `${many.pieces.length} pieces`);
   assert.ok(many.pieces.length <= 128, "within what the phone keeps");
   assert.ok(many.pieces.some((piece) => "post" in piece && piece.post === "p29"));
+});
+
+test("finishedTurnBlocks and phoneWorkedOrder never duplicate the reply when a transcript falls back to a full segment", () => {
+  const transcript = "Step 1.\n\nFinal answer.\n\nTrailing note.";
+  const view = chatProcessingTranscriptView(transcript, "Final answer.");
+  assert.equal(view.renderFinalContent, false);
+  const events = [step("ls", 7)];
+  assert.deepEqual(finishedTurnBlocks(view, events).map((block) => block.kind), ["activity-group"]);
+  const phone = phoneWorkedOrder(view, events) ?? [];
+  assert.equal(phone.some((piece) => "words" in piece), false, "no duplicated reply text on the phone");
+  assert.equal(phone.some((piece) => "steps" in piece), true, "steps stay");
 });

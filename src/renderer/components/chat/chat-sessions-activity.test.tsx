@@ -323,3 +323,25 @@ test("a message sent now that still waits, behind the next reply, can be sent no
   press("chat-waiting-send-now");
   assert.deepEqual(sent, ["run-1", "run-2"]);
 });
+
+test("a finished sessions reply never duplicates its text when display normalization or non-trailing transcript differs", () => {
+  const sessions = sessionsOf(sessionsConversation());
+  const raw = "Progress.\n\n\n\nFinal unique body.";
+  const normalized = chatMessage("main-quad", "participant", 14, {
+    participantId: MAIN.id, content: raw, metadata: {
+      workedMs: 5_000, processingTranscript: { content: raw, capturedAt: new Date().toISOString(), originalLength: raw.length },
+      activityEvents: [activity("q1", "command", "Running command", 9, "ls")]
+    }
+  } as Partial<ChatMessage>);
+  assert.equal(textOf(renderSessionsRow(normalized, sessions)).split("Final unique body.").length - 1, 1);
+
+  const nonTrailing = chatMessage("main-full", "participant", 15, {
+    participantId: MAIN.id, content: "Final unique body.", metadata: {
+      workedMs: 5_000, processingTranscript: { content: "Setup.\n\nFinal unique body.\n\nExtra.", capturedAt: new Date().toISOString(), originalLength: 34 },
+      activityEvents: [activity("q2", "command", "Running command", 6, "ls")]
+    }
+  } as Partial<ChatMessage>);
+  const fullRoot = renderSessionsRow(nonTrailing, sessions);
+  assert.equal(textOf(fullRoot).split("Final unique body.").length - 1, 1);
+  assert.equal(fullRoot.findAll((node) => node.type === "button" && node.props["data-testid"] === "chat-sessions-run-fold").length, 1);
+});

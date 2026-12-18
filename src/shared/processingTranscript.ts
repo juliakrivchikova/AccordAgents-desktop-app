@@ -83,13 +83,16 @@ export function chatProcessingTranscriptView(
     retainedStart?: number;
     truncated?: boolean;
     omittedActivityEventCount?: number;
+    /** Stored reply text before display normalization (e.g. stripping control blocks or collapsing extra blank lines). */
+    rawFinalContent?: string;
   } = {}
 ): ChatProcessingTranscriptView {
   const transcript = normalizeComparableText(transcriptContent ?? "");
   const final = normalizeComparableText(finalContent);
+  const rawFinal = options.rawFinalContent !== undefined ? normalizeComparableText(options.rawFinalContent) : "";
   const retainedStart = Math.max(0, options.retainedStart ?? 0);
   const notices = transcriptNotices(options);
-  if (!transcript || !final || transcript === final) {
+  if (!transcript || !final) {
     return {
       leadingSegments: [],
       finalSegment: final ? {
@@ -102,7 +105,23 @@ export function chatProcessingTranscriptView(
       notices
     };
   }
-  if (!transcript.endsWith(final)) {
+  const matchedFinal = rawFinal && (transcript === rawFinal || transcript.endsWith(rawFinal))
+    ? rawFinal
+    : (transcript === final || transcript.endsWith(final)) ? final : undefined;
+  if (matchedFinal === transcript) {
+    return {
+      leadingSegments: [],
+      finalSegment: {
+        key: "final",
+        content: finalContent,
+        startOffset: retainedStart,
+        endOffset: retainedStart + transcript.length
+      },
+      renderFinalContent: true,
+      notices
+    };
+  }
+  if (!matchedFinal) {
     return {
       leadingSegments: [{
         key: "full",
@@ -114,7 +133,7 @@ export function chatProcessingTranscriptView(
       notices
     };
   }
-  const finalStart = transcript.length - final.length;
+  const finalStart = transcript.length - matchedFinal.length;
   const prefixRaw = transcript.slice(0, finalStart);
   const prefix = prefixRaw.trimEnd();
   return {

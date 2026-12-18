@@ -9,6 +9,7 @@ import { antigravityLaunchArgs, antigravityLaunchKey, antigravityRecordsSince, a
 import { buildAntigravityCompactPrompt } from "./cliAgents/gemini/antigravityCompaction";
 import { withoutGoalMarker } from "./cliAgents/gemini/geminiRuns";
 import { acpAutoAnswer } from "./cliAgents/acp/acpRights";
+import { acpTextChunk } from "./cliAgents/acp/acpProtocol";
 import type { CliAgentRunOptions, WarmAgentEntry } from "./cliAgents/types";
 import { CliAgentRunner } from "./cliAgents";
 import { afterStart, cliParts, startRow } from "./cliAgents/test/cliParts";
@@ -36,6 +37,11 @@ test("agy runs in its own mode from the sessions view, in Default under the clas
   const classic = { agentMode: "default" as const, permissions: { ...defaultChatAgentPermissions(), workspaceWrite: true } };
   assert.deepEqual([antigravitySession("chat", classic).mode, antigravitySession("chat", classic).policy.rightsAnswer], ["default", true]);
   assert.deepEqual(antigravityLaunchArgs("/repo", "chat", { ...classic, extraReadableDirs: ["/docs", "/repo"] }), ["acp", "--add-dir", "/repo", "--add-dir", "/docs"]);
+  // ACP chunk joining after a tool call keeps a single blank line even when agy prefixes newlines.
+  assert.deepEqual(acpTextChunk("Hello", "\n\n", true), { piece: "", breakBeforeText: true });
+  assert.deepEqual(acpTextChunk("Hello", "\n\nDone.", true), { piece: "\n\nDone.", breakBeforeText: false });
+  assert.deepEqual(acpTextChunk("Hello\n", "\nDone.", true), { piece: "\nDone.", breakBeforeText: false });
+  assert.deepEqual(acpTextChunk("Hello\n\n", "\n\nDone.", true), { piece: "Done.", breakBeforeText: false });
   // Classic Auto-review skips every confirmation, as print mode did.
   assert.deepEqual(antigravityLaunchArgs(undefined, "chat", { agentMode: "auto", permissions: defaultChatAgentPermissions() }), ["acp", "--dangerously-skip-permissions"]);
   for (const id of ["default", "accept-edits", "auto", "plan"]) {

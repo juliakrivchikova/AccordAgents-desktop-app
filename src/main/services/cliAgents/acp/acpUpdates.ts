@@ -1,6 +1,7 @@
 import { emitLiveOutput, endCliThought, noteCliThought } from "../runs/outputText";
 import { asRecord, stringField } from "../runs/records";
 import { noteAcpFileEdits } from "./acpFileEdits";
+import { acpTextChunk } from "./acpProtocol";
 import type { AcpToolActivity, AcpTurn } from "./acpTypes";
 
 function updateText(update: Record<string, unknown>): string {
@@ -30,10 +31,12 @@ export function applyAcpUpdate(
   if (kind === "agent_message_chunk") {
     const text = updateText(update);
     if (!text) return;
-    const piece = turn.breakBeforeText && turn.text && !turn.text.endsWith("\n\n") ? `\n\n${text}` : text;
-    turn.breakBeforeText = false;
-    turn.text += piece;
-    emitLiveOutput(turn.onOutput, "text", piece, turn.text);
+    const { piece, breakBeforeText } = acpTextChunk(turn.text, text, turn.breakBeforeText);
+    turn.breakBeforeText = breakBeforeText;
+    if (piece) {
+      turn.text += piece;
+      emitLiveOutput(turn.onOutput, "text", piece, turn.text);
+    }
     return;
   }
   if (kind !== "tool_call" && kind !== "tool_call_update") return;

@@ -266,12 +266,21 @@ type TurnBlock = ReturnType<typeof chatInlineTranscriptBlocks>[number];
 export function finishedTurnBlocks(view: ChatProcessingTranscriptView | undefined, events: readonly ChatAgentActivityEvent[] | undefined): TurnBlock[] {
   const all = [...(events ?? [])];
   const blocks: TurnBlock[] = [];
-  for (const segment of view?.leadingSegments ?? []) {
-    blocks.push(...chatInlineTranscriptBlocks(chatInlineTranscriptParts(segment.content, all, segment)));
+  // A `key: "full"` segment (`renderFinalContent: false`) carries the whole
+  // transcript for the classic view's replacing expansion; the sessions view
+  // (desktop and phone) always renders the reply's final text below, so only
+  // prefix segments belong here while all steps stay in the tail.
+  const hasPrefix = Boolean(view?.renderFinalContent);
+  if (hasPrefix) {
+    for (const segment of view!.leadingSegments) {
+      if (segment.key === "full") continue;
+      blocks.push(...chatInlineTranscriptBlocks(chatInlineTranscriptParts(segment.content, all, segment)));
+    }
   }
   // The steps made after its last words, before the final text (a reply with
-  // no words before it: all of them).
-  const tail = view ? (view.finalSegment ? chatActivityEventsForSegment(all, view.finalSegment) : []) : all;
+  // no words before it, or whose transcript did not split around its final
+  // text: all of them).
+  const tail = !hasPrefix ? all : view?.finalSegment ? chatActivityEventsForSegment(all, view.finalSegment) : [];
   const tailBlocks = chatInlineTranscriptBlocks(tail.map((event) => ({ kind: "activity" as const, event })));
   // They continue the last block of steps, if that is what came before.
   const last = blocks[blocks.length - 1];

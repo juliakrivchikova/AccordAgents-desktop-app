@@ -95,7 +95,7 @@ export const ChatSessionsFinishedTurn = memo(function ChatSessionsFinishedTurn(p
 
 /** Whether a finished reply has steps or earlier words for its fold. */
 export function sessionsReplyHasActivity(activityEvents: readonly ChatAgentActivityEvent[], view: ChatProcessingTranscriptView | undefined): boolean {
-  return activityEvents.length > 0 || Boolean(view && view.leadingSegments.some((segment) => segment.content.trim()));
+  return activityEvents.length > 0 || Boolean(view?.renderFinalContent && view.leadingSegments.some((segment) => segment.key !== "full" && segment.content.trim()));
 }
 
 /**
