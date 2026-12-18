@@ -388,6 +388,23 @@ export class ClaudeProcess {
       }
     });
 
+    // One of the CLI's control requests: its answer, or undefined when it did
+    // not answer in time or the wait was stopped.
+    const askControl = (request: Record<string, unknown>, timeoutMs: number, signal?: AbortSignal): Promise<Record<string, unknown> | undefined> =>
+      new Promise((resolve) => {
+        const requestId = sendClaudeWarmControl(hooks, request);
+        const timer = setTimeout(() => finish(undefined), timeoutMs);
+        timer.unref();
+        const onAbort = (): void => finish(undefined);
+        const finish = (value: Record<string, unknown> | undefined): void => {
+          clearTimeout(timer);
+          signal?.removeEventListener("abort", onAbort);
+          state.controlWaiters.delete(requestId);
+          resolve(value);
+        };
+        state.controlWaiters.set(requestId, finish);
+        signal?.addEventListener("abort", onAbort, { once: true });
+      });
     const entry: WarmAgentEntry = {
       key,
       scopeKey,
@@ -407,20 +424,7 @@ export class ClaudeProcess {
       refreshCapturedBackgroundProcesses: captureBackgroundProcesses,
       contextUsage: async (signal?: AbortSignal) => {
         if (closed || child.exitCode !== null || child.killed || signal?.aborted) return undefined;
-        const response = await new Promise<Record<string, unknown> | undefined>((resolve) => {
-          const requestId = sendClaudeWarmControl(hooks, { subtype: "get_context_usage" });
-          const timer = setTimeout(() => finish(undefined), CLAUDE_CONTEXT_USAGE_TIMEOUT_MS);
-          timer.unref();
-          const onAbort = (): void => finish(undefined);
-          const finish = (value: Record<string, unknown> | undefined): void => {
-            clearTimeout(timer);
-            signal?.removeEventListener("abort", onAbort);
-            state.controlWaiters.delete(requestId);
-            resolve(value);
-          };
-          state.controlWaiters.set(requestId, finish);
-          signal?.addEventListener("abort", onAbort, { once: true });
-        });
+        const response = await askControl({ subtype: "get_context_usage" }, CLAUDE_CONTEXT_USAGE_TIMEOUT_MS, signal);
         const answer = response && stringField(response, "subtype") === "success" ? asRecord(response.response) : undefined;
         return buildAgentContextUsage({
           usedTokens: typeof answer?.totalTokens === "number" ? answer.totalTokens : undefined,
@@ -438,20 +442,7 @@ export class ClaudeProcess {
         const requestedMode = request.subtype === "set_permission_mode" && typeof request.mode === "string" ? request.mode : undefined;
         if (requestedMode) state.requestedPermissionModes.set(requestedMode, (state.requestedPermissionModes.get(requestedMode) ?? 0) + 1);
         try {
-          const response = await new Promise<Record<string, unknown> | undefined>((resolve) => {
-            const requestId = sendClaudeWarmControl(hooks, request);
-            const timer = setTimeout(() => finish(undefined), timeoutMs);
-            timer.unref();
-            const onAbort = (): void => finish(undefined);
-            const finish = (value: Record<string, unknown> | undefined): void => {
-              clearTimeout(timer);
-              signal?.removeEventListener("abort", onAbort);
-              state.controlWaiters.delete(requestId);
-              resolve(value);
-            };
-            state.controlWaiters.set(requestId, finish);
-            signal?.addEventListener("abort", onAbort, { once: true });
-          });
+          const response = await askControl(request, timeoutMs, signal);
           if (signal?.aborted) throw new Error(CLAUDE_WARM_CANCELLED_MESSAGE);
           if (!response) throw new ClaudeControlError(`Claude Code did not answer ${String(request.subtype)} in time.`, { timedOut: true });
           if (stringField(response, "subtype") !== "success") {

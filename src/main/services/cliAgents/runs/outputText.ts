@@ -74,6 +74,11 @@ export function resumeOnlyMissError(cliLabel: string, error: unknown): Error {
   return new Error(`Could not continue the ${cliLabel} session${cause ? `: ${cause}` : ""}. The chat keeps its history; nothing ran.`);
 }
 
+/** A run's result with `warnings` added after its own. */
+export function withWarnings<T extends { warnings?: string[] }>(result: T, warnings: string[]): T {
+  return warnings.length > 0 ? { ...result, warnings: [...(result.warnings ?? []), ...warnings] } : result;
+}
+
 export function failedCompact(participant: ParticipantConfig, error: unknown): CliAgentCompactResult {
   // The CLI recorded its compaction before the command failed: kept, so the
   // chat counts it once (CliAgentCompactResult.contextCompacted).

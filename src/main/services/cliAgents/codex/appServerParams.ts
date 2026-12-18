@@ -34,7 +34,8 @@ export function codexModelReasoningEfforts(record: Record<string, unknown> | und
   return options;
 }
 
-export function codexAppServerThreadStartParams(
+/** What a thread runs with, as the member's settings say: the same for a new thread and a resumed one. */
+function codexAppServerThreadSettings(
   participant: ParticipantConfig,
   repoPath: string | undefined,
   kind: ConversationKind,
@@ -48,7 +49,18 @@ export function codexAppServerThreadStartParams(
     approvalsReviewer: codexAppServerApprovalsReviewer(mode, permissions),
     sandbox: codexAppServerSandbox(mode, permissions),
     config: codexAppServerConfig(participant, permissions, options),
-    developerInstructions: options.role?.instructions ?? null,
+    developerInstructions: options.role?.instructions ?? null
+  };
+}
+
+export function codexAppServerThreadStartParams(
+  participant: ParticipantConfig,
+  repoPath: string | undefined,
+  kind: ConversationKind,
+  options: CliAgentRunOptions
+): Record<string, unknown> {
+  return {
+    ...codexAppServerThreadSettings(participant, repoPath, kind, options),
     ephemeral: !options.persistSession,
     experimentalRawEvents: false,
     persistExtendedHistory: false
@@ -62,16 +74,9 @@ export function codexAppServerThreadResumeParams(
   kind: ConversationKind,
   options: CliAgentRunOptions
 ): Record<string, unknown> {
-  const { mode, permissions } = codexRunAccess(kind, options);
   return {
     threadId: sessionId,
-    model: participant.model ?? null,
-    cwd: repoPath ?? null,
-    approvalPolicy: codexAppServerApprovalPolicy(mode, permissions),
-    approvalsReviewer: codexAppServerApprovalsReviewer(mode, permissions),
-    sandbox: codexAppServerSandbox(mode, permissions),
-    config: codexAppServerConfig(participant, permissions, options),
-    developerInstructions: options.role?.instructions ?? null,
+    ...codexAppServerThreadSettings(participant, repoPath, kind, options),
     excludeTurns: true,
     persistExtendedHistory: false
   };

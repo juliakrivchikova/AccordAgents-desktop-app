@@ -11,12 +11,13 @@ import {
 import type { ParticipantRunResult } from "../../providers";
 import { CodexAppServerRunError } from "./appServerErrors";
 import { codexReasoningEffort, codexRunAccess, isCodexDeveloperInstructionsUnsupported } from "./appServerParams";
-import { errorText, failedCompact, isResumeMiss, reportSessionId, resumeOnlyMissError } from "../runs/outputText";
+import { errorText, failedCompact, isResumeMiss, reportSessionId, resumeOnlyMissError, withWarnings } from "../runs/outputText";
 import { readOptionalFile } from "../runs/records";
 import { agentRunEnv, withAppMcpClientStatus } from "../runs/runEnvironment";
 import type { CliAgentCompactResult, CliAgentRunOptions, CliAgentWarmOptions, WarmAgentEntry } from "../types";
 import { processExited, warmAgentKey, warmAgentScopeKey, withoutWarm } from "../warm/warmKeys";
 import type { CliModules } from "../modules";
+import { NATIVE_SESSIONS_SHUTTING_DOWN } from "../warm/warmAgents";
 
 const CODEX_APP_SERVER_DISABLED_ENV = "ACCORD_AGENTS_CODEX_APP_SERVER";
 
@@ -70,40 +71,58 @@ export class CodexRuns {
     if (process.env[CODEX_APP_SERVER_DISABLED_ENV] === "0") {
       return this.cli.cliRuns.failed(participant, new Error("Native /goal requires the Codex app-server transport; it is disabled."));
     }
-    const finishPreparation = this.cli.warmAgents.beginWarmPreparation(`native-goal:${participant.id}`);
+    return this.withOneOffAppServer(`native-goal:${randomUUID()}`, `native-goal:${participant.id}`, participant, repoPath, diffMode, kind, options,
+      "native-goal-complete", async (entry) => withAppMcpClientStatus(await this.runOn(entry, prompt, signal, options), participant, options),
+      (error) => this.cli.cliRuns.failed(participant, error));
+  }
+
+  /** A codex app-server of its own for one command (a goal outside a chat,
+   *  a compaction no live process of the member holds), closed after `use`. */
+  private async withOneOffAppServer<T>(
+    key: string,
+    scopeKey: string,
+    participant: ParticipantConfig,
+    repoPath: string | undefined,
+    diffMode: GitDiffMode | undefined,
+    kind: ConversationKind,
+    options: CliAgentRunOptions,
+    closeReason: string,
+    use: (entry: WarmAgentEntry) => Promise<T>,
+    failed: (error: unknown) => T
+  ): Promise<T> {
+    const finishPreparation = this.cli.warmAgents.beginWarmPreparation(scopeKey);
     try {
-      await ensureLoginShellEnvPrimed();
-      const codexExecutable = await this.cli.cliRuns.codexExecutableForRun(options);
-      const entry = await this.cli.codexAppServer.createCodexAppServerWarmAgent(
-        `native-goal:${randomUUID()}`,
-        `native-goal:${participant.id}`,
-        participant,
-        repoPath,
-        diffMode,
-        kind,
-        withoutWarm(options),
-        codexExecutable
-      );
+      const entry = await this.startAppServer(key, scopeKey, participant, repoPath, diffMode, kind, withoutWarm(options));
       finishPreparation();
       try {
-        const result = await entry.run(
-          prompt,
-          signal,
-          options.onOutput,
-          options.onSessionId,
-          options.timeoutMs,
-          options.nativeGoal,
-          options.onCodexServerRequest,
-          { onMessageWritten: options.onPromptSent },
-          options.images?.items
-        );
-        return withAppMcpClientStatus(result, participant, options);
+        return await use(entry);
       } finally {
-        await this.cli.warmAgentClose.closeWarmAgent(entry, "native-goal-complete");
+        await this.cli.warmAgentClose.closeWarmAgent(entry, closeReason);
       }
     } catch (error) {
-      return this.cli.cliRuns.failed(participant, error);
+      return failed(error);
     } finally { finishPreparation(); }
+  }
+
+  /** The member's codex app-server, started with these settings. */
+  private async startAppServer(
+    key: string,
+    scopeKey: string,
+    participant: ParticipantConfig,
+    repoPath: string | undefined,
+    diffMode: GitDiffMode | undefined,
+    kind: ConversationKind,
+    options: CliAgentRunOptions
+  ): Promise<WarmAgentEntry> {
+    await ensureLoginShellEnvPrimed();
+    const codexExecutable = await this.cli.cliRuns.codexExecutableForRun(options);
+    return this.cli.codexAppServer.createCodexAppServerWarmAgent(key, scopeKey, participant, repoPath, diffMode, kind, options, codexExecutable);
+  }
+
+  /** A message on the member's app-server, with its run's callbacks. */
+  private runOn(entry: WarmAgentEntry, prompt: string, signal: AbortSignal | undefined, options: CliAgentRunOptions): Promise<ParticipantRunResult> {
+    return entry.run(prompt, signal, options.onOutput, options.onSessionId, options.timeoutMs, options.nativeGoal, options.onCodexServerRequest,
+      { onMessageWritten: options.onPromptSent }, options.images?.items);
   }
 
   async compactCodexSession(
@@ -114,8 +133,8 @@ export class CodexRuns {
     signal: AbortSignal | undefined,
     options: CliAgentRunOptions
   ): Promise<CliAgentCompactResult> {
-    if (this.cli.cliRuns.nativeAdmissionsFenced || this.cli.warmAgents.warmShutdown || (options.warm && this.cli.warmAgents.conversationClosing(options.warm.conversationId))) {
-      return failedCompact(participant, new Error("Native sessions are shutting down; this command did not start."));
+    if (this.cli.warmAgents.admissionClosed(options.warm?.conversationId)) {
+      return failedCompact(participant, new Error(NATIVE_SESSIONS_SHUTTING_DOWN));
     }
     const compactWithEntry = async (entry: WarmAgentEntry, warm?: CliAgentWarmOptions): Promise<CliAgentCompactResult> => {
       if (!entry.compact) {
@@ -145,16 +164,11 @@ export class CodexRuns {
       const finishPreparation = this.cli.warmAgents.beginWarmPreparation(key);
       try {
         await this.cli.warmAgents.closeStaleWarmAgents(scopeKey, key);
-        entry = this.cli.warmAgents.entries.get(key);
-        if (!entry || entry.closed || processExited(entry.process)) {
-          if (entry) {
-            this.cli.warmAgents.entries.delete(key);
-            await this.cli.warmAgentClose.closeWarmAgent(entry, "stale");
-          }
+        // One being retired takes the compaction after its turn.
+        entry = await this.cli.warmAgents.keptEntry(key, true);
+        if (!entry) {
           try {
-            await ensureLoginShellEnvPrimed();
-            const codexExecutable = await this.cli.cliRuns.codexExecutableForRun(options);
-            entry = await this.cli.codexAppServer.createCodexAppServerWarmAgent(key, scopeKey, participant, repoPath, diffMode, kind, options, codexExecutable);
+            entry = await this.startAppServer(key, scopeKey, participant, repoPath, diffMode, kind, options);
           } catch (error) {
             return failedCompact(participant, error);
           }
@@ -163,29 +177,8 @@ export class CodexRuns {
       return compactWithEntry(entry, warm);
     }
 
-    const finishPreparation = this.cli.warmAgents.beginWarmPreparation(`compact:${options.sessionId}`);
-    try {
-      await ensureLoginShellEnvPrimed();
-      const codexExecutable = await this.cli.cliRuns.codexExecutableForRun(options);
-      const entry = await this.cli.codexAppServer.createCodexAppServerWarmAgent(
-        `compact:${options.sessionId}:${randomUUID()}`,
-        `compact:${options.sessionId}`,
-        participant,
-        repoPath,
-        diffMode,
-        kind,
-        withoutWarm(options),
-        codexExecutable
-      );
-      finishPreparation();
-      try {
-        return await compactWithEntry(entry);
-      } finally {
-        await this.cli.warmAgentClose.closeWarmAgent(entry, "compact-complete");
-      }
-    } catch (error) {
-      return failedCompact(participant, error);
-    } finally { finishPreparation(); }
+    return this.withOneOffAppServer(`compact:${options.sessionId}:${randomUUID()}`, `compact:${options.sessionId}`, participant, repoPath, diffMode, kind,
+      options, "compact-complete", (entry) => compactWithEntry(entry), (error) => failedCompact(participant, error));
   }
 
   private async runCodexAppServerWarmOrOneShot(
@@ -197,8 +190,8 @@ export class CodexRuns {
     signal: AbortSignal | undefined,
     options: CliAgentRunOptions
   ): Promise<ParticipantRunResult> {
-    if (this.cli.cliRuns.nativeAdmissionsFenced || this.cli.warmAgents.warmShutdown || (options.warm && this.cli.warmAgents.conversationClosing(options.warm.conversationId))) {
-      return this.cli.cliRuns.failed(participant, new Error("Native sessions are shutting down; this command did not start."));
+    if (this.cli.warmAgents.admissionClosed(options.warm?.conversationId)) {
+      return this.cli.cliRuns.failed(participant, new Error(NATIVE_SESSIONS_SHUTTING_DOWN));
     }
     const warm = options.warm;
     if (!warm || process.env[CODEX_APP_SERVER_DISABLED_ENV] === "0") {
@@ -216,8 +209,7 @@ export class CodexRuns {
     let entry: WarmAgentEntry | undefined;
     // A request delivered now goes into the turn that runs (Codex's steer).
     let steering = options.steerIntoRunningTurn;
-    const busyOther = steering && [...this.cli.warmAgents.entries.values()]
-      .find((item) => item.scopeKey === scopeKey && item.key !== key && !item.closed && (item.activeRuns ?? 0) > 0);
+    const busyOther = steering && this.cli.warmAgents.runningOtherProcess(scopeKey, key);
     if (busyOther && steering) {
       // The turn runs on a process started with other settings: it is not
       // steered, it is cut (the caller does), and this one starts after it.
@@ -232,37 +224,20 @@ export class CodexRuns {
     const retiring = this.cli.warmAgents.entries.get(key)?.retiring;
     if (retiring) {
       await retiring;
-      if (this.cli.cliRuns.nativeAdmissionsFenced || this.cli.warmAgents.warmShutdown || this.cli.warmAgents.conversationClosing(warm.conversationId)) {
-        return this.cli.cliRuns.failed(participant, new Error("Native sessions are shutting down; this command did not start."));
+      if (this.cli.warmAgents.admissionClosed(warm.conversationId)) {
+        return this.cli.cliRuns.failed(participant, new Error(NATIVE_SESSIONS_SHUTTING_DOWN));
       }
     }
     const finishPreparation = this.cli.warmAgents.beginWarmPreparation(key);
     try {
       await this.cli.warmAgents.closeStaleWarmAgents(scopeKey, key);
-      entry = this.cli.warmAgents.entries.get(key);
-      if (!entry || entry.closed || entry.retiring || processExited(entry.process)) {
-        if (entry) {
-          this.cli.warmAgents.entries.delete(key);
-          await this.cli.warmAgentClose.closeWarmAgent(entry, "stale");
-        }
+      entry = await this.cli.warmAgents.keptEntry(key);
+      if (!entry) {
         try {
-          await ensureLoginShellEnvPrimed();
-          const codexExecutable = await this.cli.cliRuns.codexExecutableForRun(options);
-          entry = await this.cli.codexAppServer.createCodexAppServerWarmAgent(key, scopeKey, participant, repoPath, diffMode, kind, options, codexExecutable);
-          void this.cli.cliRuns.writeDebugLog("cli-agent-warm-started", {
-            providerKind: participant.kind,
-            participantId: participant.id,
-            conversationId: warm.conversationId,
-            runtime: "codex-app-server"
-          });
+          entry = await this.startAppServer(key, scopeKey, participant, repoPath, diffMode, kind, options);
+          this.cli.cliRuns.logWarm("started", participant, warm.conversationId, { runtime: "codex-app-server" });
         } catch (error) {
-          void this.cli.cliRuns.writeDebugLog("cli-agent-warm-start-failed", {
-            providerKind: participant.kind,
-            participantId: participant.id,
-            conversationId: warm.conversationId,
-            runtime: "codex-app-server",
-            error: errorText(error)
-          });
+          this.cli.cliRuns.logWarm("start-failed", participant, warm.conversationId, { runtime: "codex-app-server", error: errorText(error) });
           return this.cli.cliRuns.failed(participant, error);
         }
       }
@@ -271,33 +246,15 @@ export class CodexRuns {
     const runNow = async (target: WarmAgentEntry): Promise<ParticipantRunResult> => {
       // Plugins installed or removed since its app-server read them: taken first.
       await this.cli.warmAgents.loadPlugins(target, signal);
-      return target.run(
-        prompt,
-        signal,
-        options.onOutput,
-        options.onSessionId,
-        options.timeoutMs,
-        options.nativeGoal,
-        options.onCodexServerRequest,
-        { onMessageWritten: options.onPromptSent },
-        options.images?.items
-      );
+      return this.runOn(target, prompt, signal, options);
     };
     // Steered into the turn that runs, not behind it; with nothing to steer
     // it runs as soon as that turn ends.
     const earlier = entry.queue;
-    const admit = <T>(task: () => Promise<T>): Promise<T> => steering
-      ? this.cli.warmAgents.trackWarmRun(entry as WarmAgentEntry, task, Promise.resolve())
-      : this.cli.warmAgents.enqueueWarmRun(entry as WarmAgentEntry, task);
     const reply = async (target: WarmAgentEntry): Promise<ParticipantRunResult> => {
       if (!steering) return runNow(target);
-      const taken = await target.steer?.(prompt, signal, options.onOutput, options.onSessionId, options.timeoutMs, options.onCodexServerRequest, options.images?.items, options.onPromptSent)
-        .catch(() => undefined);
-      const steered = taken === "after-turn" ? undefined : taken;
-      // Stopped meanwhile: nothing is cut for it.
-      if (!signal?.aborted || steered) steering(steered ? "steered" : taken === "after-turn" ? "after-turn" : "not-steered");
-      if (steered) return steered.reply;
-      await earlier.catch(() => undefined);
+      const steered = await this.cli.warmAgents.steerIntoTurn(target, steering, prompt, signal, options, earlier);
+      if (steered) return steered;
       if (signal?.aborted) return this.cli.cliRuns.failed(participant, new Error("Codex turn was cancelled."));
       if (target.closed || processExited(target.process)) {
         return this.runCodexAppServerWarmOrOneShot(participant, prompt, repoPath, diffMode, kind, signal, { ...options, steerIntoRunningTurn: undefined });
@@ -306,7 +263,7 @@ export class CodexRuns {
       this.cli.warmAgents.clearWarmIdleTimer(target);
       return runNow(target);
     };
-    return admit(async () => {
+    return this.cli.warmAgents.admitWarmRun(entry, async () => {
       this.cli.warmAgents.clearWarmIdleTimer(entry as WarmAgentEntry);
       try {
         const result = withAppMcpClientStatus(
@@ -336,26 +293,12 @@ export class CodexRuns {
         if (signal?.aborted) {
           return failed();
         }
-        if (error instanceof CodexAppServerRunError && error.turnAccepted) {
-          void this.cli.cliRuns.writeDebugLog("cli-agent-warm-terminal-after-turn-accepted", {
-            providerKind: participant.kind,
-            participantId: participant.id,
-            conversationId: warm.conversationId,
-            runtime: "codex-app-server",
-            error: errorText(error)
-          });
-          return failed();
-        }
-        void this.cli.cliRuns.writeDebugLog("cli-agent-warm-failed-without-replay", {
-          providerKind: participant.kind,
-          participantId: participant.id,
-          conversationId: warm.conversationId,
-          runtime: "codex-app-server",
-          error: errorText(error)
-        });
+        const accepted = error instanceof CodexAppServerRunError && error.turnAccepted;
+        this.cli.cliRuns.logWarm(accepted ? "terminal-after-turn-accepted" : "failed-without-replay", participant, warm.conversationId,
+          { runtime: "codex-app-server", error: errorText(error) });
         return failed();
       }
-    });
+    }, steering);
   }
 
   /** Codex's collaboration mode for a chat turn: its Plan mode when the
@@ -454,27 +397,20 @@ export class CodexRuns {
         warnings: [nonInteractiveApprovalWarning]
       }, participant, options);
     } catch (error) {
+      // What a run started again (without its role, or its lost session) keeps.
+      const again: CliAgentRunOptions = {
+        persistSession: options.persistSession,
+        extraReadableDirs: options.extraReadableDirs,
+        agentMode: options.agentMode,
+        permissions: options.permissions,
+        appMcp: options.appMcp,
+        agentEnv: options.agentEnv,
+        agentEnvKey: options.agentEnvKey,
+        onSessionId: options.onSessionId
+      };
       if (options.role && isCodexDeveloperInstructionsUnsupported(error)) {
-        const fallback = await this.runCodexOneShot(
-          participant,
-          options.role.promptFallbackPrompt,
-          repoPath,
-          diffMode,
-          kind,
-          signal,
-          {
-            persistSession: options.persistSession,
-            sessionId: options.sessionId,
-            extraReadableDirs: options.extraReadableDirs,
-            resumeFallbackPrompt: options.resumeFallbackPrompt,
-            agentMode: options.agentMode,
-            permissions: options.permissions,
-            appMcp: options.appMcp,
-            agentEnv: options.agentEnv,
-            agentEnvKey: options.agentEnvKey,
-            onSessionId: options.onSessionId
-          }
-        );
+        const fallback = await this.runCodexOneShot(participant, options.role.promptFallbackPrompt, repoPath, diffMode, kind, signal,
+          { ...again, sessionId: options.sessionId, resumeFallbackPrompt: options.resumeFallbackPrompt });
         return {
           ...fallback,
           roleRuntime: "prompt-fallback",
@@ -486,21 +422,10 @@ export class CodexRuns {
       }
       if (options.sessionId && isResumeMiss(error)) {
         if (options.resumeOnly) throw resumeOnlyMissError("Codex", error);
-        const restarted = await this.runCodexOneShot(participant, options.resumeFallbackPrompt ?? prompt, repoPath, diffMode, kind, signal, {
-          persistSession: options.persistSession,
-          extraReadableDirs: options.extraReadableDirs,
-          role: options.role,
-          agentMode: options.agentMode,
-          permissions: options.permissions,
-          appMcp: options.appMcp,
-          agentEnv: options.agentEnv,
-          agentEnvKey: options.agentEnvKey,
-          onSessionId: options.onSessionId
-        });
+        const restarted = await this.runCodexOneShot(participant, options.resumeFallbackPrompt ?? prompt, repoPath, diffMode, kind, signal, { ...again, role: options.role });
         return { ...restarted, sessionRestarted: true };
       }
-      const failed = this.cli.cliRuns.failed(participant, error, Date.now() - startedAt);
-      return { ...failed, warnings: [...(failed.warnings ?? []), nonInteractiveApprovalWarning] };
+      return withWarnings(this.cli.cliRuns.failed(participant, error, Date.now() - startedAt), [nonInteractiveApprovalWarning]);
     } finally {
       if (outputDir) {
         await rm(outputDir, { recursive: true, force: true }).catch(() => undefined);

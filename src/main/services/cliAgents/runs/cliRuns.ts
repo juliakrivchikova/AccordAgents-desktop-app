@@ -227,6 +227,11 @@ export class CliRuns {
     await this.deps.debugLogs?.write(event, payload);
   }
 
+  /** A record of a member's live process (`cli-agent-warm-<event>`): whose it is, and `fields`. */
+  logWarm(event: string, participant: ParticipantConfig, conversationId: string | undefined, fields: Record<string, unknown> = {}): void {
+    void this.writeDebugLog(`cli-agent-warm-${event}`, { providerKind: participant.kind, participantId: participant.id, conversationId, ...fields });
+  }
+
   failed(participant: ParticipantConfig, error: unknown, durationMs?: number): ParticipantRunResult {
     const message = errorText(error);
     // A session that took the member's instructions in its first message

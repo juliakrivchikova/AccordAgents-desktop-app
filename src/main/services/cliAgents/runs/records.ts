@@ -80,9 +80,10 @@ export async function delay(ms: number): Promise<void> {
   });
 }
 
-export function findStringField(value: unknown, keys: string[]): string | undefined {
+/** The first text `pick` finds in a record anywhere in `value` (records
+ *  and arrays nested in it are looked into, the last ones first). */
+function findInRecords(value: unknown, pick: (record: Record<string, unknown>) => string | undefined): string | undefined {
   const stack: unknown[] = [value];
-  const wanted = new Set(keys);
   while (stack.length) {
     const current = stack.pop();
     if (Array.isArray(current)) {
@@ -93,15 +94,26 @@ export function findStringField(value: unknown, keys: string[]): string | undefi
     if (!record) {
       continue;
     }
+    const found = pick(record);
+    if (found) {
+      return found;
+    }
+    stack.push(...Object.values(record).filter((nested) => nested && typeof nested === "object"));
+  }
+  return undefined;
+}
+
+export function findStringField(value: unknown, keys: string[]): string | undefined {
+  const wanted = new Set(keys);
+  return findInRecords(value, (record) => {
     for (const key of wanted) {
       const text = stringField(record, key);
       if (text?.trim()) {
         return text.trim();
       }
     }
-    stack.push(...Object.values(record).filter((nested) => nested && typeof nested === "object"));
-  }
-  return undefined;
+    return undefined;
+  });
 }
 
 export async function readOptionalFile(filePath: string): Promise<string> {
@@ -122,18 +134,8 @@ export function stringField(record: Record<string, unknown>, key: string): strin
 }
 
 export function findSessionId(value: unknown): string | undefined {
-  const stack: unknown[] = [value];
   const preferredKeys = new Set(["session_id", "sessionId", "conversation_id", "conversationId", "thread_id", "threadId", "id"]);
-  while (stack.length) {
-    const current = stack.pop();
-    if (Array.isArray(current)) {
-      stack.push(...current);
-      continue;
-    }
-    const record = asRecord(current);
-    if (!record) {
-      continue;
-    }
+  return findInRecords(value, (record) => {
     for (const key of preferredKeys) {
       const sessionId = uuidText(record[key]);
       if (sessionId) {
@@ -141,15 +143,8 @@ export function findSessionId(value: unknown): string | undefined {
       }
     }
     const type = stringField(record, "type") ?? "";
-    if (type.toLowerCase().includes("session")) {
-      const sessionId = Object.values(record).map((nested) => uuidText(nested)).find(Boolean);
-      if (sessionId) {
-        return sessionId;
-      }
-    }
-    stack.push(...Object.values(record).filter((nested) => nested && typeof nested === "object"));
-  }
-  return undefined;
+    return type.toLowerCase().includes("session") ? Object.values(record).map((nested) => uuidText(nested)).find(Boolean) : undefined;
+  });
 }
 
 export function uuidText(value: unknown): string | undefined {

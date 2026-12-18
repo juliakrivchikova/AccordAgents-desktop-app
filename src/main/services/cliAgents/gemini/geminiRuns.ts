@@ -7,7 +7,7 @@ import path from "node:path";
 import type { AgentContextUsage, ConversationKind, ParticipantConfig } from "../../../../shared/types";
 import { commandEnvironment, runCommand, spawnCommand } from "../../command";
 import {
-  buildGeminiExecInvocation, buildGeminiInteractiveGoalInvocation, geminiHeadlessDenial, geminiPrompt, geminiTranscriptPathForConversation,
+  buildGeminiExecInvocation, buildGeminiInteractiveGoalInvocation, type GeminiExecOptions, geminiHeadlessDenial, geminiPrompt, geminiTranscriptPathForConversation,
   isGeminiResumeMissText, parseGeminiExecResult
 } from "../../geminiExec";
 import type { ParticipantRunResult } from "../../providers";
@@ -24,7 +24,7 @@ import {
   startGeminiGoalRunTail, startGeminiRunTail, writeGeminiSessionSettings
 } from "./runTail";
 import { ANSI_ESCAPE_RE } from "../models/claudeModelProbe";
-import { errorText, reportSessionId, resumeOnlyMissError, truncateText } from "../runs/outputText";
+import { errorText, reportSessionId, resumeOnlyMissError, truncateText, withWarnings } from "../runs/outputText";
 import { readOptionalFile } from "../runs/records";
 import { agentRunEnv, promptWithImageFallback, withAppMcpClientStatus } from "../runs/runEnvironment";
 import type { CliAgentCompactResult, CliAgentRoleOptions, CliAgentRunOptions } from "../types";
@@ -105,7 +105,7 @@ export class GeminiRuns {
     if (result.ok && result.sessionId && result.contextUsage) this.geminiSessionUsage.set(result.sessionId, result.contextUsage);
     // agy ends a met goal with a marker its terminal does not show.
     const shown = options.nativeGoal && result.ok ? { ...result, content: withoutGoalMarker(result.content) } : result;
-    return warnings.length > 0 ? { ...shown, warnings: [...(shown.warnings ?? []), ...warnings] } : shown;
+    return withWarnings(shown, warnings);
   }
 
   /** agy finds the app's tools only through its MCP config (ensureGeminiMcpConfig). */
@@ -154,17 +154,7 @@ export class GeminiRuns {
         repoPath,
         kind,
         logFilePath,
-        options: {
-          sessionId: options.sessionId,
-          // Its skills from members' memory too (agy finds them in `.agents/skills`).
-          extraReadableDirs: [...(options.extraReadableDirs ?? []), ...(options.memberSkillsDir ? [options.memberSkillsDir] : [])],
-          appMcp: options.appMcp,
-          agentMode: options.agentMode,
-          permissions: options.permissions,
-          extraEnv: agentRunEnv(options),
-          userSettings: await readGeminiUserSettings(),
-          settingsPath: path.join(logDir, "settings.json")
-        }
+        options: await this.invocationOptions(options, logDir)
       });
       await writeGeminiSessionSettings(invocation);
       const initialTranscriptLines = options.sessionId
@@ -340,12 +330,9 @@ export class GeminiRuns {
         sessionId,
         roleRuntime: usesRolePromptFallback ? "prompt-fallback" : undefined
       }, participant, options);
-      return warnings.length > 0
-        ? { ...runResult, warnings: [...(runResult.warnings ?? []), ...warnings] }
-        : runResult;
+      return withWarnings(runResult, warnings);
     } catch (error) {
-      const failed = this.cli.cliRuns.failed(participant, error, Date.now() - startedAt);
-      return warnings.length > 0 ? { ...failed, warnings: [...(failed.warnings ?? []), ...warnings] } : failed;
+      return withWarnings(this.cli.cliRuns.failed(participant, error, Date.now() - startedAt), warnings);
     } finally {
       tail?.stop();
       for (const timer of cleanupTimers) {
@@ -385,18 +372,7 @@ export class GeminiRuns {
         repoPath,
         kind,
         logFilePath,
-        options: {
-          sessionId: options.sessionId,
-          // Its skills from members' memory too (agy finds them in `.agents/skills`).
-          extraReadableDirs: [...(options.extraReadableDirs ?? []), ...(options.memberSkillsDir ? [options.memberSkillsDir] : [])],
-          appMcp: options.appMcp,
-          agentMode: options.agentMode,
-          permissions: options.permissions,
-          timeoutMs: options.timeoutMs ?? this.cli.cliRuns.runTimeoutMs,
-          extraEnv: agentRunEnv(options),
-          userSettings: await readGeminiUserSettings(),
-          settingsPath: path.join(logDir, "settings.json")
-        }
+        options: { ...await this.invocationOptions(options, logDir), timeoutMs: options.timeoutMs ?? this.cli.cliRuns.runTimeoutMs }
       });
       await writeGeminiSessionSettings(invocation);
       if (options.sessionId) {
@@ -468,9 +444,7 @@ export class GeminiRuns {
         roleRuntime: usesRolePromptFallback ? "prompt-fallback" : undefined,
         contextUsage
       }, participant, options);
-      return warnings.length > 0
-        ? { ...runResult, warnings: [...(runResult.warnings ?? []), ...warnings] }
-        : runResult;
+      return withWarnings(runResult, warnings);
     } catch (error) {
       if (options.sessionId && (error instanceof CliGeminiResumeMissError || isGeminiResumeMissText(errorText(error)))) {
         if (options.resumeOnly) throw resumeOnlyMissError("Antigravity", error);
@@ -493,13 +467,27 @@ export class GeminiRuns {
         });
         return { ...restarted, sessionRestarted: true };
       }
-      const failed = this.cli.cliRuns.failed(participant, error, Date.now() - startedAt);
-      return warnings.length > 0 ? { ...failed, warnings: [...(failed.warnings ?? []), ...warnings] } : failed;
+      return withWarnings(this.cli.cliRuns.failed(participant, error, Date.now() - startedAt), warnings);
     } finally {
       if (logDir) {
         await rm(logDir, { recursive: true, force: true }).catch(() => undefined);
       }
     }
+  }
+
+  /** What agy's command line takes from a run; its settings go in `logDir`. */
+  private async invocationOptions(options: CliAgentRunOptions, logDir: string): Promise<GeminiExecOptions> {
+    return {
+      sessionId: options.sessionId,
+      // Its skills from members' memory too (agy finds them in `.agents/skills`).
+      extraReadableDirs: [...(options.extraReadableDirs ?? []), ...(options.memberSkillsDir ? [options.memberSkillsDir] : [])],
+      appMcp: options.appMcp,
+      agentMode: options.agentMode,
+      permissions: options.permissions,
+      extraEnv: agentRunEnv(options),
+      userSettings: await readGeminiUserSettings(),
+      settingsPath: path.join(logDir, "settings.json")
+    };
   }
 
   private terminateProcessIds(pids: number[], signal: NodeJS.Signals): void {
@@ -548,32 +536,22 @@ export class GeminiRuns {
       instructions ? `Extra focus requested by the user: ${instructions}` : "",
       "Reply with only the summary."
     ].filter(Boolean).join("\n");
-    const summaryRun = await this.runGeminiOneShot(participant, summaryPrompt, repoPath, kind, signal, {
-      sessionId: options.sessionId,
+    // Both runs: the member's rights, its folders and its environment.
+    const runs: CliAgentRunOptions = {
       extraReadableDirs: options.extraReadableDirs,
       agentMode: options.agentMode,
       permissions: options.permissions,
       agentEnv: options.agentEnv,
       agentEnvKey: options.agentEnvKey,
       timeoutMs
-    });
+    };
+    const notCompacted = (sessionId: string | undefined, error: string): CliAgentCompactResult => ({ participant, ok: false, sessionId, providerNative: false, error });
+    const summaryRun = await this.runGeminiOneShot(participant, summaryPrompt, repoPath, kind, signal, { ...runs, sessionId: options.sessionId });
     if (summaryRun.sessionRestarted) {
-      return {
-        participant,
-        ok: false,
-        sessionId: options.sessionId,
-        providerNative: false,
-        error: "The previous Antigravity conversation is unavailable; compaction was aborted."
-      };
+      return notCompacted(options.sessionId, "The previous Antigravity conversation is unavailable; compaction was aborted.");
     }
     if (!summaryRun.ok || !summaryRun.content.trim()) {
-      return {
-        participant,
-        ok: false,
-        sessionId: summaryRun.sessionId ?? options.sessionId,
-        providerNative: false,
-        error: summaryRun.error ?? "Antigravity CLI compaction summary returned no content."
-      };
+      return notCompacted(summaryRun.sessionId ?? options.sessionId, summaryRun.error ?? "Antigravity CLI compaction summary returned no content.");
     }
     const summary = summaryRun.content.trim();
     // The summary may quote what other members and tasks wrote: it stands in
@@ -591,24 +569,9 @@ export class GeminiRuns {
       "Reply with a single short sentence confirming you are ready to continue.",
       `<<<END APP ${nonce}>>>`
     ].join("\n");
-    const seeded = await this.runGeminiOneShot(participant, seedPrompt, repoPath, kind, signal, {
-      extraReadableDirs: options.extraReadableDirs,
-      agentMode: options.agentMode,
-      permissions: options.permissions,
-      agentEnv: options.agentEnv,
-      agentEnvKey: options.agentEnvKey,
-      onSessionId: options.onSessionId,
-      timeoutMs,
-      allowEmptyContent: true
-    });
+    const seeded = await this.runGeminiOneShot(participant, seedPrompt, repoPath, kind, signal, { ...runs, onSessionId: options.onSessionId, allowEmptyContent: true });
     if (!seeded.ok || !seeded.sessionId) {
-      return {
-        participant,
-        ok: false,
-        sessionId: options.sessionId,
-        providerNative: false,
-        error: seeded.error ?? "Antigravity CLI compaction could not start the follow-up conversation."
-      };
+      return notCompacted(options.sessionId, seeded.error ?? "Antigravity CLI compaction could not start the follow-up conversation.");
     }
     return {
       participant,
