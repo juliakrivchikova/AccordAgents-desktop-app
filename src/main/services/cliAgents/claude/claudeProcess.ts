@@ -8,13 +8,14 @@ import {
 } from "../../processTermination";
 import type { ParticipantRunResult } from "../../providers";
 import { CLAUDE_CODE_COMMAND_ENV_OPTIONS, claudeCodeMemberEnvOptions } from "./commandEnvironment";
+import { applyClaudeApiRetry } from "./apiRetry";
 import { CLAUDE_WARM_CANCELLED_MESSAGE } from "./constants";
 import { claudeInstructionsGoInFile, writeClaudeInstructionsFile } from "./instructionsFile";
 import { claudeLaunchArgs, claudeToolConfig, claudeWarmUserMessage } from "./launch";
 import { claudeWarmStreamError } from "./output";
 import { ClaudeControlError, isClaudePermissionMode } from "./permissionModes";
 import {
-  activateClaudeWarmReply, applyClaudeWarmReplyEvent, claudeWarmEventShowsModelStep, handleClaudeWarmControlResponse,
+  activateClaudeWarmReply, applyClaudeWarmReplyEvent, claudeWarmEventShowsModelStep, claudeWarmReplyOutput, handleClaudeWarmControlResponse,
   newClaudeWarmReply, noteClaudeToolContext, noteClaudeWarmReplyIdentity, removeClaudeWarmReply, sendClaudeWarmControl,
   settleClaudeWarmReply
 } from "./replies";
@@ -675,6 +676,9 @@ export class ClaudeProcess {
       (claudeWarmEventShowsModelStep(type) || (type === "system" && subtype === "status" && stringField(record, "status") === "requesting"))) {
       // The model works on the step the CLI started itself.
       state.active.offer();
+    }
+    if (state.active && !state.active.settled) {
+      applyClaudeApiRetry(state.active, event, claudeWarmReplyOutput(state.active));
     }
     if (type === "result") {
       this.cli.claudeReplyFlow.finishClaudeWarmStep(event, record, state, participant, fallbackSessionId, hooks);

@@ -82,31 +82,37 @@ export const USAGE_INTERRUPTED_REPLY_TEXT = "Interrupted before completion.";
 const FAILURE_PATTERNS: ReadonlyArray<readonly [UsageFailureKind, RegExp]> = [
   // The app's own readiness check, and a program that is not there.
   ["not_ready", /cannot start on this computer|\bis not ready\b|is not installed|not found on PATH|executable is unavailable|executable lookup failed|\bspawn\b[^\n]*\bENOENT\b|command not found/i],
-  ["sign_in", /needs authorization|AuthRequired|not logged in|not signed in|please (?:run \/login|log ?in|sign ?in)|\/login\b|log ?in again|sign ?in again|invalid (?:api|x-api) key|api key|authenticat|unauthori[sz]ed|\b401\b|\b403\b|forbidden|oauth|token (?:has )?expired|expired token|credentials/i],
+  // A provider that refuses the country or region: its 403 is no sign-in
+  // (Codex: "Access blocked by Cloudflare. This usually happens when
+  // connecting from a restricted region").
+  ["network", /blocked by Cloudflare|restricted region|unsupported_country|country, region,? or territory not supported|not available in your (?:country|region)/i],
+  ["sign_in", /needs authorization|AuthRequired|not logged in|not signed in|please (?:run \/login|log ?in|sign ?in)|\/login\b|log ?in again|sign ?in again|invalid (?:api|x-api) key|api key|missing environment variable: `\w*(?:api_key|token)`|authenticat|unauthori[sz]ed|\b401\b|\b403\b|forbidden|oauth|token (?:has )?expired|expired token|credentials/i],
   // Before limit ("context limit"); "too many tokens" alone is a rate limit
   // on some providers, so it is not here.
   ["context_full", /prompt is too long|context[ _-]length[ _-]exceeded|maximum context length|context window|context limit|exceeds? the (?:maximum )?context|(?:input|conversation) is too long|maximum number of tokens/i],
-  ["limit", /usage limit|rate limit|(?:reached|hit) your [^\n.]{0,40}\blimit\b|spend limit|rate_limit|\b429\b|too many requests|too many tokens|quota|RESOURCE_EXHAUSTED|credit balance|out of credits|insufficient (?:credits|balance|funds)|limit (?:reached|exceeded)|overloaded|\b529\b/i],
+  ["limit", /usage limit|rate limit|(?:reached|hit) your [^\n.]{0,40}\blimit\b|spend limit|rate_limit|\b429\b|too many requests|too many tokens|quota|RESOURCE_EXHAUSTED|credit balance|out of credits|insufficient (?:credits|balance|funds)|limit (?:reached|exceeded)|overloaded|\b529\b|spend cap|at capacity|capacity (?:is )?unavailable|high demand|upgrade to (?:plus|pro)\b|budget reached/i],
   // The app's own: before the provider's network and status codes, which
   // these texts can carry about the app's server or machine link.
   ["session_busy", /owned by another running app instance|process identity could not be recorded|already working on a turn in this process/i],
   ["machine", /machine runtime|has not connected|on its machine|AWS instance|Cloud Runs? is disabled|remote run failed|remote execution/i],
   // A proxy, but not the app's own MCP proxy for Antigravity
   // (geminiMcpProxy.ts), which is named in its errors and is no network.
-  ["network", /ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|socket hang up|fetch failed|getaddrinfo|network|connection (?:error|refused|reset|closed|lost)|ConnectionRefused|unable to connect|could not connect|offline|stream disconnected|\breconnecting\b|(?<!mcp[- ])\bproxy\b|certificate|\bTLS\b|\bSSL\b/i],
+  ["network", /ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|socket hang up|fetch failed|getaddrinfo|network|connection (?:error|refused|reset|closed|lost)|ConnectionRefused|unable to connect|could not connect|offline|stream disconnected|\breconnecting\b|connection failed: |error sending request|reading the server response|error decoding response body|forcibly closed|actively refused|connection attempt failed|connection was aborted|os error 100(?:5\d|6[0-5])\b|(?<!mcp[- ])\bproxy\b|certificate|\bTLS\b|\bSSL\b/i],
+  // Codex's own loop or thread ended; its words say "internal error" too.
+  ["cli_exit", /agent loop died|turn aborted\. Something went wrong|no thread with id|did not return a thread id/i],
   // Upper case only: gRPC's statuses, not the word in a sentence.
   ["server_error", /(?:API Error|HTTP|[Ss]tatus)[: ]+5\d\d\b|\bapi_error\b|\b(?:UNAVAILABLE|INTERNAL)\b/],
   ["server_error", /internal server error|server[- ]side (?:issue|error)|bad gateway|service unavailable|gateway time-?out|internal error|upstream (?:error|connect)/i],
   ["timeout", /timed out|timeout/i],
   // A process that could not start or ended is told before the app's
   // refusals and cancels, whose words its text can also carry.
-  ["cli_exit", /stopped before it returned a response|ended the turn without a reply|exited with code|process exited|after signal|crash|SIGSEGV|SIGABRT|SIGKILL|command line is too long|ENAMETOOLONG|EINVAL|EPIPE|transport channel closed|stdin is closed|process is not running|could not be read|run was interrupted before a response/i],
+  ["cli_exit", /stopped before it returned a response|ended the turn without a reply|exited with code|process exited|after signal|crash|SIGSEGV|SIGABRT|SIGKILL|command line is too long|ENAMETOOLONG|EINVAL|EPIPE|transport channel closed|stdin is closed|process is not running|could not be read|run was interrupted before a response|\bFatal error: /i],
   ["refused", /was not sent|did not start|is not available for|cannot start: |no machine to run on|has no chat session|is not a CLI agent|choose another mode/i],
   ["bad_request", /(?:API Error|HTTP|[Ss]tatus)[: ]+4\d\d\b|invalid_request_error|not_found_error|invalid request|bad request|issue with the selected model|\bmodel\b[^\n]{0,60}\b(?:not found|does not exist|is not supported|not available)|unsupported (?:model|parameter|value)|invalid (?:model|parameter)\b/i],
   // The app's own words for a cancel it did not record as the User's Stop.
   ["cancelled", /(?:was|run|turn|process) (?:was )?cancell?ed\b|stopped by user/i],
   // The reply says only that it failed: no reason after the sentence.
-  ["no_reason", /failed before it returned a response\.|run failed before a response was produced\.|reported an error without saying what it was|see debug logs/i]
+  ["no_reason", /failed before it returned a response\.|run failed before a response was produced\.|reported an error without saying what it was|see debug logs|codex app-server (?:reported an error|turn failed)\b|\b(?:thread|turn)\/[a-zA-Z/]+ failed\b/i]
 ];
 
 /** The class of a failed turn, from what its reply says. */

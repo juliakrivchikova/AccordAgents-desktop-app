@@ -15,7 +15,7 @@ import {
 import { codexContextUsage } from "./execOutput";
 import { codexFileEdits } from "./codexFileEdits";
 import type { CodexAppServerPendingTurn } from "./types";
-import { emitLiveOutput } from "../runs/outputText";
+import { emitLiveOutput, endCliRetryRow, showCliRetryRow } from "../runs/outputText";
 import { asRecord, findStringField, stringField } from "../runs/records";
 import type { CliDependencies } from "../dependencies";
 
@@ -64,6 +64,8 @@ export class CodexAppServerNotifications {
     if (method === "turn/started" || method === "turn/completed" || method.startsWith("item/")) {
       pending.acceptedByProvider = true;
     }
+    // The stream came back after Codex reconnected: the reconnect is over.
+    if (method.startsWith("item/")) endCliRetryRow(pending, pending.onOutput, "completed");
     if (method === "turn/started") {
       pending.turnId = eventTurnId ?? pending.turnId;
       if (pending.nativeGoal) {
@@ -280,6 +282,13 @@ export class CodexAppServerNotifications {
     }
     if (method === "error") {
       const error = asRecord(params.error);
+      // Codex retries this itself and the turn goes on ("Reconnecting...
+      // 2/5"): its CLI shows it as the turn's status, not as a failure.
+      if (params.willRetry === true) {
+        this.noteCodexRetry(pending, error);
+        return;
+      }
+      endCliRetryRow(pending, pending.onOutput, "failed");
       const failure = new Error(stringField(error ?? {}, "message") ?? "codex app-server reported an error");
       rejectPendingGuardianApprovals(failure);
       rejectPending(failure);
@@ -299,6 +308,7 @@ export class CodexAppServerNotifications {
       return;
     }
     const status = stringField(turn ?? {}, "status");
+    endCliRetryRow(pending, pending.onOutput, status === "completed" ? "completed" : "failed");
     flushCodexAppServerAgentText(pending);
     // Where the thread stands when the reply ends (a goal's last turn).
     if (completedTurnId) pending.lastCompletedTurnId = completedTurnId;
@@ -334,6 +344,16 @@ export class CodexAppServerNotifications {
       contextUsage: current.contextUsage,
       ...(current.lastCompletedTurnId ? { sessionCut: current.lastCompletedTurnId } : {})
     });
+  }
+
+  /** As the CLI's status line; a 429 says the server is busy, as it does. */
+  private noteCodexRetry(pending: CodexAppServerPendingTurn, error: Record<string, unknown> | undefined): void {
+    const message = stringField(error ?? {}, "message")?.trim() || "Reconnecting...";
+    const attempt = message.startsWith("Reconnecting... ") ? message.slice("Reconnecting... ".length) : undefined;
+    const status = asRecord(asRecord(error?.codexErrorInfo)?.responseStreamDisconnected)?.httpStatusCode;
+    void this.deps.debugLogs?.write("cli.codex-app-server.retrying", { threadId: pending.threadId, turnId: pending.turnId, message });
+    showCliRetryRow(pending, pending.onOutput, attempt !== undefined && status === 429 ? `Server is busy, reconnecting ${attempt}` : message,
+      stringField(error ?? {}, "additionalDetails")?.trim());
   }
 
   private logCodexAppServerNotificationSummary(
