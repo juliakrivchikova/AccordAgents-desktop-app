@@ -22,6 +22,7 @@ const MISSING_RETRY_MS = 5 * 60_000;
 export function createMachineAgentSetup(desktopApp: DesktopApp): void {
   desktopApp.machineAgentSetup = new MachineAgentSetupPublisher({
     cachePath: path.join(app.getPath("userData"), "machine-agent-setup.json"),
+    tempDir: path.join(app.getPath("userData"), "machine-agent-setup-tmp"),
     sourceEnvironment: async () => ({ ...commandEnvironment(), ...(await desktopApp.settingsService.getManualAgentEnvironment()).env }),
     upload: async (bytes) => {
       const client = desktopApp.hubClient;

@@ -200,6 +200,15 @@ test("a refresh cut short does not send again what it had sent, and a failed pie
   assert.equal(await readFile(path.join(s.profileHome, ".claude", "CLAUDE.md"), "utf8"), "Be brief.\n");
 });
 
+test("what a refresh the computer closed during left in its temp folder goes with the next refresh", async (t) => {
+  const s = await stand(t);
+  const left = path.join(s.root, "tmp", "accordagents-agent-setup-unit-left", "unit.tar");
+  await mkdir(path.dirname(left), { recursive: true });
+  await writeFile(left, "half an archive");
+  await s.publisher.refresh();
+  await assert.rejects(stat(left), /ENOENT/);
+});
+
 test("a change inside a large skill sends only the folder it is in", async (t) => {
   const s = await stand(t);
   const huge = path.join(s.home, ".claude", "skills", "huge");

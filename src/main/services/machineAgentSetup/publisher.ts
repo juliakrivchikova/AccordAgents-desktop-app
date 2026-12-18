@@ -20,6 +20,8 @@ export interface MachineAgentSetupPublisherOptions {
   /** Where the computer keeps what it put on the server (keys included: a
    *  file only this account reads). */
   cachePath: string;
+  /** This profile's own folder for the copies a refresh makes: what a refresh
+   *  the computer closed during left there is removed by the next one. */
   tempDir?: string;
   /** The environment the CLIs' homes are found from (CODEX_HOME…). */
   sourceEnvironment(): Promise<NodeJS.ProcessEnv>;
@@ -62,6 +64,7 @@ export class MachineAgentSetupPublisher {
   private progressListeners = new Set<(message: string) => void>();
   /** Source files read so far: a later look reads only what moved. */
   private readonly fileHashes: PortableSourceFileHashes = new Map();
+  private tempSwept = false;
 
   constructor(private readonly options: MachineAgentSetupPublisherOptions) {}
 
@@ -95,6 +98,12 @@ export class MachineAgentSetupPublisher {
   }
 
   private async refreshNow(signal?: AbortSignal): Promise<AgentSetupRefresh> {
+    if (!this.tempSwept && this.options.tempDir) {
+      // A quit in the middle of a refresh leaves a copy of the whole setup
+      // (1.4 GB for the User's) and a unit's archive (QA, 2026-12-18).
+      await rm(path.resolve(this.options.tempDir), { recursive: true, force: true });
+      this.tempSwept = true;
+    }
     const environment = await this.options.sourceEnvironment();
     const roots = resolvePortableAgentSetupRoots({ ...(this.options.homeDir ? { homeDir: this.options.homeDir } : {}) }, environment);
     const preparedInvocation = await preparePortableAgentSetupInvocation(roots, signal);
