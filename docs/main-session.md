@@ -700,24 +700,30 @@ once, in the main session's text, which every CLI's main session gets.
     member from any composer, the desktop's and the phone's alike
     (`compactCommandText`);
     offers no members to mention (`/` and `#` stay), and carries the main
-    session's settings as separate quiet controls; a member's composer the
-    same for that member. They are laid out as Claude's desktop app
-    ("Opus 5.5 · Extra · Auto"), Codex and T3 Code lay theirs out (the User,
-    2026-11-21: "please make a normal UI, look at how Claude Code, Codex and
-    T3 do it"): one control each for the model (with the provider's glyph),
-    the effort, the permission mode, Codex's Plan mode (a toggle beside the
-    permissions) and, once a machine exists, where it runs ("Local", the
-    machine's name, "Cloud run"); each opens its own small menu
-    (`ChatMemberComposerControls`, `composer-menu.tsx`): a muted title (the
-    vendor's: "Permission mode", "Permissions", "Agent Mode", "Model",
-    "Effort"), each choice's name with the vendor's description wrapped
-    under it and a check on the chosen one. A menu is laid over the window,
-    never inside the composer or the side panel: above its control when
-    there is more room there, never taller than that room nor wider than
-    the window less 8px, pushed inside its edges. A long model list is
-    split as Claude's desktop app splits it: the CLI's default first, the
-    newest model of each family, the rest under "More models" (opened in
-    place; open when the chosen model is there; `latestAndOlderModels`).
+    session's settings as quiet controls; a member's composer the
+    same for that member. They are laid out as Claude's desktop app,
+    Codex and T3 Code lay theirs out (the User, 2026-11-21: "please make a
+    normal UI, look at how Claude Code, Codex and T3 do it"): one unified
+    model and effort control (with the provider's glyph and a muted effort
+    label beside the model name; on New chat, its menu starts with a vertical
+    Provider section), the permission mode, Codex's Plan mode (a toggle beside
+    the permissions) and, once a machine exists, where it runs ("Local", the
+    machine's name, "Cloud run"). The model control opens a Radix
+    `DropdownMenu` with cascading flyout submenus (`ChatModelDropdown`,
+    `chat-model-menu.tsx`): flat parenthesized CLI variants (such as
+    Antigravity's `agy models`) fold into base models with sorted
+    "Thinking effort" or "Variant" submenus; providers with a separate effort
+    dimension (Claude Code, Codex, Grok) open per-model "Thinking effort" or
+    "Reasoning effort" submenus with a Default reset row; clicking a model row
+    directly picks it with its displayed default or compatible effort, while
+    hover and keyboard navigation open its submenu. Permission modes and Runs
+    on open small `ComposerMenu` popovers (`composer-menu.tsx`) with muted
+    vendor headings ("Permission mode", "Permissions", "Agent Mode") and
+    descriptions wrapped under each choice. Menus portal over the window,
+    never inside the composer or the side panel, keeping within the viewport.
+    A long model list is split as Claude's desktop app splits it: the CLI's
+    default first, the newest model of each family, the rest under a cascading
+    "More models" submenu (`buildModelMenuEntries`).
     The model control names the model that runs: for a member without a
     model of its own, the one the User's own CLI config starts the CLI on
     where it runs (Codex's `config.toml` `model`, the model Claude Code
@@ -727,8 +733,9 @@ once, in the main session's text, which every CLI's main session gets.
     marks that model `recommended` in the CLI's list
     (`withCliStartModel`); a member on a machine is named by that
     machine's own config (its hello's `cliStartDefaults`). With no effort
-    chosen and no model of its own, the effort control names the effort her
-    config sets ("Low"; its menu's Default row says it under "Default").
+    chosen and no model of its own, the model chip shows the effort her
+    config sets beside the model name ("Low"; the default model's effort
+    submenu lists it beside "Default").
     The effort a model lacks reads as Default; nothing is saved until a
     choice is made; Default sends the explicit reset; only the chosen
     setting is sent. Codex's Default collaboration mode said on a turn
@@ -737,12 +744,13 @@ once, in the main session's text, which every CLI's main session gets.
     own effort (seen 2026-11-22: turns went at no effort while her terminal
     ran `low`).
     In a narrow composer (the main column or the side panel at the smallest
-    window, both panels open) the controls turn into icons one by one, as
+    window, both panels open) the controls step down one by one, as
     T3 Code's composer footer does: where it runs, Codex's Plan mode, the
     mode (a lock for asking before changes, a pen for edits without asking,
     a list for planning, a checked shield for the CLI deciding, a crossed
-    one for Full Access, an eye for Read Only), the effort (a gauge); then
-    the model loses its glyph and last its name shortens, never under six
+    one for Full Access, an eye for Read Only), then the muted effort label
+    inside the model chip hides, then the model loses its glyph and last its
+    name shortens, never under six
     letters (`useComposerDensity`, measured before paint only when the
     row's width or what the controls say changes, from the fullest form,
     and when their own box narrows because something beside them took

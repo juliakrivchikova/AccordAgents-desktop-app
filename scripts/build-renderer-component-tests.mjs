@@ -81,6 +81,7 @@ await build({
     "renderer/components/chat/chat-composer-controls.test.tsx",
     "renderer/components/chat/chat-composer-controls.menus.test.tsx",
     "renderer/components/chat/chat-composer-controls.density.test.tsx",
+    "renderer/components/chat/chat-model-groups.test.ts",
     "renderer/components/chat/chat-composer-focus.test.tsx",
     "renderer/components/chat/chat-sessions-identity.test.tsx",
     "renderer/components/chat/chat-sessions-accord.test.tsx",
