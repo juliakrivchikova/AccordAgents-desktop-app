@@ -205,6 +205,21 @@ export function claudeExecutionModelInstructions(): string[] {
   ];
 }
 
+/** How a Codex member reaches Chrome (the User chose this path,
+ *  2026-12-19): ChatGPT.app's `cua_repl` works only inside ChatGPT.app,
+ *  which hands its own Codex a signed browser access; the `node_repl`
+ *  server ChatGPT.app writes into config.toml reaches the extension once
+ *  the app lets its sockets through (codexBrowserSocketOverrides). The
+ *  plugin's folder changes with every ChatGPT.app update, so the member
+ *  reads it from config.toml each time. */
+export function codexBrowserInstructions(): string[] {
+  return [
+    "Chrome (Codex in AccordAgents):",
+    "- `cua_repl` cannot reach Chrome outside ChatGPT.app; drive Chrome with the `js` tool of your `node_repl` MCP server. The `browser` entry of `NODE_REPL_TRUSTED_SERVICES` in `[mcp_servers.node_repl.env]` of your Codex `config.toml` (`$CODEX_HOME`, by default `~/.codex`) is a file in the browser plugin's `scripts` folder; `browser-client.mjs` is next to it. In `js`: `const { setupBrowserRuntime } = await import(\"<that folder>/browser-client.mjs\"); const agent = await setupBrowserRuntime(); const chrome = await agent.browsers.get(\"chrome\"); nodeRepl.write(await chrome.documentation());`, read that documentation whole, then work in tabs you open (`chrome.tabs.new()`).",
+    "- No `node_repl` server, no such entry, or no Chrome (`agent.browsers.list()` is empty): tell User plainly that Chrome is not reachable from this Codex member (it needs ChatGPT.app and its ChatGPT for Chrome extension on this computer) and suggest giving the browser work to a Claude Code member."
+  ];
+}
+
 /** How a member's messages reach it, said once in its instructions. Every
  *  CLI but Antigravity in print mode gets pictures as images (turnImagesForCli). */
 export function messageDeliveryInstructions(participant: Pick<ChatParticipant, "kind" | "hostId">): string[] {

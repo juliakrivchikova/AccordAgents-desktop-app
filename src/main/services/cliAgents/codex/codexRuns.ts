@@ -1,13 +1,14 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import type { ChatReasoningEffort, ConversationKind, ParticipantConfig } from "../../../../shared/types";
-import { CLI_DIAGNOSTIC_TAIL_CHARS, ensureLoginShellEnvPrimed, runCommand } from "../../command";
+import { CLI_DIAGNOSTIC_TAIL_CHARS, commandEnvironment, ensureLoginShellEnvPrimed, runCommand } from "../../command";
 import {
   buildCodexExecInvocation, createCodexLineHandler, emitCodexLiveOutput as emitCodexExecLiveOutput,
   extractCodexSessionId as extractCodexExecSessionId, readCodexExecText
 } from "../../codexExec";
 import type { ParticipantRunResult } from "../../providers";
 import { CodexAppServerRunError } from "./appServerErrors";
+import { codexLaunchConfigOverrides } from "../../codexBrowserSockets";
 import { codexReasoningEffort, codexRunAccess, isCodexDeveloperInstructionsUnsupported } from "./appServerParams";
 import { errorText, failedCompact, isResumeMiss, reportSessionId, keptOptions, rerunOneShot, startingRow, withWarnings } from "../runs/outputText";
 import { readOptionalFile, withTempDir } from "../runs/records";
@@ -272,7 +273,8 @@ export class CodexRuns {
           kind,
           options: {
             ...options,
-            extraEnv: agentRunEnv(options)
+            extraEnv: agentRunEnv(options),
+            launchConfigOverrides: await codexLaunchConfigOverrides(commandEnvironment(agentRunEnv(options)))
           }
         });
         const codexDeltaAccumulator = { value: "" };

@@ -19,7 +19,8 @@ import {
   refreshExistingSessionForParticipant, roleSnapshotChanged, runtimeConfigVersionFor, shortHash
 } from "../members/roleRuntime";
 import {
-  claudeExecutionModelInstructions, claudeMemberSessionsInstructions, mainSessionMemberRules, messageDeliveryInstructions, selectedSkillInstructions
+  claudeExecutionModelInstructions, claudeMemberSessionsInstructions, codexBrowserInstructions, mainSessionMemberRules, messageDeliveryInstructions,
+  selectedSkillInstructions
 } from "../turns/promptSections";
 import type { ChatMemberAccess, ResolvedChatParticipantRole } from "../types";
 import type { ChatModules } from "../modules";
@@ -336,6 +337,7 @@ export class MemberSessions {
       ...(session.participantKind === "claude-code"
         ? ["", ...claudeExecutionModelInstructions(), ...(session.roleConfigId === MAIN_SESSION_ROLE_ID ? claudeMemberSessionsInstructions() : [])]
         : []),
+      ...(session.participantKind === "codex-cli" ? ["", ...codexBrowserInstructions()] : []),
       "",
       ...selectedSkillInstructions(session, asker),
       "",
