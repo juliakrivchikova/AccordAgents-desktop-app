@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { promisify } from "node:util";
 import test from "node:test";
 import { MachineJoinRefused } from "../main/services/machineJoinClient";
 import type { MachineJoinPackage } from "../shared/machineJoin";
@@ -142,6 +144,17 @@ test("--join does not set up a data directory a machine already ran in without a
   // The refusal's way out for the same owner: its printf line names that owner as read back.
   await writeFile(path.join(dir, MACHINE_OWNER_FILE), "device-a\n");
   assert.equal(await readOwnerRecord(dir), "device-a");
+});
+
+test("a key the setup's --device-identity made is a new machine's: the --join after it is not refused", async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), "accord-machine-identity-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const printIdentity = () => promisify(execFile)(process.execPath, [path.join(__dirname, "main.js"), "--device-identity", "--user-data", dir]);
+  await printIdentity();
+  assert.equal(await usedMachineDataWithoutOwner(dir, true), false, "no machine ran with the key the setup just made");
+  await startForMachineOwner(dir, "device-a");
+  await printIdentity();
+  assert.equal(await usedMachineDataWithoutOwner(dir, true), true, "asking again for a key a machine already ran with does not make it new");
 });
 
 test("a line the user is asked to run keeps each value one word", () => {

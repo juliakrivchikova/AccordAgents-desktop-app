@@ -25,7 +25,7 @@ import { isMachineAgentSetupPack } from "../shared/machineAgentSetup";
 import { MachineAgentSetupApplier } from "./agentSetup";
 import { createArtifactToolDispatcher, urgentAlertOutboxStore, wireArtifactToolHandler, wireChatAppToolHandlers, wireMemoryToolHandler, wireTaskToolHandler, wireUrgentAlertToolHandler } from "../main/appToolWiring";
 import { createHeadlessPlatform, setHostPlatform, userDataPath } from "../main/platform";
-import { MachineOwnerConflict, recordMachineOwnerOnceKnown, startForMachineOwner } from "./machineOwner";
+import { MachineOwnerConflict, noteFreshJoinData, recordMachineOwnerOnceKnown, startForMachineOwner } from "./machineOwner";
 import { AgentEnvironmentService } from "../main/services/agentEnvironment";
 import { AppMcpService } from "../main/services/appMcp";
 import { AppSkillsService } from "../main/services/appSkills";
@@ -200,6 +200,9 @@ async function printDeviceIdentity(args: MachineArgs): Promise<void> {
   setHostPlatform(createHeadlessPlatform({ userDataDir: args.userDataDir }));
   const storage = new StorageService({ sqliteExecutable: "sqlite3" });
   await storage.init();
+  // A key made here is a new machine's that no machine ran with yet, as
+  // --join notes it: the join that follows does not take it for one.
+  if (!(await storage.getDeviceIdentityRecord())) await noteFreshJoinData(args.userDataDir!);
   const identity = await new DeviceIdentityService(storage).getOrCreateDeviceIdentity();
   await finishSetupCommand({ originId: identity.originId, publicKeyDerBase64: identity.publicKeyDerBase64 });
 }
