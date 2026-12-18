@@ -32,3 +32,27 @@
 .settings-view .machines-link-row .settings-nav-attention {
   margin-left: 0;
 }
+
+/* A row with an action of its own (Finish setup): the row's button lies
+ * under its text, the action above it. */
+.settings-view .machines-link-row-with-action {
+  position: relative;
+}
+
+.settings-view .machines-link-row-open {
+  position: absolute;
+  inset: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+}
+
+.settings-view .machines-link-row-open:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--ui-focus-ring);
+}
+
+.settings-view .machines-link-row-with-action .gen-actions {
+  position: relative;
+  z-index: 1;
+}

@@ -33,6 +33,7 @@ export * from "./types/cliImport";
 export * from "./types/planUsage";
 export * from "./types/appUpdate";
 export * from "./types/thisMachine";
+export * from "./types/remoteVm";
 export type {
   MachineInstallRecord,
   MachineInstallRequest,

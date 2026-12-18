@@ -7,11 +7,12 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 
 import type {
   AwsDiskReport, AwsInstanceProjectProgress, AwsInstanceProjects, AwsWorkerOperationSnapshot, AwsWorkerStartRequest, AwsWorkerStatus, CloudRunWorkerDoctorReport,
-  CloudRunWorkerSetupProgress, CloudRunsSettings, ThisMachineInfo
+  CloudRunWorkerSetupProgress, CloudRunsSettings, RemoteVmSetupSnapshot, ThisMachineInfo
 } from "../../../shared/types";
 import { type MachinePage, MachinesSettingsPage } from "./machines-settings-page";
 import { SettingsView } from "./settings-view";
 import { forgetAwsSetupChecks } from "./use-aws-setup-checks";
+import { forgetRemoteVmChecks } from "./use-remote-vm-setup";
 import { forgetThisMachine } from "./this-machine-section";
 import { clearAwsAttention, useAwsAttention } from "./use-aws-attention";
 
@@ -66,6 +67,7 @@ interface Bridge {
   progress: Array<(progress: CloudRunWorkerSetupProgress) => void>;
   projectProgress: Array<(progress: AwsInstanceProjectProgress) => void>;
   operations: Array<(operation: AwsWorkerOperationSnapshot) => void>;
+  vmSetup: Array<(snapshot: RemoteVmSetupSnapshot) => void>;
 }
 
 /** The Settings sidebar's AWS dot, as the sidebar reads it. */
@@ -101,14 +103,17 @@ export async function mount(options: {
   thisMachine?: ThisMachineInfo;
   /** Add machine → Remote VM → Get link. */
   invite?: () => Promise<{ link: string; expiresAt: string }>;
+  /** A remote VM's checks, and its Finish setup. */
+  vmChecks?: (machineId: string) => Promise<CloudRunWorkerDoctorReport>;
+  vmSetup?: (machineId: string) => Promise<RemoteVmSetupSnapshot>;
 } = {}) {
   assert.equal(globalThis.ACCORD_RENDERER_JSDOM, true, "run this test with scripts/renderer-jsdom-setup.mjs");
   if (mounted) { const previous = mounted; mounted = undefined; await act(async () => { previous.unmount(); }); }
-  if (!options.keepSetupChecks) forgetAwsSetupChecks();
+  if (!options.keepSetupChecks) { forgetAwsSetupChecks(); forgetRemoteVmChecks(); }
   forgetThisMachine();
   clearAwsAttention();
   let status = options.status ?? RUNNING;
-  const bridge: Bridge = { calls: {}, progress: [], projectProgress: [], operations: [] };
+  const bridge: Bridge = { calls: {}, progress: [], projectProgress: [], operations: [], vmSetup: [] };
   const record = (name: string, ...args: unknown[]): void => { (bridge.calls[name] ??= []).push(args); };
   (window as unknown as { consensus: unknown }).consensus = {
     getAwsWorkerStatus: options.getStatus ?? (async () => status),
@@ -135,6 +140,13 @@ export async function mount(options: {
     listMachines: async () => options.machines ?? { machines: [], status: [] },
     removeMachine: async (request: { id: string }) => { record("removeMachine", request); return { machines: [], status: [] }; },
     onMachinesUpdated: () => () => undefined,
+    checkRemoteVm: async (machineId: string) => { record("checkRemoteVm", machineId); return options.vmChecks ? options.vmChecks(machineId) : { ok: true, message: "Ready.", checks: [] }; },
+    setUpRemoteVm: async (machineId: string) => { record("setUpRemoteVm", machineId); return options.vmSetup ? options.vmSetup(machineId) : new Promise(() => undefined); },
+    listRemoteVmSetups: async () => [],
+    onRemoteVmSetupProgress: (listener: (snapshot: RemoteVmSetupSnapshot) => void) => {
+      bridge.vmSetup.push(listener);
+      return () => { bridge.vmSetup.splice(bridge.vmSetup.indexOf(listener), 1); };
+    },
     createMachineInvite: async () => { record("createMachineInvite"); return options.invite ? options.invite() : { link: "https://hub.example/join#secret", expiresAt: "2026-12-19T00:00:00.000Z" }; },
     listMachineInstalls: async () => options.installs ?? [],
     getAppVersion: async () => options.appVersion ?? "1.11.2-beta.3",

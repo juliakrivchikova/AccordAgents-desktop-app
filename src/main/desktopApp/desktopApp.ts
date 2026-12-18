@@ -36,6 +36,7 @@ import type { UsageMilestones } from "../services/usageMilestones";
 import type { MachineRecoveryService } from "../services/machineRecovery";
 import type { CloudRunDoctorService } from "../services/cloudRunDoctor";
 import type { MachineSignIns } from "../services/machineSignIns";
+import type { RemoteVmSetup } from "../services/remoteVmSetup";
 import type { CloudRunSetupSession } from "../services/cloudRunSetupSession";
 import type { LocalCliSignInService } from "../services/localCliSignIn";
 import type { CloudRunAwsService } from "../services/cloudRunAws";
@@ -124,6 +125,8 @@ export interface DesktopApp {
   cloudRunDoctorService: CloudRunDoctorService;
   /** Sign-ins on machines that joined the server by themselves, through it. */
   machineSignIns: MachineSignIns;
+  /** Finish setup of the remote VMs, through the server. */
+  remoteVmSetup: RemoteVmSetup;
   cloudRunSetupSession: CloudRunSetupSession;
   hubClient: HubClient | undefined;
   /** The plan usage rings: this computer's CLI accounts and the machines' through the server. */

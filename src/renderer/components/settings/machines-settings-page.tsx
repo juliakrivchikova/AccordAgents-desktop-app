@@ -10,6 +10,8 @@ import { AddMachineDialog } from "./machines-add-dialog";
 import { HostedEmpty, RemoteMachines } from "./machines-list";
 import { RemoteVmLinkDialog, useRemoteVmLink } from "./machines-remote-vm";
 import { RemoteVmPage } from "./machines-remote-vm-page";
+import { RemoteVmSetupDialog } from "./machines-remote-vm-setup";
+import { useRemoteVmSetup } from "./use-remote-vm-setup";
 import { SettingsFilterTabs } from "./settings-filter-tabs";
 import { ThisMachineSection, useThisMachine } from "./this-machine-section";
 import { awsStatusNeedsAttention, clearAwsAttention, usePublishedAwsAttention } from "./use-aws-attention";
@@ -51,6 +53,7 @@ export function MachinesSettingsPage(props: {
   const [connecting, setConnecting] = useState(false);
   const remoteVmLink = useRemoteVmLink();
   const machineList = useMachineList();
+  const vmSetup = useRemoteVmSetup(machineList.machines);
   const status = control.status;
   const attention = measuredProblem || Boolean(status && awsStatusNeedsAttention(status));
   // A first setup has no instance yet but already runs: a second one is not offered.
@@ -73,6 +76,7 @@ export function MachinesSettingsPage(props: {
       onAws={() => { setAdding(false); setConnecting(true); }}
       onRemoteVm={() => { setAdding(false); remoteVmLink.open(); }} />
     <RemoteVmLinkDialog link={remoteVmLink.link} onClose={remoteVmLink.close} />
+    <RemoteVmSetupDialog setup={vmSetup.dialog} />
     <AwsConnectDialog control={control} setupView={setupView} hasCredentials={props.settings.hasAwsCredentials}
       open={connecting} onClose={() => setConnecting(false)} />
   </>;
@@ -106,7 +110,7 @@ export function MachinesSettingsPage(props: {
         <div className="gen-card machines-list">
           {shown === "hosted" ? <HostedEmpty /> : (
             <RemoteMachines control={control} setupView={setupView} connectOpen={connecting}
-              attention={attention} list={machineList.machines}
+              attention={attention} list={machineList.machines} vmSetup={vmSetup}
               onOpenRemoteVm={(machine) => onPage({ id: "remote-vm", machineId: machine.id, title: machine.name })}
               onOpenAws={() => onPage({ id: "aws", title: "AWS instance" })} />
           )}

@@ -420,6 +420,12 @@ export interface AppBridge {
   /** A new AWS instance that joins the User's server by itself. */
   createAwsMachine(request: import("../machineLink").CreateAwsMachineRequest): Promise<import("../machineLink").CreateAwsMachineResult>;
   onMachinesUpdated(callback: (result: MachineListResult) => void): () => void;
+  /** A remote VM's checks: what is installed and signed in there, through the server. */
+  checkRemoteVm(machineId: string): Promise<CloudRunWorkerDoctorReport>;
+  /** Finish setup of a remote VM; the one already running when there is one. */
+  setUpRemoteVm(machineId: string): Promise<import("./remoteVm").RemoteVmSetupSnapshot>;
+  listRemoteVmSetups(): Promise<import("./remoteVm").RemoteVmSetupSnapshot[]>;
+  onRemoteVmSetupProgress(callback: (snapshot: import("./remoteVm").RemoteVmSetupSnapshot) => void): () => void;
   /** Machines the User is asked about because they stopped being used. */
   listMachineInactivityQuestions(): Promise<MachineInactivityQuestion[]>;
   answerMachineInactivity(request: AnswerMachineInactivityRequest): Promise<MachineInactivityQuestion[]>;

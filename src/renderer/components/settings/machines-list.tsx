@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { CaretRightIcon } from "@phosphor-icons/react";
 import type { MachineListResult, MachineRecord } from "../../../shared/machineLink";
 import { AwsWaiting } from "./aws-dialog";
@@ -6,21 +6,42 @@ import { AwsInstanceLines, awsInstanceLines } from "./aws-connect-section";
 import type { AwsSetupView } from "./aws-setup-progress";
 import { Row } from "./aws-row";
 import { RemoteVmState, remoteVms } from "./machines-remote-vm";
+import type { RemoteVmSetupControl } from "./use-remote-vm-setup";
 import type { AwsWorkerControl } from "./use-aws-worker-control";
 import { awsWorkerStateLabel } from "./use-aws-worker-status";
 
 /** A machine in a Machines list: its name, what it is and its state, and a
- *  caret; the whole row opens the machine's page. */
-export function MachineLinkRow(props: { title: ReactNode; specs: ReactNode; attention?: boolean; testId: string; onOpen: () => void }): JSX.Element {
+ *  caret; the whole row opens the machine's page. An action of the row
+ *  (Finish setup) sits before the caret, above the row's own button. */
+export function MachineLinkRow(props: {
+  title: ReactNode; specs: ReactNode; attention?: boolean; testId: string; onOpen: () => void;
+  action?: { label: string; onClick: () => void; testId: string };
+}): JSX.Element {
+  const titleId = useId();
+  const text = (
+    <span className="gen-row-text">
+      <span className="gen-row-title" id={titleId}>{props.title}</span>
+      <span className="gen-aws-specs machines-link-specs">{props.specs}</span>
+    </span>
+  );
+  const end = <>
+    {props.attention ? <span className="settings-nav-attention" data-testid={`${props.testId}-attention`}><span className="sr-only">Needs attention</span></span> : null}
+    <CaretRightIcon className="size-4 shrink-0 text-ui-text-3" aria-hidden />
+  </>;
+  if (!props.action) {
+    return <button type="button" className="gen-row machines-link-row" data-testid={props.testId} onClick={props.onOpen}>{text}{end}</button>;
+  }
   return (
-    <button type="button" className="gen-row machines-link-row" data-testid={props.testId} onClick={props.onOpen}>
-      <span className="gen-row-text">
-        <span className="gen-row-title">{props.title}</span>
-        <span className="gen-aws-specs machines-link-specs">{props.specs}</span>
-      </span>
-      {props.attention ? <span className="settings-nav-attention" data-testid={`${props.testId}-attention`}><span className="sr-only">Needs attention</span></span> : null}
-      <CaretRightIcon className="size-4 shrink-0 text-ui-text-3" aria-hidden />
-    </button>
+    <div className="gen-row machines-link-row machines-link-row-with-action" data-testid={props.testId}>
+      <button type="button" className="machines-link-row-open" aria-labelledby={titleId} data-testid={`${props.testId}-open`} onClick={props.onOpen} />
+      {text}
+      <div className="gen-actions">
+        <button type="button" className="gen-pill" data-testid={props.action.testId} onClick={props.action.onClick}>
+          <span className="gen-pill-label">{props.action.label}</span>
+        </button>
+      </div>
+      {end}
+    </div>
   );
 }
 
@@ -33,6 +54,7 @@ interface RemoteMachinesProps {
   /** This desktop's machines, for the remote VMs among them. */
   list: MachineListResult | undefined;
   onOpenRemoteVm: (machine: MachineRecord) => void;
+  vmSetup: RemoteVmSetupControl;
 }
 
 /** Remote: the AWS instance, when there is one or something to say about it,
@@ -44,7 +66,7 @@ export function RemoteMachines(props: RemoteMachinesProps): JSX.Element {
   if (vms.length === 0) return aws;
   return <>
     {awsShown(props) ? aws : null}
-    {vms.map((machine) => <RemoteVmRow key={machine.id} machine={machine} onOpen={() => props.onOpenRemoteVm(machine)}
+    {vms.map((machine) => <RemoteVmRow key={machine.id} machine={machine} onOpen={() => props.onOpenRemoteVm(machine)} setup={props.vmSetup}
       connected={Boolean(props.list?.status.find((item) => item.machineId === machine.id)?.connected)} />)}
   </>;
 }
@@ -96,16 +118,23 @@ function AwsMachine(props: RemoteMachinesProps): JSX.Element {
   return <MachinesEmpty />;
 }
 
-/** A remote VM in Remote: its name, and whether it is connected now; the
- *  row opens its page. */
-function RemoteVmRow(props: { machine: MachineRecord; connected: boolean; onOpen: () => void }): JSX.Element {
-  const { machine } = props;
+/** A remote VM in Remote: its name, whether it is connected now, and what
+ *  it still needs, with Finish setup (mockup B4); the row opens its page. */
+function RemoteVmRow(props: { machine: MachineRecord; connected: boolean; setup: RemoteVmSetupControl; onOpen: () => void }): JSX.Element {
+  const { machine, setup } = props;
   const testId = `machines-remote-vm-${machine.id}`;
+  const running = setup.running(machine.id);
+  const need = props.connected ? setup.need(machine.id) : undefined;
+  const error = setup.error?.machineId === machine.id ? setup.error.message : undefined;
   return (
     <MachineLinkRow title={machine.name} testId={testId} onOpen={props.onOpen}
+      action={need || running ? { label: "Finish setup", onClick: () => setup.start(machine.id), testId: `${testId}-finish-setup` } : undefined}
       specs={<>
         <span>Remote VM</span>
         <span data-testid={`${testId}-state`}><RemoteVmState machine={machine} connected={props.connected} /></span>
+        {running ? <span><AwsWaiting>Setting up…</AwsWaiting></span>
+          : need ? <span data-testid={`${testId}-need`}>{need === "sign-ins" ? "sign-ins needed" : "setup needed"}</span> : null}
+        {error ? <span className="gen-row-error" role="alert">{error}</span> : null}
       </>} />
   );
 }

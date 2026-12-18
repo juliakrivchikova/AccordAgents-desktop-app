@@ -512,7 +512,7 @@ export class AwsWorkerSetupService {
 export function machineDoctorReport(value: unknown): CloudRunWorkerDoctorReport {
   const report = value as Partial<CloudRunWorkerDoctorReport> | undefined;
   if (!report || typeof report.ok !== "boolean" || typeof report.message !== "string" || !Array.isArray(report.checks)) {
-    throw new Error("The instance's machine answered without its checks.");
+    throw new Error("The machine answered without its checks.");
   }
   return report as CloudRunWorkerDoctorReport;
 }

@@ -640,6 +640,14 @@ const bridge: AppBridge = {
     ipcRenderer.on("plan-usage:changed", listener);
     return () => ipcRenderer.removeListener("plan-usage:changed", listener);
   },
+  checkRemoteVm: (machineId: string) => ipcRenderer.invoke("machines:remote-vm-checks", machineId),
+  setUpRemoteVm: (machineId: string) => ipcRenderer.invoke("machines:remote-vm-setup", machineId),
+  listRemoteVmSetups: () => ipcRenderer.invoke("machines:remote-vm-setups"),
+  onRemoteVmSetupProgress: (callback) => {
+    const listener = (_event: unknown, snapshot: import("../shared/types").RemoteVmSetupSnapshot): void => callback(snapshot);
+    ipcRenderer.on("machines:remote-vm-setup-progress", listener);
+    return () => ipcRenderer.off("machines:remote-vm-setup-progress", listener);
+  },
   onMachinesUpdated: (callback: (result: MachineListResult) => void) => {
     const listener = (_event: unknown, result: MachineListResult): void => callback(result);
     ipcRenderer.on("machines:updated", listener);

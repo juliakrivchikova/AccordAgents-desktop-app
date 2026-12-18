@@ -9,6 +9,8 @@ import { ArtifactStore } from "../services/artifactStore";
 import { ChatService } from "../services/chat";
 import { CloudRunDoctorService } from "../services/cloudRunDoctor";
 import { MachineSignIns } from "../services/machineSignIns";
+import { RemoteVmSetup } from "../services/remoteVmSetup";
+import { enabledCloudProviders, providersSignedInByKey } from "../services/cloudRunDoctor";
 import { CloudRunSetupSession } from "../services/cloudRunSetupSession";
 import { sendToMainWindow } from "./windowState";
 import { openExternalUrl } from "./windows";
@@ -72,6 +74,16 @@ export function createChatServices(desktopApp: DesktopApp): void {
 
   desktopApp.machineSignIns = new MachineSignIns(() => desktopApp.machineLinkService, (url) => {
     void openExternalUrl(url).catch(() => undefined);
+  });
+  desktopApp.remoteVmSetup = new RemoteVmSetup({
+    link: () => desktopApp.machineLinkService,
+    signIns: desktopApp.machineSignIns,
+    machine: async (machineId) => (await desktopApp.settingsService.listMachines()).find((machine) => machine.id === machineId),
+    scope: async () => ({
+      providers: enabledCloudProviders((await desktopApp.settingsService.getPublicSettings()).providers),
+      signedInByKey: providersSignedInByKey(await desktopApp.settingsService.listAgentEnvironmentVariables())
+    }),
+    publish: (snapshot) => sendToMainWindow(desktopApp, "machines:remote-vm-setup-progress", snapshot)
   });
 
   desktopApp.cloudRunSetupSession = new CloudRunSetupSession();

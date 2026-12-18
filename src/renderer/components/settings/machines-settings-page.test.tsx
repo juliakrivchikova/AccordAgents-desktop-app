@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { act } from "react";
-import type { AwsWorkerOperationSnapshot, AwsWorkerStartRequest, AwsWorkerStatus } from "../../../shared/types";
+import type { AwsWorkerOperationSnapshot, AwsWorkerStartRequest, AwsWorkerStatus, RemoteVmSetupSnapshot } from "../../../shared/types";
 import { RUNNING, THIS_MAC, mount, unmount } from "./aws-settings-page-harness.test";
 
 test("Machines: This machine, then Remote with the AWS instance, whose row opens its page", async () => {
@@ -144,5 +144,43 @@ test("a remote VM's page shows its program and connection, and removes it from m
   await ui.click(ui.find("remote-vm-remove-dialog-confirm"));
   assert.deepEqual(ui.bridge.calls.removeMachine, [[{ id: "m-vm" }]]);
   assert.ok(ui.find("machines-page"), "back to the list");
+  await unmount();
+});
+
+test("a remote VM that needs sign-ins says so; Finish setup shows its steps and the sign-in that waits, which Skip ends", async () => {
+  const joined = { id: "m-vm", name: "Alex's Mac Studio", joinedByLink: "inv-1", deviceId: "d-vm", pairingKey: "k", createdAt: "2026-12-18T00:00:00.000Z" };
+  const running: RemoteVmSetupSnapshot = { operationId: "op-1", machineId: "m-vm", phase: "running", message: "Checking the VM…", steps: [
+    { id: "connection", state: "done", detail: "Linux · arm64" }, { id: "program", state: "done", detail: "Version 1.11.24, installed when the VM was created." },
+    { id: "sign-in-codex", state: "current", detail: "Starting the Codex sign-in…" }
+  ] };
+  const ui = await mount({ status: { configured: false } as AwsWorkerStatus, listOnly: true,
+    machines: { machines: [joined], status: [{ machineId: "m-vm", name: joined.name, connected: true }] },
+    vmChecks: async () => ({ ok: true, message: "Ready.", checks: [{ id: "codex", label: "Codex CLI", status: "pass" }, { id: "codex-auth", label: "Codex signed in", status: "warn" }] }),
+    vmSetup: async () => running });
+  assert.deepEqual(ui.bridge.calls.checkRemoteVm, [["m-vm"]], "a connected VM is checked when Machines opens");
+  assert.equal(ui.find("machines-remote-vm-m-vm-need")?.textContent, "sign-ins needed");
+  await ui.click(ui.find("machines-remote-vm-m-vm-finish-setup"));
+  assert.deepEqual(ui.bridge.calls.setUpRemoteVm, [["m-vm"]]);
+  assert.equal(ui.find("remote-vm-setup-step-sign-in-codex")?.getAttribute("data-state"), "current");
+  const ask = async (authRequestId: string): Promise<void> => {
+    await act(async () => { for (const listener of ui.bridge.vmSetup) listener({ ...running, authProvider: "codex-cli", authRequestId, authUrl: "https://auth.openai.com/codex/device", authCode: "ABCD-EFGH" }); });
+  };
+  await ask("auth-1");
+  assert.equal(ui.find("remote-vm-setup-sign-in-code")?.textContent, "ABCD-EFGH");
+  await ui.click(ui.find("remote-vm-setup-hide"));
+  assert.equal(ui.find("remote-vm-setup"), null, "Hide leaves the setup running");
+  await ask("auth-2");
+  assert.ok(ui.find("remote-vm-setup"), "a new sign-in that waits on the User brings the window back");
+  await ui.click(ui.find("remote-vm-setup-sign-in-skip"));
+  assert.deepEqual(ui.bridge.calls.cancelCloudRunAuth, [["auth-2"]]);
+  await act(async () => {
+    for (const listener of ui.bridge.vmSetup) listener({ ...running, phase: "done", message: "Ready.", steps: running.steps.map((step) => ({ ...step, state: "done" as const })),
+      report: { ok: true, message: "Ready.", checks: [{ id: "codex-auth", label: "Codex signed in", status: "pass" }] } });
+  });
+  assert.equal(ui.find("machines-remote-vm-m-vm-need"), null, "the setup's own checks clear the need");
+  assert.equal(ui.find("machines-remote-vm-m-vm-finish-setup"), null);
+  assert.equal(ui.find("remote-vm-setup"), null, "a window the User hid comes back only while a sign-in waits, as the AWS setup's");
+  await ui.click(ui.find("machines-remote-vm-m-vm"));
+  assert.ok(ui.find("remote-vm-page"), "the row still opens the VM's page");
   await unmount();
 });

@@ -1,0 +1,89 @@
+import { useEffect, useState } from "react";
+import type { MachineListResult } from "../../../shared/machineLink";
+import type { CloudRunWorkerDoctorReport, RemoteVmSetupSnapshot } from "../../../shared/types";
+import { cleanIpcError } from "../../lib/ipc-error";
+import { remoteVms } from "./machines-remote-vm";
+import { useSetupWindow } from "./setup-steps";
+
+const REUSE_MS = 5 * 60_000;
+const SIGN_IN_CHECKS = new Set(["codex-auth", "claude-auth", "grok-auth"]);
+/** The last checks of each remote VM, kept across visits to Machines. */
+const lastChecked = new Map<string, { at: number; report: CloudRunWorkerDoctorReport }>();
+export function forgetRemoteVmChecks(): void { lastChecked.clear(); }
+
+/** What a remote VM still needs, by its checks: a sign-in (mockup B4), or
+ *  tools as well. Its sign-in checks only warn, so only a pass counts. */
+export type RemoteVmNeed = "sign-ins" | "setup";
+export function remoteVmNeed(report: CloudRunWorkerDoctorReport | undefined): RemoteVmNeed | undefined {
+  if (!report) return undefined;
+  if (report.checks.some((check) => check.status === "fail" && !SIGN_IN_CHECKS.has(check.id))) return "setup";
+  return report.checks.some((check) => SIGN_IN_CHECKS.has(check.id) && check.status !== "pass") ? "sign-ins" : undefined;
+}
+
+/**
+ * The remote VMs' checks and their Finish setup. Each connected VM is checked
+ * through the server when Machines opens (as the AWS instance is), at most
+ * every 5 minutes, so its row says what it needs; a setup's end brings its
+ * checks with it. One setup window shows at a time: the one the User opened,
+ * or one whose sign-in waits on the User.
+ */
+export function useRemoteVmSetup(list: MachineListResult | undefined) {
+  const [reports, setReports] = useState<ReadonlyMap<string, CloudRunWorkerDoctorReport>>(() => new Map([...lastChecked].map(([id, kept]) => [id, kept.report])));
+  const [setups, setSetups] = useState<ReadonlyMap<string, RemoteVmSetupSnapshot>>(new Map());
+  const [shown, setShown] = useState<string>();
+  const [error, setError] = useState<{ machineId: string; message: string }>();
+  const accept = (machineId: string, report: CloudRunWorkerDoctorReport): void => {
+    lastChecked.set(machineId, { at: Date.now(), report });
+    setReports((current) => new Map(current).set(machineId, report));
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    const take = (snapshot: RemoteVmSetupSnapshot): void => {
+      if (cancelled) return;
+      setSetups((current) => new Map(current).set(snapshot.machineId, snapshot));
+      if (snapshot.report) accept(snapshot.machineId, snapshot.report);
+    };
+    const off = window.consensus.onRemoteVmSetupProgress(take);
+    // A setup that ran before Machines opened shows only while it runs.
+    void window.consensus.listRemoteVmSetups().then((all) => { for (const snapshot of all) if (snapshot.phase === "running") take(snapshot); })
+      .catch(() => undefined);
+    return () => { cancelled = true; off(); };
+  }, []);
+
+  const connected = remoteVms(list).filter((machine) => list?.status.find((item) => item.machineId === machine.id)?.connected).map((machine) => machine.id);
+  useEffect(() => {
+    let cancelled = false;
+    for (const machineId of connected) {
+      const kept = lastChecked.get(machineId);
+      if (kept && Date.now() - kept.at < REUSE_MS) continue;
+      // A VM whose program cannot say yet shows no need rather than a guess.
+      void window.consensus.checkRemoteVm(machineId).then((report) => { if (!cancelled) accept(machineId, report); }).catch(() => undefined);
+    }
+    return () => { cancelled = true; };
+  }, [connected.join(",")]);
+
+  const all = [...setups.values()];
+  const asking = all.find((setup) => setup.phase === "running" && setup.authRequestId);
+  const opened = shown ? setups.get(shown) : undefined;
+  const operation = (opened?.phase === "running" ? opened : undefined) ?? asking ?? opened;
+  const live = operation?.phase === "running";
+  const window_ = useSetupWindow(operation, live);
+  const start = (machineId: string): void => {
+    setError(undefined);
+    setShown(machineId);
+    window_.show();
+    void window.consensus.setUpRemoteVm(machineId)
+      .then((snapshot) => setSetups((current) => current.get(machineId)?.operationId === snapshot.operationId ? current : new Map(current).set(machineId, snapshot)))
+      .catch((failure: unknown) => setError({ machineId, message: cleanIpcError(failure) }));
+  };
+  return {
+    need: (machineId: string): RemoteVmNeed | undefined => remoteVmNeed(reports.get(machineId)),
+    running: (machineId: string): boolean => setups.get(machineId)?.phase === "running",
+    error,
+    start,
+    dialog: { operation, live, open: window_.open, hide: window_.hide, retry: () => { if (operation) start(operation.machineId); } }
+  };
+}
+
+export type RemoteVmSetupControl = ReturnType<typeof useRemoteVmSetup>;

@@ -36,6 +36,11 @@ export function registerMachinesIpc(desktopApp: DesktopApp): void {
 
   ipcMain.handle("machines:create-aws", (_event, request: CreateAwsMachineRequest) => createAwsMachine(desktopApp, request));
 
+  // Finish setup of a remote VM, and the checks that say it is needed.
+  ipcMain.handle("machines:remote-vm-checks", (_event, machineId: string) => desktopApp.remoteVmSetup.checks(assertMachineId(machineId)));
+  ipcMain.handle("machines:remote-vm-setup", (_event, machineId: string) => desktopApp.remoteVmSetup.start(assertMachineId(machineId)));
+  ipcMain.handle("machines:remote-vm-setups", () => desktopApp.remoteVmSetup.list());
+
   ipcMain.handle("machines:inactivity-questions", (): MachineInactivityQuestion[] => desktopApp.machineInactivityQuestions.list());
 
   ipcMain.handle("machines:inactivity-answer", async (_event, request: AnswerMachineInactivityRequest): Promise<MachineInactivityQuestion[]> => {

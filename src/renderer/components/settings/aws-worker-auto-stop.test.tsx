@@ -31,6 +31,7 @@ async function mount(setAutoStop: (request: SetAwsAutoStopRequest) => Promise<Aw
     getThisMachine: async () => THIS_MAC,
     onAwsWorkerProgress: () => () => undefined,
     listMachines: async () => ({ machines: [], status: [] }), onMachinesUpdated: () => () => undefined,
+    listRemoteVmSetups: async () => [], onRemoteVmSetupProgress: () => () => undefined,
     listMachineInstalls: async () => [], getAppVersion: async () => "1.0.0", onMachineInstallProgress: () => () => undefined,
     onCloudRunSetupProgress: () => () => undefined, getCloudRunSetupProgress: async () => undefined,
     getAwsWorkerBootstrapCommand: async (region: string) => { regions.push(region); return options.command ? options.command(region) : `setup-command-for-${region}`; },
