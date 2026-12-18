@@ -5,6 +5,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { Readable, Writable } from "node:stream";
 import { DatabaseFileGuard } from "./databaseFileGuard";
+import { systemSqliteExecutable } from "./sqliteCli";
 import { endOrphanedNativeSession } from "./nativeExecutorRecovery";
 import { NATIVE_SUPERVISOR_ARGUMENTS } from "../../shared/nativeSupervisorArguments";
 import { MAIN_DIRECTORY } from "../mainDirectory";
@@ -268,7 +269,7 @@ export async function spawnNativeProcess(options: {
   // The guardian is another process: what this one saw of the registry keeps
   // a session from making it again after the app's data was deleted.
   return new DatabaseFileGuard(options.dbPath).run(() =>
-    start({ ...options, sqliteExecutable: options.sqliteExecutable ?? "sqlite3", electronRunAsNode: options.env.ELECTRON_RUN_AS_NODE }));
+    start({ ...options, sqliteExecutable: options.sqliteExecutable ?? systemSqliteExecutable(), electronRunAsNode: options.env.ELECTRON_RUN_AS_NODE }));
 }
 
 export async function confirmNativeProcessClosed(child: ChildProcessWithoutNullStreams): Promise<void> {

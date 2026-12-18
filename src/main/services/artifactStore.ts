@@ -6,6 +6,7 @@ import type {
   ArtifactVersionMetaRecord, ArtifactVersionRecord, ArtifactVersionSourceRecord
 } from "./artifactStore/types";
 import { createArtifactStoreModules, type ArtifactStoreModules } from "./artifactStore/modules";
+import { systemSqliteExecutable } from "./sqliteCli";
 
 export type { ArtifactSqlExecutor, ArtifactRecord, ArtifactDraftRecord, ArtifactVersionSourceRecord, ArtifactOperationRecord, ArtifactEventRecord, ArtifactVersionRecord, ArtifactVersionMetaRecord, ArtifactSignatureRecord } from "./artifactStore/types";
 export { serverStateProblem } from "./artifactStore/serverRecords";
@@ -14,7 +15,7 @@ export { serverStateProblem } from "./artifactStore/serverRecords";
 export class ArtifactStore {
   private readonly modules: ArtifactStoreModules;
 
-  constructor(dbPath: string, sqliteExecutable = "sqlite3", executor?: ArtifactSqlExecutor) {
+  constructor(dbPath: string, sqliteExecutable = systemSqliteExecutable(), executor?: ArtifactSqlExecutor) {
     this.modules = createArtifactStoreModules({ dbPath, sqliteExecutable, executor });
   }
 
