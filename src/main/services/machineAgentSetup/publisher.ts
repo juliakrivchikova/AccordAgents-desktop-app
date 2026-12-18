@@ -130,13 +130,18 @@ export class MachineAgentSetupPublisher {
       const toSend = plans.filter((plan) => !known.has(plan.hash));
       const total = toSend.reduce((sum, plan) => sum + plan.contentBytes, 0);
       let sent = 0;
+      let said = -1;
       const units: MachineAgentSetupUnit[] = [];
       for (const plan of plans) {
         const kept = known.get(plan.hash);
         if (kept) { units.push({ ...kept, roots: plan.roots }); continue; }
         const unit = await this.sendUnit(bundle.localPath, plan, signal, (bytes) => {
           sent += bytes;
-          if (total > 0) this.say(`Putting your agent setup on your server… ${Math.min(99, Math.floor((sent / total) * 100))}%`);
+          const percent = total > 0 ? Math.min(99, Math.floor((sent / total) * 100)) : 99;
+          // Once a percent: a step for every few kilobytes reached the
+          // window ~11 times a second (QA, 2026-12-18).
+          if (percent !== said) this.say(`Putting your agent setup on your server… ${percent}%`);
+          said = percent;
         });
         units.push(unit);
         sentNow[unit.hash] = { unit, at: Date.now() };
@@ -154,14 +159,15 @@ export class MachineAgentSetupPublisher {
     }
   }
 
-  /** One unit: its archive written aside, then sealed and put up piece by piece. */
+  /** One unit: its archive written aside, then sealed and put up piece by
+   *  piece; `onBytes` counts what is up, not what is packed. */
   private async sendUnit(bundleRoot: string, plan: AgentSetupUnitPlan, signal: AbortSignal | undefined, onBytes: (bytes: number) => void): Promise<MachineAgentSetupUnit> {
     const parent = this.options.tempDir ? path.resolve(this.options.tempDir) : tmpdir();
     await mkdir(parent, { recursive: true, mode: 0o700 });
     const dir = await mkdtemp(path.join(parent, "accordagents-agent-setup-unit-"));
     try {
       const archive = path.join(dir, "unit.tar");
-      const source = tarArchive(bundleRoot, plan.entries, onBytes);
+      const source = tarArchive(bundleRoot, plan.entries);
       const target = createWriteStream(archive, { mode: 0o600 });
       await (signal ? pipeline(source, target, { signal }) : pipeline(source, target));
       const bytes = (await stat(archive)).size;
@@ -178,6 +184,7 @@ export class MachineAgentSetupPublisher {
           if (bytesRead !== length) throw new Error("The agent setup changed while it was being packed. Try again.");
           const sealed = sealAgentSetupPiece(plain, key, plan.hash, index, count);
           pieces.push(await withTransferRetries(() => this.options.upload(sealed), signal));
+          onBytes(length);
         }
       } finally {
         await handle.close();

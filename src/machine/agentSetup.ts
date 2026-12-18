@@ -50,6 +50,11 @@ export class MachineAgentSetupApplier {
     if (this.wanted?.fingerprint === pack.fingerprint && this.wanted.units.length === pack.units.length &&
         this.wanted.units.every((unit, index) => unit.hash === pack.units[index]?.hash && unit.key === pack.units[index]?.key)) return;
     this.wanted = pack;
+    if (pack.fingerprint === this.applied) {
+      // The same bundle cut anew (a newer computer): with its new units
+      // recorded, the next change fetches only what changed.
+      void recordUnits(path.join(this.options.setupRoot, "bundles", pack.fingerprint), pack).catch(() => undefined);
+    }
     if (this.failure?.fingerprint === pack.fingerprint) this.failure = undefined;
     this.events.emit("wanted");
     this.kick();
@@ -128,9 +133,13 @@ export class MachineAgentSetupApplier {
     const bundle = path.join(bundles, pack.fingerprint);
     const statePath = path.join(setupRoot, "state.json");
     const state = await readJson(statePath);
-    if (state?.fingerprint === pack.fingerprint && await manifestFingerprint(bundle) === pack.fingerprint) return;
+    if (state?.fingerprint === pack.fingerprint && await manifestFingerprint(bundle) === pack.fingerprint) {
+      await recordUnits(bundle, pack);
+      return;
+    }
     await mkdir(bundles, { recursive: true, mode: 0o700 });
     if (await manifestFingerprint(bundle) !== pack.fingerprint) await this.assemble(pack, bundles, bundle, typeof state?.fingerprint === "string" ? state.fingerprint : undefined);
+    else await recordUnits(bundle, pack);
     this.say("Switching the members to the new agent setup…");
     await this.activate(bundle, statePath);
   }
@@ -151,13 +160,16 @@ export class MachineAgentSetupApplier {
       }
       const total = fetch.reduce((sum, unit) => sum + unit.bytes, 0);
       let done = 0;
+      let said = -1;
       for (const unit of fetch) {
         await this.fetchUnit(unit, partial, (bytes) => {
           done += bytes;
-          this.say(`Getting your agent setup from your server… ${Math.min(99, Math.floor((done / Math.max(1, total)) * 100))}%`);
+          const percent = Math.min(99, Math.floor((done / Math.max(1, total)) * 100));
+          if (percent !== said) this.say(`Getting your agent setup from your server… ${percent}%`);
+          said = percent;
         });
       }
-      await writeFile(path.join(partial, UNITS_FILE), `${JSON.stringify(Object.fromEntries(pack.units.map((unit) => [unit.hash, unit.roots])))}\n`, { mode: 0o600 });
+      await recordUnits(partial, pack);
       if (await manifestFingerprint(partial) !== pack.fingerprint) throw new Error("The agent setup did not unpack as its computer built it.");
       try {
         await rename(partial, bundle);
@@ -211,6 +223,15 @@ export class MachineAgentSetupApplier {
     const answer = parseLastJson(result.stdout);
     if (answer?.ok !== true) throw new Error("The agent setup could not be switched on.");
   }
+}
+
+/** Which units a bundle holds, where: a bundle made here from another cut of
+ *  the same files (or by the SSH path) holds the new cut's units too. */
+async function recordUnits(bundle: string, pack: MachineAgentSetupPack): Promise<void> {
+  const target = path.join(bundle, UNITS_FILE);
+  const partial = `${target}.${process.pid}.partial`;
+  await writeFile(partial, `${JSON.stringify(Object.fromEntries(pack.units.map((unit) => [unit.hash, unit.roots])))}\n`, { mode: 0o600 });
+  await rename(partial, target);
 }
 
 /** Units the bundles here hold, by hash: the active bundle's first. */

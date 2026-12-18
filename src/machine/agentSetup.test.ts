@@ -68,8 +68,12 @@ async function stand(t: test.TestContext) {
 
 test("the agent setup reaches a machine through the server, and a change sends only what changed", async (t) => {
   const s = await stand(t);
-  const first = await s.publisher.refresh();
+  const said: string[] = [];
+  const first = await s.publisher.refresh({ progress: (message) => said.push(message) });
   assert.equal(first.changed, true);
+  // Each step once, counted by what is up: not one for every few kilobytes packed.
+  assert.ok(said.length > 1 && said.length <= 102, `${said.length} steps`);
+  assert.equal(new Set(said).size, said.length);
   // A unit per skill and per file a CLI reads, one more for the rest; the big
   // skill in two pieces.
   assert.equal(first.pack.units.find((unit) => unit.roots.includes("claude/skills/big"))?.pieces.length, 2);
@@ -82,6 +86,19 @@ test("the agent setup reaches a machine through the server, and a change sends o
   assert.match(await readlink(skill), /agent-setup\/bundles\/[0-9a-f]{64}\/claude\/skills\/big$/);
   assert.equal((await stat(path.join(skill, "data.bin"))).size, 20 * 1024 * 1024);
   assert.equal(await readFile(path.join(s.profileHome, ".claude", "CLAUDE.md"), "utf8"), "Be brief.\n");
+
+  // The same bundle cut anew (a newer computer cuts differently): the machine
+  // fetches nothing and records the new units, so a later change does not
+  // fetch the big skill again.
+  const unitsFile = path.join(s.root, "machine", "program", "agent-setup", "bundles", first.pack.fingerprint, "units.json");
+  const recut = { ...first.pack, units: first.pack.units.map((unit, index) => index === 0 ? { ...unit, hash: "f".repeat(64) } : unit) };
+  s.downloads.length = 0;
+  await s.deliver(recut);
+  for (let tries = 0; tries < 50 && !(await readFile(unitsFile, "utf8")).includes("f".repeat(64)); tries += 1) await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.ok((await readFile(unitsFile, "utf8")).includes("f".repeat(64)));
+  assert.deepEqual(s.downloads, []);
+  s.applier.want(first.pack);
+  for (let tries = 0; tries < 50 && (await readFile(unitsFile, "utf8")).includes("f".repeat(64)); tries += 1) await new Promise((resolve) => setTimeout(resolve, 20));
 
   // Nothing changed: nothing goes up.
   s.uploads.length = 0;
