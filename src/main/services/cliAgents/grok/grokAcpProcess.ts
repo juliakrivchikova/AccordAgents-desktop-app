@@ -245,8 +245,8 @@ export class GrokAcpProcess extends AcpAgentProcess {
     return false;
   }
 
-  protected override turnEnding(turn: AcpTurn): void {
-    endCliStatusRow(this.rows, turn.onOutput, "completed");
+  protected override turnEnding(turn: AcpTurn, failed: boolean): void {
+    endCliStatusRow(this.rows, turn.onOutput, failed ? "failed" : "completed");
     endCliStatusRow(this.rows, turn.onOutput, "failed", "compactionRow");
     endCliStatusRow(this.rows, turn.onOutput, "remove", "mcpRow");
   }

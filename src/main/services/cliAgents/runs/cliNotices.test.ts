@@ -36,6 +36,8 @@ test("Claude Code: its thinking folds to Thought for Ns, and goes when it was na
     say({ type: "system", subtype: "hook_response", hook_id: "b", hook_event: "Stop", outcome: "error", stderr: "exit 2\n" });
     for (let i = 0; i < 2; i += 1) say({ type: "rate_limit_event", rate_limit_info: { status: "allowed_warning", rateLimitType: "five_hour", surpassedThreshold: 0.9 } });
     say({ type: "system", subtype: "task_progress", tool_use_id: "t1", description: "Explore the repo", last_tool_name: "Read" });
+    say({ type: "system", subtype: "hook_started", hook_id: "c", hook_event: "PostToolUse" });
+    say({ type: "result" }); // a hook the reply ended before goes with it
   }), [
     "tool | Thought for 1s | completed | Plan it",
     "status | Switched to sonnet because opus is not available | completed",
@@ -59,6 +61,9 @@ test("Codex: its reasoning's latest line while it thinks, gone after; MCP server
   const result = rows((out) => {
     holder.onOutput = out;
     handleCodexAppServerNotice("item/reasoning/summaryTextDelta", { itemId: "r", delta: "**Reading files**\n\nmore" }, holder);
+    handleCodexAppServerNotice("item/reasoning/summaryTextDelta", { itemId: "r2", delta: "**Checking**\n\nmore" }, holder);
+    // Between turns: nothing to say it in, so the turn after says it.
+    handleCodexProcessNotice("account/rateLimits/updated", { rateLimits: { planType: "pro", primary: { usedPercent: 91, windowDurationMins: 300 } } }, notices, undefined);
     handleCodexProcessNotice("mcpServer/startupStatus/updated", { name: "b", status: "starting" }, notices, out);
     handleCodexProcessNotice("mcpServer/startupStatus/updated", { name: "a", status: "starting" }, notices, out);
     handleCodexProcessNotice("mcpServer/startupStatus/updated", { name: "b", status: "failed" }, notices, out);
@@ -68,7 +73,7 @@ test("Codex: its reasoning's latest line while it thinks, gone after; MCP server
     }
   });
   assert.deepEqual(result, [
-    "tool | Thinking | started | Reading files",
+    "tool | Thinking | started | Checking",
     "warning | MCP client for `b` failed to start | completed",
     "warning | Heads up, you have less than 10% of your 5h limit left. Run /status for a breakdown. | completed"
   ]);

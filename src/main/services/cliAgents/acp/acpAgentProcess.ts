@@ -162,9 +162,10 @@ export abstract class AcpAgentProcess {
   /** What the prompt's own result counts. */
   protected notePromptResult(_turn: AcpTurnTokens, _result: Record<string, unknown>): void {}
 
-  /** A turn opened, and one ends (before its outcome is settled): what the CLI recorded meanwhile outside its updates (agy's transcript). */
+  /** A turn opened, and one ends (`failed`: stopped or failed; before its outcome is settled): what the CLI recorded
+   *  meanwhile outside its updates (agy's transcript). */
   protected turnOpened(_turn: AcpTurn): void {}
-  protected turnEnding(_turn: AcpTurn): void {}
+  protected turnEnding(_turn: AcpTurn, _failed: boolean): void {}
   /** Its CLI recorded a compaction after the figures heard (agy's CHECKPOINT, read late): no /compact starts from them. */
   protected compactedAfterFigures(turn: AcpTurn): void { this.contextSinceCompaction = undefined; turn.compactedAfterFigures = true; }
 
@@ -475,19 +476,17 @@ export abstract class AcpAgentProcess {
     this.startOutput = onOutput;
     const starting: CliStatusRows = {};
     if (!this.sessionStarting) showCliStatusRow(starting, onOutput, `Starting ${this.names.display}`, undefined, "startRow");
-    const sessionId = await this.ensureSession(onSessionId, true).catch((error: unknown) => {
-      this.startOutput = undefined;
+    let sessionId: string;
+    try {
+      sessionId = await this.ensureSession(onSessionId, true).finally(() => endCliStatusRow(starting, onOutput, "remove", "startRow"));
+      // Stopped while the session was opening, or while its CLI got ready for the turn: nothing is sent.
+      if (!signal?.aborted) await this.beforeTurn(sessionId);
+      if (signal?.aborted) this.retireUnreportedSession();
+      if (signal?.aborted) throw new Error(`${this.names.cli} turn was cancelled`);
+    } catch (error) {
+      // A turn that never opened: what its CLI says next is no message's.
+      if (this.startOutput === onOutput) this.startOutput = undefined;
       throw error;
-    }).finally(() => endCliStatusRow(starting, onOutput, "remove", "startRow"));
-    // Stopped while the session was opening: nothing is sent.
-    if (signal?.aborted) {
-      this.retireUnreportedSession();
-      throw new Error(`${this.names.cli} turn was cancelled`);
-    }
-    await this.beforeTurn(sessionId);
-    if (signal?.aborted) {
-      this.retireUnreportedSession();
-      throw new Error(`${this.names.cli} turn was cancelled`);
     }
     // The message that starts over a lost session is the one its turn asked
     // for: sent once, never again for a later message.
@@ -641,8 +640,8 @@ export abstract class AcpAgentProcess {
           turn.warnings.push(`${this.names.display} ended the turn early (${stopReason.replace(/_/g, " ")}).`);
         }
         resolveDone({ text: turn.text, stopReason, warnings: turn.warnings, context: turn.context, handedOver: Boolean(turn.handover && !turn.handover.joining) });
-      }),
-      reject: (error) => finish(() => rejectDone(this.compactionOutcome(turn, error))),
+      }, turn.cancelled || stopReason === "cancelled"),
+      reject: (error) => finish(() => rejectDone(this.compactionOutcome(turn, error)), true),
       activate: () => {
         if (turn.ended) return;
         this.armTimer(turn, input.timeoutMs);
@@ -651,11 +650,11 @@ export abstract class AcpAgentProcess {
       }
     };
     const onAbort = (): void => { void this.cancel(turn); };
-    const finish = (callback: () => void): void => {
+    const finish = (callback: () => void, failed: boolean): void => {
       if (turn.ended) return;
       endCliThought(turn, turn.onOutput);
       if (this.startOutput === input.onOutput) this.startOutput = undefined;
-      this.turnEnding(turn);
+      this.turnEnding(turn, failed);
       turn.ended = true;
       if (turn.timer) clearTimeout(turn.timer);
       if (turn.cancelGraceTimer) clearTimeout(turn.cancelGraceTimer);

@@ -1,5 +1,5 @@
 import type { CliAgentOutputCallback } from "../types";
-import { emitStatusRow, emitWarningRow, endCliThought, noteCliThought, type CliStatusRows, type CliThought } from "../runs/outputText";
+import { emitStatusRow, emitWarningRow, endCliThought, endHookRows, noteCliThought, noteHookRow, type CliStatusRows, type CliThought } from "../runs/outputText";
 import { asRecord, stringField } from "../runs/records";
 import { cliOneLine } from "../../cliToolActivity";
 import { extractClaudeNarrationTexts } from "./streamText";
@@ -11,6 +11,7 @@ export interface ClaudeNotices extends CliStatusRows {
   thinkingBlock?: unknown;
   /** The thought last folded: narration it turns out to be is the model's words, not a thought (streamText.ts). */
   lastThought?: { itemId: string; text: string };
+  hooks?: Set<string>;
   /** What each running subagent is doing (its Agent call's id → its description). */
   subagents?: Map<string, string>;
 }
@@ -36,6 +37,7 @@ export function applyClaudeNotices(notices: ClaudeNotices, record: Record<string
   }
   if (record.parent_tool_use_id !== undefined && record.parent_tool_use_id !== null) return;
   if (type === "stream_event") return noteClaudeThinking(notices, asRecord(record.event), onOutput);
+  if (type === "result" || type === "error") endHookRows(notices, onOutput);
   if (type === "result" || type === "error") return endCliThought(notices, onOutput);
   if (type === "assistant" && notices.lastThought && extractClaudeNarrationTexts(record).includes(notices.lastThought.text)) {
     onOutput?.({ kind: "tool", text: "", activityItemId: notices.lastThought.itemId, activityRemove: true });
@@ -60,6 +62,7 @@ export function applyClaudeNotices(notices: ClaudeNotices, record: Record<string
     noteSubagent(notices, record, stringField(record, "summary") ?? stringField(record, "last_tool_name"), onOutput);
   } else if (subtype === "hook_started" || subtype === "hook_response") {
     const itemId = `hook:${stringField(record, "hook_id")}`, event = stringField(record, "hook_event") ?? "", outcome = stringField(record, "outcome");
+    noteHookRow(notices, itemId, subtype === "hook_started");
     if (subtype === "hook_started") emitStatusRow(onOutput, `Running ${event} hook`, "started", itemId);
     else if (outcome === "error") emitStatusRow(onOutput, `${event} hook failed`, "failed", itemId, stringField(record, "stderr")?.trim());
     else onOutput?.({ kind: "tool", text: "", activityItemId: itemId, activityRemove: true });

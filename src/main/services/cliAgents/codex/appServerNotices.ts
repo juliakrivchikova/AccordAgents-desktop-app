@@ -1,9 +1,9 @@
 import type { CliAgentOutputCallback } from "../types";
-import { emitStatusRow, emitWarningRow, endCliStatusRow, noteCliThought, showCliStatusRow, type CliStatusRows, type CliThought } from "../runs/outputText";
+import { emitStatusRow, emitWarningRow, endCliStatusRow, noteCliThought, noteHookRow, showCliStatusRow, type CliStatusRows, type CliThought } from "../runs/outputText";
 import { asRecord, stringField } from "../runs/records";
 
 /** Where a turn's notices go: its rows, its thought, its message (a turn's, or the one whose thread is opening). */
-export type CodexNoticeHolder = CliStatusRows & { thought?: CliThought; onOutput?: CliAgentOutputCallback };
+export type CodexNoticeHolder = CliStatusRows & { thought?: CliThought; onOutput?: CliAgentOutputCallback; hooks?: Set<string> };
 
 /**
  * What Codex's terminal shows of a turn besides its steps, in its words
@@ -77,6 +77,7 @@ function noteCodexHook(run: Record<string, unknown> | undefined, pending: CodexN
   if (!run || !id) return;
   const itemId = `hook:${id}`;
   const status = stringField(run, "status") ?? "running";
+  noteHookRow(pending, itemId, status === "running");
   if (status === "running") return emitStatusRow(pending.onOutput, stringField(run, "statusMessage")?.trim() || "Running hook", "started", itemId);
   const said = (Array.isArray(run.entries) ? run.entries : []).map(asRecord).find((entry) => entry?.kind === "warning");
   const text = stringField(said ?? {}, "text")?.trim();
@@ -101,7 +102,8 @@ export function handleCodexProcessNotice(method: string, params: Record<string, 
   if (method === "account/rateLimits/updated") {
     const limits = asRecord(params.rateLimits);
     const used = (key: "primary" | "secondary") => asRecord(limits?.[key])?.usedPercent;
-    if (!limits || used("primary") === 100 || used("secondary") === 100) return;
+    // Nothing to say it in (between turns): its thresholds wait for the next turn's update.
+    if (!out || !limits || used("primary") === 100 || used("secondary") === 100) return;
     for (const key of ["secondary", "primary"] as const) {
       const window = asRecord(limits[key]), percent = window?.usedPercent, minutes = window?.windowDurationMins;
       if (typeof percent !== "number") continue;
