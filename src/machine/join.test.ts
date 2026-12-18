@@ -6,7 +6,7 @@ import test from "node:test";
 import { MachineJoinRefused } from "../main/services/machineJoinClient";
 import type { MachineJoinPackage } from "../shared/machineJoin";
 import { refuseAnotherOwner } from "./join";
-import { MACHINE_JOIN_FRESH_FILE, MACHINE_JOIN_LOCK_FILE, MACHINE_OWNER_FILE, claimMachineOwner, lockMachineJoin, noteFreshJoinData, releaseMachineOwner, shellWord, startForMachineOwner, usedMachineDataWithoutOwner, type MachineJoinLock } from "./machineOwner";
+import { MACHINE_JOIN_FRESH_FILE, MACHINE_JOIN_LOCK_FILE, MACHINE_OWNER_FILE, MachineOwnerConflict, claimMachineOwner, lockMachineJoin, noteFreshJoinData, readOwnerRecord, recordMachineOwnerOnceKnown, releaseMachineOwner, shellWord, startForMachineOwner, usedMachineDataWithoutOwner, type MachineJoinLock } from "./machineOwner";
 
 test("a machine joins only its own owner's server: another owner's link, or an enrollment nobody can read, is refused", async (t) => {
   const dir = await mkdtemp(path.join(tmpdir(), "accord-join-owner-"));
@@ -92,15 +92,21 @@ test("one --join at a time in a data directory: generations only move forward, a
   await afterBoot.release();
 });
 
-test("the runtime names its enrollment's owner and does not start for another owner's computer", async (t) => {
+test("the runtime records its owner only once the server knows its key, and does not start for another owner's computer", async (t) => {
   const dir = await mkdtemp(path.join(tmpdir(), "accord-machine-start-"));
-  t.after(async () => { await chmod(dir, 0o700); await rm(dir, { recursive: true, force: true }); });
+  t.after(async () => { await chmod(dir, 0o700).catch(() => undefined); await rm(dir, { recursive: true, force: true }); });
   const record = path.join(dir, MACHINE_OWNER_FILE);
-  await startForMachineOwner(dir, "device-a");
-  assert.equal((await readFile(record, "utf8")).trim(), "device-a");
-  await startForMachineOwner(dir, "device-a");
+  const recorded = (): Promise<string | undefined> => readFile(record, "utf8").then((text) => text.trim(), () => undefined);
+  await noteFreshJoinData(dir);
+  assert.equal(await startForMachineOwner(dir, "device-a"), "unrecorded");
+  assert.equal(await recorded(), undefined, "an enrollment names nobody before its server knows this machine");
+  assert.equal(await readFile(path.join(dir, MACHINE_JOIN_FRESH_FILE)).then(() => true, () => false), false, "a machine starts here: --join's note goes at once");
+  await recordMachineOwnerOnceKnown(dir, "device-a");
+  assert.equal(await recorded(), "device-a");
+  assert.equal(await startForMachineOwner(dir, "device-a"), "recorded");
   await assert.rejects(startForMachineOwner(dir, "device-b"), /keeps another owner's data/);
-  assert.equal((await readFile(record, "utf8")).trim(), "device-a", "the named owner stays");
+  await assert.rejects(recordMachineOwnerOnceKnown(dir, "device-b"), MachineOwnerConflict, "named meanwhile: it stops rather than serve two");
+  assert.equal(await recorded(), "device-a", "the named owner stays");
 
   // Root writes into a directory it cannot write to: those checks need a user.
   const asUser = process.getuid?.() !== 0;
@@ -111,36 +117,31 @@ test("the runtime names its enrollment's owner and does not start for another ow
   }
   await writeFile(record, "");
   assert.deepEqual(await claimMachineOwner(dir, "device-a"), { kind: "unreadable", file: record }, "a record naming nobody is not taken for another owner");
-  await assert.rejects(startForMachineOwner(dir, "device-a"), /cannot be read/, "nor for this one");
+  await assert.rejects(startForMachineOwner(dir, "device-a"), /cannot be read \(it is empty\)/, "nor for this one, and it says why");
   await rm(record);
   if (asUser) {
     await chmod(dir, 0o500);
-    await startForMachineOwner(dir, "device-b");
-    assert.equal(await readFile(record, "utf8").catch(() => undefined), undefined, "where no owner was and none can be written, it starts");
+    assert.equal(await startForMachineOwner(dir, "device-b"), "unrecorded");
+    await assert.rejects(recordMachineOwnerOnceKnown(dir, "device-b"), (error: unknown) => !(error instanceof MachineOwnerConflict), "a record it cannot write stops nothing: nobody else is named");
   }
 });
 
 test("--join does not set up a data directory a machine already ran in without a record of whose it is", async (t) => {
   const dir = await mkdtemp(path.join(tmpdir(), "accord-machine-used-"));
-  t.after(async () => { await chmod(dir, 0o700).catch(() => undefined); await rm(dir, { recursive: true, force: true }); });
+  t.after(() => rm(dir, { recursive: true, force: true }));
   assert.equal(await usedMachineDataWithoutOwner(dir, false), false, "a new directory, without a key, is nobody's yet");
   assert.equal(await usedMachineDataWithoutOwner(dir, true), true, "a key without an owner record: a machine ran here");
   await noteFreshJoinData(dir);
   assert.equal(await usedMachineDataWithoutOwner(dir, true), false, "a key --join made, with no machine started since, is not a machine's data");
   await startForMachineOwner(dir, "device-a");
-  assert.equal(await readFile(path.join(dir, MACHINE_JOIN_FRESH_FILE)).then(() => true, () => false), false, "a machine that starts here ends that");
+  assert.equal(await usedMachineDataWithoutOwner(dir, true), true, "a machine started here, even one whose owner is not recorded yet");
+  await recordMachineOwnerOnceKnown(dir, "device-a");
   assert.equal(await usedMachineDataWithoutOwner(dir, true), false, "with its owner recorded, the owner check decides");
   await rm(path.join(dir, MACHINE_OWNER_FILE));
   assert.equal(await usedMachineDataWithoutOwner(dir, true), true, "its record removed by hand, it is a used machine again");
-  if (process.getuid?.() !== 0) {
-    await chmod(dir, 0o500);
-    await startForMachineOwner(dir, "device-b");
-    await chmod(dir, 0o700);
-    await noteFreshJoinData(dir);
-    await chmod(dir, 0o500);
-    await startForMachineOwner(dir, "device-b");
-    assert.equal(await readFile(path.join(dir, MACHINE_JOIN_FRESH_FILE)).then(() => true, () => false), true, "a start that could not record its owner keeps --join's note");
-  }
+  // The refusal's way out for the same owner: its printf line names that owner as read back.
+  await writeFile(path.join(dir, MACHINE_OWNER_FILE), "device-a\n");
+  assert.equal(await readOwnerRecord(dir), "device-a");
 });
 
 test("a line the user is asked to run keeps each value one word", () => {

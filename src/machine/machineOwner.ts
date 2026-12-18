@@ -61,27 +61,41 @@ export async function releaseMachineOwner(userDataDir: string, ownerDeviceId: st
 }
 
 /**
- * The runtime's start: a machine set up any way (the installer, an
- * enrollment pasted by hand) names the owner its enrollment is from, and
- * does not start for another owner's computer, nor when its record cannot
- * be read (the installer likewise refuses another owner's enrollment in its
- * install directory). Only a record it could not write, where none was,
- * does not stop the start: nobody else is named.
+ * The runtime's start: it does not start for another owner's computer, nor
+ * when its record cannot be read (the installer likewise refuses another
+ * owner's enrollment in its install directory). A machine starts here, so
+ * `--join`'s note that none did goes, whatever comes next. Whether its
+ * owner is recorded yet: when not, it is recorded only once the owner's
+ * server knows this machine's key (recordMachineOwnerOnceKnown), so an
+ * enrollment that server never admitted names nobody.
  */
-export async function startForMachineOwner(userDataDir: string, ownerDeviceId: string): Promise<void> {
-  const owner = await claimMachineOwner(userDataDir, ownerDeviceId).catch(async (error: unknown) => {
-    if (await readOwner(path.join(userDataDir, MACHINE_OWNER_FILE)) === undefined) return undefined;
-    throw error;
-  });
-  const sameOwner = (file: string): string => `If it is the same owner on a new computer, name that computer in it (printf '%s\\n' ${shellWord(ownerDeviceId)} > ${shellWord(file)}) and start it again.`;
-  if (owner?.kind === "other") {
-    throw new Error(`This machine keeps another owner's data (${owner.file}), and its enrollment is from a different computer. A machine serves one owner: make a new machine for that computer. ${sameOwner(owner.file)}`);
+export async function startForMachineOwner(userDataDir: string, ownerDeviceId: string): Promise<"recorded" | "unrecorded"> {
+  const file = path.join(userDataDir, MACHINE_OWNER_FILE);
+  const named = await readOwner(file);
+  const sameOwner = `If it is the same owner on a new computer, name that computer in it (printf '%s\\n' ${shellWord(ownerDeviceId)} > ${shellWord(file)}) and start it again.`;
+  if (named === "") {
+    throw new Error(`${file} cannot be read (${await ownerRecordProblem(file)}), so it is not known whose machine this is. Make it readable by the user this machine runs as. ${sameOwner}`);
   }
-  if (owner?.kind === "unreadable") {
-    throw new Error(`${owner.file} cannot be read (${await ownerRecordProblem(owner.file)}), so it is not known whose machine this is. Make it readable by the user this machine runs as. ${sameOwner(owner.file)}`);
+  if (named !== undefined && named !== ownerDeviceId) {
+    throw new Error(`This machine keeps another owner's data (${file}), and its enrollment is from a different computer. A machine serves one owner: make a new machine for that computer. ${sameOwner}`);
   }
-  // A machine ran here: once its owner is recorded, --join's note goes.
-  if (owner) await rm(path.join(userDataDir, MACHINE_JOIN_FRESH_FILE), { force: true }).catch(() => undefined);
+  await rm(path.join(userDataDir, MACHINE_JOIN_FRESH_FILE), { force: true }).catch(() => undefined);
+  return named === undefined ? "unrecorded" : "recorded";
+}
+
+/** The record changed while this machine was starting (a `--join` named another owner, or it cannot be read): it stops rather than serve someone it cannot name. */
+export class MachineOwnerConflict extends Error {}
+
+/** The owner's server knows this machine's key as a machine: the owner its
+ *  enrollment is from is recorded, unless someone was named meanwhile. */
+export async function recordMachineOwnerOnceKnown(userDataDir: string, ownerDeviceId: string): Promise<void> {
+  const owner = await claimMachineOwner(userDataDir, ownerDeviceId);
+  if (owner.kind === "other") {
+    throw new MachineOwnerConflict(`${owner.file} names another owner's computer now (a --join ran while this machine was starting), so this machine stops rather than serve two owners. Start it again to see what it says.`);
+  }
+  if (owner.kind === "unreadable") {
+    throw new MachineOwnerConflict(`${owner.file} cannot be read now (${await ownerRecordProblem(owner.file)}), so it is not known whose machine this is, and this machine stops. Make it readable by the user this machine runs as, and start it again.`);
+  }
 }
 
 /** `--join` made this machine's key here, and no machine has started here since. */

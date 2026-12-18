@@ -23,7 +23,7 @@ import { deriveMachineChannelKey } from "../shared/machineChannelKey";
 import { isMachineSettingsDocument } from "../shared/machineLink";
 import { createArtifactToolDispatcher, urgentAlertOutboxStore, wireArtifactToolHandler, wireChatAppToolHandlers, wireMemoryToolHandler, wireTaskToolHandler, wireUrgentAlertToolHandler } from "../main/appToolWiring";
 import { createHeadlessPlatform, setHostPlatform, userDataPath } from "../main/platform";
-import { startForMachineOwner } from "./machineOwner";
+import { MachineOwnerConflict, recordMachineOwnerOnceKnown, startForMachineOwner } from "./machineOwner";
 import { AgentEnvironmentService } from "../main/services/agentEnvironment";
 import { AppMcpService } from "../main/services/appMcp";
 import { AppSkillsService } from "../main/services/appSkills";
@@ -276,7 +276,7 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
   const platform = createHeadlessPlatform({ userDataDir: args.userDataDir });
   setHostPlatform(platform);
   const enrollment = readEnrollment(args.enrollmentPath);
-  await startForMachineOwner(userDataPath(), enrollment.issuer.originId);
+  const ownerRecord = await startForMachineOwner(userDataPath(), enrollment.issuer.originId);
 
   const settingsService = new SettingsService({ profileHome: process.env.ACCORD_AGENTS_MACHINE_PROFILE_HOME });
   const storageService = new StorageService({ sqliteExecutable: "sqlite3" });
@@ -666,6 +666,7 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
   // ones whose home is that machine), then its settings, then its chats and
   // turns. A machine the roster does not name yet runs nothing and asks again.
   let stopping = false;
+  let stopMachine: (() => Promise<void>) | undefined;
   const linking = (async () => {
     for (let attempt = 1; !stopping; attempt += 1) {
       try {
@@ -680,6 +681,30 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
       }
     }
     if (stopping) return;
+    // Old data without an owner record is recorded only now: this server
+    // admitted this machine's key, so the enrollment is truly its owner's.
+    if (ownerRecord === "unrecorded") {
+      try {
+        await recordMachineOwnerOnceKnown(userDataPath(), enrollment.issuer.originId);
+        log("machine.owner.recorded", {});
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        log("machine.owner.record-failed", { message });
+        if (error instanceof MachineOwnerConflict) {
+          console.error(message);
+          // The same shutdown as SIGTERM, once this step has returned (the
+          // shutdown waits for it), then a failed exit for the service manager.
+          setImmediate(() => void stopMachine?.().then(() => process.exit(1), (stopError: unknown) => {
+            console.error(`Machine shutdown is not complete: ${stopError instanceof Error ? stopError.message : String(stopError)}`);
+            process.exit(1);
+          }));
+          return;
+        }
+        // It serves on; the next start tries again. Until then `--join` in
+        // this directory refuses, so say why here, where it can be seen.
+        console.error(`This machine's owner could not be recorded in ${userDataPath()}: ${message}`);
+      }
+    }
     await machineSettings.refresh("start");
     machineSettings.start();
     if (stopping) return;
@@ -748,13 +773,14 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
     }
     await appMcpService.stop();
   };
-  return () => {
+  stopMachine = () => {
     stopRequest ??= stopOnce().catch((error: unknown) => {
       stopRequest = undefined;
       throw error;
     });
     return stopRequest;
   };
+  return stopMachine;
 }
 
 if (require.main === module) {

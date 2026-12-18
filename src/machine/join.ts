@@ -77,12 +77,13 @@ async function joinOnce(args: { machineName?: string; enrollmentPath?: string },
       // The same owner on a new computer says so by naming that computer in
       // the owner record; that record decides over every other sign.
       const record = path.join(userDataPath(), MACHINE_OWNER_FILE);
-      const sameOwner = `If it is this link owner's machine and they are on a new computer, name that computer in its owner record (printf '%s\\n' ${shellWord(joinPackage.ownerDeviceId)} > ${shellWord(record)}) and run this again.`;
+      const nameIt = `name the computer this link is from in its owner record (printf '%s\\n' ${shellWord(joinPackage.ownerDeviceId)} > ${shellWord(record)}) and run this again.`;
+      const sameOwner = `If it is this link owner's machine and they are on a new computer, ${nameIt}`;
       if (await readOwnerRecord(userDataPath()) !== joinPackage.ownerDeviceId) {
         // Set up before machines recorded their owner and not started since:
         // whose data it keeps is not known, so it joins nobody until told.
         if (await usedMachineDataWithoutOwner(userDataPath(), true)) {
-          throw new MachineJoinRefused(`A machine already ran in ${userDataPath()}, and it is not recorded whose it is. Start that machine once with its enrollment, which records its owner, and run this again. ${sameOwner} For a new machine use a new --user-data directory.`);
+          throw new MachineJoinRefused(`A machine already ran in ${userDataPath()}, and it is not recorded whose it is. Its owner is recorded once that machine starts with its enrollment and its server admits it; then run this again. If it is this link owner's machine and that cannot happen (say, its server no longer has it), ${nameIt} For a new machine use a new --user-data directory.`);
         }
         await refuseAnotherOwner([enrollmentPath, path.join(userDataPath(), "enrollment.json")], joinPackage, sameOwner);
       }
