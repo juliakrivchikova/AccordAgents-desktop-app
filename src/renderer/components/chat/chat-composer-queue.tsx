@@ -45,6 +45,23 @@ export function composerQueue(
   });
 }
 
+/** One of her messages the pencil watches (useQueuedMessageEdit): whether it is still queued, and a member's device's
+ *  answer to her edit of it (her server writes it on the message). */
+export interface QueueEditState {
+  id: string;
+  queued: boolean;
+  answer?: NonNullable<ChatMessage["metadata"]>["queueEdit"];
+}
+
+export const NO_QUEUE_EDITS: readonly QueueEditState[] = [];
+
+/** Her messages that are queued or that a member's device answered an edit of. */
+export function queueEditStates(messages: readonly ChatMessage[]): QueueEditState[] {
+  const { queued } = userQueueOf(messages);
+  return messages.flatMap((message) => queued.has(message.id) || message.metadata?.queueEdit
+    ? [{ id: message.id, queued: queued.has(message.id), ...(message.metadata?.queueEdit ? { answer: message.metadata.queueEdit } : {}) }] : []);
+}
+
 /** The pencil (useQueuedMessageEdit): her message edited in the composer. */
 export interface ChatQueueEdit {
   editing?: string;

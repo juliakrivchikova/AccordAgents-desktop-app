@@ -22,7 +22,7 @@ import { isWaitingReply, waitingMessages } from "../../../shared/waitingMessages
 import { orderTimelineBottom, withoutUserQueue } from "../../../shared/timelineBottom";
 import { isChatMessageHiddenInSessions } from "./chat-thread-data";
 import { chatWaitingLines, composerSendNow } from "./chat-waiting-message";
-import { ChatComposerQueue, composerQueue } from "./chat-composer-queue";
+import { ChatComposerQueue, composerQueue, queueEditStates } from "./chat-composer-queue";
 import type { ChatRightPanelState } from "./use-chat-right-panel";
 import type { ChatSessionsView } from "./use-chat-sessions-view";
 import type { ChatSideFilesState } from "./use-chat-side-files";
@@ -128,6 +128,7 @@ export function ChatSessionsRightPanel(props: {
   // What it has not taken yet waits above its composer, not in its session.
   const queue = useMemo(() => composerQueue(sessionMessages, conversation.messages,
     (id) => (id === sessions.mainSessionId ? "" : sessions.memberTitle(id)), memberId), [conversation.messages, memberId, sessions, sessionMessages]);
+  const queueEdits = useMemo(() => queueEditStates(conversation.messages), [conversation.messages]);
   // Its own session: what can be done for it alone, naming nobody.
   const waiting = useMemo(() => memberId
     ? chatWaitingLines(new Map([...waitingMessages(conversation.messages, memberId)].map(([id, one]) => [id, [one]])), () => undefined, () => "")
@@ -304,6 +305,7 @@ export function ChatSessionsRightPanel(props: {
       waiting={waiting}
       sendNow={sendNow}
       queue={(edit) => <ChatComposerQueue items={queue} onTakeBack={messageContext.onStopRun} onSendNow={messageContext.onSendNow} edit={edit} />}
+      queueEdits={queueEdits}
       onBack={rightPanel.openMembers}
       onClose={rightPanel.close}
     />

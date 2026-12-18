@@ -4,7 +4,7 @@ import { chatParts } from "./chat/test/chatParts";
 import type { HubOp, HubTurn } from "../../shared/hubOps";
 import type { ChatMessage } from "../../shared/types";
 import { CLAUDE_WARM_WITHDRAWN_MESSAGE } from "./cliAgents/claude/constants";
-import { chatConversation, chatParticipant, testService, waitFor } from "./chat/test/permissionFixtures";
+import { chatConversation, chatParticipant, fakeServerLink, pendingParticipantMessage, testService, timelineMessage, waitFor } from "./chat/test/permissionFixtures";
 
 test("her queued message held for an edit waits with what was sent after it; saved, it goes with the new text, in order", async () => {
   const participant = chatParticipant("codex-cli");
@@ -86,6 +86,37 @@ test("her edit asked from her phone (turn.edit) is done here as one asked here; 
   parts.serverLink.current = undefined;
   assert.deepEqual(answers.slice(1).map((op) => [op.action, op.runId, Boolean(op.reason)]), [["refused", "turn-x", true]], "too late: refused, and nothing changed");
   assert.equal(storage.current.messages.find((message: ChatMessage) => message.id === second)?.content, "@codex second, from the phone");
+});
+
+test("the pencil here asks a member on another device through her server, as her phone does: its device saves the text; a refusal lets go what was asked", async () => {
+  const remote = { ...chatParticipant("codex-cli"), homeMachineId: "machine-1" };
+  const conversation = chatConversation([remote]);
+  conversation.messages.push(timelineMessage("m1", "@codex first"),
+    pendingParticipantMessage(remote, "r1", "turn-r1", { metadata: { runId: "turn-r1", sourceMessageId: "m1", turnQueued: true } }));
+  const { service, storage } = testService({ conversation, run: async () => { throw new Error("nothing of hers runs here"); } });
+  const link = fakeServerLink();
+  let refusal: string | undefined;
+  link.opAnswered = async () => (refusal ? { status: "rejected", reason: refusal } : { status: "accepted", seq: 1 }) as never;
+  chatParts(service).serverLink.current = link as never;
+  const edit = (action: "hold" | "save", patch: { content?: string; editId?: string } = {}) =>
+    service.editQueuedMessage({ conversationId: conversation.id, messageId: "m1", action, ...patch });
+  const held = await edit("hold");
+  assert.equal(held.ok && held.content, "@codex first");
+  assert.ok(held.editId, "her edit's answer comes on her message, by this id");
+  assert.deepEqual(await edit("save", { content: "@codex first, edited", editId: held.editId }), { ok: true, editId: held.editId });
+  const asked = () => link.ops.flatMap((op) => op.kind === "turn.edit" ? [[op.action, op.runId, op.participantId, op.editId === held.editId, op.content]] : []);
+  assert.deepEqual(asked(), [["hold", "turn-r1", remote.id, true, undefined], ["save", "turn-r1", remote.id, true, "@codex first, edited"]]);
+  assert.equal(storage.current.messages.find((message: ChatMessage) => message.id === "m1")?.content, "@codex first",
+    "its device writes what it saved, on her server, and only if it was in time");
+  refusal = "This message was already taken.";
+  assert.deepEqual(await edit("hold"), { ok: false, reason: refusal });
+  assert.deepEqual(asked().slice(2).map(([action]) => action), ["hold", "cancel"], "what was asked of other members is let go");
+  refusal = undefined;
+  await chatParts(service).queueEdits.editFromServer({ runId: "turn-r1", conversationId: conversation.id, messageId: "m1", participantId: remote.id, state: "claimed",
+    editRequest: { editId: "from-phone", action: "hold", requestedAt: new Date().toISOString() } });
+  assert.equal(asked().length, 4, "asked by another device, which asks every member's device itself: never asked on");
+  chatParts(service).serverLink.current = undefined;
+  assert.match((await edit("hold")).reason ?? "", /cannot be reached/);
 });
 
 /** A Claude Code member's live CLI as the app sees it: a message is written to its queue at once, a step takes

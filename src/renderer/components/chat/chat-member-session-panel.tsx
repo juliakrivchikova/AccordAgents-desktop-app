@@ -10,7 +10,7 @@ import { TimelineLoadMoreRow } from "../conversation/timeline-primitives";
 import { IconButton } from "../primitives";
 import { ChatBackgroundTasksLine } from "./chat-background-tasks-line";
 import { ChatComposer, type ChatComposerSendNow } from "./chat-composer";
-import type { ChatQueueEdit } from "./chat-composer-queue";
+import { NO_QUEUE_EDITS, type ChatQueueEdit, type QueueEditState } from "./chat-composer-queue";
 import { useQueuedMessageEdit } from "./use-queued-message-edit";
 import { LOAD_OLDER_ROW_ID } from "./chat-conversation-progress";
 import { ChatProviderMark, renderComposerMemberMark } from "./chat-member-mark";
@@ -118,6 +118,8 @@ export function ChatMemberSessionPanel(props: {
   sendNow?: ChatComposerSendNow;
   /** What it has not taken yet, above its composer (ChatComposerQueue), with its pencil editing in this composer. */
   queue?: (edit: ChatQueueEdit) => ReactNode;
+  /** What its pencil watches (queueEditStates). */
+  queueEdits?: readonly QueueEditState[];
   onBack: () => void;
   onClose: () => void;
 }): JSX.Element {
@@ -125,7 +127,7 @@ export function ChatMemberSessionPanel(props: {
   // Its unsent draft, kept across chat switches and app restarts.
   const composerKey = memberDraftKey(props.conversationId, member.id);
   const [draft, setDraft] = useStoredDraft<string>(draftKey("text", composerKey), "", isEmptyDraftText);
-  const edit = useQueuedMessageEdit(props.conversationId, draft, setDraft);
+  const edit = useQueuedMessageEdit(props.conversationId, draft, setDraft, props.queueEdits ?? NO_QUEUE_EDITS);
   // Stop is in the composer, as the main session's: the button becomes Stop while
   // a run of this member is live, and stops the runs the header's button did (its
   // accessible name too, so it is told apart from the main composer's).

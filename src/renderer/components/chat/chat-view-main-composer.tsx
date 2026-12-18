@@ -16,7 +16,7 @@ import type {
 import { RunStatusLine } from "../conversation/timeline-primitives";
 import { ChatBackgroundTasksLine } from "./chat-background-tasks-line";
 import { ChatComposer, type ChatComposerPicks, type ChatComposerSendNow } from "./chat-composer";
-import { ChatComposerQueue, type ChatQueuedMessage } from "./chat-composer-queue";
+import { ChatComposerQueue, NO_QUEUE_EDITS, type ChatQueuedMessage, type QueueEditState } from "./chat-composer-queue";
 import { useQueuedMessageEdit } from "./use-queued-message-edit";
 import { renderComposerMemberMark } from "./chat-member-mark";
 import { chatRoleLabel } from "./chat-conversation-data";
@@ -63,6 +63,7 @@ export interface ChatViewMainComposerProps {
   onStopRun?: (runId: string, options?: CancelReviewOptions) => void;
   sendNow?: ChatComposerSendNow;
   queue?: readonly ChatQueuedMessage[];
+  queueEdits?: readonly QueueEditState[];
   onSendNow?: (runId: string, waitingRunId?: string) => void;
   onJumpToParticipantLastMessage: (participantId: string) => void;
   participants: ChatParticipant[];
@@ -89,7 +90,7 @@ export const ChatViewMainComposer = memo(function ChatViewMainComposer(props: Ch
   const {
     conversationId, repoPath, savedPrompts, chatRoleConfigs, composerPicks,
     accordDisabledReason, accordNeedsAgent, onOpenAccord, renderMemberChip, isRunning,
-    onStopRun, sendNow, queue = [], onSendNow, onJumpToParticipantLastMessage, participants, promptSuggestions,
+    onStopRun, sendNow, queue = [], queueEdits = NO_QUEUE_EDITS, onSendNow, onJumpToParticipantLastMessage, participants, promptSuggestions,
     activeRunSummary, activeRunParticipantRows, stopWaiting, waitingTaskRows, mainSessionId,
     heldAll, heldLiveRuns, heldMembers, working, repo, setRepo, explicitLatestComposerProgress,
     hasPendingParticipantMessage, openAgentsToAdd, sendDraft
@@ -102,7 +103,7 @@ export const ChatViewMainComposer = memo(function ChatViewMainComposer(props: Ch
   );
   const draft = props.draft ?? storedText;
   const onDraftChange = props.onDraftChange ?? setStoredText;
-  const edit = useQueuedMessageEdit(conversationId, draft, onDraftChange);
+  const edit = useQueuedMessageEdit(conversationId, draft, onDraftChange, queueEdits);
   const onSend = edit.editing
     ? async (...[, images, , content, files]: Parameters<typeof sendDraft>) => edit.save(content ?? draft, (images?.length ?? 0) + (files?.length ?? 0))
     : sendDraft;

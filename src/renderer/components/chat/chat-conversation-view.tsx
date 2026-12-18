@@ -271,6 +271,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
               onStopRun={props.onStopRun}
               sendNow={model.mainSendNow}
               queue={model.mainQueue}
+              queueEdits={model.queueEdits}
               onSendNow={props.onSendNow}
               onJumpToParticipantLastMessage={props.onJumpToParticipantLastMessage}
               participants={participants}

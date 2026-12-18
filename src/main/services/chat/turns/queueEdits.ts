@@ -14,7 +14,9 @@ const EDIT_HOLD_MS = 10 * 60_000;
 const TAKEN = "This message was already taken.";
 const IN_ITS_OWN_QUEUE = "It is already with the agent, in its own queue: remove it from the queue and send it again instead.";
 const ANOTHER_EDIT = "Another edit of this agent's queued messages is still going on: try again once it is saved or cancelled.";
-const ELSEWHERE = "Its agent runs on another device: edit it from your phone, or remove it from the queue and send it again.";
+const UNREACHABLE = "Its agent runs on another device, and your server cannot be reached: try again once it is back.";
+/** How long her server's answer to an edit asked of a member on another device is waited for: then it is taken as asked. */
+const SERVER_ANSWER_MS = 5_000;
 
 interface Hold {
   release: () => void;
@@ -50,7 +52,8 @@ interface WriteOrder {
  * queue already: it and what was written after it are taken out of that queue
  * (withdrawClaudeWarmReply) and written again in order (WriteOrder,
  * runInOrder). Save puts the new text in the message, then the member takes it
- * as it would have. Her other devices ask it of the member's (editFromServer).
+ * as it would have. A member on another device is asked through her server, as
+ * her phone asks (askElsewhere; that device answers in editFromServer).
  */
 export class QueueEdits {
   private readonly holds = new Map<string, Hold>();
@@ -68,14 +71,18 @@ export class QueueEdits {
   async editFromServer(turn: HubTurn): Promise<void> {
     const asked = turn.editRequest!;
     if (!(Date.now() - Date.parse(asked.requestedAt) < EDIT_HOLD_MS)) return;
-    const result = await this.edit({ conversationId: turn.conversationId, messageId: turn.messageId, action: asked.action, content: asked.content }, asked.editId);
+    const result = await this.edit({ conversationId: turn.conversationId, messageId: turn.messageId, action: asked.action, content: asked.content, editId: asked.editId }, true);
     if (!result.ok) this.answer(turn.conversationId, turn.messageId, [turn], asked.editId, { action: "refused", reason: result.reason });
   }
 
-  async edit(request: EditQueuedMessageRequest, editId = newOpId()): Promise<EditQueuedMessageResult> {
+  /** `fromServer`: asked by her other device, which asks every member's device itself. */
+  async edit(request: EditQueuedMessageRequest, fromServer = false): Promise<EditQueuedMessageResult> {
     const key = `${request.conversationId}:${request.messageId}`;
+    const editId = request.editId ?? newOpId();
     if (request.action === "cancel") {
       this.release(key);
+      const conversation = fromServer ? undefined : await this.chat.store.requireChat(request.conversationId).catch(() => undefined);
+      if (conversation) await this.askElsewhere(conversation, request, editId);
       return { ok: true };
     }
     const conversation = await this.chat.store.requireChat(request.conversationId);
@@ -97,12 +104,14 @@ export class QueueEdits {
       }
       if (!this.holds.has(key)) return;
       const content = request.content?.trim();
-      if (content && content !== message.content) {
+      // Only for her members waiting here: a device elsewhere writes what it saved itself, on her server.
+      const here = this.turnsOf(conversation, message.id, true);
+      if (content && content !== message.content && here.length) {
         message.content = content;
         message.metadata = { ...message.metadata, editedAt: new Date().toISOString() };
         conversation.updatedAt = new Date().toISOString();
         this.chat.store.queueSnapshot(conversation);
-        this.answer(conversation.id, message.id, this.turnsHere(conversation, message.id), editId, { action: "saved", content });
+        this.answer(conversation.id, message.id, here, editId, { action: "saved", content });
       }
       result = { ok: true };
     });
@@ -112,7 +121,32 @@ export class QueueEdits {
       this.release(key);
       return { ok: false, reason: TAKEN };
     }
-    return result;
+    const elsewhere = result.ok && !fromServer && this.turnsOf(conversation, request.messageId, false).length > 0;
+    const refusal = elsewhere ? await this.askElsewhere(conversation, request, editId) : undefined;
+    if (refusal) {
+      this.release(key);
+      void this.askElsewhere(conversation, { ...request, action: "cancel" }, editId);
+    }
+    return refusal ? { ok: false, reason: refusal } : { ...result, ...(elsewhere ? { editId } : {}) };
+  }
+
+  /** Her edit asked of the members on her other devices through her server (turn.edit), as her phone asks it: the
+   *  server's refusal, in her words (those devices answer on her message, ChatMessageMetadata.queueEdit). */
+  private async askElsewhere(conversation: Conversation, request: EditQueuedMessageRequest, editId: string): Promise<string | undefined> {
+    const link = this.chat.serverLink.current;
+    const content = request.content?.trim();
+    const ops = this.turnsOf(conversation, request.messageId, false).map(({ runId, participantId }) => ({ opId: newOpId(), kind: "turn.edit" as const,
+      conversationId: conversation.id, runId, messageId: request.messageId, participantId, editId, action: request.action, ...(content ? { content } : {}) }));
+    if (!ops.length) return undefined;
+    if (!link) return UNREACHABLE;
+    try {
+      await link.enqueue(ops);
+      if (request.action === "cancel") return undefined;
+      const answers = await Promise.all(ops.map((op) => link.opAnswered(op.opId, AbortSignal.timeout(SERVER_ANSWER_MS)).catch(() => undefined)));
+      return answers.find((answer) => answer?.status === "rejected")?.reason;
+    } catch {
+      return UNREACHABLE;
+    }
   }
 
   /** Said on her server for her message's turns here: a refusal, for the device she edits on; a saved text, which her
@@ -121,9 +155,9 @@ export class QueueEdits {
     void this.chat.serverLink.current?.enqueue(turns.map(({ runId, participantId }) => ({ opId: newOpId(), kind: "turn.edit", conversationId, runId, messageId, participantId, editId, ...answer }))).catch(() => undefined);
   }
 
-  /** The turns of the members here that her message waits for, by their ids on her server. */
-  private turnsHere(conversation: Conversation, messageId: string): Array<Pick<HubTurn, "runId" | "participantId">> {
-    return chatParticipants(conversation).filter((member) => this.chat.host.runsHere(member)).flatMap((member) => {
+  /** The turns her message waits for, of the members here or of those elsewhere, by their ids on her server. */
+  private turnsOf(conversation: Conversation, messageId: string, here: boolean): Array<Pick<HubTurn, "runId" | "participantId">> {
+    return chatParticipants(conversation).filter((member) => this.chat.host.runsHere(member) === here).flatMap((member) => {
       const runId = waitingMessages(conversation.messages, member.id).get(messageId)?.runId;
       return runId ? [{ runId: this.chat.serverTurns.serverRunIdOfLocalRun(runId) ?? runId, participantId: member.id }] : [];
     });
@@ -205,8 +239,8 @@ export class QueueEdits {
     const ordered: string[] = [];
     for (const member of members) {
       const waiting = waitingMessages(messages, member.id).get(message.id);
-      if (!waiting || (this.chat.host.runsHere(member) && this.chat.turnQueue.waitsForPlace(waiting.runId))) continue;
-      if (!this.chat.host.runsHere(member)) return ELSEWHERE;
+      // One elsewhere is asked through her server (askElsewhere).
+      if (!waiting || !this.chat.host.runsHere(member) || this.chat.turnQueue.waitsForPlace(waiting.runId)) continue;
       if (member.kind !== "claude-code" || !this.chat.activeRuns.waitingRunIds.has(waiting.runId)) return IN_ITS_OWN_QUEUE;
       const kept = this.orders.get(`${conversationId}:${member.id}`);
       if (kept && (kept.holdKey !== holdKey || kept.isReleased)) return ANOTHER_EDIT;

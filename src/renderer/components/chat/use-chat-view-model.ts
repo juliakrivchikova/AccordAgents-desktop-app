@@ -28,7 +28,7 @@ import { chatViewFor } from "../../../shared/mainSession";
 import { hasReplyBeingWritten } from "../../../shared/waitingMessages";
 import { useStableJsonValue, useStableMap, useStableSessionsViewNames } from "./chat-sessions-links";
 import { composerSendNow } from "./chat-waiting-message";
-import { composerQueue } from "./chat-composer-queue";
+import { composerQueue, queueEditStates } from "./chat-composer-queue";
 import { useRepoInfo } from "./composer-context";
 import type { ChatConversationViewProps } from "./chat-conversation-types";
 import type { AgentRunProgress } from "../../../shared/types";
@@ -275,6 +275,8 @@ export function useChatViewModel(props: ChatConversationViewProps) {
     ? (id === sessions.mainSessionId ? "" : sessions.memberTitle(id)) : participantsById.get(id) && `@${participantsById.get(id)!.handle}`),
   [participantsById, props.conversation.messages, sessions, timelineMessages]);
   const mainQueue = useStableJsonValue(rawMainQueue, JSON.stringify(rawMainQueue));
+  const rawQueueEdits = useMemo(() => queueEditStates(props.conversation.messages), [props.conversation.messages]);
+  const queueEdits = useStableJsonValue(rawQueueEdits, JSON.stringify(rawQueueEdits));
   const timelineApprovals = useMemo(
     () => (sessions ? resolvedTimelineApprovals.filter((approval) => !sessions.hidesApproval(approval)) : resolvedTimelineApprovals),
     [resolvedTimelineApprovals, sessions]
@@ -368,7 +370,7 @@ export function useChatViewModel(props: ChatConversationViewProps) {
     chatMessageActions, chatRoot, sidePanel, localFileOpen, attachmentPanelContext, latestComposerProgress, hasPendingParticipantMessage,
     relevantRunIds, liveProgressById, selectedThreadRoot, loadingRestoredThread, selectedThreadSummary, panel, sessionsPanelOpen,
     sideFiles, hasThread, awaitingItems, chatTimelineRows, replyCardsByMessageId: replyCards.byMessageId, sessionsChrome, openAgentsToAdd,
-    sessionsNames, headerState, mainSendNow, mainQueue, viewport
+    sessionsNames, headerState, mainSendNow, mainQueue, queueEdits, viewport
   };
 }
 
