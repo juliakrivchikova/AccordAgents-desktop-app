@@ -1,3 +1,4 @@
+import { userInfo } from "node:os";
 import { canonicalJson, type MachineMaintenanceOp, type MachineMaintenanceOperation, type MachineToolsScope } from "../shared/machineMaintenance";
 import { assertAwsMachinePowerConfig, MACHINE_POWER_KEY_CHECK_MS, MachinePowerRefusal, type AwsMachinePowerConfig } from "../shared/machinePower";
 import { AwsMachinePowerClient, verifyMachinePowerKey } from "../shared/awsMachinePowerClient";
@@ -92,8 +93,11 @@ async function runDiskScript(folders: MachineMaintenanceFolders, request: Extrac
     ...(request.mode === "delete" ? { withWork: request.withWork } : {})
   });
   const seconds = Math.max(1, Math.floor((timeoutMs - 15_000) / 1000));
+  // In the account's own HOME, as it ran over SSH: the service's HOME is the
+  // members' profile inside this environment's folder, and the script finds
+  // every environment's folders beside each other in the account's home.
   const result = await runCommand("bash", ["-c", `command -v timeout >/dev/null 2>&1 && exec timeout -k 10 ${seconds} python3 - || exec python3 -`], {
-    input: script, timeoutMs, signal
+    input: script, timeoutMs, signal, env: { HOME: userInfo().homedir }
   });
   // Its refusal is an answer too: the computer reads it as it reads one
   // that came over SSH.

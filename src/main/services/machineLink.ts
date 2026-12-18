@@ -14,7 +14,7 @@
  */
 
 import type { CliStartDefaultsByKind } from "../../shared/cliStartDefaults";
-import type { MachineMaintenanceOp, MachineMaintenanceOperation, MachineReport } from "../../shared/machineMaintenance";
+import type { MachineMaintenanceOperation, MachineReport } from "../../shared/machineMaintenance";
 import type { MachineOperationCall } from "./machineLink/machineOperations";
 import type { MachineMemberRestartSupport, MemberProcessFeature } from "../../shared/memberRestart";
 import type { MachineSessionMoveTarget } from "../../shared/memberSessionMove";
@@ -208,10 +208,6 @@ export class MachineLinkService {
 
   machineOperationInput(machineId: string, requestId: string, value: string): Promise<void> {
     return this.modules.machineOperations.input(machineId, requestId, value);
-  }
-
-  machineSupportsOperation(machineId: string, op: MachineMaintenanceOp): boolean {
-    return this.modules.machineOperations.supports(machineId, op);
   }
 
   onMachineReport(listener: (machineId: string, report: MachineReport) => void): () => void {

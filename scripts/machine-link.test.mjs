@@ -536,3 +536,29 @@ test("a remote VM's turn does not keep an AWS instance from its idle stop", () =
   aws.lastHello = { ...aws.lastHello, activeRunIds: ["turn-on-aws"] };
   assert.equal(link.hasActiveMachineWork("i-box"), true, "its own machine's turn keeps it running");
 });
+
+test("an operation asked as the machine just connected waits for its hello and is judged by the program that greets", async () => {
+  // Its last hello is from a program before maintenance; the one now starting can do it.
+  const record = { id: "machine-o", name: "Box", deviceId: "dev-o", pairingKey: "rv-o", createdAt: new Date().toISOString(),
+    lastHello: { protocol: MACHINE_LINK_PROTOCOL, deviceId: "dev-o", instanceId: "run-1" } };
+  const link = new MachineLinkService(machineSettings([record], []), { write: async () => undefined }, {
+    appVersion: "test", desktopDeviceId: DESKTOP_ID, deviceIdentity: desktopEvents.deviceIdentity });
+  const sent = [];
+  const connection = { record, machineDeviceId: "dev-o", helloSeen: false, pendingScripts: new Map(), pendingOperations: new Map(), progress: new Map(),
+    client: { close() {} }, pairing: { issuer: { originId: DESKTOP_ID } } };
+  link.modules.machineConnections.connections.set(record.id, connection);
+  link.modules.machineMessages.send = async (_connection, body) => { sent.push(body); };
+
+  const asked = link.operateMachine("machine-o", { op: "checks", scope: { providers: [] } });
+  await settle(50);
+  assert.equal(sent.filter((body) => body.type === "machine.maintenance.request").length, 0, "nothing is asked before the machine greets");
+  record.lastHello = { ...record.lastHello, instanceId: "run-2", maintenance: { operations: ["checks"] } };
+  connection.helloSeen = true;
+  link.modules.machineConnections.emitter.emit("hello", { machineId: "machine-o" });
+  await settle(50);
+  const request = sent.find((body) => body.type === "machine.maintenance.request");
+  assert.ok(request, "once greeted, the operation is asked");
+  await link.modules.machineMessages.handleBody(connection, { type: "machine.maintenance.result", requestId: request.requestId, ok: true, end: "done", result: { ok: true } });
+  assert.deepEqual(await asked, { ok: true });
+  link.close();
+});

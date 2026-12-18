@@ -47,12 +47,9 @@ export async function operateAwsMachine(desktopApp: DesktopApp, instanceId: stri
   const deadline = Date.now() + CONNECT_WAIT_MS;
   for (;;) {
     const environment = await awsJoinedEnvironment(desktopApp, instanceId);
-    if (environment.machineId && environment.connected) {
-      if (!link.machineSupportsOperation(environment.machineId, operation.op)) {
-        throw new Error("The program on the instance is older than this app. Wait for it to update, then try again.");
-      }
-      return link.operateMachine(environment.machineId, operation, call);
-    }
+    // What its program can do is judged by the operation itself, from the
+    // hello of the program that runs now.
+    if (environment.machineId && environment.connected) return link.operateMachine(environment.machineId, operation, call);
     if (!environment.machineId && !environment.pending) throw new Error("This computer's machine on the instance is not set up yet. Finish the setup on this page.");
     if (Date.now() >= deadline || call.signal?.aborted) throw new Error("The instance's machine is not connected to your server right now. Try again once it is.");
     await new Promise((resolve) => setTimeout(resolve, 3_000));

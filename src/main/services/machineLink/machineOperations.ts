@@ -12,6 +12,9 @@ const START_WITHIN_MS = 60_000;
 /** How long an operation may say nothing before this computer stops waiting
  *  (the machine goes on with it; its report says how it ended). */
 const SILENCE_MS = 3 * 60_000;
+/** How long an operation asked as the machine just connected waits for its
+ *  hello, which says what its program can do. */
+const HELLO_WAIT_MS = 30_000;
 
 export interface MachineOperationCall {
   onProgress?: (progress: MachineOperationProgress) => void;
@@ -51,12 +54,34 @@ export class MachineOperations {
     return Boolean(record?.lastHello?.maintenance?.operations?.includes(op));
   }
 
-  operate(machineId: string, operation: MachineMaintenanceOperation, call: MachineOperationCall = {}): Promise<unknown> {
+  async operate(machineId: string, operation: MachineMaintenanceOperation, call: MachineOperationCall = {}): Promise<unknown> {
     const connection = this.link.machineConnections.connections.get(machineId);
-    if (!connection) return Promise.reject(new Error("That machine is not set up on this computer."));
+    if (!connection) throw new Error("That machine is not set up on this computer.");
     if (this.deps.options.desktopDeviceId !== connection.pairing.issuer.originId) {
-      return Promise.reject(new Error(`${connection.record.name} is maintained by the computer that set it up.`));
+      throw new Error(`${connection.record.name} is maintained by the computer that set it up.`);
     }
+    if (!connection.machineDeviceId) throw new Error(`${connection.record.name} is not connected right now.`);
+    // Connected a moment ago: what its program can do is in the hello it
+    // sends next, not in one from before it (re)started.
+    if (!connection.helloSeen) await this.helloFrom(connection, call.signal);
+    return this.start(connection, operation, call);
+  }
+
+  /** Resolves once the connection was greeted, or after a short wait. */
+  private helloFrom(connection: MachineConnection, signal?: AbortSignal): Promise<void> {
+    return new Promise((resolve) => {
+      const emitter = this.link.machineConnections.emitter;
+      const done = (): void => { clearTimeout(timer); emitter.off("hello", onHello); signal?.removeEventListener("abort", done); resolve(); };
+      const onHello = (event: { machineId: string }): void => { if (event.machineId === connection.record.id) done(); };
+      const timer = setTimeout(done, HELLO_WAIT_MS);
+      timer.unref?.();
+      emitter.on("hello", onHello);
+      signal?.addEventListener("abort", done, { once: true });
+    });
+  }
+
+  private start(connection: MachineConnection, operation: MachineMaintenanceOperation, call: MachineOperationCall): Promise<unknown> {
+    const machineId = connection.record.id;
     if (!connection.machineDeviceId) return Promise.reject(new Error(`${connection.record.name} is not connected right now.`));
     if (!this.supports(machineId, operation.op)) {
       return Promise.reject(new Error(`${connection.record.name} runs a program that cannot do this yet. Update its program and try again.`));

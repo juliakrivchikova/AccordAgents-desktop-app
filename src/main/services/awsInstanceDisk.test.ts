@@ -659,3 +659,34 @@ test("an instance that joined the server by itself is measured, cleaned and refu
     { mode: "delete", arg: ["/home/ubuntu/mirror"], withWork: { "/home/ubuntu/mirror": ["unpushed"] } }
   ]);
 });
+
+test("an environment that joined by itself is read in its own folders, and another one beside it is that computer's", needsTools, (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "aws-disk-env-"));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const own = "accordagents-env-0123456789abcdef01234567";
+  const other = "accordagents-env-fedcba9876543210fedcba98";
+  for (const root of [own, other]) {
+    write(path.join(home, root, "releases", "1.0.0-aaa", "runtime.cjs"));
+    write(path.join(home, root, "home", ".codex", "auth.json"));
+    write(path.join(home, ".accordagents", root.slice("accordagents-".length), "accordagents.sqlite3"));
+  }
+  repo(path.join(home, other, "workspace", "mirrors", "p", "repo"));
+  fs.writeFileSync(path.join(home, other, "workspace", "mirrors", "p", "repo", "README.md"), "changed");
+  const run = (mode: AwsInstanceDiskRequest["mode"], arg: unknown = "") => {
+    const result = spawnSync("python3", ["-"], {
+      input: awsInstanceDiskScript({ mode, arg, root: `~/${own}`, data: `~/.accordagents/${own.slice("accordagents-".length)}` }),
+      env: { ...process.env, HOME: home }, encoding: "utf8"
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout.trim().split("\n").pop() ?? "{}");
+  };
+  const top = run("list", "") as AwsDiskListing & { ok: boolean };
+  assert.equal(top.ok, true, JSON.stringify(top));
+  const lock = Object.fromEntries(top.entries.map((entry) => [entry.name, entry.lock]));
+  assert.equal(lock[own], "program");
+  assert.equal(lock[other], "changes");
+  // The other environment counts as another computer's program, with its data.
+  const report = run("report") as AwsDiskReport & { ok: boolean };
+  assert.equal(report.ok, true, JSON.stringify(report));
+  assert.equal(report.categories.find((category) => category.id === "other-programs")?.count, 1);
+});
