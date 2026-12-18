@@ -6,7 +6,7 @@ import { createHeadlessPlatform, setHostPlatform, userDataPath } from "../main/p
 import { DeviceIdentityService } from "../main/services/deviceIdentity";
 import { MachineJoinRefused, joinByServerLink } from "../main/services/machineJoinClient";
 import type { MachineJoinPackage } from "../shared/machineJoin";
-import { claimMachineOwner, releaseMachineOwner } from "./machineOwner";
+import { claimMachineOwner, lockMachineJoin, releaseMachineOwner, type MachineJoinLock } from "./machineOwner";
 import { StorageService } from "../main/services/storage";
 
 /** The storage keeps a sqlite3 process open; a setup command prints its one
@@ -47,6 +47,12 @@ export async function runMachineJoin(args: { userDataDir?: string; machineName?:
   setHostPlatform(createHeadlessPlatform({ userDataDir: args.userDataDir }));
   // A new machine's data directory may not exist yet; only its user reads it.
   await mkdir(userDataPath(), { recursive: true, mode: 0o700 });
+  const lock = await lockMachineJoin(userDataPath());
+  const result = await joinOnce(args, lock).finally(() => lock.release());
+  await finishSetupCommand(result);
+}
+
+async function joinOnce(args: { machineName?: string; enrollmentPath?: string }, lock: MachineJoinLock): Promise<{ ok: true; deviceId: string; enrollmentPath: string; hubUrl: string }> {
   const pendingPath = path.join(userDataPath(), "machine-join.link");
   const enrollmentPath = args.enrollmentPath ?? path.join(userDataPath(), "enrollment.json");
   const kept = (await readFile(pendingPath, "utf8").catch(() => "")).trim();
@@ -54,6 +60,7 @@ export async function runMachineJoin(args: { userDataDir?: string; machineName?:
   const link = given || kept;
   if (!link) throw new Error("Give the Server link on stdin, for example: accordagents-machine --join --user-data <dir> < link.txt");
   if (given && given !== kept) await writePrivate(pendingPath, given);
+  await lock.check();
   const storage = new StorageService({ sqliteExecutable: "sqlite3" });
   await storage.init();
   const identity = await new DeviceIdentityService(storage).getOrCreateDeviceIdentity();
@@ -64,10 +71,14 @@ export async function runMachineJoin(args: { userDataDir?: string; machineName?:
   const enrollment = await joinByServerLink({
     link, identity, name: args.machineName || hostname(), platform: `${process.platform}-${process.arch}`,
     beforeClaim: async (joinPackage) => {
+      await lock.check();
       await refuseAnotherOwner([enrollmentPath, path.join(userDataPath(), "enrollment.json")], joinPackage);
       const owner = await claimMachineOwner(userDataPath(), joinPackage.ownerDeviceId);
       if (owner.kind === "other") {
         throw new MachineJoinRefused(`This machine keeps another owner's data (${owner.file}). A machine serves one owner: make a new machine for this link. If it is the same owner on a new computer, remove that file and run this again.`);
+      }
+      if (owner.kind === "unreadable") {
+        throw new MachineJoinRefused(`${owner.file} cannot be read, so it is not known whose machine this is. If it should join this link's server, remove that file and run this again.`);
       }
       if (owner.kind === "new") namedOwner = joinPackage.ownerDeviceId;
     },
@@ -88,7 +99,7 @@ export async function runMachineJoin(args: { userDataDir?: string; machineName?:
   });
   await writePrivate(enrollmentPath, `${JSON.stringify(enrollment, null, 2)}\n`);
   await rm(pendingPath, { force: true });
-  await finishSetupCommand({ ok: true, deviceId: identity.originId, enrollmentPath, hubUrl: enrollment.hubUrl });
+  return { ok: true, deviceId: identity.originId, enrollmentPath, hubUrl: enrollment.hubUrl };
 }
 
 /** Written whole or not at all: a crash midway leaves the old file. */
