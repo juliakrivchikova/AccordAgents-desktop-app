@@ -1,7 +1,8 @@
+import type { DeviceEventBlobReference } from "../../shared/deviceEventBlobs";
 import { HUB_AUTH_MAX_SKEW_MS, type HubDevice } from "../../shared/hubProtocol";
 import {
   canonicalMachineClaim, canonicalMachineInvite, hubMachineClaimSigningText, hubMachineInviteSigningText, isHubMachineClaim, isHubMachineInvite,
-  isMachineInviteId, MACHINE_INVITE_LIFETIME_MS, type HubMachineClaimSettlement, type HubMachineEnrollRequest, type HubMachineEnrollResponse,
+  isMachineInviteId, MACHINE_CLAIM_KEPT_MS, MACHINE_INVITE_LIFETIME_MS, type HubMachineClaimSettlement, type HubMachineEnrollRequest, type HubMachineEnrollResponse,
   type HubMachineJoinCheckResponse
 } from "../../shared/machineJoin";
 import { deviceIdForPublicKey, sha256Hex, verifyHubText } from "../../main/services/hubAuth";
@@ -17,6 +18,8 @@ const JOIN_ATTEMPTS_PER_ADDRESS = 30;
 const SEALED_MAX_LENGTH = 16 * 1024;
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 const SEALED = /^\{"v":1,"alg":"A256GCM",/;
+/** Why the server keeps a machine program's archive: a link names it. */
+const RUNTIME_PIN = "machine-runtime";
 
 /** Machines that join by a Server link (shared/machineJoin.ts). The server
  *  keeps the link's token hash and the package sealed with a key it does not
@@ -60,6 +63,15 @@ export class MachineEnrollment {
     if (typeof body.sealedPackage !== "string" || body.sealedPackage.length > SEALED_MAX_LENGTH || !SEALED.test(body.sealedPackage)) {
       throw new HubRequestError(400, "Invalid invite.");
     }
+    if (invite.runtime) {
+      // The program a machine made with this link installs: put up first,
+      // and kept as long as the link can be used.
+      const blobs = this.deps.options.storage.deviceEventBlobs();
+      if (!await blobs.verify(invite.runtime).catch(() => false)) {
+        throw new HubRequestError(409, "The machine program this link names is not on the server. Get the link again.");
+      }
+      await blobs.pin([invite.runtime.blobHash], RUNTIME_PIN, expiresAt);
+    }
     await this.deps.options.storage.hubMachineJoin().saveInvite(invite, body.signature, body.sealedPackage, new Date(now).toISOString());
     return { ok: true, inviteId: invite.inviteId };
   }
@@ -72,6 +84,21 @@ export class MachineEnrollment {
     const stored = await this.deps.options.storage.hubMachineJoin().byTokenHash(sha256Hex(token));
     if (!stored || (!stored.claim && Date.parse(stored.invite.expiresAt) <= this.deps.now())) throw gone();
     return { ok: true, invite: stored.invite, sealedPackage: stored.sealedPackage, state: stored.claim?.state ?? "open" };
+  }
+
+  /**
+   * The machine program a link names, for a machine that has no key yet:
+   * the token is the only right to it, as long as the link can be used or
+   * the machine that claimed it may still be setting up. The archive is
+   * named by the link's sealed package, so the machine checks what it got.
+   */
+  async runtime(value: unknown): Promise<DeviceEventBlobReference> {
+    const token = (value as { token?: unknown } | undefined)?.token;
+    if (typeof token !== "string" || !TOKEN.test(token)) throw new HubRequestError(400, "Invalid Server link.");
+    const stored = await this.deps.options.storage.hubMachineJoin().byTokenHash(sha256Hex(token));
+    if (!stored || (!stored.claim && Date.parse(stored.invite.expiresAt) <= this.deps.now()) || stored.claim?.state === "refused") throw gone();
+    if (!stored.invite.runtime) throw new HubRequestError(404, "This Server link names no machine program. Its owner updates AccordAgents, then sends a new link.");
+    return stored.invite.runtime;
   }
 
   /** A machine claims a link with its key; asked again, it learns how its
@@ -116,6 +143,11 @@ export class MachineEnrollment {
     }
     const at = new Date(now).toISOString();
     if (!await joins.claim(stored.invite.inviteId, claim, request.claimSignature, request.confirmation, at)) throw gone();
+    // Claimed: the machine may still be setting up when the link lapses, so
+    // its program stays as long as the claim does.
+    if (stored.invite.runtime) {
+      await this.deps.options.storage.deviceEventBlobs().pin([stored.invite.runtime.blobHash], RUNTIME_PIN, now + MACHINE_CLAIM_KEPT_MS).catch(() => undefined);
+    }
     this.deps.options.debugLog?.("hub.machine.claimed", { deviceId: claim.deviceId, inviteId: stored.invite.inviteId });
     return { ok: true, state: "pending" };
   }

@@ -20,7 +20,7 @@ import {
 } from "./constants";
 import { cors, HubRequestError, json, parseJson, readBody } from "./httpAnswers";
 import { blobReference, validInviteIds, validMachineWake, validMemberRules, validRoster } from "./requestChecks";
-import { HUB_MACHINE_CLAIMS_PATH, HUB_MACHINE_ENROLL_PATH, HUB_MACHINE_INVITES_PATH, HUB_MACHINE_JOIN_PATH } from "../../shared/machineJoin";
+import { HUB_MACHINE_CLAIMS_PATH, HUB_MACHINE_ENROLL_PATH, HUB_MACHINE_INVITES_PATH, HUB_MACHINE_JOIN_PATH, HUB_MACHINE_RUNTIME_PATH } from "../../shared/machineJoin";
 import type { HubServerModules } from "./modules";
 import type { HubServerDependencies } from "./dependencies";
 
@@ -89,6 +89,24 @@ export class RequestRouter {
         return json(response, 200, url.pathname === HUB_MACHINE_JOIN_PATH
           ? await this.server.machineEnrollment.check(body)
           : await this.server.machineEnrollment.enroll(body));
+      }
+      if (request.method === "POST" && url.pathname === HUB_MACHINE_RUNTIME_PATH) {
+        // The machine program a link names, whole, fragment by fragment from
+        // storage; the machine checks it against the link's sealed package.
+        this.server.machineEnrollment.limit(request.socket.remoteAddress ?? "");
+        const reference = await this.server.machineEnrollment.runtime(parseJson(await readBody(request, ENROLL_MAX_BODY_BYTES)));
+        const first = await this.server.blobFragments.blobFragment(reference, 0);
+        if (!first) throw new HubRequestError(404, "The server no longer has this machine program. Ask for a new link.");
+        response.writeHead(200, { "content-type": "application/octet-stream", "content-length": reference.byteLength, "cache-control": "no-store" });
+        for (let index = 0; index < reference.fragments && !response.destroyed; index += 1) {
+          const part = index === 0 ? first : await this.server.blobFragments.blobFragment(reference, index);
+          // A fragment gone midway leaves the answer short; the machine's
+          // length and hash checks refuse it.
+          if (!part) break;
+          if (!response.write(part)) await new Promise((resolve) => { response.once("drain", resolve); response.once("close", resolve); });
+        }
+        response.end();
+        return;
       }
       // A phone app from before (a mailbox token) is told it was removed, so
       // it asks to be paired again instead of going quiet.

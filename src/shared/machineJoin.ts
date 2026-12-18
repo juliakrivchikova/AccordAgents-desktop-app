@@ -1,3 +1,4 @@
+import { isDeviceEventBlobReference, type DeviceEventBlobReference } from "./deviceEventBlobs";
 import { isAcceptableHubUrl } from "./hubProtocol";
 import { stableJson } from "./stableJson";
 
@@ -28,6 +29,20 @@ export interface HubMachineInvite {
   tokenHash: string;
   issuedAt: string;
   expiresAt: string;
+  /** The machine program's archive on this server: what the link lets a
+   *  machine download before it has a key (POST /v1/machine/runtime). */
+  runtime?: DeviceEventBlobReference;
+}
+
+/** The machine program a machine installs from its owner's server: named by
+ *  its owner (sealed in the link's package, or in what the owner put in the
+ *  AWS instance's start-up data), so the server cannot swap it. */
+export interface MachineRuntimeOffer {
+  version: string;
+  /** The release's tree digest: its directory on the machine. */
+  digest: string;
+  /** A deterministic .tar.gz of the release, by its sha256. */
+  archive: DeviceEventBlobReference;
 }
 
 /** What the link opens, sealed with the key derived from S: whose server it
@@ -45,6 +60,8 @@ export interface MachineJoinPackage {
   /** Who made the link, for "Lena's server". */
   ownerName: string;
   expiresAt: string;
+  /** The program to install; a link from a computer before it had none. */
+  runtime?: MachineRuntimeOffer;
 }
 
 /** What the machine files with its own key. */
@@ -118,6 +135,8 @@ export const HUB_MACHINE_INVITES_PATH = "/v1/machine-invites";
 export const HUB_MACHINE_CLAIMS_PATH = "/v1/machine-claims";
 export const HUB_MACHINE_JOIN_PATH = "/v1/machine/join";
 export const HUB_MACHINE_ENROLL_PATH = "/v1/machine/enroll";
+/** POST {token}: the program's archive, for a link that names one. */
+export const HUB_MACHINE_RUNTIME_PATH = "/v1/machine/runtime";
 
 export function hubMachineInviteSigningText(invite: HubMachineInvite): string {
   return `accord-hub-machine-invite-v1\n${stableJson(invite)}`;
@@ -184,14 +203,28 @@ export function isHubMachineInvite(value: unknown): value is HubMachineInvite {
   const invite = value as Partial<HubMachineInvite> | undefined;
   return Boolean(invite) && invite!.version === 1 && isMachineInviteId(invite!.inviteId) && text(invite!.hubId, 200) &&
     text(invite!.issuerDeviceId, 200) && typeof invite!.tokenHash === "string" && /^[0-9a-f]{64}$/.test(invite!.tokenHash) &&
-    time(invite!.issuedAt) && time(invite!.expiresAt);
+    time(invite!.issuedAt) && time(invite!.expiresAt) && (invite!.runtime === undefined || isMachineRuntimeArchive(invite!.runtime));
+}
+
+/** A program archive the server keeps for machines: at most 64 MB. */
+export const MACHINE_RUNTIME_ARCHIVE_MAX_BYTES = 64 * 1024 * 1024;
+
+function isMachineRuntimeArchive(value: unknown): value is DeviceEventBlobReference {
+  return isDeviceEventBlobReference(value) && value.byteLength <= MACHINE_RUNTIME_ARCHIVE_MAX_BYTES;
+}
+
+export function isMachineRuntimeOffer(value: unknown): value is MachineRuntimeOffer {
+  const offer = value as Partial<MachineRuntimeOffer> | undefined;
+  return Boolean(offer) && typeof offer!.version === "string" && /^[0-9A-Za-z.+-]{1,64}$/.test(offer!.version) &&
+    typeof offer!.digest === "string" && /^[0-9a-f]{64}$/.test(offer!.digest) && isMachineRuntimeArchive(offer!.archive);
 }
 
 export function isMachineJoinPackage(value: unknown): value is MachineJoinPackage {
   const pkg = value as Partial<MachineJoinPackage> | undefined;
   return Boolean(pkg) && pkg!.version === 1 && isMachineInviteId(pkg!.inviteId) && text(pkg!.hubId, 200) &&
     typeof pkg!.hubUrl === "string" && isAcceptableHubUrl(pkg!.hubUrl) && text(pkg!.hubPublicKeyDerBase64, 200) &&
-    text(pkg!.ownerDeviceId, 200) && text(pkg!.ownerPublicKeyDerBase64, 200) && text(pkg!.ownerName, 200) && time(pkg!.expiresAt);
+    text(pkg!.ownerDeviceId, 200) && text(pkg!.ownerPublicKeyDerBase64, 200) && text(pkg!.ownerName, 200) && time(pkg!.expiresAt) &&
+    (pkg!.runtime === undefined || isMachineRuntimeOffer(pkg!.runtime));
 }
 
 export function isHubMachineClaim(value: unknown): value is HubMachineClaim {
@@ -213,6 +246,9 @@ export function canonicalMachineClaim(claim: HubMachineClaim): HubMachineClaim {
 export function canonicalMachineInvite(invite: HubMachineInvite): HubMachineInvite {
   return {
     version: 1, inviteId: invite.inviteId, hubId: invite.hubId, issuerDeviceId: invite.issuerDeviceId, tokenHash: invite.tokenHash,
-    issuedAt: invite.issuedAt, expiresAt: invite.expiresAt
+    issuedAt: invite.issuedAt, expiresAt: invite.expiresAt,
+    ...(invite.runtime ? { runtime: {
+      type: "device.event.blob", blobHash: invite.runtime.blobHash, byteLength: invite.runtime.byteLength, fragments: invite.runtime.fragments
+    } } : {})
   };
 }

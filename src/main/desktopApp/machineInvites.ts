@@ -8,7 +8,8 @@ import type { CreateMachineInviteResult } from "../../shared/machineLink";
 import { HubHttpError } from "../services/hubClient";
 import { machineName } from "../services/machineJoinClient";
 import { machineClaimRefusal, makeMachineInvite, sealMachineEnrollment } from "../services/machineJoinOwner";
-import { SET_UP_SERVER_FOR_MACHINES, createMachine, requireMachineLink } from "./machines";
+import { machineRuntimeArchive } from "../services/machineRuntimeArchive";
+import { SET_UP_SERVER_FOR_MACHINES, createMachine, machineRuntimePayload, requireMachineLink } from "./machines";
 import { machineListResult } from "./machineRequests";
 import { publishHubRoster, scheduleEnrolledPhones } from "./hubRoster";
 import { sendToMainWindow } from "./windowState";
@@ -38,7 +39,13 @@ export async function createMachineInvite(desktopApp: DesktopApp): Promise<Creat
   if (!hub.hubId || !hub.hubKey) throw new Error("This computer does not know your server's key yet. Update your server from Settings → Your server, then get the link.");
   if (!desktopApp.hubOwnerConfirmed) throw new Error("Your server has not confirmed this computer yet. Try again in a moment.");
   const identity = await desktopApp.deviceIdentityService.getOrCreateDeviceIdentity();
-  const made = await makeMachineInvite({ identity, hub: { url: hub.url, hubId: hub.hubId, hubKey: hub.hubKey }, ownerName: await ownerName() });
+  // The program the machine installs goes to the server first; the link's
+  // package names it, so the server cannot give the machine another one.
+  const runtime = machineRuntimeArchive(machineRuntimePayload());
+  await client.uploadBytes(runtime.bytes, runtime.offer.archive);
+  const made = await makeMachineInvite({
+    identity, hub: { url: hub.url, hubId: hub.hubId, hubKey: hub.hubKey }, ownerName: await ownerName(), runtime: runtime.offer
+  });
   await desktopApp.settingsService.saveMachineInvite({
     inviteId: made.invite.inviteId, issuedAt: made.invite.issuedAt, expiresAt: made.invite.expiresAt, confirmKey: made.confirmKey
   });

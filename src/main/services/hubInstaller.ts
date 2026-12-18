@@ -27,6 +27,7 @@ import { shellQuotePosix } from "./cloudRunWorkers";
 import { CommandError, runCommand, type CommandOptions, type CommandResult } from "./command";
 import { hubProofVerifies } from "./hubAuth";
 import { buildHubSetupCommand } from "./hubProvisioning";
+import { MIN_NODE_MAJOR, nodeSourceInstallLines } from "./nodeSourceInstall";
 
 const HUB_SERVICE_NAME = "accordagents-hub";
 const HUB_ROOT = "/opt/accordagents-hub";
@@ -42,8 +43,6 @@ const DEPLOY_HOOK = "/usr/local/sbin/accordagents-hub-cert-deploy";
 const CERT_NAME = "accordagents-hub";
 /** The certificate lives six days; it is renewed this long before its end. */
 const CERT_RENEW_BEFORE_DAYS = 2;
-const NODE_MAJOR = 22;
-const MIN_NODE_MAJOR = 20;
 /** Of the server's 512 MB: what the hub's JavaScript may use, swap beside it. */
 const HUB_HEAP_MB = 320;
 /** Longer than any setup keeps the hub stopped. */
@@ -457,14 +456,7 @@ export function hubPrepareScript(): string {
     "if ! swapon --show | grep -q .; then fallocate -l 1G /swapfile && chmod 600 /swapfile && mkswap /swapfile >/dev/null && swapon /swapfile && (grep -q '^/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab); fi",
     "need=''; for p in sqlite3 curl ca-certificates gnupg; do dpkg -s $p >/dev/null 2>&1 || need=\"$need $p\"; done",
     "if [ -n \"$need\" ]; then $APT update >/dev/null && $APT install $need >/dev/null; fi",
-    "NODE_HAVE=$(node -v 2>/dev/null | sed -E 's/^v([0-9]+).*/\\1/' || true)",
-    // NodeSource's signed apt repository, not a script piped to a shell.
-    `if [ -z "$NODE_HAVE" ] || [ "$NODE_HAVE" -lt ${MIN_NODE_MAJOR} ]; then`,
-    "  install -d -m 755 /etc/apt/keyrings",
-    "  curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key | gpg --dearmor --yes -o /etc/apt/keyrings/nodesource.gpg",
-    `  echo 'deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_${NODE_MAJOR}.x nodistro main' > /etc/apt/sources.list.d/nodesource.list`,
-    "  $APT update >/dev/null && $APT install nodejs >/dev/null",
-    "fi",
+    ...nodeSourceInstallLines(),
     // An IP address certificate needs certbot 5.4 or later (webroot for IPs).
     "if ! snap list certbot >/dev/null 2>&1; then snap install --classic certbot >/dev/null; else snap refresh certbot >/dev/null 2>&1 || true; fi",
     "ln -sf /snap/bin/certbot /usr/bin/certbot",

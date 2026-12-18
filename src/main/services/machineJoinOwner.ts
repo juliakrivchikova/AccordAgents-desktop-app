@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { deriveMachineChannelKey } from "../../shared/machineChannelKey";
 import {
   MACHINE_INVITE_LIFETIME_MS, hubMachineClaimSigningText, hubMachineInviteSigningText, machineJoinEnrollmentRoom, machineServerLink, normalHubUrl,
-  type HubMachineClaimRecord, type HubMachineInvite, type MachineJoinPackage
+  type HubMachineClaimRecord, type HubMachineInvite, type MachineJoinPackage, type MachineRuntimeOffer
 } from "../../shared/machineJoin";
 import { deviceIdForPublicKey, signHubText, verifyHubText, type HubSigningIdentity } from "./hubAuth";
 import { sealChannelPayload } from "./machineChannelSealing";
@@ -14,6 +14,8 @@ export interface MachineInviteOwner {
   hub: { url: string; hubId: string; hubKey: string };
   /** Shown to whoever creates the machine: "<name>'s server". */
   ownerName: string;
+  /** The program the machine installs, already on the server. */
+  runtime?: MachineRuntimeOffer;
 }
 
 export interface MadeMachineInvite {
@@ -36,7 +38,8 @@ export async function makeMachineInvite(owner: MachineInviteOwner, now = Date.no
     issuerDeviceId: owner.identity.originId,
     tokenHash: keys.tokenHash,
     issuedAt: new Date(now).toISOString(),
-    expiresAt: new Date(now + MACHINE_INVITE_LIFETIME_MS).toISOString()
+    expiresAt: new Date(now + MACHINE_INVITE_LIFETIME_MS).toISOString(),
+    ...(owner.runtime ? { runtime: owner.runtime.archive } : {})
   };
   const joinPackage: MachineJoinPackage = {
     version: 1,
@@ -47,7 +50,8 @@ export async function makeMachineInvite(owner: MachineInviteOwner, now = Date.no
     ownerDeviceId: owner.identity.originId,
     ownerPublicKeyDerBase64: owner.identity.publicKeyDerBase64,
     ownerName: owner.ownerName.trim().slice(0, 200) || "Owner",
-    expiresAt: invite.expiresAt
+    expiresAt: invite.expiresAt,
+    ...(owner.runtime ? { runtime: owner.runtime } : {})
   };
   return {
     link: machineServerLink(owner.hub.url, secret),

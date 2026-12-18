@@ -1,5 +1,12 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import test from "node:test";
+import { gzipSync } from "node:zlib";
+import { tarOf } from "../main/services/machineRuntimeArchive";
 import { createDeviceIdentity } from "../main/services/deviceIdentity";
 import { signHubText } from "../main/services/hubAuth";
 import { sealChannelPayload } from "../main/services/machineChannelSealing";
@@ -184,4 +191,52 @@ test("a machine does not claim a link on a server that cannot prove the key the 
   // A link whose secret is not the one the server's package was sealed with opens nothing.
   const wrong = made.link.replace(/#.*/, `#${newMachineJoinSecret()}`);
   await assert.rejects(joinByServerLink({ link: wrong, identity: createDeviceIdentity(new Date().toISOString()), name: "VM", platform: "linux-arm64", pollMs: 20 }), MachineJoinRefused);
+});
+
+test("a link's machine program comes only with the link, whole, and the server keeps it as long as the link or its claim", async (t) => {
+  const h = await hub(t);
+  const owner = new HubClient({ url: h.base, identity: async () => h.owner });
+  const program = Buffer.alloc(900 * 1024, 7);
+  program.write("the machine program", 0);
+  const archive = { type: "device.event.blob" as const, blobHash: `sha256:${createHash("sha256").update(program).digest("hex")}`,
+    byteLength: program.length, fragments: 3 };
+  const runtime = { version: "1.0.0", digest: "a".repeat(64), archive };
+  const made = await makeMachineInvite({ identity: h.owner, hub: { url: h.base, hubId: "hub-phone-test", hubKey: h.owner.publicKeyDerBase64 }, ownerName: "Lena", runtime });
+  // Named before it is there: the server refuses the link.
+  await assert.rejects(owner.putMachineInvite(made.invite, made.signature, made.sealedPackage), /not on the server/);
+  await owner.uploadBytes(program, archive);
+  await owner.putMachineInvite(made.invite, made.signature, made.sealedPackage);
+  const download = (token: string) => fetch(`${h.base}/v1/machine/runtime`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token }) });
+  const got = await download(machineJoinKeys(parseMachineServerLink(made.link)!.secret).token);
+  assert.equal(got.status, 200);
+  assert.deepEqual(Buffer.from(await got.arrayBuffer()), program);
+  // Another link's token, or none, gets nothing.
+  assert.equal((await download(machineJoinKeys(newMachineJoinSecret()).token)).status, 410);
+  assert.equal((await download("short")).status, 400);
+  // Kept until the link lapses, a month once a machine claimed it.
+  const pin = () => Number(execFileSync("sqlite3", [path.join(h.dir, "hub.sqlite3"),
+    `select expires_at from device_event_blob_pins where blob_hash = '${archive.blobHash}' and reason = 'machine-runtime';`]).toString().trim());
+  assert.equal(pin(), Date.parse(made.invite.expiresAt));
+  const machine = claimFor(h, made.invite);
+  const keys = machineJoinKeys(parseMachineServerLink(made.link)!.secret);
+  assert.equal((await post(h, "/v1/machine/enroll", { token: keys.token, claim: machine.claim, claimSignature: machine.claimSignature,
+    confirmation: machineClaimConfirmation(keys.confirmKey, machine.claim) })).status, 200);
+  assert.ok(pin() > Date.now() + 29 * 24 * 60 * 60_000, "a claimed link's program stays while the machine sets up");
+});
+
+test("a release's archive is the same bytes every time and unpacks with tar as the release", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "release-"));
+  const long = path.join(dir, "appSkills", "a".repeat(70), "b".repeat(60));
+  await mkdir(long, { recursive: true });
+  await writeFile(path.join(long, "SKILL.md"), "skill\n");
+  await writeFile(path.join(dir, "accordagents-machine.cjs"), "console.log(1)\n");
+  await mkdir(path.join(dir, "node_modules", "x"), { recursive: true });
+  await writeFile(path.join(dir, "node_modules", "x", "index.js"), "left out\n");
+  const first = gzipSync(tarOf(dir));
+  assert.deepEqual(gzipSync(tarOf(dir)), first);
+  const out = await mkdtemp(path.join(tmpdir(), "unpacked-"));
+  execFileSync("tar", ["-xzf", "-", "-C", out], { input: first });
+  assert.equal(await readFile(path.join(out, path.relative(dir, long), "SKILL.md"), "utf8"), "skill\n");
+  assert.equal(await readFile(path.join(out, "accordagents-machine.cjs"), "utf8"), "console.log(1)\n");
+  await assert.rejects(readFile(path.join(out, "node_modules", "x", "index.js")), "node_modules is installed on the machine");
 });
