@@ -1,4 +1,5 @@
 import { cancelQueueEdit, queueEditOf, saveQueueEdit, startQueueEdit, watchQueueEdit } from "./queueEdit.js";
+import { lineIcon } from "../base/icons.js";
 import { selectedConversationId } from "../chats/openChat.js";
 import { sendNowPressedRunIds, stopRequestedRunIds, stopRunFromPhone } from "../outbox/sending.js";
 import { sessionsMessageOf, sessionsRules } from "../sessions/sessionsState.js";
@@ -90,9 +91,9 @@ function actionsLine(entry) {
   const line = document.createElement("div");
   line.className = "message-queued-actions";
   line.append(
-    queueButton("is-copy", "Copy", "Copy message", false, function () { return navigator.clipboard.writeText(String(entry.content || "")); }, true),
-    queueButton("is-edit", "✎", "Edit", removing, function () { return startQueueEdit(selectedConversationId(), id, members, String(entry.content || "").trim()); }),
-    queueButton("is-take-back", "×", "Remove from queue", removing, async function () {
+    queueButton("is-copy", lineIcon(COPY_ICON, 16), "Copy message", false, function () { return navigator.clipboard.writeText(String(entry.content || "")); }, true),
+    queueButton("is-edit", lineIcon(PENCIL_ICON, 16), "Edit", removing, function () { return startQueueEdit(selectedConversationId(), id, members, String(entry.content || "").trim()); }),
+    queueButton("is-take-back", lineIcon(X_ICON, 16), "Remove from queue", removing, async function () {
       for (const member of members) await stopRunFromPhone(member.runId, undefined, { messageId: id, participantId: member.participantId });
     })
   );
@@ -170,7 +171,7 @@ function queueButton(className, text, label, disabled, press, keepOthers) {
   const button = document.createElement("button");
   button.type = "button";
   button.className = "message-waiting-action " + className;
-  button.textContent = text;
+  button.append(text);
   button.setAttribute("aria-label", label);
   button.disabled = disabled;
   button.addEventListener("click", function (event) {
@@ -184,3 +185,7 @@ function queueButton(className, text, label, disabled, press, keepOthers) {
 }
 
 const HELD_NOTE = "While you edit it, this message and those sent after it wait: they go in the same order once you save or cancel.";
+// The desktop's copy, pencil and × (chat-queue.tsx), drawn as lineIcon draws.
+const COPY_ICON = ["M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2Z", "M4 16a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2"];
+const PENCIL_ICON = ["M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z", "m15 5 4 4"];
+const X_ICON = ["M18 6 6 18", "m6 6 12 12"];

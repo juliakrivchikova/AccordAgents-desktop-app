@@ -428,8 +428,8 @@ test("her messages no member has taken yet stand faded at the bottom on the phon
   { queued: ["u2", "u4"], replies: 0, label: 0, actions: ["none", "none"], sendAll: ["", "Send 2 now"] });
   await app.evaluate(`${row("u2")}.querySelector(".message-bubble").click()`);
   assert.deepEqual(await app.evaluate(actionsShown), ["flex", "none"], "a tap shows its controls");
-  assert.deepEqual(await app.evaluate(`[...${row("u2")}.querySelectorAll(".message-queued-actions button")].map((button) => [button.textContent, button.getAttribute("aria-label"), button.getBoundingClientRect().height >= 36])`),
-    [["Copy", "Copy message", true], ["\u270E", "Edit", true], ["×", "Remove from queue", true]]);
+  assert.deepEqual(await app.evaluate(`[...${row("u2")}.querySelectorAll(".message-queued-actions button")].map((button) => [button.textContent, button.querySelectorAll("svg").length, button.getAttribute("aria-label"), button.getBoundingClientRect().height >= 36])`),
+    [["", 1, "Copy message", true], ["", 1, "Edit", true], ["", 1, "Remove from queue", true]], "icons, as the desktop's, never words");
   assert.equal(await app.evaluate(`${row("u1")}.querySelectorAll(".message-waiting, .message-queued-actions").length`), 0, "a message being answered waits for nothing");
   assert.equal(await app.evaluate(`${row("r1")}.querySelectorAll(".message-stop").length`), 0, "the running reply still has no Stop of its own (the composer stops it)");
   await app.evaluate(`${row("u4")}.querySelector(".message-queued-send button").click()`);

@@ -101,6 +101,11 @@
   font: 400 18px/1 var(--sans);
 }
 
+.message-waiting-action > svg {
+  display: block;
+  margin: auto;
+}
+
 .message-waiting-action:disabled {
   opacity: 0.5;
 }
