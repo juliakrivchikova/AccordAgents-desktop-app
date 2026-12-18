@@ -417,6 +417,8 @@ export interface AppBridge {
   machineEnrollment(request: MachineEnrollmentRequest): Promise<CreateMachineResult>;
   /** A Server link for a remote VM (Remote → Add machine → Remote VM). */
   createMachineInvite(): Promise<import("../machineLink").CreateMachineInviteResult>;
+  /** A new AWS instance that joins the User's server by itself. */
+  createAwsMachine(request: import("../machineLink").CreateAwsMachineRequest): Promise<import("../machineLink").CreateAwsMachineResult>;
   onMachinesUpdated(callback: (result: MachineListResult) => void): () => void;
   /** Machines the User is asked about because they stopped being used. */
   listMachineInactivityQuestions(): Promise<MachineInactivityQuestion[]>;

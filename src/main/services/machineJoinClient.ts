@@ -1,7 +1,8 @@
 import { deriveMachineChannelKey } from "../../shared/machineChannelKey";
 import {
   MACHINE_CLAIM_POLL_MS, canonicalMachineClaim, hubMachineClaimSigningText, isMachineJoinPackage, machineJoinEnrollmentRoom,
-  normalHubUrl, parseMachineServerLink, type HubMachineClaim, type MachineJoinPackage
+  normalHubUrl, parseMachineJoinStart, type HubMachineClaim, type HubMachineEnrollRequest, type MachineAwsJoinParams, type MachineAwsProof,
+  type MachineJoinPackage
 } from "../../shared/machineJoin";
 import { assertMobilePairingPackage, type MobilePairingPackage } from "../../shared/mobilePairing";
 import { deviceIdForPublicKey, sha256Hex, signHubText, type HubSigningIdentity } from "./hubAuth";
@@ -47,6 +48,20 @@ const pause = (ms: number, signal?: AbortSignal): Promise<void> => new Promise((
   signal?.addEventListener("abort", stop, { once: true });
 });
 
+/** An AWS instance's package came in its start-up data from its owner; the
+ *  server (already proven to hold the package's key) must keep the very
+ *  invite it names, open to this token, for a proof of the instance. */
+async function checkAwsInvite(client: HubClient, params: MachineAwsJoinParams): Promise<string> {
+  const checked = await client.checkMachineJoin(params.token);
+  const pkg = params.package;
+  if (checked.invite?.inviteId !== pkg.inviteId || checked.invite.hubId !== pkg.hubId || checked.invite.proof !== "aws" ||
+      checked.invite.tokenHash !== sha256Hex(params.token) || checked.invite.issuerDeviceId !== pkg.ownerDeviceId ||
+      deviceIdForPublicKey(pkg.ownerPublicKeyDerBase64) !== pkg.ownerDeviceId || typeof checked.challenge !== "string") {
+    throw new MachineJoinRefused("This instance's start-up data does not match what its owner's server holds. Its owner creates the machine again.");
+  }
+  return checked.challenge;
+}
+
 /** What the link opens, checked against the invite the server keeps. */
 async function openJoinPackage(client: HubClient, link: { hubUrl: string }, token: string, sealKey: string): Promise<MachineJoinPackage> {
   const checked = await client.checkMachineJoin(token);
@@ -63,15 +78,17 @@ async function openJoinPackage(client: HubClient, link: { hubUrl: string }, toke
 }
 
 /**
- * Joins the server a Server link names (shared/machineJoin.ts): checks the
- * link, has the server prove it holds the key the link's package names,
- * claims the link with this machine's key and waits until the owner's
- * computer accepts it. Returns the enrollment the owner sealed for this
- * machine. Asked again after a restart, the same machine is told how its
- * claim stands; nothing is claimed twice.
+ * Joins the server a Server link names, or the one an AWS instance's
+ * start-up data names (shared/machineJoin.ts): checks the link, has the server
+ * prove it holds the key the package names, claims the invite with this
+ * machine's key (and its proof: the link's secret, or the instance's
+ * identity) and waits until the owner's computer accepts it. Returns the
+ * enrollment the owner sealed for this machine. Asked again after a restart,
+ * the same machine is told how its claim stands; nothing is claimed twice.
  */
-export async function joinByServerLink(options: {
-  link: string;
+export async function joinOwnerServer(options: {
+  /** A Server link, or an AWS instance's start-up line. */
+  start: string;
   identity: HubSigningIdentity;
   name: string;
   platform: string;
@@ -82,11 +99,12 @@ export async function joinByServerLink(options: {
   /** Asked once the link is opened, before anything is claimed with it:
    *  throws to stop (a machine that already serves another owner). */
   beforeClaim?: (joinPackage: MachineJoinPackage) => Promise<void>;
+  /** An AWS instance's proof over a challenge (src/machine/awsInstanceIdentity.ts). */
+  awsProof?: (challenge: string, hubId: string) => Promise<MachineAwsProof>;
   now?: () => number;
 }): Promise<JoinedMachineEnrollment> {
-  const link = parseMachineServerLink(options.link);
-  if (!link) throw new MachineJoinRefused("This is not a Server link. It looks like https://<server>/join#…");
-  const keys = machineJoinKeys(link.secret);
+  const start = parseMachineJoinStart(options.start);
+  if (!start) throw new MachineJoinRefused("This is not a Server link. It looks like https://<server>/join#…");
   const pollMs = options.pollMs ?? MACHINE_CLAIM_POLL_MS;
   const identity = async (): Promise<HubSigningIdentity> => options.identity;
   const retrying = async <T>(work: () => Promise<T>): Promise<T> => {
@@ -98,34 +116,65 @@ export async function joinByServerLink(options: {
       }
     }
   };
-  const joinPackage = await retrying(() => openJoinPackage(new HubClient({ url: link.hubUrl, identity, fetchImpl: options.fetchImpl }), link, keys.token, keys.sealKey));
-  options.onProgress?.({ step: "checked", ownerName: joinPackage.ownerName, hubUrl: joinPackage.hubUrl });
-  await options.beforeClaim?.(joinPackage);
-  // From here on only the server that proves it holds the package's key.
-  const pinned = new HubClient({
+  const pinnedTo = (joinPackage: MachineJoinPackage): HubClient => new HubClient({
     url: joinPackage.hubUrl, identity, fetchImpl: options.fetchImpl,
     expect: async () => ({ hubId: joinPackage.hubId, hubKey: joinPackage.hubPublicKeyDerBase64 })
   });
+  let token: string;
+  let joinPackage: MachineJoinPackage;
+  let confirmKey: Buffer | undefined;
+  let challenge: string | undefined;
+  if (start.kind === "link") {
+    const keys = machineJoinKeys(start.secret);
+    token = keys.token;
+    confirmKey = keys.confirmKey;
+    joinPackage = await retrying(() => openJoinPackage(new HubClient({ url: start.hubUrl, identity, fetchImpl: options.fetchImpl }), start, keys.token, keys.sealKey));
+  } else {
+    if (!options.awsProof) throw new MachineJoinRefused("This start-up line is for an AWS instance.");
+    token = start.params.token;
+    joinPackage = start.params.package;
+    // The package came from the owner: only its server is asked anything.
+    challenge = await retrying(() => checkAwsInvite(pinnedTo(joinPackage), start.params));
+  }
+  options.onProgress?.({ step: "checked", ownerName: joinPackage.ownerName, hubUrl: joinPackage.hubUrl });
+  await options.beforeClaim?.(joinPackage);
+  // From here on only the server that proves it holds the package's key.
+  const pinned = pinnedTo(joinPackage);
+  // An instance's proof stays the same while its challenge does: the server
+  // keeps it, and the owner's computer asks for a new one when it aged out.
+  let proof: { challenge: string; awsProof: MachineAwsProof } | undefined;
+  const awsProof = async (): Promise<MachineAwsProof> => {
+    if (!proof || proof.challenge !== challenge) proof = { challenge: challenge!, awsProof: await options.awsProof!(challenge!, joinPackage.hubId) };
+    return proof.awsProof;
+  };
   // Signed afresh for every try: a first claim that waited for the network
   // longer than the server's clock check allows is not refused for it (a
   // claim already filed is answered by the machine's key alone).
-  const claimRequest = () => {
+  const claimRequest = async (): Promise<HubMachineEnrollRequest> => {
     const claim: HubMachineClaim = canonicalMachineClaim({
       version: 1, inviteId: joinPackage.inviteId, hubId: joinPackage.hubId, deviceId: options.identity.originId,
       publicKeyDerBase64: options.identity.publicKeyDerBase64, name: machineName(options.name), platform: options.platform,
       claimedAt: new Date(options.now?.() ?? Date.now()).toISOString()
     });
     return {
-      token: keys.token, claim, claimSignature: signHubText(options.identity, hubMachineClaimSigningText(claim)),
-      confirmation: machineClaimConfirmation(keys.confirmKey, claim)
+      token, claim, claimSignature: signHubText(options.identity, hubMachineClaimSigningText(claim)),
+      ...(confirmKey ? { confirmation: machineClaimConfirmation(confirmKey, claim) } : { awsProof: await awsProof() })
     };
   };
+  let resigned = false;
   for (;;) {
-    const answer = await retrying(() => pinned.enrollMachine(claimRequest()));
+    const answer = await retrying(async () => pinned.enrollMachine(await claimRequest()));
     if (answer.state === "refused") throw new MachineJoinRefused("The owner's computer did not accept this machine. Ask its owner for a new Server link.");
     if (answer.state === "accepted" && answer.sealedEnrollment) {
       return openEnrollment(answer.sealedEnrollment, options.identity, joinPackage);
     }
+    // A new challenge is signed at once, once in a row: a server that keeps
+    // changing it is asked again at the usual pace.
+    if (challenge !== undefined && answer.challenge && answer.challenge !== challenge) {
+      challenge = answer.challenge;
+      if (!resigned) { resigned = true; continue; }
+    }
+    resigned = false;
     options.onProgress?.({ step: "waiting" });
     await pause(pollMs, options.signal);
   }

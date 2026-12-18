@@ -32,7 +32,9 @@ import {
   EC2InstanceConnectClient,
   SendSSHPublicKeyCommand
 } from "@aws-sdk/client-ec2-instance-connect";
+import { normalizeAwsRootVolumeSizeGb } from "../../shared/cloudRuns";
 import {
+  DEFAULT_AWS_WORKER_INSTANCE_TYPE,
   AWS_WORKER_TAG_KEY,
   AWS_WORKER_TAG_VALUE,
   buildWorkerInstanceSpec
@@ -51,6 +53,18 @@ import type {
   AwsWorkerKeyMaterial,
   Ec2Client
 } from "./awsWorkerLifecycle";
+
+export interface AwsMachineInstanceSpec {
+  imageId: string;
+  rootDeviceName: string;
+  instanceType?: string;
+  rootVolumeSizeGb?: number;
+  securityGroupId: string;
+  userData: Buffer;
+  name: string;
+  /** RunInstances is idempotent on it: a retried launch is the same one. */
+  clientToken: string;
+}
 
 export function createAwsEc2Client(credentials: AwsWorkerCredentials): Ec2Client {
   const config = {
@@ -344,6 +358,33 @@ export class SdkEc2Client implements Ec2Client {
       throw new Error("RunInstances did not return an instance id.");
     }
     return instanceId;
+  }
+
+  /** A machine that joins its owner's server by itself: no key pair, its own
+   *  group with no inbound rule, IMDSv2 required (its identity proof reads
+   *  the metadata service), its setup in gzipped start-up data. */
+  async runMachineInstance(spec: AwsMachineInstanceSpec): Promise<{ instanceId: string; accountId: string }> {
+    const result = await this.client.send(new RunInstancesCommand({
+      ImageId: spec.imageId,
+      InstanceType: (spec.instanceType?.trim() || DEFAULT_AWS_WORKER_INSTANCE_TYPE) as never,
+      SecurityGroupIds: [spec.securityGroupId],
+      MinCount: 1,
+      MaxCount: 1,
+      ClientToken: spec.clientToken.slice(0, 64),
+      UserData: spec.userData.toString("base64"),
+      MetadataOptions: { HttpTokens: "required", HttpEndpoint: "enabled" },
+      BlockDeviceMappings: [{
+        DeviceName: spec.rootDeviceName,
+        Ebs: { DeleteOnTermination: true, VolumeSize: normalizeAwsRootVolumeSizeGb(spec.rootVolumeSizeGb), VolumeType: "gp3" }
+      }],
+      TagSpecifications: [
+        { ResourceType: "instance", Tags: workerTags(spec.name) },
+        { ResourceType: "volume", Tags: workerTags(spec.name) }
+      ]
+    }));
+    const instanceId = result.Instances?.[0]?.InstanceId;
+    if (!instanceId || !result.OwnerId) throw new Error("RunInstances did not return the instance and its account.");
+    return { instanceId, accountId: result.OwnerId };
   }
 
   async describeInstance(instanceId: string): Promise<AwsWorkerInstanceInfo | undefined> {

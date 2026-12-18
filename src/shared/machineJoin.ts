@@ -12,6 +12,16 @@ import { stableJson } from "./stableJson";
  * knowing the token is not enough to put another key in the machine's place).
  */
 
+/*
+ * An AWS instance joins the same way without a secret (2.2, «AWS — без
+ * секрета в UserData»): its start-up data carries the package unsealed and a
+ * token that opens only the program download and the claim. The machine
+ * proves it is that instance with a GetCallerIdentity request signed by the
+ * instance's identity role over a challenge its owner's computer issued, this
+ * server's id and its own key; the computer sends it to STS itself and takes
+ * the machine only for the instance it launched.
+ */
+
 /** The longest a Server link waits to be used. */
 export const MACHINE_INVITE_LIFETIME_MS = 24 * 60 * 60_000;
 /** How long a claim the owner has not settled is kept on the server. */
@@ -32,6 +42,9 @@ export interface HubMachineInvite {
   /** The machine program's archive on this server: what the link lets a
    *  machine download before it has a key (POST /v1/machine/runtime). */
   runtime?: DeviceEventBlobReference;
+  /** "aws": the machine proves an AWS instance, not the link's secret; the
+   *  token is in the instance's start-up data and nothing is sealed. */
+  proof?: "aws";
 }
 
 /** The machine program a machine installs from its owner's server: named by
@@ -78,6 +91,24 @@ export interface HubMachineClaim {
   claimedAt: string;
 }
 
+/** What the owner's computer puts in an AWS instance's start-up data: one
+ *  JSON line the loader and `--join` read on stdin, as a link. */
+export interface MachineAwsJoinParams {
+  version: 1;
+  kind: "aws";
+  token: string;
+  package: MachineJoinPackage;
+}
+
+/** A GetCallerIdentity request the instance signed, as its owner's computer
+ *  sends it to STS: the headers only (the address and the body are the
+ *  computer's own, so the signature fits nothing else). */
+export interface MachineAwsProof {
+  /** The STS region the request is signed for. */
+  region: string;
+  headers: Record<string, string>;
+}
+
 /** POST /v1/machine/join: the link checked, nothing spent. */
 export interface HubMachineJoinCheckRequest {
   token: string;
@@ -86,9 +117,12 @@ export interface HubMachineJoinCheckRequest {
 export interface HubMachineJoinCheckResponse {
   ok: true;
   invite: HubMachineInvite;
+  /** Empty for an AWS instance: its package is in its start-up data. */
   sealedPackage: string;
   /** "open" until a machine claims it; then that claim's state. */
   state: "open" | HubMachineClaimState;
+  /** An AWS instance's: what its next proof signs. */
+  challenge?: string;
 }
 
 /** POST /v1/machine/enroll, unsigned: the body proves the machine's key, and
@@ -98,8 +132,10 @@ export interface HubMachineEnrollRequest {
   token: string;
   claim: HubMachineClaim;
   claimSignature: string;
-  /** HMAC-SHA256 with the confirmation key from S over the claim's text. */
-  confirmation: string;
+  /** A link's: HMAC-SHA256 with the confirmation key from S over the claim's text. */
+  confirmation?: string;
+  /** An AWS instance's, over the challenge it was given. */
+  awsProof?: MachineAwsProof;
 }
 
 export type HubMachineClaimState = "pending" | "accepted" | "refused";
@@ -109,6 +145,9 @@ export interface HubMachineEnrollResponse {
   state: HubMachineClaimState;
   /** Accepted: the machine's enrollment, sealed for its key by the owner. */
   sealedEnrollment?: string;
+  /** An AWS instance's current challenge: one other than the one it signed
+   *  asks for a fresh proof (the owner's computer found the last expired). */
+  challenge?: string;
 }
 
 /** A claim as the owner reads it with its roster. */
@@ -117,7 +156,11 @@ export interface HubMachineClaimRecord {
   inviteSignature: string;
   claim: HubMachineClaim;
   claimSignature: string;
-  confirmation: string;
+  /** A link's claim. */
+  confirmation?: string;
+  /** An AWS instance's claim, with the challenge the server holds now. */
+  awsProof?: MachineAwsProof;
+  challenge?: string;
   state: HubMachineClaimState;
   claimedAt: string;
 }
@@ -137,6 +180,10 @@ export const HUB_MACHINE_JOIN_PATH = "/v1/machine/join";
 export const HUB_MACHINE_ENROLL_PATH = "/v1/machine/enroll";
 /** POST {token}: the program's archive, for a link that names one. */
 export const HUB_MACHINE_RUNTIME_PATH = "/v1/machine/runtime";
+/** PUT {inviteId, challenge} (owner): what an AWS instance signs next. */
+export const HUB_MACHINE_CHALLENGE_PATH = "/v1/machine-challenge";
+/** POST {inviteId} (owner): an invite no machine claimed is withdrawn. */
+export const HUB_MACHINE_INVITE_REVOKE_PATH = "/v1/machine-invites/revoke";
 
 export function hubMachineInviteSigningText(invite: HubMachineInvite): string {
   return `accord-hub-machine-invite-v1\n${stableJson(invite)}`;
@@ -160,6 +207,9 @@ export function isMachineInviteId(value: unknown): value is string {
 export function isMachineJoinSecret(value: unknown): value is string {
   return typeof value === "string" && /^[A-Za-z0-9_-]{43}$/.test(value);
 }
+
+/** A token or a challenge: 32 random bytes, unpadded base64url. */
+export const isMachineJoinNonce = isMachineJoinSecret;
 
 /** The link the User sends: the server's address with S after `#`, which a
  *  browser never sends anywhere. */
@@ -203,7 +253,43 @@ export function isHubMachineInvite(value: unknown): value is HubMachineInvite {
   const invite = value as Partial<HubMachineInvite> | undefined;
   return Boolean(invite) && invite!.version === 1 && isMachineInviteId(invite!.inviteId) && text(invite!.hubId, 200) &&
     text(invite!.issuerDeviceId, 200) && typeof invite!.tokenHash === "string" && /^[0-9a-f]{64}$/.test(invite!.tokenHash) &&
-    time(invite!.issuedAt) && time(invite!.expiresAt) && (invite!.runtime === undefined || isMachineRuntimeArchive(invite!.runtime));
+    time(invite!.issuedAt) && time(invite!.expiresAt) && (invite!.runtime === undefined || isMachineRuntimeArchive(invite!.runtime)) &&
+    (invite!.proof === undefined || invite!.proof === "aws");
+}
+
+/** The headers an instance's proof is made of, each signed. */
+export const MACHINE_AWS_PROOF_HEADERS = [
+  "authorization", "content-type", "host", "x-amz-date", "x-amz-security-token",
+  "x-accordagents-challenge", "x-accordagents-server", "x-accordagents-machine-key"
+] as const;
+
+export function isMachineAwsProof(value: unknown): value is MachineAwsProof {
+  const proof = value as Partial<MachineAwsProof> | undefined;
+  if (!proof || typeof proof.region !== "string" || !/^[a-z]{2}(-[a-z]+)+-\d$/.test(proof.region) || !proof.headers || typeof proof.headers !== "object") return false;
+  const names = Object.keys(proof.headers);
+  return names.length === MACHINE_AWS_PROOF_HEADERS.length && MACHINE_AWS_PROOF_HEADERS.every((name) => {
+    const value = (proof.headers as Record<string, unknown>)[name];
+    return typeof value === "string" && value.length > 0 && value.length <= 4096 && !CONTROL.test(value);
+  });
+}
+
+export function isMachineAwsJoinParams(value: unknown): value is MachineAwsJoinParams {
+  const params = value as Partial<MachineAwsJoinParams> | undefined;
+  return Boolean(params) && params!.version === 1 && params!.kind === "aws" && isMachineJoinNonce(params!.token) &&
+    isMachineJoinPackage(params!.package) && params!.package.runtime !== undefined;
+}
+
+/** What a machine was given to join with: a Server link, or an AWS
+ *  instance's start-up line; undefined when it is neither. */
+export function parseMachineJoinStart(text: string): { kind: "link"; hubUrl: string; secret: string } | { kind: "aws"; params: MachineAwsJoinParams } | undefined {
+  const line = text.trim();
+  if (line.startsWith("{")) {
+    let parsed: unknown;
+    try { parsed = JSON.parse(line); } catch { return undefined; }
+    return isMachineAwsJoinParams(parsed) ? { kind: "aws", params: parsed } : undefined;
+  }
+  const link = parseMachineServerLink(line);
+  return link ? { kind: "link", ...link } : undefined;
 }
 
 /** A program archive the server keeps for machines: at most 64 MB. */
@@ -249,6 +335,7 @@ export function canonicalMachineInvite(invite: HubMachineInvite): HubMachineInvi
     issuedAt: invite.issuedAt, expiresAt: invite.expiresAt,
     ...(invite.runtime ? { runtime: {
       type: "device.event.blob", blobHash: invite.runtime.blobHash, byteLength: invite.runtime.byteLength, fragments: invite.runtime.fragments
-    } } : {})
+    } } : {}),
+    ...(invite.proof === "aws" ? { proof: "aws" as const } : {})
   };
 }

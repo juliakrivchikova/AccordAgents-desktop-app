@@ -15,7 +15,21 @@ export interface StoredMachineInvite {
   deviceId?: string;
   machineId?: string;
   settledAt?: string;
+  /** An AWS instance's invite: where it runs (known once it is launched) and
+   *  the challenge this computer issued last; nothing in it is secret. */
+  aws?: AwsMachineInvite;
 }
+
+export interface AwsMachineInvite {
+  region: string;
+  challenge: string;
+  instanceId?: string;
+  accountId?: string;
+}
+
+/** What a new invite is saved with: a link's confirmation key, or an AWS
+ *  instance's region and first challenge. */
+export type NewMachineInvite = { inviteId: string; issuedAt: string; expiresAt: string } & ({ confirmKey: Buffer } | { aws: AwsMachineInvite });
 
 /** Settled links remembered (the newest). */
 const MACHINE_INVITES_KEPT = 200;
@@ -26,7 +40,10 @@ export function isStoredMachineInvite(value: unknown): value is StoredMachineInv
     typeof invite!.expiresAt === "string" && ["pending", "accepting", "accepted", "refused"].includes(invite!.state as string) &&
     (invite!.confirmKeySealed === undefined || typeof invite!.confirmKeySealed === "string") &&
     (invite!.deviceId === undefined || typeof invite!.deviceId === "string") &&
-    (invite!.machineId === undefined || typeof invite!.machineId === "string");
+    (invite!.machineId === undefined || typeof invite!.machineId === "string") &&
+    (invite!.aws === undefined || (typeof invite!.aws.region === "string" && typeof invite!.aws.challenge === "string" &&
+      (invite!.aws.instanceId === undefined || typeof invite!.aws.instanceId === "string") &&
+      (invite!.aws.accountId === undefined || typeof invite!.aws.accountId === "string")));
 }
 
 /** An open link is of use while a claim made before it lapsed may still wait
@@ -45,12 +62,22 @@ export class MachineInvites {
 
   /** A link made here, saved before the server hears of it: a claim the
    *  server then holds always finds its confirmation key here. */
-  saveMachineInvite(invite: { inviteId: string; issuedAt: string; expiresAt: string; confirmKey: Buffer }): Promise<void> {
+  saveMachineInvite(invite: NewMachineInvite): Promise<void> {
     return this.change((invites) => [
       ...invites.filter((entry) => entry.inviteId !== invite.inviteId),
       { inviteId: invite.inviteId, issuedAt: invite.issuedAt, expiresAt: invite.expiresAt, state: "pending",
-        confirmKeySealed: this.settings.secrets.sealJson(invite.confirmKey.toString("base64url")) }
+        ...("confirmKey" in invite
+          ? { confirmKeySealed: this.settings.secrets.sealJson(invite.confirmKey.toString("base64url")) }
+          : { aws: { ...invite.aws } }) }
     ]);
+  }
+
+  /** An AWS instance's invite learns its instance, or issues a new challenge
+   *  (saved here before the server hears of it). */
+  noteAwsMachineInvite(inviteId: string, change: Partial<AwsMachineInvite>): Promise<void> {
+    return this.change((invites) => invites.map((invite) => (invite.inviteId === inviteId && invite.aws
+      ? { ...invite, aws: { ...invite.aws, ...change } }
+      : invite)));
   }
 
   /** A link the server never took (its registration failed): nothing can

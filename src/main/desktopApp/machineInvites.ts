@@ -2,13 +2,14 @@ import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import os from "node:os";
 import { promisify } from "node:util";
-import { MACHINE_CLAIM_POLL_MS, type HubMachineClaimRecord } from "../../shared/machineJoin";
+import { MACHINE_CLAIM_POLL_MS, type HubMachineClaimRecord, type HubMachineInvite } from "../../shared/machineJoin";
 import type { HubRosterResponse } from "../../shared/hubProtocol";
 import type { CreateMachineInviteResult } from "../../shared/machineLink";
 import { HubHttpError, type HubClient } from "../services/hubClient";
 import { machineName } from "../services/machineJoinClient";
-import { machineClaimRefusal, makeMachineInvite, sealMachineEnrollment } from "../services/machineJoinOwner";
+import { machineClaimRefusal, makeMachineInvite, sealMachineEnrollment, type MachineInviteOwner } from "../services/machineJoinOwner";
 import { machineRuntimeArchive, type MachineRuntimeArchive } from "../services/machineRuntimeArchive";
+import { awsClaimProven } from "./awsMachineJoin";
 import { SET_UP_SERVER_FOR_MACHINES, createMachine, machineRuntimePayload, requireMachineLink } from "./machines";
 import { machineListResult } from "./machineRequests";
 import { publishHubRoster, scheduleEnrolledPhones } from "./hubRoster";
@@ -33,30 +34,20 @@ async function ownerName(): Promise<string> {
  * roster it reads (admitMachineClaims).
  */
 export async function createMachineInvite(desktopApp: DesktopApp): Promise<CreateMachineInviteResult> {
-  const hub = await desktopApp.settingsService.getHubConfig().catch(() => undefined);
-  const client = desktopApp.hubClient;
-  if (!hub || !client) throw new Error(SET_UP_SERVER_FOR_MACHINES);
-  if (!hub.hubId || !hub.hubKey) throw new Error("This computer does not know your server's key yet. Update your server from Settings → Your server, then get the link.");
-  if (!desktopApp.hubOwnerConfirmed) throw new Error("Your server has not confirmed this computer yet. Try again in a moment.");
-  const identity = await desktopApp.deviceIdentityService.getOrCreateDeviceIdentity();
+  const { client, hubId, owner } = await machineInviteOwner(desktopApp);
   // The program the machine installs goes to the server first; the link's
   // package names it, so the server cannot give the machine another one.
   const runtime = await machineRuntimeArchive(machineRuntimePayload());
-  const made = await makeMachineInvite({
-    identity, hub: { url: hub.url, hubId: hub.hubId, hubKey: hub.hubKey }, ownerName: await ownerName(), runtime: runtime.offer
-  });
+  const made = await makeMachineInvite({ ...owner, runtime: runtime.offer });
   await desktopApp.settingsService.saveMachineInvite({
     inviteId: made.invite.inviteId, issuedAt: made.invite.issuedAt, expiresAt: made.invite.expiresAt, confirmKey: made.confirmKey
   });
   try {
-    await putInvite(client, hub.hubId, runtime, made);
+    await putInvite(client, hubId, runtime, made.invite, made.signature, { sealedPackage: made.sealedPackage });
   } catch (error) {
     // The server does not have it, so nothing can claim it: not kept, and
     // the roster is not read faster for it.
     await desktopApp.settingsService.dropMachineInvite(made.invite.inviteId).catch(() => undefined);
-    if (error instanceof HubHttpError && error.status === 404) {
-      throw new Error("Your server runs an older program. Update it from Settings → Your server, then get the link.");
-    }
     throw error;
   }
   void desktopApp.debugLogService.write("machine.invite.created", { inviteId: made.invite.inviteId });
@@ -66,6 +57,17 @@ export async function createMachineInvite(desktopApp: DesktopApp): Promise<Creat
   return { link: made.link, expiresAt: made.invite.expiresAt };
 }
 
+/** Who makes an invite on this computer, for the server it is linked to. */
+export async function machineInviteOwner(desktopApp: DesktopApp): Promise<{ client: HubClient; hubId: string; owner: MachineInviteOwner }> {
+  const hub = await desktopApp.settingsService.getHubConfig().catch(() => undefined);
+  const client = desktopApp.hubClient;
+  if (!hub || !client) throw new Error(SET_UP_SERVER_FOR_MACHINES);
+  if (!hub.hubId || !hub.hubKey) throw new Error("This computer does not know your server's key yet. Update your server from Settings → Your server, then try again.");
+  if (!desktopApp.hubOwnerConfirmed) throw new Error("Your server has not confirmed this computer yet. Try again in a moment.");
+  const identity = await desktopApp.deviceIdentityService.getOrCreateDeviceIdentity();
+  return { client, hubId: hub.hubId, owner: { identity, hub: { url: hub.url, hubId: hub.hubId, hubKey: hub.hubKey }, ownerName: await ownerName() } };
+}
+
 /** The machine programs this desktop has put on a server in this run. A
  *  second link does not send them again: the server keeps one while a link or
  *  a claim names it, and says when it no longer has it (409), and then it is
@@ -73,21 +75,26 @@ export async function createMachineInvite(desktopApp: DesktopApp): Promise<Creat
  *  makes it read the program through once more. */
 const runtimeOnServer = new Set<string>();
 
-async function putInvite(
-  client: HubClient, hubId: string, runtime: MachineRuntimeArchive, made: Awaited<ReturnType<typeof makeMachineInvite>>
+/** The program first, then the invite that names it. */
+export async function putInvite(
+  client: HubClient, hubId: string, runtime: MachineRuntimeArchive, invite: HubMachineInvite, signature: string,
+  sealed: { sealedPackage: string } | { challenge: string }
 ): Promise<void> {
   const key = `${hubId} ${runtime.offer.archive.blobHash}`;
   const known = runtimeOnServer.has(key);
   if (!known) await client.uploadBytes(runtime.bytes, runtime.offer.archive);
   runtimeOnServer.add(key);
   try {
-    await client.putMachineInvite(made.invite, made.signature, made.sealedPackage);
+    await client.putMachineInvite(invite, signature, sealed);
   } catch (error) {
     runtimeOnServer.delete(key);
+    if (error instanceof HubHttpError && error.status === 404) {
+      throw new Error("Your server runs an older program. Update it from Settings → Your server, then try again.");
+    }
     if (!known || !(error instanceof HubHttpError && error.status === 409)) throw error;
     await client.uploadBytes(runtime.bytes, runtime.offer.archive);
     runtimeOnServer.add(key);
-    await client.putMachineInvite(made.invite, made.signature, made.sealedPackage);
+    await client.putMachineInvite(invite, signature, sealed);
   }
 }
 
@@ -178,9 +185,15 @@ async function admitMachineClaim(desktopApp: DesktopApp, roster: HubRosterRespon
     // A link not made here, or a machine that did not prove its key and the
     // link's secret, is refused.
     const confirmKey = invite ? desktopApp.settingsService.machineInviteConfirmKey(invite) : undefined;
-    const refusal = machineClaimRefusal(record, { identity, hubId: hub.hubId }, confirmKey);
+    const refusal = machineClaimRefusal(record, { identity, hubId: hub.hubId }, confirmKey ? { confirmKey } : invite?.aws ? { aws: true } : undefined);
     if (refusal) return refuse(refusal);
     if (invite!.deviceId && invite!.deviceId !== deviceId) return refuse("other-machine");
+    // An AWS instance: the instance this computer launched, as STS says.
+    if (invite!.aws) {
+      const proven = await awsClaimProven(desktopApp, client, invite!, record, hub.hubId);
+      if (proven === "wait") return;
+      if (proven !== true) return refuse(proven);
+    }
     // A device this computer already knows as something else does not
     // become a machine by a link.
     const known = machines.find((machine) => machine.deviceId === deviceId);

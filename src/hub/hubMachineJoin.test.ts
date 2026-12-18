@@ -15,7 +15,7 @@ import {
   hubMachineClaimSigningText, hubMachineInviteSigningText, machineServerLink, normalHubUrl, parseMachineServerLink, type HubMachineClaim, type HubMachineInvite
 } from "../shared/machineJoin";
 import { HubClient } from "../main/services/hubClient";
-import { MachineJoinRefused, joinByServerLink } from "../main/services/machineJoinClient";
+import { MachineJoinRefused, joinOwnerServer } from "../main/services/machineJoinClient";
 import { machineClaimRefusal, makeMachineInvite, sealMachineEnrollment } from "../main/services/machineJoinOwner";
 import { MobilePairingService } from "../main/services/mobilePairing";
 import { hub } from "./test/hubPhoneFixtures";
@@ -141,8 +141,8 @@ async function ownerAdmits(h: Hub, owner: HubClient, confirmKey: Buffer, pairing
     const roster = await owner.roster();
     const record = roster.machineClaims?.[0];
     if (!record) { await new Promise((resolve) => setTimeout(resolve, 10)); continue; }
-    assert.equal(machineClaimRefusal(record, { identity: h.owner, hubId: "hub-phone-test" }, confirmKey), undefined);
-    assert.equal(machineClaimRefusal(record, { identity: h.owner, hubId: "hub-phone-test" }, machineJoinKeys(newMachineJoinSecret()).confirmKey), "bad-confirmation");
+    assert.equal(machineClaimRefusal(record, { identity: h.owner, hubId: "hub-phone-test" }, { confirmKey }), undefined);
+    assert.equal(machineClaimRefusal(record, { identity: h.owner, hubId: "hub-phone-test" }, { confirmKey: machineJoinKeys(newMachineJoinSecret()).confirmKey }), "bad-confirmation");
     assert.equal(machineClaimRefusal(record, { identity: h.owner, hubId: "hub-phone-test" }, undefined), "unknown-link");
     await owner.setRoster([
       { deviceId: h.owner.originId, publicKeyDerBase64: h.owner.publicKeyDerBase64, role: "desktop", name: "This computer" },
@@ -160,10 +160,10 @@ test("a machine joins by a Server link: the server proves its key, the owner acc
   const h = await hub(t, { hubKey });
   const owner = new HubClient({ url: h.base, identity: async () => h.owner });
   const made = await makeMachineInvite({ identity: h.owner, hub: { url: h.base, hubId: "hub-phone-test", hubKey: hubKey.publicKeyDerBase64 }, ownerName: "Lena" });
-  await owner.putMachineInvite(made.invite, made.signature, made.sealedPackage);
+  await owner.putMachineInvite(made.invite, made.signature, { sealedPackage: made.sealedPackage });
   const machine = createDeviceIdentity(new Date().toISOString());
   const progress: string[] = [];
-  const joining = joinByServerLink({ link: made.link, identity: machine, name: "Alex’s\nMac Studio", platform: "linux-arm64", pollMs: 20,
+  const joining = joinOwnerServer({ start: made.link, identity: machine, name: "Alex’s\nMac Studio", platform: "linux-arm64", pollMs: 20,
     onProgress: (step) => progress.push(step.step === "checked" ? `checked:${step.ownerName}` : step.step) });
   const admitted = await ownerAdmits(h, owner, made.confirmKey, new MobilePairingService({ getOrCreateDeviceIdentity: async () => h.owner }));
   const enrollment = await joining;
@@ -175,7 +175,7 @@ test("a machine joins by a Server link: the server proves its key, the owner acc
   const pinned = new HubClient({ url: h.base, identity: async () => machine, expect: async () => ({ hubId: enrollment.hubId, hubKey: enrollment.hubKey }) });
   assert.equal((await pinned.me()).deviceId, machine.originId);
   // Used, the link opens nothing for another machine.
-  await assert.rejects(joinByServerLink({ link: made.link, identity: createDeviceIdentity(new Date().toISOString()), name: "Other", platform: "linux-arm64", pollMs: 20 }),
+  await assert.rejects(joinOwnerServer({ start: made.link, identity: createDeviceIdentity(new Date().toISOString()), name: "Other", platform: "linux-arm64", pollMs: 20 }),
     (error: unknown) => error instanceof MachineJoinRefused && /already used or has expired/.test(error.message));
 });
 
@@ -184,13 +184,13 @@ test("a machine does not claim a link on a server that cannot prove the key the 
   const owner = new HubClient({ url: h.base, identity: async () => h.owner });
   const claimed = createDeviceIdentity(new Date().toISOString());
   const made = await makeMachineInvite({ identity: h.owner, hub: { url: h.base, hubId: "hub-phone-test", hubKey: claimed.publicKeyDerBase64 }, ownerName: "Lena" });
-  await owner.putMachineInvite(made.invite, made.signature, made.sealedPackage);
-  await assert.rejects(joinByServerLink({ link: made.link, identity: createDeviceIdentity(new Date().toISOString()), name: "VM", platform: "linux-arm64", pollMs: 20 }),
+  await owner.putMachineInvite(made.invite, made.signature, { sealedPackage: made.sealedPackage });
+  await assert.rejects(joinOwnerServer({ start: made.link, identity: createDeviceIdentity(new Date().toISOString()), name: "VM", platform: "linux-arm64", pollMs: 20 }),
     /could not prove it is that server\. Nothing was sent to it/);
   assert.deepEqual((await owner.roster()).machineClaims, [], "nothing was claimed");
   // A link whose secret is not the one the server's package was sealed with opens nothing.
   const wrong = made.link.replace(/#.*/, `#${newMachineJoinSecret()}`);
-  await assert.rejects(joinByServerLink({ link: wrong, identity: createDeviceIdentity(new Date().toISOString()), name: "VM", platform: "linux-arm64", pollMs: 20 }), MachineJoinRefused);
+  await assert.rejects(joinOwnerServer({ start: wrong, identity: createDeviceIdentity(new Date().toISOString()), name: "VM", platform: "linux-arm64", pollMs: 20 }), MachineJoinRefused);
 });
 
 test("a link's machine program comes only with the link, whole, and the server keeps it as long as the link or its claim", async (t) => {
@@ -203,9 +203,9 @@ test("a link's machine program comes only with the link, whole, and the server k
   const runtime = { version: "1.0.0", digest: "a".repeat(64), archive };
   const made = await makeMachineInvite({ identity: h.owner, hub: { url: h.base, hubId: "hub-phone-test", hubKey: h.owner.publicKeyDerBase64 }, ownerName: "Lena", runtime });
   // Named before it is there: the server refuses the link.
-  await assert.rejects(owner.putMachineInvite(made.invite, made.signature, made.sealedPackage), /not on the server/);
+  await assert.rejects(owner.putMachineInvite(made.invite, made.signature, { sealedPackage: made.sealedPackage }), /not on the server/);
   await owner.uploadBytes(program, archive);
-  await owner.putMachineInvite(made.invite, made.signature, made.sealedPackage);
+  await owner.putMachineInvite(made.invite, made.signature, { sealedPackage: made.sealedPackage });
   const download = (token: string) => fetch(`${h.base}/v1/machine/runtime`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token }) });
   const got = await download(machineJoinKeys(parseMachineServerLink(made.link)!.secret).token);
   assert.equal(got.status, 200);

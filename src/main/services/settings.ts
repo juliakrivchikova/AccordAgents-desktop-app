@@ -19,7 +19,7 @@ import type { AwsWorkerCredentials } from "./awsWorkerProvisioning";
 import type { HubLinkConfig } from "../../shared/hubSetup";
 import type { AwsWorkerGoneNotice, LeavingMachine } from "./settings/aws/leavingMachines";
 import type { StoredHubPhoneInvite } from "./settings/machines/hubSetting";
-import type { StoredMachineInvite } from "./settings/machines/machineInvites";
+import type { AwsMachineInvite, NewMachineInvite, StoredMachineInvite } from "./settings/machines/machineInvites";
 import type { RelayRemovalFailure, RelayRemovalRecord } from "./settings/machines/relayRemovalRecords";
 import type { SettingsUsageEvent } from "./settings/members/memberUsageEvent";
 import { createSettingsModules, type SettingsModules } from "./settings/modules";
@@ -355,8 +355,12 @@ export class SettingsService {
   }
 
   /** A Server link made here, saved before its server hears of it. */
-  saveMachineInvite(invite: { inviteId: string; issuedAt: string; expiresAt: string; confirmKey: Buffer }): Promise<void> {
+  saveMachineInvite(invite: NewMachineInvite): Promise<void> {
     return this.modules.machineInvites.saveMachineInvite(invite);
+  }
+
+  noteAwsMachineInvite(inviteId: string, change: Partial<AwsMachineInvite>): Promise<void> {
+    return this.modules.machineInvites.noteAwsMachineInvite(inviteId, change);
   }
 
   dropMachineInvite(inviteId: string): Promise<void> {

@@ -4,7 +4,8 @@ import { hostname } from "node:os";
 import path from "node:path";
 import { createHeadlessPlatform, setHostPlatform, userDataPath } from "../main/platform";
 import { DeviceIdentityService } from "../main/services/deviceIdentity";
-import { MachineJoinRefused, joinByServerLink } from "../main/services/machineJoinClient";
+import { MachineJoinRefused, joinOwnerServer } from "../main/services/machineJoinClient";
+import { awsInstanceIdentityProof } from "./awsInstanceIdentity";
 import type { MachineJoinPackage } from "../shared/machineJoin";
 import { MACHINE_OWNER_FILE, claimMachineOwner, lockMachineJoin, noteFreshJoinData, ownerRecordProblem, readOwnerRecord, releaseMachineOwner, shellWord, usedMachineDataWithoutOwner, type MachineJoinLock } from "./machineOwner";
 import { StorageService } from "../main/services/storage";
@@ -17,8 +18,8 @@ export function finishSetupCommand(result: unknown): Promise<never> {
   });
 }
 
-/** The link as the loader pipes it: never in argv, so never in a process
- *  list. Its first line is enough, so a pipe left open does not hold the
+/** The link (or an AWS instance's start-up line) as the loader pipes it:
+ *  never in argv, so never in a process list. Its first line is enough, so a pipe left open does not hold the
  *  command; nothing on stdin means the link kept while waiting. */
 async function readLinkFromStdin(): Promise<string> {
   if (process.stdin.isTTY) return "";
@@ -70,8 +71,10 @@ async function joinOnce(args: { machineName?: string; enrollmentPath?: string },
   // whatever enrollment path this run writes (agreed in the accord on this
   // work, 2026-12-18); a claim that comes to nothing names nobody again.
   let namedOwner: string | undefined;
-  const enrollment = await joinByServerLink({
-    link, identity, name: args.machineName || hostname(), platform: `${process.platform}-${process.arch}`,
+  const enrollment = await joinOwnerServer({
+    start: link, identity, name: args.machineName || hostname(), platform: `${process.platform}-${process.arch}`,
+    // An AWS instance's start-up line: it proves which instance it is.
+    awsProof: (challenge, hubId) => awsInstanceIdentityProof(challenge, hubId, identity.publicKeyDerBase64),
     beforeClaim: async (joinPackage) => {
       await lock.check();
       // The same owner on a new computer says so by naming that computer in

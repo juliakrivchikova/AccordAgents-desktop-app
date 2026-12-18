@@ -37,7 +37,8 @@ import {
 import { randomBytes } from "node:crypto";
 import { hubProofVerifies, sha256Hex, signHubRequest, type HubSigningIdentity } from "./hubAuth";
 import {
-  HUB_MACHINE_CLAIMS_PATH, HUB_MACHINE_ENROLL_PATH, HUB_MACHINE_INVITES_PATH, HUB_MACHINE_JOIN_PATH, type HubMachineClaimSettlement,
+  HUB_MACHINE_CHALLENGE_PATH, HUB_MACHINE_CLAIMS_PATH, HUB_MACHINE_ENROLL_PATH, HUB_MACHINE_INVITE_REVOKE_PATH, HUB_MACHINE_INVITES_PATH,
+  HUB_MACHINE_JOIN_PATH, type HubMachineClaimSettlement,
   type HubMachineEnrollRequest, type HubMachineEnrollResponse, type HubMachineInvite, type HubMachineJoinCheckResponse
 } from "../../shared/machineJoin";
 
@@ -350,9 +351,20 @@ export class HubClient {
     return this.request("PUT", "/v1/phone-invites", JSON.stringify({ invite, signature }), "application/json");
   }
 
-  /** Registers a Server link this desktop made (owner only). */
-  putMachineInvite(invite: HubMachineInvite, signature: string, sealedPackage: string): Promise<{ ok: boolean; inviteId: string }> {
-    return this.request("PUT", HUB_MACHINE_INVITES_PATH, JSON.stringify({ invite, signature, sealedPackage }), "application/json");
+  /** Registers a Server link this desktop made (owner only); an AWS
+   *  instance's invite carries the challenge it signs instead of a package. */
+  putMachineInvite(invite: HubMachineInvite, signature: string, sealed: { sealedPackage: string } | { challenge: string }): Promise<{ ok: boolean; inviteId: string }> {
+    return this.request("PUT", HUB_MACHINE_INVITES_PATH, JSON.stringify({ invite, signature, ...sealed }), "application/json");
+  }
+
+  /** What an AWS instance signs next (owner only). */
+  setMachineChallenge(inviteId: string, challenge: string): Promise<{ ok: boolean }> {
+    return this.request("PUT", HUB_MACHINE_CHALLENGE_PATH, JSON.stringify({ inviteId, challenge }), "application/json");
+  }
+
+  /** Withdraws an invite no machine claimed (owner only). */
+  revokeMachineInvite(inviteId: string): Promise<{ ok: boolean }> {
+    return this.request("POST", HUB_MACHINE_INVITE_REVOKE_PATH, JSON.stringify({ inviteId }), "application/json");
   }
 
   /** Accepts or refuses a machine that claimed one of this desktop's links (owner only). */

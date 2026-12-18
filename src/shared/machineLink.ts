@@ -468,6 +468,19 @@ export interface CreateMachineInviteResult {
   expiresAt: string;
 }
 
+/** Remote → Add machine → On your AWS: a new instance that joins the User's
+ *  server by itself (no key pair, no inbound port). */
+export interface CreateAwsMachineRequest {
+  name: string;
+  instanceType?: string;
+  rootVolumeSizeGb?: number;
+}
+
+export interface CreateAwsMachineResult {
+  instanceId: string;
+  inviteId: string;
+}
+
 export interface CreateMachineResult {
   machine: MachineRecord;
   /** The enrollment file contents for the machine runtime (`--enrollment`). */

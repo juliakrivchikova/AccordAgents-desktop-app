@@ -20,7 +20,10 @@ import {
 } from "./constants";
 import { cors, HubRequestError, json, parseJson, readBody } from "./httpAnswers";
 import { blobReference, validInviteIds, validMachineWake, validMemberRules, validRoster } from "./requestChecks";
-import { HUB_MACHINE_CLAIMS_PATH, HUB_MACHINE_ENROLL_PATH, HUB_MACHINE_INVITES_PATH, HUB_MACHINE_JOIN_PATH, HUB_MACHINE_RUNTIME_PATH } from "../../shared/machineJoin";
+import {
+  HUB_MACHINE_CHALLENGE_PATH, HUB_MACHINE_CLAIMS_PATH, HUB_MACHINE_ENROLL_PATH, HUB_MACHINE_INVITE_REVOKE_PATH, HUB_MACHINE_INVITES_PATH, HUB_MACHINE_JOIN_PATH,
+  HUB_MACHINE_RUNTIME_PATH
+} from "../../shared/machineJoin";
 import type { HubServerModules } from "./modules";
 import type { HubServerDependencies } from "./dependencies";
 
@@ -236,6 +239,12 @@ export class RequestRouter {
       }
       if (url.pathname === HUB_MACHINE_INVITES_PATH && request.method === "PUT") {
         return json(response, 200, await this.server.machineEnrollment.saveInvite(device, parseJson(body)));
+      }
+      if (url.pathname === HUB_MACHINE_CHALLENGE_PATH && request.method === "PUT") {
+        return json(response, 200, await this.server.machineEnrollment.setChallenge(device, parseJson(body)));
+      }
+      if (url.pathname === HUB_MACHINE_INVITE_REVOKE_PATH && request.method === "POST") {
+        return json(response, 200, await this.server.machineEnrollment.revoke(device, parseJson(body)));
       }
       if (url.pathname === HUB_MACHINE_CLAIMS_PATH && request.method === "PUT") {
         return json(response, 200, await this.server.machineEnrollment.settle(device, parseJson(body)));

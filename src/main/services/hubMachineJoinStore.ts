@@ -1,5 +1,6 @@
 import {
-  MACHINE_CLAIM_KEPT_MS, MACHINE_INVITE_LIFETIME_MS, type HubMachineClaim, type HubMachineClaimRecord, type HubMachineClaimState, type HubMachineInvite
+  MACHINE_CLAIM_KEPT_MS, MACHINE_INVITE_LIFETIME_MS, isMachineAwsProof, type HubMachineClaim, type HubMachineClaimRecord, type HubMachineClaimState,
+  type HubMachineInvite
 } from "../../shared/machineJoin";
 
 /** On the User's server: the Server links the owner registered and the one
@@ -20,7 +21,8 @@ const SCHEMA_SQL = `
     claimed_at text,
     state text check(state in ('pending', 'accepted', 'refused')),
     sealed_enrollment text,
-    settled_at text
+    settled_at text,
+    challenge text
   );
 `;
 
@@ -34,16 +36,20 @@ export interface StoredMachineInvite {
   invite: HubMachineInvite;
   signature: string;
   sealedPackage: string;
+  /** An AWS instance's: what its next proof signs. */
+  challenge?: string;
   claim?: { deviceId: string; claimJson: string; claimSignature: string; confirmation: string; claimedAt: string; state: HubMachineClaimState; sealedEnrollment?: string };
 }
 
 interface Row {
   inviteJson: string; signature: string; sealedPackage: string; deviceId: string | null; claimJson: string | null; claimSignature: string | null;
-  confirmation: string | null; claimedAt: string | null; state: HubMachineClaimState | null; sealedEnrollment: string | null;
+  confirmation: string | null; claimedAt: string | null; state: HubMachineClaimState | null; sealedEnrollment: string | null; challenge: string | null;
 }
 
+/** An AWS instance's claim keeps its proof (JSON) where a link's keeps its
+ *  confirmation. */
 const COLUMNS = `invite_json as inviteJson, signature, sealed_package as sealedPackage, device_id as deviceId, claim_json as claimJson,
-  claim_signature as claimSignature, confirmation, claimed_at as claimedAt, state, sealed_enrollment as sealedEnrollment`;
+  claim_signature as claimSignature, confirmation, claimed_at as claimedAt, state, sealed_enrollment as sealedEnrollment, challenge`;
 
 /** No page of claims is longer than this. */
 const CLAIMS_PAGE_MAX = 200;
@@ -57,6 +63,9 @@ export class HubMachineJoinStore {
     this.ready ??= (async () => {
       await this.database.init();
       await this.database.execute(SCHEMA_SQL);
+      // Tables made before AWS instances joined this way.
+      const columns = await this.database.query<{ name: string }>("pragma table_info(hub_machine_invites);");
+      if (!columns.some((column) => column.name === "challenge")) await this.database.execute("alter table hub_machine_invites add column challenge text;");
     })();
     try {
       await this.ready;
@@ -68,13 +77,13 @@ export class HubMachineJoinStore {
 
   /** An invite the owner signed, kept until a machine claims it or it lapses.
    *  What lapsed unclaimed, and claims nobody settled for a month, go. */
-  async saveInvite(invite: HubMachineInvite, signature: string, sealedPackage: string, now: string): Promise<void> {
+  async saveInvite(invite: HubMachineInvite, signature: string, sealedPackage: string, now: string, challenge?: string): Promise<void> {
     await this.init();
     const at = Date.parse(now);
     await this.database.execute(`
-      insert into hub_machine_invites(invite_id, token_hash, invite_json, signature, sealed_package, expires_at, created_at)
+      insert into hub_machine_invites(invite_id, token_hash, invite_json, signature, sealed_package, expires_at, created_at, challenge)
         values (${quote(invite.inviteId)}, ${quote(invite.tokenHash)}, ${quote(JSON.stringify(invite))}, ${quote(signature)}, ${quote(sealedPackage)},
-          ${quote(invite.expiresAt)}, ${quote(now)})
+          ${quote(invite.expiresAt)}, ${quote(now)}, ${challenge ? quote(challenge) : "null"})
       on conflict(invite_id) do nothing;
       delete from hub_machine_invites where device_id is null and expires_at < ${quote(new Date(at - MACHINE_INVITE_LIFETIME_MS).toISOString())};
       delete from hub_machine_invites where device_id is not null and coalesce(settled_at, claimed_at) < ${quote(new Date(at - MACHINE_CLAIM_KEPT_MS).toISOString())};
@@ -101,6 +110,38 @@ export class HubMachineJoinStore {
     return Number(rows[0]?.held ?? 0) === 1;
   }
 
+  /** What an AWS instance signs next, set by the owner while its invite is
+   *  open or its claim waits; false when there is no such invite. */
+  async setChallenge(inviteId: string, challenge: string): Promise<boolean> {
+    await this.init();
+    const rows = await this.database.query<{ held: number }>(`
+      update hub_machine_invites set challenge = ${quote(challenge)}
+        where invite_id = ${quote(inviteId)} and challenge is not null and (state is null or state = 'pending');
+      select count(*) as held from hub_machine_invites where invite_id = ${quote(inviteId)} and challenge = ${quote(challenge)};
+    `);
+    return Number(rows[0]?.held ?? 0) === 1;
+  }
+
+  /** An AWS instance's fresh proof for the challenge that stands now, for
+   *  the claim it filed before. */
+  async replaceProof(inviteId: string, deviceId: string, proof: string, challenge: string): Promise<void> {
+    await this.init();
+    await this.database.execute(`
+      update hub_machine_invites set confirmation = ${quote(proof)}
+        where invite_id = ${quote(inviteId)} and device_id = ${quote(deviceId)} and state = 'pending' and challenge = ${quote(challenge)};
+    `);
+  }
+
+  /** The owner withdraws an invite nothing claimed; true when it is gone. */
+  async revoke(inviteId: string): Promise<boolean> {
+    await this.init();
+    const rows = await this.database.query<{ kept: number }>(`
+      delete from hub_machine_invites where invite_id = ${quote(inviteId)} and device_id is null;
+      select count(*) as kept from hub_machine_invites where invite_id = ${quote(inviteId)};
+    `);
+    return Number(rows[0]?.kept ?? 0) === 0;
+  }
+
   /** The claims the owner has not settled yet, oldest first. */
   async pendingClaims(): Promise<HubMachineClaimRecord[]> {
     await this.init();
@@ -110,10 +151,17 @@ export class HubMachineJoinStore {
       const kept = stored(row);
       if (!kept?.claim) continue;
       try {
-        records.push({
+        const base = {
           invite: kept.invite, inviteSignature: kept.signature, claim: JSON.parse(kept.claim.claimJson) as HubMachineClaim,
-          claimSignature: kept.claim.claimSignature, confirmation: kept.claim.confirmation, state: kept.claim.state, claimedAt: kept.claim.claimedAt
-        });
+          claimSignature: kept.claim.claimSignature, state: kept.claim.state, claimedAt: kept.claim.claimedAt
+        };
+        if (kept.invite.proof === "aws") {
+          const awsProof = JSON.parse(kept.claim.confirmation) as unknown;
+          if (!isMachineAwsProof(awsProof) || !kept.challenge) continue;
+          records.push({ ...base, awsProof, challenge: kept.challenge });
+        } else {
+          records.push({ ...base, confirmation: kept.claim.confirmation });
+        }
       } catch {
         // An unreadable claim proves nothing; it waits until it is dropped.
       }
@@ -138,6 +186,7 @@ function stored(row: Row): StoredMachineInvite | undefined {
   try {
     return {
       invite: JSON.parse(row.inviteJson) as HubMachineInvite, signature: row.signature, sealedPackage: row.sealedPackage,
+      ...(row.challenge ? { challenge: row.challenge } : {}),
       ...(row.deviceId && row.claimJson && row.claimSignature && row.confirmation && row.claimedAt && row.state ? {
         claim: {
           deviceId: row.deviceId, claimJson: row.claimJson, claimSignature: row.claimSignature, confirmation: row.confirmation,

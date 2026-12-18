@@ -1,3 +1,6 @@
+import { gzipSync } from "node:zlib";
+import type { MachineAwsJoinParams } from "../../shared/machineJoin";
+import { shellQuotePosix } from "../../shared/shellQuote";
 import { nodeSourceInstallLines } from "./nodeSourceInstall";
 
 /** Where the bootstrap leaves the loader on the machine. */
@@ -53,4 +56,64 @@ export function machineBootstrapScript(loader: string): string {
 
 function dirname(file: string): string {
   return file.slice(0, file.lastIndexOf("/"));
+}
+
+/** AWS takes at most this much start-up data, before base64. */
+export const AWS_USER_DATA_MAX_BYTES = 16 * 1024;
+const JOIN_LINE = "/var/lib/accordagents/join.line";
+const JOIN_SCRIPT = "/usr/local/lib/accordagents/join.sh";
+const JOIN_UNIT = "accordagents-join.service";
+const JOIN_END = "ACCORDAGENTS_JOIN_END";
+
+/**
+ * What a new AWS instance runs as root at its first boot (agreement «единый
+ * механизм обслуживания машин через сервер», 2.2, «AWS — без секрета в
+ * UserData»): the bootstrap, then the loader with its owner's start-up line
+ * on stdin. The line waits in a file only root reads, and a setup unit runs
+ * the loader until the machine is set up, so a failed or interrupted setup
+ * goes on after a reboot; once it succeeds the line is removed. Gzipped:
+ * cloud-init unpacks it, and AWS takes at most 16 KB.
+ */
+export function machineAwsUserData(input: { loader: string; params: MachineAwsJoinParams; name: string; user?: string }): Buffer {
+  const line = JSON.stringify(input.params);
+  if (line.includes("\n") || line === JOIN_END) throw new Error("The start-up line cannot be embedded.");
+  const user = input.user ?? "ubuntu";
+  const script = [
+    machineBootstrapScript(input.loader).replace(/\n$/, ""),
+    "install -d -m 700 /var/lib/accordagents",
+    `umask 077; cat > ${JOIN_LINE} <<'${JOIN_END}'`,
+    line,
+    JOIN_END,
+    "umask 022",
+    `cat > ${JOIN_SCRIPT} <<'${JOIN_END}'`,
+    "#!/bin/sh",
+    `node ${MACHINE_LOADER_PATH} --user ${shellQuotePosix(user)} --name ${shellQuotePosix(input.name)} < ${JOIN_LINE} && rm -f ${JOIN_LINE}`,
+    JOIN_END,
+    `chmod 755 ${JOIN_SCRIPT}`,
+    `cat > /etc/systemd/system/${JOIN_UNIT} <<'${JOIN_END}'`,
+    "[Unit]",
+    "Description=AccordAgents machine setup",
+    "Wants=network-online.target",
+    "After=network-online.target",
+    `ConditionPathExists=${JOIN_LINE}`,
+    "[Service]",
+    "Type=oneshot",
+    `ExecStart=${JOIN_SCRIPT}`,
+    // 2: refused for good (the loader says why); anything else is tried again.
+    "Restart=on-failure",
+    "RestartSec=60",
+    "RestartPreventExitStatus=2",
+    "[Install]",
+    "WantedBy=multi-user.target",
+    JOIN_END,
+    "systemctl daemon-reload",
+    `systemctl enable ${JOIN_UNIT} >/dev/null 2>&1`,
+    // Not waited for: cloud-init's own start-up is still running.
+    `systemctl start --no-block ${JOIN_UNIT}`,
+    "say 'Setting up the machine (journalctl -u accordagents-join).'",
+    ""
+  ].join("\n");
+  const data = gzipSync(Buffer.from(script, "utf8"), { level: 9 });
+  if (data.length > AWS_USER_DATA_MAX_BYTES) throw new Error(`The machine's start-up data is ${data.length} bytes; AWS takes at most ${AWS_USER_DATA_MAX_BYTES}.`);
+  return data;
 }

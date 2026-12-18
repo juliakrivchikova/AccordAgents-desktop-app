@@ -5,7 +5,7 @@ import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
 import path from "node:path";
 import {
-  HUB_MACHINE_JOIN_PATH, HUB_MACHINE_RUNTIME_PATH, isMachineJoinPackage, parseMachineServerLink, type HubMachineJoinCheckResponse,
+  HUB_MACHINE_JOIN_PATH, HUB_MACHINE_RUNTIME_PATH, isMachineJoinPackage, parseMachineJoinStart, type HubMachineJoinCheckResponse,
   type MachineRuntimeOffer
 } from "../shared/machineJoin";
 import { openChannelPayload } from "../main/services/machineChannelSealing";
@@ -105,6 +105,15 @@ async function run(command: string, args: string[], options: { user?: string; cw
   });
 }
 
+/** Where the program comes from and what it must be: a link's sealed
+ *  package names it, and an AWS instance's start-up data, which its owner
+ *  wrote, does. */
+async function programSource(start: NonNullable<ReturnType<typeof parseMachineJoinStart>>): Promise<{ hubUrl: string; token: string; offer: MachineRuntimeOffer }> {
+  if (start.kind === "aws") return { hubUrl: start.params.package.hubUrl, token: start.params.token, offer: start.params.package.runtime! };
+  const keys = machineJoinKeys(start.secret);
+  return { hubUrl: start.hubUrl, token: keys.token, offer: await runtimeOffer(start.hubUrl, keys.token, keys.sealKey) };
+}
+
 /** The release in place, checked: downloaded only when it is not there yet. */
 async function installRelease(releasesDir: string, offer: MachineRuntimeOffer, hubUrl: string, token: string, user: string): Promise<string> {
   const release = path.join(releasesDir, releaseName(offer));
@@ -143,9 +152,8 @@ async function main(): Promise<void> {
   const options = parseArgs(process.argv.slice(2));
   if (process.getuid?.() !== 0) throw new Error("Run the loader as root (sudo): it installs the machine's service.");
   const linkText = await readLink();
-  const link = parseMachineServerLink(linkText);
-  if (!link) throw new Refused("Give the Server link on stdin.");
-  const keys = machineJoinKeys(link.secret);
+  const start = parseMachineJoinStart(linkText);
+  if (!start) throw new Refused("Give the Server link on stdin.");
   const home = `/home/${options.user}`;
   if (!existsSync(home)) {
     say(`Adding the user ${options.user}.`);
@@ -157,8 +165,8 @@ async function main(): Promise<void> {
     serviceName: DEFAULT_MACHINE_SERVICE_NAME, serviceScope: "system"
   });
   await run("install", ["-d", "-o", options.user, "-g", options.user, "-m", "700", layout.installRoot, layout.releasesDir, path.dirname(layout.userDataDir), layout.userDataDir]);
-  const offer = await runtimeOffer(link.hubUrl, keys.token, keys.sealKey);
-  const release = await installRelease(layout.releasesDir, offer, link.hubUrl, keys.token, options.user);
+  const { hubUrl, token, offer } = await programSource(start);
+  const release = await installRelease(layout.releasesDir, offer, hubUrl, token, options.user);
   say("Installing its packages.");
   await run("npm", ["ci", "--omit=dev", "--no-audit", "--no-fund", "--loglevel=error"], { user: options.user, cwd: release });
   // As the desktop activates a release, with its record of what is
