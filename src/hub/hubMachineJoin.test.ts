@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -19,6 +19,7 @@ import { MachineJoinRefused, joinOwnerServer } from "../main/services/machineJoi
 import { machineClaimRefusal, makeMachineInvite, sealMachineEnrollment } from "../main/services/machineJoinOwner";
 import { MobilePairingService } from "../main/services/mobilePairing";
 import { hub } from "./test/hubPhoneFixtures";
+import type { MachineDiskKeyRecord } from "../shared/machineDiskKey";
 
 type Hub = Awaited<ReturnType<typeof hub>>;
 
@@ -239,4 +240,41 @@ test("a release's archive is the same bytes every time and unpacks with tar as t
   assert.equal(await readFile(path.join(out, path.relative(dir, long), "SKILL.md"), "utf8"), "skill\n");
   assert.equal(await readFile(path.join(out, "accordagents-machine.cjs"), "utf8"), "console.log(1)\n");
   await assert.rejects(readFile(path.join(out, "node_modules", "x", "index.js")), "node_modules is installed on the machine");
+});
+
+test("a machine with an encrypted disk joins with its key record, and a server that answers with another record or none is refused", async (t) => {
+  const hubKey = createDeviceIdentity(new Date().toISOString());
+  const h = await hub(t, { hubKey });
+  const owner = new HubClient({ url: h.base, identity: async () => h.owner });
+  const record = (): MachineDiskKeyRecord => ({ generation: 1, confirmKey: randomBytes(32).toString("hex"), wrappedKey: randomBytes(32).toString("hex") });
+  const link = async () => {
+    const made = await makeMachineInvite({ identity: h.owner, hub: { url: h.base, hubId: "hub-phone-test", hubKey: hubKey.publicKeyDerBase64 }, ownerName: "Lena" });
+    await owner.putMachineInvite(made.invite, made.signature, { sealedPackage: made.sealedPackage });
+    return made;
+  };
+  // The server keeps the very record the machine signed the hash of.
+  const made = await link();
+  const machine = createDeviceIdentity(new Date().toISOString());
+  const joining = joinOwnerServer({ start: made.link, identity: machine, name: "VM", platform: "linux-arm64", pollMs: 20, diskKey: record() });
+  await ownerAdmits(h, owner, made.confirmKey, new MobilePairingService({ getOrCreateDeviceIdentity: async () => h.owner }));
+  assert.equal((await joining).hubId, "hub-phone-test");
+
+  // A server that answers for another record, or for none, is not one the disk may start from.
+  const answering = (change: (answer: Record<string, unknown>) => void): typeof fetch => async (input, init) => {
+    const response = await fetch(input, init);
+    if (!String(input).endsWith("/v1/machine/enroll")) return response;
+    const answer = await response.json() as Record<string, unknown>;
+    change(answer);
+    return new Response(JSON.stringify(answer), { status: response.status, headers: { "content-type": "application/json" } });
+  };
+  for (const [change, refusal] of [
+    [(answer: Record<string, unknown>) => { answer.diskKeyHash = "0".repeat(64); }, /keeps another disk key than this machine made/],
+    [(answer: Record<string, unknown>) => { delete answer.diskKeyHash; }, /does not keep disk keys yet/]
+  ] as const) {
+    const other = await link();
+    await assert.rejects(joinOwnerServer({
+      start: other.link, identity: createDeviceIdentity(new Date().toISOString()), name: "VM", platform: "linux-arm64", pollMs: 20,
+      diskKey: record(), fetchImpl: answering(change)
+    }), (error: unknown) => error instanceof MachineJoinRefused && refusal.test(error.message));
+  }
 });

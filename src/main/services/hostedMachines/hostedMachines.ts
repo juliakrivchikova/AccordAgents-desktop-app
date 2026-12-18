@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import type {
   CreateHostedVmRequest, HostedCreateSnapshot, HostedCreateStep, HostedCreateStepId, HostedLinkCheck, HostedMachinesView,
-  HostedSizeLimits, HostedVm, ResizeHostedVmRequest, ThisMachineInfo
+  HostedSizeLimits, HostedVm, HostedVmState, ResizeHostedVmRequest, ThisMachineInfo
 } from "../../../shared/types";
 import type { CommandResult } from "../command";
 import { checkServerLink, serverOwnerName, type CheckedServerLink } from "./hostedLink";
@@ -36,6 +36,10 @@ const GIB = 1024 ** 3;
 const STEP_IDS: HostedCreateStepId[] = ["create", "system", "program", "connect"];
 /** Lima's first start downloads the system image (about 600 MB). */
 const START_TIMEOUT_S = 30 * 60;
+/** A machine's states that say more than its creation's step. */
+const OWN_STATES: ReadonlySet<HostedVmState> = new Set<HostedVmState>([
+  "running", "waiting-owner", "waiting-link", "failed", "waiting-start", "waiting-server", "removed", "old-copy", "copy-running"
+]);
 /** The machine's own setup: its packages, its program, joining. */
 const SETUP_TIMEOUT_MS = 60 * 60_000;
 /** Its owner's computer accepts it by itself when it is open; a machine
@@ -96,8 +100,9 @@ export class HostedMachines {
         memoryBytes: snapshot.memoryGiB * GIB, cpus: snapshot.cpus, diskBytes: snapshot.diskGiB * GIB, state: "creating"
       };
       // What the machine says of itself wins once it says something an
-      // admin can act on (ready, waiting for its owner or its link).
-      const own = listed && ["running", "waiting-owner", "waiting-link", "failed"].includes(listed.state) ? listed.state : undefined;
+      // admin can act on (ready, waiting for its owner, its link or its
+      // server, or its disk cannot be opened).
+      const own = listed && OWN_STATES.has(listed.state) ? listed.state : undefined;
       const state = current?.id === "create" || current?.id === "system" ? "creating" : own ?? "setting-up";
       vms = [...vms.filter((vm) => vm.id !== snapshot.vmId), { ...shown, state, ...(current?.detail ? { detail: current.detail } : {}) }];
     }
@@ -216,6 +221,24 @@ export class HostedMachines {
       if (!vm) throw new Error("The machine is gone from this Mac.");
       if (vm.state === "waiting-link") await this.giveLink(creation);
       if (vm.state === "failed" && vm.detail) throw new Error(vm.detail);
+      const owner = creation.snapshot.ownerName;
+      if (vm.state === "removed") throw new Error(`${owner} removed the machine from ${owner}’s server.`);
+      if (vm.state === "old-copy") throw new Error("Its disk is an old copy and cannot be opened.");
+      if (vm.state === "copy-running") throw new Error("Another copy of this machine is running.");
+      // Set up in its encrypted disk, it restarts from there; under Apple's
+      // virtualization a restart stops it, so it is started again.
+      if (vm.state === "stopped") {
+        await this.command(["start", creation.snapshot.vmId, "600", "running"], { timeoutMs: 6 * 60_000 });
+        continue;
+      }
+      // Its first start from its encrypted disk waits for its owner, as every
+      // start does (agreement on disk encryption, §5.5).
+      if (vm.state === "waiting-start") {
+        this.setStep(creation, "program", "done");
+        this.setStep(creation, "connect", "done", `Waiting for ${owner} to confirm the start.`);
+        creation.snapshot = { ...creation.snapshot, message: `The machine starts once ${owner} confirms its start on ${owner}’s phone or computer.` };
+        return "connect";
+      }
       const said = vm.detail;
       const reachedConnect = output.includes(`line ${creation.snapshot.vmId} accordagents-step connect`);
       if (reachedConnect && step === "program") {
@@ -264,7 +287,7 @@ export class HostedMachines {
         await this.command(["size", request.vmId, String(request.memoryGiB), String(request.cpus), String(request.diskGiB)], { timeoutMs: 5 * 60_000 });
       } finally {
         // Back up whatever happened to its size: a machine is never left off.
-        await this.command(["start", request.vmId, "600"], { timeoutMs: 11 * 60_000 }).catch(() => undefined);
+        await this.command(["start", request.vmId, "600", "running"], { timeoutMs: 6 * 60_000 }).catch(() => undefined);
       }
     } finally {
       this.busy.delete(request.vmId);

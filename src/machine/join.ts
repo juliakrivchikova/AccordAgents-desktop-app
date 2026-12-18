@@ -7,6 +7,7 @@ import { DeviceIdentityService } from "../main/services/deviceIdentity";
 import { MachineJoinRefused, joinOwnerServer } from "../main/services/machineJoinClient";
 import { awsInstanceIdentityProof } from "./awsInstanceIdentity";
 import type { MachineJoinPackage } from "../shared/machineJoin";
+import { canonicalMachineDiskKeyRecord, isMachineDiskKeyRecord, type MachineDiskKeyRecord } from "../shared/machineDiskKey";
 import { MACHINE_OWNER_FILE, claimMachineOwner, lockMachineJoin, noteFreshJoinData, ownerRecordProblem, readOwnerRecord, releaseMachineOwner, shellWord, usedMachineDataWithoutOwner, type MachineJoinLock } from "./machineOwner";
 import { StorageService } from "../main/services/storage";
 
@@ -44,7 +45,7 @@ async function readLinkFromStdin(): Promise<string> {
  * sealed for this machine is written for `--enrollment` and the link is
  * forgotten.
  */
-export async function runMachineJoin(args: { userDataDir?: string; machineName?: string; enrollmentPath?: string }): Promise<void> {
+export async function runMachineJoin(args: { userDataDir?: string; machineName?: string; enrollmentPath?: string; diskKeyPath?: string }): Promise<void> {
   setHostPlatform(createHeadlessPlatform({ userDataDir: args.userDataDir }));
   // A new machine's data directory may not exist yet; only its user reads it.
   await mkdir(userDataPath(), { recursive: true, mode: 0o700 });
@@ -53,10 +54,11 @@ export async function runMachineJoin(args: { userDataDir?: string; machineName?:
   await finishSetupCommand(result);
 }
 
-async function joinOnce(args: { machineName?: string; enrollmentPath?: string }, lock: MachineJoinLock): Promise<{ ok: true; deviceId: string; enrollmentPath: string; hubUrl: string }> {
+async function joinOnce(args: { machineName?: string; enrollmentPath?: string; diskKeyPath?: string }, lock: MachineJoinLock): Promise<{ ok: true; deviceId: string; enrollmentPath: string; hubUrl: string }> {
   const pendingPath = path.join(userDataPath(), "machine-join.link");
   const enrollmentPath = args.enrollmentPath ?? path.join(userDataPath(), "enrollment.json");
   const kept = (await readFile(pendingPath, "utf8").catch(() => "")).trim();
+  const diskKey = args.diskKeyPath ? await readDiskKey(args.diskKeyPath) : undefined;
   const given = await readLinkFromStdin();
   const link = given || kept;
   if (!link) throw new Error("Give the Server link on stdin, for example: accordagents-machine --join --user-data <dir> < link.txt");
@@ -75,6 +77,7 @@ async function joinOnce(args: { machineName?: string; enrollmentPath?: string },
     start: link, identity, name: args.machineName || hostname(), platform: `${process.platform}-${process.arch}`,
     // An AWS instance's start-up line: it proves which instance it is.
     awsProof: (challenge, hubId) => awsInstanceIdentityProof(challenge, hubId, identity.publicKeyDerBase64),
+    ...(diskKey ? { diskKey } : {}),
     beforeClaim: async (joinPackage) => {
       await lock.check();
       // The same owner on a new computer says so by naming that computer in
@@ -117,6 +120,14 @@ async function joinOnce(args: { machineName?: string; enrollmentPath?: string },
   await writePrivate(enrollmentPath, `${JSON.stringify(enrollment, null, 2)}\n`);
   await rm(pendingPath, { force: true });
   return { ok: true, deviceId: identity.originId, enrollmentPath, hubUrl: enrollment.hubUrl };
+}
+
+/** An encrypted VM's first disk key record, as its loader wrote it. */
+async function readDiskKey(file: string): Promise<MachineDiskKeyRecord> {
+  let parsed: unknown;
+  try { parsed = JSON.parse(await readFile(file, "utf8")); } catch { parsed = undefined; }
+  if (!isMachineDiskKeyRecord(parsed)) throw new Error(`${file} is not a disk key record.`);
+  return canonicalMachineDiskKeyRecord(parsed);
 }
 
 /** Written whole or not at all: a crash midway leaves the old file. */

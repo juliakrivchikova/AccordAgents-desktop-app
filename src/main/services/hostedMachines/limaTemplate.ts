@@ -1,5 +1,6 @@
 import { shellQuotePosix } from "../../../shared/shellQuote";
 import { MACHINE_LOADER_PATH, machineBootstrapScript } from "../machineBootstrap";
+import { HOSTED_JOINED_PATH, LOADER_ENCRYPTING_LINE, LOADER_RESTARTING_EXIT_CODE } from "../machineDiskScripts";
 import { HOSTED_IMAGE } from "./hostLayout";
 
 /**
@@ -13,7 +14,9 @@ import { HOSTED_IMAGE } from "./hostLayout";
  * At its first boot the machine writes its setup and starts it: a unit that
  * waits for the link, installs what a machine needs, runs the loader with
  * the link on stdin and says each step on its console (/dev/hvc0), the only
- * thing this Mac reads from it.
+ * thing this Mac reads from it. The loader encrypts its disk, sets the
+ * machine up inside it and restarts it from there, closed to this Mac
+ * (src/machine/diskEncryption.ts).
  */
 export interface HostedVmSpec {
   name: string;
@@ -29,7 +32,7 @@ const USAGE = `${DIR}/usage`;
 const JOIN = `${DIR}/hosted-join.sh`;
 const BOOTSTRAP = `${DIR}/bootstrap.sh`;
 const LINK = "/run/accordagents/join.line";
-const JOINED = "/var/lib/accordagents/joined";
+const JOINED = HOSTED_JOINED_PATH;
 const SETUP_LOG = "/var/log/accordagents-setup.log";
 const JOIN_UNIT = "accordagents-hosted-join";
 const USAGE_UNIT = "accordagents-usage";
@@ -71,6 +74,11 @@ export function hostedLimaYaml(spec: HostedVmSpec, loader: string): string {
     "video:",
     "  display: none",
     "provision:",
+    // Its root stays the image's size: the rest of the disk becomes the
+    // encrypted root (agreement on disk encryption, §5.1).
+    "- mode: boot",
+    "  script: |",
+    "    [ -e /etc/growroot-disabled ] || touch /etc/growroot-disabled",
     "- mode: system",
     "  script: |",
     ...provision.replace(/\n$/, "").split("\n").map((line) => line ? `    ${line}` : ""),
@@ -196,14 +204,17 @@ function hostedJoinScript(name: string): string {
     `/bin/bash ${BOOTSTRAP} 2>&1 | while IFS= read -r line; do echo "$line" >> "$LOG"; case "$line" in "accordagents: "*) say say "\${line#accordagents: }";; esac; done`,
     "code=${PIPESTATUS[0]}",
     "if [ \"$code\" -ne 0 ]; then say state failed \"The system packages did not install: $(tail -n 1 \"$LOG\")\"; exit 1; fi",
-    `node ${MACHINE_LOADER_PATH} --user ubuntu --name ${shellQuotePosix(name)} < ${LINK} 2>&1 | while IFS= read -r line; do`,
+    `node ${MACHINE_LOADER_PATH} --encrypt --user ubuntu --name ${shellQuotePosix(name)} < ${LINK} 2>&1 | while IFS= read -r line; do`,
     "  echo \"$line\" >> \"$LOG\"",
     "  case \"$line\" in \"accordagents: \"*) ;; *) continue;; esac",
     "  text=\"${line#accordagents: }\"",
+    `  if [ "$text" = ${shellQuotePosix(LOADER_ENCRYPTING_LINE)} ]; then say step encrypt; fi`,
     `  if [ "$text" = ${shellQuotePosix(LOADER_JOINING_LINE)} ]; then say step connect; fi`,
     "  say say \"$text\"",
     "done",
     "code=${PIPESTATUS[0]}",
+    // Set up in its encrypted disk: it restarts from there.
+    `if [ "$code" -eq ${LOADER_RESTARTING_EXIT_CODE} ]; then exit 0; fi`,
     // Set up, or refused for good (2): the link is of no more use.
     `if [ "$code" -eq 0 ]; then rm -f ${LINK}; touch ${JOINED}; say state ready; exit 0; fi`,
     `if [ "$code" -eq 2 ]; then rm -f ${LINK}; say state refused; exit 2; fi`,

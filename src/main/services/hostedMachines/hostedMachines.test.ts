@@ -212,3 +212,31 @@ test("a list that cannot be read keeps the machines last read, with the reason",
   assert.deepEqual(view.vms.map((vm) => vm.id), [VM]);
   assert.equal(view.error, "lima is busy");
 });
+
+test("an encrypted machine's boot lines say where its start stands, and a machine being made restarts from its encrypted disk and waits for its owner's yes", async () => {
+  const at = (...lines: string[]) => parseHostedStatus([lima("Running"), meta(), ...said("step unlock", ...lines)].join("\n"))[0]!;
+  assert.equal(at("state waiting-server").state, "waiting-server");
+  assert.equal(at("state waiting-start").state, "waiting-start");
+  assert.equal(at("state running").state, "copy-running");
+  assert.equal(at("state removed").state, "removed");
+  assert.equal(at("state old-copy").state, "old-copy");
+  assert.equal(at("state unlocked").state, "starting");
+  assert.equal(at("state unlocked", "state ready").state, "running");
+  assert.deepEqual([at("state disk-failed Its boot partition cannot be read.").state, at("state disk-failed Its boot partition cannot be read.").detail],
+    ["failed", "Its boot partition cannot be read."]);
+  assert.equal(at("state constructor").state, "setting-up", "a word of its own is no state");
+
+  // Its restart from the encrypted disk stops it under Apple's virtualization: it is started again, not waited for.
+  const ui = stand({ status: [
+    [lima("Running"), meta(), ...said("step program", "step encrypt")],
+    [lima("Running"), meta(), ...said("step program", "step encrypt", "step connect")],
+    [lima("Stopped"), meta()],
+    [lima("Running"), meta(), ...said("step unlock", "state waiting-start")]
+  ], claims: ["accepted"] });
+  await ui.machines.create(NEW);
+  const final = await ui.done;
+  assert.equal(final.phase, "done");
+  assert.match(final.message, /starts once Lena confirms its start/);
+  assert.deepEqual(ui.commands().filter((command) => command[0] === "start").map((command) => command.slice(2)), [["1800"], ["600", "running"]]);
+  assert.ok(!ui.commands().some((command) => command[0] === "delete"));
+});

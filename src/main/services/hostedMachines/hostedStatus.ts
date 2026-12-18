@@ -117,6 +117,17 @@ export function guestProgress(lines: string[]): { state?: string; detail?: strin
   return result;
 }
 
+/** What its disk's unlock program says while it boots
+ *  (machineDiskScripts.ts, disk-unlock), as the machine's state. */
+const DISK_STATES = {
+  "waiting-start": "waiting-start",
+  "waiting-server": "waiting-server",
+  removed: "removed",
+  "old-copy": "old-copy",
+  running: "copy-running",
+  unlocked: "starting"
+} as const satisfies Record<string, HostedVmState>;
+
 function toVm(id: string, vm: Collected): HostedVm {
   const progress = guestProgress(vm.lines);
   const running = vm.alive || vm.lima?.status === "Running";
@@ -136,6 +147,11 @@ function toVm(id: string, vm: Collected): HostedVm {
     detail = "Its owner's server did not accept it.";
   } else if (progress.detail === MACHINE_WAITING_OWNER_LINE) {
     state = "waiting-owner";
+  } else if (progress.state && Object.hasOwn(DISK_STATES, progress.state)) {
+    state = DISK_STATES[progress.state as keyof typeof DISK_STATES];
+    detail = undefined;
+  } else if (progress.state === "disk-failed") {
+    state = "failed";
   } else if (progress.state === "failed") {
     state = "setting-up";
   } else if (progress.step) {

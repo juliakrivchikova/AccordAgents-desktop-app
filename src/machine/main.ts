@@ -60,6 +60,7 @@ import { UserSkillsService } from "../main/services/userSkills";
 import { ScriptService, handleScriptsOperation } from "../main/services/scripts";
 import { HubTunnelClient } from "../main/services/hubTunnelClient";
 import { finishSetupCommand, runMachineJoin } from "./join";
+import { isEncryptedMachine, startDiskPassChanges } from "./diskPass";
 import { MachineJoinRefused } from "../main/services/machineJoinClient";
 import { MACHINE_JOIN_REFUSED_EXIT_CODE } from "../shared/machineJoin";
 import { HubClient } from "../main/services/hubClient";
@@ -85,6 +86,8 @@ interface MachineArgs {
   deviceIdentity?: boolean;
   /** Setup only: join the User's server by the Server link on stdin. */
   join?: boolean;
+  /** With --join: an encrypted VM's first disk key record (a JSON file). */
+  diskKeyPath?: string;
 }
 
 function parseArgs(argv: string[]): MachineArgs {
@@ -96,6 +99,7 @@ function parseArgs(argv: string[]): MachineArgs {
   let revertPower = false;
   let deviceIdentity = false;
   let join = false;
+  let diskKeyPath: string | undefined;
   let maintenance = false;
   let maintenanceCommand: string[] | undefined;
   for (let index = 0; index < argv.length; index += 1) {
@@ -129,8 +133,10 @@ function parseArgs(argv: string[]): MachineArgs {
       deviceIdentity = true;
     } else if (arg === "--join") {
       join = true;
+    } else if (arg === "--disk-key") {
+      diskKeyPath = next();
     } else if (arg === "--help" || arg === "-h") {
-      console.log("Usage: accordagents-machine --enrollment <pairing.json> [--user-data <dir>] [--name <machine name>]\nSetup only: accordagents-machine --check-power (bounded JSON on stdin; asks AWS, writes nothing)\nSetup only: accordagents-machine --configure-power --user-data <dir> (bounded JSON on stdin; keys never in argv)\nSetup only: accordagents-machine --revert-power --user-data <dir> (puts back the key the last --configure-power replaced)\nSetup only: accordagents-machine --join --user-data <dir> [--name <machine name>] [--enrollment <path>] (the Server link on stdin; waits until its owner accepts this machine)");
+      console.log("Usage: accordagents-machine --enrollment <pairing.json> [--user-data <dir>] [--name <machine name>]\nSetup only: accordagents-machine --check-power (bounded JSON on stdin; asks AWS, writes nothing)\nSetup only: accordagents-machine --configure-power --user-data <dir> (bounded JSON on stdin; keys never in argv)\nSetup only: accordagents-machine --revert-power --user-data <dir> (puts back the key the last --configure-power replaced)\nSetup only: accordagents-machine --join --user-data <dir> [--name <machine name>] [--enrollment <path>] [--disk-key <record.json>] (the Server link on stdin; waits until its owner accepts this machine)");
       process.exit(0);
     }
   }
@@ -141,7 +147,8 @@ function parseArgs(argv: string[]): MachineArgs {
   if ((deviceIdentity || join) && !userDataDir) {
     throw new Error("Setup commands require --user-data <dir>.");
   }
-  if (join) return { enrollmentPath, userDataDir, machineName, join };
+  if (diskKeyPath && !join) throw new Error("--disk-key goes with --join.");
+  if (join) return { enrollmentPath, userDataDir, machineName, join, ...(diskKeyPath ? { diskKeyPath: path.resolve(diskKeyPath) } : {}) };
   if (!enrollmentPath && !configurePower && !revertPower && !checkPower && !maintenance && !deviceIdentity) {
     throw new Error("A machine enrollment file is required (--enrollment <pairing.json> or ACCORDAGENTS_MACHINE_ENROLLMENT).");
   }
@@ -719,6 +726,7 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
   // turns. A machine the roster does not name yet runs nothing and asks again.
   let stopping = false;
   let stopMachine: (() => Promise<void>) | undefined;
+  let stopDiskPass: (() => void) | undefined;
   const linking = (async () => {
     for (let attempt = 1; !stopping; attempt += 1) {
       try {
@@ -726,6 +734,8 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
         if (me.role !== "machine" || !me.machineId) throw new Error(`The server knows this device as ${me.role}, not as a machine.`);
         chatService.setHostMachineId(me.machineId);
         log("machine.server.identified", { machineId: me.machineId, attempt });
+        // An encrypted VM's pass changes once it is in, and every hour.
+        if (isEncryptedMachine()) stopDiskPass = startDiskPassChanges({ hub: () => hubClient, log });
         break;
       } catch (error) {
         log("machine.server.identify-failed", { attempt, message: error instanceof Error ? error.message : String(error) });
@@ -812,6 +822,7 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
     machineSettings.stop();
     pluginMirror.close();
     stopLive();
+    stopDiskPass?.();
     planUsageLink.stop();
     idlePower?.close();
     await idlePower?.releaseAfterShutdown();

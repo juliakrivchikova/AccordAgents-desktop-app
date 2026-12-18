@@ -1,0 +1,241 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { createHash, createHmac, generateKeyPairSync, hkdfSync, randomBytes, sign } from "node:crypto";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import test from "node:test";
+import {
+  machineDiskConfirmInfo, machineDiskKeyConfirmText, machineDiskKeyRecordText, machineDiskWrapInfo, machineUnlockText, type MachineDiskKeyRecord
+} from "../../shared/machineDiskKey";
+import { MACHINE_DISK_PASS_KEPT_SECONDS, machineDiskLibScript, machineDiskPassFunctions, machineDiskUnlockScript } from "./machineDiskScripts";
+
+/**
+ * The disk's shell (agreement on disk encryption, §6, §7) against what the
+ * server and the rest of the app compute in Node: the same derivations, the
+ * same texts, the state on /boot surviving a bad copy, passes kept seven
+ * days, and the unlock program against a server it has to trust.
+ */
+
+const openssl3 = (() => {
+  try { return /^OpenSSL 3\./.test(execFileSync("openssl", ["version"], { encoding: "utf8" })); } catch { return false; }
+})();
+const skip = openssl3 ? false : "needs OpenSSL 3 as `openssl`";
+
+const hex = () => randomBytes(32).toString("hex");
+const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+const hkdf = (pass: string, info: string) => Buffer.from(hkdfSync("sha256", Buffer.from(pass, "hex"), Buffer.alloc(0), info, 32)).toString("hex");
+const hmac = (key: string, text: string) => createHmac("sha256", Buffer.from(key, "hex")).update(text).digest("hex");
+const xorHex = (a: string, b: string) => Buffer.from(Buffer.from(a, "hex").map((byte, i) => byte ^ Buffer.from(b, "hex")[i]!)).toString("hex");
+
+/** A record as the server keeps it, made in Node. */
+function recordOf(pass: string, generation: number, key: string): MachineDiskKeyRecord {
+  return { generation, confirmKey: hkdf(pass, machineDiskConfirmInfo(generation)), wrappedKey: xorHex(key, hkdf(pass, machineDiskWrapInfo(generation))) };
+}
+
+function sh(script: string, input?: string): { code: number; out: string; err: string } {
+  const run = spawnSync("/bin/sh", ["-c", `${machineDiskLibScript()}\n${machineDiskPassFunctions()}\n${script}`], { input, encoding: "utf8" });
+  return { code: run.status ?? -1, out: run.stdout, err: run.stderr };
+}
+
+const q = (value: string) => `'${value.replace(/'/g, "'\\''")}'`;
+
+test("the shell derives, signs and wraps exactly as the server's side does", { skip }, () => {
+  const pass = hex();
+  const key = hex();
+  const device = `device-${randomBytes(6).toString("hex")}`;
+  assert.equal(sh(`aa_hkdf ${pass} ${q(machineDiskConfirmInfo(7))}`).out, hkdf(pass, machineDiskConfirmInfo(7)));
+  const text = machineUnlockText(device, 7, "nonce-1", hex());
+  assert.equal(sh(`aa_mac ${pass}`, text).out.trim(), hmac(pass, text));
+  const other = hex();
+  assert.equal(sh(`aa_xor ${key} ${other}`).out, xorHex(key, other));
+  const record = recordOf(pass, 7, key);
+  assert.equal(sh(`aa_record ${pass} 7 ${key}`).out.trim(), `${record.confirmKey} ${record.wrappedKey}`);
+  assert.equal(sh(`aa_record_hash ${device} 7 ${record.confirmKey} ${record.wrappedKey}`).out.trim(), sha(machineDiskKeyRecordText(device, record)));
+  // Only 64 lowercase hex characters are a key.
+  assert.notEqual(sh(`aa_xor ${key.toUpperCase()} ${other}`).code, 0);
+  assert.notEqual(sh(`aa_xor ${key.slice(2)} ${other}`).code, 0);
+});
+
+test("the state on /boot is read from whichever copy is whole, and the passes of both are kept", { skip }, async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), "aa-disk-state-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const [p1, p2] = [hex(), hex()];
+  const head = "accordagents-disk 1\nhub https://hub.example\nhubid hub-1\nhubkey AAAA\ndevice device-1";
+  assert.equal(sh(`printf '%s\\n' ${q(`${head}\npass 1 ${p1} 0`)} | aa_state_write ${q(dir)}`).code, 0);
+  const read = () => sh(`aa_state_read ${q(dir)}`);
+  assert.equal(read().out.trim(), `${head}\npass 1 ${p1} 0`);
+  // A torn write: the first copy holds pass 2, the second does not yet.
+  const one = `${head}\npass 1 ${p1} 0\npass 2 ${p2} 0`;
+  await writeFile(path.join(dir, "state.1"), `${one}\nsum ${sha(`${one}\n`)}\n`);
+  assert.equal(read().out.trim(), one, "both passes, once each");
+  // A copy that does not match its sum is not read; the other one is.
+  const broken = (await readFile(path.join(dir, "state.1"), "utf8")).replace(p2, hex());
+  await writeFile(path.join(dir, "state.1"), broken);
+  assert.equal(read().out.trim(), `${head}\npass 1 ${p1} 0`);
+  await writeFile(path.join(dir, "state.2"), "accordagents-disk 1\ngarbage\n");
+  assert.notEqual(read().code, 0, "no whole copy, no state");
+});
+
+test("a pass that ended is kept seven days, then forgotten; the current one never is", { skip }, async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), "aa-disk-pass-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const [p1, p2, p3] = [hex(), hex(), hex()];
+  const head = "accordagents-disk 1\nhub https://hub.example\nhubid hub-1\nhubkey AAAA\ndevice device-1";
+  sh(`printf '%s\\n' ${q(`${head}\npass 1 ${p1} 0\npass 2 ${p2} 0\npass 3 ${p3} 0`)} | aa_state_write ${q(dir)}`);
+  const passes = () => sh(`aa_state_read ${q(dir)}`).out.trim().split("\n").filter((line) => line.startsWith("pass "));
+  const now = 1_800_000_000;
+  assert.equal(sh(`aa_pass_done ${q(dir)} 2 ${now}`).code, 0);
+  assert.deepEqual(passes(), [`pass 1 ${p1} ${now}`, `pass 2 ${p2} 0`, `pass 3 ${p3} 0`], "ended now, kept");
+  assert.equal(sh(`aa_pass_done ${q(dir)} 2 ${now + MACHINE_DISK_PASS_KEPT_SECONDS}`).code, 0);
+  assert.equal(passes().length, 3, "seven days to the second: still kept");
+  assert.equal(sh(`aa_pass_done ${q(dir)} 3 ${now + MACHINE_DISK_PASS_KEPT_SECONDS + 1}`).code, 0);
+  assert.deepEqual(passes(), [`pass 2 ${p2} ${now + MACHINE_DISK_PASS_KEPT_SECONDS + 1}`, `pass 3 ${p3} 0`]);
+  assert.equal(sh(`aa_pass_done ${q(dir)} 9 ${now}`).code, 4, "a generation this disk has no pass for");
+});
+
+test("a new pass is saved on /boot before its record leaves, and only a record that opens the key is confirmed", { skip }, async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), "aa-disk-next-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const key = hex();
+  const keyfile = path.join(dir, "disk.key");
+  await writeFile(keyfile, key);
+  const boot = path.join(dir, "boot");
+  const first = sh(`aa_first_record ${q(boot)} ${q(keyfile)} https://hub.example hub-1 AAAA device-1`);
+  assert.equal(first.code, 0, first.err);
+  const p1 = sh(`aa_pass_of "$(aa_state_read ${q(boot)})" 1`).out.trim();
+  assert.equal(first.out.trim(), `1 ${Object.values(recordOf(p1, 1, key)).slice(1).join(" ")}`);
+  // The same machine asked again (a creation that resumed) files the same pass.
+  assert.equal(sh(`aa_first_record ${q(boot)} ${q(keyfile)} https://hub.example hub-1 AAAA device-1`).out, first.out);
+
+  const next = sh(`aa_pass_next ${q(boot)} ${q(keyfile)} 1`);
+  assert.equal(next.code, 0, next.err);
+  const p2 = sh(`aa_pass_of "$(aa_state_read ${q(boot)})" 2`).out.trim();
+  const record = recordOf(p2, 2, key);
+  assert.equal(next.out.trim(), `2 ${record.confirmKey} ${record.wrappedKey}`);
+  assert.equal(sh(`aa_pass_next ${q(boot)} ${q(keyfile)} 1`).out, next.out, "asked again, the pass already on /boot");
+
+  const yes = sh(`aa_pass_check ${q(boot)} ${q(keyfile)} 2 ${record.confirmKey} ${record.wrappedKey}`);
+  assert.equal(yes.code, 0, yes.err);
+  assert.equal(yes.out.trim(), hmac(record.confirmKey, machineDiskKeyConfirmText("device-1", 2, sha(machineDiskKeyRecordText("device-1", record)))));
+  const bad = sh(`aa_pass_check ${q(boot)} ${q(keyfile)} 2 ${record.confirmKey} ${hex()}`);
+  assert.equal(bad.code, 4);
+  assert.equal(bad.out, "", "no yes for a record that does not open the key");
+  assert.equal(sh(`aa_pass_check ${q(boot)} ${q(keyfile)} 3 ${record.confirmKey} ${record.wrappedKey}`).code, 4, "no pass for it");
+  await rm(keyfile);
+  assert.equal(sh(`aa_pass_next ${q(boot)} ${q(keyfile)} 2`).code, 3, "the key is not in memory");
+});
+
+/** A server as the unlock program sees one: it proves its key, gives a
+ *  number, and answers the unlock as the test says. */
+async function fakeServer(t: test.TestContext, answer: (body: Record<string, unknown>) => { status: number; body?: unknown }) {
+  const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+  const hubKey = publicKey.export({ type: "spki", format: "der" }).toString("base64");
+  const seen: Array<{ path: string; body: Record<string, unknown> }> = [];
+  let signWith = privateKey;
+  const server = createServer((request: IncomingMessage, response: ServerResponse) => {
+    let raw = "";
+    request.on("data", (chunk) => { raw += chunk; });
+    request.on("end", () => {
+      const url = new URL(request.url ?? "/", "http://localhost");
+      const body = raw ? JSON.parse(raw) as Record<string, unknown> : {};
+      seen.push({ path: url.pathname, body });
+      const send = (status: number, value: unknown) => { response.writeHead(status, { "content-type": "application/json" }); response.end(JSON.stringify(value)); };
+      if (url.pathname === "/v1/health") {
+        const challenge = url.searchParams.get("proof") ?? "";
+        const signature = sign(null, Buffer.from(`accord-hub-proof-v1\nhub-1\n${challenge}`), signWith).toString("base64");
+        send(200, { ok: true, hubId: "hub-1", proof: { hubKey, signature } });
+      } else if (url.pathname === "/v1/machine/unlock/nonce") {
+        const said = answer({ ...body, step: "nonce" });
+        send(said.status, said.body ?? { nonce: "n".repeat(43), generations: [1] });
+      } else {
+        const said = answer(body);
+        send(said.status, said.body ?? {});
+      }
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  return {
+    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, hubKey, seen,
+    forge: () => { signWith = generateKeyPairSync("ed25519").privateKey; }
+  };
+}
+
+/** The unlock program with its console in a file, run until it ends or a
+ *  line the test waits for. */
+async function unlock(t: test.TestContext, server: { url: string; hubKey: string }, pass: string, options: { creating?: boolean; until?: RegExp } = {}) {
+  const dir = await mkdtemp(path.join(tmpdir(), "aa-disk-unlock-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const consoleFile = path.join(dir, "console");
+  await writeFile(consoleFile, "");
+  const state = path.join(dir, "state");
+  sh(`mkdir -p ${q(state)} && printf '%s\\n' ${q(`accordagents-disk 1\nhub ${server.url}\nhubid hub-1\nhubkey ${server.hubKey}\ndevice device-1\npass 1 ${pass} 0`)} | aa_state_write ${q(state)}`);
+  const program = path.join(dir, "disk-unlock");
+  // Its console, as lines added to a file.
+  await writeFile(program, machineDiskUnlockScript().replaceAll("> /dev/hvc0", `>> ${consoleFile}`), { mode: 0o755 });
+  const child = spawn("/bin/sh", [program, state, "", ...(options.creating ? ["creating"] : [])]);
+  let out = "";
+  child.stdout.on("data", (chunk) => { out += chunk; });
+  const ended = new Promise<number>((resolve) => child.on("exit", (code) => resolve(code ?? -1)));
+  t.after(() => { child.kill("SIGKILL"); });
+  const deadline = Date.now() + 15_000;
+  for (;;) {
+    const said = await readFile(consoleFile, "utf8");
+    if (options.until?.test(said)) { child.kill("SIGKILL"); return { code: undefined, out, said }; }
+    const code = await Promise.race([ended, new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 100))]);
+    if (code !== undefined) return { code, out, said: await readFile(consoleFile, "utf8") };
+    assert.ok(Date.now() < deadline, `the unlock program said only: ${said}`);
+  }
+}
+
+test("the unlock program gives the key only from a server that proves its key, once its owner confirmed this start", { skip }, async (t) => {
+  const pass = hex();
+  const key = hex();
+  const record = recordOf(pass, 1, key);
+  let confirmed = false;
+  const server = await fakeServer(t, (body) => {
+    if (body.step === "nonce") return { status: 200 };
+    // The machine proves its pass for this very start.
+    if (body.mac !== hmac(record.confirmKey, machineUnlockText("device-1", 1, "n".repeat(43), sha(String(body.start))))) return { status: 401 };
+    if (!confirmed) { confirmed = true; return { status: 200, body: { ok: true, state: "waiting-owner" } }; }
+    return { status: 200, body: { ok: true, state: "released", generation: 1, wrappedKey: record.wrappedKey } };
+  });
+  const released = await unlock(t, server, pass);
+  assert.equal(released.code, 0);
+  assert.equal(released.out, key, "K on stdout, nothing else");
+  assert.match(released.said, /accordagents-state waiting-start\n[\s\S]*accordagents-state unlocked/);
+  assert.ok(!released.said.includes(key) && !released.said.includes(pass), "no secret on the console");
+  const nonces = server.seen.filter((item) => item.path === "/v1/machine/unlock/nonce");
+  assert.equal(new Set(nonces.map((item) => item.body.startHash)).size, 1, "one start, one hash, as long as it waits");
+
+  // A server that cannot prove the key /boot names is asked nothing.
+  const forged = await fakeServer(t, () => ({ status: 200 }));
+  forged.forge();
+  const waited = await unlock(t, forged, pass, { until: /waiting-server/ });
+  assert.equal(waited.out, "");
+  assert.deepEqual(forged.seen.map((item) => item.path), ["/v1/health"]);
+});
+
+test("an old copy, a removed machine and a copy of a running one each say so and wait; a machine being made starts anew", { skip }, async (t) => {
+  const pass = hex();
+  const old = await fakeServer(t, (body) => body.step === "nonce" ? { status: 200, body: { nonce: "n".repeat(43), generations: [4, 5] } } : { status: 200 });
+  assert.match((await unlock(t, old, pass, { until: /old-copy/ })).said, /accordagents-state old-copy/);
+  assert.ok(!old.seen.some((item) => item.path === "/v1/machine/unlock"), "no guess without a pass for the server's generation");
+
+  const removed = await fakeServer(t, () => ({ status: 410, body: { error: "removed" } }));
+  assert.match((await unlock(t, removed, pass, { until: /removed/ })).said, /accordagents-state removed/);
+  const making = await unlock(t, removed, pass, { creating: true });
+  assert.equal(making.code, 3, "no record while it is made: the disk is made anew");
+  assert.equal(making.out, "");
+
+  const running = await fakeServer(t, (body) => body.step === "nonce" ? { status: 200 } : { status: 409, body: { error: "running" } });
+  assert.match((await unlock(t, running, pass, { until: /accordagents-state running/ })).said, /accordagents-state running/);
+
+  // A key that does not unwrap to 64 hex characters is never given out.
+  const wrong = await fakeServer(t, (body) => body.step === "nonce" ? { status: 200 } : { status: 200, body: { state: "released", generation: 2, wrappedKey: hex() } });
+  const refused = await unlock(t, wrong, pass, { until: /disk-failed/ });
+  assert.equal(refused.out, "");
+});

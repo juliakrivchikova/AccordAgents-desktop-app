@@ -20,6 +20,9 @@ import {
   MACHINE_ENV_TAG_PREFIX, machineEnvKey, machineEnvLine, readMachineEnvLine, readMachineEnvTags, type MachineEnvRequest
 } from "../main/services/machineEnvTags";
 import { awsInstanceTags } from "./instanceTags";
+import { CommandFailed, Refused, output, run, say, writeAll } from "./loaderSteps";
+import { encryptAndSetUp, firstDiskKeyRecord } from "./diskEncryption";
+import { HOSTED_JOINED_PATH, LOADER_RESTARTING_EXIT_CODE } from "../main/services/machineDiskScripts";
 
 /**
  * The machine loader (agreement «единый механизм обслуживания машин через
@@ -39,9 +42,11 @@ interface LoaderOptions {
   fromTags: boolean;
   /** Set up this one kept environment (AWS). */
   environment?: string;
+  /** A virtual machine on a Mac: its disk is encrypted first (diskEncryption.ts). */
+  encrypt: boolean;
+  /** Run by `encrypt` inside the encrypted root being made. */
+  inNewRoot: boolean;
 }
-
-const say = (line: string): void => { process.stdout.write(`accordagents: ${line}\n`); };
 
 function parseArgs(argv: string[]): LoaderOptions {
   const value = (flag: string): string | undefined => {
@@ -52,7 +57,10 @@ function parseArgs(argv: string[]): LoaderOptions {
   if (!/^[a-z_][a-z0-9_-]{0,31}$/.test(user)) throw new Error(`Not a user name: ${user}`);
   const environment = value("--environment");
   if (environment !== undefined && !/^[0-9a-f]{24}$/.test(environment)) throw new Error(`Not an environment: ${environment}`);
-  return { user, name: (value("--name") ?? hostname()).slice(0, 100), fromTags: argv.includes("--from-tags"), ...(environment ? { environment } : {}) };
+  return {
+    user, name: (value("--name") ?? hostname()).slice(0, 100), fromTags: argv.includes("--from-tags"), ...(environment ? { environment } : {}),
+    encrypt: argv.includes("--encrypt"), inNewRoot: argv.includes("--in-new-root")
+  };
 }
 
 async function readLink(): Promise<string> {
@@ -87,15 +95,9 @@ async function post(url: string, body: unknown): Promise<Response> {
   }
 }
 
-class Refused extends Error {}
 
-/** A command that ended with an exit code other than 0. */
-class CommandFailed extends Error {
-  constructor(message: string, readonly code: number | null) { super(message); }
-}
-
-/** The program the link's sealed package names, as the server holds it. */
-async function runtimeOffer(hubUrl: string, token: string, sealKey: string): Promise<MachineRuntimeOffer> {
+/** The link's sealed package, as the server holds it, with the program it names. */
+async function runtimeOffer(hubUrl: string, token: string, sealKey: string): Promise<{ offer: MachineRuntimeOffer; hubId: string; hubKey: string }> {
   const checked = await (await post(`${hubUrl}${HUB_MACHINE_JOIN_PATH}`, { token })).json() as HubMachineJoinCheckResponse;
   let opened: unknown;
   try { opened = await openChannelPayload(checked.sealedPackage, sealKey); } catch { opened = undefined; }
@@ -103,34 +105,19 @@ async function runtimeOffer(hubUrl: string, token: string, sealKey: string): Pro
     throw new Refused("This Server link does not match what its server holds. Ask for a new one.");
   }
   if (!opened.runtime) throw new Refused("This Server link names no machine program. Its owner updates AccordAgents, then sends a new link.");
-  return opened.runtime;
-}
-
-async function run(command: string, args: string[], options: { user?: string; cwd?: string; input?: string; lines?: (line: string) => void } = {}): Promise<void> {
-  const [file, argv] = options.user ? ["runuser", ["-u", options.user, "--", command, ...args]] : [command, args];
-  await new Promise<void>((resolve, reject) => {
-    const child = spawn(file, argv, { cwd: options.cwd, stdio: ["pipe", "pipe", "pipe"] });
-    let tail = "";
-    const read = (chunk: Buffer): void => {
-      const text = chunk.toString("utf8");
-      tail = `${tail}${text}`.slice(-2_000);
-      if (options.lines) for (const line of text.split("\n")) if (line.trim()) options.lines(line.trim());
-    };
-    child.stdout.on("data", read);
-    child.stderr.on("data", read);
-    child.on("error", reject);
-    child.on("close", (code) => code === 0 ? resolve() : reject(new CommandFailed(`${command} ${args[0] ?? ""} failed (${code}): ${tail.trim().slice(-600)}`, code)));
-    writeAll(child.stdin, options.input ?? "");
-  });
+  return { offer: opened.runtime, hubId: opened.hubId, hubKey: opened.hubPublicKeyDerBase64 };
 }
 
 /** Where the program comes from and what it must be: a link's sealed
  *  package names it, and an AWS instance's start-up data, which its owner
  *  wrote, does. */
-async function programSource(start: NonNullable<ReturnType<typeof parseMachineJoinStart>>): Promise<{ hubUrl: string; token: string; offer: MachineRuntimeOffer }> {
-  if (start.kind === "aws") return { hubUrl: start.params.package.hubUrl, token: start.params.token, offer: start.params.package.runtime! };
+async function programSource(start: NonNullable<ReturnType<typeof parseMachineJoinStart>>): Promise<{ hubUrl: string; token: string; offer: MachineRuntimeOffer; hubId: string; hubKey: string }> {
+  if (start.kind === "aws") {
+    const pkg = start.params.package;
+    return { hubUrl: pkg.hubUrl, token: start.params.token, offer: pkg.runtime!, hubId: pkg.hubId, hubKey: pkg.hubPublicKeyDerBase64 };
+  }
   const keys = machineJoinKeys(start.secret);
-  return { hubUrl: start.hubUrl, token: keys.token, offer: await runtimeOffer(start.hubUrl, keys.token, keys.sealKey) };
+  return { hubUrl: start.hubUrl, token: keys.token, ...await runtimeOffer(start.hubUrl, keys.token, keys.sealKey) };
 }
 
 /** The release in place, checked: downloaded only when it is not there yet. */
@@ -167,14 +154,6 @@ async function extract(archive: Buffer, dir: string): Promise<void> {
   });
 }
 
-/** Gives a child its input. A child that exits without reading all of it
- *  closes the pipe (EPIPE), which says nothing more than its exit code does;
- *  unheard, that error ended the whole loader at random (AWS QA 2026-12-18). */
-function writeAll(stdin: NodeJS.WritableStream, input: string | Buffer): void {
-  stdin.on("error", () => undefined);
-  stdin.end(input);
-}
-
 /** Where an AWS instance keeps which invite each of its environments was set
  *  up from, so a tag it already took is not taken again. */
 const ENVIRONMENTS_DIR = "/var/lib/accordagents/envs";
@@ -203,7 +182,10 @@ function machineLayout(home: string, start: JoinStart): { layout: MachineInstall
   return { layout, profileHome: `${layout.installRoot}/home`, key };
 }
 
-/** Sets up one machine from what it was given, up to its running service. */
+/** Sets up one machine from what it was given, up to its running service.
+ *  In the encrypted root being made (`inNewRoot`), its claim carries the
+ *  disk's first key record, and the service is only enabled: it starts with
+ *  the first boot from that root. */
 async function setUp(options: LoaderOptions, start: JoinStart, linkText: string): Promise<void> {
   const home = `/home/${options.user}`;
   if (!existsSync(home)) {
@@ -219,7 +201,7 @@ async function setUp(options: LoaderOptions, start: JoinStart, linkText: string)
   const { layout, profileHome, key } = machineLayout(home, start);
   await run("install", ["-d", "-o", options.user, "-g", options.user, "-m", "700", layout.installRoot, layout.releasesDir,
     path.dirname(layout.userDataDir), layout.userDataDir, ...(profileHome ? [profileHome] : [])]);
-  const { hubUrl, token, offer } = await programSource(start);
+  const { hubUrl, token, offer, hubId, hubKey } = await programSource(start);
   const release = await installRelease(layout.releasesDir, offer, hubUrl, token, options.user);
   say("Installing its packages.");
   await run("npm", ["ci", "--omit=dev", "--no-audit", "--no-fund", "--loglevel=error"], { user: options.user, cwd: release });
@@ -231,10 +213,18 @@ async function setUp(options: LoaderOptions, start: JoinStart, linkText: string)
       version: offer.version, digest: offer.digest, installedAt: new Date().toISOString()
     })
   });
+  const program = `${layout.currentLink}/accordagents-machine.cjs`;
+  let diskKey: string[] = [];
+  if (options.inNewRoot) {
+    const printed = await output(process.execPath, [program, "--device-identity", "--user-data", layout.userDataDir], { user: options.user });
+    const identity = JSON.parse(printed.trim().split("\n").pop() ?? "{}") as { originId?: unknown };
+    if (typeof identity.originId !== "string") throw new Error("The machine's identity was not made.");
+    diskKey = ["--disk-key", await firstDiskKeyRecord({ url: hubUrl, hubId, hubKey }, identity.originId)];
+  }
   say("Joining its owner's server.");
   const inviteId = start.kind === "aws" ? start.params.package.inviteId : undefined;
-  await run(process.execPath, [`${layout.currentLink}/accordagents-machine.cjs`, "--join", "--user-data", layout.userDataDir,
-    "--enrollment", layout.enrollmentPath, "--name", options.name], {
+  await run(process.execPath, [program, "--join", "--user-data", layout.userDataDir,
+    "--enrollment", layout.enrollmentPath, "--name", options.name, ...diskKey], {
     user: options.user, cwd: home, input: `${linkText}\n`, lines: (line) => { if (!line.startsWith("{")) say(line); }
   }).catch(async (error: unknown) => {
     // Refused for good: what it said is already above, and setup stops.
@@ -246,6 +236,12 @@ async function setUp(options: LoaderOptions, start: JoinStart, linkText: string)
   await writeFile(`/etc/systemd/system/${layout.serviceName}.service`, machineServiceUnit({
     layout, machineName: options.name, home, user: options.user, nodePath: process.execPath, ...(profileHome ? { profileHome } : {})
   }), { mode: 0o644 });
+  if (options.inNewRoot) {
+    await run("systemctl", ["enable", `${layout.serviceName}.service`]);
+    await mkdir(path.dirname(HOSTED_JOINED_PATH), { recursive: true, mode: 0o700 });
+    await writeFile(HOSTED_JOINED_PATH, `${new Date().toISOString()}\n`);
+    return;
+  }
   await run("systemctl", ["daemon-reload"]);
   await run("systemctl", ["enable", `${layout.serviceName}.service`]);
   // Joined again (its computer added it once more): the running one takes
@@ -326,6 +322,11 @@ async function main(): Promise<void> {
   const linkText = await readLink();
   const start = parseMachineJoinStart(linkText);
   if (!start) throw new Refused("Give the Server link on stdin.");
+  if (options.encrypt) {
+    if (start.kind !== "link") throw new Refused("Only a machine made from a Server link encrypts its disk.");
+    await encryptAndSetUp(options, linkText);
+    process.exit(LOADER_RESTARTING_EXIT_CODE);
+  }
   await setUp(options, start, linkText);
 }
 

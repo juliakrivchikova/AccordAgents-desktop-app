@@ -4,6 +4,7 @@ import {
   normalHubUrl, parseMachineJoinStart, type HubMachineClaim, type HubMachineEnrollRequest, type MachineAwsJoinParams, type MachineAwsProof,
   type MachineJoinPackage
 } from "../../shared/machineJoin";
+import { machineDiskKeyRecordText, type MachineDiskKeyRecord } from "../../shared/machineDiskKey";
 import { assertMobilePairingPackage, type MobilePairingPackage } from "../../shared/mobilePairing";
 import { deviceIdForPublicKey, sha256Hex, signHubText, type HubSigningIdentity } from "./hubAuth";
 import { HubClient, HubHttpError, HubIdentityError, HubTransientError } from "./hubClient";
@@ -101,6 +102,9 @@ export async function joinOwnerServer(options: {
   beforeClaim?: (joinPackage: MachineJoinPackage) => Promise<void>;
   /** An AWS instance's proof over a challenge (src/machine/awsInstanceIdentity.ts). */
   awsProof?: (challenge: string, hubId: string) => Promise<MachineAwsProof>;
+  /** An encrypted VM's first disk key record (agreement on disk
+   *  encryption, §5.4): filed with the claim, its hash signed in it. */
+  diskKey?: MachineDiskKeyRecord;
   now?: () => number;
 }): Promise<JoinedMachineEnrollment> {
   const start = parseMachineJoinStart(options.start);
@@ -150,21 +154,30 @@ export async function joinOwnerServer(options: {
   // Signed afresh for every try: a first claim that waited for the network
   // longer than the server's clock check allows is not refused for it (a
   // claim already filed is answered by the machine's key alone).
+  const diskKeyHash = options.diskKey ? sha256Hex(machineDiskKeyRecordText(options.identity.originId, options.diskKey)) : undefined;
   const claimRequest = async (): Promise<HubMachineEnrollRequest> => {
     const claim: HubMachineClaim = canonicalMachineClaim({
       version: 1, inviteId: joinPackage.inviteId, hubId: joinPackage.hubId, deviceId: options.identity.originId,
       publicKeyDerBase64: options.identity.publicKeyDerBase64, name: machineName(options.name), platform: options.platform,
-      claimedAt: new Date(options.now?.() ?? Date.now()).toISOString()
+      claimedAt: new Date(options.now?.() ?? Date.now()).toISOString(), ...(diskKeyHash ? { diskKeyHash } : {})
     });
     return {
       token, claim, claimSignature: signHubText(options.identity, hubMachineClaimSigningText(claim)),
-      ...(confirmKey ? { confirmation: machineClaimConfirmation(confirmKey, claim) } : { awsProof: await awsProof() })
+      ...(confirmKey ? { confirmation: machineClaimConfirmation(confirmKey, claim) } : { awsProof: await awsProof() }),
+      ...(options.diskKey ? { diskKey: options.diskKey } : {})
     };
   };
   let resigned = false;
   for (;;) {
     const answer = await retrying(async () => pinned.enrollMachine(await claimRequest()));
     if (answer.state === "refused") throw new MachineJoinRefused("The owner's computer did not accept this machine. Ask its owner for a new Server link.");
+    // The disk opens only with what the server keeps: the record it stored
+    // must be the very one this machine made (§5.5).
+    if (diskKeyHash && answer.diskKeyHash !== diskKeyHash) {
+      throw new MachineJoinRefused(answer.diskKeyHash
+        ? "Its owner's server keeps another disk key than this machine made. The machine does not start from its encrypted disk; ask its owner for a new Server link."
+        : "Its owner's server does not keep disk keys yet. Its owner updates AccordAgents (the server updates with it), then sends a new Server link.");
+    }
     if (answer.state === "accepted" && answer.sealedEnrollment) {
       return openEnrollment(answer.sealedEnrollment, options.identity, joinPackage);
     }

@@ -83,9 +83,26 @@ case "$cmd" in
     head -c 4096 > "$(dir "$1")/accordagents.json.new"
     mv -f "$(dir "$1")/accordagents.json.new" "$(dir "$1")/accordagents.json" ;;
   start)
+    # start <machine> [<seconds>] [running]: with "running", its process
+    # running is enough. A machine closed to this Mac never passes Lima's
+    # readiness checks (agreement on disk encryption, §9), so Lima's start is
+    # left to run out on its own while the machine goes on.
     vm "\${1:-}"; lock "$1"
     touch "$(dir "$1")/accordagents.autostart"
     if alive "$1"; then exit 0; fi
+    if [ "\${3:-}" = running ]; then
+      nohup "$LIMACTL" start --tty=false --timeout="\${2:-600}s" "$1" </dev/null >"$(dir "$1")/accordagents.start.log" 2>&1 &
+      starting=$!
+      n=0
+      until alive "$1"; do
+        if ! kill -0 "$starting" 2>/dev/null || [ $n -ge 300 ]; then
+          tail -n 5 "$(dir "$1")/accordagents.start.log" >&2 || true
+          echo "Lima did not start the machine." >&2; exit 1
+        fi
+        n=$((n + 1)); sleep 1
+      done
+      exit 0
+    fi
     "$LIMACTL" start --tty=false --timeout="\${2:-600}s" "$1" ;;
   stop)
     vm "\${1:-}"; lock "$1"
@@ -118,7 +135,7 @@ case "$cmd" in
         name=$(basename "$d")
         alive "$name" && continue
         echo "$(date -u +%FT%TZ) starting $name"
-        "$0" start "$name" 600 </dev/null &
+        "$0" start "$name" 600 running </dev/null &
       done
       sleep 30
     done ;;

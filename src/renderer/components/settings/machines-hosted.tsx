@@ -37,6 +37,12 @@ export function HostedVmState(props: { vm: HostedVm }): JSX.Element {
     case "waiting-link": return <>Waiting for its Server link</>;
     case "stopped": return <>Stopped</>;
     case "failed": return <>Needs attention</>;
+    // Its encrypted disk (agreement on disk encryption, §12; mockup v16 to come).
+    case "waiting-start": return <>Waiting for {vm.ownerName || "its owner"} to confirm the start</>;
+    case "waiting-server": return <>Waiting for {ownerServer(vm)}</>;
+    case "removed": return <>Removed by {vm.ownerName || "its owner"}. {vm.ownerName ? `${vm.ownerName}’s server` : "Its owner’s server"} no longer releases its disk key</>;
+    case "old-copy": return <>This disk is an old copy and cannot be opened</>;
+    case "copy-running": return <>Another copy of this machine is running</>;
   }
 }
 

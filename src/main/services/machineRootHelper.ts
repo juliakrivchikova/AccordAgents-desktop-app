@@ -1,3 +1,5 @@
+import { MACHINE_DISK_KEY_FILE, MACHINE_DISK_STATE_DIR, machineDiskLibScript, machineDiskPassFunctions } from "./machineDiskScripts";
+
 /**
  * The machine's root helper (agreement «единый механизм…», 2.1 and
  * disposition 5): what maintenance does as root, a fixed set of actions in one
@@ -22,13 +24,19 @@ export type MachineRootAction =
   | { action: "userns" }
   | { action: "cloud-init" }
   | { action: "grow-filesystem"; sizeGb: number }
-  | { action: "reboot" };
+  | { action: "reboot" }
+  /** An encrypted VM's pass (agreement on disk encryption, §6). */
+  | { action: "disk-pass-next"; generation: number }
+  | { action: "disk-pass-check"; generation: number; confirmKey: string; wrappedKey: string }
+  | { action: "disk-pass-done"; generation: number };
 
 /** The command line that asks the helper for one action. */
 export function machineRootCommand(request: MachineRootAction): string {
   const args = request.action === "apt" ? request.packages
     : request.action === "npm-global" ? [request.package]
     : request.action === "grow-filesystem" ? [String(Math.floor(request.sizeGb))]
+    : request.action === "disk-pass-check" ? [String(request.generation), request.confirmKey, request.wrappedKey]
+    : request.action === "disk-pass-next" || request.action === "disk-pass-done" ? [String(request.generation)]
     : [];
   return ["sudo", "-n", MACHINE_ROOT_HELPER_PATH, request.action, ...args].join(" ");
 }
@@ -69,6 +77,32 @@ export function machineRootHelperScript(): string {
 # AccordAgents machine: everything its maintenance does as root. Nothing else.
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
+${machineDiskLibScript()}
+${machineDiskPassFunctions()}
+STATE_DIR=${MACHINE_DISK_STATE_DIR}
+KEY_FILE=${MACHINE_DISK_KEY_FILE}
+# The root's partition, the encryption over it when there is one, and its
+# file system, each grown to what is under it. Run again, it changes nothing.
+grow_root() {
+  local root dev crypt="" parent part fstype
+  root="$(findmnt -n -o SOURCE /)"
+  dev="$root"
+  if [ "$(lsblk -n -d -o TYPE "$root" | tr -d '[:space:]')" = crypt ]; then
+    crypt="$(basename "$root")"
+    dev="/dev/$(lsblk -n -d -o PKNAME "$root" | tr -d '[:space:]')"
+  fi
+  parent="$(lsblk -n -d -o PKNAME "$dev" | head -1 | tr -d '[:space:]')"
+  if [ -n "$parent" ]; then
+    part="$(lsblk -n -d -o PARTN "$dev" | head -1 | tr -d '[:space:]')"
+    TMPDIR=/run growpart "/dev/$parent" "$part" || true
+  fi
+  if [ -n "$crypt" ]; then cryptsetup resize "$crypt" --key-file "$KEY_FILE"; fi
+  fstype="$(findmnt -n -o FSTYPE /)"
+  if [ "$fstype" = ext4 ]; then resize2fs "$root"
+  elif [ "$fstype" = xfs ]; then xfs_growfs -d /
+  else echo "Unsupported root filesystem: $fstype" >&2; return 2
+  fi
+}
 action="\${1:-}"
 [ "$#" -gt 0 ] && shift
 case "$action" in
@@ -100,19 +134,38 @@ ${headlessBrowserInstallScript().split("\n").map((line) => `    ${line}`).join("
   grow-filesystem)
     size_gb="\${1:-}"
     [[ "$size_gb" =~ ^[0-9]{1,5}$ ]] || { echo "No size named." >&2; exit 2; }
-    root="$(findmnt -n -o SOURCE /)"
-    parent="$(lsblk -n -o PKNAME "$root" | head -1 | tr -d '[:space:]')"
-    if [ -n "$parent" ]; then
-      part="$(lsblk -n -o PARTN "$root" | head -1 | tr -d '[:space:]')"
-      TMPDIR=/run growpart "/dev/$parent" "$part" || true
-    fi
-    fstype="$(findmnt -n -o FSTYPE /)"
-    if [ "$fstype" = ext4 ]; then resize2fs "$root"
-    elif [ "$fstype" = xfs ]; then xfs_growfs -d /
-    else echo "Unsupported root filesystem: $fstype" >&2; exit 2
-    fi
+    grow_root
     size="$(df -B1 --output=size / | tail -1 | tr -d ' ')"
     [ "$size" -ge $(( size_gb * 1024 * 1024 * 1024 / 100 * 85 )) ] || { echo "The root file system did not reach the requested size." >&2; exit 3; }
+    ;;
+  disk-boot)
+    # An encrypted VM after every unlock (§5.6, §10): the image's open root
+    # is wiped once, then the disk takes the space its Mac gave it.
+    [ -s "$KEY_FILE" ] || exit 0
+    root="$(findmnt -n -o SOURCE /)"
+    [ "$(lsblk -n -d -o TYPE "$root" | tr -d '[:space:]')" = crypt ] || exit 0
+    part="/dev/$(lsblk -n -d -o PKNAME "$root" | tr -d '[:space:]')"
+    disk="/dev/$(lsblk -n -d -o PKNAME "$part" | tr -d '[:space:]')"
+    if [ ! -e "$STATE_DIR/created" ]; then
+      [ "$(lsblk -n -d -o PARTN "$part" | tr -d '[:space:]')" = 2 ] || { echo "The encrypted root is not where this machine made it." >&2; exit 3; }
+      old="$(lsblk -n -l -o PATH,PARTN "$disk" | awk '$2 == 1 { print $1 }')"
+      if [ -n "$old" ]; then
+        blkdiscard -f "$old" 2>/dev/null || blkdiscard -f -z "$old"
+        sgdisk -d 1 "$disk" >/dev/null
+        partx -d --nr 1 "$disk" 2>/dev/null || true
+      fi
+      touch "$STATE_DIR/created"; sync
+    fi
+    grow_root
+    ;;
+  disk-pass-next)
+    aa_pass_next "$STATE_DIR" "$KEY_FILE" "\${1:-}"
+    ;;
+  disk-pass-check)
+    aa_pass_check "$STATE_DIR" "$KEY_FILE" "\${1:-}" "\${2:-}" "\${3:-}"
+    ;;
+  disk-pass-done)
+    aa_pass_done "$STATE_DIR" "\${1:-}"
     ;;
   reboot)
     systemctl reboot

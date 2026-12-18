@@ -41,7 +41,10 @@ import {
   HUB_MACHINE_JOIN_PATH, type HubMachineClaimSettlement,
   type HubMachineEnrollRequest, type HubMachineEnrollResponse, type HubMachineInvite, type HubMachineJoinCheckResponse
 } from "../../shared/machineJoin";
-import { MACHINE_STARTS_CONFIRM_PATH, MACHINE_STARTS_PATH, type MachineStartsResponse } from "../../shared/machineDiskKey";
+import {
+  MACHINE_DISK_KEY_CONFIRM_PATH, MACHINE_DISK_KEY_PATH, MACHINE_STARTS_CONFIRM_PATH, MACHINE_STARTS_PATH, type MachineDiskKeyConfirmRequest,
+  type MachineDiskKeyNextRequest, type MachineDiskKeyRecord, type MachineDiskKeyState, type MachineStartsResponse
+} from "../../shared/machineDiskKey";
 
 
 const REQUEST_TIMEOUT_MS = 30_000;
@@ -382,6 +385,20 @@ export class HubClient {
   /** The owner's explicit yes to one start. */
   confirmMachineStart(requestId: string, startHash: string): Promise<{ ok: boolean }> {
     return this.request("POST", MACHINE_STARTS_CONFIRM_PATH, JSON.stringify({ requestId, startHash }), "application/json");
+  }
+
+  /** An encrypted VM's own disk key record, and its next one while a
+   *  change of pass waits (the machine only). */
+  machineDiskKey(): Promise<MachineDiskKeyState> {
+    return this.request<MachineDiskKeyState>("GET", MACHINE_DISK_KEY_PATH);
+  }
+
+  putMachineDiskKeyNext(basedOn: number, next: MachineDiskKeyRecord): Promise<{ ok: boolean }> {
+    return this.request("PUT", MACHINE_DISK_KEY_PATH, JSON.stringify({ basedOn, next } satisfies MachineDiskKeyNextRequest), "application/json");
+  }
+
+  confirmMachineDiskKey(generation: number, mac: string): Promise<{ ok: boolean }> {
+    return this.request("POST", MACHINE_DISK_KEY_CONFIRM_PATH, JSON.stringify({ generation, mac } satisfies MachineDiskKeyConfirmRequest), "application/json");
   }
 
   /** A machine joining by a Server link, before it is on the roster: these

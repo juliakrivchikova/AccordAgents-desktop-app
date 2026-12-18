@@ -44,7 +44,19 @@ export type HostedVmState =
   | "running"
   | "starting"
   | "stopped"
-  | "failed";
+  | "failed"
+  // Its encrypted disk, as its unlock program says while it boots
+  // (agreement on disk encryption, §12):
+  /** Its owner has not confirmed this start yet. */
+  | "waiting-start"
+  /** Its owner's server cannot be reached or did not prove itself. */
+  | "waiting-server"
+  /** Its owner removed it: the server no longer releases its key. */
+  | "removed"
+  /** The disk is older than its server's record of its key. */
+  | "old-copy"
+  /** Another copy of this machine is connected to its owner's server. */
+  | "copy-running";
 
 export interface HostedVm {
   /** Lima's name for it. */
