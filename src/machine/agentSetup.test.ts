@@ -157,3 +157,29 @@ test("a refresh cut short does not send again what it had sent, and a failed pie
   await s.deliver(pack);
   assert.equal(await readFile(path.join(s.profileHome, ".claude", "CLAUDE.md"), "utf8"), "Be brief.\n");
 });
+
+test("a change inside a large skill sends only the folder it is in", async (t) => {
+  const s = await stand(t);
+  const huge = path.join(s.home, ".claude", "skills", "huge");
+  await mkdir(path.join(huge, "node_modules", "dep"), { recursive: true });
+  await mkdir(path.join(huge, "docs"), { recursive: true });
+  await writeFile(path.join(huge, "SKILL.md"), "# Huge\n");
+  await writeFile(path.join(huge, "docs", "guide.md"), "guide\n");
+  await writeFile(path.join(huge, "node_modules", "dep", "index.bin"), Buffer.alloc(66 * 1024 * 1024, 3));
+  const first = await s.publisher.refresh();
+  await s.deliver(first.pack);
+  const depPieces = new Set(first.pack.units.filter((unit) => unit.roots.some((root) => root.startsWith("claude/skills/huge/node_modules")))
+    .flatMap((unit) => unit.pieces.map((piece) => piece.blobHash)));
+  assert.ok(depPieces.size >= 5, "the dependency went as its own unit");
+  await writeFile(path.join(huge, "SKILL.md"), "# Huge, changed\n");
+  s.uploads.length = 0;
+  s.downloads.length = 0;
+  const second = await s.publisher.refresh();
+  assert.equal(s.uploads.some((hash) => depPieces.has(hash)), false);
+  assert.ok(s.uploads.length <= 3);
+  await s.deliver(second.pack);
+  assert.equal(s.downloads.some((hash) => depPieces.has(hash)), false);
+  assert.equal(await readFile(path.join(s.profileHome, ".claude", "skills", "huge", "SKILL.md"), "utf8"), "# Huge, changed\n");
+  assert.equal((await stat(path.join(s.profileHome, ".claude", "skills", "huge", "node_modules", "dep", "index.bin"))).size, 66 * 1024 * 1024);
+  assert.equal(await readFile(path.join(s.profileHome, ".claude", "skills", "huge", "docs", "guide.md"), "utf8"), "guide\n");
+});

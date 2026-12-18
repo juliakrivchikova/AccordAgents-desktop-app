@@ -16,12 +16,20 @@ export interface AgentSetupUnitPlan {
   contentBytes: number;
 }
 
+/** A unit holding more than this is cut by its folders, so a change inside a
+ *  large skill (its own dependencies, say) sends only the folder it is in. */
+const SPLIT_BYTES = 64 * 1024 * 1024;
+/** Inside a unit being cut, what holds less than this goes together. */
+const OWN_UNIT_BYTES = 4 * 1024 * 1024;
+
+type Group = { roots: string[]; entries: TarEntry[] };
+
 /**
  * The bundle cut into units: each place a CLI is pointed at (a skill folder,
  * a rule, CLAUDE.md, AGENTS.md: the manifest's link sources) is one, and the
  * rest (the folders around them, the invocation, the manifest) one more. A
- * bundle that would need more pieces than the server keeps for a machine goes
- * as one unit instead.
+ * large one is cut further by its folders. A bundle that would need more
+ * pieces than the server keeps for a machine is cut less, or goes whole.
  */
 export async function agentSetupUnits(bundleRoot: string, manifest: PortableAgentSetupManifest, signal?: AbortSignal): Promise<AgentSetupUnitPlan[]> {
   const sources = new Set(manifest.links.map((link) => link.source));
@@ -31,21 +39,46 @@ export async function agentSetupUnits(bundleRoot: string, manifest: PortableAgen
   for (const entry of walked) {
     const parts = entry.path.split("/");
     const root = parts.map((_, index) => parts.slice(0, index + 1).join("/")).find((prefix) => sources.has(prefix));
-    if (root) byRoot.set(root, [...byRoot.get(root) ?? [], entry]);
-    else rest.push(entry);
+    if (!root) { rest.push(entry); continue; }
+    const list = byRoot.get(root);
+    if (list) list.push(entry); else byRoot.set(root, [entry]);
   }
-  const groups: Array<{ roots: string[]; entries: TarEntry[] }> = [...byRoot].map(([root, entries]) => ({ roots: [root], entries }));
-  groups.push({ roots: rest.filter((entry) => entry.kind === "file").map((entry) => entry.path), entries: rest });
-  const pieces = groups.reduce((total, group) => total + Math.max(1, Math.ceil(fileBytes(group.entries) / AGENT_SETUP_PIECE_BYTES)), 0);
-  const final = pieces > HUB_MACHINE_SETTINGS_MAX_BODIES / 2
-    ? [{ roots: walked.filter((entry) => entry.kind === "file").map((entry) => entry.path), entries: walked }]
-    : groups;
+  const restGroup: Group = { roots: rest.filter((entry) => entry.kind === "file").map((entry) => entry.path), entries: rest };
+  const whole: Group[] = [...[...byRoot].map(([root, entries]) => ({ roots: [root], entries })), restGroup];
+  const cut: Group[] = [...whole.slice(0, -1).flatMap((group) => cutLarge(group.roots[0]!, group.entries)), restGroup];
+  const final = [cut, whole].find((groups) => piecesOf(groups) <= HUB_MACHINE_SETTINGS_MAX_BODIES / 2)
+    ?? [{ roots: walked.filter((entry) => entry.kind === "file").map((entry) => entry.path), entries: walked }];
   const plans: AgentSetupUnitPlan[] = [];
   for (const group of final) {
     if (group.entries.length === 0) continue;
     plans.push({ ...group, hash: await unitHash(bundleRoot, group.entries, signal), contentBytes: fileBytes(group.entries) });
   }
   return plans;
+}
+
+function piecesOf(groups: Group[]): number {
+  return groups.reduce((total, group) => total + Math.max(1, Math.ceil(fileBytes(group.entries) / AGENT_SETUP_PIECE_BYTES)), 0);
+}
+
+/** A folder too large for one unit as units by its entries: a large entry
+ *  cut further, the small ones together with the folder itself. */
+function cutLarge(root: string, entries: TarEntry[]): Group[] {
+  const top = entries.find((entry) => entry.path === root);
+  if (fileBytes(entries) <= SPLIT_BYTES || top?.kind !== "directory") return [{ roots: [root], entries }];
+  const byChild = new Map<string, TarEntry[]>();
+  for (const entry of entries) {
+    if (entry === top) continue;
+    const child = `${root}/${entry.path.slice(root.length + 1).split("/")[0]}`;
+    const list = byChild.get(child);
+    if (list) list.push(entry); else byChild.set(child, [entry]);
+  }
+  const small: Group = { roots: [], entries: [top] };
+  const groups: Group[] = [];
+  for (const [child, list] of byChild) {
+    if (fileBytes(list) >= OWN_UNIT_BYTES) groups.push(...cutLarge(child, list));
+    else { small.roots.push(child); small.entries.push(...list); }
+  }
+  return [...groups, small];
 }
 
 function fileBytes(entries: TarEntry[]): number {
