@@ -260,6 +260,7 @@ export class HostedMachines {
         const claim = await (this.deps.checkLink ?? checkServerLink)(creation.link.link).then((checked) => checked.state, () => undefined);
         if (claim === "refused") throw new Error(`${creation.snapshot.ownerName}’s computer did not accept the machine.`);
         if (claim === "pending") pendingSince ??= this.now();
+        else if (claim) pendingSince = undefined;
         if (pendingSince !== undefined && this.now() - pendingSince > OWNER_WAIT_MS) {
           this.setStep(creation, "connect", "done", `Waiting for ${creation.snapshot.ownerName}’s computer to accept it.`);
           creation.snapshot = {

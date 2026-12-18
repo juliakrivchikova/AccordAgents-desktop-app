@@ -188,7 +188,9 @@ test("the command reads a machine that has said nothing yet (just started, its c
     mkdirSync(path.join(root, "bin"), { recursive: true });
     mkdirSync(path.join(root, "lima", "2.3.1", "bin"), { recursive: true });
     symlinkSync("2.3.1", path.join(root, "lima", "current"));
-    writeFileSync(path.join(root, "lima", "2.3.1", "bin", "limactl"), `#!/bin/sh\necho '${lima("Running")}'\n`);
+    // As Lima 2.3.1 does once a machine's template is over 64 KB: its json format fails the whole list.
+    writeFileSync(path.join(root, "lima", "2.3.1", "bin", "limactl"),
+      `#!/bin/sh\n[ "$3" = json ] && { echo 'level=fatal msg="bufio.Scanner: token too long"' >&2; exit 1; }\necho '${lima("Running")}'\n`);
     chmodSync(path.join(root, "lima", "2.3.1", "bin", "limactl"), 0o755);
     mkdirSync(vm, { recursive: true });
     writeFileSync(path.join(vm, "lima.yaml"), "vmType: vz\n");
@@ -239,4 +241,14 @@ test("an encrypted machine's boot lines say where its start stands, and a machin
   assert.match(final.message, /starts once Lena confirms its start/);
   assert.deepEqual(ui.commands().filter((command) => command[0] === "start").map((command) => command.slice(2)), [["1800"], ["600", "running"]]);
   assert.ok(!ui.commands().some((command) => command[0] === "delete"));
+
+  // Accepted after a while of waiting, it is not taken for a machine its owner never accepted,
+  // however long its restart takes after that.
+  const connecting = [lima("Running"), meta(), ...said("step program", "step encrypt", "step connect")];
+  const slow = stand({ status: [
+    connecting, ...Array.from({ length: 100 }, () => connecting),
+    [lima("Running"), meta(), ...said("step unlock", "state waiting-start")]
+  ], claims: ["pending", "accepted"] });
+  await slow.machines.create(NEW);
+  assert.match((await slow.done).message, /starts once Lena confirms its start/);
 });

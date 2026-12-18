@@ -58,7 +58,9 @@ case "$cmd" in
     # Lima's list, then for each machine the space its disk takes, what the
     # admin called it and the last lines it wrote on its console.
     mkdir -p "$LIMA_HOME"
-    "$LIMACTL" list --format json 2>/dev/null || true
+    # Only the fields read: Lima's json format prints a machine's whole
+    # template on one line, and a line over 64 KB fails the whole list.
+    "$LIMACTL" list --format '{"name":{{json .Name}},"status":{{json .Status}},"cpus":{{json .CPUs}},"memory":{{json .Memory}},"disk":{{json .Disk}}}' 2>/dev/null || true
     for d in "$LIMA_HOME"/aa-*; do
       [ -f "$d/lima.yaml" ] || continue
       name=$(basename "$d")
