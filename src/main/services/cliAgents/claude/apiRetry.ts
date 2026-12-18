@@ -1,5 +1,5 @@
 import type { CliAgentOutputCallback } from "../types";
-import { endCliRetryRow, showCliRetryRow, type CliRetryRow } from "../runs/outputText";
+import { endCliStatusRow, showCliStatusRow, type CliStatusRow } from "../runs/outputText";
 import { asRecord, stringField } from "../runs/records";
 
 /**
@@ -9,16 +9,16 @@ import { asRecord, stringField } from "../runs/records";
  * shows it as one status row until the model's output comes back or the
  * reply ends. A subagent's retries are its own.
  */
-export function applyClaudeApiRetry(holder: { retryRow?: CliRetryRow }, event: unknown, onOutput: CliAgentOutputCallback | undefined): void {
+export function applyClaudeApiRetry(holder: { retryRow?: CliStatusRow }, event: unknown, onOutput: CliAgentOutputCallback | undefined): void {
   const record = asRecord(event);
   if (!record || (record.parent_tool_use_id !== undefined && record.parent_tool_use_id !== null)) return;
   const type = stringField(record, "type");
   if (type === "system" && stringField(record, "subtype") === "api_retry") {
-    showCliRetryRow(holder, onOutput, claudeApiRetryLabel(record));
+    showCliStatusRow(holder, onOutput, claudeApiRetryLabel(record));
   } else if (type === "result" || type === "error") {
-    endCliRetryRow(holder, onOutput, type === "error" || record.is_error === true ? "failed" : "completed");
+    endCliStatusRow(holder, onOutput, type === "error" || record.is_error === true ? "failed" : "completed");
   } else if (type === "stream_event" || type === "assistant") {
-    endCliRetryRow(holder, onOutput, "completed");
+    endCliStatusRow(holder, onOutput, "completed");
   }
 }
 

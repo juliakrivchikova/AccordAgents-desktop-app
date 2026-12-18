@@ -65,7 +65,7 @@ export function mergedInterimPosts(older, newer) {
 // A reply's steps as the sessions view shows them (shared/sessionsActivity.ts),
 // made short by the server: one row each, the newest last, and how many
 // earlier ones were left out.
-const SESSIONS_ACTIVITY_KINDS = new Set(["thinking", "web", "shell", "read", "edit", "tool", "status"]);
+const SESSIONS_ACTIVITY_KINDS = new Set(["thinking", "web", "shell", "read", "edit", "tool", "status", "warning"]);
 
 function activityOfEvent(event) {
   if (!event || !Array.isArray(event.activity)) return {};

@@ -9,7 +9,7 @@ import { chatActivityStandsAlone } from "./processingTranscript";
 import type { ChatAgentActivityEvent } from "./types";
 
 /** What a row is about: its icon. */
-export type SessionsActivityKind = "thinking" | "web" | "shell" | "read" | "edit" | "tool" | "status";
+export type SessionsActivityKind = "thinking" | "web" | "shell" | "read" | "edit" | "tool" | "status" | "warning";
 
 export interface SessionsActivityRow {
   kind: SessionsActivityKind;
@@ -28,6 +28,8 @@ export const PHONE_ACTIVITY_ROWS_MAX = 12;
 export const PHONE_ACTIVITY_ROW_CHARS = 120;
 
 const THINKING_LABEL = /^(thinking|reasoning)\b/i;
+/** A thought its CLI folds ("Thought for 6s"): the row says so and opens to what it thought. */
+export const THOUGHT_LABEL = /^thought for\b/i;
 const READ_LABEL = /^(reading|viewing|read)\b/i;
 /** A label that only says what kind of step it is: the app's own words from
  *  before rows took each CLI's ("Using Bash", "Running command"), kept in
@@ -66,6 +68,7 @@ export function sessionsActivityRow(event: Pick<ChatAgentActivityEvent, "kind" |
   const label = oneLine(event.label);
   const detail = detailLine(event.detail);
   const text = (fallback: string) => (label && !KIND_ONLY_LABEL.test(label) ? label : detail) || fallback;
+  if (THOUGHT_LABEL.test(label)) return { kind: "thinking", text: label };
   if (THINKING_LABEL.test(label)) {
     return { kind: "thinking", text: detail || (label.replace(THINKING_LABEL, "").replace(/^[\s:.…-]+/, "") || label) };
   }
@@ -79,6 +82,8 @@ export function sessionsActivityRow(event: Pick<ChatAgentActivityEvent, "kind" |
     case "status":
     case "approval":
       return { kind: "status", text: label || detail };
+    case "warning":
+      return { kind: "warning", text: label || detail };
     default:
       return READ_LABEL.test(label) ? { kind: "read", text: text(label) } : { kind: "tool", text: label || detail };
   }

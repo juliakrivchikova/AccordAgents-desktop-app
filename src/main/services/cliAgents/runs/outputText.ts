@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { TURN_COMPACTION_ITEM_PREFIX } from "../../../../shared/chatRosterStatus";
 import type { ChatAgentActivityEvent, ChatAgentActivityKind, ParticipantConfig } from "../../../../shared/types";
 import { CommandError } from "../../command";
 import { MAX_CLI_ERROR_CHARS } from "../constants";
@@ -26,6 +27,7 @@ export function emitLiveOutput(
     activityStatus?: ChatAgentActivityEvent["status"];
     activityDetail?: string;
     activityItemId?: string;
+    activityRemove?: true;
   }
 ): void {
   const clean = cleanLiveOutputText(text);
@@ -36,26 +38,71 @@ export function emitLiveOutput(
   onOutput({ kind, text: clean, cumulative: cleanCumulative, ...activity });
 }
 
-/** A CLI retrying on its own (Claude Code's API retries, Codex reconnecting),
- *  as its CLI's status line: one row, its words updated at each attempt,
- *  ended when the output comes back or the turn ends. */
-export interface CliRetryRow {
+/** A CLI's own status line as one row of the reply: Claude Code's API retries,
+ *  Codex reconnecting, a CLI compacting its context inside a turn. Its words
+ *  are updated as they change; it ends when that is over or the turn ends. */
+export interface CliStatusRow {
   itemId: string;
   label: string;
 }
 
-export function showCliRetryRow(holder: { retryRow?: CliRetryRow }, onOutput: CliAgentOutputCallback | undefined, label: string, detail?: string): void {
-  holder.retryRow = { itemId: holder.retryRow?.itemId ?? `cli-retry-${randomUUID()}`, label };
-  emitLiveOutput(onOutput, "tool", `${label}\n`, undefined, {
-    activityKind: "status", activityStatus: "started", activityItemId: holder.retryRow.itemId, ...(detail ? { activityDetail: detail } : {})
-  });
+export type CliStatusRows = { retryRow?: CliStatusRow; compactionRow?: CliStatusRow; waitRow?: CliStatusRow };
+/** A compaction's row says so by its id (chatRosterStatus.ts): its member shows as compacting. */
+const ROW_ID_PREFIX: Record<keyof CliStatusRows, string> = { retryRow: "cli-retry-", compactionRow: TURN_COMPACTION_ITEM_PREFIX, waitRow: "cli-wait-" };
+
+/** A row about the run itself, not a step; `itemId` ties its start to its end. */
+export function emitStatusRow(onOutput: CliAgentOutputCallback | undefined, label: string, status: ChatAgentActivityEvent["status"], itemId?: string, detail?: string): void {
+  emitLiveOutput(onOutput, "tool", `${label}\n`, undefined, { activityKind: "status", activityStatus: status, ...(itemId ? { activityItemId: itemId } : {}), ...(detail ? { activityDetail: detail } : {}) });
 }
 
-export function endCliRetryRow(holder: { retryRow?: CliRetryRow }, onOutput: CliAgentOutputCallback | undefined, status: "completed" | "failed"): void {
-  const row = holder.retryRow;
+export function showCliStatusRow(rows: CliStatusRows, onOutput: CliAgentOutputCallback | undefined, label: string, detail?: string, key: keyof CliStatusRows = "retryRow"): void {
+  const row = rows[key] = { itemId: rows[key]?.itemId ?? `${ROW_ID_PREFIX[key]}${randomUUID()}`, label };
+  emitStatusRow(onOutput, label, "started", row.itemId, detail);
+}
+
+/** `label`: its last words ("Context compacted"), else the ones it had. */
+export function endCliStatusRow(rows: CliStatusRows, onOutput: CliAgentOutputCallback | undefined, status: "completed" | "failed", key: keyof CliStatusRows = "retryRow", label?: string): void {
+  const row = rows[key];
   if (!row) return;
-  holder.retryRow = undefined;
-  emitLiveOutput(onOutput, "tool", `${row.label}\n`, undefined, { activityKind: "status", activityStatus: status, activityItemId: row.itemId });
+  rows[key] = undefined;
+  emitStatusRow(onOutput, label ?? row.label, status, row.itemId);
+}
+
+/** A CLI's warning ("⚠ …" in Codex's terminal) where it came, in its own words. */
+export function emitWarningRow(onOutput: CliAgentOutputCallback | undefined, text: string | undefined, detail?: string): void {
+  if (text?.trim()) emitLiveOutput(onOutput, "tool", `${text.trim()}\n`, undefined, { activityKind: "warning", activityStatus: "completed", ...(detail?.trim() ? { activityDetail: detail.trim() } : {}) });
+}
+
+/** A CLI's thinking as one step: "Thinking" while it thinks (`line`: Codex's
+ *  status line, its reasoning's latest line), then its CLI's folded "Thought
+ *  for Ns", which opens to what it thought. */
+export interface CliThought {
+  itemId: string;
+  startedAt: number;
+  text: string;
+  line?: string;
+}
+
+export function noteCliThought(holder: { thought?: CliThought }, onOutput: CliAgentOutputCallback | undefined, text: string, itemId?: string, line?: string): void {
+  if (holder.thought && itemId && holder.thought.itemId !== itemId) endCliThought(holder, onOutput);
+  const thought = holder.thought ??= { itemId: itemId ?? `thought-${randomUUID()}`, startedAt: Date.now(), text: "" };
+  const first = thought.line === undefined;
+  thought.text += text;
+  if (!first && (line ?? "") === thought.line) return;
+  thought.line = line ?? "";
+  emitLiveOutput(onOutput, "tool", "Thinking\n", undefined, { activityStatus: "started", activityItemId: thought.itemId, ...(line ? { activityDetail: line } : {}) });
+}
+
+/** `keep: false`: the row goes, as Codex's status line does. */
+export function endCliThought(holder: { thought?: CliThought }, onOutput: CliAgentOutputCallback | undefined, keep = true): void {
+  const thought = holder.thought;
+  if (!thought) return;
+  holder.thought = undefined;
+  const seconds = Math.max(1, Math.round((Date.now() - thought.startedAt) / 1000));
+  const took = seconds >= 60 ? `${Math.floor(seconds / 60)}m ${seconds % 60}s` : `${seconds}s`;
+  emitLiveOutput(onOutput, "tool", `Thought for ${took}\n`, undefined, keep
+    ? { activityStatus: "completed", activityItemId: thought.itemId, ...(thought.text.trim() ? { activityDetail: thought.text.trim() } : {}) }
+    : { activityItemId: thought.itemId, activityRemove: true });
 }
 
 function cleanLiveOutputText(text: string): string {

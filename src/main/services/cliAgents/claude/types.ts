@@ -1,6 +1,6 @@
 import type { ClaudeToolActivityContext } from "../../cliToolActivity";
 import type { ClaudePermissionMode } from "./permissionModes";
-import type { CliRetryRow } from "../runs/outputText";
+import type { CliStatusRow } from "../runs/outputText";
 import type {
   ClaudeCompactBoundary, ClaudePermissionDenialLayer, ClaudeWarmReply, CliAgentBackgroundTasksCallback, CliAgentOutputEvent,
   CliAgentReplyOrigin, CliAgentSelfResumedTurn
@@ -114,7 +114,7 @@ export interface ClaudeWarmProcessHooks {
 
 export interface ClaudeOneShotStreamState {
   /** See ClaudeWarmReply.retryRow. */
-  retryRow?: CliRetryRow;
+  retryRow?: CliStatusRow;
   buffer: string;
   streamedText: string;
   toolContext: ClaudeToolActivityContext;

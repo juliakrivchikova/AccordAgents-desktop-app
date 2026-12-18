@@ -8,7 +8,7 @@ import type { CapturedPosixProcess, PosixProcessRow } from "../processTerminatio
 import type { CodexInboundServerRequest } from "../codexApprovals";
 import type { ParticipantRunResult } from "../providers";
 import type { ClaudePermissionMode } from "./claude/permissionModes";
-import type { CliRetryRow } from "./runs/outputText";
+import type { CliStatusRow } from "./runs/outputText";
 
 /** A picture sent with the message, given to the CLI as its own image input. */
 export interface CliAgentImageInput {
@@ -119,6 +119,8 @@ export interface CliAgentOutputEvent {
   activityStatus?: ChatAgentActivityEvent["status"];
   activityDetail?: string;
   activityItemId?: string;
+  /** The row `activityItemId` is taken away: it showed only while it lasted (Codex's thinking). */
+  activityRemove?: true;
   /** A change of the member's own plan, as its CLI reports it (shared/taskPlan.ts). */
   planOp?: import("../../../shared/taskPlan").PlanOp;
   /** An edit of a file, as its CLI reports it (shared/fileChanges.ts): the
@@ -430,7 +432,7 @@ export interface ClaudeWarmRunContext {
  *  exactly as in the dedicated CLI: the reply ends at its result and the work keeps running. */
 export interface ClaudeWarmReply {
   /** Claude Code is retrying a failed API request (claude/apiRetry.ts). */
-  retryRow?: CliRetryRow;
+  retryRow?: CliStatusRow;
   /** The uuid stamped on the user message this reply answers; the CLI reports
    *  its queue state under this id (`command_lifecycle`). Undefined for a step
    *  the CLI started itself (a background task finished while it was idle). */

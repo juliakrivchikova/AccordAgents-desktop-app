@@ -10,8 +10,7 @@ import { ChatSessionsActivityRows, ChatSessionsRunFold } from "./chat-activity-r
 import { ChatInterimPostBlock } from "./chat-interim-posts";
 import { ChatLiveReplyPieces, ChatLiveSteps } from "./chat-live-steps";
 import { ChatPlanCard } from "./chat-plan-card";
-import { useStreamingElapsedSeconds } from "./chat-streaming";
-import { formatWorkedDuration } from "./chat-worked-row";
+import { formatWorkedDuration, useStreamingElapsedSeconds } from "./chat-worked-row";
 
 /**
  * A reply's work in the sessions view, as T3 Code shows a turn in progress
@@ -138,7 +137,7 @@ export const ChatSessionsRunningReply = memo(function ChatSessionsRunningReply(p
           pieces={pieces}
           foldSteps={props.foldSteps}
           words={(text) => <div className="chat-sessions-activity-words"><MarkdownText content={text} /></div>}
-          notice={(event) => <ChatSessionsActivityRows events={[event]} />}
+          notice={(event) => <ChatSessionsActivityRows events={[event]} live={event.status === "started"} />}
           post={(post) => <ChatInterimPostBlock conversationId={props.conversationId} post={post} attachments={props.attachments} />}
         />
         {props.tasks}

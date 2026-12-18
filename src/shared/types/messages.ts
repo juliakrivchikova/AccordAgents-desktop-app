@@ -347,7 +347,8 @@ export interface ChatRemoteRunStatus {
   processingStartedAt?: string;
 }
 
-export type ChatAgentActivityKind = "tool" | "command" | "file-edit" | "web" | "approval" | "status";
+/** `warning`: a CLI's own warning ("⚠ …" in Codex's terminal), a notice about the run like `status`. */
+export type ChatAgentActivityKind = "tool" | "command" | "file-edit" | "web" | "approval" | "status" | "warning";
 
 export interface ChatAgentActivityEvent {
   id: string;

@@ -98,6 +98,10 @@ export function appendChatActivity(
   options: { createdAt?: string; afterContentLength?: number } = {}
 ): ChatActivityAccumulator {
   const fullLabel = event.text.trim().replace(/\s+/g, " ");
+  if (event.activityRemove) {
+    const events = event.activityItemId ? current.events.filter((activityEvent) => activityEvent.itemId !== event.activityItemId) : current.events;
+    return events.length === current.events.length ? current : { ...current, events };
+  }
   if (!fullLabel) {
     return current;
   }

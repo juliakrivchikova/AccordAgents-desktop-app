@@ -6,6 +6,7 @@ import { sessionsActivityRow, type SessionsActivityRow } from "../../../shared/s
 import type { ChatLiveReplyPiece } from "../../../shared/liveReplyOrder";
 import type { ChatAgentActivityEvent, ChatInterimPost } from "../../../shared/types";
 import { ChatSessionsCappedRows, SESSIONS_ACTIVITY_ICONS } from "./chat-activity-rows";
+import { ChatElapsed } from "./chat-task-card";
 
 /**
  * A running reply's newest run of steps, when no words came after it (the
@@ -33,10 +34,13 @@ export function ChatLiveSteps(props: {
     return null;
   }
   const Icon = SESSIONS_ACTIVITY_ICONS[line.kind];
+  const newest = steps[steps.length - 1];
   const words = (
     <>
       <Icon className="chat-sessions-activity-icon" size={14} aria-hidden />
       <span className="chat-sessions-activity-text">{line.text}</span>
+      {/* How long it has run once it is long, as Claude Code's "Running… (45s)" (the User, 2026-12-18). */}
+      {newest?.status === "started" && <ChatElapsed since={newest.createdAt} minSeconds={10} className="chat-step-time" />}
     </>
   );
   if (steps.length === 0) {

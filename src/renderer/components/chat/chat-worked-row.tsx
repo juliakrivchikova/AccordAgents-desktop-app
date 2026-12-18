@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { SparkleIcon } from "@phosphor-icons/react";
 
 export function WorkedRow({ workedMs }: { workedMs: number }): JSX.Element {
@@ -23,4 +24,17 @@ export function formatWorkedDuration(workedMs: number): string {
     return `${minutes}m ${seconds}s`;
   }
   return `${seconds}s`;
+}
+
+/** Whole seconds since `startedAt`, counting up every second. */
+export function useStreamingElapsedSeconds(startedAt: string): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const handle = globalThis.setInterval(() => setNow(Date.now()), 1000);
+    const nodeTimer = handle as unknown as { unref?: () => void };
+    nodeTimer.unref?.();
+    return () => globalThis.clearInterval(handle);
+  }, []);
+  const startMs = new Date(startedAt).getTime();
+  return Math.max(0, Math.floor((now - startMs) / 1000));
 }
