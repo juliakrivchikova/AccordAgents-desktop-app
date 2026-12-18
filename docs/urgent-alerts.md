@@ -91,7 +91,9 @@ server's.
 
 In the sessions view (docs/main-session.md) a member's alert card stands on
 the main timeline as well as in that member's session, on the computer and
-the phone; Got it in either place folds it in both.
+the phone; Got it in either place folds it in both. On the computer, while
+it waits for Got it it is pinned above the composer in both places, as
+every card a member asks is (the User, 2026-12-18: «Всё в обоих»).
 
 ## When members use it
 
