@@ -363,7 +363,7 @@ async function waitForOp(hub, matches, timeoutMs = 15_000) {
   throw new Error("the phone did not send the operation");
 }
 
-test("her messages no member has taken yet wait above the composer on the phone, sent now or removed from the queue there; a running reply works for the time its own run took; a member's session stops that member", { timeout: 240_000 }, async (t) => {
+test("her messages no member has taken yet stand faded at the bottom on the phone, as Claude's queue: a tap shows copy, the pencil and ×, Send N now under the last; a running reply works for the time its own run took; a member's session stops that member", { timeout: 240_000 }, async (t) => {
   const DREW = member("drew", { id: "p-drew", kind: "codex-cli" });
   const hub = await startMobileHub();
   const site = await serveMobileShell({ port: 8396, hubOrigins: [hub.base] });
@@ -407,8 +407,8 @@ test("her messages no member has taken yet wait above the composer on the phone,
   app = await attachApp({ port: 9546 });
   await pairPage(app, { hub, siteOrigin: site.origin, query: "qa=1" });
   await openChat(app, "conv-queued");
-  const queue = `[...document.querySelectorAll("#queue-dock .queue-dock-item")]`;
-  await app.waitFor(`Boolean(${row("r1")}?.querySelector(".sessions-working")) && ${queue}.length === 2`, "the running reply and the queue above the composer");
+  const queue = `[...document.querySelectorAll("#message-list .message-row.is-queued")]`;
+  await app.waitFor(`Boolean(${row("r1")}?.querySelector(".sessions-working")) && ${queue}.length === 2`, "the running reply and her queue at the bottom");
 
   // --- a Claude Code member's steps: one line, no icon; an edit on its own
   await app.evaluate(`${row("r0")}.querySelector(".live-steps-run > .sessions-worked-toggle").click()`);
@@ -420,24 +420,25 @@ test("her messages no member has taken yet wait above the composer on the phone,
   const seconds = await app.evaluate(`Number((${row("r1")}.querySelector(".sessions-working-head").textContent.match(/(\\d+)s$/) || [])[1])`);
   assert.ok(Number.isFinite(seconds) && seconds < 60, `Working for ${seconds}s: from its run's start, not the two minutes since it was made`);
 
-  // --- waiting: her messages no member has taken yet wait above the composer, not in the timeline (as Claude Code desktop's queue)
-  const waiting = await app.evaluate(`({ rows: [${row("u2")}, ${row("q1")}, ${row("u4")}].filter(Boolean).length,
-    queued: (document.getElementById("message-list").innerText.match(/Queued/g) || []).length, status: document.querySelector("#queue-dock .queue-dock-status").textContent,
-    items: ${queue}.map((item) => [item.querySelector(".queue-dock-text").textContent, item.querySelector(".queue-dock-to")?.textContent || "",
-      [...item.querySelectorAll("button")].map((button) => [button.textContent, button.getAttribute("aria-label"), button.disabled, button.getBoundingClientRect().height >= 36])]) })`);
-  const buttons = [["Send now", "Send this message now", false, true], ["\u270E", "Edit in composer", false, true], ["×", "Remove from queue", false, true]];
-  // A message to several members names those besides the main session (by their task's title: Agent).
-  assert.deepEqual(waiting, { rows: 0, queued: 0, status: "2 messages queued. Will send after the current response.",
-    items: [["And the signup page", "", buttons], ["Both of you: the footer", "Agent", buttons]] });
-  assert.equal(await app.evaluate(`${row("u1")}.querySelectorAll(".message-waiting").length`), 0, "a message being answered waits for nothing");
+  // --- waiting: her messages no member has taken yet stand faded at the bottom, as Claude desktop's queue
+  const actionsShown = `${queue}.map((node) => getComputedStyle(node.querySelector(".message-queued-actions")).display)`;
+  assert.deepEqual(await app.evaluate(`({ queued: ${queue}.map((node) => node.dataset.threadRoot), replies: [${row("q1")}, ${row("q4")}].filter(Boolean).length,
+    label: (document.getElementById("message-list").innerText.match(/Queued/g) || []).length, actions: ${actionsShown},
+    sendAll: ${queue}.map((node) => node.querySelector(".message-queued-send button")?.textContent || "") })`),
+  { queued: ["u2", "u4"], replies: 0, label: 0, actions: ["none", "none"], sendAll: ["", "Send 2 now"] });
+  await app.evaluate(`${row("u2")}.querySelector(".message-bubble").click()`);
+  assert.deepEqual(await app.evaluate(actionsShown), ["flex", "none"], "a tap shows its controls");
+  assert.deepEqual(await app.evaluate(`[...${row("u2")}.querySelectorAll(".message-queued-actions button")].map((button) => [button.textContent, button.getAttribute("aria-label"), button.getBoundingClientRect().height >= 36])`),
+    [["Copy", "Copy message", true], ["\u270E", "Edit", true], ["×", "Remove from queue", true]]);
+  assert.equal(await app.evaluate(`${row("u1")}.querySelectorAll(".message-waiting, .message-queued-actions").length`), 0, "a message being answered waits for nothing");
   assert.equal(await app.evaluate(`${row("r1")}.querySelectorAll(".message-stop").length`), 0, "the running reply still has no Stop of its own (the composer stops it)");
-  await app.evaluate(`${queue}[0].querySelector(".is-send-now").click()`);
-  // Send now is a command of its own, never a Stop: the waiting message joins the running turn.
+  await app.evaluate(`${row("u4")}.querySelector(".message-queued-send button").click()`);
+  // Send now is a command of its own, never a Stop: each waiting message joins the running turn it waits behind.
   const interrupted = await waitForOp(hub, (op) => op.kind === "turn.sendNow" && op.messageId === "u1");
   assert.equal(interrupted.participantId, MAIN.id, "the turn being answered takes the message");
-  assert.equal(hub.opsRequests.some((request) => (request.ops || []).some((op) => op.kind === "turn.stop" && op.messageId === "u1")), false, "nothing is stopped");
-  await app.waitFor(`[...${queue}[0].querySelectorAll("button")].every((button) => button.disabled)`, "pressed once");
-  assert.equal(hub.opsRequests.some((request) => (request.ops || []).some((op) => op.kind === "turn.stop" && op.messageId === "u2")), false, "the message stays in line");
+  assert.equal((await waitForOp(hub, (op) => op.kind === "turn.sendNow" && op.participantId === DREW.id)).messageId, "u3", "and drew's, the footer");
+  assert.equal(hub.opsRequests.some((request) => (request.ops || []).some((op) => op.kind === "turn.stop")), false, "nothing is stopped");
+  await app.waitFor(`${row("u4")}.querySelector(".message-queued-send button").disabled`, "pressed once");
 
   // --- a member's session: its composer stops that member, typed or not -----
   await app.evaluate(`document.getElementById("chat-members-button").click()`);
@@ -456,7 +457,7 @@ test("her messages no member has taken yet wait above the composer on the phone,
   assert.equal(stopDrew.messageId, "u3", "the member's run, named by the message it answers");
 });
 
-test("the queue's pencil on the phone: her message in the composer, held by its member's device until Send saves it; her draft comes back; a refusal says why and keeps her edit", { timeout: 240_000 }, async (t) => {
+test("the queue's pencil on the phone: her message edited where it stands, held by its member's device until Save; her draft is not touched; a refusal says why and keeps her edit", { timeout: 240_000 }, async (t) => {
   const hub = await startMobileHub();
   const site = await serveMobileShell({ port: 8434, hubOrigins: [hub.base] });
   const profile = await tempProfile("aa-mobile-sessions-edit-");
@@ -482,43 +483,46 @@ test("the queue's pencil on the phone: her message in the composer, held by its 
   app = await attachApp({ port: 9594 });
   await pairPage(app, { hub, siteOrigin: site.origin, query: "qa=1" });
   await openChat(app, "conv-edit");
-  const queue = `[...document.querySelectorAll("#queue-dock .queue-dock-item")]`;
-  const status = `document.querySelector("#queue-dock .queue-dock-status").textContent`;
+  const queue = `[...document.querySelectorAll("#message-list .message-row.is-queued")]`;
+  const editor = (id) => `${row(id)}.querySelector(".message-queued-editor")`;
+  const field = (id) => `${editor(id)}.querySelector("textarea")`;
+  const typeIn = (id, text) => app.evaluate(`(() => { const input = ${field(id)}; input.value = ${JSON.stringify(text)}; input.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+  const press = (id, className) => app.evaluate(`${row(id)}.querySelector(".${className}").click()`);
   const composer = `document.getElementById("composer-input").value`;
-  const type = (text) => app.evaluate(`(() => { const input = document.getElementById("composer-input"); input.value = ${JSON.stringify(text)}; input.dispatchEvent(new Event("input", { bubbles: true })); })()`);
   await app.waitFor(`${queue}.length === 2`, "two messages queued");
-  await type("my half-written draft");
+  await app.evaluate(`(() => { const input = document.getElementById("composer-input"); input.value = "my half-written draft"; input.dispatchEvent(new Event("input", { bubbles: true })); })()`);
 
-  // --- the pencil: her message into the composer, held where it waits
-  await app.evaluate(`${queue}[0].querySelector(".is-edit").click()`);
-  await app.waitFor(`${composer} === "And the signup page"`, "her message in the composer");
-  assert.match(await app.evaluate(status), /^Editing a queued message: it and what was sent after it wait until you save\.SaveCancel$/);
+  // --- the pencil: her message edited where it stands, held where it waits
+  await app.evaluate(`${row("u2")}.querySelector(".message-bubble").click()`);
+  await press("u2", "is-edit");
+  await app.waitFor(`${field("u2")}?.value === "And the signup page"`, "her message in its edit box");
+  assert.equal(await app.evaluate(`getComputedStyle(${row("u2")}.querySelector(".message-bubble")).display`), "none");
+  assert.deepEqual(await app.evaluate(`[...${editor("u2")}.querySelectorAll("button")].map((button) => button.textContent)`), ["\u24D8", "Cancel", "Save"]);
   const hold = await waitForOp(hub, (op) => op.kind === "turn.edit" && op.action === "hold");
   assert.deepEqual([hold.messageId, hold.runId, hold.participantId], ["u2", `turn-u2-${MAIN.id}`, MAIN.id], "asked of the member's device by its turn");
-  assert.equal(await app.evaluate(`${queue}[0].dataset.editing`), "true");
 
-  // --- Send saves it: the text goes to the member's device, her draft comes back
-  await type("And the signup page, with the new logo");
-  await app.evaluate(`document.getElementById("send-button").dispatchEvent(new PointerEvent("pointerup", { bubbles: true, cancelable: true }))`);
+  // --- Save: the text goes to the member's device; the composer is not touched
+  await typeIn("u2", "And the signup page, with the new logo");
+  await press("u2", "is-save");
   const save = await waitForOp(hub, (op) => op.kind === "turn.edit" && op.action === "save");
   assert.deepEqual([save.messageId, save.editId, save.content], ["u2", hold.editId, "And the signup page, with the new logo"]);
-  await app.waitFor(`${composer} === "my half-written draft"`, "her draft back");
+  assert.equal(await app.evaluate(composer), "my half-written draft");
   assert.equal(hub.opsRequests.some((request) => (request.ops || []).some((op) => op.kind === "message.create" && /new logo/.test(op.message?.content || ""))), false, "nothing new sent");
   // Its device saved it, and her server wrote the text into her message.
   await hub.answerEdit("conv-edit", "u2", MAIN.id, save.editId, "saved", { content: save.content });
-  await app.waitFor(`${queue}[0].querySelector(".queue-dock-text").textContent === "And the signup page, with the new logo"`, "the queue shows the saved text");
-  assert.equal(await app.evaluate(status), "2 messages queued. Will send after the current response.");
+  await app.waitFor(`!${editor("u2")} && ${row("u2")}.querySelector(".message-content").textContent === "And the signup page, with the new logo"`, "the saved text, queued as it was");
 
-  // --- refused by the member's device: why, and her edit stays in the composer
-  await type("");
-  await app.evaluate(`${queue}[1].querySelector(".is-edit").click()`);
+  // --- refused by the member's device: why, and her edit stays to copy
+  await app.evaluate(`${row("u3")}.querySelector(".message-bubble").click()`);
+  await press("u3", "is-edit");
   const second = await waitForOp(hub, (op) => op.kind === "turn.edit" && op.action === "hold" && op.messageId === "u3");
-  await type("Then the tests, all of them");
+  await typeIn("u3", "Then the tests, all of them");
   const reason = "Another edit of this agent's queued messages is still going on: try again once it is saved or cancelled.";
   await hub.answerEdit("conv-edit", "u3", MAIN.id, second.editId, "refused", { reason });
-  await app.waitFor(`${status} === ${JSON.stringify(reason)}`, "the refusal, above the composer");
-  assert.equal(await app.evaluate(composer), "Then the tests, all of them", "her edit stays");
-  assert.equal(await app.evaluate(`${queue}[1].querySelector(".is-edit").disabled`), false, "the pencil again");
+  await app.waitFor(`${editor("u3")}?.querySelector(".message-queued-editor-reason")?.textContent === ${JSON.stringify(reason)}`, "the refusal, in its edit box");
+  assert.equal(await app.evaluate(`${field("u3")}.value`), "Then the tests, all of them", "her edit stays");
+  await press("u3", "is-close");
+  await app.waitFor(`!${editor("u3")} && Boolean(${row("u3")}.querySelector(".message-queued-actions .is-edit"))`, "the pencil again");
 });
 
 test("a running reply whose turn waits on the User's card says Waiting for you on the phone instead of Working for, and Working for again once she answers", { timeout: 240_000 }, async (t) => {
