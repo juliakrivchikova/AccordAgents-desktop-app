@@ -7,7 +7,7 @@ import { usesNativeProcessRegistry } from "../../nativeProcessRegistry";
 import { type ClaudePermissionMode, isClaudePermissionMode } from "../claude/permissionModes";
 import type { ParticipantRunResult } from "../../providers";
 import type { CliAgentOutputCallback, CliAgentRunOptions, CodexMcpSignIn, WarmAgentEntry } from "../types";
-import { claudeBypassKey, processExited, warmAgentKey, warmAgentScopeKey, warmConversationId, warmKeyAgentEnvKey } from "./warmKeys";
+import { canTakeTurns, claudeBypassKey, processExited, warmAgentKey, warmAgentScopeKey, warmConversationId, warmKeyAgentEnvKey } from "./warmKeys";
 import { WarmEnvironment } from "./warmEnvironment";
 import type { CliModules } from "../modules";
 import type { CliDependencies } from "../dependencies";
@@ -507,7 +507,7 @@ export class WarmAgents {
    *  and forgotten, and a new one is to be started. */
   async keptEntry(key: string, withRetiring = false): Promise<WarmAgentEntry | undefined> {
     const kept = this.entries.get(key);
-    if (!kept || (!kept.closed && !kept.unusable && (withRetiring || !kept.retiring) && !processExited(kept.process))) return kept;
+    if (!kept || (canTakeTurns(kept) && (withRetiring || !kept.retiring))) return kept;
     this.entries.delete(key);
     await this.cli.warmAgentClose.closeWarmAgent(kept, kept.unusable ? "unusable" : "stale");
     return undefined;

@@ -36,7 +36,7 @@ import {
   agentRunEnv, normalizedExtraReadableDirs, promptWithImageFallback, withAppMcpClientStatus
 } from "../runs/runEnvironment";
 import type { CliAgentCompactResult, CliAgentOutputCallback, CliAgentRunOptions, CliAgentWarmOptions, WarmAgentEntry } from "../types";
-import { processExited, warmAgentKey, warmAgentScopeKey, withoutWarm } from "../warm/warmKeys";
+import { canTakeTurns, warmAgentKey, warmAgentScopeKey, withoutWarm } from "../warm/warmKeys";
 import type { CliModules } from "../modules";
 import { NATIVE_SESSIONS_SHUTTING_DOWN } from "../warm/warmAgents";
 import { claudeFinalText, extractClaudeWarmResultText } from "./streamText";
@@ -196,16 +196,15 @@ export class ClaudeRuns {
       : "/compact";
     const key = warmAgentKey(participant, repoPath, kind, options);
     const scopeKey = warmAgentScopeKey(warm);
-    const usable = (entry: WarmAgentEntry): boolean => !entry.closed && !entry.unusable && !processExited(entry.process);
     let member = this.cli.warmAgents.entries.get(key);
-    if (!member || !usable(member)) {
+    if (!member || !canTakeTurns(member)) {
       // A process the member's turns started with other settings (a one-time
       // approval, say) that still carries background work: the compaction
       // runs in it now, as the dedicated CLI's /compact does in its one live
       // session, instead of waiting for that work. The member's next turn
       // replaces it once nothing runs in it, as turns always do.
       member = Array.from(this.cli.warmAgents.entries.values()).find((entry) =>
-        entry.scopeKey === scopeKey && entry.key !== key && usable(entry) && entry.hasLiveBackgroundWork?.() === true);
+        entry.scopeKey === scopeKey && entry.key !== key && canTakeTurns(entry) && entry.hasLiveBackgroundWork?.() === true);
     }
     if (!member) {
       const acquired = await this.acquireClaudeMemberProcess(participant, repoPath, kind, options, warm, signal, "compacting", undefined);
@@ -542,7 +541,7 @@ export class ClaudeRuns {
         this.cli.warmAgents.scheduleWarmIdleTimer(claudeEntry, warm.idleTimeoutMs);
         return result;
       } catch (error) {
-        if (!claudeEntry.unusable && !claudeEntry.closed && !processExited(claudeEntry.process)) {
+        if (canTakeTurns(claudeEntry)) {
           // Only this reply ended (Stop interrupted it, or the CLI dropped it):
           // the process, its session and any background work keep running, as
           // after Esc in the dedicated CLI.
@@ -694,7 +693,8 @@ export class ClaudeRuns {
       if (signal?.aborted) {
         return cancelled;
       }
-      const live = await this.cli.warmAgents.keptEntry(key);
+      // Claude Code's processes are never retired while they serve a reply.
+      const live = await this.cli.warmAgents.keptEntry(key, true);
       if (live) {
         return { entry: live, fresh: false };
       }
