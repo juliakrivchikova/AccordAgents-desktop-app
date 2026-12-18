@@ -296,6 +296,11 @@ export async function startMobileHub(options = {}) {
     async rewriteMessage(conversationId, message) {
       return writeOps([{ opId: nextOpId(), kind: "message.update", conversationId, message }]);
     },
+    /** The answer of a member's device (the owner, for its members) to her
+     *  edit of a queued message (turn.edit): her server writes it on the message. */
+    async answerEdit(conversationId, messageId, participantId, editId, action, extra = {}) {
+      return writeOps([{ opId: nextOpId(), kind: "turn.edit", conversationId, runId: hubTurnRunId(messageId, participantId), messageId, participantId, editId, action, ...extra }]);
+    },
     /** The turn a User's message asked of a member, taken by the member's
      *  own device (the owner, for its members). */
     async claimTurn(conversationId, messageId, participantId) {

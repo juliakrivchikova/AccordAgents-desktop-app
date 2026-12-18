@@ -525,6 +525,7 @@ export class ClaudeRuns {
               if (!freshProcess) warm.onReplyStarted?.(start);
             },
             onMessageWritten: warm.onMessageWritten,
+            onWithdrawable: warm.onWithdrawable,
             onPromptSuggestion: warm.onPromptSuggestion,
             allowEmptyContent: options.allowEmptyContent,
             roleRuntime: options.role && !options.sessionId && !options.forkFromSessionId ? "claude-agent" : undefined,

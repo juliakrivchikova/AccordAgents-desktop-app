@@ -12,6 +12,7 @@ import { renderLoadEarlier } from "./loadEarlier.js";
 import { messageRowSignature, reconcileMessageRows, routedRows } from "./messageRows.js";
 import { renderStreamView } from "./streamView.js";
 import { orderTimelineBottomRows } from "./waitingMessage.js";
+import { withQueue } from "./queueRows.js";
 import { renderChatList } from "../chats/chatListView.js";
 import { loadChats, markConversationRead } from "../chats/chatStore.js";
 import {
@@ -323,6 +324,7 @@ export async function render(connectionStatus) {
       ...(entry.sourceMessageId ? { sourceMessageId: entry.sourceMessageId } : {}),
       // What the sessions view places the row by and draws its task card from.
       ...(Array.isArray(entry.addressees) && entry.addressees.length ? { addressees: entry.addressees } : {}),
+      ...(entry.queueEdit ? { queueEdit: entry.queueEdit } : {}),
       ...(entry.participantRequest ? { participantRequest: entry.participantRequest } : {}),
       ...(Array.isArray(entry.interimPosts) && entry.interimPosts.length ? { interimPosts: entry.interimPosts } : {}),
       ...(entry.accordLaunchByMainSession ? { accordLaunchByMainSession: true } : {}),
@@ -431,6 +433,7 @@ export async function render(connectionStatus) {
   } : undefined));
   renderStreamView(rows, connectionStatus);
   const openThread = sessions ? undefined : openThreadRootId();
+  const chatRows = rows;
   if (sessions) {
     rows = sessionMember ? sessionsMemberSessionRows(sessions, sessionMember)
       : accordScreen ? [{ rowKey: "accord-screen\u0000" + accordScreen.launchId, id: "accord-screen", conversationId: activeId, author: "system",
@@ -442,6 +445,8 @@ export async function render(connectionStatus) {
   }
   // A member that left the chat is read only: no composer under it.
   const readOnlyScreen = Boolean(sessionMember && sessionMember.former) || Boolean(accordScreen);
+  // Her messages no member has taken yet: her queue at the bottom (queueRows.js).
+  rows = withQueue(rows, chatRows, openThread || readOnlyScreen ? null : sessionMember ? sessionMember.id : "");
   document.getElementById("timeline-screen")?.classList.toggle("is-read-only", readOnlyScreen);
   // The heading says whose session it is once the reads are in (a message
   // opened from elsewhere may have opened or closed one).

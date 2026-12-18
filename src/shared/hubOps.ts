@@ -93,6 +93,7 @@ export type HubOpKind =
   | "turn.stop"
   | "turn.withdraw"
   | "turn.sendNow"
+  | "turn.edit"
   | "turn.finish"
   | "request.stop"
   | "chat.import"
@@ -115,6 +116,7 @@ export const HUB_OP_KINDS: readonly HubOpKind[] = [
   "turn.stop",
   "turn.withdraw",
   "turn.sendNow",
+  "turn.edit",
   "turn.finish",
   "request.stop",
   "chat.import",
@@ -148,6 +150,11 @@ export interface HubReactionRemoved {
 
 /** `withdrawn`: its requester withdrew the request before the member started
  *  on it (turn.withdraw). */
+export type HubQueueEditAsk = "hold" | "save" | "cancel";
+/** Her server's refusal of an edit asked when its turn no longer waits on its member's device. */
+export const QUEUE_EDIT_TOO_LATE = "This message was already taken.";
+export type HubQueueEditAction = HubQueueEditAsk | "refused" | "saved";
+
 export type HubTurnOutcome = "done" | "error" | "stopped" | "interrupted" | "withdrawn";
 
 export type HubOpBody =
@@ -176,6 +183,12 @@ export type HubOpBody =
    *  or any of hers) into the member's running turn, as a message delivered
    *  now goes there; nothing is cut (RunCancel.sendNow). */
   | { kind: "turn.sendNow"; runId: string; messageId: string; participantId: string; waitingRunId?: string }
+  /** Her edit of a queued message from a device other than the member's
+   *  (the queue's pencil): asked by her devices (hold, save with its text,
+   *  cancel), in the feed only, as a Send now is; answered by the device
+   *  that took the turn (refused with why, saved with the text it saved),
+   *  which her server writes on her message (ChatMessageMetadata.queueEdit). */
+  | { kind: "turn.edit"; runId: string; messageId: string; participantId: string; editId: string; action: HubQueueEditAction; content?: string; reason?: string }
   /** `contextUsage`: the member's context use as its CLI reported it after
    *  the turn, which every device shows as it shows a local member's;
    *  `toolSurface`: what its CLI said its session can use (AgentToolSurface),
@@ -282,6 +295,9 @@ export interface HubTurn {
    *  it (turn.withdraw): its executor withdraws it if it still waits for the
    *  member's turn there. Carried in the feed only, as a Send now is. */
   withdrawRequestedAt?: string;
+  /** Her edit of the message it answers, asked on another device
+   *  (turn.edit): its executor does it, if still in time. Feed only. */
+  editRequest?: { editId: string; action: HubQueueEditAsk; content?: string; requestedAt: string };
   finishedAt?: string;
   outcome?: HubTurnOutcome;
   /** The member's context use after the turn, as its device said when it
@@ -691,6 +707,10 @@ export function hubOpShapeProblem(value: unknown): string | undefined {
         (value.memberStop === true && value.sendNow === true) ||
         (value.waitingRunId !== undefined && (value.sendNow !== true || !isHubTurnRunId(value.waitingRunId))))) return "Invalid turn.";
       if (value.kind === "turn.sendNow" && value.waitingRunId !== undefined && !isHubTurnRunId(value.waitingRunId)) return "Invalid turn.";
+      return isHubTurnRunId(value.runId) && isHubOpId(value.messageId) && isName(value.participantId) ? undefined : "Invalid turn.";
+    case "turn.edit":
+      if (!isHubOpId(value.editId) || !["hold", "save", "cancel", "refused", "saved"].includes(value.action as string) ||
+        (value.content !== undefined && !isText(value.content, HUB_OP_MAX_BYTES)) || (value.reason !== undefined && !isText(value.reason, 2_000))) return "Invalid edit.";
       return isHubTurnRunId(value.runId) && isHubOpId(value.messageId) && isName(value.participantId) ? undefined : "Invalid turn.";
     case "request.stop":
       return isHubOpId(value.requestMessageId) && isName(value.participantId) ? undefined : "Invalid request stop.";

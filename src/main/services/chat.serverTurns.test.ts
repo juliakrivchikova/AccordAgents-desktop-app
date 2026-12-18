@@ -131,6 +131,8 @@ async function setup(t: test.TestContext) {
   const phoneWrite = (op: HubOp) => call<HubOpsResponse>(phone, "POST", "/v3/ops", { ops: [op] });
   return {
     storage, chat, link, front, phone, identity, turns, page, phoneWrite,
+    /** A turn as the server holds it (a page lists only the turns of the messages on it). */
+    hubTurn: (runId: string) => hubStorage.hubOps().turn(runId),
     hold: () => { holdTurns = true; },
     release: () => { holdTurns = false; release?.(); },
     /** The app starts again: a new chat service and link on the same database. */
@@ -250,12 +252,14 @@ test("a turn taken on the server and stopped while it waits behind the member's 
   const secondId = second.messages.find((message) => message.content === "@taylor second")!.id;
   const runId = hubTurnRunId(secondId, desk.id);
   await h.phoneWrite({ opId: "op-phone-stop-d", kind: "turn.stop", conversationId: "chat-d", runId, messageId: secondId, participantId: desk.id });
-  const ended = await until(() => h.page("chat-d"), (page) => page.turns.some((turn) => turn.runId === runId && turn.state === "finished"));
-  assert.equal(ended.turns.find((turn) => turn.runId === runId)?.outcome, "stopped");
+  const ended = await until(() => h.hubTurn(runId), (turn) => turn?.state === "finished");
+  assert.equal(ended?.outcome, "stopped");
   assert.equal(h.turns.length, 1, "the stopped turn never ran");
+  // Taken back before its member took it, her message left the chat (Remove from queue).
+  assert.equal((await h.page("chat-d")).messages.some((message) => message.id === secondId), false);
   // The first one ends as usual.
   h.release();
-  const firstId = ended.messages.find((message) => message.content === "@taylor first")!.id;
+  const firstId = second.messages.find((message) => message.content === "@taylor first")!.id;
   await until(() => h.page("chat-d"), (page) => page.turns.some((turn) => turn.runId === hubTurnRunId(firstId, desk.id) && turn.state === "finished"));
 });
 

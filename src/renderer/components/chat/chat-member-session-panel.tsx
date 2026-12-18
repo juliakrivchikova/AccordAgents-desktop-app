@@ -16,6 +16,7 @@ import { useSessionsViewNames, useSessionsViewText } from "./chat-sessions-links
 import { sessionsMentionText } from "../../../shared/sessionsViewText";
 import { ChatMessageItem } from "./chat-message-item";
 import type { ChatWaitingLine } from "./chat-waiting-message";
+import type { ChatQueuedRow } from "./chat-queue";
 import { ChatVirtualPanelList, type ChatVirtualPanelListHandle } from "./chat-virtual-panel-list";
 import { draftKey, isEmptyDraftText, memberDraftKey, useStoredDraft } from "../../app/composer-draft-store";
 
@@ -113,6 +114,8 @@ export function ChatMemberSessionPanel(props: {
   /** The User's messages to it that it has not taken yet, by message id
    *  (chatWaitingLines: its own session names nobody). */
   waiting?: ReadonlyMap<string, readonly ChatWaitingLine[]>;
+  /** What it has not taken yet of her messages (queuedRowsOf). */
+  queued?: ReadonlyMap<string, ChatQueuedRow>;
   sendNow?: ChatComposerSendNow;
   onBack: () => void;
   onClose: () => void;
@@ -201,6 +204,7 @@ export function ChatMemberSessionPanel(props: {
         presentation="sessions"
         authorMark={mainSession ? mainSessionMark(mainSession) : undefined}
         waiting={props.waiting?.get(message.id)}
+        queued={props.queued?.get(message.id)}
         onOpenThread={undefined}
       />
     );

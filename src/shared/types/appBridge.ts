@@ -32,7 +32,7 @@ import type {
 import type {
   AddChatParticipantRequest, ChatPinState, ChatTitleState, CloseAccordCardRequest, CompactChatParticipantRequest,
   CreateChatConversationRequest, DeleteChatConversationRequest, DismissConversationWarningsRequest,
-  DismissTurnFinishedNoteRequest, ListChatAttachmentsRequest, ListChatAttachmentsResult, ReadChatAttachmentRequest, ReadChatAttachmentResult, RemoveChatParticipantRequest,
+  DismissTurnFinishedNoteRequest, EditQueuedMessageRequest, EditQueuedMessageResult, ListChatAttachmentsRequest, ListChatAttachmentsResult, ReadChatAttachmentRequest, ReadChatAttachmentResult, RemoveChatParticipantRequest,
   RenameChatConversationRequest, ResolveChatAttachmentPathRequest, ResolveChatAttachmentPathResult, RespondToChatAppToolApprovalRequest, RespondToChatChoiceRequest, RespondToChatMentionsRequest,
   RestartChatParticipantRequest, SendChatMessageRequest, SetChatArchivedRequest, SetChatPinnedRequest,
   StartChatAccordRequest, StartChatAccordResult, ToggleChatReactionRequest, UpdateChatParticipantRuntimeRequest
@@ -306,6 +306,7 @@ export interface AppBridge {
   listChatAttachments(request: ListChatAttachmentsRequest): Promise<ListChatAttachmentsResult>;
   toggleChatReaction(request: ToggleChatReactionRequest): Promise<Conversation | undefined>;
   dismissTurnFinishedNote(request: DismissTurnFinishedNoteRequest): Promise<void>;
+  editQueuedMessage(request: EditQueuedMessageRequest): Promise<EditQueuedMessageResult>;
   closeAccordCard(request: CloseAccordCardRequest): Promise<void>;
   respondToChatMentions(request: RespondToChatMentionsRequest): Promise<StartReviewResult>;
   respondToChatChoice(request: RespondToChatChoiceRequest): Promise<StartReviewResult>;

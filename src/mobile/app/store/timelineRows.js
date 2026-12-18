@@ -124,6 +124,8 @@ function sameTimelineEntryContent(left, right) {
     ((left.finishedNote && left.finishedNote.messageId) || "") === ((right.finishedNote && right.finishedNote.messageId) || "") &&
     // An urgent alert's card changes as the alert goes on (sent, calls, Got it).
     JSON.stringify(left.urgentAlert || null) === JSON.stringify(right.urgentAlert || null) &&
+    // How the members' devices answered her edit of a queued message (queueEdit.js).
+    JSON.stringify(left.queueEdit || null) === JSON.stringify(right.queueEdit || null) &&
     (left.accordLaunchMessageId || "") === (right.accordLaunchMessageId || "") &&
     // A task's notice is placed in the session of the member it woke.
     ((left.taskNotice && left.taskNotice.participantId) || "") === ((right.taskNotice && right.taskNotice.participantId) || "") &&

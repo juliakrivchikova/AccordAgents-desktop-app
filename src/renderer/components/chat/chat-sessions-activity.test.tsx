@@ -12,6 +12,8 @@ import type { ChatAgentActivityEvent, ChatMessage } from "../../../shared/types"
 import { ChatMessageItem } from "./chat-message-item";
 import { newestActivityBlocks } from "./chat-activity-rows";
 import { ChatWaitingMessageActions } from "./chat-waiting-message";
+import { queuedRowsOf } from "./chat-queue";
+import { ChatQueueEditContext, QueueEditor } from "./use-queued-message-edit";
 import { chatTopLevelMessages } from "./chat-thread-data";
 import { DREW, MAIN, PARTICIPANTS, chatMessage, disclosure, sessionsConversation, sessionsMessages } from "./chat-sessions-fixtures.test";
 
@@ -187,33 +189,47 @@ test("a Claude Code member's live line names the step it is at; opened, its step
   assert.equal(rowsOf(root).length, 5, "opened, its rows");
 });
 
-test("a message its member has not taken yet is sent now or taken back from the message itself; its reply has no row", () => {
+test("a message no member has taken yet stands faded at the bottom, as Claude's queue: copy, the pencil and × on hover, Send 1 now under it, edited where it stands; its reply has no row", async () => {
   const base = sessionsConversation();
   const running = chatMessage("main-running", "participant", 12, { participantId: MAIN.id, status: "pending", content: "", metadata: { runId: "run-running", sourceMessageId: "u-first" } } as Partial<ChatMessage>);
   const waiting = chatMessage("u-waiting", "user", 13, { content: "And the docs?" });
   const queued = chatMessage("main-queued", "participant", 13, { participantId: MAIN.id, status: "pending", content: "", metadata: { runId: "run-queued", sourceMessageId: "u-waiting", queuedBehind: { handle: "main" } } } as Partial<ChatMessage>);
-  const sessions = sessionsOf({ ...base, messages: [...base.messages, running, waiting, queued] });
+  const messages = [...base.messages, running, waiting, queued];
+  const sessions = sessionsOf({ ...base, messages });
   const shown = sessions.mainMessages.map((message) => message.id);
   assert.ok(shown.includes("main-running") && shown.includes("u-waiting"));
   assert.ok(!shown.includes("main-queued"), "no Queued row");
+  const rows = queuedRowsOf(sessions.mainMessages, messages);
+  assert.deepEqual([...rows], [["u-waiting", { runIds: ["run-queued"], sendAll: { count: 1, runs: [["run-running", "run-queued"]] } }]]);
   const stopped: string[] = [];
   const sentNow: string[] = [];
-  const row = (message: ChatMessage) => renderSessionsRow(message, sessions, {
-    onStopRun: (runId: string) => { stopped.push(runId); },
-    onSendNow: (runId: string, waitingRunId?: string) => { sentNow.push(`${runId} for ${waitingRunId}`); }
-  } as Partial<Parameters<typeof ChatMessageItem>[0]>);
-  const press = (root: ReactTestInstance, testId: string): void => {
-    const button = root.find((node) => node.type === "button" && node.props?.["data-testid"] === testId);
-    act(() => button.props.onClick({ defaultPrevented: false, preventDefault: noop, stopPropagation: noop }));
-  };
-  const root = row(waiting);
-  assert.doesNotMatch(textOf(root), /Queued/);
-  press(root, "chat-waiting-send-now");
-  assert.deepEqual(sentNow, ["run-running for run-queued"], "Send now names the running reply and the message that waits");
-  assert.deepEqual(stopped, [], "Send now stops nothing");
-  press(row(waiting), "chat-waiting-take-back");
-  assert.deepEqual(stopped, ["run-queued"]);
-  assert.equal(row(running).findAll((node) => node.props?.["data-testid"] === "chat-waiting-message").length, 0);
+  const asked: string[] = [];
+  (window as unknown as { consensus: unknown }).consensus = { editQueuedMessage: async (request: { action: string; content?: string }) => {
+    asked.push([request.action, request.content].filter(Boolean).join(":"));
+    return request.action === "hold" ? { ok: true, content: "And the docs?" } : { ok: true };
+  } };
+  const editor = new QueueEditor("chat-sessions");
+  let renderer: ReactTestRenderer | undefined;
+  act(() => { renderer = create(<TooltipProvider><ChatQueueEditContext.Provider value={editor}><ChatMessageItem {...itemProps(waiting, { presentation: "sessions", queued: rows.get("u-waiting"),
+    onStopRun: (runId: string) => { stopped.push(runId); }, onSendNow: (runId: string, waitingRunId?: string) => { sentNow.push(`${runId} for ${waitingRunId}`); } })} /></ChatQueueEditContext.Provider></TooltipProvider>); });
+  const root = renderer!.root;
+  const press = (testId: string): void => act(() => root.find((node) => node.type === "button" && node.props?.["data-testid"] === testId).props.onClick({ defaultPrevented: false, preventDefault: noop, stopPropagation: noop }));
+  assert.ok(hasClass("is-queued")(root.find((node) => node.type === "article")));
+  assert.deepEqual(root.find(hasClass("message-actions")).findAll((node) => node.type === "button").map((node) => node.props["aria-label"]), ["Copy message", "Edit", "Remove from queue"]);
+  assert.match(textOf(root), /Send 1 now/);
+  press("chat-queue-send-all");
+  assert.deepEqual([sentNow, stopped], [["run-running for run-queued"], []], "Send now names the running reply and the message that waits, and stops nothing");
+  await act(async () => { await editor.start("u-waiting"); });
+  const field = (): ReactTestInstance => root.find((node) => node.type === "textarea");
+  assert.equal(field().props.value, "And the docs?", "edited where it stands");
+  assert.equal(root.findAll(hasClass("message-actions")).length, 0);
+  act(() => field().props.onChange({ target: { value: "And the docs, please?" } }));
+  await act(async () => { root.find((node) => node.type === "button" && node.props?.["data-testid"] === "chat-queued-editor-save").props.onClick(); });
+  assert.deepEqual(asked, ["hold", "save:And the docs, please?"]);
+  assert.equal(root.findAll((node) => node.type === "textarea").length, 0, "saved, it is a message again");
+  press("chat-queued-remove");
+  assert.deepEqual(stopped, ["run-queued"], "× takes it back from the member it waits for");
+  assert.equal(queuedRowsOf(sessions.mainMessages, messages, DREW.id).size, 0, "not in the queue of a member it was not sent to");
 });
 
 test("a message to several members keeps under it what can be done for each one that has not taken it yet, saying who; one taken by all names nobody", () => {

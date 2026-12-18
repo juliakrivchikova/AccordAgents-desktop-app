@@ -73,7 +73,10 @@ export class PromptContext {
       const inFlightKey = inFlightPromptContextKey(conversation.id, participant.id, scope);
       const inFlight = this.inFlightPromptContextFloor(inFlightKey);
       const pointer = inFlight && !promptContextPointerAtOrAfter(committed, inFlight) ? inFlight : committed;
-      const records = promptContextRecordsAfterPointer(promptConversation.messages, scope, pointer, triggerMessage.id);
+      // Her queued messages as she saved them since the turn's copy was made (QueueEdits).
+      const edited = new Map(conversation.messages.flatMap((message) => message.metadata?.editedAt ? [[message.id, message.content] as const] : []));
+      const records = promptContextRecordsAfterPointer(promptConversation.messages.map((message) => edited.has(message.id) ? { ...message, content: edited.get(message.id)! } : message),
+        scope, pointer, triggerMessage.id);
       const takenBack = takenBackMessageIds([...promptConversation.messages, ...conversation.messages], participant.id);
       const renderCandidates = records.filter((record) => record.message.id !== triggerMessage.id &&
         !combinedMessageIds.includes(record.message.id) && !takenBack.has(record.message.id) && !record.message.metadata?.takenBack);

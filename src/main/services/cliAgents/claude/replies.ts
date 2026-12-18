@@ -4,7 +4,7 @@ import { claudeContextWindowFromResult, claudeMainThreadContext } from "../../cl
 import {
   CLAUDE_TOOLS_WITHOUT_ROW, claudeToolActivity, mcpServerToolPrefix, type ClaudeToolActivityContext, type CliToolActivity
 } from "../../cliToolActivity";
-import { CLAUDE_WARM_CANCELLED_MESSAGE } from "./constants";
+import { CLAUDE_WARM_CANCELLED_MESSAGE, CLAUDE_WARM_WITHDRAWN_MESSAGE } from "./constants";
 import type { ClaudeWarmProcessHooks, ClaudeWarmProcessState } from "./types";
 import { emitLiveOutput, reportSessionId } from "../runs/outputText";
 import { claudeToolPlanOp, claudeToolResultPlanOp, type PlanOp } from "../../../../shared/taskPlan";
@@ -95,6 +95,7 @@ export function newClaudeWarmReply(fields: Partial<ClaudeWarmReply> & Pick<Claud
 }
 
 export function activateClaudeWarmReply(state: ClaudeWarmProcessState, reply: ClaudeWarmReply, start?: CliAgentReplyStart): void {
+  reply.withdrawn?.(false);
   reply.started = true;
   reply.stepStartedAt = start?.joinedStepStartedAt ?? Date.now();
   state.active = reply;
@@ -147,11 +148,13 @@ export function handleClaudeWarmControlResponse(
   state.cancelRequests.delete(requestId);
   const result = asRecord(response.response);
   if (stringField(response, "subtype") === "success" && result?.cancelled === true && !reply.settled && state.active !== reply) {
+    reply.withdrawn?.(true);
     removeClaudeWarmReply(state, reply);
-    reply.reject(new Error(CLAUDE_WARM_CANCELLED_MESSAGE));
+    reply.reject(new Error(reply.withdrawn ? CLAUDE_WARM_WITHDRAWN_MESSAGE : CLAUDE_WARM_CANCELLED_MESSAGE));
     hooks.settled();
     return;
   }
+  reply.withdrawn?.(false);
   // Otherwise the message was already taken: its `started` frame interrupts
   // it, however long the step ahead of it runs, so the acknowledgement
   // deadline (which would retire the whole process) no longer applies.
@@ -178,6 +181,7 @@ export function removeClaudeWarmReply(state: ClaudeWarmProcessState, reply: Clau
 }
 
 export function settleClaudeWarmReply(reply: ClaudeWarmReply): void {
+  reply.withdrawn?.(false);
   reply.settled = true;
   // A reply that ended before the app was told of it is not told of later.
   reply.offer = undefined;

@@ -542,6 +542,7 @@ export class ClaudeProcess {
             reply.detachSignal = () => signal.removeEventListener("abort", abort);
           }
           state.replies.push(reply);
+          claude?.onWithdrawable?.(() => this.cli.claudeReplyFlow.withdrawClaudeWarmReply(state, reply, hooks));
           reportSessionId(onSessionId, reply.sessionId);
           flushUnwritten();
         });
