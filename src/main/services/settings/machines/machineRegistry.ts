@@ -31,6 +31,20 @@ export class MachineRegistry {
     return machines.map((machine) => ({ ...machine }));
   }
 
+  /** Saves what a connected machine said about itself, only while it is
+   *  still one of this computer's machines: a message handled as it was being
+   *  removed must not bring it back, and with it its place on the server's
+   *  roster. False when it is gone. */
+  async updateMachine(record: MachineRecord): Promise<boolean> {
+    const stored = await this.settings.settingsStore.readStored();
+    // Checked and changed with no wait between them, so a removal cannot
+    // slip in after the check.
+    if (!(stored.machines ?? []).some((machine) => machine.id === record.id)) return false;
+    stored.machines = [...(stored.machines ?? []).filter((machine) => machine.id !== record.id), { ...record }];
+    await this.settings.settingsStore.writeStored(stored);
+    return true;
+  }
+
   restoreMachineEnrollment(id: string, requested: MobilePairingPackage, installed: MobilePairingPackage, installedMachineId = id): Promise<MachineRecord> {
     const expected = structuredClone(requested), existing = structuredClone(installed);
     const task = this.enrollmentRecovery.then(() => this.commitMachineEnrollment(id, expected, existing, installedMachineId));

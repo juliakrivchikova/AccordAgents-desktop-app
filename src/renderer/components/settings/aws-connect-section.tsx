@@ -26,6 +26,8 @@ export function AwsConnectDialog(props: { control: AwsWorkerControl; setupView: 
   }, [open]);
   const setupRunning = props.setupView.live;
   useEffect(() => { if (setupRunning && open) onClose(); }, [setupRunning]);
+  // An instance found meanwhile is not set up again.
+  useEffect(() => { if (c.configured && open) onClose(); }, [c.configured]);
   const spec = c.baseSpec;
   return (
     <AwsDialog

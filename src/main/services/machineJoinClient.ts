@@ -32,6 +32,11 @@ function refusal(error: unknown): Error {
   if (error instanceof HubHttpError && error.status === 410) return new MachineJoinRefused("This Server link was already used or has expired. Ask for a new one.");
   if (error instanceof HubHttpError && error.status === 409) return new MachineJoinRefused("This machine is already connected to that server.");
   if (error instanceof HubHttpError && error.status === 404) return new MachineJoinRefused("That server does not take machines by a Server link yet. Its owner updates the server, then sends a new link.");
+  // Said to whoever creates the machine, not to the server's owner; the link
+  // is kept, so a run on a working network tries it again.
+  if (error instanceof HubIdentityError) {
+    return new Error("The server in this Server link could not prove it is that server. Nothing was sent to it. Check this machine's network and run this again; if it keeps failing, ask the link's owner for a new one.");
+  }
   return error instanceof Error ? error : new Error(String(error));
 }
 
@@ -74,6 +79,9 @@ export async function joinByServerLink(options: {
   pollMs?: number;
   signal?: AbortSignal;
   onProgress?: (progress: MachineJoinProgress) => void;
+  /** Asked once the link is opened, before anything is claimed with it:
+   *  throws to stop (a machine that already serves another owner). */
+  beforeClaim?: (joinPackage: MachineJoinPackage) => Promise<void>;
   now?: () => number;
 }): Promise<JoinedMachineEnrollment> {
   const link = parseMachineServerLink(options.link);
@@ -92,22 +100,28 @@ export async function joinByServerLink(options: {
   };
   const joinPackage = await retrying(() => openJoinPackage(new HubClient({ url: link.hubUrl, identity, fetchImpl: options.fetchImpl }), link, keys.token, keys.sealKey));
   options.onProgress?.({ step: "checked", ownerName: joinPackage.ownerName, hubUrl: joinPackage.hubUrl });
+  await options.beforeClaim?.(joinPackage);
   // From here on only the server that proves it holds the package's key.
   const pinned = new HubClient({
     url: joinPackage.hubUrl, identity, fetchImpl: options.fetchImpl,
     expect: async () => ({ hubId: joinPackage.hubId, hubKey: joinPackage.hubPublicKeyDerBase64 })
   });
-  const claim: HubMachineClaim = canonicalMachineClaim({
-    version: 1, inviteId: joinPackage.inviteId, hubId: joinPackage.hubId, deviceId: options.identity.originId,
-    publicKeyDerBase64: options.identity.publicKeyDerBase64, name: machineName(options.name), platform: options.platform,
-    claimedAt: new Date(options.now?.() ?? Date.now()).toISOString()
-  });
-  const request = {
-    token: keys.token, claim, claimSignature: signHubText(options.identity, hubMachineClaimSigningText(claim)),
-    confirmation: machineClaimConfirmation(keys.confirmKey, claim)
+  // Signed afresh for every try: a first claim that waited for the network
+  // longer than the server's clock check allows is not refused for it (a
+  // claim already filed is answered by the machine's key alone).
+  const claimRequest = () => {
+    const claim: HubMachineClaim = canonicalMachineClaim({
+      version: 1, inviteId: joinPackage.inviteId, hubId: joinPackage.hubId, deviceId: options.identity.originId,
+      publicKeyDerBase64: options.identity.publicKeyDerBase64, name: machineName(options.name), platform: options.platform,
+      claimedAt: new Date(options.now?.() ?? Date.now()).toISOString()
+    });
+    return {
+      token: keys.token, claim, claimSignature: signHubText(options.identity, hubMachineClaimSigningText(claim)),
+      confirmation: machineClaimConfirmation(keys.confirmKey, claim)
+    };
   };
   for (;;) {
-    const answer = await retrying(() => pinned.enrollMachine(request));
+    const answer = await retrying(() => pinned.enrollMachine(claimRequest()));
     if (answer.state === "refused") throw new MachineJoinRefused("The owner's computer did not accept this machine. Ask its owner for a new Server link.");
     if (answer.state === "accepted" && answer.sealedEnrollment) {
       return openEnrollment(answer.sealedEnrollment, options.identity, joinPackage);

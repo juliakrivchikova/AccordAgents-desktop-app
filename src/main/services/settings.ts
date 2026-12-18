@@ -292,6 +292,11 @@ export class SettingsService {
     return this.modules.machineRegistry.saveMachine(record, pairing);
   }
 
+  /** Only while it is still one of this computer's machines; false when gone. */
+  updateMachine(record: MachineRecord): Promise<boolean> {
+    return this.modules.machineRegistry.updateMachine(record);
+  }
+
   restoreMachineEnrollment(id: string, requested: MobilePairingPackage, installed: MobilePairingPackage, installedMachineId = id): Promise<MachineRecord> {
     return this.modules.machineRegistry.restoreMachineEnrollment(id, requested, installed, installedMachineId);
   }

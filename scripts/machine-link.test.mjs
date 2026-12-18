@@ -31,6 +31,7 @@ function machineSettings(records, pairings, snapshot = () => snapshotOf("first")
   return {
     listMachines: async () => records,
     saveMachine: async (next) => { Object.assign(records.find((record) => record.id === next.id) ?? {}, next); return records; },
+    updateMachine: async (next) => { const found = records.find((record) => record.id === next.id); if (found) Object.assign(found, next); return Boolean(found); },
     removeMachine: async () => [],
     getMachinePairing: async (key) => pairings.find((pairing) => pairing.rendezvousId === key),
     exportMachineSettingsSnapshot: async () => snapshot()
@@ -514,4 +515,24 @@ test("a machine whose new connection takes the seat of its old one is asked for 
     assert.deepEqual(types, ["machine.member.background.request", "machine.hello.request"],
       "it is asked what runs now and, with no hello of its own, for a hello");
   } finally { link.close(); }
+});
+
+test("a remote VM's turn does not keep an AWS instance from its idle stop", () => {
+  const aws = { id: "machine-aws", name: "AWS", deviceId: "dev-aws", pairingKey: "rv-aws", createdAt: new Date().toISOString(), awsInstanceId: "i-box",
+    lastHello: { protocol: MACHINE_LINK_PROTOCOL, deviceId: "dev-aws", activeRunIds: [] } };
+  const vm = { id: "machine-vm", name: "VM", deviceId: "dev-vm", pairingKey: "rv-vm", createdAt: new Date().toISOString(),
+    lastHello: { protocol: MACHINE_LINK_PROTOCOL, deviceId: "dev-vm", activeRunIds: ["turn-on-vm"] } };
+  const link = new MachineLinkService(machineSettings([aws, vm], []), { write: async () => undefined }, {
+    appVersion: "test", desktopDeviceId: DESKTOP_ID, deviceIdentity: desktopEvents.deviceIdentity });
+  for (const record of [aws, vm]) {
+    link.modules.machineConnections.connections.set(record.id, { record, machineDeviceId: record.deviceId, pendingScripts: new Map(), client: { close() {} } });
+  }
+  assert.equal(link.hasActiveMachineWork("i-box"), false, "only the machines on that instance count");
+  assert.equal(link.hasActiveMachineWork(), true, "asked about no instance, any working machine counts");
+  vm.joinedByLink = "machine-invite-1";
+  assert.equal(link.hasActiveMachineWork("i-new"), false, "a VM joined by a link is never on an instance, even one with no machine known on it");
+  delete vm.joinedByLink;
+  assert.equal(link.hasActiveMachineWork("i-new"), true, "a machine that names no instance might be on it");
+  aws.lastHello = { ...aws.lastHello, activeRunIds: ["turn-on-aws"] };
+  assert.equal(link.hasActiveMachineWork("i-box"), true, "its own machine's turn keeps it running");
 });

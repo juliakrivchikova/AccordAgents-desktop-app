@@ -138,7 +138,10 @@ async function admitMachineClaim(desktopApp: DesktopApp, roster: HubRosterRespon
     // Accepted here, and the server did not keep the answer: sent again,
     // only for the very key that was accepted.
     const machine = machines.find((item) => item.id === invite.machineId);
-    if (!machine || machine.deviceId !== deviceId || machine.devicePublicKeyDerBase64 !== record.claim.publicKeyDerBase64) return;
+    // Removed here before the server kept the answer: the machine is told
+    // no, instead of waiting on for good.
+    if (!machine) return refuse("removed");
+    if (machine.deviceId !== deviceId || machine.devicePublicKeyDerBase64 !== record.claim.publicKeyDerBase64) return;
     machineId = machine.id;
   } else {
     // A link not made here, or a machine that did not prove its key and the

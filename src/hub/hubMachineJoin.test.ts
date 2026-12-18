@@ -179,7 +179,7 @@ test("a machine does not claim a link on a server that cannot prove the key the 
   const made = await makeMachineInvite({ identity: h.owner, hub: { url: h.base, hubId: "hub-phone-test", hubKey: claimed.publicKeyDerBase64 }, ownerName: "Lena" });
   await owner.putMachineInvite(made.invite, made.signature, made.sealedPackage);
   await assert.rejects(joinByServerLink({ link: made.link, identity: createDeviceIdentity(new Date().toISOString()), name: "VM", platform: "linux-arm64", pollMs: 20 }),
-    /could not prove it is your server/);
+    /could not prove it is that server\. Nothing was sent to it/);
   assert.deepEqual((await owner.roster()).machineClaims, [], "nothing was claimed");
   // A link whose secret is not the one the server's package was sealed with opens nothing.
   const wrong = made.link.replace(/#.*/, `#${newMachineJoinSecret()}`);

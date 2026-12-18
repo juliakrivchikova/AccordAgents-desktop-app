@@ -1,4 +1,6 @@
+import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { Delayed } from "@/components/ui/delayed";
 import { AwsDialog } from "./aws-dialog";
 
 /** Machines → Remote → Add machine: where the new machine runs. On your AWS
@@ -6,8 +8,10 @@ import { AwsDialog } from "./aws-dialog";
 export function AddMachineDialog(props: {
   open: boolean;
   /** The app keeps one AWS instance; with one there or being set up, it is
-   *  not offered again. */
-  awsInstance: "none" | "setting-up" | "ready";
+   *  not offered again, nor before the app knows whether there is one. */
+  awsInstance: "checking" | "none" | "setting-up" | "ready";
+  /** Why the app could not learn whether there is one. */
+  awsError?: string;
   onAws: () => void;
   onRemoteVm: () => void;
   onClose: () => void;
@@ -26,6 +30,7 @@ export function AddMachineDialog(props: {
           title="On your AWS"
           desc={props.awsInstance === "ready" ? "You already have an AWS instance. Open it in Remote."
             : props.awsInstance === "setting-up" ? "Your AWS instance is being set up. Its progress is in Remote."
+            : props.awsInstance === "checking" ? props.awsError ?? <Delayed>Checking for your AWS instance…</Delayed>
             : "AccordAgents creates an instance in your AWS account. AWS bills it while it runs."}
           action="Set up…"
           disabled={props.awsInstance !== "none"}
@@ -45,7 +50,7 @@ export function AddMachineDialog(props: {
   );
 }
 
-function MachineOption(props: { title: string; desc: string; action: string; disabled?: boolean; testId: string; onClick: () => void }): JSX.Element {
+function MachineOption(props: { title: string; desc: ReactNode; action: string; disabled?: boolean; testId: string; onClick: () => void }): JSX.Element {
   return (
     <div className="flex items-center gap-4 px-3 py-2.5">
       <div className="min-w-0 flex-1">

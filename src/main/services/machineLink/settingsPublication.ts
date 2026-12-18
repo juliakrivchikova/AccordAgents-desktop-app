@@ -73,12 +73,14 @@ export class SettingsPublication {
 
   // --- the room -------------------------------------------------------------
 
-  /** Saves the machine's record (its greeting, its identity). */
+  /** Saves the machine's record (its greeting, its identity) while it is
+   *  still one of this computer's machines: a message handled as it was being
+   *  removed does not bring it back. */
   persistRecord(connection: MachineConnection, required = false): Promise<void> {
     const record = connection.record;
     const write = connection.persist
-      .then(() => this.deps.settings.saveMachine(record))
-      .then(() => undefined);
+      .then(() => this.deps.settings.updateMachine(record))
+      .then((saved) => { if (!saved) throw new Error("The machine was removed."); });
     connection.persist = write.catch((error: unknown) => {
       void this.deps.debugLogs.write("machine-link.record.save-error", { machineId: record.id, message: errorMessage(error) });
     });

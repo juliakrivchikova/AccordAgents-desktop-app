@@ -24,12 +24,12 @@ export function createAwsServices(desktopApp: DesktopApp): void {
     // machine on it reports its own work over the link, and an idle stop waits
     // while any of it is in flight.
     automaticStopGate: {
-      authorizeAutomaticWorkerStop: async (worker) => desktopApp.machineLinkService?.hasActiveMachineWork()
+      authorizeAutomaticWorkerStop: async (worker) => desktopApp.machineLinkService?.hasActiveMachineWork(awsInstanceOfWorker(worker))
         ? { allowed: false, reason: "A machine is still working." }
         : desktopApp.machineLinkService?.machineKeepsAwake(awsInstanceOfWorker(worker))
           ? { allowed: false, reason: "A machine runs switched-on scheduled tasks." }
           : { allowed: true, lease: { leaseId: "machine-idle", expiresAt: new Date(Date.now() + 30_000).toISOString() } },
-      renewAutomaticWorkerStopLease: async (worker, lease) => desktopApp.machineLinkService?.hasActiveMachineWork() || desktopApp.machineLinkService?.machineKeepsAwake(awsInstanceOfWorker(worker))
+      renewAutomaticWorkerStopLease: async (worker, lease) => desktopApp.machineLinkService?.hasActiveMachineWork(awsInstanceOfWorker(worker)) || desktopApp.machineLinkService?.machineKeepsAwake(awsInstanceOfWorker(worker))
         ? Promise.reject(new Error("A machine started working; the automatic stop is abandoned."))
         : { ...lease, expiresAt: new Date(Date.now() + 30_000).toISOString() },
       releaseAutomaticWorkerStopLease: async () => undefined

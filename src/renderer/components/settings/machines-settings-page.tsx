@@ -54,7 +54,7 @@ export function MachinesSettingsPage(props: {
   const status = control.status;
   const attention = measuredProblem || Boolean(status && awsStatusNeedsAttention(status));
   // A first setup has no instance yet but already runs: a second one is not offered.
-  const awsInstance = control.configured ? "ready" : setupView.live || control.showProgress ? "setting-up" : "none";
+  const awsInstance = control.configured ? "ready" : setupView.live || control.showProgress ? "setting-up" : status ? "none" : "checking";
   useEffect(() => { if (status && !status.configured) clearAwsAttention(); }, [status]);
   // An instance removed while its page is open (in AWS, or by Delete) leaves
   // nothing to show there: back to the list, which says what happened.
@@ -69,7 +69,7 @@ export function MachinesSettingsPage(props: {
 
   const dialogs = <>
     <AwsSetupProgressDialog control={control} view={setupView} />
-    <AddMachineDialog open={adding} awsInstance={awsInstance} onClose={() => setAdding(false)}
+    <AddMachineDialog open={adding} awsInstance={awsInstance} awsError={control.monitor.error} onClose={() => setAdding(false)}
       onAws={() => { setAdding(false); setConnecting(true); }}
       onRemoteVm={() => { setAdding(false); remoteVmLink.open(); }} />
     <RemoteVmLinkDialog link={remoteVmLink.link} onClose={remoteVmLink.close} />

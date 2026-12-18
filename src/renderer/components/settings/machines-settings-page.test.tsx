@@ -43,6 +43,10 @@ test("Add machine does not offer a second AWS instance", async () => {
   assert.equal(none.find("machines-add-dialog"), null, "the choice gives way to Connect AWS");
   assert.ok(none.find("aws-connect-dialog"));
   await unmount();
+  const unknown = await mount({ getStatus: () => new Promise<AwsWorkerStatus>(() => undefined) });
+  await unknown.click(unknown.find("machines-add"));
+  assert.equal(unknown.find<HTMLButtonElement>("machines-add-aws")?.disabled, true, "not before the app knows whether there is one");
+  await unmount();
 });
 
 test("a first setup still running is not offered again: its window would stay stuck over it", async () => {

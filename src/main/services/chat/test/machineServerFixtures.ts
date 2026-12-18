@@ -139,6 +139,7 @@ export async function setup(t: test.TestContext) {
   const settingsLink = new MachineLinkService({
     async listMachines() { return [machineRecord]; },
     async saveMachine() { return undefined; },
+    async updateMachine() { return true; },
     async removeMachine() { return undefined; },
     async getMachinePairing() { return pairing as never; },
     async exportMachineSettingsSnapshot() { return snapshot; }

@@ -1,9 +1,10 @@
-import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
 import path from "node:path";
 import { createHeadlessPlatform, setHostPlatform, userDataPath } from "../main/platform";
 import { DeviceIdentityService } from "../main/services/deviceIdentity";
 import { MachineJoinRefused, joinByServerLink } from "../main/services/machineJoinClient";
+import type { MachineJoinPackage } from "../shared/machineJoin";
 import { StorageService } from "../main/services/storage";
 
 /** The storage keeps a sqlite3 process open; a setup command prints its one
@@ -45,19 +46,18 @@ export async function runMachineJoin(args: { userDataDir?: string; machineName?:
   // A new machine's data directory may not exist yet; only its user reads it.
   await mkdir(userDataPath(), { recursive: true, mode: 0o700 });
   const pendingPath = path.join(userDataPath(), "machine-join.link");
-  let link = await readLinkFromStdin();
-  if (link) {
-    await writeFile(pendingPath, link, { mode: 0o600 });
-    await chmod(pendingPath, 0o600);
-  } else {
-    link = (await readFile(pendingPath, "utf8").catch(() => "")).trim();
-    if (!link) throw new Error("Give the Server link on stdin, for example: echo '<link>' | accordagents-machine --join --user-data <dir>");
-  }
+  const enrollmentPath = args.enrollmentPath ?? path.join(userDataPath(), "enrollment.json");
+  const kept = (await readFile(pendingPath, "utf8").catch(() => "")).trim();
+  const given = await readLinkFromStdin();
+  const link = given || kept;
+  if (!link) throw new Error("Give the Server link on stdin, for example: accordagents-machine --join --user-data <dir> < link.txt");
+  if (given && given !== kept) await writePrivate(pendingPath, given);
   const storage = new StorageService({ sqliteExecutable: "sqlite3" });
   await storage.init();
   const identity = await new DeviceIdentityService(storage).getOrCreateDeviceIdentity();
   const enrollment = await joinByServerLink({
     link, identity, name: args.machineName || hostname(), platform: `${process.platform}-${process.arch}`,
+    beforeClaim: (joinPackage) => refuseAnotherOwner([enrollmentPath, path.join(userDataPath(), "enrollment.json")], joinPackage),
     onProgress: (progress) => {
       const line = progress.step === "checked" ? `Connecting to ${progress.ownerName}'s server.`
         : progress.step === "waiting" ? "Waiting for its owner's computer to accept this machine."
@@ -65,13 +65,48 @@ export async function runMachineJoin(args: { userDataDir?: string; machineName?:
       process.stderr.write(`${line}\n`);
     }
   }).catch(async (error: unknown) => {
-    // A link the server refused for good is not tried again on the next run.
-    if (error instanceof MachineJoinRefused) await rm(pendingPath, { force: true }).catch(() => undefined);
+    // A link refused for good is not tried again on the next run; the one
+    // this machine was waiting with before stays.
+    if (error instanceof MachineJoinRefused) {
+      await (given && kept && given !== kept ? writePrivate(pendingPath, kept) : rm(pendingPath, { force: true })).catch(() => undefined);
+    }
     throw error;
   });
-  const enrollmentPath = args.enrollmentPath ?? path.join(userDataPath(), "enrollment.json");
-  await writeFile(enrollmentPath, `${JSON.stringify(enrollment, null, 2)}\n`, { mode: 0o600 });
-  await chmod(enrollmentPath, 0o600);
+  await writePrivate(enrollmentPath, `${JSON.stringify(enrollment, null, 2)}\n`);
   await rm(pendingPath, { force: true });
   await finishSetupCommand({ ok: true, deviceId: identity.originId, enrollmentPath, hubUrl: enrollment.hubUrl });
+}
+
+/** Written whole or not at all: a crash midway leaves the old file. */
+async function writePrivate(file: string, text: string): Promise<void> {
+  const partial = `${file}.${process.pid}.tmp`;
+  await writeFile(partial, text, { mode: 0o600 });
+  await chmod(partial, 0o600);
+  await rename(partial, file);
+}
+
+/**
+ * A machine serves one owner: what it keeps (the CLIs' sign-ins, notes,
+ * project copies) is that owner's. A machine already set up by another
+ * owner's computer does not join a server by this owner's link; its own
+ * owner may connect it again with a new one.
+ */
+export async function refuseAnotherOwner(files: string[], joinPackage: MachineJoinPackage): Promise<void> {
+  for (const file of new Set(files)) {
+    const text = await readFile(file, "utf8").catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return undefined;
+      throw error;
+    });
+    if (text === undefined) continue;
+    let owner: unknown;
+    try { owner = (JSON.parse(text) as { issuer?: { originId?: unknown } } | null)?.issuer?.originId; } catch { owner = undefined; }
+    // The guard is against a mix-up, not against whoever runs this: they can
+    // remove the file. Said so, for an owner on a new computer of theirs.
+    if (typeof owner !== "string") {
+      throw new MachineJoinRefused(`${file} cannot be read, so it is not known whose machine this is. If it should join this link's server, remove that file and run this again.`);
+    }
+    if (owner !== joinPackage.ownerDeviceId) {
+      throw new MachineJoinRefused(`This machine is set up for another owner's computer (${file}). A machine serves one owner: make a new machine for this link. If it is the same owner on a new computer, remove that file and run this again.`);
+    }
+  }
 }

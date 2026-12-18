@@ -692,3 +692,21 @@ test("Settings → General's New chats switches reach a machine with its setting
     assert.equal((await machine.getPublicSettings()).newChatDefaults?.saveEnvironmentWithoutAsking, undefined, "turned off there too: it asks again");
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
+
+test("what a machine says while it is being removed does not bring it back", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "accord-machine-update-"));
+  const service = new SettingsService();
+  settingsDependencies(service).settingsPath = path.join(dir, "settings.json");
+  setHostPlatform(createHeadlessPlatform({ userDataDir: dir, appVersion: "test" }));
+  try {
+    const record = { id: "vm", name: "VM", pairingKey: "room-vm", createdAt: new Date().toISOString(), deviceId: "device-vm", devicePublicKeyDerBase64: "key" };
+    await service.saveMachine(record);
+    assert.equal(await service.updateMachine({ ...record, name: "VM 2" }), true);
+    assert.equal((await service.listMachines())[0]?.name, "VM 2");
+    // A greeting handled as Remove runs, in either order: the removal stays.
+    await Promise.all([service.removeMachine("vm"), service.updateMachine({ ...record, lastSeenAt: new Date().toISOString() })]);
+    assert.deepEqual(await service.listMachines(), []);
+    assert.equal(await service.updateMachine({ ...record, name: "after" }), false);
+    assert.deepEqual(await service.listMachines(), []);
+  } finally { setHostPlatform(undefined); await rm(dir, { recursive: true, force: true }); }
+});

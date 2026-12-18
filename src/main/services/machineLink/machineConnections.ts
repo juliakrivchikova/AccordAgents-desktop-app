@@ -230,14 +230,18 @@ export class MachineConnections {
     });
   }
 
-  /** True while any connected machine says it is working. The AWS idle stop
-   *  asks this before stopping a box. */
-  hasActiveMachineWork(): boolean {
-    for (const connection of this.connections.values()) {
-      if (!connection.machineDeviceId) continue;
-      if ((connection.record.lastHello?.activeRunIds?.length ?? 0) > 0) return true;
-    }
-    return false;
+  /** True while a connected machine says it is working. The AWS idle stop
+   *  asks this before stopping a box: asked about one AWS instance, the
+   *  machines on it count, or, when none is known to be on it, any that might
+   *  be (an older record names no instance); a remote VM joined by a link
+   *  never runs on AWS, so its turn does not keep the box running. */
+  hasActiveMachineWork(awsInstanceId?: string): boolean {
+    const all = [...this.connections.values()];
+    const onInstance = awsInstanceId ? all.filter((connection) => connection.record.awsInstanceId === awsInstanceId) : [];
+    const counted = !awsInstanceId ? all
+      : onInstance.length > 0 ? onInstance
+      : all.filter((connection) => !connection.record.awsInstanceId && !connection.record.joinedByLink);
+    return counted.some((connection) => Boolean(connection.machineDeviceId) && (connection.record.lastHello?.activeRunIds?.length ?? 0) > 0);
   }
 
   /** True while scheduled scripts need a machine awake. Asked about one AWS

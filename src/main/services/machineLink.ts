@@ -229,8 +229,8 @@ export class MachineLinkService {
 
   /** True while any connected machine says it is working. The AWS idle stop
    *  asks this before stopping a box. */
-  hasActiveMachineWork(): boolean {
-    return this.modules.machineConnections.hasActiveMachineWork();
+  hasActiveMachineWork(awsInstanceId?: string): boolean {
+    return this.modules.machineConnections.hasActiveMachineWork(awsInstanceId);
   }
 
   /** True while scheduled scripts need a machine awake. Asked about one AWS
