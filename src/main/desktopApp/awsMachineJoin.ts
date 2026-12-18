@@ -2,7 +2,9 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { MACHINE_CLAIM_POLL_MS, type HubMachineClaimRecord } from "../../shared/machineJoin";
 import type { CreateAwsMachineRequest, CreateAwsMachineResult } from "../../shared/machineLink";
-import { createAwsEc2Client } from "../services/awsEc2Client";
+import { createAwsEc2Client, type AwsMachineHostInfo } from "../services/awsEc2Client";
+import type { Ec2Client } from "../services/awsWorkerLifecycle";
+import { machineEnvKey, machineEnvTagKeys, machineEnvTags } from "../services/machineEnvTags";
 import { UBUNTU_2404_NAME_PATTERN, UBUNTU_2404_OWNER } from "../services/awsWorkerProvisioning";
 import type { HubClient } from "../services/hubClient";
 import { machineAwsUserData } from "../services/machineBootstrap";
@@ -29,22 +31,28 @@ const MACHINE_SECURITY_GROUP = "accordagents-machine-sg";
  * invite with a proof of its identity, which this computer checks with STS
  * when it reads the claim (awsClaimProven). An invite whose launch failed is
  * withdrawn.
+ *
+ * Given an instance that already is another computer's machine, this
+ * computer adds its own environment to it instead (the User, 2026-12-18):
+ * the same invite goes in the instance's tags (machineEnvTags.ts), which the
+ * instance reads from inside, and it claims it as it claims its first.
  */
 export async function createAwsMachine(desktopApp: DesktopApp, request: CreateAwsMachineRequest): Promise<CreateAwsMachineResult> {
   const credentials = await desktopApp.settingsService.getAwsWorkerCredentials();
   if (!credentials) throw new Error("Connect your AWS account first.");
   const name = request.name.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 100) || "AWS machine";
   const { client, hubId, owner } = await machineInviteOwner(desktopApp);
+  const ec2 = createAwsEc2Client(credentials);
+  const host = request.instanceId ? await sharedMachineHost(desktopApp, ec2, request.instanceId, credentials.region) : undefined;
   const payload = machineRuntimePayload();
   const runtime = await machineRuntimeArchive(payload);
-  const loader = await readFile(path.join(payload.dir, "accordagents-loader.cjs"), "utf8").catch(() => {
-    throw new Error(`The machine loader is missing from ${payload.dir}. Build it with npm run build:machine first.`);
-  });
   const made = makeAwsMachineInvite({ ...owner, runtime: runtime.offer });
-  const userData = machineAwsUserData({ loader, params: made.params, name });
+  const envKey = machineEnvKey(owner.identity.originId);
+  const userData = host ? undefined : machineAwsUserData({ loader: await machineLoader(payload.dir), params: made.params, name });
   await desktopApp.settingsService.saveMachineInvite({
     inviteId: made.invite.inviteId, issuedAt: made.invite.issuedAt, expiresAt: made.invite.expiresAt,
-    aws: { region: credentials.region, challenge: made.challenge }
+    aws: { region: credentials.region, challenge: made.challenge,
+      ...(host ? { instanceId: host.instanceId, accountId: host.accountId, envTags: { key: envKey, state: "set" as const } } : {}) }
   });
   const withdraw = async (): Promise<void> => {
     await client.revokeMachineInvite(made.invite.inviteId).catch(() => undefined);
@@ -52,22 +60,110 @@ export async function createAwsMachine(desktopApp: DesktopApp, request: CreateAw
   };
   try {
     await putInvite(client, hubId, runtime, made.invite, made.signature, { challenge: made.challenge });
-    const ec2 = createAwsEc2Client(credentials);
+    if (host) {
+      // Whatever an earlier attempt of this computer left there goes first.
+      await ec2.replaceInstanceTags!(host.instanceId, machineEnvTagKeys(envKey), machineEnvTags({ params: made.params, name }));
+      // It reads them once it runs: one stopping (its idle stop) is started
+      // once it has stopped.
+      if ((await settledState(ec2, host)) === "stopped") await ec2.startInstance(host.instanceId);
+      void desktopApp.debugLogService.write("machine.aws.environment-added", { inviteId: made.invite.inviteId, instanceId: host.instanceId, region: credentials.region });
+      scheduleEnrolledPhones(desktopApp, MACHINE_CLAIM_POLL_MS);
+      return { instanceId: host.instanceId, inviteId: made.invite.inviteId };
+    }
     const image = await ec2.resolveUbuntuImage(UBUNTU_2404_NAME_PATTERN, UBUNTU_2404_OWNER);
     const securityGroupId = await ec2.ensureSecurityGroup(MACHINE_SECURITY_GROUP, "AccordAgents machines: no inbound");
     if (!ec2.runMachineInstance) throw new Error("This AWS client cannot launch machines.");
     const launched = await ec2.runMachineInstance({
       imageId: image.imageId, rootDeviceName: image.rootDeviceName, instanceType: request.instanceType, rootVolumeSizeGb: request.rootVolumeSizeGb,
-      securityGroupId, userData, name, clientToken: made.invite.inviteId
+      securityGroupId, userData: userData!, name, clientToken: made.invite.inviteId
     });
-    await desktopApp.settingsService.noteAwsMachineInvite(made.invite.inviteId, launched);
+    // Without its instance here its claim is never taken: an instance this
+    // computer cannot remember is not left running.
+    await desktopApp.settingsService.noteAwsMachineInvite(made.invite.inviteId, launched).catch(async (error: unknown) => {
+      await ec2.terminateInstance(launched.instanceId).catch(() => undefined);
+      throw error;
+    });
     void desktopApp.debugLogService.write("machine.aws.launched", { inviteId: made.invite.inviteId, instanceId: launched.instanceId, region: credentials.region });
     // The instance claims within minutes: the roster is read often meanwhile.
     scheduleEnrolledPhones(desktopApp, MACHINE_CLAIM_POLL_MS);
     return { instanceId: launched.instanceId, inviteId: made.invite.inviteId };
   } catch (error) {
+    if (host) await ec2.replaceInstanceTags!(host.instanceId, machineEnvTagKeys(envKey), []).catch(() => undefined);
     await withdraw();
     throw error;
+  }
+}
+
+/** The instance's state once it is not stopping any more (at most a few
+ *  minutes). */
+async function settledState(ec2: Ec2Client, host: AwsMachineHostInfo): Promise<string> {
+  let state = host.state;
+  for (let waited = 0; state === "stopping" && waited < STOPPING_WAIT_MS; waited += 5_000) {
+    await new Promise((resolve) => setTimeout(resolve, 5_000));
+    state = (await ec2.describeMachineHost!(host.instanceId))?.state ?? "terminated";
+  }
+  if (state === "stopping") throw new Error("That instance is still stopping. Try again in a minute.");
+  return state;
+}
+
+const STOPPING_WAIT_MS = 3 * 60_000;
+
+async function machineLoader(dir: string): Promise<string> {
+  return readFile(path.join(dir, "accordagents-loader.cjs"), "utf8").catch(() => {
+    throw new Error(`The machine loader is missing from ${dir}. Build it with npm run build:machine first.`);
+  });
+}
+
+/** The instance this computer adds its environment to: one of the app's
+ *  in this account and region that reads its tags, where this computer has
+ *  no environment yet and is not adding one. */
+async function sharedMachineHost(desktopApp: DesktopApp, ec2: Ec2Client, instanceId: string, region: string): Promise<AwsMachineHostInfo> {
+  if (!ec2.describeMachineHost || !ec2.replaceInstanceTags) throw new Error("This AWS client cannot add an environment to an instance.");
+  const host = await ec2.describeMachineHost(instanceId);
+  if (!host) throw new Error(`There is no AccordAgents instance ${instanceId} in ${region}.`);
+  if (!host.readsTags) {
+    throw new Error("That instance was set up by an earlier version of AccordAgents and cannot take another computer's environment.");
+  }
+  const [invites, machines] = await Promise.all([desktopApp.settingsService.listMachineInvites(), desktopApp.settingsService.listMachines()]);
+  for (const invite of invites.filter((item) => item.aws?.instanceId === instanceId)) {
+    if (invite.state === "accepted" && machines.some((machine) => machine.id === invite.machineId)) {
+      throw new Error("This computer already has its environment on that instance.");
+    }
+    if ((invite.state === "pending" || invite.state === "accepting") && Date.parse(invite.expiresAt) > Date.now()) {
+      throw new Error("This computer is already adding its environment to that instance.");
+    }
+  }
+  return host;
+}
+
+/**
+ * Takes this computer's environment tags off the instances whose claim was
+ * settled or whose invite lapsed: the instance no longer needs them (it
+ * remembers which invite it set up), and an instance takes only 50 tags.
+ * Tried again on the next pass until AWS took them off.
+ */
+export async function clearSettledAwsEnvTags(desktopApp: DesktopApp): Promise<void> {
+  const invites = (await desktopApp.settingsService.listMachineInvites()).filter((invite) => invite.aws?.envTags?.state === "set" && invite.aws.instanceId &&
+    (invite.state === "accepted" || invite.state === "refused" || Date.parse(invite.expiresAt) <= Date.now()));
+  if (invites.length === 0) return;
+  const credentials = await desktopApp.settingsService.getAwsWorkerCredentials();
+  if (!credentials) return;
+  for (const invite of invites) {
+    const aws = invite.aws!;
+    const ec2 = createAwsEc2Client({ ...credentials, region: aws.region });
+    await ec2.replaceInstanceTags!(aws.instanceId!, machineEnvTagKeys(aws.envTags!.key), []).then(async () => {
+      await desktopApp.settingsService.noteAwsMachineInvite(invite.inviteId, { envTags: { key: aws.envTags!.key, state: "cleared" } });
+      void desktopApp.debugLogService.write("machine.aws.environment-tags-cleared", { inviteId: invite.inviteId, instanceId: aws.instanceId });
+    }, async (error: unknown) => {
+      // An instance that is gone has no tags left to take off.
+      if ((error as { name?: unknown }).name === "InvalidInstanceID.NotFound") {
+        await desktopApp.settingsService.noteAwsMachineInvite(invite.inviteId, { envTags: { key: aws.envTags!.key, state: "cleared" } });
+        return;
+      }
+      void desktopApp.debugLogService.write("machine.aws.environment-tags-error", {
+        inviteId: invite.inviteId, instanceId: aws.instanceId, message: error instanceof Error ? error.message : String(error)
+      });
+    });
   }
 }
 

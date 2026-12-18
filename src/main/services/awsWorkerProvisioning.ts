@@ -6,6 +6,7 @@ import { powerShellBootstrapCommand } from "./awsSetupPowerShell";
 import { workerHostKeyCloudInit, type WorkerHostKey } from "./awsWorkerHostKeys";
 import { normalizeAwsRootVolumeSizeGb } from "../../shared/cloudRuns";
 import { machinePowerPolicy, machineWakePolicy } from "../../shared/machinePower";
+import { MACHINE_ENV_TAG_PREFIX } from "./machineEnvTags";
 
 export const AWS_WORKER_TAG_KEY = "accordagents-worker";
 export const AWS_WORKER_TAG_VALUE = "1";
@@ -146,6 +147,43 @@ export function buildScopedWorkerPolicy(region: string): unknown {
         Resource: "*",
         Condition: {
           StringEquals: {
+            [`ec2:ResourceTag/${AWS_WORKER_TAG_KEY}`]: AWS_WORKER_TAG_VALUE
+          }
+        }
+      },
+      {
+        // A second computer's environment on an instance that is already a
+        // machine: its start-up line goes in tags the instance reads from
+        // its metadata service (machineEnvTags.ts; the User, 2026-12-18).
+        // Only tags of that name, only on the app's instances. A DeleteTags
+        // without keys is checked against every tag the instance has, its
+        // accordagents-worker among them, so it is refused; one naming keys
+        // the instance does not have is checked against none and does
+        // nothing (a "keys required" guard refused that too: real IAM,
+        // 2026-12-18).
+        Sid: "SetMachineEnvironmentTags",
+        Effect: "Allow",
+        Action: ["ec2:CreateTags", "ec2:DeleteTags"],
+        Resource: [`${regionArn}:instance/*`],
+        Condition: {
+          StringEquals: {
+            "aws:RequestedRegion": region,
+            [`ec2:ResourceTag/${AWS_WORKER_TAG_KEY}`]: AWS_WORKER_TAG_VALUE
+          },
+          "ForAllValues:StringLike": { "aws:TagKeys": [`${MACHINE_ENV_TAG_PREFIX}*`] }
+        }
+      },
+      {
+        // Lets an app instance read its own tags from inside: a machine is
+        // launched so; an instance set up before that gets it when it is
+        // moved over to joining through the server (the User, 2026-12-18).
+        Sid: "LetMachinesReadTheirTags",
+        Effect: "Allow",
+        Action: ["ec2:ModifyInstanceMetadataOptions"],
+        Resource: [`${regionArn}:instance/*`],
+        Condition: {
+          StringEquals: {
+            "aws:RequestedRegion": region,
             [`ec2:ResourceTag/${AWS_WORKER_TAG_KEY}`]: AWS_WORKER_TAG_VALUE
           }
         }

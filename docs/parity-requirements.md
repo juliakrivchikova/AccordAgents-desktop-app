@@ -303,6 +303,12 @@ the tools members need there and copying the git identity; copying the
 User's agent setup (rules, MCP servers, skills); signing Claude and Codex in
 there; copying a project to a machine, the first time or again after its
 copy was deleted; and Settings → Machines → AWS instance (the disk tools, the projects list).
+A new AWS machine's start-up data, and the tags through which another
+computer adds its own environment to an AWS instance that already is a
+machine (`accordagents-env-*`, read by the instance from its metadata
+service; approved by the User on 2026-12-18 together with the AWS key's
+right to set them), carry only the public start-up line of an invite: the
+machine then joins and talks only through that computer's server.
 Some of them run at the start of a cloud member's turn to get its machine or
 project ready; none carries the turn itself (its prompt, events, replies,
 approvals, Stop, files or pictures), and none may be made to carry anything

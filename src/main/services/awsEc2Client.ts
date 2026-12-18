@@ -25,6 +25,8 @@ import {
   StartInstancesCommand,
   StopInstancesCommand,
   TerminateInstancesCommand,
+  CreateTagsCommand,
+  DeleteTagsCommand,
   type Instance,
   type DescribeVolumesCommandOutput
 } from "@aws-sdk/client-ec2";
@@ -64,6 +66,19 @@ export interface AwsMachineInstanceSpec {
   name: string;
   /** RunInstances is idempotent on it: a retried launch is the same one. */
   clientToken: string;
+}
+
+/** An app instance as a second computer sees it before it adds its own
+ *  environment (machineEnvTags.ts). */
+export interface AwsMachineHostInfo {
+  instanceId: string;
+  state: AwsWorkerInstanceState;
+  accountId: string;
+  /** Its own metadata service gives it its tags: it takes environments
+   *  from them. Set when a machine is launched; an instance set up before
+   *  that cannot. */
+  readsTags: boolean;
+  tags: Record<string, string>;
 }
 
 export function createAwsEc2Client(credentials: AwsWorkerCredentials): Ec2Client {
@@ -372,7 +387,8 @@ export class SdkEc2Client implements Ec2Client {
       MaxCount: 1,
       ClientToken: spec.clientToken.slice(0, 64),
       UserData: spec.userData.toString("base64"),
-      MetadataOptions: { HttpTokens: "required", HttpEndpoint: "enabled" },
+      // Its tags from inside: another computer's environment comes in them.
+      MetadataOptions: { HttpTokens: "required", HttpEndpoint: "enabled", InstanceMetadataTags: "enabled" },
       BlockDeviceMappings: [{
         DeviceName: spec.rootDeviceName,
         Ebs: { DeleteOnTermination: true, VolumeSize: normalizeAwsRootVolumeSizeGb(spec.rootVolumeSizeGb), VolumeType: "gp3" }
@@ -385,6 +401,32 @@ export class SdkEc2Client implements Ec2Client {
     const instanceId = result.Instances?.[0]?.InstanceId;
     if (!instanceId || !result.OwnerId) throw new Error("RunInstances did not return the instance and its account.");
     return { instanceId, accountId: result.OwnerId };
+  }
+
+  /** One app instance of this region, as a computer that adds its own
+   *  environment to it needs it; undefined when there is none by that id. */
+  async describeMachineHost(instanceId: string): Promise<AwsMachineHostInfo | undefined> {
+    try {
+      const result = await this.client.send(new DescribeInstancesCommand({ InstanceIds: [instanceId] }));
+      const reservation = result.Reservations?.[0];
+      const instance = reservation?.Instances?.[0];
+      const base = instance ? awsWorkerInstanceInfoFromSdkInstance(instance) : undefined;
+      // One being terminated is gone for this purpose.
+      if (!instance || !base || !reservation?.OwnerId || instance.State?.Name === "shutting-down" || base.state === "terminated") return undefined;
+      const tags = Object.fromEntries((instance.Tags ?? []).flatMap((tag) => (tag.Key ? [[tag.Key, tag.Value ?? ""]] : [])));
+      if (tags[AWS_WORKER_TAG_KEY] !== AWS_WORKER_TAG_VALUE) return undefined;
+      return { instanceId, state: base.state, accountId: reservation.OwnerId, readsTags: instance.MetadataOptions?.InstanceMetadataTags === "enabled", tags };
+    } catch (error) {
+      if (isAwsError(error, "InvalidInstanceID.NotFound") || isAwsError(error, "InvalidInstanceID.Malformed")) return undefined;
+      throw error;
+    }
+  }
+
+  /** Takes these tags off the instance, then puts these on (machineEnvTags.ts). */
+  async replaceInstanceTags(instanceId: string, remove: readonly string[], put: ReadonlyArray<{ Key: string; Value: string }>): Promise<void> {
+    // DeleteTags without keys would take every tag off: it is never sent so.
+    if (remove.length > 0) await this.client.send(new DeleteTagsCommand({ Resources: [instanceId], Tags: remove.map((Key) => ({ Key })) }));
+    if (put.length > 0) await this.client.send(new CreateTagsCommand({ Resources: [instanceId], Tags: put.map((tag) => ({ ...tag })) }));
   }
 
   async describeInstance(instanceId: string): Promise<AwsWorkerInstanceInfo | undefined> {

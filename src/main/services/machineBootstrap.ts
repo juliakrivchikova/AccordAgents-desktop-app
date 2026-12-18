@@ -70,6 +70,7 @@ const JOIN_SCRIPT = "/usr/local/lib/accordagents/join.sh";
 const JOIN_UNIT = "accordagents-join.service";
 const JOIN_END = "ACCORDAGENTS_JOIN_END";
 const BOOTSTRAP_END = "ACCORDAGENTS_BOOTSTRAP_END";
+const ENVS_UNIT = "accordagents-envs";
 
 /**
  * What a new AWS instance runs as root at its first boot (agreement «единый
@@ -105,8 +106,11 @@ export function machineAwsUserData(input: { loader: string; params: MachineAwsJo
     "#!/bin/sh",
     "set -e",
     `/bin/bash ${JOIN_BOOTSTRAP}`,
-    `node ${MACHINE_LOADER_PATH} --user ${shellQuotePosix(user)} --name ${shellQuotePosix(input.name)} < ${JOIN_LINE}`,
-    `rm -f ${JOIN_LINE}`,
+    `code=0; node ${MACHINE_LOADER_PATH} --user ${shellQuotePosix(user)} --name ${shellQuotePosix(input.name)} < ${JOIN_LINE} || code=$?`,
+    // Set up, or refused for good (2): the line is of no more use, and the
+    // unit does not run again at the next boot.
+    `if [ $code -eq 0 ] || [ $code -eq 2 ]; then rm -f ${JOIN_LINE}; fi`,
+    "exit $code",
     JOIN_END,
     `chmod 755 ${JOIN_SCRIPT}`,
     `cat > /etc/systemd/system/${JOIN_UNIT} <<'${JOIN_END}'`,
@@ -125,7 +129,29 @@ export function machineAwsUserData(input: { loader: string; params: MachineAwsJo
     "[Install]",
     "WantedBy=multi-user.target",
     JOIN_END,
+    // Another computer's environment comes in the instance's tags
+    // (machineEnvTags.ts): read every minute once the loader is in place.
+    `cat > /etc/systemd/system/${ENVS_UNIT}.service <<'${JOIN_END}'`,
+    "[Unit]",
+    "Description=AccordAgents environments from the instance's tags",
+    "Wants=network-online.target",
+    "After=network-online.target",
+    `ConditionPathExists=${MACHINE_LOADER_PATH}`,
+    "[Service]",
+    "Type=oneshot",
+    `ExecStart=/usr/bin/env node ${MACHINE_LOADER_PATH} --user ${shellQuotePosix(user)} --from-tags`,
+    JOIN_END,
+    `cat > /etc/systemd/system/${ENVS_UNIT}.timer <<'${JOIN_END}'`,
+    "[Unit]",
+    "Description=AccordAgents environments from the instance's tags",
+    "[Timer]",
+    "OnBootSec=1min",
+    "OnUnitInactiveSec=1min",
+    "[Install]",
+    "WantedBy=timers.target",
+    JOIN_END,
     "systemctl daemon-reload",
+    `systemctl enable --now ${ENVS_UNIT}.timer >/dev/null 2>&1`,
     `systemctl enable ${JOIN_UNIT} >/dev/null 2>&1`,
     // Not waited for: cloud-init's own start-up is still running.
     `systemctl start --no-block ${JOIN_UNIT}`,

@@ -3,12 +3,14 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { gunzipSync } from "node:zlib";
+import { gunzipSync, gzipSync } from "node:zlib";
 import { createDeviceIdentity } from "../main/services/deviceIdentity";
 import { HubClient } from "../main/services/hubClient";
 import { AWS_USER_DATA_MAX_BYTES, machineAwsUserData } from "../main/services/machineBootstrap";
 import { checkMachineAwsProof, signMachineAwsProof, stsRequestSignature } from "../main/services/machineAwsProof";
 import { MachineJoinRefused, joinOwnerServer } from "../main/services/machineJoinClient";
+import { machineEnvKey, machineEnvTagKeys, machineEnvTags, readMachineEnvTags } from "../main/services/machineEnvTags";
+import { buildScopedWorkerPolicy } from "../main/services/awsWorkerProvisioning";
 import { machineClaimRefusal, makeAwsMachineInvite, newMachineJoinNonce, sealMachineEnrollment } from "../main/services/machineJoinOwner";
 import { MobilePairingService } from "../main/services/mobilePairing";
 import type { MachineAwsProof, MachineRuntimeOffer } from "../shared/machineJoin";
@@ -178,5 +180,63 @@ test("an AWS instance's start-up data fits AWS's 16 KB with the real loader, and
     ([out, inner], part, index) => index % 2 ? [out, inner + part] : [out + part, inner], ["", ""]);
   assert.ok(bootstrap.includes("apt-get") && bootstrap.includes("loader.cjs"), "the bootstrap is written whole");
   assert.ok(!outside.includes("apt-get") && !outside.includes("npm "), "nothing slow runs in cloud-init");
-  assert.ok(/#!\/bin\/sh\nset -e\n\/bin\/bash \/usr\/local\/lib\/accordagents\/bootstrap\.sh\nnode /.test(outside), "the unit runs the bootstrap, then the loader");
+  assert.ok(/#!\/bin\/sh\nset -e\n\/bin\/bash \/usr\/local\/lib\/accordagents\/bootstrap\.sh\ncode=0; node /.test(outside), "the unit runs the bootstrap, then the loader");
+  // Another computer's environment comes in tags, read once the loader is there.
+  assert.ok(outside.includes("ExecStart=/usr/bin/env node /usr/local/lib/accordagents/loader.cjs --user 'ubuntu' --from-tags"));
+  assert.ok(outside.includes("ConditionPathExists=/usr/local/lib/accordagents/loader.cjs"));
+  assert.ok(outside.includes("systemctl enable --now accordagents-envs.timer"));
+});
+
+test("another computer's environment goes in an instance's tags whole, and only under the key of the computer it names", () => {
+  const ownerIdentity = createDeviceIdentity(new Date().toISOString());
+  const made = makeAwsMachineInvite({
+    identity: ownerIdentity, hub: { url: "https://203.0.113.7:8443", hubId: "hub-1", hubKey: "k".repeat(124) }, ownerName: "Lena", runtime
+  });
+  const tags = machineEnvTags({ params: made.params, name: "Lena's work laptop" });
+  const key = machineEnvKey(ownerIdentity.originId);
+  assert.ok(tags.length >= 1 && tags.length <= 16, `${tags.length} tags`);
+  for (const tag of tags) {
+    // AWS: a value takes 256 characters; a key read from the instance only these.
+    assert.ok(tag.Value.length <= 256 && tag.Key.length <= 128 && /^[A-Za-z0-9+\-=._,:@]+$/.test(tag.Key), tag.Key);
+    assert.ok(machineEnvTagKeys(key).includes(tag.Key), "taken off with the rest of its environment");
+  }
+  const instanceTags = { "accordagents-worker": "1", Name: "AWS machine", ...Object.fromEntries(tags.map((tag) => [tag.Key, tag.Value])) };
+  assert.deepEqual([...readMachineEnvTags(instanceTags)], [[key, { params: made.params, name: "Lena's work laptop" }]]);
+  // Pieces still missing (written or taken off a moment ago): not yet.
+  if (tags.length > 1) assert.equal(readMachineEnvTags({ [tags[0]!.Key]: tags[0]!.Value }).size, 0);
+  const lastMissing = Object.fromEntries(tags.slice(0, -1).map((tag) => [tag.Key, tag.Value]));
+  assert.equal(readMachineEnvTags(lastMissing).size, 0, "a line cut short does not unpack");
+  // A line under another computer's key would set up its folders: never.
+  const otherKey = machineEnvKey("another-computer");
+  const moved = Object.fromEntries(tags.map((tag) => [tag.Key.replace(key, otherKey), tag.Value]));
+  assert.equal(readMachineEnvTags(moved).size, 0);
+  // Anything else under the prefix is not a line.
+  assert.equal(readMachineEnvTags({ [`accordagents-env-${key}-0`]: "not gzip" }).size, 0);
+  const bomb = gzipSync(Buffer.alloc(1024 * 1024)).toString("base64url");
+  assert.ok(bomb.length < 16 * 256);
+  const bombTags = Object.fromEntries(Array.from({ length: Math.ceil(bomb.length / 256) }, (_, index) => [`accordagents-env-${key}-${index}`, bomb.slice(index * 256, index * 256 + 256)]));
+  assert.equal(readMachineEnvTags(bombTags).size, 0, "nothing unpacks past 64 KB");
+});
+
+test("the AWS key may set only environment tags, and only on the app's instances", () => {
+  const policy = buildScopedWorkerPolicy("us-east-2") as {
+    Statement: Array<{ Sid: string; Action: string[]; Resource: string | string[]; Condition: Record<string, Record<string, string | string[]>> }>;
+  };
+  const tags = policy.Statement.find((statement) => statement.Sid === "SetMachineEnvironmentTags")!;
+  assert.deepEqual(tags.Action.sort(), ["ec2:CreateTags", "ec2:DeleteTags"]);
+  assert.deepEqual(tags.Resource, ["arn:aws:ec2:us-east-2:*:instance/*"]);
+  assert.equal(tags.Condition.StringEquals["ec2:ResourceTag/accordagents-worker"], "1");
+  assert.equal(tags.Condition.StringEquals["aws:RequestedRegion"], "us-east-2");
+  assert.deepEqual(tags.Condition["ForAllValues:StringLike"]["aws:TagKeys"], ["accordagents-env-*"]);
+  // No "keys required" guard: AWS checks a DeleteTags without keys against
+  // the instance's own tags (refused by the prefix), and a guard refused the
+  // removal of keys the instance does not have (real IAM, 2026-12-18).
+  assert.equal(tags.Condition.Null, undefined);
+  const metadata = policy.Statement.find((statement) => statement.Sid === "LetMachinesReadTheirTags")!;
+  assert.deepEqual(metadata.Action, ["ec2:ModifyInstanceMetadataOptions"]);
+  assert.equal(metadata.Condition.StringEquals["ec2:ResourceTag/accordagents-worker"], "1");
+  // The rest of the policy still tags only at creation.
+  const deletes = policy.Statement.filter((statement) => statement.Action.includes("ec2:DeleteTags"));
+  assert.deepEqual(deletes.map((statement) => statement.Sid), ["SetMachineEnvironmentTags"]);
+  assert.ok(JSON.stringify(policy).length < 6144, "a managed policy takes 6144 characters");
 });

@@ -474,6 +474,9 @@ export interface CreateAwsMachineRequest {
   name: string;
   instanceType?: string;
   rootVolumeSizeGb?: number;
+  /** An app instance that already is another computer's machine: this
+   *  computer adds its own environment to it instead of launching one. */
+  instanceId?: string;
 }
 
 export interface CreateAwsMachineResult {

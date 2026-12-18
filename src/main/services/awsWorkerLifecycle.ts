@@ -62,6 +62,8 @@ export interface Ec2Client {
   replaceDeviceSshIngress?(securityGroupId: string, cidr: string, deviceId: string): Promise<void>;
   runInstance(spec: ReturnType<typeof buildWorkerInstanceSpec>): Promise<string>;
   runMachineInstance?(spec: import("./awsEc2Client").AwsMachineInstanceSpec): Promise<{ instanceId: string; accountId: string }>;
+  describeMachineHost?(instanceId: string): Promise<import("./awsEc2Client").AwsMachineHostInfo | undefined>;
+  replaceInstanceTags?(instanceId: string, remove: readonly string[], put: ReadonlyArray<{ Key: string; Value: string }>): Promise<void>;
   describeInstance(instanceId: string): Promise<AwsWorkerInstanceInfo | undefined>;
   sendSshPublicKey?(instanceId: string, availabilityZone: string, osUser: string, publicKey: string): Promise<void>;
   modifyVolumeSize?(volumeId: string, sizeGb: number): Promise<void>;

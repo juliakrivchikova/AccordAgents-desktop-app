@@ -3,6 +3,7 @@ import { verifyHubPhoneEnrollment } from "../../shared/hubProtocol";
 import { machineSigningKey } from "../../shared/machineLink";
 import { hubPhones } from "./chatServices";
 import { admitMachineClaims, machineInviteWaiting } from "./machineInvites";
+import { clearSettledAwsEnvTags } from "./awsMachineJoin";
 import { MACHINE_CLAIM_POLL_MS } from "../../shared/machineJoin";
 import type { HubRosterResponse } from "../../shared/hubProtocol";
 import type { DesktopApp } from "./desktopApp";
@@ -88,6 +89,10 @@ export function scheduleEnrolledPhones(desktopApp: DesktopApp, delayMs: number):
           await admitMachineClaims(desktopApp, roster).catch(failed("machine.claim.error"));
         }).catch(failed("hub.phone.roster-read-error"));
       }
+      // Its environment's tags come off an instance once they did their part.
+      await clearSettledAwsEnvTags(desktopApp).catch((error: unknown) => {
+        void desktopApp.debugLogService.write("machine.aws.environment-tags-error", { message: error instanceof Error ? error.message : String(error) });
+      });
       const invites = await desktopApp.settingsService.listPhoneInvites().catch(() => []);
       const pairing = invites.some((invite) => invite.state === "pending" && Date.parse(invite.expiresAt) > Date.now());
       scheduleEnrolledPhones(desktopApp, pairing ? HUB_PHONE_ROSTER_PAIRING_MS

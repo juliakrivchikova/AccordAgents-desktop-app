@@ -25,6 +25,10 @@ export interface AwsMachineInvite {
   challenge: string;
   instanceId?: string;
   accountId?: string;
+  /** This computer's environment on an instance that already was a machine
+   *  (machineEnvTags.ts): its tags are on the instance until they are taken
+   *  off once the claim is settled or the invite lapsed. */
+  envTags?: { key: string; state: "set" | "cleared" };
 }
 
 /** What a new invite is saved with: a link's confirmation key, or an AWS
@@ -43,7 +47,9 @@ export function isStoredMachineInvite(value: unknown): value is StoredMachineInv
     (invite!.machineId === undefined || typeof invite!.machineId === "string") &&
     (invite!.aws === undefined || (typeof invite!.aws.region === "string" && typeof invite!.aws.challenge === "string" &&
       (invite!.aws.instanceId === undefined || typeof invite!.aws.instanceId === "string") &&
-      (invite!.aws.accountId === undefined || typeof invite!.aws.accountId === "string")));
+      (invite!.aws.accountId === undefined || typeof invite!.aws.accountId === "string") &&
+      (invite!.aws.envTags === undefined || (/^[0-9a-f]{24}$/.test(String(invite!.aws.envTags.key)) &&
+        (invite!.aws.envTags.state === "set" || invite!.aws.envTags.state === "cleared")))));
 }
 
 /** An open link is of use while a claim made before it lapsed may still wait

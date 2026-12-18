@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
 import path from "node:path";
 import {
@@ -12,7 +12,13 @@ import {
 import { openChannelPayload } from "../main/services/machineChannelSealing";
 import { machineJoinKeys } from "../main/services/machineJoinCrypto";
 import { readMachineBundle, releaseName } from "../main/services/machineInstaller/machineBundle";
-import { DEFAULT_MACHINE_SERVICE_NAME, machineActivateReleaseScript, machineInstallLayout, machineServiceUnit } from "../main/services/machineInstallScripts";
+import {
+  DEFAULT_MACHINE_SERVICE_NAME, machineActivateReleaseScript, machineInstallLayout, machineServiceUnit, type MachineInstallLayout
+} from "../main/services/machineInstallScripts";
+import {
+  MACHINE_ENV_TAG_PREFIX, machineEnvKey, machineEnvLine, readMachineEnvLine, readMachineEnvTags, type MachineEnvRequest
+} from "../main/services/machineEnvTags";
+import { awsInstanceTags } from "./instanceTags";
 
 /**
  * The machine loader (agreement «единый механизм обслуживания машин через
@@ -28,6 +34,10 @@ import { DEFAULT_MACHINE_SERVICE_NAME, machineActivateReleaseScript, machineInst
 interface LoaderOptions {
   user: string;
   name: string;
+  /** Set up the environments the instance's tags ask for (AWS). */
+  fromTags: boolean;
+  /** Set up this one kept environment (AWS). */
+  environment?: string;
 }
 
 const say = (line: string): void => { process.stdout.write(`accordagents: ${line}\n`); };
@@ -39,7 +49,9 @@ function parseArgs(argv: string[]): LoaderOptions {
   };
   const user = value("--user") ?? "ubuntu";
   if (!/^[a-z_][a-z0-9_-]{0,31}$/.test(user)) throw new Error(`Not a user name: ${user}`);
-  return { user, name: (value("--name") ?? hostname()).slice(0, 100) };
+  const environment = value("--environment");
+  if (environment !== undefined && !/^[0-9a-f]{24}$/.test(environment)) throw new Error(`Not an environment: ${environment}`);
+  return { user, name: (value("--name") ?? hostname()).slice(0, 100), fromTags: argv.includes("--from-tags"), ...(environment ? { environment } : {}) };
 }
 
 async function readLink(): Promise<string> {
@@ -162,23 +174,45 @@ function writeAll(stdin: NodeJS.WritableStream, input: string | Buffer): void {
   stdin.end(input);
 }
 
-async function main(): Promise<void> {
-  const options = parseArgs(process.argv.slice(2));
-  if (process.getuid?.() !== 0) throw new Error("Run the loader as root (sudo): it installs the machine's service.");
-  const linkText = await readLink();
-  const start = parseMachineJoinStart(linkText);
-  if (!start) throw new Refused("Give the Server link on stdin.");
+/** Where an AWS instance keeps which invite each of its environments was set
+ *  up from, so a tag it already took is not taken again. */
+const ENVIRONMENTS_DIR = "/var/lib/accordagents/envs";
+
+type JoinStart = NonNullable<ReturnType<typeof parseMachineJoinStart>>;
+
+/**
+ * Where a machine lives. A VM from a Server link has one, the machine's own.
+ * Every environment on an AWS instance has its own, named by the computer it
+ * belongs to, with its own home for the CLIs' sign-ins and memory (the User:
+ * two laptops share one instance, docs/parity-requirements.md), so a computer
+ * that adds its environment again finds it where it left it.
+ */
+function machineLayout(home: string, start: JoinStart): { layout: MachineInstallLayout; profileHome?: string; key?: string } {
+  if (start.kind !== "aws") {
+    return { layout: machineInstallLayout({
+      installRoot: `${home}/accordagents-machine`, userDataDir: `${home}/.accordagents/machine`,
+      serviceName: DEFAULT_MACHINE_SERVICE_NAME, serviceScope: "system"
+    }) };
+  }
+  const key = machineEnvKey(start.params.package.ownerDeviceId);
+  const layout = machineInstallLayout({
+    installRoot: `${home}/accordagents-env-${key}`, userDataDir: `${home}/.accordagents/env-${key}`,
+    serviceName: `accordagents-env-${key}`, serviceScope: "system"
+  });
+  return { layout, profileHome: `${layout.installRoot}/home`, key };
+}
+
+/** Sets up one machine from what it was given, up to its running service. */
+async function setUp(options: LoaderOptions, start: JoinStart, linkText: string): Promise<void> {
   const home = `/home/${options.user}`;
   if (!existsSync(home)) {
     say(`Adding the user ${options.user}.`);
     await run("useradd", ["--create-home", "--shell", "/bin/bash", options.user]);
     await writeFile(`/etc/sudoers.d/90-accordagents-${options.user}`, `${options.user} ALL=(ALL) NOPASSWD:ALL\n`, { mode: 0o440 });
   }
-  const layout = machineInstallLayout({
-    installRoot: `${home}/accordagents-machine`, userDataDir: `${home}/.accordagents/machine`,
-    serviceName: DEFAULT_MACHINE_SERVICE_NAME, serviceScope: "system"
-  });
-  await run("install", ["-d", "-o", options.user, "-g", options.user, "-m", "700", layout.installRoot, layout.releasesDir, path.dirname(layout.userDataDir), layout.userDataDir]);
+  const { layout, profileHome, key } = machineLayout(home, start);
+  await run("install", ["-d", "-o", options.user, "-g", options.user, "-m", "700", layout.installRoot, layout.releasesDir,
+    path.dirname(layout.userDataDir), layout.userDataDir, ...(profileHome ? [profileHome] : [])]);
   const { hubUrl, token, offer } = await programSource(start);
   const release = await installRelease(layout.releasesDir, offer, hubUrl, token, options.user);
   say("Installing its packages.");
@@ -192,20 +226,101 @@ async function main(): Promise<void> {
     })
   });
   say("Joining its owner's server.");
+  const inviteId = start.kind === "aws" ? start.params.package.inviteId : undefined;
   await run(process.execPath, [`${layout.currentLink}/accordagents-machine.cjs`, "--join", "--user-data", layout.userDataDir,
     "--enrollment", layout.enrollmentPath, "--name", options.name], {
     user: options.user, cwd: home, input: `${linkText}\n`, lines: (line) => { if (!line.startsWith("{")) say(line); }
-  }).catch((error: unknown) => {
+  }).catch(async (error: unknown) => {
     // Refused for good: what it said is already above, and setup stops.
-    throw error instanceof CommandFailed && error.code === MACHINE_JOIN_REFUSED_EXIT_CODE ? new Refused("This machine was not accepted.") : error;
+    if (!(error instanceof CommandFailed && error.code === MACHINE_JOIN_REFUSED_EXIT_CODE)) throw error;
+    if (key && inviteId) await noteEnvironment(key, inviteId, "refused");
+    throw new Refused("This machine was not accepted.");
   });
   say("Starting the machine.");
   await writeFile(`/etc/systemd/system/${layout.serviceName}.service`, machineServiceUnit({
-    layout, machineName: options.name, home, user: options.user, nodePath: process.execPath
+    layout, machineName: options.name, home, user: options.user, nodePath: process.execPath, ...(profileHome ? { profileHome } : {})
   }), { mode: 0o644 });
   await run("systemctl", ["daemon-reload"]);
-  await run("systemctl", ["enable", "--now", `${layout.serviceName}.service`]);
+  await run("systemctl", ["enable", `${layout.serviceName}.service`]);
+  // Joined again (its computer added it once more): the running one takes
+  // its new enrollment.
+  await run("systemctl", ["restart", `${layout.serviceName}.service`]);
+  if (key && inviteId) await noteEnvironment(key, inviteId, "joined");
   say("Ready.");
+}
+
+async function noteEnvironment(key: string, inviteId: string, state: "joined" | "refused"): Promise<void> {
+  await mkdir(ENVIRONMENTS_DIR, { recursive: true, mode: 0o700 });
+  await writeFile(`${ENVIRONMENTS_DIR}/${key}.json.new`, JSON.stringify({ inviteId, state, at: new Date().toISOString() }), { mode: 0o600 });
+  await rename(`${ENVIRONMENTS_DIR}/${key}.json.new`, `${ENVIRONMENTS_DIR}/${key}.json`);
+  await rm(`${ENVIRONMENTS_DIR}/${key}.line`, { force: true });
+}
+
+/** The invite an environment was last set up from (or refused for). */
+async function environmentInvite(key: string): Promise<string | undefined> {
+  try {
+    const noted = JSON.parse(await readFile(`${ENVIRONMENTS_DIR}/${key}.json`, "utf8")) as { inviteId?: unknown };
+    return typeof noted.inviteId === "string" ? noted.inviteId : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The line an environment waits to be set up from: kept here, where only
+ *  root reads, until it is set up or refused. */
+async function keptEnvironment(key: string): Promise<MachineEnvRequest | undefined> {
+  const text = await readFile(`${ENVIRONMENTS_DIR}/${key}.line`, "utf8").catch(() => undefined);
+  return text === undefined ? undefined : readMachineEnvLine(text, key);
+}
+
+/**
+ * `--from-tags`, every minute: another computer's environment from the
+ * instance's tags (machineEnvTags.ts). Each new line is kept first, so a
+ * setup cut short (a reboot) goes on after its computer took the tags off;
+ * then each one still waiting is set up in a unit of its own, so a computer
+ * that does not answer holds up no other. A unit that failed is started
+ * again on the next run; one refused is not, until its computer writes a
+ * new invite.
+ */
+async function setUpFromTags(options: LoaderOptions): Promise<void> {
+  await mkdir(ENVIRONMENTS_DIR, { recursive: true, mode: 0o700 });
+  for (const [key, request] of readMachineEnvTags(await awsInstanceTags(MACHINE_ENV_TAG_PREFIX))) {
+    const inviteId = request.params.package.inviteId;
+    if (await environmentInvite(key) === inviteId || (await keptEnvironment(key))?.params.package.inviteId === inviteId) continue;
+    await writeFile(`${ENVIRONMENTS_DIR}/${key}.line.new`, machineEnvLine(request), { mode: 0o600 });
+    await rename(`${ENVIRONMENTS_DIR}/${key}.line.new`, `${ENVIRONMENTS_DIR}/${key}.line`);
+  }
+  for (const file of await readdir(ENVIRONMENTS_DIR)) {
+    const key = /^([0-9a-f]{24})\.line$/.exec(file)?.[1];
+    if (!key) continue;
+    // Already running: systemd refuses a second unit of that name.
+    await run("systemd-run", ["--unit", `accordagents-env-setup-${key}`, "--collect", "--quiet", "--",
+      process.execPath, process.argv[1]!, "--user", options.user, "--environment", key]).catch(() => undefined);
+  }
+}
+
+/** `--environment <key>`: sets up one kept environment, as its own unit. */
+async function setUpKeptEnvironment(options: LoaderOptions, key: string): Promise<void> {
+  const request = await keptEnvironment(key);
+  if (!request) return;
+  const inviteId = request.params.package.inviteId;
+  if (await environmentInvite(key) === inviteId) return noteEnvironment(key, inviteId, "joined");
+  say(`Setting up the environment of ${request.params.package.ownerName}.`);
+  await setUp({ ...options, name: request.name }, { kind: "aws", params: request.params }, JSON.stringify(request.params)).catch(async (error: unknown) => {
+    if (error instanceof Refused) await noteEnvironment(key, inviteId, "refused");
+    throw error;
+  });
+}
+
+async function main(): Promise<void> {
+  const options = parseArgs(process.argv.slice(2));
+  if (process.getuid?.() !== 0) throw new Error("Run the loader as root (sudo): it installs the machine's service.");
+  if (options.fromTags) return setUpFromTags(options);
+  if (options.environment) return setUpKeptEnvironment(options, options.environment);
+  const linkText = await readLink();
+  const start = parseMachineJoinStart(linkText);
+  if (!start) throw new Refused("Give the Server link on stdin.");
+  await setUp(options, start, linkText);
 }
 
 main().catch((error: unknown) => {
