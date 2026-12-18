@@ -102,6 +102,7 @@ function claudeCli() {
   };
   const cli = {
     written,
+    prompts: [] as string[],
     takeOnWithdraw: new Set<string>(),
     /** The step running now ends; the CLI takes the next message. */
     finishRunning(): void {
@@ -123,6 +124,7 @@ function claudeCli() {
         };
         queue.push(entry);
         written.push(text);
+        cli.prompts.push(prompt);
         options?.warm?.onWithdrawable?.(async () => {
           if (entry.started || !queue.includes(entry)) return false;
           if (cli.takeOnWithdraw.has(text)) {
@@ -170,6 +172,8 @@ test("a Claude Code member's queued message held for an edit: it and what follow
   assert.deepEqual(await service.editQueuedMessage({ conversationId: conversation.id, messageId: second, action: "save", content: "@drew second, edited" }), { ok: true });
   await waitFor(() => cli.written.length === 6);
   assert.deepEqual(cli.written.slice(3), ["@drew second, edited", "@drew third", "@drew fourth"], "written again in the order she sent them");
+  assert.ok(cli.prompts.slice(0, 3).some((prompt) => prompt.split("\n").slice(0, -1).includes("@drew second")), "a later message reads her earlier ones as chat");
+  assert.ok(cli.prompts.slice(3).every((prompt) => !prompt.split("\n").includes("@drew second")), "what is written again reads her saved text, never the old one");
   for (let step = 0; step < 3; step += 1) cli.finishRunning();
   await waitFor(() => ["second, edited", "third", "fourth"].every((text) => storage.current.messages.some((message: ChatMessage) => message.content === `Done: @drew ${text}`)));
   assert.equal(storage.current.messages.filter((message: ChatMessage) => message.role === "participant" && message.status === "error").length, 0, "no reply failed");
@@ -197,4 +201,17 @@ test("a Claude Code member's queued message its CLI took as she pressed the penc
   cli.finishRunning();
   cli.finishRunning();
   await waitFor(() => storage.current.messages.some((message: ChatMessage) => message.content === "Done: @drew third"));
+});
+
+test("a turn made before her edit reads her queued message in the chat as she saved it", async () => {
+  const participant = chatParticipant("claude-code");
+  const conversation = chatConversation([participant]);
+  const at = (seconds: number): string => new Date(Date.now() + seconds * 1000).toISOString();
+  conversation.messages.push({ id: "second", role: "user", content: "second", createdAt: at(1), status: "done" }, { id: "third", role: "user", content: "third", createdAt: at(2), status: "done" });
+  const { service, storage } = testService({ conversation });
+  const copy = structuredClone(storage.current);
+  Object.assign(storage.current.messages.find((message: ChatMessage) => message.id === "second"), { content: "second, edited", metadata: { editedAt: at(3) } });
+  const prepared = await chatParts(service as any).promptContext.preparePromptContextForRun(structuredClone(storage.current), copy, participant, copy.messages.at(-1)!, { type: "timeline" }, false);
+  assert.match(prepared.block, /second, edited/);
+  assert.doesNotMatch(prepared.block, /^second$/m);
 });

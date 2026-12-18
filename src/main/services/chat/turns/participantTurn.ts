@@ -156,7 +156,7 @@ export class ParticipantTurn {
     // One nonce for everything this message carries (buildPromptParts).
     const turnNonce = newMessageNonce();
     const requestDepth = combinedRequestDepth(options.participantRequestDepth, options.combinedTriggers);
-    const preparedPromptContext = await this.chat.promptContext.preparePromptContextForRun(
+    const prepareContext = () => this.chat.promptContext.preparePromptContextForRun(
       conversation,
       promptConversation,
       participant,
@@ -168,6 +168,7 @@ export class ParticipantTurn {
       turnNonce,
       options.combinedTriggers?.map((message) => message.id)
     );
+    let preparedPromptContext = await prepareContext();
     const agentMode = agentModeForSession(session, participant);
     // A once-only approval is used by one turn: one that another turn of the
     // member still running has already applied is not applied again.
@@ -647,9 +648,9 @@ export class ParticipantTurn {
         this.chat.activeRuns.cliRunsAgain(runId);
         try { return await runCliOnce(clean); } finally { this.chat.activeRuns.cliReturnedRunIds.add(runId); }
       };
-      // In its place among her messages to the member while she edits one of them (QueueEdits), with what she saved.
-      let result = await this.chat.queueEdits.runInOrder(conversation.id, participant.id, runId, promptTriggerMessage, signal, (edited) => {
-        if (edited) { [primary, promptFallbackPrompt, resumeFallbackPrompt] = [buildPrimary(), buildFallback(), buildResumeFallback()]; prompt = primary.prompt; if (role) role.promptFallbackPrompt = promptFallbackPrompt; }
+      // In its place among her messages to the member while she edits one of them (QueueEdits), made again with what she saved.
+      let result = await this.chat.queueEdits.runInOrder(conversation.id, participant.id, runId, promptTriggerMessage, signal, async (kept) => {
+        if (kept) { preparedPromptContext = await prepareContext(); [primary, promptFallbackPrompt, resumeFallbackPrompt] = [buildPrimary(), buildFallback(), buildResumeFallback()]; prompt = primary.prompt; if (role) role.promptFallbackPrompt = promptFallbackPrompt; }
         return runCli();
       });
       if (!this.chat.host.machineRuntime) {

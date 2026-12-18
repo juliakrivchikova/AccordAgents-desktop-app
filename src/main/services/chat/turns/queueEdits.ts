@@ -169,13 +169,13 @@ export class QueueEdits {
   /** Runs a Claude Code member's CLI call in its place: it waits while her edit keeps the member's messages in
    *  order, and goes again, with what she saved, each time her edit took its message out of the CLI's queue. */
   async runInOrder(conversationId: string, participantId: string, runId: string, trigger: ChatMessage, signal: AbortSignal | undefined,
-    run: (edited: boolean) => Promise<ParticipantRunResult>): Promise<ParticipantRunResult> {
+    run: (kept: boolean) => Promise<ParticipantRunResult>): Promise<ParticipantRunResult> {
     try {
       let result = await run(await this.waitForWriteTurn(conversationId, participantId, runId, trigger, signal));
       while (result.error === CLAUDE_WARM_WITHDRAWN_MESSAGE && !signal?.aborted) {
-        const edited = await this.waitForWriteTurn(conversationId, participantId, runId, trigger, signal);
+        const kept = await this.waitForWriteTurn(conversationId, participantId, runId, trigger, signal);
         if (signal?.aborted) break;
-        result = await run(edited);
+        result = await run(kept);
       }
       return result;
     } finally {
@@ -183,19 +183,18 @@ export class QueueEdits {
     }
   }
 
-  /** Waits for its place in a Claude Code member's write order (one not in it waits for all of it); true when she
-   *  changed its text meanwhile (trigger now holds it). */
+  /** Waits for its place in a Claude Code member's write order (one not in it waits for all of it); true when it
+   *  waited there: its prompt, made before, is made again, with what she saved in it and in the chat it reads. */
   private async waitForWriteTurn(conversationId: string, participantId: string, runId: string, trigger: ChatMessage, signal: AbortSignal | undefined): Promise<boolean> {
     const order = this.orders.get(`${conversationId}:${participantId}`);
     if (!order) return false;
     const index = order.runs.findIndex((run) => run.runId === runId);
     await untilAborted(Promise.all([order.released, ...(index < 0 ? order.runs : order.runs.slice(0, index)).map((run) => run.done)]), signal);
     if (signal?.aborted) order.runs[index]?.finish();
-    if (signal?.aborted || index < 0) return false;
+    if (signal?.aborted) return false;
     const conversation = await this.chat.store.requireChat(conversationId).catch(() => undefined);
     const saved = conversation?.messages.find((item) => item.id === trigger.id)?.content;
-    if (!saved || saved === trigger.content) return false;
-    trigger.content = saved;
+    if (saved) trigger.content = saved;
     return true;
   }
 
