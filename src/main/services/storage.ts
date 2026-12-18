@@ -7,6 +7,7 @@ import type {
 import type { ChatSearchDocument } from "../../shared/chatSearchDocuments";
 import { DeviceEventBlobStorage } from "./deviceEventBlobStorage";
 import { HubStorage } from "./hubStorage";
+import { systemSqliteExecutable } from "./sqliteCli";
 import { HubOpsStore } from "./hubOpsStore";
 import { HubClientOpsStore } from "./hubOpsClient";
 import { NativeCommandStore } from "./nativeCommandStore";
@@ -30,7 +31,7 @@ export class StorageService {
   constructor(options: StorageServiceOptions = {}) {
     this.modules = createStorageModules({
       dbPath: options.dbPath ?? path.join(userDataPath(), "accordagents.sqlite3"),
-      sqliteExecutable: options.sqliteExecutable ?? "sqlite3"
+      sqliteExecutable: options.sqliteExecutable ?? systemSqliteExecutable()
     });
   }
 
