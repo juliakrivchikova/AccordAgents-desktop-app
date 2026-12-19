@@ -42,6 +42,12 @@ interface Options {
   instanceRunningSince(): Promise<number | undefined>;
   bootstrapProject(machineId: string, localPath: string, signal?: AbortSignal, progress?: (message: string) => void): Promise<MachineMirrorBootstrapResult>;
   saveInstall(record: MachineInstallRecord): Promise<void>;
+  /** The machine takes project copies through the server (its hello lists
+   *  `project.copy`): it gets one whether or not this computer installed it. */
+  copiesThroughServer?(machineId: string): boolean;
+  /** Project copies of machines without an install record. */
+  listCopies?(): Promise<Record<string, Record<string, string>>>;
+  saveCopies?(machineId: string, projects: Record<string, string>): Promise<void>;
   prepareMachine(worker: CloudRunWorkerSettings, record: MachineInstallRecord): Promise<void>;
   prepareProvider(worker: CloudRunWorkerSettings, provider: PrepareCloudRunRequest["provider"], record: MachineInstallRecord,
     progress: (snapshot: Omit<CloudRunPreparationProgress, "operationId">) => void): Promise<void>;
@@ -137,10 +143,21 @@ export class CloudRunPreparationService {
 
   private projectIndex(): Promise<Map<string, Record<string, string>>> {
     if (!this.projects) {
-      this.projects = this.options.listInstalls().then(records => new Map(records.map(record => [record.machineId, record.projects ?? {}])));
-      void this.projects.catch(() => { this.projects = undefined; });
+      const copies: Promise<Record<string, Record<string, string>>> = this.options.listCopies?.() ?? Promise.resolve({});
+      const projects = Promise.all([this.options.listInstalls(), copies]).then(([records, joined]) => new Map<string, Record<string, string>>([
+        ...Object.entries(joined),
+        ...records.map((record): [string, Record<string, string>] => [record.machineId, record.projects ?? {}])
+      ]));
+      this.projects = projects;
+      void projects.catch(() => { this.projects = undefined; });
+      return projects;
     }
     return this.projects;
+  }
+
+  /** Where this desktop's projects are on a machine, however they got there. */
+  async machineProjects(machineId: string): Promise<Record<string, string>> {
+    return { ...(await this.projectIndex()).get(machineId) };
   }
 
   async repositoryPaths(sourcePath: string): Promise<Record<string, string>> {
@@ -165,7 +182,7 @@ export class CloudRunPreparationService {
       if (!options.checkCopy && index.get(machineId)?.[localPath]) return;
       const records = await this.options.listInstalls();
       const record = records.find(item => item.machineId === machineId);
-      if (!record) {
+      if (!record && !this.options.copiesThroughServer?.(machineId)) {
         if (options.checkCopy) throw new Error("This machine was not set up from this computer.");
         return; // Manually enrolled machines keep their own path.
       }
@@ -179,7 +196,15 @@ export class CloudRunPreparationService {
       }
       await this.withRecordLock(async () => {
         const current = (await this.options.listInstalls()).find(item => item.machineId === machineId);
-        if (!current) throw new Error("The machine was removed during project setup.");
+        if (!current && record) throw new Error("The machine was removed during project setup.");
+        if (!current) {
+          const copies = (await this.options.listCopies?.())?.[machineId] ?? {};
+          const projects = { ...copies, [localPath]: result.inspection.path };
+          signal?.throwIfAborted();
+          await this.options.saveCopies?.(machineId, projects);
+          index.set(machineId, projects);
+          return;
+        }
         const projects = { ...current.projects, [localPath]: result.inspection.path };
         signal?.throwIfAborted();
         await this.options.saveInstall({ ...current, projects });
@@ -226,17 +251,28 @@ export class CloudRunPreparationService {
   forgetCopies(gone: (machineId: string, localPath: string, remotePath: string) => boolean): Promise<Array<{ machineId: string; localPath: string }>> {
     return this.withRecordLock(async () => {
       const forgotten: Array<{ machineId: string; localPath: string }> = [];
-      for (const record of await this.options.listInstalls()) {
+      const split = (machineId: string, projects: Record<string, string> | undefined): { kept: Record<string, string>; dropped: string[] } => {
         const kept: Record<string, string> = {};
         const dropped: string[] = [];
-        for (const [localPath, remotePath] of Object.entries(record.projects ?? {})) {
-          if (typeof remotePath === "string" && gone(record.machineId, localPath, remotePath)) dropped.push(localPath);
+        for (const [localPath, remotePath] of Object.entries(projects ?? {})) {
+          if (typeof remotePath === "string" && gone(machineId, localPath, remotePath)) dropped.push(localPath);
           else kept[localPath] = remotePath;
         }
+        return { kept, dropped };
+      };
+      for (const record of await this.options.listInstalls()) {
+        const { kept, dropped } = split(record.machineId, record.projects);
         if (!dropped.length) continue;
         await this.options.saveInstall({ ...record, projects: kept });
         (await this.projectIndex()).set(record.machineId, kept);
         forgotten.push(...dropped.map((localPath) => ({ machineId: record.machineId, localPath })));
+      }
+      for (const [machineId, projects] of Object.entries(await this.options.listCopies?.() ?? {})) {
+        const { kept, dropped } = split(machineId, projects);
+        if (!dropped.length) continue;
+        await this.options.saveCopies?.(machineId, kept);
+        (await this.projectIndex()).set(machineId, kept);
+        forgotten.push(...dropped.map((localPath) => ({ machineId, localPath })));
       }
       return forgotten;
     });

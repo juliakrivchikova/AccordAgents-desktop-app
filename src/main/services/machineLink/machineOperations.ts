@@ -3,6 +3,7 @@ import type {
   MachineMaintenanceOp, MachineMaintenanceOperation, MachineMaintenanceProgressBody, MachineMaintenanceResultBody, MachineOperationProgress,
   MachineReport
 } from "../../../shared/machineMaintenance";
+import type { MachineCopyAckBody, MachineCopyPieceBody } from "../../../shared/machineProjectCopy";
 import type { MachineConnection } from "./types";
 import type { MachineLinkModules } from "./modules";
 import type { MachineLinkDependencies } from "./dependencies";
@@ -48,6 +49,8 @@ export interface PendingMachineOperation {
  */
 export class MachineOperations {
   private readonly reportListeners: Array<(machineId: string, report: MachineReport) => void> = [];
+  /** Who waits for a machine's word on each copy it is sent (projectCopy/sender.ts), by copy id. */
+  private readonly copyAckListeners = new Map<string, { machineId: string; listener: (ack: MachineCopyAckBody) => void }>();
 
   constructor(
     private readonly link: Pick<MachineLinkModules, "machineConnections" | "machineMessages" | "settingsPublication">,
@@ -146,6 +149,30 @@ export class MachineOperations {
     if (!pending) return;
     if (body.ok) this.settle(connection, pending, undefined, body.result);
     else this.settle(connection, pending, new Error(body.error || (body.end === "cancelled" ? "Stopped." : "The machine could not do it.")));
+  }
+
+  /** A piece of a project's snapshot, to the machine (it answers with an ack). */
+  async sendCopyPiece(machineId: string, piece: MachineCopyPieceBody): Promise<void> {
+    const connection = this.link.machineConnections.connections.get(machineId);
+    if (!connection?.machineDeviceId) throw new Error("That machine is not connected right now.");
+    await this.link.machineMessages.send(connection, piece);
+  }
+
+  /** What waits in the socket to the machine's room, not sent yet. */
+  copyBacklog(machineId: string): number {
+    return this.link.machineConnections.connections.get(machineId)?.client.bufferedBytes?.() ?? 0;
+  }
+
+  onCopyAck(machineId: string, copyId: string, listener: (ack: MachineCopyAckBody) => void): () => void {
+    const entry = { machineId, listener };
+    this.copyAckListeners.set(copyId, entry);
+    return () => { if (this.copyAckListeners.get(copyId) === entry) this.copyAckListeners.delete(copyId); };
+  }
+
+  receiveCopyAck(connection: MachineConnection, ack: MachineCopyAckBody): void {
+    const entry = this.copyAckListeners.get(ack.copyId);
+    if (!entry || entry.machineId !== connection.record.id) return;
+    try { entry.listener(ack); } catch { /* a listener never breaks the link */ }
   }
 
   /** The machine's report: kept with it, for while it is away. */

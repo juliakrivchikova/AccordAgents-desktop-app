@@ -1,12 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { lstat, readdir, readlink, stat } from "node:fs/promises";
-import path from "node:path";
 import { pipeline } from "node:stream/promises";
 import { createGzip } from "node:zlib";
 import { shellQuotePosix } from "./cloudRunWorkers";
 import { runCommand, type CommandOptions } from "./command";
 import { machineMaintenanceCommand, type MachineMaintenanceTarget } from "./machineMaintenanceCommand";
-import { tarArchive, type TarEntry } from "./tarArchive";
+import { tarArchive } from "./tarArchive";
+import { collectEntries, gitIndexModes } from "./projectCopy/entries";
 
 /**
  * Windows has no rsync. A copy from there travels as one tar stream. Into an
@@ -102,95 +101,4 @@ function unpackScript(remoteDir: string, rsyncOptions: string[], uploadId: strin
     'touch "$staging"',
     `rsync ${rsyncOptions.map(shellQuotePosix).join(" ")} "$staging/" "$destination/"`
   ].join("\n");
-}
-
-/** Windows keeps no POSIX modes. A file is executable when git records it so
- *  (or, elsewhere, when its own mode says so); everything else is 644/755, and
- *  the archive marks scripts by their "#!". A script git does not track goes
- *  with LF; the ones it tracks get their line ends from it on the machine.
- *  Entries deleted while the walk runs are left out, as rsync leaves them. */
-async function collectEntries(
-  root: string,
-  skip: DirectoryUploadRequest["skip"],
-  index: GitIndexModes,
-  signal: AbortSignal | undefined
-): Promise<{ entries: TarEntry[]; totalBytes: number }> {
-  const entries: TarEntry[] = [{ path: "", kind: "directory", mode: 0o755, mtimeMs: (await stat(root)).mtimeMs }];
-  let totalBytes = 0;
-  const walk = async (relativeDir: string): Promise<void> => {
-    signal?.throwIfAborted();
-    const absoluteDir = relativeDir ? path.join(root, ...relativeDir.split("/")) : root;
-    const names = (await walkStep(relativeDir, () => readdir(absoluteDir)) ?? []).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-    const stats = await Promise.all(names.map((name) => walkStep(`${relativeDir}/${name}`, () => lstat(path.join(absoluteDir, name)))));
-    for (const [position, name] of names.entries()) {
-      const entryStats = stats[position];
-      if (!entryStats || skip?.(relativeDir, name, entryStats.isDirectory())) continue;
-      const relative = relativeDir ? `${relativeDir}/${name}` : name;
-      if (entryStats.isSymbolicLink()) {
-        const linkTarget = await walkStep(relative, () => readlink(path.join(absoluteDir, name)));
-        if (linkTarget === undefined) continue;
-        entries.push({ path: relative, kind: "symlink", mode: 0o777, mtimeMs: entryStats.mtimeMs, linkTarget: linkTarget.replace(/\\/g, "/") });
-      } else if (entryStats.isDirectory()) {
-        entries.push({ path: relative, kind: "directory", mode: 0o755, mtimeMs: entryStats.mtimeMs });
-        await walk(relative);
-      } else if (entryStats.isFile()) {
-        const executable = index.executables.has(relative) || (entryStats.mode & 0o111) !== 0;
-        entries.push({
-          path: relative, kind: "file", mode: executable ? 0o755 : 0o644, mtimeMs: entryStats.mtimeMs, size: entryStats.size,
-          scriptToLf: !index.tracked.has(relative)
-        });
-        totalBytes += entryStats.size;
-      }
-    }
-  };
-  await walk("");
-  return { entries, totalBytes };
-}
-
-/** One look at the disk during the walk: nothing for an entry deleted since
- *  it was listed, a plain sentence for one this computer will not show. */
-async function walkStep<T>(relative: string, step: () => Promise<T>): Promise<T | undefined> {
-  try {
-    return await step();
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code === "ENOENT") return undefined;
-    if (code === "EPERM" || code === "EACCES") {
-      throw new Error(`Could not copy ${relative.replace(/^\//, "") || "the project"}: this computer does not allow reading it.`, { cause: error });
-    }
-    throw error;
-  }
-}
-
-interface GitIndexModes {
-  tracked: ReadonlySet<string>;
-  executables: ReadonlySet<string>;
-}
-
-/** The paths git tracks and those it records as executable ("<mode> <object>
- *  <stage>\t<path>"), relative to `localDir` (a repository or a folder in
- *  one, submodules included), read as the listing arrives. */
-async function gitIndexModes(localDir: string, signal: AbortSignal | undefined): Promise<GitIndexModes> {
-  const tracked = new Set<string>();
-  const executables = new Set<string>();
-  let partial = "";
-  try {
-    await runCommand("git", ["-C", localDir, "ls-files", "--recurse-submodules", "--stage", "-z"], {
-      timeoutMs: 60_000,
-      signal,
-      maxOutputChars: 1,
-      onStdout: (chunk) => {
-        const records = `${partial}${chunk}`.split("\0");
-        partial = records.pop() ?? "";
-        for (const record of records) {
-          const file = record.slice(record.indexOf("\t") + 1);
-          tracked.add(file);
-          if (record.startsWith("100755 ")) executables.add(file);
-        }
-      }
-    });
-  } catch {
-    return { tracked: new Set(), executables: new Set() };
-  }
-  return { tracked, executables };
 }

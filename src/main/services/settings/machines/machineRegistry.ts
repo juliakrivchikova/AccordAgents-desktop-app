@@ -131,6 +131,10 @@ export class MachineRegistry {
     // A removed machine must not leave this desktop's way into it behind.
     const installs = (stored.machineInstalls ?? []).filter((record) => record.machineId !== id);
     stored.machineInstalls = installs.length ? installs : undefined;
+    if (stored.machineProjects?.[id]) {
+      const { [id]: _gone, ...rest } = stored.machineProjects;
+      stored.machineProjects = Object.keys(rest).length ? rest : undefined;
+    }
     if (removed) {
       const pairings = this.settings.machineSnapshot.readMachinePairings(stored);
       delete pairings[removed.pairingKey];
@@ -159,6 +163,21 @@ export class MachineRegistry {
     const records = (stored.machineInstalls ?? []).filter((entry) => entry.machineId !== record.machineId);
     records.push({ ...record });
     stored.machineInstalls = records;
+    await this.settings.settingsStore.writeStored(stored);
+  }
+
+  /** The project copies of machines without an install record. */
+  async listMachineProjects(): Promise<Record<string, Record<string, string>>> {
+    const stored = await this.settings.settingsStore.readStored();
+    return Object.fromEntries(Object.entries(stored.machineProjects ?? {}).map(([id, projects]) => [id, { ...projects }]));
+  }
+
+  async saveMachineProjects(machineId: string, projects: Record<string, string>): Promise<void> {
+    const stored = await this.settings.settingsStore.readStored();
+    const all = { ...stored.machineProjects };
+    if (Object.keys(projects).length) all[machineId] = { ...projects };
+    else delete all[machineId];
+    stored.machineProjects = Object.keys(all).length ? all : undefined;
     await this.settings.settingsStore.writeStored(stored);
   }
 

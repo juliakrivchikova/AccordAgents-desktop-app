@@ -14,6 +14,7 @@
 
 import type { AwsDiskChosenWork, AwsDiskCleanCategory, ChatProviderKind, CloudCliKind } from "./types";
 import type { MachineProgramReport } from "./machineProgram";
+import { isCopySlug, isMachineProjectCopy, type MachineProjectCopy } from "./machineProjectCopy";
 
 /** What the disk operation is asked to do: the same requests the disk script
  *  takes (src/main/services/awsInstanceDiskScript.ts), without the folders,
@@ -62,7 +63,15 @@ export type MachineMaintenanceOperation =
    *  it erases its disk's key slots and powers off. Only a VM whose disk is
    *  encrypted does it (its hello lists it); its owner's server forgets its
    *  key record as it leaves the roster. */
-  | { op: "machine.retire" };
+  | { op: "machine.retire" }
+  /** Receives a snapshot of a project from its computer, piece by piece, and
+   *  publishes it where the machine has no copy of it yet; an existing copy
+   *  is only looked at (shared/machineProjectCopy.ts). */
+  | { op: "project.copy"; copy: MachineProjectCopy }
+  /** How the machine's copy of a project is (absent, clean, with uncommitted
+   *  work, a folder), by its folder among the copies: asked before a
+   *  snapshot is made, so a project the machine has is not read at all. */
+  | { op: "project.inspect"; slug: string };
 
 export type MachineMaintenanceOp = MachineMaintenanceOperation["op"];
 
@@ -204,6 +213,10 @@ export function isMachineMaintenanceOperation(value: unknown): value is MachineM
       return typeof (value as { fingerprint?: unknown }).fingerprint === "string" && /^[0-9a-f]{64}$/.test((value as { fingerprint: string }).fingerprint);
     case "sign-in":
       return CLOUD_CLIS.has(String((value as { provider?: unknown }).provider));
+    case "project.copy":
+      return isMachineProjectCopy((value as { copy?: unknown }).copy);
+    case "project.inspect":
+      return isCopySlug((value as { slug?: unknown }).slug);
     default:
       return false;
   }

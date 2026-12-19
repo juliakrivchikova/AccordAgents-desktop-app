@@ -461,7 +461,7 @@ function decodeIndexV4RemoveCount(
 /** What the up-sync's rsync filters leave out, by entry type as rsync reads
  *  them: a top-level `--exclude=/build/***` names the folder, never a file
  *  called build. */
-function isMirrorEntrySkipped(relativeDir: string, name: string, isDirectory: boolean): boolean {
+export function isMirrorEntrySkipped(relativeDir: string, name: string, isDirectory: boolean): boolean {
   return isMirrorEntryExcluded(relativeDir, name) && (isDirectory || ANY_DEPTH_MIRROR_EXCLUDE_SET.has(name));
 }
 
@@ -606,10 +606,19 @@ async function checkOutLinuxLineEndings(
   } catch {
     return;
   }
-  const script = [
+  const script = linuxLineEndingsScript(request.remotePath);
+  await runCommand("ssh", [...sshArgs, target, machineMaintenanceCommand(request.maintenance, `bash -c ${shellQuotePosix(script)}`)], {
+    timeoutMs: 120_000,
+    signal: request.signal
+  });
+}
+
+/** The line ends a Linux checkout gives the files git tracks in `repoPath` (checkOutLinuxLineEndings). */
+export function linuxLineEndingsScript(repoPath: string): string {
+  return [
     "set -e",
     "export LC_ALL=C",
-    `cd ${shellQuotePosix(request.remotePath)}`,
+    `cd ${shellQuotePosix(repoPath)}`,
     "[ -e .git ] || exit 0",
     'work=$(mktemp -d); trap \'rm -rf "$work"\' EXIT',
     // Read as her computer reads them: line endings aside, these differ.
@@ -624,10 +633,6 @@ async function checkOutLinuxLineEndings(
     'comm -z -23 "$work/crlf" "$work/changed" > "$work/same"',
     'if [ -s "$work/same" ]; then git --literal-pathspecs add --pathspec-from-file="$work/same" --pathspec-file-nul; fi'
   ].join("\n");
-  await runCommand("ssh", [...sshArgs, target, machineMaintenanceCommand(request.maintenance, `bash -c ${shellQuotePosix(script)}`)], {
-    timeoutMs: 120_000,
-    signal: request.signal
-  });
 }
 
 async function rsyncProgressArgs(): Promise<string[]> {
@@ -770,7 +775,7 @@ export function buildMirrorUpSyncRsyncArgs(params: {
 
 /** What arrives in the mirror and what is deleted there, whichever way the
  *  files travel. */
-function mirrorUpSyncRsyncOptions(contentMode: "repository" | "exact" = "repository"): string[] {
+export function mirrorUpSyncRsyncOptions(contentMode: "repository" | "exact" = "repository"): string[] {
   return contentMode === "exact"
     ? ["-az", "--delete"]
     : ["-az", "--delete", "--delete-excluded", ...REMOTE_MIRROR_UP_SYNC_PROTECT_FILTERS, ...UP_SYNC_EXCLUDE_ARGS];

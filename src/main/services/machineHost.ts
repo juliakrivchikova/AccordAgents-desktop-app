@@ -23,6 +23,7 @@ import {
 import { MachineScriptRequests } from "./machineHostScripts";
 import type { MachinePluginReport } from "../../shared/pluginMirror";
 import type { MachineMaintenanceInputBody, MachineMaintenanceOp, MachineMaintenanceProgressBody, MachineMaintenanceRequestBody, MachineMaintenanceResultBody, MachineReport } from "../../shared/machineMaintenance";
+import { isMachineCopyPiece, type MachineCopyAckBody, type MachineCopyPieceBody } from "../../shared/machineProjectCopy";
 import type { MobilePairingPackage } from "../../shared/mobilePairing";
 import { isEnvironmentNameState, isEnvironmentSaveResult, type EnvironmentNameState, type EnvironmentSaveResult } from "../../shared/environmentSave";
 import type { CliStartDefaultsByKind } from "../../shared/cliStartDefaults";
@@ -110,6 +111,7 @@ export interface MachineHostOptions {
     powerKey?(): { powerKeyId?: string; powerKeyRefusedId?: string };
     request(body: MachineMaintenanceRequestBody): void;
     input(body: MachineMaintenanceInputBody): void;
+    piece?(body: MachineCopyPieceBody): void;
     report(): MachineReport;
     /** An operation is under way: the machine is not idle. */
     busy(): boolean;
@@ -763,7 +765,7 @@ export class MachineHostService {
   }
 
   /** A maintenance operation's step or end, to the computer if it is here. */
-  async sendMaintenance(body: MachineMaintenanceProgressBody | MachineMaintenanceResultBody): Promise<void> {
+  async sendMaintenance(body: MachineMaintenanceProgressBody | MachineMaintenanceResultBody | MachineCopyAckBody): Promise<void> {
     if (!this.closed && this.desktopDeviceId) await this.send(body);
   }
 
@@ -952,6 +954,9 @@ export class MachineHostService {
         return;
       case "machine.maintenance.input":
         this.options.maintenance?.input(body);
+        return;
+      case "machine.copy.piece":
+        if (isMachineCopyPiece(body)) this.options.maintenance?.piece?.(body);
         return;
       default:
         return;

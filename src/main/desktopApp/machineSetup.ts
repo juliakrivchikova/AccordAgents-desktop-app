@@ -1,3 +1,4 @@
+import path from "node:path";
 import { CloudRunPreparationService } from "../services/cloudRunPreparation";
 import { app } from "electron";
 import { machineSigningKey } from "../../shared/machineLink";
@@ -9,6 +10,7 @@ import { SET_UP_SERVER_FOR_MACHINES, createMachine, machineRuntimePayload, requi
 import { sendToMainWindow } from "./windowState";
 import type { DesktopApp } from "./desktopApp";
 import { prepareJoinedCloudRun } from "./awsJoinedMachine";
+import { copyProjectThroughServer } from "../services/projectCopy/copier";
 
 export function createMachineSetup(desktopApp: DesktopApp): void {
   desktopApp.machineInstallerService = new MachineInstallerService({
@@ -80,7 +82,18 @@ export function createMachineSetup(desktopApp: DesktopApp): void {
     roomLinkDown: (machineId) => desktopApp.machineLinkService?.roomLinkDown(machineId) ?? false,
     waitForConnected: async (machineId, timeoutMs) => Boolean(await desktopApp.machineLinkService?.waitForConnected(machineId, timeoutMs)),
     instanceRunningSince: () => desktopApp.cloudRunAwsService.instanceRunningSince(),
-    bootstrapProject: (machineId, localPath, signal, progress) => desktopApp.machineInstallerService.bootstrapProjectMirror({ machineId, localPath }, signal, progress),
+    // A machine whose program takes copies through the server gets one that
+    // way, installed from here or not (agreement «единый механизм…», 2.5).
+    bootstrapProject: (machineId, localPath, signal, progress) => desktopApp.machineLinkService?.machineSupports(machineId, "project.copy")
+      ? copyProjectThroughServer({
+        link: desktopApp.machineLinkService.projectCopyLink(),
+        snapshots: path.join(app.getPath("temp"), "accordagents-project-copies"),
+        waitForConnected: async (id, timeoutMs) => Boolean(await desktopApp.machineLinkService?.waitForConnected(id, timeoutMs))
+      }, machineId, localPath, signal, progress)
+      : desktopApp.machineInstallerService.bootstrapProjectMirror({ machineId, localPath }, signal, progress),
+    copiesThroughServer: (machineId) => Boolean(desktopApp.machineLinkService?.machineSupports(machineId, "project.copy")),
+    listCopies: () => desktopApp.settingsService.listMachineProjects(),
+    saveCopies: (machineId, projects) => desktopApp.settingsService.saveMachineProjects(machineId, projects),
     saveInstall: (record) => desktopApp.settingsService.saveMachineInstall(record),
     prepareMachine: async (worker, record) => {
       if (!worker.host) throw new Error("AWS did not return an address for this instance.");

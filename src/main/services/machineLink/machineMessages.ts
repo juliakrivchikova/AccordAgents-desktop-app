@@ -1,3 +1,4 @@
+import { isMachineCopyAck } from "../../../shared/machineProjectCopy";
 import { randomUUID } from "node:crypto";
 import {
   MACHINE_LINK_PROTOCOL, backgroundTasksFromWire, isMachineLinkEnvelope, MACHINE_ATTACHMENT_PART_BYTES, machineSigningKey,
@@ -132,6 +133,9 @@ export class MachineMessages {
         return;
       case "machine.maintenance.result":
         this.link.machineOperations.receiveResult(connection, body);
+        return;
+      case "machine.copy.ack":
+        if (isMachineCopyAck(body)) this.link.machineOperations.receiveCopyAck(connection, body);
         return;
       case "machine.report":
         await this.link.machineOperations.receiveReport(connection, body.report);

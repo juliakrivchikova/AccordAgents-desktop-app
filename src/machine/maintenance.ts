@@ -16,10 +16,11 @@ import type { MachineOperationContext, MachineOperationHandler } from "../main/s
 import { remoteProfileCommand } from "../main/services/remoteWorkerTarget";
 import { shellQuotePosix } from "../main/services/cloudRunWorkers";
 import type { MachineAgentSetupApplier } from "./agentSetup";
+import type { MachineProjectCopies } from "./projectCopy";
 import { isEncryptedMachine, rootHelper, rootHelperKnows, type DiskPassHelper } from "./diskPass";
 
 /** What this program does itself (said in its hello). */
-export const MACHINE_OPERATIONS: MachineMaintenanceOp[] = ["checks", "tools.setup", "disk", "disk.grow", "reboot", "agents.setup", "sign-in"];
+export const MACHINE_OPERATIONS: MachineMaintenanceOp[] = ["checks", "tools.setup", "disk", "disk.grow", "reboot", "agents.setup", "sign-in", "project.copy", "project.inspect"];
 
 /** The operations of this machine: a VM whose disk is encrypted also erases
  *  its key when its owner removes it, once its root helper can; a program
@@ -44,6 +45,8 @@ export interface MachineMaintenanceFolders {
   profileHome?: string;
   /** Its program's own updates (programUpdate.ts), when it updates itself. */
   program?: { retry(): Promise<void> };
+  /** The projects its computer copies to it (projectCopy.ts). */
+  copies?: Pick<MachineProjectCopies, "receive" | "inspect">;
 }
 
 /**
@@ -100,6 +103,12 @@ export function machineMaintenanceHandler(folders: MachineMaintenanceFolders, gi
         context.progress({ phase: "Installing its program again" });
         await folders.program.retry();
         return { retried: true };
+      case "project.copy":
+        if (!folders.copies) throw new Error("This machine's program does not take project copies.");
+        return folders.copies.receive(operation.copy, context);
+      case "project.inspect":
+        if (!folders.copies) throw new Error("This machine's program does not take project copies.");
+        return folders.copies.inspect(operation.slug, context.signal);
       case "machine.retire": {
         if (!(timing.encrypted ?? isEncryptedMachine)()) throw new Error("This machine's disk is not encrypted: it has no key to erase.");
         context.progress({ phase: "Erasing the disk key" });

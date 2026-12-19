@@ -135,6 +135,10 @@ export interface StoredSettings {
    *  root, service, installed version). Never travels to a machine: it carries
    *  this desktop's way in. */
   machineInstalls?: MachineInstallRecord[];
+  /** Where this desktop's projects are on machines it did not install over
+   *  SSH (a VM or computer that joined by link, a machine copied to through
+   *  the server): machine id → this desktop's path → the machine's path. */
+  machineProjects?: Record<string, Record<string, string>>;
   /** Devices the User has said may use this desktop's machines. Their public
    *  keys are what a machine checks a command's signature against; there is
    *  nothing secret in them. */

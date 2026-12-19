@@ -246,7 +246,7 @@ export function startWhenReady(desktopApp: DesktopApp): void {
         },
         agentSetupBodiesMissing: (missing) => { forgetRuntimeOnServer(missing); return agentSetupBodiesMissing(desktopApp, missing); },
         // Where this desktop's projects were copied on each machine.
-        machineProjects: async (machineId) => (await desktopApp.settingsService.listMachineInstalls()).find((record) => record.machineId === machineId)?.projects ?? {},
+        machineProjects: (machineId) => desktopApp.cloudRunPreparation.machineProjects(machineId),
         // Its machines have the plugins this computer has (shared/pluginMirror.ts).
         machinePlugins: () => desktopApp.pluginMirror.current(),
         // Commits made on its machines carry this computer's git identity.
@@ -298,9 +298,11 @@ export function startWhenReady(desktopApp: DesktopApp): void {
       desktopApp.chatService.setRemoteTurnPreparation({
         beforeRemoteTurn: () => machineLink.syncSettings(),
         machineProjectReady: async (machineId, repoPath) => {
+          if ((await desktopApp.cloudRunPreparation.machineProjects(machineId))[repoPath]) return true;
           const install = (await desktopApp.settingsService.listMachineInstalls()).find((record) => record.machineId === machineId);
-          // A machine set up by hand keeps its own folders.
-          return !install || Boolean(install.projects?.[repoPath]);
+          // A machine set up by hand keeps its own folders, unless it takes
+          // copies through the server: then its turn waits for the copy.
+          return !install && !machineLink.machineSupports(machineId, "project.copy");
         }
       });
       desktopApp.chatService.setMachineWaitReason((machineId) => machineLink.turnWaitReason(machineId));

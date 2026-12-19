@@ -447,6 +447,14 @@ export class SettingsService {
     return this.modules.machineRegistry.saveMachineInstall(record);
   }
 
+  listMachineProjects(): Promise<Record<string, Record<string, string>>> {
+    return this.modules.machineRegistry.listMachineProjects();
+  }
+
+  saveMachineProjects(machineId: string, projects: Record<string, string>): Promise<void> {
+    return this.modules.machineRegistry.saveMachineProjects(machineId, projects);
+  }
+
   removeMachineInstall(machineId: string): Promise<void> {
     return this.modules.machineRegistry.removeMachineInstall(machineId);
   }

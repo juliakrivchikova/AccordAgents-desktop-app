@@ -8,6 +8,37 @@ import { maintenanceFor } from "./installChecks";
 import type { MachineInstallerModules } from "./modules";
 import type { MachineInstallerDependencies } from "./dependencies";
 
+export const MIRROR_CREATED_MESSAGE = "The project was copied to the machine. From now on it is the machine's own working copy; it will not be overwritten by another copy.";
+
+/** What a copy does with a project the machine has already: nothing, and
+ *  why. Undefined when the machine has none and a copy is made. */
+export function existingMirrorResult(inspection: MachineMirrorInspection): MachineMirrorBootstrapResult | undefined {
+  if (inspection.state === "dirty") {
+    return {
+      inspection,
+      action: "refused",
+      message: `The machine's copy of this project has ${inspection.dirtyPaths.length} uncommitted change${inspection.dirtyPaths.length === 1 ? "" : "s"}. It was left untouched; commit or push them on the machine first.`
+    };
+  }
+  if (inspection.state === "clean" || inspection.state === "directory") {
+    return {
+      inspection,
+      action: "reused",
+      message: inspection.worktrees.length
+        ? `The machine already has this project (${inspection.worktrees.length} worktree${inspection.worktrees.length === 1 ? "" : "s"} beside it). Nothing was copied.`
+        : "The machine already has this project. Nothing was copied."
+    };
+  }
+  if (inspection.state === "unknown") {
+    return {
+      inspection,
+      action: "refused",
+      message: "The machine's copy of this project could not be read; it was left untouched."
+    };
+  }
+  return undefined;
+}
+
 /** The one-time copy of a project to a machine. */
 export class ProjectMirrors {
   constructor(
@@ -46,29 +77,8 @@ export class ProjectMirrors {
     await this.installer.environmentOwner.ensureEnvironmentOwner(record, false, signal);
     const inspection = await this.inspectProjectMirror(request.machineId, request.localPath, signal);
     signal?.throwIfAborted();
-    if (inspection.state === "dirty") {
-      return {
-        inspection,
-        action: "refused",
-        message: `The machine's copy of this project has ${inspection.dirtyPaths.length} uncommitted change${inspection.dirtyPaths.length === 1 ? "" : "s"}. It was left untouched; commit or push them on the machine first.`
-      };
-    }
-    if (inspection.state === "clean" || inspection.state === "directory") {
-      return {
-        inspection,
-        action: "reused",
-        message: inspection.worktrees.length
-          ? `The machine already has this project (${inspection.worktrees.length} worktree${inspection.worktrees.length === 1 ? "" : "s"} beside it). Nothing was copied.`
-          : "The machine already has this project. Nothing was copied."
-      };
-    }
-    if (inspection.state === "unknown") {
-      return {
-        inspection,
-        action: "refused",
-        message: "The machine's copy of this project could not be read; it was left untouched."
-      };
-    }
+    const existing = existingMirrorResult(inspection);
+    if (existing) return existing;
     const repoPath = remoteMirrorPath(`${record.installRoot}/workspace`, request.localPath);
     const stagedPath = `${repoPath}.bootstrap-${randomUUID()}`;
     const maintenance = maintenanceFor(record);
@@ -98,7 +108,7 @@ export class ProjectMirrors {
     return {
       inspection: await this.inspectProjectMirror(request.machineId, request.localPath, signal),
       action: "created",
-      message: "The project was copied to the machine. From now on it is the machine's own working copy; it will not be overwritten by another copy."
+      message: MIRROR_CREATED_MESSAGE
     };
   }
 }

@@ -18,6 +18,7 @@ import type { CliStartDefaultsByKind } from "./cliStartDefaults";
 import type { ChatBackgroundTask, ChatMessage, ChatProviderKind } from "./types";
 import type { MachineProgressFrame } from "./machineProgress";
 import type { MachineRuntimeOffer } from "./machineJoin";
+import type { MachineCopyAckBody, MachineCopyPieceBody } from "./machineProjectCopy";
 import type { TrustedDeviceRecord } from "./machineTrust";
 import type { MachinePluginReport, MachinePluginsStateBody } from "./pluginMirror";
 import type {
@@ -460,7 +461,9 @@ export type MachineLinkMessage =
   | MachineMaintenanceProgressBody
   | MachineMaintenanceInputBody
   | MachineMaintenanceResultBody
-  | MachineReportBody;
+  | MachineReportBody
+  | MachineCopyPieceBody
+  | MachineCopyAckBody;
 
 export type MachineLinkMessageType = MachineLinkMessage["type"];
 
@@ -492,6 +495,8 @@ const MESSAGE_TYPE_TABLE: Record<MachineLinkMessageType, true> = {
   "machine.maintenance.input": true,
   "machine.maintenance.result": true,
   "machine.report": true,
+  "machine.copy.piece": true,
+  "machine.copy.ack": true,
 };
 
 const MESSAGE_TYPES: ReadonlySet<string> = new Set<string>(Object.keys(MESSAGE_TYPE_TABLE));

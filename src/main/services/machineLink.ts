@@ -16,6 +16,7 @@
 import type { CliStartDefaultsByKind } from "../../shared/cliStartDefaults";
 import type { MachineMaintenanceOp, MachineMaintenanceOperation, MachineReport } from "../../shared/machineMaintenance";
 import type { MachineOperationCall } from "./machineLink/machineOperations";
+import type { ProjectCopyLink } from "./projectCopy/copier";
 import type { MachineMemberRestartSupport, MemberProcessFeature } from "../../shared/memberRestart";
 import type { MachineSessionMoveTarget } from "../../shared/memberSessionMove";
 import type { ForkToNewChatMachineSupport } from "../../shared/forkToNewChat";
@@ -209,6 +210,18 @@ export class MachineLinkService {
   /** The machine's program does this operation itself (its last hello says so). */
   machineSupports(machineId: string, op: MachineMaintenanceOp): boolean {
     return this.modules.machineOperations.supports(machineId, op);
+  }
+
+  /** What a project copy through the server uses (projectCopy/copier.ts). */
+  projectCopyLink(): ProjectCopyLink {
+    const operations = this.modules.machineOperations;
+    return {
+      supports: (machineId, op) => operations.supports(machineId, op),
+      operate: (machineId, operation, call) => operations.operate(machineId, operation, call),
+      sendCopyPiece: (machineId, piece) => operations.sendCopyPiece(machineId, piece),
+      onCopyAck: (machineId, copyId, listener) => operations.onCopyAck(machineId, copyId, listener),
+      copyBacklog: (machineId) => operations.copyBacklog(machineId)
+    };
   }
 
   machineOperationInput(machineId: string, requestId: string, value: string): Promise<void> {

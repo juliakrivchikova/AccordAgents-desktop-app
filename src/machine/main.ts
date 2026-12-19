@@ -78,6 +78,7 @@ import { ScriptSecretStore, ScriptStore } from "../main/services/scriptStore";
 import { machineScriptHostPhrase } from "../shared/scripts";
 import { MachineOperationRunner } from "../main/services/machineOperations/runner";
 import { machineOperations, applyGitIdentity, machineMaintenanceHandler, takePowerKeyFromDocument } from "./maintenance";
+import { MachineProjectCopies } from "./projectCopy";
 
 async function runMachineMaintenance(args: MachineArgs): Promise<void> {
   setHostPlatform(createHeadlessPlatform({ userDataDir: args.userDataDir }));
@@ -395,10 +396,11 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
     download: (reference) => hubClient.downloadBytes(reference),
     log
   });
+  const copies = new MachineProjectCopies({ installRoot: process.cwd(), send: (body) => host.sendMaintenance(body) });
   const operations = new MachineOperationRunner({
     journalPath: path.join(userDataPath(), "maintenance-journal.json"),
     instanceId: () => host.runtimeInstanceId,
-    handle: machineMaintenanceHandler({ installRoot: process.cwd(), userDataDir: userDataPath(), program,
+    handle: machineMaintenanceHandler({ installRoot: process.cwd(), userDataDir: userDataPath(), program, copies,
       ...(process.env.ACCORD_AGENTS_MACHINE_PROFILE_HOME ? { profileHome: process.env.ACCORD_AGENTS_MACHINE_PROFILE_HOME } : {}) }, () => gitIdentity, agentSetup),
     send: (body) => host.sendMaintenance(body),
     changeRefused: () => host.goingDown() ? "The machine is stopping; try again once it is back."
@@ -470,6 +472,7 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
       updatesItself: program.updatesItself,
       request: (body) => operations.request(body),
       input: (body) => operations.input(body),
+      piece: (body) => copies.piece(body),
       report: () => ({
         version: 1, at: new Date().toISOString(), appVersion: platform.appVersion(),
         ...(isEncryptedMachine() ? { diskEncrypted: true } : {}), operations: operations.summaries(),
