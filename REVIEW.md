@@ -2,7 +2,7 @@
 
 Failure in this repository means one of the following. Each is always Important.
 
-- A parity break without an exception approved in `docs/parity-requirements.md`: a participant that runs in the cloud does not behave exactly like one that runs locally, or working with one participant does not feel like working with that agent through its own dedicated CLI.
+- A parity break without an exception approved in `docs/parity-requirements.md`: a participant that runs in the cloud does not behave exactly like one that runs locally, or working with one participant does not feel like working with that agent through its own dedicated CLI or its own desktop app.
 - Conversation data lost or corrupted.
 - Data or commands moving between the desktop, the phone, the server and machines on a path around the User's server.
 - A provider API key, another secret or a local path committed to this public repository.
