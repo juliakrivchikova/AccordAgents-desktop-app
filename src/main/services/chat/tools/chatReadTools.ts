@@ -1,7 +1,7 @@
 import { open as openFile } from "node:fs/promises";
 import { isKnownBinaryChatAttachment } from "../../../../shared/chatAttachments";
 import { isMainSessionChat, isMainSessionParticipant } from "../../../../shared/mainSession";
-import type { AgentHealth, ChatAttachment, ChatParticipantActivitySnapshot, ChatProviderKind } from "../../../../shared/types";
+import type { AgentHealth, ChatAttachment, ChatParticipant, ChatParticipantActivitySnapshot, ChatProviderKind, Conversation } from "../../../../shared/types";
 import { reasoningEffortOptionsForProvider } from "../../../../shared/reasoningEffort";
 import { normalizeChatAgentMode, normalizeChatAgentPermissions } from "../../../../shared/agentPermissions";
 import { normalizeChatAppToolCapabilities } from "../../../../shared/appTools";
@@ -40,14 +40,19 @@ export class ChatReadTools {
     private readonly deps: Pick<ChatDependencies, "cliRunner" | "debugLogs" | "settings">
   ) {}
 
-  async describeChatContextForTool(actor: ChatAppMcpActor): Promise<Record<string, unknown>> {
+  /** The chat as saved, with the member asking (still in it). */
+  private async requesterChat(actor: ChatAppMcpActor): Promise<{ conversation: Conversation; participants: ChatParticipant[]; requester: ChatParticipant }> {
     await this.chat.store.waitForQueuedSave(actor.conversationId);
     const conversation = await this.chat.store.requireChat(actor.conversationId);
     const participants = chatParticipants(conversation);
     const requester = participants.find((participant) => participant.id === actor.participantId);
-    if (!requester) {
-      throw new Error("The requesting member is no longer in this chat.");
-    }
+    if (!requester) throw new Error("The requesting member is no longer in this chat.");
+
+    return { conversation, participants, requester };
+  }
+
+  async describeChatContextForTool(actor: ChatAppMcpActor): Promise<Record<string, unknown>> {
+    const { conversation, participants, requester } = await this.requesterChat(actor);
     const triggerSequence = actor.triggerMessageId
       ? conversation.messages.findIndex((message) => message.id === actor.triggerMessageId)
       : -1;
@@ -102,13 +107,7 @@ export class ChatReadTools {
   }
 
   async describeChatParticipantsForTool(actor: ChatAppMcpActor): Promise<Record<string, unknown>> {
-    await this.chat.store.waitForQueuedSave(actor.conversationId);
-    const conversation = await this.chat.store.requireChat(actor.conversationId);
-    const participants = chatParticipants(conversation);
-    const requester = participants.find((participant) => participant.id === actor.participantId);
-    if (!requester) {
-      throw new Error("The requesting member is no longer in this chat.");
-    }
+    const { conversation, participants, requester } = await this.requesterChat(actor);
 
     const settings = await this.deps.settings.getPublicSettings();
     const compactSwitchOn = compactWithoutAskingOn(settings.newChatDefaults);
@@ -176,13 +175,7 @@ export class ChatReadTools {
   }
 
   async describeChatParticipantActivityForTool(actor: ChatAppMcpActor, rawRequest?: unknown): Promise<ChatParticipantActivitySnapshot> {
-    await this.chat.store.waitForQueuedSave(actor.conversationId);
-    const conversation = await this.chat.store.requireChat(actor.conversationId);
-    const requester = chatParticipants(conversation)
-      .find((participant) => participant.id === actor.participantId);
-    if (!requester) {
-      throw new Error("The requesting member is no longer in this chat.");
-    }
+    const { conversation } = await this.requesterChat(actor);
     const snapshot = buildChatParticipantActivitySnapshot(conversation, undefined, new Map(Object.entries(this.chat.backgroundTasks.backgroundTasksForConversation(conversation.id))));
     // Only the members asked about (the main session looks at one before it
     // gives it more work): the chat's counts stay the whole chat's.
@@ -191,26 +184,25 @@ export class ChatReadTools {
   }
 
   async readChatMessagesForTool(actor: ChatAppMcpActor, rawRequest: unknown): Promise<Record<string, unknown>> {
-    await this.chat.store.waitForQueuedSave(actor.conversationId);
-    const conversation = await this.chat.store.requireChat(actor.conversationId);
-    const requester = chatParticipants(conversation).find((participant) => participant.id === actor.participantId);
-    if (!requester) {
-      throw new Error("The requesting member is no longer in this chat.");
-    }
+    const { conversation, requester } = await this.requesterChat(actor);
 
     const request = normalizeChatMessageReadRequest(rawRequest);
-    // Another chat of this chat's project: the User's server holds them all,
-    // so a member on a machine reads them as one here does (the User,
-    // 2026-12-13: no ban on reading the project's chats).
+    // Another chat: the User's server holds them all, so a member on a
+    // machine reads them as one here does (the User, 2026-12-13: no ban on
+    // reading the project's chats; 2026-12-20: nor another project's).
     if (request.conversationId && request.conversationId !== conversation.id) {
       return this.readOtherChatForTool(actor, request);
     }
-    const sequencedMessages = conversation.messages.map((message, sequence) => ({ message, sequence }));
-    // What this member may read: nothing newer than its turn's snapshot, and
-    // not a turn-finished note (the User's pointer back to a reply members
-    // can read in full) or a closed Accord's line (her own view of the chat).
-    const readable = sequencedMessages.filter(({ message, sequence }) =>
-      !(typeof actor.snapshotMaxSequence === "number" && sequence > actor.snapshotMaxSequence) && !isUserOnlyMessage(message));
+    // Nothing newer than its turn's snapshot, and with `before` nothing
+    // written since that moment (a past moment replayed), exists for the read.
+    const writtenBefore = request.before ? Date.parse(request.before) : undefined;
+    const sequencedMessages = conversation.messages.map((message, sequence) => ({ message, sequence }))
+      .filter(({ message, sequence }) => !(typeof actor.snapshotMaxSequence === "number" && sequence > actor.snapshotMaxSequence)
+        && (writtenBefore === undefined || Date.parse(message.createdAt) < writtenBefore));
+    // What this member may read: not a turn-finished note (the User's pointer
+    // back to a reply members can read in full) or a closed Accord's line
+    // (her own view of the chat).
+    const readable = sequencedMessages.filter(({ message }) => !isUserOnlyMessage(message));
     const window = request.messageId
       // The exact canonical message by id, with the messages around it when
       // asked: the neighbours of a search hit. Other filters are ignored.
@@ -219,9 +211,7 @@ export class ChatReadTools {
     const { selected: selectedMessages, matching: filteredMessages } = window;
     const oldestSequence = selectedMessages[0]?.sequence;
     const newestSequence = selectedMessages[selectedMessages.length - 1]?.sequence;
-    const readableTotalMessages = typeof actor.snapshotMaxSequence === "number"
-      ? Math.min(conversation.messages.length, actor.snapshotMaxSequence + 1)
-      : conversation.messages.length;
+    const readableTotalMessages = sequencedMessages.length;
 
     return {
       conversationId: conversation.id,
@@ -244,20 +234,15 @@ export class ChatReadTools {
     };
   }
 
-  /** A chat of this chat's project other than this one, from the User's
-   *  server: the same filters, the same answer, with the chat's title. */
+  /** Another chat of the User's, from her server: the same filters, the
+   *  same answer, with the chat's title. */
   private async readOtherChatForTool(actor: ChatAppMcpActor, request: ReturnType<typeof normalizeChatMessageReadRequest>): Promise<Record<string, unknown>> {
     const result = await readOtherChatViaServer(this.chat.memberSessions.memoryAccess?.(), actor, request);
     return result;
   }
 
   async listChatAttachmentsForTool(actor: ChatAppMcpActor, rawRequest: unknown): Promise<Record<string, unknown>> {
-    await this.chat.store.waitForQueuedSave(actor.conversationId);
-    const conversation = await this.chat.store.requireChat(actor.conversationId);
-    const requester = chatParticipants(conversation).find((participant) => participant.id === actor.participantId);
-    if (!requester) {
-      throw new Error("The requesting member is no longer in this chat.");
-    }
+    const { conversation, requester } = await this.requesterChat(actor);
     const request = normalizeChatAttachmentListRequest(rawRequest);
     // Another chat of this chat's project: from the User's server, which holds them all.
     if (request.conversationId && request.conversationId !== conversation.id) {
@@ -307,12 +292,7 @@ export class ChatReadTools {
   }
 
   async readChatAttachmentForTool(actor: ChatAppMcpActor, rawRequest: unknown): Promise<Record<string, unknown>> {
-    await this.chat.store.waitForQueuedSave(actor.conversationId);
-    const conversation = await this.chat.store.requireChat(actor.conversationId);
-    const requester = chatParticipants(conversation).find((participant) => participant.id === actor.participantId);
-    if (!requester) {
-      throw new Error("The requesting member is no longer in this chat.");
-    }
+    const { conversation, requester } = await this.requesterChat(actor);
     const request = normalizeChatAttachmentReadRequest(rawRequest);
     // Another chat of this chat's project: its record from the User's server,
     // its bytes read the way this chat's are (the server's copy, or this
