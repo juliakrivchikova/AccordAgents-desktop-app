@@ -478,6 +478,8 @@ test("Claude Code gets pictures as image blocks of the user message; Codex as lo
   });
   assert.deepEqual((claudeWarmUserMessage("", undefined, [image]).message as any).content, [{ type: "image", source: { type: "base64", media_type: "image/png", data: PNG_1X1 } }], "pictures alone");
   assert.deepEqual((claudeWarmUserMessage("Hi.").message as any).content, [{ type: "text", text: "Hi." }]);
+  assert.deepEqual(claudeWarmUserMessage("Hi.", "uuid-2", undefined, true).origin, { kind: "human" }, "the User's own message is a person's");
+  assert.equal("origin" in claudeWarmUserMessage("Hi.", "uuid-3"), false, "a member's request or the app's message stays nobody's");
 
   assert.deepEqual(codexAppServerTurnInput("Look.", [image]), [{ type: "text", text: "Look.", text_elements: [] }, { type: "localImage", path: "/data/img.png" }]);
   assert.deepEqual(codexAppServerTurnInput("", [image]), [{ type: "localImage", path: "/data/img.png" }]);

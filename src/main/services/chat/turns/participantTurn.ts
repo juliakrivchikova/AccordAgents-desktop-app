@@ -609,19 +609,15 @@ export class ParticipantTurn {
           participantId: participant.id,
           contextKey: warmAgentContextKey(conversation, participant, session, runPath, workspacePath, permissions, appMcpToolInventoryKey),
           idleTimeoutMs: CHAT_WARM_AGENT_IDLE_TIMEOUT_MS,
-          origin: {
-            runId,
-            messageId: pendingMessage.id,
-            threadId: pendingMessage.metadata?.threadId,
-            chatThreadRootId: pendingMessage.metadata?.chatThreadRootId
-          },
+          origin: { runId, messageId: pendingMessage.id, threadId: pendingMessage.metadata?.threadId, chatThreadRootId: pendingMessage.metadata?.chatThreadRootId },
+          byUser: triggerMessage.role === "user",
           onSelfResumedTurn: (turn) => this.chat.selfResumedTurns.handleSelfResumedTurn(conversation.id, participant.id, turn),
           onBackgroundTasksChanged: (tasks, environmentPending, lost) => this.chat.backgroundTasks.handleBackgroundTasksChanged(conversation.id, participant.id, tasks, environmentPending, lost),
           // Always: a message that waited in the live CLI stops waiting only here
           // (waitingRunIds, its queue marks), whatever else its start does.
           onReplyStarted,
           onMessageWritten: () => { this.chat.activeRuns.promptSent(runId); takenLater = true; cliTook(); options.writeGate?.markWritten(); options.onCliMessageWritten?.(); this.chat.queueEdits.written(runId); },
-          onWithdrawable: (withdraw) => this.chat.queueEdits.withdrawable(runId, withdraw),
+          onWithdrawable: (withdraw, sendNow) => this.chat.queueEdits.withdrawable(runId, withdraw, sendNow),
           onPromptSuggestion: (text) => this.chat.promptSuggestions.receiveMemberPromptSuggestion({
             conversationId: conversation.id,
             participantId: participant.id,

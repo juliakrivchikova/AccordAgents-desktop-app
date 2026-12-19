@@ -23,7 +23,7 @@ export class RunCancel {
     private readonly chat: Pick<
       ChatModules,
       | "activeRuns" | "approvalDecisions" | "autoWatch" | "host" | "mainApprovals" | "runOwners" | "selfCompactionResumes" | "serverLink"
-      | "serverTurns" | "store" | "titles" | "turnQueue"
+      | "serverTurns" | "store" | "titles" | "turnQueue" | "queueEdits"
     >,
     private readonly deps: Pick<ChatDependencies, "cliRunner" | "debugLogs" | "storage">
   ) {}
@@ -82,12 +82,16 @@ export class RunCancel {
       return;
     }
     if (memberDeliveryWay(member) === "into-running-turn") {
-      // A message sent with Cmd+Enter (or pressed as it is sent) takes its
-      // place a moment after this: looked for again while the reply runs.
-      let joined = this.chat.turnQueue.joinRunningTurn(meta.conversationId, meta.participantId, waitingRun);
+      // A message sent with Cmd+Enter (or pressed as it is sent) takes its place a moment after this: looked for again while the
+      // reply runs. A Claude Code CLI takes each now (its own send-now) as it goes into the turn, or is found in the CLI already.
+      const there = new Set<string>(), asked = new Set<string>();
+      const askCli = (): void => { if (member.kind === "claude-code") for (const runId of [...joined, ...there]) if (!asked.has(runId) && asked.add(runId)) this.chat.queueEdits.sendNow(runId); };
+      let joined = this.chat.turnQueue.joinRunningTurn(meta.conversationId, meta.participantId, waitingRun, there);
+      askCli();
       for (let tries = 0; joined.length === 0 && tries < SEND_NOW_WAIT_TRIES && running(); tries += 1) {
         await new Promise((resolve) => setTimeout(resolve, SEND_NOW_WAIT_MS));
-        joined = this.chat.turnQueue.joinRunningTurn(meta.conversationId, meta.participantId, waitingRun);
+        joined = this.chat.turnQueue.joinRunningTurn(meta.conversationId, meta.participantId, waitingRun, there);
+        askCli();
       }
       void this.deps.debugLogs.write("chat.send-now.requested", { runId: targetRunId, way: "into-running-turn", joinedRunIds: joined });
       return;

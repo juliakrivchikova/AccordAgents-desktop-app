@@ -7,10 +7,10 @@ import {
   activateClaudeWarmReply, claudeBackgroundTaskLabel, claudeWarmReplyOutput, claudeWarmSegmentText, newClaudeWarmReply,
   noteClaudeWarmReplyIdentity, removeClaudeWarmReply, sendClaudeWarmControl
 } from "./replies";
-import type { ClaudeWarmProcessHooks, ClaudeWarmProcessState } from "./types";
+import type { ClaudeWarmControlAsk, ClaudeWarmProcessHooks, ClaudeWarmProcessState } from "./types";
 import { SESSION_LOG_RETRIES } from "../constants";
 import { emitLiveOutput, emitStatusRow, errorText, reportSessionId } from "../runs/outputText";
-import { asRecord, findSessionId, stringField } from "../runs/records";
+import { asRecord, deferredPromise, findSessionId, stringField } from "../runs/records";
 import type { ClaudeWarmReply, CliAgentBackgroundTask, CliAgentOutputEvent, CliAgentReplyStart, CliAgentSelfResumedTurn } from "../types";
 import type { CliModules } from "../modules";
 
@@ -54,21 +54,14 @@ export class ClaudeReplyFlow {
     hooks: ClaudeWarmProcessHooks
   ): ClaudeWarmReply {
     const origin = state.idleOrigin ?? state.lastOrigin;
-    let resolveReply!: (result: ParticipantRunResult) => void;
-    let rejectReply!: (error: Error) => void;
-    const settled = new Promise<ParticipantRunResult>((resolve, reject) => {
-      resolveReply = resolve;
-      rejectReply = reject;
-    });
-    settled.catch(() => undefined);
-    const buffered: CliAgentOutputEvent[] = [];
+    const { promise: settled, resolve: resolveReply, reject: rejectReply } = deferredPromise<ParticipantRunResult>();
     const reply = newClaudeWarmReply({
       origin,
       written: true,
       allowEmptyContent: true,
       sessionId: state.sessionId,
       model: state.model ?? participant.model,
-      buffered,
+      buffered: [],
       onOutput: (event) => {
         // Text events carry the whole reply so far; while nobody is attached,
         // keep one merged text event instead of every cumulative copy.
@@ -174,8 +167,7 @@ export class ClaudeReplyFlow {
       let start: CliAgentReplyStart | undefined;
       if (previous && previous !== reply && previous.stopRequested && !previous.settled) {
         // Stopped as the next message joined its step: it ends stopped.
-        removeClaudeWarmReply(state, previous);
-        previous.reject(new Error(CLAUDE_WARM_CANCELLED_MESSAGE));
+        removeClaudeWarmReply(state, previous, new Error(CLAUDE_WARM_CANCELLED_MESSAGE));
       } else if (previous && previous !== reply && !previous.settled) {
         // The CLI handed this message to the step that was running. Like the
         // CLI's transcript, which shows the message at that point and the rest
@@ -201,8 +193,7 @@ export class ClaudeReplyFlow {
     }
     if ((lifecycle === "cancelled" || lifecycle === "discarded") && state.active !== reply) {
       reply.withdrawn?.(true);
-      removeClaudeWarmReply(state, reply);
-      reply.reject(new Error(reply.withdrawn ? CLAUDE_WARM_WITHDRAWN_MESSAGE : reply.stopRequested
+      removeClaudeWarmReply(state, reply, new Error(reply.withdrawn ? CLAUDE_WARM_WITHDRAWN_MESSAGE : reply.stopRequested
         ? CLAUDE_WARM_CANCELLED_MESSAGE
         : "Claude Code dropped this message before working on it."));
       hooks.settled();
@@ -218,6 +209,20 @@ export class ClaudeReplyFlow {
     return dropped;
   }
 
+  /** Her Send now, as Claude desktop sends it: the CLI's send-now (interrupt_send_now_v1) moves what the running step waits on to the background so
+   *  the step takes the message in, or cuts the step (finishClaudeWarmStep). A CLI without it is not asked (it would read a plain interrupt). */
+  sendClaudeWarmReplyNow(state: ClaudeWarmProcessState, reply: ClaudeWarmReply, participant: ParticipantConfig, ask: ClaudeWarmControlAsk): void {
+    // One send-now at a time for the reply a step answers: what else waits goes along with the message named (the CLI's rule).
+    if (!state.capabilities.has("interrupt_send_now_v1") || !reply.commandUuid || !reply.written || reply.started || reply.settled || !state.active || state.active === reply || state.sendNowCut === state.active) return;
+    const cut = state.sendNowCut = state.active;
+    void ask({ subtype: "interrupt", send_now: true, message_uuid: reply.commandUuid }, this.claudeWarmStopAckTimeoutMs).then((answer) => {
+      const outcome = asRecord(answer?.response)?.send_now ?? "none";
+      // It said it neither cut the step nor delivers there: an abort that ends the step later is not hers.
+      if (answer && outcome !== "stopped" && outcome !== "delivering" && state.sendNowCut === cut) state.sendNowCut = undefined;
+      void this.cli.cliRuns.writeDebugLog("cli-agent-claude-send-now", { participantId: participant.id, outcome });
+    });
+  }
+
   /** Stop: a running reply is interrupted, which ends only the current step
    *  (background tasks keep running, as with Esc in the dedicated CLI:
    *  CLAUDE_USER_STOP); a message still waiting in the CLI's queue is removed
@@ -231,8 +236,7 @@ export class ClaudeReplyFlow {
     if (reply.settled || reply.stopRequested) return;
     reply.stopRequested = true;
     if (!reply.written) {
-      removeClaudeWarmReply(state, reply);
-      reply.reject(new Error(CLAUDE_WARM_CANCELLED_MESSAGE));
+      removeClaudeWarmReply(state, reply, new Error(CLAUDE_WARM_CANCELLED_MESSAGE));
       hooks.settled();
       return;
     }
@@ -250,8 +254,7 @@ export class ClaudeReplyFlow {
       void this.cli.cliRuns.writeDebugLog("cli-agent-claude-stop-unacknowledged", { participantId: participant.id });
       hooks.markUnusable();
       // An active step keeps draining into the settled reply (see above).
-      removeClaudeWarmReply(state, reply);
-      reply.reject(new Error(CLAUDE_WARM_CANCELLED_MESSAGE));
+      removeClaudeWarmReply(state, reply, new Error(CLAUDE_WARM_CANCELLED_MESSAGE));
       hooks.settled();
     }, this.claudeWarmStopAckTimeoutMs);
     reply.stopTimer.unref();
@@ -270,6 +273,8 @@ export class ClaudeReplyFlow {
     state.stepActive = false;
     const reply = state.active;
     state.active = undefined;
+    const cutBySendNow = state.sendNowCut === reply && stringField(record, "subtype") === "error_during_execution" && /^aborted_/.test(stringField(record, "terminal_reason") ?? "");
+    state.sendNowCut = undefined;
     if (!reply || reply.settled) {
       if (!reply && record.is_error === true) {
         state.errorOutsideReply = claudeWarmStreamError(event);
@@ -297,8 +302,7 @@ export class ClaudeReplyFlow {
     }
     if (record.is_error === true && reply.stopRequested) {
       // The interrupt ended the step (`error_during_execution`).
-      removeClaudeWarmReply(state, reply);
-      reply.reject(new Error(CLAUDE_WARM_CANCELLED_MESSAGE));
+      removeClaudeWarmReply(state, reply, new Error(CLAUDE_WARM_CANCELLED_MESSAGE));
     } else if (record.is_error === true && interruptTarget && interruptTarget !== reply
       && stringField(record, "subtype") === "error_during_execution") {
       // A Stop meant for the previous reply reached the CLI after this message
@@ -314,6 +318,8 @@ export class ClaudeReplyFlow {
         ),
         ...(state.toolContext.toolSurface ? { toolSurface: state.toolContext.toolSurface } : {})
       });
+    } else if (cutBySendNow) {
+      this.finishClaudeWarmReply(state, reply, claudeWarmSegmentText(reply, undefined), event, participant, { allowEmpty: true, turnContinues: true });
     } else if (record.is_error === true) {
       const message = claudeWarmStreamError(event) ?? "claude warm process returned an error result";
       removeClaudeWarmReply(state, reply);

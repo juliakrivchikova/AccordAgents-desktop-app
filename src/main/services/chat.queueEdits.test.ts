@@ -135,6 +135,10 @@ function claudeCli() {
     written,
     prompts: [] as string[],
     takeOnWithdraw: new Set<string>(),
+    /** Messages her Send now asked the CLI to take now (its own send-now). */
+    sentNow: [] as string[],
+    /** Whether each written message went as the User's own (written as a person's, origin human). */
+    byUser: [] as unknown[],
     /** The step running now ends; the CLI takes the next message. */
     finishRunning(): void {
       const done = running;
@@ -156,6 +160,7 @@ function claudeCli() {
         queue.push(entry);
         written.push(text);
         cli.prompts.push(prompt);
+        cli.byUser.push(options?.warm?.byUser);
         options?.warm?.onWithdrawable?.(async () => {
           if (entry.started || !queue.includes(entry)) return false;
           if (cli.takeOnWithdraw.has(text)) {
@@ -167,7 +172,7 @@ function claudeCli() {
           queue.splice(queue.indexOf(entry), 1);
           entry.finish("withdrawn");
           return true;
-        });
+        }, () => { if (!entry.started) cli.sentNow.push(text); });
         options?.warm?.onMessageWritten?.();
         signal?.addEventListener("abort", () => { if (!entry.started) { queue.splice(queue.indexOf(entry), 1); entry.finish("withdrawn"); } }, { once: true });
         takeNext();
@@ -232,6 +237,37 @@ test("a Claude Code member's queued message its CLI took as she pressed the penc
   cli.finishRunning();
   cli.finishRunning();
   await waitFor(() => storage.current.messages.some((message: ChatMessage) => message.content === "Done: @drew third"));
+});
+
+test("Send now on a Claude Code member's message in its CLI's queue asks that CLI to take it now (its own send-now); one not in the CLI yet is asked as it is written", async () => {
+  const participant = chatParticipant("claude-code");
+  const conversation = chatConversation([participant]);
+  const cli = claudeCli();
+  const { service, storage, tempRoot } = testService({ conversation, run: cli.run });
+  chatParts(service).chatHistory.ensureHistoryFiles = async () => tempRoot;
+  const runOf = (queued: boolean): string => storage.current.messages.find((message: ChatMessage) =>
+    message.role === "participant" && message.status === "pending" && Boolean(message.metadata?.turnQueued) === queued)?.metadata?.runId;
+  await service.sendMessage({ conversationId: conversation.id, runId: "send-first", content: "@drew first" });
+  await waitFor(() => cli.written.length === 1);
+  await service.sendMessage({ conversationId: conversation.id, runId: "send-second", content: "@drew second" });
+  await waitFor(() => cli.written.length === 2 && Boolean(runOf(true)));
+  await service.sendNow(runOf(false), runOf(true));
+  assert.deepEqual(cli.sentNow, ["@drew second"]);
+  assert.deepEqual(cli.byUser, [true, true], "her messages go to the CLI as a person's, so its send-now can move a running command to the background");
+  await service.sendNow(runOf(false));
+  assert.deepEqual(cli.sentNow, ["@drew second", "@drew second"], "the composer's send-now names none: the one in the CLI is asked for too, the running one is not");
+  const edits = chatParts(service).queueEdits;
+  edits.sendNow("not-written-yet");
+  const told: string[] = [];
+  edits.withdrawable("not-written-yet", async () => false, () => told.push("asked"));
+  assert.deepEqual(told, [], "not in its CLI yet: nothing to ask");
+  chatParts(service).activeRuns.promptSentRunIds.add("not-written-yet");
+  edits.written("not-written-yet");
+  edits.written("not-written-yet");
+  assert.deepEqual(told, ["asked"], "asked once, as it is written");
+  cli.finishRunning();
+  cli.finishRunning();
+  await waitFor(() => storage.current.messages.some((message: ChatMessage) => message.content === "Done: @drew second"));
 });
 
 test("a turn made before her edit reads her queued message in the chat as she saved it", async () => {

@@ -13,6 +13,7 @@ import { mergeStoredChatMetadata } from "./mergeStoredMetadata";
 import { addConversationWarning, cloneJsonValue } from "./messages";
 import type { ChatModules } from "../modules";
 import type { ChatDependencies } from "../dependencies";
+import { deferredPromise } from "../../cliAgents/runs/records";
 
 const CHAT_CHANGE_BASELINE_LIMIT = 256;
 
@@ -485,10 +486,7 @@ export class ChatStore {
   ): Promise<T> {
     const conversationId = conversation.id;
     const previous = this.chatMutationQueues.get(conversationId) ?? Promise.resolve();
-    let resolveStep!: () => void;
-    const step = new Promise<void>((resolve) => {
-      resolveStep = resolve;
-    });
+    const { promise: step, resolve: resolveStep } = deferredPromise<void>();
     const chained = previous.catch(() => undefined).then(() => step);
     this.chatMutationQueues.set(conversationId, chained);
     await previous.catch(() => undefined);
