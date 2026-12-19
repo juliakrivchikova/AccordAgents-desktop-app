@@ -81,7 +81,9 @@ export class AppServerThread {
     this.initialized = true;
   }
 
+  /** Fork from here (forkCut.exact): no copy rather than a whole one. */
   private missedCut(reason: string): void {
+    if (this.launch.options.forkCut?.exact) throw Object.assign(new Error(`Codex could not end the copy there: ${reason}`), { forkCutMissed: reason });
     this.forkCutMissedPending = reason;
   }
 
@@ -130,11 +132,8 @@ export class AppServerThread {
       void this.launch.cli.cliRuns.writeDebugLog("cli-agent-codex-fork-cut-unlisted", { participantId: this.launch.participant.id, error: errorText(error) });
     }
     const resolved: ForkCutDecision = decision ?? { kind: "missed", reason: FORK_CUT_TURNS_UNLISTED };
-    void this.launch.cli.cliRuns.writeDebugLog("cli-agent-codex-fork-cut", {
-      participantId: this.launch.participant.id,
-      decision: resolved.kind,
-      ...(resolved.kind === "missed" ? { reason: resolved.reason } : {})
-    });
+    void this.launch.cli.cliRuns.writeDebugLog("cli-agent-codex-fork-cut", { participantId: this.launch.participant.id, decision: resolved.kind,
+      ...(resolved.kind === "missed" ? { reason: resolved.reason } : {}) });
     if (resolved.kind === "missed") this.missedCut(resolved.reason);
     return resolved.kind === "cut" ? resolved.at : undefined;
   }

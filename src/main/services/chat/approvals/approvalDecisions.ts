@@ -586,6 +586,15 @@ export class ApprovalDecisions {
     return false;
   }
 
+  /** The cards a step cut short by Send now was waiting on: not answered any
+   *  more, on the chat as it is saved now (they were saved on another copy). */
+  async retireApprovalsCutBySendNow(conversation: Conversation, participant: ChatParticipant, runId: string): Promise<void> {
+    await this.chat.store.withChatMutation(conversation, async () => {
+      this.markPendingAppToolApprovalsForRunTerminal(conversation, runId, `@${participant.handle} moved on to the message sent now before this was answered.`);
+      this.chat.store.queueSnapshot(conversation);
+    });
+  }
+
   markPendingAppToolApprovalsForRunTerminal(
     conversation: Conversation,
     runId: string,

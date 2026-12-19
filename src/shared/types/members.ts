@@ -208,6 +208,10 @@ export interface ChatParticipantForkOrigin {
    *  turn (the User, 2026-11-21: "When you tap Fork"). Absent when it had
    *  none. */
   seen?: ChatForkSeenReply;
+  /** Fork from here at a turn before the member's newest: a copy that
+   *  cannot end there is not made (it would hold what came after), and the
+   *  main session starts clean instead, said in the chat. */
+  exactCut?: true;
 }
 
 /** A member's reply that ended a turn, as Fork to new chat cuts the copy at
@@ -247,6 +251,8 @@ export interface ChatSessionForkCut {
   /** Why no point can be named: the whole session is copied and the chat
    *  says so. */
   unknown?: string;
+  /** ChatParticipantForkOrigin.exactCut: no copy rather than a whole one. */
+  exact?: true;
 }
 
 export interface ChatSessionForkSource {

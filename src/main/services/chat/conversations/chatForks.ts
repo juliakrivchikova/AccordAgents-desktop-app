@@ -1,5 +1,6 @@
 import {
-  forkCutFor, forkedChatTitle, forkedMainSessionAccess, forkOriginFor, isAntigravityApiKeyParticipant, isForkableSessionParticipant, lastMemberTurnEnd
+  FORK_SOURCE_MESSAGES, forkCutFor, forkedChatTitle, forkedMainSessionAccess, forkFromMessagePoint, forkOriginFor,
+  isAntigravityApiKeyParticipant, isForkableSessionParticipant, lastMemberTurnEnd, type ForkFromMessagePoint
 } from "../../../../shared/forkToNewChat";
 import {
   DEFAULT_CHAT_VIEW, MAIN_SESSION_HANDLE, MAIN_SESSION_ROLE_ID, MAIN_SESSION_ROLE_MISSING_MESSAGE, isMainSessionParticipant
@@ -12,10 +13,11 @@ import type {
 import { newChatMemberPermissions } from "../../../../shared/agentPermissions";
 import { chatParticipantHome, preservedRemoteExecution } from "../../../../shared/chatParticipantHome";
 import { isForkSourceMissingError } from "../../cliAgents";
+import type { ForkCutRequest } from "../../forkCut";
 import type { ParticipantRunResult } from "../../providers";
 import { cliProviderMetadata } from "../../../../shared/cliReadiness";
 import {
-  chatParticipants, chatSessions, normalizeParticipantPermissionsForRole, participantForRun, upsertSession
+  chatParticipants, chatSessions, normalizeParticipantPermissionsForRole, participantForRun
 } from "../members/identity";
 import { forkCutNoteText, forkOriginSessionName, participantHasAnswered } from "../sessions/forkNotes";
 import { rebuildLastMessagesByParticipant } from "../store/lastMessages";
@@ -28,10 +30,6 @@ import {
 import type { ChatPromptContextScope } from "../types";
 import type { ChatModules } from "../modules";
 import type { ChatDependencies } from "../dependencies";
-
-/** The newest messages of a chat a member is forked from that are read:
- *  its metadata says the rest (forkSourceChat). */
-const FORK_SOURCE_MESSAGES = 40;
 
 /** What a fork says about its copy, once per member (postForkNotice). */
 type ForkNoticeKind = "origin-unavailable" | "cut-missed" | "started-clean";
@@ -46,7 +44,7 @@ export class ChatForks {
   constructor(
     private readonly chat: Pick<
       ChatModules,
-      | "agentEnvironment" | "creation" | "deletion" | "host" | "memberMoves" | "newChatOffers" | "promptContext" | "store"
+      | "agentEnvironment" | "creation" | "deletion" | "host" | "memberMoves" | "memberSessions" | "newChatOffers" | "promptContext" | "store"
     >,
     private readonly deps: Pick<ChatDependencies, "debugLogs" | "settings" | "storage">
   ) {}
@@ -65,7 +63,8 @@ export class ChatForks {
   async createForkedConversation(forkOf: ChatForkToNewChatSource, signal: AbortSignal | undefined): Promise<StartReviewResult> {
     await this.deps.debugLogs.write("chat.fork-to-new-chat.requested", {
       sourceConversationId: forkOf.conversationId,
-      sourceParticipantId: forkOf.participantId
+      sourceParticipantId: forkOf.participantId,
+      ...(forkOf.messageId ? { sourceMessageId: forkOf.messageId } : {})
     }).catch(() => undefined);
     let conversation: Conversation | undefined;
     let stage = "initializing";
@@ -83,12 +82,15 @@ export class ChatForks {
       // copy is what she saw when she tapped Fork): its last reply that
       // ended a turn; the copy ends with that turn. Read first, before the
       // checks below take their time.
-      const seen = await this.forkSeenReply(source, member.id);
+      // Fork from here: cut at that message instead (none before the
+      // member's first turn: a clean session).
+      const point = forkOf.messageId ? await this.forkFromMessage(source, forkOf.messageId, member.id) : undefined;
+      const seen = point ? point.seen : await this.forkSeenReply(source, member.id);
       const running = participantForRun(source, member);
       const agents = await this.forkReadiness(running);
       signal?.throwIfAborted();
       const settings = await this.deps.settings.getPublicSettings();
-      const refusal = this.chat.newChatOffers.forkToNewChatRefusal(source, running, agents, settings);
+      const refusal = this.chat.newChatOffers.forkToNewChatRefusal(source, running, agents, settings, point);
       if (refusal) {
         throw new Error(`@${member.handle} cannot be forked to a new chat: ${refusal}`);
       }
@@ -122,7 +124,9 @@ export class ChatForks {
       if (!created) {
         throw new Error("Could not make the new chat.");
       }
-      const mainSession: ChatParticipant = { ...created, forkOrigin: forkOriginFor(source, member, seen) };
+      // Cut before the member's newest turn: a copy that cannot end there
+      // is not made (it would hold what came after).
+      const mainSession: ChatParticipant = point && !point.seen ? created : { ...created, forkOrigin: forkOriginFor(source, member, seen, point?.latest === false) };
       signal?.throwIfAborted();
       const now = new Date().toISOString();
       conversation = {
@@ -207,6 +211,20 @@ export class ChatForks {
       }
     }
     return lastMemberTurnEnd(source.messages, participantId);
+  }
+
+  /** Fork from here: where the member's copy is cut at that message, read
+   *  from the whole chat as saved (it can be older than the messages read);
+   *  refused for a message gone, or one it is not offered under for this
+   *  member (the chat changed since it was shown). */
+  private async forkFromMessage(source: Conversation, messageId: string, participantId: string): Promise<ForkFromMessagePoint> {
+    const point = typeof this.deps.storage.conversationForkPoint === "function"
+      ? await this.deps.storage.conversationForkPoint(source.id, messageId)
+      : forkFromMessagePoint(source.messages, messageId);
+    if (!point || point.participantId !== participantId) {
+      throw new Error("That message can no longer be forked from.");
+    }
+    return point;
   }
 
   /**
@@ -331,7 +349,7 @@ export class ChatForks {
     }
     // The copy ends with the turn of the reply the User saw last, at the
     // point that reply recorded in this session, or by its finish.
-    const cut = forkCutFor(origin.seen, sessionId);
+    const cut = { ...forkCutFor(origin.seen, sessionId), ...(origin.exactCut ? { exact: true as const } : {}) };
     session.forkFrom = { participantId: origin.participantId, sessionId, kind: origin.kind, conversationId: origin.conversationId, cut };
     session.forkedFromParticipantId = origin.participantId;
     void this.deps.debugLogs.write("chat.session.fork-to-new-chat", {
@@ -342,17 +360,7 @@ export class ChatForks {
       cut: cut.at ? "recorded" : cut.finishedBy ? "by-time" : "none",
       ...(cut.unknown ? { cutUnknown: cut.unknown } : {})
     });
-    void this.chat.store.withChatMutation(conversation, async () => {
-      if (chatSessions(conversation).some((item) => item.participantId === participant.id)) return;
-      upsertSession(conversation, session);
-      this.chat.store.queueSnapshot(conversation);
-    }).catch((error) => {
-      void this.deps.debugLogs.write("chat.session.persist-failed", {
-        conversationId: conversation.id,
-        participantId: participant.id,
-        error: error instanceof Error ? error.message : String(error)
-      });
-    });
+    this.chat.memberSessions.saveStartingSession(conversation, session);
     return undefined;
   }
 
@@ -406,19 +414,21 @@ export class ChatForks {
     conversation: Conversation,
     participant: ChatParticipant,
     forkSource: ChatSessionForkSource
-  ): { forkCut?: { at?: string; sessionId?: string; finishedBy?: string; unknown?: string }; onForkCutMissed?: (reason: string) => void } {
+  ): { forkCut?: ForkCutRequest; onForkCutMissed?: (reason: string) => void } {
     const cut = forkSource.cut;
     if (!cut) return {};
     const note = (reason: string): void => {
       const text = forkCutNoteText(participant, reason);
       if (text) this.postForkNotice(conversation, participant, "cut-missed", text);
     };
+    // Fork from here: no copy at all rather than a whole one.
+    const exact = cut.exact ? { exact: true as const } : {};
     // No point to give the CLI: it copies the whole session and says why
     // once it knows there is a copy to make.
-    if (cut.unknown) return { forkCut: { unknown: cut.unknown }, onForkCutMissed: note };
+    if (cut.unknown) return { forkCut: { unknown: cut.unknown, ...exact }, onForkCutMissed: note };
     const forkCut = cut.at
-      ? { at: cut.at, ...(cut.sessionId ? { sessionId: cut.sessionId } : {}) }
-      : cut.finishedBy ? { finishedBy: cut.finishedBy } : undefined;
+      ? { at: cut.at, ...(cut.sessionId ? { sessionId: cut.sessionId } : {}), ...exact }
+      : cut.finishedBy ? { finishedBy: cut.finishedBy, ...exact } : undefined;
     return forkCut ? { forkCut, onForkCutMissed: note } : {};
   }
 

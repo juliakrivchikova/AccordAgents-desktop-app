@@ -3,6 +3,7 @@ import type { Conversation } from "../../shared/types";
 import { sessionsViewNamesOf, sessionsViewText } from "../../shared/sessionsViewText";
 import { upsertConversationSummary } from "./conversation-summaries";
 import { requestComposerFocus, takeComposerFocusRequest } from "./composer-focus-request";
+import { leaveForkedMessageInComposer } from "./fork-message-draft";
 import { laterLoadingNotice } from "./later-loading-notice";
 import { toast } from "sonner";
 import { cleanIpcError } from "../lib/ipc-error";
@@ -24,11 +25,17 @@ export function createChatForkAction(state: AppState, conversationActions: Conve
    */
   async function forkChatParticipantToNewChat(participantId: string, options: ForkToNewChatOptions = {}): Promise<boolean> {
     if (!state.conversation || state.conversation.kind !== "chat") return false;
-    const conversationId = state.conversation.id;
+    return forkChatToNewChat(state.conversation.id, participantId, options);
+  }
+
+  /** The same for a member of any chat, open or not (the sidebar's Fork
+   *  copies a chat's main session); `options.source` words a refusal of a
+   *  chat that is not open. */
+  async function forkChatToNewChat(conversationId: string, participantId: string, options: ForkToNewChatOptions = {}): Promise<boolean> {
     if (state.startingChatRef.current) return false;
     state.startingChatRef.current = true;
     state.setError(undefined);
-    // Still on the chat she forked from, on the same screen: no other chat
+    // Still where she forked from, on the same screen: no other chat
     // opened since (from the sidebar, search or a notice), not New chat or
     // Settings. A click on the open chat counts as an open request too, so the
     // latest request is told by what it was for, never by the count alone.
@@ -36,7 +43,7 @@ export function createChatForkAction(state: AppState, conversationActions: Conve
     const openRequestAtClick = state.openConversationRequestRef.current;
     // A refusal said by a notice once she has gone elsewhere is worded by the
     // chat she forked from (its sessions view names nobody by handle).
-    const source = state.conversation?.id === conversationId ? state.conversation : undefined;
+    const source = state.conversation?.id === conversationId ? state.conversation : options.source;
     const stillHere = (): boolean =>
       state.railViewRef.current === railViewAtClick &&
       (state.openConversationRequestRef.current === openRequestAtClick || state.openConversationTargetRef.current === conversationId);
@@ -48,14 +55,14 @@ export function createChatForkAction(state: AppState, conversationActions: Conve
         runId: crypto.randomUUID(),
         participants: [],
         skipDefaultParticipants: true,
-        forkOf: { conversationId, participantId }
+        forkOf: { conversationId, participantId, ...(options.messageId ? { messageId: options.messageId } : {}) }
       });
       created = result.conversation;
     } catch (caught) {
-      // Said where she is: in the chat she forked from, or by a notice once
-      // she has gone elsewhere (an error banner there would be about a chat
-      // she is not looking at).
-      if (stillHere()) state.setError(cleanIpcError(caught));
+      // Said where she is: in the chat she forked from while it is on
+      // screen, or by a notice otherwise (an error banner would be about a
+      // chat she is not looking at).
+      if (stillHere() && state.conversation?.id === conversationId) state.setError(cleanIpcError(caught));
       else toast.error(sessionsViewText(cleanIpcError(caught), source ? sessionsViewNamesOf(source) : undefined));
       return false;
     } finally {
@@ -66,8 +73,11 @@ export function createChatForkAction(state: AppState, conversationActions: Conve
     }
     state.setSummaries((current) => upsertConversationSummary(current, created));
     markOwnChatSeen(created);
+    // Fork from here under her message: it waits, unsent, where she types,
+    // the caret after it.
+    const caret = options.draft ? leaveForkedMessageInComposer(conversationId, options.draft, created.id) : undefined;
     if (stillHere()) {
-      requestComposerFocus(created.id);
+      requestComposerFocus(created.id, caret);
       state.setRailView("chats");
       const openRequest = state.openConversationRequestRef.current + 1;
       await conversationActions.openConversation(created.id);
@@ -89,7 +99,7 @@ export function createChatForkAction(state: AppState, conversationActions: Conve
             // Asked once its open began (an open drops a request for any
             // other chat): taken when its composer appears, or at once when
             // the chat is already on screen.
-            requestComposerFocus(created.id);
+            requestComposerFocus(created.id, caret);
           }
         }
       } : undefined);
@@ -98,5 +108,5 @@ export function createChatForkAction(state: AppState, conversationActions: Conve
     return true;
   }
 
-  return { forkChatParticipantToNewChat };
+  return { forkChatParticipantToNewChat, forkChatToNewChat };
 }

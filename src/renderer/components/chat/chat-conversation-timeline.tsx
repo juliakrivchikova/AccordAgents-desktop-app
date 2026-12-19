@@ -5,15 +5,12 @@ import type {
   AgentRunProgress,
   AppSettings,
   ChatAppToolApproval,
-  ChatAppToolApprovalRequest,
-  ChatClaudePlanDecision,
-  ChatUserQuestionAnswers,
-  ChatAppToolApprovalScope,
   ChatParticipant,
   ChatMessage,
   ChatParticipantRequestBatch,
   ChatParticipantSession
 } from "../../../shared/types";
+import type { RespondToChatAppToolApproval } from "../../app/chat-action-types";
 import { TimelineLoadMoreRow } from "../conversation/timeline-primitives";
 import type { ParticipantCompactHandler } from "../content/participant-hover-card";
 import { ChatAppToolApprovalList } from "./chat-app-tool-approvals";
@@ -58,16 +55,7 @@ export const ChatConversationTimeline = memo(function ChatConversationTimeline(p
   onLoadOlderMessages: () => void;
   onOpenThread: (messageId: string) => void;
   onRejectMentions: (sourceMessageId: string, targetParticipantIds: string[]) => void;
-  onRespondToAppToolApproval: (
-    approvalId: string,
-    approve: boolean,
-    scope?: ChatAppToolApprovalScope,
-    draftOverride?: ChatAppToolApprovalRequest,
-    codexDecisionId?: string,
-    planDecision?: ChatClaudePlanDecision,
-    questionAnswers?: ChatUserQuestionAnswers,
-    signInCallbackUrl?: string
-  ) => Promise<void>;
+  onRespondToAppToolApproval: RespondToChatAppToolApproval;
   onRespondToChoice: (sourceMessageId: string, choiceId: string, response: ChatChoiceResponse) => void | Promise<void>;
   onScroll: () => void;
   onScrollIntent: () => void;

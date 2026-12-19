@@ -3,7 +3,7 @@ import test from "node:test";
 import { act, create } from "react-test-renderer";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { Conversation } from "../../../shared/types";
-import { FORK_TO_NEW_CHAT_DETAIL, FORK_TO_NEW_CHAT_LABEL } from "../../../shared/forkToNewChat";
+import { FORK_TO_NEW_CHAT_DETAIL, FORK_TO_NEW_CHAT_LABEL, forkToNewChatSupportFromHello } from "../../../shared/forkToNewChat";
 import { ChatParticipantRosterRow } from "./chat-participant-roster-row";
 import { forkToNewChatReasonFor, machineForkSupportFrom } from "./use-fork-to-new-chat";
 import { memberSettingsActions } from "./chat-member-model-access";
@@ -123,6 +123,8 @@ test("the menus' reasons come from the chat as the desktop has it: its session, 
       { machineId: "m-agy", name: "New", connected: true, lastHello: { forkToNewChatSupported: true, antigravityForkSupported: true } as never }
     ]
   });
+  assert.deepEqual([forkToNewChatSupportFromHello(support.get("m-1"), "codex-cli"), forkToNewChatSupportFromHello(support.get("m-1"), "codex-cli", "exactCut")], ["supported", "outdated"],
+    "its Fork from here needs a hello flag of its own");
   assert.equal(forkToNewChatReasonFor(boxed, answered, [{ kind: "codex-cli", label: "Codex CLI", installed: false }], settings, support), undefined,
     "a machine's member runs on that machine's CLI");
   assert.match(String(forkToNewChatReasonFor({ ...TAYLOR, homeMachineId: "m-1" }, answered, [], settings, support)), /older program/);

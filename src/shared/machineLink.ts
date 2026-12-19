@@ -113,6 +113,10 @@ export interface MachineHelloBody {
   forkToNewChatSupported?: boolean;
   /** This runtime also forks Antigravity ACP sessions (`session/fork`). */
   antigravityForkSupported?: boolean;
+  /** This runtime ends such a copy exactly at the message the User forked
+   *  from, or starts clean and says why (`forkOrigin.exactCut`, Fork from
+   *  here); absent before, when it copied the whole session past it. */
+  exactForkCutSupported?: boolean;
   /** This runtime runs Codex's Full Access and Plan mode as the sessions
    *  view's menus set them (src/shared/chatAccessModes.ts); absent before,
    *  when Full Access ran as Ask for approval and Plan mode was dropped. */

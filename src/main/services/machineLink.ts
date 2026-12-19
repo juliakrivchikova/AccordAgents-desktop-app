@@ -16,7 +16,7 @@
 import type { CliStartDefaultsByKind } from "../../shared/cliStartDefaults";
 import type { MachineMemberRestartSupport, MemberProcessFeature } from "../../shared/memberRestart";
 import type { MachineSessionMoveTarget } from "../../shared/memberSessionMove";
-import type { ForkToNewChatMachineSupport } from "../../shared/forkToNewChat";
+import type { ForkMachineFeature, ForkToNewChatMachineSupport } from "../../shared/forkToNewChat";
 import type { CliModesMachineSupport } from "../../shared/chatAccessModes";
 import type { MachineLinkStatus, MachineRecord, MachineScriptsOperation } from "../../shared/machineLink";
 import type { MobilePairingPackage } from "../../shared/mobilePairing";
@@ -139,8 +139,8 @@ export class MachineLinkService {
    *  session in another chat (Fork to new chat), by the last hello it sent
    *  this desktop, connected or not: its program changes only through this
    *  desktop. */
-  forkToNewChatSupport(machineId: string, kind?: ChatProviderKind): ForkToNewChatMachineSupport {
-    return this.modules.machineSupport.forkToNewChatSupport(machineId, kind);
+  forkToNewChatSupport(machineId: string, kind?: ChatProviderKind, feature?: ForkMachineFeature): ForkToNewChatMachineSupport {
+    return this.modules.machineSupport.forkToNewChatSupport(machineId, kind, feature);
   }
 
   /** Whether a machine runs Codex's Full Access and Plan mode as the menus

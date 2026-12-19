@@ -136,6 +136,8 @@ await build({
     "renderer/components/search/chat-search-escape.test.tsx",
     "renderer/components/shell/chat-search.test.tsx",
     "renderer/components/shell/sidebar-nav.test.tsx",
+    "renderer/components/shell/sidebar-fork.test.tsx",
+    "renderer/components/chat/chat-message-fork.test.tsx",
     "renderer/app/use-app-navigation.test.ts",
     "renderer/app/running-participant-target.test.ts",
     "renderer/app/conversation-summaries.test.ts",

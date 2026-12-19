@@ -1,4 +1,4 @@
-import type { SubagentProviderChange, ChatProviderKind, ChatAppToolApprovalRequest, ChatClaudePlanDecision, ChatUserQuestionAnswers, ChatAppToolApprovalScope, ChatFileInput, ChatImageInput, ChatParticipantConfig, ChatSkillMention, RepoFileMention, ChatProviderSwitchCheck, ProviderSwitchTarget, SwitchChatParticipantProviderRequest } from "../../shared/types";
+import type { SubagentProviderChange, ChatProviderKind, ChatAppToolApprovalRequest, ChatClaudePlanDecision, ChatUserQuestionAnswers, ChatAppToolApprovalScope, ChatFileInput, ChatImageInput, ChatMessage, ChatParticipantConfig, ChatSkillMention, Conversation, RepoFileMention, ChatProviderSwitchCheck, ProviderSwitchTarget, SwitchChatParticipantProviderRequest } from "../../shared/types";
 import type { StartChatAccordOptions } from "./new-chat-start";
 import type { ChatParticipantRuntimePatch } from "./chat-action-helpers";
 
@@ -6,6 +6,14 @@ export interface ForkToNewChatOptions {
   /** Opens a chat as the sidebar does, from the notice of a fork made after
    *  she went to another chat or screen. */
   openChat?: (conversationId: string) => void;
+  /** The chat forked from, as read, when it is not the open one: a refusal
+   *  is worded by it. */
+  source?: Pick<Conversation, "metadata" | "messages">;
+  /** Fork from here: the message the copy is cut at. */
+  messageId?: string;
+  /** Fork from here under a User's message: left unsent in the new chat's
+   *  composer, with what she attached (fork-message-draft.ts). */
+  draft?: ChatMessage;
 }
 
 export interface ChatActions {
@@ -33,18 +41,25 @@ export interface ChatActions {
   restartChatParticipant: (participantId: string, stopBackgroundTasks?: boolean) => Promise<boolean>;
   /** Fork to new chat: a new chat whose main session is a copy of this member. */
   forkChatParticipantToNewChat: (participantId: string, options?: ForkToNewChatOptions) => Promise<boolean>;
+  /** The same for a member of any chat, open or not. */
+  forkChatToNewChat: (conversationId: string, participantId: string, options?: ForkToNewChatOptions) => Promise<boolean>;
   startChatAccord: (options: StartChatAccordOptions) => Promise<boolean>;
-  respondToChatAppToolApproval: (
-    approvalId: string,
-    approve: boolean,
-    scope?: ChatAppToolApprovalScope,
-    draftOverride?: ChatAppToolApprovalRequest,
-    codexDecisionId?: string,
-    planDecision?: ChatClaudePlanDecision,
-    questionAnswers?: ChatUserQuestionAnswers,
-    signInCallbackUrl?: string
-  ) => Promise<void>;
+  respondToChatAppToolApproval: RespondToChatAppToolApproval;
 }
+
+/** Her answer to a card a member raised: approve or deny it, with what the
+ *  card carries (its scope, an edited request, a CLI's decision, a plan
+ *  decision, question answers, a sign-in callback). */
+export type RespondToChatAppToolApproval = (
+  approvalId: string,
+  approve: boolean,
+  scope?: ChatAppToolApprovalScope,
+  draftOverride?: ChatAppToolApprovalRequest,
+  codexDecisionId?: string,
+  planDecision?: ChatClaudePlanDecision,
+  questionAnswers?: ChatUserQuestionAnswers,
+  signInCallbackUrl?: string
+) => Promise<void>;
 
 export interface SendChatMessageOptions extends ChatRunScopeOptions {
   content?: string;
