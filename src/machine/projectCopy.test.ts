@@ -9,6 +9,7 @@ import type { MachineCopyAckBody, MachineCopyPieceBody, MachineProjectCopy } fro
 import type { MachineOperationContext } from "../main/services/machineOperations/runner";
 import { ProjectCopySender } from "../main/services/projectCopy/sender";
 import { writeProjectSnapshot, type ProjectSnapshot } from "../main/services/projectCopy/snapshot";
+import { copyIdOf } from "../main/services/projectCopy/copier";
 import { MachineProjectCopies, type MachineProjectCopiesOptions } from "./projectCopy";
 
 const MACHINE = "machine-1";
@@ -33,7 +34,8 @@ async function stand(t: TestContext): Promise<Stand> {
   for (let index = 0; index < 8; index += 1) fs.writeFileSync(path.join(source, "src", `blob-${index}.bin`), randomBytes(256 * 1024));
   const snapshot = await writeProjectSnapshot(source, path.join(dir, "snapshots"));
   const installRoot = path.join(dir, "machine");
-  const copy: MachineProjectCopy = { copyId: snapshot.copyId, slug: "project-0123456789", bytes: snapshot.bytes, sha256: snapshot.sha256, pieceBytes: 64 * 1024 };
+  const slug = "project-0123456789";
+  const copy: MachineProjectCopy = { copyId: copyIdOf(slug, snapshot.sha256), slug, bytes: snapshot.bytes, sha256: snapshot.sha256, pieceBytes: 64 * 1024 };
   return { dir, source, installRoot, repo: path.join(installRoot, "workspace", "mirrors", copy.slug, "repo"), snapshot, copy, delivered: [] };
 }
 
@@ -127,7 +129,7 @@ test("cut off at 40% (its program restarted), the copy goes on from what the mac
   await assert.rejects(first.machine.receive(s.copy, context(new AbortController().signal)), /stopped sending/);
   await sending;
   assert.equal(fs.existsSync(s.repo), false, "nothing published from a part");
-  const spool = path.join(s.installRoot, "workspace", "mirrors", `.copy-${s.copy.copyId}.tar.part`);
+  const spool = path.join(s.installRoot, "workspace", "mirrors", `.copy-${s.copy.slug}~${s.copy.copyId}.tar.part`);
   const kept = fs.statSync(spool).size;
   assert.ok(kept >= s.copy.bytes * 0.4 && kept < s.copy.bytes, `kept ${kept} of ${s.copy.bytes}`);
 
@@ -142,6 +144,53 @@ test("cut off at 40% (its program restarted), the copy goes on from what the mac
   assert.ok(Math.min(...s.delivered) >= kept - s.copy.pieceBytes, "the second run starts where the machine was");
   assert.deepEqual(files(s.repo), files(s.source));
   assert.deepEqual(leftovers(s), []);
+});
+
+test("its computer restarted mid-copy: the same snapshot asked again goes on at once from what came; a newer one replaces an abandoned older one", async (t) => {
+  const s = await stand(t);
+  let clock = Date.now();
+  const { machine, link } = room(s, { now: () => clock });
+  // The app quit at 40%: its request is never ended, the machine still waits.
+  const quit = new ProjectCopySender(link, MACHINE, s.copy, s.snapshot.file, {
+    tickMs: 5, onAcked: (received) => { if (received >= s.copy.bytes * 0.4) quit.stop(); }
+  });
+  const quitting = quit.run();
+  const first = machine.receive(s.copy, context(new AbortController().signal)).then(() => "published", (error: Error) => error.message);
+  await quitting;
+  const spool = path.join(s.installRoot, "workspace", "mirrors", `.copy-${s.copy.slug}~${s.copy.copyId}.tar.part`);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  const kept = fs.statSync(spool).size;
+  assert.ok(kept >= s.copy.bytes * 0.4 && kept < s.copy.bytes, `kept ${kept} of ${s.copy.bytes}`);
+
+  // Relaunched, it asks for the same snapshot: no wait, no "being copied already".
+  s.delivered.length = 0;
+  const again = new ProjectCopySender(link, MACHINE, s.copy, s.snapshot.file, { tickMs: 5 });
+  const resumed = again.run();
+  const result = await machine.receive(s.copy, context(new AbortController().signal));
+  again.stop();
+  await resumed;
+  assert.match(await first, /asked for this copy again/);
+  assert.equal(result.copied, true);
+  assert.ok(Math.min(...s.delivered) >= kept - s.copy.pieceBytes, "it goes on where the machine was");
+  assert.deepEqual(files(s.repo), files(s.source));
+  assert.deepEqual(leftovers(s), []);
+
+  // An older snapshot of another project, abandoned, gives way to a newer one,
+  // and what came of it goes; while its computer still sends, it does not.
+  const older = { ...s.copy, slug: "other-0123456789", copyId: "0".repeat(32) };
+  const stale = machine.receive(older, context(new AbortController().signal)).then(() => "published", (error: Error) => error.message);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const newer = { ...s.copy, slug: older.slug };
+  await assert.rejects(machine.receive(newer, context(new AbortController().signal)), /being copied to the machine already/);
+  clock += 31_000;
+  const replacing = new ProjectCopySender(link, MACHINE, newer, s.snapshot.file, { tickMs: 5 });
+  const sendingNewer = replacing.run();
+  const replaced = await machine.receive(newer, context(new AbortController().signal));
+  replacing.stop();
+  await sendingNewer;
+  assert.match(await stale, /newer snapshot/);
+  assert.equal(replaced.copied, true);
+  assert.deepEqual(leftovers(s), [], "the older snapshot's file went with it");
 });
 
 test("stopped by its computer, a copy leaves nothing: no project, no snapshot", async (t) => {
@@ -178,7 +227,7 @@ test("a copy the machine has, with uncommitted work, is left as it is", async (t
   assert.equal(result.copied, false);
   assert.equal(result.inspection.state, "dirty");
   assert.deepEqual(files(path.dirname(s.repo)), { "feature/work.txt": Buffer.from("a worktree beside it\n").toString("base64"), "repo/UNCOMMITTED": Buffer.from("the member's work\n").toString("base64") });
-  assert.equal(fs.existsSync(path.join(s.installRoot, "workspace", "mirrors", `.copy-${s.copy.copyId}.tar.part`)), false);
+  assert.equal(fs.existsSync(path.join(s.installRoot, "workspace", "mirrors", `.copy-${s.copy.slug}~${s.copy.copyId}.tar.part`)), false);
 });
 
 test("a piece for a copy the machine is not receiving is refused, not written", async (t) => {

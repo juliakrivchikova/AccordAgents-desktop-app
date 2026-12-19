@@ -37,6 +37,9 @@ const SPACE_RESERVE_BYTES = 512 * 1024 * 1024;
 /** A snapshot or a folder left by a copy that never finished is swept after a day. */
 const STALE_MS = 24 * 60 * 60_000;
 const SILENCE_MS = 10 * 60_000;
+/** A copy of another snapshot of the same project waits this long for its
+ *  computer before a newer one takes its place. */
+const ABANDONED_MS = 30_000;
 /** Pieces a copy holds in memory before it writes them. */
 const QUEUED_PIECES = 8;
 
@@ -47,8 +50,14 @@ interface Receiving {
   queued: number;
   writes: Promise<void>;
   heardAt: number;
+  /** When the request for it was last heard from its computer. */
+  askedAt(): number;
   failed?: Error;
   wake?: () => void;
+  /** Its request asked again (`keep`), or another snapshot took its place. */
+  replaced?: "keep" | "drop";
+  /** Settles once its request ended and its file is closed. */
+  ended: Promise<void>;
 }
 
 /**
@@ -81,17 +90,32 @@ export class MachineProjectCopies {
   async receive(copy: MachineProjectCopy, context: MachineOperationContext): Promise<MachineProjectCopyResult> {
     const repo = path.join(this.mirrors, copy.slug, "repo");
     context.progress({ phase: "Checking the machine's copy of the project" });
+    // Its computer asks again for the same snapshot after it restarted, or
+    // for a newer one: the copy goes on from here (the snapshot's file is
+    // kept), or the older snapshot's goes. Another snapshot still being sent
+    // is left to finish.
+    const earlier = [...this.receiving.values()].find((item) => item.copy.slug === copy.slug);
+    if (earlier) {
+      const same = earlier.copy.copyId === copy.copyId;
+      if (!same && this.now() - Math.max(earlier.heardAt, earlier.askedAt()) < ABANDONED_MS) {
+        throw new Error("This project is being copied to the machine already.");
+      }
+      earlier.replaced = same ? "keep" : "drop";
+      earlier.wake?.();
+      await earlier.ended;
+      if (this.receiving.has(copy.copyId) || [...this.receiving.values()].some((item) => item.copy.slug === copy.slug)) {
+        throw new Error("This project is being copied to the machine already.");
+      }
+    }
     const before = await this.inspectRepo(repo, context.signal);
     if (before.state !== "absent") return { inspection: before, copied: false };
-    if ([...this.receiving.values()].some((item) => item.copy.slug === copy.slug)) {
-      throw new Error("This project is being copied to the machine already.");
-    }
     await mkdir(this.mirrors, { recursive: true, mode: 0o700 });
-    await this.sweep(copy.copyId);
-    const spool = path.join(this.mirrors, `.copy-${copy.copyId}.tar.part`);
+    await this.sweep(copy);
+    const spool = this.spool(copy);
     // Not O_APPEND: Linux appends a positioned write there whatever its offset.
     const file = await open(spool, constants.O_RDWR | constants.O_CREAT, 0o600);
     let keepSpool = true;
+    let endReceiving: (() => void) | undefined;
     try {
       // Only whole pieces it said it has count; the rest comes again.
       const size = (await file.stat()).size;
@@ -103,11 +127,19 @@ export class MachineProjectCopies {
         keepSpool = false;
         throw new Error(`The machine needs about ${gib(needed)} free for this project and has ${gib(free)}. Free some space on it (Settings → Machines) and try again.`);
       }
-      const receiving: Receiving = { copy, file, received, queued: 0, writes: Promise.resolve(), heardAt: this.now() };
+      let ended!: () => void;
+      const receiving: Receiving = {
+        copy, file, received, queued: 0, writes: Promise.resolve(), heardAt: this.now(),
+        askedAt: () => context.heardAt(), ended: new Promise<void>((resolve) => { ended = resolve; })
+      };
+      endReceiving = ended;
       this.receiving.set(copy.copyId, receiving);
       try {
         await this.ack(receiving);
         await this.untilWhole(receiving, context);
+      } catch (error) {
+        if (receiving.replaced === "drop") keepSpool = false;
+        throw error;
       } finally {
         this.receiving.delete(copy.copyId);
         await receiving.writes.catch(() => undefined);
@@ -143,6 +175,7 @@ export class MachineProjectCopies {
     } finally {
       await file.close().catch(() => undefined);
       if (!keepSpool) await rm(spool, { force: true }).catch(() => undefined);
+      endReceiving?.();
     }
   }
 
@@ -193,6 +226,8 @@ export class MachineProjectCopies {
     for (;;) {
       if (receiving.failed) throw receiving.failed;
       context.signal.throwIfAborted();
+      if (receiving.replaced === "keep") throw new Error("Its computer asked for this copy again; it goes on there.");
+      if (receiving.replaced === "drop") throw new Error("A newer snapshot of this project took its place.");
       const percent = Math.floor(receiving.received / receiving.copy.bytes * 100);
       if (percent !== shown) {
         shown = percent;
@@ -217,16 +252,26 @@ export class MachineProjectCopies {
     return parseMachineMirrorProbe(await bash(machineMirrorProbeScript(repo), signal));
   }
 
-  /** Snapshots and unpacked folders left by copies that never finished. */
-  private async sweep(current: string): Promise<void> {
+  /** Where a copy's snapshot is written: named by its project, so a newer
+   *  snapshot of it finds what an older one left. */
+  private spool(copy: MachineProjectCopy): string {
+    return path.join(this.mirrors, `.copy-${copy.slug}~${copy.copyId}.tar.part`);
+  }
+
+  /** Snapshots and unpacked folders left by copies that never finished: an
+   *  older snapshot of `copy`'s project at once (it is never sent again),
+   *  any other after a day. */
+  private async sweep(copy: MachineProjectCopy): Promise<void> {
     const old = async (target: string): Promise<boolean> => {
       const stats = await stat(target).catch(() => undefined);
       return Boolean(stats && this.now() - stats.mtimeMs > STALE_MS);
     };
-    const live = new Set([current, ...this.receiving.keys()]);
+    const live = new Set([copy.copyId, ...this.receiving.keys()]);
     for (const name of await readdir(this.mirrors).catch(() => [] as string[])) {
-      const spool = /^\.copy-(.+)\.tar\.part$/.exec(name);
-      if (spool && !live.has(spool[1]!) && await old(path.join(this.mirrors, name))) await rm(path.join(this.mirrors, name), { force: true });
+      const spool = /^\.copy-(.+)~([^~]+)\.tar\.part$/.exec(name);
+      if (spool && !live.has(spool[2]!) && (spool[1] === copy.slug || await old(path.join(this.mirrors, name)))) {
+        await rm(path.join(this.mirrors, name), { force: true });
+      }
       if (name.startsWith(".")) continue;
       for (const inner of await readdir(path.join(this.mirrors, name)).catch(() => [] as string[])) {
         const staging = /^\.repo\.copy-(.+)$/.exec(inner);

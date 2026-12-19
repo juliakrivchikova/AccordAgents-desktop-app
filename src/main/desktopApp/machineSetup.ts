@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import path from "node:path";
 import { CloudRunPreparationService } from "../services/cloudRunPreparation";
 import { app } from "electron";
@@ -11,6 +12,7 @@ import { sendToMainWindow } from "./windowState";
 import type { DesktopApp } from "./desktopApp";
 import { prepareJoinedCloudRun } from "./awsJoinedMachine";
 import { copyProjectThroughServer } from "../services/projectCopy/copier";
+import { sweepProjectSnapshots } from "../services/projectCopy/snapshot";
 
 /**
  * Puts a project on a machine once. A machine whose program takes copies
@@ -26,12 +28,21 @@ export function bootstrapMachineProject(desktopApp: DesktopApp, machineId: strin
   }
   return copyProjectThroughServer({
     link: link.projectCopyLink(),
-    snapshots: path.join(app.getPath("temp"), "accordagents-project-copies"),
+    snapshots: projectSnapshotFolder(),
     waitForConnected: async (id, timeoutMs) => Boolean(await desktopApp.machineLinkService?.waitForConnected(id, timeoutMs))
   }, machineId, localPath, signal, progress);
 }
 
+/** Where this profile keeps the snapshots it sends: its own folder, so a
+ *  second copy of the app never takes another's snapshot for a leftover. */
+function projectSnapshotFolder(): string {
+  const profile = createHash("sha256").update(app.getPath("userData")).digest("hex").slice(0, 12);
+  return path.join(app.getPath("temp"), `accordagents-project-copies-${profile}`);
+}
+
 export function createMachineSetup(desktopApp: DesktopApp): void {
+  // A snapshot left when the app quit or stopped mid-copy goes as it starts.
+  void sweepProjectSnapshots(projectSnapshotFolder()).catch(() => undefined);
   desktopApp.machineInstallerService = new MachineInstallerService({
     store: desktopApp.settingsService,
     doctor: desktopApp.cloudRunDoctorService,

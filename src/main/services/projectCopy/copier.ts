@@ -1,11 +1,11 @@
-import { rm } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import type { MachineMaintenanceOp, MachineMaintenanceOperation, MachineOperationProgress } from "../../../shared/machineMaintenance";
 import type { MachineMirrorBootstrapResult, MachineMirrorInspection } from "../../../shared/machineInstall";
 import { COPY_PIECE_BYTES, type MachineProjectCopy } from "../../../shared/machineProjectCopy";
 import { existingMirrorResult, MIRROR_CREATED_MESSAGE } from "../machineInstaller/projectMirrors";
 import { remoteMirrorSlug } from "../remoteMirrorSync";
 import { ProjectCopySender, type CopyLink } from "./sender";
-import { writeProjectSnapshot } from "./snapshot";
+import { removeProjectSnapshot, writeProjectSnapshot } from "./snapshot";
 
 /** The link's operations, as a copy uses them (machineLink/machineOperations.ts). */
 export interface ProjectCopyLink extends CopyLink {
@@ -49,7 +49,7 @@ export async function copyProjectThroughServer(options: ProjectCopyOptions, mach
     progress?.(`Reading your project · ${percent}%`);
   });
   const copy: MachineProjectCopy = {
-    copyId: snapshot.copyId, slug, bytes: snapshot.bytes, sha256: snapshot.sha256, pieceBytes: COPY_PIECE_BYTES,
+    copyId: copyIdOf(slug, snapshot.sha256), slug, bytes: snapshot.bytes, sha256: snapshot.sha256, pieceBytes: COPY_PIECE_BYTES,
     ...(snapshot.lineEndsFromGit ? { lineEndsFromGit: true } : {})
   };
   let shown = -1;
@@ -75,8 +75,14 @@ export async function copyProjectThroughServer(options: ProjectCopyOptions, mach
   } finally {
     sender.stop();
     await sending;
-    await rm(snapshot.file, { force: true }).catch(() => undefined);
+    await removeProjectSnapshot(snapshot.file);
   }
+}
+
+/** A copy is named by what it carries: the same project, unchanged, asked
+ *  again after this app restarted goes on from what the machine has. */
+export function copyIdOf(slug: string, sha256: string): string {
+  return createHash("sha256").update(`${slug}\n${sha256}`).digest("hex").slice(0, 32);
 }
 
 /** Runs `work`, and again after the link dropped or the machine's program

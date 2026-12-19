@@ -12,7 +12,6 @@ import { collectEntries, gitIndexModes } from "./entries";
 /** A project as it is now, in one file on this computer, sent to a machine
  *  piece by piece (shared/machineProjectCopy.ts). */
 export interface ProjectSnapshot {
-  copyId: string;
   file: string;
   bytes: number;
   sha256: string;
@@ -22,8 +21,8 @@ export interface ProjectSnapshot {
 
 /** Room left on this computer's disk beside the snapshot. */
 const SPACE_RESERVE_BYTES = 256 * 1024 * 1024;
-/** A snapshot left by a copy that never finished is swept after a day. */
-const STALE_MS = 24 * 60 * 60_000;
+/** The snapshots copies of this app are sending now. */
+const sending = new Set<string>();
 
 /**
  * Writes the snapshot of `localPath`: what the copy over rsync carried (the
@@ -36,7 +35,7 @@ export async function writeProjectSnapshot(localPath: string, folder: string, si
   const root = path.resolve(localPath);
   if (!(await stat(root)).isDirectory()) throw new Error(`${root} is not a folder.`);
   await mkdir(folder, { recursive: true, mode: 0o700 });
-  await sweepStale(folder);
+  await sweepProjectSnapshots(folder);
   const windows = process.platform === "win32";
   const index = await gitIndexModes(root, signal);
   const { entries, totalBytes } = await collectEntries(root, isMirrorEntrySkipped, windows ? index : { ...index, tracked: new Set() }, signal, !windows);
@@ -45,8 +44,8 @@ export async function writeProjectSnapshot(localPath: string, folder: string, si
   if (space.bavail * space.bsize < needed) {
     throw new Error(`This computer needs about ${gib(needed)} free to copy the project and has ${gib(space.bavail * space.bsize)}. Free some space and try again.`);
   }
-  const copyId = randomUUID();
-  const file = path.join(folder, `${copyId}.tar`);
+  const file = path.join(folder, `${randomUUID()}.tar`);
+  sending.add(file);
   const hash = createHash("sha256");
   let bytes = 0;
   let read = 0;
@@ -64,11 +63,29 @@ export async function writeProjectSnapshot(localPath: string, folder: string, si
       const percent = totalBytes ? Math.min(99, Math.floor(read / totalBytes * 100)) : 0;
       if (percent !== shown) { shown = percent; onProgress?.(percent); }
     }), counting, createWriteStream(file, { mode: 0o600 }), { signal });
+    return { file, bytes, sha256: hash.digest("hex"), lineEndsFromGit: windows && await autocrlf(root) };
   } catch (error) {
-    await rm(file, { force: true });
+    await removeProjectSnapshot(file);
     throw error;
   }
-  return { copyId, file, bytes, sha256: hash.digest("hex"), lineEndsFromGit: windows && await autocrlf(root) };
+}
+
+/** The snapshot was sent, or its copy ended. */
+export async function removeProjectSnapshot(file: string): Promise<void> {
+  await rm(file, { force: true }).catch(() => undefined);
+  sending.delete(file);
+}
+
+/**
+ * Removes the snapshots no copy of this app is sending: ones left when the
+ * app quit or stopped in the middle of a copy (the folder is this profile's
+ * own). Run as the app starts and before each snapshot.
+ */
+export async function sweepProjectSnapshots(folder: string): Promise<void> {
+  for (const name of await readdir(folder).catch(() => [] as string[])) {
+    const file = path.join(folder, name);
+    if (name.endsWith(".tar") && !sending.has(file)) await rm(file, { force: true }).catch(() => undefined);
+  }
 }
 
 async function autocrlf(root: string): Promise<boolean> {
@@ -76,15 +93,6 @@ async function autocrlf(root: string): Promise<boolean> {
     return (await runCommand("git", ["-C", root, "config", "--type=bool", "--get", "core.autocrlf"], { timeoutMs: 10_000 })).stdout.trim() === "true";
   } catch {
     return false;
-  }
-}
-
-async function sweepStale(folder: string): Promise<void> {
-  for (const name of await readdir(folder).catch(() => [] as string[])) {
-    if (!name.endsWith(".tar")) continue;
-    const file = path.join(folder, name);
-    const stats = await stat(file).catch(() => undefined);
-    if (stats && Date.now() - stats.mtimeMs > STALE_MS) await rm(file, { force: true });
   }
 }
 
