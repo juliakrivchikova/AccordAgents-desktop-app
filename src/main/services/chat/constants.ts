@@ -1,4 +1,4 @@
-export const HANDLE_PATTERN = /^[A-Za-z0-9_-]{1,32}$/;
+export { MEMBER_HANDLE_PATTERN as HANDLE_PATTERN } from "../../../shared/taskDelegationInput";
 
 /** ChatParticipantSession.instructionsAccessHash after a compaction: the
  *  member's next turn says its access again (MemberSessions.accessRestateDue). */

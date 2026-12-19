@@ -23,13 +23,14 @@ import { CHAT_ADMINISTRATOR_ROLE_ID, GENERIC_PARTICIPANT_ROLE_ID } from "../cons
 import { assertParticipantProvidersReady, chatParticipants, chatSessions, participantForRun, uniqueHandle, upsertSession } from "../members/identity";
 import { chatSubagentList, readySubagentKinds } from "../members/subagentList";
 import { subagentMachineOf, subagentReadyOnMachine } from "../../../../shared/subagentReadiness";
-import { delegationRefusal, markAddedWithoutCard, normalizeTaskDelegation, withTaskTitle } from "../members/removalRules";
+import { delegationRefusal, markAddedWithoutCard, withTaskTitle } from "../members/removalRules";
+import { hasTask, normalizeTaskDelegation, type ChatTaskDelegationInput, type GivenTaskInput } from "../../../../shared/taskDelegationInput";
 import { delegatedMemberHandleBase, delegationRequestedPermissions, participantManagementChangeEscalates } from "../members/rosterRequests";
 import { CHAT_PARTICIPANT_REQUEST_WAIT_DEFAULT_MS } from "./constants";
 import { turnSegmentKey } from "./delegationGroups";
 import { formatParticipantRequestMessage, participantRequestSummary, recordPreparedParticipantRequest } from "./requestRecords";
 import { createChatMessage } from "../store/messages";
-import type { ChatAppMcpActor, ChatTaskDelegationInput } from "../types";
+import type { ChatAppMcpActor } from "../types";
 import type { ChatModules } from "../modules";
 import type { ChatDependencies } from "../dependencies";
 
@@ -711,14 +712,6 @@ interface DelegatedRuntime {
   reasoningEffortUnverified?: true;
   agentMode: ChatAgentMode;
   requested: { model: string | null; reasoningEffort: string | null };
-}
-
-/** A delegation that carries a task: every one but a new member added
- *  without a task. */
-type GivenTaskInput = ChatTaskDelegationInput & { task: string };
-
-function hasTask(input: ChatTaskDelegationInput): input is GivenTaskInput {
-  return Boolean(input.task);
 }
 
 const MEMBER_ADDED_WITHOUT_TASK_NOTE = "Added without a task: nothing was sent to it and nothing runs. It waits until User writes to it in its session, or until you give it work (app_chat_delegate_task with its handle as assignee, or app_chat_request_participants).";
