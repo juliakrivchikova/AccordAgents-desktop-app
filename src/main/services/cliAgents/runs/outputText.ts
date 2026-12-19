@@ -73,6 +73,15 @@ export function endCliStatusRow(rows: CliStatusRows, onOutput: CliAgentOutputCal
   else emitStatusRow(onOutput, label ?? row.label, status, row.itemId, detail);
 }
 
+/** "Starting <CLI>" from a member's process started for this message to the CLI's first event, which takes it away
+ *  (`end`: the run ended before one). Its output carries the row away with that event. */
+export function startingRow(onOutput: CliAgentOutputCallback | undefined, cli: string): { onOutput?: CliAgentOutputCallback; end: () => void } {
+  const rows: CliStatusRows = {};
+  showCliStatusRow(rows, onOutput, `Starting ${cli}`, undefined, "startRow");
+  const end = (): void => endCliStatusRow(rows, onOutput, "remove", "startRow");
+  return { onOutput: onOutput && ((event) => { end(); onOutput(event); }), end };
+}
+
 /** The hooks whose rows show them running (`hook:<id>`), gone once done (endHookRows). */
 export function noteHookRow(holder: { hooks?: Set<string> }, itemId: string, running: boolean): void {
   if (running) (holder.hooks ??= new Set()).add(itemId);

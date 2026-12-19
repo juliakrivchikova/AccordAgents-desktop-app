@@ -27,7 +27,7 @@ import { notifyClaudeReplyStarted } from "./replies";
 import type { ClaudeOneShotStreamState } from "./types";
 import { SESSION_LOG_RETRIES } from "../constants";
 import { forkCopyNotMade, isForkSourceMissingError } from "../runs/forkSource";
-import { emitLiveOutput, errorText, failedCompact, isResumeMiss, reportSessionId, keptOptions, rerunOneShot } from "../runs/outputText";
+import { emitLiveOutput, errorText, failedCompact, isResumeMiss, reportSessionId, keptOptions, rerunOneShot, startingRow } from "../runs/outputText";
 import { stringField } from "../runs/records";
 import {
   agentRunEnv, normalizedExtraReadableDirs, promptWithImageFallback, withAppMcpClientStatus
@@ -516,7 +516,10 @@ export class ClaudeRuns {
           : this.cli.cliRuns.failed(participant, error);
       }
     });
-    return admit(acquired.entry, acquired.fresh, false);
+    // A process started for this message: "Starting Claude Code" until its first event (MCP servers, hooks).
+    const starting = acquired.fresh ? startingRow(options.onOutput, "Claude Code") : undefined;
+    if (starting) options = { ...options, onOutput: starting.onOutput };
+    return admit(acquired.entry, acquired.fresh, false).finally(() => starting?.end());
   }
 
   /**

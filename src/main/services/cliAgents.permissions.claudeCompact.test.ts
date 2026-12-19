@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { CliAgentRunner } from "./cliAgents";
-import { cliDependencies, cliParts } from "./cliAgents/test/cliParts";
+import { cliDependencies, cliParts, startRow } from "./cliAgents/test/cliParts";
 import type { CliAgentOutputEvent } from "./cliAgents/types";
 import { warmAgentKey } from "./cliAgents/warm/warmKeys";
 import {
@@ -118,7 +118,7 @@ test("each compaction the member's live Claude Code process runs is told once, w
     assert.equal(before.ok, true, JSON.stringify(before));
     assert.equal(take(), 0);
     // Its terminal's "Compacting conversation…" while it compacts, then "Conversation compacted": one row in the reply.
-    const rows = (events: CliAgentOutputEvent[]) => events.filter((event) => event.activityKind === "status").map((event) => `${event.activityItemId?.split(":")[0]} ${event.activityStatus} ${event.text.trim()}`);
+    const rows = (events: CliAgentOutputEvent[]) => events.filter((event) => event.activityKind === "status" && !startRow(event)).map((event) => `${event.activityItemId?.split(":")[0]} ${event.activityStatus} ${event.text.trim()}`);
     const filledOutput: CliAgentOutputEvent[] = [];
     const filled = await runner.run(participant, "Fill the context.", fixtureDir, undefined, "chat", undefined, { agentMode: "default", warm, sessionId: "fixture-session", onOutput: (event: CliAgentOutputEvent) => filledOutput.push(event) });
     assert.equal(filled.content, "Answered after compacting.");

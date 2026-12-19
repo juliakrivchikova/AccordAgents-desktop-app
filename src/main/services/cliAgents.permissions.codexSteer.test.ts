@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { CliAgentRunner } from "./cliAgents";
-import { cliParts } from "./cliAgents/test/cliParts";
+import { afterStart, cliParts } from "./cliAgents/test/cliParts";
 import type { ParticipantRunResult } from "./providers";
 import { writeCodexAppServerFixture } from "./cliAgents/test/runnerFixtures";
 
@@ -73,7 +73,7 @@ async function runSteer(refuseSteer: boolean): Promise<{ first: ParticipantRunRe
     // The first turn runs in Codex (its text has streamed) when the request comes.
     let streamed!: () => void;
     const running = new Promise<void>((resolve) => { streamed = resolve; });
-    const first = run("Build the old variant.", { onOutput: () => streamed() });
+    const first = run("Build the old variant.", { onOutput: afterStart(() => streamed()) });
     await running;
     const outcomes: string[] = [];
     const second = run("Correction: build the new one.", { steerIntoRunningTurn: (outcome: string) => outcomes.push(outcome) });
@@ -190,7 +190,7 @@ test("Stop pressed while Codex takes a steered message stops the turn it went in
   await withSlowCodex(slowCodex({ steerDelayMs: 500 }), async (run, calls) => {
     let streamed!: () => void;
     const running = new Promise<void>((resolve) => { streamed = resolve; });
-    const first = run("Build the old variant.", { onOutput: () => streamed() });
+    const first = run("Build the old variant.", { onOutput: afterStart(() => streamed()) });
     await running;
     const stop = new AbortController();
     const outcomes: string[] = [];
@@ -212,7 +212,7 @@ test("Codex acknowledges a steer during streamed text before the joined turn fin
   await withSlowCodex(slowCodex({ twoSteers: true, splitItem: true }), async (run) => {
     let started!: () => void;
     const streaming = new Promise<void>((resolve) => { started = resolve; });
-    const first = run("Long task", { onOutput: started });
+    const first = run("Long task", { onOutput: afterStart(() => started()) });
     await streaming;
     const outcomes: string[] = [];
     const second = run("Keep working", { steerIntoRunningTurn: (value: string) => outcomes.push(value) });
@@ -230,7 +230,7 @@ test("a refused Codex steer runs once in the resumed session after Send now clos
     const stop = new AbortController();
     let started!: () => void;
     const ready = new Promise<void>((resolve) => { started = resolve; });
-    const first = run("Long task", { onOutput: started }, stop.signal);
+    const first = run("Long task", { onOutput: afterStart(() => started()) }, stop.signal);
     await ready;
     const second = run("Correction: do this next.", { sessionId: "thread-steer", steerIntoRunningTurn: () => stop.abort() });
     assert.equal((await first).ok, false);
@@ -245,7 +245,7 @@ test("two requests delivered now to one Codex turn: each takes the turn over in 
   await withSlowCodex(slowCodex({ steerDelayMs: 300, twoSteers: true }), async (run, calls) => {
     let streamed!: () => void;
     const running = new Promise<void>((resolve) => { streamed = resolve; });
-    const first = run("Build the old variant.", { onOutput: () => streamed() });
+    const first = run("Build the old variant.", { onOutput: afterStart(() => streamed()) });
     await running;
     const outcomes: string[] = [];
     const second = run("Correction one.", { steerIntoRunningTurn: (outcome: string) => outcomes.push(`one ${outcome}`) });
