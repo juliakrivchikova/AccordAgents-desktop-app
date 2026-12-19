@@ -34,6 +34,7 @@ test("a Claude sign-in on a machine: its page shown and opened once, its code ch
   await s.settle();
   assert.deepEqual(s.operation(), { op: "sign-in", provider: "claude-code" });
   assert.ok(s.call()?.aliveEveryMs, "the computer says it still waits");
+  assert.ok((s.call()?.silenceMs ?? 0) > 5 * 60_000, "this computer waits out the CLI's own five minutes");
   const id = s.frames[0]!.authRequestId!;
   assert.equal(s.signIns.isActive(id), true);
   const page = "https://claude.ai/oauth/authorize?code=true&state=st4te";

@@ -80,7 +80,9 @@ export async function machineSharingSources(desktopApp: DesktopApp): Promise<Mac
     agentsMd: await exists(path.join(roots.codexHomeDir, "AGENTS.md")),
     skills: skills.size,
     rules: rules.length,
-    environment: Object.values(manual).filter((value) => typeof value === "string").length,
+    // Counted as machines get them: this computer's own found variables too,
+    // but not its folder paths.
+    environment: (await desktopApp.settingsService.exportMachineSettingsSnapshot().catch(() => undefined))?.agentEnvironment.length ?? 0,
     projects: newChatProjects(await desktopApp.storageService.listConversations(), undefined).projects
   };
 }

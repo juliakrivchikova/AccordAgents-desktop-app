@@ -154,6 +154,23 @@ test("AWS machine association and prepared project paths survive settings reload
   } finally { setHostPlatform(undefined); await rm(dir, { recursive: true, force: true }); }
 });
 
+test("what a joined machine gets and its project copies survive settings reload", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "accord-machine-sharing-reload-"));
+  setHostPlatform(createHeadlessPlatform({ userDataDir: dir, appVersion: "test" }));
+  try {
+    const service = new SettingsService();
+    await service.saveMachine({ id: "vm", name: "VM", deviceId: "d-vm", pairingKey: "test", createdAt: "now", joinedByLink: "inv-1" });
+    await service.saveMachineProjects("vm", { "/Users/test/repo": "/home/ubuntu/own/workspace/mirrors/repo-1" });
+    const pending = await new SettingsService().getMachineSharing("vm");
+    assert.equal(pending?.chosenAt, undefined, "still waiting for the owner's choice after a restart");
+    assert.equal(pending?.sharing.environment, false);
+    await service.saveMachineSharing("vm", { claudeMd: true, agentsMd: false, skills: true, rules: false, environment: false });
+    const restarted = new SettingsService();
+    assert.deepEqual((await restarted.getMachineSharing("vm"))?.sharing, { claudeMd: true, agentsMd: false, skills: true, rules: false, environment: false });
+    assert.deepEqual((await restarted.listMachineProjects()).vm, { "/Users/test/repo": "/home/ubuntu/own/workspace/mirrors/repo-1" });
+  } finally { setHostPlatform(undefined); await rm(dir, { recursive: true, force: true }); }
+});
+
 test("a machine settings snapshot applies its environment in one durable write and fails without partial changes", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "accord-machine-import-"));
   const file = path.join(dir, "settings.json");

@@ -83,6 +83,7 @@ interface Bridge {
   hostedPrepare: Array<(snapshot: HostedPrepareSnapshot) => void>;
   hostedCreate: Array<(snapshot: HostedCreateSnapshot) => void>;
   hostedViews: Array<(view: HostedMachinesView) => void>;
+  machineLists: Array<(list: unknown) => void>;
 }
 
 /** The Settings sidebar's AWS dot, as the sidebar reads it. */
@@ -133,7 +134,7 @@ export async function mount(options: {
   forgetThisMachine();
   clearAwsAttention();
   let status = options.status ?? RUNNING;
-  const bridge: Bridge = { calls: {}, progress: [], projectProgress: [], operations: [], vmSetup: [], hostedPrepare: [], hostedCreate: [], hostedViews: [] };
+  const bridge: Bridge = { calls: {}, progress: [], projectProgress: [], operations: [], vmSetup: [], hostedPrepare: [], hostedCreate: [], hostedViews: [], machineLists: [] };
   const hostedView = (): HostedMachinesView => options.hosted?.() ?? HOSTED_NONE;
   // As the main process does after a change: the new view goes out to every window.
   const publishHosted = (): HostedMachinesView => { const next = hostedView(); for (const listener of bridge.hostedViews) listener(next); return next; };
@@ -162,7 +163,10 @@ export async function mount(options: {
     reconnectAwsMachine: async (machineId?: string) => { record("reconnectAwsMachine", machineId); return status; },
     listMachines: async () => options.machines ?? { machines: [], status: [] },
     removeMachine: async (request: { id: string }) => { record("removeMachine", request); return { machines: [], status: [] }; },
-    onMachinesUpdated: () => () => undefined,
+    onMachinesUpdated: (listener: (list: unknown) => void) => {
+      bridge.machineLists.push(listener);
+      return () => { bridge.machineLists.splice(bridge.machineLists.indexOf(listener), 1); };
+    },
     checkRemoteVm: async (machineId: string) => { record("checkRemoteVm", machineId); return options.vmChecks ? options.vmChecks(machineId) : { ok: true, message: "Ready.", checks: [] }; },
     setUpRemoteVm: async (machineId: string, choice?: MachineFirstChoice) => {
       record("setUpRemoteVm", ...(choice ? [machineId, choice] : [machineId]));

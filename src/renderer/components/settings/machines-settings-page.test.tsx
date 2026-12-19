@@ -235,3 +235,20 @@ test("a remote VM that needs sign-ins says so; Finish setup shows its steps and 
   assert.ok(ui.find("remote-vm-page"), "the row still opens the VM's page");
   await unmount();
 });
+
+test("a connected VM is checked once, however often its list comes again in another order", async () => {
+  const vm = (id: string) => ({ id, name: id, joinedByLink: "inv-1", deviceId: `d-${id}`, pairingKey: "k", createdAt: "2026-12-18T00:00:00.000Z" });
+  const status = [{ machineId: "m-a", name: "m-a", connected: true }, { machineId: "m-b", name: "m-b", connected: true }];
+  let answer!: () => void;
+  const answered = new Promise<void>((resolve) => { answer = resolve; });
+  const ui = await mount({ status: { configured: false } as AwsWorkerStatus, listOnly: true, machines: { machines: [vm("m-a"), vm("m-b")], status },
+    vmChecks: async () => { await answered; return { ok: true, message: "Ready.", checks: [] }; } });
+  for (const machines of [[vm("m-b"), vm("m-a")], [vm("m-a"), vm("m-b")], [vm("m-b"), vm("m-a")]]) {
+    await act(async () => { for (const listener of ui.bridge.machineLists) listener({ machines, status }); });
+    await ui.settle();
+  }
+  await act(async () => { answer(); });
+  await ui.settle();
+  assert.deepEqual(ui.bridge.calls.checkRemoteVm, [["m-a"], ["m-b"]]);
+  await unmount();
+});

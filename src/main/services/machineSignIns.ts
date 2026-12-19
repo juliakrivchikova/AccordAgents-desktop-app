@@ -20,6 +20,12 @@ export const SIGN_IN_STAGE: Record<CloudCliKind, "codex-auth" | "claude-auth" | 
   "grok-cli": "grok-auth"
 };
 
+/** Longer than the CLI's own five minutes for approving a sign-in: while its
+ *  page waits for the User the machine says nothing new, so the CLI's limit,
+ *  not this computer's patience, ends a sign-in nobody approved (e2e,
+ *  2026-12-20: the default three minutes ended them early). */
+const SIGN_IN_SILENCE_MS = 6 * 60_000;
+
 interface LiveSignIn {
   machineId: string;
   provider: CloudCliKind;
@@ -95,6 +101,7 @@ export class MachineSignIns {
       await link.operateMachine(machineId, { op: "sign-in", provider }, {
         signal: signIn.abort.signal,
         aliveEveryMs: MACHINE_SIGN_IN_ALIVE_MS,
+        silenceMs: SIGN_IN_SILENCE_MS,
         onRequest: (requestId) => { signIn.requestId = requestId; },
         onProgress: (progress) => {
           const page = signInPage(progress);

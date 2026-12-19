@@ -10,7 +10,10 @@ const REUSE_MS = 5 * 60_000;
 const SIGN_IN_CHECKS = new Set(["codex-auth", "claude-auth", "grok-auth"]);
 /** The last checks of each remote VM, kept across visits to Machines. */
 const lastChecked = new Map<string, { at: number; report: CloudRunWorkerDoctorReport }>();
-export function forgetRemoteVmChecks(): void { lastChecked.clear(); }
+/** The VMs whose checks are under way: a VM is never asked twice at once,
+ *  however often the list comes again. */
+const checking = new Set<string>();
+export function forgetRemoteVmChecks(): void { lastChecked.clear(); checking.clear(); }
 
 /** What a remote VM still needs, by its checks: a sign-in (mockup B4), or
  *  tools as well. Its sign-in checks only warn, so only a pass counts. */
@@ -54,16 +57,18 @@ export function useRemoteVmSetup(list: MachineListResult | undefined) {
     return () => { cancelled = true; off(); };
   }, []);
 
-  const connected = remoteVms(list).filter((machine) => list?.status.find((item) => item.machineId === machine.id)?.connected).map((machine) => machine.id);
+  // Sorted: the list comes again with its machines in another order, which
+  // asked every VM again several times a second (e2e, 2026-12-19).
+  const connected = remoteVms(list).filter((machine) => list?.status.find((item) => item.machineId === machine.id)?.connected).map((machine) => machine.id).sort();
   useEffect(() => {
-    let cancelled = false;
     for (const machineId of connected) {
       const kept = lastChecked.get(machineId);
-      if (kept && Date.now() - kept.at < REUSE_MS) continue;
+      if (checking.has(machineId) || kept && Date.now() - kept.at < REUSE_MS) continue;
+      checking.add(machineId);
       // A VM whose program cannot say yet shows no need rather than a guess.
-      void window.consensus.checkRemoteVm(machineId).then((report) => { if (!cancelled) accept(machineId, report); }).catch(() => undefined);
+      void window.consensus.checkRemoteVm(machineId).then((report) => accept(machineId, report)).catch(() => undefined)
+        .finally(() => checking.delete(machineId));
     }
-    return () => { cancelled = true; };
   }, [connected.join(",")]);
 
   const all = [...setups.values()];

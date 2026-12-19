@@ -20,7 +20,7 @@ import { normalizeAgentEnvironmentVariables } from "../environment/storedEnviron
 import { hubSettingField, isStoredHubPhoneInvite } from "../machines/hubSetting";
 import { isStoredMachineInvite } from "../machines/machineInvites";
 import { isRelayRemovalFailure, isRelayRemovalPending, isRelayRemovalRecord } from "../machines/relayRemovalRecords";
-import { normalizeMachineInstalls, normalizeMachines } from "../machines/storedMachines";
+import { normalizeMachineInstalls, normalizeMachineProjects, normalizeMachineSharing, normalizeMachines } from "../machines/storedMachines";
 import { normalizeParticipantConfigs, normalizeSeedState } from "../members/storedMembers";
 import { mergeRepoFileOpenSettings, normalizeBetaUpdates } from "../preferences/storedPreferences";
 import { canonicalProviderLabel, DEFAULT_PROVIDER_KINDS, DEFAULT_PROVIDERS } from "../providers/defaultProviders";
@@ -99,6 +99,8 @@ export function mergeDefaults(settings: StoredSettings): StoredSettings {
     chatParticipantSeedState: normalizeSeedState(settings.chatParticipantSeedState),
     machines: normalizeMachines(settings.machines),
     machineInstalls: normalizeMachineInstalls(settings.machineInstalls),
+    machineProjects: normalizeMachineProjects(settings.machineProjects),
+    machineSharing: normalizeMachineSharing(settings.machineSharing),
     encryptedMachinePower: typeof settings.encryptedMachinePower === "string" && settings.encryptedMachinePower.trim()
       ? settings.encryptedMachinePower : undefined,
     encryptedMachinePowerPrevious: typeof settings.encryptedMachinePowerPrevious === "string" && settings.encryptedMachinePowerPrevious.trim()

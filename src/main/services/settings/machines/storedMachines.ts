@@ -1,5 +1,6 @@
 import type { MachineRecord } from "../../../../shared/machineLink";
 import type { MachineInstallRecord } from "../../../../shared/machineInstall";
+import { MACHINE_SHARING_ITEMS, isMachineSharing, type MachineSharing } from "../../../../shared/machineSharing";
 import type { StoredSettings } from "../types";
 
 export function normalizeMachineInstalls(value: unknown): MachineInstallRecord[] | undefined {
@@ -63,4 +64,33 @@ function serverMoveOf(value: unknown): Pick<MachineRecord, "serverMove"> | undef
   if (!move || typeof move.since !== "string" || !from || typeof from.url !== "string" || !from.url
     || typeof from.hubId !== "string" || typeof from.hubKey !== "string") return undefined;
   return { serverMove: { from: { url: from.url, hubId: from.hubId, hubKey: from.hubKey }, since: move.since } };
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === "object" && !Array.isArray(value);
+
+/** What each machine gets from this computer, read back: dropped on read, a
+ *  machine still waiting for its owner's choice got everything after the
+ *  next start. */
+export function normalizeMachineSharing(value: unknown): StoredSettings["machineSharing"] {
+  if (!isRecord(value)) return undefined;
+  const entries = Object.entries(value).flatMap(([id, entry]): Array<[string, NonNullable<StoredSettings["machineSharing"]>[string]]> => {
+    if (!id || !isRecord(entry)) return [];
+    if (entry.pending === true) return [[id, { pending: true }]];
+    const chosenAt = entry.chosenAt;
+    if (!isMachineSharing(entry) || typeof chosenAt !== "string") return [];
+    return [[id, { ...Object.fromEntries(MACHINE_SHARING_ITEMS.map((item) => [item, entry[item]])) as MachineSharing, chosenAt }]];
+  });
+  return entries.length ? Object.fromEntries(entries) : undefined;
+}
+
+/** The project copies of machines without an install record (a project on
+ *  this computer → its copy there), read back for the same reason. */
+export function normalizeMachineProjects(value: unknown): StoredSettings["machineProjects"] {
+  if (!isRecord(value)) return undefined;
+  const entries = Object.entries(value).flatMap(([id, projects]): Array<[string, Record<string, string>]> => {
+    if (!id || !isRecord(projects)) return [];
+    const copies = Object.entries(projects).filter((entry): entry is [string, string] => typeof entry[1] === "string" && Boolean(entry[0]) && Boolean(entry[1]));
+    return copies.length ? [[id, Object.fromEntries(copies)]] : [];
+  });
+  return entries.length ? Object.fromEntries(entries) : undefined;
 }
