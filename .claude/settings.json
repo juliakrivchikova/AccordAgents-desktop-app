@@ -12,10 +12,16 @@
       "Read(/*.p12)",
       "Bash(launchctl submit *)",
       "Bash(screencapture *)",
-      "Bash(git * --hard*)",
+      "Bash(git reset *--hard*)",
+      "Bash(git -C * reset *--hard*)",
       "Bash(git clean *)",
-      "Bash(git stash drop *)",
+      "Bash(git stash pop *)",
+      "Bash(git -C * stash pop*)",
       "Bash(git stash clear *)"
+    ],
+    "ask": [
+      "Bash(git stash drop *)",
+      "Bash(git -C * stash drop*)"
     ]
   }
 }
