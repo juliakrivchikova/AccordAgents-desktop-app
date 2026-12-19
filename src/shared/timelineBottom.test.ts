@@ -124,6 +124,17 @@ test("a member's request is not her message: it stays where it was made", () => 
   assert.deepEqual(order(messages), ["r1", "note", "d1"]);
 });
 
+test("her message a member takes mid-turn never jumps over its running reply, while that reply is marked done", () => {
+  const queued = [
+    message("u1", "user", 1), reply("a1", "main", "u1", 1, {}, "pending"),
+    message("u2", "user", 3), reply("a2", "main", "u2", 3, { turnQueued: true, continuesRunIds: ["run-a1"] }, "pending")
+  ];
+  // Taken at 5: its reply runs a moment before the first one is marked done.
+  const taken = queued.map((row) => (row.id === "a2" ? { ...row, metadata: { ...row.metadata, turnQueued: undefined, takenAt: at(5) } } : row));
+  const done = taken.map((row) => (row.id === "a1" ? { ...row, status: "done" as const, metadata: { ...row.metadata, turnContinues: true as const } } : row));
+  for (const state of [queued, taken, done]) assert.deepEqual(order(state), ["u1", "a1", "u2", "a2"]);
+});
+
 test("a reply a crash left running stays where it was; one her message overtook still runs", () => {
   const dead = [
     message("u1", "user", 1), reply("a1", "main", "u1", 1, {}, "pending"),

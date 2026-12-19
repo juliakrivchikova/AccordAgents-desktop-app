@@ -47,10 +47,12 @@ export function isReplyBeingWritten(message: Pick<ChatMessage, "role" | "status"
 
 /** Replies still marked running that are over: their member has since
  *  finished a reply of another run made after this one was taken (a crash
- *  or a lost copy left it running). One its member's later message
- *  overtook, which finished first, still runs: that reply was made before
- *  this one was taken (the User's message is not held behind a queued post,
- *  the User, 2026-12-13). */
+ *  or a lost copy left it running), or writes the reply going on with its
+ *  turn (continuesRunIds: her message taken mid-turn jumped above its live
+ *  row until it was marked done, the User, 2026-12-19). One its member's
+ *  later message overtook, which finished first, still runs: that reply was
+ *  made before this one was taken (the User's message is not held behind a
+ *  queued post, the User, 2026-12-13). */
 export function overRunningReplies(messages: readonly Pick<ChatMessage, "id" | "role" | "status" | "participantId" | "createdAt" | "metadata">[]): Set<string> {
   const finished = new Map<string, Array<{ at: string; runId: string }>>();
   for (const message of messages) {
@@ -62,12 +64,14 @@ export function overRunningReplies(messages: readonly Pick<ChatMessage, "id" | "
     list.push({ at: timelinePlacedAt(message), runId });
     finished.set(message.participantId, list);
   }
+  const continued = new Set(messages.flatMap((message) => (isReplyBeingWritten(message) ? message.metadata?.continuesRunIds ?? [] : [])));
   const over = new Set<string>();
   for (const message of messages) {
     if (!isReplyBeingWritten(message) || !message.participantId) continue;
     const placed = timelinePlacedAt(message);
     const runId = message.metadata?.runId;
-    if ((finished.get(message.participantId) ?? []).some((done) => done.at > placed && done.runId !== runId)) over.add(message.id);
+    const ended = (finished.get(message.participantId) ?? []).some((done) => done.at > placed && done.runId !== runId);
+    if (ended || (runId && continued.has(runId))) over.add(message.id);
   }
   return over;
 }
@@ -98,12 +102,9 @@ export function orderTimelineBottom<T>(
   messages: readonly OrderMessage[]
 ): T[] {
   const repliesBySource = new Map<string, OrderMessage[]>();
-  for (const message of messages) {
-    if (!isReplyTo(message)) continue;
+  for (const message of messages.filter(isReplyTo)) {
     const sourceId = message.metadata!.sourceMessageId!;
-    const replies = repliesBySource.get(sourceId);
-    if (replies) replies.push(message);
-    else repliesBySource.set(sourceId, [message]);
+    repliesBySource.set(sourceId, [...(repliesBySource.get(sourceId) ?? []), message]);
   }
   const over = overRunningReplies(messages);
   const writing = messages.filter((message) => isReplyBeingWritten(message) && message.participantId && !over.has(message.id));
@@ -159,10 +160,7 @@ export function orderTimelineBottom<T>(
   // reply placed at the same moment stay in the order they were made.
   rest.sort((left, right) => left.at.localeCompare(right.at));
   running.sort((left, right) => turnStartOf(left.message).localeCompare(turnStartOf(right.message)));
-  const withWaiting = (row: T): T[] => {
-    const message = messageOf(row);
-    return message ? [row, ...(waitingReplies.get(message.id) ?? [])] : [row];
-  };
+  const withWaiting = (row: T): T[] => [row, ...(waitingReplies.get(messageOf(row)?.id ?? "") ?? [])];
   return [
     ...rest.flatMap((entry) => withWaiting(entry.row)),
     ...running.flatMap((entry) => withWaiting(entry.row)),
