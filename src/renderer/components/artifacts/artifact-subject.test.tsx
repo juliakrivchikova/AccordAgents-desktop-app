@@ -1,0 +1,71 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import type { ArtifactApproval, ChatParticipant } from "../../../shared/types";
+import { ArtifactSubject, subjectRepeatsName } from "./artifact-subject";
+
+const PARTICIPANTS = [
+  { id: "p-taylor", handle: "taylor", kind: "claude-code" },
+  { id: "p-drew", handle: "drew", kind: "codex-cli" }
+] as ChatParticipant[];
+
+function approval(requiredSigners: string[], signedCurrent: string[]): ArtifactApproval {
+  const state = requiredSigners.length === 0 ? "none-required"
+    : signedCurrent.length === 0 ? "unsigned" : signedCurrent.length < requiredSigners.length ? "partially-signed" : "approved";
+  return { state, requiredSigners, signedCurrent };
+}
+
+function render(props: Parameters<typeof ArtifactSubject>[0]): ReactTestRenderer {
+  let renderer: ReactTestRenderer | undefined;
+  act(() => { renderer = create(<TooltipProvider><ArtifactSubject participants={PARTICIPANTS} {...props} /></TooltipProvider>); });
+  return renderer!;
+}
+
+const hasClass = (name: string) => (node: ReactTestInstance): boolean =>
+  typeof node.type === "string" && typeof node.props.className === "string" && node.props.className.split(/\s+/).includes(name);
+const textOf = (node: ReactTestInstance | string): string => typeof node === "string" ? node : node.children.map(textOf).join("");
+
+function shown(renderer: ReactTestRenderer) {
+  const sections = renderer.root.findAll(hasClass("artifact-subject"));
+  if (sections.length === 0) return null;
+  const section = sections[0]!;
+  const one = (name: string) => section.findAll(hasClass(name))[0];
+  return {
+    label: one("artifact-subject-label") ? textOf(one("artifact-subject-label")!) : null,
+    text: one("artifact-subject-text") ? textOf(one("artifact-subject-text")!) : null,
+    pill: one("status-pill") ? textOf(one("status-pill")!) : null,
+    complete: hasClass("is-complete")(section),
+    pillComplete: Boolean(one("status-pill") && hasClass("is-complete")(one("status-pill")!)),
+    onlySigners: section.findAll(hasClass("is-only-signers")).length > 0,
+    chips: section.findAll(hasClass("member-chip")).map((chip) => [
+      textOf(chip.findAll(hasClass("member-chip-name"))[0]!),
+      hasClass("is-given")(chip) ? "signed" : hasClass("is-waiting")(chip) ? "waiting" : "",
+      chip.findAll(hasClass("member-chip-check")).length
+    ])
+  };
+}
+
+test("the subject and who signs it stand under the document's header", () => {
+  const partial = render({ name: "Review", subject: "PR #41 at abc123\n\n\nWhat breaks?", approval: approval(["taylor", "drew"], ["taylor"]) });
+  assert.deepEqual(shown(partial), {
+    label: "Subject", text: "PR #41 at abc123\nWhat breaks?", pill: "Signed 1/2", complete: false, pillComplete: false, onlySigners: false,
+    chips: [["@taylor", "signed", 1], ["@drew", "waiting", 0]]
+  });
+  const done = shown(render({ name: "Review", subject: "PR #41", approval: approval(["taylor", "drew"], ["drew", "taylor"]) }));
+  assert.equal(done?.pill, "Signed 2/2");
+  assert.ok(done?.complete && done.pillComplete, "green once every signer has signed");
+});
+
+test("with no signers only the subject; a subject that repeats the name leaves the signers alone, or nothing", () => {
+  assert.deepEqual(shown(render({ name: "Plan", subject: "What the release needs", approval: approval([], []) })), {
+    label: "Subject", text: "What the release needs", pill: null, complete: false, pillComplete: false, onlySigners: false, chips: []
+  });
+  const repeated = shown(render({ name: "Release  plan", subject: " release plan ", approval: approval(["user"], []) }));
+  assert.deepEqual(repeated, {
+    label: null, text: null, pill: "Signed 0/1", complete: false, pillComplete: false, onlySigners: true, chips: [["User", "waiting", 0]]
+  });
+  assert.equal(shown(render({ name: "Plan", subject: "plan", approval: approval([], []) })), null);
+  assert.equal(shown(render({ name: "Plan", approval: approval([], []) })), null);
+  assert.equal(subjectRepeatsName("A\n b", "a b"), true);
+});

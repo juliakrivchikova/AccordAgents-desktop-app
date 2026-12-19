@@ -599,7 +599,7 @@ export class ChatService {
   // (or the turn's own trigger). Worked out by the app from its own records,
   // so a member cannot tie a document to an Accord it does not lead.
   accordLaunchMessageIdForActor(actor: ChatAppMcpActor): Promise<string | undefined> {
-    return this.modules.accord.accordLaunchMessageIdForActor(actor);
+    return this.modules.accord.accordLaunchForActor(actor).then((launch) => launch?.messageId);
   }
 
   // Where a member's new draft collection is filed, or why the main session

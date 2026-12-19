@@ -103,7 +103,7 @@ test("above the composer the sessions view keeps one line, Accord · name · whe
   const classic = renderIn(false, <ChatAccordDockSlot docked={docked} conversationId="chat-1" participants={PARTICIPANTS} />);
   assert.equal(classic.root.findAll(byTestId("chat-accord-strip")).length, 0);
   assert.equal(classic.root.findAll(hasClass("chat-accord-progress-stage")).length, 4, "the classic view keeps the pinned card");
-  assert.equal(classic.root.findAll(hasClass("chat-accord-progress-avatar")).length, 4, "with its member avatars (drafts and signatures)");
+  assert.equal(classic.root.findAll(hasClass("member-chip-avatar")).length, 4, "with its member avatars (drafts and signatures)");
   classic.unmount();
 });
 
@@ -146,9 +146,9 @@ test("the Accord in the right panel is the whole card, members by provider logo;
   assert.equal(section.props["data-launch-id"], "launch-1");
   assert.deepEqual(panel.root.findAll(hasClass("chat-accord-progress-label")).map(textOf), ["Drafts", "v1 published", "Signatures", "Accord reached"]);
   assert.equal(panel.root.findAll((node) => node.type === "button" && hasClass("chat-accord-dock-toggle")(node)).length, 0, "nothing to fold in the panel");
-  assert.equal(panel.root.findAll(hasClass("chat-accord-progress-avatar")).length, 0, "no avatar pictures");
+  assert.equal(panel.root.findAll(hasClass("member-chip-avatar")).length, 0, "no avatar pictures");
   assert.deepEqual(
-    panel.root.findAll(hasClass("chat-accord-progress-member")).map((chip) => [textOf(chip), chip.findAll(hasClass("chat-provider-icon"))[0]?.props["data-provider-kind"]]),
+    panel.root.findAll(hasClass("member-chip")).map((chip) => [textOf(chip), chip.findAll(hasClass("chat-provider-icon"))[0]?.props["data-provider-kind"]]),
     [["@main", MAIN.kind], ["@drew", DREW.kind], ["@main", MAIN.kind], ["@drew", DREW.kind]],
     "drafts and signatures: each member by its provider's logo"
   );
@@ -281,7 +281,7 @@ test("in the sessions view the card names members by model and effort; a submitt
   });
   // The model lists come a moment later.
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
-  const chips = card.root.findAll(hasClass("chat-accord-progress-member"));
+  const chips = card.root.findAll(hasClass("member-chip"));
   assert.deepEqual(chips.map(textOf), ["Opus 5.5 Extra High", "GPT-5.5 High", "Opus 5.5 Extra High", "GPT-5.5 High"]);
   assert.equal(textOf(card.root.find(hasClass("chat-accord-dock-meta"))), "Accord · with GPT-5.5 High", "the head names the members the same way, the main session by nothing");
 
@@ -295,6 +295,6 @@ test("in the sessions view the card names members by model and effort; a submitt
   // A former member is named by its task's title.
   const former = renderIn(true, rightPanelElement({ kind: "accord", launchId: "launch-1" }, [], latest, { participants: [participants[0]!] }), { links });
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
-  assert.deepEqual(former.root.findAll(hasClass("chat-accord-progress-member")).map(textOf).slice(0, 2), ["Opus 5.5 Extra High", "Fix the login page"]);
+  assert.deepEqual(former.root.findAll(hasClass("member-chip")).map(textOf).slice(0, 2), ["Opus 5.5 Extra High", "Fix the login page"]);
   former.unmount();
 });

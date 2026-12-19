@@ -19,6 +19,7 @@ import { compactDuration, providerLogoElement, sessionsElapsedElement, sessionsS
 import { applyDock } from "../shell/home.js";
 import { listTimelineEntries } from "../store/timelineRows.js";
 import { loadListActivitySeen, withListActivity } from "../sync/chatListPayload.js";
+import { textElement } from "../base/elements.js";
 
 // --- members of the open chat ---------------------------------------------
 // Everything shown here is already on the phone: the chat list carries each
@@ -249,22 +250,17 @@ function renderSessionsMembersSheet(state, list, title) {
   document.getElementById("members-sheet")?.setAttribute("aria-label", "Side panel");
   list.replaceChildren();
   if (accord) {
-    const item = document.createElement("div");
-    item.className = "members-sheet-row sessions-accord-row is-openable";
+    const item = textElement("div", "members-sheet-row sessions-accord-row is-openable");
     item.dataset.sheetAccord = accord.launchId;
     item.setAttribute("role", "button");
     item.tabIndex = 0;
-    const icon = document.createElement("span");
-    icon.className = "accord-strip-icon";
+    const icon = textElement("span", "accord-strip-icon");
     icon.setAttribute("aria-hidden", "true");
     icon.append(accordIcon(16));
-    const text = document.createElement("span");
-    text.className = "members-sheet-copy";
+    const text = textElement("span", "members-sheet-copy");
     const name = document.createElement("strong");
     name.textContent = "Accord";
-    const line = document.createElement("span");
-    line.className = "members-sheet-location";
-    line.textContent = accord.text;
+    const line = textElement("span", "members-sheet-location", accord.text);
     text.append(name, line);
     item.append(icon, text);
     list.append(item);
@@ -277,29 +273,23 @@ function renderSessionsMembersSheet(state, list, title) {
     return shared && shared.SESSIONS_WORK_STATUS_LABELS ? shared.SESSIONS_WORK_STATUS_LABELS[status] || status : status;
   };
   const rowElement = function (row) {
-    const item = document.createElement("div");
-    item.className = "members-sheet-row sessions-member-row sessions-agent-row is-openable" + (row.former ? " is-former" : "");
+    const item = textElement("div", "members-sheet-row sessions-member-row sessions-agent-row is-openable" + (row.former ? " is-former" : ""));
     item.dataset.memberSession = row.id;
     item.dataset.memberStatus = row.status;
     item.setAttribute("role", "button");
     item.tabIndex = 0;
     item.setAttribute("aria-label", row.status === "idle" ? row.name : row.name + ", " + (row.statusLabel || statusLabel(row.status)));
-    const glyph = document.createElement("span");
-    glyph.className = "sessions-agent-glyph";
+    const glyph = textElement("span", "sessions-agent-glyph");
     glyph.append(providerLogoElement(row.kind));
     // A dot only while its state matters, as on the computer: it runs
     // (pulsing) or waits for the User; none once it ended.
     if (row.status === "running" || row.status === "waiting") {
-      const dot = document.createElement("span");
-      dot.className = "sessions-agent-dot is-" + row.status;
+      const dot = textElement("span", "sessions-agent-dot is-" + row.status);
       dot.setAttribute("aria-hidden", "true");
       glyph.append(dot);
     }
-    const name = document.createElement("strong");
-    name.className = "members-sheet-task";
-    name.textContent = row.name;
-    const meta = document.createElement("span");
-    meta.className = "sessions-agent-meta";
+    const name = textElement("strong", "members-sheet-task", row.name);
+    const meta = textElement("span", "sessions-agent-meta");
     const time = row.since ? sessionsElapsedElement(row.since, "is-compact")
       : typeof row.workedMs === "number" ? Object.assign(document.createElement("span"), { className: "sessions-agent-time", textContent: compactDuration(row.workedMs) })
         : undefined;
@@ -318,9 +308,7 @@ function renderSessionsMembersSheet(state, list, title) {
     toggle.append(lineIcon([open ? "m6 9 6 6 6-6" : "m9 18 6-6-6-6"], 14));
     const text = document.createElement("span");
     text.textContent = label;
-    const count = document.createElement("span");
-    count.className = "members-previous-count";
-    count.textContent = String(entries.length);
+    const count = textElement("span", "members-previous-count", String(entries.length));
     toggle.append(text, count);
     list.append(toggle);
     if (open) for (const row of entries) list.append(rowElement(row));
@@ -387,32 +375,24 @@ function renderMembersSheet(chat) {
   }
   list.replaceChildren();
   if (members.length === 0) {
-    const empty = document.createElement("div");
-    empty.className = "members-sheet-empty";
-    empty.textContent = "No members in this chat yet.";
+    const empty = textElement("div", "members-sheet-empty", "No members in this chat yet.");
     list.append(empty);
     return;
   }
   members.forEach(function (member) {
-    const row = document.createElement("div");
-    row.className = "members-sheet-row";
+    const row = textElement("div", "members-sheet-row");
     row.dataset.handle = member.handle;
-    const avatar = document.createElement("span");
-    avatar.className = "mobile-mention-avatar";
+    const avatar = textElement("span", "mobile-mention-avatar");
     paintAvatar(avatar, avatarForMember(member), selectedConversationId());
-    const copy = document.createElement("span");
-    copy.className = "members-sheet-copy";
-    const nameLine = document.createElement("span");
-    nameLine.className = "members-sheet-name-line";
+    const copy = textElement("span", "members-sheet-copy");
+    const nameLine = textElement("span", "members-sheet-name-line");
     const name = document.createElement("strong");
     name.textContent = member.displayName;
     nameLine.append(name);
     const key = memberHandleKey(member.handle);
     if (targets && targets.running.has(key)) {
-      const status = document.createElement("span");
-      status.className = "members-sheet-status";
-      const dot = document.createElement("span");
-      dot.className = "mobile-live-dot";
+      const status = textElement("span", "members-sheet-status");
+      const dot = textElement("span", "mobile-live-dot");
       dot.setAttribute("aria-hidden", "true");
       status.append(dot, document.createTextNode(targets.running.get(key).compacting ? "Compacting" : "Running"));
       nameLine.append(status);
@@ -420,26 +400,20 @@ function renderMembersSheet(chat) {
     }
     const wait = !row.dataset.running ? waitOf(member) : undefined;
     if (wait) {
-      const status = document.createElement("span");
-      status.className = "members-sheet-status is-waiting";
+      const status = textElement("span", "members-sheet-status is-waiting");
       // Its Stop on its way: "Stopping…" and no Stop, as the computer's
       // members panel says it.
       status.textContent = wait.stopping ? "Stopping…" : wait.label;
       nameLine.append(status);
       row.dataset.waiting = "1";
     }
-    const role = document.createElement("span");
-    role.className = "members-sheet-role";
-    role.textContent = [member.roleLabel, memberKindLabel(member.kind)].filter(Boolean).join(" · ");
-    const location = document.createElement("span");
-    location.className = "members-sheet-location";
-    location.textContent = memberLocationLabel(member);
+    const role = textElement("span", "members-sheet-role", [member.roleLabel, memberKindLabel(member.kind)].filter(Boolean).join(" · "));
+    const location = textElement("span", "members-sheet-location", memberLocationLabel(member));
     copy.append(nameLine, role, location);
     // What a tap opens (its last message) is its own element beside the
     // fork action: a button inside a role=button would be out of a screen
     // reader's reach. A tap anywhere else on the row opens it too.
-    const open = document.createElement("span");
-    open.className = "members-sheet-open";
+    const open = textElement("span", "members-sheet-open");
     open.append(avatar, copy);
     row.append(open);
     if (memberSheetTarget(member)) {
@@ -487,11 +461,8 @@ function membersSheetForkItem() {
   button.className = "chat-title-menu-item chat-title-menu-fork members-sheet-fork-item";
   button.setAttribute("aria-disabled", "true");
   button.setAttribute("aria-describedby", "members-sheet-fork-detail");
-  const copy = document.createElement("span");
-  copy.className = "chat-title-menu-copy";
-  const label = document.createElement("span");
-  label.className = "chat-title-menu-label";
-  label.textContent = mobileSharedRules().FORK_TO_NEW_CHAT_LABEL;
+  const copy = textElement("span", "chat-title-menu-copy");
+  const label = textElement("span", "chat-title-menu-label", mobileSharedRules().FORK_TO_NEW_CHAT_LABEL);
   const detail = document.createElement("span");
   detail.id = "members-sheet-fork-detail";
   detail.className = "chat-title-menu-detail";

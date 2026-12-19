@@ -18,6 +18,7 @@ import { useArtifactDraftSelectionGuard } from "./use-artifact-draft-selection-g
 import { ArtifactErrorBanner } from "./artifact-error-banner";
 import { ArtifactListTabs, type ArtifactListStatus } from "./artifact-list-tabs";
 import { ArtifactsPanelHeader } from "./artifacts-panel-header";
+import { ArtifactSubject } from "./artifact-subject";
 import { useArtifactAccessDismiss } from "./use-artifact-access-dismiss";
 import { useArtifactMutations, type PanelMode } from "./use-artifact-mutations";
 import { useArtifactViewActions } from "./use-artifact-view-actions";
@@ -285,6 +286,14 @@ export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
         onOpenAccess={() => { clearTransient(); setAccessOpen((open) => !open); }}
         onArchivedChange={(archived) => void submitArchived(archived)}
       />
+      {props.selectedId && detail && detail.summary.id === props.selectedId && mode !== "create" && (
+        <ArtifactSubject
+          name={detail.summary.name}
+          subject={detail.subject}
+          approval={detail.summary.approval}
+          participants={props.participants}
+        />
+      )}
       {accessOpen && detail ? (
         <AccessArtifactForm
           summary={detail.summary}
