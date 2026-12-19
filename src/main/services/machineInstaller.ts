@@ -18,7 +18,7 @@
 
 import { compareVersions } from "../../shared/machineInstall";
 import type {
-  MachineInstallResult, MachineInstallSnapshot, MachineRuntimePayloadInfo, MachineUpgradeRequest
+  MachineInstallRecord, MachineInstallResult, MachineInstallSnapshot, MachineRuntimePayloadInfo, MachineSshTarget, MachineUpgradeRequest
 } from "../../shared/machineInstall";
 import { defaultBundleUpload, defaultMachineSshExec } from "./machineInstaller/sshTransport";
 import type { MachineInstallerOptions } from "./machineInstaller/types";
@@ -46,8 +46,9 @@ export class MachineInstallerService {
   /** An install interrupted by the desktop closing left the machine in a known
    *  state (staged, drained, or started) but nobody watching it. The record is
    *  marked so the UI offers a retry instead of showing a step that will never
-   *  finish, and `interrupted` so the automatic update or the program's
-   *  recovery finishes it. Nothing is resumed from where it stopped: the next
+   *  finish, and `interrupted` so the automatic update finishes it: over SSH,
+   *  once the machine says its program is not running, if the program was
+   *  stopped before the desktop closed. Nothing is resumed from where it stopped: the next
    *  setup re-proves a half-finished drain instead of assuming it. */
   recoverInterruptedOperation(): Promise<void> {
     return this.modules.installs.recoverInterruptedOperation();
@@ -61,6 +62,19 @@ export class MachineInstallerService {
 
   upgrade(request: MachineUpgradeRequest, onProgress?: (snapshot: MachineInstallSnapshot) => void): Promise<MachineInstallResult> {
     return this.modules.installs.upgrade(request, onProgress);
+  }
+
+  /** Asked over SSH, of a machine whose one-time move was cut short (2.9):
+   *  its service, program, supervisor and agents are all gone, so moving it
+   *  again stops nothing. A program still there is waited for instead. */
+  async programDown(target: MachineSshTarget, record: MachineInstallRecord): Promise<boolean> {
+    const probe = await this.modules.machineProbe.probe(target, {
+      installRoot: record.installRoot || undefined,
+      userDataDir: record.userDataDir || undefined,
+      serviceName: record.serviceName || undefined
+    });
+    const serviceGone = !probe.serviceState || ["inactive", "failed", "absent", "unknown"].includes(probe.serviceState);
+    return serviceGone && !probe.runtimePids.length && !probe.supervisorPids.length && !probe.providerPids.length;
   }
 
   /** A setup or update running on any machine right now. The desktop must

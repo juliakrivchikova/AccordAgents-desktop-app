@@ -558,3 +558,58 @@ test("a machine that runs a newer program than this desktop is not moved by an o
   await h.service.evaluate();
   assert.equal(h.upgrades.length, 0);
 });
+
+test("a move cut short that left the program stopped is moved again over SSH, though the machine cannot connect to say it is idle", async () => {
+  const cutShort = snapshot({ operationId: "auto-upgrade-1.10.4-beta.11-1", phase: "needs-attention",
+    message: "The desktop closed while the machine was being set up.", error: "Setup was interrupted.", interrupted: true });
+  const asked: string[] = [];
+  const h = harness({ records: [record({ lastOperation: cutShort })], activity: () => undefined,
+    programDown: async (item, target) => { asked.push(`${item.machineId}@${target.host}`); return true; } });
+  await h.service.evaluate();
+  assert.deepEqual(asked, ["m1@10.0.0.5"], "the machine itself is asked first");
+  assert.equal(h.upgrades.length, 1);
+  assert.match(h.upgrades[0].operationId, /^recovery-1\.10\.4-beta\.11-\d+$/, "a program that came back meanwhile is not stopped");
+  assert.equal(h.holds.length, 1);
+  assert.equal(h.log.find((entry) => entry.event === "machines.auto-upgrade.start")?.payload.resume, true);
+  await h.service.evaluate();
+  assert.equal(h.upgrades.length, 1, "once per start of this desktop");
+  // A resumed move that failed is tried once more by the next start, and an
+  // automatic update that failed mid-drain counts as cut short too.
+  for (const last of [
+    snapshot({ operationId: "recovery-1.10.4-beta.11-2", phase: "error", message: "SSH dropped." }),
+    snapshot({ operationId: "auto-upgrade-1.10.4-beta.11-3", phase: "error", message: "SSH dropped." })
+  ]) {
+    const next = harness({ records: [record({ lastOperation: last })], activity: () => undefined, isConnected: () => false, programDown: async () => true });
+    await next.service.evaluate();
+    assert.equal(next.upgrades.length, 1, last.operationId);
+  }
+});
+
+test("a move cut short whose program is still there, or that cannot be asked, is looked at again later rather than moved", async () => {
+  const cutShort = snapshot({ operationId: "auto-upgrade-1.10.4-beta.11-1", phase: "needs-attention", message: "x", interrupted: true });
+  let answer: () => Promise<boolean> = async () => false;
+  const h = harness({ records: [record({ lastOperation: cutShort })], activity: () => undefined, programDown: () => answer() });
+  await h.service.evaluate();
+  assert.equal(h.upgrades.length, 0);
+  assert.equal(h.service.hasWaiting(), true, "the periodic re-check looks again");
+  assert.deepEqual(h.events(), ["machines.auto-upgrade.program-alive"]);
+  answer = async () => { throw new Error("ssh: connect timed out"); };
+  await h.service.evaluate();
+  assert.equal(h.upgrades.length, 0);
+  answer = async () => true;
+  await h.service.evaluate();
+  assert.equal(h.upgrades.length, 1, "moved once the machine says nothing of its program runs");
+});
+
+test("only a move cut short is resumed without the machine connecting; a step back for a member's work, or none at all, waits for it", async () => {
+  for (const lastOperation of [
+    undefined,
+    snapshot({ operationId: "recovery-1.10.4-beta.11-1", phase: "needs-attention", message: "x", recovery: { kind: "machine-busy", detail: "came back" } }),
+    snapshot({ operationId: "upgrade-1757000000", phase: "error", message: "x" }),
+    snapshot({ operationId: "auto-upgrade-1.10.4-beta.11-1", phase: "ready", message: "x" })
+  ]) {
+    const h = harness({ records: [record({ lastOperation })], activity: () => undefined, isConnected: () => false, programDown: async () => true });
+    await h.service.evaluate();
+    assert.equal(h.upgrades.length, 0, lastOperation?.operationId ?? "no operation");
+  }
+});

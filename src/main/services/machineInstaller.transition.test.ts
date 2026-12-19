@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readMachineBundle } from "./machineInstaller";
+import type { MachineInstallRecord } from "../../shared/machineInstall";
 import { bundleFixture, harness, INSTANCE, probeOutput, TARGET, type Harness } from "./machineInstaller/test/installerFixtures";
 
 // The one-time move of a machine set up over SSH (agreement «единый механизм
@@ -103,4 +104,23 @@ test("a machine on an AWS instance this app made also takes the timer that reads
   other.h = own;
   await own.service.upgrade({ machineId: "m1", operationId: "op-own", target: TARGET });
   assert.doesNotMatch(onAws(own), /--aws-environments/);
+});
+
+test("a move cut short is resumed only where nothing of the program runs: a stopped or failed unit with no process of it left", async () => {
+  const record: MachineInstallRecord = { machineId: "m1", target: TARGET, installRoot: "/home/ubuntu/accordagents-machine",
+    userDataDir: "/home/ubuntu/.accordagents/machine", serviceName: "accordagents-machine", serviceScope: "system" };
+  const cases: Array<[Record<string, string>, boolean]> = [
+    [{ "service-state": "failed" }, true],
+    [{ "service-state": "inactive" }, true],
+    [{ "service-state": "active", "runtime-pids": "4210" }, false],
+    // Still stopping: systemd has not given up on the old program yet.
+    [{ "service-state": "deactivating", "runtime-pids": "4210" }, false],
+    [{ "service-state": "failed", "provider-pids": "5120" }, false],
+    [{ "service-state": "failed", "supervisor-pids": "5100" }, false]
+  ];
+  for (const [fields, down] of cases) {
+    const h = harness({ probe: probeOutput({ enrollment: "present", "service-scope": "system", ...fields }) });
+    assert.equal(await h.service.programDown(TARGET, record), down, JSON.stringify(fields));
+    assert.equal(h.calls.length, 1, "one look, nothing changed on the machine");
+  }
 });

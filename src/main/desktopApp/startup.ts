@@ -443,6 +443,8 @@ export function startWhenReady(desktopApp: DesktopApp): void {
           return client ? (await client.health()).version : undefined;
         },
         updatesItself: (machineId) => link.machineUpdatesItself(machineId),
+        programDown: (record, target) => desktopApp.machineInstallerService.programDown(target, record),
+        isConnected: (machineId) => link.isMachineConnected(machineId),
         holdTurns: (machineId, reason) => link.holdTurns(machineId, reason),
         onProgress: (snapshot) => sendToMainWindow(desktopApp, "machines:install-progress", snapshot),
         onChanged: async () => { sendToMainWindow(desktopApp, "machines:updated", await machineListResult(desktopApp)); },

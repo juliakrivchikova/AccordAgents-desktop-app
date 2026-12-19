@@ -19,8 +19,9 @@ export class Installs {
   /** An install interrupted by the desktop closing left the machine in a known
    *  state (staged, drained, or started) but nobody watching it. The record is
    *  marked so the UI offers a retry instead of showing a step that will never
-   *  finish, and `interrupted` so the automatic update or the program's
-   *  recovery finishes it. Nothing is resumed from where it stopped: the next
+   *  finish, and `interrupted` so the automatic update finishes it: over SSH,
+   *  once the machine says its program is not running, if the program was
+   *  stopped before the desktop closed. Nothing is resumed from where it stopped: the next
    *  setup re-proves a half-finished drain instead of assuming it. */
   async recoverInterruptedOperation(): Promise<void> {
     for (const record of await this.deps.options.store.listMachineInstalls()) {
