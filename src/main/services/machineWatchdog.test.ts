@@ -26,7 +26,8 @@ if [ -f "$WD_ROOT/user-restricted" ]; then echo "    (ALL : ALL) ALL"; else echo
   flock: "exit 0",
   systemctl: `echo "systemctl $*" >> "$WD_CALLS"; [ "$1" = reboot ] && [ -f "$WD_ROOT/reboot-fails" ] && exit 1; exit 0`,
   journalctl: `echo "the program's last lines"`,
-  curl: `echo "curl $*" >> "$WD_CALLS"; [ -f "$WD_ROOT/server-up" ]`,
+  // The server's health as it answers without a signature (HubHealth).
+  curl: `echo "curl $*" >> "$WD_CALLS"; case "$*" in *" https://server.example:8443/v1/health") [ -f "$WD_ROOT/server-up" ] ;; *) exit 22 ;; esac`,
   getent: `echo "tester:x:501:20::$WD_ROOT/home:/bin/bash"`,
   timeout: `shift; exec "$@"`,
   "apt-get": `echo "apt-get $*" >> "$WD_CALLS"; rm -f "$WD_ROOT/node-broken"`,

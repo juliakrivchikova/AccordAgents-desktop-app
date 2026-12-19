@@ -196,7 +196,7 @@ server_probe() { # whether the server answers now, and since when (in $S)
   local url; url=$(head -1 "$P/${MACHINE_PROGRAM_SERVER_FILE}" 2>/dev/null)
   case "$url" in http://*|https://*) ;; *) rm -f "$U/server-up-since"; return 1 ;; esac
   case "$url" in *[!A-Za-z0-9.:/_-]*) rm -f "$U/server-up-since"; return 1 ;; esac
-  if curl -ksf -m 10 -o /dev/null "$url/health"; then
+  if curl -ksf -m 10 -o /dev/null "$url/v1/health"; then
     [ -f "$U/server-up-since" ] || now > "$U/server-up-since"
     return 0
   fi
