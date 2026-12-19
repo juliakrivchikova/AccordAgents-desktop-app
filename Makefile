@@ -61,7 +61,7 @@ lint-unused: ## Check renderer unused locals and orphan files
 typecheck: ## Run TypeScript checks
 	npm run typecheck
 
-check: ## Run the checks every pull request must pass
+check: ## Run the type checks and every lint guardrail
 	npm run check
 
 clean: ## Remove build output

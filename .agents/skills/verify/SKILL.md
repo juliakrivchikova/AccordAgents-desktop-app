@@ -16,9 +16,9 @@ commands. In a fresh clone run `npm ci` first.
 
 | What changed | Check |
 | --- | --- |
-| Wording or documentation | Read the changed text in context and try every changed link and command. |
+| Wording or documentation | Read the changed text in context and try every changed link and command. A command with real consequences (a deploy, a release, a publish) is checked by reading its code, or with its dry-run mode where it has one, and is never run. |
 | Types, file structure, renderer styles | `npm run check` (type checks and every lint guardrail; `npm run typecheck` alone is the quick one). |
-| Isolated main-process or shared logic | Its test: `npm run build:main`, then `node --test dist/main/main/services/<name>.test.js` (a test under `src/shared` builds to `dist/main/shared/`). When several tests cover the change, the smallest matching `test:*` script in `package.json`. |
+| Isolated main-process or shared logic | Its test: `npm run build:main`, then `node --test --test-force-exit dist/main/main/services/<name>.test.js` (a test under `src/shared` builds to `dist/main/shared/`). When several tests cover the change, the smallest matching `test:*` script in `package.json`. |
 | An interaction or a layout | The running app, through the `electron-desktop-qa` skill. |
 | IPC, persistence, the server or a worker | The affected path across that boundary, with restart, cancellation or another device when the change can affect them. |
 

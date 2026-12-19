@@ -15,6 +15,11 @@ How to review:
 - When chat concurrency or cancellation changes, check that conversation mutations from concurrent runs go through the `ChatService` mutation queue and that active runs are tracked with `metadata.activeRunIds`.
 - When an IPC route changes, check all three layers plus `AppBridge`: the handler in `src/main/desktopApp/ipc/`, the method in `src/preload/index.ts` and the renderer call sites.
 - When a built-in role or the session instructions change, check the version bumps that `docs/chat-roles-and-participants.md` asks for.
-- Skip lockfiles, generated output (`dist`) and whatever `npm run check` already checks: types, file and line limits, renderer style guardrails and unused renderer code.
+- Skip lockfiles and generated output (`dist`).
+- `npm run check` covers types, file and line limits, renderer style guardrails and unused renderer code. Whether to skip what it covers depends on how the work arrives:
+  - Through a pull request, the PR check runs `npm run check`: once it passed, skip what it covers.
+  - Without a pull request there is no CI, so the checks are run locally: run `npm run check` on the reviewed commit and skip what it covers only once it passed.
+
+  In both cases its type check leaves out renderer test files (`src/renderer/**/*.test.ts(x)` and their test helpers): review their types.
 - Style and naming are a Nit. Report five of those at most.
-- On a second pass, review only what changed since the last one.
+- On a second pass, review what changed since the last one. When a finding repeats in the same path, review that whole path, unchanged code included, and its shared causes.

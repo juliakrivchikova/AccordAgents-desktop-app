@@ -1,16 +1,21 @@
 #!/usr/bin/env node
-// The checks every pull request must pass: `npm run check`, locally and in
-// .github/workflows/pr-checks.yml. Every check runs even when an earlier one
-// failed, so one run shows everything that is wrong.
+// The type checks and every lint guardrail: `npm run check`. Through a pull
+// request .github/workflows/pr-checks.yml runs it; work merged without one runs
+// it locally before the merge. Every check runs even when an earlier one
+// failed, so one run shows everything that is wrong; each entry is a single
+// command, so no failure inside an entry hides the rest of it.
 import { spawnSync } from "node:child_process";
 
 const CHECKS = [
-  "typecheck",
+  // The main process types.
+  "typecheck:main",
+  // The renderer types and its unused locals, in one pass over the project.
+  "lint:renderer-unused:locals",
+  "lint:renderer-orphans",
   "lint:renderer-styles",
   "lint:file-lengths",
   "lint:renderer-line-counts",
-  "lint:line-ratchets",
-  "lint:renderer-unused"
+  "lint:line-ratchets"
 ];
 
 const seconds = (startedAt) => ((Date.now() - startedAt) / 1000).toFixed(1);
