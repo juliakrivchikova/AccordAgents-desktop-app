@@ -1,6 +1,6 @@
 import {
   APP_ARTIFACT_CREATE_TOOL, APP_ARTIFACT_DIFF_TOOL, APP_ARTIFACT_LIST_TOOL, APP_ARTIFACT_READ_TOOL, APP_ARTIFACT_RENAME_TOOL,
-  APP_ARTIFACT_REVISE_TOOL, APP_ARTIFACT_SET_ACCESS_TOOL, APP_ARTIFACT_SET_ARCHIVED_TOOL, APP_ARTIFACT_SIGN_TOOL
+  APP_ARTIFACT_REVISE_TOOL, APP_ARTIFACT_SET_ACCESS_TOOL, APP_ARTIFACT_SET_ARCHIVED_TOOL, APP_ARTIFACT_SET_RATIONALE_TOOL, APP_ARTIFACT_SIGN_TOOL
 } from "./toolNames";
 import type { AppMcpToolContract } from "./types";
 
@@ -506,6 +506,42 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
         },
         "required": [
           "archived"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+  },
+  {
+    name: APP_ARTIFACT_SET_RATIONALE_TOOL,
+    policyOrder: 20.5,
+    effect: "app-managed",
+    desktop: {
+      "title": "Set Artifact Rationale",
+      "description": "Set the rationale of a published artifact: what its content rests on (evidence, links, how each concern was handled). It is the document's own field, shown apart from the content as not agreed by the members: nobody signs it, it is not part of any version, and changing it keeps every signature. Replaces the whole rationale; an empty one clears it. Owner and contributors only.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "artifactId": {
+            "type": "string",
+            "description": "Stable artifact id. Preferred: it survives renames."
+          },
+          "name": {
+            "type": "string",
+            "description": "Current artifact name (case-insensitive) as an alternative to artifactId."
+          },
+          "rationale": {
+            "type": "string",
+            "description": "The whole rationale, in Markdown; empty clears it."
+          }
+        },
+        "required": [
+          "rationale"
         ]
       },
       "annotations": {

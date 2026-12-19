@@ -184,7 +184,7 @@ export const DELEGATION_TOOLS: readonly AppMcpToolContract[] = [
           },
           "subject": {
             "type": "string",
-            "description": "What the Accord decides, with the context the members need."
+            "description": "The question the Accord decides: User's own words, verbatim, when she asked for it. When they lean on this chat, add one line saying where the context is (this chat, an artifact link). No retelling, requirements or instructions of your own."
           },
           "facilitator": {
             "type": "string",

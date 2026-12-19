@@ -59,7 +59,8 @@ export type HubArtifactOpKind =
   | "artifact.draft.replace"
   | "artifact.draft.withdraw"
   | "artifact.roster"
-  | "artifact.publish";
+  | "artifact.publish"
+  | "artifact.rationale";
 
 export const HUB_ARTIFACT_OP_KINDS: readonly HubArtifactOpKind[] = [
   "artifact.create",
@@ -73,7 +74,8 @@ export const HUB_ARTIFACT_OP_KINDS: readonly HubArtifactOpKind[] = [
   "artifact.draft.replace",
   "artifact.draft.withdraw",
   "artifact.roster",
-  "artifact.publish"
+  "artifact.publish",
+  "artifact.rationale"
 ];
 
 export function isHubArtifactOpKind(value: unknown): value is HubArtifactOpKind {
@@ -498,6 +500,9 @@ export interface HubArtifactRecord {
   archivedAt?: string;
   /** The chat message the collection was started for, when recorded. */
   originMessageId?: string;
+  /** What the content rests on, written by its editors: not part of any
+   *  revision, so nobody signs it and changing it keeps the signatures. */
+  rationale?: string;
 }
 
 /** One immutable revision, without its body. `originalVersion` is the number
@@ -801,7 +806,7 @@ function isArtifactRecord(value: unknown): value is HubArtifactRecord {
     isRecord(policy) && Object.values(policy).every((entry) => isRecord(entry) && isStringList(entry.allowedReaders) && isStringList(entry.requiredReaders)) &&
     Number.isSafeInteger(value.draftRosterRevision) && Number.isSafeInteger(value.headVersion) &&
     isText(value.createdAt, 64) && isText(value.updatedAt, 64) && isOptionalText(value.archivedAt, 64) &&
-    isOptionalText(value.originMessageId, 256);
+    isOptionalText(value.originMessageId, 256) && (value.rationale === undefined || typeof value.rationale === "string");
 }
 
 function isArtifactRevision(value: unknown): value is HubArtifactRevision {

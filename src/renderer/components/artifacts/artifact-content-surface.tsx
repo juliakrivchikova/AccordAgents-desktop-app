@@ -8,6 +8,8 @@ export function ArtifactContentSurface(props: {
   content: string;
   testId: string;
   note?: string;
+  /** The document's unsigned rationale, shown apart from what was signed. */
+  rationale?: string;
   onRevise?: () => void;
   reviseDisabled?: boolean;
   signLabel?: string;
@@ -70,6 +72,12 @@ export function ArtifactContentSurface(props: {
             <InfoIcon size={14} aria-hidden />
             <span><strong>Note</strong> — {props.note}</span>
           </div>
+        ) : null}
+        {props.rationale ? (
+          <section className="artifact-rationale" data-testid="artifact-rationale" aria-label="Rationale">
+            <div className="artifact-rationale-head"><strong>Rationale</strong> (not agreed by the members)</div>
+            <MarkdownText content={props.rationale} />
+          </section>
         ) : null}
       </div>
     </div>

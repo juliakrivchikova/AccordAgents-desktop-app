@@ -85,6 +85,8 @@ export interface PublishedArtifactReadResult {
   lifecycle: "published";
   summary: ArtifactSummary;
   version: ArtifactVersionContent;
+  /** The document's rationale: not signed, and the same for every version. */
+  rationale?: string;
   history?: ArtifactVersionMeta[];
   sources?: ArtifactVersionSource[];
 }
@@ -252,6 +254,11 @@ export interface ArtifactReferenceRequest {
 
 export interface SetArtifactArchivedRequest extends ArtifactReferenceRequest {
   archived: boolean;
+}
+
+/** An empty `rationale` clears it. */
+export interface SetArtifactRationaleRequest extends ArtifactReferenceRequest {
+  rationale: string;
 }
 
 export interface ListArtifactDraftsRequest extends ArtifactReferenceRequest {}

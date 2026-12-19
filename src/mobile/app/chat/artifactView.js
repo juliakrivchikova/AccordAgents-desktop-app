@@ -10,6 +10,8 @@ import { artifactNoteCardForEntry } from "./artifactNotes.js";
 let opened = 0;
 // The chat's notes about the open document when it was last read.
 let notesRead = "";
+// The body of the version last read (a version never changes).
+let bodyRead = { id: "", content: "" };
 
 /** `again`: read once more in place (a note about it arrived), without
  *  Loading and without moving the reader. */
@@ -21,13 +23,13 @@ export function openArtifactView(artifactId, label, again) {
   view.dataset.artifactId = artifactId;
   if (!again) {
     notesRead = "";
-    show(label || "Document", "Loading…", "");
+    show(label || "Document", "Loading…", "", {});
   }
   void readArtifact(artifactId).then(function (shown) {
-    if (request === opened) show(shown.name || label || document.getElementById("artifact-title").textContent, shown.status, shown.signers, shown.content, shown.empty, again);
+    if (request === opened) show(shown.name || label || document.getElementById("artifact-title").textContent, shown.status, shown.signers, shown, again);
   }, function (error) {
     const reason = String(error && error.message ? error.message : "try again").replace(/[.!]$/, "");
-    if (request === opened && !again) show(label || "Document", "", "", undefined, "Could not open it: " + reason + ".");
+    if (request === opened && !again) show(label || "Document", "", "", { empty: "Could not open it: " + reason + "." });
   });
 }
 
@@ -64,13 +66,24 @@ async function readArtifact(artifactId) {
     return { ...reading, empty: "Drafts are being collected. The document appears once it is published." };
   }
   if (!reading.head) throw new Error("your server does not have its current version yet");
-  const body = await hubPhoneGet(shared.HUB_ARTIFACT_PATH, { artifactId: artifactId, revision: reading.head.versionEventId });
-  if (!body || !body.revision) throw new Error("your server does not have this version");
-  return { ...reading, content: body.revision.content };
+  if (bodyRead.id !== reading.head.versionEventId) {
+    const body = await hubPhoneGet(shared.HUB_ARTIFACT_PATH, { artifactId: artifactId, revision: reading.head.versionEventId });
+    if (!body || !body.revision) throw new Error("your server does not have this version");
+    bodyRead = { id: reading.head.versionEventId, content: body.revision.content };
+  }
+  return { ...reading, content: bodyRead.content };
 }
 
-function show(name, status, signers, content, empty, again) {
+/** The open chat changed on the server: read the open document again (a rationale posts no note). */
+export function rereadOpenArtifact() {
+  const view = document.getElementById("artifact-view");
+  if (view && !view.hidden && view.dataset.artifactId) openArtifactView(view.dataset.artifactId, undefined, true);
+}
+
+/** `shown`: the text (`content`, its unsigned `rationale`) or what stands instead (`empty`). */
+function show(name, status, signers, shown, again) {
   const body = document.getElementById("artifact-body");
+  const rationale = document.getElementById("artifact-rationale");
   document.getElementById("artifact-title").textContent = name;
   document.getElementById("artifact-state").textContent = status;
   const line = document.getElementById("artifact-signers");
@@ -80,8 +93,10 @@ function show(name, status, signers, content, empty, again) {
   const mentions = sessionsStateState.sessionsMentionScope;
   sessionsStateState.sessionsMentionScope = undefined;
   try {
-    if (typeof content === "string") renderMessageContent(body, content);
-    else body.textContent = empty || "";
+    if (typeof shown.content === "string") renderMessageContent(body, shown.content);
+    else body.textContent = shown.empty || "";
+    rationale.hidden = typeof shown.content !== "string" || !shown.rationale;
+    if (!rationale.hidden) renderMessageContent(document.getElementById("artifact-rationale-body"), shown.rationale);
   } finally {
     sessionsStateState.sessionsMentionScope = mentions;
   }

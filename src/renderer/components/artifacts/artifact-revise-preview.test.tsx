@@ -66,3 +66,20 @@ test("revise preview renders the unsaved edit without leaving revise mode", () =
   assert.equal(cancelled, 0);
   act(() => renderer.unmount());
 });
+
+test("the rationale shows apart from the signed text, under the current version only", () => {
+  const noop = (): void => undefined;
+  const props: Parameters<typeof ArtifactDetailView>[0] = {
+    detail: { ...publishedDetail("Yes."), rationale: "Because **logs**." }, drafts: [], mode: "view", busy: false, canEdit: true, canSign: false,
+    alreadySigned: false, reviseBase: 1, showDiff: false, onStartRevise: noop, onSubmitRevise: noop,
+    onCancelForm: noop, onSign: noop, onShowVersion: noop, onShowDiffChange: noop, onRetryDrafts: noop
+  };
+  const renderer = create(<TooltipProvider><ArtifactDetailView {...props} /></TooltipProvider>);
+  const rationale = renderer.root.findByProps({ "data-testid": "artifact-rationale" });
+  assert.ok(rationale.findByProps({ className: "artifact-rationale-head" }).children.includes(" (not agreed by the members)"));
+  assert.deepEqual(rationale.findAllByType("strong").map((node) => node.children.join("")), ["Rationale", "logs"]);
+  const older = { ...props.detail, summary: { ...props.detail.summary, headVersion: 2 } };
+  act(() => renderer.update(<TooltipProvider><ArtifactDetailView {...props} detail={older} /></TooltipProvider>));
+  assert.equal(renderer.root.findAllByProps({ "data-testid": "artifact-rationale" }).length, 0, "an earlier version is shown without it");
+  act(() => renderer.unmount());
+});

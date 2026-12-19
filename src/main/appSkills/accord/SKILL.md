@@ -61,6 +61,13 @@ version that starts **unsigned**; signatures on earlier versions stay in history
 but no longer count. So any edit invalidates stale approvals and forces a fresh
 sign round — the artifact tracks "who approved the current version" for you.
 
+**Content and rationale.** The resolution's content is the answer and the one to
+three key facts it rests on, nothing else: that is what members sign.
+Everything else (evidence, links, how each concern was handled, a rejected one
+in one line) goes in the document's rationale (`app_artifact_set_rationale`):
+you write it, nobody signs it, and changing it keeps the signatures. A revision
+replaces the text a finding is about instead of adding to it.
+
 ## State machine
 
 classify → select → create collection → request blind participant drafts, then
@@ -109,9 +116,8 @@ never skip independent draft submission.
    not treat chat replies as proposal storage. Do not publish early. Read all
    submitted drafts through the artifact
    service. Merge your facilitator input and the participant proposals into one
-   candidate; keep every substantive concern until it is
-   incorporated, or reframed/rejected/User-resolved with visible reasoning (see
-   Reasoning / Dispositions); separate User-owned decisions from technical ones.
+   answer (see Content and rationale); separate User-owned decisions from
+   technical ones.
    Self-review skeptically, then publish canonical v1 on that same artifact with
    `requiredSigners` = you + selected participants. The source manifest must list
    every current required draft as `considered`; do not imply signatures. Use
@@ -119,7 +125,8 @@ never skip independent draft submission.
    later correction, revise that same published artifact: revision preserves the
    signer set and starts a new unsigned version. Never recreate it and never
    restart independent draft collection merely because a signing concern caused
-   a revision.
+   a revision. After publishing or revising, set the rationale before asking
+   for signatures.
 
    Give v1 and every later revision a `note` that states the resolution itself
    for the User in one to three plain sentences: the decision and the condition
@@ -150,8 +157,8 @@ never skip independent draft submission.
    the resolution's text — corrections, additions, new open questions — the
    round is not complete regardless of signatures. A signer who requested
    changes violated the signing rule; do not claim consensus over known
-   requested changes. Revise (folding accepted findings into the body and
-   rejected ones into Reasoning / Dispositions) and run a fresh sign round.
+   requested changes. Revise (accepted findings change the content, rejected
+   ones go in the rationale) and run a fresh sign round.
    Consensus is reached only when the current version is fully signed and no
    reply from its sign round requested changes.
 
@@ -175,20 +182,16 @@ never skip independent draft submission.
 - One request targets ≤4 participants; batch more sequentially, and do not exceed
   8 participant requests per minute.
 
-## Reasoning / Dispositions
+## Rationale
 
-Incorporate accepted concerns directly. Include a `Reasoning / Dispositions`
-section in the resolution body **only** when a concern was reframed, rejected, or
-resolved by User choice. Per such concern: raised by (plain name); original
-concern; disposition (reframed / rejected / resolved by User choice); reasoning;
-impact. A participant's signature approves both the resolution and its
-dispositions. Never present a version for signing with an unresolved objection in
-it; reframing or rejecting a concern is not unilateral — it must be visible and
-signed off.
+Accepted concerns change the content. A concern reframed, rejected, or resolved
+by User choice goes in the rationale, one line each: who raised it, what, and
+why. Never present a version for signing with an unresolved objection: a member
+who disputes how a concern was handled does not sign.
 
 Review findings follow the same rule as drafts: they live in the artifact, never
-only in chat. A finding accepted during a sign round is folded into the body; a
-finding rejected or reframed is recorded here with reasoning. A finding that
+only in chat. A finding accepted during a sign round changes the content; a
+finding rejected or reframed is recorded in the rationale. A finding that
 exists only in a chat reply is an unfinished round, not a footnote.
 
 ## User-Owned Decisions
@@ -196,13 +199,13 @@ exists only in a chat reply is an unfinished round, not a footnote.
 If a concern depends on User-owned preference, requirement, scope, priority, or
 risk tolerance, pause and ask User with your question tool before creating or
 revising the resolution. Do not bury it as "deferred to User". After User answers,
-incorporate it (add a `resolved by User choice` disposition if relevant) and
+incorporate it (record it in the rationale if relevant) and
 continue. If User declines to decide, report blocked on User decision. Never ask
 participants to decide User-owned requirements.
 
-## Disputed Dispositions
+## Disputed Concerns
 
-If a participant objects to a disposition, run **exactly one** focused follow-up
+If a participant objects to how a concern was handled, run **exactly one** focused follow-up
 asking for the smallest concrete correction, evidence, or condition that would
 make it acceptable. Then: accepts → they sign; valid correction → revise and run a
 fresh sign round; User-owned → ask User; still rejects with no User decision → stop
@@ -216,17 +219,20 @@ JSON. Reference the resolution as a link: `[the resolution](#artifact:ARTIFACT_I
 (it renders the current name and approval badge; that link is the only reference
 anyone needs).
 
-Independent draft submission:
+Independent draft submission (`Question` is the Accord's subject word for word,
+nothing added):
 
 ```text
 Create your own independent proposal before seeing anyone else's. Do not agree by
 default and do not ask for another proposal.
 
-Question/artifact:
+Question:
 ...
 
-Submit your complete proposal as a draft on [the collecting
-resolution](#artifact:ARTIFACT_ID). Share its content only with the facilitator;
+Submit your proposal as a draft on [the collecting
+resolution](#artifact:ARTIFACT_ID): the answer and the one to three key facts it
+rests on; evidence goes after them under a "Rationale" heading. Share its
+content only with the facilitator;
 User and you already have implicit access. Save, then submit/freeze it. Use stable
 retry keys derived from this request's chat-thread root so a resumed request does
 not create a duplicate.
@@ -242,23 +248,25 @@ Approval round:
 Please review the resolution: [the resolution](#artifact:ARTIFACT_ID). This is the
 only version under approval.
 
-Stay skeptical — do not accept the reasoning by default. Read the artifact, check
-the Reasoning / Dispositions, and whether your concerns were preserved or
-correctly resolved.
+Stay skeptical — do not accept the reasoning by default. Read the artifact and
+its rationale (not signed: the evidence and how each concern was handled), and
+check whether your concerns were taken into the content or answered there.
 
-Answer three questions explicitly in your reply before deciding:
+Answer four questions explicitly in your reply before deciding:
 1. Would you add to or change anything in the document's text — including
    additions to open-questions lists, factual corrections, or implementation
    constraints?
-2. Did you check the document's factual claims, and did any fail or resist
+2. What can be removed from the document's text?
+3. Did you check the document's factual claims, and did any fail or resist
    verification?
-3. Do you dispute any commitment or disposition?
+4. Do you dispute any commitment, or how one of your concerns was handled?
 
 Then exactly one outcome:
-- Approve — all three answers are clean: sign the current version.
-- Amend — something belongs in the document: do not sign; reply with the exact
-  text-level changes.
-- Dispute — a commitment or disposition is wrong: do not sign; name it.
+- Approve — all four answers are clean: sign the current version.
+- Amend — something belongs in the document or can go from it: do not sign;
+  reply with the exact text-level changes.
+- Dispute — a commitment, or how a concern was handled, is wrong: do not sign;
+  name it.
 
 Sign only if you request no changes: a signature states the resolution is correct
 and complete. Your reply reaches everyone; do not repost it separately.
@@ -313,6 +321,7 @@ Blocking issue / Remaining objection (per participant) / User decision needed.
   `app_artifact_draft_read` enforces content audiences; `app_artifact_publish`
   atomically creates v1, its source manifest, and required signers only after all
   required drafts are submitted.
+- `app_artifact_set_rationale` sets the unsigned rationale; signatures stay.
 - Later rounds: `app_artifact_revise` starts a new unsigned version and preserves
   the signer set. `app_artifact_set_access` changes signers only after a fresh
   revise for a User-approved participant change. `app_artifact_sign` signs the

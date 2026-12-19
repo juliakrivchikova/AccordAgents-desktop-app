@@ -48,7 +48,8 @@ export function recordFromRow(row: ArtifactRow): ArtifactRecord {
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     archivedAt: row.archivedAt ?? undefined,
-    ...(row.originMessageId ? { originMessageId: row.originMessageId } : {})
+    ...(row.originMessageId ? { originMessageId: row.originMessageId } : {}),
+    ...(row.rationale ? { rationale: row.rationale } : {})
   };
 }
 

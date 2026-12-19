@@ -10,6 +10,8 @@ export interface ArtifactReading {
   signers: string;
   /** The current version, whose body is read by its id; none while drafts are collected. */
   head?: { versionEventId: string };
+  /** What the content rests on: shown apart, nobody signed it. */
+  rationale?: string;
 }
 
 export function artifactReading(state: HubArtifactState): ArtifactReading {
@@ -38,6 +40,7 @@ export function artifactReading(state: HubArtifactState): ArtifactReading {
     name: record.name,
     status: `${record.archivedAt ? "Archived · " : ""}${status}`,
     signers,
-    ...(head ? { head: { versionEventId: head.versionEventId } } : {})
+    ...(head ? { head: { versionEventId: head.versionEventId } } : {}),
+    ...(head && record.rationale ? { rationale: record.rationale } : {})
   };
 }
