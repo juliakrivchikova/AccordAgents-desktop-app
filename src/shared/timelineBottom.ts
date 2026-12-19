@@ -1,3 +1,4 @@
+import { chatMessageAddressees } from "./mainSession";
 import type { ChatMessage } from "./types";
 import { isTakeableMessage, isWaitingReply, userQueueOf } from "./waitingMessages";
 
@@ -104,13 +105,18 @@ export function orderTimelineBottom<T>(
     if (replies) replies.push(message);
     else repliesBySource.set(sourceId, [message]);
   }
-  // Not taken by any member it asked yet: one member that took it places it
-  // where it took it (placedAtOf), while another's reply still waits below.
+  const over = overRunningReplies(messages);
+  const writing = messages.filter((message) => isReplyBeingWritten(message) && message.participantId && !over.has(message.id));
+  const writingSince = new Map(writing.map((message) => [message.participantId!, turnStartOf(message)] as const));
+  // Not taken by any member it asked yet: one that took it places it where it took it (placedAtOf), while another's
+  // reply still waits below. One with no reply yet, to members all writing one begun before it, waits too: until its
+  // replies were made it stood above their live rows, then jumped under them (the User, 2026-12-19).
   const isWaitingSource = (message: OrderMessage): boolean => {
     const replies = (repliesBySource.get(message.id) ?? []).filter((reply) => isTakeableMessage(message, reply.participantId!));
-    return replies.length > 0 && replies.every(isWaitingReply);
+    if (replies.length > 0) return replies.every(isWaitingReply);
+    const asked = message.role === "user" ? chatMessageAddressees(message) : [];
+    return asked.length > 0 && asked.every((id) => (writingSince.get(id) ?? message.createdAt) < message.createdAt);
   };
-  const over = overRunningReplies(messages);
   const rest: Array<{ row: T; at: string }> = [];
   const running: Array<{ row: T; message: OrderMessage }> = [];
   const waitingSources: T[] = [];
