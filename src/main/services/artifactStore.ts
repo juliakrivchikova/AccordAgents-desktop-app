@@ -150,6 +150,11 @@ export class ArtifactStore {
     return this.modules.artifactVersions.insertSignature(record, event, alsoCommitSql, historical);
   }
 
+  /** The rationale is the document's own field: no version, signatures kept. */
+  updateRationale(id: string, rationale: string | undefined, updatedAt: string, alsoCommitSql?: string): Promise<void> {
+    return this.modules.artifactRecords.updateRationale(id, rationale, updatedAt, alsoCommitSql);
+  }
+
   touch(id: string, updatedAt: string): Promise<void> {
     return this.modules.artifactRecords.touch(id, updatedAt);
   }

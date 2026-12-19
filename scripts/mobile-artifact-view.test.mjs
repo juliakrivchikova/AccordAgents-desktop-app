@@ -1,7 +1,8 @@
 /**
  * A document opens on the phone (the User, 2026-12-19: «с мобилки сейчас не
  * открываются артефакты вообще»): its link in a message and its note card
- * show its current version from the User's server, with who signed it.
+ * show its current version from the User's server, with who signed it and,
+ * apart from it, its unsigned rationale.
  * Driven through the real PWA in a browser against a real hub.
  */
 import assert from "node:assert/strict";
@@ -32,6 +33,7 @@ test("a document opens from its link and its card, at its current version", { ti
   const artifactId = created.summary.id;
   await act("artifact.sign", "taylor", { artifactId, versionEventId: created.version.versionEventId, contentHash: created.version.contentHash });
   await act("artifact.revise", "user", { artifactId, baseVersion: 1, content: "# Plan v2\n\nStep **one**" });
+  await act("artifact.rationale", "user", { artifactId, rationale: "Because of the **logs**." });
   await hub.addMessages("conv-doc", [
     { id: "m-link", role: "participant", participantId: taylor.id, participantLabel: "@taylor", status: "done", createdAt: new Date().toISOString(),
       content: `See [the plan](#artifact:${artifactId}) and #artifact:gone-doc.` },
@@ -48,9 +50,11 @@ test("a document opens from its link and its card, at its current version", { ti
     state: document.getElementById("artifact-state").textContent,
     signers: document.getElementById("artifact-signers").hidden ? null : document.getElementById("artifact-signers").textContent,
     heading: document.querySelector("#artifact-body .markdown-heading")?.textContent ?? null,
-    text: document.getElementById("artifact-body").textContent
+    text: document.getElementById("artifact-body").textContent,
+    rationale: document.getElementById("artifact-rationale").hidden ? null : document.getElementById("artifact-rationale-body").textContent
   }))()`);
-  const current = { shown: true, title: "Plan", state: "v2 by User · 0/1 signed", signers: "Not signed yet: @taylor", heading: "Plan v2", text: "Plan v2Step one" };
+  const current = { shown: true, title: "Plan", state: "v2 by User · 0/1 signed", signers: "Not signed yet: @taylor", heading: "Plan v2", text: "Plan v2Step one",
+    rationale: "Because of the logs." };
 
   assert.equal(await app.evaluate(`document.querySelector("#message-list .artifact-link").textContent`), "the plan");
   await app.evaluate(`document.querySelector("#message-list .artifact-link").click()`);
@@ -71,10 +75,15 @@ test("a document opens from its link and its card, at its current version", { ti
     content: `@taylor signed [Plan](#artifact:${artifactId}) v2 (fully approved)`, metadata: { appMessageSource: "app_artifact_note", artifactEventId: "event-signed" } }]);
   await app.waitFor(`document.getElementById("artifact-state").textContent === "v2 by User · fully approved" &&
     document.getElementById("artifact-signers").textContent === "Signed: @taylor"`, "the open document follows its signature");
+  // A new rationale posts no note: the open document still follows it.
+  await act("artifact.rationale", "user", { artifactId, rationale: "Checked again." });
+  await app.waitFor(`document.getElementById("artifact-rationale-body").textContent === "Checked again." &&
+    document.getElementById("artifact-signers").textContent === "Signed: @taylor"`, "the open document follows its rationale, signatures kept");
 
   await app.evaluate(`document.getElementById("artifact-close").click()`);
   await app.evaluate(`document.querySelectorAll("#message-list .artifact-link")[1].click()`);
   await app.waitFor(`document.getElementById("artifact-body").textContent === "This document is no longer on your server."`, "a document the server lacks says so");
+  assert.equal((await opened()).rationale, null, "and shows no rationale");
 
   await app.evaluate(`document.getElementById("back-to-chats").click()`);
   await app.waitFor(`document.getElementById("artifact-view").hidden`, "leaving the chat closes it");

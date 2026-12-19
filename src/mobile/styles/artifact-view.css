@@ -15,6 +15,19 @@
   font-size: 12.5px;
 }
 
+/* The document's rationale: apart from the signed text. */
+.artifact-rationale {
+  margin-top: 24px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--bd);
+}
+
+.artifact-rationale-head {
+  margin: 0 0 8px;
+  color: var(--mut);
+  font-size: 12.5px;
+}
+
 .artifact-link,
 .artifact-note-card[data-open-artifact] {
   cursor: pointer;

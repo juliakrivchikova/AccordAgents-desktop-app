@@ -25,6 +25,8 @@ export interface ArtifactRecord {
   archivedAt?: string;
   /** The chat message this collection was started for (see types.ts). */
   originMessageId?: string;
+  /** The unsigned rationale (HubArtifactRecord). */
+  rationale?: string;
 }
 
 export interface ArtifactDraftRecord {

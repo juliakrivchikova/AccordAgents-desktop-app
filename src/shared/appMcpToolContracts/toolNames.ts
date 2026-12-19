@@ -14,6 +14,7 @@ export const APP_ARTIFACT_RENAME_TOOL = "app_artifact_rename";
 export const APP_ARTIFACT_REVISE_TOOL = "app_artifact_revise";
 export const APP_ARTIFACT_SET_ACCESS_TOOL = "app_artifact_set_access";
 export const APP_ARTIFACT_SET_ARCHIVED_TOOL = "app_artifact_set_archived";
+export const APP_ARTIFACT_SET_RATIONALE_TOOL = "app_artifact_set_rationale";
 export const APP_ARTIFACT_SIGN_TOOL = "app_artifact_sign";
 export const APP_CHAT_ANSWER_APPROVAL_TOOL = "app_chat_answer_approval";
 export const APP_CHAT_ASK_USER_TOOL = "app_chat_ask_user";
@@ -115,6 +116,7 @@ export const APP_ARTIFACT_TOOL_NAMES = [
   APP_ARTIFACT_SIGN_TOOL,
   APP_ARTIFACT_SET_ACCESS_TOOL,
   APP_ARTIFACT_SET_ARCHIVED_TOOL,
+  APP_ARTIFACT_SET_RATIONALE_TOOL,
   APP_ARTIFACT_DRAFT_LIST_TOOL,
   APP_ARTIFACT_DRAFT_READ_TOOL,
   APP_ARTIFACT_DRAFT_SAVE_TOOL,
