@@ -21,6 +21,7 @@ import {
 import {
   claudeExecutionModelInstructions, claudeMemberSessionsInstructions, mainSessionMemberRules, messageDeliveryInstructions, selectedSkillInstructions
 } from "../turns/promptSections";
+import { codexBrowserInstructions } from "../../codexBrowserSockets";
 import type { ChatMemberAccess, ResolvedChatParticipantRole } from "../types";
 import type { ChatModules } from "../modules";
 import type { ChatDependencies } from "../dependencies";
@@ -336,6 +337,7 @@ export class MemberSessions {
       ...(session.participantKind === "claude-code"
         ? ["", ...claudeExecutionModelInstructions(), ...(session.roleConfigId === MAIN_SESSION_ROLE_ID ? claudeMemberSessionsInstructions() : [])]
         : []),
+      ...(session.participantKind === "codex-cli" ? ["", ...codexBrowserInstructions()] : []),
       "",
       ...selectedSkillInstructions(session, asker),
       "",

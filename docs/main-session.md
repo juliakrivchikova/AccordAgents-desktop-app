@@ -46,8 +46,9 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   a tool, an MCP server): `tools` in `app_chat_get_participant_activity`
   lists what its CLI reported, with each server's `status` (connected/ready
   means available, failed/needs-auth is not ready); what it does
-  not list proves nothing (Codex drives a browser through its `node_repl`
-  server, whose tools are named `js`; Antigravity and Grok report nothing).
+  not list proves nothing (a Codex member reaches Chrome through its
+  `node_repl` server, whose tool is named `js`, only where ChatGPT.app set
+  that server up; Antigravity and Grok report nothing).
   The main session never tells her or writes in a brief that a member cannot
   do something unless the member itself said so when asked, and says "not
   checked" instead (the User, 2026-12-04: a main session briefed a Codex
