@@ -51,6 +51,28 @@ test("an instance found without a key pair is taken as joined, and a second setu
   assert.deepEqual(launches, []);
 });
 
+test("an instance listed by its tags that this computer launched, its answer lost, goes on as that launch with its token", async () => {
+  const { settings, client, launches } = joinedSetup();
+  client.discovered = [{ ...JOINED, clientToken: "op-lost" }];
+  settings.provisioningToken = "op-lost";
+  settings.invites = [{ inviteId: "invite-own", state: "pending", aws: { launchToken: "op-lost" } }];
+  const service = serviceWith(settings, new Map([[NEW_CREDS.accessKeyId, client]]), {
+    joinedLaunch: async (_credentials, spec) => { launches.push(spec.clientToken); return { instanceId: JOINED.instanceId }; }
+  });
+  const prepared = await service.prepareWorker({ operationId: "op-retry" });
+  assert.deepEqual(launches, ["op-lost"], "the earlier launch is looked up by its token, not given a second environment");
+  assert.equal(prepared.handle.adopted, false);
+  // One whose token no invite here holds is another computer's.
+  const other = joinedSetup();
+  other.client.discovered = [{ ...JOINED, clientToken: "someone-else" }];
+  other.settings.invites = [{ inviteId: "invite-own", state: "refused", aws: { launchToken: "someone-else" } }];
+  const otherService = serviceWith(other.settings, new Map([[NEW_CREDS.accessKeyId, other.client]]), {
+    joinedLaunch: async () => { other.launches.push("again"); return { instanceId: "i-other" }; }
+  });
+  assert.equal((await otherService.prepareWorker({ operationId: "op-other" })).handle.adopted, true);
+  assert.deepEqual(other.launches, []);
+});
+
 test("deleting a joined instance deletes no key pair and leaves the group every machine shares", async () => {
   const { settings, client } = joinedSetup();
   client.discovered = [{ ...JOINED }];

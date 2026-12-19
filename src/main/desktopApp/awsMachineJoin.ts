@@ -56,14 +56,15 @@ export async function createAwsMachine(desktopApp: DesktopApp, request: CreateAw
   return launchOncePerToken(launch?.clientToken, {
     find: ec2.findInstancesByClientToken?.bind(ec2),
     earlier: (token, instance) => launchedEarlier(desktopApp, token, instance),
-    launch: (token) => launchAwsMachine(desktopApp, ec2, credentials, request, name, token)
+    launch: (token) => launchAwsMachine(desktopApp, ec2, credentials, request, name, token, !given)
   });
 }
 
 /** One launch of a new instance with its own invite; SPENT_LAUNCH_TOKEN when
- *  AWS holds the token for a launch it does not list any more. */
+ *  AWS holds the token for a launch it does not list any more. keysSaved:
+ *  this computer can look the instance up by itself when it claims. */
 async function launchAwsMachine(desktopApp: DesktopApp, ec2: Ec2Client, credentials: AwsWorkerCredentials, request: CreateAwsMachineRequest,
-  name: string, token: string | undefined): Promise<CreateAwsMachineResult | typeof SPENT_LAUNCH_TOKEN> {
+  name: string, token: string | undefined, keysSaved: boolean): Promise<CreateAwsMachineResult | typeof SPENT_LAUNCH_TOKEN> {
   const { client, hubId, owner } = await machineInviteOwner(desktopApp);
   const payload = machineRuntimePayload();
   const runtime = await machineRuntimeArchive(payload);
@@ -104,7 +105,11 @@ async function launchAwsMachine(desktopApp: DesktopApp, ec2: Ec2Client, credenti
       // which finds it by the token (awsClaimProven).
       void desktopApp.debugLogService.write("machine.aws.launch-unanswered", { inviteId: made.invite.inviteId, region: credentials.region, message });
       scheduleEnrolledPhones(desktopApp, MACHINE_CLAIM_POLL_MS);
-      throw new Error(`AWS did not confirm the launch (${message}). If it went through, the instance joins your server by itself within a few minutes.`);
+      // The AWS page's setup saves its keys only once the instance is there:
+      // until then nothing here can find it, and trying again does.
+      throw new Error(keysSaved
+        ? `AWS did not confirm the launch (${message}). If it went through, the instance joins your server by itself within a few minutes.`
+        : `AWS did not confirm the launch (${message}). Try again: if the instance was launched, setup goes on with it instead of launching another.`);
     }
     await withdrawMachineInvite(desktopApp, client, made.invite.inviteId);
     if (token && (error as { name?: unknown }).name === "IdempotentParameterMismatch") {
@@ -271,12 +276,13 @@ async function launchedInstance(desktopApp: DesktopApp, inviteId: string, aws: A
 
 /**
  * Whether an AWS instance's claim proves the instance this computer launched:
- * true, "wait" (not launched yet, its proof is for an older challenge, or STS
- * did not answer), or why it is refused. A proof that aged out while this
+ * that instance (found by the launch's token when its answer was lost),
+ * "wait" (not launched yet, its proof is for an older challenge, or STS did
+ * not answer), or why it is refused. A proof that aged out while this
  * computer was away gets a new challenge, saved here first.
  */
 export async function awsClaimProven(desktopApp: DesktopApp, client: HubClient, invite: StoredMachineInvite, record: HubMachineClaimRecord,
-  hubId: string): Promise<true | "wait" | string> {
+  hubId: string): Promise<{ instanceId: string } | "wait" | string> {
   if (!record.awsProof) return "wait";
   const aws = invite.aws && !invite.aws.instanceId && invite.aws.launchToken ? await launchedInstance(desktopApp, invite.inviteId, invite.aws) : invite.aws;
   if (!aws?.instanceId || !aws.accountId) return "wait";
@@ -292,7 +298,7 @@ export async function awsClaimProven(desktopApp: DesktopApp, client: HubClient, 
     machinePublicKeyDerBase64: record.claim.publicKeyDerBase64
   });
   void desktopApp.debugLogService.write("machine.aws.proof", { inviteId: invite.inviteId, ok: checked.ok, ...(checked.ok ? {} : { outcome: checked.outcome, reason: checked.reason }) });
-  if (checked.ok) return true;
+  if (checked.ok) return { instanceId: aws.instanceId };
   if (checked.outcome === "unreachable") return "wait";
   if (checked.outcome === "expired") {
     const challenge = newMachineJoinNonce();

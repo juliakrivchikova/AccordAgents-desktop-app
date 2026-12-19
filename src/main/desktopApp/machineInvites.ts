@@ -212,10 +212,12 @@ async function admitMachineClaim(desktopApp: DesktopApp, roster: HubRosterRespon
     if (refusal) return refuse(refusal);
     if (invite!.deviceId && invite!.deviceId !== deviceId) return refuse("other-machine");
     // An AWS instance: the instance this computer launched, as STS says.
+    let awsInstanceId: string | undefined;
     if (invite!.aws) {
       const proven = await awsClaimProven(desktopApp, client, invite!, record, hub.hubId);
       if (proven === "wait") return;
-      if (proven !== true) return refuse(proven);
+      if (typeof proven === "string") return refuse(proven);
+      awsInstanceId = proven.instanceId;
     }
     // A device this computer already knows as something else does not
     // become a machine by a link.
@@ -233,7 +235,7 @@ async function admitMachineClaim(desktopApp: DesktopApp, roster: HubRosterRespon
     if (machine) await requireMachineLink(desktopApp).connectMachine(machine);
     // An AWS machine is its instance's: the AWS page, its power and its idle
     // stop find it by that.
-    else await createMachine(desktopApp, { name: machineName(record.claim.name) }, invite!.aws?.instanceId, { id: machineId, inviteId: record.invite.inviteId });
+    else await createMachine(desktopApp, { name: machineName(record.claim.name) }, awsInstanceId, { id: machineId, inviteId: record.invite.inviteId });
     await requireMachineLink(desktopApp).adoptMachineIdentity(machineId, { originId: deviceId, publicKeyDerBase64: record.claim.publicKeyDerBase64 });
   }
   // The machine reads nothing until the server's roster names it: the

@@ -32,6 +32,8 @@ export interface AwsWorkerInstanceInfo {
   launchedAt?: string;
   /** The AWS account the instance belongs to (its reservation's owner). */
   ownerId?: string;
+  /** The token it was launched with: this computer's own launch is known by it. */
+  clientToken?: string;
 }
 
 export interface AwsWorkerImageInfo {

@@ -111,6 +111,12 @@ export class FakeSettings {
     return this.volumeExpansion;
   }
 
+  invites: Array<{ inviteId: string; state: string; aws?: { launchToken?: string } }> = [];
+
+  async listMachineInvites(): Promise<typeof this.invites> {
+    return this.invites;
+  }
+
   async saveAwsWorkerProvisioningToken(token: string | undefined): Promise<void> {
     this.provisioningToken = token;
   }

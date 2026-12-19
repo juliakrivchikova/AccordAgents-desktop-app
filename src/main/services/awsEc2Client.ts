@@ -443,7 +443,7 @@ export class SdkEc2Client implements Ec2Client {
     const base = awsWorkerInstanceInfoFromSdkInstance(instance);
     if (!base) return undefined;
     const described = { ...base, region: this.region, instanceType: instance.InstanceType, keyName: instance.KeyName,
-      launchedAt: instance.LaunchTime?.toISOString(), ...(ownerId ? { ownerId } : {}) };
+      launchedAt: instance.LaunchTime?.toISOString(), ...(ownerId ? { ownerId } : {}), ...(instance.ClientToken ? { clientToken: instance.ClientToken } : {}) };
     // Nothing of a terminated instance is looked up: its disk and security
     // group may already be deleted, and asking for them would turn the one
     // answer that matters, "terminated", into an error.

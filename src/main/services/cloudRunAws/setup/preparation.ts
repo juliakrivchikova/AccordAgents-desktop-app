@@ -94,7 +94,13 @@ export class Preparation {
     let created = false;
     let info = matches[0];
     let handle: AwsWorkerHandleInfo;
-    if (!info) {
+    // An instance listed by its tags that this computer launched itself, and
+    // whose launch answer was lost: it goes on as that launch, never as
+    // another computer's instance getting a second environment from here.
+    const ownLaunchToken = info && !info.keyName && info.clientToken
+      && (await this.deps.settings.listMachineInvites()).some((invite) => invite.aws?.launchToken === info!.clientToken && invite.state !== "refused")
+      ? info.clientToken : undefined;
+    if (!info || ownLaunchToken) {
       // A new instance joins the User's server by itself. Its launch token
       // is kept until the instance is saved: a retry after a launch whose
       // answer was lost goes on with that launch's instance, whether AWS
@@ -104,7 +110,7 @@ export class Preparation {
         getAwsWorkerProvisioningToken?: () => Promise<string | undefined>;
         saveAwsWorkerProvisioningToken?: (token: string | undefined) => Promise<void>;
       };
-      const clientToken = ((await tokens.getAwsWorkerProvisioningToken?.()) ?? request.clientToken ?? request.operationId).slice(0, 64);
+      const clientToken = (ownLaunchToken ?? (await tokens.getAwsWorkerProvisioningToken?.()) ?? request.clientToken ?? request.operationId).slice(0, 64);
       await tokens.saveAwsWorkerProvisioningToken?.(clientToken);
       const launched = await this.deps.joinedLaunch(credentials, { instanceType: desiredType, rootVolumeSizeGb: desiredDisk, clientToken });
       created = true;
