@@ -24,12 +24,14 @@ export function withQueue(rows, all, screen) {
   watchQueueEdit(conversationId, all, queued);
   const shown = shared.withoutRemovedMessages(rows, sessionsMessageOf, messages);
   const waiting = screen === null ? new Map() : shared.waitingMessagesOfAll(messages);
+  // One with no reply made yet is in it at once, its controls off until the reply comes (queuedBeforeReply).
+  const unreplied = screen === null || typeof shared.queuedBeforeReply !== "function" ? new Set() : shared.queuedBeforeReply(messages);
   const items = [];
   for (const row of shown) {
     const id = sessionsMessageOf(row).id;
     const members = queued.has(id) ? waiting.get(id) || [] : [];
     const here = screen ? members.filter(function (member) { return member.participantId === screen; }) : members;
-    if (here.length > 0 && !items.some(function (item) { return item.id === id; })) items.push({ id: id, members: members, here: here });
+    if ((here.length > 0 || unreplied.has(id)) && !items.some(function (item) { return item.id === id; })) items.push({ id: id, members: members, here: here });
   }
   const behind = items.flatMap(function (item) { return item.here.filter(function (member) { return member.behind; }); });
   const last = items.length > 0 ? items[items.length - 1].id : undefined;
@@ -39,7 +41,7 @@ export function withQueue(rows, all, screen) {
     const edit = queueEditOf(conversationId, id);
     if (!item && !edit) return row;
     return { ...row, waiting: item ? undefined : row.waiting, queuedEdit: edit,
-      ...(item ? { queued: { id: id, members: item.members, ...(id === last && behind.length > 0 ? { sendAll: { count: items.length, behind: behind } } : {}) } } : {}) };
+      ...(item ? { queued: { id: id, members: item.members, ...(id === last && (behind.length > 0 || items.some(function (item) { return unreplied.has(item.id); })) ? { sendAll: { count: items.length, behind: behind } } : {}) } } : {}) };
   });
 }
 
@@ -55,9 +57,7 @@ export function queuedSignature(entry) {
   ]);
 }
 
-function pressed(runId) {
-  return stopRequestedRunIds.has(runId) || sendNowPressedRunIds.has(runId);
-}
+const pressed = (runId) => stopRequestedRunIds.has(runId) || sendNowPressedRunIds.has(runId);
 
 /** A row of her queue: faded, its controls on a tap, Send N now under the
  *  last, her edit where it stands. False for a row not in it. */
@@ -87,7 +87,7 @@ export function syncQueuedRow(item, entry) {
 
 function actionsLine(entry) {
   const { id, members } = entry.queued;
-  const removing = members.some(function (member) { return stopRequestedRunIds.has(member.runId); });
+  const removing = members.length === 0 || members.some(function (member) { return stopRequestedRunIds.has(member.runId); });
   const line = document.createElement("div");
   line.className = "message-queued-actions";
   line.append(
