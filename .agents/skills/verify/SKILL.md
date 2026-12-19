@@ -25,7 +25,7 @@ commands. In a fresh clone run `npm ci` first.
 ## Run it
 
 1. Go through the part that changed the way someone would use it.
-2. Try one input that should fail (bad input, a cancelled run, a missing file) and confirm it fails the way it should.
+2. When the change runs code, try one input that should fail (bad input, a cancelled run, a missing file) and confirm it fails the way it should.
 3. Show the evidence: the command with its output, or a screenshot taken over CDP.
 
 A separate test instance of the app starts only with `ACCORDAGENTS_QA_BACKGROUND=1`, as in the `electron-desktop-qa` recipe, so it never takes the user's focus.

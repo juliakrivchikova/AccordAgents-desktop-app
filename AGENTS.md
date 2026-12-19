@@ -20,7 +20,7 @@ The dedicated CLI and the agent's own desktop app are the source of truth: do no
 
 ## Project Structure & Module Organization
 
-Renderer assets belong in `src/renderer/assets`; the style entrypoint is `src/renderer/styles/app.css`, with view CSS under `src/renderer/styles/views`. Build output goes to `dist`; do not edit generated files by hand.
+Main-process code lives in `src/main`, with service classes under `src/main/services`. The preload bridge is in `src/preload`, shared types and utilities are in `src/shared`, and the React renderer is in `src/renderer`. Renderer assets belong in `src/renderer/assets`; the style entrypoint is `src/renderer/styles/app.css`, with view CSS under `src/renderer/styles/views`. Build output goes to `dist`; do not edit generated files by hand.
 
 The project limit is 1000 lines per source file and 400 for TypeScript files under `src/renderer`; a service that outgrew one file is a facade (`chat.ts`) and a folder of parts (`chat/`). No line limit (these, the subsystem ceilings in `scripts/line-ratchets.json`, `maxTestToProdRatio`) is ever raised to make a change fit: reaching one means refactoring (the User, 2026-12-18). Read `docs/code-structure.md` before adding to a service, `main.ts`, the phone app or a big test.
 
@@ -47,7 +47,7 @@ Prefer the Makefile aliases when working locally:
 - `make start`: build the app and run Electron from `dist`.
 - `make build`: `npm run build` (main process and its esbuild bundle, the native Antigravity MCP proxy, renderer, phone app, machine, hub and whisper bundles). The proxy needs `rustc` and whisper needs `cmake`; without them a local build skips them, while CI and release builds fail (`scripts/build-gemini-mcp-proxy.mjs`, `scripts/build-whisper.mjs`).
 - `make typecheck`: run strict TypeScript checks.
-- `make check`: `npm run check`, the type checks and every lint guardrail. Through a pull request `.github/workflows/pr-checks.yml` runs it; work merged without a pull request has no CI, so run it locally before the merge.
+- `make check`: `npm run check`, the type checks and every lint guardrail. Through a pull request into `beta` or `main`, `.github/workflows/pr-checks.yml` runs it; work merged without one has no CI, so run it locally before the merge.
 - `make clean`: remove `dist`.
 - `npm run signed:mac-arm64`: build the signed and notarized macOS arm64 DMG; follow `SIGN.md` when a user asks for a signed DMG.
 - `npm run test:cloud-runs`: build the main process and renderer component harness, then run AWS worker tests followed by the full renderer component suite. Use this for cross-cutting changes to cloud runs.

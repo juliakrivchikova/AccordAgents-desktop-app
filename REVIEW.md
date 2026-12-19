@@ -17,8 +17,8 @@ How to review:
 - When a built-in role or the session instructions change, check the version bumps that `docs/chat-roles-and-participants.md` asks for.
 - Skip lockfiles and generated output (`dist`).
 - `npm run check` covers types, file and line limits, renderer style guardrails and unused renderer code. Whether to skip what it covers depends on how the work arrives:
-  - Through a pull request, the PR check runs `npm run check`: once it passed, skip what it covers.
-  - Without a pull request there is no CI, so the checks are run locally: run `npm run check` on the reviewed commit and skip what it covers only once it passed.
+  - Through a pull request into `beta` or `main`, the PR check runs `npm run check`: once it passed, skip what it covers.
+  - Without one (no pull request, or one into another branch) there is no CI, so the checks are run locally: run `npm run check` on the reviewed commit and skip what it covers only once it passed.
 
   In both cases its type check leaves out renderer test files (`src/renderer/**/*.test.ts(x)` and their test helpers): review their types.
 - Style and naming are a Nit. Report five of those at most.
