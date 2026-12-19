@@ -139,13 +139,18 @@ test("a finished reply and an ended run keep none of their steps or text", () =>
   assert.equal(chatThinkingRows(log).length, 0);
 });
 
-test("the log keeps only the newest items", () => {
-  const log: ReviewProgress[] = [];
+test("the log keeps only the newest items, and a reply still running keeps its own", () => {
+  clearProgressStore();
+  recordProgress(flush("run-mine", 47, { messageId: "reply-mine", text: "words" }));
   for (let index = 0; index < PROGRESS_LOG_LIMIT + 25; index += 1) {
-    appendProgress(log, { runId: `run-${index}`, phase: "debate", message: "working", createdAt: new Date(Date.UTC(2026, 11, 1, 6, 0, 0, index)).toISOString() });
+    recordProgress({ runId: `run-${index}`, phase: "debate", message: "working", createdAt: new Date(Date.UTC(2026, 11, 1, 6, 0, 0, index)).toISOString() });
   }
+  const log = getProgressLog();
   assert.equal(log.length, PROGRESS_LOG_LIMIT);
-  assert.equal(log[0].runId, "run-25");
+  assert.equal(log[1].runId, "run-26");
+  // Its message is stored without its steps until it ends: pushed out, the reply was drawn empty (2026-12-19).
+  assert.equal(getMessageLiveProgress("reply-mine")?.activityEvents?.length, 47);
+  clearProgressStore();
 });
 
 test("live plan is deduplicated across frames, preserved when a frame omits plan, and cleared on finish", () => {

@@ -44,8 +44,13 @@ function dropBodies(log: ReviewProgress[], bodies: readonly ReplyBody[], matches
  *   item's steps when the newer has none, so only what the newer carries is
  *   taken;
  * - nothing of a reply is read once it finished or its run ended.
+ * An item still holding a reply's steps or text is all the window has of that
+ * reply while it runs (its message is stored without them until it ends), so
+ * the cap never drops it: other members' updates pushed out the one of a reply
+ * waiting on a long command, which was then drawn empty (2026-12-19).
+ * Returns the items the cap dropped.
  */
-export function appendProgress(log: ReviewProgress[], item: ReviewProgress): void {
+export function appendProgress(log: ReviewProgress[], item: ReviewProgress): ReviewProgress[] {
   if (RUN_ENDS.has(item.phase)) {
     dropBodies(log, REPLY_BODIES, (earlier) => earlier.runId === item.runId);
   }
@@ -74,7 +79,14 @@ export function appendProgress(log: ReviewProgress[], item: ReviewProgress): voi
     if (replaced.length > 0) dropBodies(log, replaced, (earlier) => liveReplyKey(earlier) === key);
   }
   log.push(nextItem);
-  if (log.length > PROGRESS_LOG_LIMIT) {
-    log.splice(0, log.length - PROGRESS_LOG_LIMIT);
-  }
+  const excess = log.length - PROGRESS_LOG_LIMIT;
+  if (excess <= 0) return [];
+  const dropped: ReviewProgress[] = [];
+  const kept = log.filter((entry) => {
+    if (dropped.length === excess || entry === nextItem || REPLY_BODIES.some((body) => body in (entry.agentProgress ?? {}))) return true;
+    dropped.push(entry);
+    return false;
+  });
+  log.splice(0, log.length, ...kept);
+  return dropped;
 }
