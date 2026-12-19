@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { appendChatActivity } from "../../chat/turns/replyMessages";
 import type { ChatActivityAccumulator } from "../../chat/turns/types";
-import type { CliAgentOutputCallback } from "../types";
+import type { CliAgentOutputCallback, CliAgentOutputEvent } from "../types";
 import { noteAcpThought } from "../acp/acpUpdates";
 import type { AcpTurn } from "../acp/acpTypes";
 import { applyClaudeNotices, type ClaudeNotices } from "../claude/claudeNotices";
@@ -18,6 +18,18 @@ function rows(feed: (out: CliAgentOutputCallback) => void): string[] {
 }
 
 const block = (type: string, extra: Record<string, unknown>) => ({ type: "stream_event", event: { type, index: 0, ...extra } });
+
+test("a row its CLI took back is not counted as left out: a reply with nothing else said \"1 earlier activity omitted.\"", () => {
+  let acc: ChatActivityAccumulator = { events: [], sequence: 0, omittedCount: 0 };
+  const events: CliAgentOutputEvent[] = [
+    { kind: "tool", text: "Thinking\n", activityItemId: "t1", activityStatus: "started" },
+    { kind: "tool", text: "", activityItemId: "t1", activityRemove: true },
+    { kind: "tool", text: "Reading a.ts\n", activityItemId: "r1" }
+  ];
+  for (const event of events) acc = appendChatActivity("run", acc, event);
+  assert.equal(acc.omittedCount, 0);
+  assert.deepEqual(acc.events.map((event) => event.label), ["Reading a.ts"]);
+});
 
 test("Claude Code: its thinking folds to Thought for Ns, and goes when it was narration; its notices, hooks and limits as its terminal says them", () => {
   const warned = new Set<string>();
