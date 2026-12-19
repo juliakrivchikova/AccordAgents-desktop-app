@@ -201,7 +201,8 @@ the npm scripts directly: `npm run dev`, `npm run build`, `npm start`,
   own Settings section. See `docs/chat-roles-and-participants.md` before
   changing role presets or member behavior, and `docs/parity-requirements.md`
   for the two rules every feature must satisfy: a cloud member behaves exactly
-  like a local one, and a local member behaves exactly like its dedicated CLI.
+  like a local one, and a local member behaves like its dedicated CLI or its
+  own desktop app.
 
 ## Data and privacy
 
