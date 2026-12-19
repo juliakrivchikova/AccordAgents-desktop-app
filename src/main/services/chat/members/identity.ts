@@ -326,10 +326,12 @@ export function conversationForMembers(conversation: Conversation): Conversation
 }
 
 /** A line of the User's own view of the chat, which members never read:
- *  a turn-finished note (it points at a reply that is there in full) and a
- *  closed Accord's line. */
+ *  a turn-finished note (it points at a reply that is there in full), a
+ *  closed Accord's line, and what a message she took back from its queue
+ *  left (its hidden line or reply: takenBackMessages.ts). */
 export function isUserOnlyMessage(message: ChatMessage): boolean {
-  return Boolean(turnFinishedNoteOf(message) || accordClosedLaunchId(message));
+  return Boolean(turnFinishedNoteOf(message) || accordClosedLaunchId(message) ||
+    (message.metadata?.takenBack && message.metadata.hiddenFromTimeline === true));
 }
 
 export function roleLabelForParticipant(conversation: Conversation, participant: ChatParticipant): string {
@@ -436,7 +438,10 @@ export function syncParticipantFromSavedConfig(
     // running on the built-in CLI.
     const presetHostDangling = Boolean(config.hostId?.trim()) &&
       !cliProviderHostForParticipant(config.kind, config.hostId, options.hosts ?? []);
-    if (options.host !== false && !presetHostDangling) {
+    // A member whose provider the User switched keeps it: its session moved
+    // there (ProviderSwitches), and a preset edit would leave it behind.
+    const switchedByUser = (participant.providerGeneration ?? 0) > 0;
+    if (options.host !== false && !presetHostDangling && !switchedByUser) {
       const fields = participantHostFields(config.kind, config.hostId, options.hosts ?? []);
       if ((synced.hostId ?? undefined) !== (fields.hostId ?? undefined)) {
         // A model id only exists on the side it came from (glm-* vs first-party

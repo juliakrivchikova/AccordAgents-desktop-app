@@ -3,7 +3,7 @@ import {
   type CodexServerRequestDelivery
 } from "../../../codexApprovals";
 import { emitLiveOutput, errorText } from "../../runs/outputText";
-import { asRecord, stringField } from "../../runs/records";
+import { asRecord, deferredPromise, stringField } from "../../runs/records";
 import type { AppServerModules } from "./modules";
 import type { AppServerLaunch } from "./launch";
 
@@ -116,13 +116,7 @@ export class AppServerGuardian {
       targetItemId: targetItemId ?? null
     };
     this.pendingGuardianApprovals.set(key, approval);
-    let resolveDelivery!: (delivery: CodexServerRequestDelivery) => void;
-    let rejectDelivery!: (error: Error) => void;
-    const responseDelivered = new Promise<CodexServerRequestDelivery>((resolve, reject) => {
-      resolveDelivery = resolve;
-      rejectDelivery = reject;
-    });
-    void responseDelivered.catch(() => undefined);
+    const { promise: responseDelivered, resolve: resolveDelivery, reject: rejectDelivery } = deferredPromise<CodexServerRequestDelivery>();
     // A Guardian denial never blocks the turn that raised it. Codex applies
     // the User's decision inside that turn while it is still running and only
     // records it in the thread history once the turn has ended, so the

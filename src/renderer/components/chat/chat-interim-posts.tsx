@@ -118,7 +118,7 @@ export const StreamingContentWithInterimPosts = memo(function StreamingContentWi
             words={(text, last) => last
               ? <StreamingMessageContent activityDisclosure={props.activityDisclosure} content={text} statusLabel={props.statusLabel} stepShown />
               : <MarkdownText content={text} />}
-            notice={(event) => <ChatInlineActivityEvent activityDisclosure={props.activityDisclosure} event={event} />}
+            notice={(event) => <ChatInlineActivityEvent activityDisclosure={props.activityDisclosure} event={event} live={event.status === "started"} />}
             post={(post) => <ChatInterimPostBlock conversationId={props.conversationId} post={post} attachments={props.attachments} />}
           />
           {placed && activity && <ChatLiveSteps events={NO_EVENTS} fallback={activity} />}

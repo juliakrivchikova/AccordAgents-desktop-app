@@ -21,6 +21,7 @@ import { ChatSearchModal } from "./components/search/chat-search-modal";
 import { CliImportDialog } from "./components/cli-import/cli-import-dialog";
 import { ChatTopBarTitle } from "./components/chat/chat-top-bar-title";
 import { ChatClassicOnly, ChatViewHeaderControls } from "./components/chat/chat-view-switch";
+import { mainSessionProviderOptions } from "../shared/mainSessionProviders";
 import { useSessionsMemberSettings } from "./app/sessions-member-settings";
 import { forkToNewChatReasonFor, useMachineForkSupport } from "./components/chat/use-fork-to-new-chat";
 import { chatViewFor } from "../shared/mainSession";
@@ -174,7 +175,8 @@ function App(): JSX.Element {
   );
   // The sessions view's settings of one member: controls under its composer,
   // its … actions in its session's header, the main session's in the title's menu.
-  const sessionsMember = useSessionsMemberSettings({ view, chatActions, forkToNewChat, forkToNewChatReason });
+  const sessionsMember = useSessionsMemberSettings({ view, chatActions, forkToNewChat, forkToNewChatReason,
+    providerOptions: mainSessionProviderOptions(state.agents, state.settings.providers, state.settings.cliProviderHosts) });
   const handleOpenAccord = React.useCallback(() => setAccordDialogOpen(true), []);
   const topBarPlanUsage = (
     <TopBarPlanUsage agents={state.agents} providers={state.settings.providers} />

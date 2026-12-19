@@ -2,7 +2,7 @@ import { tmpdir } from "node:os";
 import { PassThrough } from "node:stream";
 import { runCommand } from "../../command";
 import { acpErrorText } from "../acp/acpProtocol";
-import { asRecord } from "../runs/records";
+import { asRecord, lineSplitter, parseJsonRecord } from "../runs/records";
 import { GROK_INITIALIZE_META } from "./grokAcpEvents";
 import { grokLaunchArgs } from "./grokLaunch";
 
@@ -21,22 +21,15 @@ export async function readGrokBilling(executable: string, env: NodeJS.ProcessEnv
   const input = new PassThrough();
   const stop = new AbortController();
   const pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
-  let buffer = "";
-  const onStdout = (chunk: string): void => {
-    buffer += chunk;
-    for (let end = buffer.indexOf("\n"); end >= 0; end = buffer.indexOf("\n")) {
-      const line = buffer.slice(0, end).trim();
-      buffer = buffer.slice(end + 1);
-      let message: Record<string, unknown> | undefined;
-      try { message = asRecord(JSON.parse(line)); } catch { continue; }
-      const waiting = typeof message?.id === "number" ? pending.get(message.id) : undefined;
-      if (!message || !waiting || typeof message.method === "string") continue;
-      pending.delete(message.id as number);
-      const error = asRecord(message.error);
-      if (error) waiting.reject(new GrokBillingError(acpErrorText(error) ?? "Grok refused the request."));
-      else waiting.resolve(message.result);
-    }
-  };
+  const onStdout = lineSplitter((line) => {
+    const message = parseJsonRecord(line);
+    const waiting = typeof message?.id === "number" ? pending.get(message.id) : undefined;
+    if (!message || !waiting || typeof message.method === "string") return;
+    pending.delete(message.id as number);
+    const error = asRecord(message.error);
+    if (error) waiting.reject(new GrokBillingError(acpErrorText(error) ?? "Grok refused the request."));
+    else waiting.resolve(message.result);
+  });
   const run = runCommand(executable, grokLaunchArgs(), {
     cwd: tmpdir(), env, inputStream: input, onStdout, signal: stop.signal, timeoutMs, killProcessGroup: true, killGroupOnExit: true
   });

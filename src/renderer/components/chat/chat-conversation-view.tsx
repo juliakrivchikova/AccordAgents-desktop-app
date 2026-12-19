@@ -28,11 +28,13 @@ import { createChatViewSends } from "./chat-view-sends";
 import { useRestoredThreadRoot } from "./use-restored-thread-root";
 import { ChatViewRightSide } from "./chat-view-right-side";
 import { ChatViewMainComposer } from "./chat-view-main-composer";
+import { ChatQueueEditContext, useQueueEditor } from "./use-queued-message-edit";
 
 export type { ChatMessageFocusRequest } from "./chat-conversation-types";
 
 export function ChatConversationView(props: ChatConversationViewProps): JSX.Element {
   const model = useChatViewModel(props);
+  const queueEditor = useQueueEditor(props.conversation.id, model.queueEdits);
   const {
     participantStatusById, participants, memberWaitLabels, view, sessions, held, working, topLevelMessages,
     threadSummaries, inferredParticipantRequestsByTrigger, continuedMentionRequestIds,
@@ -167,7 +169,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
   return (
     <ChatSessionsPresentationContext.Provider value={Boolean(sessions)}><ChatSessionsLinksContext.Provider value={sessionsChrome.links}><ChatSessionsNamesContext.Provider value={sessionsNames}>
     <ChatMemberWaitLabelsContext.Provider value={memberWaitLabels}>
-    <ChatMembersWaitingForUserContext.Provider value={held.members}>
+    <ChatMembersWaitingForUserContext.Provider value={held.members}><ChatQueueEditContext.Provider value={queueEditor}>
     <MentionDirectoryContext.Provider value={mentionDirectory}><ChatCompactionRightContext.Provider value={compactionRight}>
     <MessageLinkContext.Provider value={viewport.focusChatMessage}><ApprovalLinkContext.Provider value={viewport.focusApproval}>
       <ArtifactsContext.Provider value={artifacts.context}>
@@ -215,6 +217,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
               onScrollIntent={viewport.markUserScrollIntent}
               onStopRun={props.onStopRun ? chatMessageActions.onStopRun : undefined}
               onSendNow={props.onSendNow ? chatMessageActions.onSendNow : undefined}
+              queuedRows={model.queuedRows}
               onToggleReaction={chatMessageActions.onToggleReaction}
               onDismissTurnFinishedNote={props.onDismissTurnFinishedNote ? chatMessageActions.onDismissTurnFinishedNote : undefined}
               participantStatusById={participantStatusById}
@@ -306,7 +309,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
       </ArtifactsContext.Provider>
     </ApprovalLinkContext.Provider></MessageLinkContext.Provider>
     </ChatCompactionRightContext.Provider></MentionDirectoryContext.Provider>
-    </ChatMembersWaitingForUserContext.Provider>
+    </ChatQueueEditContext.Provider></ChatMembersWaitingForUserContext.Provider>
     </ChatMemberWaitLabelsContext.Provider>
     </ChatSessionsNamesContext.Provider></ChatSessionsLinksContext.Provider></ChatSessionsPresentationContext.Provider>
   );

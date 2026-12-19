@@ -1,0 +1,97 @@
+/* A document opened on the phone (artifactView.js), on the live reply's
+   screen; its text is drawn as a message's is. It covers the composer too
+   (which outranks the bar, dock.css), so its last lines are never under it. */
+#artifact-view {
+  z-index: 7;
+}
+
+.artifact-view-body {
+  white-space: normal;
+}
+
+.artifact-view-signers {
+  margin: 0 0 12px;
+  color: var(--mut);
+  font-size: 12.5px;
+}
+
+/* What the document answers or is about and who signs it, under its head:
+   the subject's lines span the band, a status pill on the right of its
+   label; with no subject the signers stand there in its place. */
+.artifact-subject {
+  align-items: start;
+  border-top: 0;
+  border-bottom: 1px solid var(--bd);
+}
+
+.artifact-subject > :not(.note-band-head, .status-pill) {
+  grid-column: 1 / -1;
+}
+
+.artifact-subject > .member-chips {
+  margin-top: 10px;
+}
+
+.artifact-subject.is-only-signers > .member-chips {
+  grid-column: 1;
+  grid-row: 1;
+  margin-top: 0;
+}
+
+.artifact-subject .note-band-body {
+  white-space: pre-line;
+}
+
+.artifact-subject .note-band-body.is-expanded {
+  display: block;
+}
+
+.artifact-subject-more {
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--acc);
+  font: 500 12px var(--sans);
+}
+
+.artifact-subject.is-complete .member-chip-check {
+  color: var(--ok);
+}
+
+/* The document's rationale: apart from the signed text. */
+.artifact-rationale {
+  margin-top: 24px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--bd);
+}
+
+.artifact-link,
+.artifact-note-card[data-open-artifact] {
+  cursor: pointer;
+}
+
+.artifact-link {
+  color: var(--link);
+  text-decoration: underline;
+}
+
+/* A band's lines on the left, what stands beside them (the Accord's Open,
+   a status pill) on the right, as on the desktop. */
+.note-band {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 12px;
+}
+
+.accord-progress-open {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  align-self: center;
+  padding: 7px 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--fg1);
+  color: var(--surface);
+  font: 500 12px var(--sans);
+}

@@ -3,17 +3,18 @@ import test from "node:test";
 import { act as domAct } from "react";
 import { act, create } from "react-test-renderer";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { ChatMemberComposerControls, ChatModelMenu, type ChatModelAccessPatch } from "./chat-model-access-picker";
-import { latestAndOlderModels, modelFamily } from "./chat-model-groups";
+import { ChatMemberComposerControls, type ChatModelAccessPatch } from "./chat-model-access-picker";
+import { ChatModelDropdown } from "./chat-model-menu";
+import { buildModelMenuEntries } from "./chat-model-groups";
 import { resetMemberModelCatalogs } from "./chat-member-model-name";
 import { defaultChatAgentPermissions } from "../../../shared/agentPermissions";
 import { applyChatAccessOptionById } from "../../../shared/chatAccessModes";
 import { ParticipantRuntimeControls } from "./chat-participant-runtime-controls";
 import type { ChatParticipant } from "../../../shared/types";
 import { DREW, GERA, MAIN, TAYLOR } from "./chat-sessions-fixtures.test";
-import { noop, textOf, byTestId, CODEX_CATALOG, openMenu, renderPicker, mountDom, byTestIdInDom, chooseInDom } from "./chat-sessions-panels.test-helpers";
+import { noop, textOf, byTestId, CODEX_CATALOG, openMenu, renderPicker, mountDom, byTestIdInDom, chooseInDom, openDropdownInDom, openSubmenuInDom, clickInDom } from "./chat-sessions-panels.test-helpers";
 
-test("a member's settings in the sessions view: separate quiet controls (model, effort, its CLI's permission modes, Codex's Plan mode), each with its own menu; never member rights, auto-watch or a name", async () => {
+test("a member's settings in the sessions view: unified model+effort menu, CLI permission modes, Codex's Plan mode; never member rights, auto-watch or a name", async () => {
   const host = window as unknown as { consensus?: unknown };
   const previous = host.consensus;
   resetMemberModelCatalogs();
@@ -23,51 +24,52 @@ test("a member's settings in the sessions view: separate quiet controls (model, 
     listMachines: async () => ({ machines: [] })
   };
   const patches: ChatModelAccessPatch[] = [];
-  let renderer: ReturnType<typeof create> | undefined;
+  const view = await mountDom(
+    <TooltipProvider>
+      <ChatMemberComposerControls value={{ ...DREW, agentMode: "default", permissions: { ...defaultChatAgentPermissions(), workspaceWrite: false, cliApprovals: true } }}
+        onChange={(patch) => patches.push(patch)} runsOn={{}} />
+    </TooltipProvider>
+  );
   try {
-    await act(async () => {
-      renderer = create(
-        <TooltipProvider>
-          <ChatMemberComposerControls value={{ ...DREW, agentMode: "default", permissions: { ...defaultChatAgentPermissions(), workspaceWrite: false, cliApprovals: true } }}
-            onChange={(patch) => patches.push(patch)} runsOn={{}} />
-        </TooltipProvider>
-      );
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-    const root = renderer!.root;
-    assert.deepEqual(root.findAll((node) => node.type === "button" && node.props["aria-haspopup"] === "menu").map((node) => node.props["data-testid"]),
-      ["chat-plan-usage", "chat-model-model", "chat-model-effort", "chat-model-mode"], "usage and settings each open their own menu");
-    assert.equal(root.findAll(byTestId("chat-model-runs-on")).length, 0, "where it runs only once a machine exists");
-    assert.equal(textOf(root.find(byTestId("chat-model-mode"))), "Read Only", "the preset it is in, by Codex's name");
-    assert.equal(root.findAll(byTestId("chat-model-model-menu")).length, 0, "menus are closed");
-    await openMenu(root, "chat-model-model");
-    const text = textOf(root);
-    assert.doesNotMatch(text, /Request other members|Manage members|Auto-watch|Main session|Provider/, "no rights, no auto-watch, no name; its provider is fixed");
-    assert.deepEqual(root.findAll(byTestId("chat-model-option")).map(textOf), ["GPT-5.5Default · Fast and affordable.", "GPT-5.5 mini"], "the CLI's default first, with the vendor's words");
-    await act(async () => { root.find(byTestId("chat-model-model")).props.onClick(); });
-    await openMenu(root, "chat-model-mode");
-    assert.equal(textOf(root.find(byTestId("chat-access-menu")).find((node) => node.props.className === "composer-menu-label")), "Permissions", "Codex's own title");
-    const modes = root.findAll(byTestId("chat-access-option"));
-    assert.deepEqual(modes.map((row) => textOf(row.find((node) => node.props.className === "composer-menu-item-label"))),
+    const triggers = [...view.host.querySelectorAll<HTMLButtonElement>("button[aria-haspopup='menu']")].map((node) => node.dataset.testid);
+    assert.deepEqual(triggers, ["chat-plan-usage", "chat-model-model", "chat-model-mode"], "usage, unified model+effort, and mode each open their own menu");
+    assert.equal(byTestIdInDom("chat-model-effort"), null, "no separate effort chip");
+    assert.equal(byTestIdInDom("chat-model-runs-on"), null, "where it runs only once a machine exists");
+    assert.equal(byTestIdInDom("chat-model-mode")?.textContent, "Read Only", "the preset it is in, by Codex's name");
+    assert.equal(byTestIdInDom("chat-model-model-menu"), null, "menus are closed");
+    await openDropdownInDom(byTestIdInDom("chat-model-model")!);
+    const modelMenu = byTestIdInDom("chat-model-model-menu")!;
+    assert.doesNotMatch(modelMenu.textContent ?? "", /Request other members|Manage members|Auto-watch|Main session|Provider/, "no rights, no auto-watch, no name; its provider is fixed");
+    assert.deepEqual(
+      [...modelMenu.querySelectorAll<HTMLElement>("[data-testid='chat-model-option']")].map((row) => row.textContent?.trim()),
+      ["GPT-5.5DefaultFast and affordable.", "GPT-5.5 mini"],
+      "the CLI's default first, with the vendor's words"
+    );
+    await domAct(async () => { modelMenu.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    await clickInDom(byTestIdInDom("chat-model-mode")!);
+    const accessMenu = byTestIdInDom("chat-access-menu")!;
+    assert.equal(accessMenu.querySelector(".composer-menu-label")?.textContent, "Permissions", "Codex's own title");
+    const modes = [...accessMenu.querySelectorAll<HTMLButtonElement>("[data-testid='chat-access-option']")];
+    assert.deepEqual(modes.map((row) => row.querySelector(".composer-menu-item-label")?.textContent),
       ["Ask for approval", "Approve for me", "Full Access", "Read Only"], "Codex's /permissions picker, and Read Only while it is its preset");
-    assert.match(textOf(modes[2]!), /Exercise caution when using\./, "each with Codex's own description");
-    assert.doesNotMatch(textOf(root.find(byTestId("chat-access-menu"))), /Plan/, "Plan mode is not a permission");
-    assert.equal(modes[3]!.props["aria-checked"], true, "Read Only now");
+    assert.match(modes[2]!.textContent ?? "", /Exercise caution when using\./, "each with Codex's own description");
+    assert.doesNotMatch(accessMenu.textContent ?? "", /Plan/, "Plan mode is not a permission");
+    assert.equal(modes[3]!.getAttribute("aria-checked"), "true", "Read Only now");
     assert.deepEqual(patches, [], "opening a menu saves nothing");
-    await act(async () => { modes[0]!.props.onClick(); });
+    await clickInDom(modes[0]!);
     assert.equal(patches.at(-1)?.agentMode, "default");
     assert.equal(patches.at(-1)?.permissions?.workspaceWrite, true);
     assert.equal(patches.at(-1)?.permissions?.cliApprovals, true, "the CLI runs in its own mode, asking for the rest");
     assert.deepEqual(Object.keys(patches.at(-1)!).sort(), ["agentMode", "permissions"], "only what the choice changes");
-    assert.equal(root.findAll(byTestId("chat-model-mode-menu")).length, 0, "a choice closes its menu");
-    const plan = root.find(byTestId("chat-model-plan"));
-    assert.equal(textOf(plan), "Plan mode");
-    assert.equal(plan.props["aria-pressed"], false);
-    await act(async () => { plan.props.onClick(); });
+    assert.equal(byTestIdInDom("chat-model-mode-menu"), null, "a choice closes its menu");
+    const plan = byTestIdInDom<HTMLButtonElement>("chat-model-plan")!;
+    assert.equal(plan.textContent, "Plan mode");
+    assert.equal(plan.getAttribute("aria-pressed"), "false");
+    await clickInDom(plan);
     assert.equal(patches.at(-1)?.permissions?.codexPlanMode, true, "Plan mode on top of its preset");
     assert.equal(patches.at(-1)?.permissions?.workspaceWrite, false, "the preset stays (Read Only)");
   } finally {
-    if (renderer) act(() => renderer!.unmount());
+    await view.done();
     host.consensus = previous;
   }
 });
@@ -111,65 +113,120 @@ test("Claude Code's permission modes by their names, Antigravity's with what it 
   }
 });
 
-test("a long model list: the newest of each family first, the rest under More models (open when the chosen one is there)", () => {
+test("a long model list: the newest of each family first, the rest under a cascading More models submenu", async () => {
   // Claude Code 2.1.330's initialize answer, in its order.
   const claude = ["Opus 5.5", "Fable 5.2", "Sonnet 5.5", "Haiku 5.5", "Fable 5.1", "Haiku 4.5", "Sonnet 5", "Opus 5", "Fable 5", "Opus 4.8", "Opus 4.7", "Opus 4.6", "Sonnet 4.6"]
-    .map((label) => ({ id: label.toLowerCase().replace(/ /g, "-"), label, source: "cli" as const }));
+    .map((label, index) => ({ id: label.toLowerCase().replace(/ /g, "-"), label, source: "cli" as const, recommended: index === 0 }));
   const [recommended, ...rest] = claude;
-  const groups = latestAndOlderModels(rest, [recommended!]);
-  assert.deepEqual(groups.latest.map((model) => model.label), ["Fable 5.2", "Sonnet 5.5", "Haiku 5.5"], "Opus is the default row");
-  assert.deepEqual(groups.older.map((model) => model.label), ["Fable 5.1", "Haiku 4.5", "Sonnet 5", "Opus 5", "Fable 5", "Opus 4.8", "Opus 4.7", "Opus 4.6", "Sonnet 4.6"]);
-  assert.equal(modelFamily({ id: "gpt-5.6-luna", label: "GPT-5.6-Luna (gpt-5.6-luna)" }), modelFamily({ id: "gpt-6-luna", label: "GPT-6-Luna" }));
-  const codex = [{ id: "a", label: "GPT-5.6-Terra" }, { id: "b", label: "GPT-5.6-Luna" }];
-  assert.deepEqual(latestAndOlderModels(codex, [{ id: "c", label: "GPT-6-Luna" }]).older, [], "a short list is not split");
-  let renderer: ReturnType<typeof create> | undefined;
-  act(() => {
-    renderer = create(<ChatModelMenu value={{ ...DREW, kind: "claude-code" }} model="opus-4.8" defaultModel={recommended} defaultLabel="Opus 5.5" models={rest} onSelect={noop} />);
-  });
-  const rows = renderer!.root.findAll(byTestId("chat-model-option"));
-  assert.equal(rows.length, 1 + 3 + 9, "the chosen model is under More models, so it is open");
-  assert.equal(rows.find((row) => row.props["data-value"] === "opus-4.8")?.props["aria-checked"], true);
-  act(() => renderer!.update(<ChatModelMenu value={{ ...DREW, kind: "claude-code" }} model={undefined} defaultModel={recommended} defaultLabel="Opus 5.5" models={rest} onSelect={noop} />));
-  act(() => renderer!.unmount());
-  act(() => {
-    renderer = create(<ChatModelMenu value={{ ...DREW, kind: "claude-code" }} model={undefined} defaultModel={recommended} defaultLabel="Opus 5.5" models={rest} onSelect={noop} />);
-  });
-  assert.equal(renderer!.root.findAll(byTestId("chat-model-option")).length, 4, "closed: the default and the newest of each family");
-  act(() => renderer!.root.find(byTestId("chat-model-more")).props.onClick());
-  assert.equal(renderer!.root.findAll(byTestId("chat-model-option")).length, 13, "More models opens in place");
-  act(() => renderer!.unmount());
+  const catalog = { kind: "claude-code" as const, authoritative: true, fetchedAt: "t", models: claude };
+  const groups = buildModelMenuEntries({ kind: "claude-code", catalog, model: undefined, defaultModel: recommended, defaultLabel: "Opus 5.5", models: rest, savedEffort: undefined, configEffort: undefined });
+  assert.deepEqual(groups.latest.map((entry) => entry.label), ["Opus 5.5", "Fable 5.2", "Sonnet 5.5", "Haiku 5.5"], "Opus is the default row");
+  assert.deepEqual(groups.older.map((entry) => entry.label), ["Fable 5.1", "Haiku 4.5", "Sonnet 5", "Opus 5", "Fable 5", "Opus 4.8", "Opus 4.7", "Opus 4.6", "Sonnet 4.6"]);
+  const codexLong = [{ id: "c", label: "GPT-6-Luna", recommended: true }, { id: "a", label: "GPT-5.6-Terra" }, { id: "gpt-5.6-luna", label: "GPT-5.6-Luna (gpt-5.6-luna)" }, { id: "d", label: "GPT-5-Nano" }, { id: "e", label: "GPT-5-Mini" }, { id: "f", label: "GPT-5-Pro" }, { id: "g", label: "GPT-5-Turbo" }];
+  const codexGroups = buildModelMenuEntries({ kind: "codex-cli", catalog: { kind: "codex-cli", authoritative: true, fetchedAt: "t", models: codexLong }, model: undefined, defaultModel: codexLong[0], defaultLabel: "GPT-6-Luna", models: codexLong.slice(1), savedEffort: undefined, configEffort: undefined });
+  assert.deepEqual(codexGroups.older.map((entry) => entry.label), ["GPT-5.6-Luna"], "same family regardless of version or brackets");
+  const codexShort = codexLong.slice(0, 3);
+  assert.deepEqual(buildModelMenuEntries({ kind: "codex-cli", catalog: { kind: "codex-cli", authoritative: true, fetchedAt: "t", models: codexShort }, model: undefined, defaultModel: codexShort[0], defaultLabel: "GPT-6-Luna", models: codexShort.slice(1), savedEffort: undefined, configEffort: undefined }).older, [], "a short list is not split");
+  const topView = await mountDom(
+    <ChatModelDropdown value={{ kind: "claude-code" }} catalog={catalog} model={undefined} defaultModel={recommended}
+      defaultLabel="Opus 5.5" models={rest} savedEffort={undefined} configEffort={undefined}
+      title="Model: Opus 5.5" label="Opus 5.5" testId="chat-model-model" onSelect={noop} />
+  );
+  try {
+    await openDropdownInDom(byTestIdInDom("chat-model-model")!);
+    assert.equal(byTestIdInDom("chat-model-more")?.textContent, "More models", "unhighlighted when active model is on top");
+  } finally {
+    await topView.done();
+  }
+  const view = await mountDom(
+    <ChatModelDropdown
+      value={{ kind: "claude-code" }}
+      catalog={catalog}
+      model="opus-4.8"
+      defaultModel={recommended}
+      defaultLabel="Opus 5.5"
+      models={rest}
+      savedEffort={undefined}
+      configEffort={undefined}
+      title="Model: Opus 4.8"
+      label="Opus 4.8"
+      testId="chat-model-model"
+      onSelect={noop}
+    />
+  );
+  try {
+    await openDropdownInDom(byTestIdInDom("chat-model-model")!);
+    const topRows = [...byTestIdInDom("chat-model-model-menu")!.querySelectorAll<HTMLElement>("[data-testid='chat-model-option']")];
+    assert.equal(topRows.length, 4, "the default and the newest of each family on the top level");
+    const more = byTestIdInDom("chat-model-more")!;
+    assert.match(more.textContent ?? "", /More models.*Opus 4\.8/, "More models highlights the active older model");
+    await openSubmenuInDom(more);
+    const olderRows = [...byTestIdInDom("chat-model-more-submenu")!.querySelectorAll<HTMLElement>("[data-testid='chat-model-option']")];
+    assert.equal(olderRows.length, 9, "all older models live inside the cascading submenu");
+    assert.equal(olderRows.find((row) => row.dataset.value === "opus-4.8")?.getAttribute("aria-current"), "true");
+  } finally {
+    await view.done();
+  }
 });
 
 test("the controls save only an explicit choice: an effort the model lacks reads as Default without a save, and Default really resets", async () => {
+  const host = window as unknown as { consensus?: unknown };
+  const previous = host.consensus;
+  resetMemberModelCatalogs();
+  host.consensus = { listProviderModels: async () => CODEX_CATALOG, listMachines: async () => ({ machines: [] }) };
   const patches: ChatModelAccessPatch[] = [];
-  const view = await renderPicker({ ...DREW, model: "gpt-5.5-mini", reasoningEffort: "xhigh", agentMode: "default", permissions: { ...defaultChatAgentPermissions(), cliApprovals: true } },
-    (patch) => { patches.push(patch); });
+  const view = await mountDom(
+    <TooltipProvider>
+      <ChatMemberComposerControls
+        value={{ ...DREW, model: "gpt-5.5-mini", reasoningEffort: "xhigh", agentMode: "default", permissions: { ...defaultChatAgentPermissions(), cliApprovals: true } }}
+        onChange={(patch) => { patches.push(patch); }}
+        runsOn={{}}
+      />
+    </TooltipProvider>
+  );
   try {
-    assert.equal(textOf(view.root.find(byTestId("chat-model-effort"))), "Default", "xhigh, which mini lacks, reads as the CLI's own");
-    await openMenu(view.root, "chat-model-effort");
-    const efforts = view.root.findAll(byTestId("chat-effort-option"));
-    assert.deepEqual(efforts.map(textOf), ["Default", "Low", "Medium"], "the chosen model's efforts");
-    assert.equal(efforts[0]!.props["aria-checked"], true);
+    assert.equal(byTestIdInDom("chat-model-model")?.textContent, "GPT-5.5 mini", "xhigh, which mini lacks, is not shown on the chip");
+    await openDropdownInDom(byTestIdInDom("chat-model-model")!);
+    const miniRow = [...document.querySelectorAll<HTMLElement>("[data-testid='chat-model-option']")].find((row) => row.dataset.value === "gpt-5.5-mini")!;
+    await openSubmenuInDom(miniRow);
+    const efforts = [...document.querySelectorAll<HTMLElement>("[data-testid='chat-effort-option']")];
+    assert.deepEqual(efforts.map((row) => row.textContent?.trim()), ["Default", "Low", "Medium"], "the chosen model's efforts");
+    assert.equal(efforts[0]!.getAttribute("aria-checked"), "true");
     assert.deepEqual(patches, [], "nothing is saved by opening a menu");
-    await act(async () => { efforts[0]!.props.onClick(); });
+    await clickInDom(efforts[0]!);
     assert.deepEqual(patches.at(-1), { reasoningEffort: "" }, "Default sends the explicit reset, not undefined (which kept the old effort)");
-    await openMenu(view.root, "chat-model-model");
-    await act(async () => { view.root.findAll(byTestId("chat-model-option"))[0]!.props.onClick(); });
+    await openDropdownInDom(byTestIdInDom("chat-model-model")!);
+    const defaultRow = [...document.querySelectorAll<HTMLElement>("[data-testid='chat-model-option']")].find((row) => row.dataset.value === "")!;
+    await clickInDom(defaultRow);
     assert.deepEqual(patches.at(-1), { model: "" }, "the default model: the explicit reset; its own efforts have xhigh, so the effort stays");
-    await openMenu(view.root, "chat-model-model");
-    await act(async () => { view.root.findAll(byTestId("chat-model-option"))[1]!.props.onClick(); });
+    await openDropdownInDom(byTestIdInDom("chat-model-model")!);
+    const miniAgain = [...document.querySelectorAll<HTMLElement>("[data-testid='chat-model-option']")].find((row) => row.dataset.value === "gpt-5.5-mini")!;
+    await clickInDom(miniAgain);
     assert.equal(patches.length, 2, "choosing the model it already has saves nothing");
   } finally {
-    view.done();
+    await view.done();
+    host.consensus = previous;
   }
   const fromDefault: ChatModelAccessPatch[] = [];
-  const second = await renderPicker({ ...DREW, reasoningEffort: "xhigh", permissions: { ...defaultChatAgentPermissions(), cliApprovals: true } }, (patch) => { fromDefault.push(patch); });
+  resetMemberModelCatalogs();
+  host.consensus = { listProviderModels: async () => CODEX_CATALOG, listMachines: async () => ({ machines: [] }) };
+  const second = await mountDom(
+    <TooltipProvider>
+      <ChatMemberComposerControls
+        value={{ ...DREW, reasoningEffort: "xhigh", permissions: { ...defaultChatAgentPermissions(), cliApprovals: true } }}
+        onChange={(patch) => { fromDefault.push(patch); }}
+        runsOn={{}}
+      />
+    </TooltipProvider>
+  );
   try {
-    await openMenu(second.root, "chat-model-model");
-    await act(async () => { second.root.findAll(byTestId("chat-model-option"))[1]!.props.onClick(); });
+    await openDropdownInDom(byTestIdInDom("chat-model-model")!);
+    const miniRow = [...document.querySelectorAll<HTMLElement>("[data-testid='chat-model-option']")].find((row) => row.dataset.value === "gpt-5.5-mini")!;
+    await clickInDom(miniRow);
     assert.deepEqual(fromDefault, [{ model: "gpt-5.5-mini", reasoningEffort: "" }], "a model without the saved effort clears it in the same save");
   } finally {
-    second.done();
+    await second.done();
+    host.consensus = previous;
   }
 });
 

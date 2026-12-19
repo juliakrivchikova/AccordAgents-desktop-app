@@ -1,8 +1,8 @@
-import { memo, useContext, useEffect, useMemo, useState } from "react";
+import { memo, useContext, useMemo } from "react";
 
 import { MarkdownText } from "../content/markdown-text";
 import { formatChatTime } from "./chat-format";
-import { formatWorkedDuration } from "./chat-worked-row";
+import { formatWorkedDuration, useStreamingElapsedSeconds } from "./chat-worked-row";
 import type { ChatAgentActivityEvent } from "../../../shared/types";
 import {
   chatActivityEventsForSegment,
@@ -257,16 +257,4 @@ export const ChatMessageWhen = memo(function ChatMessageWhen(props: {
 function ChatMessageElapsed(props: { startedAt: string; sentAt: string }): JSX.Element {
   const elapsedSeconds = useStreamingElapsedSeconds(props.startedAt);
   return <span className="message-when is-elapsed" title={props.sentAt}>{formatWorkedDuration(elapsedSeconds * 1000)}</span>;
-}
-
-export function useStreamingElapsedSeconds(startedAt: string): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const handle = globalThis.setInterval(() => setNow(Date.now()), 1000);
-    const nodeTimer = handle as unknown as { unref?: () => void };
-    nodeTimer.unref?.();
-    return () => globalThis.clearInterval(handle);
-  }, []);
-  const startMs = new Date(startedAt).getTime();
-  return Math.max(0, Math.floor((now - startMs) / 1000));
 }

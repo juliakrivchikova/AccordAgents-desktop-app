@@ -6,20 +6,23 @@ import type { ParticipantRunResult } from "../../providers";
 
 /** agy's own question tool. */
 const ANTIGRAVITY_ASK_QUESTION_TOOL = "ask_question";
+const ANTIGRAVITY_TRANSCRIPT_POLL_MS = 3_000;
 import { chatAgentModeForKind, effectiveChatAgentPermissionsForProvider, normalizeChatAgentPermissions } from "../../../../shared/agentPermissions";
 import { ANTIGRAVITY_PERMISSION_APPROVAL_METHOD } from "../../../../shared/codexApproval";
 import { geminiModelId } from "../../../../shared/geminiModels";
 import { GEMINI_APP_MCP_SERVER, geminiAgentMode, geminiAppMcpEnv, geminiTranscriptPathForConversation } from "../../geminiExec";
 import { antigravityArgument, antigravityCommandLine, antigravityToolActivity, cliActivityDetail, cliActivityLabel, cliOneLine } from "../../cliToolActivity";
 import { emitLiveOutput, errorText } from "../runs/outputText";
+import { isAntigravitySessionMissingError } from "../runs/forkSource";
 import { asRecord, stringField } from "../runs/records";
+import { FORK_CUT_NOT_IN_SESSION, FORK_CUT_SESSION_GONE, isForkCutMissingError, readAntigravityForkCut } from "../../forkCut";
 import type { CliAgentRunOptions, WarmAgentEntry } from "../types";
 import {
   ACP_SESSION_TIMEOUT_MS, AcpAgentProcess, type AcpAgentNames, type AcpToolActivity, type AcpTurnTokens
 } from "../acp/acpAgentProcess";
 import type { AcpTurn } from "../acp/acpTypes";
 import { antigravityCheckpointSince, buildAntigravityCompactPrompt, nextCompactionTokenState, type AntigravityTranscriptMark, type AntigravityTranscriptStep } from "./antigravityCompaction";
-import { acpContextUsage } from "../acp/acpProtocol";
+import { acpActivityStatus, acpContextUsage } from "../acp/acpProtocol";
 import { acpSystemPromptWay, type AcpSessionInstructions } from "../acp/acpSystemPrompt";
 import { acpAutoAnswer, acpPreauthorizedAppTools, type AcpAutoAnswer, type AcpPermissionPolicy, type AcpToolCallFacts } from "../acp/acpRights";
 import type { AcpRunsProvider } from "../acp/acpRuns";
@@ -197,6 +200,7 @@ export class AntigravityAcpProcess extends AcpAgentProcess {
   /** agy's update_steps calls not completed yet, by id: the list each gives. */
   private readonly stepLists = new Map<string, PlanOp | undefined>();
   private currentMode?: AntigravityModeId;
+  private supportsFork = false;
 
   /** "Can't add this prompt to session …: the running prompt is waiting for
    *  a permission or question answer; answer it or send session/cancel". */
@@ -206,6 +210,51 @@ export class AntigravityAcpProcess extends AcpAgentProcess {
 
   protected override onInitialized(result: Record<string, unknown> | undefined): void {
     this.instructionsWay = acpSystemPromptWay(result, "antigravity");
+    const caps = asRecord(result?.agentCapabilities);
+    const sessionCaps = asRecord(caps?.sessionCapabilities) ?? asRecord(caps?.session_capabilities);
+    this.supportsFork = Boolean(sessionCaps?.fork);
+  }
+
+  protected override async forkSession(sourceSessionId: string, cwd: string): Promise<{ opened: Record<string, unknown> | undefined; cutMissed?: string; sourceSessionId?: string }> {
+    if (!this.supportsFork) {
+      throw Object.assign(new Error("This Antigravity CLI version does not support session fork. Run agy update."), { forkCopyFailed: true });
+    }
+    const cut = this.turnOptions.forkCut;
+    let cutMissed: string | undefined = cut?.unknown;
+    let messageId = cut?.at?.trim() || undefined;
+    const replySessionId = messageId && cut?.sessionId?.trim() ? cut.sessionId.trim() : sourceSessionId;
+    if (!cutMissed && !messageId && cut?.finishedBy) {
+      const resolved = await readAntigravityForkCut(geminiTranscriptPathForConversation(homedir(), sourceSessionId), cut.finishedBy);
+      void this.launch.debugLogs?.write(`${this.names.log}.fork-cut`, {
+        decision: resolved.kind,
+        ...(resolved.kind === "missed" ? { reason: resolved.reason } : {})
+      });
+      if (resolved.kind === "cut") messageId = resolved.at;
+      else cutMissed = resolved.reason;
+    }
+    const sendFork = (sessionId: string, at?: string): Promise<Record<string, unknown> | undefined> =>
+      this.request("session/fork", {
+        sessionId,
+        cwd,
+        mcpServers: [],
+        ...(at ? { _meta: { jetbrains: { air: { fork: { messageId: at } } } } } : {})
+      }, ACP_SESSION_TIMEOUT_MS).then(asRecord);
+    try {
+      if (messageId) {
+        try {
+          return { opened: await sendFork(replySessionId, messageId), cutMissed, sourceSessionId: replySessionId };
+        } catch (error) {
+          const text = errorText(error);
+          const earlierGone = replySessionId !== sourceSessionId && this.isSessionMissing(error);
+          if (!earlierGone && !isForkCutMissingError(text)) throw error;
+          void this.launch.debugLogs?.write(`${this.names.log}.fork-cut-refused`, { earlierGone, error: text });
+          cutMissed = earlierGone ? FORK_CUT_SESSION_GONE : FORK_CUT_NOT_IN_SESSION;
+        }
+      }
+      return { opened: await sendFork(sourceSessionId), cutMissed, sourceSessionId };
+    } catch (error) {
+      throw Object.assign(error instanceof Error ? error : new Error(String(error)), { forkCopyFailed: true });
+    }
   }
 
   protected newSession(cwd: string, instructions?: AcpSessionInstructions): Promise<Record<string, unknown> | undefined> {
@@ -228,7 +277,7 @@ export class AntigravityAcpProcess extends AcpAgentProcess {
   }
 
   protected isSessionMissing(error: unknown): boolean {
-    return /session not found/i.test(errorText(error));
+    return isAntigravitySessionMissingError(errorText(error));
   }
 
   protected override compactPrompt(instructions: string | undefined): string {
@@ -251,8 +300,16 @@ export class AntigravityAcpProcess extends AcpAgentProcess {
     return read.steps;
   }
 
+  /** agy writes its automatic compaction as it ends: read while a turn runs, it shows then, not at the turn's end. */
+  private transcriptPoll?: NodeJS.Timeout;
+
   protected override turnOpened(turn: AcpTurn): void {
     this.openedAt.set(turn, new Date().toISOString().slice(0, 19));
+    this.transcriptPoll ??= setInterval(() => {
+      const running = this.turn;
+      if (running && !running.ended && !running.compaction) this.countTurnSteps(running);
+      else if (!running) this.transcriptPoll = void clearInterval(this.transcriptPoll);
+    }, ANTIGRAVITY_TRANSCRIPT_POLL_MS).unref();
     if (this.transcriptMark?.sessionId === turn.sessionId) return;
     // New to the session: it reads on from where the chat last read it (WarmAgents.readMemberRecords); one agy
     // recorded meanwhile is counted. With no such mark, from the transcript's end.
@@ -329,8 +386,13 @@ export class AntigravityAcpProcess extends AcpAgentProcess {
    *  its next prompt (agy 1.5.21, probed 2026-12-01). */
   private askedQuestion?: { toolCallId: string; userQuestion: ChatUserQuestionSet };
 
-  protected override noteTurnUpdate(_turn: AcpTurnTokens, update: Record<string, unknown>): void {
+  protected override noteTurnUpdate(turn: AcpTurnTokens, update: Record<string, unknown>): void {
     const kind = stringField(update, "sessionUpdate");
+    if (kind === "agent_message_chunk" || kind === "agent_thought_chunk") {
+      const messageId = stringField(update, "messageId")?.trim();
+      if (messageId) turn.sessionCut = messageId;
+      return;
+    }
     const id = stringField(update, "toolCallId");
     if ((kind !== "tool_call" && kind !== "tool_call_update") || !id) return;
     if (stringField(update, "name") !== ANTIGRAVITY_ASK_QUESTION_TOOL && this.askedQuestion?.toolCallId !== id) return;
@@ -396,7 +458,7 @@ export class AntigravityAcpProcess extends AcpAgentProcess {
   protected toolActivity(update: Record<string, unknown>, previous: AcpToolActivity | undefined): AcpToolActivity | undefined {
     const name = stringField(update, "name");
     const args = asRecord(update.args) ?? asRecord(update.rawInput);
-    const status = antigravityActivityStatus(stringField(update, "status"));
+    const status = acpActivityStatus(stringField(update, "status"));
     const cwd = this.launch.repoPath;
     const row = name ? antigravityToolActivity(name, args, cwd) : previous;
     if (!row) return undefined;
@@ -441,11 +503,4 @@ function antigravityFailure(update: Record<string, unknown>): string | undefined
   const raw = typeof update.rawOutput === "string" ? update.rawOutput : undefined;
   const line = raw?.split("\n").map((part) => part.trim()).filter(Boolean).join(" ");
   return line ? cliActivityDetail(line) : undefined;
-}
-
-function antigravityActivityStatus(status: string | undefined): AcpToolActivity["status"] {
-  if (status === "completed") return "completed";
-  if (status === "failed") return "failed";
-  if (status === "pending" || status === "in_progress") return "started";
-  return undefined;
 }

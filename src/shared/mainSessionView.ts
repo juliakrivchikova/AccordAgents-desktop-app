@@ -706,6 +706,16 @@ export function openMemberCardMessages(messages: readonly ChatMessage[], index: 
     (isWaitingChoice(message) || isWaitingMentionApproval(message)) && sessionsViewLane(message, index).kind === "member");
 }
 
+/** Members' messages that stand on the main timeline for their card, as well
+ *  as in the member's session: one still waiting (openMemberCardMessages) and
+ *  a choice no longer asking, answered in either place (the User,
+ *  2026-12-18: «Всё в обоих», every card of a member in both). */
+export function memberCardMessages(messages: readonly ChatMessage[], index: SessionsViewIndex): ChatMessage[] {
+  return messages.filter((message) =>
+    (isWaitingMentionApproval(message) || (message.role === "participant" && message.metadata?.pendingChoice !== undefined)) &&
+    sessionsViewLane(message, index).kind === "member");
+}
+
 /** Requests whose member's turn stops until the User answers: its CLI's
  *  permission prompt for a tool, a connector sign-in, and a question whose
  *  answer comes as the member's next message (it waits for it, as for a
@@ -792,7 +802,15 @@ export function approvalHoldsTurn(approval: Partial<Pick<ChatAppToolApproval, "t
 export interface SessionsMemberRow {
   participant: ChatParticipant;
   status: SessionsWorkStatus;
+  /** Its state in words where its status's name says too little. */
+  statusLabel?: string;
   task?: SessionsMemberTask;
+}
+
+/** A running member that compacts its context, by /compact or inside its
+ *  turn, reads "Compacting", as its CLI says it (the User, 2026-12-18). */
+export function sessionsMemberStatusLabel(memberStatus: ChatParticipantRosterStatus | undefined, status: SessionsWorkStatus): string | undefined {
+  return memberStatus === "compacting" && status === "running" ? "Compacting" : undefined;
 }
 
 /** The members panel: every member but the main session; while some member
@@ -817,7 +835,8 @@ export function sessionsMemberRows(
     const task = tasks.get(participant.id);
     const status = sessionsMemberStatus(statusById.get(participant.id), task?.item, finishedAt?.get(participant.id), waitingForUser?.has(participant.id) === true,
       ownRequestWaits?.has(participant.id) === true);
-    return [{ participant, status, ...(task ? { task } : {}) }];
+    const statusLabel = sessionsMemberStatusLabel(statusById.get(participant.id), status);
+    return [{ participant, status, ...(statusLabel ? { statusLabel } : {}), ...(task ? { task } : {}) }];
   });
   if (!rows.some((row) => row.status === "running" || row.status === "waiting")) {
     return { current: rows, previous: [] };

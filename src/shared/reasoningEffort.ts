@@ -11,7 +11,8 @@ const REASONING_EFFORT_LABELS: Record<ChatReasoningEffort, string> = {
   ultra: "Ultra"
 };
 
-const CODEX_REASONING_EFFORTS: ChatReasoningEffort[] = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"];
+export const CHAT_REASONING_EFFORT_ORDER: readonly ChatReasoningEffort[] = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"];
+const CODEX_REASONING_EFFORTS: ChatReasoningEffort[] = [...CHAT_REASONING_EFFORT_ORDER];
 const CLAUDE_REASONING_EFFORTS: ChatReasoningEffort[] = ["low", "medium", "high", "xhigh", "max"];
 // Antigravity CLI (`agy`) folds effort into the model label (e.g. "Gemini 3.5 Flash (High)"),
 // so gemini-cli exposes no separate reasoning-effort dimension.

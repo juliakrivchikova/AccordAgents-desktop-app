@@ -1,7 +1,7 @@
 import type { ParticipantConfig } from "../../../../shared/types";
 import { buildAgentContextUsage, contextWindowForModel } from "../../../../shared/agentContext";
 import type { ParticipantRunResult } from "../../providers";
-import { CLAUDE_WARM_CANCELLED_MESSAGE } from "./constants";
+import { CLAUDE_WARM_CANCELLED_MESSAGE, CLAUDE_WARM_WITHDRAWN_MESSAGE } from "./constants";
 import { claudeWarmStreamError } from "./output";
 import {
   activateClaudeWarmReply, claudeBackgroundTaskLabel, claudeWarmReplyOutput, claudeWarmSegmentText, newClaudeWarmReply,
@@ -9,7 +9,7 @@ import {
 } from "./replies";
 import type { ClaudeWarmProcessHooks, ClaudeWarmProcessState } from "./types";
 import { SESSION_LOG_RETRIES } from "../constants";
-import { emitLiveOutput, errorText, reportSessionId } from "../runs/outputText";
+import { emitLiveOutput, emitStatusRow, errorText, reportSessionId } from "../runs/outputText";
 import { asRecord, findSessionId, stringField } from "../runs/records";
 import type { ClaudeWarmReply, CliAgentBackgroundTask, CliAgentOutputEvent, CliAgentReplyStart, CliAgentSelfResumedTurn } from "../types";
 import type { CliModules } from "../modules";
@@ -100,9 +100,7 @@ export class ClaudeReplyFlow {
     const turn: CliAgentSelfResumedTurn = {
       origin,
       attach: (handlers) => {
-        if (attached) {
-          return settled;
-        }
+        if (attached) return settled;
         attached = true;
         const replay = reply.buffered ?? [];
         reply.buffered = undefined;
@@ -170,9 +168,7 @@ export class ClaudeReplyFlow {
     const uuid = stringField(record, "command_uuid");
     const lifecycle = stringField(record, "state");
     const reply = uuid ? state.replies.find((candidate) => candidate.commandUuid === uuid) : undefined;
-    if (!reply || reply.settled) {
-      return;
-    }
+    if (!reply || reply.settled) return;
     if (lifecycle === "started") {
       const previous = state.active;
       let start: CliAgentReplyStart | undefined;
@@ -204,12 +200,22 @@ export class ClaudeReplyFlow {
       return;
     }
     if ((lifecycle === "cancelled" || lifecycle === "discarded") && state.active !== reply) {
+      reply.withdrawn?.(true);
       removeClaudeWarmReply(state, reply);
-      reply.reject(new Error(reply.stopRequested
+      reply.reject(new Error(reply.withdrawn ? CLAUDE_WARM_WITHDRAWN_MESSAGE : reply.stopRequested
         ? CLAUDE_WARM_CANCELLED_MESSAGE
         : "Claude Code dropped this message before working on it."));
       hooks.settled();
     }
+  }
+
+  /** Her message taken out of the CLI's queue while she edits it, to be written again (QueueEdits): true once the CLI
+   *  dropped it (its run ends with CLAUDE_WARM_WITHDRAWN_MESSAGE); false when a step took it first: it runs as it would have. */
+  withdrawClaudeWarmReply(state: ClaudeWarmProcessState, reply: ClaudeWarmReply, hooks: ClaudeWarmProcessHooks): Promise<boolean> {
+    if (!state.lifecycleSupported || !reply.written || reply.started || reply.settled || reply.stopRequested || reply.withdrawn || !reply.commandUuid) return Promise.resolve(false);
+    const dropped = new Promise<boolean>((resolve) => { reply.withdrawn = resolve; });
+    state.cancelRequests.set(sendClaudeWarmControl(hooks, { subtype: "cancel_async_message", message_uuid: reply.commandUuid }), reply);
+    return dropped;
   }
 
   /** Stop: a running reply is interrupted, which ends only the current step
@@ -222,9 +228,7 @@ export class ClaudeReplyFlow {
     hooks: ClaudeWarmProcessHooks,
     participant: ParticipantConfig
   ): void {
-    if (reply.settled || reply.stopRequested) {
-      return;
-    }
+    if (reply.settled || reply.stopRequested) return;
     reply.stopRequested = true;
     if (!reply.written) {
       removeClaudeWarmReply(state, reply);
@@ -240,9 +244,7 @@ export class ClaudeReplyFlow {
       state.cancelRequests.set(requestId, reply);
     }
     reply.stopTimer = setTimeout(() => {
-      if (reply.settled) {
-        return;
-      }
+      if (reply.settled) return;
       // The CLI never acknowledged the Stop: settle it and retire the process
       // before the next turn rather than leave the reply running.
       void this.cli.cliRuns.writeDebugLog("cli-agent-claude-stop-unacknowledged", { participantId: participant.id });
@@ -340,15 +342,10 @@ export class ClaudeReplyFlow {
 
   private noteClaudeBackgroundWorkStillRunning(state: ClaudeWarmProcessState, reply: ClaudeWarmReply): void {
     const tasks = Array.from(state.backgroundTasks.values());
-    if (tasks.length === 0) {
-      return;
-    }
+    if (tasks.length === 0) return;
     // A note on the finished reply, not a live row: the work belongs to the
     // process, and its result arrives as a reply of its own.
-    emitLiveOutput(claudeWarmReplyOutput(reply), "tool", `Running in the background: ${tasks.join("; ")}\n`, undefined, {
-      activityKind: "status",
-      activityStatus: "completed"
-    });
+    emitStatusRow(claudeWarmReplyOutput(reply), `Running in the background: ${tasks.join("; ")}`, "completed");
     void this.cli.cliRuns.writeDebugLog("cli-agent-claude-reply-left-background-work", {
       liveTasks: tasks.length
     });
@@ -414,9 +411,7 @@ export class ClaudeReplyFlow {
     }));
     const environmentPending = tasks.length > 0 && state.environmentPending?.() === true;
     const signature = JSON.stringify([tasks.map((task) => [task.id, task.label, task.origin?.messageId]), environmentPending]);
-    if (signature === state.reportedBackgroundTasks) {
-      return;
-    }
+    if (signature === state.reportedBackgroundTasks) return;
     state.reportedBackgroundTasks = signature;
     try {
       // Ended with tasks still live (a report with some went before): they
@@ -465,9 +460,7 @@ export class ClaudeReplyFlow {
       for (const task of Array.isArray(record.tasks) ? record.tasks : []) {
         const taskRecord = asRecord(task);
         const taskId = taskRecord ? stringField(taskRecord, "task_id") : undefined;
-        if (!taskRecord || !taskId || state.finishedTaskIds.has(taskId)) {
-          continue;
-        }
+        if (!taskRecord || !taskId || state.finishedTaskIds.has(taskId)) continue;
         const label = claudeBackgroundTaskLabel(
           stringField(taskRecord, "description") ?? state.backgroundTaskLabels.get(taskId) ?? taskId
         );
@@ -494,9 +487,7 @@ export class ClaudeReplyFlow {
       }
       return;
     }
-    if (subtype !== "task_notification") {
-      return;
-    }
+    if (subtype !== "task_notification") return;
     const taskId = stringField(record, "task_id");
     const status = stringField(record, "status") ?? "stopped";
     const backgroundLabel = taskId ? state.backgroundTaskLabels.get(taskId) : undefined;
@@ -513,9 +504,7 @@ export class ClaudeReplyFlow {
     // ends). Its result reaches the model inline and its own tool activity is
     // already shown, so only a task the member put in the background gets a
     // "background task finished" row.
-    if (backgroundLabel === undefined) {
-      return;
-    }
+    if (backgroundLabel === undefined) return;
     const completed = status === "completed";
     const notice: CliAgentOutputEvent = {
       kind: "tool",
@@ -555,9 +544,7 @@ export class ClaudeReplyFlow {
       delivered: Boolean(target && suggestion),
       chars: suggestion?.length ?? 0
     });
-    if (!target || !suggestion) {
-      return;
-    }
+    if (!target || !suggestion) return;
     try {
       target(suggestion);
     } catch (error) {
@@ -578,15 +565,11 @@ const TASK_STARTS_KEPT = 200;
  *  `task_started`), so the first one to name it starts its clock. */
 function taskStartedAt(state: ClaudeWarmProcessState, taskId: string): string {
   const known = state.backgroundTaskStartedAt.get(taskId);
-  if (known) {
-    return known;
-  }
+  if (known) return known;
   const now = new Date().toISOString();
   state.backgroundTaskStartedAt.set(taskId, now);
   for (const oldest of state.backgroundTaskStartedAt.keys()) {
-    if (state.backgroundTaskStartedAt.size <= TASK_STARTS_KEPT) {
-      break;
-    }
+    if (state.backgroundTaskStartedAt.size <= TASK_STARTS_KEPT) break;
     if (oldest !== taskId && !state.backgroundTasks.has(oldest)) {
       state.backgroundTaskStartedAt.delete(oldest);
     }

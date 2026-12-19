@@ -53,8 +53,8 @@ test("Accord launches show as cards on the phone", { timeout: 120_000 }, async (
     bubble: Boolean(row.querySelector(".message-bubble")),
     title: row.querySelector(".artifact-note-title")?.textContent ?? null,
     kind: row.querySelector(".accord-launch-kind")?.textContent ?? null,
-    handles: [...row.querySelectorAll(".accord-launch-handle")].map((node) => node.textContent),
-    avatars: row.querySelectorAll(".accord-launch-avatar.avatar-icon").length,
+    handles: [...row.querySelectorAll(".member-name-handle")].map((node) => node.textContent),
+    avatars: row.querySelectorAll(".member-name-avatar.avatar-icon").length,
     status: row.querySelector(".accord-launch-meta .message-status")?.textContent ?? null,
     body: row.querySelector(".accord-launch-body")?.textContent ?? null,
     icon: row.querySelectorAll(".accord-launch-icon svg path").length,
@@ -122,12 +122,12 @@ test("Accord launches show as cards on the phone", { timeout: 120_000 }, async (
   const progress = () => app.evaluate(`(() => {
     const card = document.querySelector('#accord-dock:not([hidden]) .accord-dock-card');
     return {
-      status: card?.querySelector(".accord-progress-status")?.textContent ?? null,
+      status: card?.querySelector(".status-pill")?.textContent ?? null,
       stages: [...(card?.querySelectorAll(".accord-progress-stage") ?? [])].map((stage) =>
         [stage.querySelector(".accord-progress-label").textContent, stage.className.replace("accord-progress-stage ", "")]),
-      drafted: [...(card?.querySelectorAll(".accord-progress-stage:first-child .accord-progress-member") ?? [])].map((chip) =>
-        [chip.querySelector(".accord-launch-handle").textContent, chip.classList.contains("is-given")]),
-      note: card?.querySelector(".accord-progress-note-body")?.textContent ?? null,
+      drafted: [...(card?.querySelectorAll(".accord-progress-stage:first-child .member-chip") ?? [])].map((chip) =>
+        [chip.querySelector(".member-name-handle").textContent, chip.classList.contains("is-given")]),
+      note: card?.querySelector(".note-band-body")?.textContent ?? null,
       title: card?.querySelector(".accord-dock-title")?.textContent ?? null,
       inFeed: Boolean(document.querySelector('#message-list .accord-progress-stage')),
       aboveComposer: card ? Math.round(document.getElementById("composer-form").getBoundingClientRect().top - card.getBoundingClientRect().bottom) : null,
@@ -136,7 +136,7 @@ test("Accord launches show as cards on the phone", { timeout: 120_000 }, async (
     };
   })()`);
   // The pinned card and the timeline are drawn apart: wait for both, so a busy machine does not read the timeline a moment early.
-  await app.waitFor(`document.querySelector('#accord-dock .accord-progress-status')?.textContent === "Drafts 1/2" && [...document.querySelectorAll('#message-list .artifact-note-card:not(.accord-launch-card)')].length === 1`, "the card shows the drafts, the timeline only the unfiled note");
+  await app.waitFor(`document.querySelector('#accord-dock .status-pill')?.textContent === "Drafts 1/2" && [...document.querySelectorAll('#message-list .artifact-note-card:not(.accord-launch-card)')].length === 1`, "the card shows the drafts, the timeline only the unfiled note");
   const drafting = await progress();
   assert.deepEqual(drafting.stages, [["Drafts", "is-active"], ["Publish", "is-todo"], ["Signatures", "is-todo"], ["Accord reached", "is-todo"]]);
   assert.deepEqual(drafting.drafted, [["@taylor", true], ["@drew", false]]);
@@ -152,17 +152,17 @@ test("Accord launches show as cards on the phone", { timeout: 120_000 }, async (
     filed("n-5", 41, `@taylor published ${ref} · v1 — One short round, then ship.`),
     filed("n-6", 42, `@taylor signed ${ref} v1 (1/3 signed)`)
   ]);
-  await app.waitFor(`document.querySelector('#accord-dock .accord-progress-status')?.textContent === "v1 · 1/3 signed" && [...document.querySelectorAll('#message-list .artifact-note-card:not(.accord-launch-card)')].length === 1`, "the card moves on in place, the notes stay out of the timeline");
+  await app.waitFor(`document.querySelector('#accord-dock .status-pill')?.textContent === "v1 · 1/3 signed" && [...document.querySelectorAll('#message-list .artifact-note-card:not(.accord-launch-card)')].length === 1`, "the card moves on in place, the notes stay out of the timeline");
   const signing = await progress();
   assert.deepEqual(signing.stages, [["Drafts", "is-done"], ["v1 published", "is-done"], ["Signatures", "is-active"], ["Accord reached", "is-todo"]]);
   assert.equal(signing.note, "One short round, then ship.");
-  assert.equal(signing.open, false, "the phone has no document viewer, so no Open");
+  assert.equal(signing.open, true, "Open opens the whole document, as on the desktop");
   assert.equal(signing.notes.length, 1, "the unlinked note of the Accord's document folds too");
 
   // The head folds it into one line on this phone.
   await app.evaluate(`document.querySelector("#accord-dock .accord-dock-toggle").click()`);
   await app.waitFor(`document.querySelector("#accord-dock .accord-dock-card.is-folded") && !document.querySelector("#accord-dock .accord-progress-stage")`, "the card folds");
-  assert.equal(await app.evaluate(`document.querySelector("#accord-dock .accord-progress-status").textContent`), "v1 · 1/3 signed");
+  assert.equal(await app.evaluate(`document.querySelector("#accord-dock .status-pill").textContent`), "v1 · 1/3 signed");
   // × folds it into a line at the end of the chat as it is now, on the
   // server, so on every device (the User, 2026-11-16).
   const lastBefore = await app.evaluate(`[...document.querySelectorAll("#message-list .message-row")].at(-1)?.dataset.rowKey ?? null`);

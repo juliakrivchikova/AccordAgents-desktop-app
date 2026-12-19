@@ -13,6 +13,8 @@ export interface ChatProcessingTranscriptView {
   leadingSegments: ChatTranscriptSegment[];
   finalSegment?: ChatTranscriptSegment;
   renderFinalContent: boolean;
+  /** Span `[start, end)` in LF-normalized `full` segment content holding the final reply text when `renderFinalContent` is false. */
+  fullFinalSpan?: { start: number; end: number };
   notices: string[];
 }
 
@@ -60,7 +62,7 @@ export function chatInlineTranscriptBlocks(parts: ChatInlineTranscriptPart[]): C
  *  one live step line (the User, 2026-11-27). */
 export function chatActivityStandsAlone(event: Pick<ChatAgentActivityEvent, "kind" | "status"> & { id?: string }): boolean {
   // An answered card placed in its reply stands where it was asked too (replyCards.ts).
-  return event.kind === "status" || (event.kind === "approval" && event.status === "failed") || (event.id !== undefined && isReplyCardEvent({ id: event.id }));
+  return event.kind === "status" || event.kind === "warning" || (event.kind === "approval" && event.status === "failed") || (event.id !== undefined && isReplyCardEvent({ id: event.id }));
 }
 
 export function chatActivityGroupSummary(count: number): string {
@@ -83,13 +85,16 @@ export function chatProcessingTranscriptView(
     retainedStart?: number;
     truncated?: boolean;
     omittedActivityEventCount?: number;
+    /** Stored reply text before display normalization (e.g. stripping control blocks or collapsing extra blank lines). */
+    rawFinalContent?: string;
   } = {}
 ): ChatProcessingTranscriptView {
   const transcript = normalizeComparableText(transcriptContent ?? "");
   const final = normalizeComparableText(finalContent);
+  const rawFinal = options.rawFinalContent !== undefined ? normalizeComparableText(options.rawFinalContent) : "";
   const retainedStart = Math.max(0, options.retainedStart ?? 0);
   const notices = transcriptNotices(options);
-  if (!transcript || !final || transcript === final) {
+  if (!transcript || !final) {
     return {
       leadingSegments: [],
       finalSegment: final ? {
@@ -102,7 +107,26 @@ export function chatProcessingTranscriptView(
       notices
     };
   }
-  if (!transcript.endsWith(final)) {
+  const matchedFinal = rawFinal && (transcript === rawFinal || transcript.endsWith(rawFinal))
+    ? rawFinal
+    : (transcript === final || transcript.endsWith(final)) ? final : undefined;
+  if (matchedFinal === transcript) {
+    return {
+      leadingSegments: [],
+      finalSegment: {
+        key: "final",
+        content: finalContent,
+        startOffset: retainedStart,
+        endOffset: retainedStart + transcript.length
+      },
+      renderFinalContent: true,
+      notices
+    };
+  }
+  if (!matchedFinal) {
+    const rawNormalized = (transcriptContent ?? "").replace(/\r\n/g, "\n");
+    const fullFinalSpan = (rawFinal && rawFinal !== final ? findStandaloneFinalSpan(rawNormalized, rawFinal) : undefined)
+      ?? findStandaloneFinalSpan(rawNormalized, final);
     return {
       leadingSegments: [{
         key: "full",
@@ -111,10 +135,11 @@ export function chatProcessingTranscriptView(
         endOffset: retainedStart + transcript.length
       }],
       renderFinalContent: false,
+      ...(fullFinalSpan ? { fullFinalSpan } : {}),
       notices
     };
   }
-  const finalStart = transcript.length - final.length;
+  const finalStart = transcript.length - matchedFinal.length;
   const prefixRaw = transcript.slice(0, finalStart);
   const prefix = prefixRaw.trimEnd();
   return {
@@ -174,6 +199,37 @@ export function chatInlineTranscriptParts(
 ): ChatInlineTranscriptPart[] {
   const { normalized, spans } = chatInlineTranscriptSpans(content, activityEvents, segment);
   return spans.map((span) => span.kind === "text" ? { kind: "text", text: normalized.slice(span.from, span.to) } : span);
+}
+
+/** Like `chatInlineTranscriptParts`, but excises `[omit.start, omit.end)` from text spans while keeping all surrounding text and activity events in place. */
+export function chatInlineTranscriptPartsWithoutSpan(
+  content: string,
+  activityEvents: ChatAgentActivityEvent[],
+  segment: ChatTranscriptSegment,
+  omit: { start: number; end: number }
+): ChatInlineTranscriptPart[] {
+  const { normalized, spans } = chatInlineTranscriptSpans(content, activityEvents, segment);
+  const parts: ChatInlineTranscriptPart[] = [];
+  for (const span of spans) {
+    if (span.kind === "activity") {
+      parts.push(span);
+      continue;
+    }
+    if (span.to <= omit.start || span.from >= omit.end) {
+      parts.push({ kind: "text", text: normalized.slice(span.from, span.to) });
+      continue;
+    }
+    if (span.from < omit.start) parts.push({ kind: "text", text: normalized.slice(span.from, omit.start) });
+    if (span.to > omit.end) parts.push({ kind: "text", text: normalized.slice(omit.end, span.to) });
+  }
+  return parts;
+}
+
+/** Whether `segment` has non-whitespace text outside an optional omitted final span. */
+export function chatSegmentHasVisibleText(segment: ChatTranscriptSegment, omit?: { start: number; end: number }): boolean {
+  if (!omit) return Boolean(segment.content.trim());
+  const normalized = segment.content.replace(/\r\n/g, "\n");
+  return Boolean((normalized.slice(0, omit.start) + normalized.slice(omit.end)).trim());
 }
 
 export type ChatInlineTranscriptSpan =
@@ -237,6 +293,35 @@ function transcriptNotices(options: { truncated?: boolean; omittedActivityEventC
     notices.push(`${count} earlier ${count === 1 ? "activity" : "activities"} omitted.`);
   }
   return notices;
+}
+
+/** Finds the last standalone line-bounded occurrence of a trimmed `needle` inside LF-normalized transcript text. */
+function findStandaloneFinalSpan(rawNormalized: string, needle: string): { start: number; end: number } | undefined {
+  if (!needle) return undefined;
+  let searchFrom = rawNormalized.length;
+  while (searchFrom >= 0) {
+    const start = rawNormalized.lastIndexOf(needle, searchFrom);
+    if (start < 0) return undefined;
+    const prevNl = start > 0 ? rawNormalized.lastIndexOf("\n", start - 1) : -1;
+    let beforeBlank = true;
+    for (let i = start - 1; i > prevNl; i -= 1) {
+      if (rawNormalized[i]!.trim()) { beforeBlank = false; break; }
+    }
+    if (beforeBlank) {
+      const end = start + needle.length;
+      const nextNl = rawNormalized.indexOf("\n", end);
+      const lineEnd = nextNl < 0 ? rawNormalized.length : nextNl;
+      let afterBlank = true;
+      for (let i = end; i < lineEnd; i += 1) {
+        if (rawNormalized[i]!.trim()) { afterBlank = false; break; }
+      }
+      if (afterBlank) return { start, end };
+    }
+    // Any earlier match on this same line would still have non-whitespace after it (the failed candidate itself).
+    if (prevNl <= 0) return undefined;
+    searchFrom = prevNl - 1;
+  }
+  return undefined;
 }
 
 function normalizeComparableText(value: string): string {

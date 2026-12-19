@@ -8,10 +8,11 @@ import {
   testService, waitFor
 } from "./chat/test/mainSessionFixtures";
 
-test("a fork is refused across providers, for Antigravity, without a session, and from another device, and nothing is added", async () => {
+test("a fork is refused across providers, for Grok or Antigravity on a Gemini API key, without a session, and from another device, and nothing is added", async () => {
   for (const [label, main, request, sessions] of [
     ["another provider", mainSession("claude-code"), { description: "What and why.", task: "T", start: "fork", kind: "codex-cli" }, [sessionRecord(mainSession(), "main-cli-session")]],
-    ["Antigravity", mainSession("gemini-cli"), { description: "What and why.", task: "T", start: "fork" }, [sessionRecord(mainSession("gemini-cli"), "agy-conversation")]],
+    ["Grok", mainSession("grok-cli"), { description: "What and why.", task: "T", start: "fork" }, [sessionRecord(mainSession("grok-cli"), "grok-session")]],
+    ["Antigravity on Gemini API key", mainSession("gemini-cli", { hostId: "gemini-key" }), { description: "What and why.", task: "T", start: "fork" }, [sessionRecord(mainSession("gemini-cli"), "agy-conversation")]],
     ["no session yet", mainSession("codex-cli"), { description: "What and why.", task: "T", start: "fork" }, []]
   ] as const) {
     const conversation = mainSessionChat([main], { participantSessions: sessions });
@@ -82,7 +83,8 @@ test("a fork starts from a copy of the main session's CLI session and then keeps
 test("a fork the CLI could not make starts clean in the same turn: the main session's task does not fail, and the chat says so once", async () => {
   for (const [kind, error] of [
     ["claude-code", "claude warm process exited with code 1: No conversation found with session ID: main-cli-session"],
-    ["codex-cli", "no rollout found for thread id main-cli-session"]
+    ["codex-cli", "no rollout found for thread id main-cli-session"],
+    ["gemini-cli", "Session not found: main-cli-session"]
   ] as const) {
     const main = mainSession(kind, kind === "codex-cli" ? { model: undefined } : {});
     const conversation = mainSessionChat([main], { participantSessions: [sessionRecord(main, "main-cli-session")] });

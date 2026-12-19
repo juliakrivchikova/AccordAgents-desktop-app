@@ -83,6 +83,8 @@ export function handleCodexAppServerCompactNotification(
     return true;
   }
   if (eventNames.some((name) => isCodexAppServerErrorEventName(name))) {
+    // An error Codex retries itself does not end the /compact.
+    if (params.willRetry === true) return true;
     const error = asRecord(params.error) ?? asRecord(record.error);
     rejectPending(new Error(stringField(error ?? {}, "message") ?? "codex app-server reported an error"));
     return true;
@@ -190,6 +192,20 @@ export function codexNativeGoalStatusLabel(status: CodexNativeGoalStatus): strin
   return status;
 }
 
+/** A turn (or a goal's last one) that ended well: its reply, and where the thread stands then. */
+export function resolveCodexAppServerTurn(participant: ParticipantConfig, current: CodexAppServerPendingTurn): void {
+  current.resolve({
+    participant,
+    ok: true,
+    content: codexAppServerFinalContent(current),
+    durationMs: Date.now() - current.startedAt,
+    sessionId: current.threadId,
+    roleRuntime: undefined,
+    contextUsage: current.contextUsage,
+    ...(current.lastCompletedTurnId ? { sessionCut: current.lastCompletedTurnId } : {})
+  });
+}
+
 export function settleCodexNativeGoal(
   participant: ParticipantConfig,
   cleanupPending: () => CodexAppServerPendingTurn | undefined,
@@ -199,25 +215,15 @@ export function settleCodexNativeGoal(
   if (!current) {
     return;
   }
-  const content = codexAppServerFinalContent(current);
   if (status === "complete" || status === "cleared") {
-    current.resolve({
-      participant,
-      ok: true,
-      content,
-      durationMs: Date.now() - current.startedAt,
-      sessionId: current.threadId,
-      roleRuntime: undefined,
-      contextUsage: current.contextUsage,
-      ...(current.lastCompletedTurnId ? { sessionCut: current.lastCompletedTurnId } : {})
-    });
+    resolveCodexAppServerTurn(participant, current);
     return;
   }
   const label = codexNativeGoalStatusLabel(status);
   current.resolve({
     participant,
     ok: false,
-    content,
+    content: codexAppServerFinalContent(current),
     error: `Codex native goal is ${label}.`,
     durationMs: Date.now() - current.startedAt,
     sessionId: current.threadId,

@@ -98,6 +98,11 @@ export function appendChatActivity(
   options: { createdAt?: string; afterContentLength?: number } = {}
 ): ChatActivityAccumulator {
   const fullLabel = event.text.trim().replace(/\s+/g, " ");
+  if (event.activityRemove) {
+    const events = event.activityItemId ? current.events.filter((activityEvent) => activityEvent.itemId !== event.activityItemId) : current.events;
+    // The live line names what is left (a removed "Starting Grok" or "Thinking" is over).
+    return events.length === current.events.length ? current : { ...current, events, label: events.at(-1)?.label };
+  }
   if (!fullLabel) {
     return current;
   }

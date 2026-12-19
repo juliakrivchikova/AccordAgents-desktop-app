@@ -1,0 +1,97 @@
+import { useLayoutEffect, useRef, useState } from "react";
+import { ARTIFACT_USER_MEMBER } from "../../../shared/types";
+import type { ArtifactApproval, ChatParticipant } from "../../../shared/types";
+import { MemberChipContent, StatusPill, memberChipClassName } from "../members/member-chips";
+import { useMachineList } from "../chat/use-cli-start-defaults";
+
+// Under the document's header: what the document answers or is about (its
+// subject, fixed when it was created), then who signs its current version,
+// so a signer sees what they signed under (the User approved this layout on
+// 2026-12-19). A subject that only repeats the name is not shown again.
+
+/** The same words as the name, whatever their case and spacing. */
+export function subjectRepeatsName(subject: string, name: string): boolean {
+  const words = (text: string) => text.trim().replace(/\s+/g, " ").toLowerCase();
+  return words(subject) === words(name);
+}
+
+export function ArtifactSubject(props: {
+  name: string;
+  subject?: string;
+  approval: ArtifactApproval;
+  participants?: ChatParticipant[];
+}): JSX.Element | null {
+  const { approval } = props;
+  const signers = approval.requiredSigners;
+  const subject = props.subject && !subjectRepeatsName(props.subject, props.name) ? props.subject.replace(/\n\s*\n+/g, "\n") : undefined;
+  const complete = approval.state === "approved";
+  const machines = useMachineList();
+  if (!subject && signers.length === 0) return null;
+  const pill = signers.length > 0
+    ? <StatusPill complete={complete}>{`Signed ${approval.signedCurrent.length}/${signers.length}`}</StatusPill>
+    : null;
+  const chips = signers.length > 0 ? (
+    <span className="member-chips artifact-subject-signers" aria-label="Signers">
+      {signers.map((handle) => {
+        const signed = approval.signedCurrent.includes(handle);
+        return (
+          <span key={handle} className={memberChipClassName(signed ? "given" : "waiting")}>
+            <MemberChipContent
+              handle={handle}
+              participants={props.participants}
+              machines={machines}
+              done={signed}
+              name={handle === ARTIFACT_USER_MEMBER ? "User" : undefined}
+            />
+          </span>
+        );
+      })}
+    </span>
+  ) : null;
+  return (
+    <section className={`artifact-subject${complete ? " is-complete" : ""}`} aria-label="Subject" data-testid="artifact-subject">
+      {subject ? (
+        <>
+          <div className="artifact-subject-head">
+            <span className="artifact-subject-label">Subject</span>
+            {pill}
+          </div>
+          <SubjectText text={subject} />
+          {chips && <div className="artifact-subject-row">{chips}</div>}
+        </>
+      ) : (
+        <div className="artifact-subject-row is-only-signers">{chips}{pill}</div>
+      )}
+    </section>
+  );
+}
+
+/** The subject in four lines at most, with Show all when it is longer. */
+function SubjectText(props: { text: string }): JSX.Element {
+  const ref = useRef<HTMLParagraphElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [overflows, setOverflows] = useState(false);
+  useLayoutEffect(() => {
+    setExpanded(false);
+  }, [props.text]);
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element || expanded) return;
+    const measure = () => setOverflows(element.scrollHeight > element.clientHeight + 1);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [props.text, expanded]);
+  return (
+    <>
+      <p ref={ref} className={`artifact-subject-text${expanded ? " is-expanded" : ""}`}>{props.text}</p>
+      {(overflows || expanded) && (
+        <button type="button" className="artifact-subject-more" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}>
+          {expanded ? "Show less" : "Show all"}
+        </button>
+      )}
+    </>
+  );
+}

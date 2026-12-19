@@ -1,5 +1,6 @@
 import { useMemo, useRef, useSyncExternalStore } from "react";
 
+import { compactingInTurn } from "../../shared/chatRosterStatus";
 import type { MemberRestartInProgress } from "../../shared/memberRestart";
 import type { AgentRunProgress, ReviewProgress } from "../../shared/types";
 import {
@@ -69,6 +70,20 @@ export function useMessagesLiveProgress(messageIds: readonly string[]): Readonly
     snapshotRef.current = next;
     return next;
   });
+}
+
+/** The members whose running reply says they compact their context now
+ *  (compactingInTurn), among the replies `messageIds`: a new set only when
+ *  that changes, not with every frame a reply streams. */
+export function useMembersCompactingInTurn(messageIds: readonly string[]): ReadonlySet<string> {
+  const key = messageIds.join("\0");
+  const subscribe = useMemo(() => (listener: () => void) => {
+    const unsubs = key ? key.split("\0").map((id) => subscribeMessageProgress(id, listener)) : [];
+    return () => { for (const unsub of unsubs) unsub(); };
+  }, [key]);
+  const compacting = useSyncExternalStore(subscribe, () => (key ? key.split("\0") : []).map(getMessageLiveProgress)
+    .flatMap((live) => live?.participantId && compactingInTurn(live.activityEvents) ? [live.participantId] : []).sort().join("\0"));
+  return useMemo(() => new Set(compacting ? compacting.split("\0") : []), [compacting]);
 }
 
 function sameThinkingRows(left: readonly ChatThinkingRow[], right: readonly ChatThinkingRow[]): boolean {

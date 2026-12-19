@@ -1,22 +1,25 @@
-import { useMemo, useRef, useState } from "react";
-import { CloudIcon, GaugeIcon, LaptopIcon, HardDrivesIcon } from "@phosphor-icons/react";
+import { useRef, useState } from "react";
+import { CloudIcon, LaptopIcon, HardDrivesIcon } from "@phosphor-icons/react";
 
-import { mainSessionProviderKey, type MainSessionProviderOption } from "../../../shared/mainSessionProviders";
+import type { MainSessionProviderOption } from "../../../shared/mainSessionProviders";
 import type { CloudRunSelection } from "../../../shared/cloudRunPreparation";
 import type { MachineRecord } from "../../../shared/machineLink";
-import type { AgentContextUsage, ChatParticipant, ProviderModel, ProviderReasoningEffortOption } from "../../../shared/types";
+import type { AgentContextUsage, ChatParticipant } from "../../../shared/types";
 import { machineModesUnavailableReason, codexPlanModeOn, liveModeChangeReaches, selectedChatAccessOption } from "../../../shared/chatAccessModes";
 import { ChatProviderMark } from "./chat-member-mark";
-import { chipModelLabel } from "./chat-member-model-name";
-import { latestAndOlderModels } from "./chat-model-groups";
-import { ComposerMenu, ComposerMenuDisclosure, ComposerMenuItem, ComposerMenuNote, ComposerMenuSection } from "./composer-menu";
-import { ChatAccessControl, ChatCodexPlanToggle, ComposerControlIcon, iconTriggerProps, modeChangesWhileTurnRuns, TURN_RUNNING_NOTE } from "./chat-access-controls";
+import { modelChipParts, modelChipTitle, modelSelectionPatch } from "./chat-model-groups";
+import { ChatModelDropdown } from "./chat-model-menu";
+import { ComposerMenu, ComposerMenuSection } from "./composer-menu";
+import { ChatAccessControl, ChatCodexPlanToggle, ComposerControlIcon, iconTriggerProps, modeChangesWhileTurnRuns } from "./chat-access-controls";
 import { machineIdOf, machineOf, useMachineList } from "./use-cli-start-defaults";
-import { labelOf, useModelEffortChoices } from "./use-model-effort-choices";
+import { useModelEffortChoices } from "./use-model-effort-choices";
 export { defaultModelOf, effortOptions, explicitModels, shownEffort } from "./use-model-effort-choices";
 import { COMPOSER_DENSITY, useComposerDensity } from "./use-composer-density";
 import { MemberPlanUsageRing } from "./plan-usage/plan-usage-ring";
 import { ParticipantRunLocation } from "./participant-run-location";
+import type { ProviderSwitchMenu } from "./chat-provider-switch-menu";
+import { ProviderSwitchDialog, type ProviderSwitchChoice } from "./chat-provider-switch-dialog";
+import { cliProviderMetadata } from "../../../shared/cliReadiness";
 
 /** What the composer's controls show and change of a member: its provider
  *  (fixed once it exists), model, effort, permission mode and where it runs. */
@@ -36,20 +39,13 @@ export interface ChatModelAccessAction {
   disabled?: boolean;
 }
 
-/**
- * A member's settings as quiet controls under its composer, each with its
- * own small menu, as Claude's desktop app ("Opus 5.5 · Extra · Auto"), Codex
- * and T3 Code put them (the User, 2026-11-21): the model (the provider too,
- * before the chat exists: New chat), the effort, the permission mode in its
- * CLI's own terms, Codex's Plan mode beside it, and where it runs once a
- * machine exists. Nothing is saved until a choice is made; only the chosen
- * setting is sent ("" resets a model or effort to the CLI's own).
- */
-export function ChatMemberComposerControls(props: {
+export interface ChatMemberComposerControlsProps {
   value: ChatModelAccessValue;
   contextUsage?: AgentContextUsage;
   providers?: readonly MainSessionProviderOption[];
   onProviderChange?: (option: MainSessionProviderOption) => void;
+  /** An existing member: its session can move to another provider (docs/design/provider-switch). */
+  providerSwitch?: ProviderSwitchMenu;
   /** Saves one choice; what it returns (a save's promise, false when it
    *  failed) is what "Runs on" waits for before it prepares a machine. */
   onChange: (patch: ChatModelAccessPatch) => unknown;
@@ -61,12 +57,21 @@ export function ChatMemberComposerControls(props: {
    *  mode is held to (shown disabled with the reason, never granted). */
   mainSession?: ChatParticipant;
   testId?: string;
-}): JSX.Element {
+}
+
+/**
+ * A member's settings as quiet controls under its composer: one unified
+ * model+effort menu (with the provider section on New chat), the permission
+ * mode in its CLI's own terms, Codex's Plan mode beside it, and where it runs
+ * once a machine exists. Nothing is saved until a choice is made; only the
+ * chosen setting is sent ("" resets a model or effort to the CLI's own).
+ */
+export const ChatMemberComposerControls = (props: ChatMemberComposerControlsProps): JSX.Element => {
   const { value, onChange } = props;
   const prefix = props.testId ?? "chat-model";
   const machineList = useMachineList();
   const machines = machineList.machines;
-  const { loading, model, defaultModel, models, defaultLabel, modelName, efforts, savedEffort, effort, configEffort, effortLabel, effortFor } =
+  const { catalog, loading, model, defaultModel, models, visibleModels, defaultLabel, modelName, efforts, savedEffort, effort, configEffort, defaultConfigEffort } =
     useModelEffortChoices(value, machineList);
   const showRunsOn = Boolean(props.runsOn) && (machines.length > 0 || Boolean(value.homeMachineId || value.cloudRun));
   // Full Access and Plan mode on a machine whose program is from before them
@@ -77,81 +82,53 @@ export function ChatMemberComposerControls(props: {
   // Claude Code), on this computer or a machine whose program sets it in the
   // live process; anywhere else it waits for the turn to end.
   const modeWhileTurnRuns = modeChangesWhileTurnRuns(value.kind) && liveModeChangeReaches(value, machineOf(machineList, modesMachineId));
-  // A model chosen without the saved effort: that choice clears it too, so
-  // its CLI is never given an effort the model does not have.
-  const withEffortFor = (modelId: string | undefined): ChatModelAccessPatch =>
-    savedEffort && !effortFor(modelId)
-      ? { model: modelId ?? "", reasoningEffort: "" as ChatModelAccessPatch["reasoningEffort"] }
-      : { model: modelId ?? "" };
+  const chip = modelChipParts({ visibleModels, modelName, efforts, effort, configEffort });
+  const chipTitle = modelChipTitle(chip);
   const access = selectedChatAccessOption(value.kind, value.agentMode, value.permissions);
   const runsOn = runsOnLabel(value, machines);
-  // In a narrow composer the controls turn into icons one by one (where it
-  // runs, Plan mode, the mode, the effort), then the model loses its glyph
-  // and last its name shortens: never a one-letter stub.
+  const [switchChoice, setSwitchChoice] = useState<ProviderSwitchChoice>();
+  // In a narrow composer the controls step down one by one (where it runs,
+  // Plan mode, the mode, the muted effort label in the model chip), then the
+  // model loses its glyph and last its name shortens: never a one-letter stub.
   const rowRef = useRef<HTMLDivElement>(null);
-  const density = useComposerDensity(rowRef, [modelName, effortLabel, access?.id ?? "custom", value.kind, showRunsOn ? runsOn : "",
+  const density = useComposerDensity(rowRef, [chip.name, chip.effort ?? "", access?.id ?? "custom", value.kind, showRunsOn ? runsOn : "",
     codexPlanModeOn(value.kind, value.agentMode, value.permissions) ? "plan" : ""].join("\u0000"));
-  const effortIcon = density >= COMPOSER_DENSITY.effortIcon;
+  const hideChipEffort = density >= COMPOSER_DENSITY.effortIcon;
   const runsOnIcon = density >= COMPOSER_DENSITY.runsOnIcon;
 
   return (
     <div ref={rowRef} className="chat-composer-controls" data-testid={prefix} data-density={density} data-disabled={props.disabled || undefined}>
       <MemberPlanUsageRing participant={value} machines={machineList} defaultModel={defaultModel?.id} contextUsage={props.contextUsage} />
-      <ComposerMenu
+      <ChatModelDropdown
+        value={value}
+        providers={props.providers}
+        onProviderChange={props.onProviderChange}
+        providerSwitch={props.providerSwitch}
+        onSwitchChoice={setSwitchChoice}
+        catalog={catalog}
+        model={model}
+        defaultModel={defaultModel}
+        defaultLabel={defaultLabel}
+        models={models}
+        savedEffort={savedEffort}
+        configEffort={defaultConfigEffort}
+        loading={loading}
+        disabled={props.disabled}
         testId={`${prefix}-model`}
-        title={`Model: ${modelName}`}
-        width={300}
+        title={chipTitle}
         align="end"
         label={(
           <span className="chat-model-chip-label">
             {density < COMPOSER_DENSITY.modelWithoutGlyph && <ChatProviderMark member={value} className="is-mini" />}
-            <span className={density >= COMPOSER_DENSITY.modelShortened ? "chat-composer-control-text is-model is-shortened" : "chat-composer-control-text is-model"}>{modelName}</span>
+            <span className={density >= COMPOSER_DENSITY.modelShortened ? "chat-composer-control-text is-model is-shortened" : "chat-composer-control-text is-model"}>{chip.name}</span>
+            {!hideChipEffort && chip.effort && <span className="chat-model-chip-effort">{chip.effort}</span>}
           </span>
         )}
-      >
-        {(close) => (
-          <ChatModelMenu
-            value={value}
-            providers={props.providers}
-            onProviderChange={props.onProviderChange ? (option) => { close(); props.onProviderChange?.(option); } : undefined}
-            model={model}
-            defaultModel={defaultModel}
-            defaultLabel={defaultLabel}
-            models={models}
-            loading={loading}
-            disabled={props.disabled}
-            onSelect={(modelId) => {
-              close();
-              if (modelId !== model) onChange(withEffortFor(modelId));
-            }}
-          />
-        )}
-      </ComposerMenu>
-      {efforts.length > 0 && (
-        <ComposerMenu
-          testId={`${prefix}-effort`}
-          title={`Effort: ${effortLabel}`}
-          width={240}
-          align="end"
-          {...iconTriggerProps(effortIcon)}
-          label={effortIcon
-            ? <ComposerControlIcon icon={GaugeIcon} label={effortLabel} />
-            : <span className={effort || configEffort ? "chat-composer-control-text" : "chat-composer-control-text is-muted"}>{effortLabel}</span>}
-        >
-          {(close) => (
-            <ChatEffortMenu
-              efforts={efforts}
-              effort={effort}
-              defaultDetail={configEffort ? labelOf(efforts, configEffort) : undefined}
-              disabled={props.disabled}
-              onSelect={(id) => {
-                close();
-                if (savedEffort !== id) onChange({ reasoningEffort: id ?? "" as ChatModelAccessPatch["reasoningEffort"] });
-              }}
-            />
-          )}
-        </ComposerMenu>
-      )}
+        onSelect={(selection) => {
+          const patch = modelSelectionPatch({ model, savedEffort }, selection);
+          if (patch) onChange(patch as ChatModelAccessPatch);
+        }}
+      />
       <ChatAccessControl value={value} mainSession={props.mainSession} disabled={props.disabled && !modeWhileTurnRuns} modesReason={modesReason} onChange={onChange} testId={prefix}
         iconOnly={density >= COMPOSER_DENSITY.modeIcon} />
       {value.kind === "codex-cli" && (
@@ -179,84 +156,17 @@ export function ChatMemberComposerControls(props: {
           )}
         </ComposerMenu>
       )}
+      {props.providerSwitch && (
+        <ProviderSwitchDialog choice={switchChoice} fromLabel={switchChoice ? value.hostLabel ?? cliProviderMetadata(value.kind).label : ""} fromModel={modelName}
+          memberTitle={props.providerSwitch.memberTitle} onCancel={() => setSwitchChoice(undefined)}
+          onConfirm={(choice, mode) => {
+            setSwitchChoice(undefined);
+            props.providerSwitch?.onSwitch(choice.target, choice.generation, { mode, fingerprint: choice.inserts.fingerprint });
+          }} />
+      )}
     </div>
   );
-}
-
-/** The model menu: the providers (New chat only), the CLI's default first,
- *  the newest model of each family with the vendor's description, and the
- *  rest under "More models" (open when the chosen model is there). */
-export function ChatModelMenu(props: {
-  value: Pick<ChatModelAccessValue, "kind" | "hostId">;
-  providers?: readonly MainSessionProviderOption[];
-  onProviderChange?: (option: MainSessionProviderOption) => void;
-  model: string | undefined;
-  defaultModel: ProviderModel | undefined;
-  defaultLabel: string;
-  models: readonly ProviderModel[];
-  loading?: boolean;
-  disabled?: boolean;
-  onSelect: (modelId: string | undefined) => void;
-}): JSX.Element {
-  const { latest, older } = useMemo(() => latestAndOlderModels(props.models, props.defaultModel ? [props.defaultModel] : []), [props.models, props.defaultModel]);
-  const [moreOpen, setMoreOpen] = useState(() => older.some((item) => item.id === props.model));
-  const unlisted = props.model && !props.models.some((item) => item.id === props.model) ? props.model : undefined;
-  const row = (item: ProviderModel): JSX.Element => (
-    <ComposerMenuItem key={item.id} testId="chat-model-option" value={item.id} selected={props.model === item.id} disabled={props.disabled}
-      label={chipModelLabel(item)} detail={item.description} onSelect={() => props.onSelect(item.id)} />
-  );
-  return (
-    <>
-      {props.providers && props.onProviderChange && (
-        <ComposerMenuSection label="Provider">
-          {props.providers.map((option) => (
-            <ComposerMenuItem key={mainSessionProviderKey(option)} testId="chat-model-provider" value={mainSessionProviderKey(option)}
-              selected={mainSessionProviderKey(option) === mainSessionProviderKey(props.value)} disabled={props.disabled}
-              mark={<ChatProviderMark member={{ kind: option.kind, hostLabel: option.hostLabel }} className="is-mini" />}
-              label={option.label} onSelect={() => props.onProviderChange?.(option)} />
-          ))}
-        </ComposerMenuSection>
-      )}
-      <ComposerMenuSection label="Model">
-        {props.disabled && <ComposerMenuNote>{TURN_RUNNING_NOTE}</ComposerMenuNote>}
-        <ComposerMenuItem testId="chat-model-option" value="" selected={!props.model} disabled={props.disabled} label={props.defaultLabel}
-          detail={props.defaultModel?.description ? `Default · ${props.defaultModel.description}` : "Default"} onSelect={() => props.onSelect(undefined)} />
-        {latest.map(row)}
-        {unlisted && (
-          <ComposerMenuItem testId="chat-model-option" value={unlisted} selected disabled={props.disabled} label={unlisted} onSelect={() => props.onSelect(unlisted)} />
-        )}
-        {older.length > 0 && (
-          <ComposerMenuDisclosure label="More models" open={moreOpen} onToggle={() => setMoreOpen((open) => !open)} testId="chat-model-more">
-            {older.map(row)}
-          </ComposerMenuDisclosure>
-        )}
-        {props.loading && <ComposerMenuNote>Reading the models…</ComposerMenuNote>}
-      </ComposerMenuSection>
-    </>
-  );
-}
-
-/** The effort menu: the CLI's own ("Default") and the model's efforts. */
-export function ChatEffortMenu(props: {
-  efforts: readonly ProviderReasoningEffortOption[];
-  effort: string | undefined;
-  /** The effort Default runs at, when the User's config sets one. */
-  defaultDetail?: string;
-  disabled?: boolean;
-  onSelect: (id: ProviderReasoningEffortOption["id"] | undefined) => void;
-}): JSX.Element {
-  return (
-    <ComposerMenuSection label="Effort">
-      {props.disabled && <ComposerMenuNote>{TURN_RUNNING_NOTE}</ComposerMenuNote>}
-      <ComposerMenuItem testId="chat-effort-option" value="" selected={!props.effort} disabled={props.disabled} label="Default" detail={props.defaultDetail}
-        onSelect={() => props.onSelect(undefined)} />
-      {props.efforts.map((option) => (
-        <ComposerMenuItem key={option.id} testId="chat-effort-option" value={option.id} selected={props.effort === option.id} disabled={props.disabled}
-          label={option.label} detail={option.description} onSelect={() => props.onSelect(option.id)} />
-      ))}
-    </ComposerMenuSection>
-  );
-}
+};
 
 function runsOnLabel(value: ChatModelAccessValue, machines: readonly MachineRecord[]): string {
   if (value.cloudRun) return "Cloud run";

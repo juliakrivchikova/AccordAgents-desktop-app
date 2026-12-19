@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type {
   ArtifactReadResult, ArtifactResult, ArtifactSummary, RenameArtifactRequest, ReviseArtifactRequest, SetArtifactArchivedRequest,
-  SignArtifactRequest, UpdateArtifactAccessRequest
+  SetArtifactRationaleRequest, SignArtifactRequest, UpdateArtifactAccessRequest
 } from "../../../shared/types";
 import { artifactRevisionExistsSql, artifactSignatureExistsSql } from "../artifactRevisions";
 import {
@@ -10,7 +10,9 @@ import {
 } from "../../../shared/artifacts";
 import { archivedMutationError, artifactEvent, canManageAccess, requireContributor } from "./artifactRules";
 import { fail, invalid } from "./results";
-import { isVersionNumber, normalizeLabels, normalizeNote, validateContent, validateMemberSets, validateName } from "./validation";
+import {
+  isVersionNumber, normalizeLabels, normalizeNote, validateContent, validateMemberSets, validateName, validateRationale
+} from "./validation";
 import type { ArtifactModules } from "./modules";
 import type { ArtifactServiceDeps } from "./dependencies";
 
@@ -156,6 +158,41 @@ export class ArtifactChanges {
       this.artifacts.artifactMutations.notifyChanged(request.conversationId);
       await this.artifacts.artifactMutations.flushPendingArtifactEvents();
       return this.artifacts.artifactLookups.summaryResult(record.id);
+    });
+  }
+
+  /** What the content rests on: the document's own field, outside every
+   *  version, so nobody signs it and a change keeps the signatures. */
+  async setRationale(actorRaw: string, request: SetArtifactRationaleRequest): Promise<ArtifactResult<ArtifactReadResult>> {
+    return this.artifacts.artifactMutations.withMutation(request.conversationId, async () => {
+      const context = await this.artifacts.artifactLookups.requireMember(actorRaw, request.conversationId);
+      if (!context.ok) {
+        return context;
+      }
+      const resolved = await this.artifacts.artifactLookups.resolveArtifact(request.conversationId, request.artifactId, request.name);
+      if (!resolved.ok) {
+        return resolved;
+      }
+      const record = resolved.value;
+      if (record.lifecycle !== "published") {
+        return invalid<ArtifactReadResult>("Publish the artifact before giving it a rationale.");
+      }
+      const accessError = requireContributor(record, context.value.actor, "change the rationale of") ?? archivedMutationError(record, "changing its rationale");
+      if (accessError) {
+        return fail<ArtifactReadResult>(accessError);
+      }
+      const rationaleError = validateRationale(request.rationale);
+      if (rationaleError) {
+        return invalid<ArtifactReadResult>(rationaleError);
+      }
+      const rationale = request.rationale.trim() ? request.rationale : undefined;
+      if (rationale !== record.rationale) {
+        await this.artifacts.artifactMutations.commit({ conversationId: request.conversationId, artifactId: record.id }, "1",
+          sql => this.deps.store.updateRationale(record.id, rationale, this.artifacts.artifactMutations.now(), sql)
+        );
+        this.artifacts.artifactMutations.notifyChanged(request.conversationId);
+      }
+      return this.artifacts.artifactReads.read(actorRaw, { conversationId: request.conversationId, artifactId: record.id });
     });
   }
 

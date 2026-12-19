@@ -1,22 +1,24 @@
 import { useEffect, useState } from "react";
 
-import { forkToNewChatReasonInChat, forkToNewChatSupportFromHello, type ForkToNewChatMachineSupport } from "../../../shared/forkToNewChat";
+import { forkToNewChatReasonInChat, forkToNewChatSupportFromHello } from "../../../shared/forkToNewChat";
 import type { MachineListResult } from "../../../shared/machineLink";
 import type { AgentHealth, AppSettings, ChatParticipant, Conversation } from "../../../shared/types";
 
+export type MachineForkHello = { forkToNewChatSupported?: boolean; antigravityForkSupported?: boolean } | undefined;
+
 /** Each machine's program, by the last hello it sent this computer: whether
  *  it starts a chat's main session from a copy of a member's session. */
-export function machineForkSupportFrom(result: MachineListResult | undefined): Map<string, ForkToNewChatMachineSupport> {
-  const support = new Map<string, ForkToNewChatMachineSupport>();
+export function machineForkSupportFrom(result: MachineListResult | undefined): Map<string, MachineForkHello> {
+  const support = new Map<string, MachineForkHello>();
   for (const machine of result?.machines ?? []) {
-    support.set(machine.id, forkToNewChatSupportFromHello(result?.status.find((item) => item.machineId === machine.id)?.lastHello ?? machine.lastHello));
+    support.set(machine.id, result?.status.find((item) => item.machineId === machine.id)?.lastHello ?? machine.lastHello);
   }
   return support;
 }
 
 /** What each machine's program can do for Fork to new chat, kept current. */
-export function useMachineForkSupport(): ReadonlyMap<string, ForkToNewChatMachineSupport> {
-  const [support, setSupport] = useState<ReadonlyMap<string, ForkToNewChatMachineSupport>>(() => new Map());
+export function useMachineForkSupport(): ReadonlyMap<string, MachineForkHello> {
+  const [support, setSupport] = useState<ReadonlyMap<string, MachineForkHello>>(() => new Map());
   useEffect(() => {
     const bridge = typeof window === "undefined" ? undefined : window.consensus;
     if (!bridge?.listMachines) return;
@@ -35,7 +37,7 @@ export function forkToNewChatReasonFor(
   conversation: Pick<Conversation, "metadata" | "messages">,
   agents: AgentHealth[],
   settings: Pick<AppSettings, "providers" | "cliProviderHosts">,
-  machineSupport: ReadonlyMap<string, ForkToNewChatMachineSupport>
+  machineSupport: ReadonlyMap<string, MachineForkHello>
 ): string | undefined {
   return forkToNewChatReasonInChat({
     participant,
@@ -43,6 +45,6 @@ export function forkToNewChatReasonFor(
     agents,
     providers: settings.providers ?? [],
     hosts: settings.cliProviderHosts ?? [],
-    machineSupport: (machineId) => machineSupport.get(machineId) ?? "unknown"
+    machineSupport: (machineId, kind) => forkToNewChatSupportFromHello(machineSupport.get(machineId), kind)
   });
 }

@@ -7,26 +7,25 @@ import {
   capturePosixDescendantsFromTable, capturePosixProcessIdentity, type CapturedPosixProcess, type PosixProcessRow
 } from "../../processTermination";
 import type { ParticipantRunResult } from "../../providers";
-import { CLAUDE_CODE_COMMAND_ENV_OPTIONS, claudeCodeMemberEnvOptions } from "./commandEnvironment";
+import { claudeCodeMemberEnvOptions } from "./commandEnvironment";
+import { applyClaudeStatus } from "./apiRetry";
 import { CLAUDE_WARM_CANCELLED_MESSAGE } from "./constants";
 import { claudeInstructionsGoInFile, writeClaudeInstructionsFile } from "./instructionsFile";
 import { claudeLaunchArgs, claudeToolConfig, claudeWarmUserMessage } from "./launch";
 import { claudeWarmStreamError } from "./output";
 import { ClaudeControlError, isClaudePermissionMode } from "./permissionModes";
 import {
-  activateClaudeWarmReply, applyClaudeWarmReplyEvent, claudeWarmEventShowsModelStep, handleClaudeWarmControlResponse,
+  activateClaudeWarmReply, applyClaudeWarmReplyEvent, claudeWarmEventShowsModelStep, claudeWarmReplyOutput, handleClaudeWarmControlResponse,
   newClaudeWarmReply, noteClaudeToolContext, noteClaudeWarmReplyIdentity, removeClaudeWarmReply, sendClaudeWarmControl,
   settleClaudeWarmReply
 } from "./replies";
+import { noteClaudeTurnCompaction } from "./turnCompaction";
 import type { ClaudeWarmProcessHooks, ClaudeWarmProcessState } from "./types";
 import { findModelId } from "../models/modelLists";
-import { errorText, reportSessionId } from "../runs/outputText";
-import { asRecord, findSessionId, stringField } from "../runs/records";
+import { reportSessionId } from "../runs/outputText";
+import { asRecord, findSessionId, lineSplitter, stringField } from "../runs/records";
 import { agentRunEnv, normalizedExtraReadableDirs } from "../runs/runEnvironment";
-import type {
-  ClaudeWarmRunContext, CliAgentCodexServerRequestCallback, CliAgentOutputCallback, CliAgentRunOptions, CliAgentSessionIdCallback,
-  NativeGoalRun, WarmAgentEntry
-} from "../types";
+import type { CliAgentRunOptions, WarmAgentEntry } from "../types";
 import type { CliModules } from "../modules";
 import { CLAUDE_GET_USAGE_CAPABILITY, runsOnOwnSignIn } from "../../cliPlanUsage";
 
@@ -74,7 +73,8 @@ export class ClaudeProcess {
     const extraReadableDirs = normalizedExtraReadableDirs(options.extraReadableDirs);
     const toolConfig = claudeToolConfig(kind, repoPath, extraReadableDirs, options);
     const promptSuggestionsRequested = Boolean(options.warm?.onPromptSuggestion);
-    const promptSuggestions = promptSuggestionsRequested && await this.cli.claudeSettings.claudeSupportsPromptSuggestions(claudeExecutable);
+    const promptSuggestions = promptSuggestionsRequested && await this.cli.claudeSettings.claudeSupportsFlag(claudeExecutable, "--prompt-suggestions");
+    const hookEvents = await this.cli.claudeSettings.claudeSupportsFlag(claudeExecutable, "--include-hook-events");
     if (promptSuggestionsRequested && !promptSuggestions) {
       void this.cli.cliRuns.writeDebugLog("cli.claude.prompt-suggestions-unsupported", { participantId: participant.id });
     }
@@ -90,7 +90,8 @@ export class ClaudeProcess {
       "warm",
       newSessionId,
       promptSuggestions,
-      instructionsFile?.path
+      instructionsFile?.path,
+      hookEvents
     );
     this.cli.claudeSettings.logClaudeLaunch(participant, repoPath, kind, options, args, toolConfig, extraReadableDirs, "warm");
 
@@ -116,7 +117,6 @@ export class ClaudeProcess {
     child.stderr.setEncoding("utf8");
     let processIdentity = capturePosixProcessIdentity(child.pid, this.cli.warmAgentClose.readPosixProcessTableForTermination);
 
-    let stdoutBuffer = "";
     let closed = false;
     let ended = false;
     const state: ClaudeWarmProcessState = {
@@ -346,22 +346,13 @@ export class ClaudeProcess {
 
     child.stdin.on("error", inputFailed);
 
-    child.stdout.on("data", (chunk: string) => {
-      stdoutBuffer += chunk;
-      let newline = stdoutBuffer.indexOf("\n");
-      while (newline >= 0) {
-        const line = stdoutBuffer.slice(0, newline).trim();
-        stdoutBuffer = stdoutBuffer.slice(newline + 1);
-        if (line) {
-          this.handleClaudeWarmLine(line, participant, newSessionId, state, hooks, ownSignIn());
-          refreshCapturedBackgroundProcesses();
-          this.cli.claudeReplyFlow.reportClaudeBackgroundTasks(state, participant);
-          notifyIfIdle();
-          armSelfResumeCheck();
-        }
-        newline = stdoutBuffer.indexOf("\n");
-      }
-    });
+    child.stdout.on("data", lineSplitter((line) => {
+      this.handleClaudeWarmLine(line, participant, newSessionId, state, hooks, ownSignIn());
+      refreshCapturedBackgroundProcesses();
+      this.cli.claudeReplyFlow.reportClaudeBackgroundTasks(state, participant);
+      notifyIfIdle();
+      armSelfResumeCheck();
+    }));
 
     child.on("error", (error) => {
       closed = true;
@@ -387,6 +378,23 @@ export class ClaudeProcess {
       }
     });
 
+    // One of the CLI's control requests: its answer, or undefined when it did
+    // not answer in time or the wait was stopped.
+    const askControl = (request: Record<string, unknown>, timeoutMs: number, signal?: AbortSignal): Promise<Record<string, unknown> | undefined> =>
+      new Promise((resolve) => {
+        const requestId = sendClaudeWarmControl(hooks, request);
+        const timer = setTimeout(() => finish(undefined), timeoutMs);
+        timer.unref();
+        const onAbort = (): void => finish(undefined);
+        const finish = (value: Record<string, unknown> | undefined): void => {
+          clearTimeout(timer);
+          signal?.removeEventListener("abort", onAbort);
+          state.controlWaiters.delete(requestId);
+          resolve(value);
+        };
+        state.controlWaiters.set(requestId, finish);
+        signal?.addEventListener("abort", onAbort, { once: true });
+      });
     const entry: WarmAgentEntry = {
       key,
       scopeKey,
@@ -406,20 +414,7 @@ export class ClaudeProcess {
       refreshCapturedBackgroundProcesses: captureBackgroundProcesses,
       contextUsage: async (signal?: AbortSignal) => {
         if (closed || child.exitCode !== null || child.killed || signal?.aborted) return undefined;
-        const response = await new Promise<Record<string, unknown> | undefined>((resolve) => {
-          const requestId = sendClaudeWarmControl(hooks, { subtype: "get_context_usage" });
-          const timer = setTimeout(() => finish(undefined), CLAUDE_CONTEXT_USAGE_TIMEOUT_MS);
-          timer.unref();
-          const onAbort = (): void => finish(undefined);
-          const finish = (value: Record<string, unknown> | undefined): void => {
-            clearTimeout(timer);
-            signal?.removeEventListener("abort", onAbort);
-            state.controlWaiters.delete(requestId);
-            resolve(value);
-          };
-          state.controlWaiters.set(requestId, finish);
-          signal?.addEventListener("abort", onAbort, { once: true });
-        });
+        const response = await askControl({ subtype: "get_context_usage" }, CLAUDE_CONTEXT_USAGE_TIMEOUT_MS, signal);
         const answer = response && stringField(response, "subtype") === "success" ? asRecord(response.response) : undefined;
         return buildAgentContextUsage({
           usedTokens: typeof answer?.totalTokens === "number" ? answer.totalTokens : undefined,
@@ -437,20 +432,7 @@ export class ClaudeProcess {
         const requestedMode = request.subtype === "set_permission_mode" && typeof request.mode === "string" ? request.mode : undefined;
         if (requestedMode) state.requestedPermissionModes.set(requestedMode, (state.requestedPermissionModes.get(requestedMode) ?? 0) + 1);
         try {
-          const response = await new Promise<Record<string, unknown> | undefined>((resolve) => {
-            const requestId = sendClaudeWarmControl(hooks, request);
-            const timer = setTimeout(() => finish(undefined), timeoutMs);
-            timer.unref();
-            const onAbort = (): void => finish(undefined);
-            const finish = (value: Record<string, unknown> | undefined): void => {
-              clearTimeout(timer);
-              signal?.removeEventListener("abort", onAbort);
-              state.controlWaiters.delete(requestId);
-              resolve(value);
-            };
-            state.controlWaiters.set(requestId, finish);
-            signal?.addEventListener("abort", onAbort, { once: true });
-          });
+          const response = await askControl(request, timeoutMs, signal);
           if (signal?.aborted) throw new Error(CLAUDE_WARM_CANCELLED_MESSAGE);
           if (!response) throw new ClaudeControlError(`Claude Code did not answer ${String(request.subtype)} in time.`, { timedOut: true });
           if (stringField(response, "subtype") !== "success") {
@@ -478,16 +460,7 @@ export class ClaudeProcess {
       permissionMode: () => state.permissionMode,
       autoModeSeen: () => state.autoModeSeen,
       lastCompactBoundary: () => state.lastCompactBoundary,
-      run: (
-        turnPrompt: string,
-        signal?: AbortSignal,
-        onOutput?: CliAgentOutputCallback,
-        onSessionId?: CliAgentSessionIdCallback,
-        timeoutMs?: number,
-        _nativeGoal?: NativeGoalRun,
-        _onCodexServerRequest?: CliAgentCodexServerRequestCallback,
-        claude?: ClaudeWarmRunContext
-      ) => {
+      run: (turnPrompt, signal, onOutput, onSessionId, timeoutMs, _nativeGoal, _onCodexServerRequest, claude) => {
         if (closed || child.exitCode !== null || child.killed) {
           return Promise.reject(new Error("claude warm process is not running"));
         }
@@ -549,6 +522,7 @@ export class ClaudeProcess {
             reply.detachSignal = () => signal.removeEventListener("abort", abort);
           }
           state.replies.push(reply);
+          claude?.onWithdrawable?.(() => this.cli.claudeReplyFlow.withdrawClaudeWarmReply(state, reply, hooks));
           reportSessionId(onSessionId, reply.sessionId);
           flushUnwritten();
         });
@@ -639,6 +613,7 @@ export class ClaudeProcess {
       this.cli.claudeReplyFlow.deliverClaudePromptSuggestion(record, state, participant);
       return;
     }
+    if (type === "system" || type === "result") noteClaudeTurnCompaction(record, type, subtype, state);
     if (type === "system") {
       if (subtype === "compact_boundary") {
         const metadata = asRecord(record.compact_metadata) ?? {};
@@ -675,6 +650,9 @@ export class ClaudeProcess {
       (claudeWarmEventShowsModelStep(type) || (type === "system" && subtype === "status" && stringField(record, "status") === "requesting"))) {
       // The model works on the step the CLI started itself.
       state.active.offer();
+    }
+    if (state.active && !state.active.settled) {
+      applyClaudeStatus(state.active, event, claudeWarmReplyOutput(state.active), state.warnedLimits ??= new Set());
     }
     if (type === "result") {
       this.cli.claudeReplyFlow.finishClaudeWarmStep(event, record, state, participant, fallbackSessionId, hooks);

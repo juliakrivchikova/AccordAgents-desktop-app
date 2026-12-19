@@ -2,7 +2,7 @@ import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import type { ConversationKind, ParticipantConfig } from "../../../../shared/types";
 import { claudePermissionMode } from "../claude/launch";
 import { normalizedExtraReadableDirs } from "../runs/runEnvironment";
-import type { CliAgentRunOptions, CliAgentWarmOptions } from "../types";
+import type { CliAgentRunOptions, CliAgentWarmOptions, WarmAgentEntry } from "../types";
 
 /** The agent environment version a member process was started with. */
 export function warmKeyAgentEnvKey(key: string): string | undefined {
@@ -77,6 +77,11 @@ export function warmAgentScopeKey(warm: CliAgentWarmOptions): string {
 
 /** Whether a member's process has ended: with a code, or by a signal (a
  *  process killed by one, or one whose supervisor was lost, has no code). */
+/** A member's process a turn can still run on: open, not found broken, not exited. */
+export function canTakeTurns(entry: WarmAgentEntry): boolean {
+  return !entry.closed && !entry.unusable && !processExited(entry.process);
+}
+
 export function processExited(child: Pick<ChildProcessWithoutNullStreams, "exitCode" | "signalCode">): boolean {
   return child.exitCode !== null || child.signalCode !== null;
 }

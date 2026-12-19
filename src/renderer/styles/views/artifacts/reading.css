@@ -93,6 +93,23 @@
   line-height: 1.5;
 }
 
+.artifact-rationale {
+  margin-top: 28px;
+  padding-top: 14px;
+  border-top: 1px dashed var(--app-border);
+}
+
+.artifact-rationale-head {
+  margin-bottom: 8px;
+  color: var(--app-muted);
+  font-size: 12px;
+}
+
+.artifact-rationale-head strong {
+  color: var(--app-text-strong);
+  font-weight: 600;
+}
+
 .artifact-version-note svg {
   flex: 0 0 auto;
   margin-top: 3px;

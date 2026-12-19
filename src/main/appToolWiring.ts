@@ -35,6 +35,7 @@ import {
   APP_ARTIFACT_RENAME_TOOL,
   APP_ARTIFACT_REVISE_TOOL,
   APP_ARTIFACT_SET_ARCHIVED_TOOL,
+  APP_ARTIFACT_SET_RATIONALE_TOOL,
   APP_ARTIFACT_SET_ACCESS_TOOL,
   APP_ARTIFACT_SIGN_TOOL,
   type AppMcpService
@@ -44,6 +45,9 @@ import {
  *  arguments: the chat message a new collection is started for. */
 export interface ArtifactToolContext {
   originMessageId?: string;
+  /** The subject of the Accord the collection is started for, word for word
+   *  from its launch: it is the document's subject, whatever the member sent. */
+  subject?: string;
 }
 
 export type ArtifactToolDispatcher = (
@@ -215,7 +219,9 @@ export function wireArtifactToolHandler(
       return { ok: false, error: origin.refusal };
     }
     const originMessageId = origin.originMessageId;
-    return dispatch(member, actor.conversationId, toolName, request, originMessageId ? { originMessageId } : undefined);
+    return dispatch(member, actor.conversationId, toolName, request, originMessageId
+      ? { originMessageId, ...(origin.subject ? { subject: origin.subject } : {}) }
+      : undefined);
   });
 }
 
@@ -235,6 +241,11 @@ function otherChatArtifactRead(
     version: artifactToolOptionalNumber(args.version), includeHistory: args.includeHistory === true,
     fromVersion: artifactToolOptionalNumber(args.fromVersion), toVersion: artifactToolOptionalNumber(args.toVersion)
   };
+}
+
+/** A subject as sent; the document rules refuse one that is not a string. */
+function artifactToolSubject(subject: unknown): { subject?: string } {
+  return subject === undefined || subject === null ? {} : { subject: subject as string };
 }
 
 function isCollectingCreate(request: unknown): boolean {
@@ -282,6 +293,7 @@ export function createArtifactToolDispatcher(artifactService: ArtifactOperations
           requiredDraftAuthors: artifactToolStringArray(args.requiredDraftAuthors) ?? [],
           audiencePolicyByAuthor: artifactToolAudiencePolicy(args.audiencePolicyByAuthor),
           operationId: typeof args.operationId === "string" ? args.operationId : "",
+          ...artifactToolSubject(context?.subject ?? args.subject),
           ...(context?.originMessageId ? { originMessageId: context.originMessageId } : {})
         } : {
           conversationId,
@@ -291,7 +303,8 @@ export function createArtifactToolDispatcher(artifactService: ArtifactOperations
           note: artifactToolString(args.note),
           contributors: artifactToolStringArray(args.contributors),
           requiredSigners: artifactToolStringArray(args.requiredSigners),
-          labels: artifactToolStringArray(args.labels)
+          labels: artifactToolStringArray(args.labels),
+          ...artifactToolSubject(args.subject)
         });
       }
       case APP_ARTIFACT_DRAFT_LIST_TOOL:
@@ -394,6 +407,12 @@ export function createArtifactToolDispatcher(artifactService: ArtifactOperations
           conversationId,
           ...ref,
           archived: args.archived as boolean
+        });
+      case APP_ARTIFACT_SET_RATIONALE_TOOL:
+        return artifactService.setRationale(member, {
+          conversationId,
+          ...ref,
+          rationale: args.rationale as string
         });
       default:
         throw new Error(`Unknown artifact tool: ${toolName}.`);

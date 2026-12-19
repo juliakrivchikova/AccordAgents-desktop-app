@@ -76,4 +76,13 @@ test("Antigravity: agy's conversations the Antigravity app lists, by the app's t
     assert.deepEqual(byId.get(conversationId(index)), expected, row.name);
   });
   assert.equal(threads.length, rows.filter((row) => row.listed).length);
+  const id = conversationId(0);
+  const logsDir = path.join(agyFolder, "brain", id, ".system_generated", "logs");
+  await mkdir(logsDir, { recursive: true });
+  await writeFile(path.join(logsDir, "transcript_full.jsonl"), [
+    JSON.stringify({ step_index: 0, type: "USER_INPUT", content: "<USER_REQUEST>Hi</USER_REQUEST>", created_at: "2026-11-19T17:56:00Z" }),
+    JSON.stringify({ step_index: 1, type: "PLANNER_RESPONSE", content: "Hello!", created_at: "2026-11-19T17:56:05Z" })
+  ].join("\n"));
+  const history = await reader.readHistory(id);
+  assert.deepEqual(history.entries.map((e) => [e.role, e.cut]), [["user", undefined], ["assistant", "step-1"]]);
 });

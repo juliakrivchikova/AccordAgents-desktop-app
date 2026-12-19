@@ -4,7 +4,7 @@ import { commandEnvironment, ensureLoginShellEnvPrimed } from "../../command";
 import type { ParticipantRunResult } from "../../providers";
 import { errorText, failedCompact } from "../runs/outputText";
 import { agentRunEnv, withAppMcpClientStatus } from "../runs/runEnvironment";
-import type { CliAgentCompactResult, CliAgentRunOptions, WarmAgentEntry } from "../types";
+import type { CliAgentCompactResult, CliAgentRunOptions, CliCompaction, CliRun, WarmAgentEntry } from "../types";
 import { processExited, warmAgentKey, warmAgentScopeKey, withoutWarm } from "../warm/warmKeys";
 import type { CliModules } from "../modules";
 import type { CliDependencies } from "../dependencies";
@@ -37,42 +37,28 @@ export class AcpRuns {
     private readonly provider: AcpRunsProvider
   ) {}
 
-  async run(
-    participant: ParticipantConfig,
-    prompt: string,
-    repoPath: string | undefined,
-    kind: ConversationKind,
-    signal: AbortSignal | undefined,
-    options: CliAgentRunOptions
-  ): Promise<ParticipantRunResult> {
+  async run(run: CliRun): Promise<ParticipantRunResult> {
+    const { participant, prompt, repoPath, kind, signal, options } = run;
     const warm = options.warm;
     if (!warm || kind !== "chat") {
-      return this.runOnce(participant, prompt, repoPath, kind, signal, options);
+      return this.runOnce({ participant, prompt, repoPath, kind, signal, options });
     }
     const key = this.warmKey(participant, repoPath, kind, options);
     const scopeKey = warmAgentScopeKey(warm);
     // A request delivered now goes into the turn that runs, for a CLI that
     // takes a message mid-turn (WarmAgentEntry.steer).
     let steering = options.steerIntoRunningTurn;
-    const busyOther = steering && [...this.cli.warmAgents.entries.values()]
-      .find((item) => item.scopeKey === scopeKey && item.key !== key && !item.closed && (item.activeRuns ?? 0) > 0);
-    if (busyOther && steering) {
-      // The turn runs on a process started with other settings: it is not
-      // taken there, it is cut (the caller does), and this one starts after it.
+    const otherDone = this.cli.warmAgents.waitForOtherRunningProcess(scopeKey, key, steering, (busyOther) => {
       void this.deps.debugLogs?.write("cli-agent-steer-other-process", {
         providerKind: participant.kind, participantId: participant.id, conversationId: warm.conversationId, differs: differingKeyFields(busyOther.key, key)
       });
-      steering("not-steered");
-      steering = undefined;
-      await busyOther.queue.catch(() => undefined);
-    }
+    });
+    if (otherDone) { steering = undefined; await otherDone; }
     let entry: WarmAgentEntry;
     try {
       entry = await this.liveEntry(key, scopeKey, participant, repoPath, kind, options);
     } catch (error) {
-      void this.deps.debugLogs?.write("cli-agent-warm-start-failed", {
-        providerKind: participant.kind, participantId: participant.id, conversationId: warm.conversationId, runtime: this.provider.runtime, error: errorText(error)
-      });
+      this.cli.cliRuns.logWarm("start-failed", participant, warm.conversationId, { runtime: this.provider.runtime, error: errorText(error) });
       return this.cli.cliRuns.failed(participant, error);
     }
     const live = entry;
@@ -87,14 +73,7 @@ export class AcpRuns {
     const earlier = live.queue;
     const reply = async (): Promise<ParticipantRunResult> => {
       if (!steering) return runNow();
-      const taken = await live.steer?.(prompt, signal, options.onOutput, options.onSessionId, options.timeoutMs, options.onCodexServerRequest, options.images?.items, options.onPromptSent)
-        .catch(() => undefined);
-      const steered = taken === "after-turn" ? undefined : taken;
-      // Stopped meanwhile: nothing is cut for it.
-      if (!signal?.aborted || steered) steering(steered ? "steered" : taken === "after-turn" ? "after-turn" : "not-steered");
-      if (steered) return steered.reply;
-      await earlier.catch(() => undefined);
-      return runNow();
+      return await this.cli.warmAgents.steerIntoTurn(live, steering, prompt, signal, options, earlier) ?? runNow();
     };
     const task = async (): Promise<ParticipantRunResult> => {
       this.cli.warmAgents.clearWarmIdleTimer(live);
@@ -115,21 +94,14 @@ export class AcpRuns {
           // Stopped, and the CLI said so: the process keeps the session for the next message.
           this.cli.warmAgents.scheduleWarmIdleTimer(live, warm.idleTimeoutMs);
         }
-        return this.cli.cliRuns.failed(participant, error);
+        return this.cli.cliRuns.failed(participant, error, undefined, signal);
       }
     };
-    return steering
-      ? this.cli.warmAgents.trackWarmRun(live, task, Promise.resolve())
-      : this.cli.warmAgents.enqueueWarmRun(live, task);
+    return this.cli.warmAgents.admitWarmRun(live, task, steering);
   }
 
-  async compact(
-    participant: ParticipantConfig,
-    repoPath: string | undefined,
-    kind: ConversationKind,
-    signal: AbortSignal | undefined,
-    options: CliAgentRunOptions
-  ): Promise<CliAgentCompactResult> {
+  async compact(run: CliCompaction): Promise<CliAgentCompactResult> {
+    const { participant, repoPath, kind, signal, options } = run;
     const warm = options.warm;
     let entry: WarmAgentEntry;
     let key: string | undefined;
@@ -176,7 +148,7 @@ export class AcpRuns {
 
   /** The member's live process for these settings: the one running, or a new
    *  one once any other process of the member has closed. */
-  private async liveEntry(
+  private liveEntry(
     key: string,
     scopeKey: string,
     participant: ParticipantConfig,
@@ -184,36 +156,12 @@ export class AcpRuns {
     kind: ConversationKind,
     options: CliAgentRunOptions
   ): Promise<WarmAgentEntry> {
-    if (this.cli.cliRuns.nativeAdmissionsFenced || this.cli.warmAgents.warmShutdown || (options.warm && this.cli.warmAgents.conversationClosing(options.warm.conversationId))) {
-      throw new Error("Native sessions are shutting down; this command did not start.");
-    }
-    // One being retired still serves a joined reply: the next starts after
-    // it (waited for before preparing, which a quit waits for).
-    const retiring = this.cli.warmAgents.entries.get(key)?.retiring;
-    if (retiring) {
-      await retiring;
-      if (this.cli.cliRuns.nativeAdmissionsFenced || this.cli.warmAgents.warmShutdown || (options.warm && this.cli.warmAgents.conversationClosing(options.warm.conversationId))) {
-        throw new Error("Native sessions are shutting down; this command did not start.");
-      }
-    }
-    const finishPreparation = this.cli.warmAgents.beginWarmPreparation(key);
-    try {
-      await this.cli.warmAgents.closeStaleWarmAgents(scopeKey, key);
-      const existing = this.cli.warmAgents.entries.get(key);
-      if (existing && !existing.closed && !existing.unusable && !existing.retiring && !processExited(existing.process)) return existing;
-      if (existing) {
-        this.cli.warmAgents.entries.delete(key);
-        await this.cli.warmAgentClose.closeWarmAgent(existing, existing.unusable ? "unusable" : "stale");
-      }
+    return this.cli.warmAgents.acquireWarmEntry(key, scopeKey, options.warm?.conversationId, async () => {
       const entry = await this.cli.warmAgents.createTrackedWarmAgent(key, () => this.spawn(key, scopeKey, participant, repoPath, kind, options), options.agentEnvGeneration,
         options.memberSkillsDir);
-      void this.deps.debugLogs?.write("cli-agent-warm-started", {
-        providerKind: participant.kind, participantId: participant.id, conversationId: options.warm?.conversationId, runtime: this.provider.runtime
-      });
+      this.cli.cliRuns.logWarm("started", participant, options.warm?.conversationId, { runtime: this.provider.runtime });
       return entry;
-    } finally {
-      finishPreparation();
-    }
+    });
   }
 
   private async spawn(
@@ -245,14 +193,8 @@ export class AcpRuns {
   }
 
   /** A run outside a chat (a legacy review): one process for the one turn. */
-  private async runOnce(
-    participant: ParticipantConfig,
-    prompt: string,
-    repoPath: string | undefined,
-    kind: ConversationKind,
-    signal: AbortSignal | undefined,
-    options: CliAgentRunOptions
-  ): Promise<ParticipantRunResult> {
+  private async runOnce(run: CliRun): Promise<ParticipantRunResult> {
+    const { participant, prompt, repoPath, kind, signal, options } = run;
     let entry: WarmAgentEntry | undefined;
     try {
       entry = await this.spawn(`once:${randomUUID()}`, `once:${participant.id}`, participant, repoPath, kind, withoutWarm(options));
@@ -262,7 +204,7 @@ export class AcpRuns {
         options
       );
     } catch (error) {
-      return this.cli.cliRuns.failed(participant, error);
+      return this.cli.cliRuns.failed(participant, error, undefined, signal);
     } finally {
       if (entry) await this.cli.warmAgentClose.closeWarmAgent(entry, "one-shot-complete");
     }

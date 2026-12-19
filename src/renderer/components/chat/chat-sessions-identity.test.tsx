@@ -150,8 +150,7 @@ test("the sessions view's composer writes to the main session: no members to men
   assert.equal(controlText(chip.root, "model"), "Claude Code", "no model of its own and no list of its CLI's: the CLI's name, never 'Default model'");
   chip.unmount();
   const tuned = renderIn(true, controls({ ...MAIN, model: "Haiku 5.5", reasoningEffort: "low" }));
-  assert.equal(controlText(tuned.root, "model"), "Haiku 5.5");
-  assert.equal(controlText(tuned.root, "effort"), "Low", "the effort, a control of its own");
+  assert.equal(controlText(tuned.root, "model"), "Haiku 5.5Low", "the unified chip shows the model and muted effort together");
   tuned.unmount();
 });
 
@@ -252,7 +251,7 @@ test("a member without a model of its own: its chip names the model its CLI runs
   try {
     const chip = renderIn(true, controls({ ...MAIN, reasoningEffort: "high" }));
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
-    assert.deepEqual([controlText(chip.root, "model"), controlText(chip.root, "effort")], ["Opus", "High"]);
+    assert.equal(controlText(chip.root, "model"), "OpusHigh");
     chip.unmount();
     const again = renderIn(true, controls(MAIN));
     assert.equal(controlText(again.root, "model"), "Opus", "known at once the next time");

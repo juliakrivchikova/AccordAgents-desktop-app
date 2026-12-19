@@ -42,8 +42,33 @@ async function readTypeUse(project: string): Promise<TypeUse> {
 
 /** A board's settings (mockup v5, 07): its columns with the kind each has,
  *  its types, and its fields with the built-in Priority, saved together. An agent changes the
- *  same with app_tasks_board. */
-export const BoardSettingsDialog = (props: { board: TaskBoard; onClose: () => void; onSaved: () => void }): JSX.Element => {
+ *  same with app_tasks_board. With several projects on the board, she picks
+ *  whose board (the User, 2026-12-19). */
+export const BoardSettingsDialog = (props: { boards: readonly TaskBoard[]; onClose: () => void; onSaved: () => void }): JSX.Element => {
+  const [project, setProject] = useState(props.boards[0]!.project);
+  const board = props.boards.find((entry) => entry.project === project) ?? props.boards[0]!;
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open) props.onClose(); }}>
+      <DialogContent className="tasks-settings sm:max-w-[760px]" data-testid="tasks-board-settings">
+        <DialogHeader>
+          {props.boards.length > 1
+            ? (
+              <div className="flex items-center gap-2">
+                <DialogTitle>Board settings</DialogTitle>
+                <AppSelect size="sm" value={board.project} placeholder="Project" ariaLabel="Project" onValueChange={setProject} testId="tasks-settings-project"
+                  options={props.boards.map((entry) => ({ value: entry.project, label: taskProjectName(entry.project) }))} />
+              </div>
+            )
+            : <DialogTitle>Board settings · {taskProjectName(board.project)}</DialogTitle>}
+        </DialogHeader>
+        {/* Another project's board: its own draft. */}
+        <BoardSettingsBody key={board.project} board={board} onClose={props.onClose} onSaved={props.onSaved} />
+      </DialogContent>
+    </Dialog>
+  );
+};
+
+const BoardSettingsBody = (props: { board: TaskBoard; onClose: () => void; onSaved: () => void }): JSX.Element => {
   const [draft, setDraft] = useState<Draft>(() => draftOf(props.board));
   const [error, setError] = useState<string>();
   const [saving, setSaving] = useState(false);
@@ -101,55 +126,50 @@ export const BoardSettingsDialog = (props: { board: TaskBoard; onClose: () => vo
     props.onClose();
   };
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) props.onClose(); }}>
-      <DialogContent className="tasks-settings sm:max-w-[760px]" data-testid="tasks-board-settings">
-        <DialogHeader>
-          <DialogTitle>Board settings · {taskProjectName(props.board.project)}</DialogTitle>
-        </DialogHeader>
-        <Tabs defaultValue="columns">
-          <TabsList variant="line">
-            <TabsTrigger value="columns">Columns</TabsTrigger>
-            <TabsTrigger value="types">Types</TabsTrigger>
-            <TabsTrigger value="fields">Fields</TabsTrigger>
-          </TabsList>
-          <TabsContent value="columns">
-            <Entries<Column> items={draft.columns} testId="tasks-settings-columns" addLabel="Add column"
-              onChange={(columns) => {
-                // The board's last Backlog, Working or Done column stays (its only Done one, say).
-                const lost = lostKind(draft.columns, columns);
-                if (lost) return setError(lost);
-                if (error?.startsWith("A board keeps a ")) setError(undefined);
-                set("columns")(columns);
-              }}
-              make={() => ({ name: "", kind: "other" })}
-              row={(column, change) => (
-                <>
-                  <Input aria-label="Column name" value={column.name} onChange={(event) => change({ ...column, name: event.target.value })} />
-                  <AppSelect size="sm" value={column.kind} ariaLabel="Kind" placeholder="Kind" className="tasks-settings-kind"
-                    options={TASK_COLUMN_KINDS.map((kind) => ({ value: kind, label: TASK_COLUMN_KIND_NAMES[kind] }))}
-                    onValueChange={(kind) => change({ ...column, kind: kind as TaskColumnKind })} />
-                </>
-              )} />
-            <p className="task-muted">A kind says what a column means to agents and the app: tasks wait in Backlog, an agent works on one in Working and puts it aside in Paused; the app moves a task out of Working when its agent cannot (to Paused, Blocked or Backlog); Other columns mean what the project's own rules say. One Backlog and one Working column, at most one Paused, and at least one Done.</p>
-          </TabsContent>
-          <TabsContent value="types">
-            <BoardTypesTab saved={props.board.types} types={draft.types} replacements={draft.typeReplacements} use={typeUse}
-              onChange={(types, typeReplacements) => {
-                setDraft((current) => ({ ...current, types, typeReplacements }));
-                // The ask goes once every removed type with tasks has its move.
-                if (error === UNPLACED && !unplacedIn({ ...draft, types, typeReplacements }, typeUse)) setError(undefined);
-              }} />
-          </TabsContent>
-          <TabsContent value="fields">
-            <BoardFieldsTab fields={draft.fields} priorities={draft.priorities} onFields={set("fields")} onPriorities={set("priorities")} />
-          </TabsContent>
-        </Tabs>
-        {error && <p className="task-error" role="alert">{error}</p>}
-        <DialogFooter>
-          <Button variant="ghost" onClick={props.onClose}>Cancel</Button>
-          <Button onClick={() => void save()} disabled={saving} data-testid="tasks-settings-save">Save</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <>
+    <Tabs defaultValue="columns">
+      <TabsList variant="line">
+        <TabsTrigger value="columns">Columns</TabsTrigger>
+        <TabsTrigger value="types">Types</TabsTrigger>
+        <TabsTrigger value="fields">Fields</TabsTrigger>
+      </TabsList>
+      <TabsContent value="columns">
+        <Entries<Column> items={draft.columns} testId="tasks-settings-columns" addLabel="Add column"
+          onChange={(columns) => {
+            // The board's last Backlog, Working or Done column stays (its only Done one, say).
+            const lost = lostKind(draft.columns, columns);
+            if (lost) return setError(lost);
+            if (error?.startsWith("A board keeps a ")) setError(undefined);
+            set("columns")(columns);
+          }}
+          make={() => ({ name: "", kind: "other" })}
+          row={(column, change) => (
+            <>
+              <Input aria-label="Column name" value={column.name} onChange={(event) => change({ ...column, name: event.target.value })} />
+              <AppSelect size="sm" value={column.kind} ariaLabel="Kind" placeholder="Kind" className="tasks-settings-kind"
+                options={TASK_COLUMN_KINDS.map((kind) => ({ value: kind, label: TASK_COLUMN_KIND_NAMES[kind] }))}
+                onValueChange={(kind) => change({ ...column, kind: kind as TaskColumnKind })} />
+            </>
+          )} />
+        <p className="task-muted">A kind says what a column means to agents and the app: tasks wait in Backlog, an agent works on one in Working and puts it aside in Paused; the app moves a task out of Working when its agent cannot (to Paused, Blocked or Backlog); Other columns mean what the project's own rules say. One Backlog and one Working column, at most one Paused, and at least one Done.</p>
+      </TabsContent>
+      <TabsContent value="types">
+        <BoardTypesTab saved={props.board.types} types={draft.types} replacements={draft.typeReplacements} use={typeUse}
+          onChange={(types, typeReplacements) => {
+            setDraft((current) => ({ ...current, types, typeReplacements }));
+            // The ask goes once every removed type with tasks has its move.
+            if (error === UNPLACED && !unplacedIn({ ...draft, types, typeReplacements }, typeUse)) setError(undefined);
+          }} />
+      </TabsContent>
+      <TabsContent value="fields">
+        <BoardFieldsTab fields={draft.fields} priorities={draft.priorities} onFields={set("fields")} onPriorities={set("priorities")} />
+      </TabsContent>
+    </Tabs>
+    {error && <p className="task-error" role="alert">{error}</p>}
+    <DialogFooter>
+      <Button variant="ghost" onClick={props.onClose}>Cancel</Button>
+      <Button onClick={() => void save()} disabled={saving} data-testid="tasks-settings-save">Save</Button>
+    </DialogFooter>
+    </>
   );
 };

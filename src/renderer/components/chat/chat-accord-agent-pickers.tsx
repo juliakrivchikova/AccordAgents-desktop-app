@@ -1,72 +1,65 @@
 import type { AccordAgentRuntime } from "../../../shared/types";
-import { ChatEffortMenu, ChatModelMenu } from "./chat-model-access-picker";
-import { ComposerMenu } from "./composer-menu";
+import { modelChipParts, modelChipTitle } from "./chat-model-groups";
+import { ChatModelDropdown } from "./chat-model-menu";
 import { useMachineList } from "./use-cli-start-defaults";
-import { labelOf, useModelEffortChoices, type ModelEffortValue } from "./use-model-effort-choices";
+import { useModelEffortChoices, type ModelEffortValue } from "./use-model-effort-choices";
 
-/**
- * A new agent's model and effort in the Accord window (the User,
- * 2026-12-03): the composer's own quiet controls, its CLI's catalog where
- * the agent will run, the model and effort it will run on until one is
- * chosen. A CLI with no efforts of its own (Antigravity: the effort is in
- * the model's name) has the model only. A choice gives both as shown.
- */
-export function ChatAccordAgentPickers(props: {
+export interface ChatAccordAgentPickersProps {
   value: ModelEffortValue;
   disabled?: boolean;
   testId: string;
   onChange: (runtime: AccordAgentRuntime) => void;
-}): JSX.Element {
+}
+
+/**
+ * A new agent's model and effort in the Accord window: the same unified
+ * nested model+effort popover used under the composer, backed by its CLI's
+ * catalog where the agent will run. A choice emits both model and effort.
+ */
+export const ChatAccordAgentPickers = (props: ChatAccordAgentPickersProps): JSX.Element => {
   const { value } = props;
   const choices = useModelEffortChoices(value, useMachineList());
-  const { model, efforts, effort, configEffort } = choices;
+  const chip = modelChipParts({
+    visibleModels: choices.visibleModels,
+    modelName: choices.modelName,
+    efforts: choices.efforts,
+    effort: choices.effort,
+    configEffort: choices.configEffort
+  });
+  const title = modelChipTitle(chip);
+
   return (
     <span className="chat-accord-agent-pickers" data-testid={props.testId}>
-      <ComposerMenu
+      <ChatModelDropdown
+        value={value}
+        catalog={choices.catalog}
+        model={choices.model}
+        defaultModel={choices.defaultModel}
+        defaultLabel={choices.defaultLabel}
+        models={choices.models}
+        savedEffort={choices.savedEffort}
+        configEffort={choices.defaultConfigEffort}
+        loading={choices.loading}
+        triggerDisabled={props.disabled}
         testId={`${props.testId}-model`}
-        title={`Model: ${choices.modelName}`}
-        width={300}
+        title={title}
         align="end"
-        disabled={props.disabled}
-        label={<span className="chat-composer-control-text is-model">{choices.modelName}</span>}
-      >
-        {(close) => (
-          <ChatModelMenu
-            value={value}
-            model={model}
-            defaultModel={choices.defaultModel}
-            defaultLabel={choices.defaultLabel}
-            models={choices.models}
-            loading={choices.loading}
-            onSelect={(modelId) => {
-              close();
-              props.onChange({ model: modelId ?? "", reasoningEffort: choices.effortFor(modelId) ?? "" });
-            }}
-          />
+        label={(
+          <span className="chat-model-chip-label">
+            <span className="chat-composer-control-text is-model">{chip.name}</span>
+            {chip.effort && <span className="chat-model-chip-effort">{chip.effort}</span>}
+          </span>
         )}
-      </ComposerMenu>
-      {efforts.length > 0 && (
-        <ComposerMenu
-          testId={`${props.testId}-effort`}
-          title={`Effort: ${choices.effortLabel}`}
-          width={240}
-          align="end"
-          disabled={props.disabled}
-          label={<span className={effort || configEffort ? "chat-composer-control-text" : "chat-composer-control-text is-muted"}>{choices.effortLabel}</span>}
-        >
-          {(close) => (
-            <ChatEffortMenu
-              efforts={efforts}
-              effort={effort}
-              defaultDetail={configEffort ? labelOf(efforts, configEffort) : undefined}
-              onSelect={(id) => {
-                close();
-                props.onChange({ model: model ?? "", reasoningEffort: id ?? "" });
-              }}
-            />
-          )}
-        </ComposerMenu>
-      )}
+        onSelect={(selection) => {
+          const nextEffort = selection.effortExplicit
+            ? selection.effortId
+            : choices.effortFor(selection.modelId);
+          props.onChange({
+            model: selection.modelId ?? "",
+            reasoningEffort: nextEffort ?? ""
+          });
+        }}
+      />
     </span>
   );
-}
+};

@@ -1,4 +1,4 @@
-import type { SubagentProviderChange, ChatAppToolApprovalRequest, ChatClaudePlanDecision, ChatUserQuestionAnswers, ChatAppToolApprovalScope, ChatFileInput, ChatImageInput, ChatParticipantConfig, ChatSkillMention, RepoFileMention } from "../../shared/types";
+import type { SubagentProviderChange, ChatProviderKind, ChatAppToolApprovalRequest, ChatClaudePlanDecision, ChatUserQuestionAnswers, ChatAppToolApprovalScope, ChatFileInput, ChatImageInput, ChatParticipantConfig, ChatSkillMention, RepoFileMention, ChatProviderSwitchCheck, ProviderSwitchTarget, SwitchChatParticipantProviderRequest } from "../../shared/types";
 import type { StartChatAccordOptions } from "./new-chat-start";
 import type { ChatParticipantRuntimePatch } from "./chat-action-helpers";
 
@@ -21,7 +21,11 @@ export interface ChatActions {
   respondToChatChoice: (sourceMessageId: string, choiceId: string, response: ChatChoiceResponse) => Promise<void>;
   addChatParticipant: () => Promise<void>;
   addSavedChatParticipant: (config: ChatParticipantConfig) => Promise<void>;
+  /** + on a CLI's row in the side panel's Agents: a member on it that waits for her. */
+  addChatAgentMember: (kind: ChatProviderKind) => Promise<boolean>;
   updateChatParticipantRuntime: (participantId: string, patch: ChatParticipantRuntimePatch) => Promise<boolean>;
+  checkChatProviderSwitch: (participantId: string, targets: ProviderSwitchTarget[]) => Promise<ChatProviderSwitchCheck>;
+  switchChatParticipantProvider: (participantId: string, target: ProviderSwitchTarget, generation: number, inserts?: SwitchChatParticipantProviderRequest["inserts"]) => Promise<boolean>;
   /** A change to the open chat's sub-agents (side panel), for it or its project. */
   updateChatSubagentProviders: (change: SubagentProviderChange) => Promise<boolean>;
   removeChatParticipant: (participantId: string) => Promise<void>;

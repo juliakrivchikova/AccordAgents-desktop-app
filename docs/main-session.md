@@ -46,8 +46,9 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   a tool, an MCP server): `tools` in `app_chat_get_participant_activity`
   lists what its CLI reported, with each server's `status` (connected/ready
   means available, failed/needs-auth is not ready); what it does
-  not list proves nothing (Codex drives a browser through its `node_repl`
-  server, whose tools are named `js`; Antigravity and Grok report nothing).
+  not list proves nothing (a Codex member reaches Chrome through its
+  `node_repl` server, whose tool is named `js`, only where ChatGPT.app set
+  that server up; Antigravity and Grok report nothing).
   The main session never tells her or writes in a brief that a member cannot
   do something unless the member itself said so when asked, and says "not
   checked" instead (the User, 2026-12-04: a main session briefed a Codex
@@ -72,9 +73,11 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   the subject mid-task), and gives them a task in the
   same call (`app_chat_delegate_task`): a clean session that gets only the
   task, or a **fork** of the main session's own CLI session (Claude
-  `--resume <id> --fork-session`, Codex app-server `thread/fork`). Antigravity
-  has no fork, and a fork cannot cross providers or devices: the tool refuses
-  it and the main session starts a clean member with a full brief instead.
+  `--resume <id> --fork-session`, Codex app-server `thread/fork`,
+  Antigravity ACP `session/fork`). Grok and Antigravity on a Gemini API key
+  (print mode) have no fork, and a fork cannot cross providers or devices:
+  the tool refuses it and the main session starts a clean member with a full
+  brief instead.
   The answer says what the member runs on, by the launch's own rules: its
   CLI, the model and effort it is launched with (none: the CLI's own; Codex's
   Plan mode takes Codex's own effort, Grok is not sent an effort its model
@@ -83,6 +86,17 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   does not see, the answer marks the effort unverified; a member on an
   added provider runs the vendor's default model), what was saved for it
   (`requested`), and its mode.
+- **It adds a member without a task when the User asks for one with no work
+  named** (the User, 2026-12-18: "я хочу чтобы агент просто без разговоров
+  добавлял их по моей просьбе", replacing "a new member comes in with a task"
+  of 2026-12-06, after a main session refused "добавь астру" until she named
+  a task). `app_chat_delegate_task` without `task`: the member is added the
+  same way (same rights, provider, model and machine rules), nothing is sent
+  to it, nothing runs and nothing goes on the board; it waits until she writes
+  to it in its session or the main session gives it work. Anything that
+  belongs to a task (`assignee`, `taskId`, `type`, `priority`, `description`,
+  `checklist`) without `task` is refused as a task left out by mistake, and so
+  is a fork, which copies the conversation only for a task given now.
 - Work with another provider goes through AccordAgents. The main session
   delegates one task to each reviewer the User asked for so the User can follow each
   review in the right panel. A review skill supplies the brief and criteria.
@@ -112,6 +126,11 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   An effort set alone (in the panel or General) goes with the CLI's own model,
   which it was chosen for; the main session's effort goes only with its own
   model (`Delegation.newMemberInput`, the panel's `SubagentValues`).
+  Each listed CLI's row has its own + ("New … member", the User,
+  2026-12-18): it adds a member on that CLI at once, on the model and effort
+  the main session's task would give it, with no task and nothing asked; the
+  row opens on it and it waits for the User or the main session
+  (`Delegation.addAgentMemberByUser`, `addChatParticipant` with `agent`).
   A task without a provider goes to the
   main session's own CLI when it is in the list, else to the first one; a CLI
   the chat took out is refused (`provider_not_in_chat`), one that is not ready
@@ -136,6 +155,9 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   Approvals of members' commands still reach the User on the main timeline.
 - **Only the main session can start an Accord** (`app_chat_start_accord`); a
   member that needs one asks the main session. The User still can, as today.
+  Its subject is the User's question in her own words, verbatim, with at most
+  one line saying where the context is (this chat, an artifact link): no
+  retelling, requirements or instructions of its own (the User, 2026-12-19).
   Settings → General → New chats → **Any agent can start an Accord** (off
   unless she turns it on; the User, 2026-11-26: one switch, as for
   compaction) gives every member of every chat the tool, whatever its role
@@ -700,24 +722,30 @@ once, in the main session's text, which every CLI's main session gets.
     member from any composer, the desktop's and the phone's alike
     (`compactCommandText`);
     offers no members to mention (`/` and `#` stay), and carries the main
-    session's settings as separate quiet controls; a member's composer the
-    same for that member. They are laid out as Claude's desktop app
-    ("Opus 5.5 · Extra · Auto"), Codex and T3 Code lay theirs out (the User,
-    2026-11-21: "please make a normal UI, look at how Claude Code, Codex and
-    T3 do it"): one control each for the model (with the provider's glyph),
-    the effort, the permission mode, Codex's Plan mode (a toggle beside the
-    permissions) and, once a machine exists, where it runs ("Local", the
-    machine's name, "Cloud run"); each opens its own small menu
-    (`ChatMemberComposerControls`, `composer-menu.tsx`): a muted title (the
-    vendor's: "Permission mode", "Permissions", "Agent Mode", "Model",
-    "Effort"), each choice's name with the vendor's description wrapped
-    under it and a check on the chosen one. A menu is laid over the window,
-    never inside the composer or the side panel: above its control when
-    there is more room there, never taller than that room nor wider than
-    the window less 8px, pushed inside its edges. A long model list is
-    split as Claude's desktop app splits it: the CLI's default first, the
-    newest model of each family, the rest under "More models" (opened in
-    place; open when the chosen model is there; `latestAndOlderModels`).
+    session's settings as quiet controls; a member's composer the
+    same for that member. They are laid out as Claude's desktop app,
+    Codex and T3 Code lay theirs out (the User, 2026-11-21: "please make a
+    normal UI, look at how Claude Code, Codex and T3 do it"): one unified
+    model and effort control (with the provider's glyph and a muted effort
+    label beside the model name; on New chat, its menu starts with a vertical
+    Provider section), the permission mode, Codex's Plan mode (a toggle beside
+    the permissions) and, once a machine exists, where it runs ("Local", the
+    machine's name, "Cloud run"). The model control opens a Radix
+    `DropdownMenu` with cascading flyout submenus (`ChatModelDropdown`,
+    `chat-model-menu.tsx`): flat parenthesized CLI variants (such as
+    Antigravity's `agy models`) fold into base models with sorted
+    "Thinking effort" or "Variant" submenus; providers with a separate effort
+    dimension (Claude Code, Codex, Grok) open per-model "Thinking effort" or
+    "Reasoning effort" submenus with a Default reset row; clicking a model row
+    directly picks it with its displayed default or compatible effort, while
+    hover and keyboard navigation open its submenu. Permission modes and Runs
+    on open small `ComposerMenu` popovers (`composer-menu.tsx`) with muted
+    vendor headings ("Permission mode", "Permissions", "Agent Mode") and
+    descriptions wrapped under each choice. Menus portal over the window,
+    never inside the composer or the side panel, keeping within the viewport.
+    A long model list is split as Claude's desktop app splits it: the CLI's
+    default first, the newest model of each family, the rest under a cascading
+    "More models" submenu (`buildModelMenuEntries`).
     The model control names the model that runs: for a member without a
     model of its own, the one the User's own CLI config starts the CLI on
     where it runs (Codex's `config.toml` `model`, the model Claude Code
@@ -727,8 +755,9 @@ once, in the main session's text, which every CLI's main session gets.
     marks that model `recommended` in the CLI's list
     (`withCliStartModel`); a member on a machine is named by that
     machine's own config (its hello's `cliStartDefaults`). With no effort
-    chosen and no model of its own, the effort control names the effort her
-    config sets ("Low"; its menu's Default row says it under "Default").
+    chosen and no model of its own, the model chip shows the effort her
+    config sets beside the model name ("Low"; the default model's effort
+    submenu lists it beside "Default").
     The effort a model lacks reads as Default; nothing is saved until a
     choice is made; Default sends the explicit reset; only the chosen
     setting is sent. Codex's Default collaboration mode said on a turn
@@ -737,12 +766,13 @@ once, in the main session's text, which every CLI's main session gets.
     own effort (seen 2026-11-22: turns went at no effort while her terminal
     ran `low`).
     In a narrow composer (the main column or the side panel at the smallest
-    window, both panels open) the controls turn into icons one by one, as
+    window, both panels open) the controls step down one by one, as
     T3 Code's composer footer does: where it runs, Codex's Plan mode, the
     mode (a lock for asking before changes, a pen for edits without asking,
     a list for planning, a checked shield for the CLI deciding, a crossed
-    one for Full Access, an eye for Read Only), the effort (a gauge); then
-    the model loses its glyph and last its name shortens, never under six
+    one for Full Access, an eye for Read Only), then the muted effort label
+    inside the model chip hides, then the model loses its glyph and last its
+    name shortens, never under six
     letters (`useComposerDensity`, measured before paint only when the
     row's width or what the controls say changes, from the fullest form,
     and when their own box narrows because something beside them took
@@ -1056,7 +1086,19 @@ once, in the main session's text, which every CLI's main session gets.
   - the main timeline holds the User's messages to the main session, the
     main session's messages, system lines and the cards the User must
     answer; the member-added cards of its delegations are not shown
-    (`isMainSessionDelegationRosterCard`). The main session's answer to a
+    (`isMainSessionDelegationRosterCard`). Every card a member asks stands
+    in both places, on the main timeline and in that member's session,
+    waiting and answered, as its urgent alert does (the User, 2026-12-18:
+    «Всё в обоих»): its questions, permission and plan cards, its choices
+    and the answered lines of its requests ("Timer: … Created"). Waiting,
+    it is pinned above the main composer and above the member's own
+    composer; an answer in either place closes it in both, since both draw
+    the chat's one card. Answered, it stands in the member's session inside
+    the reply whose turn asked it, and on the main timeline as a row of its
+    own where it was asked (a member's choice as "… asked" with its answer
+    and the files its turn changed), never inside the member's turn there,
+    which is at most its card or its changed files (`memberCardMessages`,
+    `useMemberSessionCards`, `mainTimelineCardHolders`). The main session's answer to a
     member's request is there too, not as its text but as a "Replied" row
     (the User, 2026-11-27: an answer that also told her something reached
     only the member's session and she never saw it; the full text on the
@@ -1499,7 +1541,8 @@ chat as that chat's main session, with everything it knew
 - Offered as "Fork to new chat" in the sessions view in a member's … menu
   (its session's header) and, for the main session, in the chat title's
   menu, and as a fork button on its card in the classic roster. Disabled,
-  with the reason, for Antigravity (no fork), a member that never ran (no
+  with the reason, for Grok (no fork) or Antigravity on a Gemini API key
+  (print mode), a member that never ran (no
   session), one waiting for a machine, one on an added provider Settings no
   longer has (its copy would run on another provider), one on a machine
   whose program is older (Upgrade runtime) or has never greeted this
@@ -1606,7 +1649,8 @@ chat as that chat's main session, with everything it knew
     (`ChatMessageMetadata.sessionCut` `{ sessionId, at }`, written by the
     device that ran the turn): Claude Code, the uuid of the turn's last
     assistant message on its stream (not a subagent's); Codex, the turn's
-    id (a goal's last turn).
+    id (a goal's last turn); Antigravity over ACP, the last `messageId`
+    (`step-<step_index>`) on `agent_message_chunk` / `agent_thought_chunk`.
   - At the tap the device making the chat records that reply in
     `forkOrigin.seen` (`{ messageId, sessionCut?, finishedAt? }`,
     `forkSeenReplyOf`): the member's newest reply that ended a turn
@@ -1628,7 +1672,9 @@ chat as that chat's main session, with everything it knew
     the device that ran it (`finishedAt`, its turn's start plus `workedMs`):
     Claude Code, its last assistant message written by then; Codex, its last
     finished turn that started before then (Codex's turn ids are UUIDv7),
-    or, for an id that does not say, completed by then to the second.
+    or, for an id that does not say, completed by then to the second;
+    Antigravity, the highest `PLANNER_RESPONSE` `step_index` written by then
+    in `transcript.jsonl`.
   - Claude Code forks with `--resume <member's session> --fork-session
     --resume-session-at <uuid> --session-id <new>`, after reading the
     transcript a line at a time (`claudeForkCut`; her longest, 113 MB,
@@ -1649,7 +1695,11 @@ chat as that chat's main session, with everything it knew
     the copy is then all of it, as before this rule, and a turn the member
     starts while the copy is made stays out. A point on a tool call whose
     result never came (a stopped turn) is fine: Claude Code fills it in as
-    missing (checked). Antigravity has no fork.
+    missing (checked). Antigravity over ACP (`agy >= 1.5.28`, checked on
+    1.6.1) forks with `session/fork` (`_meta.jetbrains.air.fork.messageId`
+    for a per-turn cut; falls back to whole-session `session/fork` with a
+    missed-cut notice if the step is refused or its earlier session is gone);
+    Antigravity on a Gemini API key runs in print mode and cannot fork.
   - When no point can be named (no reply that ended a turn, it is not in
     the session on that device, the earlier session it was in is gone,
     Claude Code compacted the session after it, Codex could not list the
@@ -1686,10 +1736,10 @@ chat as that chat's main session, with everything it knew
 - Claude Code 2.1.329 forks a session from another folder as well as from
   its own (checked 2026-11-21); the new chat keeps the member's project so
   the copy works in the folder it knew.
-- A machine says it can do this in its hello (`forkToNewChatSupported`).
-  The flag is new with this feature (no released runtime carries it), and
-  the program that sends it also cuts the copy, so no machine forks without
-  the cut.
+- A machine says it can do this in its hello (`forkToNewChatSupported`, and
+  `antigravityForkSupported` for Antigravity ACP forks). Older machines that
+  only send `forkToNewChatSupported` continue to fork Claude Code and Codex,
+  and show Upgrade runtime for Antigravity members.
 
 ## The CLIs' modes: evidence (2026-11-22)
 

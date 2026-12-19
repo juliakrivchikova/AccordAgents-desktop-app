@@ -65,7 +65,7 @@ export function messageRowSignature(entry) {
     // A running reply's words and steps in the order they came, and which of
     // its runs are open (liveOrder.js).
     liveOrder: liveOrderSignature(entry) || undefined,
-    waiting: sessionsView ? waitingSignature(entry) : undefined,
+    waiting: waitingSignature(entry),
     startedAt: sessionsView ? entry.startedAt : undefined,
     held: sessionsView && sessionsHeldForUser(entry) ? true : undefined,
     sessions: sessionsView ? sessionsSpecialSignature(entry) : undefined,

@@ -2,12 +2,14 @@ import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import type { ForkCutRequest } from "../forkCut";
 import type { McpServerStatus } from "../../../shared/connectorSignIn";
 import type {
-  AgentContextUsage, ChatAgentActivityEvent, ChatAgentActivityKind, ChatAgentMode, ChatAgentPermissions, CliTranscriptMark, ParticipantConfig
+  AgentContextUsage, ChatAgentActivityEvent, ChatAgentActivityKind, ChatAgentMode, ChatAgentPermissions, CliTranscriptMark,
+  ConversationKind, GitDiffMode, ParticipantConfig
 } from "../../../shared/types";
 import type { CapturedPosixProcess, PosixProcessRow } from "../processTermination";
 import type { CodexInboundServerRequest } from "../codexApprovals";
 import type { ParticipantRunResult } from "../providers";
 import type { ClaudePermissionMode } from "./claude/permissionModes";
+import type { ClaudeNotices } from "./claude/claudeNotices";
 
 /** A picture sent with the message, given to the CLI as its own image input. */
 export interface CliAgentImageInput {
@@ -25,6 +27,19 @@ export interface CliAgentTurnImages {
   items: CliAgentImageInput[];
   fallbackText: string;
 }
+
+/** One run of a member's CLI, as each CLI's runner takes it from CliRuns.run; `diffMode` is Codex's. */
+export interface CliRun {
+  participant: ParticipantConfig;
+  prompt: string;
+  repoPath: string | undefined;
+  diffMode?: GitDiffMode;
+  kind: ConversationKind;
+  signal?: AbortSignal;
+  options: CliAgentRunOptions;
+}
+/** A `/compact` of the member's session: a run without a message. */
+export type CliCompaction = Omit<CliRun, "prompt">;
 
 export interface CliAgentRunOptions {
   persistSession?: boolean;
@@ -118,6 +133,8 @@ export interface CliAgentOutputEvent {
   activityStatus?: ChatAgentActivityEvent["status"];
   activityDetail?: string;
   activityItemId?: string;
+  /** The row `activityItemId` is taken away: it showed only while it lasted (Codex's thinking). */
+  activityRemove?: true;
   /** A change of the member's own plan, as its CLI reports it (shared/taskPlan.ts). */
   planOp?: import("../../../shared/taskPlan").PlanOp;
   /** An edit of a file, as its CLI reports it (shared/fileChanges.ts): the
@@ -154,6 +171,7 @@ export interface CliAgentWarmOptions {
   /** Claude: this run's message was written to the CLI (it is in the CLI's
    *  queue from now on, in the order messages were written). */
   onMessageWritten?: () => void;
+  /** Claude: takes this run's message out of the CLI's queue while she edits it (withdrawClaudeWarmReply). */ onWithdrawable?: (withdraw: () => Promise<boolean>) => void;
   /** Claude: after this run's reply ended, the CLI predicted the User's next prompt (`--prompt-suggestions`, as the
    *  dedicated CLI offers one in its input). Given only when the caller shows suggestions; the process is started
    *  with the flag only then and only when the CLI supports it. */
@@ -276,6 +294,10 @@ export interface CodexMcpSignIn {
   /** How a sign-in started at or after `since` went, waiting up to `waitMs`. */
   loginResult(name: string, since: number, waitMs: number, signal?: AbortSignal): Promise<{ success: boolean; error?: string } | undefined>;
 }
+
+/** A live process's turn and a message typed into its running turn, as each CLI's process takes them. */
+export type WarmRun = WarmAgentEntry["run"];
+export type WarmSteer = NonNullable<WarmAgentEntry["steer"]>;
 
 export interface WarmAgentEntry {
   key: string;
@@ -414,6 +436,7 @@ export interface ClaudeWarmRunContext {
   onReplyStarted?: (start?: CliAgentReplyStart) => void;
   /** This run's message went to the CLI (Claude: written to its queue; Codex: started as its turn). */
   onMessageWritten?: () => void;
+  onWithdrawable?: (withdraw: () => Promise<boolean>) => void;
   onPromptSuggestion?: (suggestion: string) => void;
   allowEmptyContent?: boolean;
   roleRuntime?: ParticipantRunResult["roleRuntime"];
@@ -428,6 +451,8 @@ export interface ClaudeWarmRunContext {
  *  started on its own, up to its `result`. Background work a reply starts belongs to the process, not to the reply,
  *  exactly as in the dedicated CLI: the reply ends at its result and the work keeps running. */
 export interface ClaudeWarmReply {
+  /** Its status rows (an API retry) and thinking (claude/apiRetry.ts, claude/claudeNotices.ts). */
+  notices?: ClaudeNotices;
   /** The uuid stamped on the user message this reply answers; the CLI reports
    *  its queue state under this id (`command_lifecycle`). Undefined for a step
    *  the CLI started itself (a background task finished while it was idle). */
@@ -443,6 +468,7 @@ export interface ClaudeWarmReply {
   settled: boolean;
   /** Stop was requested: an interrupt (running) or a queue removal (waiting). */
   stopRequested: boolean;
+  /** Taken out of the queue for her edit (withdrawClaudeWarmReply): told whether the CLI dropped it. */ withdrawn?: (dropped: boolean) => void;
   startedAt: number;
   messages: string[];
   streamedText: string;
@@ -490,12 +516,6 @@ export interface ClaudeCompactBoundary {
   /** How many compactions this process has reported. */
   count: number;
   postTokens?: number;
-}
-
-export interface CodexAppServerPendingRequest {
-  method: string;
-  resolve: (result: unknown) => void;
-  reject: (error: Error) => void;
 }
 
 export interface CliAgentRunnerOptions {

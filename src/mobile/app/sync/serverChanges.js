@@ -1,3 +1,4 @@
+import { rereadOpenArtifact } from "../chat/artifactView.js";
 import { render } from "../chat/render.js";
 import { loadChats } from "../chats/chatStore.js";
 import { selectedConversationId } from "../chats/openChat.js";
@@ -90,6 +91,7 @@ export function startServerChanges() {
         await requestChatListFromServer().catch(function () { return []; });
         if (openConversationId && (reset || changed.indexOf(openConversationId) >= 0)) {
           await requestTimelineFromServer(openConversationId).catch(function () { return 0; });
+          rereadOpenArtifact();
         }
         await render("synced");
       }

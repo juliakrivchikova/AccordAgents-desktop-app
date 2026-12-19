@@ -242,3 +242,42 @@ button.chat-sessions-activity-earlier {
 button.chat-sessions-activity-earlier:hover .chat-sessions-activity-text {
   color: var(--app-text-strong);
 }
+
+/* A CLI's warning where it came, never folded into the steps: icon and words
+   in the warning colour, as Codex's terminal writes them; a long one wraps,
+   its icon on the first line (variant A, the User, 2026-12-18). */
+.chat-sessions-activity-row.is-warning {
+  align-items: flex-start;
+}
+
+.chat-sessions-activity-row.is-warning .chat-sessions-activity-icon {
+  margin-top: 5px;
+  color: var(--ui-warning);
+}
+
+.chat-sessions-activity-row.is-warning .chat-sessions-activity-text {
+  padding: 3px 0;
+  color: var(--ui-warning);
+  white-space: normal;
+}
+
+/* The thought under its opened "Thought for Ns" row, in line with the row's words. */
+.chat-thought-text {
+  padding: 0 0 4px 22px;
+  color: var(--app-muted);
+  font-size: 13px;
+  line-height: 18px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* How long the step in progress has run, once past 10 s (the User, 2026-12-18). */
+.chat-step-time {
+  flex: 0 0 auto;
+  color: var(--app-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.chat-step-time::before {
+  content: "· ";
+}

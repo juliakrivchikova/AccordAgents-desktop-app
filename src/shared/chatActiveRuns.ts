@@ -165,7 +165,8 @@ export function activeRunSummaryForConversation(conversation: ConversationRunSta
   };
 }
 
-function chatParticipantIds(conversation: Pick<Conversation, "metadata">): Set<string> {
+/** The ids of the chat's members. */
+export function chatParticipantIds(conversation: Pick<Conversation, "metadata">): Set<string> {
   const participants = conversation.metadata.participants;
   const ids = new Set<string>();
   if (!Array.isArray(participants)) {

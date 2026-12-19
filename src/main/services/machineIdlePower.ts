@@ -17,6 +17,7 @@ import type { MachinePowerStore } from "./machinePowerStore";
 import { nativeHostIdentity, verifiedNativeHostReboot, type NativeHostIdentity } from "./nativeHostIdentity";
 import { leaseProcessesGone, NATIVE_PROCESS_REGISTRY_FILE, NativeProcessRegistry, type NativeProcessLease } from "./nativeProcessRegistry";
 import { readPosixProcessTableAsync, type PosixProcessRow } from "./processTermination";
+import { systemSqliteExecutable } from "./sqliteCli";
 import { MachineMaintenance } from "./machineMaintenance";
 
 type PowerClient = Pick<AwsMachinePowerClient, "stopAfterDrain" | "close" | "assertCanStop">;
@@ -457,7 +458,7 @@ export async function nativeRegistryHasLiveWork(registryPath: string, host: Nati
     throw error;
   }
   if (!entry.isFile()) throw new Error(`${registryPath} is not a process registry.`);
-  const registry = new NativeProcessRegistry(registryPath, "sqlite3", { readOnly: true, timeoutMs: FOREIGN_REGISTRY_TIMEOUT_MS });
+  const registry = new NativeProcessRegistry(registryPath, systemSqliteExecutable(), { readOnly: true, timeoutMs: FOREIGN_REGISTRY_TIMEOUT_MS });
   let rows: Map<number, PosixProcessRow> | undefined;
   let cursor = "";
   for (;;) {

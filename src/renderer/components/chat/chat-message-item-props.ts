@@ -5,6 +5,7 @@ import type { ChatParticipantRosterStatus } from "./chat-participant-menu";
 import { type SessionsReplyEntry, type SessionsTaskEntry } from "../../../shared/mainSessionView";
 import type { ChatActivityDisclosureState } from "./use-chat-activity-disclosure";
 import type { ChatWaitingLine } from "./chat-waiting-message";
+import type { ChatQueuedRow } from "./chat-queue";
 
 export type ChatChoiceResponse = {
   cancel?: boolean;
@@ -45,6 +46,8 @@ export interface ChatMessageItemProps {
   /** The sessions view: the User's message not taken yet, what can be done
    *  for each member that has not taken it (chatWaitingLines). */
   waiting?: readonly ChatWaitingLine[];
+  /** Her message no member has taken yet: in her queue (queuedRowsOf). */
+  queued?: ChatQueuedRow;
   onOpenTask?: (entry: SessionsTaskEntry) => void;
   replyCount?: number;
   replyPreviewMessages?: Conversation["messages"];

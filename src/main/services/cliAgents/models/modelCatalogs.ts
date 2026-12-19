@@ -77,10 +77,10 @@ export class ModelCatalogs {
     // Her CLI config changed since the list was read: what a new session
     // starts in (and its model) may have changed with it.
     const configStamp = await cliConfigStamp(kind);
+    const isWinClaude = kind === "claude-code" && process.platform === "win32";
+    const finish = (catalog: ProviderModelCatalog): ProviderModelCatalog => isWinClaude ? catalog : withConfiguredModel(catalog, configuredModel);
     if (cached && cached.expiresAt > Date.now() && cached.configStamp === configStamp) {
-      return kind === "claude-code" && process.platform === "win32"
-        ? cached.catalog
-        : withConfiguredModel(cached.catalog, configuredModel);
+      return finish(cached.catalog);
     }
 
     const fetchedAt = new Date().toISOString();
@@ -117,23 +117,17 @@ export class ModelCatalogs {
     }
 
     try {
-      const normalized = await request;
-      return kind === "claude-code" && process.platform === "win32"
-        ? normalized
-        : withConfiguredModel(normalized, configuredModel);
+      return finish(await request);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       await this.deps.debugLogs?.write("cli.model-catalog.error", { kind, message });
-      const failedCatalog: ProviderModelCatalog = {
+      return finish({
         kind,
-        models: kind === "claude-code" && process.platform === "win32" ? [] : fallbackModelsForKind(kind),
+        models: isWinClaude ? [] : fallbackModelsForKind(kind),
         authoritative: false,
         fetchedAt,
         error: message
-      };
-      return kind === "claude-code" && process.platform === "win32"
-        ? failedCatalog
-        : withConfiguredModel(failedCatalog, configuredModel);
+      });
     } finally {
       if (this.modelCatalogRequests.get(key) === request) {
         this.modelCatalogRequests.delete(key);

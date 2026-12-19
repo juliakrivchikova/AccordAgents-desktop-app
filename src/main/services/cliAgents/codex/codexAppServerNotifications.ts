@@ -5,17 +5,18 @@ import { codexContextFromEvent } from "../../cliContextUsage";
 import { codexFileChangeActivity } from "../../cliToolActivity";
 import {
   codexAppServerThreadId, codexAppServerToolSummary, codexAppServerTurnId, codexNativeGoalStatus, codexNativeGoalStatusLabel,
-  settleCodexNativeGoal
+  resolveCodexAppServerTurn, settleCodexNativeGoal
 } from "./appServerEvents";
 import {
   appendCodexAppServerAgentText, appendCodexAppServerAgentTextDelta, codexAppServerCompletedActivityDetail,
-  codexAppServerCompletedActivityOutput, codexAppServerFileChanges, codexAppServerFileChangesDetail, codexAppServerFinalContent,
+  codexAppServerCompletedActivityOutput, codexAppServerFileChanges, codexAppServerFileChangesDetail,
   codexAppServerSubagentDetail, flushCodexAppServerAgentText, normalizeCodexAppServerCompleteText, textWithAgentMessageBoundary
 } from "./appServerText";
 import { codexContextUsage } from "./execOutput";
 import { codexFileEdits } from "./codexFileEdits";
 import type { CodexAppServerPendingTurn } from "./types";
-import { emitLiveOutput } from "../runs/outputText";
+import { handleCodexAppServerNotice } from "./appServerNotices";
+import { emitLiveOutput, emitStatusRow, endCliStatusRow, endCliThought, endHookRows, showCliStatusRow } from "../runs/outputText";
 import { asRecord, findStringField, stringField } from "../runs/records";
 import type { CliDependencies } from "../dependencies";
 
@@ -64,6 +65,9 @@ export class CodexAppServerNotifications {
     if (method === "turn/started" || method === "turn/completed" || method.startsWith("item/")) {
       pending.acceptedByProvider = true;
     }
+    // The stream came back after Codex reconnected or held the answer: that wait is over.
+    if (method.startsWith("item/")) for (const key of ["retryRow", "waitRow"] as const) endCliStatusRow(pending, pending.onOutput, "completed", key);
+    if (handleCodexAppServerNotice(method, params, pending)) return;
     if (method === "turn/started") {
       pending.turnId = eventTurnId ?? pending.turnId;
       if (pending.nativeGoal) {
@@ -83,11 +87,7 @@ export class CodexAppServerNotifications {
       if (status) {
         pending.nativeGoal.status = status;
         if (status !== "active") {
-          emitLiveOutput(pending.onOutput, "tool", `Native goal ${codexNativeGoalStatusLabel(status)}\n`, undefined, {
-            activityKind: "status",
-            activityStatus: status === "complete" ? "completed" : "failed",
-            activityDetail: `Codex native goal status: ${status}`
-          });
+          emitStatusRow(pending.onOutput, `Native goal ${codexNativeGoalStatusLabel(status)}`, status === "complete" ? "completed" : "failed", undefined, `Codex native goal status: ${status}`);
         }
       }
       if (pending.nativeGoal.turnCompleted && status && status !== "active") {
@@ -134,6 +134,8 @@ export class CodexAppServerNotifications {
       if (itemType === "agentMessage" && pending.streamedText.trim()) {
         pending.nextAgentMessageStartsBlock = true;
       }
+      // Its TUI's status line while it compacts, then "Context compacted".
+      if (itemType === "contextCompaction") return showCliStatusRow(pending, pending.onOutput, "Compacting context", undefined, "compactionRow");
       const summary = codexAppServerToolSummary(item, false, pending.cwd);
       const activityItemId = stringField(item ?? {}, "id");
       if (summary) {
@@ -216,12 +218,12 @@ export class CodexAppServerNotifications {
             appendCodexAppServerAgentText(pending, normalizedText, true);
           }
         }
+      } else if (itemType === "reasoning") {
+        endCliThought(pending, pending.onOutput, false);
       } else if (itemType === "contextCompaction") {
         onCompacted();
-        emitLiveOutput(pending.onOutput, "tool", `${sessionsCompactionLineText("codex-cli")}\n`, undefined, {
-          activityKind: "status",
-          activityStatus: "completed"
-        });
+        if (pending.compactionRow) endCliStatusRow(pending, pending.onOutput, "completed", "compactionRow", sessionsCompactionLineText("codex-cli"));
+        else emitStatusRow(pending.onOutput, sessionsCompactionLineText("codex-cli"), "completed");
       } else if (itemType === "subAgentActivity") {
         const detail = codexAppServerSubagentDetail(item);
         emitLiveOutput(pending.onOutput, "tool", "Using subagent\n", undefined, {
@@ -280,6 +282,13 @@ export class CodexAppServerNotifications {
     }
     if (method === "error") {
       const error = asRecord(params.error);
+      // Codex retries this itself and the turn goes on ("Reconnecting...
+      // 2/5"): its CLI shows it as the turn's status, not as a failure.
+      if (params.willRetry === true) {
+        this.noteCodexRetry(pending, error);
+        return;
+      }
+      endCodexStatusRows(pending, "failed");
       const failure = new Error(stringField(error ?? {}, "message") ?? "codex app-server reported an error");
       rejectPendingGuardianApprovals(failure);
       rejectPending(failure);
@@ -299,6 +308,7 @@ export class CodexAppServerNotifications {
       return;
     }
     const status = stringField(turn ?? {}, "status");
+    endCodexStatusRows(pending, status === "completed" ? "completed" : "failed");
     flushCodexAppServerAgentText(pending);
     // Where the thread stands when the reply ends (a goal's last turn).
     if (completedTurnId) pending.lastCompletedTurnId = completedTurnId;
@@ -323,17 +333,17 @@ export class CodexAppServerNotifications {
     if (!current) {
       return;
     }
-    const content = codexAppServerFinalContent(current);
-    current.resolve({
-      participant,
-      ok: true,
-      content,
-      durationMs: Date.now() - current.startedAt,
-      sessionId: current.threadId,
-      roleRuntime: undefined,
-      contextUsage: current.contextUsage,
-      ...(current.lastCompletedTurnId ? { sessionCut: current.lastCompletedTurnId } : {})
-    });
+    resolveCodexAppServerTurn(participant, current);
+  }
+
+  /** As the CLI's status line; a 429 says the server is busy, as it does. */
+  private noteCodexRetry(pending: CodexAppServerPendingTurn, error: Record<string, unknown> | undefined): void {
+    const message = stringField(error ?? {}, "message")?.trim() || "Reconnecting...";
+    const attempt = message.startsWith("Reconnecting... ") ? message.slice("Reconnecting... ".length) : undefined;
+    const status = asRecord(asRecord(error?.codexErrorInfo)?.responseStreamDisconnected)?.httpStatusCode;
+    void this.deps.debugLogs?.write("cli.codex-app-server.retrying", { threadId: pending.threadId, turnId: pending.turnId, message });
+    showCliStatusRow(pending, pending.onOutput, attempt !== undefined && status === 429 ? `Server is busy, reconnecting ${attempt}` : message,
+      stringField(error ?? {}, "additionalDetails")?.trim());
   }
 
   private logCodexAppServerNotificationSummary(
@@ -355,4 +365,13 @@ export class CodexAppServerNotifications {
       completedTextLength: text?.length
     });
   }
+}
+
+/** The turn ended: what it still showed as going on ended with it. */
+function endCodexStatusRows(pending: CodexAppServerPendingTurn, status: "completed" | "failed"): void {
+  endCliStatusRow(pending, pending.onOutput, status);
+  endCliStatusRow(pending, pending.onOutput, status, "waitRow");
+  endCliStatusRow(pending, pending.onOutput, "failed", "compactionRow");
+  endCliThought(pending, pending.onOutput, false);
+  endHookRows(pending, pending.onOutput);
 }

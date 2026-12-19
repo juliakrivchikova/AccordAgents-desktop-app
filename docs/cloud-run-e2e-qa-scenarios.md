@@ -492,7 +492,7 @@ made realistically tall.
 | AC-04 | Blind drafts between cloud members | Exactly one explicit reader each; peers cannot read each other. Assert actual `effectiveReaders`. | REAL-WORK (B2) |
 | AC-05 | Chat carries no draft content | The timeline says "submitted" and nothing more. | REAL-WORK (B2) |
 | AC-06 | Stable operation ids on resume | Interrupt and resume: no second artifact, no duplicate draft. | REAL-WORK (B2) |
-| AC-07 | Dispositions are visible | v1 carries raised-by / concern / disposition / reasoning / impact; no version is signed with an unresolved objection. | REAL-WORK (B2) |
+| AC-07 | Dispositions are visible | v1's content is the answer and one to three key facts; its rationale (unsigned) says who raised each rejected or reframed concern and why, one line each; no version is signed with an unresolved objection. | REAL-WORK (B2) |
 | AC-08 | Sign round | `approved` only when `signedCurrent` covers the facilitator and every selected member by identity. | REAL-WORK (B2) |
 | AC-09 | Disputed disposition | Exactly one focused follow-up, then sign / revise / ask User / *Consensus: not reached*. Never loop the same item twice. | REAL-WORK (B2) |
 | AC-10 | Revise mid-accord | New version unsigned; full fresh sign round. | CODE-OK (local members) |

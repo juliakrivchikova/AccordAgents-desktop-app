@@ -130,6 +130,8 @@ export interface ChatMessageMetadata {
   /** The chat's main session stopped or killed a member
    *  (app_chat_stop_participant): shown in the chat, desktop and phone. */
   memberStop?: ChatMemberStopNote;
+  /** The line a member's provider switch left: shown, in that member's session in the sessions view. */
+  providerSwitch?: { participantId: string };
   /** The message's place in the User's server's order (agreement Д1): set
    *  by the server when it accepted the message, the same on every device. */
   serverSeq?: number;
@@ -257,6 +259,12 @@ export interface ChatMessageMetadata {
    *  reply that never began, or on the line that stands in its place. No
    *  later turn is given that message (chat/turns/takenBackMessages.ts). */
   takenBack?: { participantId: string; messageId: string };
+  /** Her queued message's text was edited then (the queue's pencil): the
+   *  latest edit is its text in every copy (mergeStoredChat.ts). */
+  editedAt?: string;
+  /** Her edit of this queued message asked from another device: how each
+   *  member's device answered it (only her server writes this; turn.edit). */
+  queueEdit?: { editId: string; states: Record<string, "refused" | "saved">; reason?: string };
   /** When a reply that waited behind its member's turn before it began its
    *  own turn: its "Working for …" counts from here, not from when it was
    *  queued (desktop and phone). */
@@ -347,7 +355,8 @@ export interface ChatRemoteRunStatus {
   processingStartedAt?: string;
 }
 
-export type ChatAgentActivityKind = "tool" | "command" | "file-edit" | "web" | "approval" | "status";
+/** `warning`: a CLI's own warning ("⚠ …" in Codex's terminal), a notice about the run like `status`. */
+export type ChatAgentActivityKind = "tool" | "command" | "file-edit" | "web" | "approval" | "status" | "warning";
 
 export interface ChatAgentActivityEvent {
   id: string;

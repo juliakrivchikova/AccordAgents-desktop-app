@@ -3,6 +3,7 @@ import { noteProgressOf } from "../cards/cardRows.js";
 import { sessionsViewLabelFor } from "../cards/cardText.js";
 import { formatClockTime } from "./messageRows.js";
 import { mobileSharedRules } from "../members/avatars.js";
+import { textElement } from "../base/elements.js";
 
 // The FileBox outline the desktop's artifact cards and links use.
 const ARTIFACT_NOTE_ICON_PATHS = [
@@ -26,22 +27,20 @@ export function artifactNoteCardForEntry(entry) {
 }
 
 /** The note as the desktop shows it: a card with no avatar or author line,
- *  who did what inside it. The phone has no artifact viewer, so the card
- *  names the artifact as the note did and opens nothing. */
+ *  who did what inside it. A tap opens the document (artifactView.js). */
 export function artifactNoteCardElement(entry, card) {
   const shared = mobileSharedRules();
-  const wrap = document.createElement("div");
-  wrap.className = "artifact-note-card";
-  const icon = document.createElement("span");
-  icon.className = "artifact-note-icon";
+  const wrap = textElement("div", "artifact-note-card");
+  wrap.setAttribute("role", "button");
+  wrap.tabIndex = 0;
+  wrap.dataset.openArtifact = card.artifactId;
+  wrap.dataset.artifactLabel = card.label;
+  const icon = textElement("span", "artifact-note-icon");
   icon.append(lineIcon(ARTIFACT_NOTE_ICON_PATHS, 20));
-  const text = document.createElement("div");
-  text.className = "artifact-note-text";
+  const text = textElement("div", "artifact-note-text");
   // Who did what leads the card; the artifact and the time follow in grey.
-  const title = document.createElement("div");
-  title.className = "artifact-note-title";
-  const actor = document.createElement("span");
-  actor.className = card.actor === "user" ? "artifact-note-actor" : "artifact-note-actor is-member";
+  const title = textElement("div", "artifact-note-title");
+  const actor = textElement("span", card.actor === "user" ? "artifact-note-actor" : "artifact-note-actor is-member");
   // The sessions view names a member by its task and the main session by
   // nothing ("Revised v3").
   const actorName = sessionsViewLabelFor(entry.conversationId, shared.artifactNoteActorLabel(card.actor));
@@ -53,22 +52,17 @@ export function artifactNoteCardElement(entry, card) {
     ? card.details.find(function (detail) { return /^v\d+$/.test(detail); })
     : undefined;
   if (version) {
-    const tag = document.createElement("span");
-    tag.className = "artifact-note-version";
-    tag.textContent = version;
+    const tag = textElement("span", "artifact-note-version", version);
     title.append(tag);
   }
   const details = card.details.filter(function (detail) { return detail !== version; });
   if (details.length) title.append(document.createTextNode(" · " + details.join(" · ")));
-  const meta = document.createElement("div");
-  meta.className = "artifact-note-meta";
+  const meta = textElement("div", "artifact-note-meta");
   const when = formatClockTime(entry.createdAt);
   meta.textContent = card.label + (when ? " · " + when : "");
   text.append(title, meta);
   if (card.note) {
-    const body = document.createElement("div");
-    body.className = "artifact-note-body";
-    body.textContent = card.note;
+    const body = textElement("div", "artifact-note-body", card.note);
     text.append(body);
   }
   wrap.append(icon, text);
@@ -94,8 +88,7 @@ const SIGNATURE_MARK_PATHS = [
 /** One mark per member the artifact waits for: grey until their draft or
  *  signature is in, lilac once it is, green when every signature is. */
 function artifactNoteMarksElement(progress) {
-  const marks = document.createElement("span");
-  marks.className = "artifact-note-marks" + (progress.total > 3 ? " is-many" : "");
+  const marks = textElement("span", "artifact-note-marks" + (progress.total > 3 ? " is-many" : ""));
   marks.setAttribute("role", "img");
   marks.setAttribute("aria-label", (progress.kind === "drafts" ? "Drafts " : "Signed ") + progress.done.length + " of " + progress.total);
   for (let index = 0; index < progress.total; index += 1) {

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { DEFAULT_CHAT_VIEW, MAIN_SESSION_HANDLE, MAIN_SESSION_ROLE_ID, isMainSessionParticipant } from "../../../../shared/mainSession";
+import { isForkableSessionKind } from "../../../../shared/forkToNewChat";
 import { cliProviderMetadata } from "../../../../shared/cliReadiness";
 import { normalizeChatReasoningEffort } from "../../../../shared/reasoningEffort";
 import type {
@@ -181,7 +182,7 @@ export class ChatImports {
  *  answers are the main session's, and one that ended a turn carries the
  *  CLI's point there. */
 function importedHistory(thread: ImportedThread, mainSession: ChatParticipant): ChatMessage[] {
-  const cuts = thread.kind === "claude-code" || thread.kind === "codex-cli";
+  const cuts = isForkableSessionKind(thread.kind);
   const messages: ChatMessage[] = [];
   let previous = Number.NEGATIVE_INFINITY;
   for (const entry of thread.entries) {

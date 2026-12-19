@@ -96,8 +96,10 @@ export async function buildMobileChatList(store: MobileCatalogStore, options: Mo
     // member's own words the desktop merely tidies away (a waiting status)
     // may stand in; a system trigger or a control message never does.
     const newest = conversation?.messages.slice().reverse().filter((message) => message.content.trim()) ?? [];
-    // A closed Accord's line is her own view of the chat, not its news.
-    const lastMessage = newest.find((message) => !chatMessageHiddenFromTimeline(conversation as Conversation, message) && !accordClosedLaunchId(message)) ??
+    // A closed Accord's line is her own view of the chat, not its news; a
+    // provider switch's line is the desktop's (mobileTimeline.ts).
+    const lastMessage = newest.find((message) => !chatMessageHiddenFromTimeline(conversation as Conversation, message) && !accordClosedLaunchId(message)
+      && !message.metadata?.providerSwitch) ??
       newest.find((message) => message.role === "participant" && message.metadata?.hiddenFromTimeline !== true);
     const members = mobileChatMembers(conversation);
     const pendingCards = options.pendingCardsFor?.(summary.id, conversation);

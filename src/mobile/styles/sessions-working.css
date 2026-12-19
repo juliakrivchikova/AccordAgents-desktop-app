@@ -40,6 +40,23 @@
   white-space: nowrap;
 }
 
+/* A CLI's warning, as on the computer: icon and words in the warning colour,
+   wrapping with the icon on the first line (the User, 2026-12-18). */
+.sessions-activity-row.is-warning {
+  align-items: flex-start;
+  color: var(--warn);
+}
+
+.sessions-activity-row.is-warning .sessions-activity-icon {
+  margin-top: 5px;
+}
+
+.sessions-activity-row.is-warning .sessions-activity-text {
+  padding: 3px 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 /* What folded steps came to is read in full: it does not open on the phone. */
 .sessions-activity-row.is-folded:not(.is-current) .sessions-activity-text {
   white-space: normal;

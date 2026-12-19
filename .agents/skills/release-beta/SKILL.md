@@ -123,7 +123,8 @@ Only when GitHub Actions is unavailable and the User agrees, release from a Mac:
 1. Use a clean clone of the approved `beta`. Select native arm64 Node, then
    `node .agents/skills/release-beta/scripts/verify-release.mjs environment`, `npm ci`, and
    `node .agents/skills/release-beta/scripts/verify-release.mjs preflight`.
-2. Provide signing credentials through the environment or an ignored `.env.local`. Never commit them.
+2. Take signing credentials from the environment variables in AccordAgents Settings → Environment
+   (see `SIGN.md`), not from `.env.local`. Never commit them.
 3. Run `npm run release:beta` as one uninterrupted workflow. It pushes the bump only after the signed
    build succeeded; if it fails, follow Recovery above.
 4. Download the published ZIP and DMG into a new temporary directory, expand the ZIP with `ditto`, run

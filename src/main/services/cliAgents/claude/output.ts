@@ -2,6 +2,7 @@ import type { ParticipantConfig } from "../../../../shared/types";
 import { buildAgentContextUsage, contextWindowForModel } from "../../../../shared/agentContext";
 import { claudeContextWindowFromResult, claudeMainThreadContext } from "../../cliContextUsage";
 import type { ParticipantRunResult } from "../../providers";
+import { applyClaudeStatus } from "./apiRetry";
 import { CLAUDE_WARM_CANCELLED_MESSAGE, COMPACTION_CANCELLED } from "./constants";
 import {
   claudeAssistantMessageUuid, claudeMessageCallsTool, claudeWarmTextBlockStarted, emitClaudeToolRows, isClaudeWarmResult, noteClaudeToolContext
@@ -9,7 +10,7 @@ import {
 import type { ClaudeOneShotStreamState, ClaudePermissionDenialDiagnostic } from "./types";
 import { findModelId } from "../models/modelLists";
 import { failedCompact, reportSessionId, truncateText } from "../runs/outputText";
-import { asRecord, findSessionId, stringField, uuidText } from "../runs/records";
+import { asRecord, findSessionId, lineSplitter, stringField, uuidText } from "../runs/records";
 import type { ClaudePermissionDenialLayer, CliAgentCompactResult, CliAgentRunOptions, WarmAgentEntry } from "../types";
 import {
   appendClaudeTextDelta, applyClaudeNarration, extractClaudeStreamEventTextDelta, extractClaudeWarmAssistantText, markClaudeTextAfterToolCall,
@@ -83,16 +84,7 @@ export function handleClaudeOneShotStreamChunk(
   participant: ParticipantConfig,
   options: CliAgentRunOptions
 ): void {
-  state.buffer += chunk;
-  let newline = state.buffer.indexOf("\n");
-  while (newline >= 0) {
-    const line = state.buffer.slice(0, newline).trimEnd();
-    state.buffer = state.buffer.slice(newline + 1);
-    if (line.trim()) {
-      handleClaudeOneShotStreamLine(line, state, participant, options);
-    }
-    newline = state.buffer.indexOf("\n");
-  }
+  (state.lines ??= lineSplitter((line) => handleClaudeOneShotStreamLine(line, state, participant, options)))(chunk);
 }
 
 export function handleClaudeOneShotStreamLine(
@@ -123,6 +115,7 @@ export function handleClaudeOneShotStreamLine(
     noteClaudeToolContext(record, state.toolContext);
   }
   emitClaudeToolRows(options.onOutput, event, state.toolContext);
+  applyClaudeStatus(state, event, options.onOutput, state.warnedLimits ??= new Set());
   if (claudeMessageCallsTool(event)) markClaudeTextAfterToolCall(state);
   if (claudeWarmTextBlockStarted(event) && state.streamedText.trim()) {
     state.nextTextBlockStartsBlock = true;

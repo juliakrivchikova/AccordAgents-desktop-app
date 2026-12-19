@@ -11,6 +11,7 @@ import { chatInterimPostsOf } from "../shared/interimPosts";
 import { phoneLiveOrder } from "../shared/liveReplyOrder";
 import { replyCardsOfMessage, withReplyCardEvents } from "../shared/replyCards";
 import { chatMessageVisualThreadRootId } from "../shared/chatParticipantRequestThreads";
+import { compactingInTurn } from "../shared/chatRosterStatus";
 import { isClaudeMember, phoneSessionsActivity } from "../shared/sessionsActivity";
 
 /**
@@ -156,6 +157,8 @@ export function liveTimelineEvents(conversation: Conversation, runs: ReviewProgr
       // progress), not words of the reply: the sessions view shows it as a
       // step, not as the reply's text.
       ...(!partial ? { liveStatus: true } : {}),
+      // Its member compacts its context inside this turn: "Compacting", as on the desktop.
+      ...(compactingInTurn(steps) ? { compacting: true } : {}),
       // Queued behind the member's turn before it, or when its own run began.
       ...phoneTurnTiming(message, agent?.remoteRunStatus ?? message.metadata?.remoteRunStatus),
       ...(timelinePlacedAt(message) !== message.createdAt ? { placedAt: timelinePlacedAt(message) } : {}),

@@ -17,7 +17,7 @@ import type {
   DeleteChatConversationRequest, DismissConversationWarningsRequest, ListChatAttachmentsRequest, ListChatAttachmentsResult, ReadChatAttachmentRequest, RenameChatConversationRequest,
   ResolveChatAttachmentPathRequest, SetChatArchivedRequest, SetChatPinnedRequest, RespondToChatAppToolApprovalRequest,
   RespondToChatChoiceRequest, RespondToChatMentionsRequest, SendChatMessageRequest, StartChatAccordRequest, StartChatAccordResult,
-  StartReviewResult, ToggleChatReactionRequest, CloseAccordCardRequest, DismissTurnFinishedNoteRequest,
+  StartReviewResult, ToggleChatReactionRequest, CloseAccordCardRequest, DismissTurnFinishedNoteRequest, EditQueuedMessageRequest, EditQueuedMessageResult,
   UpdateChatParticipantRuntimeRequest, UpdateChatSubagentProvidersRequest, UpdateChatSubagentProvidersResult, RemoveChatParticipantRequest, ChatScriptFollowUpLink
 } from "../../shared/types";
 import type { ArtifactNoteLinks } from "./artifactClient";
@@ -61,7 +61,7 @@ export class ChatService {
   /** Tasks whose members wait on their own requests: the User's Stop, and their count. */
   readonly requestSettling: ChatModules["requestSettling"];
   /** Members' saves into Settings → Environment (app_environment_save) and their cards. */ readonly environmentSaves: ChatModules["environmentSaves"];
-  /** Tasks on the board: a delegation's task, the main session told of moves. */ readonly tasks: ChatModules["tasks"];
+  /** Tasks on the board: a delegation's task, the main session told of moves. */ readonly tasks: ChatModules["tasks"]; /** A member's session moved to another provider. */ readonly providerSwitches: ChatModules["providerSwitches"];
 
   constructor(
     storage: StorageService,
@@ -77,7 +77,7 @@ export class ChatService {
     this.modules = createChatModules({ storage, settings, cliRunner, debugLogs, appMcp, onConversationSnapshot, userSkills, onReviewProgress, onInterruptedRunsRecovered });
     this.requestSettling = this.modules.requestSettling;
     this.environmentSaves = this.modules.environmentSaves;
-    this.tasks = this.modules.tasks;
+    this.tasks = this.modules.tasks; this.providerSwitches = this.modules.providerSwitches;
   }
 
   activeParticipantRuns(): ChatParticipantRun[] {
@@ -189,7 +189,7 @@ export class ChatService {
   }
 
   /** Desktop side: see machineForkToNewChatSupport. */
-  setMachineForkToNewChatSupport(lookup: ((machineId: string) => ForkToNewChatMachineSupport) | undefined): void {
+  setMachineForkToNewChatSupport(lookup: ((machineId: string, kind?: ChatProviderKind) => ForkToNewChatMachineSupport) | undefined): void {
     this.modules.machineSupport.setMachineForkToNewChatSupport(lookup);
   }
 
@@ -551,12 +551,12 @@ export class ChatService {
     return this.modules.chatPostTools.toggleReaction(request);
   }
 
-  /** The User takes a turn-finished note away. Its removal goes to her
-   *  server like any message's, so the note leaves every device; nothing but
-   *  a note can be removed this way. */
+  /** The User takes a turn-finished note away: its removal goes to her server like any message's; only a note goes so. */
   dismissTurnFinishedNote(request: DismissTurnFinishedNoteRequest): Promise<void> {
     return this.modules.chatPostTools.dismissTurnFinishedNote(request);
   }
+
+  editQueuedMessage(request: EditQueuedMessageRequest): Promise<EditQueuedMessageResult> { return this.modules.queueEdits.edit(request); }
 
   /** The User's cross on the pinned Accord card: the card folds into a line
    *  at the end of the chat as it stands now (accordProgress.ts). The line
@@ -590,7 +590,7 @@ export class ChatService {
   // (or the turn's own trigger). Worked out by the app from its own records,
   // so a member cannot tie a document to an Accord it does not lead.
   accordLaunchMessageIdForActor(actor: ChatAppMcpActor): Promise<string | undefined> {
-    return this.modules.accord.accordLaunchMessageIdForActor(actor);
+    return this.modules.accord.accordLaunchForActor(actor).then((launch) => launch?.messageId);
   }
 
   // Where a member's new draft collection is filed, or why the main session

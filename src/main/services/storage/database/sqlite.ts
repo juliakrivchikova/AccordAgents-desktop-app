@@ -1,4 +1,5 @@
 import { SqliteSession } from "../../sqliteSession";
+import { systemSqliteExecutable } from "../../sqliteCli";
 import { sqlString } from "./sqlText";
 import type { StorageModules } from "../modules";
 import type { StorageDependencies } from "../dependencies";
@@ -62,6 +63,6 @@ export class Sqlite {
   }
 
   private databaseSession(): SqliteSession {
-    return this.sqliteSession ??= new SqliteSession(this.deps.sqliteExecutable ?? "sqlite3", this.deps.dbPath, SQLITE_BUSY_TIMEOUT_MS);
+    return this.sqliteSession ??= new SqliteSession(this.deps.sqliteExecutable ?? systemSqliteExecutable(), this.deps.dbPath, SQLITE_BUSY_TIMEOUT_MS);
   }
 }

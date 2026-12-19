@@ -19,10 +19,7 @@ import {
   claudeLaunchArgs, claudeOwnMode, claudePermissionMode, claudeToolConfig, isClaudeAgentFlagUnsupported,
   isClaudePermissionModeUnsupported, withClaudePermissionMode
 } from "./launch";
-import {
-  claudeJsonResult, compactClaudeThroughProcess, extractClaudeSessionId, extractClaudeText, handleClaudeOneShotStreamChunk,
-  handleClaudeOneShotStreamLine
-} from "./output";
+import { claudeJsonResult, compactClaudeThroughProcess, extractClaudeSessionId, extractClaudeText, handleClaudeOneShotStreamChunk } from "./output";
 import {
   CLAUDE_PERMISSION_MODE_LABELS, ClaudeControlError, type ClaudePermissionMode, isClaudeAutoModeRefusal, isClaudePermissionMode
 } from "./permissionModes";
@@ -30,14 +27,17 @@ import { notifyClaudeReplyStarted } from "./replies";
 import type { ClaudeOneShotStreamState } from "./types";
 import { SESSION_LOG_RETRIES } from "../constants";
 import { forkCopyNotMade, isForkSourceMissingError } from "../runs/forkSource";
-import { emitLiveOutput, errorText, failedCompact, isResumeMiss, reportSessionId, resumeOnlyMissError } from "../runs/outputText";
+import { emitLiveOutput, emitStatusRow, errorText, failedCompact, isResumeMiss, reportSessionId, keptOptions, rerunOneShot, startingRow } from "../runs/outputText";
 import { stringField } from "../runs/records";
 import {
   agentRunEnv, normalizedExtraReadableDirs, promptWithImageFallback, withAppMcpClientStatus
 } from "../runs/runEnvironment";
-import type { CliAgentCompactResult, CliAgentOutputCallback, CliAgentRunOptions, CliAgentWarmOptions, WarmAgentEntry } from "../types";
-import { processExited, warmAgentKey, warmAgentScopeKey, withoutWarm } from "../warm/warmKeys";
+import type {
+  CliAgentCompactResult, CliAgentOutputCallback, CliAgentRunOptions, CliAgentWarmOptions, CliCompaction, CliRun, WarmAgentEntry
+} from "../types";
+import { canTakeTurns, warmAgentKey, warmAgentScopeKey, withoutWarm } from "../warm/warmKeys";
 import type { CliModules } from "../modules";
+import { NATIVE_SESSIONS_SHUTTING_DOWN } from "../warm/warmAgents";
 import { claudeFinalText, extractClaudeWarmResultText } from "./streamText";
 
 /** How long the CLI gets to answer `set_permission_mode` (Shift+Tab). */
@@ -54,17 +54,11 @@ export class ClaudeRuns {
     >
   ) {}
 
-  async runClaude(
-    participant: ParticipantConfig,
-    prompt: string,
-    repoPath: string | undefined,
-    kind: ConversationKind,
-    signal?: AbortSignal,
-    options: CliAgentRunOptions = {}
-  ): Promise<ParticipantRunResult> {
+  async runClaude(run: CliRun): Promise<ParticipantRunResult> {
+    const { participant, prompt, repoPath, kind, signal, options } = run;
     const { forkCut, onForkCutMissed, ...rest } = options;
     if (!forkCut || !options.forkFromSessionId || options.sessionId) {
-      return this.runClaudeTurn(participant, prompt, repoPath, kind, signal, rest);
+      return this.runClaudeTurn({ participant, prompt, repoPath, kind, signal, options: rest });
     }
     // Fork to new chat: the copy ends with the reply the User saw last, in
     // the session that reply was in (the member's own now, unless its
@@ -84,7 +78,7 @@ export class ClaudeRuns {
     // turn that may last hours, and an app that may stop during it).
     const whole = async (reason: string): Promise<ParticipantRunResult> => {
       onForkCutMissed?.(reason);
-      const result = await this.runClaudeTurn(participant, prompt, repoPath, kind, signal, rest);
+      const result = await this.runClaudeTurn({ participant, prompt, repoPath, kind, signal, options: rest });
       return { ...result, forkCutMissed: reason };
     };
     if (cut.kind === "gone") {
@@ -92,11 +86,11 @@ export class ClaudeRuns {
       // either ("No conversation found") and the member starts clean: no
       // word that the copy may hold more. Made after all, it says so with
       // the turn.
-      const result = await this.runClaudeTurn(participant, prompt, repoPath, kind, signal, rest);
+      const result = await this.runClaudeTurn({ participant, prompt, repoPath, kind, signal, options: rest });
       return result.ok || !forkCopyNotMade(result) ? { ...result, forkCutMissed: cut.reason } : result;
     }
     if (cut.kind === "missed") return whole(cut.reason);
-    const result = await this.runClaudeTurn(participant, prompt, repoPath, kind, signal, { ...rest, forkFromSessionId: replySession, forkResumeAt: cut.at });
+    const result = await this.runClaudeTurn({ participant, prompt, repoPath, kind, signal, options: { ...rest, forkFromSessionId: replySession, forkResumeAt: cut.at } });
     const unsupported = isForkCutUnsupportedError(result.error);
     if (result.ok || signal?.aborted || (!unsupported && !isForkCutMissingError(result.error))) {
       return result;
@@ -137,14 +131,8 @@ export class ClaudeRuns {
     }
   }
 
-  private async runClaudeTurn(
-    participant: ParticipantConfig,
-    prompt: string,
-    repoPath: string | undefined,
-    kind: ConversationKind,
-    signal?: AbortSignal,
-    options: CliAgentRunOptions = {}
-  ): Promise<ParticipantRunResult> {
+  private async runClaudeTurn(run: CliRun): Promise<ParticipantRunResult> {
+    const { participant, prompt, repoPath, kind, signal, options } = run;
     if (options.nativeGoal) {
       // The goal runs in its own process on the same session; the member's
       // warm process must not be writing to that session at the same time.
@@ -152,12 +140,12 @@ export class ClaudeRuns {
       if (!idle || signal?.aborted) {
         return this.cli.cliRuns.failed(participant, new Error(CLAUDE_WARM_CANCELLED_MESSAGE));
       }
-      return this.runClaudeOneShot(participant, prompt, repoPath, kind, signal, withoutWarm(options));
+      return this.runClaudeOneShot({ participant, prompt, repoPath, kind, signal, options: withoutWarm(options) });
     }
     if (options.warm && kind === "chat") {
-      return this.runClaudeWarmOrOneShot(participant, prompt, repoPath, kind, signal, options);
+      return this.runClaudeWarmOrOneShot({ participant, prompt, repoPath, kind, signal, options });
     }
-    return this.runClaudeOneShot(participant, prompt, repoPath, kind, signal, options);
+    return this.runClaudeOneShot({ participant, prompt, repoPath, kind, signal, options });
   }
 
   /**
@@ -178,13 +166,8 @@ export class ClaudeRuns {
    * only once nothing runs in it; while it carries background work, the
    * compaction runs in it instead of waiting for that work.
    */
-  async compactClaudeSession(
-    participant: ParticipantConfig,
-    repoPath: string | undefined,
-    kind: ConversationKind,
-    signal: AbortSignal | undefined,
-    options: CliAgentRunOptions
-  ): Promise<CliAgentCompactResult> {
+  async compactClaudeSession(run: CliCompaction): Promise<CliAgentCompactResult> {
+    const { participant, repoPath, kind, signal, options } = run;
     const warm = options.warm;
     if (!warm) {
       return { participant, ok: false, error: `${participant.label} has no chat session to compact.` };
@@ -195,16 +178,15 @@ export class ClaudeRuns {
       : "/compact";
     const key = warmAgentKey(participant, repoPath, kind, options);
     const scopeKey = warmAgentScopeKey(warm);
-    const usable = (entry: WarmAgentEntry): boolean => !entry.closed && !entry.unusable && !processExited(entry.process);
     let member = this.cli.warmAgents.entries.get(key);
-    if (!member || !usable(member)) {
+    if (!member || !canTakeTurns(member)) {
       // A process the member's turns started with other settings (a one-time
       // approval, say) that still carries background work: the compaction
       // runs in it now, as the dedicated CLI's /compact does in its one live
       // session, instead of waiting for that work. The member's next turn
       // replaces it once nothing runs in it, as turns always do.
       member = Array.from(this.cli.warmAgents.entries.values()).find((entry) =>
-        entry.scopeKey === scopeKey && entry.key !== key && usable(entry) && entry.hasLiveBackgroundWork?.() === true);
+        entry.scopeKey === scopeKey && entry.key !== key && canTakeTurns(entry) && entry.hasLiveBackgroundWork?.() === true);
     }
     if (!member) {
       const acquired = await this.acquireClaudeMemberProcess(participant, repoPath, kind, options, warm, signal, "compacting", undefined);
@@ -252,14 +234,8 @@ export class ClaudeRuns {
     }
   }
 
-  private async runClaudeOneShot(
-    participant: ParticipantConfig,
-    prompt: string,
-    repoPath: string | undefined,
-    kind: ConversationKind,
-    signal?: AbortSignal,
-    options: CliAgentRunOptions = {}
-  ): Promise<ParticipantRunResult> {
+  private async runClaudeOneShot(run: CliRun): Promise<ParticipantRunResult> {
+    const { participant, prompt, repoPath, kind, signal, options } = run;
     const startedAt = Date.now();
     const newSessionId = options.persistSession && !options.sessionId ? randomUUID() : undefined;
     const extraReadableDirs = normalizedExtraReadableDirs(options.extraReadableDirs);
@@ -296,7 +272,6 @@ export class ClaudeRuns {
       reportSessionId(options.onSessionId, newSessionId);
       const streamState: ClaudeOneShotStreamState | undefined = options.nativeGoal
         ? {
-            buffer: "",
             streamedText: "",
             toolContext: {},
             messages: [],
@@ -336,10 +311,7 @@ export class ClaudeRuns {
       claudeRunning = false;
       // Plain --output-format json is a single result, including the complete answer.
       if (stdoutFile && result.stdout.length >= CLI_DIAGNOSTIC_TAIL_CHARS) result.stdout = await readFile(stdoutFile, "utf8");
-      if (streamState?.buffer.trim()) {
-        handleClaudeOneShotStreamLine(streamState.buffer, streamState, participant, options);
-        streamState.buffer = "";
-      }
+      streamState?.lines?.();
       if (streamState?.error) {
         throw new Error(streamState.error);
       }
@@ -392,66 +364,18 @@ export class ClaudeRuns {
           Date.now() - startedAt
         );
       }
-      if (options.role && !options.sessionId && !options.forkFromSessionId && isClaudeAgentFlagUnsupported(error)) {
-        const fallback = await this.runClaudeOneShot(
-          participant,
-          options.role.promptFallbackPrompt,
-          repoPath,
-          kind,
-          signal,
-          {
-            persistSession: options.persistSession,
-            extraReadableDirs: options.extraReadableDirs,
-            memberSkillsDir: options.memberSkillsDir,
-            resumeFallbackPrompt: options.resumeFallbackPrompt,
-            images: options.images,
-            agentMode: options.agentMode,
-            permissions: options.permissions,
-            appMcp: options.appMcp,
-            agentEnv: options.agentEnv,
-            claudeEnvDefaults: options.claudeEnvDefaults,
-            agentEnvKey: options.agentEnvKey,
-            onOutput: options.onOutput,
-            onSessionId: options.onSessionId,
-            timeoutMs: options.timeoutMs,
-            nativeGoal: options.nativeGoal,
-            onProviderActivity: options.onProviderActivity
-          }
-        );
-        return {
-          ...fallback,
-          roleRuntime: "prompt-fallback",
-          warnings: [
-            ...(fallback.warnings ?? []),
-            `${participant.label}: Claude Code rejected --append-system-prompt; used prompt fallback for role instructions.`
-          ]
-        };
-      }
+      const again = keptOptions(options, ["persistSession", "extraReadableDirs", "memberSkillsDir", "images", "agentMode", "permissions", "appMcp",
+        "agentEnv", "claudeEnvDefaults", "agentEnvKey", "onOutput", "onSessionId", "timeoutMs", "nativeGoal", "onProviderActivity"]);
       // The session it resumes or forks is gone: a new one from the saved
       // chat context, as the warning that follows says. A fork only when its
       // source is gone (not for any other "not found").
-      if (options.sessionId ? isResumeMiss(error) : Boolean(options.forkFromSessionId) && isForkSourceMissingError(errorText(error))) {
-        if (options.resumeOnly) throw resumeOnlyMissError("Claude Code", error);
-        const restarted = await this.runClaudeOneShot(participant, options.resumeFallbackPrompt ?? prompt, repoPath, kind, signal, {
-          persistSession: options.persistSession,
-          extraReadableDirs: options.extraReadableDirs,
-          memberSkillsDir: options.memberSkillsDir,
-          images: options.images,
-          role: options.role,
-          agentMode: options.agentMode,
-          permissions: options.permissions,
-          appMcp: options.appMcp,
-          agentEnv: options.agentEnv,
-          claudeEnvDefaults: options.claudeEnvDefaults,
-          agentEnvKey: options.agentEnvKey,
-          onOutput: options.onOutput,
-          onSessionId: options.onSessionId,
-          timeoutMs: options.timeoutMs,
-          nativeGoal: options.nativeGoal,
-          onProviderActivity: options.onProviderActivity
-        });
-        return { ...restarted, sessionRestarted: true };
-      }
+      const rerun = await rerunOneShot(run, error, again, (next) => this.runClaudeOneShot(next), {
+        cli: "Claude Code",
+        roleRefused: !options.sessionId && !options.forkFromSessionId && isClaudeAgentFlagUnsupported(error),
+        roleWarning: "Claude Code rejected --append-system-prompt; used prompt fallback for role instructions.",
+        sessionLost: options.sessionId ? isResumeMiss(error) : Boolean(options.forkFromSessionId) && isForkSourceMissingError(errorText(error))
+      });
+      if (rerun) return rerun;
       // A failed run kept only the tail of its single JSON result in memory:
       // its denied actions are read from the whole file.
       const stdout = claudeRunning && stdoutFile && error instanceof CommandError && error.result.stdout.length >= CLI_DIAGNOSTIC_TAIL_CHARS
@@ -468,20 +392,15 @@ export class ClaudeRuns {
     }
   }
 
-  private async runClaudeWarmOrOneShot(
-    participant: ParticipantConfig,
-    prompt: string,
-    repoPath: string | undefined,
-    kind: ConversationKind,
-    signal: AbortSignal | undefined,
-    options: CliAgentRunOptions
-  ): Promise<ParticipantRunResult> {
-    if (this.cli.cliRuns.nativeAdmissionsFenced || this.cli.warmAgents.warmShutdown || (options.warm && this.cli.warmAgents.conversationClosing(options.warm.conversationId))) {
-      return this.cli.cliRuns.failed(participant, new Error("Native sessions are shutting down; this command did not start."));
+  private async runClaudeWarmOrOneShot(run: CliRun): Promise<ParticipantRunResult> {
+    const { participant, prompt, repoPath, kind, signal } = run;
+    let { options } = run;
+    if (this.cli.warmAgents.admissionClosed(options.warm?.conversationId)) {
+      return this.cli.cliRuns.failed(participant, new Error(NATIVE_SESSIONS_SHUTTING_DOWN));
     }
     const warm = options.warm;
     if (!warm) {
-      return this.runClaudeOneShot(participant, prompt, repoPath, kind, signal, options);
+      return this.runClaudeOneShot({ participant, prompt, repoPath, kind, signal, options });
     }
     // The member's mode as it is now chooses its process, as the alignment
     // below switches it to that mode: Bypass permissions needs a process
@@ -512,16 +431,14 @@ export class ClaudeRuns {
           if (notSwitched.replaceable && !replaced) {
             // Nothing runs in it: a process started in the member's mode
             // takes the message instead, as the CLI started again in it.
-            if (this.cli.warmAgents.entries.get(key) === claudeEntry) this.cli.warmAgents.entries.delete(key);
-            await this.cli.warmAgentClose.closeWarmAgent(claudeEntry, "mode-not-switched");
+            await this.cli.warmAgents.retireWarmAgent(key, claudeEntry, "mode-not-switched");
             const again = await this.acquireClaudeMemberProcess(participant, repoPath, kind, withClaudePermissionMode(options, wanted), warm, signal,
               "starting it again in its mode", options.onOutput);
             if ("error" in again) return this.cli.cliRuns.failed(participant, again.error);
             return admit(again.entry, again.fresh, true);
           }
           if (claudeEntry.unusable) {
-            if (this.cli.warmAgents.entries.get(key) === claudeEntry) this.cli.warmAgents.entries.delete(key);
-            await this.cli.warmAgentClose.closeWarmAgent(claudeEntry, "unusable");
+            await this.cli.warmAgents.retireWarmAgent(key, claudeEntry, "unusable");
           } else {
             this.cli.warmAgents.scheduleWarmIdleTimerIfLive(claudeEntry, warm.idleTimeoutMs);
           }
@@ -547,6 +464,7 @@ export class ClaudeRuns {
               if (!freshProcess) warm.onReplyStarted?.(start);
             },
             onMessageWritten: warm.onMessageWritten,
+            onWithdrawable: warm.onWithdrawable,
             onPromptSuggestion: warm.onPromptSuggestion,
             allowEmptyContent: options.allowEmptyContent,
             roleRuntime: options.role && !options.sessionId && !options.forkFromSessionId ? "claude-agent" : undefined,
@@ -555,20 +473,14 @@ export class ClaudeRuns {
           participant,
           options
         );
-        if (result.appMcpClientFailed) {
-          this.cli.warmAgents.entries.delete(key);
-          await this.cli.warmAgentClose.closeWarmAgent(claudeEntry, "app-mcp-unavailable");
-          return result;
-        }
-        if (claudeEntry.unusable) {
-          this.cli.warmAgents.entries.delete(key);
-          await this.cli.warmAgentClose.closeWarmAgent(claudeEntry, "unusable");
+        if (result.appMcpClientFailed || claudeEntry.unusable) {
+          await this.cli.warmAgents.retireWarmAgent(key, claudeEntry, result.appMcpClientFailed ? "app-mcp-unavailable" : "unusable");
           return result;
         }
         this.cli.warmAgents.scheduleWarmIdleTimer(claudeEntry, warm.idleTimeoutMs);
         return result;
       } catch (error) {
-        if (!claudeEntry.unusable && !claudeEntry.closed && !processExited(claudeEntry.process)) {
+        if (canTakeTurns(claudeEntry)) {
           // Only this reply ended (Stop interrupted it, or the CLI dropped it):
           // the process, its session and any background work keep running, as
           // after Esc in the dedicated CLI.
@@ -582,17 +494,11 @@ export class ClaudeRuns {
           }
           return this.cli.cliRuns.failed(participant, error);
         }
-        this.cli.warmAgents.entries.delete(key);
-        await this.cli.warmAgentClose.closeWarmAgent(claudeEntry, signal?.aborted ? "aborted" : "failed");
+        await this.cli.warmAgents.retireWarmAgent(key, claudeEntry, signal?.aborted ? "aborted" : "failed");
         if (signal?.aborted) {
           return this.cli.cliRuns.failed(participant, error);
         }
-        void this.cli.cliRuns.writeDebugLog("cli-agent-warm-failed-without-replay", {
-          providerKind: participant.kind,
-          participantId: participant.id,
-          conversationId: warm.conversationId,
-          error: errorText(error)
-        });
+        this.cli.cliRuns.logWarm("failed-without-replay", participant, warm.conversationId, { error: errorText(error) });
         // A new session (a fork's copy, or a clean one) whose CLI exited
         // before it started any step: no session was made (Claude Code exits
         // at once when it cannot load the session it forks), although the
@@ -606,7 +512,10 @@ export class ClaudeRuns {
           : this.cli.cliRuns.failed(participant, error);
       }
     });
-    return admit(acquired.entry, acquired.fresh, false);
+    // A process started for this message: "Starting Claude Code" until its first event (MCP servers, hooks).
+    const starting = acquired.fresh ? startingRow(options.onOutput, "Claude Code") : undefined;
+    if (starting) options = { ...options, onOutput: starting.onOutput };
+    return admit(acquired.entry, acquired.fresh, false).finally(() => starting?.end());
   }
 
   /**
@@ -657,18 +566,13 @@ export class ClaudeRuns {
       if (autoRefused) {
         return { error: new Error(`Claude Code's auto mode is not available for ${name} (${reason}), so the message was not sent. Choose another mode for ${name}.`), replaceable: false };
       }
-      if (error instanceof ClaudeControlError && error.timedOut) {
-        return {
-          error: new Error(idle
-            ? `Claude Code did not answer when asked to switch ${name} to ${label}, so the message was not sent. Send it again.`
-            : `Claude Code did not answer when asked to switch ${name} to ${label} while its background tasks run, so the message was not sent. Send it again when they have finished, or stop them.`),
-          replaceable
-        };
-      }
+      const timedOut = error instanceof ClaudeControlError && error.timedOut;
+      const action = timedOut ? `did not answer when asked to switch ${name} to ${label}` : `did not switch ${name} to ${label}`;
+      const suffix = timedOut ? "" : ` (${reason})`;
       return {
         error: new Error(idle
-          ? `Claude Code did not switch ${name} to ${label} (${reason}), so the message was not sent. Send it again.`
-          : `Claude Code did not switch ${name} to ${label} while its background tasks run (${reason}), so the message was not sent. Send it again when they have finished, or stop them.`),
+          ? `Claude Code ${action}${suffix}, so the message was not sent. Send it again.`
+          : `Claude Code ${action} while its background tasks run${suffix}, so the message was not sent. Send it again when they have finished, or stop them.`),
         replaceable
       };
     }
@@ -703,7 +607,7 @@ export class ClaudeRuns {
     onOutput: CliAgentOutputCallback | undefined
   ): Promise<{ entry: WarmAgentEntry; fresh: boolean } | { error: Error; cancelled: boolean }> {
     const cancelled = { error: new Error(CLAUDE_WARM_CANCELLED_MESSAGE), cancelled: true };
-    const shuttingDown = { error: new Error("Native sessions are shutting down; this command did not start."), cancelled: false };
+    const shuttingDown = { error: new Error(NATIVE_SESSIONS_SHUTTING_DOWN), cancelled: false };
     const key = warmAgentKey(participant, repoPath, kind, options);
     const scopeKey = warmAgentScopeKey(warm);
     this.claudeScopeWaits++;
@@ -716,7 +620,7 @@ export class ClaudeRuns {
     if (!settled || signal?.aborted) {
       return cancelled;
     }
-    if (this.cli.cliRuns.nativeAdmissionsFenced || this.cli.warmAgents.warmShutdown || this.cli.warmAgents.conversationClosing(warm.conversationId)) {
+    if (this.cli.warmAgents.admissionClosed(warm.conversationId)) {
       return shuttingDown;
     }
     const finishPreparation = this.cli.warmAgents.beginWarmPreparation(key);
@@ -725,13 +629,10 @@ export class ClaudeRuns {
       if (signal?.aborted) {
         return cancelled;
       }
-      const live = this.cli.warmAgents.entries.get(key);
-      if (live && !live.closed && !live.unusable && !processExited(live.process)) {
-        return { entry: live, fresh: false };
-      }
+      // Claude Code's processes are never retired while they serve a reply.
+      const live = await this.cli.warmAgents.keptEntry(key, true);
       if (live) {
-        this.cli.warmAgents.entries.delete(key);
-        await this.cli.warmAgentClose.closeWarmAgent(live, live.unusable ? "unusable" : "stale");
+        return { entry: live, fresh: false };
       }
       try {
         await ensureLoginShellEnvPrimed();
@@ -741,19 +642,10 @@ export class ClaudeRuns {
         // connects its MCP servers.
         notifyClaudeReplyStarted(warm);
         const entry = await this.cli.claudeProcess.createClaudeWarmAgent(key, scopeKey, participant, repoPath, kind, options, claudeExecutable);
-        void this.cli.cliRuns.writeDebugLog("cli-agent-warm-started", {
-          providerKind: participant.kind,
-          participantId: participant.id,
-          conversationId: warm.conversationId
-        });
+        this.cli.cliRuns.logWarm("started", participant, warm.conversationId);
         return { entry, fresh: true };
       } catch (error) {
-        void this.cli.cliRuns.writeDebugLog("cli-agent-warm-start-failed", {
-          providerKind: participant.kind,
-          participantId: participant.id,
-          conversationId: warm.conversationId,
-          error: errorText(error)
-        });
+        this.cli.cliRuns.logWarm("start-failed", participant, warm.conversationId, { error: errorText(error) });
         return { error: error instanceof Error ? error : new Error(String(error)), cancelled: false };
       }
     } finally { finishPreparation(); }
@@ -782,11 +674,7 @@ export class ClaudeRuns {
     }
     const itemId = `claude-scope-wait-${randomUUID()}`;
     const label = `Waiting for ${participant.label}'s running work to finish before ${purpose}`;
-    emitLiveOutput(onOutput, "tool", `${label}\n`, undefined, {
-      activityKind: "status",
-      activityStatus: "started",
-      activityItemId: itemId
-    });
+    emitStatusRow(onOutput, label, "started", itemId);
     let status: "completed" | "failed" = "completed";
     try {
       for (const entry of busy) {
@@ -795,11 +683,7 @@ export class ClaudeRuns {
     } catch {
       status = "failed";
     } finally {
-      emitLiveOutput(onOutput, "tool", `${label}\n`, undefined, {
-        activityKind: "status",
-        activityStatus: status,
-        activityItemId: itemId
-      });
+      emitStatusRow(onOutput, label, status, itemId);
     }
     return status === "completed";
   }

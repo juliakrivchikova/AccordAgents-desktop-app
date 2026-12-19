@@ -310,7 +310,7 @@ export function startWhenReady(desktopApp: DesktopApp): void {
       desktopApp.chatService.setMachineWaitReason((machineId) => machineLink.turnWaitReason(machineId));
       desktopApp.chatService.setMachineMemberRestartSupport((machineId, feature) => machineLink.memberRestartSupport(machineId, feature));
       desktopApp.chatService.setMachineSessionMove((target) => machineLink.sessionMoveTarget(target));
-      desktopApp.chatService.setMachineForkToNewChatSupport((machineId) => machineLink.forkToNewChatSupport(machineId));
+      desktopApp.chatService.setMachineForkToNewChatSupport((machineId, kind) => machineLink.forkToNewChatSupport(machineId, kind));
       desktopApp.chatService.setMachineCliModesSupport((machineId) => machineLink.cliModesSupport(machineId), (machineId) => machineLink.neverAskingModes(machineId));
       desktopApp.chatService.setMachineFileAttachmentsSupport((machineId) => machineLink.fileAttachmentsSupport(machineId));
       desktopApp.chatService.setMachineCliStartDefaults((machineId) => machineLink.cliStartDefaults(machineId));

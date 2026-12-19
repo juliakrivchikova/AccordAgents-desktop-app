@@ -28,6 +28,9 @@ test("progress deltas grow with new text, preserve tool changes and reject missi
   assert.equal(reconstructed?.agentProgress?.activityEvents?.[0].status, "completed");
   const bad = encodeMachineProgress(before, progress("replacement"), { conversationId: "chat", streamId: "stream", sequence: 257, previousEventId: eventId });
   assert.throws(() => decodeMachineProgress(undefined, { ...bad, content: { retain: 2, append: "x" } }), /text base/);
+  const warned = progress("Done.");
+  warned.agentProgress!.activityEvents![0]!.kind = "warning";
+  assert.deepEqual(decodeMachineProgress(undefined, encodeMachineProgress(undefined, warned, { conversationId: "chat", streamId: "w", sequence: 1 })), warned, "a CLI's warning row from a machine");
   assert.throws(() => decodeMachineProgress(before, { ...bad, activity: { upserts: [], removedIds: [], order: ["missing"] } }), /activity base/);
 });
 

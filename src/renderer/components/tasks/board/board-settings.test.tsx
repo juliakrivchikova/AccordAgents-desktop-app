@@ -45,7 +45,7 @@ function asked(): { requests: HubTasksRequest[] } {
 
 test("board settings: the fields as a table with Priority built in; New field adds one, saved with the rest", async () => {
   const { requests } = asked();
-  const view = await mounted(<BoardSettingsDialog board={board} onClose={noop} onSaved={noop} />);
+  const view = await mounted(<BoardSettingsDialog boards={[board]} onClose={noop} onSaved={noop} />);
   try {
     const dialog = document.querySelector<HTMLElement>("[data-testid=tasks-board-settings]")!;
     assert.match(dialog.textContent ?? "", /Board settings · app/);
@@ -90,7 +90,7 @@ async function choose(trigger: HTMLElement, label: string): Promise<void> {
 
 test("a board keeps its Backlog, Working and Done columns: removing the only Done one is refused, saying why; another column goes", async () => {
   const { requests } = asked();
-  const view = await mounted(<BoardSettingsDialog board={board} onClose={noop} onSaved={noop} />);
+  const view = await mounted(<BoardSettingsDialog boards={[board]} onClose={noop} onSaved={noop} />);
   try {
     const dialog = document.querySelector<HTMLElement>("[data-testid=tasks-board-settings]")!;
     const rows = () => [...dialog.querySelectorAll<HTMLElement>("[data-testid=tasks-settings-columns] .tasks-settings-row")];
@@ -125,7 +125,7 @@ test("removing a type tasks have asks which type they move to, as Jira does; one
       return { ok: true, value: request.action === "board" ? { ...board, typeUse: { bug: 3, feature: 1 } } : board };
     }
   };
-  const view = await mounted(<BoardSettingsDialog board={board} onClose={noop} onSaved={noop} />);
+  const view = await mounted(<BoardSettingsDialog boards={[board]} onClose={noop} onSaved={noop} />);
   try {
     const dialog = document.querySelector<HTMLElement>("[data-testid=tasks-board-settings]")!;
     assert.deepEqual(requests.map((request) => request.action), ["board"], "the counts are read fresh");
@@ -184,7 +184,7 @@ async function typesTab(use: () => Record<string, number> | undefined | "unreach
       return { ok: true, value: request.action === "board" ? { ...board, ...(counts ? { typeUse: counts } : {}) } : board };
     }
   };
-  const view = await mounted(<BoardSettingsDialog board={board} onClose={noop} onSaved={noop} />);
+  const view = await mounted(<BoardSettingsDialog boards={[board]} onClose={noop} onSaved={noop} />);
   const dialog = document.querySelector<HTMLElement>("[data-testid=tasks-board-settings]")!;
   await act(async () => {
     dialog.querySelectorAll<HTMLElement>("[role=tab]")[1].dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
@@ -330,7 +330,7 @@ test("a type is removed as the server tells it: a new type of the same name, spa
 
 test("New task starts with the board's first type and Major; every task has a type", async () => {
   const { requests } = asked();
-  const view = await mounted(<NewTaskDialog board={board} onClose={noop} onCreated={noop} />);
+  const view = await mounted(<NewTaskDialog boards={[board]} onClose={noop} onCreated={noop} />);
   try {
     const dialog = document.querySelector<HTMLElement>("[data-testid=tasks-new-task]")!;
     assert.equal(dialog.querySelector("[data-testid=tasks-new-task-type]")?.textContent, "Bug");

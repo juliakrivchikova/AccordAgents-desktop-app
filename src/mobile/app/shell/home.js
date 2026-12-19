@@ -5,6 +5,7 @@ import { closeChatSearch } from "../chats/chatSearch.js";
 import { clearFocusMark, selectedConversationId } from "../chats/openChat.js";
 import { pendingAttachments } from "../composer/pickedImages.js";
 import { closeImageViewer } from "../media/attachments.js";
+import { closeArtifactView } from "../chat/artifactView.js";
 import { closeMembersSheet } from "../members/membersSheet.js";
 import { closeNewChat } from "../newChat/newChatOffer.js";
 import { loadPairing } from "../pairing/pairing.js";
@@ -74,6 +75,7 @@ export function leaveOpenChat() {
   clearFocusMark();
   closeMembersSheet();
   closeImageViewer();
+  closeArtifactView();
   setOpenThreadRootId(undefined);
   setOpenMemberSessionId(undefined);
   localStorage.removeItem(ACTIVE_CONVERSATION_KEY);

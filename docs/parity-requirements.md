@@ -23,18 +23,22 @@ This covers, without being limited to: available tools, output and streaming,
 permissions and approvals, cancellation and its consequences, sessions and
 resume, compaction, skills and rules, models, attachments, errors and warnings.
 
-## Requirement 2 — a local participant behaves exactly like its dedicated CLI
+## Requirement 2 — a local participant behaves like its dedicated CLI or its desktop app
 
 Working with one participant in AccordAgents must feel like working with that
 agent through its regular, dedicated CLI, to the extent the CLI itself allows.
+Behaving as that agent's own desktop app does (Claude, ChatGPT, Antigravity and
+the like) is just as acceptable (the User, 2026-12-19: «поведение как в
+соответствующих desktop приложениях (claude, chatGPT, antigravity, etc) также
+приемлемо как cli»).
 
-The dedicated CLI is the source of truth. Where the CLI defines behavior,
-AccordAgents mirrors it rather than inventing app-specific semantics. Where the
-CLI cannot do something at all, AccordAgents is not required to invent it — the
-requirement is parity, not superset.
+The dedicated CLI and the agent's own desktop app are the source of truth. Where
+either defines behavior, AccordAgents mirrors one of them rather than inventing
+app-specific semantics. Where neither can do something at all, AccordAgents is
+not required to invent it — the requirement is parity, not superset.
 
-CLI behavior evolves. Verify the current behavior when implementing or revisiting
-a feature rather than relying on an earlier assumption.
+CLI and desktop app behavior evolves. Verify the current behavior when
+implementing or revisiting a feature rather than relying on an earlier assumption.
 
 ## Standing decisions
 
@@ -370,6 +374,7 @@ fix or the User's approval as exceptions.
 
 | Divergence | Requirement | Evidence | Status |
 | --- | --- | --- | --- |
+| **A member's provider switches only when its session is on this computer.** A member on a machine or in the cloud shows its other providers' models disabled with "The session runs on another device". | 1 | `feat/session-provider-switch` (2026-12-18): `ProviderSwitches.elsewhereBlock`; moving a session between providers on a machine needs its own operation between the devices. | Open: awaits the User's decision before the branch merges (approve as an exception, or switch on machines and in the cloud too). |
 | **A plugin from a marketplace that is a folder on this computer is not installed on the cloud machines.** Install in Settings → Plugins (or `/plugin`, `codex plugin` in a terminal) puts a plugin on this computer, and every cloud machine this computer set up installs it too with the same CLI's own command (`shared/pluginMirror.ts`; the User, 2026-12-08: a plugin goes on all her computers); a plugin whose marketplace is a local folder (a Claude Code `directory` source, a Codex `local` one other than Codex's own bundled marketplaces) shows "Not available" for the machine on its card. | 1 | `feat/plugin-install-everywhere` (2026-12-08): the folder does not exist on a machine, the same reason as the approved exception for automatic path variables. Live QA: desktop + local server + machine runtime, Claude and Codex plugins installed, removed, and caught up by a machine that was off. | Awaits the User's approval as an exception. |
 | **A plugin's own settings do not reach the cloud machines, and a plugin turned off here is removed there.** A value a plugin asks for (`claude plugin install --config`, `/plugin configure`) stays in this computer's CLI settings, so the machine's copy runs without it; a plugin disabled here is uninstalled on the machines (and installed again when it is enabled), not disabled. | 1 | Same branch; the machine receives only the plugin ids, their marketplace sources (with the ref and folders the marketplace was added with) and the commands the User accepted. | Open. |
 | **A Grok member's shell deny rules hold only for a call Grok asks about.** `grok agent` (1.0.92) takes no permission rules: `--deny` before `agent` is ignored (checked: `--deny Bash` let a shell command run) and ACP has no rules field, so the app refuses a denied command when Grok asks; in Always-approve nothing asks, and in Auto-review a call its classifier approves does not either. The member's instructions say so. | 2 | Same branch, `grokLaunch.ts` (`grokAutoAnswer`). | Awaits the User. |

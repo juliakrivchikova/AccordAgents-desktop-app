@@ -2,6 +2,7 @@ import type { AgentContextUsage, ChatAgentActivityKind, ConversationKind, Partic
 import type { CliAgentCodexServerRequestCallback, CliAgentOutputCallback, CliAgentRunOptions } from "../types";
 import type { CliModules } from "../modules";
 import type { CliDependencies } from "../dependencies";
+import type { CliThought } from "../runs/outputText";
 
 /** What one ACP agent process is started with. */
 export interface AcpProcessLaunch {
@@ -54,15 +55,8 @@ export interface AcpTurnTokens {
   compactionRecorded?: boolean;
   /** A compaction that failed (AcpAgentProcess.compactionOutcome): a record its CLI writes as it exits counts it (agy's). */
   compactionFailed?: boolean;
-}
-
-export interface AcpPendingRequest {
-  method: string;
-  resolve: (result: unknown) => void;
-  reject: (error: Error) => void;
-  timer?: NodeJS.Timeout;
-  /** Told as the answer is read, before anything the CLI sends after it. */
-  onAnswer?: (result: unknown) => void;
+  /** The CLI's cut point for this turn (Antigravity `step-<N>` `messageId`). */
+  sessionCut?: string;
 }
 
 export interface AcpTurn extends AcpTurnTokens {
@@ -82,6 +76,8 @@ export interface AcpTurn extends AcpTurnTokens {
   cancelGraceTimer?: NodeJS.Timeout;
   /** What the app refused by itself (the member's rights), said with the reply. */
   warnings: string[];
+  /** What the CLI thinks now (agent_thought_chunk), folded once it answers or acts. */
+  thought?: CliThought;
   onOutput?: CliAgentOutputCallback;
   onRequest?: CliAgentCodexServerRequestCallback;
   /** The CLI answered this turn (its first update): its session holds the message. */
@@ -126,6 +122,12 @@ export interface AcpTurnInput {
   compaction: boolean;
 }
 
+export interface AcpForkSessionResult {
+  opened: Record<string, unknown> | undefined;
+  cutMissed?: string;
+  sourceSessionId?: string;
+}
+
 /** What one `session/prompt` came back with. */
 export interface AcpPromptDone {
   text: string;
@@ -134,4 +136,6 @@ export interface AcpPromptDone {
   context?: AgentContextUsage;
   /** A message typed into the turn took it over (steer): the turn goes on in that message's reply. */
   handedOver: boolean;
+  /** The CLI's cut point for this turn (Antigravity `step-<N>` `messageId`). */
+  sessionCut?: string;
 }

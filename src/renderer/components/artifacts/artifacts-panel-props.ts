@@ -1,10 +1,12 @@
-import type { ArtifactSummary } from "../../../shared/types";
+import type { ArtifactSummary, ChatParticipant } from "../../../shared/types";
 import type { SharedSidePanelResize } from "../primitives";
 import type { ArtifactFocusRequest } from "./use-artifacts";
 
 export interface ArtifactsPanelProps {
   conversationId: string;
   members: string[];
+  /** The chat's members, for their marks and names beside a document's signers. */
+  participants?: ChatParticipant[];
   artifacts: ArtifactSummary[];
   loading?: boolean;
   selectedId?: string;

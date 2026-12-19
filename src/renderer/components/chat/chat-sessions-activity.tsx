@@ -3,15 +3,14 @@ import { memo, useMemo, type ReactNode } from "react";
 import { MarkdownText } from "../content/markdown-text";
 import { chatLiveReplyPieces, finishedTurnBlocks } from "../../../shared/liveReplyOrder";
 import { SESSIONS_WORK_STATUS_LABELS } from "../../../shared/mainSessionView";
-import type { ChatProcessingTranscriptView } from "../../../shared/processingTranscript";
+import { chatSegmentHasVisibleText, type ChatProcessingTranscriptView } from "../../../shared/processingTranscript";
 import type { TaskPlanStep } from "../../../shared/tasks";
 import type { ChatAgentActivityEvent, ChatImageAttachment, ChatInterimPost } from "../../../shared/types";
 import { ChatSessionsActivityRows, ChatSessionsRunFold } from "./chat-activity-rows";
 import { ChatInterimPostBlock } from "./chat-interim-posts";
 import { ChatLiveReplyPieces, ChatLiveSteps } from "./chat-live-steps";
 import { ChatPlanCard } from "./chat-plan-card";
-import { useStreamingElapsedSeconds } from "./chat-streaming";
-import { formatWorkedDuration } from "./chat-worked-row";
+import { formatWorkedDuration, useStreamingElapsedSeconds } from "./chat-worked-row";
 
 /**
  * A reply's work in the sessions view, as T3 Code shows a turn in progress
@@ -96,7 +95,9 @@ export const ChatSessionsFinishedTurn = memo(function ChatSessionsFinishedTurn(p
 
 /** Whether a finished reply has steps or earlier words for its fold. */
 export function sessionsReplyHasActivity(activityEvents: readonly ChatAgentActivityEvent[], view: ChatProcessingTranscriptView | undefined): boolean {
-  return activityEvents.length > 0 || Boolean(view && view.leadingSegments.some((segment) => segment.content.trim()));
+  return activityEvents.length > 0 || Boolean(
+    view && view.leadingSegments.some((segment) => chatSegmentHasVisibleText(segment, segment.key === "full" ? view.fullFinalSpan : undefined))
+  );
 }
 
 /**
@@ -138,7 +139,7 @@ export const ChatSessionsRunningReply = memo(function ChatSessionsRunningReply(p
           pieces={pieces}
           foldSteps={props.foldSteps}
           words={(text) => <div className="chat-sessions-activity-words"><MarkdownText content={text} /></div>}
-          notice={(event) => <ChatSessionsActivityRows events={[event]} />}
+          notice={(event) => <ChatSessionsActivityRows events={[event]} live={event.status === "started"} />}
           post={(post) => <ChatInterimPostBlock conversationId={props.conversationId} post={post} attachments={props.attachments} />}
         />
         {props.tasks}

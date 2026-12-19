@@ -1,0 +1,20 @@
+{
+ "port": 18437,
+ "cwd": "/tmp/provider-switch-step0/claude-code/work/zai",
+ "args": [
+  "--model",
+  "glm-5.3"
+ ],
+ "env": {
+  "ANTHROPIC_AUTH_TOKEN": "step0-dummy-not-a-key",
+  "API_TIMEOUT_MS": "3000000",
+  "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+  "ANTHROPIC_DEFAULT_OPUS_MODEL": "glm-5.3",
+  "ANTHROPIC_DEFAULT_SONNET_MODEL": "glm-5.3",
+  "ANTHROPIC_DEFAULT_FABLE_MODEL": "glm-5.3",
+  "ANTHROPIC_DEFAULT_HAIKU_MODEL": "glm-5.3-flash",
+  "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "1000000"
+ },
+ "turns": [],
+ "usageFirst": true
+}

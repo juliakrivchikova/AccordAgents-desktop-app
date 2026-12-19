@@ -110,7 +110,8 @@ export function deriveChatMessage(
   const processingTranscriptView = !isStreaming && processingTranscript ? chatProcessingTranscriptView(processingTranscript.content, displayContent, {
     retainedStart: processingTranscript.retainedStart,
     truncated: processingTranscript.truncated,
-    omittedActivityEventCount: processingTranscript.omittedActivityEventCount
+    omittedActivityEventCount: processingTranscript.omittedActivityEventCount,
+    rawFinalContent: message.content
   }) : undefined;
   // Queued here (queuedBehind) or, for a member on a machine, by its own word (turnQueued), as on the phone.
   const queuedBehind = isStreaming ? message.metadata?.queuedBehind ?? (message.metadata?.turnQueued ? { handle: participant?.handle ?? "" } : undefined) : undefined;

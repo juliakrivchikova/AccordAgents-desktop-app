@@ -165,6 +165,22 @@
   white-space: nowrap;
 }
 
+/* A CLI's warning in the classic view: icon and words in the warning colour,
+   wrapping with the icon on the first line (variant A, the User, 2026-12-18). */
+.chat-inline-activity-event.is-warning .chat-inline-activity-heading {
+  align-items: start;
+  color: var(--ui-warning);
+}
+
+.chat-inline-activity-event.is-warning .chat-inline-activity-heading svg {
+  margin-top: 1px;
+  color: var(--ui-warning);
+}
+
+.chat-inline-activity-event.is-warning .chat-inline-activity-heading span {
+  white-space: normal;
+}
+
 .chat-inline-activity-toggle {
   padding: 0;
   border: 0;

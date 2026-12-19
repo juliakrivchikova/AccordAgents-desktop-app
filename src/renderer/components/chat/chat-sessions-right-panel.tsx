@@ -10,18 +10,23 @@ import { MEMBER_DEFAULT_EFFORT_LABEL, memberInCodexPlan } from "../../../shared/
 import { SESSIONS_REMOVED_MEMBER_DETAIL, sessionsMemberDetail, sessionsMemberStatus, sessionsOwnRequestWaitLabel, sessionsTaskDurationMs, type SessionsMemberRow } from "../../../shared/mainSessionView";
 import { sessionsActivityRow } from "../../../shared/sessionsActivity";
 import { memberLiveKey } from "../../../shared/taskLive";
-import type { ArtifactSummary, ChatMessage, ChatParticipant, Conversation } from "../../../shared/types";
+import type { ArtifactSummary, ChatAppToolApproval, ChatMessage, ChatParticipant, Conversation } from "../../../shared/types";
 import { AccordLinesContext } from "./chat-accord-closed-line";
 import { ChatAccordPanel } from "./chat-accord-panel";
+import { chatAppToolApprovals } from "./chat-app-tool-data";
+import { ChatAppToolApprovalList } from "./chat-app-tool-approvals";
+import { ChatAwaitingDockSlot } from "./chat-awaiting-dock";
+import { useMemberSessionCards } from "./chat-member-session-cards";
 import type { ChatAgentDetail } from "./chat-agent-row";
 import { ChatMembersPanel } from "./chat-members-panel";
 import { ChatMemberSessionPanel, type ChatMemberSendRequest } from "./chat-member-session-panel";
 import { chatRoleLabel, participantProviderLabel } from "./chat-mention-directory";
 import { ChatBackgroundTasksContext, type ChatParticipantRosterStatus } from "./chat-roster-status";
 import { isWaitingReply, waitingMessages } from "../../../shared/waitingMessages";
-import { orderTimelineBottom } from "../../../shared/timelineBottom";
+import { orderTimelineBottom, withoutRemovedMessages } from "../../../shared/timelineBottom";
 import { isChatMessageHiddenInSessions } from "./chat-thread-data";
 import { chatWaitingLines, composerSendNow } from "./chat-waiting-message";
+import { queuedRowsOf, useQueuedRows } from "./chat-queue";
 import type { ChatRightPanelState } from "./use-chat-right-panel";
 import type { ChatSessionsView } from "./use-chat-sessions-view";
 import type { ChatSideFilesState } from "./use-chat-side-files";
@@ -41,6 +46,7 @@ export { panelMessageProps, type ChatPanelMessageContext };
 const MEMBER_OLDER_PAGES_MAX = 6;
 const NO_RUN_IDS: readonly string[] = [];
 const NO_MESSAGES: readonly ChatMessage[] = [];
+const NO_APPROVALS: readonly ChatAppToolApproval[] = [];
 
 export function useLoadOlderUntilMember(count: number, hasOlder: boolean, loading: boolean, load: () => void): () => void {
   const run = useRef<{ from: number; pages: number } | undefined>();
@@ -113,27 +119,53 @@ export function ChatSessionsRightPanel(props: {
   const memberId = panel?.kind === "member" ? panel.participantId : undefined;
   const participant = memberId ? props.participants.find((candidate) => candidate.id === memberId) : undefined;
   const former = memberId && !participant ? sessions.formerRows.find((row) => row.member.id === memberId) : undefined;
-  const messages = useMemo(
+  const sessionMessages = useMemo(
     () => memberId
-      ? orderTimelineBottom(
-        memberSessionMessages(conversation.messages, memberId, sessions.index).filter((message) => !isChatMessageHiddenInSessions(conversation, message) && !isWaitingReply(message)),
-        (message) => message,
-        (message) => message.createdAt,
-        conversation.messages
-      )
+      ? memberSessionMessages(conversation.messages, memberId, sessions.index).filter((message) => !isChatMessageHiddenInSessions(conversation, message) && !isWaitingReply(message))
       : NO_MESSAGES,
     [conversation.messages, memberId, sessions.index]
   );
+  const orderedMessages = useMemo(
+    () => withoutRemovedMessages(orderTimelineBottom(sessionMessages, (message) => message, (message) => message.createdAt, conversation.messages),
+      (message) => message, conversation.messages),
+    [conversation.messages, sessionMessages]
+  );
+  // Its cards here as on the main timeline: waiting ones pinned above its
+  // composer, answered ones in its replies (chat-member-session-cards.ts).
+  const storedApprovals = memberId ? conversation.metadata.pendingAppToolApprovals : undefined;
+  const approvals = useMemo(() => (storedApprovals ? chatAppToolApprovals(conversation) : NO_APPROVALS), [storedApprovals]);
+  const cards = useMemberSessionCards({ memberId, messages: orderedMessages, approvals, hides: sessions.hidesApproval });
+  const messages = useMemo(
+    () => (cards.pinnedIds.size > 0 ? orderedMessages.filter((message) => !cards.pinnedIds.has(message.id)) : orderedMessages),
+    [cards.pinnedIds, orderedMessages]
+  );
+  // What it has not taken yet of her messages: its queue at the bottom of its session.
+  const queued = useQueuedRows(useMemo(() => queuedRowsOf(sessionMessages, conversation.messages, memberId), [conversation.messages, memberId, sessionMessages]));
   // Its own session: what can be done for it alone, naming nobody.
   const waiting = useMemo(() => memberId
     ? chatWaitingLines(new Map([...waitingMessages(conversation.messages, memberId)].map(([id, one]) => [id, [one]])), () => undefined, () => "")
     : undefined, [conversation.messages, memberId]);
-  const ownCount = useMemo(() => messages.filter((message) => message.participantId === memberId).length, [messages, memberId]);
+  const ownCount = useMemo(() => orderedMessages.filter((message) => message.participantId === memberId).length, [orderedMessages, memberId]);
   const loadOlder = useLoadOlderUntilMember(ownCount, props.hasOlderMessages, props.olderMessagesLoading, props.onLoadOlderMessages);
   const messagePropsForPanel = useCallback(
-    (message: ChatMessage) => panelMessageProps(messageContext, message),
-    [messageContext]
+    (message: ChatMessage) => {
+      const item = panelMessageProps(messageContext, message);
+      const replyCards = cards.byMessageId.get(message.id);
+      return replyCards ? { ...item, replyCards } : item;
+    },
+    [cards.byMessageId, messageContext]
   );
+  const renderCard = useCallback((approval: ChatAppToolApproval) => (
+    <ChatAppToolApprovalList
+      approvals={[approval]}
+      participants={props.participants}
+      savedParticipants={settings.chatParticipantConfigs}
+      cliProviderHosts={settings.cliProviderHosts}
+      roles={settings.chatRoleConfigs}
+      submittingIds={messageContext.submittingApprovalIds}
+      onRespond={messageContext.onRespondToAppToolApproval}
+    />
+  ), [messageContext.onRespondToAppToolApproval, messageContext.submittingApprovalIds, props.participants, settings]);
   const sendNow = useMemo(
     () => (memberId ? composerSendNow(conversation.messages, memberId, messageContext.onSendNow) : undefined),
     [conversation.messages, memberId, messageContext.onSendNow]
@@ -283,6 +315,20 @@ export function ChatSessionsRightPanel(props: {
       status={status}
       runIds={props.runIdsByParticipantId.get(memberId) ?? NO_RUN_IDS}
       messages={messages}
+      cards={cards.unplaced}
+      renderCard={renderCard}
+      dock={(
+        <ChatAwaitingDockSlot
+          items={cards.awaiting}
+          conversationId={conversation.id}
+          participants={props.participants}
+          settings={settings}
+          submittingApprovalIds={messageContext.submittingApprovalIds}
+          submittingChoiceIds={messageContext.submittingChoiceIds}
+          onRespondToAppToolApproval={messageContext.onRespondToAppToolApproval}
+          onRespondToChoice={messageContext.onRespondToChoice}
+        />
+      )}
       messageProps={messagePropsForPanel}
       appSettings={settings}
       conversationId={conversation.id}
@@ -299,6 +345,7 @@ export function ChatSessionsRightPanel(props: {
         ? { statusLabel: props.stoppingWaits?.has(memberId) ? WAITING_TASK_STOPPING_LABEL : sessionsOwnRequestWaitLabel(ownWait) } : {})}
       waiting={waiting}
       sendNow={sendNow}
+      queued={queued}
       onBack={rightPanel.openMembers}
       onClose={rightPanel.close}
     />

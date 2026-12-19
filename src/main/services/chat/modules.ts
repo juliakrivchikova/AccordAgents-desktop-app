@@ -34,6 +34,7 @@ import { ExecutorLeases } from "./sessions/executorLeases";
 import { InferredRequests } from "./requests/inferredRequests";
 import { MachineSupport } from "./host/machineSupport";
 import { MemberMoves } from "./members/memberMoves";
+import { ProviderSwitches } from "./members/providerSwitch";
 import { MemberRestart } from "./members/memberRestart";
 import { MemberStop } from "./members/memberStop";
 import { MainApprovals } from "./approvals/mainApprovals";
@@ -77,6 +78,7 @@ import { ServerTurns } from "./server/serverTurns";
 import { ToolPermissions } from "./approvals/toolPermissions";
 import { TurnPrompt } from "./turns/turnPrompt";
 import { TurnQueue } from "./turns/turnQueue";
+import { QueueEdits } from "./turns/queueEdits";
 
 /** The chat service's parts. Each names the ones it uses in its constructor. */
 export interface ChatModules {
@@ -100,6 +102,7 @@ export interface ChatModules {
   readonly memberRestart: MemberRestart;
   readonly memberStop: MemberStop;
   readonly memberMoves: MemberMoves;
+  readonly providerSwitches: ProviderSwitches;
   readonly rosterTools: RosterTools;
   readonly rosterChanges: RosterChanges;
   readonly queuedRosterChanges: QueuedRosterChanges;
@@ -134,6 +137,7 @@ export interface ChatModules {
   readonly participantBatch: ParticipantBatch;
   readonly participantTurn: ParticipantTurn;
   readonly turnQueue: TurnQueue;
+  readonly queueEdits: QueueEdits;
   readonly pendingReplies: PendingReplies;
   readonly selfResumedTurns: SelfResumedTurns;
   readonly backgroundTasks: BackgroundTasks;
@@ -183,6 +187,7 @@ export function createChatModules(deps: ChatDependencies): ChatModules {
   modules.memberRestart = new MemberRestart(modules, deps);
   modules.memberStop = new MemberStop(modules, deps);
   modules.memberMoves = new MemberMoves(modules, deps);
+  modules.providerSwitches = new ProviderSwitches(modules, deps);
   modules.rosterTools = new RosterTools(modules, deps);
   modules.rosterChanges = new RosterChanges(modules, deps);
   modules.queuedRosterChanges = new QueuedRosterChanges(modules, deps);
@@ -217,6 +222,7 @@ export function createChatModules(deps: ChatDependencies): ChatModules {
   modules.participantBatch = new ParticipantBatch(modules);
   modules.participantTurn = new ParticipantTurn(modules, deps);
   modules.turnQueue = new TurnQueue(modules);
+  modules.queueEdits = new QueueEdits(modules);
   modules.pendingReplies = new PendingReplies(modules, deps);
   modules.selfResumedTurns = new SelfResumedTurns(modules, deps);
   modules.backgroundTasks = new BackgroundTasks(deps);

@@ -10,8 +10,8 @@
 import { splitLiveContentAtInterimPosts } from "./interimPosts";
 import { isReplyCardEvent, replyCardApprovalId, withoutQuestionBlocks } from "./replyCards";
 import {
-  chatActivityEventsForSegment, chatActivityStandsAlone, chatInlineTranscriptBlocks, chatInlineTranscriptParts, chatInlineTranscriptSpans,
-  type ChatProcessingTranscriptView
+  chatActivityEventsForSegment, chatActivityStandsAlone, chatInlineTranscriptBlocks, chatInlineTranscriptParts,
+  chatInlineTranscriptPartsWithoutSpan, chatInlineTranscriptSpans, type ChatProcessingTranscriptView
 } from "./processingTranscript";
 import { PHONE_ACTIVITY_ROW_CHARS, phoneActivityRow, phoneSessionsActivity, stepRunLabel, type PhoneActivityRow } from "./sessionsActivity";
 import type { ChatAgentActivityEvent, ChatInterimPost } from "./types";
@@ -267,10 +267,13 @@ export function finishedTurnBlocks(view: ChatProcessingTranscriptView | undefine
   const all = [...(events ?? [])];
   const blocks: TurnBlock[] = [];
   for (const segment of view?.leadingSegments ?? []) {
-    blocks.push(...chatInlineTranscriptBlocks(chatInlineTranscriptParts(segment.content, all, segment)));
+    const omit = segment.key === "full" ? view?.fullFinalSpan : undefined;
+    const parts = omit
+      ? chatInlineTranscriptPartsWithoutSpan(segment.content, all, segment, omit)
+      : chatInlineTranscriptParts(segment.content, all, segment);
+    blocks.push(...chatInlineTranscriptBlocks(parts));
   }
-  // The steps made after its last words, before the final text (a reply with
-  // no words before it: all of them).
+  // The steps made after its last words, before the final text (a reply with no words before it: all of them).
   const tail = view ? (view.finalSegment ? chatActivityEventsForSegment(all, view.finalSegment) : []) : all;
   const tailBlocks = chatInlineTranscriptBlocks(tail.map((event) => ({ kind: "activity" as const, event })));
   // They continue the last block of steps, if that is what came before.

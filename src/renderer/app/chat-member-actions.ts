@@ -1,5 +1,5 @@
 import type { ChatRunScopeOptions } from "./chat-action-types";
-import type { SubagentProviderChange, ChatParticipantConfig } from "../../shared/types";
+import type { SubagentProviderChange, ChatParticipantConfig, ChatProviderKind, ChatProviderSwitchCheck, ProviderSwitchTarget, SwitchChatParticipantProviderRequest } from "../../shared/types";
 import { chatParticipants } from "../components/chat/chat-conversation-data";
 import { type ChatParticipantDraft, activeChatRoleConfigs, chatParticipantConfigToDraft, defaultChatParticipantDraft, normalizedChatDrafts, validateChatCliAgents, validateChatParticipantDrafts } from "../components/chat/chat-participant-drafts";
 import { runtimePatchFields, type ChatParticipantRuntimePatch } from "./chat-action-helpers";
@@ -43,6 +43,34 @@ export function createChatMemberActions(state: AppState, conversationActions: Co
       return true;
     } catch (caught) {
       state.setError(errorText(caught));
+      return false;
+    }
+  }
+
+  function checkChatProviderSwitch(participantId: string, targets: ProviderSwitchTarget[]): Promise<ChatProviderSwitchCheck> {
+    const conversationId = state.conversation?.id;
+    if (!conversationId) return Promise.reject(new Error("Open the chat first."));
+    return window.consensus.checkChatProviderSwitch({ conversationId, participantId, targets });
+  }
+
+  /** Moves a member's session to another provider (docs/design/provider-switch); the chat shows the line it writes. */
+  async function switchChatParticipantProvider(
+    participantId: string,
+    target: ProviderSwitchTarget,
+    generation: number,
+    inserts?: SwitchChatParticipantProviderRequest["inserts"]
+  ): Promise<boolean> {
+    if (!state.conversation || state.conversation.kind !== "chat") return false;
+    state.setError(undefined);
+    try {
+      const saved = await window.consensus.switchChatParticipantProvider({
+        conversationId: state.conversation.id, participantId, operationId: crypto.randomUUID(), expectedGeneration: generation, target, ...(inserts ? { inserts } : {})
+      });
+      if (saved) updateIfStillOpen(saved);
+      await conversationActions.refreshConversations();
+      return true;
+    } catch (caught) {
+      state.setError(cleanIpcError(caught));
       return false;
     }
   }
@@ -119,6 +147,23 @@ export function createChatMemberActions(state: AppState, conversationActions: Co
     }
   }
 
+  /** + on a CLI's row in the side panel's Agents: a member on that CLI,
+   *  made as the main session makes its members, that waits for her. */
+  async function addChatAgentMember(kind: ChatProviderKind): Promise<boolean> {
+    const conversation = state.conversation;
+    if (!conversation || conversation.kind !== "chat") return false;
+    state.setError(undefined);
+    try {
+      const saved = await window.consensus.addChatParticipant({ conversationId: conversation.id, agent: kind });
+      if (saved) updateIfStillOpen(saved);
+      await conversationActions.refreshConversations();
+      return true;
+    } catch (caught) {
+      state.setError(errorText(caught));
+      return false;
+    }
+  }
+
   async function commitChatParticipant(participant: ChatParticipantDraft): Promise<boolean> {
     if (!state.conversation || state.conversation.kind !== "chat") return false;
     const existingHandles = new Set(chatParticipants(state.conversation).map((item) => item.handle.toLowerCase()));
@@ -139,5 +184,8 @@ export function createChatMemberActions(state: AppState, conversationActions: Co
     }
   }
 
-  return { addChatParticipant, addSavedChatParticipant, updateChatParticipantRuntime, updateChatSubagentProviders, removeChatParticipant, compactChatParticipant, restartChatParticipant };
+  return {
+    addChatParticipant, addSavedChatParticipant, addChatAgentMember, updateChatParticipantRuntime, checkChatProviderSwitch, switchChatParticipantProvider,
+    updateChatSubagentProviders, removeChatParticipant, compactChatParticipant, restartChatParticipant
+  };
 }
