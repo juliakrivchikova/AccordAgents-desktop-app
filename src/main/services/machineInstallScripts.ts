@@ -16,6 +16,7 @@
  */
 
 import { shellQuotePosix } from "../../shared/shellQuote";
+import type { DeviceEventBlobReference } from "../../shared/deviceEventBlobs";
 import { machineProfileVariables } from "../../shared/machineInstall";
 import type {
   MachineDrainReport,
@@ -452,7 +453,7 @@ export function machineInstallDependenciesScript(layout: MachineInstallLayout, r
 export function machineActivateReleaseScript(
   layout: MachineInstallLayout,
   release: string,
-  state: { version: string; digest: string; installedAt: string }
+  state: { version: string; digest: string; installedAt: string; archive?: DeviceEventBlobReference }
 ): string {
   const releaseDir = shellQuotePosix(`${layout.releasesDir}/${release}`);
   const link = shellQuotePosix(layout.currentLink);
@@ -462,7 +463,7 @@ export function machineActivateReleaseScript(
     `test -f ${releaseDir}/accordagents-machine.cjs || { echo "release ${release} is incomplete" >&2; exit 1; }`,
     `ln -sfn ${releaseDir} ${pending}`,
     `mv -Tf ${pending} ${link}`,
-    `printf '%s' ${shellQuotePosix(JSON.stringify({ version: state.version, digest: state.digest, installedAt: state.installedAt, release }))} > ${shellQuotePosix(layout.statePath)}`,
+    `printf '%s' ${shellQuotePosix(JSON.stringify({ version: state.version, digest: state.digest, installedAt: state.installedAt, release, ...(state.archive ? { archive: state.archive } : {}) }))} > ${shellQuotePosix(layout.statePath)}`,
     `sync ${shellQuotePosix(layout.installRoot)} 2>/dev/null || sync || true`,
     `printf 'active-release=%s\\n' "$(basename "$(readlink ${link})")"`
   ].join("\n");
@@ -476,6 +477,9 @@ export interface MachineServiceUnitOptions {
   nodePath: string;
   path?: string;
   profileHome?: string;
+  /** The watchdog's line before each start (machineWatchdog.ts): a machine
+   *  whose program updates itself. */
+  watchdogStartLine?: string;
 }
 
 /** A machine's name in a unit line: on one line, its `%` kept literal (systemd
@@ -501,6 +505,8 @@ export function machineServiceUnit(options: MachineServiceUnitOptions): string {
     `Description=AccordAgents machine (${systemdText(options.machineName)})`,
     "After=network-online.target",
     "Wants=network-online.target",
+    // Its watchdog counts the starts: systemd never gives up on it.
+    ...(options.watchdogStartLine ? ["StartLimitIntervalSec=0"] : []),
     "",
     "[Service]",
     "Type=simple",
@@ -523,6 +529,10 @@ export function machineServiceUnit(options: MachineServiceUnitOptions): string {
   }
   if (layout.serviceScope === "system") {
     lines.push(`User=${options.user}`);
+  }
+  if (options.watchdogStartLine) {
+    // Copying the state before a switch takes a while on a big database.
+    lines.push(options.watchdogStartLine, "TimeoutStartSec=20min");
   }
   lines.push(
     `ExecStart=${options.nodePath} ${layout.currentLink}/accordagents-machine.cjs`,

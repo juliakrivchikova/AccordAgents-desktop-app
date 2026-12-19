@@ -60,6 +60,11 @@ import { UserSkillsService } from "../main/services/userSkills";
 import { ScriptService, handleScriptsOperation } from "../main/services/scripts";
 import { HubTunnelClient } from "../main/services/hubTunnelClient";
 import { finishSetupCommand, runMachineJoin } from "./join";
+import { parseArgs, type MachineArgs } from "./args";
+import { MachineProgramUpdater } from "./programUpdate";
+import { fetchConfirmedRelease } from "./programFetch";
+import { commitHostReboot } from "./hostReboot";
+import { machineWatchdogScript, machineWatchdogUnits, MACHINE_WATCHDOG_VERSION } from "../main/services/machineWatchdog";
 import { machineRootHelperScript } from "../main/services/machineRootHelper";
 import { isEncryptedMachine, rootHelper, rootHelperKnows, startDiskPassChanges, type DiskPassChanges } from "./diskPass";
 import { startKernelChecks } from "./kernelTrial";
@@ -73,95 +78,6 @@ import { ScriptSecretStore, ScriptStore } from "../main/services/scriptStore";
 import { machineScriptHostPhrase } from "../shared/scripts";
 import { MachineOperationRunner } from "../main/services/machineOperations/runner";
 import { machineOperations, applyGitIdentity, machineMaintenanceHandler, takePowerKeyFromDocument } from "./maintenance";
-
-interface MachineArgs {
-  enrollmentPath: string;
-  userDataDir?: string;
-  machineName?: string;
-  configurePower?: boolean;
-  /** Setup only: ask AWS whether the key on stdin works, writing nothing. */
-  checkPower?: boolean;
-  /** Setup only: put back the power key the last configure replaced (a
-   *  runtime that did not come back after the handover). */
-  revertPower?: boolean;
-  maintenanceCommand?: string[];
-  /** Setup only: print this machine's device identity (creating it once). */
-  deviceIdentity?: boolean;
-  /** Setup only: join the User's server by the Server link on stdin. */
-  join?: boolean;
-  /** With --join: an encrypted VM's first disk key record (a JSON file). */
-  diskKeyPath?: string;
-  /** Setup only: print the root helper this program uses, for its loader to install. */
-  rootHelper?: boolean;
-}
-
-function parseArgs(argv: string[]): MachineArgs {
-  let enrollmentPath = process.env.ACCORDAGENTS_MACHINE_ENROLLMENT?.trim() ?? "";
-  let userDataDir = process.env.ACCORDAGENTS_USER_DATA_DIR?.trim() || undefined;
-  let machineName = process.env.ACCORDAGENTS_MACHINE_NAME?.trim() || undefined;
-  let configurePower = false;
-  let checkPower = false;
-  let revertPower = false;
-  let deviceIdentity = false;
-  let join = false;
-  let diskKeyPath: string | undefined;
-  let maintenance = false;
-  let maintenanceCommand: string[] | undefined;
-  for (let index = 0; index < argv.length; index += 1) {
-    const arg = argv[index];
-    const next = (): string => {
-      const value = argv[index + 1];
-      if (value === undefined) {
-        throw new Error(`${arg} requires a value.`);
-      }
-      index += 1;
-      return value;
-    };
-    if (arg === "--" && maintenance) {
-      maintenanceCommand = argv.slice(index + 1);
-      break;
-    } else if (arg === "--maintenance") {
-      maintenance = true;
-    } else if (arg === "--enrollment") {
-      enrollmentPath = next();
-    } else if (arg === "--user-data") {
-      userDataDir = next();
-    } else if (arg === "--name") {
-      machineName = next();
-    } else if (arg === "--configure-power") {
-      configurePower = true;
-    } else if (arg === "--check-power") {
-      checkPower = true;
-    } else if (arg === "--revert-power") {
-      revertPower = true;
-    } else if (arg === "--device-identity") {
-      deviceIdentity = true;
-    } else if (arg === "--join") {
-      join = true;
-    } else if (arg === "--disk-key") {
-      diskKeyPath = next();
-    } else if (arg === "--root-helper") {
-      return { enrollmentPath: "", rootHelper: true };
-    } else if (arg === "--help" || arg === "-h") {
-      console.log("Usage: accordagents-machine --enrollment <pairing.json> [--user-data <dir>] [--name <machine name>]\nSetup only: accordagents-machine --check-power (bounded JSON on stdin; asks AWS, writes nothing)\nSetup only: accordagents-machine --configure-power --user-data <dir> (bounded JSON on stdin; keys never in argv)\nSetup only: accordagents-machine --revert-power --user-data <dir> (puts back the key the last --configure-power replaced)\nSetup only: accordagents-machine --join --user-data <dir> [--name <machine name>] [--enrollment <path>] [--disk-key <record.json>] (the Server link on stdin; waits until its owner accepts this machine)");
-      process.exit(0);
-    }
-  }
-  if ([configurePower, revertPower, checkPower].filter(Boolean).length > 1) throw new Error("--check-power, --configure-power and --revert-power cannot be combined.");
-  if (maintenance && (!maintenanceCommand?.length || !userDataDir || configurePower || revertPower || checkPower)) {
-    throw new Error("Maintenance requires --user-data <dir> -- <command> [args] and cannot configure power at the same time.");
-  }
-  if ((deviceIdentity || join) && !userDataDir) {
-    throw new Error("Setup commands require --user-data <dir>.");
-  }
-  if (diskKeyPath && !join) throw new Error("--disk-key goes with --join.");
-  if (join) return { enrollmentPath, userDataDir, machineName, join, ...(diskKeyPath ? { diskKeyPath: path.resolve(diskKeyPath) } : {}) };
-  if (!enrollmentPath && !configurePower && !revertPower && !checkPower && !maintenance && !deviceIdentity) {
-    throw new Error("A machine enrollment file is required (--enrollment <pairing.json> or ACCORDAGENTS_MACHINE_ENROLLMENT).");
-  }
-  return { enrollmentPath: path.resolve(enrollmentPath || "."), userDataDir, machineName, configurePower, checkPower, revertPower, maintenanceCommand,
-    deviceIdentity };
-}
 
 async function runMachineMaintenance(args: MachineArgs): Promise<void> {
   setHostPlatform(createHeadlessPlatform({ userDataDir: args.userDataDir }));
@@ -445,6 +361,14 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
   // request, the live link and its room wait for the server to prove it.
   const pin = enrollment.hubKey ? { hubId: enrollment.hubId, hubKey: enrollment.hubKey } : undefined;
   const hubClient = new HubClient({ url: hubUrl, identity: deviceIdentity, ...(pin ? { expect: async () => pin } : {}) });
+  // Its program updates itself from the release its owner's document names,
+  // with its watchdog to swap back one that does not confirm (2.6).
+  const program = new MachineProgramUpdater({
+    installRoot: process.cwd(), appDir: __dirname, download: (reference) => hubClient.downloadBytes(reference),
+    serverVersion: async () => (await hubClient.health()).version, log, onChanged: () => hostRef?.noteReportChanged()
+  });
+  await program.start();
+  void program.noteServer(hubUrl).catch(() => undefined);
   // The User's server owns every chat (Д1): this machine writes its members'
   // replies there and takes their turns from there, like every device (Д2).
   // It moves nothing there: the computer did that.
@@ -474,10 +398,11 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
   const operations = new MachineOperationRunner({
     journalPath: path.join(userDataPath(), "maintenance-journal.json"),
     instanceId: () => host.runtimeInstanceId,
-    handle: machineMaintenanceHandler({ installRoot: process.cwd(), userDataDir: userDataPath(),
+    handle: machineMaintenanceHandler({ installRoot: process.cwd(), userDataDir: userDataPath(), program,
       ...(process.env.ACCORD_AGENTS_MACHINE_PROFILE_HOME ? { profileHome: process.env.ACCORD_AGENTS_MACHINE_PROFILE_HOME } : {}) }, () => gitIdentity, agentSetup),
     send: (body) => host.sendMaintenance(body),
-    changeRefused: () => host.goingDown() ? "The machine is stopping; try again once it is back." : undefined,
+    changeRefused: () => host.goingDown() ? "The machine is stopping; try again once it is back."
+      : program.inTrial() ? "The machine is starting a new version of its program; try again in a few minutes." : undefined,
     onChanged: () => host.noteReportChanged()
   });
   /** The stop key this program's idle stop runs with, and the last one it
@@ -540,15 +465,19 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
     },
     plugins: () => pluginMirror.currentReports(),
     maintenance: {
-      operations: machineOperations(isEncryptedMachine()),
+      operations: machineOperations(isEncryptedMachine(), rootHelperKnows, program.updatesItself),
       followsServer: !isEncryptedMachine() || rootHelperKnows("disk-server"),
+      updatesItself: program.updatesItself,
       request: (body) => operations.request(body),
       input: (body) => operations.input(body),
       report: () => ({
         version: 1, at: new Date().toISOString(), appVersion: platform.appVersion(),
-        ...(isEncryptedMachine() ? { diskEncrypted: true } : {}), operations: operations.summaries()
+        ...(isEncryptedMachine() ? { diskEncrypted: true } : {}), operations: operations.summaries(),
+        ...(program.updatesItself ? { program: program.report() } : {})
       }),
-      busy: () => operations.busy(),
+      // A release on trial keeps the machine on while it has its time to
+      // confirm; past that (its server gone meanwhile) it may stop as before.
+      busy: () => operations.busy() || program.trialHoldsMachine(),
       powerKey: () => ({ ...(heldPowerKeyId ? { powerKeyId: heldPowerKeyId } : {}), ...(refusedPowerKeyId ? { powerKeyRefusedId: refusedPowerKeyId } : {}) })
     }
   });
@@ -627,6 +556,9 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
   /** Its owner's server moved: once it moved, this program starts again on
    *  the new one when idle; a move that could not be checked is tried again. */
   let moving: Promise<void> | undefined;
+  /** It moved and starts again on the new server: a release staged against
+   *  the one it left is not switched to on the way (never newer than its server). */
+  let movedServer = false;
   /** The server its latest document names: a move tried again goes there. */
   let moveTarget: MachineServerAddress | undefined;
   /** An encrypted VM's pass changes, started once it is identified: a move
@@ -647,6 +579,7 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
           target, enrollmentPath: args.enrollmentPath, userDataDir: userDataPath(), identity: deviceIdentity, current: hubClient,
           encrypted: isEncryptedMachine(), helper: rootHelper(), log
         });
+        movedServer = true;
         restartWhenIdle = true;
       } catch (error) {
         release?.();
@@ -674,6 +607,7 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
         return;
       }
       moveTarget = undefined;
+      program.want(document.maintenance?.runtime);
       await cliAgentRunner.rememberPlanUsageEnvironment();
       await settingsService.importMachineSettingsSnapshot(document.settings);
       chatService.setMachineProjects(document.projects);
@@ -717,6 +651,8 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
   // while this machine stops; its settings and its project folder as the
   // computer last published them.
   chatService.setServerTurnPreparation(async (turn) => {
+    // A release on trial takes no turns: they wait on the server (2.6).
+    if (program.inTrial()) return false;
     if (!host.takesNewWork()) {
       host.noteWorkDeclined();
       return false;
@@ -845,9 +781,18 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
     cliMemorySync.start();
     await serverChatLink.start();
     // Its members' decided removals a restart left waiting (Д2: made here).
-    void chatService.resumeQueuedMemberRemovals().catch((error) => log("machine.member-removal.resume-error", { message: error instanceof Error ? error.message : String(error) }));
+    program.whenConfirmed(() => void chatService.resumeQueuedMemberRemovals().catch((error) => log("machine.member-removal.resume-error", { message: error instanceof Error ? error.message : String(error) })));
   })().catch((error) => log("machine.server.link-error", { message: error instanceof Error ? error.message : String(error) }));
-  void scriptService.start().catch((error) => debugLogService.write("scripts.start.error", { message: String(error) }));
+  // Scheduled tasks, its turns and its members' cards wait for a release on
+  // trial to confirm (2.6); one swapped back never ran them.
+  program.whenConfirmed(() => void scriptService.start().catch((error) => debugLogService.write("scripts.start.error", { message: String(error) })));
+  if (program.inTrial()) {
+    program.whenConfirmed(() => {
+      void chatService.resumeServerTurns().catch((error) => log("machine.server-turns.resume-error", { message: error instanceof Error ? error.message : String(error) }));
+      void chatService.resumeServerCards({ messages: false }).catch((error) => log("machine.server-cards.resume-error", { message: error instanceof Error ? error.message : String(error) }));
+    });
+    void program.confirmWhenReady(identified).catch((error: unknown) => log("machine.program.confirm-error", { message: error instanceof Error ? error.message : String(error) }));
+  }
   idlePower?.ready();
   // A runtime with no AWS key is still an equal deployment on this host: it
   // publishes both busy and idle, and may veto another runtime's stop.
@@ -880,6 +825,7 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
     try { presence?.publish(true); } catch (error) {
       log("machine.host-power.shutdown-claim-failed", { message: String(error) });
     }
+    program.stop();
     await scriptService.stop();
     // Nothing new is taken from here on; the members running now end, and
     // what they wrote last (their replies, their turns' ends) is queued for
@@ -915,10 +861,15 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
     return stopRequest;
   };
   const restartTimer = setInterval(() => {
-    if (!restartWhenIdle || stopping) return;
+    // A new stop key, a server it moved to, or a release of its program
+    // staged: it restarts once idle, its outbox sent (2.6).
+    if ((!restartWhenIdle && !program.readyToSwitch()) || stopping) return;
     void host.hasWorkForIdleStop({ countKeepAwake: false }).then(async (busy) => {
       if (busy || stopping) return;
-      log("machine.restart.when-idle", {});
+      // Restarting anyway (a new stop key): the staged release goes with it.
+      const update = !movedServer && program.readyToSwitch();
+      if (update) await program.requestSwitch();
+      log("machine.restart.when-idle", { update: Boolean(update) });
       await stopMachine!();
       process.exit(0);
     }).catch((error: unknown) => log("machine.restart.error", { message: error instanceof Error ? error.message : String(error) }));
@@ -932,6 +883,9 @@ if (require.main === module) {
   (args.maintenanceCommand ? runMachineMaintenance(args).then(() => undefined) :
     args.deviceIdentity ? printDeviceIdentity(args).then(() => undefined) :
     args.rootHelper ? finishSetupCommand({ script: machineRootHelperScript() }) :
+    args.watchdog ? finishSetupCommand({ script: machineWatchdogScript(), version: MACHINE_WATCHDOG_VERSION, units: machineWatchdogUnits() }) :
+    args.fetchRelease ? fetchConfirmedRelease({ userDataDir: args.userDataDir!, enrollmentPath: args.enrollmentPath, installRoot: process.cwd() }).then(() => undefined) :
+    args.hostReboot ? commitHostReboot(args.userDataDir!).then((code) => process.exit(code)) :
     args.join ? runMachineJoin({ ...args, enrollmentPath: args.enrollmentPath ? path.resolve(args.enrollmentPath) : undefined }).then(() => undefined) :
     args.configurePower ? configureMachinePower(args).then(() => undefined) :
     args.checkPower ? checkMachinePower().then(() => undefined) :

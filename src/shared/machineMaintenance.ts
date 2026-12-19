@@ -13,6 +13,7 @@
  */
 
 import type { AwsDiskChosenWork, AwsDiskCleanCategory, ChatProviderKind, CloudCliKind } from "./types";
+import type { MachineProgramReport } from "./machineProgram";
 
 /** What the disk operation is asked to do: the same requests the disk script
  *  takes (src/main/services/awsInstanceDiskScript.ts), without the folders,
@@ -43,6 +44,9 @@ export type MachineMaintenanceOperation =
    *  volume grew in AWS, or a VM's disk on its Mac). */
   | { op: "disk.grow" }
   | { op: "reboot" }
+  /** "Try again": a release of its program that was swapped back, or whose
+   *  switch failed, is installed once more (machineProgram.ts). */
+  | { op: "program.retry" }
   /** Makes the agent setup (rules, MCP servers, skills) its settings name
    *  the members' own, once settings naming this bundle have arrived
    *  (shared/machineAgentSetup.ts). The machine does it by itself when its
@@ -67,7 +71,7 @@ export type MachineMaintenanceOp = MachineMaintenanceOperation["op"];
  *  from its settings, so in the queue it would keep a second request for the
  *  same bundle from seeing how far it got, and tools, disk and reboot behind a
  *  long download (QA on AWS, 2026-12-18). */
-export const MACHINE_CHANGING_OPS: ReadonlySet<MachineMaintenanceOp> = new Set<MachineMaintenanceOp>(["tools.setup", "disk.grow", "reboot", "machine.retire"]);
+export const MACHINE_CHANGING_OPS: ReadonlySet<MachineMaintenanceOp> = new Set<MachineMaintenanceOp>(["tools.setup", "disk.grow", "reboot", "machine.retire", "program.retry"]);
 
 export function machineOperationChanges(operation: MachineMaintenanceOperation): boolean {
   if (operation.op === "disk") return operation.request.mode === "clean" || operation.request.mode === "delete";
@@ -161,6 +165,10 @@ export interface MachineReport {
   diskEncrypted?: boolean;
   /** The operations it ran lately, newest first. */
   operations: MachineOperationSummary[];
+  /** Its program: the release that runs, one on trial, one pending, one
+   *  swapped back (agreement «единый механизм…», 2.6); absent from a program
+   *  that does not update itself. */
+  program?: MachineProgramReport;
 }
 
 export interface MachineReportBody {
@@ -190,6 +198,7 @@ export function isMachineMaintenanceOperation(value: unknown): value is MachineM
     case "disk.grow":
     case "reboot":
     case "machine.retire":
+    case "program.retry":
       return true;
     case "agents.setup":
       return typeof (value as { fingerprint?: unknown }).fingerprint === "string" && /^[0-9a-f]{64}$/.test((value as { fingerprint: string }).fingerprint);

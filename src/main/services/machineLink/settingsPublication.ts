@@ -18,6 +18,9 @@ export class SettingsPublication {
    *  place it was put): the same is not put again. Kept in memory, so every
    *  start of this desktop publishes once. */
   readonly publishedSettings = new Map<string, string>();
+  /** Releases the server no longer had when a machine's settings named them
+   *  as the one it confirmed last: not named again. */
+  private readonly goneRuntimes = new Set<string>();
   private settingsPublication: Promise<void> = Promise.resolve();
 
   constructor(
@@ -62,16 +65,32 @@ export class SettingsPublication {
         const maintenance: MachineMaintenanceDocument = await this.deps.options.machineMaintenance?.(record.id) ?? {};
         const projects = await this.deps.options.machineProjects?.(record.id) ?? {};
         const plugins = this.deps.options.machinePlugins?.();
-        const digest = createHash("sha256").update(JSON.stringify([machineSettingsKey(snapshot), projects, plugins ?? null, maintenance, machineKey, pairing.hubUrl, pairing.rendezvousId])).digest("hex");
-        if (this.publishedSettings.get(record.id) !== digest) {
+        // What the server keeps while the document names it: the agent setup,
+        // the program the machine is to run, and the one it confirmed last,
+        // which its watchdog installs again when its own copy is gone (2.7).
+        const required = [...agentSetupBodies(maintenance.agentSetup), ...(maintenance.runtime ? [maintenance.runtime.archive.blobHash] : [])];
+        const confirmed = (this.link.machineConnections.machineRecord(record.id) ?? record).lastReport?.program?.confirmed?.archive?.blobHash;
+        let kept = confirmed && !required.includes(confirmed) && !this.goneRuntimes.has(confirmed) ? [confirmed] : [];
+        const digestOf = (bodies: string[]): string => createHash("sha256")
+          .update(JSON.stringify([machineSettingsKey(snapshot!), projects, plugins ?? null, maintenance, machineKey, pairing.hubUrl, pairing.rendezvousId, bodies])).digest("hex");
+        if (this.publishedSettings.get(record.id) !== digestOf(kept)) {
           const document: MachineSettingsDocument = { version: 1, settings: snapshot, projects, ...(plugins ? { plugins } : {}), maintenance };
           const sealed = await sealChannelPayload(document, deriveMachineChannelKey(identity, machineKey, pairing.rendezvousId));
-          await publish(record.id, sealed, agentSetupBodies(maintenance.agentSetup)).catch(async (error: unknown) => {
-            const missing = error instanceof HubHttpError && error.status === 409 ? error.detail.missing : undefined;
-            if (Array.isArray(missing)) await this.deps.options.agentSetupBodiesMissing?.(missing.filter((hash): hash is string => typeof hash === "string"));
+          for (;;) {
+            const error = await publish(record.id, sealed, [...required, ...kept]).then(() => undefined, (failure: unknown) => failure);
+            if (error === undefined) break;
+            const missing = error instanceof HubHttpError && error.status === 409 && Array.isArray(error.detail.missing)
+              ? error.detail.missing.filter((hash): hash is string => typeof hash === "string") : undefined;
+            // An old release the server swept is gone for good: named no more.
+            if (kept.length && missing?.length && missing.every((hash) => kept.includes(hash))) {
+              for (const hash of missing) this.goneRuntimes.add(hash);
+              kept = [];
+              continue;
+            }
+            if (missing) await this.deps.options.agentSetupBodiesMissing?.(missing);
             throw error;
-          });
-          this.publishedSettings.set(record.id, digest);
+          }
+          this.publishedSettings.set(record.id, digestOf(kept));
           void this.deps.debugLogs.write("machine-link.settings.published", { machineId: record.id, bytes: sealed.length });
         }
         await this.publishMove(this.link.machineConnections.machineRecord(record.id) ?? record, snapshot, maintenance, identity, machineKey, pairing.rendezvousId);

@@ -17,6 +17,7 @@ import type { MachineAgentSetupPack } from "./machineAgentSetup";
 import type { CliStartDefaultsByKind } from "./cliStartDefaults";
 import type { ChatBackgroundTask, ChatMessage, ChatProviderKind } from "./types";
 import type { MachineProgressFrame } from "./machineProgress";
+import type { MachineRuntimeOffer } from "./machineJoin";
 import type { TrustedDeviceRecord } from "./machineTrust";
 import type { MachinePluginReport, MachinePluginsStateBody } from "./pluginMirror";
 import type {
@@ -80,6 +81,10 @@ export interface MachineMaintenanceDocument {
   /** The server its owner's computer uses now. Another one than the machine
    *  is on: its owner's server moved, and the machine moves to it (2.2). */
   server?: MachineServerAddress;
+  /** The machine program its owner's computer ships, for a machine whose
+   *  program updates itself (hello.maintenance.updatesItself, 2.6); checked
+   *  with isMachineRuntimeOffer where it is used. */
+  runtime?: MachineRuntimeOffer;
 }
 
 /** A server as a machine pins it: where it is, its id and its key. */
@@ -146,6 +151,9 @@ export interface MachineHelloBody {
     /** It moves to the server its document names (2.2): its owner's
      *  computer tells it on the server it is on when that server is left. */
     followsServer?: boolean;
+    /** Its program updates itself from the release its document names, and
+     *  its watchdog swaps a release back that does not confirm (2.6). */
+    updatesItself?: boolean;
   };
   /** This runtime restarts its members' CLI processes when the User asks
    *  (a turn with request kind "restart"); absent before that existed, when

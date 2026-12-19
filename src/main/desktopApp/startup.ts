@@ -35,6 +35,7 @@ import { hubFeedReads, publishHubRoster } from "./hubRoster";
 import { registerIpc } from "./ipc/registerIpc";
 import { inspectCloudMachine, machineListResult } from "./machineRequests";
 import { removeRelayEra } from "./machines";
+import { forgetRuntimeOnServer, putRuntimeOnce, shippedRuntime } from "./machineInvites";
 import { broadcastScripts } from "./scheduledScripts";
 import { startServerChatLinkOnce } from "./serverChat";
 import { installMediaPermissionGate } from "./speech";
@@ -243,7 +244,7 @@ export function startWhenReady(desktopApp: DesktopApp): void {
             expect: async () => ({ hubId: server.hubId, hubKey: server.hubKey }) });
           await client.putMachineSettings({ machineId, sealed });
         },
-        agentSetupBodiesMissing: (missing) => agentSetupBodiesMissing(desktopApp, missing),
+        agentSetupBodiesMissing: (missing) => { forgetRuntimeOnServer(missing); return agentSetupBodiesMissing(desktopApp, missing); },
         // Where this desktop's projects were copied on each machine.
         machineProjects: async (machineId) => (await desktopApp.settingsService.listMachineInstalls()).find((record) => record.machineId === machineId)?.projects ?? {},
         // Its machines have the plugins this computer has (shared/pluginMirror.ts).
@@ -260,7 +261,21 @@ export function startWhenReady(desktopApp: DesktopApp): void {
           // The server this computer uses now: a machine on another one moves to it.
           const hub = await desktopApp.settingsService.getHubConfig().catch(() => undefined);
           const server = hub?.hubId && hub.hubKey ? { url: hub.url, hubId: hub.hubId, hubKey: hub.hubKey } : undefined;
-          return { gitIdentity: await defaultLocalGitIdentity(), ...(power ? { power } : {}), ...(agentSetup ? { agentSetup } : {}), ...(server ? { server } : {}) };
+          // A machine whose program updates itself gets the one this desktop
+          // ships, put on the server first (agreement «единый механизм…», 2.6).
+          const runtime = machine?.lastHello?.maintenance?.updatesItself && hub?.hubId && desktopApp.hubClient
+            ? await shippedRuntime().then(async (archive) => {
+              await putRuntimeOnce(desktopApp.hubClient!, hub.hubId!, archive);
+              return archive.offer;
+            }).catch((error: unknown) => {
+              void desktopApp.debugLogService.write("machine.runtime.publish-error", { machineId, message: error instanceof Error ? error.message : String(error) });
+              return undefined;
+            })
+            : undefined;
+          return {
+            gitIdentity: await defaultLocalGitIdentity(), ...(power ? { power } : {}), ...(agentSetup ? { agentSetup } : {}), ...(server ? { server } : {}),
+            ...(runtime ? { runtime } : {})
+          };
         }
       });
       const machineLink = desktopApp.machineLinkService;

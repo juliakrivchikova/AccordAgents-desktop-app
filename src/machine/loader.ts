@@ -23,6 +23,9 @@ import { awsInstanceTags } from "./instanceTags";
 import { CommandFailed, Refused, output, run, say, writeAll } from "./loaderSteps";
 import type * as DiskEncryption from "./diskEncryption";
 import { HOSTED_JOINED_PATH, LOADER_RESTARTING_EXIT_CODE } from "../main/services/machineDiskScripts";
+import {
+  MACHINE_WATCHDOG_CONFIG_DIR, MACHINE_WATCHDOG_PATH, MACHINE_WATCHDOG_UNIT, machineWatchdogConfig, machineWatchdogStartLine
+} from "../main/services/machineWatchdog";
 
 /**
  * The machine loader (agreement «единый механизм обслуживания машин через
@@ -120,9 +123,12 @@ async function programSource(start: NonNullable<ReturnType<typeof parseMachineJo
   return { hubUrl: start.hubUrl, token: keys.token, ...await runtimeOffer(start.hubUrl, keys.token, keys.sealKey) };
 }
 
-/** The release in place, checked: downloaded only when it is not there yet. */
+/** The release in place, checked: downloaded only when it is not there yet.
+ *  Its archive is kept for the watchdog to install it again (2.7). */
 async function installRelease(releasesDir: string, offer: MachineRuntimeOffer, hubUrl: string, token: string, user: string): Promise<string> {
   const release = path.join(releasesDir, releaseName(offer));
+  const archives = path.join(path.dirname(releasesDir), "program", "archives");
+  const kept = path.join(archives, `${offer.archive.blobHash.slice("sha256:".length)}.tar.gz`);
   const intact = (dir: string): boolean => {
     try { return readMachineBundle(dir).digest === offer.digest; } catch { return false; }
   };
@@ -137,6 +143,9 @@ async function installRelease(releasesDir: string, offer: MachineRuntimeOffer, h
   await mkdir(partial, { recursive: true, mode: 0o755 });
   await extract(bytes, partial);
   if (!intact(partial)) throw new Error("The machine program did not unpack as its owner built it.");
+  await run("install", ["-d", "-o", user, "-g", user, "-m", "700", path.dirname(archives), archives]);
+  await writeFile(kept, bytes, { mode: 0o600 });
+  await run("chown", [`${user}:${user}`, kept]);
   await run("chown", ["-R", `${user}:${user}`, partial]);
   await rm(release, { recursive: true, force: true });
   await rename(partial, release);
@@ -198,9 +207,45 @@ async function installRootHelper(user: string, program: string): Promise<void> {
   const script = (JSON.parse(printed.trim().split("\n").pop() ?? "{}") as { script?: unknown }).script;
   if (typeof script !== "string" || !script.startsWith("#!/bin/bash\n")) throw new Error("The machine program gave no root helper.");
   await mkdir(path.dirname(MACHINE_ROOT_HELPER_PATH), { recursive: true, mode: 0o755 });
-  await writeFile(`${MACHINE_ROOT_HELPER_PATH}.new`, script, { mode: 0o755 });
-  await rename(`${MACHINE_ROOT_HELPER_PATH}.new`, MACHINE_ROOT_HELPER_PATH);
+  await installShared(MACHINE_ROOT_HELPER_PATH, script, "accordagents-helper-version");
   await writeFile(`/etc/sudoers.d/91-accordagents-helper-${user}`, machineRootHelperSudoers(user), { mode: 0o440 });
+}
+
+/** A script every environment on this machine shares, never replaced by an
+ *  older one (another owner's older program joining beside a newer one). */
+async function installShared(file: string, script: string, marker: string): Promise<void> {
+  const version = (text: string): number => Number(new RegExp(`^# ${marker}: (\\d+)$`, "m").exec(text)?.[1] ?? 0);
+  const installed = await readFile(file, "utf8").catch(() => "");
+  if (version(installed) > version(script)) return;
+  await writeFile(`${file}.new`, script, { mode: 0o755 });
+  await rename(`${file}.new`, file);
+}
+
+/** The watchdog its program prints (machineWatchdog.ts), with its timer and
+ *  this environment's file: it switches, swaps back and repairs the program
+ *  of every environment here (2.6-2.7). */
+async function installWatchdog(options: LoaderOptions, layout: MachineInstallLayout, program: string, hubUrl: string): Promise<void> {
+  const printed = JSON.parse((await output(process.execPath, [program, "--watchdog"], { user: options.user })).trim().split("\n").pop() ?? "{}") as {
+    script?: unknown; units?: { timer?: unknown; service?: unknown };
+  };
+  const { script, units } = printed;
+  if (typeof script !== "string" || !script.startsWith("#!/bin/bash\n") || typeof units?.timer !== "string" || typeof units.service !== "string") {
+    throw new Error("The machine program gave no watchdog.");
+  }
+  await installShared(MACHINE_WATCHDOG_PATH, script, "accordagents-watchdog-version");
+  await writeFile(`/etc/systemd/system/${MACHINE_WATCHDOG_UNIT}.timer`, units.timer, { mode: 0o644 });
+  await writeFile(`/etc/systemd/system/${MACHINE_WATCHDOG_UNIT}.service`, units.service, { mode: 0o644 });
+  await mkdir(MACHINE_WATCHDOG_CONFIG_DIR, { recursive: true, mode: 0o755 });
+  await writeFile(`${MACHINE_WATCHDOG_CONFIG_DIR}/${layout.serviceName}.env`, machineWatchdogConfig({
+    service: layout.serviceName, user: options.user, installRoot: layout.installRoot, userDataDir: layout.userDataDir,
+    enrollmentPath: layout.enrollmentPath, nodePath: process.execPath, encrypted: options.inNewRoot
+  }), { mode: 0o644 });
+  const dir = path.join(layout.installRoot, "program");
+  await run("install", ["-d", "-o", options.user, "-g", options.user, "-m", "700", dir]);
+  for (const [name, text] of [["watched", `${layout.serviceName}\n`], ["server", `${hubUrl}\n`]] as const) {
+    await writeFile(path.join(dir, name), text, { mode: 0o600 });
+    await run("chown", [`${options.user}:${options.user}`, path.join(dir, name)]);
+  }
 }
 
 /** Sets up one machine from what it was given, up to its running service.
@@ -226,11 +271,12 @@ async function setUp(options: LoaderOptions, start: JoinStart, linkText: string)
   await run("bash", ["-s"], {
     user: options.user, cwd: home,
     input: machineActivateReleaseScript(layout, path.basename(release), {
-      version: offer.version, digest: offer.digest, installedAt: new Date().toISOString()
+      version: offer.version, digest: offer.digest, installedAt: new Date().toISOString(), archive: offer.archive
     })
   });
   const program = `${layout.currentLink}/accordagents-machine.cjs`;
   await installRootHelper(options.user, program);
+  await installWatchdog(options, layout, program, hubUrl);
   let diskKey: string[] = [];
   if (options.inNewRoot) {
     const printed = await output(process.execPath, [program, "--device-identity", "--user-data", layout.userDataDir], { user: options.user });
@@ -258,16 +304,18 @@ async function setUp(options: LoaderOptions, start: JoinStart, linkText: string)
   });
   say("Starting the machine.");
   await writeFile(`/etc/systemd/system/${layout.serviceName}.service`, machineServiceUnit({
-    layout, machineName: options.name, home, user: options.user, nodePath: process.execPath, ...(profileHome ? { profileHome } : {})
+    layout, machineName: options.name, home, user: options.user, nodePath: process.execPath, ...(profileHome ? { profileHome } : {}),
+    watchdogStartLine: machineWatchdogStartLine(layout.serviceName)
   }), { mode: 0o644 });
   if (options.inNewRoot) {
-    await run("systemctl", ["enable", `${layout.serviceName}.service`]);
+    await run("systemctl", ["enable", `${layout.serviceName}.service`, `${MACHINE_WATCHDOG_UNIT}.timer`]);
     await mkdir(path.dirname(HOSTED_JOINED_PATH), { recursive: true, mode: 0o700 });
     await writeFile(HOSTED_JOINED_PATH, `${new Date().toISOString()}\n`);
     return;
   }
   await run("systemctl", ["daemon-reload"]);
   await run("systemctl", ["enable", `${layout.serviceName}.service`]);
+  await run("systemctl", ["enable", "--now", `${MACHINE_WATCHDOG_UNIT}.timer`]);
   // Joined again (its computer added it once more): the running one takes
   // its new enrollment.
   await run("systemctl", ["restart", `${layout.serviceName}.service`]);

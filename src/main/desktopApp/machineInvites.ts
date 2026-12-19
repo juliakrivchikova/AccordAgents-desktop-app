@@ -75,6 +75,29 @@ export async function machineInviteOwner(desktopApp: DesktopApp): Promise<{ clie
  *  makes it read the program through once more. */
 const runtimeOnServer = new Set<string>();
 
+/** The program this desktop ships, read and packed once per run: its files
+ *  do not change while it runs, and every publication of a machine's
+ *  document names it. */
+let shipped: Promise<MachineRuntimeArchive> | undefined;
+export function shippedRuntime(): Promise<MachineRuntimeArchive> {
+  shipped ??= machineRuntimeArchive(machineRuntimePayload()).catch((error: unknown) => { shipped = undefined; throw error; });
+  return shipped;
+}
+
+/** The program on the server once per server and run of this desktop, for
+ *  the machines that update themselves from their documents (2.6). */
+export async function putRuntimeOnce(client: HubClient, hubId: string, runtime: MachineRuntimeArchive): Promise<void> {
+  const key = `${hubId} ${runtime.offer.archive.blobHash}`;
+  if (runtimeOnServer.has(key)) return;
+  await client.uploadBytes(runtime.bytes, runtime.offer.archive);
+  runtimeOnServer.add(key);
+}
+
+/** The server said it no longer has this program: it goes up again. */
+export function forgetRuntimeOnServer(blobHashes: readonly string[]): void {
+  for (const key of [...runtimeOnServer]) if (blobHashes.some((hash) => key.endsWith(` ${hash}`))) runtimeOnServer.delete(key);
+}
+
 /** The program first, then the invite that names it. */
 export async function putInvite(
   client: HubClient, hubId: string, runtime: MachineRuntimeArchive, invite: HubMachineInvite, signature: string,

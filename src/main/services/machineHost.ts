@@ -103,6 +103,9 @@ export interface MachineHostOptions {
     /** Whether it can move to its owner's next server (an encrypted VM whose
      *  root helper cannot name another server on its boot cannot). */
     followsServer?: boolean;
+    /** Whether its program updates itself from its document, with its
+     *  watchdog to swap a release back (hello.maintenance). */
+    updatesItself?: boolean;
     /** Its stop key and the last one it refused (hello.maintenance). */
     powerKey?(): { powerKeyId?: string; powerKeyRefusedId?: string };
     request(body: MachineMaintenanceRequestBody): void;
@@ -738,7 +741,8 @@ export class MachineHostService {
       liveModeChangeSupported: true,
       fileAttachmentsSupported: true,
       ...(this.options.plugins ? { pluginMirrorSupported: true } : {}),
-      ...(this.options.maintenance ? { maintenance: { operations: this.options.maintenance.operations, followsServer: this.options.maintenance.followsServer !== false, ...this.options.maintenance.powerKey?.() } } : {}),
+      ...(this.options.maintenance ? { maintenance: { operations: this.options.maintenance.operations, followsServer: this.options.maintenance.followsServer !== false,
+        ...(this.options.maintenance.updatesItself ? { updatesItself: true } : {}), ...this.options.maintenance.powerKey?.() } } : {}),
       ...(startDefaults ? { cliStartDefaults: startDefaults } : {}),
       ...(this.options.scripts ? {
         scriptsSupported: true,

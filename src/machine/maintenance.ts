@@ -22,9 +22,14 @@ import { isEncryptedMachine, rootHelper, rootHelperKnows, type DiskPassHelper } 
 export const MACHINE_OPERATIONS: MachineMaintenanceOp[] = ["checks", "tools.setup", "disk", "disk.grow", "reboot", "agents.setup", "sign-in"];
 
 /** The operations of this machine: a VM whose disk is encrypted also erases
- *  its key when its owner removes it, once its root helper can. */
-export function machineOperations(encrypted: boolean, helperKnows: (action: string) => boolean = rootHelperKnows): MachineMaintenanceOp[] {
-  return encrypted && helperKnows("disk-retire") ? [...MACHINE_OPERATIONS, "machine.retire"] : MACHINE_OPERATIONS;
+ *  its key when its owner removes it, once its root helper can; a program
+ *  that updates itself installs a release that was swapped back again. */
+export function machineOperations(encrypted: boolean, helperKnows: (action: string) => boolean = rootHelperKnows, updatesItself = false): MachineMaintenanceOp[] {
+  return [
+    ...MACHINE_OPERATIONS,
+    ...(encrypted && helperKnows("disk-retire") ? ["machine.retire" as const] : []),
+    ...(updatesItself ? ["program.retry" as const] : [])
+  ];
 }
 
 const DISK_READ_TIMEOUT_MS = 4 * 60_000;
@@ -37,6 +42,8 @@ export interface MachineMaintenanceFolders {
   userDataDir: string;
   /** The HOME members run in, when it is not the user's own. */
   profileHome?: string;
+  /** Its program's own updates (programUpdate.ts), when it updates itself. */
+  program?: { retry(): Promise<void> };
 }
 
 /**
@@ -88,6 +95,11 @@ export function machineMaintenanceHandler(folders: MachineMaintenanceFolders, gi
         // Its answer goes first; the restart follows a moment later.
         setTimeout(() => { void runCommand("bash", ["-c", machineRootCommand({ action: "reboot" })], { timeoutMs: 60_000 }).catch(() => undefined); }, 2_000).unref?.();
         return { rebooting: true };
+      case "program.retry":
+        if (!folders.program) throw new Error("This machine's program does not update itself.");
+        context.progress({ phase: "Installing its program again" });
+        await folders.program.retry();
+        return { retried: true };
       case "machine.retire": {
         if (!(timing.encrypted ?? isEncryptedMachine)()) throw new Error("This machine's disk is not encrypted: it has no key to erase.");
         context.progress({ phase: "Erasing the disk key" });

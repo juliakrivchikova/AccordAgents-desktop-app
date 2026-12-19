@@ -114,6 +114,16 @@ await cp(path.join(repoRoot, "src/main/appSkills"), path.join(outdir, "appSkills
 // flags and would start a SECOND machine runtime on that user-data directory.
 // The wrapper checks for this marker instead of assuming.
 await writeFile(path.join(outdir, "maintenance-v1"), "1\n", "utf8");
+// What the machine's watchdog installs from each release that runs: its root
+// helper, and the watchdog itself from a confirmed release with a newer one
+// (src/main/services/machineWatchdog.ts). Printed by the program just built,
+// so they are exactly its own, and covered by the manifest and the digest.
+for (const [flag, file] of [["--root-helper", "root-helper.sh"], ["--watchdog", "watchdog.sh"]]) {
+  const printed = execFileSync(process.execPath, [path.join(outdir, "accordagents-machine.cjs"), flag], { cwd: repoRoot, encoding: "utf8" });
+  const { script } = JSON.parse(printed.trim().split("\n").pop());
+  if (typeof script !== "string" || !script.startsWith("#!/bin/bash\n")) throw new Error(`The machine program printed no script for ${flag}.`);
+  await writeFile(path.join(outdir, file), script, { encoding: "utf8", mode: 0o755 });
+}
 await writeFile(path.join(outdir, "README.md"), `# AccordAgents machine runtime ${pkg.version}
 
 Install on a Linux computer that will host chat members:

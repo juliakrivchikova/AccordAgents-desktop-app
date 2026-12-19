@@ -84,11 +84,18 @@ else
 fi`;
 }
 
-/** The helper itself, written root-owned by the loader. */
+/** Raised with every change of the helper. Actions are only ever added, so a
+ *  newer helper serves an older program; the watchdog never installs an older
+ *  one over it (machineWatchdog.ts). */
+export const MACHINE_ROOT_HELPER_VERSION = 1;
+
+/** The helper itself, written root-owned by the loader, and by the watchdog
+ *  from each release that runs (machineWatchdog.ts). */
 export function machineRootHelperScript(): string {
   const apt = MACHINE_HELPER_APT_PACKAGES.join("|");
   const npm = MACHINE_HELPER_NPM_PACKAGES.join("|");
   return `#!/bin/bash
+# accordagents-helper-version: ${MACHINE_ROOT_HELPER_VERSION}
 # AccordAgents machine: everything its maintenance does as root. Nothing else.
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
