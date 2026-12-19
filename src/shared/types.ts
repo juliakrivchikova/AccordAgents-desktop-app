@@ -30,6 +30,7 @@ export * from "./types/phoneInvites";
 export * from "./types/speechToText";
 export * from "./types/subagentProviders";
 export * from "./types/cliImport";
+export * from "./types/sessionTransfer";
 export * from "./types/planUsage";
 export * from "./types/appUpdate";
 export type {

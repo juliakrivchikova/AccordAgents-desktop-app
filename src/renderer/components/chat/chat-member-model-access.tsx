@@ -6,6 +6,7 @@ import { FORK_TO_NEW_CHAT_DETAIL, FORK_TO_NEW_CHAT_LABEL } from "../../../shared
 import type { MemberRestartInProgress } from "../../../shared/memberRestart";
 import type { AgentContextUsage, ChatParticipant } from "../../../shared/types";
 import { ChatMemberComposerControls, type ChatModelAccessAction, type ChatModelAccessPatch } from "./chat-model-access-picker";
+import type { ProviderSwitchMenu } from "./chat-provider-switch-menu";
 import { backgroundTasksStatusLabel, ChatBackgroundTasksContext, type ChatParticipantRosterStatus } from "./chat-roster-status";
 import { ComposerMenu, ComposerMenuItem, ComposerMenuSection } from "./composer-menu";
 
@@ -17,9 +18,10 @@ export type ChatMemberRuntimePatch = Partial<Pick<ChatParticipant,
  * controls under its composer (the main session's under the main composer, a
  * member's under its session's composer), each opening its own small menu:
  * model, effort, permission mode (Codex's Plan mode beside it) and, once a
- * machine exists, where it runs. Its provider stays the one it was made
- * with. Its own turn running, its settings wait, as a CLI's settings apply
- * to its next turn.
+ * machine exists, where it runs. Its provider changes by moving its whole
+ * session to another (providerSwitch, docs/design/provider-switch). Its own
+ * turn running, its settings wait, as a CLI's settings apply to its next
+ * turn.
  */
 export function ChatMemberComposerSettings(props: {
   participant: ChatParticipant;
@@ -34,6 +36,7 @@ export function ChatMemberComposerSettings(props: {
   mainSession?: ChatParticipant;
   /** Saves what changed (only the keys given); resolves false when it failed. */
   onUpdate: (participantId: string, patch: ChatMemberRuntimePatch) => unknown;
+  providerSwitch?: ProviderSwitchMenu;
 }): JSX.Element {
   const { participant, onUpdate } = props;
   // Choices not saved yet are shown at once, and a second quick choice is
@@ -70,6 +73,7 @@ export function ChatMemberComposerSettings(props: {
       disabled={props.working}
       runsOn={{ locked: props.runLocationLocked, moves: props.runLocationMoves }}
       mainSession={props.mainSession}
+      providerSwitch={props.providerSwitch}
       testId="chat-member-controls"
     />
   );

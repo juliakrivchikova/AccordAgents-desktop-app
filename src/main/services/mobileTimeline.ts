@@ -434,6 +434,9 @@ function messageTravelsToPhone(conversation: Pick<Conversation, "messages">, mes
   if (sessionsCompactionLineOf(message)) {
     return message.metadata?.hiddenFromTimeline !== true;
   }
+  // A provider switch's line is the desktop's until the phone can show it in
+  // that member's session without handles (decisions-for-review.md, 9).
+  if (message.metadata?.providerSwitch) return false;
   if (!messageIsVisibleOnPhone(message) && !isEmptyFinishedTurn(message)) {
     return false;
   }

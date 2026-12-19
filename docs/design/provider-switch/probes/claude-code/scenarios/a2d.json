@@ -1,0 +1,1 @@
+{"port": 18433, "cwd": "/tmp/provider-switch-step0/claude-code/work/import-a2d", "args": ["--effort", "medium", "--permission-mode", "default", "--resume", "39054727-c871-414a-bd32-aa8581eada03"], "turns": [{"text": "Without calling any tools, reply with one short sentence that includes the marker M-CONT-A2 and names the tool used for the first two calls in this conversation."}]}

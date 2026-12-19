@@ -1,7 +1,8 @@
 import { memberHasFinishedReply } from "../../../../shared/forkToNewChat";
 import { cliProviderMetadata } from "../../../../shared/cliReadiness";
+import { INSERT_KIND_ORDER, insertsTotal } from "../../../../shared/providerSwitch";
 import type {
-  ChatMessage, ChatParticipant, ChatParticipantSession, ChatParticipantForkOrigin, ChatSessionForkSource, Conversation
+  ChatMessage, ChatParticipant, ChatParticipantSession, ChatParticipantForkOrigin, ChatSessionForkSource, Conversation, SessionInsertKind
 } from "../../../../shared/types";
 import { forkCopyNotMade } from "../../cliAgents";
 import type { ParticipantRunResult } from "../../providers";
@@ -172,3 +173,55 @@ export function importedMainSessionNote(participant: ChatParticipant): string | 
     `- You are @${participant.handle}, this chat's main session. The AccordAgents session instructions above apply from now on.`
   ].join("\n");
 }
+
+/** A session moved from another provider at its first turn there
+ *  (providerSwitchedFrom, docs/design/provider-switch): told once what it
+ *  holds, with the chat's full instructions above it. */
+export function providerSwitchedNote(participant: ChatParticipant, from: NonNullable<ChatParticipantSession["providerSwitchedFrom"]>): string {
+  const before = from.hostLabel ?? cliProviderMetadata(from.kind).label;
+  const now = participant.hostLabel ?? cliProviderMetadata(participant.kind).label;
+  const inserts = from.inserts && insertsTotal(from.inserts.counts) > 0 ? from.inserts : undefined;
+  return [
+    `This session was moved from ${before} to ${now}: everything before this message happened in ${before}, and its messages, tool calls and their results are here as they were${inserts ? ", except as noted below" : ""}. ${before}'s own reasoning did not move: no provider can read another's.`,
+    ...(inserts ? [insertsLine(before, inserts)] : []),
+    `- Earlier tool calls may name ${before}'s tools; use your own tools from now on.`,
+    `- You are still @${participant.handle}. The AccordAgents session instructions above apply from now on.`
+  ].join("\n");
+}
+
+/** A turn ran on the new provider: its note was said, and a move back no longer goes on with the session from before the switch. */
+export function forgetProviderSwitch(session: ChatParticipantSession): void {
+  delete session.providerSwitchedFrom;
+  delete session.providerSwitchRestore;
+}
+
+/** What happened to the old CLI's own inserts (decisions-for-review.md items 22 and 26), in the note's words. */
+function insertsLine(before: string, inserts: NonNullable<NonNullable<ChatParticipantSession["providerSwitchedFrom"]>["inserts"]>): string {
+  const total = insertsTotal(inserts.counts);
+  const asText = inserts.mode === "text";
+  const parts = INSERT_KIND_ORDER.flatMap((kind) => {
+    const count = inserts.counts[kind] ?? 0;
+    if (count <= 0) return [];
+    const [one, many] = INSERT_KIND_WORDS[kind];
+    const words = (count === 1 ? one : many).replace("{cli}", before);
+    return [`${count} ${words}${asText && kind === "loaded-tool" ? " (names only)" : ""}`];
+  }).join(", ");
+  if (!asText) {
+    return `- The User chose to leave out ${total} ${total === 1 ? "part" : "parts"} ${before} kept in its own form: ${parts}. Where the rest of the session refers to them, their content is not here.`;
+  }
+  const approximate = INSERT_KIND_ORDER.filter((kind) => inserts.approximate?.includes(kind)).map((kind) => INSERT_KIND_WORDS[kind][1].replace("{cli}", before));
+  const wording = approximate.length > 0
+    ? ` Those marked "Moved from ${before}, not word for word" (among ${approximate.join(", ")}) are not as ${before} gave them to its model: what its record did not keep is not here.`
+    : ` They are in ${before}'s words.`;
+  return `- ${total} ${total === 1 ? "part" : "parts"} ${before} kept in its own form ${total === 1 ? "is" : "are"} here as text: ${parts}. They are earlier history, not new requests; tools they name are ${before}'s.${wording}`;
+}
+
+const INSERT_KIND_WORDS: Record<SessionInsertKind, [string, string]> = {
+  "queued-message": ["message that reached you while you worked", "messages that reached you while you worked"],
+  skill: ["skill", "skills"],
+  file: ["file", "files"],
+  "loaded-tool": ["loaded tool", "loaded tools"],
+  note: ["note", "notes"],
+  "web-search": ["web search", "web searches"],
+  "agent-message": ["message exchanged with a {cli} subagent", "messages exchanged with a {cli} subagent"]
+};

@@ -4,7 +4,8 @@ import type {
   AddChatParticipantRequest, CompactChatParticipantRequest, RestartChatParticipantRequest, CreateChatConversationRequest,
   DeleteChatConversationRequest, DismissConversationWarningsRequest, RenameChatConversationRequest, SetChatArchivedRequest,
   SetChatPinnedRequest, ChatPinState, ChatTitleState, SendChatMessageRequest, StartChatAccordRequest,
-  UpdateChatParticipantRuntimeRequest, UpdateChatSubagentProvidersRequest, RemoveChatParticipantRequest, StopWaitingTaskRequest
+  UpdateChatParticipantRuntimeRequest, UpdateChatSubagentProvidersRequest, RemoveChatParticipantRequest, StopWaitingTaskRequest,
+  CheckChatProviderSwitchRequest, SwitchChatParticipantProviderRequest
 } from "../../../shared/types";
 import {
   isUnknownMemoryAction,
@@ -104,6 +105,14 @@ export function registerChatIpc(desktopApp: DesktopApp): void {
 
   ipcMain.handle("chat:update-participant-runtime", async (_event, request: UpdateChatParticipantRuntimeRequest) => {
     return desktopApp.chatService.updateParticipantRuntime(request);
+  });
+
+  ipcMain.handle("chat:check-provider-switch", async (_event, request: CheckChatProviderSwitchRequest) => {
+    return desktopApp.chatService.providerSwitches.check(request);
+  });
+
+  ipcMain.handle("chat:switch-participant-provider", async (_event, request: SwitchChatParticipantProviderRequest) => {
+    return desktopApp.chatService.providerSwitches.switchProvider(request);
   });
 
   ipcMain.handle("chat:update-subagent-providers", async (_event, request: UpdateChatSubagentProvidersRequest) => {

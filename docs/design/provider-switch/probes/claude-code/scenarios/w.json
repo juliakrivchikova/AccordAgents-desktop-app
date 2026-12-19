@@ -1,0 +1,1 @@
+{"port": 0, "cwd": "/tmp/provider-switch-step0/claude-code/work/import-a2d", "env": {}, "args": ["--effort", "low", "--resume", "39054727-c871-414a-bd32-aa8581eada03", "--autocompact", "1000000"], "contextUsage": true, "turns": [{"text": "Reply with exactly: OK"}]}
