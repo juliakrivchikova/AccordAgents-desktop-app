@@ -57,6 +57,22 @@ test("several servers are named once each, and steps the CLI does not count say 
   assert.equal(claudeStepSummary([step("tool", "Searching for foo"), step("tool", "Finding **/*.ts"), step("tool", "Reading a.ts")]), "Searched for 2 patterns, read 1 file");
 });
 
+test("thinking folds in with the steps beside it, summed, as Claude Code 2.1.337 shows it (the User's turn of 2026-12-19)", () => {
+  const thought = (took: string, text?: string) => step("tool", `Thought for ${took}`, text);
+  const read = (path: string) => step("tool", `Reading ${path}`);
+  const events = [
+    read("a.ts"), shell("Build", "npm run build"), shell("Test", "npm test"), thought("1s"), shell("Lint", "npm run lint"), thought("5s"),
+    read("b.ts"), shell("Status", "git status"), thought("3s"), shell("Diff", "git diff"), thought("1m 2s"), thought("1s", "Now the summary.")
+  ];
+  const blocks = claudeStepBlocks(events);
+  assert.equal(blocks.length, 1, "no thought splits the line");
+  assert.equal(claudeStepSummary(events), "Thought for 1m 12s, read 2 files, ran 5 shell commands");
+  assert.deepEqual(claudeStepBlocks([thought("6s", "Plan it")]), [{ fold: false, event: thought("6s", "Plan it") }], "a thought alone is its own line");
+  assert.deepEqual(claudeStepBlocks([step("file-edit", "Update(a.ts)"), thought("2s"), step("file-edit", "Update(b.ts)")]).map((block) => block.fold), [false, false, false]);
+  assert.equal(claudeStepSummary([thought("2s"), step("tool", "ToolSearch")]), "Thought for 2s");
+  assert.equal(claudeStepSummary([shell("Build", "npm run build"), step("tool", "Thinking", "so far")]), "Ran 1 shell command", "thinking still going is not counted yet");
+});
+
 test("a command with an unclosed quote and many backslashes is read at once", () => {
   const started = Date.now();
   const says = (command: string) => claudeStepSummary([shell("Doing it", command)]);

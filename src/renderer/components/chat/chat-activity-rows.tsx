@@ -4,7 +4,7 @@ import type { Icon as PhosphorIcon } from "@phosphor-icons/react";
 
 import { claudeStepBlocks, claudeStepSummary } from "../../../shared/claudeStepFold";
 import { isReplyCardEvent } from "../../../shared/replyCards";
-import { sessionsActivityRow, stepRunLabel, THOUGHT_LABEL, type SessionsActivityKind } from "../../../shared/sessionsActivity";
+import { isEmptyThought, sessionsActivityRow, stepRunLabel, THOUGHT_LABEL, type SessionsActivityKind } from "../../../shared/sessionsActivity";
 import type { ChatAgentActivityEvent } from "../../../shared/types";
 import { ChatReplyCard } from "./chat-reply-cards";
 
@@ -152,7 +152,7 @@ function ChatSessionsStepFold(props: { events: readonly ChatAgentActivityEvent[]
         <span className="chat-sessions-activity-text">{text}</span>
         <CaretRightIcon className="chat-sessions-step-fold-caret" size={12} aria-hidden />
       </button>
-      {open && <div className="chat-sessions-step-fold-rows">{props.events.map((event) => <ChatSessionsActivityRow event={event} key={event.id} />)}</div>}
+      {open && <div className="chat-sessions-step-fold-rows">{props.events.filter((event) => !isEmptyThought(event)).map((event) => <ChatSessionsActivityRow event={event} key={event.id} />)}</div>}
     </>
   );
 }
@@ -163,6 +163,8 @@ function ChatSessionsStepFold(props: { events: readonly ChatAgentActivityEvent[]
 export function ChatSessionsRunFold(props: { events: readonly ChatAgentActivityEvent[]; foldSteps?: boolean }): JSX.Element {
   const [open, setOpen] = useState(false);
   const label = useMemo(() => stepRunLabel(props.events, props.foldSteps), [props.events, props.foldSteps]);
+  const rows = useMemo(() => props.events.filter((event) => !isEmptyThought(event)), [props.events]);
+  if (rows.length === 0) return <ChatSessionsActivityRows events={props.events} />;
   return (
     <>
       <button
@@ -175,7 +177,7 @@ export function ChatSessionsRunFold(props: { events: readonly ChatAgentActivityE
         <span className="chat-sessions-activity-text">{label}</span>
         <CaretRightIcon className="chat-sessions-step-fold-caret" size={12} aria-hidden />
       </button>
-      {open && <div className="chat-sessions-step-fold-rows" data-testid="chat-sessions-run-fold-rows"><ChatSessionsCappedRows events={props.events} /></div>}
+      {open && <div className="chat-sessions-step-fold-rows" data-testid="chat-sessions-run-fold-rows"><ChatSessionsCappedRows events={rows} /></div>}
     </>
   );
 }

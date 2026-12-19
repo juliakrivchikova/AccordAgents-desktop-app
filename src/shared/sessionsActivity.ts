@@ -30,6 +30,11 @@ export const PHONE_ACTIVITY_ROW_CHARS = 120;
 const THINKING_LABEL = /^(thinking|reasoning)\b/i;
 /** A thought its CLI folds ("Thought for 6s"): the row says so and opens to what it thought. */
 export const THOUGHT_LABEL = /^thought for\b/i;
+/** A finished thought with nothing to open (Claude Code's thinking that came without its text): its time is in its
+ *  fold's line ("Thought for 19s, read 3 files"), so a fold's opened rows leave it out. */
+export function isEmptyThought(event: Pick<ChatAgentActivityEvent, "label" | "detail">): boolean {
+  return THOUGHT_LABEL.test(oneLine(event.label)) && !event.detail?.trim();
+}
 const READ_LABEL = /^(reading|viewing|read)\b/i;
 /** A label that only says what kind of step it is: the app's own words from
  *  before rows took each CLI's ("Using Bash", "Running command"), kept in

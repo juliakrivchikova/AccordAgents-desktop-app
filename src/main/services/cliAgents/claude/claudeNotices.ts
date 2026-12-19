@@ -9,8 +9,6 @@ export interface ClaudeNotices extends CliStatusRows {
   thought?: CliThought;
   /** The stream's index of the thinking block in progress. */
   thinkingBlock?: unknown;
-  /** The thought last folded: narration it turns out to be is the model's words, not a thought (streamText.ts). */
-  lastThought?: { itemId: string; text: string };
   hooks?: Set<string>;
   /** What each running subagent is doing (its Agent call's id → its description). */
   subagents?: Map<string, string>;
@@ -39,9 +37,10 @@ export function applyClaudeNotices(notices: ClaudeNotices, record: Record<string
   if (type === "stream_event") return noteClaudeThinking(notices, asRecord(record.event), onOutput);
   if (type === "result" || type === "error") endHookRows(notices, onOutput);
   if (type === "result" || type === "error") return endCliThought(notices, onOutput);
-  if (type === "assistant" && notices.lastThought && extractClaudeNarrationTexts(record).includes(notices.lastThought.text)) {
-    onOutput?.({ kind: "tool", text: "", activityItemId: notices.lastThought.itemId, activityRemove: true });
-    notices.lastThought = undefined;
+  // A thinking block that is narration is the model's words (streamText.ts), no thought; 2.1.337 sends its assistant record before its content_block_stop.
+  if (type === "assistant" && notices.thought && extractClaudeNarrationTexts(record).includes(notices.thought.text.trim())) {
+    onOutput?.({ kind: "tool", text: "", activityItemId: notices.thought.itemId, activityRemove: true });
+    notices.thought = notices.thinkingBlock = undefined;
   }
   if (type === "rate_limit_event") return noteClaudeLimit(asRecord(record.rate_limit_info), onOutput, warned);
   if (type !== "system") return;
@@ -79,7 +78,6 @@ function noteClaudeThinking(notices: ClaudeNotices, inner: Record<string, unknow
     const delta = asRecord(inner.delta);
     if (stringField(delta ?? {}, "type") === "thinking_delta") noteCliThought(notices, onOutput, stringField(delta!, "thinking") ?? "");
   } else if (kind === "content_block_stop" && inner.index === notices.thinkingBlock && notices.thought) {
-    notices.lastThought = { itemId: notices.thought.itemId, text: notices.thought.text.trim() };
     notices.thinkingBlock = undefined;
     endCliThought(notices, onOutput);
   }
