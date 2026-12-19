@@ -23,18 +23,22 @@ This covers, without being limited to: available tools, output and streaming,
 permissions and approvals, cancellation and its consequences, sessions and
 resume, compaction, skills and rules, models, attachments, errors and warnings.
 
-## Requirement 2 — a local participant behaves exactly like its dedicated CLI
+## Requirement 2 — a local participant behaves like its dedicated CLI or its desktop app
 
 Working with one participant in AccordAgents must feel like working with that
 agent through its regular, dedicated CLI, to the extent the CLI itself allows.
+Behaving as that agent's own desktop app does (Claude, ChatGPT, Antigravity and
+the like) is just as acceptable (the User, 2026-12-19: «поведение как в
+соответствующих desktop приложениях (claude, chatGPT, antigravity, etc) также
+приемлемо как cli»).
 
-The dedicated CLI is the source of truth. Where the CLI defines behavior,
-AccordAgents mirrors it rather than inventing app-specific semantics. Where the
-CLI cannot do something at all, AccordAgents is not required to invent it — the
-requirement is parity, not superset.
+The dedicated CLI and the agent's own desktop app are the source of truth. Where
+either defines behavior, AccordAgents mirrors one of them rather than inventing
+app-specific semantics. Where neither can do something at all, AccordAgents is
+not required to invent it — the requirement is parity, not superset.
 
-CLI behavior evolves. Verify the current behavior when implementing or revisiting
-a feature rather than relying on an earlier assumption.
+CLI and desktop app behavior evolves. Verify the current behavior when
+implementing or revisiting a feature rather than relying on an earlier assumption.
 
 ## Standing decisions
 

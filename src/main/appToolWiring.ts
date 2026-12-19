@@ -35,6 +35,7 @@ import {
   APP_ARTIFACT_RENAME_TOOL,
   APP_ARTIFACT_REVISE_TOOL,
   APP_ARTIFACT_SET_ARCHIVED_TOOL,
+  APP_ARTIFACT_SET_RATIONALE_TOOL,
   APP_ARTIFACT_SET_ACCESS_TOOL,
   APP_ARTIFACT_SIGN_TOOL,
   type AppMcpService
@@ -394,6 +395,12 @@ export function createArtifactToolDispatcher(artifactService: ArtifactOperations
           conversationId,
           ...ref,
           archived: args.archived as boolean
+        });
+      case APP_ARTIFACT_SET_RATIONALE_TOOL:
+        return artifactService.setRationale(member, {
+          conversationId,
+          ...ref,
+          rationale: args.rationale as string
         });
       default:
         throw new Error(`Unknown artifact tool: ${toolName}.`);

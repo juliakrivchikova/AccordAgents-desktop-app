@@ -37,6 +37,8 @@ import { ChatMessageActionsBar } from "./chat-message-actions-bar";
 import { ChatMessageContent } from "./chat-message-content";
 import { ChatMessageFooter } from "./chat-message-footer";
 import { ChatMessageMentionApprovals } from "./chat-message-mention-approvals";
+import { ChatQueuedMessageEditor, ChatQueueSendAll } from "./chat-queue";
+import { useQueueEditOf } from "./use-queued-message-edit";
 
 declare global {
   interface Window {
@@ -50,6 +52,7 @@ export type { ChatChoiceResponse } from "./chat-message-item-props";
 const CLOUD_AUTHOR = { cloud: true };
 const LOCAL_AUTHOR = { cloud: false };
 const NO_SESSIONS_WORK: readonly SessionsTaskEntry[] = [];
+const QUEUED_TITLE = "Waits until the current reply finishes.";
 
 export const ChatMessageItem = memo(function ChatMessageItem(props: ChatMessageItemProps): JSX.Element | null {
   const { message } = props;
@@ -63,6 +66,7 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: ChatMessageI
   const appText = useSessionsViewText();
   const nameOf = useSessionsViewLabel();
   const membersHeld = useContext(ChatMembersWaitingForUserContext);
+  const queueEdit = useQueueEditOf(message.id);
   const storeLiveProgress = useMessageLiveProgress(
     props.liveProgress === undefined && message.status === "pending" && message.role === "participant"
       ? message.id
@@ -119,7 +123,7 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: ChatMessageI
     continued, delivery, sessions
   } = d;
   // A choice still waiting for her answer is pinned above the composer
-  // (chat-awaiting-items.ts): nothing stands here until it is answered.
+  // (shared/awaitingItems.ts): nothing stands here until it is answered.
   const choice = choiceOfMessage && !isWaitingChoice(message) ? choiceOfMessage : undefined;
   if (isEmptyFinishedReply(message) && !props.sessionsWork?.length && !props.replyCount) return null;
 
@@ -161,7 +165,7 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: ChatMessageI
     <ChatReplyCardsProvider item={effectiveProps}>
       {/* The toolbar's tooltips and picker mount when the pointer or focus comes to the row. */}
       <DeferredPopups>
-      <article data-message-id={message.id} data-presentation={props.presentation} className={`message chat-message ${choice ? "has-choice" : ""} ${message.role} ${props.selected ? "selected-thread-root" : ""} ${props.inThread ? "in-thread" : ""} ${isStreaming ? "is-running" : ""} ${delivery?.state === "unsent" ? "is-unsent" : ""} ${sessions ? "is-sessions" : ""}`}
+      <article data-message-id={message.id} data-presentation={props.presentation} className={`message chat-message ${choice ? "has-choice" : ""} ${message.role} ${props.selected ? "selected-thread-root" : ""} ${props.inThread ? "in-thread" : ""} ${isStreaming ? "is-running" : ""} ${delivery?.state === "unsent" ? "is-unsent" : ""} ${sessions ? "is-sessions" : ""} ${props.queued ? "is-queued" : ""} ${queueEdit ? "is-editing" : ""}`}
         data-waiting={heldForUser ? "true" : undefined}>
         {sessions ? null : message.role === "participant" ? (
           <AgentAvatarWithDetails
@@ -177,10 +181,10 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: ChatMessageI
         ) : (
           <Avatar className="message-avatar" spec={avatar} />
         )}
-        <div className="message-body">
+        <div className="message-body" title={props.queued && !queueEdit ? QUEUED_TITLE : undefined}>
           {/* A running reply of the sessions view keeps the clean look: it is
               stopped from the composer (its button, or Stop beside Send). */}
-          {!(sessions && isStreaming) && (
+          {!(sessions && isStreaming) && !queueEdit && (
             <ChatMessageActionsBar
               props={effectiveProps}
               d={d}
@@ -217,7 +221,9 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: ChatMessageI
             : showWorkedRow && <WorkedRow workedMs={workedMs!} />}
           {/* Every rendering of the content (streaming, transcript, final) knows its author. */}
           <FileLinkAuthorContext.Provider value={participant?.cloudRun || participant?.homeMachineId ? CLOUD_AUTHOR : LOCAL_AUTHOR}>
-          <ChatMessageContent props={effectiveProps} d={d} />
+          {queueEdit
+            ? <ChatQueuedMessageEditor key={queueEdit.phase === "holding" ? "holding" : "open"} edit={queueEdit} original={message.content} />
+            : <ChatMessageContent props={effectiveProps} d={d} />}
           {isStreaming && !sessions && props.sessionsWork?.length ? <ChatDelegationRows entries={props.sessionsWork} participants={props.participants} onOpenTask={props.onOpenTask} /> : null}
           {!isStreaming && message.metadata?.fileChanges?.files.length ? <FileChangesCard messageId={message.id} changes={message.metadata.fileChanges} /> : null}
           </FileLinkAuthorContext.Provider>
@@ -225,6 +231,7 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: ChatMessageI
           <ChatMessageMentionApprovals props={effectiveProps} d={d} appText={appText} authorName={nameOf(author)} />
           {!choice && threadActions}
         </div>
+        {props.queued?.sendAll && props.onSendNow && !queueEdit && <ChatQueueSendAll sendAll={props.queued.sendAll} onSendNow={props.onSendNow} />}
       </article>
       </DeferredPopups>
       {choice && (

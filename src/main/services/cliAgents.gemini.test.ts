@@ -35,7 +35,7 @@ import {
   type GeminiTranscriptStep
 } from "./geminiExec";
 import { startGeminiRunTail } from "./cliAgents/gemini/runTail";
-import type { CliAgentOutputEvent, CliAgentRunOptions } from "./cliAgents/types";
+import type { CliAgentOutputEvent, CliAgentRunOptions, CliRun } from "./cliAgents/types";
 
 const participant = {
   id: "participant-gemini",
@@ -416,9 +416,8 @@ test("Antigravity native goal executes its generated program through system Expe
   assert.match(script, /spawn -noecho \$env\(ACCORD_AGENTS_ANTIGRAVITY_EXECUTABLE\)/);
   assert.doesNotMatch(script, /spawn -noecho --/);
 
-  const fixtureDir = await mkdtemp(path.join(tmpdir(), "accord-antigravity-goal-"));
-  const stubPath = path.join(fixtureDir, "agy-stub.sh");
-  try {
+  await withTempConfigDir("accord-antigravity-goal-", async (fixtureDir) => {
+    const stubPath = path.join(fixtureDir, "agy-stub.sh");
     await writeFile(stubPath, `#!/bin/sh
 if test -t 0; then printf 'STUB_TTY=yes\\r\\n'; else printf 'STUB_TTY=no\\r\\n'; fi
 printf 'STUB_SIZE=%s\\r\\n' "$(stty size 2>/dev/null)"
@@ -458,9 +457,7 @@ printf 'Generating...\\r\\nFINAL\\r\\n? for shortcuts\\r\\n'
     assert.match(output, /STUB_SIZE=40 120/);
     assert.match(output, /STUB_ARGS=-i verify goal/);
     assert.match(output, /Generating\.\.\.[\s\S]*FINAL[\s\S]*\? for shortcuts/);
-  } finally {
-    await rm(fixtureDir, { recursive: true, force: true });
-  }
+  });
 });
 
 test("extractGeminiLogConversationId reads interactive PTY conversation creation", () => {
@@ -503,76 +500,58 @@ test("isGeminiResumeMissText: matches lost-conversation phrasing only", () => {
   assert.equal(isGeminiResumeMissText("Cannot continue this conversation: quota exceeded"), false);
 });
 
-test("syncGeminiMcpConfig: malformed existing config remains byte-for-byte unchanged", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "accordagents-gemini-config-malformed-"));
-  const configPath = path.join(dir, "mcp_config.json");
-  const original = "{\n  \"mcpServers\": {\n    \"foreign\": {}\n  },\n}\n";
+async function withTempConfigDir(prefix: string, work: (dir: string, configPath: string) => Promise<void>): Promise<void> {
+  const dir = await mkdtemp(path.join(tmpdir(), prefix));
   try {
+    await work(dir, path.join(dir, "mcp_config.json"));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+const PACKAGED_MCP_ENTRY = {
+  command: "/Applications/AccordAgents.app/Contents/MacOS/AccordAgents",
+  args: ["--accordagents-gemini-mcp-proxy"]
+};
+
+test("syncGeminiMcpConfig: malformed existing config remains byte-for-byte unchanged", async () => {
+  await withTempConfigDir("accordagents-gemini-config-malformed-", async (_dir, configPath) => {
+    const original = "{\n  \"mcpServers\": {\n    \"foreign\": {}\n  },\n}\n";
     await writeFile(configPath, original, "utf8");
     await assert.rejects(
       () => syncGeminiMcpConfig(configPath, { command: "/Applications/AccordAgents", args: ["--accordagents-gemini-mcp-proxy"] }),
       SyntaxError
     );
     assert.equal(await readFile(configPath, "utf8"), original);
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
+  });
 });
 
 test("syncGeminiMcpConfig: empty existing config is initialized without a warning", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "accordagents-gemini-config-empty-"));
-  try {
+  await withTempConfigDir("accordagents-gemini-config-empty-", async (dir) => {
     for (const [name, original] of [["empty", ""], ["whitespace", " \n\t"]] as const) {
       const configPath = path.join(dir, `${name}.json`);
       await writeFile(configPath, original, "utf8");
-      await syncGeminiMcpConfig(configPath, {
-        command: "/Applications/AccordAgents.app/Contents/MacOS/AccordAgents",
-        args: ["--accordagents-gemini-mcp-proxy"]
-      });
-      assert.deepEqual(JSON.parse(await readFile(configPath, "utf8")), {
-        mcpServers: {
-          accord_agents: {
-            command: "/Applications/AccordAgents.app/Contents/MacOS/AccordAgents",
-            args: ["--accordagents-gemini-mcp-proxy"]
-          }
-        }
-      });
+      await syncGeminiMcpConfig(configPath, PACKAGED_MCP_ENTRY);
+      assert.deepEqual(JSON.parse(await readFile(configPath, "utf8")), { mcpServers: { accord_agents: PACKAGED_MCP_ENTRY } });
     }
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
+  });
 });
 
 test("syncGeminiMcpConfig: preserves foreign keys and servers while installing the packaged launcher", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "accordagents-gemini-config-merge-"));
-  const configPath = path.join(dir, "mcp_config.json");
-  try {
-    await writeFile(configPath, JSON.stringify({
-      theme: "dark",
-      mcpServers: { foreign: { command: "foreign-server" } }
-    }), "utf8");
-    await syncGeminiMcpConfig(configPath, {
-      command: "/Applications/AccordAgents.app/Contents/MacOS/AccordAgents",
-      args: ["--accordagents-gemini-mcp-proxy"]
-    });
+  await withTempConfigDir("accordagents-gemini-config-merge-", async (_dir, configPath) => {
+    await writeFile(configPath, JSON.stringify({ theme: "dark", mcpServers: { foreign: { command: "foreign-server" } } }), "utf8");
+    await syncGeminiMcpConfig(configPath, PACKAGED_MCP_ENTRY);
     const config = JSON.parse(await readFile(configPath, "utf8"));
     assert.equal(config.theme, "dark");
     assert.deepEqual(config.mcpServers.foreign, { command: "foreign-server" });
-    assert.deepEqual(config.mcpServers.accord_agents, {
-      command: "/Applications/AccordAgents.app/Contents/MacOS/AccordAgents",
-      args: ["--accordagents-gemini-mcp-proxy"]
-    });
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
+    assert.deepEqual(config.mcpServers.accord_agents, PACKAGED_MCP_ENTRY);
+  });
 });
 
 test("syncGeminiMcpConfig: a test or development instance keeps a working entry and replaces only a broken or missing one", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "accordagents-gemini-config-keep-"));
-  const configPath = path.join(dir, "mcp_config.json");
-  const installed = path.join(dir, "Installed.app-binary");
-  const worktree = path.join(dir, "worktree");
-  try {
+  await withTempConfigDir("accordagents-gemini-config-keep-", async (dir, configPath) => {
+    const installed = path.join(dir, "Installed.app-binary");
+    const worktree = path.join(dir, "worktree");
     await writeFile(installed, "#!/bin/sh\n", { mode: 0o755 });
     const installedEntry = { command: installed, args: ["--accordagents-gemini-mcp-proxy"] };
     const testEntry = { command: process.execPath, args: [worktree, "--accordagents-gemini-mcp-proxy"] };
@@ -598,18 +577,14 @@ test("syncGeminiMcpConfig: a test or development instance keeps a working entry 
     await writeFile(configPath, JSON.stringify({ mcpServers: {} }), "utf8");
     await syncGeminiMcpConfig(configPath, installedEntry, { keepUsableEntry: true });
     assert.deepEqual(JSON.parse(await readFile(configPath, "utf8")).mcpServers.accord_agents, installedEntry);
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
+  });
 });
 
 test("syncGeminiMcpConfig: a test instance never keeps an entry starting its own native proxy that failed its self-check", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "accordagents-gemini-config-unusable-"));
-  const configPath = path.join(dir, "mcp_config.json");
-  const ownNative = path.join(dir, "accordagents-gemini-mcp-proxy");
-  const otherInstall = path.join(dir, "Installed.app-binary");
-  const electronEntry = { command: process.execPath, args: ["--accordagents-gemini-mcp-proxy"] };
-  try {
+  await withTempConfigDir("accordagents-gemini-config-unusable-", async (dir, configPath) => {
+    const ownNative = path.join(dir, "accordagents-gemini-mcp-proxy");
+    const otherInstall = path.join(dir, "Installed.app-binary");
+    const electronEntry = { command: process.execPath, args: ["--accordagents-gemini-mcp-proxy"] };
     await writeFile(ownNative, "#!/bin/sh\nexit 127\n", { mode: 0o755 });
     await writeFile(otherInstall, "#!/bin/sh\n", { mode: 0o755 });
     await writeFile(configPath, JSON.stringify({ mcpServers: { accord_agents: { command: ownNative, args: [] } } }), "utf8");
@@ -621,9 +596,7 @@ test("syncGeminiMcpConfig: a test instance never keeps an entry starting its own
     await writeFile(configPath, JSON.stringify({ mcpServers: { accord_agents: otherEntry } }), "utf8");
     await syncGeminiMcpConfig(configPath, electronEntry, { keepUsableEntry: true, unusableCommand: ownNative });
     assert.deepEqual(JSON.parse(await readFile(configPath, "utf8")).mcpServers.accord_agents, otherEntry);
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
+  });
 });
 
 test("geminiMcpProxyLaunchArgs: packaged and default-app launches use the dedicated proxy mode", () => {
@@ -650,13 +623,7 @@ test("compactGeminiSession on a Gemini API key (print mode): aborts when resume 
       sessionRestarted: true
     };
   };
-  const result = await cliParts(runner).geminiRuns.compactGeminiSession(
-    onKey,
-    undefined,
-    "chat",
-    undefined,
-    { sessionId: "lost-session" }
-  );
+  const result = await cliParts(runner).geminiRuns.compactGeminiSession({ participant: onKey, repoPath: undefined, kind: "chat", signal: undefined, options: { sessionId: "lost-session" } });
   assert.equal(calls, 1);
   assert.equal(result.ok, false);
   assert.equal(result.sessionId, "lost-session");
@@ -782,7 +749,8 @@ test("agy's other calls and earlier transcripts: their target named, a typed exe
   const older = geminiTranscriptStepReader("o");
   assert.equal(older(JSON.stringify({ step_index: 2, type: "PLANNER_RESPONSE", tool_calls: [{ name: "view_file", args: { AbsolutePath: "\"/a.ts\"" } }] })).length, 1);
   assert.deepEqual(older("{\"step_index\":3,\"type\":\"VIEW_FILE\",\"status\":\"DONE\"}"), []);
-  assert.deepEqual(older("{\"step_index\":4,\"type\":\"CHECKPOINT\",\"status\":\"DONE\"}"), []);
+  // Its automatic compaction, in its terminal's words.
+  assert.deepEqual(older("{\"step_index\":4,\"type\":\"CHECKPOINT\",\"status\":\"DONE\"}").map((step) => "label" in step && step.label), ["Conversation compacted"]);
   // An error is said; it does not answer a call.
   assert.deepEqual(older("{\"step_index\":5,\"type\":\"ERROR_MESSAGE\",\"status\":\"DONE\"}"), [{ label: "Handling a tool error", kind: "tool" }]);
   // A step no call was read for (a resumed turn's first lines) keeps its words.
@@ -799,8 +767,8 @@ test("agy's other calls and earlier transcripts: their target named, a typed exe
   assert.deepEqual(resumed("{\"type\":\"USER_INPUT\"}"), []);
 });
 
-test("a running agy turn's rows come from its transcript as it is written: the call's name live, its executed step no second row", async (t) => {
-  const home = await mkdtemp(path.join(tmpdir(), "accordagents-agy-tail-"));
+async function createTailHome(t: test.TestContext, prefix: string): Promise<{ logFile: string; transcript: string }> {
+  const home = await mkdtemp(path.join(tmpdir(), prefix));
   const previousHome = process.env.HOME;
   process.env.HOME = home;
   t.after(async () => {
@@ -808,9 +776,13 @@ test("a running agy turn's rows come from its transcript as it is written: the c
     else process.env.HOME = previousHome;
     await rm(home, { recursive: true, force: true });
   });
-  const logFile = path.join(home, "run.log");
   const transcript = geminiTranscriptPathForConversation(home, REAL_AGY_CONVERSATION);
   await mkdir(path.dirname(transcript), { recursive: true });
+  return { logFile: path.join(home, "run.log"), transcript };
+}
+
+test("a running agy turn's rows come from its transcript as it is written: the call's name live, its executed step no second row", async (t) => {
+  const { logFile, transcript } = await createTailHome(t, "accordagents-agy-tail-");
   await writeFile(logFile, `I1128 printmode.go:181] Print mode: conversation=${REAL_AGY_CONVERSATION}, sending message\n`);
   const events: CliAgentOutputEvent[] = [];
   const waitFor = async (count: number) => {
@@ -839,17 +811,7 @@ test("a running agy turn's rows come from its transcript as it is written: the c
 });
 
 test("an agy print run has its prompt once its transcript has the run's first step, not when it starts or names its conversation", async (t) => {
-  const home = await mkdtemp(path.join(tmpdir(), "accordagents-agy-sent-"));
-  const previousHome = process.env.HOME;
-  process.env.HOME = home;
-  t.after(async () => {
-    if (previousHome === undefined) delete process.env.HOME;
-    else process.env.HOME = previousHome;
-    await rm(home, { recursive: true, force: true });
-  });
-  const logFile = path.join(home, "run.log");
-  const transcript = geminiTranscriptPathForConversation(home, REAL_AGY_CONVERSATION);
-  await mkdir(path.dirname(transcript), { recursive: true });
+  const { logFile, transcript } = await createTailHome(t, "accordagents-agy-sent-");
   let sent = 0;
   const tail = startGeminiRunTail(logFile, undefined, { onOutput: () => undefined, onPromptSent: () => { sent += 1; } }, "/private/tmp/aa-qa-rel4-repo");
   t.after(() => tail.stop());
@@ -959,8 +921,7 @@ process.stdin.on("data", (chunk) => {
 `;
 
 test("a member on agy's sign-in gets the message's pictures as ACP image blocks; one on a Gemini API key (print mode) gets their names", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "agy-pictures-test-"));
-  try {
+  await withTempConfigDir("agy-pictures-test-", async (dir) => {
     const script = path.join(dir, "agy.js");
     const sentLog = path.join(dir, "sent.jsonl");
     const agy = path.join(dir, "agy");
@@ -981,7 +942,7 @@ test("a member on agy's sign-in gets the message's pictures as ACP image blocks;
     assert.doesNotMatch(blocks[0].text, /Attached pictures/);
 
     let printed: { prompt: string; options: CliAgentRunOptions } | undefined;
-    cliParts(runner).geminiRuns.runGeminiOneShot = async (member: ParticipantConfig, prompt: string, _repo: unknown, _kind: unknown, _signal: unknown, options: CliAgentRunOptions) => {
+    cliParts(runner).geminiRuns.runGeminiOneShot = async ({ participant: member, prompt, options }: CliRun) => {
       printed = { prompt, options };
       return { participant: member, ok: true, content: "named" };
     };
@@ -990,7 +951,5 @@ test("a member on agy's sign-in gets the message's pictures as ACP image blocks;
     assert.equal(printed?.prompt, `What is on it?\n\n${images.fallbackText}`);
     assert.equal(printed?.options.resumeFallbackPrompt, `Again.\n\n${images.fallbackText}`);
     assert.equal(printed?.options.images, undefined);
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
+  });
 });

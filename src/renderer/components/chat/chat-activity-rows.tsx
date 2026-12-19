@@ -1,10 +1,10 @@
 import { memo, useMemo, useState } from "react";
-import { CaretRightIcon, PulseIcon, BrainIcon, FileTextIcon, GlobeIcon, PencilSimpleIcon, TerminalIcon, WrenchIcon } from "@phosphor-icons/react";
+import { CaretRightIcon, PulseIcon, BrainIcon, FileTextIcon, GlobeIcon, PencilSimpleIcon, TerminalIcon, WarningIcon, WrenchIcon } from "@phosphor-icons/react";
 import type { Icon as PhosphorIcon } from "@phosphor-icons/react";
 
 import { claudeStepBlocks, claudeStepSummary } from "../../../shared/claudeStepFold";
 import { isReplyCardEvent } from "../../../shared/replyCards";
-import { sessionsActivityRow, stepRunLabel, type SessionsActivityKind } from "../../../shared/sessionsActivity";
+import { sessionsActivityRow, stepRunLabel, THOUGHT_LABEL, type SessionsActivityKind } from "../../../shared/sessionsActivity";
 import type { ChatAgentActivityEvent } from "../../../shared/types";
 import { ChatReplyCard } from "./chat-reply-cards";
 
@@ -23,7 +23,8 @@ export const SESSIONS_ACTIVITY_ICONS: Record<SessionsActivityKind, PhosphorIcon>
   read: FileTextIcon,
   edit: PencilSimpleIcon,
   tool: WrenchIcon,
-  status: PulseIcon
+  status: PulseIcon,
+  warning: WarningIcon
 };
 
 /** How many of a running reply's newest steps are drawn; the earlier ones
@@ -36,6 +37,7 @@ export const ChatSessionsActivityRow = memo(function ChatSessionsActivityRow(pro
 }): JSX.Element {
   const row = sessionsActivityRow(props.event);
   const Icon = SESSIONS_ACTIVITY_ICONS[row.kind];
+  if (props.event.detail && THOUGHT_LABEL.test(row.text)) return <ChatThoughtRow text={row.text} thought={props.event.detail} />;
   return (
     <div
       className={`chat-sessions-activity-row is-${row.kind}${props.current ? " is-current" : ""}`}
@@ -48,6 +50,22 @@ export const ChatSessionsActivityRow = memo(function ChatSessionsActivityRow(pro
     </div>
   );
 }, (before, after) => before.current === after.current && sameActivityRow(before.event, after.event));
+
+/** A thought its CLI folds, "Thought for 6s ›", which opens to what it
+ *  thought (the User, 2026-12-18: docs/design/member-status/mockup.png). */
+function ChatThoughtRow(props: { text: string; thought: string }): JSX.Element {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" className="chat-sessions-activity-row chat-sessions-step-fold is-thinking" data-testid="chat-thought-row" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <BrainIcon className="chat-sessions-activity-icon" size={14} aria-hidden />
+        <span className="chat-sessions-activity-text">{props.text}</span>
+        <CaretRightIcon className="chat-sessions-step-fold-caret" size={12} aria-hidden />
+      </button>
+      {open && <div className="chat-thought-text">{props.thought}</div>}
+    </>
+  );
+}
 
 /** A row is drawn again only when what it shows changed (a streamed update
  *  hands it a new object for the same step). */

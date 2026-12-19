@@ -13,11 +13,12 @@ import type {
 import { chatImportedAtMs, chatMessageAddressees, chatViewFor, sessionsCompactionLineOf } from "../../shared/mainSession";
 import { remoteRunStreamingStartedAt } from "../../shared/remoteRunStreaming";
 import { firstTextLine, sessionsTaskTitle } from "../../shared/mainSessionView";
+import { compactingInTurn } from "../../shared/chatRosterStatus";
 import { APP_CHAT_SEND_MESSAGE_TOOL } from "../../shared/appMcpToolContracts";
 import { chatInterimPostsOf } from "../../shared/interimPosts";
 import { phoneLiveOrder, phoneWorkedOrder, type PhoneLiveOrder, type PhoneWorkedPiece } from "../../shared/liveReplyOrder";
 import { replyCardsOfMessage, withReplyCardEvents } from "../../shared/replyCards";
-import type { ChatAppToolApproval } from "../../shared/types";
+import type { ChatAppToolApproval, ChatMessageMetadata } from "../../shared/types";
 import { chatProcessingTranscriptView, chatProcessingTranscriptViewHasHidden } from "../../shared/processingTranscript";
 import { isClaudeMember, phoneSessionsActivity, type PhoneActivityRow } from "../../shared/sessionsActivity";
 import { turnFinishedNoteOf } from "../../shared/turnFinishedNoteSource";
@@ -206,6 +207,9 @@ export interface MobileTimelineEvent {
    *  written (shared/mainSession.ts chatMessageAddressees), which the
    *  sessions view places it by. */
   addressees?: string[];
+  /** The User's queued message: how the members' devices answered her edit
+   *  of it from the phone (ChatMessageMetadata.queueEdit). */
+  queueEdit?: NonNullable<ChatMessageMetadata["queueEdit"]>;
   /** A member's request to other members, as the sessions view's task card
    *  and the members list show it. */
   participantRequest?: MobileTaskBatch;
@@ -239,6 +243,8 @@ export interface MobileTimelineEvent {
   /** A running Claude Code reply: what its newest fold came to so far (that
    *  row names the step in progress). */
   activityLiveSummary?: string;
+  /** A running reply whose member compacts its context now (compactingInTurn). */
+  compacting?: true;
   /** A running reply's words, steps, notices and posts in the order they
    *  came (shared/liveReplyOrder.ts): each run folded where it was made, the
    *  newest the live line at the bottom (the User, 2026-11-28). */
@@ -546,6 +552,7 @@ function timelineEventFromMessage(
     ...(compaction ? { compaction } : {}),
     ...(notice ? { taskNotice: { participantId: notice.participantId } } : {}),
     ...(addressees.length ? { addressees } : {}),
+    ...(message.role === "user" && message.metadata?.queueEdit ? { queueEdit: message.metadata.queueEdit } : {}),
     ...(request ? { participantRequest: request } : {}),
     ...(message.role === "participant" && message.metadata?.accordLaunchByMainSession === true ? { accordLaunchByMainSession: true as const } : {}),
     ...(message.role === "participant" && message.status !== "pending" && typeof message.metadata?.workedMs === "number" &&
@@ -571,6 +578,7 @@ function timelineEventFromMessage(
     ...(interimPosts.length > 0 ? { interimPosts } : {}),
     ...(activity ?? {}),
     ...(order ? { activityOrder: order } : {}),
+    ...(message.role === "participant" && message.status === "pending" && compactingInTurn(message.metadata?.activityEvents) ? { compacting: true as const } : {}),
     ...(worked ? { workedOrder: worked } : {}),
     ...turnTiming,
     status: message.status ?? "done",

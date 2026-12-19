@@ -12,7 +12,7 @@ import { clone, createChatMessage } from "../store/messages";
 import { promptContextScopeForTrigger } from "./promptContextRecords";
 import { emitProgress } from "./replyMessages";
 import { memberStoppedText } from "../../machineTurnOutcome";
-import { takenBackLine, takenBackMark } from "./takenBackMessages";
+import { removeTakenBackMessage, takenBackLine, takenBackMark } from "./takenBackMessages";
 import { isTakeableMessage } from "../../../../shared/waitingMessages";
 import type { ProgressCallback, ServerTurnOpen } from "../types";
 import type { ChatModules } from "../modules";
@@ -23,7 +23,7 @@ export class ParticipantBatch {
     private readonly chat: Pick<
       ChatModules,
       | "activeRuns" | "agentEnvironment" | "appQuit" | "approvalDecisions" | "chatHistory" | "members" | "messageSending"
-      | "participantRequests" | "pendingReplies" | "promptContext" | "serverLink" | "serverPlaceholders" | "serverTurns"
+      | "participantRequests" | "pendingReplies" | "promptContext" | "queueEdits" | "serverLink" | "serverPlaceholders" | "serverTurns"
       | "store" | "titles" | "turnQueue"
     >
   ) {}
@@ -165,7 +165,8 @@ export class ParticipantBatch {
         // Its CLI holds a message sent while the member works (behindMemberTurn)
         // where the CLI runs: a member on a machine says so on its own bubble
         // (turnQueued), which replaces this one; a local mark here would stay.
-        const queuedHere = turnReservation.queued || (serverTurn.kind !== "remote" && Boolean(turnReservation.behindMemberTurn));
+        // So does one to a member whose messages wait for her edit (QueueEdits.keepsOrder).
+        const queuedHere = turnReservation.queued || (serverTurn.kind !== "remote" && (Boolean(turnReservation.behindMemberTurn) || this.chat.queueEdits.keepsOrder(conversation.id, participant.id)));
         // Its reply shows queued from now: taken back, it stops nothing (ActiveRuns.messageWaits).
         if (queuedHere && isTakeableMessage(triggerMessage, participant.id)) this.chat.activeRuns.waitingRunIds.add(targetRunId);
         // Pre-create the pending message inside the shared mutation queue, before
@@ -296,10 +297,12 @@ export class ParticipantBatch {
       let chatThreadRootId: string | undefined;
       let keptStoppedParticipantMessage = false;
       let takenBack: ReturnType<typeof takenBackMark>;
+      let sourceMessageId: string | undefined;
       if (pendingMessageId) {
         const idx = conversation.messages.findIndex((message) => message.id === pendingMessageId);
         if (idx >= 0) {
           const pending = conversation.messages[idx];
+          sourceMessageId = pending.metadata?.sourceMessageId;
           threadId = pending.metadata?.threadId;
           chatThreadRootId = pending.metadata?.chatThreadRootId;
           if (marks) takenBack = takenBackMark(pending);
@@ -347,6 +350,7 @@ export class ParticipantBatch {
           ? takenBackLine(participant.handle, takenBack.takenBack, { threadId, chatThreadRootId })
           : createChatMessage("system", memberStoppedText(participant.handle, conversation.metadata.archived === true), undefined, { threadId, chatThreadRootId, ...takenBack }));
       }
+      if (takesBack && sourceMessageId) removeTakenBackMessage(conversation, sourceMessageId);
       conversation.updatedAt = new Date().toISOString();
       this.chat.store.queueSnapshot(conversation);
     });

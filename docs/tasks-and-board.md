@@ -31,11 +31,25 @@ machines and members reach them through it; nothing keeps a copy.
 - `src/shared/taskLive.ts` — which task a member's work belongs to, and a
   task's live state.
 - Renderer: `src/renderer/components/tasks/` (side panel, task view, board
-  window at `#tasks`, sidebar item). The board's filters
+  window at `#tasks`, sidebar item). The project is chosen as a filter too,
+  several at once, none meaning every project (the User, 2026-12-19); the
+  choice is kept in `accordagents.tasks.boardProjects.v2`. Several projects
+  show as one board (`board/board-projects.ts`): their columns, types,
+  priorities and list fields are joined by name (A's columns B and C with D's
+  C and E are B, C, E, and C holds the tasks of both), each entry with its
+  name for id (filters kept for several projects mean the same whatever
+  projects come and go); one project's board is its own as before, ids
+  included. The board reads each project's list (`useBoardLists`), asks
+  each for the filters in its own ids, and leaves out the tasks of a project
+  that has none of a filter's values. A read that fails keeps a project's
+  last list for the same ask; a project with none is left out with a notice. A card names its project while several
+  are shown; a task opened, New task and Board settings work on one
+  project's own board (the last two ask which). The board's filters
   (`board/board-filters-state.ts`, `board/board-filters.tsx`) take several
   values of each field, none meaning all: chat, type, priority, assignee (a
   split task's members count), column (only the columns chosen are shown)
-  and each list field. They are kept per project in this computer's
+  and each list field. They are kept per choice of projects (one project's
+  under its own name, as before) in this computer's
   `localStorage` (`accordagents.tasks.boardFilters.v1`), and values gone from
   the board no longer filter. The chat is not kept: it follows where the
   board was opened (a chat's Open board shows that chat, the sidebar every

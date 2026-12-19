@@ -111,6 +111,8 @@ export interface MachineHelloBody {
    *  new chat); absent before that existed, when that main session would
    *  start clean without a word. */
   forkToNewChatSupported?: boolean;
+  /** This runtime also forks Antigravity ACP sessions (`session/fork`). */
+  antigravityForkSupported?: boolean;
   /** This runtime runs Codex's Full Access and Plan mode as the sessions
    *  view's menus set them (src/shared/chatAccessModes.ts); absent before,
    *  when Full Access ran as Ask for approval and Plan mode was dropped. */

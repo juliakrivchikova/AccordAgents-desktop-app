@@ -65,7 +65,7 @@ export function mergedInterimPosts(older, newer) {
 // A reply's steps as the sessions view shows them (shared/sessionsActivity.ts),
 // made short by the server: one row each, the newest last, and how many
 // earlier ones were left out.
-const SESSIONS_ACTIVITY_KINDS = new Set(["thinking", "web", "shell", "read", "edit", "tool", "status"]);
+const SESSIONS_ACTIVITY_KINDS = new Set(["thinking", "web", "shell", "read", "edit", "tool", "status", "warning"]);
 
 function activityOfEvent(event) {
   if (!event || !Array.isArray(event.activity)) return {};
@@ -412,6 +412,8 @@ export async function handleRelayTimelinePayload(payload, fallbackConversationId
       ...(role === "you" && Array.isArray(event.addressees) ? { addressees: event.addressees.filter(function (id) {
         return typeof id === "string" && id;
       }).slice(0, 16) } : {}),
+      // Her queued message: how the members' devices answered her edit of it (queueEdit.js).
+      ...(role === "you" && event.queueEdit && typeof event.queueEdit.editId === "string" ? { queueEdit: event.queueEdit } : {}),
       // A member's request: its task card and the members list read it.
       ...(role === "participant" ? taskBatchOfEvent(event) : {}),
       ...interimPosts,
@@ -419,6 +421,8 @@ export async function handleRelayTimelinePayload(payload, fallbackConversationId
       // live text is where the run stands rather than words of the reply.
       ...activity,
       ...(role === "participant" && status === "pending" && event.liveStatus === true ? { liveStatus: true } : {}),
+      // Its member compacts its context now: "Compacting", not "Running".
+      ...(role === "participant" && status === "pending" && event.compacting === true ? { compacting: true } : {}),
       // Waiting behind its member's turn before it, or when its own run
       // began: its "Queued", and where its "Working for …" counts from.
       ...(role === "participant" && status === "pending" && event.queued === true ? { queued: true } : {}),

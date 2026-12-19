@@ -5,7 +5,7 @@ import { sessionsCompactDuration } from "../../../shared/mainSessionView";
 import type { ChatBackgroundTask } from "../../../shared/types";
 import { backgroundTasksStatusLabel, ChatBackgroundTasksContext } from "./chat-roster-status";
 import { ChatEnvironmentPendingContext, ChatEnvironmentPendingKey } from "./chat-environment-pending";
-import { useStreamingElapsedSeconds } from "./chat-streaming";
+import { useStreamingElapsedSeconds } from "./chat-worked-row";
 
 interface ChatBackgroundTasksLineProps {
   participantId: string;

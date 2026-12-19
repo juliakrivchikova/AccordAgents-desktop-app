@@ -201,7 +201,7 @@ test("in a chat with a main session a malformed member change is told what is wr
     await assert.rejects(() => service.requestParticipantChangeFromTool(actor, request), (error: Error) => {
       assert.match(error.message, expected);
       assert.doesNotMatch(error.message, /Roles and saved members/, "not the roles answer");
-      assert.match(error.message, /only removes members \(a new member gets its work with app_chat_delegate_task\): send operations as an array, for example \[\{ "type": "remove_participant_from_chat", "handle": "<member>" \}\]/);
+      assert.match(error.message, /only removes members \(a new member is added with app_chat_delegate_task, with its task or, when User asked for none, without one\): send operations as an array, for example \[\{ "type": "remove_participant_from_chat", "handle": "<member>" \}\]/);
       return true;
     });
   };

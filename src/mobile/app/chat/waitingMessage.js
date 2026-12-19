@@ -1,5 +1,6 @@
 import { sendNowPressedRunIds, stopRequestedRunIds, stopRunFromPhone } from "../outbox/sending.js";
 import { sessionsMessageOf, sessionsRules } from "../sessions/sessionsState.js";
+import { queuedSignature, syncQueuedRow } from "./queueRows.js";
 
 /** The User's messages a member has not taken yet, by message id, by the
  *  desktop's rule (shared/waitingMessages.ts). */
@@ -36,6 +37,8 @@ export function isWaitingReplyRow(message) {
 
 /** What a row's waiting lines show, for the row's change check. */
 export function waitingSignature(entry) {
+  const queued = queuedSignature(entry);
+  if (queued) return queued;
   const lines = entry.waiting;
   if (!lines || lines.length === 0) return undefined;
   return lines.map(function (waiting) {
@@ -54,6 +57,7 @@ function isPressed(waiting) {
  *  member takes it itself (as on the desktop). A line for each member that
  *  has not taken it, saying who when it went to several (as on the desktop). */
 export function syncWaitingActions(item, entry) {
+  if (syncQueuedRow(item, entry)) return;
   const shown = Array.from(item.children).filter(function (child) { return child.classList.contains("message-waiting"); });
   const signature = waitingSignature(entry);
   if (shown.length > 0 && shown.length === (entry.waiting || []).length && shown[0].dataset.waiting === signature) return;

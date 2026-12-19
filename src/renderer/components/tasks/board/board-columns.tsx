@@ -12,6 +12,8 @@ export interface BoardColumnsProps {
   live: (task: TaskSummary) => TaskLive | undefined;
   /** A task's chat as the chat list names it. */
   chatTitle: (task: TaskSummary) => string | undefined;
+  /** A task's project, while the board shows several. */
+  projectName?: (task: TaskSummary) => string;
   openTaskId?: string;
   onOpenTask: (taskId: string) => void;
   /** More closed tasks of a closed column. */
@@ -45,7 +47,8 @@ export const BoardColumns = (props: BoardColumnsProps): JSX.Element => {
               {column.kind === "done"
                 ? <DoneRows column={column} tasks={cards} total={count} now={now} openTaskId={props.openTaskId} onOpenTask={props.onOpenTask} onShowMore={props.onShowMore} />
                 : cards.map((task) => (
-                  <BoardCard key={task.id} task={task} board={props.board} live={props.live(task)} chatTitle={props.chatTitle(task)} now={now}
+                  <BoardCard key={task.id} task={task} board={props.board} live={props.live(task)} chatTitle={props.chatTitle(task)}
+                    projectName={props.projectName?.(task)} now={now}
                     selected={task.id === props.openTaskId} onOpen={() => props.onOpenTask(task.id)} />
                 ))}
             </div>
@@ -61,6 +64,7 @@ const BoardCard = (props: {
   board: TaskBoard;
   live?: TaskLive;
   chatTitle?: string;
+  projectName?: string;
   now: number;
   selected: boolean;
   onOpen: () => void;
@@ -78,11 +82,12 @@ const BoardCard = (props: {
       data-task-id={task.id}
     >
       <span className="tasks-board-card-title">{task.title}</span>
-      {(task.labels.type || task.labels.priority || shownFields.length > 0) && (
+      {(task.labels.type || task.labels.priority || shownFields.length > 0 || props.projectName) && (
         <span className="tasks-board-chips">
           {task.labels.type && <span className="tasks-board-chip is-type">{task.labels.type}</span>}
           {task.labels.priority && <span className={`tasks-board-chip${task.labels.priorityRed ? " is-red" : ""}`}>{task.labels.priority}</span>}
           {shownFields.map((field) => <span key={field.id} className="tasks-board-chip">{taskFieldChipText(field, task.fields[field.id]!)}</span>)}
+          {props.projectName && <span className="tasks-board-chip" data-testid="tasks-board-card-project">{props.projectName}</span>}
         </span>
       )}
       {status.label && (

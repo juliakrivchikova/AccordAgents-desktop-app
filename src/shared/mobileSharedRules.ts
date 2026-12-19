@@ -46,6 +46,9 @@ export { mobileChatGroupLabel, mobileSnippet } from "./mobileChatRow";
 export { artifactNoteActorLabel, artifactNoteVerb, parseArtifactNoteCard } from "./artifactNoteCard";
 // Each note's drafts and signatures as they stood, the same marks as the desktop's.
 export { artifactNoteProgressById } from "./artifactNoteProgress";
+// A document opened on the phone: read from the server, shown by the desktop's rules.
+export { artifactReading } from "./artifactReading";
+export { HUB_ARTIFACT_PATH } from "./hubOps";
 // The message that starts an Accord becomes a card on the timeline: the same
 // reading of the launch prompt on the desktop and the phone.
 export { accordLaunchTitleAndBody, parseAccordLaunchCard } from "./accordLaunchCard";
@@ -74,12 +77,12 @@ export {
 export {
   SESSIONS_REMOVED_MEMBER_DETAIL, SESSIONS_WORK_STATUS_LABELS, firstTextLine, isMainSessionDelegationRosterCard, isMemberWorking, latestTaskByMember, memberRunningSince,
   openMemberCardMessages, sessionsDelegationSummary, sessionsFormerMemberStatus, sessionsMemberActivity, sessionsMemberDetail, sessionsMemberRows,
-  sessionsMemberStatus, sessionsMemberTitle, sessionsMembersWaitingForUser, sessionsMembersWaitingOnOwnRequests, sessionsOwnRequestWaitLabel, sessionsMembersWaitingSince, sessionsRunningCount, sessionsTaskEntries, titleTaskByMember,
+  sessionsMemberStatus, sessionsMemberStatusLabel, sessionsMemberTitle, sessionsMembersWaitingForUser, sessionsMembersWaitingOnOwnRequests, sessionsOwnRequestWaitLabel, sessionsMembersWaitingSince, sessionsRunningCount, sessionsTaskEntries, titleTaskByMember,
   sessionsCompactDuration, sessionsTaskDurationMs, sessionsTaskGroupLabel, sessionsTaskReplyLine, sessionsTaskRunningSince, sessionsTaskStatus,
   SESSIONS_REPLIED_SUMMARY, sessionsReplyEntry
 } from "./mainSessionView";
 // The User's messages a member has not taken yet, by the desktop's rule.
-export { isWaitingReply, waitingMessages, waitingMessagesOfAll } from "./waitingMessages";
+export { isWaitingReply, userQueueOf, waitingMessages, waitingMessagesOfAll } from "./waitingMessages";
 // A member's handle in a message, in code and outside it: which `@handle`
 // is the member's chip and what stays as written, by the desktop's rule.
 export { sessionsMentionPieces } from "./mainSessionView";
@@ -104,4 +107,4 @@ export {
 export { ALERT_CALL_CONTACT_PHOTO_PNG_BASE64 } from "./alertCallContactPhoto";
 // The bottom of the timeline: replies being written last, the User's
 // messages not taken yet under them, a taken one where it was taken.
-export { orderTimelineBottom, timelinePlacedAt } from "./timelineBottom";
+export { orderTimelineBottom, timelinePlacedAt, withoutRemovedMessages } from "./timelineBottom";

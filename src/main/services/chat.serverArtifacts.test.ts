@@ -15,7 +15,8 @@ import { HubOps } from "../../hub/hubOps";
 import { HubServer } from "../../hub/hubServer";
 import { createArtifactToolDispatcher, wireArtifactToolHandler } from "../appToolWiring";
 import {
-  APP_ARTIFACT_CREATE_TOOL, APP_ARTIFACT_DRAFT_SAVE_TOOL, APP_ARTIFACT_DRAFT_SUBMIT_TOOL, APP_ARTIFACT_REVISE_TOOL, APP_ARTIFACT_SIGN_TOOL
+  APP_ARTIFACT_CREATE_TOOL, APP_ARTIFACT_DRAFT_SAVE_TOOL, APP_ARTIFACT_DRAFT_SUBMIT_TOOL, APP_ARTIFACT_REVISE_TOOL, APP_ARTIFACT_SET_RATIONALE_TOOL,
+  APP_ARTIFACT_SIGN_TOOL
 } from "./appMcp";
 import { ArtifactClient } from "./artifactClient";
 import { ArtifactService } from "./artifacts";
@@ -268,6 +269,14 @@ test("a member on the computer creates and revises a document, a member on a mac
     [["drew", revised.version.versionEventId, revised.version.contentHash]]);
   assert.deepEqual(read.history?.map((meta) => [meta.version, meta.signatures.map((signature) => signature.signer)]), [[1, []], [2, ["drew"]]]);
   assert.equal(read.summary.approval.state, "partially-signed", "the User has not signed yet");
+
+  // The rationale goes through the server to every copy, with no version and
+  // no note, and @drew's signature stays.
+  const reasoned = published(await h.desktopTool("taylor", "chat-a", APP_ARTIFACT_SET_RATIONALE_TOOL, { artifactId, rationale: "Because of the logs." }));
+  assert.equal(reasoned.rationale, "Because of the logs.");
+  const onMachineToo = await until(() => h.machineArtifacts.read("drew", { conversationId: "chat-a", artifactId }),
+    (current) => current.ok && current.value.lifecycle === "published" && current.value.rationale === "Because of the logs.");
+  assert.ok(onMachineToo.ok && onMachineToo.value.summary.headVersion === 2 && onMachineToo.value.summary.approval.signedCurrent.includes("drew"));
 
   // Each change's chat note was written by the device that acted.
   const notes = await until(() => h.page("chat-a"), (current) => current.messages.filter((message) => message.metadata?.artifactEventId).length === 3);

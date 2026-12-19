@@ -209,8 +209,6 @@ export function accordDockElement(conversationId, docked, folded, inline) {
   card.append(stages);
   const version = progress.version;
   if (version) {
-    // The phone has no artifact viewer, so it offers no Open (as its
-    // artifact notes open nothing).
     const note = document.createElement("div");
     note.className = "accord-progress-note";
     const noteHead = document.createElement("span");
@@ -223,6 +221,14 @@ export function accordDockElement(conversationId, docked, folded, inline) {
       body.textContent = sessionsStateState.sessionsMentionScope ? sessionsPlainHandles(version.note) : version.note;
       note.append(body);
     }
+    // Open, as on the desktop: the whole document (artifactView.js).
+    const open = document.createElement("button");
+    open.type = "button";
+    open.className = "accord-progress-open";
+    open.dataset.openArtifact = progress.artifactId;
+    open.dataset.artifactLabel = progress.title;
+    open.textContent = "Open";
+    note.append(open);
     card.append(note);
   }
   return card;

@@ -1,5 +1,6 @@
 import type { Dirent } from "node:fs";
-import { readFile, readdir } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
 export function parseJsonRecord(line: string): Record<string, unknown> | undefined {
@@ -17,18 +18,15 @@ export function parseJsonRecord(line: string): Record<string, unknown> | undefin
   }
 }
 
-function createLineHandler(onLine: (line: string) => void): (chunk: string) => void {
+/** A stream's lines, trimmed, each once it is whole; called with no chunk at the stream's end, its last line too. */
+export function lineSplitter(onLine: (line: string) => void): (chunk?: string) => void {
   let buffer = "";
-  return (chunk: string) => {
-    buffer += chunk;
-    let newline = buffer.indexOf("\n");
-    while (newline >= 0) {
+  return (chunk) => {
+    buffer += chunk ?? "\n";
+    for (let newline = buffer.indexOf("\n"); newline >= 0; newline = buffer.indexOf("\n")) {
       const line = buffer.slice(0, newline).trim();
       buffer = buffer.slice(newline + 1);
-      if (line) {
-        onLine(line);
-      }
-      newline = buffer.indexOf("\n");
+      if (line) onLine(line);
     }
   };
 }
@@ -71,6 +69,23 @@ export async function findFileByNameMatch(
     }
   }
   return undefined;
+}
+
+export function deferredPromise<T>(): { promise: Promise<T>; resolve: (value: T) => void; reject: (error: Error) => void } {
+  let resolve!: (value: T) => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej; });
+  void promise.catch(() => undefined);
+  return { promise, resolve, reject };
+}
+
+export async function withTempDir<T>(prefix: string, work: (dir: string) => Promise<T>): Promise<T> {
+  const dir = await mkdtemp(path.join(tmpdir(), prefix));
+  try {
+    return await work(dir);
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+  }
 }
 
 export async function delay(ms: number): Promise<void> {

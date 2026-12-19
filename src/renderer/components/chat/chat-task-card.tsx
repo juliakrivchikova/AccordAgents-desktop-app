@@ -1,11 +1,11 @@
 import { SESSIONS_WORK_STATUS_LABELS, type SessionsWorkStatus } from "../../../shared/mainSessionView";
-import { useStreamingElapsedSeconds } from "./chat-streaming";
-import { formatWorkedDuration } from "./chat-worked-row";
+import { formatWorkedDuration, useStreamingElapsedSeconds } from "./chat-worked-row";
 
-/** A running time that counts up every second, like a streaming reply's. */
-export function ChatElapsed(props: { since: string; className?: string }): JSX.Element {
+/** A running time that counts up every second, like a streaming reply's;
+ *  nothing until it reaches `minSeconds`. */
+export function ChatElapsed(props: { since: string; className?: string; minSeconds?: number }): JSX.Element | null {
   const seconds = useStreamingElapsedSeconds(props.since);
-  return <span className={props.className ?? "chat-elapsed"}>{formatWorkedDuration(seconds * 1000)}</span>;
+  return seconds < (props.minSeconds ?? 0) ? null : <span className={props.className ?? "chat-elapsed"}>{formatWorkedDuration(seconds * 1000)}</span>;
 }
 
 export function ChatWorkStatusLabel(props: { status: SessionsWorkStatus }): JSX.Element {

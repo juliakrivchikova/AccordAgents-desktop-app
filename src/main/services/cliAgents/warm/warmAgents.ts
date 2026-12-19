@@ -11,6 +11,7 @@ import { canTakeTurns, claudeBypassKey, processExited, warmAgentKey, warmAgentSc
 import { WarmEnvironment } from "./warmEnvironment";
 import type { CliModules } from "../modules";
 import type { CliDependencies } from "../dependencies";
+import { emitStatusRow } from "../runs/outputText";
 import { memberSkillsGeneration } from "../../memberSkills";
 
 const NATIVE_GOAL_IDLE_WARNING_MS = 5 * 60_000;
@@ -193,6 +194,21 @@ export class WarmAgents {
    *  whose turn runs: a message for the running turn is not taken there. */
   runningOtherProcess(scopeKey: string, key: string): WarmAgentEntry | undefined {
     return [...this.entries.values()].find((item) => item.scopeKey === scopeKey && item.key !== key && !item.closed && (item.activeRuns ?? 0) > 0);
+  }
+
+  /** When the member's turn runs on another process (started with different settings),
+   *  signals `not-steered` and returns a promise waiting for that turn to finish. */
+  waitForOtherRunningProcess(
+    scopeKey: string,
+    key: string,
+    steering: CliAgentRunOptions["steerIntoRunningTurn"],
+    onOther?: (other: WarmAgentEntry) => void
+  ): Promise<void> | undefined {
+    const busyOther = steering && this.runningOtherProcess(scopeKey, key);
+    if (!busyOther || !steering) return undefined;
+    onOther?.(busyOther);
+    steering("not-steered");
+    return busyOther.queue.catch(() => undefined);
   }
 
   /** Takes a message into the turn running on `entry` (WarmAgentEntry.steer),
@@ -502,6 +518,30 @@ export class WarmAgents {
     await this.environment.waitForClosing(scopeKey);
   }
 
+  /** Returns the live warm process for `key`, waiting for any retiring one (unless `withRetiring`),
+   *  closing stale processes in `scopeKey`, or creating one when none is reusable. */
+  async acquireWarmEntry(
+    key: string,
+    scopeKey: string,
+    conversationId: string | undefined,
+    create: () => Promise<WarmAgentEntry>,
+    withRetiring = false
+  ): Promise<WarmAgentEntry> {
+    if (this.admissionClosed(conversationId)) throw new Error(NATIVE_SESSIONS_SHUTTING_DOWN);
+    const retiring = withRetiring ? undefined : this.entries.get(key)?.retiring;
+    if (retiring) {
+      await retiring;
+      if (this.admissionClosed(conversationId)) throw new Error(NATIVE_SESSIONS_SHUTTING_DOWN);
+    }
+    const finishPreparation = this.beginWarmPreparation(key);
+    try {
+      await this.closeStaleWarmAgents(scopeKey, key);
+      return await this.keptEntry(key, withRetiring) ?? await create();
+    } finally {
+      finishPreparation();
+    }
+  }
+
   /** The process kept for `key` when a turn can run on it; one that closed,
    *  broke, exited or is being retired (unless `withRetiring`) is closed
    *  and forgotten, and a new one is to be started. */
@@ -578,12 +618,7 @@ export class WarmAgents {
           return;
         }
         const text = `${participant.label} has produced no provider output for 5 minutes. The native goal is still running and can be stopped.`;
-        onOutput?.({
-          kind: "tool",
-          text: `${text}\n`,
-          activityKind: "status",
-          activityStatus: "started"
-        });
+        emitStatusRow(onOutput, text, "started");
         void this.cli.cliRuns.writeDebugLog("cli-agent-native-goal-idle-warning", {
           providerKind: participant.kind,
           participantId: participant.id,
@@ -592,12 +627,9 @@ export class WarmAgents {
       }, warningMs);
       timer.unref();
     };
-    const touch = (): void => {
-      schedule();
-    };
     schedule();
     return {
-      touch,
+      touch: schedule,
       close: (): void => {
         closed = true;
         if (timer) {

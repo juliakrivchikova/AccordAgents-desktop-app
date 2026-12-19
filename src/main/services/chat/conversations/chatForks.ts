@@ -1,5 +1,5 @@
 import {
-  forkCutFor, forkedChatTitle, forkedMainSessionAccess, forkOriginFor, isForkableSessionKind, lastMemberTurnEnd
+  forkCutFor, forkedChatTitle, forkedMainSessionAccess, forkOriginFor, isAntigravityApiKeyParticipant, isForkableSessionParticipant, lastMemberTurnEnd
 } from "../../../../shared/forkToNewChat";
 import {
   DEFAULT_CHAT_VIEW, MAIN_SESSION_HANDLE, MAIN_SESSION_ROLE_ID, MAIN_SESSION_ROLE_MISSING_MESSAGE, isMainSessionParticipant
@@ -179,12 +179,12 @@ export class ChatForks {
    * The CLI readiness a fork is judged by: only what its main session will
    * run on. A member on this computer needs its own CLI here (its fresh
    * result reused, else that CLI alone checked); a member on a machine runs
-   * on that machine's CLI, and Antigravity or a member with no place to run
-   * is refused without any (forkToNewChatUnavailableReason). So Fork opens at
-   * once instead of waiting for every CLI's check.
+   * on that machine's CLI, and a non-forkable CLI or a member with no place
+   * to run is refused without any (forkToNewChatUnavailableReason). So Fork
+   * opens at once instead of waiting for every CLI's check.
    */
   private async forkReadiness(running: ChatParticipant): Promise<AgentHealth[]> {
-    if (chatParticipantHome(running).kind !== "this-machine" || !isForkableSessionKind(running.kind)) {
+    if (chatParticipantHome(running).kind !== "this-machine" || !isForkableSessionParticipant(running)) {
       return [];
     }
     return this.chat.agentEnvironment.detectAgentsForReadiness("submit", [running.kind]);
@@ -229,8 +229,8 @@ export class ChatForks {
   }
 
   /** Why the main session's CLI session cannot be copied for this member, or
-   *  undefined when it can: only by the same CLI (Claude Code or Codex; not
-   *  Antigravity, which has no fork), through the same provider, on the same
+   *  undefined when it can: only by the same CLI (Claude Code, Codex, or
+   *  Antigravity on its own sign-in), through the same provider, on the same
    *  device, from a session that has an id. */
   forkUnavailableReason(
     caller: ChatParticipant,
@@ -239,8 +239,8 @@ export class ChatForks {
     hostId: string | undefined
   ): string | undefined {
     const ownLabel = cliProviderMetadata(caller.kind).label;
-    if (caller.kind === "gemini-cli") {
-      return "Antigravity has no session fork. Start a clean member and put what it needs from this conversation into the task.";
+    if (isAntigravityApiKeyParticipant(caller)) {
+      return "An Antigravity session on a Gemini API key cannot be forked. Start a clean member and put what it needs from this conversation into the task.";
     }
     if (caller.kind === "grok-cli") {
       return "A Grok session cannot be forked from the app yet. Start a clean member and put what it needs from this conversation into the task.";
@@ -300,7 +300,8 @@ export class ChatForks {
     if (participantHasAnswered(conversation, participant.id)) {
       return undefined;
     }
-    const forkable = origin.kind === participant.kind && (participant.kind === "claude-code" || participant.kind === "codex-cli");
+    const geminiApiKey = isAntigravityApiKeyParticipant(participant);
+    const forkable = origin.kind === participant.kind && isForkableSessionParticipant(participant);
     let read = await this.forkOriginSessionId(origin);
     // A member that moved here whose session still waits on her server (a
     // move hands it over at the member's next turn): taken now, as that
@@ -324,7 +325,8 @@ export class ChatForks {
       const label = (kind: ChatProviderKind): string => cliProviderMetadata(kind).label;
       const why = origin.kind !== participant.kind
         ? `@${participant.handle} now runs on ${label(participant.kind)}, not ${label(origin.kind)}`
-        : !forkable ? `${label(participant.kind)} has no session fork` : `that session is not on ${place}`;
+        : geminiApiKey ? "Antigravity sessions on a Gemini API key cannot be forked"
+          : !forkable ? `${label(participant.kind)} has no session fork` : `that session is not on ${place}`;
       return `@${participant.handle} could not start from a copy of ${forkOriginSessionName(origin)}: ${why}, so it starts a clean session.`;
     }
     // The copy ends with the turn of the reply the User saw last, at the

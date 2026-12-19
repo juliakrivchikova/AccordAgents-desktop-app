@@ -6,7 +6,8 @@ import { usedApprovalInTimeline } from "../../../shared/usedCardView";
 import { sessionsMembersWaitingOnOwnRequests, sessionsOwnRequestWaitLabel } from "../../../shared/mainSessionView";
 import { useTaskChatFocus } from "../tasks/use-task-chat-opens";
 import { buildChatTimelineRows, chatAppToolApprovals, chatContinuedMentionRequestIds, chatContextUsageByParticipant, chatInferredParticipantRequestBatchesByTrigger, chatMentionDirectory, chatParticipants, chatSessionsByParticipant, chatThinkingRows, chatThreadSummaryMap, chatTopLevelMessages, latestNonMessageProgress, liveMessageProgressById } from "./chat-conversation-data";
-import { chatAwaitingItems, chatPinnedRowIds } from "./chat-awaiting-items";
+import { chatAwaitingItems, chatPinnedRowIds } from "../../../shared/awaitingItems";
+import { mainTimelineCardHolders } from "../../../shared/memberSessionCards";
 import { useChatCompactionRightOf } from "./chat-compaction-right";
 import { artifactNoteProgressById } from "../../../shared/artifactNoteProgress";
 import { useDockedAccord } from "./use-accord-progress";
@@ -28,6 +29,7 @@ import { chatViewFor } from "../../../shared/mainSession";
 import { hasReplyBeingWritten } from "../../../shared/waitingMessages";
 import { useStableJsonValue, useStableMap, useStableSessionsViewNames } from "./chat-sessions-links";
 import { composerSendNow } from "./chat-waiting-message";
+import { queuedRowsOf, queueEditStates, useQueuedRows } from "./chat-queue";
 import { useRepoInfo } from "./composer-context";
 import type { ChatConversationViewProps } from "./chat-conversation-types";
 import type { AgentRunProgress } from "../../../shared/types";
@@ -264,17 +266,24 @@ export function useChatViewModel(props: ChatConversationViewProps) {
     () => chatAwaitingItems(props.conversation.messages, pendingAppToolApprovals),
     [pendingAppToolApprovals, props.conversation.messages]
   );
-  const pinnedRowIds = useMemo(() => chatPinnedRowIds(awaitingItems, sessions?.openCardMessageIds), [awaitingItems, sessions?.openCardMessageIds]);
+  const pinnedRowIds = useMemo(() => chatPinnedRowIds(awaitingItems, sessions?.cardMessageIds), [awaitingItems, sessions?.cardMessageIds]);
   const timelineMessages = useMemo(
     () => (pinnedRowIds.size > 0 ? topLevelMessages.filter((message) => !pinnedRowIds.has(message.id)) : topLevelMessages),
     [pinnedRowIds, topLevelMessages]
   );
+  // Her messages no member has taken yet: her queue at the bottom of the timeline.
+  const queuedRows = useQueuedRows(useMemo(() => queuedRowsOf(timelineMessages, props.conversation.messages), [props.conversation.messages, timelineMessages]));
+  const rawQueueEdits = useMemo(() => queueEditStates(props.conversation.messages), [props.conversation.messages]);
+  const queueEdits = useStableJsonValue(rawQueueEdits, JSON.stringify(rawQueueEdits));
   const timelineApprovals = useMemo(
     () => (sessions ? resolvedTimelineApprovals.filter((approval) => !sessions.hidesApproval(approval)) : resolvedTimelineApprovals),
     [resolvedTimelineApprovals, sessions]
   );
-  // An answered card stands inside the reply whose turn asked it (shared/replyCards.ts).
-  const replyCards = useReplyCardPlacement(timelineMessages, timelineApprovals);
+  // An answered card stands inside the reply whose turn asked it
+  // (shared/replyCards.ts); a member's, in the sessions view, inside its reply
+  // in its session and as a row of its own here (mainTimelineCardHolders).
+  const placementMessages = useMemo(() => mainTimelineCardHolders(timelineMessages, sessionsMainId), [sessionsMainId, timelineMessages]);
+  const replyCards = useReplyCardPlacement(placementMessages, timelineApprovals);
   const chatTimelineRows = useMemo(() => buildChatTimelineRows({
     hasOlderMessages: props.hasOlderMessages,
     olderMessagesLoading: props.olderMessagesLoading,
@@ -362,7 +371,7 @@ export function useChatViewModel(props: ChatConversationViewProps) {
     chatMessageActions, chatRoot, sidePanel, localFileOpen, attachmentPanelContext, latestComposerProgress, hasPendingParticipantMessage,
     relevantRunIds, liveProgressById, selectedThreadRoot, loadingRestoredThread, selectedThreadSummary, panel, sessionsPanelOpen,
     sideFiles, hasThread, awaitingItems, chatTimelineRows, replyCardsByMessageId: replyCards.byMessageId, sessionsChrome, openAgentsToAdd,
-    sessionsNames, headerState, mainSendNow, viewport
+    sessionsNames, headerState, mainSendNow, queuedRows, queueEdits, viewport
   };
 }
 

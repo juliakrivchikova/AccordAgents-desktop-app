@@ -29,6 +29,16 @@ export function validateContent(content: unknown): string | undefined {
   return undefined;
 }
 
+export function validateRationale(rationale: unknown): string | undefined {
+  if (typeof rationale !== "string") {
+    return "rationale must be a string (empty clears it).";
+  }
+  if (Buffer.byteLength(rationale, "utf8") > ARTIFACT_CONTENT_MAX_BYTES) {
+    return `A rationale is limited to ${Math.floor(ARTIFACT_CONTENT_MAX_BYTES / 1024)} KB.`;
+  }
+  return undefined;
+}
+
 export function validateMemberSets(members: string[], contributors: string[], requiredSigners: string[]): string | undefined {
   const memberSet = new Set(members);
   const unknown = [...new Set([...contributors, ...requiredSigners])].filter((member) => !memberSet.has(member));

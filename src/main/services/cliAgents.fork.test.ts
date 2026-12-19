@@ -10,6 +10,7 @@ import { claudeLaunchArgs, claudeToolConfig, redactedClaudeArgs } from "./cliAge
 import { applyClaudeWarmReplyEvent, newClaudeWarmReply } from "./cliAgents/claude/replies";
 import { codexAppServerThreadForkParams, codexAppServerThreadResumeParams } from "./cliAgents/codex/appServerParams";
 import { defaultChatAgentPermissions } from "../../shared/agentPermissions";
+import type { CliRun } from "./cliAgents/types";
 
 // A member made as a fork of the main session's CLI session
 // (docs/main-session.md): its first turn copies that session through the
@@ -95,12 +96,11 @@ async function claudeForkTurns(projects: string, forkCut: Record<string, unknown
   const runner = new CliAgentRunner() as any;
   cliParts(runner).claudeSettings.claudeProjectsDirectory = async () => projects;
   const turns: any[] = [];
-  cliParts(runner).claudeRuns.runClaudeTurn = async (participant: unknown, _prompt: string, _repo: unknown, _kind: unknown, _signal: unknown, options: any) => {
+  cliParts(runner).claudeRuns.runClaudeTurn = async ({ participant, options }: CliRun) => {
     turns.push(options);
     return { participant, ok: true, content: "ok", sessionId: "child-session", ...(answers[turns.length - 1] ?? {}) };
   };
-  const result = await cliParts(runner).claudeRuns.runClaude({ id: "main", kind: "claude-code", label: "@main" }, "Go on.", "/repo", "chat", undefined,
-    { persistSession: true, forkFromSessionId: "parent-session", forkCut, onForkCutMissed: (reason: string) => said.push(`${turns.length}:${reason}`) });
+  const result = await cliParts(runner).claudeRuns.runClaude({ participant: { id: "main", kind: "claude-code", label: "@main" }, prompt: "Go on.", repoPath: "/repo", kind: "chat", signal: undefined, options: { persistSession: true, forkFromSessionId: "parent-session", forkCut, onForkCutMissed: (reason: string) => said.push(`${turns.length}:${reason}`) } });
   return { result, turns, said };
 }
 
@@ -459,14 +459,7 @@ async function runForkedCodexTurn(
   const runner = new CliAgentRunner(undefined, undefined, codexPath) as any;
   const sessionIds: string[] = [];
   try {
-    const result = await cliParts(runner).codexRuns.runCodexAppServerWarmOrOneShot(
-      { id: "child", kind: "codex-cli", label: "@child" },
-      "Your task.",
-      fixtureDir,
-      undefined,
-      "chat",
-      undefined,
-      {
+    const result = await cliParts(runner).codexRuns.runCodexAppServerWarmOrOneShot({ participant: { id: "child", kind: "codex-cli", label: "@child" }, prompt: "Your task.", repoPath: fixtureDir, diffMode: undefined, kind: "chat", signal: undefined, options: {
         persistSession: true,
         forkFromSessionId: cut.source ?? "parent-thread",
         ...(cut.forkCut ? { forkCut: cut.forkCut } : {}),
@@ -476,8 +469,7 @@ async function runForkedCodexTurn(
         role,
         onSessionId: (id: string) => sessionIds.push(id),
         warm: { conversationId: "chat", participantId: "child", contextKey: "child-context", idleTimeoutMs: 60_000 }
-      }
-    );
+      } });
     const methods = (await readFile(logPath, "utf8").catch(() => "")).trim().split("\n").filter(Boolean).map((line) => JSON.parse(line));
     return { result, sessionIds, methods };
   } finally {
@@ -608,7 +600,8 @@ test("codex: a fork answered with the source's own id is refused, so the member 
 test("a fork's source is missing only by the CLIs' own words for it, not by any other \"not found\"", () => {
   assert.equal(isForkSourceMissingError("No conversation found with session ID: 8c1f0a6e-5c1b-4a8e-9f00-1b2c3d4e5f60"), true);
   assert.equal(isForkSourceMissingError("thread/fork failed: no rollout found for thread id 019a-parent"), true);
-  for (const other of ["Model not found: gpt-unknown", "File not found: src/app.ts", "MCP server not found", "session does not exist yet", undefined]) {
+  assert.equal(isForkSourceMissingError("agy session/fork failed: Session not found: abc-123"), true);
+  for (const other of ["Model not found: gpt-unknown", "File not found: src/app.ts", "MCP server not found", "MCP session not found", "Browser session not found", "HTTP 404: session not found", "mySession not found", "session does not exist yet", undefined]) {
     assert.equal(isForkSourceMissingError(other), false, String(other));
   }
 });

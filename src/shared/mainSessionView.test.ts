@@ -20,6 +20,7 @@ import {
   firstTextLine,
   isMainSessionDelegationRosterCard,
   latestTaskByMember,
+  memberCardMessages,
   memberRunningSince,
   openMemberCardMessages,
   sessionsMemberRows,
@@ -125,6 +126,23 @@ test("a member's open card stays on the main timeline", () => {
   assert.deepEqual(openMemberCardMessages([...answered, onServer], index), [], "answered on her server, it waits for the machine in the member's session");
 });
 
+test("a member's choice stands on the main timeline waiting and answered, as in its session (the User, 2026-12-18: «Всё в обоих»)", () => {
+  const messages = chat();
+  const index = buildSessionsViewIndex(messages, "p-main");
+  assert.deepEqual(memberCardMessages(messages, index).map((entry) => entry.id), ["taylor-choice"], "waiting");
+  const answered = messages.map((entry) => entry.id === "taylor-choice"
+    ? { ...entry, metadata: { pendingChoice: { ...entry.metadata!.pendingChoice!, status: "selected" as const } } }
+    : entry);
+  assert.deepEqual(memberCardMessages(answered, index).map((entry) => entry.id), ["taylor-choice"], "answered, it stays");
+  const cancelled = messages.map((entry) => entry.id === "taylor-choice"
+    ? { ...entry, metadata: { pendingChoice: { ...entry.metadata!.pendingChoice!, status: "cancelled" as const } } }
+    : entry);
+  assert.deepEqual(memberCardMessages(cancelled, index).map((entry) => entry.id), ["taylor-choice"], "closed without an answer too");
+  const mainChoice = message("main-choice", "participant", 12, { participantId: "p-main", content: "Pick one", metadata: { pendingChoice: messages.find((entry) => entry.id === "taylor-choice")!.metadata!.pendingChoice! } });
+  assert.deepEqual(memberCardMessages([...messages, mainChoice], index).map((entry) => entry.id), ["taylor-choice"], "the main session's own choice is its message, not a member's card");
+  assert.deepEqual(memberCardMessages(messages.filter((entry) => entry.id !== "taylor-choice"), index), [], "a member's message with no card is not here");
+});
+
 test("a task's status follows its item and its member", () => {
   const given = (status: ChatParticipantRequestItem["status"]) => ({ status, createdAt: at(10) });
   assert.equal(sessionsTaskStatus(given("running"), "running"), "running");
@@ -200,6 +218,9 @@ test("the members panel lists every member but the main session; ended ones unde
   const rows = sessionsMemberRows(participants, "p-main", statuses, tasks);
   assert.deepEqual(rows.current.map((row) => [row.participant.handle, row.status]), [["drew", "running"], ["taylor", "idle"]]);
   assert.deepEqual(rows.previous.map((row) => [row.participant.handle, row.status]), [["gera", "done"]]);
+  // Compacting its context, it runs and says so in its CLI's word.
+  const compacting = sessionsMemberRows(participants, "p-main", new Map([["p-drew", "compacting" as const]]), tasks);
+  assert.deepEqual(compacting.current.map((row) => [row.participant.handle, row.status, row.statusLabel]), [["drew", "running", "Compacting"], ["taylor", "idle", undefined]]);
 });
 
 test("with nobody running or waiting, the members panel lists every member directly: no Previous group", () => {

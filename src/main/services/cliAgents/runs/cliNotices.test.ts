@@ -1,0 +1,114 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { appendChatActivity } from "../../chat/turns/replyMessages";
+import type { ChatActivityAccumulator } from "../../chat/turns/types";
+import type { CliAgentOutputCallback } from "../types";
+import { noteAcpThought } from "../acp/acpUpdates";
+import type { AcpTurn } from "../acp/acpTypes";
+import { applyClaudeNotices, type ClaudeNotices } from "../claude/claudeNotices";
+import { handleCodexAppServerNotice, handleCodexProcessNotice, type CodexProcessNotices } from "../codex/appServerNotices";
+import { handleGrokNotice } from "../grok/grokNotices";
+import { endCliStatusRow, showCliStatusRow, type CliStatusRows } from "./outputText";
+
+/** The reply's rows after `feed`, as the chat folds a CLI's output (replyMessages.ts): kind, words, status, detail. */
+function rows(feed: (out: CliAgentOutputCallback) => void): string[] {
+  let acc: ChatActivityAccumulator = { events: [], sequence: 0, omittedCount: 0 };
+  feed((event) => { acc = appendChatActivity("run", acc, event); });
+  return acc.events.map((event) => [event.kind, event.label, event.status, event.detail].filter(Boolean).join(" | "));
+}
+
+const block = (type: string, extra: Record<string, unknown>) => ({ type: "stream_event", event: { type, index: 0, ...extra } });
+
+test("Claude Code: its thinking folds to Thought for Ns, and goes when it was narration; its notices, hooks and limits as its terminal says them", () => {
+  const warned = new Set<string>();
+  const notices: ClaudeNotices = {};
+  assert.deepEqual(rows((out) => {
+    const say = (record: Record<string, unknown>) => applyClaudeNotices(notices, record, out, warned);
+    say(block("content_block_start", { content_block: { type: "thinking" } }));
+    say(block("content_block_delta", { delta: { type: "thinking_delta", thinking: "Plan it" } }));
+    say(block("content_block_stop", {}));
+    say({ type: "system", subtype: "model_fallback", fallback_model: "sonnet", original_model: "opus" });
+    say({ type: "system", subtype: "notification", text: "Low disk", color: "warning" });
+    say({ type: "system", subtype: "informational", content: "Only in transcript", level: "info" });
+    say({ type: "system", subtype: "hook_started", hook_id: "a", hook_event: "PreToolUse" });
+    say({ type: "system", subtype: "hook_response", hook_id: "a", hook_event: "PreToolUse", outcome: "success" });
+    say({ type: "system", subtype: "hook_started", hook_id: "b", hook_event: "Stop" });
+    say({ type: "system", subtype: "hook_response", hook_id: "b", hook_event: "Stop", outcome: "error", stderr: "exit 2\n" });
+    for (let i = 0; i < 2; i += 1) say({ type: "rate_limit_event", rate_limit_info: { status: "allowed_warning", rateLimitType: "five_hour", surpassedThreshold: 0.9 } });
+    say({ type: "system", subtype: "task_progress", tool_use_id: "t1", description: "Explore the repo", last_tool_name: "Read" });
+    say({ type: "system", subtype: "hook_started", hook_id: "c", hook_event: "PostToolUse" });
+    say({ type: "result" }); // a hook the reply ended before goes with it
+  }), [
+    "tool | Thought for 1s | completed | Plan it",
+    "status | Switched to sonnet because opus is not available | completed",
+    "warning | Low disk | completed",
+    "status | Stop hook failed | failed | exit 2",
+    "warning | Over 90% of your 5-hour limit used | completed",
+    "tool | Agent(Explore the repo) · Read | started"
+  ]);
+  const narrated = rows((out) => {
+    applyClaudeNotices(notices, block("content_block_start", { content_block: { type: "thinking" } }), out, warned);
+    applyClaudeNotices(notices, block("content_block_delta", { delta: { type: "thinking_delta", thinking: "Said aloud" } }), out, warned);
+    applyClaudeNotices(notices, block("content_block_stop", {}), out, warned);
+    applyClaudeNotices(notices, { type: "assistant", narration_block_indexes: [0], message: { content: [{ type: "thinking", thinking: "Said aloud" }] } }, out, warned);
+  });
+  assert.deepEqual(narrated, []);
+});
+
+test("Codex: its reasoning's latest line while it thinks, gone after; MCP servers starting; each plan-limit threshold once", () => {
+  const holder: { onOutput?: CliAgentOutputCallback } = {};
+  const notices: CodexProcessNotices = { failures: new Map(), limitIndex: { primary: 0, secondary: 0 } };
+  const result = rows((out) => {
+    holder.onOutput = out;
+    handleCodexAppServerNotice("item/reasoning/summaryTextDelta", { itemId: "r", delta: "**Reading files**\n\nmore" }, holder);
+    handleCodexAppServerNotice("item/reasoning/summaryTextDelta", { itemId: "r2", delta: "**Checking**\n\nmore" }, holder);
+    // Between turns: nothing to say it in, so the turn after says it.
+    handleCodexProcessNotice("account/rateLimits/updated", { rateLimits: { planType: "pro", primary: { usedPercent: 91, windowDurationMins: 300 } } }, notices, undefined);
+    handleCodexProcessNotice("mcpServer/startupStatus/updated", { name: "b", status: "starting" }, notices, out);
+    handleCodexProcessNotice("mcpServer/startupStatus/updated", { name: "a", status: "starting" }, notices, out);
+    handleCodexProcessNotice("mcpServer/startupStatus/updated", { name: "b", status: "failed" }, notices, out);
+    handleCodexProcessNotice("mcpServer/startupStatus/updated", { name: "a", status: "ready" }, notices, out);
+    for (const usedPercent of [60, 91, 92]) {
+      handleCodexProcessNotice("account/rateLimits/updated", { rateLimits: { planType: "pro", primary: { usedPercent, windowDurationMins: 300 } } }, notices, out);
+    }
+  });
+  assert.deepEqual(result, [
+    "tool | Thinking | started | Checking",
+    "warning | MCP client for `b` failed to start | completed",
+    "warning | Heads up, you have less than 10% of your 5h limit left. Run /status for a breakdown. | completed"
+  ]);
+  const shown: string[] = [];
+  handleCodexProcessNotice("mcpServer/startupStatus/updated", { name: "x", status: "starting" }, { failures: new Map(), limitIndex: { primary: 0, secondary: 0 } }, (event) => shown.push(event.text.trim()));
+  assert.deepEqual(shown, ["Booting MCP server: x"]);
+});
+
+test("Grok: MCP start and auto-compaction rows in its words; ACP thinking folds when it answers", () => {
+  const status: CliStatusRows = {};
+  const logged: string[] = [];
+  const log = (what: string) => { logged.push(what); };
+  assert.deepEqual(rows((out) => {
+    handleGrokNotice("_x.ai/mcp/init_progress", { total: 2, connected: 0 }, status, out, log);
+    handleGrokNotice("_x.ai/mcp_initialized", {}, status, out, log);
+    handleGrokNotice("_x.ai/session_notification", { update: { sessionUpdate: "auto_compact_started" } }, status, out, log);
+    handleGrokNotice("_x.ai/session_notification", { update: { sessionUpdate: "auto_compact_failed", error: "too big" } }, status, out, log);
+    handleGrokNotice("_x.ai/session_notification", { update: { sessionUpdate: "retry_state", state: { attempt: 2, max_retries: 5 } } }, status, out, log);
+    const turn = { onOutput: out } as AcpTurn;
+    noteAcpThought(turn, "agent_thought_chunk", { content: { type: "text", text: "Hmm" } });
+    noteAcpThought(turn, "agent_message_chunk", {});
+  }), [
+    "status | Auto-compaction failed | failed | too big",
+    "status | Retrying (attempt 2 of 5) | started",
+    "tool | Thought for 1s | completed | Hmm"
+  ]);
+  assert.deepEqual(logged, ["retry_state"]);
+});
+
+test("a row that only shows while it lasts (Starting <CLI>) goes; one with nothing to show it in is never made", () => {
+  const starting: CliStatusRows = {};
+  assert.deepEqual(rows((out) => {
+    showCliStatusRow(starting, out, "Starting Grok", undefined, "startRow");
+    endCliStatusRow(starting, out, "remove", "startRow");
+  }), []);
+  showCliStatusRow(starting, undefined, "Starting Grok", undefined, "startRow");
+  assert.equal(starting.startRow, undefined);
+});

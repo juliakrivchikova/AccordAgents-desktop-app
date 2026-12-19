@@ -242,15 +242,6 @@ export function codexPrompt(
     .join("\n\n");
 }
 
-function insertCodexOptionBeforePrompt(args: string[], resuming: boolean, ...items: string[]): void {
-  const promptIndex = resuming ? Math.max(args.length - 2, 2) : Math.max(args.length - 1, 1);
-  args.splice(promptIndex, 0, ...items);
-}
-
-function tomlString(value: string): string {
-  return JSON.stringify(value);
-}
-
 export function isCodexDeveloperInstructionsUnsupported(error: unknown): boolean {
   const message = errorText(error).toLowerCase();
   return (

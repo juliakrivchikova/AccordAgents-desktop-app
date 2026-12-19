@@ -3,6 +3,7 @@ import type { CapturedPosixProcess } from "./processTermination";
 import type { NativeHostIdentity } from "./nativeHostIdentity";
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
+import { systemSqliteExecutable } from "./sqliteCli";
 
 export interface MachineMaintenanceReceipt {
   leaseId: string;
@@ -151,7 +152,7 @@ export class MachinePowerStore {
 
 /** The guardian needs only the already-created local power tables, not the
  * application's platform, settings or complete conversation store. */
-export function openMachinePowerStore(dbPath: string, sqliteExecutable = "sqlite3"): MachinePowerStore {
+export function openMachinePowerStore(dbPath: string, sqliteExecutable = systemSqliteExecutable()): MachinePowerStore {
   const query = <T>(sql: string): Promise<T[]> => new Promise((resolve, reject) => {
     if (!existsSync(dbPath)) { reject(new Error("The maintenance power database disappeared; no operation can be admitted.")); return; }
     const child = execFile(sqliteExecutable, ["-batch", "-bail", "-json", "-cmd", ".timeout 5000", dbPath],

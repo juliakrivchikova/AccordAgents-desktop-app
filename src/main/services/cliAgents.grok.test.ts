@@ -15,6 +15,7 @@ import { grokCommandEnv } from "./cliAgents/grok/grokExecutable";
 import { GrokAcpProcess } from "./cliAgents/grok/grokAcpProcess";
 import { acpErrorText } from "./cliAgents/acp/acpProtocol";
 import type { CliAgentRunOptions, WarmAgentEntry } from "./cliAgents/types";
+import { afterStart, startRow } from "./cliAgents/test/cliParts";
 import type { ParticipantRunResult } from "./providers";
 
 const participant: ParticipantConfig = { id: "grok-1", label: "Grok", kind: "grok-cli", enabled: true } as ParticipantConfig;
@@ -471,7 +472,7 @@ test("a Grok turn streams its text, asks for a write through the approval callba
     let asked: { method: string; options: unknown } | undefined;
     const result = await entry.run("please WRITE", undefined, (event) => {
       if (event.kind === "text") texts.push(event.text);
-      else tools.push(`${event.activityStatus}:${event.text.trim()}`);
+      else if (!startRow(event)) tools.push(`${event.activityStatus}:${event.text.trim()}`);
     }, (id) => sessions.push(id), undefined, undefined, async (request) => {
       asked = { method: request.method, options: (request.params as { options: unknown }).options };
       const delivered = await Promise.race([request.responseDelivered.then(() => "early"), Promise.resolve("not yet")]);
@@ -743,7 +744,7 @@ const steerGrok = (entry: WarmAgentEntry, prompt: string, signal?: AbortSignal, 
 async function grokWorking(entry: WarmAgentEntry, prompt: string, signal?: AbortSignal): Promise<{ reply: Promise<ParticipantRunResult> }> {
   let began!: () => void;
   const begun = new Promise<void>((resolve) => { began = resolve; });
-  const reply = entry.run(prompt, signal, () => began(), undefined, undefined, undefined, undefined, undefined, undefined);
+  const reply = entry.run(prompt, signal, afterStart(began), undefined, undefined, undefined, undefined, undefined, undefined);
   reply.catch(() => undefined);
   await Promise.race([begun, reply.then(() => undefined, () => undefined)]);
   return { reply };
@@ -817,7 +818,7 @@ test("a card Grok raises as the message goes in is answered by the turn that ask
     let shown!: () => void;
     const cardShown = new Promise<void>((resolve) => { shown = resolve; });
     let answer!: (value: unknown) => void;
-    const first = entry.run("SLOW CARDRACE", undefined, () => began(), undefined, undefined, undefined,
+    const first = entry.run("SLOW CARDRACE", undefined, afterStart(began), undefined, undefined, undefined,
       () => { shown(); return new Promise((resolve) => { answer = resolve; }) as never; }, undefined, undefined);
     await begun;
     const taken = joined(steerGrok(entry, "Take this now"));
@@ -855,7 +856,7 @@ test("a Stop of a turn whose card waited as Grok took the message ends that mess
     let shown!: () => void;
     const cardShown = new Promise<void>((resolve) => { shown = resolve; });
     const stop = new AbortController();
-    const first = entry.run("SLOW CARDRACE", stop.signal, () => began(), undefined, undefined, undefined,
+    const first = entry.run("SLOW CARDRACE", stop.signal, afterStart(began), undefined, undefined, undefined,
       () => { shown(); return new Promise(() => undefined) as never; }, undefined, undefined);
     first.catch(() => undefined);
     await begun;

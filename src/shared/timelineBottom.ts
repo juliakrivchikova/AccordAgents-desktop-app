@@ -1,5 +1,5 @@
 import type { ChatMessage } from "./types";
-import { isTakeableMessage, isWaitingReply } from "./waitingMessages";
+import { isTakeableMessage, isWaitingReply, userQueueOf } from "./waitingMessages";
 
 /**
  * The bottom of a chat's timeline, the same on the desktop (both views) and
@@ -7,8 +7,10 @@ import { isTakeableMessage, isWaitingReply } from "./waitingMessages";
  *
  * - a reply being written is always last; with several members writing, the
  *   running replies are at the bottom in the order their turns started;
- * - the User's messages a member has not taken yet (Send now / ×) stand
- *   below them, at the very bottom, until taken;
+ * - the User's messages a member has not taken yet stand below them, at the
+ *   very bottom, until taken, as Claude desktop's queue (the User,
+ *   2026-12-18); those she removed from her queue are gone (userQueueOf);
+ * - so does a scheduled task's post or a task's notice not taken yet;
  * - once taken, such a message stands where it was taken, and its reply
  *   where its turn took it: a finished reply stands where its turn started;
  * - a reply still waiting in its member's queue has no place of its own: it
@@ -160,6 +162,14 @@ export function orderTimelineBottom<T>(
     ...running.flatMap((entry) => withWaiting(entry.row)),
     ...waitingSources.flatMap(withWaiting)
   ];
+}
+
+/** The rows without her messages she removed from her queue (userQueueOf),
+ *  wherever a timeline is drawn: they left the chat. */
+export function withoutRemovedMessages<T>(rows: readonly T[], messageOf: (row: T) => OrderMessage | undefined, messages: readonly OrderMessage[]): T[] {
+  const { removed } = userQueueOf(messages);
+  if (removed.size === 0) return [...rows];
+  return rows.filter((row) => !removed.has(messageOf(row)?.id ?? ""));
 }
 
 /** A row's place when it is not when it was made: a reply's (timelinePlacedAt),

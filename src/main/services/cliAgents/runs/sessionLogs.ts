@@ -23,6 +23,15 @@ interface ClaudeKnownContextWindow {
 }
 
 /** How full a member's context is, from the CLI's own session log. */
+/** A session log being written may not have the figure yet: read again a moment later, `attempts` times in all. */
+async function withLogRetries(attempts: number, read: () => Promise<AgentContextUsage | undefined>): Promise<AgentContextUsage | undefined> {
+  for (let attempt = 1; ; attempt += 1) {
+    const usage = await read();
+    if (usage || attempt >= attempts) return usage;
+    await delay(SESSION_LOG_RETRY_MS);
+  }
+}
+
 export class SessionLogs {
   constructor(private readonly cli: Pick<CliModules, "geminiRuns">) {}
 
@@ -73,17 +82,7 @@ export class SessionLogs {
     participant: ParticipantConfig,
     attempts = SESSION_LOG_RETRIES
   ): Promise<AgentContextUsage | undefined> {
-    if (!sessionId) {
-      return undefined;
-    }
-    for (let attempt = 0; attempt < attempts; attempt += 1) {
-      const usage = await this.extractCodexSessionLogContextUsage(sessionId, participant);
-      if (usage || attempt === attempts - 1) {
-        return usage;
-      }
-      await delay(SESSION_LOG_RETRY_MS);
-    }
-    return undefined;
+    return sessionId ? withLogRetries(attempts, () => this.extractCodexSessionLogContextUsage(sessionId, participant)) : undefined;
   }
 
   /** The rollout's latest token count with usage in it, read from the end
@@ -122,17 +121,7 @@ export class SessionLogs {
     attempts = SESSION_LOG_RETRIES,
     knownWindow?: ClaudeKnownContextWindow | number | { resultEvent: unknown }
   ): Promise<AgentContextUsage | undefined> {
-    if (!sessionId) {
-      return undefined;
-    }
-    for (let attempt = 0; attempt < attempts; attempt += 1) {
-      const usage = await this.extractClaudeSessionLogContextUsage(sessionId, participant, knownWindow);
-      if (usage || attempt === attempts - 1) {
-        return usage;
-      }
-      await delay(SESSION_LOG_RETRY_MS);
-    }
-    return undefined;
+    return sessionId ? withLogRetries(attempts, () => this.extractClaudeSessionLogContextUsage(sessionId, participant, knownWindow)) : undefined;
   }
 
   /** The context of the session's last main-thread model call, as the CLI's

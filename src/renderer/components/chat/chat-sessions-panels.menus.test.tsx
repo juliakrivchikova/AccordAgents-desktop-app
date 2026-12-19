@@ -65,11 +65,11 @@ test("Fork to new chat sits in a member's … menu (the main session's in the ch
   assert.equal(closed, 1, "the settings close: the new chat opens");
   // The main session's actions (the chat title's menu): no Remove, still Fork.
   assert.deepEqual(memberSettingsActions({ ...base, participant: { id: MAIN.id, kind: MAIN.kind } }).map((action) => action.label), ["Restart", FORK_TO_NEW_CHAT_LABEL]);
-  // Antigravity: Restart (over ACP), and the fork disabled with why.
-  const agy = memberSettingsActions({ ...base, participant: { id: TAYLOR.id, kind: TAYLOR.kind }, forkToNewChatDisabledReason: "Antigravity has no session fork." });
+  // Antigravity: Restart (over ACP), and a disabled fork keeps its reason in its place.
+  const agy = memberSettingsActions({ ...base, participant: { id: TAYLOR.id, kind: TAYLOR.kind }, forkToNewChatDisabledReason: "Antigravity sessions on a Gemini API key cannot be forked." });
   assert.deepEqual(agy.map((action) => action.label), ["Restart", FORK_TO_NEW_CHAT_LABEL]);
   assert.equal(agy[1]!.disabled, true);
-  assert.equal(agy[1]!.detail, "Antigravity has no session fork.", "the reason in its place");
+  assert.equal(agy[1]!.detail, "Antigravity sessions on a Gemini API key cannot be forked.", "the reason in its place");
   assert.deepEqual(memberSettingsActions({ ...base, onForkToNewChat: undefined }).map((action) => action.label), ["Restart"], "only where it is wired");
 });
 
@@ -105,24 +105,28 @@ test("the classic roster card has Fork to new chat next to Restart, disabled wit
 
 test("the menus' reasons come from the chat as the desktop has it: its session, its machine's program, its CLI here", () => {
   const conversation = (metadata: Record<string, unknown>) => ({ metadata, messages: [] }) as unknown as Conversation;
-  const ran = conversation({ participantSessions: [{ participantId: DREW.id, sessionId: "s-1" }] });
+  const ran = conversation({ participantSessions: [{ participantId: DREW.id, sessionId: "s-1" }, { participantId: TAYLOR.id, sessionId: "agy-1" }] });
   const settings = { providers: [], cliProviderHosts: [] };
   assert.equal(forkToNewChatReasonFor(DREW, ran, [], settings, new Map()), undefined);
   assert.match(String(forkToNewChatReasonFor(DREW, conversation({ participantSessions: [] }), [], settings, new Map())), /has not run yet/);
-  assert.match(String(forkToNewChatReasonFor(TAYLOR, ran, [], settings, new Map())), /Antigravity/);
+  assert.equal(forkToNewChatReasonFor(TAYLOR, ran, [], settings, new Map()), undefined, "Antigravity over ACP can fork");
+  assert.match(String(forkToNewChatReasonFor({ ...TAYLOR, hostId: "gemini-key" }, ran, [], settings, new Map())), /Gemini API key/);
   assert.match(String(forkToNewChatReasonFor(DREW, ran, [{ kind: "codex-cli", label: "Codex CLI", installed: false }], settings, new Map())), /Codex/,
     "its CLI not ready here");
   const boxed = { ...DREW, homeMachineId: "m-1" };
-  const answered = conversation({ lastMessageByParticipant: { [DREW.id]: { messageId: "r", sequence: 1 } } });
+  const answered = conversation({ lastMessageByParticipant: { [DREW.id]: { messageId: "r", sequence: 1 }, [TAYLOR.id]: { messageId: "r2", sequence: 2 } } });
   const support = machineForkSupportFrom({
-    machines: [{ id: "m-1", name: "Box", deviceId: "d", pairingKey: "k", createdAt: "t" }, { id: "m-2", name: "Old", deviceId: "d2", pairingKey: "k2", createdAt: "t" }],
+    machines: [{ id: "m-1", name: "Box", deviceId: "d", pairingKey: "k", createdAt: "t" }, { id: "m-2", name: "Old", deviceId: "d2", pairingKey: "k2", createdAt: "t" }, { id: "m-agy", name: "New", deviceId: "d3", pairingKey: "k3", createdAt: "t" }],
     status: [
       { machineId: "m-1", name: "Box", connected: true, lastHello: { forkToNewChatSupported: true } as never },
-      { machineId: "m-2", name: "Old", connected: false, lastHello: { sessionMoveSupported: true } as never }
+      { machineId: "m-2", name: "Old", connected: false, lastHello: { sessionMoveSupported: true } as never },
+      { machineId: "m-agy", name: "New", connected: true, lastHello: { forkToNewChatSupported: true, antigravityForkSupported: true } as never }
     ]
   });
   assert.equal(forkToNewChatReasonFor(boxed, answered, [{ kind: "codex-cli", label: "Codex CLI", installed: false }], settings, support), undefined,
     "a machine's member runs on that machine's CLI");
+  assert.match(String(forkToNewChatReasonFor({ ...TAYLOR, homeMachineId: "m-1" }, answered, [], settings, support)), /older program/);
+  assert.equal(forkToNewChatReasonFor({ ...TAYLOR, homeMachineId: "m-agy" }, answered, [], settings, support), undefined);
   assert.match(String(forkToNewChatReasonFor({ ...boxed, homeMachineId: "m-2" }, answered, [], settings, support)), /older program/);
   assert.match(String(forkToNewChatReasonFor({ ...boxed, homeMachineId: "m-3" }, answered, [], settings, support)), /has not connected/);
 });

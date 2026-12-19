@@ -156,7 +156,7 @@ test("Accord launches show as cards on the phone", { timeout: 120_000 }, async (
   const signing = await progress();
   assert.deepEqual(signing.stages, [["Drafts", "is-done"], ["v1 published", "is-done"], ["Signatures", "is-active"], ["Accord reached", "is-todo"]]);
   assert.equal(signing.note, "One short round, then ship.");
-  assert.equal(signing.open, false, "the phone has no document viewer, so no Open");
+  assert.equal(signing.open, true, "Open opens the whole document, as on the desktop");
   assert.equal(signing.notes.length, 1, "the unlinked note of the Accord's document folds too");
 
   // The head folds it into one line on this phone.

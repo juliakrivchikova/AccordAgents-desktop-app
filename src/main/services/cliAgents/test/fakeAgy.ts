@@ -1,11 +1,11 @@
 import { spawn } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { CliTranscriptMark, ParticipantConfig } from "../../../../shared/types";
 import { defaultChatAgentPermissions } from "../../../../shared/agentPermissions";
 import { applyChatAccessOptionById } from "../../../../shared/chatAccessModes";
 import { AntigravityAcpProcess } from "../gemini/antigravityAcp";
+import { withTempDir } from "../runs/records";
 import type { CliAgentRunOptions, WarmAgentEntry } from "../types";
 
 // The Antigravity member's tests share a small agy (FAKE_AGY) and how they start it.
@@ -74,7 +74,17 @@ process.stdin.on("data", (chunk) => {
     fs.appendFileSync(log, JSON.stringify(message) + "\n");
     const sid = message.params && message.params.sessionId;
     if (message.method === "initialize") setTimeout(() => send({ id: message.id, result: { protocolVersion: 1,
-      ...(process.env.FAKE_SYSTEM_PROMPT ? { agentCapabilities: { _meta: { antigravity: { systemPrompt: { append: true } } } } } : {}) } }), process.env.FAKE_SLOW_START ? 600 : 0);
+      agentCapabilities: {
+        ...(process.env.FAKE_NO_FORK ? {} : { sessionCapabilities: { fork: {} } }),
+        ...(process.env.FAKE_SYSTEM_PROMPT ? { _meta: { antigravity: { systemPrompt: { append: true } } } } : {})
+      } } }), process.env.FAKE_SLOW_START ? 600 : 0);
+    else if (message.method === "session/fork") {
+      const msgId = message.params._meta && message.params._meta.jetbrains && message.params._meta.jetbrains.air && message.params._meta.jetbrains.air.fork && message.params._meta.jetbrains.air.fork.messageId;
+      if (!known.has(sid) && sid !== "earlier-session") send({ id: message.id, error: { code: -32002, message: "Session not found: " + sid } });
+      else if (msgId === "step-99999") send({ id: message.id, error: { code: -32602, message: "Failed to fork session " + sid + ": invalid_argument: conversation " + sid + " has no step 99999 to fork at" } });
+      else if (msgId === "bad") send({ id: message.id, error: { code: -32602, message: 'fork point message "bad" is not a message of this agent' } });
+      else { const nextId = process.env.FAKE_FORK_SELF_ID ? sid : "forked-session"; known.add(nextId); send({ id: message.id, result: opened(nextId) }); }
+    }
     else if (message.method === "session/new" && message.params._meta && process.env.FAKE_SYSTEM_PROMPT === "refuse") send({ id: message.id, error: { code: -32602, message: "Invalid params" } });
     else if (message.method === "session/new") { known.add("new-session"); send({ id: message.id, result: opened("new-session") }); update("new-session", { sessionUpdate: "usage_update", used: 0, size: 1048576 }); }
     else if (message.method === "session/resume") {
@@ -129,7 +139,7 @@ process.stdin.on("data", (chunk) => {
       if (text.includes("HELD")) { update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Which file?" } }); pending.held = true; continue; }
       update(sid, { sessionUpdate: "usage_update", used: 0, size: 1048576 });
       if (text.includes("ONLYALWAYS")) {
-        update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Hello" } });
+        update(sid, { sessionUpdate: "agent_message_chunk", messageId: "step-1", content: { type: "text", text: "Hello" } });
         send({ id: "1", method: "session/request_permission", params: { sessionId: sid, toolCall: { sessionUpdate: "tool_call", toolCallId: "call_1", status: "pending", ...asks.APPTOOL }, options: [{ optionId: "always", name: "Always allow", kind: "allow_always" }, { optionId: "deny", name: "Deny", kind: "reject_once" }] } });
         pending.ask = asks.APPTOOL;
         continue;
@@ -206,7 +216,7 @@ process.stdin.on("data", (chunk) => {
       if (text.includes("SLOW_CHECKPOINT")) { checkpoint(sid); if (text.includes("TWICE")) late = { sid, at: null }; } // auto-compacted early (TWICE: again before the next)
       if (text.includes("SLOW")) { update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "working" } }); continue; }
       const ask = Object.keys(asks).find((word) => text.includes(word));
-      update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Hello" } });
+      update(sid, { sessionUpdate: "agent_message_chunk", messageId: "step-1", content: { type: "text", text: "Hello" } });
       update(sid, { sessionUpdate: "usage_update", used: 20702, size: 1048576 });
       if (ask) {
         update(sid, { sessionUpdate: "tool_call", toolCallId: "call_1", status: "in_progress", ...asks[ask] });
@@ -219,7 +229,7 @@ process.stdin.on("data", (chunk) => {
     else if (message.id === "1" && pending) {
       const allowed = message.result.outcome.optionId === "allow";
       update(pending.sid, { sessionUpdate: "tool_call_update", toolCallId: "call_1", status: allowed ? "completed" : "failed", ...pending.ask });
-      update(pending.sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: allowed ? "Done." : "It was denied." } });
+      update(pending.sid, { sessionUpdate: "agent_message_chunk", messageId: "step-3", content: { type: "text", text: allowed ? "Done." : "It was denied." } });
       send({ id: pending.id, result: { stopReason: "end_turn" } }); pending = null;
     }
     else if (message.method === "session/cancel" && pending) {
@@ -235,31 +245,43 @@ process.stdin.on("data", (chunk) => {
 });
 `;
 
-export async function withFakeAgy<T>(work: (start: (options: CliAgentRunOptions, member?: ParticipantConfig, env?: NodeJS.ProcessEnv, onCompact?: (scopeKey: string) => void, recordsMark?: CliTranscriptMark) => { entry: WarmAgentEntry; log: () => Promise<Array<Record<string, any>>> }) => Promise<T>): Promise<T> {
-  const dir = await mkdtemp(path.join(tmpdir(), "agy-acp-test-"));
-  const script = path.join(dir, "agy.js");
-  await writeFile(script, FAKE_AGY, "utf8");
-  const entries: WarmAgentEntry[] = [];
-  try {
-    return await work((options, member = participant, env, onCompact, recordsMark) => {
-      const logFile = path.join(dir, `log-${entries.length}.jsonl`);
-      const child = spawn(process.execPath, [script, logFile], { stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, ...env } });
-      const entry = new AntigravityAcpProcess({
-        cli: { cliRuns: { runTimeoutMs: 60_000 } as never, warmAgentClose: {} as never, warmAgents: {
-          noteMemberCompaction: onCompact ?? (() => undefined),
-          takeRecordsMark: () => { const mark = recordsMark; recordsMark = undefined; return mark; }
-        } },
-        debugLogs: undefined, child, key: "k", scopeKey: "s", participant: member, repoPath: "/w", kind: "chat", options
-      }).start();
-      entries.push(entry);
-      const log = async () => (await readFile(logFile, "utf8").catch(() => "")).split("\n").filter(Boolean).map((line) => JSON.parse(line));
-      return { entry, log };
-    });
-  } finally {
-    for (const entry of entries) entry.process.kill();
-    await rm(dir, { recursive: true, force: true });
-  }
+export function withFakeAgy<T>(work: (start: (options: CliAgentRunOptions, member?: ParticipantConfig, env?: NodeJS.ProcessEnv, onCompact?: (scopeKey: string) => void, recordsMark?: CliTranscriptMark) => { entry: WarmAgentEntry; log: () => Promise<Array<Record<string, any>>> }) => Promise<T>): Promise<T> {
+  return withTempDir("agy-acp-test-", async (dir) => {
+    const script = path.join(dir, "agy.js");
+    await writeFile(script, FAKE_AGY, "utf8");
+    const entries: WarmAgentEntry[] = [];
+    try {
+      return await work((options, member = participant, env, onCompact, recordsMark) => {
+        const logFile = path.join(dir, `log-${entries.length}.jsonl`);
+        const child = spawn(process.execPath, [script, logFile], { stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, ...env } });
+        const entry = new AntigravityAcpProcess({
+          cli: { cliRuns: { runTimeoutMs: 60_000 } as never, warmAgentClose: {} as never, warmAgents: {
+            noteMemberCompaction: onCompact ?? (() => undefined),
+            takeRecordsMark: () => { const mark = recordsMark; recordsMark = undefined; return mark; }
+          } },
+          debugLogs: undefined, child, key: "k", scopeKey: "s", participant: member, repoPath: "/w", kind: "chat", options
+        }).start();
+        entries.push(entry);
+        const log = async () => (await readFile(logFile, "utf8").catch(() => "")).split("\n").filter(Boolean).map((line) => JSON.parse(line));
+        return { entry, log };
+      });
+    } finally {
+      for (const entry of entries) entry.process.kill();
+    }
+  });
 }
 
 export const run = (entry: WarmAgentEntry, prompt: string, onRequest?: Parameters<WarmAgentEntry["run"]>[6], onSessionId?: (id: string) => void, signal?: AbortSignal) =>
   entry.run(prompt, signal, undefined, onSessionId, undefined, undefined, onRequest, undefined, undefined);
+
+export function withTempHome<T>(prefix: string, work: (home: string) => Promise<T>): Promise<T> {
+  return withTempDir(prefix, async (home) => {
+    const realHome = process.env.HOME;
+    process.env.HOME = home;
+    try {
+      return await work(home);
+    } finally {
+      if (realHome === undefined) delete process.env.HOME; else process.env.HOME = realHome;
+    }
+  });
+}

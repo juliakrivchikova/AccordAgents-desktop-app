@@ -199,6 +199,16 @@ export class ArtifactRecords {
     `);
   }
 
+  async updateRationale(id: string, rationale: string | undefined, updatedAt: string, alsoCommitSql?: string): Promise<void> {
+    await this.store.artifactDatabase.init();
+    await this.store.artifactDatabase.runSql(`
+      begin immediate;
+      update artifacts set rationale = ${sqlString(rationale)}, updated_at = ${sqlString(updatedAt)} where id = ${sqlString(id)};
+      ${alsoCommitSql ?? ""}
+      commit;
+    `);
+  }
+
   async touch(id: string, updatedAt: string): Promise<void> {
     await this.store.artifactDatabase.init();
     await this.store.artifactDatabase.runSql(`update artifacts set updated_at = ${sqlString(updatedAt)} where id = ${sqlString(id)};`);

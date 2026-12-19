@@ -60,6 +60,13 @@
   overflow: hidden;
 }
 
+.chat-model-chip-effort {
+  flex: 0 0 auto;
+  color: var(--ui-text-3);
+  font-weight: 400;
+  white-space: nowrap;
+}
+
 .chat-composer-controls[data-disabled="true"] .chat-model-chip {
   opacity: 0.6;
 }
@@ -247,11 +254,6 @@
   flex: 0 0 auto;
   padding-top: 2px;
   color: var(--app-text-strong);
-}
-
-.composer-menu-disclosure {
-  align-items: center;
-  color: var(--app-text-secondary);
 }
 
 .composer-menu-note {

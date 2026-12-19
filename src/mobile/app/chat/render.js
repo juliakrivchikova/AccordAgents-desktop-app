@@ -11,7 +11,9 @@ import {
 import { renderLoadEarlier } from "./loadEarlier.js";
 import { messageRowSignature, reconcileMessageRows, routedRows } from "./messageRows.js";
 import { renderStreamView } from "./streamView.js";
+import { refreshArtifactView } from "./artifactView.js";
 import { orderTimelineBottomRows } from "./waitingMessage.js";
+import { withQueue } from "./queueRows.js";
 import { renderChatList } from "../chats/chatListView.js";
 import { loadChats, markConversationRead } from "../chats/chatStore.js";
 import {
@@ -323,6 +325,7 @@ export async function render(connectionStatus) {
       ...(entry.sourceMessageId ? { sourceMessageId: entry.sourceMessageId } : {}),
       // What the sessions view places the row by and draws its task card from.
       ...(Array.isArray(entry.addressees) && entry.addressees.length ? { addressees: entry.addressees } : {}),
+      ...(entry.queueEdit ? { queueEdit: entry.queueEdit } : {}),
       ...(entry.participantRequest ? { participantRequest: entry.participantRequest } : {}),
       ...(Array.isArray(entry.interimPosts) && entry.interimPosts.length ? { interimPosts: entry.interimPosts } : {}),
       ...(entry.accordLaunchByMainSession ? { accordLaunchByMainSession: true } : {}),
@@ -337,6 +340,7 @@ export async function render(connectionStatus) {
       ...(entry.activityOrder && entry.status === "pending" ? { activityOrder: entry.activityOrder } : {}),
       ...(Array.isArray(entry.workedOrder) && entry.status !== "pending" ? { workedOrder: entry.workedOrder } : {}),
       ...(entry.liveStatus && entry.status === "pending" ? { liveStatus: true } : {}),
+      ...(entry.compacting && entry.status === "pending" ? { compacting: true } : {}),
       // Waiting behind the member's turn before it: "Queued", and its
       // "Working for …" starts once its own turn does (startedAt), as on
       // the desktop.
@@ -384,6 +388,7 @@ export async function render(connectionStatus) {
   // One card per Accord: its progress from the notes filed under its
   // launch, and those notes leave the timeline (accordProgress.ts).
   accordLinesState.renderAccordProgress = accordProgressFor(rows);
+  refreshArtifactView(rows);
   rows = rows.filter(function (row) { return !accordFoldedRow(row); });
   // A line her server refused, and no other written: the card is pinned
   // again (the refusal is in the send log).
@@ -431,6 +436,7 @@ export async function render(connectionStatus) {
   } : undefined));
   renderStreamView(rows, connectionStatus);
   const openThread = sessions ? undefined : openThreadRootId();
+  const chatRows = rows;
   if (sessions) {
     rows = sessionMember ? sessionsMemberSessionRows(sessions, sessionMember)
       : accordScreen ? [{ rowKey: "accord-screen\u0000" + accordScreen.launchId, id: "accord-screen", conversationId: activeId, author: "system",
@@ -442,6 +448,8 @@ export async function render(connectionStatus) {
   }
   // A member that left the chat is read only: no composer under it.
   const readOnlyScreen = Boolean(sessionMember && sessionMember.former) || Boolean(accordScreen);
+  // Her messages no member has taken yet: her queue at the bottom (queueRows.js).
+  rows = withQueue(rows, chatRows, openThread || readOnlyScreen ? null : sessionMember ? sessionMember.id : "");
   document.getElementById("timeline-screen")?.classList.toggle("is-read-only", readOnlyScreen);
   // The heading says whose session it is once the reads are in (a message
   // opened from elsewhere may have opened or closed one).

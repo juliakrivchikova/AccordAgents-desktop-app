@@ -156,8 +156,9 @@ export function composeHub(options: {
   };
   ops.onApplied(({ entry, conversation, previous }) => {
     const effect = entry.effect;
-    // A document changed: no chat did (its note is a message of its own).
-    if (effect.kind.startsWith("artifact.")) return;
+    // A document changed: no chat did (its note is a message of its own). A
+    // rationale has no note: a phone showing the document learns of it here.
+    if (effect.kind.startsWith("artifact.") && effect.kind !== "artifact.rationale") return;
     feed.note(entry.conversationId);
     // A card raised for the User rings the phone once: raised again while
     // it waits (what it shows changed), it keeps the moment it was raised.

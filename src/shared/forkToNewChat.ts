@@ -66,7 +66,7 @@ export function forkedChatTitle(sourceTitle: string): string {
 export type ForkToNewChatMachineSupport = "supported" | "outdated" | "unknown";
 
 export interface ForkToNewChatCheck {
-  participant: Pick<ChatParticipant, "kind" | "homeMachineId" | "cloudRun" | "remoteExecution">;
+  participant: Pick<ChatParticipant, "kind" | "hostId" | "homeMachineId" | "cloudRun" | "remoteExecution">;
   /** It has a CLI session to copy (it ran at least once). */
   hasSession: boolean;
   /** It runs through an added provider Settings no longer has: its copy
@@ -81,16 +81,27 @@ export interface ForkToNewChatCheck {
 
 export const FORK_TO_NEW_CHAT_PROVIDER_GONE = "Its provider no longer exists.";
 
-/** The CLIs whose sessions a fork can copy (Claude Code, Codex). */
-export function isForkableSessionKind(kind: ChatProviderKind): kind is "claude-code" | "codex-cli" {
-  return kind === "claude-code" || kind === "codex-cli";
+/** The CLIs whose sessions a fork can copy (Claude Code, Codex, Antigravity over ACP). */
+export function isForkableSessionKind(kind: ChatProviderKind): kind is "claude-code" | "codex-cli" | "gemini-cli" {
+  return kind === "claude-code" || kind === "codex-cli" || kind === "gemini-cli";
+}
+
+/** Whether a member runs Antigravity on a Gemini API key (print mode, no session fork). */
+export function isAntigravityApiKeyParticipant(participant: Pick<ChatParticipant, "kind" | "hostId">): boolean {
+  return participant.kind === "gemini-cli" && Boolean(participant.hostId?.trim());
+}
+
+/** Whether a member's CLI runtime can fork its session (excludes Grok and Antigravity on a Gemini API key). */
+export function isForkableSessionParticipant(participant: Pick<ChatParticipant, "kind" | "hostId">): boolean {
+  return isForkableSessionKind(participant.kind) && !isAntigravityApiKeyParticipant(participant);
 }
 
 /**
  * Why this member cannot be forked to a new chat now, or undefined when it
  * can. The new chat's main session runs where the member runs (a fork never
  * crosses devices), on its CLI (never another provider), so:
- * - Antigravity has no fork;
+ * - Antigravity on a Gemini API key runs in print mode and cannot fork;
+ * - Grok cannot be forked from the app yet;
  * - a member waiting for a machine has no session anywhere yet;
  * - a member that never ran has no session to copy;
  * - a member on an added provider Settings no longer has would run on
@@ -100,14 +111,14 @@ export function isForkableSessionKind(kind: ChatProviderKind): kind is "claude-c
  */
 export function forkToNewChatUnavailableReason(check: ForkToNewChatCheck): string | undefined {
   const { participant } = check;
-  if (participant.kind === "gemini-cli") {
-    return "Antigravity has no session fork.";
-  }
   if (participant.kind === "grok-cli") {
     return "Grok sessions cannot be forked from the app yet.";
   }
   if (!isForkableSessionKind(participant.kind)) {
-    return "Only Claude Code and Codex sessions can be forked.";
+    return "Only Claude Code, Codex and Antigravity sessions can be forked.";
+  }
+  if (isAntigravityApiKeyParticipant(participant)) {
+    return "Antigravity sessions on a Gemini API key cannot be forked.";
   }
   const home = chatParticipantHome(participant);
   if (home.kind === "unassigned" || home.kind === "cloud-pending") {
@@ -272,8 +283,12 @@ export function memberHasForkableSession(
 
 /** What a machine's program can do for Fork to new chat, by the last hello
  *  it sent this computer (none yet: unknown). */
-export function forkToNewChatSupportFromHello(hello: { forkToNewChatSupported?: boolean } | undefined): ForkToNewChatMachineSupport {
+export function forkToNewChatSupportFromHello(
+  hello: { forkToNewChatSupported?: boolean; antigravityForkSupported?: boolean } | undefined,
+  kind?: ChatProviderKind
+): ForkToNewChatMachineSupport {
   if (!hello) return "unknown";
+  if (kind === "gemini-cli") return hello.antigravityForkSupported === true ? "supported" : "outdated";
   return hello.forkToNewChatSupported === true ? "supported" : "outdated";
 }
 
@@ -289,7 +304,7 @@ export function forkToNewChatReasonInChat(input: {
   agents: AgentHealth[];
   providers: Array<Pick<ProviderSettings, "kind" | "enabled">>;
   hosts: ReadonlyArray<CliProviderHost>;
-  machineSupport: (machineId: string) => ForkToNewChatMachineSupport;
+  machineSupport: (machineId: string, kind?: ChatProviderKind) => ForkToNewChatMachineSupport;
 }): string | undefined {
   const { participant } = input;
   const home = chatParticipantHome(participant);
@@ -300,7 +315,7 @@ export function forkToNewChatReasonInChat(input: {
     providerUnavailable: home.kind === "this-machine"
       ? localProviderUnavailableReason(participant, input.agents, input.providers, input.hosts)
       : undefined,
-    machineSupport: home.kind === "machine" ? input.machineSupport(home.machineId) : undefined
+    machineSupport: home.kind === "machine" ? input.machineSupport(home.machineId, participant.kind) : undefined
   });
 }
 
@@ -428,23 +443,25 @@ export interface ForkToNewChatOffer {
   localProviders: Array<{ kind: ChatProviderKind; hostId?: string; unavailable?: string }>;
   /** Each machine's program, by the last hello it sent the computer. */
   machines: Record<string, ForkToNewChatMachineSupport>;
+  /** Each machine's support for Antigravity session fork (absent from an older desktop). */
+  antigravityMachines?: Record<string, ForkToNewChatMachineSupport>;
   /** What the main session's role gives a new main session (its say over
    *  members; what it may read and do is the member's). */
   basePermissions: ChatAgentPermissions;
 }
 
 /** The computer's CLIs a forked main session can run on, as its New chat
- *  offer tells the phone: Claude Code and Codex, and each added provider
- *  that runs through either. */
+ *  offer tells the phone: Claude Code, Codex and Antigravity, and each added
+ *  provider that runs through them. */
 export function forkToNewChatLocalProviders(
   agents: AgentHealth[],
   providers: Array<Pick<ProviderSettings, "kind" | "enabled">>,
   hosts: ReadonlyArray<CliProviderHost>
 ): Pick<ForkToNewChatOffer, "judged" | "localProviders"> {
-  const kinds: ChatProviderKind[] = ["claude-code", "codex-cli"];
+  const kinds: ChatProviderKind[] = ["claude-code", "codex-cli", "gemini-cli"];
   const candidates: Array<{ kind: ChatProviderKind; hostId?: string }> = [
     ...kinds.map((kind) => ({ kind })),
-    ...hosts.filter((host) => (kinds as string[]).includes(host.cli)).map((host) => ({ kind: host.cli as ChatProviderKind, hostId: host.id }))
+    ...hosts.filter((host) => isForkableSessionParticipant({ kind: host.cli, hostId: host.id })).map((host) => ({ kind: host.cli as ChatProviderKind, hostId: host.id }))
   ];
   return {
     judged: agents.length > 0,
@@ -476,16 +493,24 @@ export function forkLocalProviderUnavailable(
 export function forkToNewChatReasonFromOffer(input: {
   running: ChatParticipant;
   answered: boolean;
-  offer: Pick<ForkToNewChatOffer, "judged" | "localProviders" | "machines">;
+  offer: Pick<ForkToNewChatOffer, "judged" | "localProviders" | "machines" | "antigravityMachines">;
 }): string | undefined {
   const { running, offer } = input;
   const home = chatParticipantHome(running);
+  const olderDesktopAntigravity = home.kind === "this-machine" && running.kind === "gemini-cli" && !isAntigravityApiKeyParticipant(running) &&
+    offer.antigravityMachines === undefined && !offer.localProviders.some((item) => item.kind === "gemini-cli" && !item.hostId);
   return forkToNewChatUnavailableReason({
     participant: running,
     hasSession: input.answered,
     hostMissing: Boolean(running.hostId) && !offer.localProviders.some((item) => item.hostId === running.hostId && item.kind === running.kind),
-    providerUnavailable: home.kind === "this-machine" ? forkLocalProviderUnavailable(running, offer) : undefined,
-    machineSupport: home.kind === "machine" ? offer.machines[home.machineId] ?? "unknown" : undefined
+    providerUnavailable: home.kind === "this-machine"
+      ? (olderDesktopAntigravity ? "Your computer does not fork Antigravity sessions yet. Update AccordAgents on your computer." : forkLocalProviderUnavailable(running, offer))
+      : undefined,
+    machineSupport: home.kind === "machine"
+      ? (running.kind === "gemini-cli"
+        ? (offer.antigravityMachines?.[home.machineId] ?? (offer.machines[home.machineId] === "supported" ? "outdated" : offer.machines[home.machineId] ?? "unknown"))
+        : offer.machines[home.machineId] ?? "unknown")
+      : undefined
   });
 }
 

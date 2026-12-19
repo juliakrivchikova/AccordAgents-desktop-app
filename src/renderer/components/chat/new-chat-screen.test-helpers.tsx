@@ -97,8 +97,10 @@ export function installModelBridge(): void {
     listProviderModels: async (kind: string) => CATALOGS[kind],
     listMachines: async () => ({ machines: [] })
   });
-  // The chip's menu closes on a press outside it (the document's).
-  (globalThis as any).document = { addEventListener: () => undefined, removeEventListener: () => undefined, querySelector: () => null };
+  // When running outside jsdom, give the menu a minimal document stub.
+  if (!(globalThis as { ACCORD_RENDERER_JSDOM?: boolean }).ACCORD_RENDERER_JSDOM) {
+    (globalThis as any).document = { addEventListener: () => undefined, removeEventListener: () => undefined, querySelector: () => null };
+  }
 }
 
 export async function settle(): Promise<void> {
@@ -222,15 +224,20 @@ export function readyAgent(kind: AgentHealth["kind"]): AgentHealth {
 }
 
 export function installWindowBridge(consensusPatch: Record<string, unknown> = {}): void {
+  const consensus = {
+    searchRepoFiles: async () => [],
+    searchUserSkills: async () => ({ target: { participantIds: [], providerKinds: [], hasClearTargets: false }, skills: [] }),
+    listPlugins: async () => ({ plugins: [], diagnostics: { checkedSources: [], errors: [], updatedAt: "" } }),
+    openTerminal: async () => undefined,
+    openExternal: async () => undefined,
+    ...consensusPatch
+  };
+  if ((globalThis as { ACCORD_RENDERER_JSDOM?: boolean }).ACCORD_RENDERER_JSDOM) {
+    (window as unknown as { consensus: unknown }).consensus = consensus;
+    return;
+  }
   (globalThis as any).window = {
-    consensus: {
-      searchRepoFiles: async () => [],
-      searchUserSkills: async () => ({ target: { participantIds: [], providerKinds: [], hasClearTargets: false }, skills: [] }),
-      listPlugins: async () => ({ plugins: [], diagnostics: { checkedSources: [], errors: [], updatedAt: "" } }),
-      openTerminal: async () => undefined,
-      openExternal: async () => undefined,
-      ...consensusPatch
-    },
+    consensus,
     setTimeout,
     clearTimeout,
     addEventListener: () => undefined,

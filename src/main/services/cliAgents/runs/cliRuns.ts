@@ -17,7 +17,6 @@ export const COMPACTION_CANCELLED_BEFORE_START = "Compaction was cancelled befor
 
 /** Runs one turn or compaction of a member on its CLI, and says what may start now. */
 export class CliRuns {
-  private readonly warmUnsupportedLogged = new Set<ParticipantConfig["kind"]>();
   runTimeoutMs = CLI_AGENT_RUN_TIMEOUT_DEFAULT_MS;
   private nativeOperations = 0;
   nativeAdmissionsFenced = false;
@@ -105,16 +104,16 @@ export class CliRuns {
       if (options.warm && this.cli.warmAgents.conversationClosing(options.warm.conversationId)) return this.failed(participant, new Error("This chat is closing; the command did not start."));
       if (refusal || this.nativeAdmissionsFenced) return this.failed(participant, new Error(refusal ?? "Native admission is fenced."));
       if (participant.kind === "codex-cli") {
-        return await this.cli.codexRuns.runCodex(participant, prompt, effectiveRepoPath, diffMode, kind, signal, effectiveOptions);
+        return await this.cli.codexRuns.runCodex({ participant, prompt, repoPath: effectiveRepoPath, diffMode, kind, signal, options: effectiveOptions });
       }
       if (participant.kind === "claude-code") {
-        return await this.cli.claudeRuns.runClaude(participant, prompt, effectiveRepoPath, kind, signal, runOptions);
+        return await this.cli.claudeRuns.runClaude({ participant, prompt, repoPath: effectiveRepoPath, kind, signal, options: runOptions });
       }
       if (participant.kind === "gemini-cli") {
-        return await this.cli.geminiRuns.runGemini(participant, prompt, effectiveRepoPath, kind, signal, effectiveOptions);
+        return await this.cli.geminiRuns.runGemini({ participant, prompt, repoPath: effectiveRepoPath, kind, signal, options: effectiveOptions });
       }
       if (participant.kind === "grok-cli") {
-        return await this.cli.grokRuns.runGrok(participant, prompt, effectiveRepoPath, kind, signal, effectiveOptions);
+        return await this.cli.grokRuns.runGrok({ participant, prompt, repoPath: effectiveRepoPath, kind, signal, options: effectiveOptions });
       }
       return { participant, ok: false, content: "", error: `${participant.label} is not a CLI agent.` };
     } finally {
@@ -166,16 +165,16 @@ export class CliRuns {
       if (options.warm && this.cli.warmAgents.conversationClosing(options.warm.conversationId)) return failedCompact(participant, new Error("This chat is closing; compaction did not start."));
       if (compactionRefusal || this.nativeAdmissionsFenced) return { participant, ok: false, error: compactionRefusal ?? "Native admission is fenced." };
       if (participant.kind === "codex-cli") {
-        return await this.cli.codexRuns.compactCodexSession(participant, effectiveRepoPath, diffMode, kind, signal, options);
+        return await this.cli.codexRuns.compactCodexSession({ participant, repoPath: effectiveRepoPath, diffMode, kind, signal, options });
       }
       if (participant.kind === "claude-code") {
-        return await this.cli.claudeRuns.compactClaudeSession(participant, effectiveRepoPath, kind, signal, compactOptions);
+        return await this.cli.claudeRuns.compactClaudeSession({ participant, repoPath: effectiveRepoPath, kind, signal, options: compactOptions });
       }
       if (participant.kind === "gemini-cli") {
-        return await this.cli.geminiRuns.compactGeminiSession(participant, effectiveRepoPath, kind, signal, options);
+        return await this.cli.geminiRuns.compactGeminiSession({ participant, repoPath: effectiveRepoPath, kind, signal, options });
       }
       if (participant.kind === "grok-cli") {
-        return await this.cli.grokRuns.compactGrokSession(participant, effectiveRepoPath, kind, signal, options);
+        return await this.cli.grokRuns.compactGrokSession({ participant, repoPath: effectiveRepoPath, kind, signal, options });
       }
       return { participant, ok: false, error: `${participant.label} is not a CLI agent.` };
     } finally { releaseEnvironmentHold(); this.nativeOperations--; this.cli.warmAgents.trackConversationOperation(options.warm?.conversationId, -1); }
@@ -215,14 +214,6 @@ export class CliRuns {
     return () => { this.nativeAdmissionsFenced = false; };
   }
 
-  private logWarmUnsupportedOnce(providerKind: ParticipantConfig["kind"], reason: string): void {
-    if (this.warmUnsupportedLogged.has(providerKind)) {
-      return;
-    }
-    this.warmUnsupportedLogged.add(providerKind);
-    void this.writeDebugLog("cli-agent-warm-unsupported", { providerKind, reason });
-  }
-
   async writeDebugLog(event: string, payload: Record<string, unknown>): Promise<void> {
     await this.deps.debugLogs?.write(event, payload);
   }
@@ -232,18 +223,21 @@ export class CliRuns {
     void this.writeDebugLog(`cli-agent-warm-${event}`, { providerKind: participant.kind, participantId: participant.id, conversationId, ...fields });
   }
 
-  failed(participant: ParticipantConfig, error: unknown, durationMs?: number): ParticipantRunResult {
+  failed(participant: ParticipantConfig, error: unknown, durationMs?: number, signal?: AbortSignal): ParticipantRunResult {
     const message = errorText(error);
-    // A session that took the member's instructions in its first message
-    // before the turn failed (AcpAgentProcess.run): the chat records it.
-    const promptFallback = (error as { roleRuntime?: unknown } | undefined)?.roleRuntime === "prompt-fallback";
+    const record = error as { roleRuntime?: unknown; forkCopyFailed?: unknown; forkCutMissed?: unknown } | undefined;
+    // A session that took the member's instructions in its first message before the turn failed (AcpAgentProcess.run): the chat records it.
+    const promptFallback = record?.roleRuntime === "prompt-fallback";
+    const forkCopyFailed = record?.forkCopyFailed === true && !signal?.aborted;
     return {
       participant,
       ok: false,
       content: this.visibleFailureText(participant, error, message),
       error: message,
       durationMs,
-      ...(promptFallback ? { roleRuntime: "prompt-fallback" as const } : {})
+      ...(promptFallback ? { roleRuntime: "prompt-fallback" as const } : {}),
+      ...(typeof record?.forkCutMissed === "string" ? { forkCutMissed: record.forkCutMissed } : {}),
+      ...(forkCopyFailed ? { forkCopyFailed: true } : {})
     };
   }
 

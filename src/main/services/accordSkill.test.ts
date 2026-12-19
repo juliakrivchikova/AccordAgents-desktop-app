@@ -55,11 +55,18 @@ test("Accord treats a signature with document-directed findings as a correction,
   assert.match(body, /the\s+round is not complete regardless of signatures/);
   assert.match(body, /no\s+reply from its sign round requested changes/);
   // Approval prompt: three explicit outcomes with the litmus test, and the
-  // reviewer must enumerate before deciding.
-  assert.match(body, /Answer three questions explicitly in your reply before deciding/);
-  assert.match(body, /- Approve — all three answers are clean: sign the current version\./);
-  assert.match(body, /- Amend — something belongs in the document: do not sign/);
-  assert.match(body, /- Dispute — a commitment or disposition is wrong: do not sign/);
+  // reviewer must enumerate before deciding, what can go included.
+  assert.match(body, /Answer four questions explicitly in your reply before deciding/);
+  assert.match(body, /2\. What can be removed from the document's text\?/);
+  assert.match(body, /- Approve — all four answers are clean: sign the current version\./);
+  assert.match(body, /- Amend — something belongs in the document or can go from it: do not sign/);
+  assert.match(body, /- Dispute — a commitment, or how a concern was handled, is wrong: do not sign/);
+  // Members sign the answer only; the rest is the unsigned rationale.
+  assert.match(body, /The resolution's content is the answer and the one to\s+three key facts it rests on, nothing else/);
+  assert.match(body, /`app_artifact_set_rationale`/);
+  assert.match(body, /A revision\s+replaces the text a finding is about instead of adding to it/);
+  assert.match(body, /`Question` is the Accord's subject word for word/);
+  assert.doesNotMatch(body, /complete proposal|Reasoning \/ Dispositions|substantive concern/);
   assert.match(body, /Sign only if you request no changes: a signature states the resolution is correct\s+and complete/);
   // Findings are artifact content, not chat content.
   assert.match(body, /Review findings follow the same rule as drafts: they live in the artifact, never\s+only in chat/);

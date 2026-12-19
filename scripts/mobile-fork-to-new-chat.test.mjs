@@ -35,7 +35,7 @@ const MAIN = member("main", { id: "p-main", roleConfigId: "main-session", kind: 
 const DREW = member("drew", { id: "p-drew", delegatedByParticipantId: MAIN.id, model: "sonnet", reasoningEffort: "high", agentMode: "auto",
   permissions: rights({ workspaceWrite: true, webAccess: true, cliApprovals: true, shell: { enabled: true, rules: [{ action: "deny", match: "prefix", pattern: "git push" }] } }) });
 const TAYLOR = member("taylor", { id: "p-taylor", kind: "codex-cli", delegatedByParticipantId: MAIN.id });
-const SAM = member("sam", { id: "p-sam", kind: "gemini-cli", delegatedByParticipantId: MAIN.id });
+const SAM = member("sam", { id: "p-sam", kind: "gemini-cli", hostId: "gemini-key", delegatedByParticipantId: MAIN.id });
 const BOX = member("box", { id: "p-box", homeMachineId: "m-box", delegatedByParticipantId: MAIN.id });
 
 const item = (target, handle, prompt, status, extra = {}) => ({ targetParticipantId: target, targetHandle: handle, prompt, status, createdAt: at(28), updatedAt: at(20), ...extra });
@@ -194,7 +194,7 @@ test("the phone forks a member to a new chat from the title's menu as the comput
   }
   assert.deepEqual(reasons, {
     "p-taylor": "It has not run yet, so it has no session to copy.",
-    "p-sam": "Antigravity has no session fork.",
+    "p-sam": "Antigravity sessions on a Gemini API key cannot be forked.",
     "p-box": "Its machine runs an older program. Upgrade its runtime in Settings → Machines."
   });
 
@@ -378,8 +378,8 @@ test("in the classic view the phone forks a member from a small action on its ro
   await app.evaluate(`document.getElementById("members-sheet-fork").click()`);
   assert.equal(await app.evaluate(visible("#members-sheet")), true);
   assert.equal((await app.evaluate(sheetFork)).detail, "It has not run yet, so it has no session to copy.");
-  // Antigravity: one item at a time, read for that member.
-  assert.deepEqual(await openSheetFork(app, "p-sage"), { under: "p-sage", disabled: "true", label: "Fork to new chat", detail: "Antigravity has no session fork.", open: ["p-sage"] });
+  // Antigravity on an older desktop offer (no gemini-cli / antigravityMachines): one item at a time, read for that member.
+  assert.deepEqual(await openSheetFork(app, "p-sage"), { under: "p-sage", disabled: "true", label: "Fork to new chat", detail: "Your computer does not fork Antigravity sessions yet. Update AccordAgents on your computer.", open: ["p-sage"] });
   // A second tap closes it.
   await app.evaluate(`${sheetRow("p-sage")}.querySelector("[data-member-fork]").click()`);
   await app.waitFor(`document.getElementById("members-sheet-fork") === null`, "the item closed");

@@ -19,6 +19,8 @@ export interface ModelEffortChoices {
   defaultModel: ProviderModel | undefined;
   defaultLabel: string;
   models: ProviderModel[];
+  /** All visible catalog models in display order (defaultModel first when present). */
+  visibleModels: ProviderModel[];
   modelName: string;
   efforts: ProviderReasoningEffortOption[];
   savedEffort: ChatReasoningEffort | undefined;
@@ -26,7 +28,8 @@ export interface ModelEffortChoices {
   effort: ChatReasoningEffort | undefined;
   /** None chosen: the effort the User's config sets, for the model it starts on. */
   configEffort: ChatReasoningEffort | undefined;
-  effortLabel: string;
+  /** The effort the User's CLI config sets for its default model, even when another model or effort is currently active. */
+  defaultConfigEffort: ChatReasoningEffort | undefined;
   /** The chosen effort if that model has it too, else none. */
   effortFor: (modelId: string | undefined) => ChatReasoningEffort | undefined;
 }
@@ -49,8 +52,9 @@ export function useModelEffortChoices(value: ModelEffortValue, machineList: Mach
   // nothing is saved until the User picks one.
   const savedEffort = normalizeChatReasoningEffort(value.reasoningEffort, value.kind);
   const effort = shownEffort(savedEffort, efforts);
-  const configEffort = !effort && !model && !value.hostId ? shownEffort(start?.reasoningEffort, efforts) : undefined;
-  const effortLabel = effort ? labelOf(efforts, effort) : configEffort ? labelOf(efforts, configEffort) : "Default";
+  const defaultConfigEffort = !value.hostId ? start?.reasoningEffort : undefined;
+  const configEffort = !effort && !model ? shownEffort(defaultConfigEffort, efforts) : undefined;
+  const visibleModels = defaultModel ? [defaultModel, ...models] : models;
   return {
     catalog,
     loading,
@@ -59,12 +63,13 @@ export function useModelEffortChoices(value: ModelEffortValue, machineList: Mach
     defaultModel,
     defaultLabel: memberDefaultModelName(value, catalog, start),
     models,
+    visibleModels,
     modelName: memberModelName({ ...value, model }, catalog, start),
     efforts,
     savedEffort,
     effort,
     configEffort,
-    effortLabel,
+    defaultConfigEffort,
     effortFor: (modelId) => shownEffort(savedEffort, effortOptions(value.kind, catalog, modelId ?? defaultModel?.id))
   };
 }

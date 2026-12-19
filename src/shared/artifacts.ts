@@ -94,7 +94,9 @@ export function artifactApprovalShortLabel(approval: ArtifactApproval): string {
   return `${approval.signedCurrent.length}/${approval.requiredSigners.length} signed`;
 }
 
-export function artifactSummaryStatusLabel(summary: ArtifactSummary): string {
+export function artifactSummaryStatusLabel(
+  summary: Pick<ArtifactSummary, "lifecycle" | "submittedDraftCount" | "requiredDraftCount" | "headVersion" | "approval">
+): string {
   if (summary.lifecycle === "collecting_drafts") {
     return `Collecting drafts · ${summary.submittedDraftCount}/${summary.requiredDraftCount} submitted`;
   }

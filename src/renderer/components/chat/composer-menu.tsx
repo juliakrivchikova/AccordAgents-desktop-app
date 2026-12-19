@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { CheckIcon, CaretDownIcon, CaretRightIcon } from "@phosphor-icons/react";
+import { CheckIcon, CaretDownIcon } from "@phosphor-icons/react";
 
 /**
  * One quiet control of a sessions-view composer and its own small menu, the
@@ -315,18 +315,4 @@ export function ComposerMenuItem(props: {
 /** A muted line in a menu (a stated limit, "Reading the models…"). */
 export function ComposerMenuNote(props: { children: ReactNode; testId?: string }): JSX.Element {
   return <p className="composer-menu-note" data-testid={props.testId}>{props.children}</p>;
-}
-
-/** A row that opens more choices in place (Claude's "More models"). */
-export function ComposerMenuDisclosure(props: { label: string; open: boolean; onToggle: () => void; testId: string; children: ReactNode }): JSX.Element {
-  return (
-    <>
-      <button type="button" role="menuitem" className="composer-menu-item composer-menu-disclosure" aria-expanded={props.open}
-        data-testid={props.testId} onClick={props.onToggle}>
-        <span className="composer-menu-item-copy"><span className="composer-menu-item-label">{props.label}</span></span>
-        {props.open ? <CaretDownIcon size={14} aria-hidden /> : <CaretRightIcon size={14} aria-hidden />}
-      </button>
-      {props.open && props.children}
-    </>
-  );
 }

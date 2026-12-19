@@ -8,6 +8,7 @@ import { claudeFinalText } from "./cliAgents/claude/streamText";
 import { cliParts } from "./cliAgents/test/cliParts";
 import { makeClaudeWarmHarness } from "./cliAgents/test/claudeWarmHarness";
 import { makeRunner } from "./cliAgents/test/runnerFixtures";
+import { CLAUDE_WARM_WITHDRAWN_MESSAGE } from "./cliAgents/claude/constants";
 
 // Claude Code's own config on this computer (Claude in Chrome, for one) must
 // not decide these tests: an empty config folder is a fresh Claude Code.
@@ -621,6 +622,44 @@ test("claude warm: once the CLI refuses to drop a queued message, Stop waits for
   assert.equal(queued.rejected.length, 0);
 });
 
+test("claude warm: her queued message taken out for an edit leaves the CLI's queue without stopping anything, and ends as withdrawn", async () => {
+  const runner = makeRunner() as any;
+  const harness = makeClaudeWarmHarness(runner, { lifecycle: true });
+  const { send, state, written, hooks } = harness;
+  harness.addReply();
+  const queued = harness.addReply();
+  send({ type: "command_lifecycle", command_uuid: "cmd-1", state: "started" });
+  send({ type: "system", subtype: "init" });
+  const dropped = cliParts(runner).claudeReplyFlow.withdrawClaudeWarmReply(state, queued.reply, hooks);
+  const cancel = written.find((message) => (message as any).request?.subtype === "cancel_async_message") as any;
+  assert.equal(cancel?.request.message_uuid, "cmd-2");
+  assert.equal(written.some((message) => (message as any).request?.subtype === "interrupt"), false, "the running step is left alone");
+  send({ type: "command_lifecycle", command_uuid: "cmd-2", state: "cancelled" });
+  send({ type: "control_response", response: { subtype: "success", request_id: cancel.request_id, response: { cancelled: true } } });
+  assert.equal(await dropped, true);
+  assert.equal(queued.rejected[0]?.message, CLAUDE_WARM_WITHDRAWN_MESSAGE, "its run writes it again, it was not stopped");
+  assert.equal(queued.rejected.length, 1);
+});
+
+test("claude warm: her queued message a step took before it could be taken out for an edit runs as it would have", async () => {
+  const runner = makeRunner() as any;
+  const harness = makeClaudeWarmHarness(runner, { lifecycle: true });
+  const { send, state, written, hooks } = harness;
+  harness.addReply();
+  const queued = harness.addReply();
+  send({ type: "command_lifecycle", command_uuid: "cmd-1", state: "started" });
+  send({ type: "system", subtype: "init" });
+  const dropped = cliParts(runner).claudeReplyFlow.withdrawClaudeWarmReply(state, queued.reply, hooks);
+  send({ type: "command_lifecycle", command_uuid: "cmd-2", state: "started" });
+  const cancel = written.find((message) => (message as any).request?.subtype === "cancel_async_message") as any;
+  send({ type: "control_response", response: { subtype: "success", request_id: cancel.request_id, response: { cancelled: false } } });
+  assert.equal(await dropped, false);
+  assert.equal(written.some((message) => (message as any).request?.subtype === "interrupt"), false, "not stopped as it starts");
+  assert.equal(state.active, queued.reply);
+  assert.equal(queued.rejected.length, 0);
+  assert.equal(await cliParts(runner).claudeReplyFlow.withdrawClaudeWarmReply(state, queued.reply, hooks), false, "a running one is not taken out");
+});
+
 test("claude warm: a task finishing while idle keeps the process busy until the CLI's own step starts", () => {
   const runner = makeRunner() as any;
   const harness = makeClaudeWarmHarness(runner, { lifecycle: true });
@@ -653,10 +692,10 @@ test("claude warm: Stop while a message waits for the member's busy process to a
   const outputs: Array<{ text: string; activityStatus?: string }> = [];
   const controller = new AbortController();
   const participant = { id: "claude-settings", kind: "claude-code", label: "Claude" };
-  const running = cliParts(runner).claudeRuns.runClaudeWarmOrOneShot(participant, "Hello", undefined, "chat", controller.signal, {
+  const running = cliParts(runner).claudeRuns.runClaudeWarmOrOneShot({ participant, prompt: "Hello", repoPath: undefined, kind: "chat", signal: controller.signal, options: {
     warm: { conversationId: "conversation-settings", participantId: participant.id, contextKey: "new-settings", idleTimeoutMs: 60_000 },
     onOutput: (event: { text: string; activityStatus?: string }) => outputs.push(event)
-  });
+  } });
   await new Promise((resolve) => setTimeout(resolve, 20));
   assert.ok(outputs.some((event) => /before applying the changed settings/.test(event.text) && event.activityStatus === "started"));
   controller.abort(new Error("Stopped by user."));

@@ -18,11 +18,14 @@ export function useAppChatContexts(state: AppState, chatActions: ChatActions, na
   // change, through a ref so the context changes only with what it shows.
   const updateSubagentsRef = React.useRef(chatActions.updateChatSubagentProviders);
   updateSubagentsRef.current = chatActions.updateChatSubagentProviders;
+  const addMemberRef = React.useRef(chatActions.addChatAgentMember);
+  addMemberRef.current = chatActions.addChatAgentMember;
   const subagentActions = React.useMemo<SubagentProvidersActions>(() => ({
     agents: state.agents,
     providers: state.settings.providers,
     hosts: state.settings.cliProviderHosts ?? [],
     update: (change) => updateSubagentsRef.current(change),
+    addMember: (kind) => addMemberRef.current(kind),
     openSetup: () => openSettingsSection("general")
   }), [state.agents, state.settings.providers, state.settings.cliProviderHosts, openSettingsSection]);
   const urgentAlertActions = React.useMemo(() => ({

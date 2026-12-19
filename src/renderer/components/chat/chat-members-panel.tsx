@@ -130,7 +130,7 @@ export function ChatMembersPanel(props: ChatMembersPanelProps): JSX.Element {
           ...(durationMs !== undefined ? { durationMs } : {}),
           ...(step ? { step } : {}),
           ...(result ? { result } : {}),
-          ...(ownWait ? { statusLabel: stoppingWait ? WAITING_TASK_STOPPING_LABEL : sessionsOwnRequestWaitLabel(ownWait) } : {}),
+          ...(ownWait ? { statusLabel: stoppingWait ? WAITING_TASK_STOPPING_LABEL : sessionsOwnRequestWaitLabel(ownWait) } : row.statusLabel ? { statusLabel: row.statusLabel } : {}),
           // Stop only while it runs (the User, 2026-11-22): one waiting for
           // her answer is stopped from its session, or by her answer.
           ...(props.onStopRuns && status === "running" && runIds.length > 0 ? { stop: () => props.onStopRuns?.(runIds) } : {}),

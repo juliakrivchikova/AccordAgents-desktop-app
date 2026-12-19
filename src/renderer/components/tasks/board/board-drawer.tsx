@@ -65,7 +65,8 @@ const NO_KINDS: ReadonlyMap<string, ChatProviderKind> = new Map();
  *  is started in a new one. */
 export const BoardDrawer = (props: {
   taskId: string;
-  board: TaskBoard;
+  /** A project's own board: the task's columns, types and fields are its project's. */
+  boardOf: (project: string) => TaskBoard | undefined;
   /** The task's state, its member's on it when its work is split, and its
    *  chat's title, read off the task as the drawer has it (one the board's
    *  filters leave out included). */
@@ -78,6 +79,7 @@ export const BoardDrawer = (props: {
 }): JSX.Element => {
   const { value: task, error, update, reload } = useTaskRecord(props.taskId);
   const live = task ? props.live(task) : undefined;
+  const board = task ? props.boardOf(task.project) : undefined;
   const conversationId = task?.conversationId;
   const assigneeId = task?.assignee?.participantId;
   const chat = useTaskChat(assigneeId && live?.state === "waiting" ? conversationId : undefined);
@@ -114,10 +116,10 @@ export const BoardDrawer = (props: {
         <IconButton icon={XIcon} label="Close" tooltip="Close" onClick={props.onClose} />
       </header>
       <div className="tasks-board-drawer-body">
-        {task ? (
+        {task && board ? (
           <TaskView
             task={task}
-            board={props.board}
+            board={board}
             live={live}
             update={update}
             reload={reload}

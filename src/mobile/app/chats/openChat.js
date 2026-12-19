@@ -1,5 +1,6 @@
 import { nowIso } from "../base/bytes.js";
 import { ACTIVE_CONVERSATION_KEY } from "../base/storageKeys.js";
+import { closeArtifactView } from "../chat/artifactView.js";
 import { isNearBottom, setJumpToLatestVisible, setOpenThreadRootId, threadSurface } from "../chat/chatScroll.js";
 import { fetchEarlierPage } from "../chat/loadEarlier.js";
 import { render, renderState } from "../chat/render.js";
@@ -51,6 +52,7 @@ export function openConversation(conversationId, options) {
   const focusRequest = focusMessageId ? { conversationId: conversationId, messageId: focusMessageId } : undefined;
   openChatState.pendingMessageFocus = focusRequest;
   clearFocusMark();
+  closeArtifactView();
   setOpenThreadRootId(rootId);
   localStorage.setItem(ACTIVE_CONVERSATION_KEY, conversationId);
   // When the User opened it, on this phone's clock: what the page it is

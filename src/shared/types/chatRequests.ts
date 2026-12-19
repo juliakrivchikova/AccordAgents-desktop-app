@@ -25,10 +25,12 @@ export interface ChatForkToNewChatSource {
   participantId: string;
 }
 
-export interface AddChatParticipantRequest {
-  conversationId: string;
-  participant: ChatParticipantInput;
-}
+/** A member the User adds herself: as she set it up, or (a chat with a main
+ *  session) with + on one of its Agents-list CLIs, made as the main session
+ *  makes its members and waiting for her (the User, 2026-12-18). */
+export type AddChatParticipantRequest =
+  | { conversationId: string; participant: ChatParticipantInput }
+  | { conversationId: string; agent: ChatProviderKind };
 
 export interface UpdateChatParticipantRuntimeRequest {
   conversationId: string;
@@ -172,6 +174,27 @@ export interface ToggleChatReactionRequest {
   conversationId: string;
   messageId: string;
   emoji: string;
+}
+
+/** Her queued message's pencil: hold it (and what waits after it) for an
+ *  edit, save its new text, or cancel (chat/turns/queueEdits.ts). */
+export interface EditQueuedMessageRequest {
+  conversationId: string;
+  messageId: string;
+  action: "hold" | "save" | "cancel";
+  content?: string;
+  /** The edit's id from its hold (EditQueuedMessageResult.editId), for its save or cancel. */
+  editId?: string;
+}
+
+export interface EditQueuedMessageResult {
+  ok: boolean;
+  /** Held: its text, for the composer. */
+  content?: string;
+  /** Refused: why, in her words. */
+  reason?: string;
+  /** Held, and asked of a member on another device: the edit's id, whose answer comes on her message (ChatMessageMetadata.queueEdit). */
+  editId?: string;
 }
 
 /** Takes a turn-finished note away (its cross), on every device. */
