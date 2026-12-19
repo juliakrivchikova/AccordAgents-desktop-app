@@ -13,6 +13,7 @@ import type {
 import { chatImportedAtMs, chatMessageAddressees, chatViewFor, sessionsCompactionLineOf } from "../../shared/mainSession";
 import { remoteRunStreamingStartedAt } from "../../shared/remoteRunStreaming";
 import { firstTextLine, sessionsTaskTitle } from "../../shared/mainSessionView";
+import { compactingInTurn } from "../../shared/chatRosterStatus";
 import { APP_CHAT_SEND_MESSAGE_TOOL } from "../../shared/appMcpToolContracts";
 import { chatInterimPostsOf } from "../../shared/interimPosts";
 import { phoneLiveOrder, phoneWorkedOrder, type PhoneLiveOrder, type PhoneWorkedPiece } from "../../shared/liveReplyOrder";
@@ -242,6 +243,8 @@ export interface MobileTimelineEvent {
   /** A running Claude Code reply: what its newest fold came to so far (that
    *  row names the step in progress). */
   activityLiveSummary?: string;
+  /** A running reply whose member compacts its context now (compactingInTurn). */
+  compacting?: true;
   /** A running reply's words, steps, notices and posts in the order they
    *  came (shared/liveReplyOrder.ts): each run folded where it was made, the
    *  newest the live line at the bottom (the User, 2026-11-28). */
@@ -575,6 +578,7 @@ function timelineEventFromMessage(
     ...(interimPosts.length > 0 ? { interimPosts } : {}),
     ...(activity ?? {}),
     ...(order ? { activityOrder: order } : {}),
+    ...(message.role === "participant" && message.status === "pending" && compactingInTurn(message.metadata?.activityEvents) ? { compacting: true as const } : {}),
     ...(worked ? { workedOrder: worked } : {}),
     ...turnTiming,
     status: message.status ?? "done",

@@ -7,8 +7,8 @@ import {
   capturePosixDescendantsFromTable, capturePosixProcessIdentity, type CapturedPosixProcess, type PosixProcessRow
 } from "../../processTermination";
 import type { ParticipantRunResult } from "../../providers";
-import { CLAUDE_CODE_COMMAND_ENV_OPTIONS, claudeCodeMemberEnvOptions } from "./commandEnvironment";
-import { applyClaudeApiRetry } from "./apiRetry";
+import { claudeCodeMemberEnvOptions } from "./commandEnvironment";
+import { applyClaudeStatus } from "./apiRetry";
 import { CLAUDE_WARM_CANCELLED_MESSAGE } from "./constants";
 import { claudeInstructionsGoInFile, writeClaudeInstructionsFile } from "./instructionsFile";
 import { claudeLaunchArgs, claudeToolConfig, claudeWarmUserMessage } from "./launch";
@@ -22,13 +22,10 @@ import {
 import { noteClaudeTurnCompaction } from "./turnCompaction";
 import type { ClaudeWarmProcessHooks, ClaudeWarmProcessState } from "./types";
 import { findModelId } from "../models/modelLists";
-import { errorText, reportSessionId } from "../runs/outputText";
-import { asRecord, findSessionId, stringField } from "../runs/records";
+import { reportSessionId } from "../runs/outputText";
+import { asRecord, findSessionId, lineSplitter, stringField } from "../runs/records";
 import { agentRunEnv, normalizedExtraReadableDirs } from "../runs/runEnvironment";
-import type {
-  ClaudeWarmRunContext, CliAgentCodexServerRequestCallback, CliAgentOutputCallback, CliAgentRunOptions, CliAgentSessionIdCallback,
-  NativeGoalRun, WarmAgentEntry
-} from "../types";
+import type { CliAgentRunOptions, WarmAgentEntry } from "../types";
 import type { CliModules } from "../modules";
 import { CLAUDE_GET_USAGE_CAPABILITY, runsOnOwnSignIn } from "../../cliPlanUsage";
 
@@ -76,7 +73,8 @@ export class ClaudeProcess {
     const extraReadableDirs = normalizedExtraReadableDirs(options.extraReadableDirs);
     const toolConfig = claudeToolConfig(kind, repoPath, extraReadableDirs, options);
     const promptSuggestionsRequested = Boolean(options.warm?.onPromptSuggestion);
-    const promptSuggestions = promptSuggestionsRequested && await this.cli.claudeSettings.claudeSupportsPromptSuggestions(claudeExecutable);
+    const promptSuggestions = promptSuggestionsRequested && await this.cli.claudeSettings.claudeSupportsFlag(claudeExecutable, "--prompt-suggestions");
+    const hookEvents = await this.cli.claudeSettings.claudeSupportsFlag(claudeExecutable, "--include-hook-events");
     if (promptSuggestionsRequested && !promptSuggestions) {
       void this.cli.cliRuns.writeDebugLog("cli.claude.prompt-suggestions-unsupported", { participantId: participant.id });
     }
@@ -92,7 +90,8 @@ export class ClaudeProcess {
       "warm",
       newSessionId,
       promptSuggestions,
-      instructionsFile?.path
+      instructionsFile?.path,
+      hookEvents
     );
     this.cli.claudeSettings.logClaudeLaunch(participant, repoPath, kind, options, args, toolConfig, extraReadableDirs, "warm");
 
@@ -118,7 +117,6 @@ export class ClaudeProcess {
     child.stderr.setEncoding("utf8");
     let processIdentity = capturePosixProcessIdentity(child.pid, this.cli.warmAgentClose.readPosixProcessTableForTermination);
 
-    let stdoutBuffer = "";
     let closed = false;
     let ended = false;
     const state: ClaudeWarmProcessState = {
@@ -348,22 +346,13 @@ export class ClaudeProcess {
 
     child.stdin.on("error", inputFailed);
 
-    child.stdout.on("data", (chunk: string) => {
-      stdoutBuffer += chunk;
-      let newline = stdoutBuffer.indexOf("\n");
-      while (newline >= 0) {
-        const line = stdoutBuffer.slice(0, newline).trim();
-        stdoutBuffer = stdoutBuffer.slice(newline + 1);
-        if (line) {
-          this.handleClaudeWarmLine(line, participant, newSessionId, state, hooks, ownSignIn());
-          refreshCapturedBackgroundProcesses();
-          this.cli.claudeReplyFlow.reportClaudeBackgroundTasks(state, participant);
-          notifyIfIdle();
-          armSelfResumeCheck();
-        }
-        newline = stdoutBuffer.indexOf("\n");
-      }
-    });
+    child.stdout.on("data", lineSplitter((line) => {
+      this.handleClaudeWarmLine(line, participant, newSessionId, state, hooks, ownSignIn());
+      refreshCapturedBackgroundProcesses();
+      this.cli.claudeReplyFlow.reportClaudeBackgroundTasks(state, participant);
+      notifyIfIdle();
+      armSelfResumeCheck();
+    }));
 
     child.on("error", (error) => {
       closed = true;
@@ -471,16 +460,7 @@ export class ClaudeProcess {
       permissionMode: () => state.permissionMode,
       autoModeSeen: () => state.autoModeSeen,
       lastCompactBoundary: () => state.lastCompactBoundary,
-      run: (
-        turnPrompt: string,
-        signal?: AbortSignal,
-        onOutput?: CliAgentOutputCallback,
-        onSessionId?: CliAgentSessionIdCallback,
-        timeoutMs?: number,
-        _nativeGoal?: NativeGoalRun,
-        _onCodexServerRequest?: CliAgentCodexServerRequestCallback,
-        claude?: ClaudeWarmRunContext
-      ) => {
+      run: (turnPrompt, signal, onOutput, onSessionId, timeoutMs, _nativeGoal, _onCodexServerRequest, claude) => {
         if (closed || child.exitCode !== null || child.killed) {
           return Promise.reject(new Error("claude warm process is not running"));
         }
@@ -672,7 +652,7 @@ export class ClaudeProcess {
       state.active.offer();
     }
     if (state.active && !state.active.settled) {
-      applyClaudeApiRetry(state.active, event, claudeWarmReplyOutput(state.active));
+      applyClaudeStatus(state.active, event, claudeWarmReplyOutput(state.active), state.warnedLimits ??= new Set());
     }
     if (type === "result") {
       this.cli.claudeReplyFlow.finishClaudeWarmStep(event, record, state, participant, fallbackSessionId, hooks);

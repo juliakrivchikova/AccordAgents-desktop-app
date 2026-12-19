@@ -1,6 +1,6 @@
 import type { AgentContextUsage, ChatAgentActivityKind } from "../../../../shared/types";
 import type { ParticipantRunResult } from "../../providers";
-import type { CliRetryRow } from "../runs/outputText";
+import type { CliStatusRow, CliThought } from "../runs/outputText";
 import type {
   CliAgentCodexServerRequestCallback, CliAgentCompactResult, CliAgentOutputCallback, CliAgentSessionIdCallback
 } from "../types";
@@ -35,8 +35,14 @@ export interface CodexAppServerPendingTurn {
   nextAgentMessageStartsBlock: boolean;
   model?: string;
   contextUsage?: AgentContextUsage;
-  /** Codex is reconnecting (an error it retries itself): its status row. */
-  retryRow?: CliRetryRow;
+  /** Codex is reconnecting (an error it retries itself), or compacting its context: its status rows. */
+  retryRow?: CliStatusRow;
+  compactionRow?: CliStatusRow;
+  /** Codex holding the answer for extra checks ("Giving this request a little extra thought"). */
+  waitRow?: CliStatusRow;
+  thought?: CliThought;
+  /** Its hooks still running (noteHookRow). */
+  hooks?: Set<string>;
   nativeGoal?: {
     status?: CodexNativeGoalStatus | "cleared";
     turnCompleted: boolean;

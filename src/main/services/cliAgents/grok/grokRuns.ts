@@ -1,6 +1,5 @@
-import type { ConversationKind, ParticipantConfig } from "../../../../shared/types";
 import type { ParticipantRunResult } from "../../providers";
-import type { CliAgentCompactResult, CliAgentRunOptions } from "../types";
+import type { CliAgentCompactResult, CliCompaction, CliRun } from "../types";
 import type { CliModules } from "../modules";
 import type { CliDependencies } from "../dependencies";
 import { AcpRuns, type AcpRunsProvider } from "../acp/acpRuns";
@@ -31,30 +30,19 @@ export class GrokRuns {
 
   private readonly cli: Pick<CliModules, "cliRuns">;
 
-  async runGrok(
-    participant: ParticipantConfig,
-    prompt: string,
-    repoPath: string | undefined,
-    kind: ConversationKind,
-    signal?: AbortSignal,
-    options: CliAgentRunOptions = {}
-  ): Promise<ParticipantRunResult> {
+  async runGrok(run: CliRun): Promise<ParticipantRunResult> {
+    const { participant, prompt, repoPath, kind, signal, options } = run;
     if (options.nativeGoal) {
       return this.cli.cliRuns.failed(participant, new Error("Grok's /goal is not available from the app yet."));
     }
     if (options.forkFromSessionId) {
       return { ...this.cli.cliRuns.failed(participant, new Error("Grok sessions cannot be copied from the app yet.")), forkCopyFailed: true };
     }
-    return this.acp.run(participant, prompt, repoPath, kind, signal, options);
+    return this.acp.run({ participant, prompt, repoPath, kind, signal, options });
   }
 
-  compactGrokSession(
-    participant: ParticipantConfig,
-    repoPath: string | undefined,
-    kind: ConversationKind,
-    signal: AbortSignal | undefined,
-    options: CliAgentRunOptions
-  ): Promise<CliAgentCompactResult> {
-    return this.acp.compact(participant, repoPath, kind, signal, options);
+  compactGrokSession(run: CliCompaction): Promise<CliAgentCompactResult> {
+    const { participant, repoPath, kind, signal, options } = run;
+    return this.acp.compact({ participant, repoPath, kind, signal, options });
   }
 }

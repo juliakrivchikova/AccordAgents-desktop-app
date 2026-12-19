@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { CliAgentRunner } from "./cliAgents";
-import { cliParts } from "./cliAgents/test/cliParts";
+import { afterStart, cliParts } from "./cliAgents/test/cliParts";
 import type { ParticipantRunResult } from "./providers";
 import { writeCodexAppServerFixture } from "./cliAgents/test/runnerFixtures";
 
@@ -68,12 +68,12 @@ async function runSteer(refuseSteer: boolean): Promise<{ first: ParticipantRunRe
   // The fallback works for 150 ms, longer than the original turn's idle timeout.
   const warm = { conversationId: "chat-steer", participantId: "codex-member", contextKey: "context-steer", idleTimeoutMs: 30 };
   const run = (prompt: string, extra: Record<string, unknown> = {}): Promise<ParticipantRunResult> =>
-    cliParts(runner).codexRuns.runCodexAppServerWarmOrOneShot(participant, prompt, fixtureDir, undefined, "chat", undefined, { agentMode: "auto", warm, ...extra });
+    cliParts(runner).codexRuns.runCodexAppServerWarmOrOneShot({ participant, prompt, repoPath: fixtureDir, diffMode: undefined, kind: "chat", signal: undefined, options: { agentMode: "auto", warm, ...extra } });
   try {
     // The first turn runs in Codex (its text has streamed) when the request comes.
     let streamed!: () => void;
     const running = new Promise<void>((resolve) => { streamed = resolve; });
-    const first = run("Build the old variant.", { onOutput: () => streamed() });
+    const first = run("Build the old variant.", { onOutput: afterStart(() => streamed()) });
     await running;
     const outcomes: string[] = [];
     const second = run("Correction: build the new one.", { steerIntoRunningTurn: (outcome: string) => outcomes.push(outcome) });
@@ -161,7 +161,7 @@ async function withSlowCodex<T>(fake: string, body: (run: (prompt: string, extra
   const participant = { id: "codex-member", kind: "codex-cli", label: "Codex" };
   const warm = { conversationId: "chat-steer", participantId: "codex-member", contextKey: "context-steer", idleTimeoutMs: 60_000 };
   const run = (prompt: string, extra: Record<string, unknown> = {}, signal?: AbortSignal): Promise<ParticipantRunResult> =>
-    cliParts(runner).codexRuns.runCodexAppServerWarmOrOneShot(participant, prompt, fixtureDir, undefined, "chat", signal, { agentMode: "auto", warm, ...extra });
+    cliParts(runner).codexRuns.runCodexAppServerWarmOrOneShot({ participant, prompt, repoPath: fixtureDir, diffMode: undefined, kind: "chat", signal, options: { agentMode: "auto", warm, ...extra } });
   const calls = async (): Promise<string[]> => (await readFile(path.join(fixtureDir, "calls.log"), "utf8").catch(() => "")).split("\n").filter(Boolean);
   try {
     return await body(run, calls);
@@ -190,7 +190,7 @@ test("Stop pressed while Codex takes a steered message stops the turn it went in
   await withSlowCodex(slowCodex({ steerDelayMs: 500 }), async (run, calls) => {
     let streamed!: () => void;
     const running = new Promise<void>((resolve) => { streamed = resolve; });
-    const first = run("Build the old variant.", { onOutput: () => streamed() });
+    const first = run("Build the old variant.", { onOutput: afterStart(() => streamed()) });
     await running;
     const stop = new AbortController();
     const outcomes: string[] = [];
@@ -212,7 +212,7 @@ test("Codex acknowledges a steer during streamed text before the joined turn fin
   await withSlowCodex(slowCodex({ twoSteers: true, splitItem: true }), async (run) => {
     let started!: () => void;
     const streaming = new Promise<void>((resolve) => { started = resolve; });
-    const first = run("Long task", { onOutput: started });
+    const first = run("Long task", { onOutput: afterStart(() => started()) });
     await streaming;
     const outcomes: string[] = [];
     const second = run("Keep working", { steerIntoRunningTurn: (value: string) => outcomes.push(value) });
@@ -230,7 +230,7 @@ test("a refused Codex steer runs once in the resumed session after Send now clos
     const stop = new AbortController();
     let started!: () => void;
     const ready = new Promise<void>((resolve) => { started = resolve; });
-    const first = run("Long task", { onOutput: started }, stop.signal);
+    const first = run("Long task", { onOutput: afterStart(() => started()) }, stop.signal);
     await ready;
     const second = run("Correction: do this next.", { sessionId: "thread-steer", steerIntoRunningTurn: () => stop.abort() });
     assert.equal((await first).ok, false);
@@ -245,7 +245,7 @@ test("two requests delivered now to one Codex turn: each takes the turn over in 
   await withSlowCodex(slowCodex({ steerDelayMs: 300, twoSteers: true }), async (run, calls) => {
     let streamed!: () => void;
     const running = new Promise<void>((resolve) => { streamed = resolve; });
-    const first = run("Build the old variant.", { onOutput: () => streamed() });
+    const first = run("Build the old variant.", { onOutput: afterStart(() => streamed()) });
     await running;
     const outcomes: string[] = [];
     const second = run("Correction one.", { steerIntoRunningTurn: (outcome: string) => outcomes.push(`one ${outcome}`) });
@@ -295,7 +295,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
   const participant = { id: "codex-member", kind: "codex-cli", label: "Codex" };
   const warm = { conversationId: "chat-steer", participantId: "codex-member", contextKey: "context-approval", idleTimeoutMs: 60_000 };
   const run = (prompt: string, extra: Record<string, unknown> = {}): Promise<ParticipantRunResult> =>
-    cliParts(runner).codexRuns.runCodexAppServerWarmOrOneShot(participant, prompt, fixtureDir, undefined, "chat", undefined, { agentMode: "auto", warm, ...extra });
+    cliParts(runner).codexRuns.runCodexAppServerWarmOrOneShot({ participant, prompt, repoPath: fixtureDir, diffMode: undefined, kind: "chat", signal: undefined, options: { agentMode: "auto", warm, ...extra } });
   try {
     let asked!: () => void;
     const approvalAsked = new Promise<void>((resolve) => { asked = resolve; });

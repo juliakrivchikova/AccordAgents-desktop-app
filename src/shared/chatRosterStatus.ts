@@ -30,7 +30,8 @@ const STATUS_RANK: Record<NonIdleRosterStatus, number> = {
  *  ChatService.backgroundTasksForConversation); a member with some and nothing
  *  more pressing shows as working in the background. `compactingInTurns`:
  *  members whose running turn compacts their context now (compactingInTurn):
- *  compacting, as their CLI says it, rather than running. */
+ *  compacting, as their CLI says it, rather than running; by default, as
+ *  their running replies' saved steps say it. */
 export function buildChatParticipantStatusMap(
   activeChatConversation: Conversation | undefined,
   backgroundTasks?: ReadonlyMap<string, readonly ChatBackgroundTask[]>,
@@ -77,6 +78,9 @@ export function buildChatParticipantStatusMap(
     setStatus(participantId, "running");
   }
 
+  // Without the live progress (the main process, the activity tool), the
+  // running reply's steps as last saved say it.
+  const storedCompactions = new Set<string>();
   const latestTerminalParticipantIds = new Set<string>();
   for (let index = activeChatConversation.messages.length - 1; index >= 0; index -= 1) {
     const message = activeChatConversation.messages[index];
@@ -117,6 +121,7 @@ export function buildChatParticipantStatusMap(
       !compactingRunIds.has(runId)
     ) {
       setStatus(message.participantId, "running");
+      if (!compactingInTurns && compactingInTurn(message.metadata?.activityEvents)) storedCompactions.add(message.participantId);
     }
   }
 
@@ -125,7 +130,7 @@ export function buildChatParticipantStatusMap(
       setStatus(approval.requesterParticipantId, "pending");
     }
   }
-  for (const participantId of compactingInTurns ?? []) {
+  for (const participantId of compactingInTurns ?? storedCompactions) {
     if (statuses.get(participantId) === "running") statuses.set(participantId, "compacting");
   }
 

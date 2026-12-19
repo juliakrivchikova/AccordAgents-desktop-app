@@ -2,6 +2,7 @@ import type { AgentContextUsage, ChatAgentActivityKind, ConversationKind, Partic
 import type { CliAgentCodexServerRequestCallback, CliAgentOutputCallback, CliAgentRunOptions } from "../types";
 import type { CliModules } from "../modules";
 import type { CliDependencies } from "../dependencies";
+import type { CliThought } from "../runs/outputText";
 
 /** What one ACP agent process is started with. */
 export interface AcpProcessLaunch {
@@ -56,15 +57,6 @@ export interface AcpTurnTokens {
   compactionFailed?: boolean;
 }
 
-export interface AcpPendingRequest {
-  method: string;
-  resolve: (result: unknown) => void;
-  reject: (error: Error) => void;
-  timer?: NodeJS.Timeout;
-  /** Told as the answer is read, before anything the CLI sends after it. */
-  onAnswer?: (result: unknown) => void;
-}
-
 export interface AcpTurn extends AcpTurnTokens {
   sessionId: string;
   text: string;
@@ -82,6 +74,8 @@ export interface AcpTurn extends AcpTurnTokens {
   cancelGraceTimer?: NodeJS.Timeout;
   /** What the app refused by itself (the member's rights), said with the reply. */
   warnings: string[];
+  /** What the CLI thinks now (agent_thought_chunk), folded once it answers or acts. */
+  thought?: CliThought;
   onOutput?: CliAgentOutputCallback;
   onRequest?: CliAgentCodexServerRequestCallback;
   /** The CLI answered this turn (its first update): its session holds the message. */

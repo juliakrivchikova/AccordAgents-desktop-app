@@ -1,5 +1,5 @@
 import { useId, useMemo } from "react";
-import { PulseIcon, CaretDownIcon, CaretRightIcon, NotePencilIcon, GlobeIcon, ShieldCheckIcon, TerminalIcon, WrenchIcon } from "@phosphor-icons/react";
+import { PulseIcon, CaretDownIcon, CaretRightIcon, NotePencilIcon, GlobeIcon, ShieldCheckIcon, TerminalIcon, WarningIcon, WrenchIcon } from "@phosphor-icons/react";
 import type { Icon as PhosphorIcon } from "@phosphor-icons/react";
 
 import type { ChatAgentActivityEvent, ChatAgentActivityKind } from "../../../shared/types";
@@ -176,5 +176,5 @@ function iconForActivityKind(kind: ChatAgentActivityKind): PhosphorIcon {
   if (kind === "approval") {
     return ShieldCheckIcon;
   }
-  return PulseIcon;
+  return kind === "warning" ? WarningIcon : PulseIcon;
 }

@@ -7,11 +7,12 @@ import { codexAppServerThreadResumeParams, codexAppServerTurnInput, codexPrompt,
 import { codexAppServerFinalContent, flushCodexAppServerAgentText } from "../appServerText";
 import type { CodexAppServerPendingCompact, CodexAppServerPendingTurn } from "../types";
 import { CLI_AGENT_COMPACT_TIMEOUT_MS } from "../../constants";
-import { errorText, reportSessionId } from "../../runs/outputText";
+import { endCliStatusRow, errorText, reportSessionId } from "../../runs/outputText";
+import type { CodexProcessNotices } from "../appServerNotices";
 import { asRecord } from "../../runs/records";
 import type {
-  ClaudeWarmRunContext, CliAgentCodexServerRequestCallback, CliAgentCompactResult, CliAgentImageInput, CliAgentOutputCallback,
-  CliAgentRunOptions, CliAgentSessionIdCallback, NativeGoalRun, WarmAgentEntry
+  CliAgentCodexServerRequestCallback, CliAgentCompactResult, CliAgentOutputCallback, CliAgentRunOptions, CliAgentSessionIdCallback,
+  WarmAgentEntry, WarmRun, WarmSteer
 } from "../../types";
 import type { CodexAppServerThreadStartResult } from "./types";
 import type { AppServerModules } from "./modules";
@@ -37,6 +38,9 @@ export class AppServerTurns {
   private processIdentity: ReturnType<typeof capturePosixProcessIdentity>;
   private capturedProcesses: CapturedPosixProcess[] = [];
   pendingTurn?: CodexAppServerPendingTurn;
+  /** The message whose thread is opening, until its turn ends: what Codex says before the turn goes there. */
+  startOutput?: CliAgentOutputCallback;
+  readonly processNotices: CodexProcessNotices = { failures: new Map(), limitIndex: { primary: 0, secondary: 0 } };
   pendingCompact?: CodexAppServerPendingCompact;
 
   constructor(
@@ -61,6 +65,8 @@ export class AppServerTurns {
     if (!current) {
       return undefined;
     }
+    if (this.startOutput === current.onOutput) this.startOutput = undefined;
+    endCliStatusRow(this.processNotices, current.onOutput, "remove", "mcpRow");
     if (current.timer) {
       clearTimeout(current.timer);
     }
@@ -190,8 +196,7 @@ export class AppServerTurns {
       closed: false,
       compact: (instructions, signal, onSessionId) => this.compact(instructions, signal, onSessionId),
       run: (...args) => this.run(...args).then((result) => this.server.tools.withSurface(result)),
-      steer: (prompt, signal, onOutput, onSessionId, timeoutMs, onRequest, images, onTaken) =>
-        this.steer(prompt, signal, onOutput, onSessionId, timeoutMs, onRequest, images, onTaken)
+      steer: (...args) => this.steer(...args)
           .then((taken) => typeof taken === "object" ? { reply: taken.reply.then((result) => this.server.tools.withSurface(result)) } : taken),
       servesJoinedReply: () => this.pendingTurn?.steered === true
     };
@@ -210,16 +215,7 @@ export class AppServerTurns {
    * turn does from here is this message's reply. Not while the turn waits on
    * an approval (the CLI's prompt takes the input then) or runs a native goal.
    */
-  private async steer(
-    turnPrompt: string,
-    signal?: AbortSignal,
-    onOutput?: CliAgentOutputCallback,
-    onSessionId?: CliAgentSessionIdCallback,
-    timeoutMsOverride?: number,
-    onCodexServerRequest?: CliAgentCodexServerRequestCallback,
-    images?: CliAgentImageInput[],
-    onAccepted?: () => void
-  ): Promise<{ reply: Promise<ParticipantRunResult> } | "after-turn" | undefined> {
+  private async steer(...[turnPrompt, signal, onOutput, onSessionId, timeoutMsOverride, onCodexServerRequest, images, onAccepted]: Parameters<WarmSteer>): ReturnType<WarmSteer> {
     // A turn Codex is still starting (its `turn/start` not answered yet) is
     // steered once it has its id: cutting it then could leave it running.
     const starting = this.pendingTurn;
@@ -433,20 +429,14 @@ export class AppServerTurns {
     }
   }
 
-  private async run(
-    turnPrompt: string,
-    signal?: AbortSignal,
-    onOutput?: CliAgentOutputCallback,
-    onSessionId?: CliAgentSessionIdCallback,
-    timeoutMsOverride?: number,
-    nativeGoal?: NativeGoalRun,
-    onCodexServerRequest?: CliAgentCodexServerRequestCallback,
-    context?: ClaudeWarmRunContext,
-    images?: CliAgentImageInput[]
-  ): Promise<ParticipantRunResult> {
+  private async run(...[turnPrompt, signal, onOutput, onSessionId, timeoutMsOverride, nativeGoal, onCodexServerRequest, context, images]: Parameters<WarmRun>): Promise<ParticipantRunResult> {
     this.server.guardian.rejectPendingGuardianApprovals(new Error("Codex Guardian approval expired because a new turn started."));
     const timeoutMs = nativeGoal ? 0 : (timeoutMsOverride ?? this.launch.cli.cliRuns.runTimeoutMs);
-    const currentThreadId = await this.server.thread.ensureThread(timeoutMs);
+    this.startOutput = onOutput;
+    const currentThreadId = await this.server.thread.ensureThread(timeoutMs).catch((error: unknown) => {
+      this.startOutput = undefined;
+      throw error;
+    });
     reportSessionId(onSessionId, currentThreadId);
     // A fork this turn made that copied the whole thread says why.
     const cutMissed = this.server.thread.forkCutMissed;

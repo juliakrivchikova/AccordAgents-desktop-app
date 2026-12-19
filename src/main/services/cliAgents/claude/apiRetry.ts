@@ -1,5 +1,6 @@
 import type { CliAgentOutputCallback } from "../types";
-import { endCliRetryRow, showCliRetryRow, type CliRetryRow } from "../runs/outputText";
+import { endCliStatusRow, showCliStatusRow } from "../runs/outputText";
+import { applyClaudeNotices, type ClaudeNotices } from "./claudeNotices";
 import { asRecord, stringField } from "../runs/records";
 
 /**
@@ -7,18 +8,22 @@ import { asRecord, stringField } from "../runs/records";
  * max_retries: minutes in all when the network is down). Its CLI shows it
  * under the spinner ("API error · retrying in 8s · attempt 3/10"); the reply
  * shows it as one status row until the model's output comes back or the
- * reply ends. A subagent's retries are its own.
+ * reply ends. A subagent's retries are its own. What else its terminal
+ * shows of a step goes with it (claudeNotices.ts).
  */
-export function applyClaudeApiRetry(holder: { retryRow?: CliRetryRow }, event: unknown, onOutput: CliAgentOutputCallback | undefined): void {
+export function applyClaudeStatus(holder: { notices?: ClaudeNotices }, event: unknown, onOutput: CliAgentOutputCallback | undefined, warned: Set<string>): void {
   const record = asRecord(event);
-  if (!record || (record.parent_tool_use_id !== undefined && record.parent_tool_use_id !== null)) return;
+  if (!record) return;
+  const notices = holder.notices ??= {};
+  applyClaudeNotices(notices, record, onOutput, warned);
+  if (record.parent_tool_use_id !== undefined && record.parent_tool_use_id !== null) return;
   const type = stringField(record, "type");
   if (type === "system" && stringField(record, "subtype") === "api_retry") {
-    showCliRetryRow(holder, onOutput, claudeApiRetryLabel(record));
+    showCliStatusRow(notices, onOutput, claudeApiRetryLabel(record));
   } else if (type === "result" || type === "error") {
-    endCliRetryRow(holder, onOutput, type === "error" || record.is_error === true ? "failed" : "completed");
+    endCliStatusRow(notices, onOutput, type === "error" || record.is_error === true ? "failed" : "completed");
   } else if (type === "stream_event" || type === "assistant") {
-    endCliRetryRow(holder, onOutput, "completed");
+    endCliStatusRow(notices, onOutput, "completed");
   }
 }
 

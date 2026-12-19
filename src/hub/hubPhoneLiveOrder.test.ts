@@ -26,6 +26,9 @@ test("a long running reply's live copy: its pieces are in the text it is sent, t
   const content = row!.content as string;
   assert.equal(content.length, 12_000, "the newest part of it");
   assert.ok(content.endsWith("The file is fine."));
+  assert.equal(row!.compacting, undefined, "Running while it works");
+  const compacting = { ...progress, agentProgress: { ...progress.agentProgress, activityEvents: [{ ...step(3, "", 0), kind: "status", itemId: "turn-compaction:1", status: "started" }] } } as ReviewProgress;
+  assert.equal(liveTimelineEvents(conversation, [compacting])[0]!.compacting, true, "Compacting while its CLI compacts inside the turn, as on the desktop");
   assert.deepEqual(row!.activityOrder, { len: 12_000, pieces: [
     { steps: 1, key: 1, rows: [{ kind: "shell", text: "npm test" }], at: "2026-11-28T10:00:01Z" },
     { text: [0, 12_000] },

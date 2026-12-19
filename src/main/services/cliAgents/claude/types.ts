@@ -1,6 +1,6 @@
 import type { ClaudeToolActivityContext } from "../../cliToolActivity";
 import type { ClaudePermissionMode } from "./permissionModes";
-import type { CliRetryRow } from "../runs/outputText";
+import type { ClaudeNotices } from "./claudeNotices";
 import type {
   ClaudeCompactBoundary, ClaudePermissionDenialLayer, ClaudeWarmReply, CliAgentBackgroundTasksCallback, CliAgentOutputEvent,
   CliAgentReplyOrigin, CliAgentSelfResumedTurn
@@ -17,6 +17,8 @@ export interface ClaudePermissionDenialDiagnostic {
 export interface ClaudeWarmProcessState {
   /** Unsettled replies in the order they were submitted or started. */
   replies: ClaudeWarmReply[];
+  /** The plan limits it warned of (claudeNotices.ts): once each per process. */
+  warnedLimits?: Set<string>;
   /** Set at the first step this process starts. */
   everStartedStep?: boolean;
   /** The reply receiving the running model step's output. */
@@ -113,9 +115,11 @@ export interface ClaudeWarmProcessHooks {
 }
 
 export interface ClaudeOneShotStreamState {
-  /** See ClaudeWarmReply.retryRow. */
-  retryRow?: CliRetryRow;
-  buffer: string;
+  /** See ClaudeWarmReply.notices; the plan limits it warned of. */
+  notices?: ClaudeNotices;
+  warnedLimits?: Set<string>;
+  /** Its stdout read line by line (lineSplitter): called with nothing at its end. */
+  lines?: (chunk?: string) => void;
   streamedText: string;
   toolContext: ClaudeToolActivityContext;
   messages: string[];

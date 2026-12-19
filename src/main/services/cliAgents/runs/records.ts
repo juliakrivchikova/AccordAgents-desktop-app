@@ -17,18 +17,15 @@ export function parseJsonRecord(line: string): Record<string, unknown> | undefin
   }
 }
 
-function createLineHandler(onLine: (line: string) => void): (chunk: string) => void {
+/** A stream's lines, trimmed, each once it is whole; called with no chunk at the stream's end, its last line too. */
+export function lineSplitter(onLine: (line: string) => void): (chunk?: string) => void {
   let buffer = "";
-  return (chunk: string) => {
-    buffer += chunk;
-    let newline = buffer.indexOf("\n");
-    while (newline >= 0) {
+  return (chunk) => {
+    buffer += chunk ?? "\n";
+    for (let newline = buffer.indexOf("\n"); newline >= 0; newline = buffer.indexOf("\n")) {
       const line = buffer.slice(0, newline).trim();
       buffer = buffer.slice(newline + 1);
-      if (line) {
-        onLine(line);
-      }
-      newline = buffer.indexOf("\n");
+      if (line) onLine(line);
     }
   };
 }
