@@ -7,6 +7,8 @@ import type {
 import { machineDoctorReport } from "./awsWorkerSetup";
 import type { MachineOperationCall } from "./machineLink/machineOperations";
 import { SIGN_IN_STAGE, type MachineSignIns } from "./machineSignIns";
+import type { MachineFirstChoice } from "../../shared/machineSharing";
+import { runFirstChoiceSteps, waitsForChoice, type MachineFirstChoiceSteps } from "./machineFirstChoiceSteps";
 
 /** What Finish setup needs of the link to the User's machines. */
 export interface RemoteVmSetupLink {
@@ -18,8 +20,11 @@ export interface RemoteVmSetupDeps {
   link: () => RemoteVmSetupLink | undefined;
   signIns: Pick<MachineSignIns, "run">;
   machine: (machineId: string) => Promise<MachineRecord | undefined>;
-  /** The agents the User has on, and those signed in by a key instead. */
-  scope: () => Promise<MachineToolsScope>;
+  /** The agents the User has on, and those signed in by a key instead
+   *  (none when the VM gets no environment variables). */
+  scope: (machineId: string) => Promise<MachineToolsScope>;
+  /** What the VM gets from this computer, chosen before its first setup. */
+  firstChoice: MachineFirstChoiceSteps;
   publish: (snapshot: RemoteVmSetupSnapshot) => void;
   now?: () => Date;
 }
@@ -51,10 +56,12 @@ export class RemoteVmSetup {
   /** The VM's checks: what is installed and signed in there. */
   async checks(machineId: string): Promise<CloudRunWorkerDoctorReport> {
     const link = this.connected(machineId);
-    return machineDoctorReport(await link.operateMachine(machineId, { op: "checks", scope: await this.deps.scope() }));
+    return machineDoctorReport(await link.operateMachine(machineId, { op: "checks", scope: await this.deps.scope(machineId) }));
   }
 
-  start(machineId: string): RemoteVmSetupSnapshot {
+  /** `choice`: what the VM gets, chosen before its first setup (mockup H1);
+   *  a later Finish setup has none. */
+  start(machineId: string, choice?: MachineFirstChoice): RemoteVmSetupSnapshot {
     const running = this.setups.get(machineId);
     if (running?.phase === "running") return running;
     const snapshot: RemoteVmSetupSnapshot = {
@@ -62,11 +69,11 @@ export class RemoteVmSetup {
       steps: [{ id: "connection", state: "current", startedAt: this.now().toISOString() }]
     };
     this.save(snapshot);
-    void this.run(snapshot).catch(() => undefined);
+    void this.run(snapshot, choice).catch(() => undefined);
     return snapshot;
   }
 
-  private async run(first: RemoteVmSetupSnapshot): Promise<void> {
+  private async run(first: RemoteVmSetupSnapshot, choice: MachineFirstChoice | undefined): Promise<void> {
     let snapshot = first;
     const emit = (change: Partial<RemoteVmSetupSnapshot>): void => { snapshot = { ...snapshot, ...change }; this.save(snapshot); };
     const step = (id: RemoteVmSetupStepId, state: RemoteVmSetupStep["state"], detail?: string): void => {
@@ -78,9 +85,9 @@ export class RemoteVmSetup {
       const machine = await this.deps.machine(machineId);
       if (!machine) throw new Error("This VM is no longer among your machines.");
       const link = this.connected(machineId);
+      if (!choice && await waitsForChoice(this.deps.firstChoice, machineId)) throw new Error("Choose what the VM gets from this computer first.");
       const hello = machine.lastHello;
       step("connection", "done", platformLabel(hello?.platform));
-      const scope = await this.deps.scope();
       emit({
         message: "Checking the VM…",
         steps: [...snapshot.steps, {
@@ -88,6 +95,16 @@ export class RemoteVmSetup {
           detail: hello?.appVersion ? `Version ${hello.appVersion}, installed when the VM was created.` : "Installed when the VM was created."
         }]
       });
+      if (choice) {
+        // What the VM gets, then the projects chosen to copy now (mockup H2).
+        emit({ steps: [...snapshot.steps, { id: "sharing", state: "pending" },
+          ...(choice.projects.length ? [{ id: "projects" as const, state: "pending" as const }] : [])] });
+        await runFirstChoiceSteps(this.deps.firstChoice, machineId, choice, (id, state, detail) => {
+          step(id, state, detail);
+          if (state === "current" && detail) emit({ message: detail });
+        });
+      }
+      const scope = await this.deps.scope(machineId);
       let report = machineDoctorReport(await link.operateMachine(machineId, { op: "checks", scope }));
       const toolsMissing = !report.ok;
       const signIns = SIGN_IN_ORDER.filter((kind) => scope.providers?.includes(kind) && !signedIn(report, kind));
@@ -138,8 +155,8 @@ export class RemoteVmSetup {
 
   private connected(machineId: string): RemoteVmSetupLink {
     const link = this.deps.link();
-    if (!link) throw new Error("The connection to your server has not started yet. Try again in a minute.");
-    if (!link.isMachineConnected(machineId)) throw new Error("The VM is not connected to your server now. Finish setup once it is.");
+    if (!link) throw new Error("The connection to the server has not started yet. Try again in a minute.");
+    if (!link.isMachineConnected(machineId)) throw new Error("The VM is not connected to the server now. Finish setup once it is.");
     return link;
   }
 

@@ -9,6 +9,7 @@ import { formatBytes, keptText, LOCK_TEXT, plural, WORK_TEXT, type AwsDiskContro
 import { Spinner } from "@/components/ui/spinner";
 import { Delayed } from "@/components/ui/delayed";
 import { homeRelativePath } from "../../../shared/newChat";
+import { useMachineFiles } from "./machine-files-api";
 
 function workText(copy: AwsInstanceProject): string | undefined {
   return copy.work?.length ? copy.work.map((kind) => WORK_TEXT[kind]).join(" · ") : undefined;
@@ -21,6 +22,8 @@ function workText(copy: AwsInstanceProject): string | undefined {
  * first turn in a project makes.
  */
 export function AwsProjectsSection(props: { running: boolean; locked?: boolean; disk: AwsDiskControl }): JSX.Element {
+  const api = useMachineFiles();
+  const place = api.place;
   const [projects, setProjects] = useState<AwsInstanceProjects>();
   const [error, setError] = useState<string>();
   const [deleting, setDeleting] = useState<AwsInstanceProject>();
@@ -31,12 +34,12 @@ export function AwsProjectsSection(props: { running: boolean; locked?: boolean; 
   const load = useCallback(async (): Promise<void> => {
     setError(undefined);
     try {
-      const next = await window.consensus.listAwsInstanceProjects();
+      const next = await api.projects();
       if (mounted.current) setProjects(next);
     } catch (cause) {
       if (mounted.current) setError(cleanError(cause));
     }
-  }, []);
+  }, [api]);
   useEffect(() => { if (props.running) void load(); }, [props.running, load]);
 
   const copies = projects?.copies ?? [];
@@ -44,14 +47,14 @@ export function AwsProjectsSection(props: { running: boolean; locked?: boolean; 
   return (
     <section className="gen-section" data-testid="aws-projects">
       <div className="gen-section-head">
-        <h2 className="gen-section-title">Projects on the instance</h2>
+        <h2 className="gen-section-title">Projects on the {place}</h2>
         {props.running && projects ? <span className="gen-section-meta">{copies.length} of {plural(copies.length + available.length, "project")}</span> : null}
       </div>
       <div className="gen-card">
         {!props.running ? (
-          <Row title="Projects" desc="Shown while the instance runs." />
+          <Row title="Projects" desc={`Shown while the ${place} runs.`} />
         ) : !projects ? (
-          <Row title="Projects" desc={error ? undefined : <AwsWaiting>Reading the projects on the instance…</AwsWaiting>} error={error} />
+          <Row title="Projects" desc={error ? undefined : <AwsWaiting>Reading the projects on the {place}…</AwsWaiting>} error={error} />
         ) : (
           <>
             {copies.map((copy) => {
@@ -65,7 +68,7 @@ export function AwsProjectsSection(props: { running: boolean; locked?: boolean; 
                       {work ? ` · holds members' work: ${work}` : ""}
                       {lock ? ` · ${lock}` : ""}
                     </>}
-                    action={{ label: "Delete…", ariaLabel: `Delete ${copy.name} from the instance`, onClick: () => setDeleting(copy),
+                    action={{ label: "Delete…", ariaLabel: `Delete ${copy.name} from the ${place}`, onClick: () => setDeleting(copy),
                       disabled: Boolean(copy.lock) || props.locked, testId: "aws-project-delete" }} />
                   <div className="gen-card-divider" />
                 </Fragment>
@@ -73,14 +76,14 @@ export function AwsProjectsSection(props: { running: boolean; locked?: boolean; 
             })}
             <Row title="Add a project" testId="aws-project-add-row"
               desc={projects.addUnavailable ?? (available.length
-                ? "Copies a project from this computer to the instance, so cloud members can work in it. The copy is theirs from then on and is never overwritten."
-                : "Every project on this computer is on the instance.")}
+                ? `Copies a project from this computer to the ${place}, so its members can work in it. The copy is theirs from then on and is never overwritten.`
+                : `Every project on this computer is on the ${place}.`)}
               error={error}
               action={{ label: "Add project…", onClick: () => setAdding(true), disabled: Boolean(projects.addUnavailable) || !available.length || props.locked, testId: "aws-project-add" }} />
           </>
         )}
       </div>
-      <AwsProjectDeleteDialog copy={deleting} disk={props.disk} onClose={() => setDeleting(undefined)} onDeleted={() => { setDeleting(undefined); void load(); }} />
+      <AwsProjectDeleteDialog copy={deleting} disk={props.disk} place={place} onClose={() => setDeleting(undefined)} onDeleted={() => { setDeleting(undefined); void load(); }} />
       <AwsProjectAddDialog open={adding} projects={projects} onClose={() => setAdding(false)}
         onAdded={() => { setAdding(false); void load(); void props.disk.measure(true); }}
         onCancelled={() => { setAdding(false); void load(); }} />
@@ -88,7 +91,7 @@ export function AwsProjectsSection(props: { running: boolean; locked?: boolean; 
   );
 }
 
-function AwsProjectDeleteDialog(props: { copy?: AwsInstanceProject; disk: AwsDiskControl; onClose: () => void; onDeleted: () => void }): JSX.Element {
+function AwsProjectDeleteDialog(props: { copy?: AwsInstanceProject; disk: AwsDiskControl; place: string; onClose: () => void; onDeleted: () => void }): JSX.Element {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
   const copy = props.copy;
@@ -115,9 +118,9 @@ function AwsProjectDeleteDialog(props: { copy?: AwsInstanceProject; disk: AwsDis
       title={copy ? `Delete ${copy.name}?` : "Delete project"}
       testId="aws-project-delete-dialog"
       description={copy ? <>
-        Deletes the copy of {copy.name} from the instance and frees {formatBytes(copy.bytes)}.
+        Deletes the copy of {copy.name} from the {props.place} and frees {formatBytes(copy.bytes)}.
         {work ? ` It holds members' work that is only there (${work}), which is deleted with it.` : ""}
-        {copy.localPath ? " The project on this computer stays, and the next message to a cloud member in it copies it again." : ""}
+        {copy.localPath ? ` The project on this computer stays, and a chat in it copies it again when it next runs on the ${props.place}.` : ""}
       </> : ""}
       confirmLabel="Delete"
       pending={pending}
@@ -129,6 +132,8 @@ function AwsProjectDeleteDialog(props: { copy?: AwsInstanceProject; disk: AwsDis
 }
 
 function AwsProjectAddDialog(props: { open: boolean; projects?: AwsInstanceProjects; onClose: () => void; onAdded: () => void; onCancelled: () => void }): JSX.Element {
+  const api = useMachineFiles();
+  const place = api.place;
   const available = props.projects?.available ?? [];
   const [chosen, setChosen] = useState<string>();
   const [copying, setCopying] = useState<{ localPath: string; message?: string }>();
@@ -143,10 +148,10 @@ function AwsProjectAddDialog(props: { open: boolean; projects?: AwsInstanceProje
   }, [props.open, props.projects]);
   useEffect(() => {
     if (!props.open) return undefined;
-    return window.consensus.onAwsInstanceProjectProgress((progress) => {
+    return api.onProgress((progress) => {
       setCopying((current) => current?.localPath === progress.localPath ? { ...current, message: progress.message } : current);
     });
-  }, [props.open]);
+  }, [props.open, api]);
   const label = available.find((project) => project.path === chosen)?.label;
   const add = async (): Promise<void> => {
     if (!chosen) return;
@@ -154,7 +159,7 @@ function AwsProjectAddDialog(props: { open: boolean; projects?: AwsInstanceProje
     setCopying({ localPath: chosen });
     setError(undefined);
     try {
-      await window.consensus.addAwsInstanceProject(chosen);
+      await api.add(chosen);
       setCopying(undefined);
       props.onAdded();
     } catch (cause) {
@@ -168,7 +173,7 @@ function AwsProjectAddDialog(props: { open: boolean; projects?: AwsInstanceProje
   const cancel = (): void => {
     if (!copying) { props.onClose(); return; }
     cancelled.current = true;
-    void window.consensus.cancelAwsInstanceProjectAdd(copying.localPath);
+    void api.cancel(copying.localPath);
   };
   const free = props.projects?.freeBytes;
   return (
@@ -179,8 +184,8 @@ function AwsProjectAddDialog(props: { open: boolean; projects?: AwsInstanceProje
       testId="aws-project-add-dialog"
       busy={Boolean(copying)}
       onClose={props.onClose}
-      description="Your projects that are not on the instance yet. The project is copied as it is on this computer now. Cloud members then work in that copy and hand changes back as pull requests."
-      note={copying ? `${copying.message ?? "Starting the copy…"}` : free !== undefined ? `${formatBytes(free)} free on the instance` : undefined}
+      description={`Projects on this computer that are not on the ${place} yet. The project is copied as it is on this computer now. Members there then work in that copy and hand changes back as pull requests.`}
+      note={copying ? `${copying.message ?? "Starting the copy…"}` : free !== undefined ? `${formatBytes(free)} free on the ${place}` : undefined}
       actions={<>
         <Button type="button" variant="outline" size="sm" data-testid="aws-project-add-cancel" onClick={cancel}>Cancel</Button>
         <Button type="button" size="sm" data-testid="aws-project-add-confirm" disabled={Boolean(copying) || !chosen} onClick={() => void add()}>
@@ -189,7 +194,7 @@ function AwsProjectAddDialog(props: { open: boolean; projects?: AwsInstanceProje
         </Button>
       </>}
     >
-      <div className="gen-aws-tree" data-testid="aws-project-add-list" role="radiogroup" aria-label="Your projects not on the instance">
+      <div className="gen-aws-tree" data-testid="aws-project-add-list" role="radiogroup" aria-label={`Projects not on the ${place}`}>
         {available.map((project) => (
           <label key={project.path} className="gen-aws-tree-row is-choice" style={{ paddingLeft: 12 }} data-path={project.path}>
             <span className="gen-aws-tree-check">

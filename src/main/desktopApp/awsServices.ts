@@ -1,4 +1,5 @@
 import { app } from "electron";
+import { machineFirstChoiceSteps } from "./machineFirstChoice";
 import { CloudRunAwsService } from "../services/cloudRunAws";
 import { AwsWorkerSetupService } from "../services/awsWorkerSetup";
 import { SET_UP_SERVER_FOR_MACHINES, removeMachine } from "./machines";
@@ -48,7 +49,8 @@ export function createAwsServices(desktopApp: DesktopApp): void {
         // Installing the tools can be quiet for minutes at a time.
         return link.operateMachine(machineId, operation, { onProgress, silenceMs: 15 * 60_000 });
       },
-      signIn: (machineId, provider, publish) => desktopApp.machineSignIns.run(machineId, provider, publish)
+      signIn: (machineId, provider, publish) => desktopApp.machineSignIns.run(machineId, provider, publish),
+      firstChoice: machineFirstChoiceSteps(desktopApp)
     }
   });
 

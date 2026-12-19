@@ -1,9 +1,11 @@
 import type { AwsSetupStep } from "./awsWorker";
 import type { CloudCliKind, CloudRunWorkerDoctorReport } from "./cloudRuns";
 
-/** What the setup of a remote VM goes through (mockup B5): its connection,
- *  its program, the tools when some are missing, then each sign-in. */
-export type RemoteVmSetupStepId = "connection" | "program" | "tools" | "sign-in-codex" | "sign-in-claude" | "sign-in-grok";
+/** What the setup of a remote VM goes through (mockups B5, H2): its
+ *  connection, its program, at the first one what it gets from this computer
+ *  and the projects copied now, the tools when some are missing, then each
+ *  sign-in. */
+export type RemoteVmSetupStepId = "connection" | "program" | "sharing" | "projects" | "tools" | "sign-in-codex" | "sign-in-claude" | "sign-in-grok";
 
 export interface RemoteVmSetupStep extends Omit<AwsSetupStep, "id"> {
   id: RemoteVmSetupStepId;

@@ -435,7 +435,21 @@ export interface AppBridge {
   /** A remote VM's checks: what is installed and signed in there, through the server. */
   checkRemoteVm(machineId: string): Promise<CloudRunWorkerDoctorReport>;
   /** Finish setup of a remote VM; the one already running when there is one. */
-  setUpRemoteVm(machineId: string): Promise<import("./remoteVm").RemoteVmSetupSnapshot>;
+  /** `choice`: what the VM gets, chosen before its first setup. */
+  setUpRemoteVm(machineId: string, choice?: import("../machineSharing").MachineFirstChoice): Promise<import("./remoteVm").RemoteVmSetupSnapshot>;
+  /** What a machine gets from this computer; null for one from before the choice (it gets everything). */
+  getMachineSharing(machineId: string): Promise<import("../machineSharing").MachineSharingState | null>;
+  saveMachineSharing(machineId: string, sharing: import("../machineSharing").MachineSharing): Promise<import("../machineSharing").MachineSharingState>;
+  getMachineSharingSources(): Promise<import("../machineSharing").MachineSharingSources>;
+  /** A machine's disk and projects by its id: what the AWS page's Disk and Projects do, for a remote VM. */
+  getMachineDisk(machineId: string, options?: { refresh?: boolean }): Promise<AwsDiskReport>;
+  cleanMachineDisk(machineId: string, category: AwsDiskCleanCategory): Promise<AwsDiskChangeResult>;
+  listMachineFiles(machineId: string, path?: string): Promise<AwsDiskListing>;
+  deleteMachineFiles(machineId: string, paths: string[], options?: { withWork?: AwsDiskChosenWork }): Promise<AwsDiskChangeResult>;
+  listMachineProjects(machineId: string): Promise<AwsInstanceProjects>;
+  addMachineProject(machineId: string, localPath: string): Promise<void>;
+  cancelMachineProjectAdd(machineId: string, localPath: string): Promise<void>;
+  onMachineProjectProgress(callback: (progress: AwsInstanceProjectProgress & { machineId: string }) => void): () => void;
   listRemoteVmSetups(): Promise<import("./remoteVm").RemoteVmSetupSnapshot[]>;
   onRemoteVmSetupProgress(callback: (snapshot: import("./remoteVm").RemoteVmSetupSnapshot) => void): () => void;
   /** Machines the User is asked about because they stopped being used. */

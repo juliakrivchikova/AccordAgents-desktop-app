@@ -158,7 +158,7 @@ export type AwsWorkerStartPhase =
 export type AwsWorkerSpecResolution = "keep" | "grow-disk" | "recreate";
 
 /** The parts of setting the AWS instance up, in the order they run. */
-export type AwsSetupStepId = "instance" | "tools" | "sign-in-codex" | "sign-in-claude" | "sign-in-grok" | "program";
+export type AwsSetupStepId = "instance" | "tools" | "sign-in-codex" | "sign-in-claude" | "sign-in-grok" | "program" | "sharing" | "projects";
 
 /** One part of the setup as the User sees it: what it is doing now, or how
  *  it ended. Kept with the operation, so a reopened page shows the same. */
@@ -183,6 +183,9 @@ export interface AwsWorkerStartRequest {
   expectedInstanceId?: string;
   expectedDesiredSpec?: AwsWorkerSpec;
   expectedActualSpec?: AwsWorkerSpec;
+  /** What the instance's machine gets from this computer, chosen when its
+   *  first setup asked (`machineChoice` on the operation). */
+  machineChoice?: import("../machineSharing").MachineFirstChoice;
 }
 
 export interface AwsWorkerOperationSnapshot {
@@ -203,6 +206,9 @@ export interface AwsWorkerOperationSnapshot {
   setupSteps?: AwsSetupStep[];
   status?: AwsWorkerStatus;
   specMismatch?: AwsWorkerSpecMismatch;
+  /** The first setup waits for the choice of what this computer's machine
+   *  on the instance gets (shared/machineSharing.ts). */
+  machineChoice?: { machineId: string };
   missingAwsActions?: string[];
   awsPrincipalArn?: string;
   awsPrincipalUserName?: string;

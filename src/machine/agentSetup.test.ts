@@ -11,6 +11,7 @@ import { MachineOperationRunner } from "../main/services/machineOperations/runne
 import type { MachineMaintenanceProgressBody, MachineMaintenanceResultBody } from "../shared/machineMaintenance";
 import { MachineAgentSetupApplier } from "./agentSetup";
 import { machineMaintenanceHandler } from "./maintenance";
+import { SHARE_EVERYTHING, agentSetupVariant } from "../shared/machineSharing";
 
 /** The computer with an agent setup, a server that keeps bodies, and a
  *  machine that takes the setup from the server. */
@@ -250,4 +251,34 @@ test("a change inside a large skill sends only the folder it is in", async (t) =
   assert.equal(await readFile(path.join(s.profileHome, ".claude", "skills", "huge", "SKILL.md"), "utf8"), "# Huge, changed\n");
   assert.equal((await stat(path.join(s.profileHome, ".claude", "skills", "huge", "node_modules", "dep", "index.bin"))).size, 66 * 1024 * 1024);
   assert.equal(await readFile(path.join(s.profileHome, ".claude", "skills", "huge", "docs", "guide.md"), "utf8"), "guide\n");
+});
+
+test("a machine whose owner left items out gets a bundle without them, and turning one off removes it there", async (t) => {
+  const s = await stand(t);
+  const variant = agentSetupVariant({ ...SHARE_EVERYTHING, claudeMd: false, skills: false });
+  const first = await s.publisher.refresh({ variants: [variant] });
+  const without = first.packs[variant]!;
+  assert.notEqual(without.fingerprint, first.pack.fingerprint);
+  // Built from the same bundle: nothing of the full one goes up twice, and
+  // the variant names none of the skills.
+  assert.equal(new Set(s.uploads).size, s.uploads.length);
+  assert.equal(without.units.some((unit) => unit.roots.some((root) => root.startsWith("claude/skills/") || root === "claude/CLAUDE.md")), false);
+  for (const unit of without.units) {
+    const shared = first.pack.units.find((other) => other.hash === unit.hash);
+    if (shared) assert.deepEqual(unit.pieces, shared.pieces, "a unit both have is put up once");
+  }
+
+  // The machine had everything; its owner turns skills and CLAUDE.md off.
+  await s.deliver(first.pack);
+  assert.equal(await readFile(path.join(s.profileHome, ".claude", "CLAUDE.md"), "utf8"), "Be brief.\n");
+  await s.deliver(without);
+  await assert.rejects(readlink(path.join(s.profileHome, ".claude", "skills", "big")), { code: "ENOENT" });
+  await assert.rejects(readFile(path.join(s.profileHome, ".claude", "CLAUDE.md"), "utf8"), { code: "ENOENT" });
+
+  // Asked again with nothing changed: nothing is built or goes up.
+  s.uploads.length = 0;
+  const again = await s.publisher.refresh({ variants: [variant] });
+  assert.equal(again.packs[variant]?.fingerprint, without.fingerprint);
+  assert.deepEqual(s.uploads, []);
+  assert.equal((await s.publisher.current(variant))?.fingerprint, without.fingerprint);
 });

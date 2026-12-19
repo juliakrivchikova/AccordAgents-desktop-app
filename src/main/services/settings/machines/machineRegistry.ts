@@ -5,6 +5,7 @@ import { assertRecoverableMachineEnrollment } from "../../../../shared/machineEn
 import { isDeepStrictEqual } from "node:util";
 import { sameHubUrl } from "../../../../shared/machineJoin";
 import type { SettingsModules } from "../modules";
+import { MACHINE_SHARING_ITEMS, SHARE_NOTHING, isMachineSharing, type MachineSharing, type MachineSharingState } from "../../../../shared/machineSharing";
 
 /** The machines added to this computer and what is installed on them. */
 export class MachineRegistry {
@@ -21,8 +22,14 @@ export class MachineRegistry {
   async saveMachine(record: MachineRecord, pairing?: MobilePairingPackage): Promise<MachineRecord[]> {
     const stored = await this.settings.settingsStore.readStored();
     const machines = (stored.machines ?? []).filter((machine) => machine.id !== record.id);
+    const added = machines.length === (stored.machines ?? []).length;
     machines.push({ ...record });
     stored.machines = machines;
+    // A machine that joins by a link gets nothing from this computer until
+    // its owner chose what it gets, at its first connection.
+    if (added && record.joinedByLink && !stored.machineSharing?.[record.id]) {
+      stored.machineSharing = { ...stored.machineSharing, [record.id]: { pending: true } };
+    }
     if (pairing) {
       const pairings = this.settings.machineSnapshot.readMachinePairings(stored);
       pairings[record.pairingKey] = pairing;
@@ -93,6 +100,7 @@ export class MachineRegistry {
       machines: stored.machines!.map(machine => machine.id === id ? restored : machine),
       machineInstalls: stored.machineInstalls?.map(install => install.machineId === id ? { ...install, machineId: installedMachineId,
         lastOperation: install.lastOperation ? { ...install.lastOperation, machineId: installedMachineId } : undefined } : install),
+      ...(stored.machineSharing?.[id] && installedMachineId !== id ? { machineSharing: renameKey(stored.machineSharing, id, installedMachineId) } : {}),
       encryptedMachinePairings: this.settings.secrets.sealJson(JSON.stringify(pairings))
     }, true);
     return restored;
@@ -134,6 +142,10 @@ export class MachineRegistry {
     if (stored.machineProjects?.[id]) {
       const { [id]: _gone, ...rest } = stored.machineProjects;
       stored.machineProjects = Object.keys(rest).length ? rest : undefined;
+    }
+    if (stored.machineSharing?.[id]) {
+      const { [id]: _gone, ...rest } = stored.machineSharing;
+      stored.machineSharing = Object.keys(rest).length ? rest : undefined;
     }
     if (removed) {
       const pairings = this.settings.machineSnapshot.readMachinePairings(stored);
@@ -181,10 +193,39 @@ export class MachineRegistry {
     await this.settings.settingsStore.writeStored(stored);
   }
 
+  /** What the machine's members get from this computer; none chosen yet
+   *  (a machine from before the choice) is undefined. */
+  async getMachineSharing(machineId: string): Promise<MachineSharingState | undefined> {
+    const stored = await this.settings.settingsStore.readStored();
+    const found = stored.machineSharing?.[machineId];
+    if (!found) return undefined;
+    if (!isMachineSharing(found)) return { sharing: { ...SHARE_NOTHING } };
+    return { sharing: pickSharing(found), chosenAt: (found as { chosenAt?: string }).chosenAt ?? "" };
+  }
+
+  /** Saves the choice for a machine that is still one of this computer's. */
+  async saveMachineSharing(machineId: string, sharing: MachineSharing): Promise<MachineSharingState> {
+    const stored = await this.settings.settingsStore.readStored();
+    if (!(stored.machines ?? []).some((machine) => machine.id === machineId)) throw new Error("Machine not found.");
+    const chosen = pickSharing(sharing), chosenAt = new Date().toISOString();
+    stored.machineSharing = { ...stored.machineSharing, [machineId]: { ...chosen, chosenAt } };
+    await this.settings.settingsStore.writeStored(stored);
+    return { sharing: chosen, chosenAt };
+  }
+
   async removeMachineInstall(machineId: string): Promise<void> {
     const stored = await this.settings.settingsStore.readStored();
     const records = (stored.machineInstalls ?? []).filter((entry) => entry.machineId !== machineId);
     stored.machineInstalls = records.length ? records : undefined;
     await this.settings.settingsStore.writeStored(stored);
   }
+}
+
+function pickSharing(sharing: MachineSharing): MachineSharing {
+  return Object.fromEntries(MACHINE_SHARING_ITEMS.map((item) => [item, sharing[item] === true])) as MachineSharing;
+}
+
+function renameKey<T>(record: Record<string, T>, from: string, to: string): Record<string, T> {
+  const { [from]: value, ...rest } = record;
+  return value === undefined ? record : { ...rest, [to]: value };
 }

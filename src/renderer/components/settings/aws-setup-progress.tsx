@@ -10,7 +10,9 @@ const STEP_LABEL: Record<AwsSetupStep["id"], string> = {
   "sign-in-codex": "Sign in to Codex",
   "sign-in-claude": "Sign in to Claude Code",
   "sign-in-grok": "Sign in to Grok",
-  "program": "Cloud program"
+  "program": "Cloud program",
+  "sharing": "From this computer",
+  "projects": "Copy projects"
 };
 /** A start, setup or change the User can follow step by step. A size
  *  question has its own dialog and is not a step. */

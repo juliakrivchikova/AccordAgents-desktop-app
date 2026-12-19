@@ -10,6 +10,7 @@ import type {
   CloudRunWorkerSetupProgress, CloudRunsSettings, CreateHostedVmRequest, HostedCreateSnapshot, HostedMachinesView, HostedPrepareSnapshot,
   RemoteVmSetupSnapshot, ThisMachineInfo
 } from "../../../shared/types";
+import type { MachineFirstChoice, MachineSharing, MachineSharingSources, MachineSharingState } from "../../../shared/machineSharing";
 import { type MachinePage, MachinesSettingsPage } from "./machines-settings-page";
 import { SettingsView } from "./settings-view";
 import { forgetAwsSetupChecks } from "./use-aws-setup-checks";
@@ -52,6 +53,9 @@ export const PROJECTS: AwsInstanceProjects = {
   available: [{ path: "/Users/me/IdeaProjects/landing", label: "landing" }, { path: "/Users/me/notes", label: "notes" }],
   freeBytes: 3_700_000_000
 };
+
+export const SOURCES: MachineSharingSources = { claudeMd: true, agentsMd: false, skills: 12, rules: 3, environment: 2,
+  projects: [{ path: "/Users/me/IdeaProjects/landing", label: "landing" }, { path: "/Users/me/notes", label: "notes" }] };
 
 export const THIS_MAC: ThisMachineInfo = { model: "MacBook Pro", chip: "Apple M4 Pro", memoryBytes: 48 * 1024 ** 3, cores: 14, diskBytes: 994_662_584_320, canHostMachines: true };
 
@@ -119,6 +123,9 @@ export async function mount(options: {
   vmSetup?: (machineId: string) => Promise<RemoteVmSetupSnapshot>;
   /** Hosted: the machines on this Mac, read each time it is asked. */
   hosted?: () => HostedMachinesView;
+  /** What every machine gets from this computer; none recorded unless a test says. */
+  sharing?: MachineSharingState | null;
+  saveSharing?: (machineId: string, sharing: MachineSharing) => Promise<MachineSharingState>;
 } = {}) {
   assert.equal(globalThis.ACCORD_RENDERER_JSDOM, true, "run this test with scripts/renderer-jsdom-setup.mjs");
   if (mounted) { const previous = mounted; mounted = undefined; await act(async () => { previous.unmount(); }); }
@@ -157,7 +164,16 @@ export async function mount(options: {
     removeMachine: async (request: { id: string }) => { record("removeMachine", request); return { machines: [], status: [] }; },
     onMachinesUpdated: () => () => undefined,
     checkRemoteVm: async (machineId: string) => { record("checkRemoteVm", machineId); return options.vmChecks ? options.vmChecks(machineId) : { ok: true, message: "Ready.", checks: [] }; },
-    setUpRemoteVm: async (machineId: string) => { record("setUpRemoteVm", machineId); return options.vmSetup ? options.vmSetup(machineId) : new Promise(() => undefined); },
+    setUpRemoteVm: async (machineId: string, choice?: MachineFirstChoice) => {
+      record("setUpRemoteVm", ...(choice ? [machineId, choice] : [machineId]));
+      return options.vmSetup ? options.vmSetup(machineId) : new Promise(() => undefined);
+    },
+    getMachineSharing: async (machineId: string) => { record("getMachineSharing", machineId); return options.sharing ?? null; },
+    saveMachineSharing: async (machineId: string, sharing: MachineSharing) => {
+      record("saveMachineSharing", machineId, sharing);
+      return options.saveSharing ? options.saveSharing(machineId, sharing) : { sharing, chosenAt: "2026-12-19T00:00:00.000Z" };
+    },
+    getMachineSharingSources: async () => SOURCES,
     listRemoteVmSetups: async () => [],
     onRemoteVmSetupProgress: (listener: (snapshot: RemoteVmSetupSnapshot) => void) => {
       bridge.vmSetup.push(listener);
@@ -221,6 +237,9 @@ export async function mount(options: {
       bridge.projectProgress.push(listener);
       return () => { bridge.projectProgress.splice(bridge.projectProgress.indexOf(listener), 1); };
     },
+    getMachineDisk: async (machineId: string) => { record("getMachineDisk", machineId); return options.disk ?? DISK; },
+    listMachineProjects: async (machineId: string) => { record("listMachineProjects", machineId); return options.projects ? options.projects() : PROJECTS; },
+    onMachineProjectProgress: () => () => undefined,
     diagnoseCloudRunWorker: async () => { record("diagnoseCloudRunWorker"); return options.checks ?? CHECKS; },
     setupCloudRunWorker: async (setupOptions?: unknown) => { record("setupCloudRunWorker", setupOptions); return new Promise(() => undefined); },
     onCloudRunSetupProgress: (listener: (progress: CloudRunWorkerSetupProgress) => void) => { bridge.progress.push(listener); return () => undefined; },

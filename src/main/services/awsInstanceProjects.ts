@@ -1,8 +1,7 @@
 import path from "node:path";
-import type { MachineInstallRecord } from "../../shared/machineInstall";
 import type { AwsDiskListing, AwsInstanceProject, AwsInstanceProjectProgress, AwsInstanceProjects } from "../../shared/types";
 
-export const AWS_PROJECTS_NOT_SET_UP = "Projects can be added once the cloud program is set up on the instance.";
+export const AWS_PROJECTS_NOT_SET_UP = "Projects can be added once the cloud program is set up there.";
 export const AWS_PROJECT_ADD_CANCELLED = "The copy was cancelled.";
 
 export class AwsProjectAddCancelled extends Error {
@@ -10,9 +9,11 @@ export class AwsProjectAddCancelled extends Error {
 }
 
 export interface AwsInstanceProjectsOptions {
-  /** This computer's cloud program on the configured instance. */
-  record(): Promise<MachineInstallRecord | undefined>;
-  /** The instance's project copies folder, read on the instance. */
+  /** This computer's machine there: the copies recorded for it, and whether
+   *  its program can take a copy yet (on an AWS instance, once it is set
+   *  up; a remote VM's, once it is connected). */
+  record(): Promise<{ machineId: string; projects?: Record<string, string>; ready: boolean } | undefined>;
+  /** The machine's project copies folder, read on the machine. */
   listCopies(): Promise<AwsDiskListing>;
   /** This computer's projects, newest first (the New chat list). */
   knownProjects(): Promise<Array<{ path: string; label: string }>>;
@@ -64,7 +65,7 @@ export class AwsInstanceProjectsService {
     return {
       copies,
       available,
-      ...(record?.installRoot ? {} : { addUnavailable: AWS_PROJECTS_NOT_SET_UP }),
+      ...(record?.ready ? {} : { addUnavailable: AWS_PROJECTS_NOT_SET_UP }),
       ...(listing.space ? { freeBytes: listing.space.availableBytes } : {})
     };
   }
@@ -80,7 +81,7 @@ export class AwsInstanceProjectsService {
       // Only this computer's projects go to the instance, never any folder.
       if (!(await this.options.knownProjects()).some((project) => project.path === localPath)) throw new Error("Choose one of your projects to add.");
       const record = await this.options.record();
-      if (!record?.installRoot) throw new Error(AWS_PROJECTS_NOT_SET_UP);
+      if (!record?.ready) throw new Error(AWS_PROJECTS_NOT_SET_UP);
       controller.signal.throwIfAborted();
       await this.options.copy(record.machineId, localPath, controller.signal, (message) => this.options.progress({ localPath, message }));
     } catch (error) {

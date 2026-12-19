@@ -39,6 +39,9 @@ export interface MachineLinkOptions {
   agentSetupBodiesMissing?: (blobHashes: string[]) => Promise<void>;
   /** Where this desktop's projects live on a machine (by this desktop's path). */
   machineProjects?: (machineId: string) => Promise<Record<string, string>>;
+  /** Whether the machine's owner gave its members this computer's
+   *  environment variables (shared/machineSharing.ts); unset is yes. */
+  machineGetsEnvironment?: (machineId: string) => Promise<boolean>;
   /** The plugins this desktop's CLIs have, for its machines to have too
    *  (shared/pluginMirror.ts); undefined until they were read. */
   machinePlugins?: () => PluginMirrorSet | undefined;

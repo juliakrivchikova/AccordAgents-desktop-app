@@ -1,4 +1,5 @@
 import { AwsInstanceProjectsService, AwsProjectAddCancelled } from "../../services/awsInstanceProjects";
+import { machineFirstChoiceFrom } from "./machineFilesIpc";
 import { newChatProjects } from "../../../shared/newChat";
 import { AwsInstanceDiskService } from "../../services/awsInstanceDisk";
 import { ipcMain } from "electron";
@@ -91,7 +92,10 @@ export function registerCloudRunsIpc(desktopApp: DesktopApp): void {
   ipcMain.handle("cloud-runs:aws-connect", (_event, request: ConnectAwsWorkerRequest) =>
     desktopApp.cloudRunAwsService.connectWorker(request.blob, request.instanceType, request.rootVolumeSizeGb));
 
-  ipcMain.handle("cloud-runs:aws-start", async (event, request: AwsWorkerStartRequest) => {
+  ipcMain.handle("cloud-runs:aws-start", async (event, given: AwsWorkerStartRequest) => {
+    const { machineChoice, ...rest } = given;
+    const choice = machineFirstChoiceFrom(machineChoice);
+    const request: AwsWorkerStartRequest = { ...rest, ...(choice ? { machineChoice: choice } : {}) };
     const result = await desktopApp.awsWorkerSetupService.start(request, (progress) => {
       if (!event.sender.isDestroyed()) event.sender.send("cloud-runs:aws-progress", progress);
     });
@@ -176,7 +180,10 @@ export function registerCloudRunsIpc(desktopApp: DesktopApp): void {
   ipcMain.handle("cloud-runs:aws-disk-delete", (_event, paths: string[], options?: { withWork?: AwsDiskChosenWork }) => awsInstanceDisk.remove(paths, options?.withWork));
 
   const awsInstanceProjects = new AwsInstanceProjectsService({
-    record: () => desktopApp.cloudRunAwsService.programRecordOnInstance(),
+    record: async () => {
+      const record = await desktopApp.cloudRunAwsService.programRecordOnInstance();
+      return record ? { machineId: record.machineId, projects: record.projects, ready: Boolean(record.installRoot) } : undefined;
+    },
     listCopies: () => awsInstanceDisk.list("@mirrors"),
     knownProjects: async () => newChatProjects(await desktopApp.storageService.listConversations(), undefined).projects,
     copy: (machineId, localPath, signal, progress) => desktopApp.cloudRunPreparation.prepareProject(machineId, localPath, signal, progress, { checkCopy: true }),

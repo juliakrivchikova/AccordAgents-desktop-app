@@ -15,6 +15,8 @@ import {
 import { tarArchive } from "../tarArchive";
 import { newUnitKey, sealAgentSetupPiece, withTransferRetries } from "./pieces";
 import { agentSetupUnits, type AgentSetupUnitPlan } from "./units";
+import { writeAgentSetupVariant } from "./variants";
+import type { PortableAgentSetupManifest } from "../remoteAgentSetup/types";
 
 export interface MachineAgentSetupPublisherOptions {
   /** Where the computer keeps what it put on the server (keys included: a
@@ -41,6 +43,9 @@ interface PublisherCache {
    *  a failure): the next one does not send them again while the server
    *  still keeps an upload (a day). */
   sent?: Record<string, { unit: MachineAgentSetupUnit; at: number }>;
+  /** The packs of machines whose owner left items out, by variant
+   *  (shared/machineSharing.ts), built from the same sources as `current`. */
+  variants?: Record<string, MachineAgentSetupPack>;
 }
 
 /** Under the day the server keeps an upload nothing names yet. */
@@ -48,6 +53,8 @@ const SENT_REUSE_MS = 20 * 60 * 60_000;
 
 export interface AgentSetupRefresh {
   pack: MachineAgentSetupPack;
+  /** The pack of each variant asked for ("" is `pack`). */
+  packs: Record<string, MachineAgentSetupPack>;
   /** The bundle is not the one published before. */
   changed: boolean;
 }
@@ -60,7 +67,7 @@ export interface AgentSetupRefresh {
  * longer has (it answered so) is put up again on the next refresh.
  */
 export class MachineAgentSetupPublisher {
-  private running?: Promise<AgentSetupRefresh>;
+  private running?: { variants: string[]; done: Promise<AgentSetupRefresh> };
   private progressListeners = new Set<(message: string) => void>();
   /** Source files read so far: a later look reads only what moved. */
   private readonly fileHashes: PortableSourceFileHashes = new Map();
@@ -68,18 +75,35 @@ export class MachineAgentSetupPublisher {
 
   constructor(private readonly options: MachineAgentSetupPublisherOptions) {}
 
-  /** The pack published last, if any. */
-  async current(): Promise<MachineAgentSetupPack | undefined> {
-    return (await this.load()).current;
+  /** The pack published last for a variant ("" the full one), if any. */
+  async current(variant = ""): Promise<MachineAgentSetupPack | undefined> {
+    const cache = await this.load();
+    return variant ? cache.variants?.[variant] : cache.current;
   }
 
-  /** Builds and puts up what changed. One refresh at a time: a second call
-   *  joins the one running (and hears its progress). */
-  refresh(options: { signal?: AbortSignal; progress?: (message: string) => void } = {}): Promise<AgentSetupRefresh> {
+  /** Builds and puts up what changed, for the full bundle and each variant
+   *  asked for. One refresh at a time: a second call joins the one running
+   *  (and hears its progress), or runs after it when it asks for a variant
+   *  that one does not build. */
+  async refresh(options: { signal?: AbortSignal; progress?: (message: string) => void; variants?: readonly string[] } = {}): Promise<AgentSetupRefresh> {
     const listener = options.progress;
     if (listener) this.progressListeners.add(listener);
-    this.running ??= this.refreshNow(options.signal).finally(() => { this.running = undefined; });
-    return this.running.finally(() => { if (listener) this.progressListeners.delete(listener); });
+    const wanted = [...new Set((options.variants ?? []).filter(Boolean))].sort();
+    try {
+      for (;;) {
+        const running = this.running;
+        if (running && wanted.every((variant) => running.variants.includes(variant))) {
+          const result = await running.done;
+          return { ...result, packs: Object.fromEntries(Object.entries(result.packs).filter(([key]) => !key || wanted.includes(key))) };
+        }
+        if (running) { await running.done.catch(() => undefined); continue; }
+        const done = this.refreshNow(options.signal, wanted).finally(() => { this.running = undefined; });
+        this.running = { variants: wanted, done };
+        return await done;
+      }
+    } finally {
+      if (listener) this.progressListeners.delete(listener);
+    }
   }
 
   /** The server said it does not have these bodies: the units they belong to
@@ -87,17 +111,22 @@ export class MachineAgentSetupPublisher {
   async forget(blobHashes: readonly string[]): Promise<void> {
     const missing = new Set(blobHashes);
     const cache = await this.load();
-    if (!cache.current?.units.some((unit) => unit.pieces.some((piece) => missing.has(piece.blobHash)))) return;
-    // Without its source: the next refresh builds again and puts them up.
-    await this.save({ version: 1, current: { ...cache.current, units: cache.current.units.filter((unit) => !unit.pieces.some((piece) => missing.has(piece.blobHash))) },
-      sent: Object.fromEntries(Object.entries(cache.sent ?? {}).filter(([, entry]) => !entry.unit.pieces.some((piece) => missing.has(piece.blobHash)))) });
+    const names = (pack: MachineAgentSetupPack | undefined): boolean => Boolean(pack?.units.some((unit) => unit.pieces.some((piece) => missing.has(piece.blobHash))));
+    if (!names(cache.current) && !Object.values(cache.variants ?? {}).some(names)) return;
+    const keep = (unit: MachineAgentSetupUnit): boolean => !unit.pieces.some((piece) => missing.has(piece.blobHash));
+    // Without its source: the next refresh builds again and puts them up. A
+    // variant naming them is built again with it.
+    await this.save({ version: 1,
+      ...(cache.current ? { current: { ...cache.current, units: cache.current.units.filter(keep) } } : {}),
+      sent: Object.fromEntries(Object.entries(cache.sent ?? {}).filter(([, entry]) => keep(entry.unit))),
+      variants: Object.fromEntries(Object.entries(cache.variants ?? {}).filter(([, pack]) => !names(pack))) });
   }
 
   private say(message: string): void {
     for (const listener of this.progressListeners) listener(message);
   }
 
-  private async refreshNow(signal?: AbortSignal): Promise<AgentSetupRefresh> {
+  private async refreshNow(signal: AbortSignal | undefined, wanted: readonly string[]): Promise<AgentSetupRefresh> {
     if (!this.tempSwept && this.options.tempDir) {
       // A quit in the middle of a refresh leaves a copy of the whole setup
       // (1.4 GB for the User's) and a unit's archive (QA, 2026-12-18).
@@ -109,51 +138,74 @@ export class MachineAgentSetupPublisher {
     const preparedInvocation = await preparePortableAgentSetupInvocation(roots, signal);
     const sourceFingerprint = await computePortableAgentSetupSourceFingerprint(roots, signal, preparedInvocation);
     const cache = await this.load();
-    if (cache.current && cache.source?.stat === sourceFingerprint) return { pack: cache.current, changed: false };
+    const kept = (current: MachineAgentSetupPack): AgentSetupRefresh | undefined => wanted.every((variant) => cache.variants?.[variant])
+      ? { pack: current, packs: { "": current, ...Object.fromEntries(wanted.map((variant) => [variant, cache.variants![variant]!])) }, changed: false }
+      : undefined;
+    if (cache.current && cache.source?.stat === sourceFingerprint) {
+      const result = kept(cache.current);
+      if (result) return result;
+    }
     const contentFingerprint = await computePortableAgentSetupSourceContentFingerprint(roots, signal, preparedInvocation, this.fileHashes);
     if (cache.current && cache.source?.content === contentFingerprint) {
+      const result = kept(cache.current);
       // Touched, not changed: nothing to build or put up.
-      await this.save({ ...cache, source: { stat: sourceFingerprint, content: contentFingerprint } });
-      return { pack: cache.current, changed: false };
+      if (result) {
+        await this.save({ ...cache, source: { stat: sourceFingerprint, content: contentFingerprint } });
+        return result;
+      }
     }
     const startedAt = Date.now();
-    this.say("Packing your agent setup (rules, MCP servers, skills)…");
+    this.say("Packing the agent setup (rules, MCP servers, skills)…");
     const bundle = await buildPortableAgentSetupBundle({ ...roots, sourceFingerprint, preparedInvocation, signal,
       ...(this.options.tempDir ? { tempDir: this.options.tempDir } : {}) });
     try {
-      const plans = await agentSetupUnits(bundle.localPath, bundle.manifest, signal);
+      // Every variant's bundle first, next to the full one, so what is put up
+      // is counted once for all of them.
+      const builds: { variant: string; root: string; manifest: PortableAgentSetupManifest }[] = [{ variant: "", root: bundle.localPath, manifest: bundle.manifest }];
+      for (const variant of wanted) {
+        const root = path.join(path.dirname(bundle.localPath), `variant-${builds.length}`);
+        builds.push({ variant, root, manifest: await writeAgentSetupVariant(bundle.localPath, bundle.manifest, variant, root, signal) });
+      }
+      const planned = await Promise.all(builds.map(async (build) => ({ ...build, plans: await agentSetupUnits(build.root, build.manifest, signal) })));
       const known = new Map([
         ...Object.values(cache.sent ?? {}).filter((entry) => Date.now() - entry.at < SENT_REUSE_MS).map((entry) => [entry.unit.hash, entry.unit] as const),
-        ...(cache.current?.units ?? []).map((unit) => [unit.hash, unit] as const)
+        ...[cache.current, ...Object.values(cache.variants ?? {})].flatMap((pack) => pack?.units ?? []).map((unit) => [unit.hash, unit] as const)
       ]);
       const sentNow: NonNullable<PublisherCache["sent"]> = { ...cache.sent ?? {} };
-      const toSend = plans.filter((plan) => !known.has(plan.hash));
+      const toSend = [...new Map(planned.flatMap((build) => build.plans).filter((plan) => !known.has(plan.hash)).map((plan) => [plan.hash, plan] as const)).values()];
       const total = toSend.reduce((sum, plan) => sum + plan.contentBytes, 0);
       let sent = 0;
       let said = -1;
-      const units: MachineAgentSetupUnit[] = [];
-      for (const plan of plans) {
-        const kept = known.get(plan.hash);
-        if (kept) { units.push({ ...kept, roots: plan.roots }); continue; }
-        const unit = await this.sendUnit(bundle.localPath, plan, signal, (bytes) => {
-          sent += bytes;
-          const percent = total > 0 ? Math.min(99, Math.floor((sent / total) * 100)) : 99;
-          // Once a percent: a step for every few kilobytes reached the
-          // window ~11 times a second (QA, 2026-12-18).
-          if (percent !== said) this.say(`Putting your agent setup on your server… ${percent}%`);
-          said = percent;
-        });
-        units.push(unit);
-        sentNow[unit.hash] = { unit, at: Date.now() };
-        await this.save({ ...cache, sent: sentNow });
+      const packs: Record<string, MachineAgentSetupPack> = {};
+      for (const build of planned) {
+        const units: MachineAgentSetupUnit[] = [];
+        for (const plan of build.plans) {
+          const kept = known.get(plan.hash);
+          if (kept) { units.push({ ...kept, roots: plan.roots }); continue; }
+          const unit = await this.sendUnit(build.root, plan, signal, (bytes) => {
+            sent += bytes;
+            const percent = total > 0 ? Math.min(99, Math.floor((sent / total) * 100)) : 99;
+            // Once a percent: a step for every few kilobytes reached the
+            // window ~11 times a second (QA, 2026-12-18).
+            if (percent !== said) this.say(`Putting the agent setup on the server… ${percent}%`);
+            said = percent;
+          });
+          units.push(unit);
+          known.set(unit.hash, unit);
+          sentNow[unit.hash] = { unit, at: Date.now() };
+          await this.save({ ...cache, sent: sentNow });
+        }
+        packs[build.variant] = { version: MACHINE_AGENT_SETUP_VERSION, fingerprint: build.manifest.fingerprint, units };
       }
-      const pack: MachineAgentSetupPack = { version: MACHINE_AGENT_SETUP_VERSION, fingerprint: bundle.fingerprint, units };
-      await this.save({ version: 1, current: pack, source: { stat: sourceFingerprint, content: contentFingerprint } });
+      const pack = packs[""]!;
+      const { "": _full, ...variants } = packs;
+      await this.save({ version: 1, current: pack, source: { stat: sourceFingerprint, content: contentFingerprint },
+        ...(Object.keys(variants).length ? { variants } : {}) });
       this.options.log?.("machine-agent-setup.published", {
-        units: units.length, sentUnits: toSend.length, sentBytes: total, fileCount: bundle.manifest.fileCount,
+        units: pack.units.length, variants: wanted.length, sentUnits: toSend.length, sentBytes: total, fileCount: bundle.manifest.fileCount,
         totalBytes: bundle.manifest.totalBytes, durationMs: Date.now() - startedAt
       });
-      return { pack, changed: pack.fingerprint !== cache.current?.fingerprint };
+      return { pack, packs, changed: pack.fingerprint !== cache.current?.fingerprint };
     } finally {
       await bundle.cleanup();
     }
@@ -202,11 +254,14 @@ export class MachineAgentSetupPublisher {
         .filter(([, entry]) => isMachineAgentSetupUnit(entry?.unit) && typeof entry.at === "number"));
       const source = parsed.source && typeof parsed.source.stat === "string" && typeof parsed.source.content === "string"
         ? { stat: parsed.source.stat, content: parsed.source.content } : undefined;
+      const variants = Object.fromEntries(Object.entries(parsed.variants && typeof parsed.variants === "object" ? parsed.variants : {})
+        .filter(([key, pack]) => key.length > 0 && key.length <= 200 && isMachineAgentSetupPack(pack)));
       return {
         version: 1,
         ...(isMachineAgentSetupPack(parsed.current) ? { current: { version: parsed.current.version, fingerprint: parsed.current.fingerprint, units: parsed.current.units } } : {}),
         ...(source ? { source } : {}),
-        ...(Object.keys(sent).length ? { sent } : {})
+        ...(Object.keys(sent).length ? { sent } : {}),
+        ...(Object.keys(variants).length ? { variants } : {})
       };
     } catch {
       return { version: 1 };

@@ -55,6 +55,9 @@ interface RemoteMachinesProps {
   list: MachineListResult | undefined;
   onOpenRemoteVm: (machine: MachineRecord) => void;
   vmSetup: RemoteVmSetupControl;
+  /** Machines whose owner has not chosen yet what they get (mockup H1). */
+  waiting: ReadonlySet<string>;
+  awsMachineId: string | undefined;
 }
 
 /** Remote: the AWS instance, when there is one or something to say about it,
@@ -67,7 +70,7 @@ export function RemoteMachines(props: RemoteMachinesProps): JSX.Element {
   return <>
     {awsShown(props) ? aws : null}
     {vms.map((machine) => <RemoteVmRow key={machine.id} machine={machine} onOpen={() => props.onOpenRemoteVm(machine)} setup={props.vmSetup}
-      connected={Boolean(props.list?.status.find((item) => item.machineId === machine.id)?.connected)} />)}
+      waiting={props.waiting.has(machine.id)} connected={Boolean(props.list?.status.find((item) => item.machineId === machine.id)?.connected)} />)}
   </>;
 }
 
@@ -92,6 +95,9 @@ function AwsMachine(props: RemoteMachinesProps): JSX.Element {
         testId="machines-aws"
         attention={props.attention}
         onOpen={props.onOpenAws}
+        // Its first setup asks what it gets; one put off asks again from here.
+        action={props.awsMachineId && props.waiting.has(props.awsMachineId) && !c.locked
+          ? { label: "Finish setup", onClick: () => void c.start(undefined, c.baseSpec, "setup"), testId: "machines-aws-finish-setup" } : undefined}
         specs={<>
           {actual ? <>
             <span>{actual.instanceType}</span>
@@ -120,11 +126,12 @@ function AwsMachine(props: RemoteMachinesProps): JSX.Element {
 
 /** A remote VM in Remote: its name, whether it is connected now, and what
  *  it still needs, with Finish setup (mockup B4); the row opens its page. */
-function RemoteVmRow(props: { machine: MachineRecord; connected: boolean; setup: RemoteVmSetupControl; onOpen: () => void }): JSX.Element {
+function RemoteVmRow(props: { machine: MachineRecord; connected: boolean; waiting: boolean; setup: RemoteVmSetupControl; onOpen: () => void }): JSX.Element {
   const { machine, setup } = props;
   const testId = `machines-remote-vm-${machine.id}`;
   const running = setup.running(machine.id);
-  const need = props.connected ? setup.need(machine.id) : undefined;
+  // One whose owner has not chosen what it gets is not set up yet (mockup H1).
+  const need = props.connected ? setup.need(machine.id) ?? (props.waiting ? "setup" : undefined) : undefined;
   const error = setup.error?.machineId === machine.id ? setup.error.message : undefined;
   return (
     <MachineLinkRow title={machine.name} testId={testId} onOpen={props.onOpen}

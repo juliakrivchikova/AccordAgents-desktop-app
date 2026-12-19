@@ -648,7 +648,22 @@ const bridge: AppBridge = {
     return () => ipcRenderer.removeListener("plan-usage:changed", listener);
   },
   checkRemoteVm: (machineId: string) => ipcRenderer.invoke("machines:remote-vm-checks", machineId),
-  setUpRemoteVm: (machineId: string) => ipcRenderer.invoke("machines:remote-vm-setup", machineId),
+  setUpRemoteVm: (machineId, choice) => ipcRenderer.invoke("machines:remote-vm-setup", machineId, choice),
+  getMachineSharing: (machineId) => ipcRenderer.invoke("machines:sharing", machineId),
+  saveMachineSharing: (machineId, sharing) => ipcRenderer.invoke("machines:sharing-save", machineId, sharing),
+  getMachineSharingSources: () => ipcRenderer.invoke("machines:sharing-sources"),
+  getMachineDisk: (machineId, options) => ipcRenderer.invoke("machines:disk", machineId, options),
+  cleanMachineDisk: (machineId, category) => ipcRenderer.invoke("machines:disk-clean", machineId, category),
+  listMachineFiles: (machineId, path) => ipcRenderer.invoke("machines:disk-list", machineId, path),
+  deleteMachineFiles: (machineId, paths, options) => ipcRenderer.invoke("machines:disk-delete", machineId, paths, options),
+  listMachineProjects: (machineId) => ipcRenderer.invoke("machines:projects", machineId),
+  addMachineProject: (machineId, localPath) => ipcRenderer.invoke("machines:project-add", machineId, localPath),
+  cancelMachineProjectAdd: (machineId, localPath) => ipcRenderer.invoke("machines:project-add-cancel", machineId, localPath),
+  onMachineProjectProgress: (callback) => {
+    const listener = (_event: unknown, progress: AwsInstanceProjectProgress & { machineId: string }): void => callback(progress);
+    ipcRenderer.on("machines:project-progress", listener);
+    return () => ipcRenderer.off("machines:project-progress", listener);
+  },
   listRemoteVmSetups: () => ipcRenderer.invoke("machines:remote-vm-setups"),
   onRemoteVmSetupProgress: (callback) => {
     const listener = (_event: unknown, snapshot: import("../shared/types").RemoteVmSetupSnapshot): void => callback(snapshot);

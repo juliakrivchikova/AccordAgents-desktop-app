@@ -13,6 +13,7 @@ import type { CreateAwsMachineRequest } from "../../../shared/machineLink";
 import { readThisMachine } from "../../services/hostedMachines/thisMachine";
 import type { CreateHostedVmRequest, ResizeHostedVmRequest } from "../../../shared/types";
 import { sendToMainWindow } from "../windowState";
+import { machineFirstChoiceFrom } from "./machineFilesIpc";
 import type { DesktopApp } from "../desktopApp";
 
 export function registerMachinesIpc(desktopApp: DesktopApp): void {
@@ -36,7 +37,8 @@ export function registerMachinesIpc(desktopApp: DesktopApp): void {
 
   // Finish setup of a remote VM, and the checks that say it is needed.
   ipcMain.handle("machines:remote-vm-checks", (_event, machineId: string) => desktopApp.remoteVmSetup.checks(assertMachineId(machineId)));
-  ipcMain.handle("machines:remote-vm-setup", (_event, machineId: string) => desktopApp.remoteVmSetup.start(assertMachineId(machineId)));
+  ipcMain.handle("machines:remote-vm-setup", (_event, machineId: string, choice?: unknown) =>
+    desktopApp.remoteVmSetup.start(assertMachineId(machineId), machineFirstChoiceFrom(choice)));
   ipcMain.handle("machines:remote-vm-setups", () => desktopApp.remoteVmSetup.list());
 
   // Virtual machines on this Mac (Hosted).

@@ -602,3 +602,46 @@ test("an instance this computer set up over SSH moves to the server first, then 
   assert.match(stuck.operation.message, /could not switch it to your server/);
 });
 
+
+test("the first setup asks what the machine gets once it joined, and goes on as a first setup with the answer", async () => {
+  let previous: AwsWorkerOperationSnapshot | undefined;
+  const settings = { ...PROVIDER_SETTINGS, getAwsWorkerOperation: async () => previous, listAgentEnvironmentVariables: async () => [{ key: "OPENAI_API_KEY" }],
+    saveAwsWorkerOperation: async (value: AwsWorkerOperationSnapshot) => { previous = value; } };
+  const calls: string[] = [];
+  let sharing: { sharing: Record<string, boolean>; chosenAt?: string } = { sharing: { claudeMd: false, agentsMd: false, skills: false, rules: false, environment: false } };
+  // Its machine joined during the first run: the answer's run finds it seen.
+  let seen = false;
+  const program = { installed: async () => false, joined: {
+    pollMs: 1,
+    environment: async () => { const value = { machineId: "m-aws", connected: true, seen }; seen = true; return value; },
+    addEnvironment: async () => undefined,
+    operate: async (_machineId: string, operation: { op: string; scope?: { signedInByKey?: string[] } }) => {
+      calls.push(`${operation.op}:${JSON.stringify(operation.scope?.signedInByKey ?? [])}`);
+      return { ok: true, message: "Ready.", checks: [{ id: "codex-auth", label: "Codex signed in", status: "warn" }] };
+    },
+    signIn: async () => { calls.push("sign-in"); return { outcome: "completed" as const, message: "Signed in." }; },
+    firstChoice: {
+      sharing: async () => sharing as never,
+      save: async (_machineId: string, choice: { sharing: Record<string, boolean> }) => { calls.push("save"); sharing = { sharing: choice.sharing, chosenAt: "now" }; },
+      ready: async () => { calls.push("ready"); },
+      copy: async (_machineId: string, projects: readonly string[]) => { calls.push(...projects.map((item) => `copy:${item}`)); return { copied: ["site"], failed: [] }; },
+      copiedText: () => "Copied: site."
+    }
+  } };
+  const service = new AwsWorkerSetupService(RUNNING_AWS as any, settings as any, program);
+  const asked = await service.start({ operationId: "aws-first" });
+  assert.equal(asked.operation.phase, "needs-decision");
+  assert.deepEqual(asked.operation.machineChoice, { machineId: "m-aws" });
+  assert.deepEqual(calls, [], "nothing is set up before the choice");
+  // Put off, then Start again without an answer: asked again.
+  assert.equal((await service.start({ operationId: "aws-first" })).operation.phase, "needs-decision");
+
+  const choice = { sharing: { claudeMd: true, agentsMd: true, skills: true, rules: true, environment: false }, projects: ["/Users/lena/site"] };
+  const done = await service.start({ operationId: "aws-first", machineChoice: choice });
+  assert.equal(done.operation.phase, "ready", done.operation.message);
+  // Without its environment variables the machine has no keys to sign in with.
+  assert.deepEqual(calls, ["save", "ready", "copy:/Users/lena/site", "tools.setup:[]", "sign-in"]);
+  assert.deepEqual(done.operation.setupSteps?.map((step) => [step.id, step.state]),
+    [["instance", "done"], ["program", "done"], ["sharing", "done"], ["projects", "done"], ["tools", "done"], ["sign-in-codex", "done"]]);
+  assert.equal(done.operation.machineChoice, undefined);
+});

@@ -1,22 +1,40 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { MachineListResult } from "../../../shared/machineLink";
 import { cleanIpcError } from "../../lib/ipc-error";
 import { AwsConfirmDialog } from "./aws-dialog";
 import { Row } from "./aws-row";
 import { RemoteVmState } from "./machines-remote-vm";
+import { MachineFilesContext, remoteVmFiles } from "./machine-files-api";
+import { MachineSharingSection } from "./machine-sharing";
+import { AwsProjectsSection } from "./aws-projects-section";
+import { MachineDiskSection } from "./aws-disk-section";
+import { useAwsDisk } from "./use-aws-disk";
 
 /**
- * Settings → Machines → a remote VM (mockup B6): its state, the program on
- * it and its connection, and Remove from my machines. No Stop: a remote VM
- * always runs (the User, 2026-12-17). Whoever hosts it sets its size.
+ * Settings → Machines → a remote VM (mockups B6, H3): its state, the program
+ * on it and its connection, what it gets from this computer, its projects and
+ * disk (the AWS instance's own sections), and Remove from my machines. No
+ * Stop: a remote VM always runs (the User, 2026-12-17). Whoever hosts it sets
+ * its size.
  */
 export function RemoteVmPage(props: { list: MachineListResult | undefined; machineId: string; onRemoved: () => void }): JSX.Element | null {
+  const files = useMemo(() => remoteVmFiles(props.machineId), [props.machineId]);
+  return (
+    <MachineFilesContext.Provider value={files}>
+      <RemoteVmPageBody {...props} />
+    </MachineFilesContext.Provider>
+  );
+}
+
+function RemoteVmPageBody(props: { list: MachineListResult | undefined; machineId: string; onRemoved: () => void }): JSX.Element | null {
   const [confirming, setConfirming] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [error, setError] = useState<string>();
   const machine = props.list?.machines.find((item) => item.id === props.machineId);
+  const link = props.list?.status.find((item) => item.machineId === props.machineId);
+  const connected = Boolean(link?.connected);
+  const disk = useAwsDisk(connected);
   if (!machine) return null;
-  const link = props.list?.status.find((item) => item.machineId === machine.id);
   const version = (link?.lastHello ?? machine.lastHello)?.appVersion;
   const remove = async (): Promise<void> => {
     setRemoving(true);
@@ -35,7 +53,7 @@ export function RemoteVmPage(props: { list: MachineListResult | undefined; machi
     <div className="gen-aws-page" data-testid="remote-vm-page">
       <section className="gen-section">
         <div className="gen-card">
-          <Row testId="remote-vm-state" title={<RemoteVmState machine={machine} connected={Boolean(link?.connected)} />} desc="Remote VM" />
+          <Row testId="remote-vm-state" title={<RemoteVmState machine={machine} connected={connected} />} desc="Remote VM" />
         </div>
       </section>
       <section className="gen-section">
@@ -43,10 +61,13 @@ export function RemoteVmPage(props: { list: MachineListResult | undefined; machi
         <div className="gen-card">
           <Row testId="remote-vm-version" title={version ? `Version ${version}` : "Version unknown"} />
           <div className="gen-card-divider" />
-          <Row title="Connection" desc={link?.connected ? "Connected to your server."
-            : machine.lastSeenAt ? "Not connected to your server now." : "Not connected to your server yet."} />
+          <Row title="Connection" desc={connected ? "Connected to the server."
+            : machine.lastSeenAt ? "Not connected to the server now." : "Not connected to the server yet."} />
         </div>
       </section>
+      <MachineSharingSection machineId={machine.id} place="VM" />
+      <AwsProjectsSection running={connected} disk={disk} />
+      <MachineDiskSection running={connected} disk={disk} />
       <section className="gen-section">
         <h2 className="gen-section-title gen-section-title-solo">VM</h2>
         <div className="gen-card">

@@ -1,4 +1,5 @@
 import { statfs } from "node:fs/promises";
+import { machineFirstChoiceSteps } from "./machineFirstChoice";
 import os from "node:os";
 import path from "node:path";
 import { app, ipcMain } from "electron";
@@ -72,10 +73,13 @@ export function createChatServices(desktopApp: DesktopApp): void {
     link: () => desktopApp.machineLinkService,
     signIns: desktopApp.machineSignIns,
     machine: async (machineId) => (await desktopApp.settingsService.listMachines()).find((machine) => machine.id === machineId),
-    scope: async () => ({
+    scope: async (machineId) => ({
       providers: enabledCloudProviders((await desktopApp.settingsService.getPublicSettings()).providers),
-      signedInByKey: providersSignedInByKey(await desktopApp.settingsService.listAgentEnvironmentVariables())
+      // A VM given no environment variables has no keys to sign in with.
+      signedInByKey: (await desktopApp.settingsService.getMachineSharing(machineId))?.sharing.environment === false
+        ? [] : providersSignedInByKey(await desktopApp.settingsService.listAgentEnvironmentVariables())
     }),
+    firstChoice: machineFirstChoiceSteps(desktopApp),
     publish: (snapshot) => sendToMainWindow(desktopApp, "machines:remote-vm-setup-progress", snapshot)
   });
 

@@ -2,6 +2,7 @@ import path from "node:path";
 import { app } from "electron";
 import type { MachineRecord } from "../../shared/machineLink";
 import type { MachineAgentSetupPack } from "../../shared/machineAgentSetup";
+import { agentSetupVariant } from "../../shared/machineSharing";
 import { commandEnvironment } from "../services/command";
 import { MachineAgentSetupPublisher } from "../services/machineAgentSetup/publisher";
 import type { DesktopApp } from "./desktopApp";
@@ -26,7 +27,7 @@ export function createMachineAgentSetup(desktopApp: DesktopApp): void {
     sourceEnvironment: async () => ({ ...commandEnvironment(), ...(await desktopApp.settingsService.getManualAgentEnvironment()).env }),
     upload: async (bytes) => {
       const client = desktopApp.hubClient;
-      if (!client) throw new Error("This computer is not linked to your server.");
+      if (!client) throw new Error("This computer is not linked to the server.");
       return client.uploadBytes(bytes);
     },
     log: (event, payload) => { void desktopApp.debugLogService.write(event, payload); }
@@ -38,22 +39,29 @@ export function machineTakesAgentSetup(machine: Pick<MachineRecord, "lastHello">
   return Boolean(machine?.lastHello?.maintenance?.operations?.includes("agents.setup"));
 }
 
+/** The agent setup items its owner left out for a machine, as the
+ *  publisher's variant key ("" all of them). */
+async function variantOf(desktopApp: DesktopApp, machineId: string): Promise<string> {
+  return agentSetupVariant((await desktopApp.settingsService.getMachineSharing(machineId))?.sharing);
+}
+
 /** What a machine's settings name as its agent setup. */
 export async function agentSetupFor(desktopApp: DesktopApp, machine: MachineRecord | undefined): Promise<MachineAgentSetupPack | undefined> {
-  return machineTakesAgentSetup(machine) ? desktopApp.machineAgentSetup.current() : undefined;
+  return machine && machineTakesAgentSetup(machine) ? desktopApp.machineAgentSetup.current(await variantOf(desktopApp, machine.id)) : undefined;
 }
 
 /**
  * Puts what changed in the agent setup on the server and publishes the
  * machines' settings naming it. Nothing is built while no machine takes it.
  */
-export async function refreshMachineAgentSetup(desktopApp: DesktopApp, options: { signal?: AbortSignal; progress?: (message: string) => void } = {}): Promise<MachineAgentSetupPack | undefined> {
+export async function refreshMachineAgentSetup(desktopApp: DesktopApp, options: { signal?: AbortSignal; progress?: (message: string) => void } = {}): Promise<Record<string, MachineAgentSetupPack> | undefined> {
   if (!desktopApp.hubClient) return undefined;
-  const machines = await desktopApp.settingsService.listMachines();
-  if (!machines.some(machineTakesAgentSetup)) return undefined;
-  const { pack } = await desktopApp.machineAgentSetup.refresh(options);
+  const machines = (await desktopApp.settingsService.listMachines()).filter(machineTakesAgentSetup);
+  if (!machines.length) return undefined;
+  const variants = await Promise.all(machines.map((machine) => variantOf(desktopApp, machine.id)));
+  const { packs } = await desktopApp.machineAgentSetup.refresh({ ...options, variants });
   await desktopApp.machineLinkService?.syncSettings();
-  return pack;
+  return packs;
 }
 
 /** Looks at start and every few minutes while this computer runs. */
@@ -94,13 +102,14 @@ export async function agentSetupBodiesMissing(desktopApp: DesktopApp, missing: r
  */
 export async function ensureMachineAgentSetup(desktopApp: DesktopApp, machine: MachineRecord, say: (message: string) => void, signal?: AbortSignal): Promise<void> {
   if (!machineTakesAgentSetup(machine)) return;
-  const pack = await refreshMachineAgentSetup(desktopApp, { ...(signal ? { signal } : {}), progress: say });
+  const packs = await refreshMachineAgentSetup(desktopApp, { ...(signal ? { signal } : {}), progress: say });
+  const pack = packs?.[await variantOf(desktopApp, machine.id)];
   if (!pack) return;
   const key = `${machine.id}:${machine.lastHello?.instanceId ?? ""}`;
   if (activeOn.get(key) === pack.fingerprint) return;
   const link = desktopApp.machineLinkService;
   if (!link) throw new Error("The connection to your server has not started yet. Try again in a minute.");
-  say("Making your agent setup ready on the machine…");
+  say("Making the agent setup ready on the machine…");
   await link.operateMachine(machine.id, { op: "agents.setup", fingerprint: pack.fingerprint }, {
     onProgress: (progress) => { if (progress.message) say(progress.message); },
     silenceMs: 15 * 60_000,

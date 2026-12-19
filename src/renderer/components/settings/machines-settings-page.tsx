@@ -12,9 +12,10 @@ import { HostedBars, HostedMachines } from "./machines-hosted";
 import { HostedCreateDialog, HostedCreatingDialog, HostedPrepareDialog } from "./machines-hosted-create";
 import { HostedVmPage } from "./machines-hosted-page";
 import { RemoteMachines } from "./machines-list";
-import { RemoteVmLinkDialog, useRemoteVmLink } from "./machines-remote-vm";
+import { RemoteVmLinkDialog, remoteVms, useRemoteVmLink } from "./machines-remote-vm";
 import { RemoteVmPage } from "./machines-remote-vm-page";
 import { RemoteVmSetupDialog } from "./machines-remote-vm-setup";
+import { MachineChoiceDialog, useWaitingForChoice } from "./machine-sharing";
 import { useRemoteVmSetup } from "./use-remote-vm-setup";
 import { SettingsFilterTabs } from "./settings-filter-tabs";
 import { ThisMachineSection, useThisMachine } from "./this-machine-section";
@@ -66,7 +67,16 @@ export function MachinesSettingsPage(props: {
   const [createOpen, setCreateOpen] = useState(false);
   const [creationShown, setCreationShown] = useState<string>();
   const [prepareError, setPrepareError] = useState<string>();
+  // The AWS instance's first setup asks what its machine gets (mockup H1);
+  // Cancel puts it off, and Setup asks again.
+  const awsChoice = control.machineChoice && control.currentOperation ? `${control.currentOperation.operationId}:${control.currentOperation.updatedAt}` : undefined;
+  const [awsChoiceClosed, setAwsChoiceClosed] = useState<string>();
   const status = control.status;
+  // This computer's machine on the instance: what it gets shows on its page.
+  const awsMachineId = machineList.machines?.machines.find((machine) => machine.awsInstanceId && machine.awsInstanceId === status?.handle?.instanceId)?.id;
+  const vmIds = remoteVms(machineList.machines).map((machine) => machine.id);
+  const waiting = useWaitingForChoice(awsMachineId ? [...vmIds, awsMachineId] : vmIds,
+    [page?.id, control.currentOperation?.phase, ...vmIds.map((id) => vmSetup.running(id))].join(":"));
   const attention = measuredProblem || Boolean(status && awsStatusNeedsAttention(status));
   // A first setup has no instance yet but already runs: a second one is not offered.
   const awsInstance = control.configured ? "ready" : setupView.live || control.showProgress ? "setting-up" : status ? "none" : "checking";
@@ -101,6 +111,11 @@ export function MachinesSettingsPage(props: {
       onRemoteVm={() => { setAdding(false); remoteVmLink.open(); }} />
     <RemoteVmLinkDialog link={remoteVmLink.link} onClose={remoteVmLink.close} />
     <RemoteVmSetupDialog setup={vmSetup.dialog} />
+    <MachineChoiceDialog open={Boolean(awsChoice) && awsChoice !== awsChoiceClosed} busy={control.locked} onCancel={() => setAwsChoiceClosed(awsChoice)}
+      onContinue={(choice) => void control.start(undefined, control.baseSpec, "setup", choice)}
+      machineName={machineList.machines?.machines.find((machine) => machine.id === control.machineChoice?.machineId)?.name ?? "The AWS instance"} />
+    <MachineChoiceDialog open={Boolean(vmSetup.choice.machineId)} onCancel={vmSetup.choice.cancel} onContinue={vmSetup.choice.choose}
+      machineName={machineList.machines?.machines.find((machine) => machine.id === vmSetup.choice.machineId)?.name ?? "The VM"} />
     <AwsConnectDialog control={control} setupView={setupView} hasCredentials={props.settings.hasAwsCredentials}
       open={connecting} onClose={() => setConnecting(false)} />
     <HostedPrepareDialog snapshot={hosted.preparation} open={Boolean(preparingId)} onClose={() => setPreparingId(undefined)}
@@ -109,7 +124,7 @@ export function MachinesSettingsPage(props: {
       onCreated={(snapshot) => { setCreateOpen(false); hosted.track(snapshot); setCreationShown(snapshot.operationId); }} />
     <HostedCreatingDialog snapshot={creation} open={Boolean(creation)} onClose={() => setCreationShown(undefined)} />
   </>;
-  if (page?.id === "aws" && control.configured) return <>{dialogs}<AwsInstancePage control={control} setupView={setupView} checks={checks} /></>;
+  if (page?.id === "aws" && control.configured) return <>{dialogs}<AwsInstancePage control={control} setupView={setupView} checks={checks} machineId={awsMachineId} /></>;
   if (page?.id === "hosted") return <>{dialogs}<HostedVmPage view={hosted.view} vmId={page.vmId} onDeleted={() => onPage(undefined)} /></>;
   if (page?.id === "remote-vm") return <>{dialogs}<RemoteVmPage list={machineList.machines} machineId={page.machineId} onRemoved={() => onPage(undefined)} /></>;
   // The first read of this computer is quick; until it is in, the page
@@ -146,7 +161,7 @@ export function MachinesSettingsPage(props: {
             else onPage({ id: "hosted", vmId: item.id, title: `${item.name} · Linux` });
           }} /> : (
             <RemoteMachines control={control} setupView={setupView} connectOpen={connecting}
-              attention={attention} list={machineList.machines} vmSetup={vmSetup}
+              attention={attention} list={machineList.machines} vmSetup={vmSetup} waiting={waiting} awsMachineId={awsMachineId}
               onOpenRemoteVm={(machine) => onPage({ id: "remote-vm", machineId: machine.id, title: machine.name })}
               onOpenAws={() => onPage({ id: "aws", title: "AWS instance" })} />
           )}

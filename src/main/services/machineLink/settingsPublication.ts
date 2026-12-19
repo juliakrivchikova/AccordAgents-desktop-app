@@ -52,7 +52,7 @@ export class SettingsPublication {
   private async syncSettingsNow(): Promise<void> {
     const publish = this.deps.options.publishSettings;
     if (!publish || this.link.machineConnections.closed) return;
-    let snapshot: MachineSettingsSnapshot | undefined;
+    let shared: MachineSettingsSnapshot | undefined;
     const identity = await this.deps.options.deviceIdentity.getOrCreateDeviceIdentity();
     const failures: string[] = [];
     for (const record of await this.deps.settings.listMachines()) {
@@ -61,7 +61,9 @@ export class SettingsPublication {
       const pairing = this.link.machineConnections.connections.get(record.id)?.pairing ?? await this.deps.settings.getMachinePairing(record.pairingKey);
       if (!pairing?.hubUrl || pairing.issuer.originId !== this.deps.options.desktopDeviceId) continue;
       try {
-        snapshot ??= await this.deps.settings.exportMachineSettingsSnapshot();
+        shared ??= await this.deps.settings.exportMachineSettingsSnapshot();
+        // A machine its owner chose to give no environment variables gets none.
+        const snapshot: MachineSettingsSnapshot = await this.deps.options.machineGetsEnvironment?.(record.id) === false ? { ...shared, agentEnvironment: [] } : shared;
         const maintenance: MachineMaintenanceDocument = await this.deps.options.machineMaintenance?.(record.id) ?? {};
         const projects = await this.deps.options.machineProjects?.(record.id) ?? {};
         const plugins = this.deps.options.machinePlugins?.();
@@ -72,7 +74,7 @@ export class SettingsPublication {
         const confirmed = (this.link.machineConnections.machineRecord(record.id) ?? record).lastReport?.program?.confirmed?.archive?.blobHash;
         let kept = confirmed && !required.includes(confirmed) && !this.goneRuntimes.has(confirmed) ? [confirmed] : [];
         const digestOf = (bodies: string[]): string => createHash("sha256")
-          .update(JSON.stringify([machineSettingsKey(snapshot!), projects, plugins ?? null, maintenance, machineKey, pairing.hubUrl, pairing.rendezvousId, bodies])).digest("hex");
+          .update(JSON.stringify([machineSettingsKey(snapshot), projects, plugins ?? null, maintenance, machineKey, pairing.hubUrl, pairing.rendezvousId, bodies])).digest("hex");
         if (this.publishedSettings.get(record.id) !== digestOf(kept)) {
           const document: MachineSettingsDocument = { version: 1, settings: snapshot, projects, ...(plugins ? { plugins } : {}), maintenance };
           const sealed = await sealChannelPayload(document, deriveMachineChannelKey(identity, machineKey, pairing.rendezvousId));

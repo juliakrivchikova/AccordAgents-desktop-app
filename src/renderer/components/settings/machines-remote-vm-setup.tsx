@@ -5,8 +5,10 @@ import { SetupSteps } from "./setup-steps";
 import type { RemoteVmSetupControl } from "./use-remote-vm-setup";
 
 const STEP_LABEL: Record<RemoteVmSetupStepId, string> = {
-  "connection": "Connected to your server",
+  "connection": "Connected to the server",
   "program": "Cloud program",
+  "sharing": "From this computer",
+  "projects": "Copy projects",
   "tools": "Tools the agents use",
   "sign-in-codex": "Sign in to Codex",
   "sign-in-claude": "Sign in to Claude Code",

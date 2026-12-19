@@ -247,6 +247,8 @@ export function startWhenReady(desktopApp: DesktopApp): void {
         agentSetupBodiesMissing: (missing) => { forgetRuntimeOnServer(missing); return agentSetupBodiesMissing(desktopApp, missing); },
         // Where this desktop's projects were copied on each machine.
         machineProjects: (machineId) => desktopApp.cloudRunPreparation.machineProjects(machineId),
+        // What its owner chose the machine gets (shared/machineSharing.ts).
+        machineGetsEnvironment: async (machineId) => (await desktopApp.settingsService.getMachineSharing(machineId))?.sharing.environment !== false,
         // Its machines have the plugins this computer has (shared/pluginMirror.ts).
         machinePlugins: () => desktopApp.pluginMirror.current(),
         // Commits made on its machines carry this computer's git identity.

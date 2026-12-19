@@ -7,10 +7,11 @@ import { cleanError } from "./aws-shared";
 import { formatBytes, keptText, LOCK_TEXT, WORK_TEXT, type AwsDiskControl } from "./use-aws-disk";
 import { Spinner } from "@/components/ui/spinner";
 import { Delayed } from "@/components/ui/delayed";
+import { useMachineFiles } from "./machine-files-api";
 
 export type AwsDiskBrowseStart = "" | "@runs";
 
-const TITLE: Record<AwsDiskBrowseStart, string> = { "": "Files on the instance", "@runs": "Cloud run working files" };
+const title = (start: AwsDiskBrowseStart, place: string): string => start === "@runs" ? "Cloud run working files" : `Files on the ${place}`;
 /** Project copies are added and deleted in Projects, nowhere else. */
 const MANAGED_IN_PROJECTS = "added and deleted in Projects above";
 
@@ -39,7 +40,7 @@ interface Chosen { name: string; bytes: number; work: AwsDiskWorkReason[] }
 const NAMED_IN_QUESTION = 3;
 
 /** The delete question: what goes, how much, and whose work goes with it. */
-export function deleteQuestion(chosen: Chosen[], total: number): { title: string; description: string } {
+export function deleteQuestion(chosen: Chosen[], total: number, place = "instance"): { title: string; description: string } {
   const names = chosen.map((item) => item.name);
   const listed = names.length > NAMED_IN_QUESTION
     ? `${names.slice(0, NAMED_IN_QUESTION).join(", ")} and ${names.length - NAMED_IN_QUESTION} more`
@@ -51,7 +52,7 @@ export function deleteQuestion(chosen: Chosen[], total: number): { title: string
     : ` ${withWork.length === 1 ? "1 of them holds" : `${withWork.length} of them hold`} members' work, which goes with them: ${kinds}.`;
   return {
     title: chosen.length === 1 ? `Delete ${names[0]}?` : `Delete ${chosen.length} items?`,
-    description: `${listed} (${formatBytes(total)}) will be deleted from the instance.${work} The instance has no trash, so this cannot be undone.`
+    description: `${listed} (${formatBytes(total)}) will be deleted from the ${place}.${work} The ${place} has no trash, so this cannot be undone.`
   };
 }
 
@@ -65,6 +66,7 @@ const indent = (depth: number): { paddingLeft: number } => ({ paddingLeft: 12 + 
  * work nobody chose to delete, stays.
  */
 export function AwsDiskBrowser(props: { open: boolean; start: AwsDiskBrowseStart; disk: AwsDiskControl; onClose: () => void }): JSX.Element {
+  const api = useMachineFiles();
   const [folders, setFolders] = useState<Record<string, FolderState>>({});
   const [root, setRoot] = useState<string>();
   const [rootError, setRootError] = useState<string>();
@@ -80,7 +82,7 @@ export function AwsDiskBrowser(props: { open: boolean; start: AwsDiskBrowseStart
   const loadRoot = async (): Promise<void> => {
     setRootError(undefined);
     try {
-      const listing = await window.consensus.listAwsInstanceFiles(props.start || undefined);
+      const listing = await api.list(props.start || undefined);
       setRoot(listing.path);
       setFolders({ [listing.path]: { entries: listing.entries, loading: false, truncated: listing.truncated } });
     } catch (cause) {
@@ -102,7 +104,7 @@ export function AwsDiskBrowser(props: { open: boolean; start: AwsDiskBrowseStart
     if (folders[entry.path]?.entries) return;
     setFolders((current) => ({ ...current, [entry.path]: { loading: true } }));
     try {
-      const listing = await window.consensus.listAwsInstanceFiles(entry.path);
+      const listing = await api.list(entry.path);
       setFolders((current) => ({ ...current, [entry.path]: { entries: listing.entries, loading: false, truncated: listing.truncated } }));
     } catch (cause) {
       setFolders((current) => ({ ...current, [entry.path]: { loading: false, error: cleanError(cause) } }));
@@ -127,7 +129,7 @@ export function AwsDiskBrowser(props: { open: boolean; start: AwsDiskBrowseStart
   const withWork = useMemo(() => Object.fromEntries([...selected].flatMap(([path, chosen]) => chosen.work.length ? [[path, chosen.work]] : [])), [selected]);
   const workCount = Object.keys(withWork).length;
   const tooMany = selected.size > MAX_SELECTED;
-  const question = useMemo(() => deleteQuestion([...selected.values()], total), [selected, total]);
+  const question = useMemo(() => deleteQuestion([...selected.values()], total, api.place), [selected, total, api.place]);
   const remove = async (): Promise<void> => {
     if (tooMany || removing.current) return;
     removing.current = true;
@@ -201,7 +203,7 @@ export function AwsDiskBrowser(props: { open: boolean; start: AwsDiskBrowseStart
     <AwsDialog
       open={props.open}
       wide
-      title={TITLE[props.start]}
+      title={title(props.start, api.place)}
       testId="aws-disk-browser"
       busy={deleting}
       onClose={props.onClose}
@@ -217,7 +219,7 @@ export function AwsDiskBrowser(props: { open: boolean; start: AwsDiskBrowseStart
     >
       <div className="gen-aws-tree" data-testid="aws-disk-tree">
         {root ? rows(root, 0) : rootError ? <div className="gen-aws-tree-row is-note"><span className="gen-row-error">{rootError}</span></div>
-          : <div className="gen-aws-tree-row is-note"><AwsWaiting>Measuring the folders… On a small instance this takes up to a minute.</AwsWaiting></div>}
+          : <div className="gen-aws-tree-row is-note"><AwsWaiting>Measuring the folders… On a small {api.place} this takes up to a minute.</AwsWaiting></div>}
       </div>
       {tooMany ? <div className="gen-row-error" role="alert">Choose at most {MAX_SELECTED} items at once, or the folder that holds them.</div> : null}
       {outcome?.kept ? <div className="gen-row-error" role="alert" data-testid="aws-disk-kept">{outcome.kept}</div> : null}

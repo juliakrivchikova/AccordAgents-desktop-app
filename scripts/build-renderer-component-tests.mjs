@@ -125,6 +125,7 @@ await build({
     "renderer/components/settings/aws-settings-page.test.tsx",
     "renderer/components/settings/aws-settings-actions.test.tsx",
     "renderer/components/settings/aws-projects-section.test.tsx",
+    "renderer/components/settings/machine-sharing.test.tsx",
     "renderer/components/settings/aws-settings-text.test.ts",
     "renderer/components/settings/aws-worker-auto-stop.test.tsx",
     "renderer/components/settings/machines-settings-page.test.tsx",

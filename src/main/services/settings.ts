@@ -1,4 +1,5 @@
 import path from "node:path";
+import type { MachineSharing, MachineSharingState } from "../../shared/machineSharing";
 import { userDataPath } from "../platform";
 import type { MachineRecord, MachineServerAddress, MachineSettingsSnapshot } from "../../shared/machineLink";
 import type { EnvironmentNameState, EnvironmentSaveResult } from "../../shared/environmentSave";
@@ -453,6 +454,14 @@ export class SettingsService {
 
   saveMachineProjects(machineId: string, projects: Record<string, string>): Promise<void> {
     return this.modules.machineRegistry.saveMachineProjects(machineId, projects);
+  }
+
+  getMachineSharing(machineId: string): Promise<MachineSharingState | undefined> {
+    return this.modules.machineRegistry.getMachineSharing(machineId);
+  }
+
+  saveMachineSharing(machineId: string, sharing: MachineSharing): Promise<MachineSharingState> {
+    return this.modules.machineRegistry.saveMachineSharing(machineId, sharing);
   }
 
   removeMachineInstall(machineId: string): Promise<void> {

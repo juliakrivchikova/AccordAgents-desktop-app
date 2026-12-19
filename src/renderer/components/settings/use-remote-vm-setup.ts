@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { MachineListResult } from "../../../shared/machineLink";
 import type { CloudRunWorkerDoctorReport, RemoteVmSetupSnapshot } from "../../../shared/types";
+import type { MachineFirstChoice } from "../../../shared/machineSharing";
 import { cleanIpcError } from "../../lib/ipc-error";
 import { remoteVms } from "./machines-remote-vm";
 import { useSetupWindow } from "./setup-steps";
@@ -32,6 +33,8 @@ export function useRemoteVmSetup(list: MachineListResult | undefined) {
   const [setups, setSetups] = useState<ReadonlyMap<string, RemoteVmSetupSnapshot>>(new Map());
   const [shown, setShown] = useState<string>();
   const [error, setError] = useState<{ machineId: string; message: string }>();
+  /** A VM whose owner chooses what it gets before its first setup (mockup H1). */
+  const [choosing, setChoosing] = useState<string>();
   const accept = (machineId: string, report: CloudRunWorkerDoctorReport): void => {
     lastChecked.set(machineId, { at: Date.now(), report });
     setReports((current) => new Map(current).set(machineId, report));
@@ -69,12 +72,20 @@ export function useRemoteVmSetup(list: MachineListResult | undefined) {
   const operation = (opened?.phase === "running" ? opened : undefined) ?? asking ?? opened;
   const live = operation?.phase === "running";
   const window_ = useSetupWindow(operation, live);
-  const start = (machineId: string): void => {
-    setError(undefined);
+  const run = (machineId: string, choice?: MachineFirstChoice): void => {
     setShown(machineId);
     window_.show();
-    void window.consensus.setUpRemoteVm(machineId)
+    void window.consensus.setUpRemoteVm(machineId, choice)
       .then((snapshot) => setSetups((current) => current.get(machineId)?.operationId === snapshot.operationId ? current : new Map(current).set(machineId, snapshot)))
+      .catch((failure: unknown) => setError({ machineId, message: cleanIpcError(failure) }));
+  };
+  // A VM that waits for its owner's choice asks for it first; one set up
+  // before, or from before the choice existed, goes straight on.
+  const start = (machineId: string): void => {
+    setError(undefined);
+    if (setups.get(machineId)?.phase === "running") { run(machineId); return; }
+    void window.consensus.getMachineSharing(machineId)
+      .then((state) => { if (state && !state.chosenAt) setChoosing(machineId); else run(machineId); })
       .catch((failure: unknown) => setError({ machineId, message: cleanIpcError(failure) }));
   };
   return {
@@ -82,6 +93,11 @@ export function useRemoteVmSetup(list: MachineListResult | undefined) {
     running: (machineId: string): boolean => setups.get(machineId)?.phase === "running",
     error,
     start,
+    choice: {
+      machineId: choosing,
+      cancel: () => setChoosing(undefined),
+      choose: (choice: MachineFirstChoice) => { const machineId = choosing; setChoosing(undefined); if (machineId) run(machineId, choice); }
+    },
     dialog: { operation, live, open: window_.open, hide: window_.hide, retry: () => { if (operation) start(operation.machineId); } }
   };
 }

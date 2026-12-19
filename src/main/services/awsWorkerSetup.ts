@@ -1,4 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
+import type { MachineFirstChoice } from "../../shared/machineSharing";
+import { runFirstChoiceSteps, waitsForChoice, type MachineFirstChoiceSteps } from "./machineFirstChoiceSteps";
 import type {
   AwsSetupStep,
   AwsSetupStepId,
@@ -52,6 +54,8 @@ export interface AwsJoinedProgram {
   addEnvironment(instanceId: string): Promise<void>;
   /** One operation of the catalog on that machine, through the server. */
   operate(machineId: string, operation: MachineMaintenanceOperation, onProgress: (progress: MachineOperationProgress) => void): Promise<unknown>;
+  /** What the machine gets from this computer, chosen at its first setup. */
+  firstChoice?: MachineFirstChoiceSteps;
   /** A CLI's own sign-in on that machine, through the server; its steps as
    *  the doctor's are, its end as an outcome. */
   signIn(machineId: string, provider: CloudCliKind, publish: (progress: CloudRunWorkerSetupProgress) => void | Promise<unknown>):
@@ -245,7 +249,10 @@ export class AwsWorkerSetupService {
       // A retry of the same setup does not ask again for a sign-in the User skipped.
       const skippedBefore = new Map((previous?.operationId === request.operationId ? previous.setupSteps ?? [] : [])
         .filter((step) => step.state === "skipped").map((step) => [step.id, step.detail] as const));
-      return await this.runJoined(prepared, skippedBefore, { emit, setStep, currentStep, steps: () => steps, setSteps: (next) => { steps = next; } });
+      // An answer to the choice this setup asked for, or a Start after it was
+      // put off: the first setup goes on as one.
+      const choice = { given: request.machineChoice, asked: previous?.operationId === request.operationId && Boolean(previous.machineChoice) };
+      return await this.runJoined(prepared, skippedBefore, choice, { emit, setStep, currentStep, steps: () => steps, setSteps: (next) => { steps = next; } });
     } catch (error) {
       const needsAuthorizationRefresh = isAwsAuthorizationError(error);
       const authorization = needsAuthorizationRefresh ? awsAuthorizationErrorDetails(error) : undefined;
@@ -300,7 +307,8 @@ export class AwsWorkerSetupService {
    * environment added), then it installs the tools itself, asked through the
    * server. Nothing reaches the instance over SSH.
    */
-  private async runJoined(prepared: PreparedAwsWorker, skippedBefore: ReadonlyMap<AwsSetupStepId, string | undefined>, ui: {
+  private async runJoined(prepared: PreparedAwsWorker, skippedBefore: ReadonlyMap<AwsSetupStepId, string | undefined>,
+    choice: { given?: MachineFirstChoice; asked: boolean }, ui: {
     emit: (phase: AwsWorkerOperationSnapshot["phase"], message: string, extra?: Partial<AwsWorkerOperationSnapshot>) => Promise<AwsWorkerOperationSnapshot>;
     setStep: (id: AwsSetupStepId, state: AwsSetupStep["state"], detail?: string) => void;
     currentStep: () => AwsSetupStep | undefined;
@@ -313,7 +321,9 @@ export class AwsWorkerSetupService {
     await ui.emit("waiting-running", "Waiting for the instance to be running…");
     await this.aws.ensureJoinedRunning(prepared);
     let environment = await joined.environment(instanceId);
-    const onboarding = !environment.seen;
+    const firstChoice = joined.firstChoice;
+    const onboarding = !environment.seen || Boolean(choice.given) || choice.asked ||
+      Boolean(firstChoice && environment.machineId && await waitsForChoice(firstChoice, environment.machineId));
     const enabled = enabledCloudProviders((await this.settings.getPublicSettings()).providers);
     // The first setup of this desktop on the instance also signs the agents
     // in, each one skippable, as the setup over SSH does.
@@ -322,6 +332,8 @@ export class AwsWorkerSetupService {
     ui.setSteps([
       ...(ui.steps() ?? []),
       ...(onboarding ? [{ id: "program" as const, state: "current" as const, startedAt: this.now().toISOString() }] : []),
+      ...(onboarding && firstChoice ? [{ id: "sharing" as const, state: "pending" as const }] : []),
+      ...(onboarding && choice.given?.projects.length ? [{ id: "projects" as const, state: "pending" as const }] : []),
       { id: "tools", state: onboarding ? "pending" : "current", ...(onboarding ? {} : { startedAt: this.now().toISOString() }) },
       ...signIns.map((kind): AwsSetupStep => skippedBefore.has(SIGN_IN_STEP[kind])
         ? { id: SIGN_IN_STEP[kind], state: "skipped", detail: skippedBefore.get(SIGN_IN_STEP[kind]) }
@@ -358,12 +370,30 @@ export class AwsWorkerSetupService {
       environment = await joined.environment(instanceId);
     }
     const machineId = environment.machineId;
-    if (onboarding) {
-      ui.setStep("program", "done", "Installed and connected.");
-      ui.setStep("tools", "current", "Setting up the tools the agents use…");
+    if (onboarding) ui.setStep("program", "done", "Installed and connected.");
+    if (onboarding && firstChoice) {
+      // What the machine gets is chosen at its first connection (mockup H1):
+      // asked here, and the setup goes on with the answer.
+      if (choice.given) {
+        let said: Promise<unknown> = Promise.resolve();
+        await runFirstChoiceSteps(firstChoice, machineId, choice.given, (id, state, detail) => {
+          ui.setStep(id, state, detail);
+          if (state === "current" && detail) said = said.then(() => ui.emit("setting-up", detail)).catch(() => undefined);
+        });
+        await said;
+      } else if (await waitsForChoice(firstChoice, machineId)) {
+        ui.setStep("sharing", "current", "Waiting for the choice of what the machine gets…");
+        const operation = await ui.emit("needs-decision", "Choose what the machine gets from this computer.", { machineChoice: { machineId } });
+        return { operation, status: await this.aws.status() };
+      } else {
+        ui.setSteps((ui.steps() ?? []).filter((step) => step.id !== "sharing" && step.id !== "projects"));
+      }
     }
+    if (onboarding) ui.setStep("tools", "current", "Setting up the tools the agents use…");
     await ui.emit("setting-up", "Setting up the tools the agents use…");
-    const signedInByKey = providersSignedInByKey((await this.settings.listAgentEnvironmentVariables?.()) ?? []);
+    // A machine given no environment variables has no keys to sign in with.
+    const keys = (await firstChoice?.sharing(machineId))?.sharing.environment !== false;
+    const signedInByKey = keys ? providersSignedInByKey((await this.settings.listAgentEnvironmentVariables?.()) ?? []) : [];
     let writes: Promise<unknown> = Promise.resolve();
     const result = await joined.operate(machineId, { op: "tools.setup", scope: { providers: enabled, signedInByKey } }, (progress) => {
       if (!progress.message) return;

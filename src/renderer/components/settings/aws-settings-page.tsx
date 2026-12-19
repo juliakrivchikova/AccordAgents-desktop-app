@@ -5,6 +5,7 @@ import { AwsProjectsSection } from "./aws-projects-section";
 import { AwsSetupSection } from "./aws-setup-section";
 import type { AwsSetupView } from "./aws-setup-progress";
 import { AwsStatusSection } from "./aws-status-section";
+import { MachineSharingSection } from "./machine-sharing";
 import type { AwsInstanceChecks } from "./use-aws-instance-checks";
 import type { AwsWorkerControl } from "./use-aws-worker-control";
 
@@ -15,7 +16,7 @@ import type { AwsWorkerControl } from "./use-aws-worker-control";
  * the instance, connects AWS and shows the setup window; it opens this page
  * only for an instance that exists.
  */
-export function AwsInstancePage(props: { control: AwsWorkerControl; setupView: AwsSetupView; checks: AwsInstanceChecks }): JSX.Element | null {
+export function AwsInstancePage(props: { control: AwsWorkerControl; setupView: AwsSetupView; checks: AwsInstanceChecks; machineId?: string }): JSX.Element | null {
   const { control, setupView, checks } = props;
   const status = control.status;
   if (!status) return null;
@@ -24,6 +25,7 @@ export function AwsInstancePage(props: { control: AwsWorkerControl; setupView: A
       <AwsStatusSection control={control} setupView={setupView} />
       <AwsProgramSection status={status} runtime={checks.runtime} onStatus={control.monitor.accept} locked={control.locked} />
       <AwsInstanceSection control={control} />
+      <MachineSharingSection machineId={props.machineId} place="instance" />
       <AwsProjectsSection running={status.state === "running"} locked={control.locked} disk={checks.disk} />
       <AwsDiskSection control={control} disk={checks.disk} />
       <AwsSetupSection running={status.state === "running"} checks={checks.setup} settingUp={setupView.live} />
