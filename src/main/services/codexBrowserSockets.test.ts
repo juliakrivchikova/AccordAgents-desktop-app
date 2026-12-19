@@ -3,6 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { codexBrowserInstructions } from "./chat/turns/promptSections";
 import { CliAgentRunner } from "./cliAgents";
 import { cliParts } from "./cliAgents/test/cliParts";
 import { writeCodexAppServerFixture } from "./cliAgents/test/runnerFixtures";
@@ -18,8 +19,7 @@ test("node_repl's sockets are let through only when config.toml has that server 
   }
   assert.deepEqual(codexBrowserSocketOverrides(NODE_REPL, "linux"), [OVERRIDE]);
   assert.deepEqual(codexBrowserSocketOverrides(NODE_REPL, "win32"), [], "a named pipe there");
-  for (const config of ["", "[mcp_servers.node_repl_other]\n", "# [mcp_servers.node_repl]\n", "[mcp_servers.node_repl.env]\n",
-    `${NODE_REPL}NODE_REPL_SANDBOX_ALLOWED_UNIX_SOCKETS = "/x"\n`]) {
+  for (const config of ["", "[mcp_servers.node_repl_other]\n", "# [mcp_servers.node_repl]\n", "[mcp_servers.node_repl.env]\n", `${NODE_REPL}NODE_REPL_SANDBOX_ALLOWED_UNIX_SOCKETS = "/x"\n`]) {
     assert.deepEqual(codexBrowserSocketOverrides(config, "darwin"), [], config);
   }
 });
@@ -38,16 +38,14 @@ test("the config read is that of the process's CODEX_HOME; none adds nothing", a
 
 test("codex exec and codex app-server take it before their prompt and --listen, after the member's own", async () => {
   for (const sessionId of [undefined, "session-1"]) {
-    const { args } = buildCodexExecInvocation({ participant: { id: "p", kind: "codex-cli", label: "Codex" }, prompt: "hi", outputPath: "/tmp/o",
-      kind: "chat", options: { sessionId, launchConfigOverrides: [OVERRIDE] } });
+    const { args } = buildCodexExecInvocation({ participant: { id: "p", kind: "codex-cli", label: "Codex" }, prompt: "hi", outputPath: "/tmp/o", kind: "chat", options: { sessionId, launchConfigOverrides: [OVERRIDE] } });
     assert.ok(args[args.indexOf(OVERRIDE) - 1] === "-c" && args.indexOf(OVERRIDE) < args.lastIndexOf("-"), args.join(" "));
   }
   const dir = await mkdtemp(path.join(tmpdir(), "aa-codex-browser-sockets-"));
   const codexPath = await writeCodexAppServerFixture(dir, `const send = (value) => process.stdout.write(JSON.stringify(value) + "\\n");
 require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
   const { id, method } = JSON.parse(line);
-  if (method === "initialize") send({ id, result: { userAgent: "fake-codex" } });
-  if (method === "thread/start") send({ id, result: { thread: { id: "t" }, model: "m" } });
+  if (method === "initialize") send({ id, result: { userAgent: "fake-codex" } }); else if (method === "thread/start") send({ id, result: { thread: { id: "t" }, model: "m" } });
   if (method !== "turn/start") return;
   send({ id, result: { turn: { id: "u" } } });
   send({ method: "item/completed", params: { threadId: "t", turnId: "u", item: { id: "a", type: "agentMessage", text: JSON.stringify(process.argv.slice(2)) } } });
@@ -58,9 +56,8 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
     if (config !== undefined) await writeFile(path.join(codexHome, "config.toml"), config, "utf8");
     const runner = new CliAgentRunner(undefined, undefined, codexPath) as any;
     try {
-      const result = await cliParts(runner).codexRuns.runCodexAppServerWarmOrOneShot({ id: participantId, kind: "codex-cli", label: "Codex",
-        codexConfigOverrides: ['model_provider="host"'] }, "Launch?", dir, undefined, "chat", undefined, { agentMode: "default",
-        agentEnv: { CODEX_HOME: codexHome }, warm: { conversationId: "c", participantId, contextKey: "k", idleTimeoutMs: 60_000 } });
+      const result = await cliParts(runner).codexRuns.runCodexAppServerWarmOrOneShot({ id: participantId, kind: "codex-cli", label: "Codex", codexConfigOverrides: ['model_provider="host"'] },
+        "Launch?", dir, undefined, "chat", undefined, { agentMode: "default", agentEnv: { CODEX_HOME: codexHome }, warm: { conversationId: "c", participantId, contextKey: "k", idleTimeoutMs: 60_000 } });
       assert.equal(result.ok, true, JSON.stringify(result));
       return JSON.parse(result.content) as string[];
     } finally {
@@ -71,10 +68,13 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
     const args = await launchArgs(NODE_REPL, "with-node-repl");
     const index = args.indexOf(OVERRIDE);
     assert.ok(args[index - 1] === "-c" && args.indexOf('model_provider="host"') < index && index < args.indexOf("--listen"), args.join(" "));
-    for (const [config, id] of [["[mcp_servers.other]\n", "other"], [undefined, "none"]] as const) {
-      assert.deepEqual(await launchArgs(config, id), ["-c", 'model_provider="host"', "--listen", "stdio://"]);
-    }
+    for (const [config, id] of [["[mcp_servers.other]\n", "other"], [undefined, "none"]] as const) assert.deepEqual(await launchArgs(config, id), ["-c", 'model_provider="host"', "--listen", "stdio://"]);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test("a Codex member without Chrome offers Playwright both ways, never another member (the User, 2026-12-19)", () => {
+  const fallback = codexBrowserInstructions().join("\n");
+  assert.ok(/own browser window[^]*codex mcp add playwright-extension -- npx @playwright\/mcp@latest --extension/.test(fallback) && !/Claude|Antigravity|Grok/.test(fallback), fallback);
 });
