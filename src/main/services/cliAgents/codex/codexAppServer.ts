@@ -43,11 +43,10 @@ export class CodexAppServer {
     // `-c` overrides are global codex options; the app-server honors them for
     // every thread it hosts, which is how a member on an added provider reaches
     // that provider's Responses endpoint, and its node_repl reaches Chrome.
-    const env = commandEnvironment(agentRunEnv(options));
-    const configArgs = [...(participant.codexConfigOverrides ?? []), ...await codexLaunchConfigOverrides(env)].flatMap((override) => ["-c", override]);
+    const configArgs = [...(participant.codexConfigOverrides ?? []), ...await codexLaunchConfigOverrides(agentRunEnv(options))].flatMap((override) => ["-c", override]);
     const child = await this.cli.warmAgents.spawnResidentProcess(scopeKey, codexExecutable, ["app-server", ...configArgs, "--listen", "stdio://"], {
       cwd: repoPath,
-      env,
+      env: commandEnvironment(agentRunEnv(options)),
       detached: process.platform !== "win32",
       stdio: ["pipe", "pipe", "pipe"]
     });

@@ -19,9 +19,9 @@ import {
   refreshExistingSessionForParticipant, roleSnapshotChanged, runtimeConfigVersionFor, shortHash
 } from "../members/roleRuntime";
 import {
-  claudeExecutionModelInstructions, claudeMemberSessionsInstructions, codexBrowserInstructions, mainSessionMemberRules, messageDeliveryInstructions,
-  selectedSkillInstructions
+  claudeExecutionModelInstructions, claudeMemberSessionsInstructions, mainSessionMemberRules, messageDeliveryInstructions, selectedSkillInstructions
 } from "../turns/promptSections";
+import { codexBrowserInstructions } from "../../codexBrowserSockets";
 import type { ChatMemberAccess, ResolvedChatParticipantRole } from "../types";
 import type { ChatModules } from "../modules";
 import type { ChatDependencies } from "../dependencies";

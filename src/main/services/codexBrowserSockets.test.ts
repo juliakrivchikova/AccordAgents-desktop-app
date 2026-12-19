@@ -3,11 +3,10 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { codexBrowserInstructions } from "./chat/turns/promptSections";
 import { CliAgentRunner } from "./cliAgents";
 import { cliParts } from "./cliAgents/test/cliParts";
 import { writeCodexAppServerFixture } from "./cliAgents/test/runnerFixtures";
-import { codexBrowserSocketOverrides, codexLaunchConfigOverrides } from "./codexBrowserSockets";
+import { codexBrowserInstructions, codexBrowserSocketOverrides, codexLaunchConfigOverrides } from "./codexBrowserSockets";
 import { buildCodexExecInvocation } from "./codexExec";
 
 const OVERRIDE = 'mcp_servers.node_repl.env.NODE_REPL_SANDBOX_ALLOWED_UNIX_SOCKETS="/tmp/codex-browser-use"';
@@ -30,7 +29,7 @@ test("the config read is that of the process's CODEX_HOME; none adds nothing", a
     assert.deepEqual(await codexLaunchConfigOverrides({ CODEX_HOME: codexHome }, "darwin"), []);
     await writeFile(path.join(codexHome, "config.toml"), NODE_REPL, "utf8");
     assert.deepEqual(await codexLaunchConfigOverrides({ CODEX_HOME: codexHome }, "darwin"), [OVERRIDE]);
-    assert.deepEqual(await codexLaunchConfigOverrides({ HOME: codexHome }, "darwin"), [], "HOME/.codex has none");
+    assert.deepEqual(await codexLaunchConfigOverrides({ HOME: codexHome, CODEX_HOME: "" }, "darwin"), [], "HOME/.codex has none");
   } finally {
     await rm(codexHome, { recursive: true, force: true });
   }
@@ -56,8 +55,8 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
     if (config !== undefined) await writeFile(path.join(codexHome, "config.toml"), config, "utf8");
     const runner = new CliAgentRunner(undefined, undefined, codexPath) as any;
     try {
-      const result = await cliParts(runner).codexRuns.runCodexAppServerWarmOrOneShot({ id: participantId, kind: "codex-cli", label: "Codex", codexConfigOverrides: ['model_provider="host"'] },
-        "Launch?", dir, undefined, "chat", undefined, { agentMode: "default", agentEnv: { CODEX_HOME: codexHome }, warm: { conversationId: "c", participantId, contextKey: "k", idleTimeoutMs: 60_000 } });
+      const result = await cliParts(runner).codexRuns.runCodexAppServerWarmOrOneShot({ participant: { id: participantId, kind: "codex-cli", label: "Codex", codexConfigOverrides: ['model_provider="host"'] },
+        prompt: "Launch?", repoPath: dir, kind: "chat", options: { agentMode: "default", agentEnv: { CODEX_HOME: codexHome }, warm: { conversationId: "c", participantId, contextKey: "k", idleTimeoutMs: 60_000 } } });
       assert.equal(result.ok, true, JSON.stringify(result));
       return JSON.parse(result.content) as string[];
     } finally {

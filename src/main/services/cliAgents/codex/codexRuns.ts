@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import type { ChatReasoningEffort, ConversationKind, ParticipantConfig } from "../../../../shared/types";
-import { CLI_DIAGNOSTIC_TAIL_CHARS, commandEnvironment, ensureLoginShellEnvPrimed, runCommand } from "../../command";
+import { CLI_DIAGNOSTIC_TAIL_CHARS, ensureLoginShellEnvPrimed, runCommand } from "../../command";
 import {
   buildCodexExecInvocation, createCodexLineHandler, emitCodexLiveOutput as emitCodexExecLiveOutput,
   extractCodexSessionId as extractCodexExecSessionId, readCodexExecText
@@ -271,11 +271,7 @@ export class CodexRuns {
           repoPath,
           diffMode,
           kind,
-          options: {
-            ...options,
-            extraEnv: agentRunEnv(options),
-            launchConfigOverrides: await codexLaunchConfigOverrides(commandEnvironment(agentRunEnv(options)))
-          }
+          options: { ...options, extraEnv: agentRunEnv(options), launchConfigOverrides: await codexLaunchConfigOverrides(agentRunEnv(options)) }
         });
         const codexDeltaAccumulator = { value: "" };
         let firstSession: string | undefined;

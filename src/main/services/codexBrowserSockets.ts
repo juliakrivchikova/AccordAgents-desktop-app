@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
+import { commandEnvironment } from "./command";
 
 /** Where the ChatGPT for Chrome extension's host listens on macOS and Linux
  *  (ChatGPT.app's browser plugin 26.1215; a named pipe on Windows). */
@@ -27,9 +28,27 @@ export function codexBrowserSocketOverrides(config: string, platform: NodeJS.Pla
 }
 
 /** The `-c` overrides every launch of this computer's Codex takes, from the
- *  config.toml the process reads (`CODEX_HOME` of its environment). */
-export async function codexLaunchConfigOverrides(env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform): Promise<string[]> {
+ *  config.toml the process reads (`CODEX_HOME` of its environment, built from
+ *  the run's extra environment). */
+export async function codexLaunchConfigOverrides(extraEnv: NodeJS.ProcessEnv | undefined, platform: NodeJS.Platform = process.platform): Promise<string[]> {
+  const env = commandEnvironment(extraEnv);
   const codexHome = env.CODEX_HOME?.trim() || path.join(env.HOME?.trim() || homedir(), ".codex");
   const config = await readFile(path.join(codexHome, "config.toml"), "utf8").catch(() => "");
   return codexBrowserSocketOverrides(config, platform);
+}
+
+/** How a Codex member reaches Chrome (the User chose this path, 2026-12-19):
+ *  ChatGPT.app's `cua_repl` works only inside ChatGPT.app, which hands its own
+ *  Codex a signed browser access; the `node_repl` server ChatGPT.app writes into
+ *  config.toml reaches the extension once the app lets its sockets through
+ *  (codexBrowserSocketOverrides). The plugin's folder changes with every
+ *  ChatGPT.app update, so the member reads it from config.toml each time.
+ *  Without it the member offers Playwright, never another member (the User,
+ *  2026-12-19: Claude is not everyone's). */
+export function codexBrowserInstructions(): string[] {
+  return [
+    "Chrome (Codex in AccordAgents):",
+    "- `cua_repl` cannot reach Chrome outside ChatGPT.app; drive Chrome with the `js` tool of your `node_repl` MCP server. The `browser` entry of `NODE_REPL_TRUSTED_SERVICES` in `[mcp_servers.node_repl.env]` of your Codex `config.toml` (`$CODEX_HOME`, by default `~/.codex`) is a file in the browser plugin's `scripts` folder; `browser-client.mjs` is next to it. In `js`: `const { setupBrowserRuntime } = await import(\"<that folder>/browser-client.mjs\"); const agent = await setupBrowserRuntime(); const chrome = await agent.browsers.get(\"chrome\"); nodeRepl.write(await chrome.documentation());`, read that documentation whole, then work in tabs you open (`chrome.tabs.new()`).",
+    "- No `node_repl` server, no such entry, or no Chrome (`agent.browsers.list()` is empty): tell User plainly that her Chrome is not reachable through ChatGPT here, and offer her both Playwright ways to choose from (never another member): a) if you have a Playwright MCP server, at once, in its own browser window without her site logins; b) her own Chrome with her logins: she installs the Playwright Extension once (https://chromewebstore.google.com/detail/mmlmfjhmonkocbjadbfplnigmagldckm); once she says yes, you run `codex mcp add playwright-extension -- npx @playwright/mcp@latest --extension`, she restarts you (Restart in AccordAgents) and approves each connection in Chrome."
+  ];
 }
