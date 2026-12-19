@@ -366,7 +366,12 @@ test("a process of the program still running holds the switch and the swap back"
   assert.equal(s.current(), A);
   assert.ok(fs.existsSync(path.join(s.program, "update.json")), "asked again at the next start");
   fs.rmSync(path.join(s.proc, "4242"), { recursive: true });
-  s.run(["start", SERVICE]);
+  // A process that ended while it was read (its files gone) says nothing:
+  // the service's log, which a swap back reports, is the program's own
+  // (Lima QA, 2026-12-19: "line 99: /proc/951/environ: No such process").
+  fs.mkdirSync(path.join(s.proc, "4545"));
+  const started = s.run(["start", SERVICE]);
+  assert.equal(started.stderr.includes("4545"), false, started.stderr);
   assert.equal(s.current(), C);
 
   fs.mkdirSync(path.join(s.proc, "4343"));

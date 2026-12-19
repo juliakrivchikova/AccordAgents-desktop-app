@@ -215,9 +215,9 @@ own_processes() { # pids of this environment's program and what it started
     [ -d "$d" ] || continue
     pid=\${d##*/}
     [ "$pid" = "$$" ] || [ "$pid" = "\${BASHPID:-}" ] && continue
-    line=$(tr '\\0' ' ' < "$d/cmdline" 2>/dev/null) || continue
+    line=$(tr '\\0' ' ' 2>/dev/null < "$d/cmdline") || continue
     case "$line" in *"$INSTALL_ROOT/"*accordagents-machine.cjs*|*"$INSTALL_ROOT/"*nativeProcessSupervisor.cjs*) echo "$pid"; continue ;; esac
-    if tr '\\0' '\\n' < "$d/environ" 2>/dev/null | grep -qxF "ACCORDAGENTS_USER_DATA_DIR=$USER_DATA"; then echo "$pid"; fi
+    if tr '\\0' '\\n' 2>/dev/null < "$d/environ" | grep -qxF "ACCORDAGENTS_USER_DATA_DIR=$USER_DATA"; then echo "$pid"; fi
   done
 }
 
