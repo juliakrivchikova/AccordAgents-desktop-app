@@ -13,8 +13,7 @@ let notesRead = "";
 // The body of the version last read (a version never changes).
 let bodyRead = { id: "", content: "" };
 
-/** `again`: read once more in place (a note about it arrived), without
- *  Loading and without moving the reader. */
+/** `again`: read once more in place (a note arrived), without Loading or moving the reader. */
 export function openArtifactView(artifactId, label, again) {
   const view = document.getElementById("artifact-view");
   if (!view || !artifactId) return;
@@ -96,6 +95,7 @@ function show(name, status, signers, shown, again) {
     if (typeof shown.content === "string") renderMessageContent(body, shown.content);
     else body.textContent = shown.empty || "";
     rationale.hidden = typeof shown.content !== "string" || !shown.rationale;
+    document.getElementById("artifact-rationale-unsigned").hidden = !shown.asksSignatures;
     if (!rationale.hidden) renderMessageContent(document.getElementById("artifact-rationale-body"), shown.rationale);
   } finally {
     sessionsStateState.sessionsMentionScope = mentions;

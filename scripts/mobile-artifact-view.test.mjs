@@ -34,16 +34,19 @@ test("a document opens from its link and its card, at its current version", { ti
   await act("artifact.sign", "taylor", { artifactId, versionEventId: created.version.versionEventId, contentHash: created.version.contentHash });
   await act("artifact.revise", "user", { artifactId, baseVersion: 1, content: "# Plan v2\n\nStep **one**" });
   await act("artifact.rationale", "user", { artifactId, rationale: "Because of the **logs**." });
+  const plain = (await act("artifact.create", "user", { name: "Notes", content: "Notes" })).summary.id;
+  await act("artifact.rationale", "user", { artifactId: plain, rationale: "From the call." });
   await hub.addMessages("conv-doc", [
     { id: "m-link", role: "participant", participantId: taylor.id, participantLabel: "@taylor", status: "done", createdAt: new Date().toISOString(),
       content: `See [the plan](#artifact:${artifactId}) and #artifact:gone-doc.` },
     { id: "m-note", role: "system", status: "done", createdAt: new Date().toISOString(), content: `User revised [Plan](#artifact:${artifactId}) · v2`,
-      metadata: { appMessageSource: "app_artifact_note", artifactEventId: "event-note" } }
+      metadata: { appMessageSource: "app_artifact_note", artifactEventId: "event-note" } },
+    { id: "m-plain", role: "participant", participantId: taylor.id, participantLabel: "@taylor", status: "done", createdAt: new Date().toISOString(), content: `[Notes](#artifact:${plain})` }
   ]);
   app = await attachApp({ port: 9601 });
   await pairPage(app, { hub, siteOrigin: site.origin, query: "qa=1" });
   await openChat(app, "conv-doc");
-  await app.waitFor(`document.querySelectorAll("#message-list .artifact-link").length === 2`, "the message's two references are links");
+  await app.waitFor(`document.querySelectorAll("#message-list .artifact-link").length === 3`, "the references are links");
   const opened = () => app.evaluate(`(() => ({
     shown: !document.getElementById("artifact-view").hidden,
     title: document.getElementById("artifact-title").textContent,
@@ -51,10 +54,11 @@ test("a document opens from its link and its card, at its current version", { ti
     signers: document.getElementById("artifact-signers").hidden ? null : document.getElementById("artifact-signers").textContent,
     heading: document.querySelector("#artifact-body .markdown-heading")?.textContent ?? null,
     text: document.getElementById("artifact-body").textContent,
-    rationale: document.getElementById("artifact-rationale").hidden ? null : document.getElementById("artifact-rationale-body").textContent
+    rationale: document.getElementById("artifact-rationale").hidden ? null : document.getElementById("artifact-rationale-body").textContent,
+    unsigned: !document.getElementById("artifact-rationale-unsigned").hidden
   }))()`);
   const current = { shown: true, title: "Plan", state: "v2 by User · 0/1 signed", signers: "Not signed yet: @taylor", heading: "Plan v2", text: "Plan v2Step one",
-    rationale: "Because of the logs." };
+    rationale: "Because of the logs.", unsigned: true };
 
   assert.equal(await app.evaluate(`document.querySelector("#message-list .artifact-link").textContent`), "the plan");
   await app.evaluate(`document.querySelector("#message-list .artifact-link").click()`);
@@ -84,6 +88,9 @@ test("a document opens from its link and its card, at its current version", { ti
   await app.evaluate(`document.querySelectorAll("#message-list .artifact-link")[1].click()`);
   await app.waitFor(`document.getElementById("artifact-body").textContent === "This document is no longer on your server."`, "a document the server lacks says so");
   assert.equal((await opened()).rationale, null, "and shows no rationale");
+  await app.evaluate(`document.getElementById("artifact-close").click(); document.querySelectorAll("#message-list .artifact-link")[2].click()`);
+  await app.waitFor(`document.getElementById("artifact-rationale-body").textContent === "From the call."`, "a document nobody signs");
+  assert.equal((await opened()).unsigned, false, "does not mark its rationale as not signed");
 
   await app.evaluate(`document.getElementById("back-to-chats").click()`);
   await app.waitFor(`document.getElementById("artifact-view").hidden`, "leaving the chat closes it");

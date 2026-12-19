@@ -12,6 +12,8 @@ export interface ArtifactReading {
   head?: { versionEventId: string };
   /** What the content rests on: shown apart, nobody signed it. */
   rationale?: string;
+  /** The document asks for signatures, so its rationale is marked as not signed. */
+  asksSignatures?: boolean;
 }
 
 export function artifactReading(state: HubArtifactState): ArtifactReading {
@@ -41,6 +43,6 @@ export function artifactReading(state: HubArtifactState): ArtifactReading {
     status: `${record.archivedAt ? "Archived · " : ""}${status}`,
     signers,
     ...(head ? { head: { versionEventId: head.versionEventId } } : {}),
-    ...(head && record.rationale ? { rationale: record.rationale } : {})
+    ...(head && record.rationale ? { rationale: record.rationale, asksSignatures: approval.requiredSigners.length > 0 } : {})
   };
 }

@@ -11,7 +11,7 @@
     <!-- The home screen icon: iOS reads this, not the manifest, and without it
          draws a grey letter (the User, 2026-11-01). -->
     <link rel="apple-touch-icon" href="apple-touch-icon.png" />
-    <link rel="stylesheet" href="mobile-app.css?v=2026-12-19-antigravity-fork" />
+    <link rel="stylesheet" href="mobile-app.css?v=2026-12-19-document-details" />
   </head>
   <body>
     <div class="mobile-stage">
@@ -188,8 +188,8 @@
             <div class="stream-view-body artifact-view-body mscroll">
               <p id="artifact-signers" class="artifact-view-signers" hidden></p>
               <div id="artifact-body" class="message-content"></div>
-              <section id="artifact-rationale" class="artifact-rationale" aria-label="Rationale" hidden>
-                <p class="artifact-view-signers"><strong>Rationale</strong> (not agreed by the members)</p>
+              <section id="artifact-rationale" class="artifact-rationale" aria-label="Details" hidden>
+                <p class="artifact-view-signers"><strong>Details</strong><span id="artifact-rationale-unsigned"> (not signed)</span></p>
                 <div id="artifact-rationale-body" class="message-content"></div>
               </section>
             </div>
@@ -394,15 +394,15 @@
       </main>
     </div>
     <!-- The database description both the page and the service worker load. -->
-    <script src="mobile-db.js?v=2026-12-19-antigravity-fork" defer></script>
-    <script src="jsqr.js?v=2026-12-19-antigravity-fork" defer></script>
+    <script src="mobile-db.js?v=2026-12-19-document-details" defer></script>
+    <script src="jsqr.js?v=2026-12-19-document-details" defer></script>
     <!-- How the phone talks to the User's server (signed requests carrying
          its operations), and the rules shared with the desktop verbatim
          (avatars, timeline visibility), bundled from src/shared by the mobile
          build. -->
-    <script src="mobile-hub-client.js?v=2026-12-19-antigravity-fork" defer></script>
-    <script src="mobile-shared.js?v=2026-12-19-antigravity-fork" defer></script>
-    <script src="mobile-running-turns.js?v=2026-12-19-antigravity-fork" defer></script>
-    <script src="mobile-app.js?v=2026-12-19-antigravity-fork" defer></script>
+    <script src="mobile-hub-client.js?v=2026-12-19-document-details" defer></script>
+    <script src="mobile-shared.js?v=2026-12-19-document-details" defer></script>
+    <script src="mobile-running-turns.js?v=2026-12-19-document-details" defer></script>
+    <script src="mobile-app.js?v=2026-12-19-document-details" defer></script>
   </body>
 </html>
