@@ -30,8 +30,7 @@ export const PHONE_ACTIVITY_ROW_CHARS = 120;
 const THINKING_LABEL = /^(thinking|reasoning)\b/i;
 /** A thought its CLI folds ("Thought for 6s"): the row says so and opens to what it thought. */
 export const THOUGHT_LABEL = /^thought for\b/i;
-/** A finished thought with nothing to open (Claude Code's thinking that came without its text): its time is in its
- *  fold's line ("Thought for 19s, read 3 files"), so a fold's opened rows leave it out. */
+/** A finished thought with nothing to open: its time is in its fold's line, so the fold's opened rows leave it out. */
 export function isEmptyThought(event: Pick<ChatAgentActivityEvent, "label" | "detail">): boolean {
   return THOUGHT_LABEL.test(oneLine(event.label)) && !event.detail?.trim();
 }
@@ -95,6 +94,7 @@ export function sessionsActivityRow(event: Pick<ChatAgentActivityEvent, "kind" |
 }
 
 type PhoneActivityEvent = Pick<ChatAgentActivityEvent, "kind" | "label" | "detail" | "status">;
+const phoneLine = (text: string): string => (text.length > PHONE_ACTIVITY_ROW_CHARS ? `${text.slice(0, PHONE_ACTIVITY_ROW_CHARS - 1).trimEnd()}…` : text);
 
 /** A step's row; a notice about the run itself is marked: the phone keeps it
  *  in view under a running reply's one live step line (the User, 2026-11-27). */
@@ -139,10 +139,7 @@ export function phoneSessionsActivity(
   const all: PhoneActivityRow[] = options.claude ? foldedPhoneRows(events, options.live === true) : events.map(phoneActivityRow);
   const rows = all.filter((row) => row.text);
   if (rows.length === 0) return undefined;
-  const kept = rows.slice(-PHONE_ACTIVITY_ROWS_MAX).map((row) => ({
-    ...row,
-    text: row.text.length > PHONE_ACTIVITY_ROW_CHARS ? `${row.text.slice(0, PHONE_ACTIVITY_ROW_CHARS - 1).trimEnd()}…` : row.text
-  }));
+  const kept = rows.slice(-PHONE_ACTIVITY_ROWS_MAX).map((row) => ({ ...row, text: phoneLine(row.text) }));
   const more = rows.length - kept.length;
   const steps = events.length !== rows.length ? { activitySteps: events.length } : {};
   // While it runs, its newest fold names the step in progress (the live
@@ -151,7 +148,7 @@ export function phoneSessionsActivity(
   const blocks = options.claude && options.live ? claudeStepBlocks(events) : [];
   const lastBlock = blocks[newestStepBlock(blocks)];
   const summary = lastBlock?.fold ? claudeStepSummary(lastBlock.events) : "";
-  const live = summary ? { activityLiveSummary: summary.length > PHONE_ACTIVITY_ROW_CHARS ? `${summary.slice(0, PHONE_ACTIVITY_ROW_CHARS - 1).trimEnd()}…` : summary } : {};
+  const live = summary ? { activityLiveSummary: phoneLine(summary) } : {};
   return more > 0 ? { activity: kept, activityMore: more, ...steps, ...live } : { activity: kept, ...steps, ...live };
 }
 

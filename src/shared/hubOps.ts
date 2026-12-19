@@ -15,6 +15,7 @@
 
 import type { ArtifactResult, ChatMessage, ChatMessageReactions, ChatReactor } from "./types";
 import { MAX_AGENT_TOOL_SURFACE_JSON } from "./agentToolSurface";
+import { isRecord } from "./stableJson";
 
 /** Protocol version of operations and the feed. A device that speaks an older
  *  one is told to update; it never writes in the old way. */
@@ -631,10 +632,6 @@ export function isHubOpId(value: unknown): value is string {
 
 export function isHubChatId(value: unknown): value is string {
   return typeof value === "string" && CHAT_ID.test(value);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
 /** Text the server stores in a column of its own: never with a NUL (the

@@ -1,3 +1,4 @@
+import { asRecord } from "./stableJson";
 import type {
   ChatAgentMode,
   ChatAgentPermissions,
@@ -106,12 +107,8 @@ export function chatAgentPermissionsFromAgent(value: unknown): ChatAgentPermissi
 }
 
 export function normalizeChatAgentPermissions(value: unknown): ChatAgentPermissions {
-  const record = value && typeof value === "object" && !Array.isArray(value)
-    ? value as Partial<ChatAgentPermissions>
-    : {};
-  const shell = record.shell && typeof record.shell === "object" && !Array.isArray(record.shell)
-    ? record.shell as Partial<ChatAgentPermissions["shell"]>
-    : {};
+  const record = (asRecord(value) ?? {}) as Partial<ChatAgentPermissions>;
+  const shell = (asRecord(record.shell) ?? {}) as Partial<ChatAgentPermissions["shell"]>;
   const providerNative = normalizeProviderNativePermissions(record.providerNative);
   const manageRolesParticipants = normalizeOptionalChatParticipantRequestPermission(record.manageRolesParticipants);
   return {

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { TURN_COMPACTION_ITEM_PREFIX } from "../../../../shared/chatRosterStatus";
+import { thoughtFor } from "../../../../shared/claudeStepFold";
 import type { ChatAgentActivityEvent, ChatAgentActivityKind, ParticipantConfig } from "../../../../shared/types";
 import { CommandError } from "../../command";
 import { MAX_CLI_ERROR_CHARS } from "../constants";
@@ -113,9 +114,7 @@ export function endCliThought(holder: { thought?: CliThought }, onOutput: CliAge
   const thought = holder.thought;
   if (!thought) return;
   holder.thought = undefined;
-  const seconds = Math.max(1, Math.round((Date.now() - thought.startedAt) / 1000));
-  const took = seconds >= 60 ? `${Math.floor(seconds / 60)}m ${seconds % 60}s` : `${seconds}s`;
-  emitLiveOutput(onOutput, "tool", `Thought for ${took}\n`, undefined, keep
+  emitLiveOutput(onOutput, "tool", `Thought for ${thoughtFor(Date.now() - thought.startedAt)}\n`, undefined, keep
     ? { activityStatus: "completed", activityItemId: thought.itemId, ...(thought.text.trim() ? { activityDetail: thought.text.trim() } : {}) }
     : { activityItemId: thought.itemId, activityRemove: true });
 }

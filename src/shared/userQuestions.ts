@@ -29,6 +29,7 @@ import type {
   ChatProviderKind, ChatUserQuestion, ChatUserQuestionAnswer, ChatUserQuestionAnswers, ChatUserQuestionOption, ChatUserQuestionSet
 } from "./types";
 import { APP_CHAT_ASK_USER_TOOL } from "./appMcpToolContracts/toolNames";
+import { asRecord } from "./stableJson";
 
 /** Claude Code's question tool. */
 export const CLAUDE_ASK_USER_QUESTION_TOOL = "AskUserQuestion";
@@ -116,10 +117,6 @@ export const USER_QUESTION_ANSWER_MAX_CHARS = 20_000;
 
 export const USER_QUESTION_CARD_TITLE = "Question";
 
-function record(value: unknown): Record<string, unknown> | undefined {
-  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
-}
-
 function text(value: unknown, max: number): string | undefined {
   if (typeof value !== "string") return undefined;
   const trimmed = value.trim();
@@ -130,7 +127,7 @@ function text(value: unknown, max: number): string | undefined {
  *  CLI; undefined for any other card, and for questions not in the card's
  *  shape (a card from another device is read, never trusted). */
 export function chatUserQuestionSet(request: unknown): ChatUserQuestionSet | undefined {
-  const value = record(request);
+  const value = asRecord(request);
   if (!value || (value.kind !== "toolPermission" && value.kind !== "codexApproval" && value.kind !== "userQuestion")) return undefined;
   return isUserQuestionSet(value.userQuestion) ? value.userQuestion : undefined;
 }
@@ -140,15 +137,15 @@ function optionalString(value: unknown): boolean {
 }
 
 function isUserQuestionSet(value: unknown): value is ChatUserQuestionSet {
-  const set = record(value);
+  const set = asRecord(value);
   if (!set || !optionalString(set.title) || !Array.isArray(set.questions) || set.questions.length === 0 || set.questions.length > MAX_QUESTIONS) return false;
   return set.questions.every((item) => {
-    const question = record(item);
+    const question = asRecord(item);
     return Boolean(question) && typeof question!.id === "string" && typeof question!.question === "string" && optionalString(question!.header) &&
       typeof question!.multiSelect === "boolean" && typeof question!.allowsOther === "boolean" &&
       (question!.secret === undefined || typeof question!.secret === "boolean") &&
       Array.isArray(question!.options) && question!.options.length <= MAX_OPTIONS && question!.options.every((choice) => {
-        const option = record(choice);
+        const option = asRecord(choice);
         return Boolean(option) && typeof option!.label === "string" && optionalString(option!.description);
       });
   });
@@ -204,7 +201,7 @@ function option(value: unknown): ChatUserQuestionOption | undefined {
     const label = exactLabel(value);
     return label ? { label } : undefined;
   }
-  const item = record(value);
+  const item = asRecord(value);
   const label = exactLabel(item?.label);
   if (!label) return undefined;
   const description = text(item?.description, MAX_DESCRIPTION);
@@ -218,7 +215,7 @@ function options(value: unknown): ChatUserQuestionOption[] {
   for (const item of value.slice(0, MAX_OPTIONS)) {
     // An option the card cannot show as given is not dropped quietly: the
     // question cannot be asked, and the CLI is told.
-    const raw = typeof item === "string" ? item : record(item)?.label;
+    const raw = typeof item === "string" ? item : asRecord(item)?.label;
     if (typeof raw === "string" && raw.length > MAX_LABEL) throw new Error("An option is too long to show on the card.");
     const parsed = option(item);
     if (!parsed || seen.has(parsed.label)) continue;
@@ -235,7 +232,7 @@ function questionSet(rawQuestions: unknown, read: (item: Record<string, unknown>
   const questions: ChatUserQuestion[] = [];
   const ids = new Set<string>();
   list.forEach((item, index) => {
-    const value = record(item);
+    const value = asRecord(item);
     const question = value ? read(value, index) : undefined;
     if (!question) throw new Error(`Question ${index + 1} could not be read.`);
     if (ids.has(question.id)) throw new Error(`Two questions have the id ${question.id}.`);
@@ -250,7 +247,7 @@ function questionSet(rawQuestions: unknown, read: (item: Record<string, unknown>
 // ---- Claude Code ----------------------------------------------------------
 
 export function claudeUserQuestionFromToolInput(toolInput: unknown): ChatUserQuestionSet {
-  const input = record(toolInput);
+  const input = asRecord(toolInput);
   return questionSet(input?.questions, (item, index) => {
     const question = text(item.question, MAX_QUESTION);
     if (!question) return undefined;
@@ -271,13 +268,13 @@ export function claudeUserQuestionFromToolInput(toolInput: unknown): ChatUserQue
 /** The allow's input for Claude Code: what it asked, with her answers in
  *  its own shape (keyed by the question's text as it asked it). */
 export function claudeAnsweredToolInput(toolInput: unknown, set: ChatUserQuestionSet, answers: ChatUserQuestionAnswers): Record<string, unknown> {
-  const input = record(toolInput) ?? {};
+  const input = asRecord(toolInput) ?? {};
   const asked = Array.isArray(input.questions) ? input.questions : [];
   const answerMap: Record<string, string> = {};
   const annotations: Record<string, { notes: string }> = {};
   set.questions.forEach((question, index) => {
     const answer = answers[question.id];
-    const key = record(asked[index])?.question;
+    const key = asRecord(asked[index])?.question;
     if (!answer || typeof key !== "string") return;
     const words = [...answer.selected, ...(answer.other ? [answer.other] : [])].join(", ");
     if (words) answerMap[key] = words;
@@ -292,7 +289,7 @@ export function claudeAnsweredToolInput(toolInput: unknown, set: ChatUserQuestio
  *  options: [strings], is_multi_select }] }`; her own words are offered as
  *  its next prompt is free text. */
 export function antigravityUserQuestionFromInput(input: unknown): ChatUserQuestionSet {
-  return questionSet(record(input)?.questions, (item, index) => {
+  return questionSet(asRecord(input)?.questions, (item, index) => {
     const question = text(item.question, MAX_QUESTION);
     if (!question) return undefined;
     return { id: `q${index + 1}`, question, options: options(item.options), multiSelect: item.is_multi_select === true, allowsOther: true };
@@ -302,7 +299,7 @@ export function antigravityUserQuestionFromInput(input: unknown): ChatUserQuesti
 // ---- Codex ----------------------------------------------------------------
 
 export function codexUserQuestionFromParams(params: unknown): ChatUserQuestionSet {
-  return questionSet(record(params)?.questions, (item) => {
+  return questionSet(asRecord(params)?.questions, (item) => {
     const question = text(item.question, MAX_QUESTION);
     // Codex's own id goes back with her answer: kept exactly, never cut.
     const id = typeof item.id === "string" && item.id.trim() && item.id.length <= USER_QUESTION_ID_MAX_CHARS ? item.id : undefined;
@@ -341,8 +338,8 @@ export const CODEX_USER_INPUT_UNANSWERED = { answers: {} } as const;
 
 /** Grok's request params, sent bare or wrapped in `{ method, params }`. */
 function grokParams(params: unknown): Record<string, unknown> | undefined {
-  const value = record(params);
-  return value && !Array.isArray(value.questions) && record(value.params) ? record(value.params) : value;
+  const value = asRecord(params);
+  return value && !Array.isArray(value.questions) && asRecord(value.params) ? asRecord(value.params) : value;
 }
 
 export function grokUserQuestionFromParams(params: unknown): ChatUserQuestionSet {
@@ -366,7 +363,7 @@ export function grokAskUserQuestionResponse(params: unknown, set: ChatUserQuesti
   const annotations: Record<string, { notes: string }> = {};
   set.questions.forEach((question, index) => {
     const answer = answers[question.id];
-    const key = record(list[index])?.question;
+    const key = asRecord(list[index])?.question;
     // A note alone answers nothing in Grok's shape: the question is left
     // unanswered, not given as "Other".
     if (!answer || typeof key !== "string" || (answer.selected.length === 0 && !answer.other)) return;
@@ -395,13 +392,13 @@ function answerText(value: unknown): string | undefined {
  *  the question takes them, one answer for a single-choice question, and at
  *  least one question answered. Throws with why otherwise. */
 export function normalizeUserQuestionAnswers(set: ChatUserQuestionSet, raw: unknown): ChatUserQuestionAnswers {
-  const value = record(raw);
+  const value = asRecord(raw);
   if (!value) throw new Error(ANSWER_NOT_READ);
   const result: ChatUserQuestionAnswers = {};
   for (const [id, item] of Object.entries(value)) {
     const question = set.questions.find((candidate) => candidate.id === id);
     if (!question) throw new Error("This answer is for a question the card did not ask.");
-    const answer = record(item);
+    const answer = asRecord(item);
     if (!answer) throw new Error(ANSWER_NOT_READ);
     const picked = answer.selected ?? [];
     if (!Array.isArray(picked) || picked.some((label) => typeof label !== "string")) throw new Error(ANSWER_NOT_READ);
