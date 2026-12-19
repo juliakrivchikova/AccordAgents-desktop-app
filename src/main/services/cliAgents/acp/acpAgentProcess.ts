@@ -6,7 +6,7 @@ import { CLI_AGENT_COMPACT_TIMEOUT_MS, MAX_CLI_ERROR_CHARS } from "../constants"
 import {
   emitLiveOutput, endCliStatusRow, endCliThought, errorText, reportSessionId, resumeOnlyMissError, showCliStatusRow, truncateText, type CliStatusRows
 } from "../runs/outputText";
-import { asRecord, lineSplitter, parseJsonRecord, stringField } from "../runs/records";
+import { asRecord, deferredPromise, lineSplitter, parseJsonRecord, stringField } from "../runs/records";
 import { RpcRequests } from "../runs/rpcRequests";
 import type {
   CliAgentCompactResult, CliAgentOutputCallback, CliAgentRunOptions, CliAgentSessionIdCallback, WarmAgentEntry, WarmRun, WarmSteer
@@ -23,8 +23,8 @@ export const ACP_SESSION_TIMEOUT_MS = 120_000;
  *  process is given up for another turn. */
 const ACP_CANCEL_GRACE_MS = 10_000;
 
-export type { AcpAgentNames, AcpProcessLaunch, AcpToolActivity, AcpTurn, AcpTurnTokens } from "./acpTypes";
-import type { AcpAgentNames, AcpProcessLaunch, AcpPromptDone, AcpToolActivity, AcpTurn, AcpTurnInput, AcpTurnTokens } from "./acpTypes";
+export type { AcpAgentNames, AcpForkSessionResult, AcpProcessLaunch, AcpToolActivity, AcpTurn, AcpTurnTokens } from "./acpTypes";
+import type { AcpAgentNames, AcpForkSessionResult, AcpProcessLaunch, AcpPromptDone, AcpToolActivity, AcpTurn, AcpTurnInput, AcpTurnTokens } from "./acpTypes";
 
 
 /**
@@ -51,6 +51,9 @@ export abstract class AcpAgentProcess {
   private sessionRestarted = false;
   /** A new session not yet told to the chat: it is the member's once the CLI took its first message. */
   private unreportedSession = false;
+  /** Missed fork cut reason produced by `forkSession`, reported once the forked session is ready. */
+  private forkCutMissed?: string;
+  private sessionForked = false;
   /** How the CLI takes the member's instructions at session/new (acpSystemPrompt), and whether the session made last took them. */
   protected instructionsWay?: AcpSystemPromptWay;
   private sessionTookInstructions = false;
@@ -133,6 +136,10 @@ export abstract class AcpAgentProcess {
   protected abstract newSession(cwd: string, instructions?: AcpSessionInstructions): Promise<Record<string, unknown> | undefined>;
 
   protected abstract resumeSession(sessionId: string, cwd: string): Promise<Record<string, unknown> | undefined>;
+
+  protected forkSession(_sourceSessionId: string, _cwd: string): Promise<AcpForkSessionResult> {
+    return Promise.reject(Object.assign(new Error(`${this.names.display} has no session fork.`), { forkCopyFailed: true }));
+  }
 
   /** The CLI cannot find the session it was asked to resume. */
   protected abstract isSessionMissing(error: unknown): boolean;
@@ -359,10 +366,7 @@ export abstract class AcpAgentProcess {
     const controller = new AbortController();
     turn.asks.set(key, controller);
     this.pauseTimer(turn);
-    let delivered!: (delivery: CodexServerRequestDelivery) => void;
-    let notDelivered!: (error: Error) => void;
-    const responseDelivered = new Promise<CodexServerRequestDelivery>((resolve, reject) => { delivered = resolve; notDelivered = reject; });
-    void responseDelivered.catch(() => undefined);
+    const { promise: responseDelivered, resolve: delivered, reject: notDelivered } = deferredPromise<CodexServerRequestDelivery>();
     let result: unknown;
     try {
       result = await turn.onRequest({ id, method, params, signal: controller.signal, responseDelivered });
@@ -430,6 +434,11 @@ export abstract class AcpAgentProcess {
     const cwd = this.launch.repoPath ?? process.cwd();
     let opened: Record<string, unknown> | undefined;
     let resumed = false;
+    let forked = false;
+    this.sessionRestarted = false;
+    this.sessionTookInstructions = false;
+    this.sessionForked = false;
+    this.forkCutMissed = undefined;
     if (this.sessionId) {
       try {
         opened = await this.resumeSession(this.sessionId, cwd);
@@ -442,6 +451,19 @@ export abstract class AcpAgentProcess {
         this.sessionRestarted = true;
       }
     }
+    const forkSource = this.turnOptions.forkFromSessionId?.trim();
+    if (!this.sessionId && !mustResume && forkSource) {
+      const made = await this.forkSession(forkSource, cwd);
+      opened = made.opened;
+      const forkedId = stringField(opened ?? {}, "sessionId")?.trim();
+      if (!forkedId || forkedId === forkSource || (made.sourceSessionId && forkedId === made.sourceSessionId)) {
+        throw Object.assign(new Error(`${this.names.cli} session/fork returned no session id`), { forkCopyFailed: true });
+      }
+      this.sessionId = forkedId;
+      this.forkCutMissed = made.cutMissed;
+      this.sessionForked = true;
+      forked = true;
+    }
     if (!this.sessionId) {
       const made = await newSessionWithInstructions((given) => this.newSession(cwd, given), this.instructionsWay, this.turnOptions.role?.instructions,
         (error) => void this.launch.debugLogs?.write(`${this.names.log}.system-prompt-refused`, { way: this.instructionsWay, error: errorText(error) }));
@@ -451,14 +473,19 @@ export abstract class AcpAgentProcess {
       this.sessionId = sessionId;
     }
     try {
-      await this.prepareSession(this.sessionId, opened, resumed);
+      await this.prepareSession(this.sessionId, opened, resumed || forked);
     } catch (error) {
-      // A new session the CLI would not set up is not the member's: the next message starts another.
+      // A new or forked session the CLI would not set up is not the member's: the next message starts another.
       if (!resumed) this.sessionId = undefined;
+      if (forked && error && typeof error === "object") Object.assign(error, { forkCopyFailed: true });
       throw error;
     }
-    if (resumed || !deferNew) reportSessionId(onSessionId, this.sessionId);
-    else this.unreportedSession = true;
+    if (resumed || !deferNew) {
+      this.unreportedSession = false;
+      reportSessionId(onSessionId, this.sessionId);
+    } else {
+      this.unreportedSession = true;
+    }
     return this.sessionId;
   }
 
@@ -470,15 +497,21 @@ export abstract class AcpAgentProcess {
     if (signal?.aborted) throw new Error(`${this.names.cli} turn was cancelled`);
     // This turn's own (set just before it runs): a compaction tells nobody.
     const { onPromptSent: onSent, onPromptTaken } = this.turnOptions;
-    const freshSession = !this.sessionId;
+    const freshSession = !this.sessionId && !this.turnOptions.forkFromSessionId;
     const role = this.turnOptions.role; // this turn's, not those of the launch (a compaction's has no prompt)
     // What the CLI says while its session starts (Grok's MCP servers) goes to this message, which says so meanwhile.
     this.startOutput = onOutput;
     const starting: CliStatusRows = {};
     if (!this.sessionStarting) showCliStatusRow(starting, onOutput, `Starting ${this.names.display}`, undefined, "startRow");
     let sessionId: string;
+    let forkCutMissed: string | undefined;
+    let forkedNow = false;
     try {
       sessionId = await this.ensureSession(onSessionId, true).finally(() => endCliStatusRow(starting, onOutput, "remove", "startRow"));
+      forkCutMissed = this.forkCutMissed;
+      this.forkCutMissed = undefined;
+      forkedNow = this.sessionForked;
+      this.sessionForked = false;
       // Stopped while the session was opening, or while its CLI got ready for the turn: nothing is sent.
       if (!signal?.aborted) await this.beforeTurn(sessionId);
       if (signal?.aborted) this.retireUnreportedSession();
@@ -488,6 +521,12 @@ export abstract class AcpAgentProcess {
       if (this.startOutput === onOutput) this.startOutput = undefined;
       throw error;
     }
+    // Commit the forked copy before notifying a missed cut or running a potentially long prompt (matches Codex).
+    if (forkedNow && this.unreportedSession) {
+      this.unreportedSession = false;
+      reportSessionId(onSessionId, sessionId);
+    }
+    if (forkCutMissed) this.turnOptions.onForkCutMissed?.(forkCutMissed);
     // The message that starts over a lost session is the one its turn asked
     // for: sent once, never again for a later message.
     const restarted = this.sessionRestarted;
@@ -515,29 +554,37 @@ export abstract class AcpAgentProcess {
       turn = await this.prompt(sessionId, acpPromptBlocks(text, images), { signal, onOutput, onRequest, timeoutMs, compaction: false, onTaken: take, onSent: onSent && (() => onSent(true)) });
     } catch (error) {
       if (!taken) this.retireUnreportedSession();
-      throw this.instructedInSession(error, sessionId);
+      throw this.turnError(error, sessionId, forkCutMissed);
     }
     take();
+    return this.buildTurnResult(turn, sessionId, startedAt, { restarted, forkCutMissed });
+  }
+
+  private buildTurnResult(turn: AcpPromptDone, sessionId: string, startedAt: number, extra?: { restarted?: boolean; forkCutMissed?: string }): ParticipantRunResult {
     return {
       participant: this.launch.participant,
       ok: true,
       content: turn.text.trim(),
       durationMs: Date.now() - startedAt,
       sessionId,
-      ...(restarted ? { sessionRestarted: true } : {}),
-      roleRuntime: this.instructedByMessage === sessionId ? "prompt-fallback" : undefined,
+      ...(extra?.restarted ? { sessionRestarted: true } : {}),
+      ...(this.instructedByMessage === sessionId ? { roleRuntime: "prompt-fallback" as const } : {}),
       contextUsage: this.lastContext,
       // A message typed into it took the CLI's work over (steer): the member goes on in that message's reply.
       ...(turn.handedOver ? { turnContinues: true } : {}),
       ...(turn.warnings.length > 0 ? { warnings: turn.warnings } : {}),
+      ...(extra?.forkCutMissed ? { forkCutMissed: extra.forkCutMissed } : {}),
+      ...(turn.sessionCut ? { sessionCut: turn.sessionCut } : {}),
       ...this.turnResultExtras()
     };
   }
 
-  /** A turn of a session whose first message carried the member's instructions (the list of notes too) failed
-   *  or was stopped: it says so all the same, so a copy of the member's session read before keeps it (CliRuns.failed). */
-  private instructedInSession(error: unknown, sessionId: string): unknown {
-    return this.instructedByMessage === sessionId && error && typeof error === "object" ? Object.assign(error, { roleRuntime: "prompt-fallback" }) : error;
+  /** Carries prompt-fallback and missed fork cut metadata on turn errors (CliRuns.failed / AcpRuns). */
+  private turnError(error: unknown, sessionId: string, forkCutMissed?: string): unknown {
+    if (!error || typeof error !== "object") return error;
+    if (this.instructedByMessage === sessionId) Object.assign(error, { roleRuntime: "prompt-fallback" });
+    if (forkCutMissed) Object.assign(error, { forkCutMissed });
+    return error;
   }
 
   /** A new session whose first message the CLI never took is not the
@@ -639,7 +686,11 @@ export abstract class AcpAgentProcess {
         if (stopReason === "max_tokens" || stopReason === "max_turn_requests" || stopReason === "refusal") {
           turn.warnings.push(`${this.names.display} ended the turn early (${stopReason.replace(/_/g, " ")}).`);
         }
-        resolveDone({ text: turn.text, stopReason, warnings: turn.warnings, context: turn.context, handedOver: Boolean(turn.handover && !turn.handover.joining) });
+        resolveDone({
+          text: turn.text, stopReason, warnings: turn.warnings, context: turn.context,
+          handedOver: Boolean(turn.handover && !turn.handover.joining),
+          ...(turn.sessionCut ? { sessionCut: turn.sessionCut } : {})
+        });
       }, turn.cancelled || stopReason === "cancelled"),
       reject: (error) => finish(() => rejectDone(this.compactionOutcome(turn, error)), true),
       activate: () => {
@@ -825,18 +876,7 @@ export abstract class AcpAgentProcess {
     if (outcome !== "taken") return outcome;
     void this.launch.debugLogs?.write(`${this.names.log}.steered`, { sessionId });
     reportSessionId(onSessionId, sessionId);
-    return { reply: done.then((turn) => ({
-      participant: this.launch.participant,
-      ok: true,
-      content: turn.text.trim(),
-      durationMs: Date.now() - startedAt,
-      sessionId,
-      ...(this.instructedByMessage === sessionId ? { roleRuntime: "prompt-fallback" as const } : {}),
-      contextUsage: this.lastContext,
-      ...(turn.handedOver ? { turnContinues: true } : {}),
-      ...(turn.warnings.length > 0 ? { warnings: turn.warnings } : {}),
-      ...this.turnResultExtras()
-    }), (error: unknown) => { throw this.instructedInSession(error, sessionId); }) };
+    return { reply: done.then((turn) => this.buildTurnResult(turn, sessionId, startedAt), (error: unknown) => { throw this.turnError(error, sessionId); }) };
   }
 
   private sendCancel(sessionId: string): Promise<void> {

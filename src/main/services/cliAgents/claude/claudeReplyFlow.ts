@@ -9,7 +9,7 @@ import {
 } from "./replies";
 import type { ClaudeWarmProcessHooks, ClaudeWarmProcessState } from "./types";
 import { SESSION_LOG_RETRIES } from "../constants";
-import { emitLiveOutput, errorText, reportSessionId } from "../runs/outputText";
+import { emitLiveOutput, emitStatusRow, errorText, reportSessionId } from "../runs/outputText";
 import { asRecord, findSessionId, stringField } from "../runs/records";
 import type { ClaudeWarmReply, CliAgentBackgroundTask, CliAgentOutputEvent, CliAgentReplyStart, CliAgentSelfResumedTurn } from "../types";
 import type { CliModules } from "../modules";
@@ -345,10 +345,7 @@ export class ClaudeReplyFlow {
     if (tasks.length === 0) return;
     // A note on the finished reply, not a live row: the work belongs to the
     // process, and its result arrives as a reply of its own.
-    emitLiveOutput(claudeWarmReplyOutput(reply), "tool", `Running in the background: ${tasks.join("; ")}\n`, undefined, {
-      activityKind: "status",
-      activityStatus: "completed"
-    });
+    emitStatusRow(claudeWarmReplyOutput(reply), `Running in the background: ${tasks.join("; ")}`, "completed");
     void this.cli.cliRuns.writeDebugLog("cli-agent-claude-reply-left-background-work", {
       liveTasks: tasks.length
     });

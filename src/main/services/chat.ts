@@ -190,7 +190,7 @@ export class ChatService {
   }
 
   /** Desktop side: see machineForkToNewChatSupport. */
-  setMachineForkToNewChatSupport(lookup: ((machineId: string) => ForkToNewChatMachineSupport) | undefined): void {
+  setMachineForkToNewChatSupport(lookup: ((machineId: string, kind?: ChatProviderKind) => ForkToNewChatMachineSupport) | undefined): void {
     this.modules.machineSupport.setMachineForkToNewChatSupport(lookup);
   }
 

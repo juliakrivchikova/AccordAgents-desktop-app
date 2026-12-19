@@ -600,7 +600,8 @@ test("codex: a fork answered with the source's own id is refused, so the member 
 test("a fork's source is missing only by the CLIs' own words for it, not by any other \"not found\"", () => {
   assert.equal(isForkSourceMissingError("No conversation found with session ID: 8c1f0a6e-5c1b-4a8e-9f00-1b2c3d4e5f60"), true);
   assert.equal(isForkSourceMissingError("thread/fork failed: no rollout found for thread id 019a-parent"), true);
-  for (const other of ["Model not found: gpt-unknown", "File not found: src/app.ts", "MCP server not found", "session does not exist yet", undefined]) {
+  assert.equal(isForkSourceMissingError("agy session/fork failed: Session not found: abc-123"), true);
+  for (const other of ["Model not found: gpt-unknown", "File not found: src/app.ts", "MCP server not found", "MCP session not found", "Browser session not found", "HTTP 404: session not found", "mySession not found", "session does not exist yet", undefined]) {
     assert.equal(isForkSourceMissingError(other), false, String(other));
   }
 });

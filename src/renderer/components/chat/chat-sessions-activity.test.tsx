@@ -342,6 +342,19 @@ test("a finished sessions reply never duplicates its text when display normaliza
     }
   } as Partial<ChatMessage>);
   const fullRoot = renderSessionsRow(nonTrailing, sessions);
-  assert.equal(textOf(fullRoot).split("Final unique body.").length - 1, 1);
+  const fullText = textOf(fullRoot);
+  assert.equal(fullText.split("Final unique body.").length - 1, 1);
+  assert.match(fullText, /Setup\./, "keeps text before non-trailing final");
+  assert.match(fullText, /Extra\./, "keeps text after non-trailing final");
   assert.equal(fullRoot.findAll((node) => node.type === "button" && node.props["data-testid"] === "chat-sessions-run-fold").length, 1);
+
+  const failed = chatMessage("main-failed", "participant", 16, {
+    participantId: MAIN.id, status: "error", content: "@main stopped before it returned a response (API 529).", metadata: {
+      workedMs: 5_000, processingTranscript: { content: "Checking config.\n\nThe bug is in parseArgs.", capturedAt: new Date().toISOString(), originalLength: 42 },
+      activityEvents: [activity("q3", "command", "Running command", 17, "ls")]
+    }
+  } as Partial<ChatMessage>);
+  const failedText = textOf(renderSessionsRow(failed, sessions));
+  assert.match(failedText, /Checking config\./, "failed reply keeps streamed words before tool call");
+  assert.match(failedText, /The bug is in parseArgs\./, "failed reply keeps streamed words after tool call");
 });

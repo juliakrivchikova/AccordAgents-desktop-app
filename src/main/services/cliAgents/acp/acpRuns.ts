@@ -5,7 +5,6 @@ import type { ParticipantRunResult } from "../../providers";
 import { errorText, failedCompact } from "../runs/outputText";
 import { agentRunEnv, withAppMcpClientStatus } from "../runs/runEnvironment";
 import type { CliAgentCompactResult, CliAgentRunOptions, CliCompaction, CliRun, WarmAgentEntry } from "../types";
-import { NATIVE_SESSIONS_SHUTTING_DOWN } from "../warm/warmAgents";
 import { processExited, warmAgentKey, warmAgentScopeKey, withoutWarm } from "../warm/warmKeys";
 import type { CliModules } from "../modules";
 import type { CliDependencies } from "../dependencies";
@@ -49,17 +48,12 @@ export class AcpRuns {
     // A request delivered now goes into the turn that runs, for a CLI that
     // takes a message mid-turn (WarmAgentEntry.steer).
     let steering = options.steerIntoRunningTurn;
-    const busyOther = steering && this.cli.warmAgents.runningOtherProcess(scopeKey, key);
-    if (busyOther && steering) {
-      // The turn runs on a process started with other settings: it is not
-      // taken there, it is cut (the caller does), and this one starts after it.
+    const otherDone = this.cli.warmAgents.waitForOtherRunningProcess(scopeKey, key, steering, (busyOther) => {
       void this.deps.debugLogs?.write("cli-agent-steer-other-process", {
         providerKind: participant.kind, participantId: participant.id, conversationId: warm.conversationId, differs: differingKeyFields(busyOther.key, key)
       });
-      steering("not-steered");
-      steering = undefined;
-      await busyOther.queue.catch(() => undefined);
-    }
+    });
+    if (otherDone) { steering = undefined; await otherDone; }
     let entry: WarmAgentEntry;
     try {
       entry = await this.liveEntry(key, scopeKey, participant, repoPath, kind, options);
@@ -100,7 +94,7 @@ export class AcpRuns {
           // Stopped, and the CLI said so: the process keeps the session for the next message.
           this.cli.warmAgents.scheduleWarmIdleTimer(live, warm.idleTimeoutMs);
         }
-        return this.cli.cliRuns.failed(participant, error);
+        return this.cli.cliRuns.failed(participant, error, undefined, signal);
       }
     };
     return this.cli.warmAgents.admitWarmRun(live, task, steering);
@@ -154,7 +148,7 @@ export class AcpRuns {
 
   /** The member's live process for these settings: the one running, or a new
    *  one once any other process of the member has closed. */
-  private async liveEntry(
+  private liveEntry(
     key: string,
     scopeKey: string,
     participant: ParticipantConfig,
@@ -162,30 +156,12 @@ export class AcpRuns {
     kind: ConversationKind,
     options: CliAgentRunOptions
   ): Promise<WarmAgentEntry> {
-    if (this.cli.warmAgents.admissionClosed(options.warm?.conversationId)) {
-      throw new Error(NATIVE_SESSIONS_SHUTTING_DOWN);
-    }
-    // One being retired still serves a joined reply: the next starts after
-    // it (waited for before preparing, which a quit waits for).
-    const retiring = this.cli.warmAgents.entries.get(key)?.retiring;
-    if (retiring) {
-      await retiring;
-      if (this.cli.warmAgents.admissionClosed(options.warm?.conversationId)) {
-        throw new Error(NATIVE_SESSIONS_SHUTTING_DOWN);
-      }
-    }
-    const finishPreparation = this.cli.warmAgents.beginWarmPreparation(key);
-    try {
-      await this.cli.warmAgents.closeStaleWarmAgents(scopeKey, key);
-      const existing = await this.cli.warmAgents.keptEntry(key);
-      if (existing) return existing;
+    return this.cli.warmAgents.acquireWarmEntry(key, scopeKey, options.warm?.conversationId, async () => {
       const entry = await this.cli.warmAgents.createTrackedWarmAgent(key, () => this.spawn(key, scopeKey, participant, repoPath, kind, options), options.agentEnvGeneration,
         options.memberSkillsDir);
       this.cli.cliRuns.logWarm("started", participant, options.warm?.conversationId, { runtime: this.provider.runtime });
       return entry;
-    } finally {
-      finishPreparation();
-    }
+    });
   }
 
   private async spawn(
@@ -228,7 +204,7 @@ export class AcpRuns {
         options
       );
     } catch (error) {
-      return this.cli.cliRuns.failed(participant, error);
+      return this.cli.cliRuns.failed(participant, error, undefined, signal);
     } finally {
       if (entry) await this.cli.warmAgentClose.closeWarmAgent(entry, "one-shot-complete");
     }

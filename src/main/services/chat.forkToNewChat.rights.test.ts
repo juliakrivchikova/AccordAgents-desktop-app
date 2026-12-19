@@ -111,9 +111,12 @@ test("the computer's offer says why each of its CLIs cannot run a forked member,
     { kind: "codex-cli", label: "Codex CLI", installed: true }
   ];
   const { service } = testService({ conversations: [], agents: notSignedIn, machines: [{ id: "m-new", name: "New" }, { id: "m-old", name: "Old" }] });
-  service.setMachineForkToNewChatSupport((machineId) => machineId === "m-new" ? "supported" : "outdated");
+  service.setMachineForkToNewChatSupport((machineId, kind) => machineId === "m-new" && kind !== "gemini-cli" ? "supported" : "outdated");
   const offer = await service.newChatOptions([]);
   assert.deepEqual(offer?.fork?.machines, { "m-new": "supported", "m-old": "outdated" });
+  assert.deepEqual(offer?.fork?.antigravityMachines, { "m-new": "outdated", "m-old": "outdated" });
+  assert.match(String(forkToNewChatReasonFromOffer({ running: { ...REVIEWER, kind: "gemini-cli", homeMachineId: "m-new" }, answered: true, offer: offer!.fork! })), /older program/);
+  assert.match(String(forkToNewChatReasonFromOffer({ running: { ...REVIEWER, kind: "gemini-cli", homeMachineId: undefined }, answered: true, offer: { judged: true, localProviders: [{ kind: "claude-code" }], machines: {} } })), /does not fork Antigravity/);
   const providers = [{ kind: "claude-code" as const, enabled: true }, { kind: "codex-cli" as const, enabled: true }];
   for (const member of [{ kind: "claude-code" as const }, { kind: "codex-cli" as const }, { kind: "claude-code" as const, hostId: "gone" }]) {
     assert.equal(forkLocalProviderUnavailable(member, offer!.fork!), localProviderUnavailableReason(member, notSignedIn, providers, []),

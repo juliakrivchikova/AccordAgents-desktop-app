@@ -39,8 +39,8 @@ export class MachineSupport {
    *  session in another chat (Fork to new chat), by the last hello it sent
    *  this desktop, connected or not: its program changes only through this
    *  desktop. */
-  forkToNewChatSupport(machineId: string): ForkToNewChatMachineSupport {
-    return forkToNewChatSupportFromHello((this.link.machineConnections.connections.get(machineId)?.record ?? this.link.machineConnections.enrolled.get(machineId))?.lastHello);
+  forkToNewChatSupport(machineId: string, kind?: ChatProviderKind): ForkToNewChatMachineSupport {
+    return forkToNewChatSupportFromHello((this.link.machineConnections.connections.get(machineId)?.record ?? this.link.machineConnections.enrolled.get(machineId))?.lastHello, kind);
   }
 
   /** Whether a machine runs Codex's Full Access and Plan mode as the menus

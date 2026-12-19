@@ -58,7 +58,7 @@ export class NewChatOffers {
       agents,
       providers: settings.providers ?? [],
       hosts: settings.cliProviderHosts ?? [],
-      machineSupport: (machineId) => this.chat.machineSupport.machineForkToNewChatSupport?.(machineId) ?? "unknown"
+      machineSupport: (machineId, kind) => this.chat.machineSupport.machineForkToNewChatSupport?.(machineId, kind) ?? "unknown"
     });
   }
 
@@ -217,6 +217,7 @@ export class NewChatOffers {
     return {
       ...forkToNewChatLocalProviders(agents, settings.providers ?? [], settings.cliProviderHosts ?? []),
       machines: Object.fromEntries(machines.map((machine) => [machine.id, this.chat.machineSupport.machineForkToNewChatSupport?.(machine.id) ?? "unknown"])),
+      antigravityMachines: Object.fromEntries(machines.map((machine) => [machine.id, this.chat.machineSupport.machineForkToNewChatSupport?.(machine.id, "gemini-cli") ?? "unknown"])),
       basePermissions: normalizeParticipantPermissionsForRole(role, newChatMemberPermissions(true), true)
     };
   }

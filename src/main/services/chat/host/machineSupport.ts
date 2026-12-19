@@ -33,7 +33,7 @@ export class MachineSupport {
   machineSessionMove?: (target: { machineId?: string; instanceId?: string }) => MachineSessionMoveTarget;
   /** Desktop side: whether a machine starts a main session from a copy of a
    *  member's session in another chat (Fork to new chat; its last hello). */
-  machineForkToNewChatSupport?: (machineId: string) => ForkToNewChatMachineSupport;
+  machineForkToNewChatSupport?: (machineId: string, kind?: ChatProviderKind) => ForkToNewChatMachineSupport;
   machineCliModesSupport?: (machineId: string) => CliModesMachineSupport;
   /** Desktop side: the CLIs whose never-asking mode a machine's program runs
    *  (its last hello); undefined while it has never greeted. */
@@ -56,7 +56,7 @@ export class MachineSupport {
   }
 
   /** Desktop side: see machineForkToNewChatSupport. */
-  setMachineForkToNewChatSupport(lookup: ((machineId: string) => ForkToNewChatMachineSupport) | undefined): void {
+  setMachineForkToNewChatSupport(lookup: ((machineId: string, kind?: ChatProviderKind) => ForkToNewChatMachineSupport) | undefined): void {
     this.machineForkToNewChatSupport = lookup;
   }
 

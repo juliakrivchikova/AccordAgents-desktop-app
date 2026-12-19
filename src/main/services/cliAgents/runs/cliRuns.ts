@@ -223,18 +223,21 @@ export class CliRuns {
     void this.writeDebugLog(`cli-agent-warm-${event}`, { providerKind: participant.kind, participantId: participant.id, conversationId, ...fields });
   }
 
-  failed(participant: ParticipantConfig, error: unknown, durationMs?: number): ParticipantRunResult {
+  failed(participant: ParticipantConfig, error: unknown, durationMs?: number, signal?: AbortSignal): ParticipantRunResult {
     const message = errorText(error);
-    // A session that took the member's instructions in its first message
-    // before the turn failed (AcpAgentProcess.run): the chat records it.
-    const promptFallback = (error as { roleRuntime?: unknown } | undefined)?.roleRuntime === "prompt-fallback";
+    const record = error as { roleRuntime?: unknown; forkCopyFailed?: unknown; forkCutMissed?: unknown } | undefined;
+    // A session that took the member's instructions in its first message before the turn failed (AcpAgentProcess.run): the chat records it.
+    const promptFallback = record?.roleRuntime === "prompt-fallback";
+    const forkCopyFailed = record?.forkCopyFailed === true && !signal?.aborted;
     return {
       participant,
       ok: false,
       content: this.visibleFailureText(participant, error, message),
       error: message,
       durationMs,
-      ...(promptFallback ? { roleRuntime: "prompt-fallback" as const } : {})
+      ...(promptFallback ? { roleRuntime: "prompt-fallback" as const } : {}),
+      ...(typeof record?.forkCutMissed === "string" ? { forkCutMissed: record.forkCutMissed } : {}),
+      ...(forkCopyFailed ? { forkCopyFailed: true } : {})
     };
   }
 

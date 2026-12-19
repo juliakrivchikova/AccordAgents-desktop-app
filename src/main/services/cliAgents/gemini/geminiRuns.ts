@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { constants } from "node:fs";
-import { access, mkdtemp, rm } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
+import { access } from "node:fs/promises";
+import { homedir } from "node:os";
 import path from "node:path";
 import type { AgentContextUsage, ParticipantConfig } from "../../../../shared/types";
 import { commandEnvironment, runCommand, spawnCommand } from "../../command";
@@ -25,7 +25,7 @@ import {
 } from "./runTail";
 import { ANSI_ESCAPE_RE } from "../models/claudeModelProbe";
 import { errorText, reportSessionId, keptOptions, rerunOneShot, truncateText, withWarnings } from "../runs/outputText";
-import { readOptionalFile } from "../runs/records";
+import { readOptionalFile, withTempDir } from "../runs/records";
 import { agentRunEnv, promptWithImageFallback, withAppMcpClientStatus } from "../runs/runEnvironment";
 import type { CliAgentCompactResult, CliAgentRoleOptions, CliAgentRunOptions, CliCompaction, CliRun } from "../types";
 import { withoutWarm } from "../warm/warmKeys";
@@ -61,6 +61,9 @@ export class GeminiRuns {
     // `promptCapabilities.image`, checked 2026-12-01).
     if (antigravityRunsOverAcp(participant)) {
       return this.runOverAcp({ participant, prompt, repoPath, kind, signal, options });
+    }
+    if (options.forkFromSessionId) {
+      return { ...this.cli.cliRuns.failed(participant, new Error("Antigravity sessions on a Gemini API key cannot be forked.")), forkCopyFailed: true };
     }
     // Print mode takes no pictures: they are named after the prompt for the
     // app's attachment tools.
@@ -123,12 +126,12 @@ export class GeminiRuns {
     warnings.push(...await this.appToolWarnings(participant, options));
     const usesRolePromptFallback = Boolean(options.role && !options.sessionId);
     const effectivePrompt = usesRolePromptFallback ? (options.role as CliAgentRoleOptions).promptFallbackPrompt : prompt;
-    let logDir: string | undefined;
-    let child: ChildProcessWithoutNullStreams | undefined;
-    let tail: { stop: () => void; sessionId: () => string | undefined } | undefined;
-    const cleanupTimers = new Set<NodeJS.Timeout>();
     try {
-      logDir = await mkdtemp(path.join(tmpdir(), "accordagents-gemini-goal-"));
+      return await withTempDir("accordagents-gemini-goal-", async (logDir) => {
+      let child: ChildProcessWithoutNullStreams | undefined;
+      let tail: { stop: () => void; sessionId: () => string | undefined } | undefined;
+      const cleanupTimers = new Set<NodeJS.Timeout>();
+      try {
       const logFilePath = path.join(logDir, "run.log");
       const invocation = buildGeminiInteractiveGoalInvocation({
         participant,
@@ -306,18 +309,17 @@ export class GeminiRuns {
         roleRuntime: usesRolePromptFallback ? "prompt-fallback" : undefined
       }, participant, options);
       return withWarnings(runResult, warnings);
+      } finally {
+        tail?.stop();
+        cleanupTimers.forEach((timer) => clearTimeout(timer));
+        if (child && child.exitCode === null && !child.killed) {
+          this.terminateProcessIds(antigravityDescendantPids(child.pid), "SIGKILL");
+          child.kill("SIGKILL");
+        }
+      }
+      });
     } catch (error) {
       return withWarnings(this.cli.cliRuns.failed(participant, error, Date.now() - startedAt), warnings);
-    } finally {
-      tail?.stop();
-      cleanupTimers.forEach((timer) => clearTimeout(timer));
-      if (child && child.exitCode === null && !child.killed) {
-        this.terminateProcessIds(antigravityDescendantPids(child.pid), "SIGKILL");
-        child.kill("SIGKILL");
-      }
-      if (logDir) {
-        await rm(logDir, { recursive: true, force: true }).catch(() => undefined);
-      }
     }
   }
 
@@ -329,9 +331,8 @@ export class GeminiRuns {
     // delivery always uses the prompt fallback on the session's first turn.
     const usesRolePromptFallback = Boolean(options.role && !options.sessionId);
     const effectivePrompt = usesRolePromptFallback ? (options.role as CliAgentRoleOptions).promptFallbackPrompt : prompt;
-    let logDir: string | undefined;
     try {
-      logDir = await mkdtemp(path.join(tmpdir(), "accordagents-gemini-"));
+      return await withTempDir("accordagents-gemini-", async (logDir) => {
       const logFilePath = path.join(logDir, "run.log");
       const invocation = buildGeminiExecInvocation({
         participant,
@@ -412,6 +413,7 @@ export class GeminiRuns {
         contextUsage
       }, participant, options);
       return withWarnings(runResult, warnings);
+      });
     } catch (error) {
       // Live output and the caller's deadline go on with the restarted run; dropping them left restarts silent in the chat UI.
       const again = keptOptions(options, ["persistSession", "extraReadableDirs", "memberSkillsDir", "agentMode", "permissions", "appMcp", "agentEnv",
@@ -421,10 +423,6 @@ export class GeminiRuns {
       });
       if (rerun) return rerun;
       return withWarnings(this.cli.cliRuns.failed(participant, error, Date.now() - startedAt), warnings);
-    } finally {
-      if (logDir) {
-        await rm(logDir, { recursive: true, force: true }).catch(() => undefined);
-      }
     }
   }
 

@@ -16,6 +16,10 @@ import { createInterface } from "node:readline";
 // - Codex 0.155.1 app-server `thread/fork` with `lastTurnId` keeps the
 //   thread through that turn (before a later compaction too); an unknown turn
 //   is refused ("turn not found: …").
+// - Antigravity agy 1.6.1 ACP `session/fork` with
+//   `_meta.jetbrains.air.fork.messageId` (`step-<step_index>`, as emitted on
+//   `agent_message_chunk` / `agent_thought_chunk`) keeps the session through
+//   that step; an unknown or invalid step is refused (-32602).
 
 /** Where the copy ends, as the chat asked (ChatSessionForkCut without its
  *  `unknown`): the CLI's own point, or the reply's finish on this device's
@@ -39,9 +43,10 @@ export type ForkCutDecision =
   | { kind: "missed"; reason: string };
 
 /** The CLI refused the point the copy was to end at: Claude Code's words
- *  for a message it did not load, Codex's for an unknown turn. */
+ *  for a message it did not load, Codex's for an unknown turn, or
+ *  Antigravity's for an invalid or missing fork step. */
 export function isForkCutMissingError(text: string | undefined): boolean {
-  return /no message found with message\.uuid|turn not found/i.test(text ?? "");
+  return /no message found with message\.uuid|turn not found|has no step \d+ to fork at|fork point message .* is not a message of this agent/i.test(text ?? "");
 }
 
 // Said in a line every device shows: none says "here".
@@ -258,4 +263,67 @@ export function codexForkCut(turnsNewestFirst: ReadonlyArray<CodexTurnSummary>, 
   const index = turnsNewestFirst.findIndex((turn) => codexTurnEndedBy(turn, finish));
   if (index >= 0) return { kind: "cut", at: turnsNewestFirst[index]!.id };
   return complete ? { kind: "missed", reason: FORK_CUT_NO_TURN_BY_THEN } : undefined;
+}
+
+/** A `PLANNER_RESPONSE` step of an Antigravity transcript (`transcript.jsonl`). */
+export interface AntigravityTranscriptRow {
+  stepIndex: number;
+  at: number;
+}
+
+function antigravityTranscriptRow(line: string): AntigravityTranscriptRow | undefined {
+  if (!line.includes("\"PLANNER_RESPONSE\"")) return undefined;
+  let entry: Record<string, unknown>;
+  try {
+    entry = JSON.parse(line) as Record<string, unknown>;
+  } catch {
+    return undefined;
+  }
+  if (!entry || typeof entry !== "object" || entry.type !== "PLANNER_RESPONSE") return undefined;
+  const stepIndex = entry.step_index;
+  if (typeof stepIndex !== "number" || !Number.isInteger(stepIndex) || stepIndex < 0) return undefined;
+  const at = typeof entry.created_at === "string" ? Date.parse(entry.created_at) : Number.NaN;
+  return Number.isFinite(at) ? { stepIndex, at } : undefined;
+}
+
+/**
+ * Where an Antigravity fork of a reply from before `sessionCut` stops, from
+ * its transcript's `PLANNER_RESPONSE` steps: the highest `step_index` written
+ * by `finishedBy` (agy writes steps out of order at times, so `step_index`,
+ * not file position, picks the latest one).
+ */
+export function antigravityForkCut(transcript: string | ReadonlyArray<AntigravityTranscriptRow>, finishedBy: string): ForkCutDecision {
+  const finish = Date.parse(finishedBy);
+  if (!Number.isFinite(finish)) return { kind: "missed", reason: FORK_CUT_NO_TURN_BY_THEN };
+  const rows = typeof transcript === "string"
+    ? transcript.split("\n").map(antigravityTranscriptRow).filter((row): row is AntigravityTranscriptRow => Boolean(row))
+    : transcript;
+  let best = -1;
+  for (const row of rows) {
+    if (row.at <= finish && row.stepIndex > best) best = row.stepIndex;
+  }
+  return best >= 0 ? { kind: "cut", at: `step-${best}` } : { kind: "missed", reason: FORK_CUT_NO_TURN_BY_THEN };
+}
+
+/** Reads an Antigravity `transcript.jsonl` a line at a time into `PLANNER_RESPONSE` rows. */
+export async function readAntigravityTranscriptRows(file: string): Promise<AntigravityTranscriptRow[]> {
+  const rows: AntigravityTranscriptRow[] = [];
+  const lines = createInterface({ input: createReadStream(file, { encoding: "utf8" }), crlfDelay: Infinity });
+  for await (const line of lines) {
+    const row = antigravityTranscriptRow(line);
+    if (row) rows.push(row);
+  }
+  return rows;
+}
+
+/** Reads an Antigravity `transcript.jsonl` and resolves its fork cut by `finishedBy`. */
+export async function readAntigravityForkCut(file: string, finishedBy: string): Promise<ForkCutDecision> {
+  if (!Number.isFinite(Date.parse(finishedBy))) return { kind: "missed", reason: FORK_CUT_NO_TURN_BY_THEN };
+  let rows: AntigravityTranscriptRow[];
+  try {
+    rows = await readAntigravityTranscriptRows(file);
+  } catch {
+    return { kind: "missed", reason: FORK_CUT_TRANSCRIPT_UNREADABLE };
+  }
+  return antigravityForkCut(rows, finishedBy);
 }

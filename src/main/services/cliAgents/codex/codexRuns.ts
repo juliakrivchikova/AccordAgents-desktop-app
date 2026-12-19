@@ -1,6 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import type { ChatReasoningEffort, ConversationKind, ParticipantConfig } from "../../../../shared/types";
 import { CLI_DIAGNOSTIC_TAIL_CHARS, ensureLoginShellEnvPrimed, runCommand } from "../../command";
@@ -12,7 +10,7 @@ import type { ParticipantRunResult } from "../../providers";
 import { CodexAppServerRunError } from "./appServerErrors";
 import { codexReasoningEffort, codexRunAccess, isCodexDeveloperInstructionsUnsupported } from "./appServerParams";
 import { errorText, failedCompact, isResumeMiss, reportSessionId, keptOptions, rerunOneShot, startingRow, withWarnings } from "../runs/outputText";
-import { readOptionalFile } from "../runs/records";
+import { readOptionalFile, withTempDir } from "../runs/records";
 import { agentRunEnv, withAppMcpClientStatus } from "../runs/runEnvironment";
 import type { CliAgentCompactResult, CliAgentRunOptions, CliAgentWarmOptions, CliCompaction, CliRun, WarmAgentEntry } from "../types";
 import { processExited, warmAgentKey, warmAgentScopeKey, withoutWarm } from "../warm/warmKeys";
@@ -121,21 +119,13 @@ export class CodexRuns {
     if (warm && kind === "chat" && process.env[CODEX_APP_SERVER_DISABLED_ENV] !== "0") {
       const key = warmAgentKey(participant, repoPath, kind, options);
       const scopeKey = warmAgentScopeKey(warm);
-      let entry: WarmAgentEntry | undefined;
-      const finishPreparation = this.cli.warmAgents.beginWarmPreparation(key);
       try {
-        await this.cli.warmAgents.closeStaleWarmAgents(scopeKey, key);
         // One being retired takes the compaction after its turn.
-        entry = await this.cli.warmAgents.keptEntry(key, true);
-        if (!entry) {
-          try {
-            entry = await this.startAppServer(key, scopeKey, run);
-          } catch (error) {
-            return failedCompact(participant, error);
-          }
-        }
-      } finally { finishPreparation(); }
-      return compactWithEntry(entry, warm);
+        const entry = await this.cli.warmAgents.acquireWarmEntry(key, scopeKey, warm.conversationId, () => this.startAppServer(key, scopeKey, run), true);
+        return compactWithEntry(entry, warm);
+      } catch (error) {
+        return failedCompact(participant, error);
+      }
     }
 
     return this.withOneOffAppServer(`compact:${options.sessionId}:${randomUUID()}`, `compact:${options.sessionId}`, run, "compact-complete", (entry) => compactWithEntry(entry), (error) => failedCompact(participant, error));
@@ -162,43 +152,26 @@ export class CodexRuns {
     let entry: WarmAgentEntry | undefined;
     // A request delivered now goes into the turn that runs (Codex's steer).
     let steering = options.steerIntoRunningTurn;
-    const busyOther = steering && this.cli.warmAgents.runningOtherProcess(scopeKey, key);
-    if (busyOther && steering) {
-      // The turn runs on a process started with other settings: it is not
-      // steered, it is cut (the caller does), and this one starts after it.
-      steering("not-steered");
-      steering = undefined;
-      await busyOther.queue.catch(() => undefined);
-    }
-    // One being retired still serves a joined reply: the next starts after
-    // it (waited for before preparing, which a quit waits for).
-    // Only then: the preparation below is otherwise begun at once, so a quit
-    // that starts meanwhile waits for it.
-    const retiring = this.cli.warmAgents.entries.get(key)?.retiring;
-    if (retiring) {
-      await retiring;
-      if (this.cli.warmAgents.admissionClosed(warm.conversationId)) {
-        return this.cli.cliRuns.failed(participant, new Error(NATIVE_SESSIONS_SHUTTING_DOWN));
-      }
-    }
+    const otherDone = this.cli.warmAgents.waitForOtherRunningProcess(scopeKey, key, steering);
+    if (otherDone) { steering = undefined; await otherDone; }
     let starting: ReturnType<typeof startingRow> | undefined;
-    const finishPreparation = this.cli.warmAgents.beginWarmPreparation(key);
     try {
-      await this.cli.warmAgents.closeStaleWarmAgents(scopeKey, key);
-      entry = await this.cli.warmAgents.keptEntry(key);
-      if (!entry) {
+      entry = await this.cli.warmAgents.acquireWarmEntry(key, scopeKey, warm.conversationId, async () => {
         // A process started for this message: "Starting Codex" until its first event (its MCP servers starting).
         starting = startingRow(options.onOutput, "Codex");
         try {
-          entry = await this.startAppServer(key, scopeKey, run);
+          const started = await this.startAppServer(key, scopeKey, run);
           this.cli.cliRuns.logWarm("started", participant, warm.conversationId, { runtime: "codex-app-server" });
+          return started;
         } catch (error) {
           this.cli.cliRuns.logWarm("start-failed", participant, warm.conversationId, { runtime: "codex-app-server", error: errorText(error) });
           starting?.end();
-          return this.cli.cliRuns.failed(participant, error);
+          throw error;
         }
-      }
-    } finally { finishPreparation(); }
+      });
+    } catch (error) {
+      return this.cli.cliRuns.failed(participant, error);
+    }
 
     const runNow = async (target: WarmAgentEntry): Promise<ParticipantRunResult> => {
       // Plugins installed or removed since its app-server read them: taken first.
@@ -237,16 +210,7 @@ export class CodexRuns {
         return result;
       } catch (error) {
         await this.cli.warmAgents.retireWarmAgent(key, entry as WarmAgentEntry, signal?.aborted ? "aborted" : "failed");
-        // A fork this turn made whole although it was to end earlier says
-        // so even when the turn itself failed.
-        const forkCutMissed = (error as { forkCutMissed?: unknown } | undefined)?.forkCutMissed;
-        // A fork whose copy Codex did not make (thread/fork failed).
-        const forkCopyFailed = (error as { forkCopyFailed?: unknown } | undefined)?.forkCopyFailed === true && !signal?.aborted;
-        const failed = (): ParticipantRunResult => ({
-          ...this.cli.cliRuns.failed(participant, error),
-          ...(typeof forkCutMissed === "string" ? { forkCutMissed } : {}),
-          ...(forkCopyFailed ? { forkCopyFailed: true } : {})
-        });
+        const failed = (): ParticipantRunResult => this.cli.cliRuns.failed(participant, error, undefined, signal);
         if (signal?.aborted) {
           return failed();
         }
@@ -296,56 +260,56 @@ export class CodexRuns {
     const { participant, prompt, repoPath, diffMode, kind, signal, options } = run;
     const startedAt = Date.now();
     const nonInteractiveApprovalWarning = "Codex is using non-interactive exec mode, so protected actions that require approval are refused. Run this member locally in Chat for an interactive approval card.";
-    let outputDir: string | undefined;
     try {
-      outputDir = await mkdtemp(path.join(tmpdir(), "accordagents-codex-"));
-      const outputPath = path.join(outputDir, "last-message.txt");
-      const invocation = buildCodexExecInvocation({
-        participant,
-        prompt,
-        outputPath,
-        repoPath,
-        diffMode,
-        kind,
-        options: {
-          ...options,
-          extraEnv: agentRunEnv(options)
-        }
+      return await withTempDir("accordagents-codex-", async (outputDir) => {
+        const outputPath = path.join(outputDir, "last-message.txt");
+        const invocation = buildCodexExecInvocation({
+          participant,
+          prompt,
+          outputPath,
+          repoPath,
+          diffMode,
+          kind,
+          options: {
+            ...options,
+            extraEnv: agentRunEnv(options)
+          }
+        });
+        const codexDeltaAccumulator = { value: "" };
+        let firstSession: string | undefined;
+        const stdoutLines = createCodexLineHandler(line => emitCodexExecLiveOutput(line, options.onOutput, codexDeltaAccumulator, id => {
+          firstSession ??= id;
+          options.onSessionId?.(id);
+        }));
+        const outputLog = path.join(outputDir, "output.jsonl");
+        const codexExecutable = await this.cli.cliRuns.codexExecutableForRun(options);
+        const result = await runCommand(codexExecutable, invocation.args, {
+          cwd: repoPath,
+          input: invocation.input,
+          timeoutMs: options.timeoutMs ?? this.cli.cliRuns.runTimeoutMs,
+          env: invocation.env,
+          killProcessGroup: true,
+          signal,
+          maxOutputChars: CLI_DIAGNOSTIC_TAIL_CHARS, stdoutFile: outputLog,
+          onStdout: stdoutLines
+        });
+        stdoutLines("\n");
+        const lastMessage = await readOptionalFile(outputPath);
+        const sessionId = firstSession ?? extractCodexExecSessionId(result.stdout) ?? options.sessionId;
+        reportSessionId(options.onSessionId, sessionId);
+        return withAppMcpClientStatus({
+          participant,
+          ok: true,
+          content: lastMessage.trim() || await readCodexExecText(outputLog),
+          durationMs: Date.now() - startedAt,
+          sessionId,
+          roleRuntime: options.role ? "codex-developer-instructions" : undefined,
+          // `codex exec --json` reports no context (its turn.completed usage
+          // sums the turn's calls): the rollout's token counts do.
+          contextUsage: await this.cli.sessionLogs.extractCodexSessionLogContextUsageWithRetry(sessionId, participant),
+          warnings: [nonInteractiveApprovalWarning]
+        }, participant, options);
       });
-      const codexDeltaAccumulator = { value: "" };
-      let firstSession: string | undefined;
-      const stdoutLines = createCodexLineHandler(line => emitCodexExecLiveOutput(line, options.onOutput, codexDeltaAccumulator, id => {
-        firstSession ??= id;
-        options.onSessionId?.(id);
-      }));
-      const outputLog = path.join(outputDir, "output.jsonl");
-      const codexExecutable = await this.cli.cliRuns.codexExecutableForRun(options);
-      const result = await runCommand(codexExecutable, invocation.args, {
-        cwd: repoPath,
-        input: invocation.input,
-        timeoutMs: options.timeoutMs ?? this.cli.cliRuns.runTimeoutMs,
-        env: invocation.env,
-        killProcessGroup: true,
-        signal,
-        maxOutputChars: CLI_DIAGNOSTIC_TAIL_CHARS, stdoutFile: outputLog,
-        onStdout: stdoutLines
-      });
-      stdoutLines("\n");
-      const lastMessage = await readOptionalFile(outputPath);
-      const sessionId = firstSession ?? extractCodexExecSessionId(result.stdout) ?? options.sessionId;
-      reportSessionId(options.onSessionId, sessionId);
-      return withAppMcpClientStatus({
-        participant,
-        ok: true,
-        content: lastMessage.trim() || await readCodexExecText(outputLog),
-        durationMs: Date.now() - startedAt,
-        sessionId,
-        roleRuntime: options.role ? "codex-developer-instructions" : undefined,
-        // `codex exec --json` reports no context (its turn.completed usage
-        // sums the turn's calls): the rollout's token counts do.
-        contextUsage: await this.cli.sessionLogs.extractCodexSessionLogContextUsageWithRetry(sessionId, participant),
-        warnings: [nonInteractiveApprovalWarning]
-      }, participant, options);
     } catch (error) {
       const again = keptOptions(options, ["persistSession", "extraReadableDirs", "agentMode", "permissions", "appMcp", "agentEnv", "agentEnvKey", "onSessionId"]);
       const rerun = await rerunOneShot(run, error, again, (next) => this.runCodexOneShot(next), {
@@ -357,10 +321,6 @@ export class CodexRuns {
       });
       if (rerun) return rerun;
       return withWarnings(this.cli.cliRuns.failed(participant, error, Date.now() - startedAt), [nonInteractiveApprovalWarning]);
-    } finally {
-      if (outputDir) {
-        await rm(outputDir, { recursive: true, force: true }).catch(() => undefined);
-      }
     }
   }
 }

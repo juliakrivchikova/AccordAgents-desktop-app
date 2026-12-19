@@ -72,9 +72,11 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   the subject mid-task), and gives them a task in the
   same call (`app_chat_delegate_task`): a clean session that gets only the
   task, or a **fork** of the main session's own CLI session (Claude
-  `--resume <id> --fork-session`, Codex app-server `thread/fork`). Antigravity
-  has no fork, and a fork cannot cross providers or devices: the tool refuses
-  it and the main session starts a clean member with a full brief instead.
+  `--resume <id> --fork-session`, Codex app-server `thread/fork`,
+  Antigravity ACP `session/fork`). Grok and Antigravity on a Gemini API key
+  (print mode) have no fork, and a fork cannot cross providers or devices:
+  the tool refuses it and the main session starts a clean member with a full
+  brief instead.
   The answer says what the member runs on, by the launch's own rules: its
   CLI, the model and effort it is launched with (none: the CLI's own; Codex's
   Plan mode takes Codex's own effort, Grok is not sent an effort its model
@@ -1510,7 +1512,8 @@ chat as that chat's main session, with everything it knew
 - Offered as "Fork to new chat" in the sessions view in a member's … menu
   (its session's header) and, for the main session, in the chat title's
   menu, and as a fork button on its card in the classic roster. Disabled,
-  with the reason, for Antigravity (no fork), a member that never ran (no
+  with the reason, for Grok (no fork) or Antigravity on a Gemini API key
+  (print mode), a member that never ran (no
   session), one waiting for a machine, one on an added provider Settings no
   longer has (its copy would run on another provider), one on a machine
   whose program is older (Upgrade runtime) or has never greeted this
@@ -1617,7 +1620,8 @@ chat as that chat's main session, with everything it knew
     (`ChatMessageMetadata.sessionCut` `{ sessionId, at }`, written by the
     device that ran the turn): Claude Code, the uuid of the turn's last
     assistant message on its stream (not a subagent's); Codex, the turn's
-    id (a goal's last turn).
+    id (a goal's last turn); Antigravity over ACP, the last `messageId`
+    (`step-<step_index>`) on `agent_message_chunk` / `agent_thought_chunk`.
   - At the tap the device making the chat records that reply in
     `forkOrigin.seen` (`{ messageId, sessionCut?, finishedAt? }`,
     `forkSeenReplyOf`): the member's newest reply that ended a turn
@@ -1639,7 +1643,9 @@ chat as that chat's main session, with everything it knew
     the device that ran it (`finishedAt`, its turn's start plus `workedMs`):
     Claude Code, its last assistant message written by then; Codex, its last
     finished turn that started before then (Codex's turn ids are UUIDv7),
-    or, for an id that does not say, completed by then to the second.
+    or, for an id that does not say, completed by then to the second;
+    Antigravity, the highest `PLANNER_RESPONSE` `step_index` written by then
+    in `transcript.jsonl`.
   - Claude Code forks with `--resume <member's session> --fork-session
     --resume-session-at <uuid> --session-id <new>`, after reading the
     transcript a line at a time (`claudeForkCut`; her longest, 113 MB,
@@ -1660,7 +1666,11 @@ chat as that chat's main session, with everything it knew
     the copy is then all of it, as before this rule, and a turn the member
     starts while the copy is made stays out. A point on a tool call whose
     result never came (a stopped turn) is fine: Claude Code fills it in as
-    missing (checked). Antigravity has no fork.
+    missing (checked). Antigravity over ACP (`agy >= 1.5.28`, checked on
+    1.6.1) forks with `session/fork` (`_meta.jetbrains.air.fork.messageId`
+    for a per-turn cut; falls back to whole-session `session/fork` with a
+    missed-cut notice if the step is refused or its earlier session is gone);
+    Antigravity on a Gemini API key runs in print mode and cannot fork.
   - When no point can be named (no reply that ended a turn, it is not in
     the session on that device, the earlier session it was in is gone,
     Claude Code compacted the session after it, Codex could not list the
@@ -1697,10 +1707,10 @@ chat as that chat's main session, with everything it knew
 - Claude Code 2.1.329 forks a session from another folder as well as from
   its own (checked 2026-11-21); the new chat keeps the member's project so
   the copy works in the folder it knew.
-- A machine says it can do this in its hello (`forkToNewChatSupported`).
-  The flag is new with this feature (no released runtime carries it), and
-  the program that sends it also cuts the copy, so no machine forks without
-  the cut.
+- A machine says it can do this in its hello (`forkToNewChatSupported`, and
+  `antigravityForkSupported` for Antigravity ACP forks). Older machines that
+  only send `forkToNewChatSupported` continue to fork Claude Code and Codex,
+  and show Upgrade runtime for Antigravity members.
 
 ## The CLIs' modes: evidence (2026-11-22)
 

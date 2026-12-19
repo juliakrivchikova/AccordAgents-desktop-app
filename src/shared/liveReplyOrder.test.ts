@@ -131,13 +131,30 @@ test("a long reply's early posts and notices stay on the phone: kept before the 
   assert.ok(many.pieces.some((piece) => "post" in piece && piece.post === "p29"));
 });
 
-test("finishedTurnBlocks and phoneWorkedOrder never duplicate the reply when a transcript falls back to a full segment", () => {
+test("finishedTurnBlocks and phoneWorkedOrder omit only the duplicated final span from a full segment", () => {
   const transcript = "Step 1.\n\nFinal answer.\n\nTrailing note.";
   const view = chatProcessingTranscriptView(transcript, "Final answer.");
   assert.equal(view.renderFinalContent, false);
   const events = [step("ls", 7)];
-  assert.deepEqual(finishedTurnBlocks(view, events).map((block) => block.kind), ["activity-group"]);
+  const blocks = finishedTurnBlocks(view, events);
+  assert.deepEqual(blocks.map((block) => block.kind), ["text", "activity-group", "text"]);
+  const blockTexts = blocks.filter((b) => b.kind === "text").map((b) => b.text.trim());
+  assert.deepEqual(blockTexts, ["Step 1.", "Trailing note."]);
   const phone = phoneWorkedOrder(view, events) ?? [];
-  assert.equal(phone.some((piece) => "words" in piece), false, "no duplicated reply text on the phone");
+  assert.deepEqual(phone.filter((p) => "words" in p).map((p) => p.words), ["Step 1.", "Trailing note."]);
   assert.equal(phone.some((piece) => "steps" in piece), true, "steps stay");
+  // Earlier repetition stays; only the last standalone final span is excised; mid-word substrings are never stripped.
+  const repeated = finishedTurnBlocks(chatProcessingTranscriptView("Final answer.\n\nChecking.\n\nFinal answer.\n\nExtra.", "Final answer."), []);
+  assert.equal(repeated.filter((b) => b.kind === "text").map((b) => b.text.trim()).join("\n"), "Final answer.\n\nChecking.\nExtra.");
+  const midWord = finishedTurnBlocks(chatProcessingTranscriptView("Checking BOOKING status.", "OK"), []);
+  assert.deepEqual(midWord.filter((b) => b.kind === "text").map((b) => b.text.trim()), ["Checking BOOKING status."]);
+  // Standalone match on an earlier line still found after a failed mid-line match; long single line stays linear.
+  assert.deepEqual(chatProcessingTranscriptView("X\nYXZ", "X").fullFinalSpan, { start: 0, end: 1 });
+  assert.equal(chatProcessingTranscriptView(`${"BOOKING ".repeat(10_000)}end`, "OK", { rawFinalContent: "OK" }).fullFinalSpan, undefined);
+  // Failed reply: streamed words do not contain the failure notice, so they stay visible on desktop and phone.
+  const failedTranscript = "Checking config.\n\nThe bug is in parseArgs.";
+  const failedView = chatProcessingTranscriptView(failedTranscript, "@main stopped before it returned a response (API 529).");
+  const failedEvents = [step("ls", 17)];
+  assert.deepEqual(finishedTurnBlocks(failedView, failedEvents).map((block) => block.kind), ["text", "activity-group", "text"]);
+  assert.equal((phoneWorkedOrder(failedView, failedEvents) ?? []).filter((piece) => "words" in piece).length, 2, "streamed words before error stay on phone");
 });

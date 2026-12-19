@@ -3,7 +3,7 @@ import { memo, useMemo, type ReactNode } from "react";
 import { MarkdownText } from "../content/markdown-text";
 import { chatLiveReplyPieces, finishedTurnBlocks } from "../../../shared/liveReplyOrder";
 import { SESSIONS_WORK_STATUS_LABELS } from "../../../shared/mainSessionView";
-import type { ChatProcessingTranscriptView } from "../../../shared/processingTranscript";
+import { chatSegmentHasVisibleText, type ChatProcessingTranscriptView } from "../../../shared/processingTranscript";
 import type { TaskPlanStep } from "../../../shared/tasks";
 import type { ChatAgentActivityEvent, ChatImageAttachment, ChatInterimPost } from "../../../shared/types";
 import { ChatSessionsActivityRows, ChatSessionsRunFold } from "./chat-activity-rows";
@@ -95,7 +95,9 @@ export const ChatSessionsFinishedTurn = memo(function ChatSessionsFinishedTurn(p
 
 /** Whether a finished reply has steps or earlier words for its fold. */
 export function sessionsReplyHasActivity(activityEvents: readonly ChatAgentActivityEvent[], view: ChatProcessingTranscriptView | undefined): boolean {
-  return activityEvents.length > 0 || Boolean(view?.renderFinalContent && view.leadingSegments.some((segment) => segment.key !== "full" && segment.content.trim()));
+  return activityEvents.length > 0 || Boolean(
+    view && view.leadingSegments.some((segment) => chatSegmentHasVisibleText(segment, segment.key === "full" ? view.fullFinalSpan : undefined))
+  );
 }
 
 /**

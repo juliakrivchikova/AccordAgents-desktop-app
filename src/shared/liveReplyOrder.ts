@@ -10,8 +10,8 @@
 import { splitLiveContentAtInterimPosts } from "./interimPosts";
 import { isReplyCardEvent, replyCardApprovalId, withoutQuestionBlocks } from "./replyCards";
 import {
-  chatActivityEventsForSegment, chatActivityStandsAlone, chatInlineTranscriptBlocks, chatInlineTranscriptParts, chatInlineTranscriptSpans,
-  type ChatProcessingTranscriptView
+  chatActivityEventsForSegment, chatActivityStandsAlone, chatInlineTranscriptBlocks, chatInlineTranscriptParts,
+  chatInlineTranscriptPartsWithoutSpan, chatInlineTranscriptSpans, type ChatProcessingTranscriptView
 } from "./processingTranscript";
 import { PHONE_ACTIVITY_ROW_CHARS, phoneActivityRow, phoneSessionsActivity, stepRunLabel, type PhoneActivityRow } from "./sessionsActivity";
 import type { ChatAgentActivityEvent, ChatInterimPost } from "./types";
@@ -266,21 +266,15 @@ type TurnBlock = ReturnType<typeof chatInlineTranscriptBlocks>[number];
 export function finishedTurnBlocks(view: ChatProcessingTranscriptView | undefined, events: readonly ChatAgentActivityEvent[] | undefined): TurnBlock[] {
   const all = [...(events ?? [])];
   const blocks: TurnBlock[] = [];
-  // A `key: "full"` segment (`renderFinalContent: false`) carries the whole
-  // transcript for the classic view's replacing expansion; the sessions view
-  // (desktop and phone) always renders the reply's final text below, so only
-  // prefix segments belong here while all steps stay in the tail.
-  const hasPrefix = Boolean(view?.renderFinalContent);
-  if (hasPrefix) {
-    for (const segment of view!.leadingSegments) {
-      if (segment.key === "full") continue;
-      blocks.push(...chatInlineTranscriptBlocks(chatInlineTranscriptParts(segment.content, all, segment)));
-    }
+  for (const segment of view?.leadingSegments ?? []) {
+    const omit = segment.key === "full" ? view?.fullFinalSpan : undefined;
+    const parts = omit
+      ? chatInlineTranscriptPartsWithoutSpan(segment.content, all, segment, omit)
+      : chatInlineTranscriptParts(segment.content, all, segment);
+    blocks.push(...chatInlineTranscriptBlocks(parts));
   }
-  // The steps made after its last words, before the final text (a reply with
-  // no words before it, or whose transcript did not split around its final
-  // text: all of them).
-  const tail = !hasPrefix ? all : view?.finalSegment ? chatActivityEventsForSegment(all, view.finalSegment) : [];
+  // The steps made after its last words, before the final text (a reply with no words before it: all of them).
+  const tail = view ? (view.finalSegment ? chatActivityEventsForSegment(all, view.finalSegment) : []) : all;
   const tailBlocks = chatInlineTranscriptBlocks(tail.map((event) => ({ kind: "activity" as const, event })));
   // They continue the last block of steps, if that is what came before.
   const last = blocks[blocks.length - 1];

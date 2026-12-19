@@ -1,12 +1,15 @@
 import type { AgentContextUsage, AgentContextUsageSource } from "../../../../shared/types";
 import { asRecord, stringField } from "../runs/records";
 import type { CliAgentImageInput } from "../types";
+import type { AcpToolActivity } from "./acpTypes";
 
 /** The prompt of one ACP `session/prompt`: the text, then the pictures. */
 export function acpPromptBlocks(prompt: string, images: CliAgentImageInput[] | undefined): Array<Record<string, unknown>> {
   const blocks: Array<Record<string, unknown>> = [];
   if (prompt) blocks.push({ type: "text", text: prompt });
-  for (const image of images ?? []) blocks.push({ type: "image", mimeType: image.mimeType, data: image.dataBase64 });
+  for (const image of images ?? []) {
+    blocks.push({ type: "image", mimeType: image.mimeType, data: image.dataBase64 });
+  }
   if (blocks.length === 0) blocks.push({ type: "text", text: "" });
   return blocks;
 }
@@ -16,7 +19,7 @@ export function acpPromptBlocks(prompt: string, images: CliAgentImageInput[] | u
 export function acpTextChunk(existing: string, text: string, breakBeforeText: boolean): { piece: string; breakBeforeText: boolean } {
   if (!breakBeforeText || !existing.trim()) return { piece: text, breakBeforeText: false };
   if (!text.trim()) return { piece: "", breakBeforeText: true };
-  const tail = existing.replace(/\r\n/g, "\n");
+  const tail = existing.slice(-4).replace(/\r\n/g, "\n");
   const sep = "\n".repeat(tail.endsWith("\n\n") ? 0 : tail.endsWith("\n") ? 1 : 2);
   return { piece: `${sep}${text.replace(/^(?:\r?\n)+/, "")}`, breakBeforeText: false };
 }
@@ -50,13 +53,29 @@ export function acpErrorText(error: Record<string, unknown>): string | undefined
   return message ? `${message}: ${detail}` : detail;
 }
 
+/** Maps ACP tool call status values to live activity statuses. */
+export function acpActivityStatus(status: string | undefined): AcpToolActivity["status"] {
+  if (status === "completed") return "completed";
+  if (status === "failed") return "failed";
+  if (status === "pending" || status === "in_progress") return "started";
+  return undefined;
+}
+
 /** The context a session holds, from the count and window the CLI gave. */
 export function acpContextUsage(
-  source: AgentContextUsageSource, usedTokens: number | undefined, windowTokens: number | undefined, model: string | undefined
+  source: AgentContextUsageSource,
+  usedTokens: number | undefined,
+  windowTokens: number | undefined,
+  model: string | undefined
 ): AgentContextUsage | undefined {
   if (!usedTokens || usedTokens <= 0 || !windowTokens || windowTokens <= 0) return undefined;
   return {
-    usedTokens, contextWindowTokens: windowTokens, percentage: Math.min(100, Math.round((usedTokens / windowTokens) * 1000) / 10),
-    source, updatedAt: new Date().toISOString(), ...(model ? { model } : {}), windowFromCli: true
+    usedTokens,
+    contextWindowTokens: windowTokens,
+    percentage: Math.min(100, Math.round((usedTokens / windowTokens) * 1000) / 10),
+    source,
+    updatedAt: new Date().toISOString(),
+    ...(model ? { model } : {}),
+    windowFromCli: true
   };
 }

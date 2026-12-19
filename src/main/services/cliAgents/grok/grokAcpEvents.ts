@@ -1,7 +1,7 @@
 import type { AgentContextUsage, ChatAgentActivityKind } from "../../../../shared/types";
 import { asRecord, stringField } from "../runs/records";
 import type { AcpToolActivity } from "../acp/acpAgentProcess";
-import { acpContextUsage } from "../acp/acpProtocol";
+import { acpActivityStatus, acpContextUsage } from "../acp/acpProtocol";
 
 /** The ACP request Grok sends before a tool the mode asks about runs, and its
  *  plan approval, as the chat's approval callback receives them
@@ -30,7 +30,7 @@ export function grokToolActivity(update: Record<string, unknown>, previous?: Acp
   const command = stringField(raw ?? {}, "command");
   const path = stringField(raw ?? {}, "file_path") ?? stringField(raw ?? {}, "path");
   const detail = command ?? path ?? previous?.detail;
-  const status = grokActivityStatus(stringField(update, "status"));
+  const status = acpActivityStatus(stringField(update, "status"));
   return { label, kind, ...(detail ? { detail } : {}), ...(status ? { status } : {}) };
 }
 
@@ -39,13 +39,6 @@ function grokActivityKind(acpKind: string | undefined, toolKind: string | undefi
   if (acpKind === "execute") return "command";
   if (acpKind === "fetch") return "web";
   if (acpKind) return "tool";
-  return undefined;
-}
-
-function grokActivityStatus(status: string | undefined): AcpToolActivity["status"] {
-  if (status === "completed") return "completed";
-  if (status === "failed") return "failed";
-  if (status === "pending" || status === "in_progress") return "started";
   return undefined;
 }
 

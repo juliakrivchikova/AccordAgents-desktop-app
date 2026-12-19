@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { appendFile, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -17,7 +17,7 @@ import { WarmAgentClose } from "./cliAgents/warm/warmAgentClose";
 import { WarmAgents } from "./cliAgents/warm/warmAgents";
 import { warmAgentScopeKey } from "./cliAgents/warm/warmKeys";
 import type { ParticipantRunResult } from "./providers";
-import { APP_TOOL, FAKE_AGY, LAZY_APP_TOOL, LAZY_OTHER_MCP, LS, WRITE, access, participant, run, withFakeAgy } from "./cliAgents/test/fakeAgy";
+import { APP_TOOL, FAKE_AGY, LAZY_APP_TOOL, LAZY_OTHER_MCP, LS, WRITE, access, participant, run, withFakeAgy, withTempHome } from "./cliAgents/test/fakeAgy";
 
 /** agy 1.5.21's `session/request_permission`, as it sends it. */
 function agyAsk(toolCall: Record<string, unknown>): Record<string, unknown> {
@@ -40,7 +40,8 @@ test("agy runs in its own mode from the sessions view, in Default under the clas
   // ACP chunk joining after a tool call keeps a single blank line even when agy prefixes newlines.
   assert.deepEqual(acpTextChunk("Hello", "\n\n", true), { piece: "", breakBeforeText: true });
   assert.deepEqual(acpTextChunk("Hello", "\n\nDone.", true), { piece: "\n\nDone.", breakBeforeText: false });
-  assert.deepEqual(acpTextChunk("Hello\n", "\nDone.", true), { piece: "\nDone.", breakBeforeText: false });
+  assert.deepEqual(acpTextChunk("Hello\r\n", "\r\nDone.", true), { piece: "\nDone.", breakBeforeText: false });
+  assert.deepEqual(acpTextChunk("Hello", "\n\nDone.", false), { piece: "\n\nDone.", breakBeforeText: false });
   assert.deepEqual(acpTextChunk("Hello\n\n", "\n\nDone.", true), { piece: "Done.", breakBeforeText: false });
   // Classic Auto-review skips every confirmation, as print mode did.
   assert.deepEqual(antigravityLaunchArgs(undefined, "chat", { agentMode: "auto", permissions: defaultChatAgentPermissions() }), ["acp", "--dangerously-skip-permissions"]);
@@ -735,11 +736,7 @@ test("agy /compact succeeds only when agy ends it normally; a stopped, refused o
 });
 
 test("agy's own compaction is read from its transcript (its CHECKPOINT step), not guessed from its figures", async () => {
-  const home = await mkdtemp(path.join(tmpdir(), "agy-acp-home-"));
-  const realHome = process.env.HOME;
-  process.env.HOME = home;
-  try {
-    await withFakeAgy(async (start) => {
+  await withTempHome("agy-acp-home-", (home) => withFakeAgy(async (start) => {
       const env = { FAKE_AGY_TRANSCRIPTS: "1", HOME: home };
       type Row = { text: string; detail?: string };
       const rows = (events: Row[]) => (event: { kind: string; text: string; activityDetail?: string; activityItemId?: string }) => { if (event.kind === "tool" && !startRow(event)) events.push({ text: event.text.trim(), detail: event.activityDetail }); };
@@ -796,11 +793,7 @@ test("agy's own compaction is read from its transcript (its CHECKPOINT step), no
       await member.entry.compact!("CHECKPOINT_ONLY", undefined, undefined); const twice = (await working(member.entry, "SLOW_CHECKPOINT TWICE")).reply; member.entry.readRecords?.();
       await Promise.all([twice, joinedReply(steer(member.entry, "Take this now"))]);
       assert.equal(counted.length, 10);
-    });
-  } finally {
-    if (realHome === undefined) delete process.env.HOME; else process.env.HOME = realHome;
-    await rm(home, { recursive: true, force: true });
-  }
+    }));
 });
 
 test("a message whose write to agy fails (its end of the pipe closed) is never told as sent", async () => {
@@ -852,11 +845,7 @@ test("a member's CLI records are read before its compactions are taken: by its l
 });
 
 test("after the app closed, what agy recorded since the chat last read its transcript is counted: from the saved mark, and by a process started on it", async () => {
-  const home = await mkdtemp(path.join(tmpdir(), "agy-acp-home-"));
-  const realHome = process.env.HOME;
-  process.env.HOME = home;
-  try {
-    await withFakeAgy(async (start) => {
+  await withTempHome("agy-acp-home-", (home) => withFakeAgy(async (start) => {
       const env = { FAKE_AGY_TRANSCRIPTS: "1", HOME: home };
       const counted: string[] = [];
       const member = (mark?: ReturnType<typeof antigravityRecordsSince>["mark"]) => start({ ...access("default"), sessionId: "known-session" }, participant, env, (key) => counted.push(key), mark).entry;
@@ -874,9 +863,48 @@ test("after the app closed, what agy recorded since the chat last read its trans
       await member(saved).run("SMALL_TURN", undefined, (event) => { if (event.kind === "tool" && !startRow(event)) rows.push(event.text); }, undefined, undefined, undefined, undefined, undefined, undefined);
       await run(member(read.mark), "SMALL_TURN");
       assert.deepEqual([counted.length, rows], [1, []]);
+    }));
+});
+
+test("agy ACP session/fork copies sessions with per-turn cuts, fallback notices, error flags, and refuses print-mode API key", async () => {
+  await withTempHome("agy-fork-home-", async (home) => {
+    await withFakeAgy(async (start) => {
+      const role = { name: "r", description: "d", instructions: "inst", promptFallbackPrompt: "WRONG_FALLBACK" }, forkedIds: string[] = [];
+      const whole = start({ ...access("default"), forkFromSessionId: "known-session", role });
+      const resWhole = await run(whole.entry, "Forked identity prompt", undefined, (id) => forkedIds.push(id));
+      const wholeLog = await whole.log();
+      assert.deepEqual([resWhole.ok, resWhole.sessionId, resWhole.sessionCut, forkedIds, wholeLog.some((m) => m.method === "session/new"), wholeLog.find((m) => m.method === "session/fork")?.params._meta, wholeLog.find((m) => m.method === "session/prompt")?.params.prompt[0].text],
+        [true, "forked-session", "step-1", ["forked-session"], false, undefined, "Forked identity prompt"]);
+      assert.equal((await run(whole.entry, "please WRITE", async () => ({ outcome: { outcome: "selected", optionId: "allow" } }))).sessionCut, "step-3");
+      const cutAt = start({ ...access("default"), forkFromSessionId: "known-session", forkCut: { at: "step-1" } });
+      assert.deepEqual([(await run(cutAt.entry, "hi")).forkCutMissed, (await cutAt.log()).find((m) => m.method === "session/fork")?.params._meta], [undefined, { jetbrains: { air: { fork: { messageId: "step-1" } } } }]);
+      const logsDir = path.join(home, ".gemini/antigravity-cli/brain/known-session/.system_generated/logs");
+      await mkdir(logsDir, { recursive: true });
+      await writeFile(path.join(logsDir, "transcript.jsonl"), `${JSON.stringify({ step_index: 1, type: "PLANNER_RESPONSE", created_at: "2026-12-18T10:00:02Z" })}\n${JSON.stringify({ step_index: 5, type: "PLANNER_RESPONSE", created_at: "2026-12-18T10:00:10Z" })}\n`);
+      const cutByTime = start({ ...access("default"), forkFromSessionId: "known-session", forkCut: { finishedBy: "2026-12-18T10:00:05.000Z" } });
+      assert.deepEqual([(await run(cutByTime.entry, "hi")).forkCutMissed, (await cutByTime.log()).find((m) => m.method === "session/fork")?.params._meta], [undefined, { jetbrains: { air: { fork: { messageId: "step-1" } } } }]);
+      const refusedSaid: string[] = [], refused = start({ ...access("default"), forkFromSessionId: "known-session", forkCut: { at: "step-99999" }, onForkCutMissed: (r) => refusedSaid.push(r) });
+      assert.deepEqual([(await run(refused.entry, "hi")).forkCutMissed, refusedSaid, (await refused.log()).filter((m) => m.method === "session/fork").length], ["that reply is not in its session", ["that reply is not in its session"], 2]);
+      const goneSaid: string[] = [], gone = start({ ...access("default"), forkFromSessionId: "known-session", forkCut: { at: "step-1", sessionId: "lost-session" }, onForkCutMissed: (r) => goneSaid.push(r) });
+      const resGone = await run(gone.entry, "hi");
+      assert.deepEqual([resGone.forkCutMissed, goneSaid], ["its session changed after its last reply, and that earlier session is gone", [resGone.forkCutMissed]]);
+      for (const [label, opts, env, pattern] of [
+        ["missing source", { forkFromSessionId: "lost-session", forkCut: { unknown: "no turn" } }, undefined, /Session not found/],
+        ["older agy", { forkFromSessionId: "known-session" }, { FAKE_NO_FORK: "1" }, /does not support session fork/],
+        ["self-id", { forkFromSessionId: "known-session" }, { FAKE_FORK_SELF_ID: "1" }, /returned no session id/],
+        ["prepareSession fails", { ...access("auto"), forkFromSessionId: "known-session", forkCut: { at: "bad" } }, undefined, /Auto mode is not available/]
+      ] as const) {
+        const missed: string[] = [], { entry } = start({ ...access("default"), ...opts, onForkCutMissed: (r) => missed.push(r) }, participant, env);
+        await assert.rejects(run(entry, "hi"), (e: Error & { forkCopyFailed?: boolean }) => { assert.match(e.message, pattern, label); assert.equal(e.forkCopyFailed, true, label); return true; });
+        assert.deepEqual(missed, [], label);
+      }
+      const preFailIds: string[] = [], preFailSaid: string[] = [], preFail = start({ ...access("default"), forkFromSessionId: "known-session", forkCut: { at: "bad" }, onForkCutMissed: (r) => preFailSaid.push(r) });
+      await assert.rejects(run(preFail.entry, "FAIL", undefined, (id) => preFailIds.push(id)), (e: Error & { forkCutMissed?: string; forkCopyFailed?: boolean }) => {
+        assert.deepEqual([e.forkCutMissed, e.forkCopyFailed], ["that reply is not in its session", undefined]); return true;
+      });
+      assert.deepEqual([preFailIds, preFailSaid], [["forked-session"], ["that reply is not in its session"]]);
     });
-  } finally {
-    if (realHome === undefined) delete process.env.HOME; else process.env.HOME = realHome;
-    await rm(home, { recursive: true, force: true });
-  }
+    const printResult = await new CliAgentRunner().run({ ...participant, geminiSettings: { apiKey: "k" } }, "hi", "/w", undefined, "chat", undefined, { forkFromSessionId: "known-session" });
+    assert.deepEqual([printResult.ok, printResult.forkCopyFailed, /Gemini API key cannot be forked/.test(String(printResult.error))], [false, true, true]);
+  });
 });

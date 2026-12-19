@@ -58,6 +58,89 @@ function runFolders(cwd: string | undefined): string[] {
   }
 }
 
+/** Shared polling tail for print-mode and interactive-goal Antigravity runs:
+ *  watches the glog for the conversation id, then tails its brain transcript
+ *  for live tool steps and optional per-line callbacks. */
+function startGeminiTranscriptTail(config: {
+  logFilePath: string;
+  initialSessionId: string | undefined;
+  initialLines?: number;
+  primeInitial?: boolean;
+  normalizeId?: boolean;
+  requireOutput?: boolean;
+  intervalMs: number;
+  options: CliAgentRunOptions;
+  cwd?: string;
+  onReset?: () => void;
+  onLine?: (line: string) => void;
+}): { stop: () => void; sessionId: () => string | undefined } {
+  const folders = runFolders(config.cwd);
+  let sessionId: string | undefined;
+  let transcriptPath: string | undefined;
+  let transcriptPrimed = !config.primeInitial;
+  let transcriptLinesSeen = 0;
+  let readSteps: ((line: string) => Array<GeminiTranscriptStep | GeminiTranscriptPlan>) | undefined;
+  let scanning = false;
+  let stopped = false;
+
+  const adoptSessionId = (id: string, initial = false): void => {
+    const next = config.normalizeId && !initial ? id.toLowerCase() : id;
+    if (sessionId === next) return;
+    sessionId = next;
+    transcriptPath = geminiTranscriptPathForConversation(homedir(), next);
+    transcriptPrimed = !config.primeInitial;
+    transcriptLinesSeen = initial && config.initialLines !== undefined ? config.initialLines : 0;
+    readSteps = geminiTranscriptStepReader(next, folders);
+    if (!initial) config.onReset?.();
+    reportSessionId(config.options.onSessionId, next);
+  };
+  if (config.initialSessionId) adoptSessionId(config.initialSessionId, true);
+
+  const scan = async (): Promise<void> => {
+    if (scanning || stopped) return;
+    scanning = true;
+    try {
+      // Keep watching the log even after an id is known: a resume miss can
+      // restart the run under a fresh conversation id.
+      const found = extractGeminiLogConversationId(await readOptionalFile(config.logFilePath));
+      if (found) adoptSessionId(found);
+      if (!transcriptPath || (config.requireOutput && !config.options.onOutput)) return;
+      const content = await readOptionalFile(transcriptPath);
+      if (!content) return;
+      const lines = content.split("\n");
+      // The trailing segment is either "" (file ends with \n) or a partial
+      // line still being written; both are excluded from the complete count.
+      const completeCount = Math.max(lines.length - 1, 0);
+      if (!transcriptPrimed) {
+        transcriptPrimed = true;
+        transcriptLinesSeen = config.initialSessionId && sessionId === config.initialSessionId ? completeCount : 0;
+      }
+      // agy wrote this run's first step to its conversation: it has its
+      // prompt (a Stop from now on leaves it in the session).
+      if (completeCount > transcriptLinesSeen) config.options.onPromptSent?.();
+      for (let index = transcriptLinesSeen; index < completeCount; index += 1) {
+        const line = lines[index] ?? "";
+        emitGeminiSteps(config.options.onOutput, readSteps?.(line) ?? []);
+        config.onLine?.(line);
+      }
+      transcriptLinesSeen = Math.max(transcriptLinesSeen, completeCount);
+    } finally {
+      scanning = false;
+    }
+  };
+
+  const interval = setInterval(() => { void scan(); }, config.intervalMs);
+  interval.unref();
+  void scan();
+  return {
+    stop: (): void => {
+      stopped = true;
+      clearInterval(interval);
+    },
+    sessionId: (): string | undefined => sessionId
+  };
+}
+
 // Polls the per-run glog file until the conversation id appears, then tails
 // the conversation's brain transcript and emits a row for each tool call
 // (geminiTranscriptStepReader). Resumed sessions prime past pre-existing
@@ -69,77 +152,10 @@ export function startGeminiRunTail(
   options: CliAgentRunOptions,
   cwd?: string
 ): { stop: () => void } {
-  let sessionId: string | undefined;
-  let transcriptPath: string | undefined;
-  let transcriptPrimed = false;
-  let transcriptLinesSeen = 0;
-  let readSteps: ((line: string) => Array<GeminiTranscriptStep | GeminiTranscriptPlan>) | undefined;
-  let scanning = false;
-
-  const adoptSessionId = (id: string): void => {
-    if (sessionId === id) {
-      return;
-    }
-    sessionId = id;
-    transcriptPath = geminiTranscriptPathForConversation(homedir(), id);
-    transcriptPrimed = false;
-    transcriptLinesSeen = 0;
-    readSteps = geminiTranscriptStepReader(id, runFolders(cwd));
-    reportSessionId(options.onSessionId, id);
-  };
-  if (initialSessionId) {
-    adoptSessionId(initialSessionId);
-  }
-
-  const scan = async (): Promise<void> => {
-    if (scanning) {
-      return;
-    }
-    scanning = true;
-    try {
-      // Keep watching the log even after an id is known: a resume miss can
-      // restart the run under a fresh conversation id.
-      const found = extractGeminiLogConversationId(await readOptionalFile(logFilePath));
-      if (found && found !== sessionId) {
-        adoptSessionId(found);
-      }
-      if (!transcriptPath || !options.onOutput) {
-        return;
-      }
-      const content = await readOptionalFile(transcriptPath);
-      if (!content) {
-        return;
-      }
-      const lines = content.split("\n");
-      // The trailing segment is either "" (file ends with \n) or a partial
-      // line still being written; both are excluded from the complete count.
-      const completeCount = Math.max(lines.length - 1, 0);
-      if (!transcriptPrimed) {
-        transcriptPrimed = true;
-        transcriptLinesSeen = initialSessionId && sessionId === initialSessionId ? completeCount : 0;
-      }
-      // agy wrote this run's first step to its conversation: it has its
-      // prompt (a Stop from now on leaves it in the session).
-      if (completeCount > transcriptLinesSeen) options.onPromptSent?.();
-      for (let index = transcriptLinesSeen; index < completeCount; index += 1) {
-        emitGeminiSteps(options.onOutput, readSteps?.(lines[index] ?? "") ?? []);
-      }
-      transcriptLinesSeen = Math.max(transcriptLinesSeen, completeCount);
-    } finally {
-      scanning = false;
-    }
-  };
-
-  const interval = setInterval(() => {
-    void scan();
-  }, 300);
-  interval.unref();
-  void scan();
-  return {
-    stop: (): void => {
-      clearInterval(interval);
-    }
-  };
+  const tail = startGeminiTranscriptTail({
+    logFilePath, initialSessionId, primeInitial: true, requireOutput: true, intervalMs: 300, options, cwd
+  });
+  return { stop: tail.stop };
 }
 
 export function startGeminiGoalRunTail(
@@ -150,98 +166,29 @@ export function startGeminiGoalRunTail(
   onFinalResponse: (content: string) => void,
   cwd?: string
 ): { stop: () => void; sessionId: () => string | undefined } {
-  let sessionId = initialSessionId;
-  let transcriptPath = initialSessionId
-    ? geminiTranscriptPathForConversation(homedir(), initialSessionId)
-    : undefined;
-  let transcriptLinesSeen = initialSessionId ? initialTranscriptLines : 0;
-  let readSteps = initialSessionId ? geminiTranscriptStepReader(initialSessionId, runFolders(cwd)) : undefined;
-  let scanning = false;
-  let stopped = false;
-  let candidate: string | undefined;
   let lastEmittedCandidate = "";
   let emittedText = "";
-
-  const adoptSessionId = (id: string): void => {
-    const normalized = id.toLowerCase();
-    if (sessionId === normalized) {
-      return;
+  return startGeminiTranscriptTail({
+    logFilePath,
+    initialSessionId,
+    initialLines: initialTranscriptLines,
+    normalizeId: true,
+    intervalMs: 250,
+    options,
+    cwd,
+    onReset: () => { lastEmittedCandidate = ""; },
+    onLine: (line) => {
+      const record = parseJsonRecord(line);
+      if (record?.type !== "PLANNER_RESPONSE" || record.status !== "DONE" || typeof record.content !== "string" || !record.content.trim()) return;
+      const candidate = record.content.trim();
+      if (candidate !== lastEmittedCandidate) {
+        lastEmittedCandidate = candidate;
+        emittedText = emittedText ? textWithAgentMessageBoundary(emittedText, candidate) : candidate;
+        emitLiveOutput(options.onOutput, "text", `${candidate}\n`, emittedText);
+      }
+      onFinalResponse(candidate);
     }
-    sessionId = normalized;
-    transcriptPath = geminiTranscriptPathForConversation(homedir(), normalized);
-    transcriptLinesSeen = 0;
-    readSteps = geminiTranscriptStepReader(normalized, runFolders(cwd));
-    candidate = undefined;
-    lastEmittedCandidate = "";
-    reportSessionId(options.onSessionId, normalized);
-  };
-  if (initialSessionId) {
-    reportSessionId(options.onSessionId, initialSessionId);
-  }
-
-  const scan = async (): Promise<void> => {
-    if (scanning || stopped) {
-      return;
-    }
-    scanning = true;
-    try {
-      const found = extractGeminiLogConversationId(await readOptionalFile(logFilePath));
-      if (found) {
-        adoptSessionId(found);
-      }
-      if (!transcriptPath) {
-        return;
-      }
-      const content = await readOptionalFile(transcriptPath);
-      if (!content) {
-        return;
-      }
-      const lines = content.split("\n");
-      const completeCount = Math.max(lines.length - 1, 0);
-      // agy wrote the goal's first step: it has its prompt.
-      if (completeCount > transcriptLinesSeen) options.onPromptSent?.();
-      for (let index = transcriptLinesSeen; index < completeCount; index += 1) {
-        const line = lines[index] ?? "";
-        emitGeminiSteps(options.onOutput, readSteps?.(line) ?? []);
-        const record = parseJsonRecord(line);
-        if (!record) {
-          continue;
-        }
-        if (
-          record.type === "PLANNER_RESPONSE" &&
-          record.status === "DONE" &&
-          typeof record.content === "string" &&
-          record.content.trim()
-        ) {
-          candidate = record.content.trim();
-          if (candidate !== lastEmittedCandidate) {
-            lastEmittedCandidate = candidate;
-            emittedText = emittedText
-              ? textWithAgentMessageBoundary(emittedText, candidate)
-              : candidate;
-            emitLiveOutput(options.onOutput, "text", `${candidate}\n`, emittedText);
-          }
-          onFinalResponse(candidate);
-        }
-      }
-      transcriptLinesSeen = Math.max(transcriptLinesSeen, completeCount);
-    } finally {
-      scanning = false;
-    }
-  };
-
-  const interval = setInterval(() => {
-    void scan();
-  }, 250);
-  interval.unref();
-  void scan();
-  return {
-    stop: (): void => {
-      stopped = true;
-      clearInterval(interval);
-    },
-    sessionId: (): string | undefined => sessionId
-  };
+  });
 }
 
 export function completeLineCount(content: string): number {

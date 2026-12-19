@@ -27,7 +27,7 @@ import { notifyClaudeReplyStarted } from "./replies";
 import type { ClaudeOneShotStreamState } from "./types";
 import { SESSION_LOG_RETRIES } from "../constants";
 import { forkCopyNotMade, isForkSourceMissingError } from "../runs/forkSource";
-import { emitLiveOutput, errorText, failedCompact, isResumeMiss, reportSessionId, keptOptions, rerunOneShot, startingRow } from "../runs/outputText";
+import { emitLiveOutput, emitStatusRow, errorText, failedCompact, isResumeMiss, reportSessionId, keptOptions, rerunOneShot, startingRow } from "../runs/outputText";
 import { stringField } from "../runs/records";
 import {
   agentRunEnv, normalizedExtraReadableDirs, promptWithImageFallback, withAppMcpClientStatus
@@ -431,16 +431,14 @@ export class ClaudeRuns {
           if (notSwitched.replaceable && !replaced) {
             // Nothing runs in it: a process started in the member's mode
             // takes the message instead, as the CLI started again in it.
-            if (this.cli.warmAgents.entries.get(key) === claudeEntry) this.cli.warmAgents.entries.delete(key);
-            await this.cli.warmAgentClose.closeWarmAgent(claudeEntry, "mode-not-switched");
+            await this.cli.warmAgents.retireWarmAgent(key, claudeEntry, "mode-not-switched");
             const again = await this.acquireClaudeMemberProcess(participant, repoPath, kind, withClaudePermissionMode(options, wanted), warm, signal,
               "starting it again in its mode", options.onOutput);
             if ("error" in again) return this.cli.cliRuns.failed(participant, again.error);
             return admit(again.entry, again.fresh, true);
           }
           if (claudeEntry.unusable) {
-            if (this.cli.warmAgents.entries.get(key) === claudeEntry) this.cli.warmAgents.entries.delete(key);
-            await this.cli.warmAgentClose.closeWarmAgent(claudeEntry, "unusable");
+            await this.cli.warmAgents.retireWarmAgent(key, claudeEntry, "unusable");
           } else {
             this.cli.warmAgents.scheduleWarmIdleTimerIfLive(claudeEntry, warm.idleTimeoutMs);
           }
@@ -476,8 +474,7 @@ export class ClaudeRuns {
           options
         );
         if (result.appMcpClientFailed || claudeEntry.unusable) {
-          this.cli.warmAgents.entries.delete(key);
-          await this.cli.warmAgentClose.closeWarmAgent(claudeEntry, result.appMcpClientFailed ? "app-mcp-unavailable" : "unusable");
+          await this.cli.warmAgents.retireWarmAgent(key, claudeEntry, result.appMcpClientFailed ? "app-mcp-unavailable" : "unusable");
           return result;
         }
         this.cli.warmAgents.scheduleWarmIdleTimer(claudeEntry, warm.idleTimeoutMs);
@@ -497,8 +494,7 @@ export class ClaudeRuns {
           }
           return this.cli.cliRuns.failed(participant, error);
         }
-        this.cli.warmAgents.entries.delete(key);
-        await this.cli.warmAgentClose.closeWarmAgent(claudeEntry, signal?.aborted ? "aborted" : "failed");
+        await this.cli.warmAgents.retireWarmAgent(key, claudeEntry, signal?.aborted ? "aborted" : "failed");
         if (signal?.aborted) {
           return this.cli.cliRuns.failed(participant, error);
         }
@@ -570,18 +566,13 @@ export class ClaudeRuns {
       if (autoRefused) {
         return { error: new Error(`Claude Code's auto mode is not available for ${name} (${reason}), so the message was not sent. Choose another mode for ${name}.`), replaceable: false };
       }
-      if (error instanceof ClaudeControlError && error.timedOut) {
-        return {
-          error: new Error(idle
-            ? `Claude Code did not answer when asked to switch ${name} to ${label}, so the message was not sent. Send it again.`
-            : `Claude Code did not answer when asked to switch ${name} to ${label} while its background tasks run, so the message was not sent. Send it again when they have finished, or stop them.`),
-          replaceable
-        };
-      }
+      const timedOut = error instanceof ClaudeControlError && error.timedOut;
+      const action = timedOut ? `did not answer when asked to switch ${name} to ${label}` : `did not switch ${name} to ${label}`;
+      const suffix = timedOut ? "" : ` (${reason})`;
       return {
         error: new Error(idle
-          ? `Claude Code did not switch ${name} to ${label} (${reason}), so the message was not sent. Send it again.`
-          : `Claude Code did not switch ${name} to ${label} while its background tasks run (${reason}), so the message was not sent. Send it again when they have finished, or stop them.`),
+          ? `Claude Code ${action}${suffix}, so the message was not sent. Send it again.`
+          : `Claude Code ${action} while its background tasks run${suffix}, so the message was not sent. Send it again when they have finished, or stop them.`),
         replaceable
       };
     }
@@ -683,11 +674,7 @@ export class ClaudeRuns {
     }
     const itemId = `claude-scope-wait-${randomUUID()}`;
     const label = `Waiting for ${participant.label}'s running work to finish before ${purpose}`;
-    emitLiveOutput(onOutput, "tool", `${label}\n`, undefined, {
-      activityKind: "status",
-      activityStatus: "started",
-      activityItemId: itemId
-    });
+    emitStatusRow(onOutput, label, "started", itemId);
     let status: "completed" | "failed" = "completed";
     try {
       for (const entry of busy) {
@@ -696,11 +683,7 @@ export class ClaudeRuns {
     } catch {
       status = "failed";
     } finally {
-      emitLiveOutput(onOutput, "tool", `${label}\n`, undefined, {
-        activityKind: "status",
-        activityStatus: status,
-        activityItemId: itemId
-      });
+      emitStatusRow(onOutput, label, status, itemId);
     }
     return status === "completed";
   }

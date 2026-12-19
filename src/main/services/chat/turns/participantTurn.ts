@@ -3,6 +3,7 @@ import { applyChatAccessOptionById } from "../../../../shared/chatAccessModes";
 import { ARCHIVE_STOP, MEMBER_STOP } from "../requests/requestAnswers";
 import { memberMovedNote } from "../../../../shared/memberSessionMove";
 import { isMainSessionChat, mainSessionParticipantId } from "../../../../shared/mainSession";
+import { isForkableSessionParticipant } from "../../../../shared/forkToNewChat";
 import type { ChatAgentPermissions, ChatMessage, ChatExecutionLeaseMetadata, ChatParticipant, ChatPendingMention, Conversation } from "../../../../shared/types";
 import { effectiveChatAgentPermissionsForProvider, normalizeChatAgentPermissions } from "../../../../shared/agentPermissions";
 import { parseNativeGoalCommand } from "../../../../shared/nativeGoalCommand";
@@ -121,10 +122,9 @@ export class ParticipantTurn {
         }
       : sourcePromptConversation;
     const workspacePath = options.workspacePath ?? await this.chat.chatHistory.ensureHistoryFiles(promptConversation);
-    // A member made as a fork of another's session starts from a copy of it (Claude Code and Codex only): the copy
-    // already holds the conversation, so its first turn is prompted as a resumed one.
+    // A member made as a fork starts from a copy of its source session (prompted as a resumed one).
     const forkSource = !session.sessionId?.trim() && session.forkFrom?.sessionId && session.forkFrom.kind === participant.kind &&
-      (participant.kind === "claude-code" || participant.kind === "codex-cli") ? session.forkFrom : undefined;
+      isForkableSessionParticipant(participant) ? session.forkFrom : undefined;
     const isResumingSession = Boolean(session.sessionId) || Boolean(forkSource) || sessionState.joinsStarting === true;
     // An imported thread's session, not yet told it is this chat's main
     // session: told now, in full, as a new session would be at its start.

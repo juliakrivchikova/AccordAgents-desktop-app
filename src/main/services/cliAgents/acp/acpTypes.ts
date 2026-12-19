@@ -55,6 +55,8 @@ export interface AcpTurnTokens {
   compactionRecorded?: boolean;
   /** A compaction that failed (AcpAgentProcess.compactionOutcome): a record its CLI writes as it exits counts it (agy's). */
   compactionFailed?: boolean;
+  /** The CLI's cut point for this turn (Antigravity `step-<N>` `messageId`). */
+  sessionCut?: string;
 }
 
 export interface AcpTurn extends AcpTurnTokens {
@@ -120,6 +122,12 @@ export interface AcpTurnInput {
   compaction: boolean;
 }
 
+export interface AcpForkSessionResult {
+  opened: Record<string, unknown> | undefined;
+  cutMissed?: string;
+  sourceSessionId?: string;
+}
+
 /** What one `session/prompt` came back with. */
 export interface AcpPromptDone {
   text: string;
@@ -128,4 +136,6 @@ export interface AcpPromptDone {
   context?: AgentContextUsage;
   /** A message typed into the turn took it over (steer): the turn goes on in that message's reply. */
   handedOver: boolean;
+  /** The CLI's cut point for this turn (Antigravity `step-<N>` `messageId`). */
+  sessionCut?: string;
 }
