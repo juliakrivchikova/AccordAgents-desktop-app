@@ -15,7 +15,7 @@ import { ChatProviderMark, renderComposerMemberMark } from "./chat-member-mark";
 import { useSessionsViewNames, useSessionsViewText } from "./chat-sessions-links";
 import { sessionsMentionText } from "../../../shared/sessionsViewText";
 import { ChatMessageItem } from "./chat-message-item";
-import { memberSessionEntries } from "./chat-member-session-cards";
+import { memberSessionEntries, type MemberSessionEntry } from "../../../shared/memberSessionCards";
 import type { ChatWaitingLine } from "./chat-waiting-message";
 import type { ChatQueuedRow } from "./chat-queue";
 import { ChatVirtualPanelList, type ChatVirtualPanelListHandle } from "./chat-virtual-panel-list";
@@ -68,10 +68,7 @@ const NO_MENTIONS: ChatParticipant[] = [];
 const NO_CARDS: readonly ChatAppToolApproval[] = [];
 const emptyRoleLabel = (): string => "";
 
-type MemberSessionRow =
-  | { kind: "load-older"; id: string }
-  | { kind: "message"; id: string; message: ChatMessage }
-  | { kind: "card"; id: string; approval: ChatAppToolApproval };
+type MemberSessionRow = { kind: "load-older"; id: string } | MemberSessionEntry;
 
 /**
  * One member's whole session in the sessions view's right panel: its task
@@ -97,7 +94,7 @@ export function ChatMemberSessionPanel(props: {
   runIds: readonly string[];
   messages: readonly ChatMessage[];
   /** Its answered cards no reply here holds, drawn by `renderCard` where
-   *  they were asked (chat-member-session-cards.ts). */
+   *  they were asked (shared/memberSessionCards.ts). */
   cards?: readonly ChatAppToolApproval[];
   renderCard?: (approval: ChatAppToolApproval) => ReactNode;
   /** Its cards waiting for the User, pinned above its composer. */

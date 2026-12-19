@@ -6,7 +6,7 @@ import { ChatChoiceCard } from "./chat-choice-card";
 import type { ChatMessageItemProps } from "./chat-message-item-props";
 import { ChatSessionsChoiceRow, type ChatSessionsTimelineContext } from "./chat-sessions-timeline-row";
 import { ChatUrgentAlertCard } from "./chat-urgent-alert-card";
-import type { ChatAwaitingItem } from "./chat-awaiting-items";
+import type { ChatAwaitingItem } from "../../../shared/awaitingItems";
 
 interface ChatAwaitingDockSlotProps {
   items: readonly ChatAwaitingItem[];

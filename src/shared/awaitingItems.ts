@@ -1,6 +1,6 @@
-import { isWaitingChoice } from "../../../shared/chatActiveRuns";
-import { urgentAlertAwaitsGotIt, urgentAlertOfMessage, type UrgentAlertView } from "../../../shared/urgentAlerts";
-import type { ChatAppToolApproval, ChatMessage, ChatPendingChoice } from "../../../shared/types";
+import { isWaitingChoice } from "./chatActiveRuns";
+import { urgentAlertAwaitsGotIt, urgentAlertOfMessage, type UrgentAlertView } from "./urgentAlerts";
+import type { ChatAppToolApproval, ChatMessage, ChatPendingChoice } from "./types";
 
 /**
  * Everything that waits for the User's answer, pinned above the composer in

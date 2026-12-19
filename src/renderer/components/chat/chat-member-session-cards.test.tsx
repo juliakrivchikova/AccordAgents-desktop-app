@@ -9,7 +9,7 @@ import { act, create, type ReactTestInstance } from "react-test-renderer";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { chatReplyCardPlacement } from "../../../shared/replyCards";
 import type { ChatAgentActivityEvent, ChatAppToolApproval, ChatMessage, Conversation } from "../../../shared/types";
-import { mainTimelineCardHolders, memberSessionApprovals, memberSessionEntries } from "./chat-member-session-cards";
+import { mainTimelineCardHolders, memberSessionApprovals, memberSessionEntries } from "../../../shared/memberSessionCards";
 import { ChatSessionsRightPanel, type ChatPanelMessageContext } from "./chat-sessions-right-panel";
 import { DREW, MAIN, PARTICIPANTS, TAYLOR, at, chatMessage, disclosure, sessionsConversation, sessionsMessages } from "./chat-sessions-fixtures.test";
 import { SETTINGS, STATUSES, byTestId, noop, textOf } from "./chat-sessions-panels.test-helpers";
