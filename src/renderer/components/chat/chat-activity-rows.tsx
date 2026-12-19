@@ -163,8 +163,9 @@ function ChatSessionsStepFold(props: { events: readonly ChatAgentActivityEvent[]
 export function ChatSessionsRunFold(props: { events: readonly ChatAgentActivityEvent[]; foldSteps?: boolean }): JSX.Element {
   const [open, setOpen] = useState(false);
   const label = useMemo(() => stepRunLabel(props.events, props.foldSteps), [props.events, props.foldSteps]);
-  const rows = useMemo(() => props.events.filter((event) => !isEmptyThought(event)), [props.events]);
-  if (rows.length === 0) return <ChatSessionsActivityRows events={props.events} />;
+  // Thoughts with nothing to open are left out only where the line says their time ("Thought for 19s, read 3 files").
+  const rows = useMemo(() => (THOUGHT_LABEL.test(label) ? props.events.filter((event) => !isEmptyThought(event)) : props.events), [label, props.events]);
+  if (rows.length === 0) return <ChatSessionsActivityRows events={props.events} foldSteps={props.foldSteps} />;
   return (
     <>
       <button

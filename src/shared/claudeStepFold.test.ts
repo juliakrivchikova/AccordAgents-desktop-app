@@ -68,6 +68,7 @@ test("thinking folds in with the steps beside it, summed, as Claude Code 2.1.337
   assert.equal(blocks.length, 1, "no thought splits the line");
   assert.equal(claudeStepSummary(events), "Thought for 1m 12s, read 2 files, ran 5 shell commands");
   assert.deepEqual(claudeStepBlocks([thought("6s", "Plan it")]), [{ fold: false, event: thought("6s", "Plan it") }], "a thought alone is its own line");
+  assert.deepEqual(claudeStepBlocks([thought("1s"), thought("2s")]).map((block) => block.fold), [false, false], "nothing to fold them into");
   assert.deepEqual(claudeStepBlocks([step("file-edit", "Update(a.ts)"), thought("2s"), step("file-edit", "Update(b.ts)")]).map((block) => block.fold), [false, false, false]);
   assert.equal(claudeStepSummary([thought("2s"), step("tool", "ToolSearch")]), "Thought for 2s");
   assert.equal(claudeStepSummary([shell("Build", "npm run build"), step("tool", "Thinking", "so far")]), "Ran 1 shell command", "thinking still going is not counted yet");

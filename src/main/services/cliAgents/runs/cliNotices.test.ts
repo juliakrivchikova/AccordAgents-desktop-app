@@ -46,14 +46,17 @@ test("Claude Code: its thinking folds to Thought for Ns, and goes when it was na
     "warning | Over 90% of your 5-hour limit used | completed",
     "tool | Agent(Explore the repo) · Read | started"
   ]);
-  // In 2.1.337's order: the block's assistant record before its content_block_stop (the User's turn of 2026-12-19).
-  const narrated = rows((out) => {
+  // 2.1.337 sends the block's assistant record before its content_block_stop (the User's turn of 2026-12-19); either order.
+  const narrated = (stopFirst: boolean) => rows((out) => {
+    const said = { type: "assistant", narration_block_indexes: [0], message: { content: [{ type: "thinking", thinking: "Said aloud" }] } };
     applyClaudeNotices(notices, block("content_block_start", { content_block: { type: "thinking" } }), out, warned);
     applyClaudeNotices(notices, block("content_block_delta", { delta: { type: "thinking_delta", thinking: "Said aloud" } }), out, warned);
-    applyClaudeNotices(notices, { type: "assistant", narration_block_indexes: [0], message: { content: [{ type: "thinking", thinking: "Said aloud" }] } }, out, warned);
-    applyClaudeNotices(notices, block("content_block_stop", {}), out, warned);
+    if (stopFirst) applyClaudeNotices(notices, block("content_block_stop", {}), out, warned);
+    applyClaudeNotices(notices, said, out, warned);
+    if (!stopFirst) applyClaudeNotices(notices, block("content_block_stop", {}), out, warned);
   });
-  assert.deepEqual(narrated, []);
+  assert.deepEqual(narrated(false), []);
+  assert.deepEqual(narrated(true), []);
 });
 
 test("Codex: its reasoning's latest line while it thinks, gone after; MCP servers starting; each plan-limit threshold once", () => {

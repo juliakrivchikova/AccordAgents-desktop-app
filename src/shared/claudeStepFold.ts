@@ -102,8 +102,10 @@ export function claudeStepBlocks<T extends StepEvent>(events: readonly T[]): Cla
     else if (last?.fold) last.events.push(event);
     else blocks.push({ fold: true, events: [event] });
   }
-  // A thought with nothing folded beside it is its own line, which opens to it.
-  return blocks.map((block) => block.fold && block.events.length === 1 && foldedStep(block.events[0]!)?.kind === "thought" ? { fold: false, event: block.events[0]! } : block);
+  // Thoughts with nothing folded beside them are lines of their own, each opening to its thought.
+  return blocks.flatMap((block) => block.fold && block.events.every((event) => foldedStep(event)?.kind === "thought")
+    ? block.events.map((event): ClaudeStepBlock<T> => ({ fold: false, event }))
+    : [block]);
 }
 
 /** How long it thought, as the CLI says it: 1s at least, then "1m 12s". */
