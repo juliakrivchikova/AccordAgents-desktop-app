@@ -172,7 +172,7 @@ function validateEnvironment() {
 
   const missing = requiredEnv.filter((name) => !process.env[name]?.trim());
   if (missing.length > 0) {
-    fail(`Missing required .env.local values: ${missing.join(", ")}`);
+    fail(`Missing signing variables (add them in AccordAgents Settings → Environment): ${missing.join(", ")}`);
   }
 
   const identity = process.env.APPLE_CODESIGN_IDENTITY;
