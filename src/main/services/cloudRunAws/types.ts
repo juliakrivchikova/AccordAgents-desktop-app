@@ -34,6 +34,8 @@ export interface CloudRunAwsServiceOptions {
   createEc2Client?: (credentials: AwsWorkerCredentials) => Ec2Client;
   generateKeyMaterial?: typeof generateAwsWorkerKeyMaterial;
   deleteKeyMaterial?: typeof deleteGeneratedAwsWorkerKeyMaterial;
+  /** Tests: this computer's SSH key files and pinned host key are removed by this instead. */
+  forgetSshKeys?: (keyName: string, instanceId: string) => Promise<void>;
   privateKeyPathForKeyName?: (keyName: string) => string;
   currentPublicIp?: () => Promise<string>;
   /** Tests: a new machine's host key is made and pinned by these instead. */

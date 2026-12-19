@@ -35,7 +35,7 @@ export class InstanceRemoval {
       .then((info) => this.aws.goneInstances.instanceGone(info, handle), () => false);
     let result: AwsWorkerDeleteResult;
     try {
-      result = await this.deps.lifecycle.deleteWorker(credentialsForHandle(credentials, handle), this.aws.ec2Access.toHandle(handle), { alreadyGone });
+      result = await this.deps.lifecycle.deleteWorker(credentialsForHandle(credentials, handle), this.aws.ec2Access.toDeletionHandle(handle), { alreadyGone });
     } catch (error) {
       const current = await this.aws.workerStatus.status();
       return {

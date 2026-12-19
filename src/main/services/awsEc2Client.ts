@@ -311,19 +311,7 @@ export class SdkEc2Client implements Ec2Client {
 
   async replaceDeviceSshIngress(securityGroupId: string, cidr: string, deviceId: string): Promise<void> {
     const description = deviceIngressDescription(deviceId);
-    const describe = await this.client.send(new DescribeSecurityGroupsCommand({ GroupIds: [securityGroupId] }));
-    const permissions = describe.SecurityGroups?.[0]?.IpPermissions ?? [];
-    const ownRanges = permissions
-      .filter((permission) => permission.FromPort === 22 && permission.ToPort === 22)
-      .flatMap((permission) => (permission.IpRanges ?? [])
-        .filter((range) => range.Description === description && range.CidrIp && range.CidrIp !== cidr)
-        .map((range) => ({ CidrIp: range.CidrIp, Description: range.Description })));
-    if (ownRanges.length > 0) {
-      await this.client.send(new RevokeSecurityGroupIngressCommand({
-        GroupId: securityGroupId,
-        IpPermissions: [{ IpProtocol: "tcp", FromPort: 22, ToPort: 22, IpRanges: ownRanges }]
-      }));
-    }
+    await this.revokeOwnSshRanges(securityGroupId, description, cidr);
     try {
       await this.client.send(new AuthorizeSecurityGroupIngressCommand({
         GroupId: securityGroupId,
@@ -337,6 +325,30 @@ export class SdkEc2Client implements Ec2Client {
     } catch (error) {
       if (!isDuplicatePermission(error)) throw error;
     }
+  }
+
+  async revokeDeviceSshIngress(securityGroupId: string, deviceId: string): Promise<void> {
+    try {
+      await this.revokeOwnSshRanges(securityGroupId, deviceIngressDescription(deviceId));
+    } catch (error) {
+      if (!isAwsError(error, "InvalidGroup.NotFound")) throw error;
+    }
+  }
+
+  /** This computer's port 22 ranges in the group, but the one it keeps. */
+  private async revokeOwnSshRanges(securityGroupId: string, description: string, keep?: string): Promise<void> {
+    const describe = await this.client.send(new DescribeSecurityGroupsCommand({ GroupIds: [securityGroupId] }));
+    const permissions = describe.SecurityGroups?.[0]?.IpPermissions ?? [];
+    const ownRanges = permissions
+      .filter((permission) => permission.FromPort === 22 && permission.ToPort === 22)
+      .flatMap((permission) => (permission.IpRanges ?? [])
+        .filter((range) => range.Description === description && range.CidrIp && range.CidrIp !== keep)
+        .map((range) => ({ CidrIp: range.CidrIp, Description: range.Description })));
+    if (ownRanges.length === 0) return;
+    await this.client.send(new RevokeSecurityGroupIngressCommand({
+      GroupId: securityGroupId,
+      IpPermissions: [{ IpProtocol: "tcp", FromPort: 22, ToPort: 22, IpRanges: ownRanges }]
+    }));
   }
 
   async runInstance(spec: ReturnType<typeof buildWorkerInstanceSpec>): Promise<string> {

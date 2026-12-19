@@ -7,7 +7,9 @@ import type { AwsMachinePowerConfig } from "../../shared/machinePower";
 import type { MachineInstallRecord } from "../../shared/machineInstall";
 import type { PrepareAwsWorkerRequest, PreparedAwsWorker } from "./cloudRunAws/types";
 import { randomUUID } from "node:crypto";
-import { createAwsEc2Client, generateAwsWorkerKeyMaterial, resolveAwsWorkerPrivateKeyPath } from "./awsEc2Client";
+import { createAwsEc2Client, deleteGeneratedAwsWorkerKeyMaterial, generateAwsWorkerKeyMaterial, resolveAwsWorkerPrivateKeyPath, resolveCurrentPublicIp } from "./awsEc2Client";
+import { userDataPath } from "../platform";
+import { forgetSshKeysWith } from "./cloudRunAws/setup/sshCleanup";
 import { AwsWorkerAccess } from "./awsWorkerAccess";
 import type { SettingsService } from "./settings";
 import { defaultSshExec } from "./cloudRunAws/access/sshExec";
@@ -43,6 +45,8 @@ export class CloudRunAwsService {
       privateKeyPathForKeyName: options.privateKeyPathForKeyName ?? resolveAwsWorkerPrivateKeyPath,
       wait: options.wait ?? ((delayMs) => new Promise((resolve) => setTimeout(resolve, delayMs))),
       sshExec: options.sshExec ?? defaultSshExec,
+      currentPublicIp: options.currentPublicIp ?? resolveCurrentPublicIp,
+      forgetSshKeys: options.forgetSshKeys ?? forgetSshKeysWith(options.deleteKeyMaterial ?? deleteGeneratedAwsWorkerKeyMaterial, userDataPath),
       platform: options.platform ?? process.platform,
       joinedLaunch: options.joinedLaunch,
       joinedOperate: options.joinedOperate
@@ -62,9 +66,12 @@ export class CloudRunAwsService {
   }
 
   /** After a machine's hello: an instance set up over SSH whose machines all
-   *  moved to the server becomes a joined one (2.9). True when it moved now. */
-  noteMachinesMoved(): Promise<boolean> {
-    return this.modules.sshMove.noteMoved();
+   *  moved to the server becomes a joined one, and what is left of SSH goes
+   *  once nothing depends on it (2.9). True when it moved now. */
+  async noteMachinesMoved(): Promise<boolean> {
+    const moved = await this.modules.sshMove.noteMoved();
+    await this.modules.sshCleanup.cleanUp(moved);
+    return moved;
   }
 
   /** Whether this desktop's cloud program is on that instance and has

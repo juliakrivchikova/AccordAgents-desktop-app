@@ -89,6 +89,18 @@ export class Ec2Access {
     };
   }
 
+  /** The instance as its deletion sees it: one that moved off SSH (2.9)
+   *  takes this computer's key pair, local key and its group along, as it
+   *  did before its move. */
+  toDeletionHandle(info: AwsWorkerHandleInfo): AwsWorkerHandle {
+    const legacy = info.joined ? info.legacySsh : undefined;
+    if (!legacy) return this.toHandle(info);
+    return {
+      instanceId: info.instanceId, securityGroupId: info.securityGroupId, keyName: legacy.accessKeyName,
+      privateKeyPath: this.deps.privateKeyPathForKeyName(legacy.accessKeyName), region: info.region
+    };
+  }
+
   async keyForHandle(handle: AwsWorkerHandleInfo): Promise<AwsWorkerKeyMaterial> {
     const key = await this.deps.generateKeyMaterial();
     if ((handle.accessKeyName ?? handle.keyName) === key.keyName) return key;

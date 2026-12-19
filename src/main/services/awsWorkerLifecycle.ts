@@ -60,6 +60,8 @@ export interface Ec2Client {
   authorizeSshIngress(securityGroupId: string, cidr: string): Promise<void>;
   revokeAllSshIngress(securityGroupId: string): Promise<void>;
   replaceDeviceSshIngress?(securityGroupId: string, cidr: string, deviceId: string): Promise<void>;
+  /** Takes away this computer's own port 22 rules, whatever address they name. */
+  revokeDeviceSshIngress?(securityGroupId: string, deviceId: string): Promise<void>;
   runInstance(spec: ReturnType<typeof buildWorkerInstanceSpec>): Promise<string>;
   runMachineInstance?(spec: import("./awsEc2Client").AwsMachineInstanceSpec): Promise<{ instanceId: string; accountId: string }>;
   describeMachineHost?(instanceId: string): Promise<import("./awsEc2Client").AwsMachineHostInfo | undefined>;

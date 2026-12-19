@@ -23,6 +23,11 @@ export interface AwsDependencies {
   readonly machineRecoveryFailure?: ((machineId: string) => MachineRecoveryFailure | undefined) | undefined;
   readonly wait: (delayMs: number) => Promise<void>;
   readonly sshExec: (worker: CloudRunWorkerSettings, command: string, timeoutMs: number) => Promise<void>;
+  /** This computer's address on the internet, for its own port 22 rule. */
+  readonly currentPublicIp: () => Promise<string>;
+  /** Removes this computer's SSH key files and what it pinned of the
+   *  instance's host key, once nothing reaches the instance over SSH (2.9). */
+  readonly forgetSshKeys: (keyName: string, instanceId: string) => Promise<void>;
   readonly platform: NodeJS.Platform;
   readonly removeMachine?: ((machineId: string) => Promise<void>) | undefined;
   readonly machinesReady?: (() => Promise<void>) | undefined;

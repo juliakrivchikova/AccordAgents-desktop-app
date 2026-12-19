@@ -87,6 +87,19 @@ export async function pinWorkerHostKey(keyDir: string, alias: string, publicKey:
   await writeFile(file, `${[...kept, `${alias} ${type} ${key}`].join("\n")}\n`, { mode: 0o600 });
 }
 
+/** The machine is no longer reached over SSH (2.9): what this app pinned of
+ *  its host key goes. Lines of other machines stay. */
+export async function forgetWorkerHostKey(keyDir: string, alias: string): Promise<void> {
+  if (!ALIAS.test(alias)) throw new Error(`Not a machine's connection name: ${alias}`);
+  const file = workerKnownHostsPath(keyDir);
+  const text = await readFile(file, "utf8").catch(() => undefined);
+  if (text === undefined) return;
+  const lines = text.split("\n").filter((line) => line.trim());
+  const kept = lines.filter((line) => line.split(" ")[0] !== alias);
+  if (kept.length === lines.length) return;
+  await writeFile(file, kept.length ? `${kept.join("\n")}\n` : "", { mode: 0o600 });
+}
+
 /** cloud-init lines that give the machine this host key. With `ssh_keys`
  *  set, cloud-init makes no other host keys: this is the machine's only one. */
 export function workerHostKeyCloudInit(hostKey: WorkerHostKey): string[] {

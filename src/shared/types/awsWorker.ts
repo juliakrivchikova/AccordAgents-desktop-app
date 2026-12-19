@@ -38,8 +38,13 @@ export interface AwsLegacySsh {
   /** The key pair the instance was launched with. */
   launchKeyName?: string;
   movedAt: string;
-  /** This computer's key left the instance's authorized_keys. */
+  /** This computer's key no longer opens the instance: it left its
+   *  authorized_keys once every environment there moved, or this computer
+   *  no longer has its private half. */
   keyRemovedAt?: string;
+  /** Its key pair in AWS, its port 22 rule and its local keys are gone too,
+   *  once nothing depended on them. Nothing of SSH is left to take away. */
+  cleanedAt?: string;
 }
 
 export interface AwsWorkerSpec {

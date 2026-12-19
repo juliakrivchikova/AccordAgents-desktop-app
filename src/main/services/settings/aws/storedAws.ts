@@ -50,7 +50,8 @@ export function normalizeAwsWorkerHandle(value: unknown): AwsWorkerHandleInfo | 
     && typeof legacy.movedAt === "string" ? {
       accessKeyName: legacy.accessKeyName.trim(), movedAt: legacy.movedAt,
       ...(typeof legacy.launchKeyName === "string" && legacy.launchKeyName.trim() ? { launchKeyName: legacy.launchKeyName.trim() } : {}),
-      ...(typeof legacy.keyRemovedAt === "string" && legacy.keyRemovedAt ? { keyRemovedAt: legacy.keyRemovedAt } : {})
+      ...(typeof legacy.keyRemovedAt === "string" && legacy.keyRemovedAt ? { keyRemovedAt: legacy.keyRemovedAt } : {}),
+      ...(typeof legacy.cleanedAt === "string" && legacy.cleanedAt ? { cleanedAt: legacy.cleanedAt } : {})
     } : undefined;
   return {
     instanceId,

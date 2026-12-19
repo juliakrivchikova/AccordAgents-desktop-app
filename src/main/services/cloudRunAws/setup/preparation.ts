@@ -211,7 +211,7 @@ export class Preparation {
     // The replacement owns the old instance until its handle is dropped: a
     // status read meanwhile must not forget the whole connection.
     await this.aws.goneInstances.whileDeleting(expectedInstanceId, async () => {
-      const result = await this.deps.lifecycle.deleteWorker(credentialsForHandle(prepared.credentials, prepared.handle), this.aws.ec2Access.toHandle(prepared.handle));
+      const result = await this.deps.lifecycle.deleteWorker(credentialsForHandle(prepared.credentials, prepared.handle), this.aws.ec2Access.toDeletionHandle(prepared.handle));
       if (result.terminateFailed || !result.terminationConfirmed) {
         throw new Error(`The existing shared worker could not be confirmed terminated: ${result.terminateFailed ?? "unknown termination state"}`);
       }
