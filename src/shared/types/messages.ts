@@ -130,6 +130,8 @@ export interface ChatMessageMetadata {
   /** The chat's main session stopped or killed a member
    *  (app_chat_stop_participant): shown in the chat, desktop and phone. */
   memberStop?: ChatMemberStopNote;
+  /** The line a member's provider switch left: shown, in that member's session in the sessions view. */
+  providerSwitch?: { participantId: string };
   /** The message's place in the User's server's order (agreement Д1): set
    *  by the server when it accepted the message, the same on every device. */
   serverSeq?: number;

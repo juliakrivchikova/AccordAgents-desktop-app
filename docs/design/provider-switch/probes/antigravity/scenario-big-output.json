@@ -1,0 +1,7 @@
+{
+  "note": "Mock answers for the large tool output probe (07-print-big-output.sh).",
+  "steps": [
+    { "matchTurn": "M-USER-BIG-1-A1B2", "parts": [ { "functionCall": { "name": "run_command", "args": { "CommandLine": "python3 -c \"import sys; [print('line %06d M-OUT' % i) for i in range(40000)]\"", "WaitMsBeforeAsync": 10000, "toolSummary": "Big output" } } } ] },
+    { "matchLast": "functionResponse", "parts": [ { "text": "Saw the output. Marker M-ASSIST-BIG-1-C3D4" } ] }
+  ]
+}

@@ -1,0 +1,1 @@
+{"port": 18433, "cwd": "/tmp/provider-switch-step0/claude-code/work/import-a2e", "args": ["--effort", "medium", "--permission-mode", "default", "--resume", "24fcff7e-3f66-482d-89b9-b59e01a62d76"], "turns": [{"text": "Without calling any tools, reply with one short sentence that includes the marker M-CONT-A2E."}]}

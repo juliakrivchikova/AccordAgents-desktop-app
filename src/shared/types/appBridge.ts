@@ -37,6 +37,7 @@ import type {
   RestartChatParticipantRequest, SendChatMessageRequest, SetChatArchivedRequest, SetChatPinnedRequest,
   StartChatAccordRequest, StartChatAccordResult, ToggleChatReactionRequest, UpdateChatParticipantRuntimeRequest
 } from "./chatRequests";
+import type { ChatProviderSwitchCheck, CheckChatProviderSwitchRequest, SwitchChatParticipantProviderRequest } from "./sessionTransfer";
 import type { SubagentDefaultUpdate, UpdateChatSubagentProvidersRequest, UpdateChatSubagentProvidersResult } from "./subagentProviders";
 import type { StopWaitingTaskRequest } from "./memberRequests";
 import type { ChatSearchRequest, ChatSearchResponse } from "./chatSearch";
@@ -290,6 +291,10 @@ export interface AppBridge {
   dismissConversationWarnings(request: DismissConversationWarningsRequest): Promise<Conversation | undefined>;
   addChatParticipant(request: AddChatParticipantRequest): Promise<Conversation | undefined>;
   updateChatParticipantRuntime(request: UpdateChatParticipantRuntimeRequest): Promise<Conversation | undefined>;
+  /** What each provider and model would be for a member's session now (docs/design/provider-switch). */
+  checkChatProviderSwitch(request: CheckChatProviderSwitchRequest): Promise<ChatProviderSwitchCheck>;
+  /** Moves a member's session to another provider and model. */
+  switchChatParticipantProvider(request: SwitchChatParticipantProviderRequest): Promise<Conversation | undefined>;
   /** A change to the chat's Agents list (side panel), for this chat only. */
   updateChatSubagentProviders(request: UpdateChatSubagentProvidersRequest): Promise<UpdateChatSubagentProvidersResult>;
   removeChatParticipant(request: RemoveChatParticipantRequest): Promise<Conversation | undefined>;

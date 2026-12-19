@@ -289,6 +289,16 @@ test("a compaction's line is in the compacted member's session, the main session
   assert.equal(sessionsCompactionLineOf(message("plain", "system", 41)), undefined);
 });
 
+test("a provider switch's line is in the switched member's session, the main session's own on the main timeline", () => {
+  const switched = (id: string, participantId: string): ChatMessage =>
+    message(id, "system", 40, { content: `@${participantId.slice(2)}: Codex (gpt-6.3-astra) → Claude Code (opus), moved ~1k tokens`, metadata: { providerSwitch: { participantId } } });
+  const messages = [...chat(), switched("main-switched", "p-main"), switched("drew-switched", "p-drew")];
+  const index = buildSessionsViewIndex(messages, "p-main");
+  assert.deepEqual(sessionsViewLane(messages.at(-2)!, index), { kind: "main" });
+  assert.deepEqual(sessionsViewLane(messages.at(-1)!, index), { kind: "member", participantId: "p-drew" });
+  assert.ok(!mainTimelineMessages(messages, index).some((entry) => entry.id === "drew-switched"));
+});
+
 test("a compaction's line says what the member's CLI says after it", () => {
   assert.equal(sessionsCompactionLineText("claude-code"), "Conversation compacted");
   assert.equal(sessionsCompactionLineText("gemini-cli"), "Conversation compacted");
