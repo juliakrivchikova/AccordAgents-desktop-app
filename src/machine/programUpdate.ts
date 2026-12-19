@@ -244,7 +244,12 @@ export class MachineProgramUpdater {
   // --- staging ---------------------------------------------------------------
 
   private async stage(offer: MachineRuntimeOffer): Promise<void> {
-    if (offer.digest === this.running.digest) return this.setPending(undefined);
+    if (offer.digest === this.running.digest) {
+      this.setPending(undefined);
+      return this.keepArchiveOfRunning(offer).catch((error: unknown) => {
+        this.options.log("machine.program.archive-failed", { message: error instanceof Error ? error.message : String(error) });
+      });
+    }
     // Never an older program than the one that runs.
     if (this.running.version && compareVersions(offer.version, this.running.version) < 0) return this.setPending(undefined);
     const waiting = (reason: string): void => this.setPending({ version: offer.version, digest: offer.digest, state: "waiting", reason });
@@ -292,6 +297,21 @@ export class MachineProgramUpdater {
     } catch {
       return false;
     }
+  }
+
+  /** The release that runs, installed another way (the one-time move over
+   *  SSH, agreement «единый механизм…», 2.9), has no archive of its own: the
+   *  watchdog needs one to install it again (its step 3). Once its owner
+   *  names that very release, its archive is fetched and named as confirmed. */
+  private async keepArchiveOfRunning(offer: MachineRuntimeOffer): Promise<void> {
+    const confirmed = this.confirmed;
+    if (this.trial || !confirmed || confirmed.digest !== offer.digest || confirmed.release !== this.running.release) return;
+    if (confirmed.archive?.blobHash === offer.archive.blobHash && await this.archiveOf(offer.archive.blobHash)) return;
+    await this.keepArchive(offer);
+    const state: MachineProgramInstallState = { ...confirmed, archive: offer.archive };
+    await writeJson(path.join(this.options.installRoot, "install-state.json"), state);
+    this.confirmed = state;
+    this.options.log("machine.program.archive-kept", { release: confirmed.release });
   }
 
   /** The archive from the server, checked against what its owner named, kept

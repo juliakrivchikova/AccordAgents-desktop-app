@@ -262,3 +262,33 @@ test("a newer release named while another is being downloaded is staged right af
   assert.deepEqual(updater.report().pending, { version: "1.2.0", digest: c.offer.digest, state: "ready" });
   updater.stop();
 });
+
+test("a release that runs without an archive of its own (installed over SSH by the one-time move) gets it once its owner names that release", async (t) => {
+  const same = await release("1.0.0");
+  const s = await stand(t, [same]);
+  assert.equal(releaseName(same.offer), s.running, "the fixture builds the release that runs");
+  const installedOverSsh = { version: "1.0.0", digest: same.offer.digest, release: s.running, installedAt: "2026-12-19T03:00:00.000Z" };
+  fs.writeFileSync(path.join(s.install, "install-state.json"), JSON.stringify(installedOverSsh));
+  const updater = s.updater({ server: "1.0.0" });
+  await updater.start();
+  updater.want(same.offer);
+  for (let i = 0; i < 200 && !s.logged.some((entry) => entry.event === "machine.program.archive-kept"); i++) await new Promise((resolve) => setTimeout(resolve, 10));
+  const state = JSON.parse(fs.readFileSync(path.join(s.install, "install-state.json"), "utf8")) as Record<string, unknown> & { archive?: { blobHash?: string } };
+  assert.equal(state.archive?.blobHash, same.offer.archive.blobHash, "the watchdog finds the archive by the confirmed release's state");
+  assert.equal(state.release, s.running);
+  assert.ok(fs.existsSync(path.join(s.program, "archives", `${same.offer.archive.blobHash.slice(7)}.tar.gz`)));
+  assert.equal(updater.report().pending, undefined, "nothing to install");
+  updater.want(same.offer);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(s.downloads, 1, "kept once");
+  updater.stop();
+
+  // A state that names another release is not the one that runs: nothing is fetched for it.
+  fs.writeFileSync(path.join(s.install, "install-state.json"), JSON.stringify({ ...installedOverSsh, digest: "other" }));
+  const other = s.updater({ server: "1.0.0" });
+  await other.start();
+  other.want(same.offer);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(s.downloads, 1);
+  other.stop();
+});
