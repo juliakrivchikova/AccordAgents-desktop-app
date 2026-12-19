@@ -29,12 +29,14 @@ import {
 import { chatParticipantHome, preservedRemoteExecution } from "./chatParticipantHome";
 import { cliProviderHostForParticipant } from "./cliProviderHosts";
 import { agentReadinessReason, cliProviderMetadata, readinessForParticipant } from "./cliReadiness";
+import { chatMessageAddressees, sessionsCompactionLineOf } from "./mainSession";
 import type {
   AgentHealth,
   ChatAgentMode,
   ChatAgentPermissions,
   ChatAppToolApproval,
   ChatForkSeenReply,
+  ChatMessage,
   ChatMessageSessionCut,
   ChatParticipant,
   ChatParticipantForkOrigin,
@@ -51,6 +53,11 @@ export const FORK_TO_NEW_CHAT_LABEL = "Fork to new chat";
  *  no words name a main session (the User, 2026-11-22). */
 export const FORK_TO_NEW_CHAT_DETAIL = "A new chat that starts from a copy of this session";
 
+/** The newest messages of a chat a member is forked from that are read to
+ *  judge it: its metadata says the rest (the service's ChatForks and the
+ *  sidebar's Fork read the same). */
+export const FORK_SOURCE_MESSAGES = 40;
+
 const CHAT_TITLE_MAX_LENGTH = 80;
 const FORK_TITLE_SUFFIX = " (fork)";
 
@@ -64,6 +71,11 @@ export function forkedChatTitle(sourceTitle: string): string {
 /** Whether a member's machine runs a program that starts a chat from a copy
  *  of a member's session, by the last hello it sent this computer. */
 export type ForkToNewChatMachineSupport = "supported" | "outdated" | "unknown";
+
+/** What a fork asks of a member's machine: a copy of its session (Fork to
+ *  new chat), or one that ends exactly at a message or not at all (Fork from
+ *  here, `forkOrigin.exactCut`), which a program from before ignores. */
+export type ForkMachineFeature = "copy" | "exactCut";
 
 export interface ForkToNewChatCheck {
   participant: Pick<ChatParticipant, "kind" | "hostId" | "homeMachineId" | "cloudRun" | "remoteExecution">;
@@ -193,13 +205,16 @@ export function memberReplyFinishedAt(message: Pick<ForkReplyView, "createdAt" |
  * A finished reply that ended a turn of the member's CLI: its turn recorded
  * where the session stood (sessionCut) or how long it worked (workedMs, set
  * only when a turn ends). Never a post, a request or an Accord launch written
- * during a turn, so a turn still running when the User tapped Fork is left
- * out with everything it posted. Her server reads its copy of the chat by the
- * same rule (StorageService.conversationLastTurnEnd).
+ * during a turn, nor a part of a turn that went on in the next message's
+ * reply (turnContinues: it records the point it stopped at, mid-turn), so a
+ * turn still running when the User tapped Fork is left out with everything
+ * it posted. Her server reads its copy of the chat by the same rule
+ * (StorageService.conversationLastTurnEnd).
  */
 export function isMemberTurnEnd(message: ForkReplyView, participantId: string): boolean {
   if (!isFinishedMemberReply(message, participantId)) return false;
-  const metadata = message.metadata as { workedMs?: unknown; sessionCut?: unknown } | undefined;
+  const metadata = message.metadata as { workedMs?: unknown; sessionCut?: unknown; turnContinues?: unknown } | undefined;
+  if (metadata?.turnContinues === true) return false;
   return (typeof metadata?.workedMs === "number" && Number.isFinite(metadata.workedMs)) || Boolean(sessionCutOf(metadata?.sessionCut));
 }
 
@@ -219,6 +234,84 @@ export function lastMemberTurnEnd(messages: ReadonlyArray<ForkReplyView>, partic
     if (isMemberTurnEnd(message, participantId)) return forkSeenReplyOf(message);
   }
   return undefined;
+}
+
+/**
+ * Fork from here (the User, 2026-12-18): a fork from one message of a chat,
+ * Fork to new chat cut at that message instead of at the member's newest
+ * turn. The new chat opens empty, as Fork to new chat's does.
+ */
+export interface ForkFromMessagePoint {
+  /** The member copied: a reply's author, or the one member a User's
+   *  message was sent to. */
+  participantId: string;
+  /** "user": the copy ends at the member's last turn end before the
+   *  message, whose text waits in the new chat's composer (one that joined
+   *  a running turn leaves that turn out, as Fork to new chat leaves out a
+   *  turn still running); "reply": it ends with that reply's turn. */
+  kind: "user" | "reply";
+  /** The member's turn end the copy ends with; none: the message came
+   *  before its first, and the new chat's main session starts clean. */
+  seen?: ChatForkSeenReply;
+  /** No turn of the member ended after it: the copy is Fork to new chat's. */
+  latest: boolean;
+  /** A compaction of the member's session came after it. */
+  compactedAfter: boolean;
+}
+
+/** The member Fork from here under this message copies: the author of a
+ *  reply that ended its turn, or the one member a User's message was sent
+ *  to; none for any other message (a post or a request written during a
+ *  turn, a reply still being written, a line, a message to several). */
+export function forkFromMessageMember(message: ForkReplyView): string | undefined {
+  if (message.role === "participant") {
+    return message.participantId && isMemberTurnEnd(message, message.participantId) ? message.participantId : undefined;
+  }
+  const addressees = message.role === "user" ? chatMessageAddressees(message as Pick<ChatMessage, "metadata">) : [];
+  return addressees.length === 1 ? addressees[0] : undefined;
+}
+
+/** Where Fork from here under a message copies and cuts, by these messages
+ *  (oldest first); undefined when it is not offered under it or it is not
+ *  among them. The computer reads its whole copy of the chat by the same
+ *  rule (StorageService.conversationForkPoint). */
+export function forkFromMessagePoint(messages: ReadonlyArray<ForkReplyView>, messageId: string): ForkFromMessagePoint | undefined {
+  const index = messages.findIndex((message) => message.id === messageId);
+  const message = messages[index];
+  const participantId = message ? forkFromMessageMember(message) : undefined;
+  if (!message || !participantId) return undefined;
+  let at = index;
+  if (message.role === "user") {
+    do at -= 1; while (at >= 0 && !isMemberTurnEnd(messages[at]!, participantId));
+  }
+  const after = at < 0 ? [] : messages.slice(at + 1);
+  return {
+    participantId,
+    kind: message.role === "user" ? "user" : "reply",
+    ...(at >= 0 ? { seen: forkSeenReplyOf(messages[at]!) } : {}),
+    latest: !after.some((item) => isMemberTurnEnd(item, participantId)),
+    compactedAfter: after.some((item) => sessionsCompactionLineOf(item as Pick<ChatMessage, "role" | "metadata">)?.participantId === participantId)
+  };
+}
+
+export const FORK_FROM_HERE_COMPACTED = "Its session was compacted after this message, so it cannot be copied up to here.";
+export const FORK_FROM_HERE_OUTDATED_MACHINE = "Its machine runs an older program that cannot fork from a message. Upgrade its runtime in Settings → Machines.";
+
+/** Why Fork from here cannot copy the member up to this point, besides why
+ *  it cannot be forked at all: its machine's program would copy past the
+ *  message (it ignores `exactCut`), on any message, so the button means the
+ *  same everywhere; Claude Code does not load a message before a later
+ *  compaction (forkCut.ts), and work came after it; Codex forks through one.
+ *  At the member's newest turn it is Fork to new chat, which copies the
+ *  whole session then and says so. */
+export function forkFromMessageRefusal(
+  point: ForkFromMessagePoint,
+  member: Pick<ChatParticipant, "kind" | "homeMachineId" | "cloudRun" | "remoteExecution">,
+  exactCutSupport: (machineId: string) => ForkToNewChatMachineSupport
+): string | undefined {
+  const home = chatParticipantHome(member);
+  if (home.kind === "machine" && exactCutSupport(home.machineId) === "outdated") return FORK_FROM_HERE_OUTDATED_MACHINE;
+  return point.seen && !point.latest && point.compactedAfter && member.kind === "claude-code" ? FORK_FROM_HERE_COMPACTED : undefined;
 }
 
 /**
@@ -281,13 +374,17 @@ export function memberHasForkableSession(
   });
 }
 
-/** What a machine's program can do for Fork to new chat, by the last hello
- *  it sent this computer (none yet: unknown). */
+/** What a machine's program can do for a fork, by the last hello it sent
+ *  this computer (none yet: unknown): a copy of a member's session of this
+ *  CLI, or one cut exactly at a message (Fork from here, Claude Code and
+ *  Codex). */
 export function forkToNewChatSupportFromHello(
-  hello: { forkToNewChatSupported?: boolean; antigravityForkSupported?: boolean } | undefined,
-  kind?: ChatProviderKind
+  hello: { forkToNewChatSupported?: boolean; antigravityForkSupported?: boolean; exactForkCutSupported?: boolean } | undefined,
+  kind?: ChatProviderKind,
+  feature: ForkMachineFeature = "copy"
 ): ForkToNewChatMachineSupport {
   if (!hello) return "unknown";
+  if (feature === "exactCut") return hello.exactForkCutSupported === true ? "supported" : "outdated";
   if (kind === "gemini-cli") return hello.antigravityForkSupported === true ? "supported" : "outdated";
   return hello.forkToNewChatSupported === true ? "supported" : "outdated";
 }
@@ -305,12 +402,15 @@ export function forkToNewChatReasonInChat(input: {
   providers: Array<Pick<ProviderSettings, "kind" | "enabled">>;
   hosts: ReadonlyArray<CliProviderHost>;
   machineSupport: (machineId: string, kind?: ChatProviderKind) => ForkToNewChatMachineSupport;
+  /** Fork from here before the member's first turn: a clean session, so
+   *  none to copy is needed. */
+  clean?: boolean;
 }): string | undefined {
   const { participant } = input;
   const home = chatParticipantHome(participant);
   return forkToNewChatUnavailableReason({
     participant,
-    hasSession: memberHasForkableSession(input.conversation.metadata, participant, input.conversation.messages ?? []),
+    hasSession: input.clean === true || memberHasForkableSession(input.conversation.metadata, participant, input.conversation.messages ?? []),
     hostMissing: Boolean(participant.hostId) && !cliProviderHostForParticipant(participant.kind, participant.hostId, input.hosts),
     providerUnavailable: home.kind === "this-machine"
       ? localProviderUnavailableReason(participant, input.agents, input.providers, input.hosts)
@@ -424,11 +524,13 @@ export function forkedMainSessionPermissions(base: ChatAgentPermissions, memberP
 export function forkOriginFor(
   source: { id: string; title: string },
   member: Pick<ChatParticipant, "id" | "handle" | "kind">,
-  seen?: ChatForkSeenReply
+  seen?: ChatForkSeenReply,
+  exactCut = false
 ): ChatParticipantForkOrigin {
   return {
     conversationId: source.id, participantId: member.id, handle: member.handle, conversationTitle: source.title, kind: member.kind,
-    ...(seen ? { seen } : {})
+    ...(seen ? { seen } : {}),
+    ...(seen && exactCut ? { exactCut: true as const } : {})
   };
 }
 

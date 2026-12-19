@@ -1,5 +1,6 @@
 import { createReadStream } from "node:fs";
 import { createInterface } from "node:readline";
+import type { ParticipantRunResult } from "./providers";
 
 // Fork to new chat (src/shared/forkToNewChat.ts): the copy of a member's CLI
 // session ends with the turn of the reply the User saw last when she tapped
@@ -32,6 +33,16 @@ export interface ForkCutRequest {
   /** No point can be named (forkCutFor): the whole session is copied, and
    *  the runner says why once it knows there is a copy to make. */
   unknown?: string;
+  /** Fork from here before the member's newest turn: when the copy cannot
+   *  end at the point, none is made (forkCutRefused). */
+  exact?: true;
+}
+
+/** A fork that had to end at its point (ForkCutRequest.exact) and cannot:
+ *  no copy is made, as when the copy fails, so the turn starts a clean
+ *  session; `forkCutMissed` says why. */
+export function forkCutRefused(failed: ParticipantRunResult, reason: string): ParticipantRunResult {
+  return { ...failed, ok: false, forkCopyFailed: true, forkCutMissed: reason };
 }
 
 /** What the fork does: copy up to `at` (with nothing after it yet, that is

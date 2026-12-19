@@ -117,6 +117,7 @@ test("the reply the User saw: a finished reply that ended a turn, its point or i
   assert.equal(isMemberTurnEnd(reply({ status: "error", metadata: { workedMs: 5 } }), REVIEWER.id), true, "a turn that failed ended too");
   assert.equal(isMemberTurnEnd(reply({ metadata: { sessionCut: { sessionId: "s", at: "a" } } }), REVIEWER.id), true);
   assert.equal(isMemberTurnEnd(reply({}), REVIEWER.id), false, "a post, a request or an Accord launch written during a turn");
+  assert.equal(isMemberTurnEnd(reply({ metadata: { sessionCut: { sessionId: "s", at: "a" }, turnContinues: true } }), REVIEWER.id), false, "a part of a turn that went on in the next reply");
   assert.equal(isMemberTurnEnd(reply({ status: "pending", metadata: { workedMs: 5 } }), REVIEWER.id), false);
   assert.equal(isMemberTurnEnd(reply({ metadata: { workedMs: 5, serverPlaceholder: true } }), REVIEWER.id), false);
   assert.equal(isMemberTurnEnd(reply({ metadata: { workedMs: 5 } }), ASSISTANT.id), false);

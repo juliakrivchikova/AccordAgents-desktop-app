@@ -1,5 +1,5 @@
 import type { CliStartDefaultsByKind } from "../../shared/cliStartDefaults";
-import type { ForkToNewChatMachineSupport } from "../../shared/forkToNewChat";
+import type { ForkMachineFeature, ForkToNewChatMachineSupport } from "../../shared/forkToNewChat";
 import type { ImportedThread } from "./chat/conversations/chatImports";
 import type { CliModesMachineSupport } from "../../shared/chatAccessModes";
 import { randomUUID } from "node:crypto";
@@ -190,7 +190,7 @@ export class ChatService {
   }
 
   /** Desktop side: see machineForkToNewChatSupport. */
-  setMachineForkToNewChatSupport(lookup: ((machineId: string, kind?: ChatProviderKind) => ForkToNewChatMachineSupport) | undefined): void {
+  setMachineForkToNewChatSupport(lookup: ((machineId: string, kind?: ChatProviderKind, feature?: ForkMachineFeature) => ForkToNewChatMachineSupport) | undefined): void {
     this.modules.machineSupport.setMachineForkToNewChatSupport(lookup);
   }
 

@@ -1547,6 +1547,16 @@ chat as that chat's main session, with everything it knew
   longer has (its copy would run on another provider), one on a machine
   whose program is older (Upgrade runtime) or has never greeted this
   computer, and one on this computer whose CLI is not ready.
+- On the computer it is also "Fork" in a chat's right-click menu in the
+  sidebar (a chat that is not archived), for that chat's main session, open
+  or not (`SidebarSessionContextMenu`, `useChatForks`): the open chat
+  is judged as shown, any other by its newest messages as saved, read as the
+  service reads its source (`FORK_SOURCE_MESSAGES`); the item stays disabled
+  while that read runs, then shows the same reason as above. A chat from
+  before without a main session shows it disabled ("This chat has no main
+  session. Fork one of its members instead."). A refusal of a chat that is
+  not open comes as a notice, never as the open chat's error. The phone's
+  chat list has no such item.
 - On the phone, in the sessions view it is in the title's menu: for the main
   session on the main timeline (under the chat's view), for a member on its
   own screen (the title opens that menu there; the side panel stays on its
@@ -1656,8 +1666,10 @@ chat as that chat's main session, with everything it knew
     `forkSeenReplyOf`): the member's newest reply that ended a turn
     (`isMemberTurnEnd`: a finished reply with `workedMs` or `sessionCut`,
     which only a turn's end sets; never a post, a request or an Accord
-    launch written during a turn, so a turn still running at the tap is
-    left out with what it posted). The computer and her server read it by
+    launch written during a turn, nor a reply whose turn went on in the next
+    message's reply (`turnContinues`: her message joined the running turn,
+    or Send now; it records the point it stopped at, mid-turn), so a turn
+    still running at the tap is left out with what it posted). The computer and her server read it by
     the same query (`StorageService.conversationLastTurnEnd`); the computer
     reads it first, before its checks. The phone takes her server's
     (`HubPhoneForkSource.seen`), read again when she taps (a reply that
@@ -1733,6 +1745,60 @@ chat as that chat's main session, with everything it knew
     compaction kept) answers both words from the compacted session: its
     copy is the compaction's summary, that message and the new prompt, the
     `/compact` lines after it dropped.
+- Fork from here (agreed through the main session, 2026-12-18; the computer
+  only, every CLI Fork to new chat copies: Claude Code, Codex and, since its
+  session fork, Antigravity over ACP): Fork to new chat cut at one message instead
+  of at the member's newest turn. A fork button beside Copy under her message
+  sent to one member, and under a member's reply that ended its turn
+  (`forkFromMessageMember`: never a post or a request written during a turn,
+  a reply whose turn went on in the next one, a reply still being written, a
+  line, a message to several members), copies
+  that member: the main session on the main timeline, the member in its own
+  session (`ChatMessageForkButton`, `ChatMessageForkContext`,
+  `useChatForks`). Its hint says "Fork from here: a new chat with
+  everything up to this reply." or "Fork from here: a new chat with
+  everything before this message. The message waits in its composer.";
+  disabled, "Fork from here. <reason>". It is made, said and opened as Fork
+  to new chat is ("Forking to a new chat…", "Forked to a new chat: <title>"
+  with Open), and the new chat opens empty.
+  - Where it cuts (`forkFromMessagePoint`; the service reads the whole chat
+    as saved by the same rule, `StorageService.conversationForkPoint`,
+    checked by a test): under a reply, with its turn; under her message,
+    with the member's last turn that ended before it (one that joined a
+    running turn leaves that turn out, as Fork to new chat does a turn still
+    running), and her message waits
+    unsent in the new chat's composer as she wrote it
+    (`leaveForkedMessageInComposer`): its text with the caret after it, the
+    skills and project files she picked, and its pictures and files, read
+    from the chat forked from (loading until read; one that cannot be read
+    stays with "Could not copy this image from the message you forked
+    from." and holds the send until she removes it); before the member's
+    first turn, the new chat's main session is the same member
+    with a clean session (no `forkOrigin`, so "has not run yet" does not
+    apply).
+  - Refused when known in advance: Fork to new chat's reasons (Grok and
+    Antigravity on a Gemini API key keep theirs); for a member on a machine whose program does not
+    say it keeps the cut (hello `exactForkCutSupported`), on every message
+    of it, since it would copy past the message: "Its machine runs an older
+    program that cannot fork from a message. Upgrade its runtime in Settings
+    → Machines." (its Fork to new chat stays); for Claude Code, a compaction of its session after
+    the point with a turn after it too (`forkFromMessageRefusal`): "Its
+    session was compacted after this message, so it cannot be copied up to
+    here." The button is judged by the messages on screen; the service judges
+    again when it is chosen.
+  - At the member's newest turn it is Fork to new chat exactly (a point the
+    CLI cannot keep copies the whole session, with the "may include" line).
+    Before it (`forkOrigin.exactCut`, `forkFrom.cut.exact`), a point the CLI
+    cannot keep makes no copy, since a whole one would hold what came after
+    (`forkCutRefused` for Claude Code; Codex's `missedCut` and Antigravity's
+    `forkSession` throw): the turn
+    starts clean in the same turn, as a copy that failed does, and the chat
+    says "@main could not copy @x's session up to the message you forked
+    from (<why>), so it starts a clean session." (the sessions view: "Could
+    not copy the session up to the message you forked from (<why>), so it
+    starts a clean session.").
+  - The phone has no Fork from here yet (`forkOf.messageId` comes only from
+    the computer).
 - Claude Code 2.1.329 forks a session from another folder as well as from
   its own (checked 2026-11-21); the new chat keeps the member's project so
   the copy works in the folder it knew.

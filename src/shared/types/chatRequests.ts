@@ -23,6 +23,9 @@ export interface CreateChatConversationRequest {
 export interface ChatForkToNewChatSource {
   conversationId: string;
   participantId: string;
+  /** Fork from here (forkFromMessagePoint): the message the copy is cut at,
+   *  not the member's newest turn. */
+  messageId?: string;
 }
 
 /** A member the User adds herself: as she set it up, or (a chat with a main

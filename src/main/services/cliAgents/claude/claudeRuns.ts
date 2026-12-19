@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { findClaudeTranscript } from "../../memberSessionFiles";
 import {
   claudeForkCut, FORK_CUT_COMPACTED, FORK_CUT_NOT_IN_SESSION, FORK_CUT_SESSION_GONE, readClaudeTranscriptRows,
-  FORK_CUT_TRANSCRIPT_UNREADABLE, FORK_CUT_UNSUPPORTED, isForkCutMissingError, isForkCutUnsupportedError
+  FORK_CUT_TRANSCRIPT_UNREADABLE, FORK_CUT_UNSUPPORTED, forkCutRefused, isForkCutMissingError, isForkCutUnsupportedError
 } from "../../forkCut";
 import type { ForkCutDecision, ForkCutRequest } from "../../forkCut";
 import type { ConversationKind, ParticipantConfig } from "../../../../shared/types";
@@ -68,12 +68,10 @@ export class ClaudeRuns {
     const cut = forkCut.unknown
       ? await this.claudeForkSourceHere(member) ? { kind: "missed" as const, reason: forkCut.unknown } : { kind: "gone" as const, reason: forkCut.unknown }
       : await this.claudeForkCutFor(replySession, forkCut, member);
-    void this.cli.cliRuns.writeDebugLog("cli-agent-claude-fork-cut", {
-      participantId: participant.id,
-      decision: cut.kind,
-      otherSession: replySession !== member,
-      ...(cut.kind !== "cut" ? { reason: cut.reason } : cut.afterCompaction ? { afterCompaction: true } : {})
-    });
+    void this.cli.cliRuns.writeDebugLog("cli-agent-claude-fork-cut", { participantId: participant.id, decision: cut.kind, otherSession: replySession !== member,
+      ...(cut.kind !== "cut" ? { reason: cut.reason } : cut.afterCompaction ? { afterCompaction: true } : {}) });
+    // Fork from here: no copy rather than one holding what came after.
+    if (forkCut.exact && cut.kind !== "cut") return forkCutRefused(this.cli.cliRuns.failed(participant, new Error(cut.reason)), cut.reason);
     // The whole of the member's session, said in the chat at once (before a
     // turn that may last hours, and an app that may stop during it).
     const whole = async (reason: string): Promise<ParticipantRunResult> => {
@@ -99,7 +97,8 @@ export class ClaudeRuns {
     // it does not follow, or one a later compaction kept that this CLI does
     // not load after all), or no longer knows the flag.
     void this.cli.cliRuns.writeDebugLog("cli-agent-claude-fork-cut-refused", { participantId: participant.id, unsupported, afterCompaction: Boolean(cut.afterCompaction) });
-    return whole(unsupported ? FORK_CUT_UNSUPPORTED : cut.afterCompaction ? FORK_CUT_COMPACTED : FORK_CUT_NOT_IN_SESSION);
+    const reason = unsupported ? FORK_CUT_UNSUPPORTED : cut.afterCompaction ? FORK_CUT_COMPACTED : FORK_CUT_NOT_IN_SESSION;
+    return forkCut.exact ? forkCutRefused(result, reason) : whole(reason);
   }
 
   /** Whether the member's session is on this device for Claude Code to copy. */

@@ -1,7 +1,8 @@
 /**
  * A chat whose main composer should take the keyboard once it is shown: a
  * chat just made by Fork to new chat opens with its composer focused and
- * empty (the first message there makes the fork); Add to chat in the project
+ * empty (the first message there makes the fork), or holding the message
+ * Fork from here was chosen under, the caret after it; Add to chat in the project
  * files puts the caret right after the mention it inserted. Asked when the
  * chat is opened, taken once by that chat's main composer: at once when it
  * is already on screen, otherwise when it appears. Opening another chat (or

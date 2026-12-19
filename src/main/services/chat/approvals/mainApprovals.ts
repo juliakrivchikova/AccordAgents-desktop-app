@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import type { ChatAppToolApproval, ChatApprovalAnsweredBy, ChatMessage, ChatParticipant, ChatParticipantRequestBatch, Conversation } from "../../../../shared/types";
 import { hasChatAppToolCapability } from "../../../../shared/appTools";
 import { participantRequestVisibleRootId } from "../../../../shared/chatParticipantRequestThreads";
@@ -11,7 +10,7 @@ import type { ChatUserQuestionAnswers, ChatUserQuestionSet } from "../../../../s
 import { chatAppToolApprovals } from "./approvalRecords";
 import { chatParticipants } from "../members/identity";
 import { createChatMessage } from "../store/messages";
-import { emitChatRunFailure } from "../turns/replyMessages";
+import { runMainSessionWake } from "../turns/mainSessionWakes";
 import type { ChatAppMcpActor } from "../types";
 import type { ChatModules } from "../modules";
 import type { ChatDependencies } from "../dependencies";
@@ -275,36 +274,7 @@ export class MainApprovals {
     });
     if (!trigger) return;
     void this.deps.debugLogs.write("chat.main-approval.wake", { conversationId, approvalId, participantId: main.id });
-    await this.runMainTurn(conversation, main, trigger);
-  }
-
-  private async runMainTurn(conversation: Conversation, main: ChatParticipant, trigger: ChatMessage): Promise<void> {
-    const runId = randomUUID();
-    const controller = new AbortController();
-    this.chat.activeRuns.registerTargetRun(runId, controller, { conversationId: conversation.id, participantId: main.id, participantHandle: main.handle });
-    let begun = false;
-    try {
-      await this.chat.activeRuns.beginChatRun(conversation, runId, [main.id]);
-      begun = true;
-      const replies = await this.chat.turnQueue.runParticipantTurnSerialized(conversation, main, trigger, runId, controller.signal, this.deps.onReviewProgress, {
-        continuation: true,
-        warnings: []
-      });
-      if (replies.length === 0) return;
-      const toRun = await this.chat.store.withChatMutation(conversation, async () => {
-        const deferred = await this.chat.pendingReplies.appendParticipantTurnMessages(conversation, main, replies);
-        conversation.updatedAt = new Date().toISOString();
-        this.chat.store.queueSnapshot(conversation);
-        return deferred;
-      });
-      this.chat.participantRequests.startDeferredParticipantRequestRunners(conversation.id, toRun);
-    } catch (error) {
-      if (!controller.signal.aborted && !this.chat.appQuit.quitting) emitChatRunFailure(runId, this.deps.onReviewProgress, error);
-      throw error;
-    } finally {
-      if (begun) await this.chat.activeRuns.endChatRun(conversation, runId);
-      this.chat.activeRuns.unregisterTargetRun(runId, controller);
-    }
+    await runMainSessionWake(this.chat, this.deps, conversation, main, trigger);
   }
 }
 

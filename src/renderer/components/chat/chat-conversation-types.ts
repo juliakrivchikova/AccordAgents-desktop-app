@@ -1,10 +1,6 @@
 import type { ReactNode } from "react";
 import type {
   AppSettings,
-  ChatAppToolApprovalRequest,
-  ChatClaudePlanDecision,
-  ChatUserQuestionAnswers,
-  ChatAppToolApprovalScope,
   ChatFileInput,
   ChatImageInput,
   ChatSkillMention,
@@ -12,6 +8,7 @@ import type {
   RepoFileMention,
   ReviewProgress
 } from "../../../shared/types";
+import type { RespondToChatAppToolApproval } from "../../app/chat-action-types";
 import type { ParticipantCompactHandler } from "../content/participant-hover-card";
 import type { ArtifactsState } from "../artifacts/use-artifacts";
 import type { ChatChoiceResponse } from "./chat-message-item";
@@ -87,16 +84,7 @@ export interface ChatConversationViewProps {
   onToggleReaction: (messageId: string, emoji: string) => void;
   /** Takes a turn-finished note away. */
   onDismissTurnFinishedNote?: (messageId: string) => void;
-  onRespondToAppToolApproval: (
-    approvalId: string,
-    approve: boolean,
-    scope?: ChatAppToolApprovalScope,
-    draftOverride?: ChatAppToolApprovalRequest,
-    codexDecisionId?: string,
-    planDecision?: ChatClaudePlanDecision,
-    questionAnswers?: ChatUserQuestionAnswers,
-    signInCallbackUrl?: string
-  ) => Promise<void>;
+  onRespondToAppToolApproval: RespondToChatAppToolApproval;
   onCompactParticipant: ParticipantCompactHandler;
   onStopRun?: (runId: string, options?: import("../../../shared/types").CancelReviewOptions) => void;
   /** Send now on a message waiting behind the running reply `runId` (the

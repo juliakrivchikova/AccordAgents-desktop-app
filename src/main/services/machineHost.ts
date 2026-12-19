@@ -722,6 +722,7 @@ export class MachineHostService {
       sessionMoveSupported: true,
       forkToNewChatSupported: true,
       antigravityForkSupported: true,
+      exactForkCutSupported: true,
       cliModesSupported: true,
       neverAskingModes: ["codex-cli", "claude-code", "grok-cli", "gemini-cli"],
       liveModeChangeSupported: true,
