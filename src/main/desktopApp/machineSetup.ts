@@ -5,12 +5,31 @@ import { machineSigningKey } from "../../shared/machineLink";
 import { MachineInstallerService } from "../services/machineInstaller";
 import { MachinePowerHandoffService } from "../services/machinePowerHandoff";
 import { providersSignedInByKey } from "../services/cloudRunDoctor";
-import { isMachineAutoUpgradeOperation, isMachineRecoveryOperation } from "../../shared/machineInstall";
+import { isMachineAutoUpgradeOperation, isMachineRecoveryOperation, type MachineMirrorBootstrapResult } from "../../shared/machineInstall";
 import { SET_UP_SERVER_FOR_MACHINES, createMachine, machineRuntimePayload, requireMachineLink } from "./machines";
 import { sendToMainWindow } from "./windowState";
 import type { DesktopApp } from "./desktopApp";
 import { prepareJoinedCloudRun } from "./awsJoinedMachine";
 import { copyProjectThroughServer } from "../services/projectCopy/copier";
+
+/**
+ * Puts a project on a machine once. A machine whose program takes copies
+ * through the server gets one that way, installed from here or not
+ * (agreement «единый механизм обслуживания машин через сервер», 2.5); an older
+ * program still gets it over the installer's own connection.
+ */
+export function bootstrapMachineProject(desktopApp: DesktopApp, machineId: string, localPath: string,
+  signal?: AbortSignal, progress?: (message: string) => void): Promise<MachineMirrorBootstrapResult> {
+  const link = desktopApp.machineLinkService;
+  if (!link?.machineSupports(machineId, "project.copy")) {
+    return desktopApp.machineInstallerService.bootstrapProjectMirror({ machineId, localPath }, signal, progress);
+  }
+  return copyProjectThroughServer({
+    link: link.projectCopyLink(),
+    snapshots: path.join(app.getPath("temp"), "accordagents-project-copies"),
+    waitForConnected: async (id, timeoutMs) => Boolean(await desktopApp.machineLinkService?.waitForConnected(id, timeoutMs))
+  }, machineId, localPath, signal, progress);
+}
 
 export function createMachineSetup(desktopApp: DesktopApp): void {
   desktopApp.machineInstallerService = new MachineInstallerService({
@@ -82,15 +101,7 @@ export function createMachineSetup(desktopApp: DesktopApp): void {
     roomLinkDown: (machineId) => desktopApp.machineLinkService?.roomLinkDown(machineId) ?? false,
     waitForConnected: async (machineId, timeoutMs) => Boolean(await desktopApp.machineLinkService?.waitForConnected(machineId, timeoutMs)),
     instanceRunningSince: () => desktopApp.cloudRunAwsService.instanceRunningSince(),
-    // A machine whose program takes copies through the server gets one that
-    // way, installed from here or not (agreement «единый механизм…», 2.5).
-    bootstrapProject: (machineId, localPath, signal, progress) => desktopApp.machineLinkService?.machineSupports(machineId, "project.copy")
-      ? copyProjectThroughServer({
-        link: desktopApp.machineLinkService.projectCopyLink(),
-        snapshots: path.join(app.getPath("temp"), "accordagents-project-copies"),
-        waitForConnected: async (id, timeoutMs) => Boolean(await desktopApp.machineLinkService?.waitForConnected(id, timeoutMs))
-      }, machineId, localPath, signal, progress)
-      : desktopApp.machineInstallerService.bootstrapProjectMirror({ machineId, localPath }, signal, progress),
+    bootstrapProject: (machineId, localPath, signal, progress) => bootstrapMachineProject(desktopApp, machineId, localPath, signal, progress),
     copiesThroughServer: (machineId) => Boolean(desktopApp.machineLinkService?.machineSupports(machineId, "project.copy")),
     listCopies: () => desktopApp.settingsService.listMachineProjects(),
     saveCopies: (machineId, projects) => desktopApp.settingsService.saveMachineProjects(machineId, projects),

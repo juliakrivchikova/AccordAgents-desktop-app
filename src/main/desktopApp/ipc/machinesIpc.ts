@@ -16,6 +16,7 @@ import type { CreateAwsMachineRequest } from "../../../shared/machineLink";
 import { readThisMachine } from "../../services/hostedMachines/thisMachine";
 import type { CreateHostedVmRequest, ResizeHostedVmRequest } from "../../../shared/types";
 import { sendToMainWindow } from "../windowState";
+import { bootstrapMachineProject } from "../machineSetup";
 import type { DesktopApp } from "../desktopApp";
 
 export function registerMachinesIpc(desktopApp: DesktopApp): void {
@@ -104,7 +105,7 @@ export function registerMachinesIpc(desktopApp: DesktopApp): void {
     if (!localPath) {
       throw new Error("Open a project first; there is nothing to put on the machine.");
     }
-    return desktopApp.machineInstallerService.bootstrapProjectMirror({ machineId: assertMachineId(request?.machineId), localPath });
+    return bootstrapMachineProject(desktopApp, assertMachineId(request?.machineId), localPath);
   });
 
   ipcMain.handle("machines:install-list", async (): Promise<MachineInstallRecord[]> => desktopApp.settingsService.listMachineInstalls());
