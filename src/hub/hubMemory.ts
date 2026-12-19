@@ -11,7 +11,6 @@ import {
   MEMORY_LIST_MAX,
   MEMORY_LIVE_NOTES_MAX,
   MEMORY_PICK_MAX,
-  MEMORY_PROJECT_MAX_CHARS,
   MEMORY_NO_STATUS_NOTES,
   MEMORY_SWEEP_INTERVAL_MS,
   MEMORY_TAGS_MAX_LISTED,
@@ -22,8 +21,6 @@ import {
   isMemoryWrittenKind,
   memoryIndexLine,
   memoryOwnCliPlaces,
-  memoryProjectName,
-  memoryProjectsNamed,
   memoryShortIds,
   memoryTitleKey,
   normalizeMemoryTags,
@@ -46,6 +43,7 @@ import {
   type MemoryTagsValue
 } from "../shared/memory";
 import { isMainSessionChat } from "../shared/mainSession";
+import { momentAsked } from "../shared/searchMoment";
 import { homeDeviceId } from "./hubOps";
 import { HubCliMemory, legacyUnmatchedFolder } from "./hubCliMemory";
 import { nearFirst, pickedNearFirst, placedScore } from "./memoryRanking";
@@ -53,8 +51,10 @@ import { BUMP_SQL, SEQ_SQL, SUMMARY_COLUMNS, noteOf, parseTags, quote, searchTex
 import { fullNotesOf, isNear, listGroup, skillRows, skillsOf } from "./memorySessionNotes";
 import { NOTE_ID, noteIdMissing, noteNamed } from "./memoryNoteIds";
 import { ownerSetScope, type OwnerScopeDeps } from "./memoryOwnerScope";
+import { projectNamed, searchedProject } from "./memoryProjects";
 import {
   QUERY_RULE,
+  beforeSql,
   clampLimit,
   denied,
   invalid,
@@ -158,9 +158,6 @@ const REQUEST_ID = /^[A-Za-z0-9._:-]{1,128}$/;
 /** The list apps before 2026-11-27 ask for (shortIndex). */
 const SHORT_INDEX_MAX_NOTES = 25;
 const SHORT_INDEX_STALE_DAYS = 60;
-/** At most this many of the User's projects are named when a member names
- *  one she does not have. */
-const PROJECTS_LISTED = 40;
 
 /**
  * Members' long-term memory on the User's server (shared/memory.ts). The
@@ -515,15 +512,26 @@ export class HubMemory {
     // one-letter words or signs) keeps the notes holding all it has, as before.
     const filters = this.filters(words.length ? { ...request, query: undefined } : request);
     if ("code" in filters) return { ok: false, error: filters };
+    // The notes as they stood then: no earlier version is kept, so a note changed since is left out.
+    const before = momentAsked(request.before);
+    if (typeof before === "object") return { ok: false, error: before };
+    // A project named: its notes and the global ones, instead of the chat's places.
+    const project = await searchedProject((sql) => this.query(sql), request.project);
+    if (project && "code" in project) return { ok: false, error: project };
+    const places = project ? `(scope = 'global'${project.path ? ` or (scope = 'project' and scope_key = ${quote(project.path)})` : ""})` : this.scopeSql(member);
     const limit = clampLimit(request.limit);
-    // The archive (old task statuses, swept yet or not) only when asked for.
-    const archive = `(archived_at is not null or kind = 'status') and ${this.scopeSql(member)}`;
-    const where = `${request.archived === true ? archive : this.visibleSql(member)}${filters.sql}`;
+    // The archive (old task statuses, swept yet or not) only when asked for;
+    // with before, a note archived since was live then (archiving changes no text).
+    const archivedThen = before ? `(archived_at is not null and ${beforeSql("archived_at", before)})` : "archived_at is not null";
+    const live = before ? `not coalesce(${archivedThen}, 0)` : "archived_at is null";
+    const archive = `(${archivedThen} or kind = 'status') and ${places}`;
+    const where = `${request.archived === true ? archive : `${live} and kind <> 'status' and ${places}`}${filters.sql}${before ? ` and ${beforeSql("updated_at", before)}` : ""}`;
+    const bounded = { ...(request.archived === true ? { archived: true } : {}), ...(before ? { before } : {}), ...(project ? { project: project.path ?? "" } : {}) };
     const activity = "max(updated_at, coalesce(verified_at, ''), coalesce(last_read_at, ''))";
     if (!words.length) {
       const rows = await this.query<Row>(`select ${SUMMARY_COLUMNS} from member_memory_notes where ${where} order by ${activity} desc limit ${limit};`);
       this.log("hub.memory.search", { conversationId: member.conversationId, found: rows.length });
-      return { ok: true, value: { notes: rows.map(summaryOf), ranking: "any-word", ...(request.archived === true ? { archived: true } : {}) } };
+      return { ok: true, value: { notes: rows.map(summaryOf), ranking: "any-word", ...bounded } };
     }
     // With the User's OpenAI key: the closest in meaning and the best by
     // words take turns, meaning first (a name or an id asked is not buried).
@@ -543,7 +551,7 @@ export class HubMemory {
     const notes: MemorySearchHit[] = top.map((item) => ({ ...summaryOf(item.row), snippet: snippetOf(passageOf(bodies.get(item.row.id) ?? "", item.part), words) }));
     const ranking = meaning?.length ? "meaning" : "any-word";
     this.log("hub.memory.search", { conversationId: member.conversationId, found: notes.length, words: words.length, ranking });
-    return { ok: true, value: { notes, ranking, ...(request.archived === true ? { archived: true } : {}) } };
+    return { ok: true, value: { notes, ranking, ...bounded } };
   }
 
   /** The notes holding any word asked, best match first. */
@@ -675,8 +683,9 @@ export class HubMemory {
   private async readNote(noteId: unknown, member: MemberContext | undefined): Promise<MemoryResult<MemoryNote>> {
     if (typeof noteId !== "string" || !NOTE_ID.test(noteId)) return invalid(noteIdMissing("to read"));
     // A member reads an archived note of its places too (it was given its id
-    // by a search of the archive); it says archivedAt.
-    const where = member ? ` and ${this.scopeSql(member)}` : "";
+    // by a search of the archive); it says archivedAt. And any project's note,
+    // found by a search naming that project (the User, 2026-12-20).
+    const where = member ? ` and (${this.scopeSql(member)} or scope = 'project')` : "";
     const rows = await this.query<Row>(`select ${SUMMARY_COLUMNS}, body from member_memory_notes where id = ${quote(noteId)}${where};`);
     const row = rows[0];
     if (!row) return { ok: false, error: { code: "not_found", message: "There is no such note, or it is not one this member sees." } };
@@ -833,26 +842,8 @@ export class HubMemory {
    */
   private async projectAsked(asked: unknown, scope: unknown): Promise<string | undefined | MemoryError> {
     if (asked === undefined) return undefined;
-    if (typeof asked !== "string" || !asked.trim() || asked.length > MEMORY_PROJECT_MAX_CHARS || asked.includes("\u0000")) {
-      return { code: "invalid_request", message: "project is the folder name or path of one of the User's projects." };
-    }
-    if (scope !== "project") return { code: "invalid_request", message: "project goes with scope project: the note is then that project's." };
-    const rows = await this.query<{ path: string }>(`select distinct repo_path as path from conversations
-      where kind = 'chat' and repo_path is not null and trim(repo_path) <> '';`);
-    const projects = [...new Map(rows.filter((row) => typeof row.path === "string").map((row) => [row.path.trim().replace(/[\\/]+$/, ""), row.path])).values()]
-      .sort((left, right) => memoryProjectName(left).localeCompare(memoryProjectName(right)) || left.localeCompare(right));
-    const named = memoryProjectsNamed(asked, projects);
-    if (named.length === 1) return named[0];
-    const listed = (list: string[]) => `${list.slice(0, PROJECTS_LISTED).map((path) => `${memoryProjectName(path)} (${path})`).join(", ")}${list.length > PROJECTS_LISTED ? ` and ${list.length - PROJECTS_LISTED} more` : ""}`;
-    if (named.length > 1) {
-      return { code: "invalid_request", message: `Several of the User's projects are called "${memoryProjectName(asked)}": ${listed(named)}. Name the one the note concerns by its path.` };
-    }
-    return {
-      code: "invalid_request",
-      message: projects.length
-        ? `The User has no project "${asked.trim().slice(0, 200)}" (a folder of her chats). Her projects: ${listed(projects)}. Name the one the note concerns by its folder name or path.`
-        : "The User has no chats in a project folder yet, so there is no project to keep a note for."
-    };
+    if (typeof asked === "string" && asked.trim() && scope !== "project") return { code: "invalid_request", message: "project goes with scope project: the note is then that project's." };
+    return projectNamed((sql) => this.query(sql), asked, "the note concerns", "to keep a note for");
   }
 
   private async duplicateOf(fields: ValidFields, exceptId: string | undefined, member: MemberContext): Promise<MemoryError | undefined> {

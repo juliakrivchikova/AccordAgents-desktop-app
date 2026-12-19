@@ -6,8 +6,8 @@ import type { HubMemoryRequest, MemoryResult } from "../../shared/memory";
 import type { ChatMessage } from "../../shared/types";
 
 // app_chat_read_messages: the messages around one (the neighbours of a search
-// hit), and the chats of the project other than this one (the User,
-// 2026-12-13: no ban on reading the project's chats).
+// hit), and the User's other chats (the User, 2026-12-13: no ban on reading
+// the project's chats; 2026-12-20: nor another project's).
 
 function chatWith(count: number) {
   const participant = chatParticipant("codex-cli");
@@ -77,11 +77,46 @@ test("another chat of the project is read from the User's server with the same f
   assert.equal(asked.length, 0);
 
   // A refusal reaches the member in the server's words; a server older than this app says so.
-  answer = { ok: false, error: { code: "access_denied", message: "There is no such chat in this chat's project." } };
-  await assert.rejects(() => service.readChatMessagesForTool(actor, { conversationId: "elsewhere" }), /no such chat in this chat's project/);
+  answer = { ok: false, error: { code: "access_denied", message: "There is no such chat. Search finds the chats and their ids." } };
+  await assert.rejects(() => service.readChatMessagesForTool(actor, { conversationId: "elsewhere" }), /There is no such chat\. Search finds/);
   answer = { ok: false, error: { code: "invalid_request", message: "Unknown memory action: chat-read." } };
   await assert.rejects(() => service.readChatMessagesForTool(actor, { conversationId: "other" }), /server is older than this app and cannot read other chats yet/);
   // No link to the server yet is not "no such chat".
   service.setMemoryAccess(() => undefined);
   await assert.rejects(() => service.readChatMessagesForTool(actor, { conversationId: "other" }), /not connected on this device yet/);
+});
+
+test("before: in its own chat only the messages written before the moment exist for the read, its neighbours and counts included; another chat is asked with it", async () => {
+  const { participant, conversation } = chatWith(10);
+  const { service } = testService({ conversation });
+  const actor = turnActor(participant, { snapshotMaxSequence: undefined });
+  // m0 to m9 were written at 10:00 to 10:09; strictly before 10:05 leaves m0 to m4.
+  const before = "2026-12-01T12:05:00+02:00";
+  const around = await service.readChatMessagesForTool(actor, { messageId: "m3", messagesBefore: 1, messagesAfter: 5, before });
+  assert.deepEqual(idsOf(around), ["m2", "m3", "m4"]);
+  const page = around.page as { hasMoreBefore: boolean; hasMoreAfter: boolean; totalMessages: number };
+  assert.deepEqual([page.hasMoreBefore, page.hasMoreAfter, page.totalMessages, (around.filters as { before?: string }).before], [true, false, 5, "2026-12-01T10:05:00.000Z"]);
+  assert.deepEqual(idsOf(await service.readChatMessagesForTool(actor, { messageId: "m5", before })), [], "written at the moment itself: not before it");
+  assert.deepEqual(idsOf(await service.readChatMessagesForTool(actor, { limit: 3, before })), ["m2", "m3", "m4"]);
+  assert.deepEqual(idsOf(await service.readChatMessagesForTool(actor, { limit: 3, before: "2026-11-30" })), []);
+  // Without it, as before.
+  assert.deepEqual(idsOf(await service.readChatMessagesForTool(actor, { limit: 2 })), ["m8", "m9"]);
+  for (const bad of ["2026-12-01T10:05", "yesterday", 5]) {
+    assert.throws(() => normalizeChatMessageReadRequest({ before: bad }), /before is a moment in ISO 8601/);
+  }
+
+  // Another chat: the moment goes to the server; one that did not apply it (older than this app) gives nothing.
+  const asked: HubMemoryRequest[] = [];
+  let filters: Record<string, unknown> = {};
+  service.setMemoryAccess(() => ({ memory: async <T>(request: HubMemoryRequest) => {
+    asked.push(request);
+    return { ok: true, value: { conversationId: "other", chatTitle: "Releases", filters, messages: [{ id: "x1" }], page: {} } } as MemoryResult<T>;
+  } }));
+  await assert.rejects(() => service.readChatMessagesForTool(actor, { conversationId: "other", messageId: "x1", before }), /older than this app and cannot read another chat by date yet/);
+  assert.equal((asked[0] as { before?: string }).before, "2026-12-01T10:05:00.000Z");
+  filters = { before: "2026-12-01T10:05:00.000Z" };
+  assert.deepEqual(idsOf(await service.readChatMessagesForTool(actor, { conversationId: "other", messageId: "x1", before })), ["x1"]);
+  filters = {};
+  assert.deepEqual(idsOf(await service.readChatMessagesForTool(actor, { conversationId: "other", messageId: "x1" })), ["x1"]);
+  assert.equal("before" in asked.at(-1)!, false);
 });
