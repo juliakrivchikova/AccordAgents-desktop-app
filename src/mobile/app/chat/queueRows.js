@@ -102,7 +102,7 @@ function actionsLine(entry) {
 
 function sendAllButton(sendAll) {
   const sent = sendAll.behind.every(function (member) { return pressed(member.behind.runId); });
-  const button = queueButton("is-send-all", "Send " + sendAll.count + " now", "Send the queued messages now", sent, async function () {
+  const button = queueButton("is-send-all", sendAll.count === 1 ? "Send now" : "Send " + sendAll.count + " now", sendAll.count === 1 ? "Send the queued message now" : "Send the queued messages now", sent, async function () {
     for (const member of sendAll.behind) {
       await stopRunFromPhone(member.behind.runId, undefined, { messageId: member.behind.messageId, participantId: member.participantId, sendNow: true, waitingRunId: member.runId });
     }

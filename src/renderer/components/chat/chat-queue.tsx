@@ -10,7 +10,7 @@ import { ChatQueueEditContext, type QueueEdit } from "./use-queued-message-edit"
 
 /** One of her messages in the queue (userQueueOf), as Claude desktop shows its
  *  queue (the User, 2026-12-18: «сделай все как в клоде»): faded at the bottom
- *  of the timeline, copy, the pencil and × on hover, Send N now under the last. */
+ *  of the timeline, copy, the pencil and × on hover, Send now (Send N now for several) under the last. */
 export interface ChatQueuedRow {
   /** × takes it back from every member it waits for. */
   runIds: readonly string[];
@@ -103,8 +103,8 @@ export function ChatQueuedActions({ messageId, row, copy, onTakeBack }: {
   );
 }
 
-/** Send N now under the last queued message, as Claude's: every queued message
- *  joins the running reply it waits behind (the CLI's send-now). */
+/** Send now (Send N now for several), quiet text under the last queued message (the User, 2026-12-19): every
+ *  queued message joins the running reply it waits behind (the CLI's send-now). */
 export function ChatQueueSendAll({ sendAll, onSendNow }: {
   sendAll: NonNullable<ChatQueuedRow["sendAll"]>;
   onSendNow: (runId: string, waitingRunId?: string) => void;
@@ -113,12 +113,12 @@ export function ChatQueueSendAll({ sendAll, onSendNow }: {
   const [pressed, setPressed] = useState<string>();
   const key = sendAll.runs.join();
   return (
-    <Button variant="secondary" size="xs" className="chat-queue-send-all" disabled={pressed === key} data-testid="chat-queue-send-all"
+    <Button variant="ghost" size="xs" className="chat-queue-send-all text-ui-text-2" disabled={pressed === key} data-testid="chat-queue-send-all"
       onClick={() => {
         setPressed(key);
         sendAll.runs.forEach(([runId, waitingRunId]) => onSendNow(runId, waitingRunId));
       }}>
-      Send {sendAll.count} now
+      {sendAll.count === 1 ? "Send now" : `Send ${sendAll.count} now`}
     </Button>
   );
 }
