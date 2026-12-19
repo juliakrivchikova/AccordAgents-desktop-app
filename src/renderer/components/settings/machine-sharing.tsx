@@ -142,9 +142,11 @@ export function MachineChoiceDialog(props: { open: boolean; machineName: string;
 
 /**
  * A machine's page → From this computer (mockup H3): the same switches as
- * the first choice, each change saved at once. What is turned off leaves the
- * machine before its next turn; a machine from before the choice existed
- * shows everything on, which is what it gets.
+ * the first choice, each change saved at once. The machine's program applies
+ * a change by itself, between turns, not before one (a turn never waits for a
+ * download), so what is turned off leaves it within minutes (e2e, 2026-12-20:
+ * "before its next turn" was not true); a machine from before the choice
+ * existed shows everything on, which is what it gets.
  */
 export function MachineSharingSection(props: { machineId: string | undefined; place: string }): JSX.Element | null {
   const { machineId } = props;
@@ -181,7 +183,7 @@ export function MachineSharingSection(props: { machineId: string | undefined; pl
     <section className="gen-section" data-testid="machine-sharing">
       <div className="gen-section-head">
         <h2 className="gen-section-title">From this computer</h2>
-        <span className="gen-section-meta">Turning one off removes it from the {props.place} before its next turn</span>
+        <span className="gen-section-meta">Turning one off removes it from the {props.place} within a few minutes</span>
       </div>
       <div className="gen-card">
         {sharing ? <SharingRows sharing={sharing} sources={sources} disabled={saving} onChange={(item, on) => void change(item, on)} />
