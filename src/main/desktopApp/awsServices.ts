@@ -25,7 +25,7 @@ export function createAwsServices(desktopApp: DesktopApp): void {
     machinesReady: () => desktopApp.machineLinkReady,
     // A new instance joins the User's server by itself; its machine does its
     // own maintenance when this computer asks through the server.
-    joinedLaunch: async (credentials, spec) => createAwsMachine(desktopApp, { name: AWS_MACHINE_NAME, ...spec }, credentials),
+    joinedLaunch: async (credentials, { clientToken, ...spec }) => createAwsMachine(desktopApp, { name: AWS_MACHINE_NAME, ...spec }, credentials, { clientToken }),
     joinedOperate: (instanceId, operation) => operateAwsMachine(desktopApp, instanceId, operation),
     logger: (event, payload) => {
       void desktopApp.debugLogService.write(event, payload);

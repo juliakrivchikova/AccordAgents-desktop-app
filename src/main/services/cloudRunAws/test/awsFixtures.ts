@@ -189,7 +189,7 @@ export class FakeEc2Client implements Ec2Client {
   listRegionErrors: Error[] = [];
   discovered: AwsWorkerInstanceInfo[] = [];
   /** Instances launched to join the server by themselves. */
-  launches: Array<{ instanceType: string; rootVolumeSizeGb: number }> = [];
+  launches: Array<{ instanceType: string; rootVolumeSizeGb: number; clientToken?: string }> = [];
   describeCalls = 0;
   stopCount = 0;
   modifiedSizes: number[] = [];
@@ -255,7 +255,7 @@ export class FakeEc2Client implements Ec2Client {
   }
 
   /** The desktop's launch of an instance that joins the server: it has no key pair. */
-  async launchJoined(spec: { instanceType: string; rootVolumeSizeGb: number }): Promise<{ instanceId: string }> {
+  async launchJoined(spec: { instanceType: string; rootVolumeSizeGb: number; clientToken?: string }): Promise<{ instanceId: string }> {
     this.launches.push(spec);
     const info = this.state ?? { instanceId: "i-new", state: "pending" as const };
     this.discovered = [{ ...info, instanceId: "i-new", region: "us-east-1", securityGroupId: "sg-machines", instanceType: spec.instanceType, rootVolumeSizeGb: spec.rootVolumeSizeGb }];
@@ -395,7 +395,7 @@ export class InstancesEc2Client extends FakeEc2Client {
     return instanceId ? this.instances.get(instanceId) : undefined;
   }
 
-  override async launchJoined(spec: { instanceType: string; rootVolumeSizeGb: number }): Promise<{ instanceId: string }> {
+  override async launchJoined(spec: { instanceType: string; rootVolumeSizeGb: number; clientToken?: string }): Promise<{ instanceId: string }> {
     this.launches.push(spec);
     const instanceId = `i-new${this.launches.length}`;
     const info: AwsWorkerInstanceInfo = { instanceId, state: "running", region: "us-east-1", securityGroupId: "sg-machines",

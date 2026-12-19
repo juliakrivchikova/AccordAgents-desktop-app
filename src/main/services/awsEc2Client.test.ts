@@ -3,6 +3,7 @@ import test from "node:test";
 import type { EC2Client, Instance } from "@aws-sdk/client-ec2";
 
 import {
+  awsRefusedRequest,
   awsWorkerInstanceInfoFromSdkInstance,
   isAwsAuthorizationError,
   SdkEc2Client
@@ -290,3 +291,10 @@ test("letting a moved instance read its tags keeps whether it requires IMDSv2", 
 function fakeClient(send: (command: any) => Promise<any>): { send: (command: any) => Promise<any> } {
   return { send };
 }
+
+test("only an answer AWS gave and refused counts as a launch that did not happen", () => {
+  assert.equal(awsRefusedRequest(Object.assign(new Error("Insufficient capacity"), { $metadata: { httpStatusCode: 400 } })), true);
+  assert.equal(awsRefusedRequest(Object.assign(new Error("socket hang up"), { code: "ECONNRESET" })), false);
+  assert.equal(awsRefusedRequest(Object.assign(new Error("Internal error"), { $metadata: { httpStatusCode: 500 } })), false);
+  assert.equal(awsRefusedRequest(Object.assign(new Error("Timed out"), { $metadata: {} })), false);
+});

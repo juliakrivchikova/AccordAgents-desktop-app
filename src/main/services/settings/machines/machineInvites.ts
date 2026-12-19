@@ -29,6 +29,9 @@ export interface AwsMachineInvite {
    *  (machineEnvTags.ts): its tags are on the instance until they are taken
    *  off once the claim is settled or the invite lapsed. */
   envTags?: { key: string; state: "set" | "cleared" };
+  /** The client token its instance was launched with: a launch whose
+   *  answer was lost keeps its invite, and the instance is found by it. */
+  launchToken?: string;
 }
 
 /** What a new invite is saved with: a link's confirmation key, or an AWS
@@ -48,6 +51,7 @@ export function isStoredMachineInvite(value: unknown): value is StoredMachineInv
     (invite!.aws === undefined || (typeof invite!.aws.region === "string" && typeof invite!.aws.challenge === "string" &&
       (invite!.aws.instanceId === undefined || typeof invite!.aws.instanceId === "string") &&
       (invite!.aws.accountId === undefined || typeof invite!.aws.accountId === "string") &&
+      (invite!.aws.launchToken === undefined || typeof invite!.aws.launchToken === "string") &&
       (invite!.aws.envTags === undefined || (/^[0-9a-f]{24}$/.test(String(invite!.aws.envTags.key)) &&
         (invite!.aws.envTags.state === "set" || invite!.aws.envTags.state === "cleared")))));
 }

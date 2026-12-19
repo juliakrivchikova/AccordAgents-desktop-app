@@ -2,7 +2,8 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { MACHINE_CLAIM_POLL_MS, type HubMachineClaimRecord } from "../../shared/machineJoin";
 import type { CreateAwsMachineRequest, CreateAwsMachineResult } from "../../shared/machineLink";
-import { createAwsEc2Client, type AwsMachineHostInfo } from "../services/awsEc2Client";
+import { awsRefusedRequest, createAwsEc2Client, type AwsLaunchedInstance, type AwsMachineHostInfo } from "../services/awsEc2Client";
+import { isLiveInstance, launchOncePerToken, SPENT_LAUNCH_TOKEN } from "../services/awsLaunchToken";
 import type { Ec2Client } from "../services/awsWorkerLifecycle";
 import { machineEnvKey, machineEnvTagKeys, machineEnvTags } from "../services/machineEnvTags";
 import { UBUNTU_2404_NAME_PATTERN, UBUNTU_2404_OWNER, type AwsWorkerCredentials } from "../services/awsWorkerProvisioning";
@@ -12,6 +13,7 @@ import { checkMachineAwsProof } from "../services/machineAwsProof";
 import { makeAwsMachineInvite, newMachineJoinNonce } from "../services/machineJoinOwner";
 import { machineRuntimeArchive } from "../services/machineRuntimeArchive";
 import type { StoredMachineInvite } from "../services/settings";
+import type { AwsMachineInvite } from "../services/settings/machines/machineInvites";
 import type { DesktopApp } from "./desktopApp";
 import { scheduleEnrolledPhones } from "./hubRoster";
 import { machineInviteOwner, putInvite } from "./machineInvites";
@@ -29,8 +31,13 @@ const MACHINE_SECURITY_GROUP = "accordagents-machine-sg";
  * launched with no key pair, no inbound rule and IMDSv2 required, and its
  * start-up data carries only public parameters. The instance claims the
  * invite with a proof of its identity, which this computer checks with STS
- * when it reads the claim (awsClaimProven). An invite whose launch failed is
- * withdrawn.
+ * when it reads the claim (awsClaimProven). An invite whose launch AWS
+ * refused is withdrawn; one whose launch went unanswered is kept, and its
+ * instance is found by the launch's client token.
+ *
+ * A launch tried again with its earlier attempt's token (the AWS page's
+ * setup keeps it until the instance is there) goes on with the instance
+ * that attempt launched instead of launching another (launchOncePerToken).
  *
  * Given an instance that already is another computer's machine, this
  * computer adds its own environment to it instead (the User, 2026-12-18):
@@ -38,47 +45,47 @@ const MACHINE_SECURITY_GROUP = "accordagents-machine-sg";
  * instance reads from inside, and it claims it as it claims its first.
  */
 export async function createAwsMachine(desktopApp: DesktopApp, request: CreateAwsMachineRequest,
-  given?: AwsWorkerCredentials): Promise<CreateAwsMachineResult> {
+  given?: AwsWorkerCredentials, launch?: { clientToken: string }): Promise<CreateAwsMachineResult> {
   // The AWS page's setup launches with the keys it was just given, saved
   // only once the instance is there.
   const credentials = given ?? await desktopApp.settingsService.getAwsWorkerCredentials();
   if (!credentials) throw new Error("Connect your AWS account first.");
   const name = request.name.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 100) || "AWS machine";
-  const { client, hubId, owner } = await machineInviteOwner(desktopApp);
   const ec2 = createAwsEc2Client(credentials);
-  const host = request.instanceId ? await sharedMachineHost(desktopApp, ec2, request.instanceId, credentials.region) : undefined;
+  if (request.instanceId) return addAwsEnvironment(desktopApp, ec2, credentials, request.instanceId, name);
+  return launchOncePerToken(launch?.clientToken, {
+    find: ec2.findInstancesByClientToken?.bind(ec2),
+    earlier: (token, instance) => launchedEarlier(desktopApp, token, instance),
+    launch: (token) => launchAwsMachine(desktopApp, ec2, credentials, request, name, token)
+  });
+}
+
+/** One launch of a new instance with its own invite; SPENT_LAUNCH_TOKEN when
+ *  AWS holds the token for a launch it does not list any more. */
+async function launchAwsMachine(desktopApp: DesktopApp, ec2: Ec2Client, credentials: AwsWorkerCredentials, request: CreateAwsMachineRequest,
+  name: string, token: string | undefined): Promise<CreateAwsMachineResult | typeof SPENT_LAUNCH_TOKEN> {
+  const { client, hubId, owner } = await machineInviteOwner(desktopApp);
   const payload = machineRuntimePayload();
   const runtime = await machineRuntimeArchive(payload);
   const made = makeAwsMachineInvite({ ...owner, runtime: runtime.offer });
-  const envKey = machineEnvKey(owner.identity.originId);
-  const userData = host ? undefined : machineAwsUserData({ loader: await machineLoader(payload.dir, "aws"), params: made.params, name });
+  const clientToken = token ?? made.invite.inviteId;
+  const userData = machineAwsUserData({ loader: await machineLoader(payload.dir, "aws"), params: made.params, name });
   await desktopApp.settingsService.saveMachineInvite({
     inviteId: made.invite.inviteId, issuedAt: made.invite.issuedAt, expiresAt: made.invite.expiresAt,
-    aws: { region: credentials.region, challenge: made.challenge,
-      ...(host ? { instanceId: host.instanceId, accountId: host.accountId, envTags: { key: envKey, state: "set" as const } } : {}) }
+    aws: { region: credentials.region, challenge: made.challenge, launchToken: clientToken }
   });
-  const withdraw = async (): Promise<void> => {
-    await client.revokeMachineInvite(made.invite.inviteId).catch(() => undefined);
-    await desktopApp.settingsService.dropMachineInvite(made.invite.inviteId).catch(() => undefined);
-  };
+  let unanswered = false;
   try {
     await putInvite(client, hubId, runtime, made.invite, made.signature, { challenge: made.challenge });
-    if (host) {
-      // Whatever an earlier attempt of this computer left there goes first.
-      await ec2.replaceInstanceTags!(host.instanceId, machineEnvTagKeys(envKey), machineEnvTags({ params: made.params, name }));
-      // It reads them once it runs: one stopping (its idle stop) is started
-      // once it has stopped.
-      if ((await settledState(ec2, host)) === "stopped") await ec2.startInstance(host.instanceId);
-      void desktopApp.debugLogService.write("machine.aws.environment-added", { inviteId: made.invite.inviteId, instanceId: host.instanceId, region: credentials.region });
-      scheduleEnrolledPhones(desktopApp, MACHINE_CLAIM_POLL_MS);
-      return { instanceId: host.instanceId, inviteId: made.invite.inviteId };
-    }
     const image = await ec2.resolveUbuntuImage(UBUNTU_2404_NAME_PATTERN, UBUNTU_2404_OWNER);
     const securityGroupId = await ec2.ensureSecurityGroup(MACHINE_SECURITY_GROUP, "AccordAgents machines: no inbound");
     if (!ec2.runMachineInstance) throw new Error("This AWS client cannot launch machines.");
     const launched = await ec2.runMachineInstance({
       imageId: image.imageId, rootDeviceName: image.rootDeviceName, instanceType: request.instanceType, rootVolumeSizeGb: request.rootVolumeSizeGb,
-      securityGroupId, userData: userData!, name, clientToken: made.invite.inviteId
+      securityGroupId, userData, name, clientToken
+    }).catch((error: unknown) => {
+      unanswered = !awsRefusedRequest(error);
+      throw error;
     });
     // Without its instance here its claim is never taken: an instance this
     // computer cannot remember is not left running.
@@ -91,8 +98,80 @@ export async function createAwsMachine(desktopApp: DesktopApp, request: CreateAw
     scheduleEnrolledPhones(desktopApp, MACHINE_CLAIM_POLL_MS);
     return { instanceId: launched.instanceId, inviteId: made.invite.inviteId };
   } catch (error) {
-    if (host) await ec2.replaceInstanceTags!(host.instanceId, machineEnvTagKeys(envKey), []).catch(() => undefined);
-    await withdraw();
+    const message = error instanceof Error ? error.message : String(error);
+    if (unanswered) {
+      // It may be running all the same: its invite stays for its claim,
+      // which finds it by the token (awsClaimProven).
+      void desktopApp.debugLogService.write("machine.aws.launch-unanswered", { inviteId: made.invite.inviteId, region: credentials.region, message });
+      scheduleEnrolledPhones(desktopApp, MACHINE_CLAIM_POLL_MS);
+      throw new Error(`AWS did not confirm the launch (${message}). If it went through, the instance joins your server by itself within a few minutes.`);
+    }
+    await withdrawMachineInvite(desktopApp, client, made.invite.inviteId);
+    if (token && (error as { name?: unknown }).name === "IdempotentParameterMismatch") {
+      // AWS holds the token for an earlier attempt's launch: one it does
+      // not list yet, or one terminated too long ago to be listed.
+      const appeared = await launchAppearing(ec2, token);
+      return appeared ? launchedEarlier(desktopApp, token, appeared) : SPENT_LAUNCH_TOKEN;
+    }
+    throw error;
+  }
+}
+
+/** The instance an earlier attempt launched with this token, if AWS comes
+ *  to list it within a minute. */
+async function launchAppearing(ec2: Ec2Client, token: string): Promise<AwsLaunchedInstance | undefined> {
+  for (let waited = 0; ec2.findInstancesByClientToken && waited <= LAUNCH_APPEARING_MS; waited += 5_000) {
+    const live = (await ec2.findInstancesByClientToken(token)).find(isLiveInstance);
+    if (live) return live;
+    await new Promise((resolve) => setTimeout(resolve, 5_000));
+  }
+  return undefined;
+}
+
+const LAUNCH_APPEARING_MS = 60_000;
+
+/** An instance an earlier attempt launched goes on joining through the
+ *  invite kept for it (the first, when a later attempt's was left too). */
+async function launchedEarlier(desktopApp: DesktopApp, token: string, instance: AwsLaunchedInstance): Promise<CreateAwsMachineResult> {
+  const invite = (await desktopApp.settingsService.listMachineInvites()).find((item) => item.aws?.launchToken === token && item.state !== "refused");
+  if (!invite) throw new Error(`The instance ${instance.instanceId} an earlier attempt launched can no longer join your server. Delete it, then try again.`);
+  if (!invite.aws!.instanceId) await desktopApp.settingsService.noteAwsMachineInvite(invite.inviteId, { instanceId: instance.instanceId, accountId: instance.accountId });
+  void desktopApp.debugLogService.write("machine.aws.launch-found", { inviteId: invite.inviteId, instanceId: instance.instanceId, state: instance.state });
+  scheduleEnrolledPhones(desktopApp, MACHINE_CLAIM_POLL_MS);
+  return { instanceId: instance.instanceId, inviteId: invite.inviteId };
+}
+
+async function withdrawMachineInvite(desktopApp: DesktopApp, client: HubClient, inviteId: string): Promise<void> {
+  await client.revokeMachineInvite(inviteId).catch(() => undefined);
+  await desktopApp.settingsService.dropMachineInvite(inviteId).catch(() => undefined);
+}
+
+/** This computer's environment added to an instance that already is another
+ *  computer's machine, through its tags. */
+async function addAwsEnvironment(desktopApp: DesktopApp, ec2: Ec2Client, credentials: AwsWorkerCredentials, instanceId: string,
+  name: string): Promise<CreateAwsMachineResult> {
+  const { client, hubId, owner } = await machineInviteOwner(desktopApp);
+  const host = await sharedMachineHost(desktopApp, ec2, instanceId, credentials.region);
+  const runtime = await machineRuntimeArchive(machineRuntimePayload());
+  const made = makeAwsMachineInvite({ ...owner, runtime: runtime.offer });
+  const envKey = machineEnvKey(owner.identity.originId);
+  await desktopApp.settingsService.saveMachineInvite({
+    inviteId: made.invite.inviteId, issuedAt: made.invite.issuedAt, expiresAt: made.invite.expiresAt,
+    aws: { region: credentials.region, challenge: made.challenge, instanceId: host.instanceId, accountId: host.accountId, envTags: { key: envKey, state: "set" } }
+  });
+  try {
+    await putInvite(client, hubId, runtime, made.invite, made.signature, { challenge: made.challenge });
+    // Whatever an earlier attempt of this computer left there goes first.
+    await ec2.replaceInstanceTags!(host.instanceId, machineEnvTagKeys(envKey), machineEnvTags({ params: made.params, name }));
+    // It reads them once it runs: one stopping (its idle stop) is started
+    // once it has stopped.
+    if ((await settledState(ec2, host)) === "stopped") await ec2.startInstance(host.instanceId);
+    void desktopApp.debugLogService.write("machine.aws.environment-added", { inviteId: made.invite.inviteId, instanceId: host.instanceId, region: credentials.region });
+    scheduleEnrolledPhones(desktopApp, MACHINE_CLAIM_POLL_MS);
+    return { instanceId: host.instanceId, inviteId: made.invite.inviteId };
+  } catch (error) {
+    await ec2.replaceInstanceTags!(host.instanceId, machineEnvTagKeys(envKey), []).catch(() => undefined);
+    await withdrawMachineInvite(desktopApp, client, made.invite.inviteId);
     throw error;
   }
 }
@@ -174,6 +253,22 @@ export async function clearSettledAwsEnvTags(desktopApp: DesktopApp): Promise<vo
   }
 }
 
+/** An invite whose launch went unanswered learns its instance once that
+ *  instance claims it: AWS lists it by the launch's client token. */
+async function launchedInstance(desktopApp: DesktopApp, inviteId: string, aws: AwsMachineInvite): Promise<AwsMachineInvite> {
+  const credentials = await desktopApp.settingsService.getAwsWorkerCredentials();
+  const ec2 = credentials ? createAwsEc2Client({ ...credentials, region: aws.region }) : undefined;
+  const found = await ec2?.findInstancesByClientToken?.(aws.launchToken!).catch((error: unknown) => {
+    void desktopApp.debugLogService.write("machine.aws.launch-lookup-error", { inviteId, message: error instanceof Error ? error.message : String(error) });
+    return [];
+  });
+  const live = found?.find(isLiveInstance);
+  if (!live) return aws;
+  await desktopApp.settingsService.noteAwsMachineInvite(inviteId, { instanceId: live.instanceId, accountId: live.accountId });
+  void desktopApp.debugLogService.write("machine.aws.launch-found", { inviteId, instanceId: live.instanceId, state: live.state });
+  return { ...aws, instanceId: live.instanceId, accountId: live.accountId };
+}
+
 /**
  * Whether an AWS instance's claim proves the instance this computer launched:
  * true, "wait" (not launched yet, its proof is for an older challenge, or STS
@@ -182,8 +277,9 @@ export async function clearSettledAwsEnvTags(desktopApp: DesktopApp): Promise<vo
  */
 export async function awsClaimProven(desktopApp: DesktopApp, client: HubClient, invite: StoredMachineInvite, record: HubMachineClaimRecord,
   hubId: string): Promise<true | "wait" | string> {
-  const aws = invite.aws;
-  if (!aws?.instanceId || !aws.accountId || !record.awsProof) return "wait";
+  if (!record.awsProof) return "wait";
+  const aws = invite.aws && !invite.aws.instanceId && invite.aws.launchToken ? await launchedInstance(desktopApp, invite.inviteId, invite.aws) : invite.aws;
+  if (!aws?.instanceId || !aws.accountId) return "wait";
   // The server holds another challenge than the last one issued here (its
   // answer was lost): it gets this one again.
   if (record.challenge !== aws.challenge) {

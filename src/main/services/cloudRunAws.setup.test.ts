@@ -364,6 +364,26 @@ test("preparation never returns another request's instance, size or credentials"
   assert.equal(client.launches.length, 1);
 });
 
+test("a launch whose answer was lost is tried again with its own token, kept until the instance is saved", async () => {
+  const settings = new FakeSettings();
+  const client = new FakeEc2Client();
+  client.discovered = [];
+  const launch = client.launchJoined.bind(client);
+  client.launchJoined = async (spec) => {
+    if (client.launches.length === 0) {
+      client.launches.push(spec);
+      throw Object.assign(new Error("socket hang up"), { code: "ECONNRESET" });
+    }
+    return launch(spec);
+  };
+  const service = serviceWith(settings, new Map([[NEW_CREDS.accessKeyId, client]]));
+  await assert.rejects(service.prepareWorker({ operationId: "first", clientToken: "first-token", blob: encodeWorkerBlob(NEW_CREDS) }), /socket hang up/);
+  assert.equal(settings.provisioningToken, "first-token");
+  await service.prepareWorker({ operationId: "second", clientToken: "second-token", blob: encodeWorkerBlob(NEW_CREDS) });
+  assert.deepEqual(client.launches.map((spec) => spec.clientToken), ["first-token", "first-token"]);
+  assert.equal(settings.provisioningToken, undefined);
+});
+
 test("post-create reconciliation tolerates an initially invisible tagged instance", async () => {
   const settings = new FakeSettings();
   const client = new FakeEc2Client();

@@ -51,7 +51,9 @@ export interface CloudRunAwsServiceOptions {
   joinedOperate?: JoinedAwsOperate;
 }
 
-export type JoinedAwsLaunch = (credentials: AwsWorkerCredentials, spec: { instanceType: string; rootVolumeSizeGb: number }) => Promise<{ instanceId: string }>;
+/** Launches a new instance that joins the User's server; one launched
+ *  earlier with the same client token is answered instead of a second. */
+export type JoinedAwsLaunch = (credentials: AwsWorkerCredentials, spec: { instanceType: string; rootVolumeSizeGb: number; clientToken: string }) => Promise<{ instanceId: string }>;
 
 /** Asks this computer's machine on a joined instance for one operation of
  *  the catalog, through the server, once it is connected. */

@@ -61,6 +61,21 @@ export interface AwsMachineInstanceSpec {
   clientToken: string;
 }
 
+/** An instance RunInstances launched with a given client token. */
+export interface AwsLaunchedInstance {
+  instanceId: string;
+  accountId: string;
+  state: string;
+}
+
+/** AWS answered and refused the request, so nothing it asked for was done.
+ *  Anything else (no answer, a cut connection, AWS's own failure) may have
+ *  been done all the same. */
+export function awsRefusedRequest(error: unknown): boolean {
+  const status = (error as { $metadata?: { httpStatusCode?: unknown } } | undefined)?.$metadata?.httpStatusCode;
+  return typeof status === "number" && status >= 400 && status < 500;
+}
+
 /** An app instance as a second computer sees it before it adds its own
  *  environment (machineEnvTags.ts). */
 export interface AwsMachineHostInfo {
@@ -328,6 +343,12 @@ export class SdkEc2Client implements Ec2Client {
     const instanceId = result.Instances?.[0]?.InstanceId;
     if (!instanceId || !result.OwnerId) throw new Error("RunInstances did not return the instance and its account.");
     return { instanceId, accountId: result.OwnerId };
+  }
+
+  async findInstancesByClientToken(clientToken: string): Promise<AwsLaunchedInstance[]> {
+    const result = await this.client.send(new DescribeInstancesCommand({ Filters: [{ Name: "client-token", Values: [clientToken.slice(0, 64)] }] }));
+    return (result.Reservations ?? []).flatMap((reservation) => (reservation.Instances ?? []).flatMap((instance) =>
+      instance.InstanceId && reservation.OwnerId ? [{ instanceId: instance.InstanceId, accountId: reservation.OwnerId, state: instance.State?.Name ?? "pending" }] : []));
   }
 
   /** One app instance of this region, as a computer that adds its own

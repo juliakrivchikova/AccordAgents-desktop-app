@@ -54,6 +54,8 @@ export interface Ec2Client {
   /** Takes away this computer's own port 22 rules, whatever address they name. */
   revokeDeviceSshIngress?(securityGroupId: string, deviceId: string): Promise<void>;
   runMachineInstance?(spec: import("./awsEc2Client").AwsMachineInstanceSpec): Promise<{ instanceId: string; accountId: string }>;
+  /** The instances launched with this client token (terminated ones too, while AWS still lists them). */
+  findInstancesByClientToken?(clientToken: string): Promise<import("./awsEc2Client").AwsLaunchedInstance[]>;
   describeMachineHost?(instanceId: string): Promise<import("./awsEc2Client").AwsMachineHostInfo | undefined>;
   replaceInstanceTags?(instanceId: string, remove: readonly string[], put: ReadonlyArray<{ Key: string; Value: string }>): Promise<void>;
   allowInstanceTagsInMetadata?(instanceId: string): Promise<void>;

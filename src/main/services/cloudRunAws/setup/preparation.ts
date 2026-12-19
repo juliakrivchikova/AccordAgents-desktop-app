@@ -95,10 +95,18 @@ export class Preparation {
     let info = matches[0];
     let handle: AwsWorkerHandleInfo;
     if (!info) {
-      // A new instance joins the User's server by itself. A retry after a
-      // launch whose answer was lost finds that instance by its tags above.
+      // A new instance joins the User's server by itself. Its launch token
+      // is kept until the instance is saved: a retry after a launch whose
+      // answer was lost goes on with that launch's instance, whether AWS
+      // lists it by its tags above yet or only by that token.
       if (!this.deps.joinedLaunch) throw new Error("This computer cannot launch an instance that joins your server.");
-      const launched = await this.deps.joinedLaunch(credentials, { instanceType: desiredType, rootVolumeSizeGb: desiredDisk });
+      const tokens = this.deps.settings as SettingsService & {
+        getAwsWorkerProvisioningToken?: () => Promise<string | undefined>;
+        saveAwsWorkerProvisioningToken?: (token: string | undefined) => Promise<void>;
+      };
+      const clientToken = ((await tokens.getAwsWorkerProvisioningToken?.()) ?? request.clientToken ?? request.operationId).slice(0, 64);
+      await tokens.saveAwsWorkerProvisioningToken?.(clientToken);
+      const launched = await this.deps.joinedLaunch(credentials, { instanceType: desiredType, rootVolumeSizeGb: desiredDisk, clientToken });
       created = true;
       info = await this.reconcileCreatedWorker(credentials, launched.instanceId);
       info = { ...info, region: info.region ?? credentials.region, instanceType: info.instanceType ?? desiredType, rootVolumeSizeGb: info.rootVolumeSizeGb ?? desiredDisk };
