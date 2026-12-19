@@ -22,14 +22,23 @@ const NO_THINKING_ROWS: ChatThinkingRow[] = [];
 const EMPTY_LIVE_MAP: ReadonlyMap<string, AgentRunProgress> = new Map();
 const NOOP_UNSUBSCRIBE = (): void => undefined;
 
+/** A reply's live steps while it is asked for (its reply is running). They
+ *  stay until its saved copy comes: the end of its run reaches the store a
+ *  moment before the reply is saved done, and meanwhile it was drawn as a
+ *  bare "Working for", everything under it jumping up and back (the User,
+ *  2026-12-19). */
 export function useMessageLiveProgress(messageId: string | undefined): AgentRunProgress | undefined {
   const subscribe = useMemo(
     () => (messageId ? (listener: () => void) => subscribeMessageProgress(messageId, listener) : () => NOOP_UNSUBSCRIBE),
     [messageId]
   );
-  return useSyncExternalStore(subscribe, () => (messageId ? getMessageLiveProgress(messageId) : undefined));
+  const live = useSyncExternalStore(subscribe, () => (messageId ? getMessageLiveProgress(messageId) : undefined));
+  const held = useRef<{ id?: string; live?: AgentRunProgress }>({});
+  if (live !== undefined || held.current.id !== messageId) held.current = { id: messageId, live };
+  return held.current.live;
 }
 
+/** useMessageLiveProgress for several replies, each held the same way. */
 export function useMessagesLiveProgress(messageIds: readonly string[]): ReadonlyMap<string, AgentRunProgress> {
   const key = messageIds.join("\0");
   const idsRef = useRef(messageIds);
@@ -53,7 +62,7 @@ export function useMessagesLiveProgress(messageIds: readonly string[]): Readonly
     let count = 0;
     let same = true;
     for (const id of ids) {
-      const live = getMessageLiveProgress(id);
+      const live = getMessageLiveProgress(id) ?? prev.get(id);
       if (live !== undefined) count += 1;
       if (prev.get(id) !== live) same = false;
     }
@@ -64,7 +73,7 @@ export function useMessagesLiveProgress(messageIds: readonly string[]): Readonly
     }
     const next = new Map<string, AgentRunProgress>();
     for (const id of ids) {
-      const live = getMessageLiveProgress(id);
+      const live = getMessageLiveProgress(id) ?? prev.get(id);
       if (live !== undefined) next.set(id, live);
     }
     snapshotRef.current = next;

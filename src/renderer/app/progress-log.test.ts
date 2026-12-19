@@ -19,7 +19,7 @@ import {
   subscribeRestartingMembers,
   subscribeRunProgress
 } from "./progress-store";
-import { useMembersCompactingInTurn } from "./use-progress-store";
+import { useMembersCompactingInTurn, useMessageLiveProgress, useMessagesLiveProgress } from "./use-progress-store";
 
 function step(runId: string, sequence: number): ChatAgentActivityEvent {
   return {
@@ -240,6 +240,30 @@ test("who compacts in their turn changes the app only at a compaction, not at ea
     act(() => { recordProgress(item); flushProgressStoreNow(); });
   }
   assert.deepEqual(seen, ["", "main", ""]);
+  act(() => root.unmount());
+  clearProgressStore();
+});
+
+test("a running reply keeps its steps from the end of its run until it is saved done", () => {
+  clearProgressStore();
+  const seen: string[] = [];
+  const Probe = (props: { pending: boolean }) => {
+    const one = useMessageLiveProgress(props.pending ? "reply-h" : undefined);
+    const many = useMessagesLiveProgress(props.pending ? ["reply-h"] : []);
+    seen.push(`${one?.activityEvents?.length ?? 0}/${many.get("reply-h")?.activityEvents?.length ?? 0}`);
+    return null;
+  };
+  let root!: ReturnType<typeof create>;
+  act(() => { root = create(createElement(Probe, { pending: true })); });
+  act(() => { recordProgress(flush("run-h", 3, { messageId: "reply-h", text: "words" })); flushProgressStoreNow(); });
+  act(() => {
+    recordProgress({ runId: "run-h", phase: "done", message: "Done.", createdAt: "2026-12-01T06:01:00.000Z" });
+    flushProgressStoreNow();
+  });
+  assert.equal(getMessageLiveProgress("reply-h"), undefined);
+  assert.equal(seen.at(-1), "3/3");
+  act(() => root.update(createElement(Probe, { pending: false })));
+  assert.equal(seen.at(-1), "0/0");
   act(() => root.unmount());
   clearProgressStore();
 });
