@@ -64,6 +64,13 @@ test("a document opens from its link and its card, at its current version", { ti
   await app.evaluate(`document.querySelector("#message-list .artifact-note-card").click()`);
   await app.waitFor(`document.getElementById("artifact-state").textContent.startsWith("v2")`, "the card opens the document");
   assert.deepEqual(await opened(), current);
+  // Signed while it is open: the note about it reads it again, in place.
+  const v2 = (await hub.call("GET", `/v3/artifact?artifactId=${artifactId}`)).artifact.revisions[1];
+  await act("artifact.sign", "taylor", { artifactId, versionEventId: v2.versionEventId, contentHash: v2.contentHash });
+  await hub.addMessages("conv-doc", [{ id: "m-signed", role: "system", status: "done", createdAt: new Date().toISOString(),
+    content: `@taylor signed [Plan](#artifact:${artifactId}) v2 (fully approved)`, metadata: { appMessageSource: "app_artifact_note", artifactEventId: "event-signed" } }]);
+  await app.waitFor(`document.getElementById("artifact-state").textContent === "v2 by User · fully approved" &&
+    document.getElementById("artifact-signers").textContent === "Signed: @taylor"`, "the open document follows its signature");
 
   await app.evaluate(`document.getElementById("artifact-close").click()`);
   await app.evaluate(`document.querySelectorAll("#message-list .artifact-link")[1].click()`);
