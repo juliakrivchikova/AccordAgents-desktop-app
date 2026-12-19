@@ -47,6 +47,7 @@ import type { DesktopApp } from "./desktopApp";
 import type { AppUpdateState } from "../../shared/types";
 import { memberEnvironmentState, saveMemberEnvironment } from "./memberEnvironment";
 import { agentSetupBodiesMissing, agentSetupFor, startMachineAgentSetupRefresh } from "./machineAgentSetup";
+import { machineThroughServer } from "../../shared/machineLink";
 
 /** Starts everything once Electron is ready, then opens the window. */
 export function startWhenReady(desktopApp: DesktopApp): void {
@@ -254,7 +255,7 @@ export function startWhenReady(desktopApp: DesktopApp): void {
           const machine = (await desktopApp.settingsService.listMachines()).find((item) => item.id === machineId);
           // A machine on an instance that joined the server by itself takes
           // its stop key here; one set up over SSH got it from its installer.
-          const power = machine?.awsInstanceId && machine.joinedByLink ? await desktopApp.cloudRunAwsService.machinePowerFor(machineId).catch(() => undefined) : undefined;
+          const power = machine?.awsInstanceId && machineThroughServer(machine) ? await desktopApp.cloudRunAwsService.machinePowerFor(machineId).catch(() => undefined) : undefined;
           // A machine whose program takes the agent setup from here gets it
           // through the server (rules, MCP servers, skills).
           const agentSetup = await agentSetupFor(desktopApp, machine);
@@ -444,6 +445,7 @@ export function startWhenReady(desktopApp: DesktopApp): void {
           const client = desktopApp.hubOwnerConfirmed ? desktopApp.hubClient : undefined;
           return client ? (await client.health()).version : undefined;
         },
+        updatesItself: (machineId) => link.machineUpdatesItself(machineId),
         holdTurns: (machineId, reason) => link.holdTurns(machineId, reason),
         onProgress: (snapshot) => sendToMainWindow(desktopApp, "machines:install-progress", snapshot),
         onChanged: async () => { sendToMainWindow(desktopApp, "machines:updated", await machineListResult(desktopApp)); },
@@ -451,7 +453,13 @@ export function startWhenReady(desktopApp: DesktopApp): void {
       });
       // A hello the desktop itself asked for (machineActivity) is not announced
       // here, so evaluating on every hello cannot feed itself.
-      link.onHello((event) => { void autoUpgrade.evaluate(event.machineId); });
+      link.onHello((event) => {
+        void autoUpgrade.evaluate(event.machineId);
+        // A machine set up over SSH that moved to the server (2.9): its instance is a joined one now.
+        void desktopApp.cloudRunAwsService.noteMachinesMoved().catch((error: unknown) => {
+          void desktopApp.debugLogService.write("aws-worker.moved-off-ssh.error", { message: error instanceof Error ? error.message : String(error) });
+        });
+      });
       desktopApp.evaluateMachineUpdates = () => { void autoUpgrade.evaluate(); };
       desktopApp.machineRecovery = new MachineRecoveryService({
         now: () => Date.now(),
@@ -462,6 +470,7 @@ export function startWhenReady(desktopApp: DesktopApp): void {
         machineOnInstance: () => desktopApp.cloudRunAwsService.autoStopMachineRecord(),
         instanceRunningSince: () => desktopApp.cloudRunAwsService.instanceRunningSince(),
         setupRunning: (machineId) => Boolean(desktopApp.machineInstallerService.activeOperation(machineId)),
+        updatesItself: (machineId) => link.machineUpdatesItself(machineId),
         inspect: (record) => inspectCloudMachine(desktopApp, record),
         reinstall: async (machineId) => {
           // A turn sent meanwhile waits for the new program instead of

@@ -45,11 +45,18 @@ export function normalizeAwsWorkerHandle(value: unknown): AwsWorkerHandleInfo | 
     return undefined;
   }
   const rootVolumeSizeGb = normalizeOptionalAwsRootVolumeSizeGb(record.rootVolumeSizeGb);
+  const legacy = record.legacySsh;
+  const legacySsh = joined && legacy && typeof legacy === "object" && typeof legacy.accessKeyName === "string" && legacy.accessKeyName.trim()
+    && typeof legacy.movedAt === "string" ? {
+      accessKeyName: legacy.accessKeyName.trim(), movedAt: legacy.movedAt,
+      ...(typeof legacy.launchKeyName === "string" && legacy.launchKeyName.trim() ? { launchKeyName: legacy.launchKeyName.trim() } : {}),
+      ...(typeof legacy.keyRemovedAt === "string" && legacy.keyRemovedAt ? { keyRemovedAt: legacy.keyRemovedAt } : {})
+    } : undefined;
   return {
     instanceId,
     securityGroupId,
     keyName,
-    ...(joined ? { joined: true } : {
+    ...(joined ? { joined: true, ...(legacySsh ? { legacySsh } : {}) } : {
       accessKeyName: typeof record.accessKeyName === "string" && record.accessKeyName.trim()
         ? record.accessKeyName.trim()
         : keyName,

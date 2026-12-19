@@ -123,6 +123,8 @@ export function harness(options: {
   adoptIdentity?: (machineId: string, identity: { originId: string; publicKeyDerBase64: string }) => Promise<void>;
   identityKnown?: (machineId: string) => Promise<boolean>;
   identityFailure?: string;
+  /** The machine's last hello says its program updates itself (2.9). */
+  updatesItself?: (machineId: string) => boolean;
 } = {}): Harness {
   const calls: MachineSshExecRequest[] = [];
   const uploads: Array<{ remoteDir: string }> = [];
@@ -164,6 +166,7 @@ export function harness(options: {
     machinePower: options.machinePower,
     adoptIdentity: options.adoptIdentity,
     identityKnown: options.identityKnown,
+    updatesItself: options.updatesItself,
     now: () => new Date("2026-09-07T00:00:00.000Z"),
     logger: (event, payload) => logged.push({ event, ...payload }),
     sshExec: async (request) => {

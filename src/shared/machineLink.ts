@@ -612,6 +612,14 @@ export function machineSigningKey(record: Pick<MachineRecord, "lastHello" | "dev
   return record.lastHello?.publicKeyDerBase64 ?? record.devicePublicKeyDerBase64;
 }
 
+/** The machine is reached only through its owner's server: it joined by a
+ *  Server link or by its AWS identity, or it was set up over SSH and has
+ *  moved, its program updating itself (agreement «единый механизм
+ *  обслуживания машин через сервер», 2.9). */
+export function machineThroughServer(record: Pick<MachineRecord, "joinedByLink" | "lastHello">): boolean {
+  return Boolean(record.joinedByLink) || record.lastHello?.maintenance?.updatesItself === true;
+}
+
 export interface MachineRecord {
   id: string;
   name: string;

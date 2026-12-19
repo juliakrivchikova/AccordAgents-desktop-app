@@ -96,7 +96,8 @@ test("a machine that refuses the stop key is still updated; the automatic update
 
   const same = runningSameBundle();
   const refused = { powerError: { keyId: POWER.credentials.accessKeyId, message: refusal, failedAt: "t" } };
-  const automatic = harness({ bundleDir: same.dir, probe: same.probe, machinePower: async () => POWER });
+  // Moved already (2.9): the same release has nothing else to install.
+  const automatic = harness({ bundleDir: same.dir, probe: same.probe, machinePower: async () => POWER, updatesItself: () => true });
   automatic.records.set("m1", installedRecord(refused));
   await automatic.service.upgrade({ machineId: "m1", operationId: "auto-upgrade-1.4.0-1", target: INSTANCE });
   assert.equal(at(automatic, "--configure-power"), -1, "the automatic update leaves a refused key alone");
@@ -202,7 +203,8 @@ test("a current runtime that lacks the stop key is restarted with it, without co
 test("a runtime that already has this stop key is left alone, and a version upgrade does not hand it over again", async () => {
   const same = runningSameBundle();
   const has = { power: { keyId: POWER.credentials.accessKeyId, configuredAt: "2026-09-06T00:00:00.000Z" } };
-  const h = harness({ bundleDir: same.dir, probe: same.probe, machinePower: async () => POWER });
+  // Moved already (2.9): the same release has nothing else to install.
+  const h = harness({ bundleDir: same.dir, probe: same.probe, machinePower: async () => POWER, updatesItself: () => true });
   h.records.set("m1", installedRecord(has));
   const result = await h.service.upgrade({ machineId: "m1", operationId: "auto-upgrade-1.4.0-2", target: INSTANCE });
   assert.equal(result.snapshot.phase, "ready");

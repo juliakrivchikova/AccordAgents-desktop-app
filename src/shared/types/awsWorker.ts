@@ -24,7 +24,22 @@ export interface AwsWorkerHandleInfo {
    *  механизм…», 2.2): no key pair, no port 22; this computer reaches its
    *  machine only through the server. keyName is empty then. */
   joined?: boolean;
+  /** Set up over SSH, its machines since moved to the server (agreement
+   *  «единый механизм…», 2.9): joined from then on, with what this computer
+   *  still has to take away once nothing depends on it — its key on the
+   *  instance, then the key pairs and port 22. */
+  legacySsh?: AwsLegacySsh;
   createdAt: string;
+}
+
+export interface AwsLegacySsh {
+  /** This computer's key pair, the one its key on the instance is from. */
+  accessKeyName: string;
+  /** The key pair the instance was launched with. */
+  launchKeyName?: string;
+  movedAt: string;
+  /** This computer's key left the instance's authorized_keys. */
+  keyRemovedAt?: string;
 }
 
 export interface AwsWorkerSpec {

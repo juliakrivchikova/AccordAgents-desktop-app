@@ -1,5 +1,5 @@
 import type { SettingsService } from "../../settings";
-import { handleFromInfo, joinedHandleFromInfo } from "../access/handles";
+import { handleFromInfo, joinedHandleFromInfo, withLegacySsh } from "../access/handles";
 import { actualSpecFrom, growRootFilesystemCommand, specMismatch } from "./workerSpec";
 import type { PreparedAwsWorker } from "../types";
 import type { AwsModules } from "../modules";
@@ -75,7 +75,8 @@ export class DiskGrowth {
       await this.deps.sshExec(worker, growRootFilesystemCommand(targetSizeGb), 5 * 60_000);
     }
     const refreshed = await client.describeInstance(prepared.info.instanceId) ?? prepared.info;
-    const handle = prepared.handle.joined ? joinedHandleFromInfo(refreshed, !prepared.handle.adopted, prepared.handle.securityGroupId) : handleFromInfo(refreshed, {
+    const handle = prepared.handle.joined
+      ? withLegacySsh(joinedHandleFromInfo(refreshed, !prepared.handle.adopted, prepared.handle.securityGroupId), prepared.handle) : handleFromInfo(refreshed, {
       keyName: prepared.handle.accessKeyName ?? prepared.handle.keyName,
       privateKeyPath: this.aws.ec2Access.privateKeyPath(prepared.handle),
       securityGroupId: prepared.handle.securityGroupId,

@@ -11,8 +11,9 @@ import {
   DEFAULT_MACHINE_INSTALL_DIRNAME, DEFAULT_MACHINE_SERVICE_NAME, DEFAULT_MACHINE_USER_DATA_SUFFIX, machineActivateReleaseScript,
   machinePowerScript, machineDeviceIdentityScript, machineDrainScript, machineInstallDependenciesScript, machineInstallLayout,
   machineInstallServiceScript, machinePrepareDirectoriesScript, machineServiceUnit, machineStartServiceScript,
-  parseMachineDrainReport, parseSetupCommandJson, writeFileFromStdinScript
+  machineDropWatchdogScript, machineTakeWatchdogScript, parseMachineDrainReport, parseSetupCommandJson, writeFileFromStdinScript
 } from "../machineInstallScripts";
+import { machineWatchdogStartLine } from "../machineWatchdog";
 import { CONNECT_TIMEOUT_MS, DEPENDENCIES_TIMEOUT_MS, DRAIN_TIMEOUT_MS, SHORT_TIMEOUT_MS, TRANSFER_TIMEOUT_MS } from "./constants";
 import { errorMessage, MACHINE_DISK_FULL_MESSAGE, remoteCommandFailure } from "./failureText";
 import {
@@ -209,6 +210,13 @@ export class InstallRun {
         serviceScope: probe.serviceScope ?? (probe.hasPasswordlessSudo ? "system" : "user")
       });
       maintenance = maintenanceFor(layout);
+      // The one-time move (agreement «единый механизм…», 2.9): the release
+      // installed here takes its root helper and watchdog, as a new machine's
+      // loader installs them, and from then on updates itself through the
+      // server. A user without root cannot have them.
+      const takesWatchdog = layout.serviceScope === "system";
+      const movedAlready = takesWatchdog && this.deps.options.updatesItself?.(record.machineId) === true;
+      let watchdogTaken = false;
       record = {
         ...record,
         installRoot: layout.installRoot,
@@ -244,7 +252,7 @@ export class InstallRun {
       const release = releaseName(bundle);
       const previousRelease = probe.activeRelease;
       const alreadyRuns = probe.installedDigest === bundle.digest && probe.serviceState === "active" && kind === "upgrade";
-      if (alreadyRuns && !deliverPower) {
+      if (alreadyRuns && !deliverPower && (!takesWatchdog || movedAlready)) {
         await emit("ready", `Machine already runs ${bundle.version}.`, {
           installedVersion: bundle.version, previousVersion: probe.installedVersion
         });
@@ -455,7 +463,8 @@ export class InstallRun {
         profileHome: record.profileHome,
         user: request.target.user ?? "ubuntu",
         nodePath,
-        path: probe.loginPath
+        path: probe.loginPath,
+        ...(takesWatchdog ? { watchdogStartLine: machineWatchdogStartLine(layout.serviceName) } : {})
       });
       const serviceOutput = await exec({
         target: request.target,
@@ -465,6 +474,17 @@ export class InstallRun {
       });
       if (serviceOutput.includes("linger=missing")) {
         warnings.push("The runtime will stop when the last session on the machine closes: lingering could not be enabled.");
+      }
+      if (takesWatchdog) {
+        await emit("service", "Installing the machine's watchdog…");
+        watchdogTaken = true;
+        await exec({
+          target: request.target,
+          script: machineTakeWatchdogScript(layout, nodePath, request.target.user ?? "ubuntu"),
+          timeoutMs: SHORT_TIMEOUT_MS
+        });
+      } else {
+        warnings.push("This machine's user cannot run commands as root without a password, so its watchdog could not be installed and it does not update itself.");
       }
 
       // The runtime is drained, so nothing else writes its settings, and it
@@ -568,6 +588,10 @@ export class InstallRun {
           }
         }
         if (rollsBack && previousRelease) {
+          // The release put back does not update itself: the watchdog leaves it alone.
+          if (watchdogTaken) {
+            await exec({ target: request.target, script: machineDropWatchdogScript(layout), timeoutMs: SHORT_TIMEOUT_MS }).catch(() => undefined);
+          }
           const rolledBack = await this.installer.installRecovery.rollback(request.target, layout, previousRelease, probe);
           return await fail("needs-attention", "The new runtime did not connect; the machine was put back on its previous version.", {
             kind: rolledBack ? "rolled-back" : "new-runtime-installed-not-started",
@@ -586,11 +610,17 @@ export class InstallRun {
         });
       }
 
+      // The move counts once the program that runs says it updates itself.
+      const moved = takesWatchdog && this.deps.options.updatesItself?.(record.machineId) === true;
+      if (takesWatchdog && !moved) {
+        warnings.push("The machine runs the new program, but it did not say it updates itself; its one-time move is tried again.");
+      }
       record = {
         ...record,
         installedVersion: bundle.version,
         installedDigest: bundle.digest,
         installedAt,
+        ...(moved ? { transitionedAt: record.transitionedAt ?? this.deps.now().toISOString() } : {}),
         ...(power && powerConfigured
           ? { power: { keyId: power.credentials.accessKeyId, configuredAt: this.deps.now().toISOString() }, powerError: undefined, powerRetry: undefined }
           : {})

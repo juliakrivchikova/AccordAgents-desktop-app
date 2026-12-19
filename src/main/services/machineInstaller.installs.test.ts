@@ -19,7 +19,8 @@ test("install walks the visible phases and ends connected", async () => {
     { machineId: "m1", operationId: "op1", target: TARGET },
     (snapshot) => phases.push(snapshot.phase)
   );
-  assert.deepEqual(phases, ["preflight", "bundle", "transfer", "dependencies", "enroll", "drain", "activate", "service", "starting", "verify", "ready"]);
+  // The second "service" step installs the watchdog (2.9).
+  assert.deepEqual(phases, ["preflight", "bundle", "transfer", "dependencies", "enroll", "drain", "activate", "service", "service", "starting", "verify", "ready"]);
   assert.equal(result.snapshot.phase, "ready");
   assert.equal(result.record.installedVersion, "1.4.0");
   assert.equal(h.uploads.length, 1);
@@ -218,11 +219,12 @@ test("an upgrade that does not connect is rolled back to the previous release", 
   assert.notEqual(result.record.installedVersion, "1.4.0");
 });
 
-test("re-installing the same bundle on a running machine changes nothing", async () => {
+test("re-installing the same bundle on a running machine that updates itself changes nothing", async () => {
   const dir = bundleFixture();
   const digest = readMachineBundle(dir).digest;
   const h = harness({
     bundleDir: dir,
+    updatesItself: () => true,
     probe: probeOutput({
       state: JSON.stringify({ version: "1.4.0", digest }),
       "active-release": `1.4.0-${digest.slice(0, 12)}`,

@@ -103,6 +103,9 @@ export interface MachineInstallerOptions {
   /** Whether this desktop knows the machine's identity already (an update of
    *  a machine set up before then reads nothing). */
   identityKnown?: (machineId: string) => Promise<boolean>;
+  /** The machine's last hello says its program updates itself (its watchdog
+   *  is in place): the one-time move over SSH is done (2.9). */
+  updatesItself?: (machineId: string) => boolean;
   mirrorSync?: RemoteMirrorSyncRunner;
   now?: () => Date;
   logger?: (event: string, payload: Record<string, unknown>) => void;

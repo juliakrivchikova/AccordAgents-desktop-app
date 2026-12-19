@@ -220,7 +220,8 @@ test("setup reads the machine's identity while nothing runs, after the drain and
   const phases: string[] = [];
   const result = await h.service.install({ machineId: "m1", operationId: "op-identity", target: TARGET }, (snapshot) => phases.push(snapshot.phase));
   assert.equal(result.snapshot.phase, "ready");
-  assert.deepEqual(phases, ["preflight", "bundle", "transfer", "dependencies", "enroll", "drain", "identity", "activate", "service", "starting", "verify", "ready"]);
+  // The second "service" installs the machine's watchdog (2.9).
+  assert.deepEqual(phases, ["preflight", "bundle", "transfer", "dependencies", "enroll", "drain", "identity", "activate", "service", "service", "starting", "verify", "ready"]);
   // The User's server admits it by this key before it first connects.
   assert.deepEqual(identity.adopted, [{ machineId: "m1", originId: "machine-origin", key: "MACHINE-PUBLIC-KEY" }]);
   const identityIndex = h.calls.findIndex((call) => call.script.includes(" --device-identity "));

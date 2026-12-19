@@ -1,4 +1,4 @@
-import type { MachineRecord } from "../../shared/machineLink";
+import { machineThroughServer, type MachineRecord } from "../../shared/machineLink";
 import type { MachineMaintenanceOperation } from "../../shared/machineMaintenance";
 import type { CloudCliKind } from "../../shared/types";
 import { machineDoctorReport, type AwsJoinedEnvironment } from "../services/awsWorkerSetup";
@@ -25,7 +25,7 @@ const CONNECT_WAIT_MS = 5 * 60_000;
  * waiting for the instance to claim it, or why its claim was refused.
  */
 export async function awsJoinedEnvironment(desktopApp: DesktopApp, instanceId: string): Promise<AwsJoinedEnvironment> {
-  const machine = (await desktopApp.settingsService.listMachines()).find((item) => item.awsInstanceId === instanceId && item.joinedByLink);
+  const machine = (await desktopApp.settingsService.listMachines()).find((item) => item.awsInstanceId === instanceId && machineThroughServer(item));
   if (machine) {
     return { machineId: machine.id, connected: desktopApp.machineLinkService?.isMachineConnected(machine.id) ?? false, seen: Boolean(machine.lastHello) };
   }

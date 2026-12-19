@@ -23,6 +23,9 @@ export interface MachineArgs {
   rootHelper?: boolean;
   /** Setup only: print the watchdog and its units, for its loader to install. */
   watchdog?: boolean;
+  /** Setup only, as root: install this environment's root helper and
+   *  watchdog (the one-time move of a machine set up over SSH, takeWatchdog.ts). */
+  takeWatchdog?: { user: string; serviceName: string; installRoot: string; userDataDir: string };
   /** Watchdog only: download this environment's confirmed release from its
    *  server into its program folder (programUpdate.ts). */
   fetchRelease?: boolean;
@@ -82,6 +85,8 @@ export function parseArgs(argv: string[]): MachineArgs {
       return { enrollmentPath: "", rootHelper: true };
     } else if (arg === "--watchdog") {
       return { enrollmentPath: "", watchdog: true };
+    } else if (arg === "--take-watchdog") {
+      return { enrollmentPath: "", takeWatchdog: takeWatchdogArgs(argv.slice(index + 1)) };
     } else if (arg === "--fetch-release") {
       fetchRelease = true;
     } else if (arg === "--host-reboot") {
@@ -108,4 +113,19 @@ export function parseArgs(argv: string[]): MachineArgs {
   }
   return { enrollmentPath: path.resolve(enrollmentPath || "."), userDataDir, machineName, configurePower, checkPower, revertPower, maintenanceCommand,
     deviceIdentity };
+}
+
+/** `--take-watchdog --user <name> --service <unit> --install-root <dir> --user-data <dir>`. */
+function takeWatchdogArgs(argv: string[]): NonNullable<MachineArgs["takeWatchdog"]> {
+  const value = (flag: string, pattern: RegExp): string => {
+    const at = argv.indexOf(flag);
+    const given = at >= 0 ? argv[at + 1] : undefined;
+    if (given === undefined || !pattern.test(given)) throw new Error(`--take-watchdog needs ${flag} <value>.`);
+    return given;
+  };
+  const dir = /^\/[A-Za-z0-9._/+@-]+$/;
+  return {
+    user: value("--user", /^[a-z_][a-z0-9_-]{0,31}$/), serviceName: value("--service", /^[A-Za-z0-9_.@-]+$/),
+    installRoot: value("--install-root", dir), userDataDir: value("--user-data", dir)
+  };
 }

@@ -186,6 +186,10 @@ export interface MachineInstallRecord {
    *  The automatic update tries it again an hour after `failedAt`, up to a
    *  few `attempts`; after that only the Update button does. */
   powerRetry?: MachinePowerDeliveryRetry;
+  /** When the one-time move over SSH (agreement «единый механизм обслуживания
+   *  машин через сервер», 2.9) put this machine's watchdog in place and its
+   *  program said it updates itself: from then on nothing reaches it over SSH. */
+  transitionedAt?: string;
   lastOperation?: MachineInstallSnapshot;
 }
 

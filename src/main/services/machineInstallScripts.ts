@@ -18,6 +18,8 @@
 import { shellQuotePosix } from "../../shared/shellQuote";
 import type { DeviceEventBlobReference } from "../../shared/deviceEventBlobs";
 import { machineProfileVariables } from "../../shared/machineInstall";
+import { MACHINE_PROGRAM_DIR, MACHINE_PROGRAM_WATCHED_FILE } from "../../shared/machineProgram";
+import { MACHINE_WATCHDOG_CONFIG_DIR } from "./machineWatchdog";
 import type {
   MachineDrainReport,
   MachineMirrorInspection,
@@ -572,6 +574,29 @@ export function machineInstallServiceScript(layout: MachineInstallLayout, user: 
     `sudo -n install -m 0644 "$UNIT_INPUT" /etc/systemd/system/${unit}`,
     "sudo -n systemctl daemon-reload",
     `sudo -n systemctl enable ${shellQuotePosix(unit)}`
+  ].join("\n");
+}
+
+/** The one-time move of a machine set up over SSH (agreement «единый механизм
+ *  обслуживания машин через сервер», 2.9): the release just activated installs
+ *  its root helper and watchdog as root (src/machine/takeWatchdog.ts). Run
+ *  after the unit with the watchdog's line is written, before it starts. */
+export function machineTakeWatchdogScript(layout: MachineInstallLayout, nodePath: string, user: string): string {
+  return [
+    PREAMBLE,
+    `sudo -n ${shellQuotePosix(nodePath)} ${shellQuotePosix(`${layout.currentLink}/accordagents-machine.cjs`)} --take-watchdog`
+      + ` --user ${shellQuotePosix(user)} --service ${shellQuotePosix(layout.serviceName)}`
+      + ` --install-root ${shellQuotePosix(layout.installRoot)} --user-data ${shellQuotePosix(layout.userDataDir)}`
+  ].join("\n");
+}
+
+/** A move that did not take, before the release it replaced is put back: the
+ *  environment's watchdog file goes, so the watchdog leaves that one alone. */
+export function machineDropWatchdogScript(layout: MachineInstallLayout): string {
+  return [
+    PREAMBLE,
+    `sudo -n rm -f ${shellQuotePosix(`${MACHINE_WATCHDOG_CONFIG_DIR}/${layout.serviceName}.env`)}`,
+    `rm -f ${shellQuotePosix(`${layout.installRoot}/${MACHINE_PROGRAM_DIR}/${MACHINE_PROGRAM_WATCHED_FILE}`)}`
   ].join("\n");
 }
 

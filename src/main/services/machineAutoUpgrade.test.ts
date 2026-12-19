@@ -213,8 +213,9 @@ test("a machine that was waiting stops waiting when it goes away or is removed",
   assert.equal(h.service.hasWaiting(), false, "removed: pruned so the re-check does not run forever");
 });
 
-test("a machine already on this desktop's version, or ahead of it, is not touched", async () => {
-  const same = harness({ records: [record({ installedVersion: "1.10.4-beta.11" })] });
+test("a machine already on this desktop's version that cannot take a watchdog, or ahead of it, is not touched", async () => {
+  // Its user has no root without a password: the one-time move has nothing to install.
+  const same = harness({ records: [record({ installedVersion: "1.10.4-beta.11", serviceScope: "user" })], activity: () => activity({ appVersion: "1.10.4-beta.11" }) });
   await same.service.evaluate();
   assert.equal(same.upgrades.length, 0);
   // The record is behind but the machine reports it runs a newer runtime
@@ -352,7 +353,7 @@ test("a current machine without the stop key gets it once it is idle, with its t
   let busy = true;
   let due: string | undefined = "AKIAPOWERKEY000000001";
   const h = harness({
-    records: [record({ installedVersion: "1.10.4-beta.11" })],
+    records: [record({ serviceScope: "user", installedVersion: "1.10.4-beta.11" })],
     activity: () => activity({ appVersion: "1.10.4-beta.11", activeRunIds: busy ? ["run-1"] : [] }),
     powerDue: async () => due,
     taken: () => due
@@ -493,7 +494,7 @@ test("a key whose temporary failure was recorded before this process is tried ag
   const pending = { keyId: "AKIAPOWERKEY000000001", message: "AWS could not be reached.", failedAt: new Date(Date.now() - 50).toISOString(), attempts: 1 };
   let due: string | undefined;
   const h = harness({
-    records: [record({ installedVersion: "1.10.4-beta.11", powerRetry: pending })],
+    records: [record({ serviceScope: "user", installedVersion: "1.10.4-beta.11", powerRetry: pending })],
     activity: () => activity({ appVersion: "1.10.4-beta.11" }),
     powerDue: async () => due,
     powerRetryMs: 80
@@ -530,4 +531,30 @@ test("an update this desktop's closing cut short is finished by itself once the 
   await h.service.evaluate();
   assert.equal(h.upgrades.length, 1, "interrupted is not refused");
   assert.equal(h.holds.length, 1);
+});
+
+// ---- the one-time move off SSH (agreement «единый механизм…», 2.9) --------
+
+test("a machine on this very release that has not moved yet is still updated once: the update installs its watchdog", async () => {
+  const h = harness({ records: [record({ installedVersion: "1.10.4-beta.11" })], activity: () => activity({ appVersion: "1.10.4-beta.11" }) });
+  await h.service.evaluate();
+  assert.equal(h.upgrades.length, 1);
+});
+
+test("a machine that moved is never reached over SSH again, whatever version it runs", async () => {
+  for (const options of [
+    { records: [record({ transitionedAt: "2026-12-19T00:00:00.000Z" })] },
+    { updatesItself: () => true }
+  ]) {
+    const h = harness(options);
+    await h.service.evaluate();
+    assert.equal(h.upgrades.length, 0);
+    assert.equal(h.service.hasWaiting(), false);
+  }
+});
+
+test("a machine that runs a newer program than this desktop is not moved by an older one", async () => {
+  const h = harness({ activity: () => activity({ appVersion: "1.10.5" }) });
+  await h.service.evaluate();
+  assert.equal(h.upgrades.length, 0);
 });

@@ -61,6 +61,12 @@ export class CloudRunAwsService {
     return this.modules.autoStop.deviceWakePower();
   }
 
+  /** After a machine's hello: an instance set up over SSH whose machines all
+   *  moved to the server becomes a joined one (2.9). True when it moved now. */
+  noteMachinesMoved(): Promise<boolean> {
+    return this.modules.sshMove.noteMoved();
+  }
+
   /** Whether this desktop's cloud program is on that instance and has
    *  connected at least once: one installed that never reached this desktop
    *  is not set up yet. */

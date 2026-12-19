@@ -58,6 +58,9 @@ export interface MachineAutoUpgradeOptions {
    *  approval raised, a member added in its CLI's own mode). Not given: no
    *  wait (tests). */
   serverVersion?: () => Promise<string | undefined>;
+  /** The machine's last hello says its program updates itself: its one-time
+   *  move over SSH is done (2.9), and nothing reaches it over SSH again. */
+  updatesItself?: (machineId: string) => boolean;
   /** Holds the machine's turns for the duration; returns the release. */
   holdTurns?: (machineId: string, reason: string) => () => void;
   /** Progress for Settings → Machines; the installer's own snapshots are
@@ -140,6 +143,9 @@ export class MachineAutoUpgradeService {
     if (this.inFlight.has(id)) return;
     // Never installed from here: there is no target to upgrade over.
     if (!record.installedVersion || !record.target?.host) return this.settle(id);
+    // Moved (agreement «единый механизм…», 2.9): it updates itself through
+    // the server, and nothing reaches it over SSH again.
+    if (record.transitionedAt || this.options.updatesItself?.(id) === true) return this.settle(id);
     const last = record.lastOperation;
     if (last && !isMachineInstallTerminalPhase(last.phase)) return; // a setup action is running
     // This desktop version already failed on this machine; the row shows why
@@ -147,13 +153,17 @@ export class MachineAutoUpgradeService {
     // An update the desktop's closing cut short is finished, not held back.
     const versionFailed = Boolean(last && last.phase !== "ready" && isAutoUpgradeOf(last.operationId, this.options.desktopVersion)
       && last.recovery?.kind !== "machine-busy" && !last.interrupted) && !this.retryRequested.has(id);
-    // The stored version is what this desktop last installed; only a machine
-    // it says is behind is asked what it actually runs.
+    // The stored version is what this desktop last installed; a machine it
+    // says is behind is asked what it actually runs. The same version is due
+    // too where the one-time move can install its watchdog (2.9): a machine
+    // whose user has no root without a password cannot take one, and its
+    // same release is not reinstalled on every start for nothing.
+    const versionOrderStored = compareVersions(this.options.desktopVersion, record.installedVersion);
     const versionDue = !this.attempted.has(id) && !versionFailed
-      && compareVersions(this.options.desktopVersion, record.installedVersion) > 0;
+      && (versionOrderStored > 0 || (versionOrderStored === 0 && record.serviceScope === "system"));
     // Handing over a key reinstalls this desktop's runtime, so it never goes
     // to a machine this desktop knows runs a newer one.
-    const powerKey = compareVersions(this.options.desktopVersion, record.installedVersion) >= 0
+    const powerKey = versionOrderStored >= 0
       ? await this.options.powerDue?.(record).catch(() => undefined)
       : undefined;
     // One attempt per key and per state of its record: a temporary failure the
@@ -176,7 +186,7 @@ export class MachineAutoUpgradeService {
     if (!activity?.connected) return this.settle(id);
     const running = activity.appVersion ?? record.installedVersion;
     const versionOrder = compareVersions(this.options.desktopVersion, running);
-    const upgrade = versionDue && versionOrder > 0;
+    const upgrade = versionDue && (versionOrder > 0 || (versionOrder === 0 && record.serviceScope === "system"));
     // Nor does a key re-run an update of this version that already failed here.
     const power = powerDue && versionOrder >= 0 && !(versionOrder > 0 && versionFailed);
     if (!upgrade && !power) {

@@ -212,6 +212,12 @@ export class MachineLinkService {
     return this.modules.machineOperations.supports(machineId, op);
   }
 
+  /** The machine's program updates itself and its watchdog looks after it
+   *  (its last hello says so): a machine set up over SSH has moved (2.9). */
+  machineUpdatesItself(machineId: string): boolean {
+    return this.modules.machineOperations.updatesItself(machineId);
+  }
+
   /** What a project copy through the server uses (projectCopy/copier.ts). */
   projectCopyLink(): ProjectCopyLink {
     const operations = this.modules.machineOperations;

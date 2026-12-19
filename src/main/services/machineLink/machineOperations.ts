@@ -63,6 +63,12 @@ export class MachineOperations {
     return Boolean(record?.lastHello?.maintenance?.operations?.includes(op));
   }
 
+  /** Its program updates itself and its watchdog looks after it (its hello says so). */
+  updatesItself(machineId: string): boolean {
+    const record = this.link.machineConnections.connections.get(machineId)?.record ?? this.link.machineConnections.machineRecord(machineId);
+    return record?.lastHello?.maintenance?.updatesItself === true;
+  }
+
   async operate(machineId: string, operation: MachineMaintenanceOperation, call: MachineOperationCall = {}): Promise<unknown> {
     const connection = this.link.machineConnections.connections.get(machineId);
     if (!connection) throw new Error("That machine is not set up on this computer.");

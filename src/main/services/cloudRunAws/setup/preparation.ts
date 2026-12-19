@@ -9,7 +9,7 @@ import type { AwsWorkerInstanceInfo } from "../../awsWorkerLifecycle";
 import type { SettingsService } from "../../settings";
 import { errorMessage } from "../access/errorText";
 import { JOINED_INSTANCE_HAS_NO_SSH } from "../constants";
-import { credentialsForHandle, handleFromInfo, joinedHandleFromInfo } from "../access/handles";
+import { credentialsForHandle, handleFromInfo, joinedHandleFromInfo, withLegacySsh } from "../access/handles";
 import { actualSpecFrom, multipleWorkerError, replacementLaunchToken, specMismatch, withRetainedKeys, workerSettings } from "./workerSpec";
 import type { PrepareAwsWorkerRequest, PreparedAwsWorker } from "../types";
 import type { AwsModules } from "../modules";
@@ -105,6 +105,10 @@ export class Preparation {
       // Launched without a key pair: it joined the server by itself, and
       // this computer reaches it only through the server.
       handle = joinedHandleFromInfo(info, false);
+    } else if (info && savedHandle?.joined && savedHandle.instanceId === info.instanceId) {
+      // Set up over SSH, its machines since moved to the server (2.9):
+      // reached through the server, its key pair names kept for the cleanup.
+      handle = withLegacySsh(joinedHandleFromInfo(info, false), savedHandle);
     } else if (!info) {
       const persistedToken = await (this.deps.settings as SettingsService & {
         getAwsWorkerProvisioningToken?: () => Promise<string | undefined>;

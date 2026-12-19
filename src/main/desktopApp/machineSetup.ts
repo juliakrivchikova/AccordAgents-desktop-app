@@ -57,6 +57,7 @@ export function createMachineSetup(desktopApp: DesktopApp): void {
     // The runtime it installs says its key: the User's server admits it from
     // then on (the roster names it), before it first connects.
     adoptIdentity: (machineId, identity) => requireMachineLink(desktopApp).adoptMachineIdentity(machineId, identity),
+    updatesItself: (machineId) => desktopApp.machineLinkService?.machineUpdatesItself(machineId) ?? false,
     identityKnown: async (machineId) => {
       const machine = (await desktopApp.settingsService.listMachines()).find((item) => item.id === machineId);
       return Boolean(machine?.deviceId && machineSigningKey(machine));

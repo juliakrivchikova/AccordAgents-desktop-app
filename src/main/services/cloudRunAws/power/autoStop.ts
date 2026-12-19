@@ -11,6 +11,7 @@ import { machineRecoveryMessage } from "../access/errorText";
 import { powerConfigFor } from "../setup/workerSpec";
 import type { AwsModules } from "../modules";
 import type { AwsDependencies } from "../dependencies";
+import { machineThroughServer } from "../../../../shared/machineLink";
 
 /** How soon after a switch change a machine's report can still predate it. */
 const SWITCH_REPORT_MARGIN_MS = 2_000;
@@ -90,7 +91,7 @@ export class AutoStop {
     if (handle.joined) {
       // The machine takes the key with its settings and says in its hello
       // which key it runs with, or which it refused.
-      const machine = machines.find((item) => item.joinedByLink);
+      const machine = machines.find((item) => machineThroughServer(item));
       if (!machine?.lastHello) return { message: "Works once the instance's machine has joined your server." };
       if (machine.lastHello.maintenance?.powerKeyRefusedId === keyId) {
         return { message: "AWS does not accept the automatic-stop key.", action: "set-up-again", actionLabel: "Set up again" };
@@ -157,7 +158,7 @@ export class AutoStop {
     const { machines, records } = await this.aws.installedPrograms.installsOnInstance(handle);
     const keyId = power.credentials.accessKeyId;
     const holder = records.find((record) => record.power?.keyId === keyId);
-    const machine = handle.joined ? machines.find((item) => item.joinedByLink && item.lastHello?.maintenance?.powerKeyId === keyId)
+    const machine = handle.joined ? machines.find((item) => machineThroughServer(item) && item.lastHello?.maintenance?.powerKeyId === keyId)
       : holder ? machines.find((item) => item.id === holder.machineId) : undefined;
     if (!machine?.lastHello || this.deps.machineConnected?.(machine.id) !== true) return undefined;
     const reported = machine.lastHello.autoStopEnabled;

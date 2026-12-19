@@ -30,6 +30,23 @@ export function joinedHandleFromInfo(info: AwsWorkerInstanceInfo, created: boole
   return { ...handle, joined: true };
 }
 
+/** The handle of an instance set up over SSH once its machines moved to the
+ *  server (agreement «единый механизм…», 2.9): joined, its key pair names kept
+ *  for this computer to take them away once nothing depends on them. */
+export function movedHandle(handle: AwsWorkerHandleInfo, movedAt: string): AwsWorkerHandleInfo {
+  if (handle.joined) return handle;
+  const { accessKeyName, launchKeyName, keyName, lastKnownHost: _host, ...rest } = handle;
+  return {
+    ...rest, keyName: "", joined: true,
+    legacySsh: { accessKeyName: accessKeyName ?? keyName, ...(launchKeyName ? { launchKeyName } : {}), movedAt }
+  };
+}
+
+/** A joined handle made again from what AWS says keeps what it had of SSH. */
+export function withLegacySsh(handle: AwsWorkerHandleInfo, from: AwsWorkerHandleInfo | undefined): AwsWorkerHandleInfo {
+  return from?.legacySsh && from.instanceId === handle.instanceId ? { ...handle, legacySsh: from.legacySsh } : handle;
+}
+
 export function handleFromInfo(info: AwsWorkerInstanceInfo, options: {
   keyName: string;
   privateKeyPath: string;

@@ -66,6 +66,7 @@ import { fetchConfirmedRelease } from "./programFetch";
 import { commitHostReboot } from "./hostReboot";
 import { machineWatchdogScript, machineWatchdogUnits, MACHINE_WATCHDOG_VERSION } from "../main/services/machineWatchdog";
 import { machineRootHelperScript } from "../main/services/machineRootHelper";
+import { takeWatchdog } from "./takeWatchdog";
 import { isEncryptedMachine, rootHelper, rootHelperKnows, startDiskPassChanges, type DiskPassChanges } from "./diskPass";
 import { startKernelChecks } from "./kernelTrial";
 import { finishServerMove, moveToServer, namesAnotherServer } from "./serverMove";
@@ -887,6 +888,7 @@ if (require.main === module) {
     args.deviceIdentity ? printDeviceIdentity(args).then(() => undefined) :
     args.rootHelper ? finishSetupCommand({ script: machineRootHelperScript() }) :
     args.watchdog ? finishSetupCommand({ script: machineWatchdogScript(), version: MACHINE_WATCHDOG_VERSION, units: machineWatchdogUnits() }) :
+    args.takeWatchdog ? takeWatchdog(args.takeWatchdog) :
     args.fetchRelease ? fetchConfirmedRelease({ userDataDir: args.userDataDir!, enrollmentPath: args.enrollmentPath, installRoot: process.cwd() }).then(() => undefined) :
     args.hostReboot ? commitHostReboot(args.userDataDir!).then((code) => process.exit(code)) :
     args.join ? runMachineJoin({ ...args, enrollmentPath: args.enrollmentPath ? path.resolve(args.enrollmentPath) : undefined }).then(() => undefined) :

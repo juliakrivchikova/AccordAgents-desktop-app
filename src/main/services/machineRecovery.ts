@@ -49,6 +49,9 @@ export interface MachineRecoveryOptions {
   instanceRunningSince(): Promise<number | undefined>;
   /** A setup of this machine is already running. */
   setupRunning(machineId: string): boolean;
+  /** Its program updates itself (its last hello said so): it has moved off
+   *  SSH (2.9), and its watchdog brings it back, not this desktop. */
+  updatesItself?(machineId: string): boolean;
   /** Asks the machine over SSH; never starts the instance. */
   inspect(record: MachineInstallRecord): Promise<MachineRecoveryInspection>;
   /** Sets the program on the instance up again, as choosing Cloud run does,
@@ -110,7 +113,7 @@ export class MachineRecoveryService {
     const linkStartedAt = this.options.linkStartedAt();
     if (linkStartedAt === undefined || now - linkStartedAt < MACHINE_RECOVERY_LINK_GRACE_MS) return;
     const record = await this.options.machineOnInstance();
-    if (!record?.installedVersion) return;
+    if (!record?.installedVersion || record.transitionedAt || this.options.updatesItself?.(record.machineId) === true) return;
     const id = record.machineId;
     const link = this.options.linkState(id);
     if (link === "connected") {
