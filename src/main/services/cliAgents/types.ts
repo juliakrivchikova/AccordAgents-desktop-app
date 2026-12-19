@@ -171,7 +171,8 @@ export interface CliAgentWarmOptions {
   /** Claude: this run's message was written to the CLI (it is in the CLI's
    *  queue from now on, in the order messages were written). */
   onMessageWritten?: () => void;
-  /** Claude: takes this run's message out of the CLI's queue while she edits it (withdrawClaudeWarmReply). */ onWithdrawable?: (withdraw: () => Promise<boolean>) => void;
+  /** Claude: takes this run's message out of the CLI's queue while she edits it, or has the CLI take it now (her Send now). */ onWithdrawable?: (withdraw: () => Promise<boolean>, sendNow: () => void) => void;
+  /** Claude: this run's message is the User's own (ClaudeWarmRunContext.byUser). */ byUser?: boolean;
   /** Claude: after this run's reply ended, the CLI predicted the User's next prompt (`--prompt-suggestions`, as the
    *  dedicated CLI offers one in its input). Given only when the caller shows suggestions; the process is started
    *  with the flag only then and only when the CLI supports it. */
@@ -436,12 +437,13 @@ export interface ClaudeWarmRunContext {
   onReplyStarted?: (start?: CliAgentReplyStart) => void;
   /** This run's message went to the CLI (Claude: written to its queue; Codex: started as its turn). */
   onMessageWritten?: () => void;
-  onWithdrawable?: (withdraw: () => Promise<boolean>) => void;
+  onWithdrawable?: (withdraw: () => Promise<boolean>, sendNow: () => void) => void;
   onPromptSuggestion?: (suggestion: string) => void;
   allowEmptyContent?: boolean;
   roleRuntime?: ParticipantRunResult["roleRuntime"];
   /** The message's pictures, as image blocks of the user message. */
   images?: CliAgentImageInput[];
+  /** The message is the User's own (not a member's request or the app's): written as a person's (claudeWarmUserMessage). */ byUser?: boolean;
   /** The reply answers a slash command (`/compact`): it reports no usage of its own and none is read from the session
    *  log (the caller asks the CLI), and what the CLI printed counts as its text although the result is empty. */
   localCommand?: boolean;
@@ -460,6 +462,7 @@ export interface ClaudeWarmReply {
   prompt?: string;
   /** The message's pictures, sent as image blocks with its text. */
   images?: CliAgentImageInput[];
+  byUser?: boolean;
   /** Written to the CLI's stdin. Only an older CLI that reports no command
    *  lifecycle keeps later messages here until the current one has finished. */
   written: boolean;

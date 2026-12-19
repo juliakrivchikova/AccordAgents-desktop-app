@@ -155,27 +155,16 @@ export function claudeLaunchArgs(
   return args;
 }
 
-/** A uuid-stamped message makes the CLI report its queue state under that
- *  id (`command_lifecycle`). */
-export function claudeWarmUserMessage(prompt: string, uuid?: string, images?: CliAgentImageInput[]): Record<string, unknown> {
-  // Pictures go as the image blocks of the message, as a picture pasted
-  // into the dedicated CLI does; a message of pictures alone has no text.
+/** A uuid-stamped message makes the CLI report its queue state under that id (`command_lifecycle`). The User's own message
+ *  is stamped as a person's (origin human, as Claude desktop stamps hers; one without counts as nobody's): only for such a
+ *  message does the CLI's send-now move a running command to the background instead of cutting the step. */
+export function claudeWarmUserMessage(prompt: string, uuid?: string, images?: CliAgentImageInput[], byUser?: boolean): Record<string, unknown> {
+  // Pictures go as the image blocks of the message, as a picture pasted into the dedicated CLI does; a message of pictures alone has no text.
   const content: Array<Record<string, unknown>> = [
     ...(prompt || !images?.length ? [{ type: "text", text: prompt }] : []),
-    ...(images ?? []).map((image) => ({
-      type: "image",
-      source: { type: "base64", media_type: image.mimeType, data: image.dataBase64 }
-    }))
+    ...(images ?? []).map((image) => ({ type: "image", source: { type: "base64", media_type: image.mimeType, data: image.dataBase64 } }))
   ];
-  return {
-    type: "user",
-    ...(uuid ? { uuid } : {}),
-    message: {
-      role: "user",
-      content
-    },
-    parent_tool_use_id: null
-  };
+  return { type: "user", ...(uuid ? { uuid } : {}), ...(byUser ? { origin: { kind: "human" } } : {}), message: { role: "user", content }, parent_tool_use_id: null };
 }
 
 export function shouldPassClaudeAllowedTools(kind: ConversationKind, options: CliAgentRunOptions): boolean {

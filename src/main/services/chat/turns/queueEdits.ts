@@ -3,6 +3,7 @@ import type { ChatMessage, Conversation, EditQueuedMessageRequest, EditQueuedMes
 import { userQueueOf, waitingMessages } from "../../../../shared/waitingMessages";
 import { newOpId } from "../../chatServerOps";
 import { CLAUDE_WARM_WITHDRAWN_MESSAGE } from "../../cliAgents/claude/constants";
+import { deferredPromise } from "../../cliAgents/runs/records";
 import type { ParticipantRunResult } from "../../providers";
 import { chatParticipants } from "../members/identity";
 import type { ChatModules } from "../modules";
@@ -58,8 +59,9 @@ interface WriteOrder {
 export class QueueEdits {
   private readonly holds = new Map<string, Hold>();
   private readonly orders = new Map<string, WriteOrder>();
-  /** Takes a run's message out of its Claude Code CLI's queue (CliAgentWarmOptions.onWithdrawable). */
-  private readonly withdrawables = new Map<string, () => Promise<boolean>>();
+  /** Takes a run's message out of its Claude Code CLI's queue, or has its CLI take it now (CliAgentWarmOptions.onWithdrawable). */
+  private readonly withdrawables = new Map<string, { withdraw: () => Promise<boolean>; sendNow: () => void }>();
+  /** Her Send now on runs whose message is not in their CLI yet: told as it is written there (sendNow). */ private readonly sentNow = new Set<string>();
   /** Asked of the CLI and not answered yet: asked again, the same answer. */
   private readonly withdrawing = new Map<string, Promise<boolean>>();
   private watchingRuns = false;
@@ -183,15 +185,23 @@ export class QueueEdits {
     return this.orders.has(`${conversationId}:${participantId}`);
   }
 
-  /** A run's message reached its Claude Code CLI's queue, from where it can be taken out again. */
-  withdrawable(runId: string, withdraw: () => Promise<boolean>): void {
-    this.withdrawables.set(runId, withdraw);
+  /** A run's message reached its Claude Code CLI's queue, from where it can be taken out again, or taken now. */
+  withdrawable(runId: string, withdraw: () => Promise<boolean>, sendNow: () => void): void {
+    this.withdrawables.set(runId, { withdraw, sendNow });
     this.watchRuns();
+  }
+
+  /** Her Send now on a Claude Code member's message: its CLI takes it now (its own send-now), once the message is in it;
+   *  never while her edit holds it (an order not let go yet), and one asked before her edit ends with it. */
+  sendNow(runId: string): void {
+    const edited = [...this.orders.values()].some((order) => !order.isReleased && order.runs.some((item) => item.runId === runId));
+    if (this.inCli(runId)) { if (!edited) this.withdrawables.get(runId)?.sendNow(); } else { this.sentNow.add(runId); this.watchRuns(); }
   }
 
   /** A run's message was written to its Claude Code CLI: in its place once she ended the edit; written while she
    *  edits (it was on its way), it is taken out again, unless a step took it already. */
   written(runId: string): void {
+    if (this.sentNow.delete(runId)) this.sendNow(runId);
     for (const order of this.orders.values()) {
       const run = order.runs.find((item) => item.runId === runId);
       if (!run) continue;
@@ -261,8 +271,7 @@ export class QueueEdits {
     for (const item of messages.slice(from)) {
       const runId = waiting.get(item.id)?.runId;
       if (!runId) continue;
-      let finish = (): void => undefined;
-      const done = new Promise<void>((resolve) => { finish = resolve; });
+      const { promise: done, resolve: finish } = deferredPromise<void>();
       order.runs.push({ runId, done, finish });
     }
     this.orders.set(key, order);
@@ -289,7 +298,7 @@ export class QueueEdits {
   }
 
   private withdrawRun(runId: string): Promise<boolean> {
-    const pending = this.withdrawing.get(runId) ?? this.withdrawables.get(runId)?.() ?? Promise.resolve(false);
+    const pending = this.withdrawing.get(runId) ?? this.withdrawables.get(runId)?.withdraw() ?? Promise.resolve(false);
     this.withdrawing.set(runId, pending);
     void pending.then(() => { if (this.withdrawing.get(runId) === pending) this.withdrawing.delete(runId); });
     return pending;
@@ -300,7 +309,7 @@ export class QueueEdits {
     if (this.watchingRuns) return;
     this.watchingRuns = true;
     this.chat.activeRuns.onParticipantRunSettled(({ runId }) => {
-      this.withdrawables.delete(runId);
+      this.withdrawables.delete(runId); this.sentNow.delete(runId);
       for (const order of this.orders.values()) order.runs.find((run) => run.runId === runId)?.finish();
     });
   }
@@ -314,11 +323,10 @@ export class QueueEdits {
   private hold(key: string): void {
     const held = this.holds.get(key);
     if (held) clearTimeout(held.timer);
-    let release = (): void => undefined;
-    const released = held?.released ?? new Promise<void>((resolve) => { release = resolve; });
+    const fresh = deferredPromise<void>();
     const timer = setTimeout(() => this.release(key), EDIT_HOLD_MS);
     timer.unref?.();
-    this.holds.set(key, { release: held?.release ?? release, released, timer });
+    this.holds.set(key, { release: held?.release ?? fresh.resolve, released: held?.released ?? fresh.promise, timer });
   }
 
   private release(key: string): void {

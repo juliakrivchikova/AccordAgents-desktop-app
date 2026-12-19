@@ -20,7 +20,7 @@ import {
   settleClaudeWarmReply
 } from "./replies";
 import { noteClaudeTurnCompaction } from "./turnCompaction";
-import type { ClaudeWarmProcessHooks, ClaudeWarmProcessState } from "./types";
+import type { ClaudeWarmControlAsk, ClaudeWarmProcessHooks, ClaudeWarmProcessState } from "./types";
 import { findModelId } from "../models/modelLists";
 import { reportSessionId } from "../runs/outputText";
 import { asRecord, findSessionId, lineSplitter, stringField } from "../runs/records";
@@ -291,7 +291,7 @@ export class ClaudeProcess {
           return;
         }
         reply.written = true;
-        write(claudeWarmUserMessage(reply.prompt ?? "", reply.commandUuid, reply.images));
+        write(claudeWarmUserMessage(reply.prompt ?? "", reply.commandUuid, reply.images, reply.byUser));
         reply.prompt = undefined;
         reply.images = undefined;
         try {
@@ -378,9 +378,7 @@ export class ClaudeProcess {
       }
     });
 
-    // One of the CLI's control requests: its answer, or undefined when it did
-    // not answer in time or the wait was stopped.
-    const askControl = (request: Record<string, unknown>, timeoutMs: number, signal?: AbortSignal): Promise<Record<string, unknown> | undefined> =>
+    const askControl: ClaudeWarmControlAsk = (request, timeoutMs, signal) =>
       new Promise((resolve) => {
         const requestId = sendClaudeWarmControl(hooks, request);
         const timer = setTimeout(() => finish(undefined), timeoutMs);
@@ -475,6 +473,7 @@ export class ClaudeProcess {
             commandUuid: randomUUID(),
             prompt: turnPrompt,
             images: claude?.images,
+            byUser: claude?.byUser,
             written: false,
             started: false,
             origin: claude?.origin,
@@ -510,8 +509,7 @@ export class ClaudeProcess {
                 sendClaudeWarmControl(hooks, { subtype: "interrupt" });
               }
               entry.unusable = true;
-              removeClaudeWarmReply(state, reply);
-              reply.reject(new Error(`claude warm process timed out after ${effectiveTimeoutMs}ms`));
+              removeClaudeWarmReply(state, reply, new Error(`claude warm process timed out after ${effectiveTimeoutMs}ms`));
               hooks.settled();
             }, effectiveTimeoutMs);
             reply.timer.unref();
@@ -522,7 +520,7 @@ export class ClaudeProcess {
             reply.detachSignal = () => signal.removeEventListener("abort", abort);
           }
           state.replies.push(reply);
-          claude?.onWithdrawable?.(() => this.cli.claudeReplyFlow.withdrawClaudeWarmReply(state, reply, hooks));
+          claude?.onWithdrawable?.(() => this.cli.claudeReplyFlow.withdrawClaudeWarmReply(state, reply, hooks), () => this.cli.claudeReplyFlow.sendClaudeWarmReplyNow(state, reply, participant, askControl));
           reportSessionId(onSessionId, reply.sessionId);
           flushUnwritten();
         });
@@ -562,8 +560,7 @@ export class ClaudeProcess {
       });
       const reply = state.active;
       if (reply && !reply.settled) {
-        removeClaudeWarmReply(state, reply);
-        reply.reject(new Error(`claude warm process emitted invalid JSON: ${line.slice(0, 120)}`));
+        removeClaudeWarmReply(state, reply, new Error(`claude warm process emitted invalid JSON: ${line.slice(0, 120)}`));
         hooks.markUnusable();
         hooks.settled();
       }

@@ -149,8 +149,7 @@ export function handleClaudeWarmControlResponse(
   const result = asRecord(response.response);
   if (stringField(response, "subtype") === "success" && result?.cancelled === true && !reply.settled && state.active !== reply) {
     reply.withdrawn?.(true);
-    removeClaudeWarmReply(state, reply);
-    reply.reject(new Error(reply.withdrawn ? CLAUDE_WARM_WITHDRAWN_MESSAGE : CLAUDE_WARM_CANCELLED_MESSAGE));
+    removeClaudeWarmReply(state, reply, new Error(reply.withdrawn ? CLAUDE_WARM_WITHDRAWN_MESSAGE : CLAUDE_WARM_CANCELLED_MESSAGE));
     hooks.settled();
     return;
   }
@@ -170,7 +169,8 @@ export function sendClaudeWarmControl(hooks: ClaudeWarmProcessHooks, request: Re
   return requestId;
 }
 
-export function removeClaudeWarmReply(state: ClaudeWarmProcessState, reply: ClaudeWarmReply): void {
+/** Takes a reply out of the process's replies; with `error`, its run ends with it (stopped, withdrawn, failed). */
+export function removeClaudeWarmReply(state: ClaudeWarmProcessState, reply: ClaudeWarmReply, error?: Error): void {
   settleClaudeWarmReply(reply);
   state.replies = state.replies.filter((candidate) => candidate !== reply);
   for (const [requestId, candidate] of state.cancelRequests) {
@@ -178,6 +178,7 @@ export function removeClaudeWarmReply(state: ClaudeWarmProcessState, reply: Clau
       state.cancelRequests.delete(requestId);
     }
   }
+  if (error) reply.reject(error);
 }
 
 export function settleClaudeWarmReply(reply: ClaudeWarmReply): void {

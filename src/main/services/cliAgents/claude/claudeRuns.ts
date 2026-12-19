@@ -468,7 +468,8 @@ export class ClaudeRuns {
             onPromptSuggestion: warm.onPromptSuggestion,
             allowEmptyContent: options.allowEmptyContent,
             roleRuntime: options.role && !options.sessionId && !options.forkFromSessionId ? "claude-agent" : undefined,
-            images: options.images?.items
+            images: options.images?.items,
+            byUser: warm.byUser
           }),
           participant,
           options
