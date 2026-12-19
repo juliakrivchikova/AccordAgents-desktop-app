@@ -11,6 +11,7 @@ import {
 import { renderLoadEarlier } from "./loadEarlier.js";
 import { messageRowSignature, reconcileMessageRows, routedRows } from "./messageRows.js";
 import { renderStreamView } from "./streamView.js";
+import { refreshArtifactView } from "./artifactView.js";
 import { orderTimelineBottomRows } from "./waitingMessage.js";
 import { withQueue } from "./queueRows.js";
 import { renderChatList } from "../chats/chatListView.js";
@@ -386,6 +387,7 @@ export async function render(connectionStatus) {
   // One card per Accord: its progress from the notes filed under its
   // launch, and those notes leave the timeline (accordProgress.ts).
   accordLinesState.renderAccordProgress = accordProgressFor(rows);
+  refreshArtifactView(rows);
   rows = rows.filter(function (row) { return !accordFoldedRow(row); });
   // A line her server refused, and no other written: the card is pinned
   // again (the refusal is in the send log).

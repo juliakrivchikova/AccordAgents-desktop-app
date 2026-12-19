@@ -11,7 +11,7 @@
     <!-- The home screen icon: iOS reads this, not the manifest, and without it
          draws a grey letter (the User, 2026-11-01). -->
     <link rel="apple-touch-icon" href="apple-touch-icon.png" />
-    <link rel="stylesheet" href="mobile-app.css?v=2026-12-18-queue-in-timeline" />
+    <link rel="stylesheet" href="mobile-app.css?v=2026-12-19-documents-open" />
   </head>
   <body>
     <div class="mobile-stage">
@@ -171,6 +171,24 @@
               <button id="stream-stop" class="stream-stop" type="button" aria-label="Stop response" hidden>Stop</button>
             </header>
             <div id="stream-body" class="stream-view-body mscroll"></div>
+          </section>
+          <!-- A document opened from its link, its card or the Accord's Open. -->
+          <section id="artifact-view" class="stream-view" aria-label="Document" hidden>
+            <header class="stream-view-head">
+              <button id="artifact-close" class="mobile-icon-button" type="button" aria-label="Back to the chat">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="m15 18-6-6 6-6"></path>
+                </svg>
+              </button>
+              <div class="stream-view-title">
+                <strong id="artifact-title">Document</strong>
+                <span id="artifact-state"></span>
+              </div>
+            </header>
+            <div class="stream-view-body artifact-view-body mscroll">
+              <p id="artifact-signers" class="artifact-view-signers" hidden></p>
+              <div id="artifact-body" class="message-content"></div>
+            </div>
           </section>
           <button id="jump-to-latest" class="jump-to-latest" type="button" aria-label="Jump to latest message">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
@@ -372,15 +390,15 @@
       </main>
     </div>
     <!-- The database description both the page and the service worker load. -->
-    <script src="mobile-db.js?v=2026-12-18-queue-in-timeline" defer></script>
-    <script src="jsqr.js?v=2026-12-18-queue-in-timeline" defer></script>
+    <script src="mobile-db.js?v=2026-12-19-documents-open" defer></script>
+    <script src="jsqr.js?v=2026-12-19-documents-open" defer></script>
     <!-- How the phone talks to the User's server (signed requests carrying
          its operations), and the rules shared with the desktop verbatim
          (avatars, timeline visibility), bundled from src/shared by the mobile
          build. -->
-    <script src="mobile-hub-client.js?v=2026-12-18-queue-in-timeline" defer></script>
-    <script src="mobile-shared.js?v=2026-12-18-queue-in-timeline" defer></script>
-    <script src="mobile-running-turns.js?v=2026-12-18-queue-in-timeline" defer></script>
-    <script src="mobile-app.js?v=2026-12-18-queue-in-timeline" defer></script>
+    <script src="mobile-hub-client.js?v=2026-12-19-documents-open" defer></script>
+    <script src="mobile-shared.js?v=2026-12-19-documents-open" defer></script>
+    <script src="mobile-running-turns.js?v=2026-12-19-documents-open" defer></script>
+    <script src="mobile-app.js?v=2026-12-19-documents-open" defer></script>
   </body>
 </html>

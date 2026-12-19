@@ -46,6 +46,9 @@ export { mobileChatGroupLabel, mobileSnippet } from "./mobileChatRow";
 export { artifactNoteActorLabel, artifactNoteVerb, parseArtifactNoteCard } from "./artifactNoteCard";
 // Each note's drafts and signatures as they stood, the same marks as the desktop's.
 export { artifactNoteProgressById } from "./artifactNoteProgress";
+// A document opened on the phone: read from the server, shown by the desktop's rules.
+export { artifactReading } from "./artifactReading";
+export { HUB_ARTIFACT_PATH } from "./hubOps";
 // The message that starts an Accord becomes a card on the timeline: the same
 // reading of the launch prompt on the desktop and the phone.
 export { accordLaunchTitleAndBody, parseAccordLaunchCard } from "./accordLaunchCard";

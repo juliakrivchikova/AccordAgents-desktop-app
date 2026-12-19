@@ -8,6 +8,7 @@ import { loadEarlierMessages } from "../chat/loadEarlier.js";
 import { startThinkingClock } from "../chat/messageRows.js";
 import { render } from "../chat/render.js";
 import { wireStreamView } from "../chat/streamView.js";
+import { wireArtifactView } from "../chat/artifactView.js";
 import { wireChatActionsSheet } from "../chats/chatListView.js";
 import { wireChatSearch } from "../chats/chatSearch.js";
 import { adoptWorkerUnread } from "../chats/chatStore.js";
@@ -705,6 +706,7 @@ export async function init() {
   // Cached rows are visible before synchronization finishes. Their controls
   // and elapsed time must work throughout those network waits.
   wireStreamView();
+  wireArtifactView();
   startThinkingClock();
   startSyncProgressClock();
   // Internal system rows stored before the desktop stopped sending them
