@@ -1,5 +1,5 @@
 import type { CliAgentOutputCallback } from "../types";
-import { emitStatusRow, emitWarningRow, endCliThought, endHookRows, noteCliThought, noteHookRow, type CliStatusRows, type CliThought } from "../runs/outputText";
+import { emitStatusRow, emitWarningRow, endCliThought, noteCliThought, type CliStatusRows, type CliThought } from "../runs/outputText";
 import { asRecord, stringField } from "../runs/records";
 import { cliOneLine } from "../../cliToolActivity";
 import { extractClaudeNarrationTexts } from "./streamText";
@@ -10,7 +10,6 @@ export interface ClaudeNotices extends CliStatusRows {
   /** The stream's index of the thinking block in progress. */
   thinkingBlock?: unknown;
   lastThought?: CliThought; // the thought last folded: narration said after its content_block_stop goes too
-  hooks?: Set<string>;
   /** What each running subagent is doing (its Agent call's id → its description). */
   subagents?: Map<string, string>;
 }
@@ -23,9 +22,10 @@ const CLAUDE_LIMIT_NAMES: Record<string, string> = {
  * What Claude Code's terminal shows of a step besides its tools and words
  * (2.1.337): its thinking ("Thinking", then "Thought for Ns", which opens to
  * it), its notifications and informational lines, a switch to its fallback
- * model, a subagent's progress and retries on that subagent's row, its hooks
- * while they run (gone once done, unless one failed) and a plan limit it
- * nears, once per limit and threshold of the process (`warned`).
+ * model, a subagent's progress and retries on that subagent's row, a hook
+ * that failed and a plan limit it nears, once per limit and threshold of the
+ * process (`warned`). A hook running shows nothing: hooks run on every tool
+ * call, and a row for each flashed under the step line (the User, 2026-12-19).
  */
 export function applyClaudeNotices(notices: ClaudeNotices, record: Record<string, unknown>, onOutput: CliAgentOutputCallback | undefined, warned: Set<string>): void {
   const type = stringField(record, "type");
@@ -36,7 +36,6 @@ export function applyClaudeNotices(notices: ClaudeNotices, record: Record<string
   }
   if (record.parent_tool_use_id !== undefined && record.parent_tool_use_id !== null) return;
   if (type === "stream_event") return noteClaudeThinking(notices, asRecord(record.event), onOutput);
-  if (type === "result" || type === "error") endHookRows(notices, onOutput);
   if (type === "result" || type === "error") return endCliThought(notices, onOutput);
   const narrated = type === "assistant" ? notices.thought ?? notices.lastThought : undefined;
   // A thinking block that is narration is the model's words (streamText.ts), no thought; 2.1.337 sends its assistant record before its content_block_stop.
@@ -61,12 +60,8 @@ export function applyClaudeNotices(notices: ClaudeNotices, record: Record<string
     emitStatusRow(onOutput, said, "completed");
   } else if (subtype === "task_progress") {
     noteSubagent(notices, record, stringField(record, "summary") ?? stringField(record, "last_tool_name"), onOutput);
-  } else if (subtype === "hook_started" || subtype === "hook_response") {
-    const itemId = `hook:${stringField(record, "hook_id")}`, event = stringField(record, "hook_event") ?? "", outcome = stringField(record, "outcome");
-    noteHookRow(notices, itemId, subtype === "hook_started");
-    if (subtype === "hook_started") emitStatusRow(onOutput, `Running ${event} hook`, "started", itemId);
-    else if (outcome === "error") emitStatusRow(onOutput, `${event} hook failed`, "failed", itemId, stringField(record, "stderr")?.trim());
-    else onOutput?.({ kind: "tool", text: "", activityItemId: itemId, activityRemove: true });
+  } else if (subtype === "hook_response" && stringField(record, "outcome") === "error") {
+    emitStatusRow(onOutput, `${stringField(record, "hook_event") ?? ""} hook failed`, "failed", `hook:${stringField(record, "hook_id")}`, stringField(record, "stderr")?.trim());
   }
 }
 

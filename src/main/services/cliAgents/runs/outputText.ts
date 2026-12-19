@@ -82,18 +82,6 @@ export function startingRow(onOutput: CliAgentOutputCallback | undefined, cli: s
   return { onOutput: onOutput && ((event) => { end(); onOutput(event); }), end };
 }
 
-/** The hooks whose rows show them running (`hook:<id>`), gone once done (endHookRows). */
-export function noteHookRow(holder: { hooks?: Set<string> }, itemId: string, running: boolean): void {
-  if (running) (holder.hooks ??= new Set()).add(itemId);
-  else holder.hooks?.delete(itemId);
-}
-
-/** The turn ended: a hook it ended before goes with it. */
-export function endHookRows(holder: { hooks?: Set<string> }, onOutput: CliAgentOutputCallback | undefined): void {
-  holder.hooks?.forEach((itemId) => onOutput?.({ kind: "tool", text: "", activityItemId: itemId, activityRemove: true }));
-  holder.hooks = undefined;
-}
-
 /** A CLI's warning ("⚠ …" in Codex's terminal) where it came, in its own words. */
 export function emitWarningRow(onOutput: CliAgentOutputCallback | undefined, text: string | undefined, detail?: string): void {
   if (text?.trim()) emitLiveOutput(onOutput, "tool", `${text.trim()}\n`, undefined, { activityKind: "warning", activityStatus: "completed", ...(detail?.trim() ? { activityDetail: detail.trim() } : {}) });

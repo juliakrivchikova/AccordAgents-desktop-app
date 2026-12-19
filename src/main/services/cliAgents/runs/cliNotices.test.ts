@@ -59,6 +59,19 @@ test("Claude Code: its thinking folds to Thought for Ns, and goes when it was na
   assert.deepEqual(narrated(true), []);
 });
 
+test("a hook running shows nothing, for Claude Code or Codex: hooks run on every tool call, and a row for each flashed (the User, 2026-12-19)", () => {
+  const seen: string[] = [];
+  const out: CliAgentOutputCallback = (event) => { seen.push(event.text.trim()); };
+  applyClaudeNotices({}, { type: "system", subtype: "hook_started", hook_id: "a", hook_event: "PreToolUse" }, out, new Set());
+  applyClaudeNotices({}, { type: "system", subtype: "hook_response", hook_id: "a", hook_event: "PreToolUse", outcome: "success" }, out, new Set());
+  const holder = { onOutput: out };
+  handleCodexAppServerNotice("hook/started", { run: { id: "h", status: "running", statusMessage: "Checking" } }, holder);
+  handleCodexAppServerNotice("hook/completed", { run: { id: "h", status: "completed" } }, holder);
+  assert.deepEqual(seen, []);
+  handleCodexAppServerNotice("hook/completed", { run: { id: "h2", status: "blocked" } }, holder);
+  assert.deepEqual(seen, ["Blocked by hook"]);
+});
+
 test("Codex: its reasoning's latest line while it thinks, gone after; MCP servers starting; each plan-limit threshold once", () => {
   const holder: { onOutput?: CliAgentOutputCallback } = {};
   const notices: CodexProcessNotices = { failures: new Map(), limitIndex: { primary: 0, secondary: 0 } };
