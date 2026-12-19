@@ -157,7 +157,6 @@ test("through the server's room the desktop and its machine greet each other, an
   await host.start();
   await waitFor(() => link.isMachineConnected("machine-1") && record.lastHello?.appVersion === "machine-v" && host.isDesktopConnected(), 10_000, "the greeting");
   assert.equal(record.lastHello.deviceId, machine.deviceId, "the machine greeted with the identity setup read");
-  assert.equal(link.presenceState("machine-1"), "connected");
   await waitFor(() => names.includes("Box"), 5_000, "the name the desktop gave it");
 
   // Its activity, asked afresh; two callers share one request, and the
@@ -175,7 +174,6 @@ test("through the server's room the desktop and its machine greet each other, an
   const busy = await link.machineActivity("machine-1");
   assert.deepEqual(busy.activeRunIds, ["turn-1"], "a member running now is seen without waiting for the next reconnect");
   assert.equal(machineActivityIsBusy(busy), true);
-  assert.equal(link.hasActiveMachineWork(), true);
 
   // Its member's live progress, for this window.
   const shown = [];
@@ -387,9 +385,6 @@ test("script requests go to the one machine, resolve on its answer, and refuse a
   await link.modules.machineMessages.handleBody(connection, { type: "machine.scripts.changed" });
   assert.deepEqual(changed, ["machine-s"]);
 
-  assert.equal(link.machineKeepsAwake(), true, "switched-on scripts keep the box from the AWS idle stop");
-  assert.equal(link.hasActiveMachineWork(), false, "but they are not a run");
-
   const waiting = link.scriptsRequest("machine-s", { op: "list" });
   await new Promise((resolve) => setImmediate(resolve));
   rejectPendingScripts(connection, "The machine went away.");
@@ -397,11 +392,6 @@ test("script requests go to the one machine, resolve on its answer, and refuse a
 
   connection.machineDeviceId = undefined;
   await assert.rejects(link.scriptsRequest("machine-s", { op: "list" }), /not connected/);
-  assert.equal(link.machineKeepsAwake(), false, "a machine that is away is not counted");
-  record.awsInstanceId = "i-box";
-  assert.equal(link.machineKeepsAwake("i-box"), true, "for its own AWS instance, what it last said counts even while the link is down");
-  assert.equal(link.machineKeepsAwake("i-other"), false, "another instance is not kept on by this machine's scripts");
-  delete record.awsInstanceId;
   connection.machineDeviceId = "dev-s";
   record.lastHello = { ...record.lastHello, scriptsSupported: undefined };
   await assert.rejects(link.scriptsRequest("machine-s", { op: "list" }), /older runtime/);
@@ -515,26 +505,6 @@ test("a machine whose new connection takes the seat of its old one is asked for 
     assert.deepEqual(types, ["machine.member.background.request", "machine.hello.request"],
       "it is asked what runs now and, with no hello of its own, for a hello");
   } finally { link.close(); }
-});
-
-test("a remote VM's turn does not keep an AWS instance from its idle stop", () => {
-  const aws = { id: "machine-aws", name: "AWS", deviceId: "dev-aws", pairingKey: "rv-aws", createdAt: new Date().toISOString(), awsInstanceId: "i-box",
-    lastHello: { protocol: MACHINE_LINK_PROTOCOL, deviceId: "dev-aws", activeRunIds: [] } };
-  const vm = { id: "machine-vm", name: "VM", deviceId: "dev-vm", pairingKey: "rv-vm", createdAt: new Date().toISOString(),
-    lastHello: { protocol: MACHINE_LINK_PROTOCOL, deviceId: "dev-vm", activeRunIds: ["turn-on-vm"] } };
-  const link = new MachineLinkService(machineSettings([aws, vm], []), { write: async () => undefined }, {
-    appVersion: "test", desktopDeviceId: DESKTOP_ID, deviceIdentity: desktopEvents.deviceIdentity });
-  for (const record of [aws, vm]) {
-    link.modules.machineConnections.connections.set(record.id, { record, machineDeviceId: record.deviceId, pendingScripts: new Map(), client: { close() {} } });
-  }
-  assert.equal(link.hasActiveMachineWork("i-box"), false, "only the machines on that instance count");
-  assert.equal(link.hasActiveMachineWork(), true, "asked about no instance, any working machine counts");
-  vm.joinedByLink = "machine-invite-1";
-  assert.equal(link.hasActiveMachineWork("i-new"), false, "a VM joined by a link is never on an instance, even one with no machine known on it");
-  delete vm.joinedByLink;
-  assert.equal(link.hasActiveMachineWork("i-new"), true, "a machine that names no instance might be on it");
-  aws.lastHello = { ...aws.lastHello, activeRunIds: ["turn-on-aws"] };
-  assert.equal(link.hasActiveMachineWork("i-box"), true, "its own machine's turn keeps it running");
 });
 
 test("an operation asked as the machine just connected waits for its hello and is judged by the program that greets", async () => {

@@ -4,59 +4,39 @@ import { CommandError } from "./command";
 import { machineDrainScript, machineMirrorProbeScript, machineProbeScript, writeFileFromStdinScript } from "./machineInstallScripts";
 import { ENROLLMENT, harness, LAYOUT, probeOutput, TARGET } from "./machineInstaller/test/installerFixtures";
 
-test("Settings resolves an unfinished installation's isolated profile before provider checks", async () => {
-  const target = { ...TARGET, hostKeyAlias: "accordagents-i-home" };
-  const h = harness({ probe: probeOutput({ "install-root": "/home/ubuntu/accordagents-home" }) });
-  h.records.set("home", { machineId: "home", target, installRoot: "~/accordagents-home",
-    userDataDir: "", serviceName: "accordagents-home", serviceScope: "system", isolatedProfile: true });
-  const resolved = await h.service.providerEnvironment(target, "~/unused");
-  assert.deepEqual(resolved, { workerRoot: "/home/ubuntu/accordagents-home", profileHome: "/home/ubuntu/accordagents-home/home" });
-  const claim = h.calls.find(call => call.script.includes("environment-owner.json"));
-  assert.ok(claim?.script.endsWith("'/home/ubuntu/accordagents-home' claim"));
-});
-
 test("a legacy failed attempt without resolved paths cannot reuse the default shared unit", async () => {
   const h = harness({ probe: probeOutput({ "install-root": "/home/ubuntu/accordagents-home",
     "service-name": "accordagents-home", "user-data": "/home/ubuntu/accordagents-home/data" }) });
   h.records.set("home", { machineId: "home", target: TARGET, installRoot: "", userDataDir: "",
     serviceName: "accordagents-machine", serviceScope: "system", isolatedProfile: false });
-  const result = await h.service.install({ machineId: "home", operationId: "retry", target: TARGET,
+  const result = await h.service.upgrade({ machineId: "home", operationId: "retry", target: TARGET,
     installRoot: "~/accordagents-home", isolatedProfile: true });
   assert.equal(result.record.profileHome, "/home/ubuntu/accordagents-home/home");
   assert.ok(!h.calls.find(call => call.script.includes("printf 'home=%s"))?.script.includes("SVC='accordagents-machine'"));
 });
 
-test("a foreign enrollment refuses installation before provider login, transfer or restart", async () => {
+test("a foreign enrollment refuses the update before transfer or restart", async () => {
   const h = harness({ ownerFailure: "This installation belongs to another environment." });
-  const result = await h.service.install({ machineId: "home", operationId: "one", target: TARGET, isolatedProfile: true });
+  const result = await h.service.upgrade({ machineId: "home", operationId: "one", target: TARGET, isolatedProfile: true });
   assert.equal(result.snapshot.phase, "error");
   assert.match(result.snapshot.error ?? "", /another environment/);
-  assert.equal(h.doctorCalls.length, 0);
   assert.equal(h.uploads.length, 0);
   assert.ok(!h.calls.some(call => call.script.includes("systemctl restart")));
   assert.equal(result.record.isolatedProfile, true, "retry must keep the intended isolation");
 });
 
-test("SSH owner refusals reach setup, Settings and mirror callers without leaking command output", async () => {
+test("an SSH owner refusal reaches the update without leaking command output", async () => {
   const reason = "This installation belongs to another environment; nothing was replaced.";
   const failure = new CommandError("ssh exited with code 1", {
     command: "ssh", args: [ENROLLMENT], stdout: ENROLLMENT,
     stderr: `Traceback:\n${ENROLLMENT}\nRuntimeError: ${reason}\n`, exitCode: 1, timedOut: false
   });
   const h = harness({ ownerFailure: failure });
-  const result = await h.service.install({ machineId: "home", operationId: "one", target: TARGET, isolatedProfile: true });
+  const result = await h.service.upgrade({ machineId: "home", operationId: "one", target: TARGET, isolatedProfile: true });
   assert.equal(result.snapshot.error, reason);
   assert.equal(result.snapshot.phase, "error");
-  assert.equal(h.doctorCalls.length, 0);
   assert.equal(h.uploads.length, 0);
   assert.ok(!JSON.stringify(h.logged).includes("SUPER-SECRET"));
-  const record = { ...result.record, installRoot: LAYOUT.installRoot,
-    target: { ...TARGET, hostKeyAlias: "same-instance" } };
-  h.records.set("home", record);
-  await assert.rejects(h.service.ensureEnvironmentOwner(record), { message: reason });
-  await assert.rejects(h.service.providerEnvironment(record.target, LAYOUT.installRoot), { message: reason });
-  await assert.rejects(h.service.bootstrapProjectMirror({ machineId: "home", localPath: "/project" }), { message: reason });
-  assert.equal(h.syncedUp.length, 0);
 });
 
 test("an installation set up for the shared relay keeps its identity and is written back naming the User's server", async () => {
@@ -71,7 +51,7 @@ test("an installation set up for the shared relay keeps its identity and is writ
   let restored = "";
   const h = harness({ recoveryOutput: JSON.stringify({ enrollment: relayEra, machineId: "original" }), getEnrollmentJson: async () => saved,
     restoreEnrollment: async (_id, _expected, recovered, originalId) => { restored = recovered; saved = recovered; return originalId; } });
-  const result = await h.service.install({ machineId: "one", operationId: "restore-relay-era", target: TARGET, isolatedProfile: true });
+  const result = await h.service.upgrade({ machineId: "one", operationId: "restore-relay-era", target: TARGET, isolatedProfile: true });
   assert.equal(result.snapshot.phase, "ready");
   const written = JSON.parse(h.calls.find(call => call.script.includes("enrollment.json.new"))?.input ?? "{}");
   assert.equal(written.rendezvousId, "installed-room", "the machine keeps its room and the id its members carry");
@@ -80,7 +60,7 @@ test("an installation set up for the shared relay keeps its identity and is writ
   assert.deepEqual(JSON.parse(restored), written, "the desktop keeps what the machine has");
 });
 
-test("setup restores and persists the installed channel before owner checks or provider work; failed save and cancellation stop there", async () => {
+test("an update restores and persists the installed channel before owner checks; a failed save stops there", async () => {
   const installed = JSON.stringify({ version: 1, purpose: "machine-host", issuer: { originId: "desktop", keyId: "key", publicKeyDerBase64: "same-key" },
     rendezvousId: "installed-room", stableRoutingId: "route", relaySealKeyBase64: "c2VjcmV0", hubUrl: "https://hub.example/",
     fingerprint: "fingerprint", createdAt: "2026-01-01T00:00:00.000Z", expiresAt: "2036-01-01T00:00:00.000Z",
@@ -90,7 +70,7 @@ test("setup restores and persists the installed channel before owner checks or p
   let saves = 0;
   const h = harness({ recoveryOutput: JSON.stringify({ enrollment: JSON.parse(installed), machineId: "original" }), getEnrollmentJson: async () => saved,
     restoreEnrollment: async (_id, expected, recovered, originalId) => { assert.equal(expected, requested); assert.equal(recovered, installed); assert.equal(originalId, "original"); saved = recovered; saves++; return originalId; } });
-  const result = await h.service.install({ machineId: "one", operationId: "restore", target: TARGET, isolatedProfile: true });
+  const result = await h.service.upgrade({ machineId: "one", operationId: "restore", target: TARGET, isolatedProfile: true });
   assert.equal(result.snapshot.phase, "ready");
   assert.equal(saves, 1);
   assert.equal(result.record.machineId, "original");
@@ -103,36 +83,17 @@ test("setup restores and persists the installed channel before owner checks or p
   const writing = new Promise<void>(resolve => { saving = resolve; });
   const held = harness({ recoveryOutput: JSON.stringify({ enrollment: JSON.parse(installed), machineId: "original" }), getEnrollmentJson: async () => installed,
     restoreEnrollment: async () => { saving(); await new Promise<void>(resolve => { commit = resolve; }); return "original"; } });
-  const first = held.service.install({ machineId: "one", operationId: "recover-home", target: TARGET });
+  const first = held.service.upgrade({ machineId: "one", operationId: "recover-home", target: TARGET });
   await writing;
-  await assert.rejects(held.service.install({ machineId: "original", operationId: "competing", target: TARGET }), /still running/);
+  await assert.rejects(held.service.upgrade({ machineId: "original", operationId: "competing", target: TARGET }), /still running/);
   commit();
   assert.equal((await first).record.machineId, "original");
   const failed = harness({ recoveryOutput: JSON.stringify({ enrollment: JSON.parse(installed), machineId: "original" }), getEnrollmentJson: async () => requested,
     restoreEnrollment: async () => { throw new Error("ENOSPC: cannot save connection"); } });
-  const failure = await failed.service.install({ machineId: "one", operationId: "failed", target: TARGET });
+  const failure = await failed.service.upgrade({ machineId: "one", operationId: "failed", target: TARGET });
   assert.equal(failure.snapshot.phase, "error");
-  assert.equal(failed.doctorCalls.length, 0);
   assert.equal(failed.uploads.length, 0);
   assert.ok(!failed.calls.some(call => call.script.endsWith(" claim")));
-  const controller = new AbortController(); controller.abort();
-  await assert.rejects(failed.service.ensureEnvironmentOwner({ machineId: "one", target: TARGET, installRoot: LAYOUT.installRoot }, false, controller.signal));
-  const reads = failed.calls.length;
-  await failed.service.ensureEnvironmentOwner({ machineId: "one", target: TARGET, installRoot: LAYOUT.installRoot }, true);
-  assert.equal(failed.calls.length, reads + 1);
-  assert.ok(failed.calls.at(-1)?.script.endsWith(" check"), "Check must not restore settings");
-  const during = new AbortController();
-  let release!: (value: string) => void;
-  let began!: () => void;
-  const started = new Promise<void>(resolve => { began = resolve; });
-  let restored = false;
-  const cancelled = harness({ getEnrollmentJson: async () => requested,
-    readRecovery: () => { began(); return new Promise(resolve => { release = resolve; }); },
-    restoreEnrollment: async () => { restored = true; } });
-  const operation = cancelled.service.ensureEnvironmentOwner({ machineId: "one", target: TARGET, installRoot: LAYOUT.installRoot }, false, during.signal);
-  await started; during.abort(); release(JSON.stringify({ enrollment: JSON.parse(installed) }));
-  await assert.rejects(operation);
-  assert.equal(restored, false, "a late SSH result cannot restore a cancelled request");
 });
 
 test("an owner claim's SSH transport failure is not mislabeled as another owner", async () => {
@@ -142,24 +103,23 @@ test("an owner claim's SSH transport failure is not mislabeled as another owner"
     exitCode: 255, timedOut: false
   });
   const h = harness({ ownerFailure: failure });
-  await assert.rejects(h.service.ensureEnvironmentOwner({ machineId: "home", target: TARGET, installRoot: LAYOUT.installRoot }),
-    error => error === failure);
+  const result = await h.service.upgrade({ machineId: "home", operationId: "one", target: TARGET });
+  assert.equal(result.snapshot.phase, "error");
+  assert.doesNotMatch(result.snapshot.error ?? "", /another environment/);
 });
 
 test("a failed first probe keeps isolation for a retry after restarting the desktop", async () => {
   const h = harness({ probeFailure: "SSH unavailable" });
-  const result = await h.service.install({ machineId: "home", operationId: "one", target: TARGET,
+  const result = await h.service.upgrade({ machineId: "home", operationId: "one", target: TARGET,
     installRoot: "~/accordagents-home", isolatedProfile: true });
   assert.equal(result.record.isolatedProfile, true);
   assert.equal(result.record.profileHome, undefined);
   const restarted = harness({ probe: probeOutput({ "install-root": "/home/ubuntu/accordagents-home",
     "user-data": "/home/ubuntu/accordagents-home/data", "service-name": "accordagents-home" }) });
   restarted.records.set("home", JSON.parse(JSON.stringify(result.record)));
-  const retried = await restarted.service.install({ machineId: "home", operationId: "retry", target: TARGET });
+  const retried = await restarted.service.upgrade({ machineId: "home", operationId: "retry", target: TARGET });
   assert.equal(retried.record.profileHome, "/home/ubuntu/accordagents-home/home");
   assert.equal(retried.record.serviceName, "accordagents-home");
-  assert.equal(restarted.doctorCalls[0].options?.profileHome, retried.record.profileHome);
-  assert.equal(restarted.doctorCalls[0].workerRoot, retried.record.installRoot);
   const unit = restarted.calls.find(call => call.input?.includes("[Service]"))?.input ?? "";
   assert.ok(unit.includes("Environment=HOME=" + retried.record.profileHome));
   assert.ok(unit.includes("Environment=ACCORD_AGENTS_MACHINE_PROFILE_HOME=" + retried.record.profileHome));
@@ -179,7 +139,7 @@ test("no script removes the machine's user data, enrollment or a worktree", () =
 
 test("the enrollment travels on stdin and never reaches a command line or a log", async () => {
   const h = harness();
-  await h.service.install({ machineId: "m1", operationId: "op1", target: TARGET });
+  await h.service.upgrade({ machineId: "m1", operationId: "op1", target: TARGET });
   const enrollCall = h.calls.find((call) => call.input === ENROLLMENT && call.script.includes("cat > "));
   assert.ok(enrollCall, "the enrollment must be written from stdin");
   assert.ok(enrollCall.script.includes("cat > "));
@@ -218,7 +178,7 @@ test("setup reads the machine's identity while nothing runs, after the drain and
   const identity = recordingIdentity();
   const h = harness({ adoptIdentity: identity.adoptIdentity, identityKnown: identity.identityKnown });
   const phases: string[] = [];
-  const result = await h.service.install({ machineId: "m1", operationId: "op-identity", target: TARGET }, (snapshot) => phases.push(snapshot.phase));
+  const result = await h.service.upgrade({ machineId: "m1", operationId: "op-identity", target: TARGET }, (snapshot) => phases.push(snapshot.phase));
   assert.equal(result.snapshot.phase, "ready");
   // The second "service" installs the machine's watchdog (2.9).
   assert.deepEqual(phases, ["preflight", "bundle", "transfer", "dependencies", "enroll", "drain", "identity", "activate", "service", "service", "starting", "verify", "ready"]);

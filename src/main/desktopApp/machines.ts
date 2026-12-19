@@ -5,11 +5,8 @@ import { MachineLinkService } from "../services/machineLink";
 import { removeRelayEraRecords } from "../services/relayRemoval";
 import { MachineInactivityQuestions } from "../services/machineInactivityQuestions";
 import type { CreateMachineRequest, CreateMachineResult, MachineListResult } from "../../shared/machineLink";
-import type { MachineInstallRecord } from "../../shared/machineInstall";
 import type { MachineRuntimePayloadLocation } from "../services/machineInstaller";
 import type { CreateMobilePairingResult } from "../../shared/mobilePairing";
-import { commandEnvironment } from "../services/command";
-import { DefaultRemoteAgentSetupSync } from "../services/remoteAgentSetup";
 import { createMachineAgentSetup } from "./machineAgentSetup";
 import { publishHubRoster } from "./hubRoster";
 import { MACHINE_ENROLLMENT_TTL_MINUTES, machineListResult } from "./machineRequests";
@@ -25,19 +22,9 @@ export function createMachineServices(desktopApp: DesktopApp): void {
   /** Questions about machines that stopped being used, waiting for the User. */
   desktopApp.machineInactivityQuestions = new MachineInactivityQuestions((questions) => sendToMainWindow(desktopApp, "machines:inactivity-questions", questions));
 
-  desktopApp.machineProfileSync = new DefaultRemoteAgentSetupSync();
   createMachineAgentSetup(desktopApp);
-
-  desktopApp.prepareMachineProfile = async (record: MachineInstallRecord): Promise<void> => {
-    await desktopApp.machineProfileSync.sync({
-      worker: { ...record.target, workerRoot: record.installRoot, profileHome: record.profileHome },
-      sourceEnvironment: { ...commandEnvironment(), ...(await desktopApp.settingsService.getManualAgentEnvironment()).env }
-    });
-  };
 }
 
-// Machines transport: the ONLY SSH path to a machine. Installing, upgrading
-// and the one-time project mirror; never a message, a turn or a Stop.
 export function requireMachineLink(desktopApp: DesktopApp): MachineLinkService {
   if (!desktopApp.machineLinkService) {
     throw new Error("Machines are not ready yet; try again in a moment.");
@@ -47,8 +34,8 @@ export function requireMachineLink(desktopApp: DesktopApp): MachineLinkService {
 
 export function machineRuntimePayload(): MachineRuntimePayloadLocation {
   // A packaged app ships the Linux runtime beside its asar, in
-  // Contents/Resources/machine: rsync has to read real files, and nothing
-  // inside an asar has a real path. A checkout uses what `npm run build`
+  // Contents/Resources/machine: it is read as real files, and nothing inside
+  // an asar has a real path. A checkout uses what `npm run build`
   // produced. The override exists for QA and for pointing a packaged app at a
   // specific build; it deliberately skips the version check.
   const override = process.env.ACCORDAGENTS_MACHINE_BUNDLE_DIR?.trim();

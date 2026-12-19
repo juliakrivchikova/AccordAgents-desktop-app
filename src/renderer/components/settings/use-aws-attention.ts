@@ -25,7 +25,7 @@ export function clearAwsAttention(): void {
 export function awsStatusNeedsAttention(status: AwsWorkerStatus): boolean {
   // While a setup runs, what it has not reached yet is not a problem.
   const settingUp = isLiveAwsPhase(status.operation?.phase);
-  return Boolean(status.configured && !settingUp && (status.machineProblem || status.autoStop?.problem
+  return Boolean(status.configured && !settingUp && (status.autoStop?.problem
     || status.operation?.phase === "error" && status.operation.remediation === "refresh-aws-authorization"));
 }
 

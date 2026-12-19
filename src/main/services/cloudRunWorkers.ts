@@ -62,24 +62,6 @@ export function resolveCurrentWorkerAddress(
   };
 }
 
-export function cloudRunWorkerTargetFromSettings(worker: CloudRunWorkerSettings): RemoteRunWorkerTarget | undefined {
-  const host = worker.host?.trim();
-  if (!host) {
-    return undefined;
-  }
-  return {
-    host,
-    user: worker.user,
-    port: worker.port,
-    identityFile: worker.identityFile,
-    hostKeyAlias: worker.hostKeyAlias,
-    workerRoot: worker.workerRoot,
-    remoteCwd: worker.remoteCwd,
-    codexPath: worker.codexPath,
-    claudePath: worker.claudePath
-  };
-}
-
 export function buildCloudRunSshTarget(worker: Pick<RemoteRunWorkerTarget, "host" | "user" | "identityFile">): string {
   validateCloudRunSshWorkerFields(worker);
   const host = worker.host.trim();

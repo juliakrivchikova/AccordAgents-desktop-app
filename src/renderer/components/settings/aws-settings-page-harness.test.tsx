@@ -222,7 +222,7 @@ export async function mount(options: {
       return () => { bridge.projectProgress.splice(bridge.projectProgress.indexOf(listener), 1); };
     },
     diagnoseCloudRunWorker: async () => { record("diagnoseCloudRunWorker"); return options.checks ?? CHECKS; },
-    setupCloudRunWorker: async (request?: unknown, setupOptions?: unknown) => { record("setupCloudRunWorker", request, setupOptions); return new Promise(() => undefined); },
+    setupCloudRunWorker: async (setupOptions?: unknown) => { record("setupCloudRunWorker", setupOptions); return new Promise(() => undefined); },
     onCloudRunSetupProgress: (listener: (progress: CloudRunWorkerSetupProgress) => void) => { bridge.progress.push(listener); return () => undefined; },
     getCloudRunSetupProgress: async () => undefined,
     openExternal: async (url: string) => { record("openExternal", url); },

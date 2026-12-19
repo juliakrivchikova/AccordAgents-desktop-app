@@ -14,13 +14,13 @@ import {
   machineDropWatchdogScript, machineTakeWatchdogScript, parseMachineDrainReport, parseSetupCommandJson, writeFileFromStdinScript
 } from "../machineInstallScripts";
 import { machineWatchdogStartLine } from "../machineWatchdog";
+import { isAwsMachineAlias } from "../awsWorkerHostKeys";
 import { CONNECT_TIMEOUT_MS, DEPENDENCIES_TIMEOUT_MS, DRAIN_TIMEOUT_MS, SHORT_TIMEOUT_MS, TRANSFER_TIMEOUT_MS } from "./constants";
 import { errorMessage, MACHINE_DISK_FULL_MESSAGE, remoteCommandFailure } from "./failureText";
 import {
   machinePowerNeedsDelivery, maintenanceFor, maintenanceForStagedRelease, missingRequirements, releaseName, versionFence
 } from "./installChecks";
 import { readMachineBundle } from "./machineBundle";
-import { workerSettingsFor } from "./sshTransport";
 import type { MachineSshExecRequest } from "./types";
 import type { MachineInstallerModules } from "./modules";
 import type { MachineInstallerDependencies } from "./dependencies";
@@ -116,7 +116,6 @@ export class InstallRun {
     };
 
     try {
-      const worker = workerSettingsFor(request.target);
       // Read once, before anything else: the key handed over below is the one
       // this decision saw, and a run that fails anywhere records it, so an
       // automatic update does not try it again on every hello. An automatic
@@ -129,8 +128,9 @@ export class InstallRun {
           ? machinePowerNeedsDelivery(record, power, this.deps.now())
           : record.power?.keyId !== power.credentials.accessKeyId));
       if (power && deliverPower) pendingPowerKey = power.credentials.accessKeyId;
-      // 1. Preflight. The doctor installs node/git/sqlite3, fixes the Codex
-      //    sandbox setting, and performs the provider sign-in ON the machine.
+      // 1. Preflight. Only the program and its watchdog are installed here:
+      //    the tools, sign-ins and agent setup reach a machine through the
+      //    server (agreement «единый механизм…», 2.9 and 2.10).
       await emit("preflight", "Checking the machine…");
       const initial = await this.installer.machineProbe.probe(request.target, { installRoot: record.installRoot || undefined,
         userDataDir: record.userDataDir || undefined, serviceName: record.installRoot ? record.serviceName : request.serviceName });
@@ -141,7 +141,6 @@ export class InstallRun {
       record = { ...record, installRoot: initial.installRoot, userDataDir: initial.userDataDir,
         serviceName: initial.serviceName,
         profileHome: record.profileHome ?? (record.isolatedProfile ? `${initial.installRoot}/home` : undefined) };
-      worker.workerRoot = record.installRoot;
       if (record.profileHome) {
         await this.deps.sshExec({ target: request.target,
           script: `umask 077; mkdir -p ${shellQuotePosix(record.profileHome)}`,
@@ -154,40 +153,8 @@ export class InstallRun {
       // everything from the drain onward is wrapped by the release just
       // staged, which does understand it.
       maintenance = initial.maintenanceCapable ? maintenanceFor(initial) : undefined;
-      // A setup for one provider needs that one signed in. Installing the
-      // program alone (from Settings → Machines → AWS instance, a recovery or an update) needs no
-      // provider: nobody may be there to approve a sign-in, and a provider the
-      // User has not signed in must not stop the program from installing.
-      const doctorOptions = { requiredProviderKinds: request.requiredProvider ? [request.requiredProvider] : [], signedInByKey: request.signedInByKey,
-        maintenance, profileHome: record.profileHome };
-      let report = await this.deps.options.doctor.diagnose(worker, doctorOptions);
-      if (!report.ok) {
-        // Each doctor frame saves a snapshot, so
-        // the writes are chained: an out-of-order save would leave the record
-        // showing an earlier step than the one the User is looking at.
-        let progressWrites: Promise<unknown> = Promise.resolve();
-        report = await this.deps.options.doctor.setup(worker, (progress) => {
-          progressWrites = progressWrites.then(() => emit("preflight", progress.message, {
-            authUrl: progress.authUrl,
-            authCode: progress.authCode,
-            authProvider: progress.authProvider,
-            authRequestId: progress.authRequestId
-          }));
-          return progressWrites;
-        }, doctorOptions);
-        await progressWrites;
-      }
-      if (!report.ok) {
-        return await fail("error", report.message, {
-          kind: "nothing-changed",
-          detail: "The machine was not changed. Fix the failing checks and run the setup again."
-        });
-      }
-      for (const check of report.checks) {
-        if (check.status === "warn") warnings.push(`${check.id}: ${check.detail ?? "warning"}`);
-      }
-
-      // Keep the first probe's resolved paths and unit name across setup.
+      // Read again with the paths the first probe resolved, after the
+      // environment was claimed.
       const probe = await this.installer.machineProbe.probe(request.target, {
         installRoot: record.installRoot,
         userDataDir: record.userDataDir,
@@ -226,10 +193,6 @@ export class InstallRun {
         installedVersion: probe.installedVersion ?? record.installedVersion,
         installedDigest: probe.installedDigest ?? record.installedDigest
       };
-      if (this.deps.options.prepareProfile) {
-        await emit("preflight", "Syncing your global skills to the machine…");
-        await this.deps.options.prepareProfile(record);
-      }
 
       // 2. The bundle this desktop would install.
       await emit("bundle", "Reading the runtime bundle…");
@@ -480,7 +443,9 @@ export class InstallRun {
         watchdogTaken = true;
         await exec({
           target: request.target,
-          script: machineTakeWatchdogScript(layout, nodePath, request.target.user ?? "ubuntu"),
+          // An AWS instance takes another computer's environment from its
+          // tags from now on (the User, 2026-12-18).
+          script: machineTakeWatchdogScript(layout, nodePath, request.target.user ?? "ubuntu", isAwsMachineAlias(request.target.hostKeyAlias ?? "")),
           timeoutMs: SHORT_TIMEOUT_MS
         });
       } else {

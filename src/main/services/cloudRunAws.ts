@@ -1,23 +1,21 @@
-// AWS-managed Cloud Runs worker ownership and reconciliation. AWS tags are the
-// source of truth; persisted handles are local caches, while guarded automatic
-// stop is authorized by worker-side registered activity across upgraded apps.
+// The User's own AWS instance: its ownership and reconciliation. AWS tags are
+// the source of truth; persisted handles are local caches.
 
 import type { AwsWorkerActualSpec, SetAwsAutoStopRequest, AwsWorkerStatus, CloudRunWorkerSettings } from "../../shared/types";
 import type { AwsMachinePowerConfig } from "../../shared/machinePower";
-import type { MachineInstallRecord } from "../../shared/machineInstall";
+import type { MachineInstallRecord, MachineSshTarget } from "../../shared/machineInstall";
+import type { MachineRecord } from "../../shared/machineLink";
 import type { PrepareAwsWorkerRequest, PreparedAwsWorker } from "./cloudRunAws/types";
-import { randomUUID } from "node:crypto";
-import { createAwsEc2Client, deleteGeneratedAwsWorkerKeyMaterial, generateAwsWorkerKeyMaterial, resolveAwsWorkerPrivateKeyPath, resolveCurrentPublicIp } from "./awsEc2Client";
+import { createAwsEc2Client, deleteGeneratedAwsWorkerKeyMaterial, resolveAwsWorkerPrivateKeyPath, resolveCurrentPublicIp } from "./awsEc2Client";
 import { userDataPath } from "../platform";
 import { forgetSshKeysWith } from "./cloudRunAws/setup/sshCleanup";
-import { AwsWorkerAccess } from "./awsWorkerAccess";
 import type { SettingsService } from "./settings";
 import { defaultSshExec } from "./cloudRunAws/access/sshExec";
 import { createWorkerLifecycle } from "./cloudRunAws/access/workerLifecycle";
 import type { CloudRunAwsServiceOptions } from "./cloudRunAws/types";
 import { createAwsModules, type AwsModules } from "./cloudRunAws/modules";
 
-export { AWS_INSTANCE_GONE_NOTICE, JOINED_INSTANCE_HAS_NO_SSH } from "./cloudRunAws/constants";
+export { AWS_INSTANCE_GONE_NOTICE } from "./cloudRunAws/constants";
 export type { CloudRunAwsServiceOptions, PreparedAwsWorker } from "./cloudRunAws/types";
 
 /** The User's own AWS machine. The work is done by the parts in ./cloudRunAws. */
@@ -26,22 +24,16 @@ export class CloudRunAwsService {
 
   constructor(settings: SettingsService, options: CloudRunAwsServiceOptions = {}) {
     const createEc2Client = options.createEc2Client ?? createAwsEc2Client;
-    const generateKeyMaterial = options.generateKeyMaterial ?? generateAwsWorkerKeyMaterial;
-    const automaticStopOwnerId = randomUUID();
     this.modules = createAwsModules({
       settings,
       appVersion: options.appVersion,
       machineConnected: options.machineConnected,
-      machineRecoveryFailure: options.machineRecoveryFailure,
       logger: options.logger,
       removeMachine: options.removeMachine,
       machinesReady: options.machinesReady,
       now: options.now ?? (() => Date.now()),
       createEc2Client,
-      generateKeyMaterial,
-      automaticStopOwnerId,
-      lifecycle: createWorkerLifecycle({ settings, options, createEc2Client, generateKeyMaterial, automaticStopOwnerId, parts: () => this.modules }),
-      workerAccess: options.workerAccess ?? new AwsWorkerAccess(),
+      lifecycle: createWorkerLifecycle({ options, createEc2Client }),
       privateKeyPathForKeyName: options.privateKeyPathForKeyName ?? resolveAwsWorkerPrivateKeyPath,
       wait: options.wait ?? ((delayMs) => new Promise((resolve) => setTimeout(resolve, delayMs))),
       sshExec: options.sshExec ?? defaultSshExec,
@@ -72,6 +64,21 @@ export class CloudRunAwsService {
     const moved = await this.modules.sshMove.noteMoved();
     await this.modules.sshCleanup.cleanUp(moved);
     return moved;
+  }
+
+  /** Where the one-time move reaches a machine on the instance set up over
+   *  SSH, undefined while it cannot (2.9). */
+  moveTarget(instanceId: string): Promise<MachineSshTarget | undefined> {
+    return this.modules.sshMove.target(instanceId);
+  }
+
+  /** This computer's machines on the configured instance while it is one set
+   *  up over SSH whose machines have not all moved to the server; undefined
+   *  for any other instance (2.9). */
+  async machinesToMove(): Promise<MachineRecord[] | undefined> {
+    const { handle } = await this.modules.workerStatus.workerContext();
+    if (!handle || handle.joined) return undefined;
+    return (await this.modules.installedPrograms.installsOnInstance(handle)).machines;
   }
 
   /** Whether this desktop's cloud program is on that instance and has
@@ -117,17 +124,11 @@ export class CloudRunAwsService {
     return this.modules.preparation.recreateWorker(prepared, expectedInstanceId, operationId);
   }
 
-  ensurePreparedRunning(prepared: Pick<PreparedAwsWorker, "credentials" | "handle">,
-    options: { start?: boolean } = {}): Promise<CloudRunWorkerSettings> {
-    return this.modules.preparation.ensurePreparedRunning(prepared, options);
-  }
-
-  /** The configured instance, joined to the server by itself, running
-   *  (started when it is stopped). */
-  async ensureJoinedInstanceRunning(): Promise<void> {
+  /** The configured instance running, started when it is stopped. */
+  async ensureInstanceRunning(): Promise<void> {
     const { credentials, handle } = await this.modules.workerStatus.workerContext();
-    if (!credentials || !handle?.joined) throw new Error("The AWS instance is not configured. Connect it in Settings first.");
-    await this.modules.preparation.ensureJoinedRunning({ credentials, handle });
+    if (!credentials || !handle) throw new Error("The AWS instance is not configured. Connect it in Settings first.");
+    await this.modules.preparation.ensureRunningForServer({ credentials, handle });
   }
 
   /** A joined instance running; nothing is let in. */
@@ -179,12 +180,6 @@ export class CloudRunAwsService {
     return this.modules.autoStop.autoStopMachineRecord();
   }
 
-  /** Where this desktop's program and its data live on the instance, as
-   *  its setup recorded them; undefined before the first setup. */
-  programFoldersOnInstance(): Promise<{ installRoot: string; userDataDir?: string } | undefined> {
-    return this.modules.installedPrograms.programFoldersOnInstance();
-  }
-
   /** This desktop's cloud program on the instance, as its setup recorded
    *  it: the machine whose project copies Settings manages. */
   programRecordOnInstance(): Promise<MachineInstallRecord | undefined> {
@@ -227,34 +222,5 @@ export class CloudRunAwsService {
 
   stopWorker(): Promise<AwsWorkerStatus> {
     return this.modules.instanceRemoval.stopWorker();
-  }
-
-  /** With `start: false`, the way to a running instance only, for looking
-   *  at or setting up the program on it: this device's SSH access is renewed,
-   *  as its address may have changed, and nothing is started, grown or held
-   *  to the configured size. Bringing a program back must never undo a stop. */
-  ensureExistingWorkerForRun(instanceId: string, options: { start?: boolean } = {}): Promise<CloudRunWorkerSettings> {
-    return this.modules.workerRuns.ensureExistingWorkerForRun(instanceId, options);
-  }
-
-  /** Inspecting an instance (its setup, its disk) must never wake or prepare it. */
-  workerForInspection(): Promise<CloudRunWorkerSettings> {
-    return this.modules.workerStatus.workerForInspection();
-  }
-
-  ensureWorkerForRun(expectedInstanceId?: string): Promise<CloudRunWorkerSettings> {
-    return this.modules.workerRuns.ensureWorkerForRun(expectedInstanceId);
-  }
-
-  noteRunStarted(runId: string): void {
-    this.modules.workerRuns.noteRunStarted(runId);
-  }
-
-  noteRunEnded(runId: string): Promise<void> {
-    return this.modules.workerRuns.noteRunEnded(runId);
-  }
-
-  withRunReference<T>(runId: string, action: () => Promise<T>): Promise<T> {
-    return this.modules.workerRuns.withRunReference(runId, action);
   }
 }

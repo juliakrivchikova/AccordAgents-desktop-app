@@ -2,8 +2,8 @@ import { createHash } from "node:crypto";
 import type { MachineMaintenanceOp, MachineMaintenanceOperation, MachineOperationProgress } from "../../../shared/machineMaintenance";
 import type { MachineMirrorBootstrapResult, MachineMirrorInspection } from "../../../shared/machineInstall";
 import { COPY_PIECE_BYTES, type MachineProjectCopy } from "../../../shared/machineProjectCopy";
-import { existingMirrorResult, MIRROR_CREATED_MESSAGE } from "../machineInstaller/projectMirrors";
-import { remoteMirrorSlug } from "../remoteMirrorSync";
+import { existingMirrorResult, MIRROR_CREATED_MESSAGE } from "./existingCopy";
+import { remoteMirrorSlug } from "../projectMirror";
 import { ProjectCopySender, type CopyLink } from "./sender";
 import { removeProjectSnapshot, writeProjectSnapshot } from "./snapshot";
 
@@ -34,8 +34,8 @@ const SILENCE_MS = 15 * 60_000;
  * The first copy of a project to a machine through its owner's server
  * (agreement «единый механизм…», 2.5): the machine says whether it has the
  * project; if not, this computer writes one snapshot of it and sends it, and
- * the machine publishes it where there is no copy. The same messages as the
- * copy over SSH (projectMirrors.ts): an existing copy is never touched.
+ * the machine publishes it where there is no copy. An existing copy is never
+ * touched.
  */
 export async function copyProjectThroughServer(options: ProjectCopyOptions, machineId: string, localPath: string,
   signal?: AbortSignal, progress?: (message: string) => void): Promise<MachineMirrorBootstrapResult> {

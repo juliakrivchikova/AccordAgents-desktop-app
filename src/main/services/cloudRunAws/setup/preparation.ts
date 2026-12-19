@@ -1,19 +1,22 @@
 import { isDeepStrictEqual } from "node:util";
-import type {
-  AwsWorkerActualSpec, AwsWorkerHandleInfo, AwsWorkerSpec, AwsWorkerStatus, CloudRunWorkerSettings
-} from "../../../../shared/types";
+import type { AwsWorkerActualSpec, AwsWorkerHandleInfo, AwsWorkerSpec, AwsWorkerStatus } from "../../../../shared/types";
 import { awsRootVolumeSizeError, normalizeAwsInstanceType, normalizeAwsRootVolumeSizeGb } from "../../../../shared/cloudRuns";
 import { parseWorkerBlob } from "../../awsWorkerProvisioning";
 import type { AwsWorkerCredentials } from "../../awsWorkerProvisioning";
 import type { AwsWorkerInstanceInfo } from "../../awsWorkerLifecycle";
 import type { SettingsService } from "../../settings";
 import { errorMessage } from "../access/errorText";
-import { JOINED_INSTANCE_HAS_NO_SSH } from "../constants";
 import { credentialsForHandle, handleFromInfo, joinedHandleFromInfo, withLegacySsh } from "../access/handles";
-import { actualSpecFrom, multipleWorkerError, replacementLaunchToken, specMismatch, withRetainedKeys, workerSettings } from "./workerSpec";
+import { actualSpecFrom, multipleWorkerError, specMismatch, withRetainedKeys } from "./workerSpec";
 import type { PrepareAwsWorkerRequest, PreparedAwsWorker } from "../types";
 import type { AwsModules } from "../modules";
 import type { AwsDependencies } from "../dependencies";
+
+/** An instance another computer set up over SSH with an earlier version and
+ *  has not moved to the server yet: nothing but its tags could carry this
+ *  computer's environment there, and it does not read them yet. */
+const LEGACY_INSTANCE_OF_ANOTHER_COMPUTER = "This AWS instance was set up over SSH by an earlier version of AccordAgents on another computer. "
+  + "This computer can add its environment to it once that computer has updated AccordAgents and moved the instance to your server.";
 
 /** Prepares the User's AWS machine, or replaces it. */
 export class Preparation {
@@ -22,7 +25,7 @@ export class Preparation {
 
   constructor(
     private readonly aws: Pick<AwsModules, "ec2Access" | "goneInstances" | "leavingMachines" | "workerStatus">,
-    private readonly deps: Pick<AwsDependencies, "generateKeyMaterial" | "joinedLaunch" | "lifecycle" | "settings" | "wait" | "workerAccess">
+    private readonly deps: Pick<AwsDependencies, "joinedLaunch" | "lifecycle" | "settings" | "wait">
   ) {}
 
   // Compatibility entry point for older renderer callers. The new UI calls
@@ -67,7 +70,6 @@ export class Preparation {
     if (request.expectedInstanceId && matches[0]?.instanceId !== request.expectedInstanceId) {
       throw new Error("The instance changed after the size editor opened. Refresh and review it before applying.");
     }
-    let replacedInstanceId: string | undefined;
     if (matches.length === 0 && request.blob?.trim()) {
       const previousCredentials = await this.deps.settings.getAwsWorkerCredentials();
       const previousHandle = publicSettings.cloudRuns.awsHandle;
@@ -81,7 +83,6 @@ export class Preparation {
         if (previous && previous.state !== "terminated" && previous.state !== "absent") {
           throw new Error("An AWS worker is already configured but is not visible to the new credentials. Delete the existing worker first.");
         }
-        replacedInstanceId = previousHandle.instanceId;
       }
     }
     // Another instance takes the saved one's place: its machines go first,
@@ -93,64 +94,40 @@ export class Preparation {
     let created = false;
     let info = matches[0];
     let handle: AwsWorkerHandleInfo;
-    if (!info && this.deps.joinedLaunch) {
+    if (!info) {
       // A new instance joins the User's server by itself. A retry after a
       // launch whose answer was lost finds that instance by its tags above.
+      if (!this.deps.joinedLaunch) throw new Error("This computer cannot launch an instance that joins your server.");
       const launched = await this.deps.joinedLaunch(credentials, { instanceType: desiredType, rootVolumeSizeGb: desiredDisk });
       created = true;
       info = await this.reconcileCreatedWorker(credentials, launched.instanceId);
       info = { ...info, region: info.region ?? credentials.region, instanceType: info.instanceType ?? desiredType, rootVolumeSizeGb: info.rootVolumeSizeGb ?? desiredDisk };
       handle = joinedHandleFromInfo(info, true);
-    } else if (info && !info.keyName) {
+    } else if (!info.keyName) {
       // Launched without a key pair: it joined the server by itself, and
       // this computer reaches it only through the server.
       handle = joinedHandleFromInfo(info, false);
-    } else if (info && savedHandle?.joined && savedHandle.instanceId === info.instanceId) {
+    } else if (savedHandle?.joined && savedHandle.instanceId === info.instanceId) {
       // Set up over SSH, its machines since moved to the server (2.9):
       // reached through the server, its key pair names kept for the cleanup.
       handle = withLegacySsh(joinedHandleFromInfo(info, false), savedHandle);
-    } else if (!info) {
-      const persistedToken = await (this.deps.settings as SettingsService & {
-        getAwsWorkerProvisioningToken?: () => Promise<string | undefined>;
-        saveAwsWorkerProvisioningToken?: (token: string | undefined) => Promise<void>;
-      }).getAwsWorkerProvisioningToken?.();
-      const clientToken = replacedInstanceId
-        ? replacementLaunchToken(request.operationId, replacedInstanceId)
-        : persistedToken ?? request.clientToken ?? request.operationId;
-      await (this.deps.settings as SettingsService & {
-        saveAwsWorkerProvisioningToken?: (token: string | undefined) => Promise<void>;
-      }).saveAwsWorkerProvisioningToken?.(clientToken);
-      const deviceId = await (this.deps.settings as SettingsService & { getCloudRunsDeviceId?: () => Promise<string> }).getCloudRunsDeviceId?.() ?? "legacy";
-      const createdHandle = await this.deps.lifecycle.createWorker(credentials, {
-        instanceType: desiredType,
-        rootVolumeSizeGb: desiredDisk,
-        clientToken: clientToken.slice(0, 64),
-        deviceId
-      });
-      created = true;
-      info = await this.reconcileCreatedWorker(credentials, createdHandle.instanceId);
-      info = {
-        ...info,
-        region: info.region ?? credentials.region,
-        instanceType: info.instanceType ?? desiredType,
-        rootVolumeSizeGb: info.rootVolumeSizeGb ?? desiredDisk,
-        securityGroupId: info.securityGroupId ?? createdHandle.securityGroupId,
-        keyName: info.keyName ?? createdHandle.keyName
-      };
+    } else if (savedHandle && savedHandle.instanceId === info.instanceId) {
+      // This computer set it up over SSH with an earlier version and its
+      // machines have not moved yet: its key stays as it was, for their
+      // one-time move (2.9). Nothing else reaches it over SSH.
       handle = handleFromInfo(info, {
-        keyName: createdHandle.keyName,
-        privateKeyPath: createdHandle.privateKeyPath,
-        securityGroupId: createdHandle.securityGroupId,
-        created: true
+        keyName: savedHandle.accessKeyName ?? savedHandle.keyName,
+        privateKeyPath: "",
+        securityGroupId: savedHandle.securityGroupId,
+        created: !savedHandle.adopted
       });
+    } else if ((await this.aws.ec2Access.clientForRegion(credentials, info.region ?? credentials.region).describeMachineHost?.(info.instanceId))?.readsTags) {
+      // Another computer set it up over SSH and has since moved it to the
+      // server: it reads its tags, so this computer's environment is added
+      // through them, as on any joined instance.
+      handle = joinedHandleFromInfo(info, false);
     } else {
-      const key = await this.deps.generateKeyMaterial();
-      handle = handleFromInfo(info, {
-        keyName: key.keyName,
-        privateKeyPath: key.privateKeyPath,
-        securityGroupId: info.securityGroupId,
-        created: false
-      });
+      throw new Error(LEGACY_INSTANCE_OF_ANOTHER_COMPUTER);
     }
     await this.deps.settings.saveCloudRunsSettings({
       awsInstanceType: desiredType,
@@ -228,31 +205,15 @@ export class Preparation {
     });
   }
 
-  async ensurePreparedRunning(prepared: Pick<PreparedAwsWorker, "credentials" | "handle">,
-    options: { start?: boolean } = {}): Promise<CloudRunWorkerSettings> {
-    if (prepared.handle.joined) throw new Error(JOINED_INSTANCE_HAS_NO_SSH);
-    const deviceId = await (this.deps.settings as SettingsService & { getCloudRunsDeviceId?: () => Promise<string> }).getCloudRunsDeviceId?.() ?? "legacy";
-    const running = await this.deps.lifecycle.ensureRunning(credentialsForHandle(prepared.credentials, prepared.handle), this.aws.ec2Access.toHandle(prepared.handle),
+  /** The instance running, started when it is stopped (unless told not
+   *  to). A joined one lets nothing in: its machine reaches out by itself.
+   *  One set up over SSH whose machines have not moved yet lets this
+   *  computer in on port 22, as their one-time move needs (2.9). */
+  async ensureRunningForServer(prepared: Pick<PreparedAwsWorker, "credentials" | "handle">, options: { start?: boolean } = {}): Promise<void> {
+    if (prepared.handle.joined) return this.ensureJoinedRunning(prepared, options);
+    const deviceId = await this.deps.settings.getCloudRunsDeviceId();
+    await this.deps.lifecycle.ensureRunning(credentialsForHandle(prepared.credentials, prepared.handle), this.aws.ec2Access.toHandle(prepared.handle),
       deviceId, options);
-    const key = await this.aws.ec2Access.keyForHandle(prepared.handle);
-    await this.deps.workerAccess.ensureAccess(this.aws.ec2Access.clientForRegion(prepared.credentials, prepared.handle.region), running, key);
-    const keyChanged = key.keyName !== prepared.handle.keyName;
-    if (keyChanged) {
-      prepared.handle.keyName = key.keyName;
-      prepared.handle.accessKeyName = key.keyName;
-    }
-    // Record where the box actually is. Run and session handles keep the address
-    // they were created with, and a stop/start hands out a new one; without this
-    // the app keeps dialling dead addresses and pays an SSH timeout each time.
-    const publicIp = typeof running.publicIp === "string" ? running.publicIp.trim() : "";
-    const hostChanged = publicIp.length > 0 && prepared.handle.lastKnownHost !== publicIp;
-    if (hostChanged) {
-      prepared.handle.lastKnownHost = publicIp;
-    }
-    if (keyChanged || hostChanged) {
-      await this.deps.settings.saveAwsWorkerHandle(prepared.handle);
-    }
-    return workerSettings(running.publicIp as string, key.privateKeyPath, deviceId, running.instanceId);
   }
 
   /** A joined instance running, started when it is stopped (unless told

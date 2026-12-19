@@ -4,10 +4,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
-import type { AwsDiskChangeResult, AwsDiskListing, AwsDiskReport, CloudRunWorkerSettings } from "../../shared/types";
-import { AwsInstanceDiskService, type AwsInstanceDiskExec } from "./awsInstanceDisk";
+import type { AwsDiskChangeResult, AwsDiskListing, AwsDiskReport } from "../../shared/types";
+import type { MachineDiskRequest } from "../../shared/machineMaintenance";
+import { AwsInstanceDiskService } from "./awsInstanceDisk";
 import { awsInstanceDiskScript, type AwsInstanceDiskRequest } from "./awsInstanceDiskScript";
-import { CommandError } from "./command";
 
 const OWN = "accordagents-0123456789abcdef01234567";
 const OTHER = "accordagents-fedcba9876543210fedcba98";
@@ -469,18 +469,13 @@ test("a listing right after the report uses its sizes, and a delete updates them
   assert.equal(size(), before - result.freedBytes);
 });
 
-const worker: CloudRunWorkerSettings = { host: "203.0.113.5", user: "ubuntu", identityFile: "/k.pem", hostKeyAlias: "accordagents-i-1" } as CloudRunWorkerSettings;
-const PROGRAM = { root: `~/${OWN}`, data: `~/.accordagents/${OWN}` };
-const REPORT = (measuredAt = Date.now()): string => JSON.stringify({ ok: true, totalBytes: 10, usedBytes: 5, availableBytes: 5, categories: [], measuredAt });
-const CHANGED = JSON.stringify({ ok: true, freedBytes: 1, failed: [], space: { totalBytes: 1, usedBytes: 1, availableBytes: 0 } });
-const commandError = (result: Partial<CommandError["result"]>): CommandError =>
-  new CommandError("ssh failed", { command: "ssh", args: [], stdout: "", stderr: "", exitCode: 255, timedOut: false, ...result });
+const REPORT = (measuredAt = Date.now()): AwsDiskReport => ({ ok: true, totalBytes: 10, usedBytes: 5, availableBytes: 5, categories: [], measuredAt } as unknown as AwsDiskReport);
+const CHANGED = { ok: true, freedBytes: 1, failed: [], space: { totalBytes: 1, usedBytes: 1, availableBytes: 0 } };
+type Ask = (request: MachineDiskRequest) => Promise<unknown>;
 
-function service(exec: AwsInstanceDiskExec, target: () => CloudRunWorkerSettings = () => worker): AwsInstanceDiskService {
-  return new AwsInstanceDiskService({ worker: async () => target(), program: async () => PROGRAM, exec });
-}
-function modeOf(script: string): string {
-  return JSON.parse(JSON.parse(script.split("\n")[1].replace(/^PAYLOAD = json\.loads\(/, "").replace(/\)$/, ""))).mode;
+/** The instance's machine, asked through the server. */
+function service(run: Ask, key: () => string = () => "i-1"): AwsInstanceDiskService {
+  return new AwsInstanceDiskService({ machine: async () => ({ key: key(), run }) });
 }
 
 test("the service reuses a recent measurement and shares one in flight", async () => {
@@ -502,11 +497,10 @@ test("the service reuses a recent measurement and shares one in flight", async (
 test("a measurement asked for before a change is neither shared after it nor kept", async () => {
   const order: string[] = [];
   let release!: () => void;
-  const disk = service(async (_worker, _command, script) => {
-    const mode = modeOf(script);
-    order.push(mode);
-    if (mode === "report" && order.length === 1) await new Promise<void>((resolve) => { release = resolve; });
-    return mode === "report" ? REPORT() : CHANGED;
+  const disk = service(async (request) => {
+    order.push(request.mode);
+    if (request.mode === "report" && order.length === 1) await new Promise<void>((resolve) => { release = resolve; });
+    return request.mode === "report" ? REPORT() : CHANGED;
   });
   const before = disk.report();
   await new Promise((resolve) => setImmediate(resolve));
@@ -522,58 +516,25 @@ test("a measurement asked for before a change is neither shared after it nor kep
 });
 
 test("another instance is measured again, and a failed measurement does not stick", async () => {
-  let host = "accordagents-i-1";
+  let instance = "i-1";
   let fail = true;
   let calls = 0;
   const disk = service(async () => {
     calls += 1;
-    if (fail) { fail = false; throw commandError({ stderr: "Permission denied (publickey)." }); }
+    if (fail) { fail = false; throw new Error("The machine is not connected."); }
     return REPORT();
-  }, () => ({ ...worker, hostKeyAlias: host }));
-  await assert.rejects(disk.report(), /could not run the disk check: Permission denied/);
+  }, () => instance);
+  await assert.rejects(disk.report(), /not connected/);
   await disk.report();
-  host = "accordagents-i-2";
+  instance = "i-2";
   await disk.report();
   assert.equal(calls, 3);
 });
 
-test("only a connection that failed to open is tried again; a pass that ran out of time is not", async () => {
-  let calls = 0;
-  const flaky = service(async () => {
-    calls += 1;
-    if (calls === 1) throw commandError({ stderr: "kex_exchange_identification: Connection closed by remote host" });
-    return REPORT();
-  });
-  await flaky.report();
-  assert.equal(calls, 2);
-  for (const timeout of [{ timedOut: true }, { exitCode: 124 }]) {
-    let tries = 0;
-    const slow = service(async () => { tries += 1; throw commandError({ ...timeout, stderr: "Connection timed out" }); });
-    await assert.rejects(slow.report(), /took too long/);
-    assert.equal(tries, 1);
-  }
-  let changes = 0;
-  const change = service(async () => { changes += 1; throw commandError({ stderr: "kex_exchange_identification: Connection reset" }); });
-  await assert.rejects(change.clean("caches"));
-  await assert.rejects(change.remove(["/home/ubuntu/.cache/x"]));
-  assert.equal(changes, 2);
-  const garbled = service(async () => "Traceback (most recent call last):");
-  await assert.rejects(garbled.list(), /did not answer with its disk details/);
-});
-
-test("the request travels in the script, never on the command line, and the instance stops itself in time", async () => {
-  const paths = Array.from({ length: 500 }, (_, index) => `/home/ubuntu/.cache/${"deep/".repeat(50)}item-${index}`);
-  let seen: { command: string; script: string; timeoutMs: number } | undefined;
-  const disk = service(async (_worker, command, script, timeoutMs) => { seen = { command, script, timeoutMs }; return CHANGED; });
-  await disk.remove(paths, { [paths[7]]: ["worktree"] });
-  assert.ok(seen);
-  assert.ok(seen.command.length < 200);
-  assert.match(seen.script, /\\"withWork\\":\{\\"[^}]*item-7\\":\[\\"worktree\\"\]\}/, "the chosen work travels with the paths");
-  assert.doesNotMatch(seen.command, /\.cache/);
-  assert.match(seen.command, /timeout -k 10 285 python3 -/);
-  assert.ok(seen.script.includes("item-499"));
-  assert.ok(JSON.stringify(paths).length > 128 * 1024, "larger than one command-line argument may be");
-  assert.throws(() => disk.remove([...paths, "/home/ubuntu/one-more"]), /Choose the files/);
+test("an instance whose machines have not moved to the server yet is not asked", async () => {
+  const disk = new AwsInstanceDiskService({ machine: async () => undefined });
+  await assert.rejects(disk.report(), /being updated to work through your server/);
+  await assert.rejects(disk.clean("caches"), /being updated to work through your server/);
 });
 
 test("the service refuses malformed requests before reaching the instance", async () => {
@@ -584,15 +545,18 @@ test("the service refuses malformed requests before reaching the instance", asyn
   assert.throws(() => disk.remove(["/home/ubuntu/a"], { "/home/ubuntu/b": ["worktree"] }), /Choose the files/, "work is chosen only with its path");
   assert.throws(() => disk.remove(["/home/ubuntu/a"], { "/home/ubuntu/a": ["everything" as never] }), /Choose the files/, "only known kinds of work");
   assert.throws(() => disk.remove(["/home/ubuntu/a"], { "/home/ubuntu/a": [] }), /Choose the files/, "a choice names the work it accepts");
+  assert.throws(() => disk.remove(Array.from({ length: 501 }, (_, index) => `/home/ubuntu/.cache/item-${index}`)), /Choose the files/, "at most 500 paths");
   assert.throws(() => disk.clean("everything" as never), /Nothing to clean/);
   await disk.clean("caches");
   await disk.remove(["/home/ubuntu/.cache/electron"]);
   assert.equal(calls, 2);
 });
 
-test("an instance that refuses says so in words", async () => {
-  const disk = service(async () => JSON.stringify({ ok: false, error: "not a folder in the home folder" }));
+test("an instance that refuses, or answers with something else, says so in words", async () => {
+  const disk = service(async () => ({ ok: false, error: "not a folder in the home folder" }));
   await assert.rejects(disk.list("/etc"), /The instance refused: not a folder in the home folder\./);
+  const garbled = service(async () => "Traceback (most recent call last):");
+  await assert.rejects(garbled.list(), /did not answer with its disk details/);
 });
 
 test("a delete reports what it removed to the desktop before it is done, outside the instance queue, and a failure there is only logged", async () => {
@@ -602,12 +566,10 @@ test("a delete reports what it removed to the desktop before it is done, outside
   let release!: () => void;
   let hold = false;
   const disk = new AwsInstanceDiskService({
-    worker: async () => worker,
-    program: async () => PROGRAM,
-    exec: async (_worker, _command, script) => modeOf(script) === "list"
-      ? JSON.stringify({ ok: true, path: "/home/ubuntu", home: "/home/ubuntu", own: "/home/ubuntu/own", entries: [], truncated: 0 })
-      : JSON.stringify({ ok: true, freedBytes: 9, removed: 1, removedPaths: ["/home/ubuntu/own/workspace/mirrors/app-0a62", 7, "relative"],
-        failed: [], space: { totalBytes: 1, usedBytes: 1, availableBytes: 0 } }),
+    machine: async () => ({ key: "i-1", run: async (request) => request.mode === "list"
+      ? { ok: true, path: "/home/ubuntu", home: "/home/ubuntu", own: "/home/ubuntu/own", entries: [], truncated: 0 }
+      : { ok: true, freedBytes: 9, removed: 1, removedPaths: ["/home/ubuntu/own/workspace/mirrors/app-0a62", 7, "relative"],
+        failed: [], space: { totalBytes: 1, usedBytes: 1, availableBytes: 0 } } }),
     log: (event) => { logged.push(event); },
     removed: async (paths) => {
       told.push(paths);
@@ -639,13 +601,10 @@ test("listing a named folder that was never made answers with no entries and the
   assert.ok((listing.space?.availableBytes ?? 0) > 0);
 });
 
-test("an instance that joined the server by itself is measured, cleaned and refused through its machine, never over SSH", async () => {
+test("an instance is measured, cleaned and refused through its machine", async () => {
   const asked: unknown[] = [];
   let answer: unknown = { ok: true, measuredAt: Date.now(), disk: { totalBytes: 1, usedBytes: 1, availableBytes: 0 }, categories: [] };
   const service = new AwsInstanceDiskService({
-    worker: async () => { throw new Error("no SSH worker for a joined instance"); },
-    program: async () => { throw new Error("its folders are the machine's own"); },
-    exec: async () => { throw new Error("no SSH"); },
     machine: async () => ({ key: "i-joined", run: async (request) => { asked.push(request); return answer; } })
   });
   await service.report({ refresh: true });

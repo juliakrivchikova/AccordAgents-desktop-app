@@ -33,8 +33,6 @@ import type { AppSkillsService } from "../services/appSkills";
 import type { AvatarStudioService } from "../services/avatarStudio";
 import type { AgentEnvironmentService } from "../services/agentEnvironment";
 import type { UsageMilestones } from "../services/usageMilestones";
-import type { MachineRecoveryService } from "../services/machineRecovery";
-import type { CloudRunDoctorService } from "../services/cloudRunDoctor";
 import type { MachineSignIns } from "../services/machineSignIns";
 import type { RemoteVmSetup } from "../services/remoteVmSetup";
 import type { HostedMachines } from "../services/hostedMachines/hostedMachines";
@@ -46,7 +44,6 @@ import type { AwsWorkerSetupService } from "../services/awsWorkerSetup";
 import type { DebugLogService } from "../services/debugLogs";
 import type { GitService } from "../services/git";
 import type { ProviderRunner } from "../services/providers";
-import type { DefaultRemoteAgentSetupSync } from "../services/remoteAgentSetup";
 import type { MachineAgentSetupPublisher } from "../services/machineAgentSetup/publisher";
 import type { LocalFileOpenerService } from "../services/localFileOpener";
 import type { FilePreviewService } from "../services/filePreview";
@@ -124,7 +121,6 @@ export interface DesktopApp {
   usageMilestones: UsageMilestones | undefined;
   chatService: ChatService;
   chatWindowUpdates: ChatWindowUpdates;
-  cloudRunDoctorService: CloudRunDoctorService;
   /** Sign-ins on machines that joined the server by themselves, through it. */
   machineSignIns: MachineSignIns;
   /** Finish setup of the remote VMs, through the server. */
@@ -168,17 +164,14 @@ export interface DesktopApp {
   cloudRunAwsService: CloudRunAwsService;
   awsWorkerSetupService: AwsWorkerSetupService;
   machineInactivityQuestions: MachineInactivityQuestions;
-  machineProfileSync: DefaultRemoteAgentSetupSync;
   /** The agent setup for machines that take it through the server. */
   machineAgentSetup: MachineAgentSetupPublisher;
-  prepareMachineProfile: (record: MachineInstallRecord) => Promise<void>;
   machineInstallerService: MachineInstallerService;
   evaluateMachineUpdates: (() => void) | undefined;
   /** The desktop's own update: the sidebar's Update button and the Beta
    *  updates switch reach it here; undefined until the updater starts. */
   appUpdates: DesktopAppUpdates | undefined;
   retryMachineUpdate: ((machineId: string) => Promise<void>) | undefined;
-  machineRecovery: MachineRecoveryService | undefined;
   cloudRunPreparation: CloudRunPreparationService;
   machinePowerHandoffService: MachinePowerHandoffService;
   scriptsUpdatedTimer: ReturnType<typeof setTimeout> | undefined;

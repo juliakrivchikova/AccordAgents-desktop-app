@@ -250,7 +250,7 @@ New on this branch. Nothing here is QA-proven beyond Drew's single live PASS, an
 |---|---|---|---|
 | W-01 | First provision | Ubuntu 24.04 x86_64, gp3 root, `DeleteOnTermination`, tag `accordagents-worker=1`, SSH open to the caller's /32 only. | CODE-OK |
 | W-02 | Public IP change | SSH ingress rebuilt after stop/start with no manual step. | CODE-OK |
-| W-03 | Instance Connect fallback | Corrupt `authorized_keys` → repaired via `SendSSHPublicKey`. | CODE-OK |
+| W-03 | ~~Instance Connect fallback~~ | Removed (2026-12-19): nothing reaches a machine over SSH any more; a machine repairs itself with its watchdog and is reached through the User's server. | REMOVED |
 | W-04 | **Low-MTU VPN** | Client at MTU 1280. Failure is diagnosed as a network/MTU condition with client-side guidance. "Turn the VPN off" is not an acceptable instruction. | REAL-WORK — the MSS/MTU clamp did **not** fix the observed case; residual cause was a lossy VPN↔AWS path |
 | W-05 | Lossy link setup | 10–20 % loss: setup completes via retries, no manual retry. | SMALL-FIX |
 | W-06 | Stale scoped IAM key | Recovery form names the failed operation; a refreshed blob retries; exactly one tagged worker remains; the key id is never echoed. | CODE-OK |

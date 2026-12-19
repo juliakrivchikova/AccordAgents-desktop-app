@@ -11,17 +11,16 @@ const JOINED: AwsWorkerInstanceInfo = {
   securityGroupId: "sg-machines", rootVolumeSizeGb: 40, rootVolumeId: "vol-joined", rootVolumeBackedByEbs: true
 };
 
-function joinedSetup(): { settings: FakeSettings; client: FakeEc2Client; keysMade: string[]; launches: unknown[]; operations: Array<[string, MachineMaintenanceOperation]> } {
+function joinedSetup(): { settings: FakeSettings; client: FakeEc2Client; launches: unknown[]; operations: Array<[string, MachineMaintenanceOperation]> } {
   const settings = new FakeSettings();
   settings.credentials = NEW_CREDS;
   const client = new FakeEc2Client({ ...JOINED });
-  return { settings, client, keysMade: [], launches: [], operations: [] };
+  return { settings, client, launches: [], operations: [] };
 }
 
 test("a new instance joins the server by itself: no key pair is made, nothing is let in, and its handle has no key", async () => {
-  const { settings, client, keysMade, launches } = joinedSetup();
+  const { settings, client, launches } = joinedSetup();
   const service = serviceWith(settings, new Map([[NEW_CREDS.accessKeyId, client]]), {
-    generateKeyMaterial: async () => { keysMade.push("key"); throw new Error("no key for a joined instance"); },
     joinedLaunch: async (_credentials, spec) => {
       launches.push(spec);
       client.discovered = [{ ...JOINED }];
@@ -33,27 +32,22 @@ test("a new instance joins the server by itself: no key pair is made, nothing is
   assert.equal(prepared.handle.joined, true);
   assert.equal(prepared.handle.keyName, "");
   assert.equal(prepared.handle.accessKeyName, undefined);
-  assert.deepEqual(keysMade, []);
-  assert.deepEqual(client.importedKeyPairs, []);
   assert.equal(settings.handle?.joined, true, "the keyless handle is what is saved");
-  await assert.rejects(service.ensurePreparedRunning(prepared), /reached through your server, not over SSH/);
   client.state = { ...JOINED, state: "stopped" };
   await service.ensureJoinedRunning(prepared);
   assert.equal(client.state?.state, "running", "a stopped instance is started");
   assert.deepEqual(client.authorizedCidrs, [], "no SSH ingress is opened for it");
 });
 
-test("an instance found without a key pair is taken as joined: no key is made for it, and a second setup launches nothing", async () => {
-  const { settings, client, keysMade, launches } = joinedSetup();
+test("an instance found without a key pair is taken as joined, and a second setup launches nothing", async () => {
+  const { settings, client, launches } = joinedSetup();
   client.discovered = [{ ...JOINED }];
   const service = serviceWith(settings, new Map([[NEW_CREDS.accessKeyId, client]]), {
-    generateKeyMaterial: async () => { keysMade.push("key"); throw new Error("no key for a joined instance"); },
     joinedLaunch: async () => { launches.push("again"); return { instanceId: "i-other" }; }
   });
   const prepared = await service.prepareWorker({ operationId: "op-second" });
   assert.equal(prepared.handle.joined, true);
   assert.equal(prepared.handle.adopted, true);
-  assert.deepEqual(keysMade, []);
   assert.deepEqual(launches, []);
 });
 

@@ -45,6 +45,12 @@ export interface AwsLegacySsh {
   /** Its key pair in AWS, its port 22 rule and its local keys are gone too,
    *  once nothing depended on them. Nothing of SSH is left to take away. */
   cleanedAt?: string;
+  /** The instance reads its own tags, so it takes another computer's
+   *  environment from them as a new machine does (the User, 2026-12-18). */
+  tagsReadAt?: string;
+  /** AWS refused to let it, to this computer's keys: they are from before
+   *  that right. Running the setup command again gives it to them. */
+  tagsRefusedAt?: string;
 }
 
 export interface AwsWorkerSpec {
@@ -101,10 +107,6 @@ export interface AwsWorkerStatus {
   /** The automatic-stop switch and, while it is on, anything that keeps the
    *  instance from stopping by itself. Absent when it could not be read. */
   autoStop?: AwsWorkerAutoStop;
-  /** The program on the running instance is still not back although the
-   *  app tried to bring it back itself, in plain words; shown in the Cloud
-   *  program section's Connection row. */
-  machineProblem?: string;
 }
 
 /** Automatic stop as Settings → Machines → AWS instance shows it: one switch, and, when the

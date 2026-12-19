@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
-import { mirrorUpSyncRsyncOptions } from "../remoteMirrorSync";
+import { mirrorUpSyncRsyncOptions } from "../projectMirror";
 import { extractProjectTar, TarRefused } from "./extract";
 import { writeProjectSnapshot } from "./snapshot";
 

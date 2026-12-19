@@ -14,7 +14,9 @@ import { InstalledPrograms } from "./cloudRunAws/programs/installedPrograms";
 import { SshMove } from "./cloudRunAws/setup/sshMove";
 import type { AwsDependencies } from "./cloudRunAws/dependencies";
 import { movedHandle } from "./cloudRunAws/access/handles";
-import { FakeEc2Client, FakeSettings, NEW_CREDS, serviceWith } from "./cloudRunAws/test/awsFixtures";
+import { FakeEc2Client, FakeSettings, NEW_CREDS, notAuthorized, serviceWith } from "./cloudRunAws/test/awsFixtures";
+import { encodeWorkerBlob } from "./awsWorkerProvisioning";
+import { INSTANCE_TAGS_NEED_SETUP_COMMAND } from "./cloudRunAws/constants";
 
 // The one-time move off SSH (agreement «единый механизм обслуживания машин
 // через сервер», 2.9): an instance set up over SSH becomes a joined one once
@@ -44,7 +46,8 @@ function hello(updatesItself: boolean): MachineRecord["lastHello"] {
 function moveWith(settings: MoveSettings): { move: SshMove; log: string[] } {
   const log: string[] = [];
   const deps = { settings, logger: (event: string) => { log.push(event); }, now: () => Date.parse("2026-12-19T10:00:00.000Z") } as unknown as AwsDependencies;
-  return { move: new SshMove({ installedPrograms: new InstalledPrograms(deps) }, deps), log };
+  const modules = { installedPrograms: new InstalledPrograms(deps) } as ConstructorParameters<typeof SshMove>[0];
+  return { move: new SshMove(modules, deps), log };
 }
 
 function legacySetup(): MoveSettings {
@@ -102,6 +105,37 @@ test("hellos arriving together move the instance once", async () => {
   assert.equal(settings.saves, 1);
 });
 
+test("the move reaches a running SSH instance at its address now, with this computer's port 22 rule renewed and its own key", async () => {
+  const keyDir = await mkdtemp(path.join(tmpdir(), "aa-ssh-move-"));
+  // The key this computer reaches it with (its own access key when it has one).
+  const keyFile = path.join(keyDir, `${LEGACY.accessKeyName}.pem`);
+  await writeFile(keyFile, "private", { mode: 0o600 });
+  const settings = new MoveSettings();
+  settings.credentials = NEW_CREDS;
+  settings.handle = { ...LEGACY };
+  const client = new FakeEc2Client({ instanceId: LEGACY.instanceId, state: "running", publicIp: "203.0.113.44" });
+  const log: string[] = [];
+  const service = serviceWith(settings, new Map([[NEW_CREDS.accessKeyId, client]]), {
+    privateKeyPathForKeyName: (name) => path.join(keyDir, `${name}.pem`),
+    currentPublicIp: async () => "198.51.100.77",
+    logger: (event) => { log.push(event); }
+  });
+  assert.deepEqual(await service.moveTarget(LEGACY.instanceId), {
+    host: "203.0.113.44", user: "ubuntu", identityFile: keyFile, hostKeyAlias: `accordagents-${LEGACY.instanceId}`
+  });
+  assert.deepEqual(client.authorizedCidrs, ["198.51.100.77/32"]);
+  assert.equal(await service.moveTarget("i-0other0000000001"), undefined, "only this computer's instance");
+  client.state = { instanceId: LEGACY.instanceId, state: "stopped" };
+  assert.equal(await service.moveTarget(LEGACY.instanceId), undefined, "a stopped instance is not started for the move");
+  client.state = { instanceId: LEGACY.instanceId, state: "running", publicIp: "203.0.113.44" };
+  settings.handle = { ...LEGACY, accessKeyName: "accordagents-access-lost" };
+  assert.equal(await service.moveTarget(LEGACY.instanceId), undefined, "without its private key there is nothing to move with");
+  assert.ok(log.includes("aws-worker.ssh-key.lost"));
+  settings.handle = movedHandle(LEGACY, "2026-12-19T10:00:00.000Z");
+  assert.equal(await service.moveTarget(LEGACY.instanceId), undefined, "a moved instance is not moved again");
+  assert.deepEqual(client.authorizedCidrs, ["198.51.100.77/32"], "nothing else was let in");
+});
+
 test("a saved moved handle keeps its key names; one that is not joined, or names none, keeps no such record", () => {
   const moved = movedHandle(LEGACY, "2026-12-19T10:00:00.000Z");
   assert.deepEqual(normalizeAwsWorkerHandle(JSON.parse(JSON.stringify(moved)))?.legacySsh, moved.legacySsh);
@@ -123,14 +157,12 @@ test("a moved instance keeps its key pair on AWS yet is set up and grown through
   client.discovered = [{ ...info }];
   const operations: string[] = [];
   const service = serviceWith(settings, new Map([[NEW_CREDS.accessKeyId, client]]), {
-    generateKeyMaterial: async () => { throw new Error("no key for a moved instance"); },
     sshExec: async () => { throw new Error("no SSH to a moved instance"); },
     joinedOperate: async (instanceId, operation) => { operations.push(`${instanceId}:${operation.op}`); return { sizeGb: 64 }; }
   });
   const prepared = await service.prepareWorker({ operationId: "op-moved", rootVolumeSizeGb: 64 });
   assert.equal(prepared.handle.joined, true);
   assert.deepEqual(prepared.handle.legacySsh, settings.handle?.legacySsh);
-  assert.deepEqual(client.importedKeyPairs, []);
   const grown = await service.growDisk(prepared);
   assert.deepEqual(operations, [`${LEGACY.instanceId}:disk.grow`]);
   assert.deepEqual(grown.handle.legacySsh?.accessKeyName, "accordagents-access-old");
@@ -145,10 +177,10 @@ const KEY_BODY = "AAAAC3NzaC1lZDI1NTE5AAAAIOwnkey0000000000000000000000000000000
 class CleanupEc2 extends FakeEc2Client {
   ingress: string[] = [];
   revokedIngress: string[] = [];
-  async replaceDeviceSshIngress(securityGroupId: string, cidr: string, deviceId: string): Promise<void> {
+  override async replaceDeviceSshIngress(securityGroupId: string, cidr: string, deviceId?: string): Promise<void> {
     this.ingress.push(`${securityGroupId} ${cidr} ${deviceId}`);
   }
-  async revokeDeviceSshIngress(securityGroupId: string, deviceId: string): Promise<void> {
+  override async revokeDeviceSshIngress(securityGroupId: string, deviceId?: string): Promise<void> {
     this.revokedIngress.push(`${securityGroupId} ${deviceId}`);
   }
 }
@@ -260,6 +292,44 @@ test("deleting a moved instance takes this computer's key pair, local key and th
   assert.deepEqual(client.terminatedInstances, [MOVED_ID]);
   assert.deepEqual(client.deletedKeyPairs, ["accordagents-worker-mine"]);
   assert.deepEqual(client.deletedSecurityGroups, [LEGACY.securityGroupId]);
+});
+
+test("a moved instance is let read its tags once, so another computer's environment reaches it as on a new one", async () => {
+  const { settings, client, service } = await cleanupSetup();
+  await service.noteMachinesMoved();
+  assert.deepEqual(client.tagsReadable, [MOVED_ID]);
+  assert.ok(settings.handle?.legacySsh?.tagsReadAt);
+  await service.noteMachinesMoved();
+  assert.deepEqual(client.tagsReadable, [MOVED_ID], "not asked again");
+  assert.equal((await service.status()).notices, undefined);
+});
+
+test("keys that may not let it read its tags say how to fix it, and the setup command's new keys do it", async () => {
+  const { settings, client, service } = await cleanupSetup();
+  client.tagsReadableError = notAuthorized();
+  await service.noteMachinesMoved();
+  assert.ok(settings.handle?.legacySsh?.cleanedAt, "the SSH cleanup does not wait for it");
+  assert.ok(settings.handle?.legacySsh?.tagsRefusedAt);
+  assert.deepEqual((await service.status()).notices, [INSTANCE_TAGS_NEED_SETUP_COMMAND]);
+  client.tagsReadableError = undefined;
+  await service.adoptCredentials(encodeWorkerBlob(NEW_CREDS));
+  for (let i = 0; i < 50 && !settings.handle?.legacySsh?.tagsReadAt; i += 1) await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(client.tagsReadable, [MOVED_ID]);
+  assert.equal(settings.handle?.legacySsh?.tagsRefusedAt, undefined);
+  assert.equal((await service.status()).notices, undefined);
+});
+
+test("a network failure while letting it read its tags is not taken as a refusal: the next look tries again", async () => {
+  const { settings, client, service, advance } = await cleanupSetup();
+  client.tagsReadableError = new Error("socket hang up");
+  await service.noteMachinesMoved();
+  assert.equal(settings.handle?.legacySsh?.tagsRefusedAt, undefined);
+  assert.equal(settings.handle?.legacySsh?.tagsReadAt, undefined);
+  assert.equal((await service.status()).notices, undefined);
+  client.tagsReadableError = undefined;
+  advance(15 * 60_000);
+  await service.noteMachinesMoved();
+  assert.deepEqual(client.tagsReadable, [MOVED_ID]);
 });
 
 test("the removal script takes only this key's line, and only when every machine service has its watchdog", async () => {

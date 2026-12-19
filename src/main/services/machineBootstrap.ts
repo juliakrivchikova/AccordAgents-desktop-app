@@ -84,7 +84,40 @@ const JOIN_SCRIPT = "/usr/local/lib/accordagents/join.sh";
 const JOIN_UNIT = "accordagents-join.service";
 const JOIN_END = "ACCORDAGENTS_JOIN_END";
 const BOOTSTRAP_END = "ACCORDAGENTS_BOOTSTRAP_END";
-const ENVS_UNIT = "accordagents-envs";
+
+/** The unit that sets up another computer's environment from the instance's
+ *  tags (machineEnvTags.ts, the User 2026-12-18). */
+export const MACHINE_ENVS_UNIT = "accordagents-envs";
+
+/** Its service and timer: the loader, every minute, once it is in place. A
+ *  new AWS machine gets them at its first boot; an instance set up over SSH
+ *  by an earlier version gets them with its one-time move (`--take-watchdog
+ *  --aws-environments`, agreement «единый механизм…», 2.9). */
+export function machineEnvsUnits(user: string): { service: string; timer: string } {
+  return {
+    service: [
+      "[Unit]",
+      "Description=AccordAgents environments from the instance's tags",
+      "Wants=network-online.target",
+      "After=network-online.target",
+      `ConditionPathExists=${MACHINE_LOADER_PATH}`,
+      "[Service]",
+      "Type=oneshot",
+      `ExecStart=/usr/bin/env node ${MACHINE_LOADER_PATH} --user ${shellQuotePosix(user)} --from-tags`,
+      ""
+    ].join("\n"),
+    timer: [
+      "[Unit]",
+      "Description=AccordAgents environments from the instance's tags",
+      "[Timer]",
+      "OnBootSec=1min",
+      "OnUnitInactiveSec=1min",
+      "[Install]",
+      "WantedBy=timers.target",
+      ""
+    ].join("\n")
+  };
+}
 
 /**
  * What a new AWS instance runs as root at its first boot (agreement «единый
@@ -104,6 +137,7 @@ export function machineAwsUserData(input: { loader: string; params: MachineAwsJo
   const bootstrap = machineBootstrapScript(input.loader).replace(/\n$/, "");
   if (bootstrap.split("\n").some((row) => row.trim() === BOOTSTRAP_END)) throw new Error("The bootstrap cannot be embedded.");
   const user = input.user ?? "ubuntu";
+  const envs = machineEnvsUnits(user);
   const script = [
     "#!/bin/bash",
     "set -euo pipefail",
@@ -145,27 +179,14 @@ export function machineAwsUserData(input: { loader: string; params: MachineAwsJo
     JOIN_END,
     // Another computer's environment comes in the instance's tags
     // (machineEnvTags.ts): read every minute once the loader is in place.
-    `cat > /etc/systemd/system/${ENVS_UNIT}.service <<'${JOIN_END}'`,
-    "[Unit]",
-    "Description=AccordAgents environments from the instance's tags",
-    "Wants=network-online.target",
-    "After=network-online.target",
-    `ConditionPathExists=${MACHINE_LOADER_PATH}`,
-    "[Service]",
-    "Type=oneshot",
-    `ExecStart=/usr/bin/env node ${MACHINE_LOADER_PATH} --user ${shellQuotePosix(user)} --from-tags`,
+    `cat > /etc/systemd/system/${MACHINE_ENVS_UNIT}.service <<'${JOIN_END}'`,
+    envs.service.replace(/\n$/, ""),
     JOIN_END,
-    `cat > /etc/systemd/system/${ENVS_UNIT}.timer <<'${JOIN_END}'`,
-    "[Unit]",
-    "Description=AccordAgents environments from the instance's tags",
-    "[Timer]",
-    "OnBootSec=1min",
-    "OnUnitInactiveSec=1min",
-    "[Install]",
-    "WantedBy=timers.target",
+    `cat > /etc/systemd/system/${MACHINE_ENVS_UNIT}.timer <<'${JOIN_END}'`,
+    envs.timer.replace(/\n$/, ""),
     JOIN_END,
     "systemctl daemon-reload",
-    `systemctl enable --now ${ENVS_UNIT}.timer >/dev/null 2>&1`,
+    `systemctl enable --now ${MACHINE_ENVS_UNIT}.timer >/dev/null 2>&1`,
     `systemctl enable ${JOIN_UNIT} >/dev/null 2>&1`,
     // Not waited for: cloud-init's own start-up is still running.
     `systemctl start --no-block ${JOIN_UNIT}`,

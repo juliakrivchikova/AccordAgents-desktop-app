@@ -8,7 +8,7 @@ import { runCommand } from "../main/services/command";
 import { machineMirrorProbeScript, machinePublishMirrorScript, parseMachineMirrorProbe } from "../main/services/machineInstallScripts";
 import type { MachineOperationContext } from "../main/services/machineOperations/runner";
 import { extractProjectTar } from "../main/services/projectCopy/extract";
-import { linuxLineEndingsScript, REMOTE_MIRROR_DIRNAME } from "../main/services/remoteMirrorSync";
+import { linuxLineEndingsScript, REMOTE_MIRROR_DIRNAME } from "../main/services/projectMirror";
 
 /** What `project.copy` answers: the copy as it is now, and whether this
  *  operation made it. */

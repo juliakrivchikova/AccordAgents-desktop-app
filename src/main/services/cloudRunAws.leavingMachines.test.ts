@@ -9,45 +9,8 @@ import {
   OLD_HANDLE, OLD_RUNNING, serviceWith, waitFor
 } from "./cloudRunAws/test/awsFixtures";
 
-test("refreshed credentials use a new launch token after the configured worker is gone", async () => {
-  const settings = new FakeSettings();
-  settings.credentials = OLD_CREDS;
-  settings.handle = OLD_HANDLE;
-  settings.mode = "aws";
-  settings.provisioningToken = "completed-launch-token";
-  const previous = new FakeEc2Client({ instanceId: "i-old", state: "terminated" });
-  const refreshed = new FakeEc2Client();
-  refreshed.discovered = [];
-  const originalRun = refreshed.runInstance.bind(refreshed);
-  let ambiguous = true;
-  refreshed.runInstance = async (spec) => {
-    if (ambiguous) {
-      ambiguous = false;
-      refreshed.runCount += 1;
-      refreshed.runTokens.push(spec.clientToken);
-      throw new Error("socket closed after replacement launch");
-    }
-    return originalRun(spec);
-  };
-  const service = serviceWith(settings, new Map([
-    [OLD_CREDS.accessKeyId, previous],
-    [NEW_CREDS.accessKeyId, refreshed]
-  ]));
-
-  const request = {
-    operationId: "old-operation",
-    clientToken: "completed-launch-token",
-    blob: encodeWorkerBlob(NEW_CREDS)
-  };
-  await assert.rejects(() => service.prepareWorker(request), /socket closed/);
-  assert.notEqual(refreshed.runTokens[0], "completed-launch-token");
-  await service.prepareWorker(request);
-  assert.equal(refreshed.runCount, 2);
-  assert.equal(refreshed.runTokens.length, 2);
-  assert.equal(refreshed.runTokens[0], refreshed.runTokens[1]);
-  assert.notEqual(refreshed.runTokens[0], "completed-launch-token");
-  assert.equal(settings.provisioningToken, undefined);
-});
+/** Another instance, one that joined the server by itself: no key pair. */
+const JOINED_SHARED: AwsWorkerInstanceInfo = { ...OLD_RUNNING, instanceId: "i-shared", keyName: undefined };
 
 test("Delete terminates the instance and removes its machines through Remove, then the connection", async () => {
   const { settings, removed, removeMachine } = instanceWithMachines();
@@ -271,7 +234,7 @@ test("a preparation that starts while a gone instance is forgotten waits, and ke
   await new Promise((resolve) => setImmediate(resolve));
   const preparing = service.prepareWorker({ operationId: "new-instance" });
   await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(client.runCount, 0, "nothing is launched while the old instance is being forgotten");
+  assert.equal(client.launches.length, 0, "nothing is launched while the old instance is being forgotten");
   release();
   assert.equal((await looking).notices?.join("\n"), GONE_NOTICE);
   const prepared = await preparing;
@@ -289,7 +252,7 @@ test("a look while a preparation runs forgets nothing", async () => {
   class SlowDiscovery extends FakeEc2Client {
     override async findWorkerInstances(): Promise<AwsWorkerInstanceInfo[]> {
       await gate;
-      return [{ instanceId: "i-adopted", state: "running", region: "us-east-1", securityGroupId: "sg-a", keyName: "k", instanceType: "t3.small", rootVolumeSizeGb: 8 }];
+      return [{ instanceId: "i-adopted", state: "running", region: "us-east-1", securityGroupId: "sg-a", instanceType: "t3.small", rootVolumeSizeGb: 8 }];
     }
   }
   const client = new SlowDiscovery({ instanceId: OLD_HANDLE.instanceId, state: "terminated" });
@@ -363,7 +326,7 @@ test("Recreate that cannot terminate the old instance removes no machine", async
   await assert.rejects(service.recreateWorker(recreateRequest(), OLD_HANDLE.instanceId, "recreate"), /could not be confirmed terminated/);
   assert.deepEqual(removed, []);
   assert.deepEqual(settings.handle, OLD_HANDLE);
-  assert.equal(client.runCount, 0);
+  assert.equal(client.launches.length, 0);
 });
 
 test("Recreate whose machine removal fails still launches the new instance, and a later look removes the old machines", async () => {
@@ -412,7 +375,7 @@ test("a new instance keeps the machines of a saved instance that is stopped or w
     const { settings, removed, removeMachine } = instanceWithMachines();
     settings.handle = { ...OLD_HANDLE, region: "eu-west-1" };
     const west = new InstancesEc2Client({ ...OLD_RUNNING, state: "stopped", region: "eu-west-1" });
-    const east = new InstancesEc2Client({ ...OLD_RUNNING, instanceId: "i-shared", region: "us-east-1" });
+    const east = new InstancesEc2Client({ ...JOINED_SHARED, region: "us-east-1" });
     const logs: Array<[string, Record<string, unknown>]> = [];
     const service = serviceWith(settings, new Map([[`${OLD_CREDS.accessKeyId}:eu-west-1`, west], [`${OLD_CREDS.accessKeyId}:us-east-1`, east]]),
       { removeMachine, logger: (event, payload) => { logs.push([event, payload]); } });
@@ -443,7 +406,7 @@ test("starting the saved instance again touches no machine", async () => {
   const service = serviceWith(settings, new Map([[OLD_CREDS.accessKeyId, client]]), { removeMachine });
   assert.equal((await service.prepareWorker({ operationId: "start" })).handle.instanceId, OLD_HANDLE.instanceId);
   assert.deepEqual(removed, []);
-  assert.equal(client.runCount, 0);
+  assert.equal(client.launches.length, 0);
 });
 
 // ---- the second review of leaving machines ------------------------------------
@@ -483,8 +446,7 @@ test("pasted keys that see another worker while AWS refuses the saved ones adopt
   const { settings, removed, removeMachine } = instanceWithMachines();
   const refusedOld = new InstancesEc2Client({ ...OLD_RUNNING, state: "terminated" });
   refusedOld.describeError = notAuthorized();
-  const shared = { ...OLD_RUNNING, instanceId: "i-shared" };
-  const fresh = new InstancesEc2Client(shared);
+  const fresh = new InstancesEc2Client(JOINED_SHARED);
   const service = serviceWith(settings, new Map([[OLD_CREDS.accessKeyId, refusedOld], [NEW_CREDS.accessKeyId, fresh]]), { removeMachine });
 
   const prepared = await service.prepareWorker({ operationId: "new-keys", blob: encodeWorkerBlob(NEW_CREDS) });
@@ -632,7 +594,7 @@ test("the refused keys' account is recorded from AWS's refusal", async () => {
   const refusedOld = new InstancesEc2Client({ ...OLD_RUNNING, state: "terminated" });
   refusedOld.describeError = Object.assign(new Error("User: arn:aws:iam::111111111111:user/accordagents-worker-device-a is not authorized to perform: "
     + "ec2:DescribeInstances because no identity-based policy allows the ec2:DescribeInstances action"), { name: "UnauthorizedOperation" });
-  const fresh = new InstancesEc2Client({ ...OLD_RUNNING, instanceId: "i-shared" });
+  const fresh = new InstancesEc2Client(JOINED_SHARED);
   const service = serviceWith(settings, new Map([[OLD_CREDS.accessKeyId, refusedOld], [NEW_CREDS.accessKeyId, fresh]]), { removeMachine });
   await service.prepareWorker({ operationId: "new-keys", blob: encodeWorkerBlob(NEW_CREDS) });
   assert.deepEqual(settings.leaving.map((entry) => [entry.machineId, entry.unverified, entry.region, entry.accountId]),

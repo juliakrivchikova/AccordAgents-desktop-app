@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readMachineBundle } from "./machineInstaller";
-import { bundleFixture, harness, probeOutput, TARGET, type Harness } from "./machineInstaller/test/installerFixtures";
+import { bundleFixture, harness, INSTANCE, probeOutput, TARGET, type Harness } from "./machineInstaller/test/installerFixtures";
 
 // The one-time move of a machine set up over SSH (agreement «единый механизм
 // обслуживания машин через сервер», 2.9): the last install over SSH puts its
@@ -89,4 +89,18 @@ test("a machine whose user has no root without a password takes no watchdog and 
   assert.ok(!String(h.calls[unit]?.input).includes("ExecStartPre"));
   assert.ok(result.snapshot.warnings?.some((warning) => /cannot run commands as root without a password/.test(warning)));
   assert.equal(result.record.transitionedAt, undefined);
+});
+
+test("a machine on an AWS instance this app made also takes the timer that reads another computer's environment from its tags; one elsewhere does not", async () => {
+  const onAws = (h: Harness) => h.calls[indexOf(h, (script) => script.includes("--take-watchdog"))].script;
+  const took = { h: undefined as Harness | undefined };
+  const aws = harness({ probe: RUNNING_OLD, updatesItself: () => Boolean(took.h?.calls.some((call) => call.script.includes("--take-watchdog"))) });
+  took.h = aws;
+  await aws.service.upgrade({ machineId: "m1", operationId: "op-aws", target: INSTANCE });
+  assert.match(onAws(aws), / --aws-environments$/m);
+  const other = { h: undefined as Harness | undefined };
+  const own = harness({ probe: RUNNING_OLD, updatesItself: () => Boolean(other.h?.calls.some((call) => call.script.includes("--take-watchdog"))) });
+  other.h = own;
+  await own.service.upgrade({ machineId: "m1", operationId: "op-own", target: TARGET });
+  assert.doesNotMatch(onAws(own), /--aws-environments/);
 });

@@ -1,3 +1,6 @@
+import { copyFile, mkdir, rename, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { MACHINE_ENVS_UNIT, MACHINE_LOADER_PATH, machineEnvsUnits } from "../main/services/machineBootstrap";
 import { machineInstallLayout } from "../main/services/machineInstallScripts";
 import { machineRootHelperScript } from "../main/services/machineRootHelper";
 import { MACHINE_WATCHDOG_UNIT, machineWatchdogScript, machineWatchdogUnits } from "../main/services/machineWatchdog";
@@ -11,6 +14,9 @@ export interface TakeWatchdogArgs {
   serviceName: string;
   installRoot: string;
   userDataDir: string;
+  /** An AWS instance: it also takes another computer's environment from
+   *  its tags from now on, as a new AWS machine does (the User, 2026-12-18). */
+  awsEnvironments?: boolean;
 }
 
 /**
@@ -33,7 +39,23 @@ export async function takeWatchdog(args: TakeWatchdogArgs): Promise<void> {
   await installWatchdog({
     user: args.user, layout, nodePath: process.execPath, encrypted: false, script: machineWatchdogScript(), units: machineWatchdogUnits()
   });
+  if (args.awsEnvironments) await installEnvironmentsFromTags(args.user, path.join(layout.currentLink, "accordagents-loader-aws.cjs"));
   await run("systemctl", ["daemon-reload"]);
   await run("systemctl", ["enable", "--now", `${MACHINE_WATCHDOG_UNIT}.timer`]);
+  if (args.awsEnvironments) await run("systemctl", ["enable", "--now", `${MACHINE_ENVS_UNIT}.timer`]);
   await finishSetupCommand({ ok: true });
+}
+
+/** The loader this release came with, where a new AWS machine keeps it, and
+ *  the unit that runs it every minute for the environments the instance's
+ *  tags ask for (machineBootstrap.ts). The instance reads its tags only once
+ *  its computer lets it (sshCleanup.ts): until then it finds none. */
+async function installEnvironmentsFromTags(user: string, loader: string): Promise<void> {
+  await mkdir(path.dirname(MACHINE_LOADER_PATH), { recursive: true, mode: 0o755 });
+  await copyFile(loader, `${MACHINE_LOADER_PATH}.new`);
+  await run("chmod", ["644", `${MACHINE_LOADER_PATH}.new`]);
+  await rename(`${MACHINE_LOADER_PATH}.new`, MACHINE_LOADER_PATH);
+  const units = machineEnvsUnits(user);
+  await writeFile(`/etc/systemd/system/${MACHINE_ENVS_UNIT}.service`, units.service, { mode: 0o644 });
+  await writeFile(`/etc/systemd/system/${MACHINE_ENVS_UNIT}.timer`, units.timer, { mode: 0o644 });
 }

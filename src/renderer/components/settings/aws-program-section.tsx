@@ -82,7 +82,7 @@ export function AwsProgramSection(props: {
           <>
             <div className="gen-card-divider" />
             <Row title="Connection" testId="aws-cloud-run-readiness" desc={connection.desc}
-              error={[connection.error, status.machineProblem].filter(Boolean).join(" ") || undefined} />
+              error={connection.error} />
           </>
         ) : null}
       </div>

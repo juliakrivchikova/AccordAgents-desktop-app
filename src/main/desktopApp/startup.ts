@@ -20,7 +20,6 @@ import {
 import { releaseVersion } from "../services/appUpdateLatest";
 import { MachineAutoUpgradeService } from "../services/machineAutoUpgrade";
 import { machineUpgradeTarget } from "../services/machineUpgradeTarget";
-import { MachineRecoveryService } from "../services/machineRecovery";
 import { MachineInactivityCheck } from "../services/machineInactivity";
 import { ensureLoginShellEnvPrimed } from "../services/command";
 import { FILE_PREVIEW_PROTOCOL } from "../../shared/filePreview";
@@ -33,7 +32,7 @@ import {
 } from "./hubLink";
 import { hubFeedReads, publishHubRoster } from "./hubRoster";
 import { registerIpc } from "./ipc/registerIpc";
-import { inspectCloudMachine, machineListResult } from "./machineRequests";
+import { machineListResult } from "./machineRequests";
 import { removeRelayEra } from "./machines";
 import { forgetRuntimeOnServer, putRuntimeOnce, shippedRuntime } from "./machineInvites";
 import { broadcastScripts } from "./scheduledScripts";
@@ -423,9 +422,7 @@ export function startWhenReady(desktopApp: DesktopApp): void {
         machineActivity: (machineId) => link.machineActivity(machineId),
         resolveTarget: (record) => machineUpgradeTarget(record, {
           machineInstanceId: async (machineId) => (await desktopApp.settingsService.listMachines()).find((item) => item.id === machineId)?.awsInstanceId,
-          configuredInstanceId: async () => (await desktopApp.settingsService.getPublicSettings()).cloudRuns.awsHandle?.instanceId,
-          ensureExistingWorker: (instanceId, options) => desktopApp.cloudRunAwsService.ensureExistingWorkerForRun(instanceId, options),
-          inspect: () => desktopApp.cloudRunAwsService.workerForInspection(),
+          moveTarget: (instanceId) => desktopApp.cloudRunAwsService.moveTarget(instanceId),
           log: (event, payload) => { void desktopApp.debugLogService.write(event, payload); }
         }),
         payloadReady: () => {
@@ -461,33 +458,6 @@ export function startWhenReady(desktopApp: DesktopApp): void {
         });
       });
       desktopApp.evaluateMachineUpdates = () => { void autoUpgrade.evaluate(); };
-      desktopApp.machineRecovery = new MachineRecoveryService({
-        now: () => Date.now(),
-        linkStartedAt: () => desktopApp.machineLinkStartedAt,
-        // Where the machine is met says whether it is there: its room on the
-        // relay, or on the User's server for a machine that talks only to it.
-        linkState: (machineId) => link.presenceState(machineId),
-        machineOnInstance: () => desktopApp.cloudRunAwsService.autoStopMachineRecord(),
-        instanceRunningSince: () => desktopApp.cloudRunAwsService.instanceRunningSince(),
-        setupRunning: (machineId) => Boolean(desktopApp.machineInstallerService.activeOperation(machineId)),
-        updatesItself: (machineId) => link.machineUpdatesItself(machineId),
-        inspect: (record) => inspectCloudMachine(desktopApp, record),
-        reinstall: async (machineId) => {
-          // A turn sent meanwhile waits for the new program instead of
-          // reaching one that is about to be stopped.
-          const release = link.holdTurns(machineId, "The cloud machine's program is being set up again.");
-          try {
-            await desktopApp.cloudRunPreparation.prepareRuntime({ agentsChecked: true, machineId, automatic: true });
-          } finally {
-            release();
-          }
-          void autoUpgrade.evaluate();
-          void machineListResult(desktopApp).then((result) => sendToMainWindow(desktopApp, "machines:updated", result)).catch(() => undefined);
-        },
-        log: (event, payload) => { void desktopApp.debugLogService.write(event, payload); }
-      });
-      const recoveryTimer = setInterval(() => { void desktopApp.machineRecovery?.check(); }, 60_000);
-      recoveryTimer.unref?.();
       desktopApp.retryMachineUpdate = (machineId) => autoUpgrade.retry(machineId);
       desktopApp.chatService.onParticipantRunSettled(() => { if (autoUpgrade.hasWaiting()) void autoUpgrade.evaluate(); });
       // A turn started from the phone ends on the machine without an event this

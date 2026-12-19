@@ -40,7 +40,7 @@ export function AwsSetupSection(props: { running: boolean; checks: AwsSetupCheck
     props.checks.fail(undefined);
     if (provider) setSignIn({ provider, open: true });
     try {
-      props.checks.accept(await window.consensus.setupCloudRunWorker(undefined, { signIn: provider ?? "none" }));
+      props.checks.accept(await window.consensus.setupCloudRunWorker({ signIn: provider ?? "none" }));
     } catch (cause) {
       props.checks.fail(cleanError(cause));
     } finally {

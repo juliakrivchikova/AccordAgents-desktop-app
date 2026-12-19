@@ -5,7 +5,7 @@ import path from "node:path";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { runCommand } from "../command";
-import { isMirrorEntrySkipped } from "../remoteMirrorSync";
+import { isMirrorEntrySkipped } from "../projectMirror";
 import { tarArchive } from "../tarArchive";
 import { collectEntries, gitIndexModes } from "./entries";
 

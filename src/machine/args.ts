@@ -25,7 +25,7 @@ export interface MachineArgs {
   watchdog?: boolean;
   /** Setup only, as root: install this environment's root helper and
    *  watchdog (the one-time move of a machine set up over SSH, takeWatchdog.ts). */
-  takeWatchdog?: { user: string; serviceName: string; installRoot: string; userDataDir: string };
+  takeWatchdog?: { user: string; serviceName: string; installRoot: string; userDataDir: string; awsEnvironments?: boolean };
   /** Watchdog only: download this environment's confirmed release from its
    *  server into its program folder (programUpdate.ts). */
   fetchRelease?: boolean;
@@ -115,17 +115,18 @@ export function parseArgs(argv: string[]): MachineArgs {
     deviceIdentity };
 }
 
-/** `--take-watchdog --user <name> --service <unit> --install-root <dir> --user-data <dir>`. */
+/** `--take-watchdog --user <name> --service <unit> --install-root <dir> --user-data <dir> [--aws-environments]`. */
 function takeWatchdogArgs(argv: string[]): NonNullable<MachineArgs["takeWatchdog"]> {
   const value = (flag: string, pattern: RegExp): string => {
     const at = argv.indexOf(flag);
     const given = at >= 0 ? argv[at + 1] : undefined;
-    if (given === undefined || !pattern.test(given)) throw new Error(`--take-watchdog needs ${flag} <value>.`);
+    if (given === undefined || given.startsWith("-") || !pattern.test(given)) throw new Error(`--take-watchdog needs ${flag} <value>.`);
     return given;
   };
   const dir = /^\/[A-Za-z0-9._/+@-]+$/;
   return {
     user: value("--user", /^[a-z_][a-z0-9_-]{0,31}$/), serviceName: value("--service", /^[A-Za-z0-9_.@-]+$/),
-    installRoot: value("--install-root", dir), userDataDir: value("--user-data", dir)
+    installRoot: value("--install-root", dir), userDataDir: value("--user-data", dir),
+    ...(argv.includes("--aws-environments") ? { awsEnvironments: true } : {})
   };
 }

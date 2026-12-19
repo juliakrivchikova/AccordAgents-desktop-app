@@ -3,12 +3,9 @@ import type {
   AnswerMachineInactivityRequest, CreateMachineRequest, CreateMachineResult, MachineEnrollmentRequest, MachineInactivityQuestion,
   MachineListResult, MachineTrustedDevicesResult, RemoveMachineRequest, SaveTrustedDeviceRequest
 } from "../../../shared/machineLink";
-import type {
-  MachineInstallRecord, MachineInstallRequest, MachineInstallResult, MachineMirrorBootstrapRequest, MachineMirrorBootstrapResult,
-  MachineRuntimePayloadInfo, MachineRuntimeProbe, MachineSshTarget, MachineUpgradeRequest
-} from "../../../shared/machineInstall";
+import type { MachineInstallRecord } from "../../../shared/machineInstall";
 import { publishHubRoster } from "../hubRoster";
-import { assertMachineId, assertMachineSshTarget, machineListResult, trustedDevicesResult } from "../machineRequests";
+import { assertMachineId, machineListResult, trustedDevicesResult } from "../machineRequests";
 import { createMachine, removeMachine } from "../machines";
 import { createMachineInvite } from "../machineInvites";
 import { createAwsMachine } from "../awsMachineJoin";
@@ -16,7 +13,6 @@ import type { CreateAwsMachineRequest } from "../../../shared/machineLink";
 import { readThisMachine } from "../../services/hostedMachines/thisMachine";
 import type { CreateHostedVmRequest, ResizeHostedVmRequest } from "../../../shared/types";
 import { sendToMainWindow } from "../windowState";
-import { bootstrapMachineProject } from "../machineSetup";
 import type { DesktopApp } from "../desktopApp";
 
 export function registerMachinesIpc(desktopApp: DesktopApp): void {
@@ -72,42 +68,6 @@ export function registerMachinesIpc(desktopApp: DesktopApp): void {
     return removeMachine(desktopApp, id);
   });
 
-  ipcMain.handle("machines:install-probe", async (_event, request: { machineId: string; target: MachineSshTarget }): Promise<MachineRuntimeProbe> => {
-    return desktopApp.machineInstallerService.probe(assertMachineSshTarget(request?.target));
-  });
-
-  ipcMain.handle("machines:install", async (_event, request: MachineInstallRequest): Promise<MachineInstallResult> => {
-    return desktopApp.machineInstallerService.install(
-      { ...request, machineId: assertMachineId(request?.machineId), target: assertMachineSshTarget(request?.target) },
-      (snapshot) => sendToMainWindow(desktopApp, "machines:install-progress", snapshot)
-    ).then(async (result) => {
-      sendToMainWindow(desktopApp, "machines:updated", await machineListResult(desktopApp));
-      return result;
-    });
-  });
-
-  ipcMain.handle("machines:upgrade", async (_event, request: MachineUpgradeRequest): Promise<MachineInstallResult> => {
-    return desktopApp.machineInstallerService.upgrade(
-      { ...request, machineId: assertMachineId(request?.machineId), target: assertMachineSshTarget(request?.target) },
-      (snapshot) => sendToMainWindow(desktopApp, "machines:install-progress", snapshot)
-    ).then(async (result) => {
-      sendToMainWindow(desktopApp, "machines:updated", await machineListResult(desktopApp));
-      return result;
-    });
-  });
-
-  ipcMain.handle("machines:bootstrap-mirror", async (_event, request: MachineMirrorBootstrapRequest): Promise<MachineMirrorBootstrapResult> => {
-    // Defaults to the project the app currently has open, so the Machines
-    // screen does not need its own project picker.
-    const localPath = (typeof request?.localPath === "string" ? request.localPath.trim() : "")
-      || (await desktopApp.settingsService.getPublicSettings()).lastRepoPath?.trim()
-      || "";
-    if (!localPath) {
-      throw new Error("Open a project first; there is nothing to put on the machine.");
-    }
-    return bootstrapMachineProject(desktopApp, assertMachineId(request?.machineId), localPath);
-  });
-
   ipcMain.handle("machines:install-list", async (): Promise<MachineInstallRecord[]> => desktopApp.settingsService.listMachineInstalls());
 
   // A machine answers the devices on this list, so the User can see exactly
@@ -131,8 +91,6 @@ export function registerMachinesIpc(desktopApp: DesktopApp): void {
     publishHubRoster(desktopApp);
     return trustedDevicesResult(desktopApp);
   });
-
-  ipcMain.handle("machines:install-payload", async (): Promise<MachineRuntimePayloadInfo> => desktopApp.machineInstallerService.readPayload());
 
   ipcMain.handle("machines:enrollment", async (_event, request: MachineEnrollmentRequest): Promise<CreateMachineResult> => {
     const id = typeof request?.id === "string" ? request.id.trim() : "";

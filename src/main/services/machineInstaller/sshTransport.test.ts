@@ -4,8 +4,8 @@ import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "n
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { runCommand } from "./command";
-import { uploadDirectoryThroughTar } from "./machineDirectoryUpload";
+import { runCommand } from "../command";
+import { uploadDirectoryThroughTar } from "./sshTransport";
 
 // The machine's half is bash, tar and rsync, run here in place of ssh.
 const skip = (process.platform === "win32" || spawnSync("rsync", ["--version"]).status !== 0) && "needs bash, tar and rsync, as a machine has";
@@ -69,7 +69,7 @@ test("a file that cannot be read fails the copy with its own reason, and the fol
   await mkdir(destination, { recursive: true });
   await writeFile(path.join(destination, "stale.txt"), "kept: the copy never applied\n");
   await chmod(path.join(source, "src", "app.ts"), 0o000);
-  await assert.rejects(upload(source, destination), /EACCES/);
+  await assert.rejects(upload(source, destination), /src\/app\.ts: this computer does not allow reading it/);
   assert.equal(await readFile(path.join(destination, "stale.txt"), "utf8"), "kept: the copy never applied\n");
   assert.deepEqual(await readdir(path.join(root, "home", ".accordagents", "uploads")), []);
 });

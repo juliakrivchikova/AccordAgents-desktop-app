@@ -7,7 +7,6 @@ import {
 } from "../../../../shared/machineInstall";
 import { parseWorkerBlob } from "../../awsWorkerProvisioning";
 import type { AwsWorkerCredentials } from "../../awsWorkerProvisioning";
-import { machineRecoveryMessage } from "../access/errorText";
 import { powerConfigFor } from "../setup/workerSpec";
 import type { AwsModules } from "../modules";
 import type { AwsDependencies } from "../dependencies";
@@ -20,7 +19,7 @@ const SWITCH_REPORT_MARGIN_MS = 2_000;
 export class AutoStop {
   constructor(
     private readonly aws: Pick<AwsModules, "bootstrap" | "installedPrograms">,
-    private readonly deps: Pick<AwsDependencies, "appVersion" | "machineConnected" | "machineRecoveryFailure" | "settings">
+    private readonly deps: Pick<AwsDependencies, "appVersion" | "machineConnected" | "settings">
   ) {}
 
   /** The phone's start key for this app's instance, as a paired phone uses it,
@@ -37,13 +36,12 @@ export class AutoStop {
     return { ...(machines.length === 1 ? { machineId: machines[0].id } : {}), config };
   }
 
-  /** The switch and the program's state added to an instance status. A
-   *  settings read that fails leaves the switch unknown, never "on". */
+  /** The switch added to an instance status. A settings read that fails
+   *  leaves the switch unknown, never "on". */
   async withMachineState(credentials: AwsWorkerCredentials, handle: AwsWorkerHandleInfo,
     status: AwsWorkerStatus): Promise<AwsWorkerStatus> {
-    const machineProblem = status.state === "running" ? await this.machineDown(handle).catch(() => undefined) : undefined;
-    const autoStop = await this.autoStopFor(credentials, handle, status.state, Boolean(machineProblem)).catch(() => undefined);
-    return { ...status, ...(autoStop ? { autoStop } : {}), ...(machineProblem ? { machineProblem } : {}) };
+    const autoStop = await this.autoStopFor(credentials, handle, status.state).catch(() => undefined);
+    return { ...status, ...(autoStop ? { autoStop } : {}) };
   }
 
   /** The stop key for a machine that runs on this app's instance, or
@@ -59,12 +57,9 @@ export class AutoStop {
   }
 
   private async autoStopFor(credentials: AwsWorkerCredentials, handle: AwsWorkerHandleInfo,
-    state: AwsWorkerStatus["state"], machineDown = false): Promise<AwsWorkerAutoStop> {
+    state: AwsWorkerStatus["state"]): Promise<AwsWorkerAutoStop> {
     const power = powerConfigFor(credentials, handle);
     if (!power) return { enabled: false, needsSetup: true };
-    // A program that is not back is shown as itself, not as a detail of
-    // automatic stop: nothing else about the switch can be fixed meanwhile.
-    if (state === "running" && machineDown) return { enabled: await this.deps.settings.getMachineAutoStopEnabled(), needsSetup: false };
     if (!await this.deps.settings.getMachineAutoStopEnabled()) {
       // Off must hold on the machine too: it is the one that stops.
       const problem = state === "running" ? await this.switchNotTaken(power, handle, false) : undefined;
@@ -133,18 +128,6 @@ export class AutoStop {
     const notTaken = await this.switchNotTaken(power, handle, true);
     if (notTaken) return notTaken;
     return idleWarningProblem(warningOf(taken.machineId));
-  }
-
-  /** Why the program on the instance's machine is still not back although
-   *  the app tried to bring it back itself, or nothing. */
-  private async machineDown(handle: AwsWorkerHandleInfo): Promise<string | undefined> {
-    const { records } = await this.aws.installedPrograms.installsOnInstance(handle);
-    for (const record of records) {
-      if (!record.installedVersion || this.deps.machineConnected?.(record.machineId) !== false) continue;
-      const failure = this.deps.machineRecoveryFailure?.(record.machineId);
-      if (failure) return machineRecoveryMessage(failure);
-    }
-    return undefined;
   }
 
   /**

@@ -4,26 +4,11 @@ import { cliModesTurnRefusal, type CliModesMachineSupport } from "../../../../sh
 import type { HubNewChatOptions } from "../../../../shared/hubProtocol";
 import type { MachineSessionMoveTarget } from "../../../../shared/memberSessionMove";
 import type {
-  ChatParticipant, ChatProviderKind, Conversation, CloudRunWorkerDoctorReport, CloudRunWorkerSettings
+  ChatParticipant, ChatProviderKind, Conversation
 } from "../../../../shared/types";
 import type { MachineMemberRestartSupport, MemberProcessFeature } from "../../../../shared/memberRestart";
 import { participantForRun } from "../members/identity";
 import type { ChatModules } from "../modules";
-
-// AWS-managed worker hook: resolves a run-ready SSH target (starting the
-// instance if needed) and tracks activity for idle auto-stop.
-export interface CloudRunAwsResolver {
-  ensureWorkerForRun(): Promise<CloudRunWorkerSettings>;
-  noteRunStarted(runId: string): void;
-  noteRunEnded(runId: string): Promise<void>;
-}
-
-export interface CloudRunDoctorProbe {
-  diagnose(
-    settings: CloudRunWorkerSettings,
-    options?: { requirePersistentStorage?: boolean; requiredProviderKind?: ChatProviderKind }
-  ): Promise<CloudRunWorkerDoctorReport>;
-}
 
 /** What each machine's runtime can do for its members, as the desktop last heard from it. */
 export class MachineSupport {
@@ -40,8 +25,6 @@ export class MachineSupport {
   machineNeverAskingModes?: (machineId: string) => readonly ChatProviderKind[] | undefined;
   machineFileAttachmentsSupport?: (machineId: string) => "supported" | "outdated" | "unknown";
   private machineCliStartDefaults?: (machineId: string) => CliStartDefaultsByKind | undefined;
-  private cloudRunAws?: CloudRunAwsResolver;
-  private cloudRunDoctor?: CloudRunDoctorProbe;
 
   constructor(private readonly chat: Pick<ChatModules, "serverLink">) {}
 
@@ -104,14 +87,6 @@ export class MachineSupport {
       support: this.machineCliModesSupport(machineId),
       neverAsking: this.machineNeverAskingModes?.(machineId)
     });
-  }
-
-  setCloudRunAwsService(service: CloudRunAwsResolver): void {
-    this.cloudRunAws = service;
-  }
-
-  setCloudRunDoctorService(service: CloudRunDoctorProbe): void {
-    this.cloudRunDoctor = service;
   }
 
   newChatMachineStartDefaults(machines: ReadonlyArray<{ id: string }>): Pick<HubNewChatOptions, "cliStart"> {

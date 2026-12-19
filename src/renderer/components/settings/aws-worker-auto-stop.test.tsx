@@ -5,7 +5,7 @@ import { createRoot } from "react-dom/client";
 import { TooltipProvider } from "@/components/ui/tooltip";
 
 import type { AwsWorkerStatus, CloudRunsSettings, SetAwsAutoStopRequest } from "../../../shared/types";
-import { MachinesHost, THIS_MAC } from "./aws-settings-page-harness.test";
+import { HOSTED_NONE, MachinesHost, THIS_MAC } from "./aws-settings-page-harness.test";
 
 declare global {
   var ACCORD_RENDERER_JSDOM: boolean | undefined;
@@ -32,6 +32,8 @@ async function mount(setAutoStop: (request: SetAwsAutoStopRequest) => Promise<Aw
     onAwsWorkerProgress: () => () => undefined,
     listMachines: async () => ({ machines: [], status: [] }), onMachinesUpdated: () => () => undefined,
     listRemoteVmSetups: async () => [], onRemoteVmSetupProgress: () => () => undefined,
+    getHostedMachines: async () => HOSTED_NONE, onHostedMachinesUpdated: () => () => undefined, listHostedCreations: async () => [],
+    getHostedPreparation: async () => undefined, onHostedPrepareProgress: () => () => undefined, onHostedCreateProgress: () => () => undefined,
     listMachineInstalls: async () => [], getAppVersion: async () => "1.0.0", onMachineInstallProgress: () => () => undefined,
     onCloudRunSetupProgress: () => () => undefined, getCloudRunSetupProgress: async () => undefined,
     getAwsWorkerBootstrapCommand: async (region: string) => { regions.push(region); return options.command ? options.command(region) : `setup-command-for-${region}`; },

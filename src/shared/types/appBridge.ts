@@ -4,10 +4,7 @@ import type {
   CreateMachineRequest, CreateMachineResult, MachineEnrollmentRequest, MachineListResult, MachineTrustedDevicesResult,
   SaveTrustedDeviceRequest, RemoveMachineRequest, MachineInactivityQuestion, AnswerMachineInactivityRequest
 } from "../machineLink";
-import type {
-  MachineInstallRecord, MachineInstallRequest, MachineInstallResult, MachineInstallSnapshot, MachineMirrorBootstrapRequest,
-  MachineMirrorBootstrapResult, MachineRuntimePayloadInfo, MachineRuntimeProbe, MachineSshTarget, MachineUpgradeRequest
-} from "../machineInstall";
+import type { MachineInstallRecord, MachineInstallSnapshot } from "../machineInstall";
 import type { AvatarStudioTurnRequest, AvatarStudioTurnResult, ReadCustomAvatarResult, SaveCustomAvatarRequest } from "../avatarStudio";
 import type {
   AgentEnvironmentSnapshot, DeleteAgentEnvironmentVariableRequest, SaveAgentEnvironmentVariableRequest
@@ -42,8 +39,7 @@ import type { StopWaitingTaskRequest } from "./memberRequests";
 import type { ChatSearchRequest, ChatSearchResponse } from "./chatSearch";
 import type { CliImportListResult, CliImportRequest, CliImportResult } from "./cliImport";
 import type {
-  CloudCliKind, CloudRunsSettingsUpdate, CloudRunWorkerDoctorReport, CloudRunWorkerSettings, CloudRunWorkerSetupProgress,
-  CloudRunWorkerTestResult
+  CloudCliKind, CloudRunsSettingsUpdate, CloudRunWorkerDoctorReport, CloudRunWorkerSetupProgress
 } from "./cloudRuns";
 import type {
   ChatPromptSuggestion, ChatPromptSuggestionsUpdate, ChatRunningMessageTarget, Conversation, ConversationMessagePage,
@@ -154,11 +150,11 @@ export interface AppBridge {
   setChatAutoWatchWakeLimit(limit: number): Promise<AppSettings>;
   setChatPromptContext(settings: ChatPromptContextSettings): Promise<AppSettings>;
   saveCloudRunsSettings(update: CloudRunsSettingsUpdate): Promise<AppSettings>;
-  testCloudRunWorker(request?: CloudRunWorkerSettings): Promise<CloudRunWorkerTestResult>;
-  diagnoseCloudRunWorker(request?: CloudRunWorkerSettings): Promise<CloudRunWorkerDoctorReport>;
-  /** `signIn`: sign in only this provider; without it every enabled
-   *  provider must be signed in, as before. */
-  setupCloudRunWorker(request?: CloudRunWorkerSettings, options?: { signIn?: CloudCliKind | "none" }): Promise<CloudRunWorkerDoctorReport>;
+  /** The checks of this computer's machine on the AWS instance. */
+  diagnoseCloudRunWorker(): Promise<CloudRunWorkerDoctorReport>;
+  /** Installs what is missing there. `signIn`: sign in only this provider;
+   *  "none": nobody. */
+  setupCloudRunWorker(options?: { signIn?: CloudCliKind | "none" }): Promise<CloudRunWorkerDoctorReport>;
   getCloudRunSetupProgress(): Promise<CloudRunWorkerSetupProgress | null>;
   submitCloudRunAuthCode(request: { requestId: string; code: string }): Promise<void>;
   cancelCloudRunAuth(requestId: string): Promise<void>;
@@ -446,19 +442,11 @@ export interface AppBridge {
   listMachineInactivityQuestions(): Promise<MachineInactivityQuestion[]>;
   answerMachineInactivity(request: AnswerMachineInactivityRequest): Promise<MachineInactivityQuestion[]>;
   onMachineInactivityQuestions(callback: (questions: MachineInactivityQuestion[]) => void): () => void;
-  // Machines transport: installing and upgrading the runtime on a machine.
-  // This is the only SSH path to a machine; messaging always goes through
-  // the User's server.
-  probeMachineInstall(request: { machineId: string; target: MachineSshTarget }): Promise<MachineRuntimeProbe>;
-  installMachine(request: MachineInstallRequest): Promise<MachineInstallResult>;
-  upgradeMachine(request: MachineUpgradeRequest): Promise<MachineInstallResult>;
-  bootstrapMachineProjectMirror(request: MachineMirrorBootstrapRequest): Promise<MachineMirrorBootstrapResult>;
+  /** The programs this desktop installed on machines, and their updates. */
   listMachineInstalls(): Promise<MachineInstallRecord[]>;
   listTrustedDevices(): Promise<MachineTrustedDevicesResult>;
   trustDevice(request: SaveTrustedDeviceRequest): Promise<MachineTrustedDevicesResult>;
   untrustDevice(deviceId: string): Promise<MachineTrustedDevicesResult>;
-  /** What runtime this desktop would install on a machine, or why it cannot. */
-  machineRuntimePayload(): Promise<MachineRuntimePayloadInfo>;
   onMachineInstallProgress(callback: (snapshot: MachineInstallSnapshot) => void): () => void;
   onReviewProgress(callback: (progress: import("./desktopProgress").DesktopProgress) => void): () => void;
   resyncReviewProgress(key: string): Promise<import("./desktopProgress").DesktopProgressPacket | undefined>;

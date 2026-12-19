@@ -127,7 +127,9 @@ async function sharedMachineHost(desktopApp: DesktopApp, ec2: Ec2Client, instanc
   const host = await ec2.describeMachineHost(instanceId);
   if (!host) throw new Error(`There is no AccordAgents instance ${instanceId} in ${region}.`);
   if (!host.readsTags) {
-    throw new Error("That instance was set up by an earlier version of AccordAgents and cannot take another computer's environment.");
+    // One set up over SSH reads them once its computer moved it to the
+    // server with its keys allowing that (sshCleanup.ts).
+    throw new Error("That instance was set up over SSH by an earlier version of AccordAgents. It takes another computer's environment once the computer that set it up has updated AccordAgents and moved it to your server.");
   }
   const [invites, machines] = await Promise.all([desktopApp.settingsService.listMachineInvites(), desktopApp.settingsService.listMachines()]);
   for (const invite of invites.filter((item) => item.aws?.instanceId === instanceId)) {

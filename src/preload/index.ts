@@ -20,15 +20,7 @@ import type {
 } from "../shared/machineLink";
 import type {
   MachineInstallRecord,
-  MachineInstallRequest,
-  MachineInstallResult,
-  MachineInstallSnapshot,
-  MachineMirrorBootstrapRequest,
-  MachineMirrorBootstrapResult,
-  MachineRuntimePayloadInfo,
-  MachineRuntimeProbe,
-  MachineSshTarget,
-  MachineUpgradeRequest
+  MachineInstallSnapshot
 } from "../shared/machineInstall";
 import type {
   AwsDiskChosenWork,
@@ -67,7 +59,6 @@ import type {
   ChatSearchRequest,
   CloudRunsSettingsUpdate,
   CloudCliKind,
-  CloudRunWorkerSettings,
   CloudRunWorkerSetupProgress,
   ConnectAwsWorkerRequest,
   AwsWorkerOperationSnapshot,
@@ -426,9 +417,8 @@ const bridge: AppBridge = {
   setChatPromptContext: (settings: ChatPromptContextSettings) =>
     ipcRenderer.invoke("settings:set-chat-prompt-context", settings),
   saveCloudRunsSettings: (update: CloudRunsSettingsUpdate) => ipcRenderer.invoke("settings:save-cloud-runs", update),
-  testCloudRunWorker: (request?: CloudRunWorkerSettings) => ipcRenderer.invoke("cloud-runs:test-worker", request),
-  diagnoseCloudRunWorker: (request?: CloudRunWorkerSettings) => ipcRenderer.invoke("cloud-runs:diagnose-worker", request),
-  setupCloudRunWorker: (request?: CloudRunWorkerSettings, options?: { signIn?: CloudCliKind | "none" }) => ipcRenderer.invoke("cloud-runs:setup-worker", request, options),
+  diagnoseCloudRunWorker: () => ipcRenderer.invoke("cloud-runs:diagnose-worker"),
+  setupCloudRunWorker: (options?: { signIn?: CloudCliKind | "none" }) => ipcRenderer.invoke("cloud-runs:setup-worker", options),
   getCloudRunSetupProgress: () => ipcRenderer.invoke("cloud-runs:get-setup-progress"),
   submitCloudRunAuthCode: request => ipcRenderer.invoke("cloud-runs:submit-auth-code", request),
   cancelCloudRunAuth: requestId => ipcRenderer.invoke("cloud-runs:cancel-auth", requestId),
@@ -639,19 +629,12 @@ const bridge: AppBridge = {
   },
   createAwsMachine: (request: import("../shared/machineLink").CreateAwsMachineRequest): Promise<import("../shared/machineLink").CreateAwsMachineResult> =>
     ipcRenderer.invoke("machines:create-aws", request),
-  probeMachineInstall: (request: { machineId: string; target: MachineSshTarget }): Promise<MachineRuntimeProbe> =>
-    ipcRenderer.invoke("machines:install-probe", request),
-  installMachine: (request: MachineInstallRequest): Promise<MachineInstallResult> => ipcRenderer.invoke("machines:install", request),
-  upgradeMachine: (request: MachineUpgradeRequest): Promise<MachineInstallResult> => ipcRenderer.invoke("machines:upgrade", request),
-  bootstrapMachineProjectMirror: (request: MachineMirrorBootstrapRequest): Promise<MachineMirrorBootstrapResult> =>
-    ipcRenderer.invoke("machines:bootstrap-mirror", request),
   listMachineInstalls: (): Promise<MachineInstallRecord[]> => ipcRenderer.invoke("machines:install-list"),
   listTrustedDevices: (): Promise<MachineTrustedDevicesResult> => ipcRenderer.invoke("machines:trusted-devices"),
   trustDevice: (request: SaveTrustedDeviceRequest): Promise<MachineTrustedDevicesResult> =>
     ipcRenderer.invoke("machines:trust-device", request),
   untrustDevice: (deviceId: string): Promise<MachineTrustedDevicesResult> =>
     ipcRenderer.invoke("machines:untrust-device", deviceId),
-  machineRuntimePayload: (): Promise<MachineRuntimePayloadInfo> => ipcRenderer.invoke("machines:install-payload"),
   onMachineInstallProgress: (callback: (snapshot: MachineInstallSnapshot) => void) => {
     const listener = (_event: unknown, snapshot: MachineInstallSnapshot): void => callback(snapshot);
     ipcRenderer.on("machines:install-progress", listener);

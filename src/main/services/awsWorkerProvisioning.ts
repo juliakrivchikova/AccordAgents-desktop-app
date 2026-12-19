@@ -3,8 +3,6 @@
 // and the instance-launch spec. No AWS SDK and no side effects live here so
 // this is fully unit-testable; awsWorkerLifecycle.ts drives the real EC2 calls.
 import { powerShellBootstrapCommand } from "./awsSetupPowerShell";
-import { workerHostKeyCloudInit, type WorkerHostKey } from "./awsWorkerHostKeys";
-import { normalizeAwsRootVolumeSizeGb } from "../../shared/cloudRuns";
 import { machinePowerPolicy, machineWakePolicy } from "../../shared/machinePower";
 import { MACHINE_ENV_TAG_PREFIX } from "./machineEnvTags";
 
@@ -99,7 +97,6 @@ export function buildScopedWorkerPolicy(region: string): unknown {
           `${regionArn}:image/*`,
           `${regionArn}:subnet/*`,
           `${regionArn}:security-group/*`,
-          `${regionArn}:key-pair/accordagents-worker-*`,
           `${regionArn}:network-interface/*`
         ],
         Condition: regionCondition
@@ -107,7 +104,7 @@ export function buildScopedWorkerPolicy(region: string): unknown {
       {
         Sid: "CreateTaggedWorkerInfra",
         Effect: "Allow",
-        Action: ["ec2:ImportKeyPair", "ec2:CreateSecurityGroup"],
+        Action: ["ec2:CreateSecurityGroup"],
         Resource: "*",
         Condition: regionCondition
       },
@@ -118,14 +115,13 @@ export function buildScopedWorkerPolicy(region: string): unknown {
         Resource: [
           `${regionArn}:instance/*`,
           `${regionArn}:volume/*`,
-          `${regionArn}:security-group/*`,
-          `${regionArn}:key-pair/accordagents-worker-*`
+          `${regionArn}:security-group/*`
         ],
         Condition: {
           ...requiredWorkerTags,
           StringEquals: {
             ...requiredWorkerTags.StringEquals,
-            "ec2:CreateAction": ["RunInstances", "CreateSecurityGroup", "ImportKeyPair"]
+            "ec2:CreateAction": ["RunInstances", "CreateSecurityGroup"]
           }
         }
       },
@@ -201,18 +197,6 @@ export function buildScopedWorkerPolicy(region: string): unknown {
         Condition: {
           StringEquals: {
             [`ec2:ResourceTag/${AWS_WORKER_TAG_KEY}`]: AWS_WORKER_TAG_VALUE
-          }
-        }
-      },
-      {
-        Sid: "ConnectToTaggedWorkers",
-        Effect: "Allow",
-        Action: ["ec2-instance-connect:SendSSHPublicKey"],
-        Resource: "*",
-        Condition: {
-          StringEquals: {
-            [`aws:ResourceTag/${AWS_WORKER_TAG_KEY}`]: AWS_WORKER_TAG_VALUE,
-            "ec2:osuser": "ubuntu"
           }
         }
       }
@@ -506,76 +490,6 @@ function parsePowerKey(value: unknown, label: string): AwsMachinePowerKey | unde
     throw new Error(`The pasted worker setup value has a damaged ${label} key. Copy the whole result again.`);
   }
   return { accessKeyId, secretAccessKey };
-}
-
-// cloud-init that installs the worker toolchain at first boot, so a freshly
-// launched instance converges to a working state before the doctor even runs.
-export function buildWorkerCloudInit(hostKey?: WorkerHostKey): string {
-  return [
-    "#cloud-config",
-    // The SSH host key this computer made for the machine and already knows.
-    ...(hostKey ? workerHostKeyCloudInit(hostKey) : []),
-    "package_update: true",
-    "packages:",
-    "  - git",
-    "  - rsync",
-    "  - build-essential",
-    "  - curl",
-    "  - cloud-guest-utils",
-    "  - ec2-instance-connect",
-    // Virtual display for cloud-side Electron QA. Electron has no headless mode
-    // we can rely on, so a worker without Xvfb cannot start the app at all.
-    "  - xvfb",
-    // storage.ts shells out to the sqlite3 CLI; Ubuntu server does not ship it.
-    "  - sqlite3",
-    "runcmd:",
-    "  - [ bash, -lc, \"curl -fsSL https://deb.nodesource.com/setup_22.x | bash - && apt-get install -y nodejs\" ]",
-    "  - [ bash, -lc, \"npm install -g @openai/codex\" ]",
-    "  - [ bash, -lc, \"type gh >/dev/null 2>&1 || (curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg | dd of=/usr/share/keyrings/githubcli-archive-keyring.gpg && chmod go+r /usr/share/keyrings/githubcli-archive-keyring.gpg && echo 'deb [arch=amd64 signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main' > /etc/apt/sources.list.d/github-cli.list && apt-get update && apt-get install -y gh)\" ]",
-    // Google's .deb rather than the snap-backed `chromium` package: it works
-    // headless on a bare EC2 box and pulls the GTK/NSS/ALSA libraries Electron
-    // needs, so this single install covers both browser and Electron QA.
-    "  - [ bash, -lc, \"type google-chrome >/dev/null 2>&1 || (tmp=$(mktemp -d) && curl -fsSL -o $tmp/chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb && DEBIAN_FRONTEND=noninteractive apt-get install -y $tmp/chrome.deb && rm -rf $tmp)\" ]",
-    "  - [ bash, -lc, \"sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 && echo kernel.apparmor_restrict_unprivileged_userns=0 > /etc/sysctl.d/99-accordagents-userns.conf\" ]",
-    ""
-  ].join("\n");
-}
-
-export interface WorkerInstanceSpec {
-  imageId: string;
-  rootDeviceName: string;
-  instanceType: string;
-  keyName: string;
-  securityGroupId: string;
-  userData: string;
-  tagKey: string;
-  tagValue: string;
-  rootVolumeSizeGb: number;
-  clientToken?: string;
-}
-
-export function buildWorkerInstanceSpec(options: {
-  imageId: string;
-  rootDeviceName: string;
-  keyName: string;
-  securityGroupId: string;
-  instanceType?: string;
-  rootVolumeSizeGb?: number;
-  clientToken?: string;
-  hostKey?: WorkerHostKey;
-}): WorkerInstanceSpec {
-  return {
-    imageId: options.imageId,
-    rootDeviceName: options.rootDeviceName,
-    instanceType: options.instanceType?.trim() || DEFAULT_AWS_WORKER_INSTANCE_TYPE,
-    keyName: options.keyName,
-    securityGroupId: options.securityGroupId,
-    userData: Buffer.from(buildWorkerCloudInit(options.hostKey), "utf8").toString("base64"),
-    tagKey: AWS_WORKER_TAG_KEY,
-    tagValue: AWS_WORKER_TAG_VALUE,
-    rootVolumeSizeGb: normalizeAwsRootVolumeSizeGb(options.rootVolumeSizeGb),
-    clientToken: options.clientToken?.trim() || undefined
-  };
 }
 
 // Turn a raw public IPv4 into the single-address CIDR AWS ingress rules expect.

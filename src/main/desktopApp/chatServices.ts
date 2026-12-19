@@ -1,7 +1,6 @@
 import { statfs } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { cloudEnvironmentDirectory } from "../services/cloudRunPreparation";
 import { app, ipcMain } from "electron";
 import { DesktopProgressPublisher } from "./desktopProgressPublisher";
 import type { ReviewProgress } from "../../shared/types";
@@ -9,7 +8,6 @@ import { artifactMembersForConversation } from "../../shared/artifacts";
 import { ArtifactClient } from "../services/artifactClient";
 import { ArtifactStore } from "../services/artifactStore";
 import { ChatService } from "../services/chat";
-import { CloudRunDoctorService } from "../services/cloudRunDoctor";
 import { MachineSignIns } from "../services/machineSignIns";
 import { RemoteVmSetup } from "../services/remoteVmSetup";
 import { enabledCloudProviders, providersSignedInByKey } from "../services/cloudRunDoctor";
@@ -66,20 +64,6 @@ export function createChatServices(desktopApp: DesktopApp): void {
       // Usage signals never get in the way of a chat.
     }
   }, desktopApp.userSkillsService, (progress) => emitReviewProgress(desktopApp, progress));
-
-  desktopApp.cloudRunDoctorService = new CloudRunDoctorService({
-    environmentForWorker: async (worker, readOnly) => {
-      if (!worker.hostKeyAlias?.startsWith("accordagents-i-")) return {};
-      const directory = cloudEnvironmentDirectory((await desktopApp.deviceIdentityService.getOrCreateDeviceIdentity()).originId);
-      return desktopApp.machineInstallerService.providerEnvironment(worker, `~/${directory}`, readOnly);
-    },
-    openExternal: (url) => {
-      void openExternalUrl(url).catch(() => undefined);
-    },
-    logger: (event, payload) => {
-      void desktopApp.debugLogService.write(event, payload);
-    }
-  });
 
   desktopApp.machineSignIns = new MachineSignIns(() => desktopApp.machineLinkService, (url) => {
     void openExternalUrl(url).catch(() => undefined);

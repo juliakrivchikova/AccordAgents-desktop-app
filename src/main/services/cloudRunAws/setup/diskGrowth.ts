@@ -1,6 +1,6 @@
 import type { SettingsService } from "../../settings";
-import { handleFromInfo, joinedHandleFromInfo, withLegacySsh } from "../access/handles";
-import { actualSpecFrom, growRootFilesystemCommand, specMismatch } from "./workerSpec";
+import { joinedHandleFromInfo, withLegacySsh } from "../access/handles";
+import { actualSpecFrom, specMismatch } from "./workerSpec";
 import type { PreparedAwsWorker } from "../types";
 import type { AwsModules } from "../modules";
 import type { AwsDependencies } from "../dependencies";
@@ -9,7 +9,7 @@ import type { AwsDependencies } from "../dependencies";
 export class DiskGrowth {
   constructor(
     private readonly aws: Pick<AwsModules, "ec2Access" | "preparation">,
-    private readonly deps: Pick<AwsDependencies, "joinedOperate" | "settings" | "sshExec" | "wait">
+    private readonly deps: Pick<AwsDependencies, "joinedOperate" | "settings" | "wait">
   ) {}
 
   async growDisk(prepared: PreparedAwsWorker): Promise<PreparedAwsWorker> {
@@ -65,23 +65,15 @@ export class DiskGrowth {
       }
       if (!expandable) throw new Error("Timed out waiting for the enlarged AWS volume to become usable.");
     }
-    if (prepared.handle.joined) {
-      // Its machine grows its own file system, asked through the server.
-      if (!this.deps.joinedOperate) throw new Error("This computer cannot reach that instance's machine.");
-      await this.aws.preparation.ensureJoinedRunning(prepared);
-      await this.deps.joinedOperate(prepared.info.instanceId, { op: "disk.grow" });
-    } else {
-      const worker = await this.aws.preparation.ensurePreparedRunning(prepared);
-      await this.deps.sshExec(worker, growRootFilesystemCommand(targetSizeGb), 5 * 60_000);
-    }
+    // Its machine grows its own file system, asked through the server. One
+    // on an instance set up over SSH does it once it moved there (2.9): the
+    // marker stays until then.
+    if (!prepared.handle.joined) throw new Error("The program on your cloud machine is being updated to work through your server. Try again in a few minutes.");
+    if (!this.deps.joinedOperate) throw new Error("This computer cannot reach that instance's machine.");
+    await this.aws.preparation.ensureJoinedRunning(prepared);
+    await this.deps.joinedOperate(prepared.info.instanceId, { op: "disk.grow" });
     const refreshed = await client.describeInstance(prepared.info.instanceId) ?? prepared.info;
-    const handle = prepared.handle.joined
-      ? withLegacySsh(joinedHandleFromInfo(refreshed, !prepared.handle.adopted, prepared.handle.securityGroupId), prepared.handle) : handleFromInfo(refreshed, {
-      keyName: prepared.handle.accessKeyName ?? prepared.handle.keyName,
-      privateKeyPath: this.aws.ec2Access.privateKeyPath(prepared.handle),
-      securityGroupId: prepared.handle.securityGroupId,
-      created: !prepared.handle.adopted
-    });
+    const handle = withLegacySsh(joinedHandleFromInfo(refreshed, !prepared.handle.adopted, prepared.handle.securityGroupId), prepared.handle);
     await this.deps.settings.saveAwsWorkerHandle(handle);
     await (this.deps.settings as SettingsService & { saveAwsWorkerVolumeExpansion?: (value: undefined) => Promise<void> })
       .saveAwsWorkerVolumeExpansion?.(undefined);

@@ -24,7 +24,6 @@ import type { CliModesMachineSupport } from "../../shared/chatAccessModes";
 import type { MachineLinkStatus, MachineRecord, MachineScriptsOperation } from "../../shared/machineLink";
 import type { MobilePairingPackage } from "../../shared/mobilePairing";
 import type { ChatProviderKind, Conversation, ReviewProgress } from "../../shared/types";
-import type { MachineRecoveryLinkState } from "./machineRecovery";
 import type { MachineActivity } from "./machineLink/activityState";
 import { SCRIPTS_REQUEST_TIMEOUT_MS } from "./machineLink/constants";
 import type { MachineMemberBackgroundEvent, MachinePromptSuggestionEvent, MachineScriptHost } from "./machineLink/types";
@@ -266,19 +265,6 @@ export class MachineLinkService {
     return this.modules.machineConnections.adoptMachineIdentity(machineId, identity);
   }
 
-  /** True while any connected machine says it is working. The AWS idle stop
-   *  asks this before stopping a box. */
-  hasActiveMachineWork(awsInstanceId?: string): boolean {
-    return this.modules.machineConnections.hasActiveMachineWork(awsInstanceId);
-  }
-
-  /** True while scheduled scripts need a machine awake. Asked about one AWS
-   *  instance, only the machines on it count, by what they last said even when
-   *  the link is down at that moment; otherwise any connected one. */
-  machineKeepsAwake(awsInstanceId?: string): boolean {
-    return this.modules.machineConnections.machineKeepsAwake(awsInstanceId);
-  }
-
   /** Every hello a machine sends: a (re)connect, a restart, a status change,
    *  or an answer to `machine.hello.request`. */
   onHello(listener: (event: { machineId: string; appVersion?: string; deviceId?: string }) => void): () => void {
@@ -301,22 +287,10 @@ export class MachineLinkService {
     return this.modules.machineConnections.isMachineConnected(machineId);
   }
 
-  /** This desktop's own way into the machine's room on the User's server is
-   *  open, so a machine missing there is missing, not hidden by an outage on
-   *  this side. */
-  reachesRoom(machineId: string): boolean {
-    return this.modules.machineConnections.reachesRoom(machineId);
-  }
-
   /** This desktop has its own way into the machine's room and it is down
    *  (MachineConnections.roomLinkDown). */
   roomLinkDown(machineId: string): boolean {
     return this.modules.machineConnections.roomLinkDown(machineId);
-  }
-
-  /** Whether the machine's program is in touch, as its room says. */
-  presenceState(machineId: string): MachineRecoveryLinkState {
-    return this.modules.machineConnections.presenceState(machineId);
   }
 
   /** The enrollment package for a machine, as the installer writes it to the

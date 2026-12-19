@@ -1,7 +1,6 @@
 import { EventEmitter } from "node:events";
 import type { MachineLinkStatus, MachineRecord } from "../../../shared/machineLink";
 import type { MobilePairingPackage } from "../../../shared/mobilePairing";
-import type { MachineRecoveryLinkState } from "../machineRecovery";
 import { HELLO_REQUEST_GRACE_MS } from "./constants";
 import { errorMessage } from "./linkText";
 import { rejectPendingScripts } from "./scriptRequests";
@@ -232,34 +231,6 @@ export class MachineConnections {
     });
   }
 
-  /** True while a connected machine says it is working. The AWS idle stop
-   *  asks this before stopping a box: asked about one AWS instance, the
-   *  machines on it count, or, when none is known to be on it, any that might
-   *  be (an older record names no instance); a remote VM joined by a link
-   *  never runs on AWS, so its turn does not keep the box running. */
-  hasActiveMachineWork(awsInstanceId?: string): boolean {
-    const all = [...this.connections.values()];
-    const onInstance = awsInstanceId ? all.filter((connection) => connection.record.awsInstanceId === awsInstanceId) : [];
-    const counted = !awsInstanceId ? all
-      : onInstance.length > 0 ? onInstance
-      : all.filter((connection) => !connection.record.awsInstanceId && !connection.record.joinedByLink);
-    return counted.some((connection) => Boolean(connection.machineDeviceId) && (connection.record.lastHello?.activeRunIds?.length ?? 0) > 0);
-  }
-
-  /** True while scheduled scripts need a machine awake. Asked about one AWS
-   *  instance, only the machines on it count, by what they last said even when
-   *  the link is down at that moment; otherwise any connected one. */
-  machineKeepsAwake(awsInstanceId?: string): boolean {
-    const onInstance = awsInstanceId
-      ? [...this.connections.values()].filter((connection) => connection.record.awsInstanceId === awsInstanceId)
-      : [];
-    if (onInstance.length > 0) return onInstance.some((connection) => connection.record.lastHello?.keepAwake === true);
-    for (const connection of this.connections.values()) {
-      if (connection.machineDeviceId && connection.record.lastHello?.keepAwake === true) return true;
-    }
-    return false;
-  }
-
   /** Every hello a machine sends: a (re)connect, a restart, a status change,
    *  or an answer to `machine.hello.request`. */
   onHello(listener: (event: { machineId: string; appVersion?: string; deviceId?: string }) => void): () => void {
@@ -274,13 +245,6 @@ export class MachineConnections {
     return Boolean(this.connections.get(machineId)?.machineDeviceId);
   }
 
-  /** This desktop's own way into the machine's room on the User's server is
-   *  open, so a machine missing there is missing, not hidden by an outage on
-   *  this side. */
-  reachesRoom(machineId: string): boolean {
-    return this.connections.get(machineId)?.client.currentState() === "connected";
-  }
-
   /** This desktop has its own way into the machine's room on the User's
    *  server and it is down (reconnecting, or still being opened): the
    *  machine missing there may only be hidden by that. A machine with no
@@ -289,12 +253,6 @@ export class MachineConnections {
     if (this.connecting.has(machineId)) return true;
     const connection = this.connections.get(machineId);
     return connection !== undefined && connection.client.currentState() !== "connected";
-  }
-
-  /** Whether the machine's program is in touch, as its room says. */
-  presenceState(machineId: string): MachineRecoveryLinkState {
-    if (this.isMachineConnected(machineId)) return "connected";
-    return this.reachesRoom(machineId) ? "out-of-touch" : "unknown";
   }
 
   /** Resolves on the next hello from this machine that arrives after the call

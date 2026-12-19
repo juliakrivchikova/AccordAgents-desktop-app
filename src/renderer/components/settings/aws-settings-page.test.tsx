@@ -177,7 +177,7 @@ test("setup puts problems first and signs a provider in through its own sign-in"
   assert.match(ui.find("aws-setup-codex-auth")?.querySelector(".gen-row-error")?.textContent ?? "", /Not signed in/);
   await ui.click(ui.find("aws-setup-codex-auth-fix"));
   assert.equal(ui.bridge.calls.setupCloudRunWorker?.length, 1);
-  assert.deepEqual(ui.bridge.calls.setupCloudRunWorker?.[0], [undefined, { signIn: "codex-cli" }], "Sign in… signs in that provider only");
+  assert.deepEqual(ui.bridge.calls.setupCloudRunWorker?.[0], [{ signIn: "codex-cli" }], "Sign in… signs in that provider only");
   assert.match(ui.find("aws-sign-in-dialog")?.textContent ?? "", /Preparing the sign-in/);
   await act(async () => { for (const listener of ui.bridge.progress) listener({ stage: "codex-auth", message: "Approve", authUrl: "https://auth.example/device", authCode: "K7QF-2M9D" } as CloudRunWorkerSetupProgress); });
   await ui.settle();
@@ -346,7 +346,7 @@ test("Install or Fix in Setup signs in nobody", async () => {
     { id: "gh", label: "GitHub CLI", status: "fail", fixable: true }
   ] } });
   await ui.click(ui.find("aws-setup-gh-fix"));
-  assert.deepEqual(ui.bridge.calls.setupCloudRunWorker?.[0], [undefined, { signIn: "none" }]);
+  assert.deepEqual(ui.bridge.calls.setupCloudRunWorker?.[0], [{ signIn: "none" }]);
   await unmount();
 });
 

@@ -4,7 +4,6 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { CommandError } from "../../command";
-import type { CloudRunWorkerDoctorReport } from "../../../../shared/types";
 import type { MachineInstallRecord, MachineInstallSnapshot, MachineSshTarget } from "../../../../shared/machineInstall";
 import { MACHINE_POWER_REFUSED_EXIT_CODE, type AwsMachinePowerConfig } from "../../../../shared/machinePower";
 import { MachineInstallerService, readMachineBundle, releaseName, type MachineSshExecRequest } from "../../machineInstaller";
@@ -88,8 +87,6 @@ export interface Harness {
   records: Map<string, MachineInstallRecord>;
   progress: MachineInstallSnapshot[];
   logged: Array<Record<string, unknown>>;
-  syncedUp: string[];
-  doctorCalls: Array<{ call: string; workerRoot?: string; options?: { requiredProviderKinds?: string[]; signedInByKey?: string[]; profileHome?: string } }>;
   waitedVersion: () => string | undefined;
 }
 
@@ -99,11 +96,7 @@ export function harness(options: {
   dependenciesFail?: string;
   drain?: string;
   connected?: boolean;
-  mirror?: string;
-  mirrorCopyError?: string;
-  onMirrorCopy?: (request: import("../../remoteMirrorSync").RemoteMirrorSyncRequest) => Promise<void>;
   bundleDir?: string;
-  doctor?: CloudRunWorkerDoctorReport;
   ownerFailure?: string | Error;
   probeFailure?: string | Error;
   getEnrollmentJson?: () => Promise<string>;
@@ -131,26 +124,15 @@ export function harness(options: {
   const records = new Map<string, MachineInstallRecord>();
   const progress: MachineInstallSnapshot[] = [];
   const logged: Array<Record<string, unknown>> = [];
-  const syncedUp: string[] = [];
   let activated = false;
-  const doctorCalls: Harness["doctorCalls"] = [];
   let waitedForVersion: string | undefined;
   const bundleDir = options.bundleDir ?? bundleFixture();
   const activeReleaseAfter = releaseName(readMachineBundle(bundleDir));
-  const report = options.doctor ?? { ok: true, message: "Machine ready.", checks: [] };
   const service = new MachineInstallerService({
     store: {
       async getMachineInstall(machineId) { return records.get(machineId); },
       async saveMachineInstall(record) { records.set(record.machineId, record); },
       async listMachineInstalls() { return [...records.values()]; }
-    },
-    doctor: {
-      async diagnose(settings, doctorOptions) { doctorCalls.push({ call: "diagnose", workerRoot: settings.workerRoot, options: doctorOptions }); return report; },
-      async setup(settings, onProgress, doctorOptions) {
-        doctorCalls.push({ call: "setup", workerRoot: settings.workerRoot, options: doctorOptions });
-        onProgress?.({ stage: "codex-auth", message: "Approve the Codex sign-in on the machine…", authUrl: "https://auth.example/device", authCode: "ABCD-1234" });
-        return options.doctor ?? { ok: true, message: "Machine ready.", checks: [] };
-      }
     },
     getEnrollmentJson: options.getEnrollmentJson ?? (async () => ENROLLMENT),
     restoreEnrollment: options.restoreEnrollment,
@@ -206,20 +188,11 @@ export function harness(options: {
       if (request.script.includes("printf 'drained=")) return options.drain ?? "drained=yes\nruntime-pids=\nsupervisor-pids=\nprovider-pids=\n";
       if (options.dependenciesFail && request.script.includes("npm install")) throw new Error(options.dependenciesFail);
       if (request.script.includes("journalctl")) return "machine.service: failed to start\n";
-      if (request.script.includes("git -C")) return options.mirror ?? "path=/x\nstate=absent\n";
       return "";
     },
-    uploadBundle: async (request) => { uploads.push({ remoteDir: request.remoteDir }); },
-    mirrorSync: {
-      async syncUp(request) {
-        syncedUp.push(request.remotePath);
-        await options.onMirrorCopy?.(request);
-        if (options.mirrorCopyError) throw new Error(options.mirrorCopyError);
-      },
-      async syncDown() { throw new Error("syncDown must never run during a machine install."); }
-    }
+    uploadBundle: async (request) => { uploads.push({ remoteDir: request.remoteDir }); }
   });
-  return { service, calls, uploads, records, progress, logged, syncedUp, doctorCalls, waitedVersion: () => waitedForVersion };
+  return { service, calls, uploads, records, progress, logged, waitedVersion: () => waitedForVersion };
 }
 
 // ---- automatic stop key ----------------------------------------------------

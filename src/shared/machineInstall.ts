@@ -58,11 +58,6 @@ export type MachineInstallPhase =
   | "needs-attention"
   | "error";
 
-export const MACHINE_INSTALL_PHASE_ORDER: readonly MachineInstallPhase[] = [
-  "preflight", "bundle", "transfer", "dependencies", "enroll",
-  "drain", "identity", "activate", "service", "starting", "verify", "ready"
-];
-
 /** What is true on the machine after a failure. Every failure path names one
  *  of these, so the UI never has to guess whether a retry is safe. */
 export type MachineInstallRecoveryKind =
@@ -291,25 +286,6 @@ export interface MachineMirrorBootstrapResult {
   /** `created` only ever happens when nothing was there before. */
   action: "created" | "reused" | "refused";
   message: string;
-}
-
-export function machineInstallPhaseLabel(phase: MachineInstallPhase): string {
-  switch (phase) {
-    case "preflight": return "Checking the machine";
-    case "bundle": return "Preparing the runtime";
-    case "transfer": return "Copying the runtime";
-    case "dependencies": return "Installing dependencies";
-    case "enroll": return "Installing the enrollment";
-    case "drain": return "Stopping the running version";
-    case "identity": return "Reading the machine's identity";
-    case "activate": return "Switching version";
-    case "service": return "Installing the service";
-    case "starting": return "Starting the runtime";
-    case "verify": return "Waiting for the machine to connect";
-    case "ready": return "Ready";
-    case "needs-attention": return "Needs attention";
-    case "error": return "Failed";
-  }
 }
 
 /** Semver precedence, because this app ships betas: `1.10.4-beta.2` must be

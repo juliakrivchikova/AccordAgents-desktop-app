@@ -2,6 +2,8 @@ import { access, readFile } from "node:fs/promises";
 import type { AwsLegacySsh, AwsWorkerHandleInfo, CloudRunWorkerSettings } from "../../../../shared/types";
 import { machineThroughServer } from "../../../../shared/machineLink";
 import { CommandError } from "../../command";
+import { isAwsAuthorizationError } from "../../awsEc2Client";
+import { safeAwsErrorLogFields } from "../access/handles";
 import { shellQuotePosix } from "../../cloudRunWorkers";
 import { forgetWorkerHostKey, isAwsMachineAlias } from "../../awsWorkerHostKeys";
 import { awsWorkerKeyDir } from "../../awsWorkerKeyMaterial";
@@ -28,6 +30,10 @@ const WAITING_EXIT = 3;
  * 2. then its key pair in AWS, its own port 22 rule and its local key files,
  *    once every machine it set up over SSH moved and no other instance was
  *    launched with that key pair, stopped ones included.
+ *
+ * Before both, the instance is let read its own tags, so it takes another
+ * computer's environment from them as a new machine does (the User,
+ * 2026-12-18): the move installed what reads them.
  *
  * Part of the transition code: the release that deletes the transition
  * deletes this too.
@@ -56,10 +62,12 @@ export class SshCleanup {
   private async cleanUpNow(): Promise<void> {
     const handle = await this.storedHandle();
     const legacy = handle?.joined ? handle.legacySsh : undefined;
-    if (!handle || !legacy || legacy.cleanedAt) return;
+    if (!handle || !legacy || (legacy.cleanedAt && legacy.tagsReadAt)) return;
     const credentials = await this.deps.settings.getAwsWorkerCredentials();
     if (!credentials) return;
     const client = this.aws.ec2Access.clientForRegion(credentials, handle.region);
+    if (!legacy.tagsReadAt) await this.letItReadItsTags(client, handle);
+    if (legacy.cleanedAt) return;
     if (!legacy.keyRemovedAt) {
       if (!await this.removeOwnKey(client, handle, legacy)) return;
       if (!await this.saveLegacy(handle.instanceId, { keyRemovedAt: this.isoNow() })) return;
@@ -75,6 +83,25 @@ export class SshCleanup {
     await this.deps.forgetSshKeys(legacy.accessKeyName, handle.instanceId);
     await this.saveLegacy(handle.instanceId, { cleanedAt: this.isoNow() });
     this.deps.logger?.("aws-worker.ssh-cleaned", { instanceId: handle.instanceId, keyName: legacy.accessKeyName });
+  }
+
+  /** Lets the instance read its tags. Keys made before that right are
+   *  refused: the AWS page says to run the setup command again, which gives
+   *  them the right, and the next look lets it then. Nothing else waits on it. */
+  private async letItReadItsTags(client: Ec2Client, handle: AwsWorkerHandleInfo): Promise<void> {
+    if (!client.allowInstanceTagsInMetadata) return;
+    try {
+      await client.allowInstanceTagsInMetadata(handle.instanceId);
+      await this.saveLegacy(handle.instanceId, { tagsReadAt: this.isoNow(), tagsRefusedAt: undefined });
+      this.deps.logger?.("aws-worker.reads-tags", { instanceId: handle.instanceId });
+    } catch (error) {
+      if (isAwsAuthorizationError(error)) {
+        await this.saveLegacy(handle.instanceId, { tagsRefusedAt: this.isoNow() });
+        this.deps.logger?.("aws-worker.reads-tags.refused", { instanceId: handle.instanceId, ...safeAwsErrorLogFields(error) });
+        return;
+      }
+      this.deps.logger?.("aws-worker.reads-tags.error", { instanceId: handle.instanceId, message: error instanceof Error ? error.message : String(error) });
+    }
   }
 
   /** True once this computer's key no longer opens the instance. */

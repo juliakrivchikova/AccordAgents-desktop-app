@@ -10,7 +10,7 @@ import type {
   CloudCliKind,
   CloudRunWorkerSetupProgress
 } from "../../shared/types";
-import { enabledCloudProviders, providersSignedInByKey, type CloudRunDoctorService } from "./cloudRunDoctor";
+import { enabledCloudProviders, providersSignedInByKey } from "./cloudRunDoctor";
 import { awsAuthorizationErrorDetails, isAwsAuthorizationError } from "./awsEc2Client";
 import type { CloudRunAwsService, PreparedAwsWorker } from "./cloudRunAws";
 import type { SettingsService } from "./settings";
@@ -21,8 +21,9 @@ import type { CloudRunWorkerDoctorReport } from "../../shared/types";
 export interface AwsCloudProgram {
   /** Whether this desktop's program is already installed on that instance. */
   installed(instanceId: string): Promise<boolean>;
-  /** Installs it and waits until it is connected; throws with the reason. */
-  install(progress: (message: string) => void): Promise<void>;
+  /** Waits until this computer's machines on an instance it set up over SSH
+   *  have moved to the server; throws with the reason. */
+  awaitMove?(say: (message: string) => void): Promise<void>;
   /** Throws, with what to do, when the program could not be installed at all
    *  (there is no server of the User's for it to connect through). */
   ready?(): Promise<void>;
@@ -82,7 +83,6 @@ export class AwsWorkerSetupService {
 
   constructor(
     private readonly aws: CloudRunAwsService,
-    private readonly doctor: CloudRunDoctorService,
     private readonly settings: SettingsService,
     private readonly program?: AwsCloudProgram,
     private readonly now: () => Date = () => new Date()
@@ -228,6 +228,9 @@ export class AwsWorkerSetupService {
       if (request.intent === "resize" && prepared.info.instanceId !== request.expectedInstanceId) {
         throw new Error("The shared instance changed. Refresh before applying this size change.");
       }
+      // Its disk, its size and its tools are all its machine's to handle,
+      // through the server: an instance set up over SSH moves there first.
+      if (!prepared.handle.joined) prepared = await this.awaitMove(prepared, emit);
       prepared = await this.aws.resumePendingVolumeExpansion(prepared);
       prepared = exactResizeMismatch(request, prepared);
       prepared = await this.resolveMismatch(request, prepared, emit);
@@ -242,116 +245,7 @@ export class AwsWorkerSetupService {
       // A retry of the same setup does not ask again for a sign-in the User skipped.
       const skippedBefore = new Map((previous?.operationId === request.operationId ? previous.setupSteps ?? [] : [])
         .filter((step) => step.state === "skipped").map((step) => [step.id, step.detail] as const));
-      if (prepared.handle.joined) {
-        return await this.runJoined(prepared, skippedBefore, { emit, setStep, currentStep, steps: () => steps, setSteps: (next) => { steps = next; } });
-      }
-      await emit("waiting-running", "Waiting for the instance to be running and reachable…");
-      const worker = await this.aws.ensurePreparedRunning(prepared);
-      // The first setup of this desktop on the instance also signs the agents
-      // in (each one can be skipped) and installs the cloud program; a later
-      // start only checks the tools, and leaves the program to its updates.
-      const onboarding = Boolean(this.program) && !(await this.program!.installed(prepared.info.instanceId));
-      const enabled = enabledCloudProviders((await this.settings.getPublicSettings()).providers);
-      const signIns = onboarding ? SIGN_IN_ORDER.filter((kind) => enabled.includes(kind)) : [];
-      setStep("instance", "done", `${prepared.actualSpec.instanceType} · ${prepared.actualSpec.rootVolumeSizeGb} GiB disk · ${prepared.handle.region}`);
-      steps = [
-        ...(steps ?? []),
-        { id: "tools", state: "current", startedAt: this.now().toISOString(), detail: "Setting up the tools the agents use…" },
-        ...signIns.map((kind): AwsSetupStep => skippedBefore.has(SIGN_IN_STEP[kind])
-          ? { id: SIGN_IN_STEP[kind], state: "skipped", detail: skippedBefore.get(SIGN_IN_STEP[kind]) }
-          : { id: SIGN_IN_STEP[kind], state: "pending" }),
-        ...(onboarding ? [{ id: "program" as const, state: "pending" as const }] : [])
-      ];
-      const offerSignIn: ChatProviderKind[] = signIns.filter((kind) => !skippedBefore.has(SIGN_IN_STEP[kind]));
-      let progressWrites: Promise<unknown> = Promise.resolve();
-      // How each sign-in ended, as the doctor reported it on its last frame.
-      const signInOutcome = new Map<AwsSetupStepId, { outcome: NonNullable<CloudRunWorkerSetupProgress["signInOutcome"]>; message: string }>();
-      const signInEnded = (id: AwsSetupStepId): AwsSetupStep["state"] => signInOutcome.get(id)?.outcome === "completed" ? "done" : "skipped";
-      const doctorProgress = (progress: CloudRunWorkerSetupProgress): Promise<unknown> => {
-        const signingIn = SIGN_IN_ORDER.find((kind) => SIGN_IN_STAGE[kind] === progress.stage);
-        const stepId: AwsSetupStepId = signingIn ? SIGN_IN_STEP[signingIn] : "tools";
-        if (stepId !== "tools" && progress.signInOutcome) signInOutcome.set(stepId, { outcome: progress.signInOutcome, message: progress.message });
-        const current = currentStep();
-        const order = (id: AwsSetupStepId | undefined): number => steps?.findIndex((step) => step.id === id) ?? -1;
-        if (current && order(stepId) > order(current.id)) {
-          // Moving on: what the previous step ended as, until the final check says.
-          setStep(current.id, current.id === "tools" ? "done" : signInEnded(current.id), current.id === "tools" ? "Installed." : undefined);
-          setStep(stepId, "current", progress.message);
-        } else if (current && order(stepId) === order(current.id)) {
-          setStep(stepId, "current", progress.message);
-        }
-        const setupSteps = steps;
-        progressWrites = progressWrites.then(() => emit("setting-up", progress.message, {
-          authUrl: progress.authUrl,
-          authCode: progress.authCode,
-          authProvider: progress.authProvider,
-          authRequestId: progress.authRequestId,
-          ...(setupSteps ? { setupSteps } : {})
-        }));
-        return progressWrites;
-      };
-      await emit("setting-up", "Setting up the tools the agents use…");
-      await this.doctor.waitForCloudInit(worker, doctorProgress);
-      await progressWrites;
-      const report = await this.doctor.setup(worker, doctorProgress, {
-        requiredProviderKinds: enabled,
-        signIn: "optional",
-        offerSignIn,
-        signedInByKey: providersSignedInByKey((await this.settings.listAgentEnvironmentVariables?.()) ?? [])
-      });
-      await progressWrites;
-      // Each sign-in is what the last check found, said with how it ended.
-      // `reached`: the doctor got past the sign-ins, so one it did not run
-      // (already signed in, or skipped in an earlier try) is settled too.
-      const settleSignIns = (reached: boolean): void => {
-        for (const kind of signIns) {
-          const id = SIGN_IN_STEP[kind];
-          const step = steps?.find((item) => item.id === id);
-          const ranNow = signInOutcome.has(id) || step?.state === "current";
-          if (!ranNow && !reached) continue;
-          const check = report.checks.find((item) => item.id === SIGN_IN_STAGE[kind]);
-          const signedIn = check ? check.status === "pass" : signInEnded(id) === "done";
-          if (signedIn) setStep(id, "done", "Signed in.");
-          else if (!ranNow && step?.state === "skipped") continue;
-          else setStep(id, "skipped", signInOutcome.get(id)?.message ?? "Not signed in.");
-        }
-      };
-      if (!report.ok) {
-        // What failed are the tools (or the connection), not a sign-in.
-        const missing = report.checks.filter((check) => check.status === "fail").map((check) => check.label);
-        settleSignIns(false);
-        setStep("tools", "failed", missing.length ? `Not ready: ${missing.join(", ")}.` : report.message);
-        const operation = await emit("error", report.message, {
-          error: report.message,
-          retryable: true
-        });
-        return { operation, status: await this.aws.status(), report };
-      }
-      if (currentStep()?.id === "tools") setStep("tools", "done", "Installed.");
-      settleSignIns(true);
-      if (onboarding) {
-        setStep("program", "current", "Installing the cloud program…");
-        await emit("setting-up", "Installing the cloud program…");
-        let programWrites: Promise<unknown> = Promise.resolve();
-        try {
-          await this.program!.install((message) => {
-            setStep("program", "current", message);
-            const setupSteps = steps;
-            programWrites = programWrites.then(() => emit("setting-up", message, setupSteps ? { setupSteps } : {})).catch(() => undefined);
-          });
-          await programWrites;
-        } catch (error) {
-          await programWrites;
-          const reason = error instanceof Error ? error.message : String(error);
-          setStep("program", "failed", reason);
-          const message = `The cloud program could not be installed: ${reason}`;
-          const operation = await emit("error", message, { error: message, retryable: true });
-          return { operation, status: await this.aws.status(), report };
-        }
-        setStep("program", "done", "Installed and connected.");
-      }
-      const operation = await emit("ready", readyMessage(steps));
-      return { operation, status: await this.aws.status(), report };
+      return await this.runJoined(prepared, skippedBefore, { emit, setStep, currentStep, steps: () => steps, setSteps: (next) => { steps = next; } });
     } catch (error) {
       const needsAuthorizationRefresh = isAwsAuthorizationError(error);
       const authorization = needsAuthorizationRefresh ? awsAuthorizationErrorDetails(error) : undefined;
@@ -370,6 +264,33 @@ export class AwsWorkerSetupService {
       });
       return { operation, status: await this.aws.status() };
     }
+  }
+
+  /**
+   * An instance this computer set up over SSH with an earlier version: its
+   * machines move to the server by their one-time update (agreement «единый
+   * механизм…», 2.9), started here if it is stopped, and the setup then goes
+   * on through the server as for any joined instance. Nothing else reaches
+   * it over SSH.
+   */
+  private async awaitMove(prepared: PreparedAwsWorker,
+    emit: (phase: AwsWorkerOperationSnapshot["phase"], message: string) => Promise<AwsWorkerOperationSnapshot>): Promise<PreparedAwsWorker> {
+    const move = this.program?.awaitMove;
+    if (!move) throw new Error("This computer cannot move an instance set up over SSH to your server.");
+    await emit("waiting-running", "Waiting for the instance to be running…");
+    // Saved by the preparation above; port 22 opens to this computer for the move.
+    await this.aws.ensureInstanceRunning();
+    let writes: Promise<unknown> = Promise.resolve();
+    try {
+      await move((message) => { writes = writes.then(() => emit("setting-up", message)).catch(() => undefined); });
+    } finally {
+      await writes;
+    }
+    const handle = (await this.settings.getPublicSettings()).cloudRuns.awsHandle;
+    if (!handle?.joined || handle.instanceId !== prepared.info.instanceId) {
+      throw new Error("Your cloud machine was updated, but this computer could not switch it to your server. Try again.");
+    }
+    return { ...prepared, handle };
   }
 
   /**

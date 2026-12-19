@@ -579,14 +579,17 @@ export function machineInstallServiceScript(layout: MachineInstallLayout, user: 
 
 /** The one-time move of a machine set up over SSH (agreement «единый механизм
  *  обслуживания машин через сервер», 2.9): the release just activated installs
- *  its root helper and watchdog as root (src/machine/takeWatchdog.ts). Run
- *  after the unit with the watchdog's line is written, before it starts. */
-export function machineTakeWatchdogScript(layout: MachineInstallLayout, nodePath: string, user: string): string {
+ *  its root helper and watchdog as root (src/machine/takeWatchdog.ts), and on
+ *  an AWS instance the loader that takes another computer's environment from
+ *  the instance's tags. Run after the unit with the watchdog's line is
+ *  written, before it starts. */
+export function machineTakeWatchdogScript(layout: MachineInstallLayout, nodePath: string, user: string, awsEnvironments = false): string {
   return [
     PREAMBLE,
     `sudo -n ${shellQuotePosix(nodePath)} ${shellQuotePosix(`${layout.currentLink}/accordagents-machine.cjs`)} --take-watchdog`
       + ` --user ${shellQuotePosix(user)} --service ${shellQuotePosix(layout.serviceName)}`
       + ` --install-root ${shellQuotePosix(layout.installRoot)} --user-data ${shellQuotePosix(layout.userDataDir)}`
+      + (awsEnvironments ? " --aws-environments" : "")
   ].join("\n");
 }
 

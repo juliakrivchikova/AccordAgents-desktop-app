@@ -1,7 +1,7 @@
 import { isMachineInstallTerminalPhase } from "../../../shared/machineInstall";
 import { isDeepStrictEqual } from "node:util";
 import type {
-  MachineInstallKind, MachineInstallRequest, MachineInstallResult, MachineInstallSnapshot, MachineUpgradeRequest
+  MachineInstallKind, MachineInstallResult, MachineInstallSnapshot, MachineUpgradeRequest
 } from "../../../shared/machineInstall";
 import type { MachineInstallerModules } from "./modules";
 import type { MachineInstallerDependencies } from "./dependencies";
@@ -46,10 +46,6 @@ export class Installs {
         }
       });
     }
-  }
-
-  install(request: MachineInstallRequest, onProgress?: (snapshot: MachineInstallSnapshot) => void): Promise<MachineInstallResult> {
-    return this.enqueue("install", request, onProgress);
   }
 
   upgrade(request: MachineUpgradeRequest, onProgress?: (snapshot: MachineInstallSnapshot) => void): Promise<MachineInstallResult> {

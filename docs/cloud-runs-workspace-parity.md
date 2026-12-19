@@ -78,7 +78,7 @@ Decided by User on 2026-08-15, after a review flagged that `Certificates.p12` an
 
 **The app does not decide what a cloud participant may see.** The mirror copies the working tree as-is, including files that hold secrets. This is intentional, not a defect.
 
-The exclusions in `DEFAULT_MIRROR_EXCLUDES` (`src/main/services/remoteMirrorSync.ts`) exist only to keep heavy build and dependency directories out of the transfer. They are a performance rule, never a policy rule. Do not add secret-shaped filters (`*.p12`, `.env*`, `*.pem`, `*.key`) to that list.
+The exclusions in `isMirrorEntrySkipped` (`src/main/services/projectMirror.ts`, used by the project copy through the server) exist only to keep heavy build and dependency directories out of the transfer. They are a performance rule, never a policy rule. Do not add secret-shaped filters (`*.p12`, `.env*`, `*.pem`, `*.key`) to that list.
 
 Reasoning, which follows directly from the parity principle at the top of this document:
 
