@@ -133,6 +133,10 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
             "type": "string",
             "description": "Unique human-readable name within this chat (renameable later)."
           },
+          "subject": {
+            "type": "string",
+            "description": "What this document answers or is about, shown above its text to everyone who reads or signs it. Set only here, never changed later, not part of what is signed. For example a review: the PR link and commit hash; a plan: what it plans. Omit when it would repeat the name."
+          },
           "initialState": {
             "type": "string",
             "enum": [

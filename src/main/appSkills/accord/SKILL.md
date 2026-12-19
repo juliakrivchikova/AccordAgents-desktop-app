@@ -85,8 +85,9 @@ never skip independent draft submission.
    your allowed/required readers are empty; every participant's allowed and
    required readers contain only you. User and each draft author are implicit
    readers. Use `accord:<chatThreadRootId>:create` as the stable operation id.
-   Do not set required signers yet. Do not create a second resolution artifact on
-   retry or resume. Immediately read the collecting artifact back and assert the
+   Do not set required signers yet, and do not pass `subject`: the app gives the
+   document the Accord's subject word for word, shown above its text to every
+   signer. Do not create a second resolution artifact on retry or resume. Immediately read the collecting artifact back and assert the
    normalized audience policy before any participant request: your policy has no
    explicit readers, and every selected participant's allowed and required reader
    lists contain exactly you. If any selected participant can read another

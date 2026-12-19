@@ -108,6 +108,7 @@ await build({
     "renderer/components/artifacts/use-artifacts-panel-resize.test.tsx",
     "renderer/components/artifacts/artifact-navigation.test.ts",
     "renderer/components/artifacts/artifact-revise-preview.test.tsx",
+    "renderer/components/artifacts/artifact-subject.test.tsx",
     "renderer/components/artifacts/artifact-draft-inbox.test.tsx",
     "renderer/components/artifacts/artifact-access-status.test.tsx",
     "renderer/components/artifacts/artifact-header-menus.test.tsx",

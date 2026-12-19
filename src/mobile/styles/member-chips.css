@@ -1,0 +1,77 @@
+/* A member named on a card is one piece; a handle longer than the card is
+   cut short. As a chip it has a check once it has done its part, and one
+   waited for is outlined dashed; a status pill stands beside the chips. */
+.member-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  vertical-align: bottom;
+}
+
+.member-name-handle {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--warn);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.member-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 5px;
+}
+
+.member-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 2px 8px 2px 3px;
+  border: 1px solid var(--bd);
+  border-radius: 999px;
+  color: var(--fg);
+  font-size: 12.5px;
+  line-height: 18px;
+}
+
+.member-chip .member-name-handle {
+  color: inherit;
+}
+
+.member-chip.is-waiting {
+  border-style: dashed;
+  border-color: var(--acc);
+}
+
+.member-chip .member-name-avatar {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  font-size: 8px;
+}
+
+.member-chip-check {
+  margin-left: -1px;
+  color: var(--acc);
+  stroke-width: 3;
+}
+
+.status-pill {
+  flex-shrink: 0;
+  margin-left: auto;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--accs);
+  color: var(--acc);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.status-pill.is-complete {
+  background: var(--ok-soft);
+  color: var(--ok);
+}

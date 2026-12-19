@@ -15,6 +15,50 @@
   font-size: 12.5px;
 }
 
+/* What the document answers or is about and who signs it, under its head:
+   the subject's lines span the band, a status pill on the right of its
+   label; with no subject the signers stand there in its place. */
+.artifact-subject {
+  align-items: start;
+  border-top: 0;
+  border-bottom: 1px solid var(--bd);
+}
+
+.artifact-subject > :not(.note-band-head, .status-pill) {
+  grid-column: 1 / -1;
+}
+
+.artifact-subject > .member-chips {
+  margin-top: 10px;
+}
+
+.artifact-subject.is-only-signers > .member-chips {
+  grid-column: 1;
+  grid-row: 1;
+  margin-top: 0;
+}
+
+.artifact-subject .note-band-body {
+  white-space: pre-line;
+}
+
+.artifact-subject .note-band-body.is-expanded {
+  display: block;
+}
+
+.artifact-subject-more {
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--acc);
+  font: 500 12px var(--sans);
+}
+
+.artifact-subject.is-complete .member-chip-check {
+  color: var(--ok);
+}
+
 /* The document's rationale: apart from the signed text. */
 .artifact-rationale {
   margin-top: 24px;
@@ -32,8 +76,9 @@
   text-decoration: underline;
 }
 
-/* The Accord's version note with Open on its right, as on the desktop. */
-.accord-progress-note {
+/* A band's lines on the left, what stands beside them (the Accord's Open,
+   a status pill) on the right, as on the desktop. */
+.note-band {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 2px 12px;

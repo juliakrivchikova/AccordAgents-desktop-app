@@ -284,6 +284,41 @@ test("the rationale is the document's own field: changing it keeps the signature
   }
 });
 
+test("the subject is set once at creation: kept as given, through revisions, signatures and restarts, and never signed", async () => {
+  const h = await harness();
+  try {
+    const created = expectPublished(expectOk(await h.service.create("gera", {
+      conversationId: CONVERSATION_ID, name: "Review", content: "Ship it.", requiredSigners: ["drew"], subject: "  PR #41 at abc123\n\nWhat breaks?  "
+    })));
+    const id = created.summary.id;
+    assert.equal(created.subject, "PR #41 at abc123\n\nWhat breaks?", "its words and line breaks, without the spaces around them");
+    const plain = expectPublished(expectOk(await h.service.create("gera", { conversationId: CONVERSATION_ID, name: "Plain", content: "x" })));
+    assert.equal(plain.subject, undefined, "a document without one reads as before");
+    assert.equal(expectPublished(expectOk(await h.service.create("gera", { conversationId: CONVERSATION_ID, name: "Blank", content: "x", subject: "  " }))).subject, undefined);
+    assert.equal(expectOk(await h.service.sign("drew", { conversationId: CONVERSATION_ID, artifactId: id })).approval.state, "approved");
+    assert.equal(expectPublished(expectOk(await h.service.read("user", { conversationId: CONVERSATION_ID, artifactId: id }))).subject, created.subject);
+    const revised = expectPublished(expectOk(await h.service.revise("gera", { conversationId: CONVERSATION_ID, artifactId: id, baseVersion: 1, content: "Ship it now." })));
+    assert.equal(revised.subject, created.subject, "a new version keeps it");
+    expectOk(await h.service.rename("gera", { conversationId: CONVERSATION_ID, artifactId: id, newName: "Review v2" }));
+    const reopened = expectPublished(expectOk(await attach(h.dbPath).service.read("drew", { conversationId: CONVERSATION_ID, artifactId: id })));
+    assert.equal(reopened.subject, created.subject, "kept across a rename and a restart");
+    const summaries = expectOk(await h.service.list("user", CONVERSATION_ID));
+    assert.ok(summaries.every((summary) => !("subject" in summary)), "the list stays lean");
+
+    const twin = expectPublished(expectOk(await h.service.create("gera", { conversationId: CONVERSATION_ID, name: "Twin", content: "Ship it.", subject: "Other" })));
+    assert.equal(twin.version.contentHash, created.version.contentHash, "what is signed is the text alone");
+    expectError(await h.service.create("gera", { conversationId: CONVERSATION_ID, name: "Bad", content: "x", subject: 7 as unknown as string }), "invalid_request");
+
+    const collecting = expectOk(await h.service.create("gera", {
+      conversationId: CONVERSATION_ID, name: "Inbox", initialState: "collecting_drafts", allowedDraftAuthors: ["gera"], requiredDraftAuthors: ["gera"],
+      audiencePolicyByAuthor: { gera: { allowedReaders: [], requiredReaders: [] } }, operationId: "inbox", subject: "Which plan?"
+    }));
+    assert.equal(collecting.subject, "Which plan?", "a collection carries it from the start");
+  } finally {
+    await h.cleanup();
+  }
+});
+
 // Done-means #5.
 test("rename is label-only: identity, versions, and signatures survive; freed names never redirect old references", async () => {
   const h = await harness();
@@ -606,6 +641,7 @@ test("migration initialization tolerates concurrent app processes", async () => 
     const names = (JSON.parse(columns.stdout) as Array<{ name: string }>).map((column) => column.name);
     assert.equal(names.filter((name) => name === "lifecycle").length, 1);
     assert.equal(names.filter((name) => name === "rationale").length, 1, "an old database gains the rationale column");
+    assert.equal(names.filter((name) => name === "subject").length, 1, "and the subject column");
     await Promise.all([
       new ArtifactStore(dbPath, SQLITE_EXECUTABLE).init(),
       new ArtifactStore(dbPath, SQLITE_EXECUTABLE).init()
