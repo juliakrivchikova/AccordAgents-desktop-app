@@ -249,6 +249,8 @@ export class Compaction {
       await this.chat.store.refreshStoredChatState(conversation);
       const now = new Date().toISOString();
       session.updatedAt = now;
+      // Its CLI ran on this session: a move back no longer goes on with the one from before a switch.
+      delete session.providerSwitchRestore;
       if (result.sessionId) {
         session.sessionId = result.sessionId;
       }

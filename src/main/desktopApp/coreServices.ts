@@ -28,6 +28,7 @@ import { ChatSearchService } from "../services/chatSearch";
 import { CliImportService } from "../services/cliImport";
 import { defaultLocalAppDataDir } from "../services/cliImport/claudeAppSessions";
 import { resolveSqliteExecutable } from "../services/sqliteCli";
+import { useSqliteExecutableForTranscripts } from "../services/cliAgents/transcripts";
 import { PluginService } from "../services/plugins";
 import { DesktopPluginMirror } from "../services/pluginMirror/desktopPluginMirror";
 import { PluginCli, memberCommandEnvironment } from "../services/pluginMirror/pluginCli";
@@ -68,6 +69,7 @@ export function createCoreServices(desktopApp: DesktopApp): void {
     isPackaged: app.isPackaged
   });
 
+  useSqliteExecutableForTranscripts(desktopApp.sqliteExecutable);
   desktopApp.storageService = new StorageService({ sqliteExecutable: desktopApp.sqliteExecutable });
   desktopApp.debugLogService = new DebugLogService();
   desktopApp.chatSearchService = new ChatSearchService(desktopApp.storageService, desktopApp.debugLogService);

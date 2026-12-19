@@ -438,7 +438,10 @@ export function syncParticipantFromSavedConfig(
     // running on the built-in CLI.
     const presetHostDangling = Boolean(config.hostId?.trim()) &&
       !cliProviderHostForParticipant(config.kind, config.hostId, options.hosts ?? []);
-    if (options.host !== false && !presetHostDangling) {
+    // A member whose provider the User switched keeps it: its session moved
+    // there (ProviderSwitches), and a preset edit would leave it behind.
+    const switchedByUser = (participant.providerGeneration ?? 0) > 0;
+    if (options.host !== false && !presetHostDangling && !switchedByUser) {
       const fields = participantHostFields(config.kind, config.hostId, options.hosts ?? []);
       if ((synced.hostId ?? undefined) !== (fields.hostId ?? undefined)) {
         // A model id only exists on the side it came from (glm-* vs first-party

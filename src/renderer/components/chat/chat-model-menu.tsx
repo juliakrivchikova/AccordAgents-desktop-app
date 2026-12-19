@@ -12,11 +12,17 @@ import type { ChatParticipant, ChatReasoningEffort, ProviderModel, ProviderModel
 import { TURN_RUNNING_NOTE } from "./chat-access-controls";
 import { ChatProviderMark } from "./chat-member-mark";
 import { buildModelMenuEntries, type ModelMenuEntry, type ModelMenuSelection } from "./chat-model-groups";
+import type { ProviderSwitchChoice } from "./chat-provider-switch-dialog";
+import { ProviderSwitchModels, type ProviderSwitchMenu } from "./chat-provider-switch-menu";
 
 export interface ChatModelDropdownProps {
   value: Pick<ChatParticipant, "kind" | "hostId">;
   providers?: readonly MainSessionProviderOption[];
   onProviderChange?: (option: MainSessionProviderOption) => void;
+  /** An existing member: its providers to look at, and the models of the one
+   *  looked at that its session can move to (docs/design/provider-switch). */
+  providerSwitch?: ProviderSwitchMenu;
+  onSwitchChoice?: (choice: ProviderSwitchChoice) => void;
   catalog: ProviderModelCatalog | undefined;
   model: string | undefined;
   defaultModel: ProviderModel | undefined;
@@ -124,9 +130,41 @@ const ModelEntryRow = ({ entry, disabled, onSelectEntry, onQuickSelectRow }: Mod
   );
 };
 
+/** The Provider section: New chat's provider, or the providers an existing
+ *  member's session can move to, the one looked at checked. */
+const ProviderRows = (props: {
+  options: readonly MainSessionProviderOption[];
+  checkedKey: string;
+  disabled?: boolean;
+  onPick: (option: MainSessionProviderOption, event: Event) => void;
+}): JSX.Element => (
+  <>
+    <DropdownMenuLabel>Provider</DropdownMenuLabel>
+    <DropdownMenuGroup>
+      {props.options.map((option) => {
+        const key = mainSessionProviderKey(option);
+        const selected = key === props.checkedKey;
+        return (
+          <DropdownMenuItem
+            key={key} data-testid="chat-model-provider" data-value={key} role="menuitemradio" aria-checked={selected} disabled={props.disabled}
+            className={cn("min-h-7 gap-2 px-2 py-1", selected && "bg-ui-row-active text-ui-select-fg font-medium")}
+            onSelect={(event) => props.onPick(option, event)}
+          >
+            <ChatProviderMark member={{ kind: option.kind, hostLabel: option.hostLabel }} className="is-mini" />
+            <span className="truncate">{option.label}</span>
+            {selected && <CheckIcon className="ml-auto size-3.5 text-ui-select-fg" aria-hidden />}
+          </DropdownMenuItem>
+        );
+      })}
+    </DropdownMenuGroup>
+    <DropdownMenuSeparator />
+  </>
+);
+
 /** Unified model + effort popover built on UI kit DropdownMenu with cascading effort/variant and More models submenus. */
 export const ChatModelDropdown = (props: ChatModelDropdownProps): JSX.Element => {
   const [open, setOpen] = useState(false);
+  const [browsing, setBrowsing] = useState<MainSessionProviderOption>();
   const itemsDisabled = Boolean(props.disabled || props.triggerDisabled);
   const built = buildModelMenuEntries({
     kind: props.value.kind, catalog: props.catalog, model: props.model, defaultModel: props.defaultModel,
@@ -137,7 +175,7 @@ export const ChatModelDropdown = (props: ChatModelDropdownProps): JSX.Element =>
   const handleQuickSelectRow = (selection: ModelMenuSelection): void => { props.onSelect(selection); setOpen(false); };
 
   return (
-    <DropdownMenu open={open} onOpenChange={setOpen}>
+    <DropdownMenu open={open} onOpenChange={(next) => { setOpen(next); if (!next) setBrowsing(undefined); }}>
       <DropdownMenuTrigger asChild>
         <button type="button" className="chat-model-chip composer-menu-trigger" data-testid={props.testId} aria-label={props.title} disabled={props.triggerDisabled}>
           {props.label}
@@ -150,28 +188,15 @@ export const ChatModelDropdown = (props: ChatModelDropdownProps): JSX.Element =>
         onEscapeKeyDown={(event) => event.stopPropagation()}
       >
         {props.providers && props.onProviderChange && (
-          <>
-            <DropdownMenuLabel>Provider</DropdownMenuLabel>
-            <DropdownMenuGroup>
-              {props.providers.map((option) => {
-                const key = mainSessionProviderKey(option);
-                const selected = key === currentProviderKey;
-                return (
-                  <DropdownMenuItem
-                    key={key} data-testid="chat-model-provider" data-value={key} role="menuitemradio" aria-checked={selected} disabled={itemsDisabled}
-                    className={cn("min-h-7 gap-2 px-2 py-1", selected && "bg-ui-row-active text-ui-select-fg font-medium")}
-                    onSelect={() => props.onProviderChange?.(option)}
-                  >
-                    <ChatProviderMark member={{ kind: option.kind, hostLabel: option.hostLabel }} className="is-mini" />
-                    <span className="truncate">{option.label}</span>
-                    {selected && <CheckIcon className="ml-auto size-3.5 text-ui-select-fg" aria-hidden />}
-                  </DropdownMenuItem>
-                );
-              })}
-            </DropdownMenuGroup>
-            <DropdownMenuSeparator />
-          </>
+          <ProviderRows options={props.providers} checkedKey={currentProviderKey} disabled={itemsDisabled} onPick={(option) => props.onProviderChange?.(option)} />
         )}
+        {props.providerSwitch && props.providerSwitch.options.length > 1 && (
+          <ProviderRows options={props.providerSwitch.options} checkedKey={browsing ? mainSessionProviderKey(browsing) : currentProviderKey} disabled={itemsDisabled}
+            onPick={(option, event) => { event.preventDefault(); setBrowsing(mainSessionProviderKey(option) === currentProviderKey ? undefined : option); }} />
+        )}
+        {browsing && props.providerSwitch ? (
+          <ProviderSwitchModels provider={browsing} switcher={props.providerSwitch} disabled={itemsDisabled} onChoose={(choice) => props.onSwitchChoice?.(choice)} />
+        ) : <>
         <DropdownMenuLabel>Model</DropdownMenuLabel>
         {props.disabled && <p className="px-2 py-1 text-ui-12 leading-snug text-ui-text-3" data-testid="chat-model-busy">{TURN_RUNNING_NOTE}</p>}
         <DropdownMenuGroup>
@@ -197,6 +222,7 @@ export const ChatModelDropdown = (props: ChatModelDropdownProps): JSX.Element =>
           </>
         )}
         {props.loading && <Delayed><p className="px-2 py-1 text-ui-12 leading-snug text-ui-text-3">Reading the models…</p></Delayed>}
+        </>}
       </DropdownMenuContent>
     </DropdownMenu>
   );
