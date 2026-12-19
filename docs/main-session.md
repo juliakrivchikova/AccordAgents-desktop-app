@@ -86,6 +86,17 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   does not see, the answer marks the effort unverified; a member on an
   added provider runs the vendor's default model), what was saved for it
   (`requested`), and its mode.
+- **It adds a member without a task when the User asks for one with no work
+  named** (the User, 2026-12-18: "я хочу чтобы агент просто без разговоров
+  добавлял их по моей просьбе", replacing "a new member comes in with a task"
+  of 2026-12-06, after a main session refused "добавь астру" until she named
+  a task). `app_chat_delegate_task` without `task`: the member is added the
+  same way (same rights, provider, model and machine rules), nothing is sent
+  to it, nothing runs and nothing goes on the board; it waits until she writes
+  to it in its session or the main session gives it work. Anything that
+  belongs to a task (`assignee`, `taskId`, `type`, `priority`, `description`,
+  `checklist`) without `task` is refused as a task left out by mistake, and so
+  is a fork, which copies the conversation only for a task given now.
 - Work with another provider goes through AccordAgents. The main session
   delegates one task to each reviewer the User asked for so the User can follow each
   review in the right panel. A review skill supplies the brief and criteria.
@@ -115,6 +126,11 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   An effort set alone (in the panel or General) goes with the CLI's own model,
   which it was chosen for; the main session's effort goes only with its own
   model (`Delegation.newMemberInput`, the panel's `SubagentValues`).
+  Each listed CLI's row has its own + ("New … member", the User,
+  2026-12-18): it adds a member on that CLI at once, on the model and effort
+  the main session's task would give it, with no task and nothing asked; the
+  row opens on it and it waits for the User or the main session
+  (`Delegation.addAgentMemberByUser`, `addChatParticipant` with `agent`).
   A task without a provider goes to the
   main session's own CLI when it is in the list, else to the first one; a CLI
   the chat took out is refused (`provider_not_in_chat`), one that is not ready

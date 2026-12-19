@@ -280,3 +280,34 @@ test("app_chat_delegate_task does not confirm a Grok effort for a member on a ma
   const res = await service.delegateTaskFromTool(mainActor(), { assignee: "grokremote", description: "Grok check.", task: "Look." });
   assert.deepEqual([res.model, res.reasoningEffort, res.reasoningEffortUnverified], [null, "xhigh", true], JSON.stringify(res));
 });
+
+test("the main session adds a member without a task when User asked for one: it joins and waits, nothing runs or goes on the board; a task's fields or a fork without the task are refused", async () => {
+  const main = mainSession("claude-code", { model: "claude-fable-5-2", agentMode: "auto", permissions: permissions({ workspaceWrite: true, requestParticipants: "allow" }) });
+  const { service, storage, runs } = testService({ conversation: mainSessionChat([main], { participantSessions: [sessionRecord(main, "s")] }) });
+  const before = participantsOf(storage.current).length;
+
+  const added = await service.delegateTaskFromTool(mainActor(), { title: "Astra", kind: "claude-code", model: "claude-fable-5-2" });
+  assert.equal(added.ok, true, JSON.stringify(added));
+  assert.equal(added.status, "added");
+  assert.equal(added.kind, "claude-code");
+  assert.equal(added.taskId, undefined, "nothing on the board");
+  const child = participantsOf(storage.current).find((participant) => participant.id === added.participantId)!;
+  assert.equal(child.delegatedByParticipantId, main.id);
+  assert.equal(child.model, "claude-fable-5-2");
+  assert.equal(storage.current.messages.some((message) => message.metadata?.participantRequest), false, "nothing was asked of it");
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(runs.some((run) => run.participant.id === child.id), false, "nothing runs");
+
+  const refusals: Array<[Record<string, unknown>, RegExp]> = [
+    [{ title: "Astra", type: "Bug" }, /needs a task: type belongs to one/],
+    [{ title: "Astra", assignee: child.handle }, /needs a task: assignee belongs to one/],
+    [{ title: "Astra", start: "fork" }, /A fork copies this conversation/]
+  ];
+  for (const [request, said] of refusals) {
+    const refused = await service.delegateTaskFromTool(mainActor(), request);
+    assert.equal(refused.ok, false, JSON.stringify(request));
+    assert.equal(refused.code, "invalid_request");
+    assert.match(String(refused.reason), said);
+  }
+  assert.equal(participantsOf(storage.current).length, before + 1, "only the member asked for was added");
+});

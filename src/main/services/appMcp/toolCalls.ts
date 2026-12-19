@@ -42,7 +42,7 @@ function requireRoles(actor: AppMcpActor): void {
     throw new Error("This member is not allowed to manage chat members.");
   }
   if (!hasChatAppToolCapability(actor.capabilities, "roles.manage")) {
-    throw new Error("Roles and saved members are not used in this chat: a new member comes in with a task (app_chat_delegate_task).");
+    throw new Error("Roles and saved members are not used in this chat: a new member is added with app_chat_delegate_task (without task when User asked to add one with no work named).");
   }
 }
 

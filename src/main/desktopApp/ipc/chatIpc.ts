@@ -96,7 +96,7 @@ export function registerChatIpc(desktopApp: DesktopApp): void {
 
   ipcMain.handle("chat:add-participant", async (_event, request: AddChatParticipantRequest) => {
     const updated = await desktopApp.chatService.addParticipant(request);
-    if (updated && Array.isArray(updated.metadata?.participants)) {
+    if (updated && "participant" in request && Array.isArray(updated.metadata?.participants)) {
       observeAddedMember(desktopApp, request.participant, updated.metadata.participants as Array<{ handle?: string; roleConfigId?: string }>);
     }
     return updated;

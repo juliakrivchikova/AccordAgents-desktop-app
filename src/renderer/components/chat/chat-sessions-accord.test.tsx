@@ -204,7 +204,7 @@ test("opened from the Accord button with too few for an Accord, the side panel s
   const opened: string[] = [];
   const actions = (ready: string[]): SubagentProvidersActions => ({
     agents: agentsReady(ready), providers: [], hosts: [], openSetup: () => opened.push("setup"),
-    update: async (change) => { updates.push(change); return true; }
+    update: async (change) => { updates.push(change); return true; }, addMember: async () => true
   });
   const chat = (entries: unknown[]): Conversation =>
     ({ id: "chat-1", messages: [], metadata: { participants: [MAIN], mainSessionParticipantId: MAIN.id, subagentProviders: { entries } } }) as unknown as Conversation;
