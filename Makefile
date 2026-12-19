@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 
-.PHONY: help install dev start build build-main package make-mac-arm64 signed-mac-arm64 release-beta release-patch release-minor release-major test-chat-progress-renderer test-cloud-runs lint-colors lint-lines lint-unused typecheck clean
+.PHONY: help install dev start build build-main package make-mac-arm64 signed-mac-arm64 release-beta release-patch release-minor release-major test-chat-progress-renderer test-cloud-runs lint-colors lint-lines lint-unused typecheck check clean
 
 help: ## Show available commands
 	@awk 'BEGIN {FS = ":.*## "; print "Available targets:"} /^[a-zA-Z0-9_-]+:.*## / {printf "  %-12s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -60,6 +60,9 @@ lint-unused: ## Check renderer unused locals and orphan files
 
 typecheck: ## Run TypeScript checks
 	npm run typecheck
+
+check: ## Run the type checks and every lint guardrail
+	npm run check
 
 clean: ## Remove build output
 	rm -rf dist out signed

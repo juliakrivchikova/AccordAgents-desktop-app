@@ -24,7 +24,7 @@ import {
 } from "../members/roleRuntime";
 import { closedByQuit, INTERRUPTED_REPLY_TEXT, markStoppedByQuit } from "../runs/interruptions";
 import {
-  forkCopyFailed, forkedMemberIdentityNote, forkStartedCleanIdentityNote, forkStartedCleanNotice, importedMainSessionNote, otherChatForkOrigin,
+  forkCopyFailed, forkedMemberIdentityNote, forkStartedCleanIdentityNote, forkStartedCleanNotice, forgetProviderSwitch, importedMainSessionNote, otherChatForkOrigin, providerSwitchedNote,
   recordReplySessionCut
 } from "../sessions/forkNotes";
 import { chatHistoryFiles } from "../store/chatFolder";
@@ -231,7 +231,7 @@ export class ParticipantTurn {
     // before the turn runs).
     const forkNotTold = Boolean(forkSource) || (Boolean(session.forkedFromParticipantId) && !session.instructionsAccessHash);
     const identityNoteBlock = forkedMemberIdentityNote(conversation, participant, session, forkNotTold)
-      ?? (importNotTold ? importedMainSessionNote(participant) : undefined);
+      ?? (importNotTold ? (session.providerSwitchedFrom ? providerSwitchedNote(participant, session.providerSwitchedFrom) : importedMainSessionNote(participant)) : undefined);
     const access: ChatMemberAccess = {
       agentMode,
       permissions,
@@ -445,6 +445,7 @@ export class ParticipantTurn {
     const said = { restateKey, compactionsAtStart: restateSince, carriesCurrentAccess, namedSkills, carriedMemoryList: memoryNotesNow.listGiven === true };
     const noteSaid = (): void => {
       delete session.importIntroPending;
+      forgetProviderSwitch(session);
       if (memoryNotesNow.fullNotesGiven) session.memoryFullNotesGiven = memoryNotesNow.fullNotesGiven;
       if (carriedMoveNote) delete session.movedHere;
     };

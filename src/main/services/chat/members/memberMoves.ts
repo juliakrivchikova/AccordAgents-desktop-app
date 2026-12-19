@@ -529,6 +529,10 @@ export class MemberMoves {
         // An imported thread's session not told yet that it is the main
         // session: told at its first turn there (ParticipantTurn).
         ...(moved.importIntroPending === true ? { importIntroPending: true } : {}),
+        // A session moved from another provider not told so yet: told at its
+        // first turn there. Its session from before that switch stays where it
+        // was (providerSwitchRestore does not come along).
+        ...(moved.importIntroPending === true && isProviderSwitchedFrom(moved.providerSwitchedFrom) ? { providerSwitchedFrom: moved.providerSwitchedFrom } : {}),
         // The skill workflow it runs, and what its last compaction left due:
         // its next turn here says them as it would have there.
         ...(movedSkills.length > 0 ? { activeSkillMentions: movedSkills } : {}),
@@ -616,4 +620,10 @@ export class MemberMoves {
       await this.chat.store.saveConversation(conversation);
     });
   }
+}
+
+/** A moved session's note of the provider it was switched from, as its record holds it. */
+function isProviderSwitchedFrom(value: unknown): value is NonNullable<ChatParticipantSession["providerSwitchedFrom"]> {
+  const from = value as Partial<NonNullable<ChatParticipantSession["providerSwitchedFrom"]>> | undefined;
+  return typeof from === "object" && from !== null && typeof from.kind === "string" && typeof from.at === "string";
 }

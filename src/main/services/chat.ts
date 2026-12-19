@@ -62,7 +62,7 @@ export class ChatService {
   /** Tasks whose members wait on their own requests: the User's Stop, and their count. */
   readonly requestSettling: ChatModules["requestSettling"];
   /** Members' saves into Settings → Environment (app_environment_save) and their cards. */ readonly environmentSaves: ChatModules["environmentSaves"];
-  /** Tasks on the board: a delegation's task, the main session told of moves. */ readonly tasks: ChatModules["tasks"];
+  /** Tasks on the board: a delegation's task, the main session told of moves. */ readonly tasks: ChatModules["tasks"]; /** A member's session moved to another provider. */ readonly providerSwitches: ChatModules["providerSwitches"];
 
   constructor(
     storage: StorageService,
@@ -78,7 +78,7 @@ export class ChatService {
     this.modules = createChatModules({ storage, settings, cliRunner, debugLogs, appMcp, onConversationSnapshot, userSkills, onReviewProgress, onInterruptedRunsRecovered });
     this.requestSettling = this.modules.requestSettling;
     this.environmentSaves = this.modules.environmentSaves;
-    this.tasks = this.modules.tasks;
+    this.tasks = this.modules.tasks; this.providerSwitches = this.modules.providerSwitches;
   }
 
   activeParticipantRuns(): ChatParticipantRun[] {

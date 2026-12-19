@@ -189,7 +189,7 @@ test("a Claude Code member's live line names the step it is at; opened, its step
   assert.equal(rowsOf(root).length, 5, "opened, its rows");
 });
 
-test("a message no member has taken yet stands faded at the bottom, as Claude's queue: copy, the pencil and × on hover, Send 1 now under it, edited where it stands; its reply has no row", async () => {
+test("a message no member has taken yet stands faded at the bottom, as Claude's queue: copy, the pencil and × on hover, Send now under it (quiet text, no frame), edited where it stands; its reply has no row", async () => {
   const base = sessionsConversation();
   const running = chatMessage("main-running", "participant", 12, { participantId: MAIN.id, status: "pending", content: "", metadata: { runId: "run-running", sourceMessageId: "u-first" } } as Partial<ChatMessage>);
   const waiting = chatMessage("u-waiting", "user", 13, { content: "And the docs?" });
@@ -216,7 +216,8 @@ test("a message no member has taken yet stands faded at the bottom, as Claude's 
   const press = (testId: string): void => act(() => root.find((node) => node.type === "button" && node.props?.["data-testid"] === testId).props.onClick({ defaultPrevented: false, preventDefault: noop, stopPropagation: noop }));
   assert.ok(hasClass("is-queued")(root.find((node) => node.type === "article")));
   assert.deepEqual(root.find(hasClass("message-actions")).findAll((node) => node.type === "button").map((node) => node.props["aria-label"]), ["Copy message", "Edit", "Remove from queue"]);
-  assert.match(textOf(root), /Send 1 now/);
+  const sendNow = root.find((node) => typeof node.type !== "string" && node.props?.["data-testid"] === "chat-queue-send-all" && "variant" in node.props);
+  assert.deepEqual([textOf(sendNow), sendNow.props.variant], ["Send now", "ghost"], "one message: Send now, not Send 1 now; muted text with no frame, as the waiting line's Send now was");
   press("chat-queue-send-all");
   assert.deepEqual([sentNow, stopped], [["run-running for run-queued"], []], "Send now names the running reply and the message that waits, and stops nothing");
   await act(async () => { await editor.start("u-waiting"); });

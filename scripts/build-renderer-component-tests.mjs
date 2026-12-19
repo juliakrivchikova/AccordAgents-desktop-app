@@ -65,6 +65,7 @@ await build({
     "renderer/components/chat/chat-member-session-cards.test.tsx",
     "renderer/components/chat/chat-virtual-panel-list.test.tsx",
     "renderer/components/chat/chat-sessions-panels.settings.test.tsx",
+    "renderer/components/chat/chat-provider-switch-menu.test.tsx",
     "renderer/components/chat/chat-sessions-panels.menus.test.tsx",
     "renderer/components/chat/chat-side-panel-sections.test.tsx",
     "renderer/components/chat/chat-side-panel-sections.panels.test.tsx",

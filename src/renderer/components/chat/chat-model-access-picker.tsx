@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { CloudIcon, LaptopIcon, HardDrivesIcon } from "@phosphor-icons/react";
 
 import type { MainSessionProviderOption } from "../../../shared/mainSessionProviders";
@@ -17,6 +17,9 @@ export { defaultModelOf, effortOptions, explicitModels, shownEffort } from "./us
 import { COMPOSER_DENSITY, useComposerDensity } from "./use-composer-density";
 import { MemberPlanUsageRing } from "./plan-usage/plan-usage-ring";
 import { ParticipantRunLocation } from "./participant-run-location";
+import type { ProviderSwitchMenu } from "./chat-provider-switch-menu";
+import { ProviderSwitchDialog, type ProviderSwitchChoice } from "./chat-provider-switch-dialog";
+import { cliProviderMetadata } from "../../../shared/cliReadiness";
 
 /** What the composer's controls show and change of a member: its provider
  *  (fixed once it exists), model, effort, permission mode and where it runs. */
@@ -41,6 +44,8 @@ export interface ChatMemberComposerControlsProps {
   contextUsage?: AgentContextUsage;
   providers?: readonly MainSessionProviderOption[];
   onProviderChange?: (option: MainSessionProviderOption) => void;
+  /** An existing member: its session can move to another provider (docs/design/provider-switch). */
+  providerSwitch?: ProviderSwitchMenu;
   /** Saves one choice; what it returns (a save's promise, false when it
    *  failed) is what "Runs on" waits for before it prepares a machine. */
   onChange: (patch: ChatModelAccessPatch) => unknown;
@@ -81,6 +86,7 @@ export const ChatMemberComposerControls = (props: ChatMemberComposerControlsProp
   const chipTitle = modelChipTitle(chip);
   const access = selectedChatAccessOption(value.kind, value.agentMode, value.permissions);
   const runsOn = runsOnLabel(value, machines);
+  const [switchChoice, setSwitchChoice] = useState<ProviderSwitchChoice>();
   // In a narrow composer the controls step down one by one (where it runs,
   // Plan mode, the mode, the muted effort label in the model chip), then the
   // model loses its glyph and last its name shortens: never a one-letter stub.
@@ -97,6 +103,8 @@ export const ChatMemberComposerControls = (props: ChatMemberComposerControlsProp
         value={value}
         providers={props.providers}
         onProviderChange={props.onProviderChange}
+        providerSwitch={props.providerSwitch}
+        onSwitchChoice={setSwitchChoice}
         catalog={catalog}
         model={model}
         defaultModel={defaultModel}
@@ -147,6 +155,14 @@ export const ChatMemberComposerControls = (props: ChatMemberComposerControlsProp
             </ComposerMenuSection>
           )}
         </ComposerMenu>
+      )}
+      {props.providerSwitch && (
+        <ProviderSwitchDialog choice={switchChoice} fromLabel={switchChoice ? value.hostLabel ?? cliProviderMetadata(value.kind).label : ""} fromModel={modelName}
+          memberTitle={props.providerSwitch.memberTitle} onCancel={() => setSwitchChoice(undefined)}
+          onConfirm={(choice, mode) => {
+            setSwitchChoice(undefined);
+            props.providerSwitch?.onSwitch(choice.target, choice.generation, { mode, fingerprint: choice.inserts.fingerprint });
+          }} />
       )}
     </div>
   );

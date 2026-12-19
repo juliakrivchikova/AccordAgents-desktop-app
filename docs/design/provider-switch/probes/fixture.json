@@ -1,0 +1,87 @@
+{
+  "format": "accord-session-snapshot/probe-v0",
+  "note": "Synthetic session for step 0 of the provider-switch plan. Every marker M-... must reach the target model's actual input exactly once, in this order, with these roles and links.",
+  "items": [
+    {
+      "type": "message",
+      "role": "user",
+      "parts": [
+        { "type": "text", "text": "<<<APP 1a2b3c4d>>>\nApp note seen by the member. Marker M-APP-1-Q7X2\n<<<END APP 1a2b3c4d>>>\nPlease look at two files and tell me what is in them. Marker M-USER-1-K9F3" }
+      ]
+    },
+    {
+      "type": "reasoning",
+      "optional": true,
+      "text": "The user wants both files; read them in parallel. Marker M-REASON-1-P4D8"
+    },
+    {
+      "type": "message",
+      "role": "assistant",
+      "parts": [{ "type": "text", "text": "I will read both files at once. Marker M-ASSIST-1-W7H2" }]
+    },
+    {
+      "type": "tool_call",
+      "id": "call_alpha_01",
+      "name": "Read",
+      "arguments": { "file_path": "/tmp/provider-switch-probe/alpha-M-ARG-1-T5N6.txt" }
+    },
+    {
+      "type": "tool_call",
+      "id": "call_beta_02",
+      "name": "Read",
+      "arguments": { "file_path": "/tmp/provider-switch-probe/beta-M-ARG-2-J8R1.txt" }
+    },
+    {
+      "type": "tool_result",
+      "callId": "call_beta_02",
+      "isError": true,
+      "content": [{ "type": "text", "text": "File does not exist. Marker M-ERR-2-Z3V9" }]
+    },
+    {
+      "type": "tool_result",
+      "callId": "call_alpha_01",
+      "content": [{ "type": "text", "text": "alpha contents line one. Marker M-RESULT-1-C6L4" }]
+    },
+    {
+      "type": "tool_call",
+      "id": "call_question_03",
+      "name": "AskUserQuestion",
+      "arguments": {
+        "questions": [
+          {
+            "question": "Which file should I open next? Marker M-QUESTION-1-H2B7",
+            "header": "Next file",
+            "options": [
+              { "label": "gamma", "description": "Option marker M-OPTION-1-R3E5" },
+              { "label": "delta", "description": "Option marker M-OPTION-2-V8M1" }
+            ],
+            "multiSelect": false
+          }
+        ]
+      }
+    },
+    {
+      "type": "tool_result",
+      "callId": "call_question_03",
+      "content": [{ "type": "text", "text": "User answered: delta. Marker M-ANSWER-1-Y5K8" }]
+    },
+    {
+      "type": "message",
+      "role": "assistant",
+      "parts": [{ "type": "text", "text": "alpha has one line; beta is missing; you chose delta. Marker M-ASSIST-2-N1Q6" }]
+    },
+    {
+      "type": "message",
+      "role": "user",
+      "parts": [
+        { "type": "text", "text": "Here is a picture too. Marker M-USER-2-D4S3" },
+        { "type": "image", "mimeType": "image/png", "path": "probe-image.png", "sha256": "da2c590af697635b6b6d33b68333b01f66d21898cc2a2ca67c8b4341e59a9c1d" }
+      ]
+    },
+    {
+      "type": "message",
+      "role": "assistant",
+      "parts": [{ "type": "text", "text": "It is a solid pink square. Marker M-ASSIST-3-G9U2" }]
+    }
+  ]
+}

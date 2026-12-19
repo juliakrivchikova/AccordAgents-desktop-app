@@ -524,6 +524,18 @@ test("a finished compaction's line travels to the phone with its member and CLI 
   assert.deepEqual(classic.map((event) => event.id), ["main-done", "drew-done"], "a classic chat's lines travel too: the phone's view can switch, and its classic view draws none");
 });
 
+test("a provider switch's line stays on the desktop until the phone shows it in that member's session without handles", () => {
+  const conversation: Conversation = {
+    id: "switch-chat", kind: "chat", title: "Switch", createdAt: "2026-12-19T09:00:00Z", updatedAt: "2026-12-19T10:00:00Z", findings: [],
+    metadata: { mainSessionParticipantId: "p-main", chatView: "sessions" },
+    messages: [{
+      id: "switched", role: "system", content: "@main: Claude Code (sonnet) → Codex (gpt-6.2-sol), moved ~16k tokens", status: "done",
+      createdAt: "2026-12-19T10:00:00Z", metadata: { providerSwitch: { participantId: "p-main" } }
+    }]
+  };
+  assert.deepEqual(timelineEventsFromSnapshot(conversation), []);
+});
+
 test("an artifact note filed under an Accord travels to the phone with its launch, so the phone folds it into the Accord's card", () => {
   const conversation: Conversation = {
     id: "accord-chat", kind: "chat", title: "Accord", createdAt: "2026-11-08T10:00:00Z", updatedAt: "2026-11-08T10:02:00Z", findings: [], metadata: {},

@@ -1,0 +1,23 @@
+{
+ "port": 18433,
+ "cwd": "/tmp/provider-switch-step0/claude-code/work/import-a2d",
+ "env": {
+  "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "4"
+ },
+ "args": [
+  "--effort",
+  "low",
+  "--resume",
+  "39054727-c871-414a-bd32-aa8581eada03"
+ ],
+ "contextUsage": true,
+ "turns": [
+  {
+   "text": "Here is some filler text to read; just reply with exactly OK-AUTO-1. Marker M-AUTO-USER-1",
+   "fillerLines": 900
+  },
+  {
+   "text": "Reply with one short sentence that includes the marker M-AUTO-ASSIST-2. Marker M-AUTO-USER-2"
+  }
+ ]
+}

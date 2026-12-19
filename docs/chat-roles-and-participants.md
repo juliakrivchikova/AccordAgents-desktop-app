@@ -152,6 +152,17 @@ If the field affects CLI behavior, also make sure it is captured in `ChatPartici
 
 When adding app-tool capabilities, also update `src/shared/appTools.ts`, the built-in role grants in `SettingsService` if role-gated, `toolsForActor()`, `ChatService` authorization checks, and the approval UI if the tool can mutate chat state. Read-only discovery tools should still derive conversation and participant identity from the MCP token and should recheck current role authorization on each call.
 
+## Switching a Member's Provider
+
+A member's model menu lists the other ready providers (Settings → Local CLI setup, with the added ones) when there is more than one. Picking a provider shows its models; each is offered only when the member's whole session fits it, or says why not (`providerSwitchReasonText`). The switch is `ProviderSwitches` (`src/main/services/chat/members/providerSwitch.ts`); the design, step 0's evidence and the decisions made without the User are in `docs/design/provider-switch/`.
+
+- The member stays itself: id, handle, role, tasks and chat history. Its `kind`, `hostId`, `model` and effort change; settings only one CLI has (Claude Code's `providerNative`, Codex's `codexPlanMode`) are dropped, never widened. `providerGeneration` counts its switches (a menu opened before one is stale); `providerHistory` keeps the provider each earlier reply was written on (`memberProviderAt`).
+- The session moves whole or not at all. One adapter per CLI under `src/main/services/cliAgents/transcripts/` reads the CLI's own record of the session into a neutral `SessionSnapshot` (`src/shared/types/sessionTransfer.ts`): messages, tool calls, results, pictures, a compaction's summary as the CLI holds it now. Another provider's reasoning never moves (`snapshotForTarget`); a provider gets its own back. A record the adapter cannot read exactly blocks the switch (`SessionTransferBlockCode`).
+- A model is offered only below the point its CLI compacts on its own, measured with an upper bound (`providerSwitchTokenBound`) against `providerSwitchTargetLimits`; a model whose limit is not known is not offered. Codex is no target for a session with a tool result it would hold cut (48,000 bytes); Grok none for pictures in a request over 49 MiB.
+- Order: refuse a busy member (a turn, a compaction, a restart, a move, background tasks), reserve its turns, export, check, import into a fresh session of the target, read it back and compare (`compareSnapshots`, with only the differences `importDifferences` names), then one save under `withSavedChat`. A failure before the save discards the new session and changes nothing. Claude Code, Antigravity and Grok are written only for the CLI versions their adapters were checked against (`verifiedCliVersions`); Codex takes history through its app-server (`thread/inject_items`).
+- The new session's first turn is prompted as an imported one (`importIntroPending`): full instructions and access, and a note that the session moved from the old provider without its reasoning (`providerSwitchedNote`).
+- Not yet: a member whose session is on a machine or in the cloud (`elsewhere`), and Codex through an added provider as a target.
+
 ## Common Mistakes
 
 - Adding a new role prompt but forgetting the `DEFAULT_CHAT_ROLES` entry.
@@ -160,7 +171,7 @@ When adding app-tool capabilities, also update `src/shared/appTools.ts`, the bui
 - Updating native runtime prompt behavior without bumping `CHAT_ROLE_RUNTIME_CONFIG_VERSION`, so existing CLI sessions may keep stale instructions.
 - Treating `roleConfigId` as a display label instead of resolving it through settings or session state.
 - Reading role instructions from current settings when an existing session should use its locked `roleInstructions`.
-- Changing participant permissions, model, reasoning effort, or agent mode outside `ChatService.updateParticipantRuntime()` or another `withChatMutation()` path.
+- Changing participant permissions, model, reasoning effort, or agent mode outside `ChatService.updateParticipantRuntime()` or another `withChatMutation()` path; changing a member's provider anywhere but `ProviderSwitches`, which moves its session with it.
 - Trusting MCP tool arguments for actor identity instead of the issued bearer token.
 - Giving a role app-tool capabilities in prompts but forgetting to enforce them server-side.
 - Expecting agents to infer available roles, CLIs, or models from prompt prose instead of using the read-only app discovery tool.
