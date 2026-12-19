@@ -28,3 +28,9 @@
   overscroll-behavior: contain;
   padding: 8px 28px 0;
 }
+
+/* A member's session pins its own cards above its composer (the User,
+   2026-12-18: «Всё в обоих»): they keep to its timeline's edge. */
+.chat-member-session-panel .chat-awaiting-dock {
+  padding-inline: 20px;
+}

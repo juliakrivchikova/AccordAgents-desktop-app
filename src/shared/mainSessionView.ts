@@ -706,6 +706,16 @@ export function openMemberCardMessages(messages: readonly ChatMessage[], index: 
     (isWaitingChoice(message) || isWaitingMentionApproval(message)) && sessionsViewLane(message, index).kind === "member");
 }
 
+/** Members' messages that stand on the main timeline for their card, as well
+ *  as in the member's session: one still waiting (openMemberCardMessages) and
+ *  a choice no longer asking, answered in either place (the User,
+ *  2026-12-18: «Всё в обоих», every card of a member in both). */
+export function memberCardMessages(messages: readonly ChatMessage[], index: SessionsViewIndex): ChatMessage[] {
+  return messages.filter((message) =>
+    (isWaitingMentionApproval(message) || (message.role === "participant" && message.metadata?.pendingChoice !== undefined)) &&
+    sessionsViewLane(message, index).kind === "member");
+}
+
 /** Requests whose member's turn stops until the User answers: its CLI's
  *  permission prompt for a tool, a connector sign-in, and a question whose
  *  answer comes as the member's next message (it waits for it, as for a

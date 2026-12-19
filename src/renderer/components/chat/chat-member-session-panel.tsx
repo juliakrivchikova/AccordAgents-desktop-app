@@ -4,7 +4,7 @@ import { ArrowLeftIcon, CaretDownIcon, CaretRightIcon, XIcon } from "@phosphor-i
 import { HoverCard } from "radix-ui";
 
 import { SESSIONS_REMOVED_MEMBER_DETAIL, SESSIONS_WORK_STATUS_LABELS, firstTextLine, type SessionsWorkStatus } from "../../../shared/mainSessionView";
-import type { AppSettings, ChatFileInput, ChatImageInput, ChatMessage, ChatParticipant, ChatSkillMention, RepoFileMention } from "../../../shared/types";
+import type { AppSettings, ChatAppToolApproval, ChatFileInput, ChatImageInput, ChatMessage, ChatParticipant, ChatSkillMention, RepoFileMention } from "../../../shared/types";
 import { MarkdownText } from "../content/markdown-text";
 import { TimelineLoadMoreRow } from "../conversation/timeline-primitives";
 import { IconButton } from "../primitives";
@@ -15,6 +15,7 @@ import { ChatProviderMark, renderComposerMemberMark } from "./chat-member-mark";
 import { useSessionsViewNames, useSessionsViewText } from "./chat-sessions-links";
 import { sessionsMentionText } from "../../../shared/sessionsViewText";
 import { ChatMessageItem } from "./chat-message-item";
+import { memberSessionEntries, type MemberSessionEntry } from "../../../shared/memberSessionCards";
 import type { ChatWaitingLine } from "./chat-waiting-message";
 import type { ChatQueuedRow } from "./chat-queue";
 import { ChatVirtualPanelList, type ChatVirtualPanelListHandle } from "./chat-virtual-panel-list";
@@ -64,11 +65,10 @@ const SessionHeadTitle = (props: { title: string; detail: string; status: Sessio
 );
 
 const NO_MENTIONS: ChatParticipant[] = [];
+const NO_CARDS: readonly ChatAppToolApproval[] = [];
 const emptyRoleLabel = (): string => "";
 
-type MemberSessionRow =
-  | { kind: "load-older"; id: string }
-  | { kind: "message"; id: string; message: ChatMessage };
+type MemberSessionRow = { kind: "load-older"; id: string } | MemberSessionEntry;
 
 /**
  * One member's whole session in the sessions view's right panel: its task
@@ -93,6 +93,12 @@ export function ChatMemberSessionPanel(props: {
   statusLabel?: string;
   runIds: readonly string[];
   messages: readonly ChatMessage[];
+  /** Its answered cards no reply here holds, drawn by `renderCard` where
+   *  they were asked (shared/memberSessionCards.ts). */
+  cards?: readonly ChatAppToolApproval[];
+  renderCard?: (approval: ChatAppToolApproval) => ReactNode;
+  /** Its cards waiting for the User, pinned above its composer. */
+  dock?: ReactNode;
   messageProps: (message: ChatMessage) => ChatMessageItemProps;
   appSettings: AppSettings;
   /** Its … actions menu in the header (Restart, Fork to new chat, Remove
@@ -166,14 +172,13 @@ export function ChatMemberSessionPanel(props: {
     if (props.hasOlderMessages) {
       list.push({ kind: "load-older", id: LOAD_OLDER_ROW_ID });
     }
-    for (const message of props.messages) {
-      list.push({ kind: "message", id: message.id, message });
-    }
+    list.push(...memberSessionEntries(props.messages, props.cards ?? NO_CARDS));
     return list;
-  }, [props.hasOlderMessages, props.messages]);
+  }, [props.cards, props.hasOlderMessages, props.messages]);
 
   const estimateRowSize = useCallback((row: MemberSessionRow): number => {
     if (row.kind === "load-older") return 44;
+    if (row.kind === "card") return 56;
     return taskFor(row.message, member.id) ? 48 : 160;
   }, [member.id]);
 
@@ -186,6 +191,9 @@ export function ChatMemberSessionPanel(props: {
           onClick={props.onLoadOlderMessages}
         />
       );
+    }
+    if (row.kind === "card") {
+      return <div className="chat-member-session-answered-card" data-testid="chat-member-session-answered-card">{props.renderCard?.(row.approval)}</div>;
     }
     const { message } = row;
     const task = taskFor(message, member.id);
@@ -271,11 +279,12 @@ export function ChatMemberSessionPanel(props: {
         rows={rows}
         estimateSize={estimateRowSize}
         renderRow={renderRow}
-        empty={props.messages.length === 0 ? <p className="chat-members-empty">Nothing in this session yet.</p> : undefined}
+        empty={props.messages.length === 0 && !props.cards?.length ? <p className="chat-members-empty">Nothing in this session yet.</p> : undefined}
         focus={props.focus}
         followKey={followKey}
         listRef={listRef}
       />
+      {props.dock}
       {props.readOnly ? (
         <p className="chat-member-session-gone" data-testid="chat-member-session-gone">{SESSIONS_REMOVED_MEMBER_DETAIL}. Its session stays here to read.</p>
       ) : (

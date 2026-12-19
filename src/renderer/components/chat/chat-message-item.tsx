@@ -123,7 +123,7 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: ChatMessageI
     continued, delivery, sessions
   } = d;
   // A choice still waiting for her answer is pinned above the composer
-  // (chat-awaiting-items.ts): nothing stands here until it is answered.
+  // (shared/awaitingItems.ts): nothing stands here until it is answered.
   const choice = choiceOfMessage && !isWaitingChoice(message) ? choiceOfMessage : undefined;
   if (isEmptyFinishedReply(message) && !props.sessionsWork?.length && !props.replyCount) return null;
 

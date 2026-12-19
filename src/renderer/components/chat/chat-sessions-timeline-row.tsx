@@ -28,8 +28,8 @@ const NO_WORK: readonly SessionsTaskEntry[] = [];
 /** One message row of the sessions view's main timeline: the message without
  *  avatar, author or thread controls (the main session's reply with the tasks
  *  of its turn in its "Worked for …" fold; its answer to a member's request
- *  as a "Replied" row in place of its text), a member's card still waiting
- *  for the User, or a task whose reply is not loaded, on its own. */
+ *  as a "Replied" row in place of its text), a member's card, waiting or
+ *  answered, or a task whose reply is not loaded, on its own. */
 export function ChatSessionsTimelineRow(props: {
   itemProps: ChatMessageItemProps;
   context: ChatSessionsTimelineContext;
@@ -58,11 +58,11 @@ export function ChatSessionsTimelineRow(props: {
       />
     );
   }
-  if (sessions.openCardMessageIds.has(message.id) && !isWaitingChoice(message)) {
+  if (sessions.cardMessageIds.has(message.id) && !message.metadata?.pendingChoice) {
     // A mention approval: the member's message with its card, named.
     return <ChatMessageItem {...itemProps} presentation="sessions" authorLabel={title} onOpenThread={undefined} />;
   }
-  if (sessions.openCardMessageIds.has(message.id)) {
+  if (sessions.cardMessageIds.has(message.id)) {
     return (
       <ChatSessionsChoiceRow
         message={message}
@@ -88,8 +88,10 @@ export function ChatSessionsTimelineRow(props: {
   );
 }
 
-/** A member's choice card that still waits for the User, on the main
- *  timeline: who asks (its task's title; opens its session) and the card. */
+/** A member's choice card on the main timeline, waiting (in the dock) or
+ *  answered: who asks (its task's title; opens its session) and the card;
+ *  answered, the files its turn changed under it, as that turn's row has
+ *  them (ChatSessionsChangesRow). */
 export function ChatSessionsChoiceRow(props: {
   message: ChatMessage;
   title: string;
@@ -103,6 +105,8 @@ export function ChatSessionsChoiceRow(props: {
   if (!choice) {
     return null;
   }
+  const waiting = isWaitingChoice(message);
+  const changes = message.metadata?.fileChanges;
   return (
     <div className="chat-sessions-choice" data-message-id={message.id} data-participant-id={message.participantId} data-testid="chat-sessions-member-choice">
       <button
@@ -111,7 +115,7 @@ export function ChatSessionsChoiceRow(props: {
         onClick={() => message.participantId && props.onOpenMember(message.participantId, message.id)}
       >
         {participant && <ChatProviderMark member={participant} />}
-        <span>{props.title} asks</span>
+        <span>{props.title} {waiting ? "asks" : "asked"}</span>
         <CaretRightIcon size={14} aria-hidden />
       </button>
       <ChatChoiceCard
@@ -121,6 +125,7 @@ export function ChatSessionsChoiceRow(props: {
         onConfirm={(response) => props.onRespondToChoice(message.id, choice.id, response)}
       />
       {choiceAnswered && <div className="chat-queued-badge"><span>{machineAnswerPendingText(choiceAnswered.machineName)}</span></div>}
+      {!waiting && message.status !== "pending" && changes?.files.length ? <FileChangesCard messageId={message.id} changes={changes} /> : null}
     </div>
   );
 }

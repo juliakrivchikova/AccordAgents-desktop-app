@@ -1086,7 +1086,19 @@ once, in the main session's text, which every CLI's main session gets.
   - the main timeline holds the User's messages to the main session, the
     main session's messages, system lines and the cards the User must
     answer; the member-added cards of its delegations are not shown
-    (`isMainSessionDelegationRosterCard`). The main session's answer to a
+    (`isMainSessionDelegationRosterCard`). Every card a member asks stands
+    in both places, on the main timeline and in that member's session,
+    waiting and answered, as its urgent alert does (the User, 2026-12-18:
+    «Всё в обоих»): its questions, permission and plan cards, its choices
+    and the answered lines of its requests ("Timer: … Created"). Waiting,
+    it is pinned above the main composer and above the member's own
+    composer; an answer in either place closes it in both, since both draw
+    the chat's one card. Answered, it stands in the member's session inside
+    the reply whose turn asked it, and on the main timeline as a row of its
+    own where it was asked (a member's choice as "… asked" with its answer
+    and the files its turn changed), never inside the member's turn there,
+    which is at most its card or its changed files (`memberCardMessages`,
+    `useMemberSessionCards`, `mainTimelineCardHolders`). The main session's answer to a
     member's request is there too, not as its text but as a "Replied" row
     (the User, 2026-11-27: an answer that also told her something reached
     only the member's session and she never saw it; the full text on the
