@@ -238,6 +238,15 @@ test("the service ends a running machine that said nothing for 20 minutes, never
     assert.deepEqual(stops(), []);
     watch();
     assert.deepEqual(stops(), [`stop --force ${VM}`]);
+    // One whose virtual machine ended in an error while Lima's agent stayed
+    // is ended at the next look, even while it waits for its owner.
+    screen("\naccordagents-step unlock\n\naccordagents-state waiting-start\n");
+    writeFileSync(path.join(vm, "ha.stderr.log"), `{"msg":"[VZ] - vm state change: \`VirtualMachineStateRunning\`"}\n`);
+    watch();
+    assert.equal(stops().length, 1);
+    writeFileSync(path.join(vm, "ha.stderr.log"), `{"msg":"[VZ] - vm state change: \`VirtualMachineStateError\`"}\n`, { flag: "a" });
+    watch();
+    assert.deepEqual(stops(), [`stop --force ${VM}`, `stop --force ${VM}`]);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

@@ -140,19 +140,28 @@ case "$cmd" in
     vm "\${1:-}"
     d=$(dir "$1"); f="$d/accordagents.quiet"
     alive "$1" || { rm -f "$f"; exit 0; }
-    size=$({ wc -c < "$d/serialv.log"; } 2>/dev/null | tr -d ' ' || true)
-    last=$({ grep -a '^accordagents-' "$d/serialv.log" 2>/dev/null || true; } | tail -n 1)
-    case "$last" in ${WAITING_LINES}) rm -f "$f"; exit 0 ;; esac
-    was=""; n=0
-    [ -f "$f" ] && read -r was n < "$f" || true
-    [[ "$n" =~ ^[0-9]{1,6}$ ]] || n=0
-    if [ "\${size:-0}" = "$was" ]; then n=$((n + 1)); else n=0; fi
-    if [ "$n" -lt ${HOSTED_HUNG_ROUNDS} ]; then echo "\${size:-0} $n" > "$f"; exit 0; fi
+    # A virtual machine that ended in an error while Lima's agent stayed
+    # (macOS ended its process, 2026-12-19) is not waited on as a quiet one:
+    # it is ended and started again in the next round.
+    vz=$({ grep -a 'vm state change' "$d/ha.stderr.log" 2>/dev/null || true; } | tail -n 1)
+    case "$vz" in
+      *VirtualMachineStateError*) why="its virtual machine ended with an error" ;;
+      *)
+        size=$({ wc -c < "$d/serialv.log"; } 2>/dev/null | tr -d ' ' || true)
+        last=$({ grep -a '^accordagents-' "$d/serialv.log" 2>/dev/null || true; } | tail -n 1)
+        case "$last" in ${WAITING_LINES}) rm -f "$f"; exit 0 ;; esac
+        was=""; n=0
+        [ -f "$f" ] && read -r was n < "$f" || true
+        [[ "$n" =~ ^[0-9]{1,6}$ ]] || n=0
+        if [ "\${size:-0}" = "$was" ]; then n=$((n + 1)); else n=0; fi
+        if [ "$n" -lt ${HOSTED_HUNG_ROUNDS} ]; then echo "\${size:-0} $n" > "$f"; exit 0; fi
+        why="it said nothing for $((n * ${HOSTED_SERVICE_ROUND_SECONDS} / 60)) minutes: it is hung" ;;
+    esac
     rm -f "$f"
     mkdir "$d/accordagents.lock" 2>/dev/null || exit 0
     LOCKED="$d/accordagents.lock"
     trap 'rmdir "$LOCKED" 2>/dev/null || true' EXIT
-    echo "$(date -u +%FT%TZ) $1 said nothing for $((n * ${HOSTED_SERVICE_ROUND_SECONDS} / 60)) minutes: it is hung, and starts again"
+    echo "$(date -u +%FT%TZ) $1: $why, and starts again"
     "$LIMACTL" stop --force "$1" ;;
   delete)
     vm "\${1:-}"; lock "$1"
