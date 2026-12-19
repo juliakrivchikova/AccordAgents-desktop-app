@@ -1,7 +1,7 @@
 {
   "name": "accordagents",
   "productName": "AccordAgents",
-  "version": "1.11.24-beta.14",
+  "version": "1.11.24-beta.15",
   "private": true,
   "description": "Desktop app for multi-participant AI chat that debates a question or code diff and converges on a consensus answer.",
   "author": "Iuliia Svetlichnaia",
@@ -96,6 +96,8 @@
     "lint:renderer-unused": "npm run lint:renderer-unused:locals && npm run lint:renderer-orphans",
     "lint:renderer-unused:locals": "tsc --noEmit -p tsconfig.renderer.json --noUnusedLocals --noUnusedParameters false",
     "typecheck": "tsc --noEmit -p tsconfig.renderer.json && tsc --noEmit -p tsconfig.main.json",
+    "typecheck:main": "tsc --noEmit -p tsconfig.main.json",
+    "check": "node scripts/check.mjs",
     "release:patch": "node scripts/release-mac-arm64.mjs patch",
     "release:beta": "node scripts/release-mac-arm64.mjs beta",
     "release:minor": "node scripts/release-mac-arm64.mjs minor",
