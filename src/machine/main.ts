@@ -70,7 +70,7 @@ import { machineRootHelperScript } from "../main/services/machineRootHelper";
 import { takeWatchdog } from "./takeWatchdog";
 import { isEncryptedMachine, rootHelper, rootHelperKnows, startDiskPassChanges, type DiskPassChanges } from "./diskPass";
 import { startKernelChecks } from "./kernelTrial";
-import { abandonCutShortMove, finishCutShortMove, finishServerMove, moveToServer, moveUnfinished, namesAnotherServer } from "./serverMove";
+import { abandonCutShortMove, finishCutShortMove, forgetLeftServers, moveToServer, moveUnfinished, namesAnotherServer } from "./serverMove";
 import { MachineJoinRefused } from "../main/services/machineJoinClient";
 import { MACHINE_JOIN_REFUSED_EXIT_CODE } from "../shared/machineJoin";
 import { HubClient } from "../main/services/hubClient";
@@ -584,6 +584,11 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
    *  waits for that, so it holds them. */
   let diskPassChanges: DiskPassChanges | undefined;
   let markIdentified: () => void = () => undefined;
+  // The servers it left forget its disk key record: started once a release
+  // is confirmed, asked again every hour until they did (§11, 2.6).
+  const leftServers = forgetLeftServers({
+    userDataDir: userDataPath(), enrollmentPath: args.enrollmentPath, connectedTo: enrollment.hubUrl, identity: deviceIdentity, log, retryMs: SERVER_MOVE_FORGET_RETRY_MS
+  });
   const identified = new Promise<void>((resolve) => { markIdentified = resolve; });
   /** Follows the latest document's server, one step at a time: another one
    *  is moved to; the one it is on gives up a move cut short. A release on
@@ -597,6 +602,7 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
       const target = moveTarget;
       if (!target) {
         await abandonCutShortMove({ enrollmentPath: args.enrollmentPath, userDataDir: userDataPath(), helper: rootHelper(), log });
+        leftServers.poke();
         moving = undefined;
         if (moveTarget) followServer();
         return;
@@ -765,12 +771,6 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
   let stopping = false;
   let stopMachine: (() => Promise<void>) | undefined;
   let stopDiskPass: (() => void) | undefined;
-  // Moved here from another server: that one forgets its disk key record,
-  // asked again every hour until it did.
-  const forgetLeftServer = async (): Promise<void> => {
-    if (stopping || await finishServerMove({ userDataDir: userDataPath(), identity: deviceIdentity, log, serverUrl: enrollment.hubUrl }).catch(() => false)) return;
-    setTimeout(() => void forgetLeftServer(), SERVER_MOVE_FORGET_RETRY_MS).unref?.();
-  };
   const linking = (async () => {
     for (let attempt = 1; !stopping; attempt += 1) {
       try {
@@ -784,7 +784,7 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
         // put back: a release on trial does them once confirmed (2.6).
         program.whenConfirmed(() => {
           if (stopping) return;
-          void forgetLeftServer();
+          leftServers.start();
           if (!isEncryptedMachine()) return;
           const passChanges = startDiskPassChanges({ hub: () => hubClient, log, paused: () => moveUnfinished(userDataPath()) });
           diskPassChanges = passChanges;
@@ -868,6 +868,7 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
   let stopRequest: Promise<void> | undefined;
   const stopOnce = async (): Promise<void> => {
     stopping = true;
+    leftServers.stop();
     presenceClosed = true;
     if (presenceTimer) clearInterval(presenceTimer);
     await presenceRefresh;
