@@ -39,6 +39,7 @@ import {
 } from "./general-settings-controls";
 import { NewChatDefaultsRows, providerDisplayLabel } from "./new-chat-defaults-rows";
 import { SUBAGENT_DEFAULTS_DESCRIPTION, SubagentDefaultsRows } from "./subagent-defaults-rows";
+import { Card } from "./aws-row";
 
 const SHOW_MACHINES_SETTINGS = false;
 
@@ -169,94 +170,91 @@ export function GeneralSettingsSection(props: {
         </div>
       </section>
 
-      <section className="gen-section">
-        <h2 className="gen-section-title gen-section-title-solo">General</h2>
-        <div className="gen-card">
-          <div className="gen-row">
-            <div className="gen-row-text">
-              <div className="gen-row-title">Default file open destination</div>
-              <div className="gen-row-desc">
-                Where files open when you click them in chat or the side panel. With the side panel, files inside and outside the workspace open there and can be edited the same way; other apps ask first for links outside the workspace.
-              </div>
+      <Card title="General">
+        <div className="gen-row">
+          <div className="gen-row-text">
+            <div className="gen-row-title">Default file open destination</div>
+            <div className="gen-row-desc">
+              Where files open when you click them in chat or the side panel. With the side panel, files inside and outside the workspace open there and can be edited the same way; other apps ask first for links outside the workspace.
             </div>
-            <FileOpenDropdown action={props.repoFileOpenAction ?? null} ariaLabel="Default file open destination" onChange={props.setRepoFileOpenPreference} />
           </div>
-          <SpeechToTextRow />
-          <SemanticSearchRow />
-          <BetaUpdatesRow enabled={props.betaUpdates} onChange={props.setBetaUpdates} />
-          <div className="gen-card-divider" />
-          <div className="gen-row">
-            <div className="gen-row-text">
-              <div className="gen-row-title">Crash and usage reports</div>
-              <div className="gen-row-desc">
-                Send error reports (the error, what the app did just before it, the app version and your operating system; when the window crashes or the system closes it, also its exit code, how much memory it used, which screen was open, whether it was visible and how long it had stopped responding) and usage statistics to Sentry: active installs, operating system and language, which supported CLIs are set up, which first steps you have reached (like your first chat), which features you use (like roles and documents), how many members and roles you have, and which model providers you connect. Each record carries a random ID kept on this computer, so records of one installation can be tied together. Usage statistics never include your messages, code, file names or keys; in error reports, file paths, links and secrets are masked and error text is cut to 300 characters. Turning on applies on next restart.
-              </div>
-            </div>
-            <Switch
-              data-testid="crash-reports-toggle"
-              checked={props.crashReports}
-              onChange={(event) => void props.setCrashReports(event.target.checked)}
-            />
-          </div>
-          <div className="gen-card-divider" />
-          <div className="gen-row">
-            <div className="gen-row-text">
-              <div className="gen-row-title">Run timeout</div>
-              <div className="gen-row-desc">Automatically stop an agent run after this many hours.</div>
-            </div>
-            <CliAgentRunTimeoutControl timeoutMs={props.cliAgentRunTimeoutMs} onChange={props.setCliAgentRunTimeoutMs} />
-          </div>
-          <div className="gen-card-divider" />
-          <div className="gen-row">
-            <div className="gen-row-text">
-              <div className="gen-row-title">Prompt context</div>
-              <div className="gen-row-desc">
-                Automatically include unseen chat messages when an agent starts. Set Thread and Timeline to Off or 0 to send only the message that started the run.
-              </div>
-            </div>
-            <PromptContextControl settings={props.chatPromptContext} onChange={props.setChatPromptContext} />
-          </div>
-          <div className="gen-card-divider" />
-          <div className="gen-row">
-            <div className="gen-row-text">
-              <div className="gen-row-title" title={AUTO_WATCH_WAKE_LIMIT_HELP}>Auto-watch run limit</div>
-              <div className="gen-row-desc">
-                {AUTO_WATCH_WAKE_LIMIT_HELP}
-              </div>
-            </div>
-            <AutoWatchWakeLimitControl
-              limit={props.chatAutoWatchWakeLimit}
-              onChange={props.setChatAutoWatchWakeLimit}
-            />
-          </div>
-          <div className="gen-card-divider" />
-          <div className="gen-row">
-            <div className="gen-row-text">
-              <div className="gen-row-title" title={PARTICIPANT_REQUEST_DEPTH_HELP}>Member request depth</div>
-              <div className="gen-row-desc">
-                {PARTICIPANT_REQUEST_DEPTH_HELP} Use 1 to prevent requested members from asking others.
-              </div>
-            </div>
-            <ParticipantRequestDepthControl
-              maxDepth={props.chatParticipantRequestMaxDepth}
-              onChange={props.setChatParticipantRequestMaxDepth}
-            />
-          </div>
-          <div className="gen-card-divider" />
-          <div className="gen-row">
-            <div className="gen-row-text">
-              <div className="gen-row-title" title={PARTICIPANT_REQUEST_PROMPT_MAX_HELP}>Member request prompt limit</div>
-              <div className="gen-row-desc">
-                {PARTICIPANT_REQUEST_PROMPT_MAX_HELP}
-              </div>
-            </div>
-            <ParticipantRequestPromptMaxControl
-              maxChars={props.chatParticipantRequestPromptMaxChars}
-              onChange={props.setChatParticipantRequestPromptMaxChars}
-            />
-          </div>
+          <FileOpenDropdown action={props.repoFileOpenAction ?? null} ariaLabel="Default file open destination" onChange={props.setRepoFileOpenPreference} />
         </div>
-      </section>
+        <SpeechToTextRow />
+        <SemanticSearchRow />
+        <BetaUpdatesRow enabled={props.betaUpdates} onChange={props.setBetaUpdates} />
+        <div className="gen-card-divider" />
+        <div className="gen-row">
+          <div className="gen-row-text">
+            <div className="gen-row-title">Crash and usage reports</div>
+            <div className="gen-row-desc">
+              Send error reports (the error, what the app did just before it, the app version and your operating system; when the window crashes or the system closes it, also its exit code, how much memory it used, which screen was open, whether it was visible and how long it had stopped responding) and usage statistics to Sentry: active installs, operating system and language, which supported CLIs are set up, which first steps you have reached (like your first chat), which features you use (like roles and documents), how many members and roles you have, and which model providers you connect. Each record carries a random ID kept on this computer, so records of one installation can be tied together. Usage statistics never include your messages, code, file names or keys; in error reports, file paths, links and secrets are masked and error text is cut to 300 characters. Turning on applies on next restart.
+            </div>
+          </div>
+          <Switch
+            data-testid="crash-reports-toggle"
+            checked={props.crashReports}
+            onChange={(event) => void props.setCrashReports(event.target.checked)}
+          />
+        </div>
+        <div className="gen-card-divider" />
+        <div className="gen-row">
+          <div className="gen-row-text">
+            <div className="gen-row-title">Run timeout</div>
+            <div className="gen-row-desc">Automatically stop an agent run after this many hours.</div>
+          </div>
+          <CliAgentRunTimeoutControl timeoutMs={props.cliAgentRunTimeoutMs} onChange={props.setCliAgentRunTimeoutMs} />
+        </div>
+        <div className="gen-card-divider" />
+        <div className="gen-row">
+          <div className="gen-row-text">
+            <div className="gen-row-title">Prompt context</div>
+            <div className="gen-row-desc">
+              Automatically include unseen chat messages when an agent starts. Set Thread and Timeline to Off or 0 to send only the message that started the run.
+            </div>
+          </div>
+          <PromptContextControl settings={props.chatPromptContext} onChange={props.setChatPromptContext} />
+        </div>
+        <div className="gen-card-divider" />
+        <div className="gen-row">
+          <div className="gen-row-text">
+            <div className="gen-row-title" title={AUTO_WATCH_WAKE_LIMIT_HELP}>Auto-watch run limit</div>
+            <div className="gen-row-desc">
+              {AUTO_WATCH_WAKE_LIMIT_HELP}
+            </div>
+          </div>
+          <AutoWatchWakeLimitControl
+            limit={props.chatAutoWatchWakeLimit}
+            onChange={props.setChatAutoWatchWakeLimit}
+          />
+        </div>
+        <div className="gen-card-divider" />
+        <div className="gen-row">
+          <div className="gen-row-text">
+            <div className="gen-row-title" title={PARTICIPANT_REQUEST_DEPTH_HELP}>Member request depth</div>
+            <div className="gen-row-desc">
+              {PARTICIPANT_REQUEST_DEPTH_HELP} Use 1 to prevent requested members from asking others.
+            </div>
+          </div>
+          <ParticipantRequestDepthControl
+            maxDepth={props.chatParticipantRequestMaxDepth}
+            onChange={props.setChatParticipantRequestMaxDepth}
+          />
+        </div>
+        <div className="gen-card-divider" />
+        <div className="gen-row">
+          <div className="gen-row-text">
+            <div className="gen-row-title" title={PARTICIPANT_REQUEST_PROMPT_MAX_HELP}>Member request prompt limit</div>
+            <div className="gen-row-desc">
+              {PARTICIPANT_REQUEST_PROMPT_MAX_HELP}
+            </div>
+          </div>
+          <ParticipantRequestPromptMaxControl
+            maxChars={props.chatParticipantRequestPromptMaxChars}
+            onChange={props.setChatParticipantRequestPromptMaxChars}
+          />
+        </div>
+      </Card>
 
       <HubServerSection />
 

@@ -8,6 +8,7 @@ import {
   type MachineUnlockNonceResponse, type MachineUnlockRefusal, type MachineUnlockResponse
 } from "../../shared/machineDiskKey";
 import { sha256Hex } from "../../main/services/hubAuth";
+import { MinuteLimit } from "./rateLimit";
 import { HubRequestError } from "./httpAnswers";
 import type { HubServerModules } from "./modules";
 import type { HubServerDependencies } from "./dependencies";
@@ -56,8 +57,8 @@ export interface MachineKeyNotice {
 export class MachineDiskKeys {
   private readonly nonces = new Map<string, { deviceId: string; startHash: string; at: number }>();
   private readonly noncesOf = new Map<string, string[]>();
-  private readonly calls = new Map<string, number[]>();
-  private readonly machineCalls = new Map<string, number[]>();
+  private readonly calls = new MinuteLimit(UNLOCK_CALLS_PER_ADDRESS, "Too many requests; try again in a minute.", UNLOCK_CALLS_ALL);
+  private readonly machineCalls = new MinuteLimit(UNLOCK_CALLS_PER_MACHINE, "Too many requests; try again in a minute.");
   private state?: Promise<KeyState>;
 
   constructor(
@@ -74,25 +75,13 @@ export class MachineDiskKeys {
   }
 
   limit(address: string): void {
-    const now = this.deps.now();
-    const recent = (this.calls.get(address) ?? []).filter((at) => now - at < 60_000);
-    const all = [...this.calls.values()].reduce((count, list) => count + list.filter((at) => now - at < 60_000).length, 0);
-    if (recent.length >= UNLOCK_CALLS_PER_ADDRESS || all >= UNLOCK_CALLS_ALL) throw new HubRequestError(429, "Too many requests; try again in a minute.");
-    recent.push(now);
-    this.calls.set(address, recent);
-    if (this.calls.size > 1_000) {
-      for (const [key, list] of this.calls) if (!list.some((at) => now - at < 60_000)) this.calls.delete(key);
-    }
+    this.calls.hit(address, this.deps.now());
   }
 
   /** Counted only once the poll proved the machine's pass: a stranger's
    *  guesses do not use up a machine's turns. */
   private limitMachine(deviceId: string): void {
-    const now = this.deps.now();
-    const recent = (this.machineCalls.get(deviceId) ?? []).filter((at) => now - at < 60_000);
-    if (recent.length >= UNLOCK_CALLS_PER_MACHINE) throw new HubRequestError(429, "Too many requests; try again in a minute.");
-    recent.push(now);
-    this.machineCalls.set(deviceId, recent);
+    this.machineCalls.hit(deviceId, this.deps.now());
   }
 
   private keyState(): Promise<KeyState> {

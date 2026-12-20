@@ -41,19 +41,17 @@ export type NewMachineInvite = { inviteId: string; issuedAt: string; expiresAt: 
 /** Settled links remembered (the newest). */
 const MACHINE_INVITES_KEPT = 200;
 
+const maybeText = (value: unknown): boolean => value === undefined || typeof value === "string";
+
 export function isStoredMachineInvite(value: unknown): value is StoredMachineInvite {
   const invite = value as Partial<StoredMachineInvite> | undefined;
   return Boolean(invite) && isMachineInviteId(invite!.inviteId) && typeof invite!.issuedAt === "string" &&
     typeof invite!.expiresAt === "string" && ["pending", "accepting", "accepted", "refused"].includes(invite!.state as string) &&
-    (invite!.confirmKeySealed === undefined || typeof invite!.confirmKeySealed === "string") &&
-    (invite!.deviceId === undefined || typeof invite!.deviceId === "string") &&
-    (invite!.machineId === undefined || typeof invite!.machineId === "string") &&
-    (invite!.aws === undefined || (typeof invite!.aws.region === "string" && typeof invite!.aws.challenge === "string" &&
-      (invite!.aws.instanceId === undefined || typeof invite!.aws.instanceId === "string") &&
-      (invite!.aws.accountId === undefined || typeof invite!.aws.accountId === "string") &&
-      (invite!.aws.launchToken === undefined || typeof invite!.aws.launchToken === "string") &&
-      (invite!.aws.envTags === undefined || (/^[0-9a-f]{24}$/.test(String(invite!.aws.envTags.key)) &&
-        (invite!.aws.envTags.state === "set" || invite!.aws.envTags.state === "cleared")))));
+    [invite!.confirmKeySealed, invite!.deviceId, invite!.machineId].every(maybeText) &&
+    (invite!.aws === undefined || (typeof invite!.aws?.region === "string" && typeof invite!.aws.challenge === "string" &&
+      [invite!.aws.instanceId, invite!.aws.accountId, invite!.aws.launchToken].every(maybeText) &&
+      (invite!.aws.envTags === undefined || (/^[0-9a-f]{24}$/.test(String(invite!.aws.envTags?.key)) &&
+        (invite!.aws.envTags?.state === "set" || invite!.aws.envTags?.state === "cleared")))));
 }
 
 /** An open link is of use while a claim made before it lapsed may still wait

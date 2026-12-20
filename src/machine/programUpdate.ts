@@ -1,4 +1,3 @@
-import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, realpathSync } from "node:fs";
 import { mkdir, readFile, readdir, rename, rm, statfs, writeFile } from "node:fs/promises";
@@ -16,6 +15,7 @@ import {
 import { runCommand } from "../main/services/command";
 import { readMachineBundle, releaseName } from "../main/services/machineInstaller/machineBundle";
 import { MACHINE_WATCHDOG_PATH } from "../main/services/machineWatchdog";
+import { untar } from "./loaderSteps";
 
 /** Room a staging leaves free: the watchdog copies the state into it, and the
  *  machine goes on working (agreement «единый механизм…», 2.6). */
@@ -439,14 +439,4 @@ async function freeBytes(dir: string): Promise<number> {
 async function installPackages(dir: string): Promise<void> {
   const result = await runCommand("npm", ["ci", "--omit=dev", "--no-audit", "--no-fund", "--loglevel=error"], { cwd: dir, timeoutMs: 15 * 60_000 });
   if (result.exitCode !== 0) throw new Error(`Its packages did not install: ${(result.stderr || result.stdout).trim().slice(-400)}`);
-}
-
-async function untar(archive: string, dir: string): Promise<void> {
-  await new Promise<void>((resolve, reject) => {
-    const child = spawn("tar", ["-xzf", archive, "-C", dir, "--no-same-owner"], { stdio: ["ignore", "ignore", "pipe"] });
-    let errors = "";
-    child.stderr.on("data", (chunk: Buffer) => { errors += chunk.toString("utf8"); });
-    child.on("error", reject);
-    child.on("close", (code) => code === 0 ? resolve() : reject(new Error(`The machine program could not be unpacked: ${errors.trim().slice(-400)}`)));
-  });
 }

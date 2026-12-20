@@ -47,3 +47,16 @@ export function writeAll(stdin: NodeJS.WritableStream, input: string | Buffer): 
   stdin.on("error", () => undefined);
   stdin.end(input);
 }
+
+/** Unpacks a .tar.gz, from a file or from bytes, owned by whoever unpacks it. */
+export async function untar(archive: string | Buffer, dir: string): Promise<void> {
+  await new Promise<void>((resolve, reject) => {
+    const piped = typeof archive !== "string";
+    const child = spawn("tar", ["-xzf", piped ? "-" : archive, "-C", dir, "--no-same-owner"], { stdio: [piped ? "pipe" : "ignore", "ignore", "pipe"] });
+    let errors = "";
+    child.stderr?.on("data", (chunk: Buffer) => { errors += chunk.toString("utf8"); });
+    child.on("error", reject);
+    child.on("close", (code) => code === 0 ? resolve() : reject(new Error(`The machine program could not be unpacked: ${errors.trim().slice(-400)}`)));
+    if (piped && child.stdin) writeAll(child.stdin, archive);
+  });
+}

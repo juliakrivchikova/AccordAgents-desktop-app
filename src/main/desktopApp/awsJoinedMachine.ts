@@ -109,7 +109,8 @@ export async function prepareJoinedCloudRun(desktopApp: DesktopApp, request: { p
   }
   const machine = (await desktopApp.settingsService.listMachines()).find((item) => item.id === environment.machineId);
   if (!machine) throw new Error("This computer's machine on the instance was removed.");
-  await agentSetupReady(desktopApp, machine, say);
+  // The agent setup as it is here now, before every turn there, as the SSH path copied it.
+  await ensureMachineAgentSetup(desktopApp, machine, say);
   const runKey = `${machine.id}:${machine.lastHello?.instanceId ?? ""}`;
   if (readyProviders.get(runKey)?.has(request.provider)) return machine;
   const scope = { providers: [request.provider], signedInByKey: providersSignedInByKey(await desktopApp.settingsService.listAgentEnvironmentVariables()) };
@@ -132,10 +133,4 @@ export async function prepareJoinedCloudRun(desktopApp: DesktopApp, request: { p
   }
   readyProviders.set(runKey, new Set([...readyProviders.get(runKey) ?? [], request.provider]));
   return machine;
-}
-
-/** The agent setup as it is here now, on the machine and switched on, before
- *  every turn there, as the SSH path copied it before every turn. */
-async function agentSetupReady(desktopApp: DesktopApp, machine: MachineRecord, say: (message: string) => void): Promise<void> {
-  await ensureMachineAgentSetup(desktopApp, machine, say);
 }

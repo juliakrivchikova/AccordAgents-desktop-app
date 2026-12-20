@@ -62,29 +62,6 @@ export interface MachineProgramInstallState {
   archive?: DeviceEventBlobReference;
 }
 
-export interface MachineProgramUpdateRequest extends MachineProgramRelease {
-  requestedAt: string;
-}
-
-export interface MachineProgramTrial extends MachineProgramRelease {
-  previous: MachineProgramRelease;
-  /** Seconds since the epoch, as the watchdog writes them. */
-  startedAt: number;
-  starts: number;
-}
-
-export interface MachineProgramRollback extends MachineProgramRelease {
-  reason: string;
-  /** The end of the service's log when it was swapped back. */
-  log?: string;
-  at: number;
-}
-
-export interface MachineProgramSwitchFailure extends MachineProgramRelease {
-  reason: string;
-  at: number;
-}
-
 /** What the machine's report says about its program (MachineReport.program). */
 export interface MachineProgramReport {
   /** The release that runs. */

@@ -6,6 +6,7 @@ import { Label } from "@/components/ui/label";
 import type { CreatePhoneInviteResult, MobileControlSettings } from "../../../shared/types";
 import { writeClipboardText } from "../../../shared/clipboard";
 import { Spinner } from "@/components/ui/spinner";
+import { Card } from "./aws-row";
 
 // The Revoke button is the only way to kill a pairing, and it needs the handle
 // returned when the pairing was created. Settings unmounts as soon as the user
@@ -132,92 +133,89 @@ export function DevicePairingSection(props: {
   );
 
   return (
-    <section className="gen-section">
-      <h2 className="gen-section-title gen-section-title-solo">Device Pairing</h2>
-      <div className="gen-card">
-        <div className="gen-row">
-          <div className="gen-row-text">
-            <div className="gen-row-title">Mobile control</div>
-            <div className="gen-row-desc" data-testid="device-pairing-desc">
-              {serverReady === false
-                ? "Set up your server first (Your server, above): the phone connects through it."
-                : "Scan the code with your phone to control this app from it. The pairing covers the whole app, not a single chat."}
-            </div>
+    <Card title="Device Pairing">
+      <div className="gen-row">
+        <div className="gen-row-text">
+          <div className="gen-row-title">Mobile control</div>
+          <div className="gen-row-desc" data-testid="device-pairing-desc">
+            {serverReady === false
+              ? "Set up your server first (Your server, above): the phone connects through it."
+              : "Scan the code with your phone to control this app from it. The pairing covers the whole app, not a single chat."}
           </div>
-          <div className="gen-row-control">{generateButton}</div>
         </div>
-        {expanded ? (
-          <>
-            <div className="gen-card-divider" />
-            <div className="gen-row device-pairing-body">
-              <div className={`device-pairing-grid${showEndpointFields ? "" : " is-managed"}`}>
-                {showEndpointFields ? (
-                  <div className="device-pairing-fields">
-                    <Label htmlFor="mobile-static-origin">PWA origin</Label>
-                    <Input
-                      id="mobile-static-origin"
-                      value={staticOriginUrl}
-                      placeholder="https://app.example.com/mobile/"
-                      onChange={(event) => setStaticOriginUrl(event.target.value)}
-                    />
-                  </div>
-                ) : null}
-                {result ? (
-                  <div
-                    className="device-pairing-qr"
-                    aria-live="polite"
-                    data-pairing-purpose="phone-control"
-                    data-mobile-url={mobileUrl ?? ""}
-                    data-expires-at={result.expiresAt ?? ""}
-                    data-revoked={status === "revoked" ? "true" : "false"}
-                  >
-                    {qrDataUrl ? (
-                      <img src={qrDataUrl} alt="Mobile control QR" />
-                    ) : (
-                      <QrCodeIcon size={96} aria-hidden />
-                    )}
-                    {status === "revoked" ? <span className="device-pairing-state">Revoked</span> : null}
-                  </div>
-                ) : null}
-              </div>
-              {error ? <div className="device-pairing-error">{error}</div> : null}
-              {confirmingRevoke ? (
-                <div className="device-pairing-error">
-                  This cannot be undone. The code stops working for good, a phone paired with it is removed, and it has to be paired again.
+        <div className="gen-row-control">{generateButton}</div>
+      </div>
+      {expanded ? (
+        <>
+          <div className="gen-card-divider" />
+          <div className="gen-row device-pairing-body">
+            <div className={`device-pairing-grid${showEndpointFields ? "" : " is-managed"}`}>
+              {showEndpointFields ? (
+                <div className="device-pairing-fields">
+                  <Label htmlFor="mobile-static-origin">PWA origin</Label>
+                  <Input
+                    id="mobile-static-origin"
+                    value={staticOriginUrl}
+                    placeholder="https://app.example.com/mobile/"
+                    onChange={(event) => setStaticOriginUrl(event.target.value)}
+                  />
                 </div>
               ) : null}
-              <div className="gen-actions">
-                {result ? (
-                  <>
-                    <button
-                      type="button"
-                      className="gen-pill gen-pill-danger"
-                      data-device-pairing-action="revoke"
-                      disabled={status === "busy" || status === "revoked"}
-                      onClick={() => void revokePairing()}
-                    >
-                      <span className="gen-pill-lead"><ShieldSlashIcon size={16} aria-hidden /></span>
-                      <span className="gen-pill-label">{confirmingRevoke ? "Revoke permanently" : "Revoke"}</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="gen-pill"
-                      data-device-pairing-action="copy"
-                      disabled={!mobileUrl || status === "revoked"}
-                      onClick={() => void copyMobileUrl()}
-                    >
-                      <span className="gen-pill-lead">
-                        {status === "copied" ? <CheckCircleIcon size={16} aria-hidden /> : <CopyIcon size={16} aria-hidden />}
-                      </span>
-                      <span className="gen-pill-label">{status === "copied" ? "Copied" : "Copy URL"}</span>
-                    </button>
-                  </>
-                ) : null}
-              </div>
+              {result ? (
+                <div
+                  className="device-pairing-qr"
+                  aria-live="polite"
+                  data-pairing-purpose="phone-control"
+                  data-mobile-url={mobileUrl ?? ""}
+                  data-expires-at={result.expiresAt ?? ""}
+                  data-revoked={status === "revoked" ? "true" : "false"}
+                >
+                  {qrDataUrl ? (
+                    <img src={qrDataUrl} alt="Mobile control QR" />
+                  ) : (
+                    <QrCodeIcon size={96} aria-hidden />
+                  )}
+                  {status === "revoked" ? <span className="device-pairing-state">Revoked</span> : null}
+                </div>
+              ) : null}
             </div>
-          </>
-        ) : null}
-      </div>
-    </section>
+            {error ? <div className="device-pairing-error">{error}</div> : null}
+            {confirmingRevoke ? (
+              <div className="device-pairing-error">
+                This cannot be undone. The code stops working for good, a phone paired with it is removed, and it has to be paired again.
+              </div>
+            ) : null}
+            <div className="gen-actions">
+              {result ? (
+                <>
+                  <button
+                    type="button"
+                    className="gen-pill gen-pill-danger"
+                    data-device-pairing-action="revoke"
+                    disabled={status === "busy" || status === "revoked"}
+                    onClick={() => void revokePairing()}
+                  >
+                    <span className="gen-pill-lead"><ShieldSlashIcon size={16} aria-hidden /></span>
+                    <span className="gen-pill-label">{confirmingRevoke ? "Revoke permanently" : "Revoke"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="gen-pill"
+                    data-device-pairing-action="copy"
+                    disabled={!mobileUrl || status === "revoked"}
+                    onClick={() => void copyMobileUrl()}
+                  >
+                    <span className="gen-pill-lead">
+                      {status === "copied" ? <CheckCircleIcon size={16} aria-hidden /> : <CopyIcon size={16} aria-hidden />}
+                    </span>
+                    <span className="gen-pill-label">{status === "copied" ? "Copied" : "Copy URL"}</span>
+                  </button>
+                </>
+              ) : null}
+            </div>
+          </div>
+        </>
+      ) : null}
+    </Card>
   );
 }

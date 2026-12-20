@@ -1,4 +1,3 @@
-import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
@@ -19,7 +18,7 @@ import {
   MACHINE_ENV_TAG_PREFIX, machineEnvKey, machineEnvLine, readMachineEnvLine, readMachineEnvTags, type MachineEnvRequest
 } from "../main/services/machineEnvTags";
 import { awsInstanceTags } from "./instanceTags";
-import { CommandFailed, Refused, output, run, say, writeAll } from "./loaderSteps";
+import { CommandFailed, Refused, output, run, say, untar } from "./loaderSteps";
 import type * as DiskEncryption from "./diskEncryption";
 import { HOSTED_JOINED_PATH, LOADER_RESTARTING_EXIT_CODE } from "../main/services/machineDiskScripts";
 import { MACHINE_WATCHDOG_UNIT, machineWatchdogStartLine } from "../main/services/machineWatchdog";
@@ -139,7 +138,7 @@ async function installRelease(releasesDir: string, offer: MachineRuntimeOffer, h
   const partial = path.join(releasesDir, `.${releaseName(offer)}.partial`);
   await rm(partial, { recursive: true, force: true });
   await mkdir(partial, { recursive: true, mode: 0o755 });
-  await extract(bytes, partial);
+  await untar(bytes, partial);
   if (!intact(partial)) throw new Error("The machine program did not unpack as its owner built it.");
   await run("install", ["-d", "-o", user, "-g", user, "-m", "700", path.dirname(archives), archives]);
   await writeFile(kept, bytes, { mode: 0o600 });
@@ -148,17 +147,6 @@ async function installRelease(releasesDir: string, offer: MachineRuntimeOffer, h
   await rm(release, { recursive: true, force: true });
   await rename(partial, release);
   return release;
-}
-
-async function extract(archive: Buffer, dir: string): Promise<void> {
-  await new Promise<void>((resolve, reject) => {
-    const child = spawn("tar", ["-xzf", "-", "-C", dir, "--no-same-owner"], { stdio: ["pipe", "ignore", "pipe"] });
-    let errors = "";
-    child.stderr.on("data", (chunk: Buffer) => { errors += chunk.toString("utf8"); });
-    child.on("error", reject);
-    child.on("close", (code) => code === 0 ? resolve() : reject(new Error(`The machine program could not be unpacked: ${errors.trim().slice(-400)}`)));
-    writeAll(child.stdin, archive);
-  });
 }
 
 /** Where an AWS instance keeps which invite each of its environments was set

@@ -8,6 +8,7 @@ import {
 import { canonicalMachineDiskKeyRecord, isMachineDiskKeyRecord, machineDiskKeyRecordText } from "../../shared/machineDiskKey";
 import { deviceIdForPublicKey, sha256Hex, verifyHubText } from "../../main/services/hubAuth";
 import { ENROLL_ATTEMPTS_ALL } from "./constants";
+import { MinuteLimit } from "./rateLimit";
 import { HubRequestError } from "./httpAnswers";
 import type { HubServerModules } from "./modules";
 import type { HubServerDependencies } from "./dependencies";
@@ -28,7 +29,7 @@ const RUNTIME_PIN = "machine-runtime";
  *  keeps the link's token hash and the package sealed with a key it does not
  *  have; it holds one claim per link for the owner, who decides. */
 export class MachineEnrollment {
-  private readonly attempts = new Map<string, number[]>();
+  private readonly attempts = new MinuteLimit(JOIN_ATTEMPTS_PER_ADDRESS, "Too many requests; try again in a minute.", ENROLL_ATTEMPTS_ALL);
   private queue: Promise<unknown> = Promise.resolve();
 
   constructor(
@@ -37,15 +38,7 @@ export class MachineEnrollment {
   ) {}
 
   limit(address: string): void {
-    const now = this.deps.now();
-    const recent = (this.attempts.get(address) ?? []).filter((at) => now - at < 60_000);
-    const all = [...this.attempts.values()].reduce((count, list) => count + list.filter((at) => now - at < 60_000).length, 0);
-    if (recent.length >= JOIN_ATTEMPTS_PER_ADDRESS || all >= ENROLL_ATTEMPTS_ALL) throw new HubRequestError(429, "Too many requests; try again in a minute.");
-    recent.push(now);
-    this.attempts.set(address, recent);
-    if (this.attempts.size > 1_000) {
-      for (const [key, list] of this.attempts) if (!list.some((at) => now - at < 60_000)) this.attempts.delete(key);
-    }
+    this.attempts.hit(address, this.deps.now());
   }
 
   /** The owner registers a link it made. */
@@ -107,10 +100,7 @@ export class MachineEnrollment {
   /** A link checked before a machine is made with it: whose server, and
    *  whether it is still good. Nothing is spent. */
   async check(value: unknown): Promise<HubMachineJoinCheckResponse> {
-    const token = (value as { token?: unknown } | undefined)?.token;
-    if (typeof token !== "string" || !TOKEN.test(token)) throw new HubRequestError(400, "Invalid Server link.");
-    const stored = await this.deps.options.storage.hubMachineJoin().byTokenHash(sha256Hex(token));
-    if (!stored || (!stored.claim && Date.parse(stored.invite.expiresAt) <= this.deps.now())) throw gone();
+    const stored = await this.byLink(value);
     return {
       ok: true, invite: stored.invite, sealedPackage: stored.sealedPackage, state: stored.claim?.state ?? "open",
       ...(stored.challenge ? { challenge: stored.challenge } : {})
@@ -124,12 +114,19 @@ export class MachineEnrollment {
    * named by the link's sealed package, so the machine checks what it got.
    */
   async runtime(value: unknown): Promise<DeviceEventBlobReference> {
+    const stored = await this.byLink(value);
+    if (stored.claim?.state === "refused") throw gone();
+    if (!stored.invite.runtime) throw new HubRequestError(404, "This Server link names no machine program. Its owner updates AccordAgents, then sends a new link.");
+    return stored.invite.runtime;
+  }
+
+  /** The link a token names, while it can still be claimed or has a claim. */
+  private async byLink(value: unknown) {
     const token = (value as { token?: unknown } | undefined)?.token;
     if (typeof token !== "string" || !TOKEN.test(token)) throw new HubRequestError(400, "Invalid Server link.");
     const stored = await this.deps.options.storage.hubMachineJoin().byTokenHash(sha256Hex(token));
-    if (!stored || (!stored.claim && Date.parse(stored.invite.expiresAt) <= this.deps.now()) || stored.claim?.state === "refused") throw gone();
-    if (!stored.invite.runtime) throw new HubRequestError(404, "This Server link names no machine program. Its owner updates AccordAgents, then sends a new link.");
-    return stored.invite.runtime;
+    if (!stored || (!stored.claim && Date.parse(stored.invite.expiresAt) <= this.deps.now())) throw gone();
+    return stored;
   }
 
   /** A machine claims a link with its key; asked again, it learns how its

@@ -5,7 +5,7 @@ import { isDeviceEventBlobReference } from "../../shared/deviceEventBlobs";
 import {
   HUB_MAX_BODY_BYTES, HUB_MAX_SMALL_BODY_BYTES, HUB_MEMBER_RULES_PATH, HUB_PLAN_USAGE_PATH, HUB_PLAN_USAGE_REFRESH_PATH, HUB_PROGRESS_PATH, HUB_PROOF_CHALLENGE,
   HUB_PROTOCOL_VERSION, hubPhoneInviteSigningText, hubProofSigningText, type HubHealth, type HubPhoneInvite, type HubProgressPost,
-  type HubRosterRequest, type HubRosterResponse
+  type HubDevice, type HubRosterRequest, type HubRosterResponse
 } from "../../shared/hubProtocol";
 import { signHubText, verifyHubText } from "../../main/services/hubAuth";
 import { isAllowedPushEndpoint } from "../hubPush";
@@ -149,25 +149,8 @@ export class RequestRouter {
           deviceId: device.deviceId, role: device.role, name: device.name, ...(device.machineId ? { machineId: device.machineId } : {})
         } satisfies HubMe);
       }
-      if (url.pathname === MACHINE_DISK_KEY_PATH && request.method === "GET") return json(response, 200, await this.server.machineDiskKeys.diskKey(device));
-      if (url.pathname === MACHINE_DISK_KEY_PATH && request.method === "PUT") return json(response, 200, await this.server.machineDiskKeys.putNext(device, parseJson(body)));
-      if (url.pathname === MACHINE_DISK_KEY_PATH && request.method === "DELETE") return json(response, 200, await this.server.machineDiskKeys.forget(device));
-      if (url.pathname === MACHINE_DISK_KEY_MOVE_PATH && request.method === "PUT") {
-        return json(response, 200, await this.server.machineDiskKeys.moveIn(device, parseJson(body)));
-      }
-      if (url.pathname === MACHINE_DISK_KEY_CONFIRM_PATH && request.method === "POST") {
-        return json(response, 200, await this.server.machineDiskKeys.confirmNext(device, parseJson(body)));
-      }
-      if (url.pathname === MACHINE_STARTS_PATH && request.method === "GET") return json(response, 200, await this.server.machineDiskKeys.starts(device));
-      if (url.pathname === MACHINE_STARTS_CONFIRM_PATH && request.method === "POST") {
-        return json(response, 200, await this.server.machineDiskKeys.confirmStart(device, parseJson(body)));
-      }
-      if (url.pathname === MACHINE_STARTS_DISMISS_PATH && request.method === "POST") {
-        return json(response, 200, await this.server.machineDiskKeys.dismissEvent(device, parseJson(body)));
-      }
-      if (url.pathname === MACHINE_STARTS_REMOVE_PATH && request.method === "POST") {
-        return json(response, 200, await this.server.machineDiskKeys.remove(device, parseJson(body)));
-      }
+      const route = MODULE_ROUTES.get(`${request.method} ${url.pathname}`);
+      if (route) return json(response, 200, await route(this.server, device, body));
       if (url.pathname === HUB_MACHINE_SETTINGS_PATH) {
         status = await this.server.deviceRequests.handleMachineSettings(request, response, url, device, body);
         return;
@@ -273,18 +256,6 @@ export class RequestRouter {
         await this.deps.options.storage.hub().savePhoneInvite(invite, parsed.signature, new Date(this.deps.now()).toISOString());
         return json(response, 200, { ok: true, inviteId: invite.inviteId });
       }
-      if (url.pathname === HUB_MACHINE_INVITES_PATH && request.method === "PUT") {
-        return json(response, 200, await this.server.machineEnrollment.saveInvite(device, parseJson(body)));
-      }
-      if (url.pathname === HUB_MACHINE_CHALLENGE_PATH && request.method === "PUT") {
-        return json(response, 200, await this.server.machineEnrollment.setChallenge(device, parseJson(body)));
-      }
-      if (url.pathname === HUB_MACHINE_INVITE_REVOKE_PATH && request.method === "POST") {
-        return json(response, 200, await this.server.machineEnrollment.revoke(device, parseJson(body)));
-      }
-      if (url.pathname === HUB_MACHINE_CLAIMS_PATH && request.method === "PUT") {
-        return json(response, 200, await this.server.machineEnrollment.settle(device, parseJson(body)));
-      }
       if (url.pathname === "/v1/catalog" && request.method === "PUT") {
         if (device.role !== "owner") throw new HubRequestError(403, "Only the desktop that set up this hub publishes its catalog.");
         const parsed = parseJson(body) as { catalog?: unknown };
@@ -353,6 +324,22 @@ export class RequestRouter {
   }
 }
 
+/** The machine and owner routes whose whole answer is one call of a module. */
+const MODULE_ROUTES = new Map<string, (server: Pick<HubServerModules, "machineDiskKeys" | "machineEnrollment">, device: HubDevice, body: Buffer) => Promise<unknown>>([
+  [`GET ${MACHINE_DISK_KEY_PATH}`, (server, device) => server.machineDiskKeys.diskKey(device)],
+  [`PUT ${MACHINE_DISK_KEY_PATH}`, (server, device, body) => server.machineDiskKeys.putNext(device, parseJson(body))],
+  [`DELETE ${MACHINE_DISK_KEY_PATH}`, (server, device) => server.machineDiskKeys.forget(device)],
+  [`PUT ${MACHINE_DISK_KEY_MOVE_PATH}`, (server, device, body) => server.machineDiskKeys.moveIn(device, parseJson(body))],
+  [`POST ${MACHINE_DISK_KEY_CONFIRM_PATH}`, (server, device, body) => server.machineDiskKeys.confirmNext(device, parseJson(body))],
+  [`GET ${MACHINE_STARTS_PATH}`, (server, device) => server.machineDiskKeys.starts(device)],
+  [`POST ${MACHINE_STARTS_CONFIRM_PATH}`, (server, device, body) => server.machineDiskKeys.confirmStart(device, parseJson(body))],
+  [`POST ${MACHINE_STARTS_DISMISS_PATH}`, (server, device, body) => server.machineDiskKeys.dismissEvent(device, parseJson(body))],
+  [`POST ${MACHINE_STARTS_REMOVE_PATH}`, (server, device, body) => server.machineDiskKeys.remove(device, parseJson(body))],
+  [`PUT ${HUB_MACHINE_INVITES_PATH}`, (server, device, body) => server.machineEnrollment.saveInvite(device, parseJson(body))],
+  [`PUT ${HUB_MACHINE_CHALLENGE_PATH}`, (server, device, body) => server.machineEnrollment.setChallenge(device, parseJson(body))],
+  [`POST ${HUB_MACHINE_INVITE_REVOKE_PATH}`, (server, device, body) => server.machineEnrollment.revoke(device, parseJson(body))],
+  [`PUT ${HUB_MACHINE_CLAIMS_PATH}`, (server, device, body) => server.machineEnrollment.settle(device, parseJson(body))]
+]);
 /** Room in the answer's buffer again, or the answer gone; no listener stays
  *  behind, however many fragments wait for it. */
 function drainedOrClosed(response: ServerResponse): Promise<void> {

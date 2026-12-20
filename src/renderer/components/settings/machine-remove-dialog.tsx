@@ -1,6 +1,5 @@
-import { useState } from "react";
 import { machineRemoveDescription, machineRemoveTitle } from "../../../shared/machineStartTexts";
-import { cleanIpcError } from "../../lib/ipc-error";
+import { useAsyncAction } from "../../lib/use-async-action";
 import { AwsConfirmDialog } from "./aws-dialog";
 
 /**
@@ -18,28 +17,14 @@ export const MachineRemoveDialog = (props: {
   onRemoved?: () => void;
   onClose: () => void;
 }): JSX.Element => {
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string>();
+  const removal = useAsyncAction();
   const close = (): void => {
-    setError(undefined);
+    removal.setError(undefined);
     props.onClose();
   };
-  const confirm = async (): Promise<void> => {
-    setPending(true);
-    setError(undefined);
-    try {
-      await props.remove();
-      close();
-      props.onRemoved?.();
-    } catch (failure) {
-      setError(cleanIpcError(failure));
-    } finally {
-      setPending(false);
-    }
-  };
   return (
-    <AwsConfirmDialog open={props.open} title={machineRemoveTitle(props.name)} danger pending={pending} error={error}
+    <AwsConfirmDialog open={props.open} title={machineRemoveTitle(props.name)} danger pending={removal.pending} error={removal.error}
       description={machineRemoveDescription(props.encrypted, props.online)}
-      confirmLabel="Remove" testId={props.testId} onConfirm={() => void confirm()} onClose={close} />
+      confirmLabel="Remove" testId={props.testId} onConfirm={() => void removal.run(async () => { await props.remove(); close(); props.onRemoved?.(); })} onClose={close} />
   );
 };

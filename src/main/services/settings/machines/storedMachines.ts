@@ -1,6 +1,7 @@
 import type { MachineRecord } from "../../../../shared/machineLink";
 import type { MachineInstallRecord } from "../../../../shared/machineInstall";
 import { MACHINE_SHARING_ITEMS, isMachineSharing, type MachineSharing } from "../../../../shared/machineSharing";
+import { isRecord } from "../../../../shared/stableJson";
 import type { StoredSettings } from "../types";
 
 export function normalizeMachineInstalls(value: unknown): MachineInstallRecord[] | undefined {
@@ -65,8 +66,6 @@ function serverMoveOf(value: unknown): Pick<MachineRecord, "serverMove"> | undef
     || typeof from.hubId !== "string" || typeof from.hubKey !== "string") return undefined;
   return { serverMove: { from: { url: from.url, hubId: from.hubId, hubKey: from.hubKey }, since: move.since } };
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 
 /** What each machine gets from this computer, read back: an entry that is
  *  neither a choice nor a wait for one is dropped (that machine gets

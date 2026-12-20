@@ -4,7 +4,7 @@ import type { MachineSharing, MachineSharingSources } from "../../shared/machine
 import { newChatProjects } from "../../shared/newChat";
 import { commandEnvironment } from "../services/command";
 import { resolvePortableAgentSetupRoots } from "../services/remoteAgentSetup/bundle";
-import { ensureMachineAgentSetup, refreshMachineAgentSetup } from "./machineAgentSetup";
+import { ensureMachineAgentSetup, refreshFailed, refreshMachineAgentSetup } from "./machineAgentSetup";
 import type { DesktopApp } from "./desktopApp";
 import type { MachineFirstChoiceSteps } from "../services/machineFirstChoiceSteps";
 
@@ -19,9 +19,7 @@ export async function saveMachineSharing(desktopApp: DesktopApp, machineId: stri
   await desktopApp.settingsService.saveMachineSharing(machineId, sharing);
   void desktopApp.debugLogService.write("machines.sharing.saved", { machineId, ...sharing });
   await desktopApp.machineLinkService?.syncSettings().catch(() => undefined);
-  void refreshMachineAgentSetup(desktopApp).catch((error: unknown) => {
-    void desktopApp.debugLogService.write("machine-agent-setup.refresh-error", { message: error instanceof Error ? error.message : String(error) });
-  });
+  void refreshMachineAgentSetup(desktopApp).catch(refreshFailed(desktopApp));
 }
 
 /** During a setup: the chosen agent setup there and switched on now, not at

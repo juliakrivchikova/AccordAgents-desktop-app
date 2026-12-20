@@ -140,14 +140,8 @@ export class MachineRegistry {
     // A removed machine must not leave this desktop's way into it behind.
     const installs = (stored.machineInstalls ?? []).filter((record) => record.machineId !== id);
     stored.machineInstalls = installs.length ? installs : undefined;
-    if (stored.machineProjects?.[id]) {
-      const { [id]: _gone, ...rest } = stored.machineProjects;
-      stored.machineProjects = Object.keys(rest).length ? rest : undefined;
-    }
-    if (stored.machineSharing?.[id]) {
-      const { [id]: _gone, ...rest } = stored.machineSharing;
-      stored.machineSharing = Object.keys(rest).length ? rest : undefined;
-    }
+    if (stored.machineProjects?.[id]) stored.machineProjects = withoutKey(stored.machineProjects, id);
+    if (stored.machineSharing?.[id]) stored.machineSharing = withoutKey(stored.machineSharing, id);
     if (removed) {
       const pairings = this.settings.machineSnapshot.readMachinePairings(stored);
       delete pairings[removed.pairingKey];
@@ -187,10 +181,8 @@ export class MachineRegistry {
 
   async saveMachineProjects(machineId: string, projects: Record<string, string>): Promise<void> {
     const stored = await this.settings.settingsStore.readStored();
-    const all = { ...stored.machineProjects };
-    if (Object.keys(projects).length) all[machineId] = { ...projects };
-    else delete all[machineId];
-    stored.machineProjects = Object.keys(all).length ? all : undefined;
+    stored.machineProjects = Object.keys(projects).length
+      ? { ...stored.machineProjects, [machineId]: { ...projects } } : withoutKey(stored.machineProjects ?? {}, machineId);
     await this.settings.settingsStore.writeStored(stored);
   }
 
@@ -224,6 +216,12 @@ export class MachineRegistry {
 
 function pickSharing(sharing: MachineSharing): MachineSharing {
   return Object.fromEntries(MACHINE_SHARING_ITEMS.map((item) => [item, sharing[item] === true])) as MachineSharing;
+}
+
+/** The record without one key; undefined once nothing is left in it. */
+function withoutKey<T>(record: Record<string, T>, key: string): Record<string, T> | undefined {
+  const { [key]: _gone, ...rest } = record;
+  return Object.keys(rest).length ? rest : undefined;
 }
 
 function renameKey<T>(record: Record<string, T>, from: string, to: string): Record<string, T> {

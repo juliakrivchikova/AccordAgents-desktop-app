@@ -9,6 +9,7 @@ import {
 } from "../../../shared/machineSharing";
 import { homeRelativePath } from "../../../shared/newChat";
 import { AwsDialog, AwsWaiting } from "./aws-dialog";
+import { Card } from "./aws-row";
 import { cleanError } from "./aws-shared";
 import { plural } from "./use-aws-disk";
 
@@ -118,33 +119,27 @@ export function MachineChoiceDialog(props: { open: boolean; machineName: string;
           onClick={() => props.onContinue({ sharing, projects: chosen })}>Continue</Button>
       </>}
     >
-      <section className="gen-section">
-        <h2 className="gen-section-title gen-section-title-solo">Instructions and tools</h2>
-        <div className="gen-card">
-          <SharingRows sharing={sharing} sources={sources} disabled={props.busy} onChange={(item, on) => setSharing({ ...sharing, [item]: on })} />
-        </div>
-      </section>
-      <section className="gen-section">
-        <h2 className="gen-section-title gen-section-title-solo">Projects to copy now</h2>
-        <div className="gen-card" data-testid="machine-choice-projects">
-          {sourcesError ? <div className="gen-row"><div className="gen-row-error">The projects on this computer could not be read: {sourcesError}</div></div>
-            : !sources ? <div className="gen-row"><Delayed><AwsWaiting>Reading the projects on this computer…</AwsWaiting></Delayed></div>
-            : !sources.projects.length ? <div className="gen-row"><div className="gen-row-desc">No projects on this computer yet.</div></div>
-            : sources.projects.map((project, index) => (
-              <Fragment key={project.path}>
-                {index ? <div className="gen-card-divider" /> : null}
-                <label className="gen-row cursor-pointer justify-start gap-2.5" data-path={project.path}>
-                  <Checkbox checked={chosen.includes(project.path)} disabled={props.busy} aria-label={`Copy ${project.label} now`}
-                    onChange={(event) => toggle(project.path, event.target.checked)} />
-                  <div className="gen-row-text">
-                    <div className="gen-row-title">{project.label}</div>
-                    <div className="gen-row-desc">{homeRelativePath(project.path)}</div>
-                  </div>
-                </label>
-              </Fragment>
-            ))}
-        </div>
-      </section>
+      <Card title="Instructions and tools">
+        <SharingRows sharing={sharing} sources={sources} disabled={props.busy} onChange={(item, on) => setSharing({ ...sharing, [item]: on })} />
+      </Card>
+      <Card title="Projects to copy now" testId="machine-choice-projects">
+        {sourcesError ? <div className="gen-row"><div className="gen-row-error">The projects on this computer could not be read: {sourcesError}</div></div>
+          : !sources ? <div className="gen-row"><Delayed><AwsWaiting>Reading the projects on this computer…</AwsWaiting></Delayed></div>
+          : !sources.projects.length ? <div className="gen-row"><div className="gen-row-desc">No projects on this computer yet.</div></div>
+          : sources.projects.map((project, index) => (
+            <Fragment key={project.path}>
+              {index ? <div className="gen-card-divider" /> : null}
+              <label className="gen-row cursor-pointer justify-start gap-2.5" data-path={project.path}>
+                <Checkbox checked={chosen.includes(project.path)} disabled={props.busy} aria-label={`Copy ${project.label} now`}
+                  onChange={(event) => toggle(project.path, event.target.checked)} />
+                <div className="gen-row-text">
+                  <div className="gen-row-title">{project.label}</div>
+                  <div className="gen-row-desc">{homeRelativePath(project.path)}</div>
+                </div>
+              </label>
+            </Fragment>
+          ))}
+      </Card>
     </AwsDialog>
   );
 }
