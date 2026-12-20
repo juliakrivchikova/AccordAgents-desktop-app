@@ -246,7 +246,7 @@ export class CloudRunPreparationService {
     }
     const joined = await this.prepareJoined(request, progress, Boolean(options.startStopped));
     if (joined) return joined;
-    const message = "Set up your AWS instance in Settings → Machines → AWS instance, then select Cloud run again.";
+    const message = "Set up the AWS instance in Settings → Machines → AWS instance, then select Cloud run again.";
     this.publish(request, "error", { message });
     throw new Error(message);
   }

@@ -49,7 +49,7 @@ export async function createAwsMachine(desktopApp: DesktopApp, request: CreateAw
   // The AWS page's setup launches with the keys it was just given, saved
   // only once the instance is there.
   const credentials = given ?? await desktopApp.settingsService.getAwsWorkerCredentials();
-  if (!credentials) throw new Error("Connect your AWS account first.");
+  if (!credentials) throw new Error("Connect an AWS account first.");
   const name = request.name.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 100) || "AWS machine";
   const ec2 = createAwsEc2Client(credentials);
   if (request.instanceId) return addAwsEnvironment(desktopApp, ec2, credentials, request.instanceId, name);
@@ -108,7 +108,7 @@ async function launchAwsMachine(desktopApp: DesktopApp, ec2: Ec2Client, credenti
       // The AWS page's setup saves its keys only once the instance is there:
       // until then nothing here can find it, and trying again does.
       throw new Error(keysSaved
-        ? `AWS did not confirm the launch (${message}). If it went through, the instance joins your server by itself within a few minutes.`
+        ? `AWS did not confirm the launch (${message}). If it went through, the instance joins the server by itself within a few minutes.`
         : `AWS did not confirm the launch (${message}). Try again: if the instance was launched, setup goes on with it instead of launching another.`);
     }
     await withdrawMachineInvite(desktopApp, client, made.invite.inviteId);
@@ -213,7 +213,7 @@ async function sharedMachineHost(desktopApp: DesktopApp, ec2: Ec2Client, instanc
   if (!host.readsTags) {
     // One set up over SSH reads them once its computer moved it to the
     // server with its keys allowing that (sshCleanup.ts).
-    throw new Error("That instance was set up over SSH by an earlier version of AccordAgents. It takes another computer's environment once the computer that set it up has updated AccordAgents and moved it to your server.");
+    throw new Error("That instance was set up over SSH by an earlier version of AccordAgents. It takes another computer's environment once the computer that set it up has updated AccordAgents and moved it to the server.");
   }
   const [invites, machines] = await Promise.all([desktopApp.settingsService.listMachineInvites(), desktopApp.settingsService.listMachines()]);
   for (const invite of invites.filter((item) => item.aws?.instanceId === instanceId)) {

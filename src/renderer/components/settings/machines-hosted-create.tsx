@@ -29,7 +29,7 @@ export function HostedPrepareDialog(props: { snapshot: HostedPrepareSnapshot | u
   return (
     <AwsDialog open={props.open} title={failed ? "This Mac is not prepared" : "Preparing this Mac"} testId="hosted-prepare"
       dismissible={!live} onClose={props.onClose}
-      description={failed ? snapshot.message : "Once, before the first machine. Then you choose the new machine’s system and size."}
+      description={failed ? snapshot.message : "Once, before the first machine. Then the new machine’s system and size are chosen."}
       actions={live ? <Button type="button" variant="outline" size="sm" onClick={props.onClose}>Hide</Button> : failed ? <>
         <Button type="button" variant="outline" size="sm" onClick={props.onClose}>Close</Button>
         <Button type="button" size="sm" data-testid="hosted-prepare-retry" onClick={props.onRetry}>Try again</Button>

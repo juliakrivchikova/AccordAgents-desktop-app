@@ -28,10 +28,10 @@ export function AddMachineDialog(props: {
       <div className="flex flex-col rounded-ui-8 border border-ui-border">
         <MachineOption
           title="On your AWS"
-          desc={props.awsInstance === "ready" ? "You already have an AWS instance. Open it in Remote."
-            : props.awsInstance === "setting-up" ? "Your AWS instance is being set up. Its progress is in Remote."
-            : props.awsInstance === "checking" ? props.awsError ?? <Delayed>Checking for your AWS instance…</Delayed>
-            : "AccordAgents creates an instance in your AWS account. AWS bills it while it runs."}
+          desc={props.awsInstance === "ready" ? "An AWS instance is already set up. It is in Remote."
+            : props.awsInstance === "setting-up" ? "The AWS instance is being set up. Its progress is in Remote."
+            : props.awsInstance === "checking" ? props.awsError ?? <Delayed>Checking for an AWS instance…</Delayed>
+            : "AccordAgents creates an instance in the AWS account. AWS bills it while it runs."}
           action="Set up…"
           disabled={props.awsInstance !== "none"}
           testId="machines-add-aws"

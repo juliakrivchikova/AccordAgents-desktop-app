@@ -43,6 +43,6 @@ test("a machine that stays away while a turn waits for its move has the move res
 
 test("a machine that stays away after its resumed move is not resumed again, and the turn ends with why", async () => {
   const { app, retries } = cutShortInstance(false);
-  await assert.rejects(awaitMoveOffSsh(app, () => undefined, "Try again", TIMING), /did not connect to your server/);
+  await assert.rejects(awaitMoveOffSsh(app, () => undefined, "Try again", TIMING), /did not connect to the server/);
   assert.deepEqual(retries, ["m-1"]);
 });

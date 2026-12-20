@@ -76,7 +76,7 @@ test("a machine of another instance, an instance not set up, a failure and an un
 
   const none = harness();
   none.noInstance();
-  await assert.rejects(none.service.prepare(request, () => undefined), /Set up your AWS instance in Settings/);
+  await assert.rejects(none.service.prepare(request, () => undefined), /Set up the AWS instance in Settings/);
   assert.equal(none.service.snapshot(request)?.phase, "error");
 
   const failing = harness();

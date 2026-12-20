@@ -19,8 +19,8 @@ import { awaitMoveOffSsh } from "../awsMoveOffSsh";
 import { SIGN_IN_STAGE } from "../../services/machineSignIns";
 import { machineDoctorReport } from "../../services/awsWorkerSetup";
 
-const SET_UP_AWS_INSTANCE = "Set up your AWS instance in Settings → Machines → AWS instance.";
-const MOVING_TO_SERVER = "The program on your cloud machine is being updated to work through your server. Check again in a few minutes.";
+const SET_UP_AWS_INSTANCE = "Set up the AWS instance in Settings → Machines → AWS instance.";
+const MOVING_TO_SERVER = "The program on the cloud machine is being updated to work through the server. Check again in a few minutes.";
 
 /** The configured instance, when it joined the server by itself. */
 function joinedInstanceId(handle: { instanceId: string; joined?: boolean } | undefined): string | undefined {
@@ -59,7 +59,7 @@ export function registerCloudRunsIpc(desktopApp: DesktopApp): void {
         settings = await desktopApp.settingsService.getPublicSettings();
       }
       const joined = joinedInstanceId(settings.cloudRuns.awsHandle);
-      if (!joined) throw new Error("Your cloud machine was updated, but this computer could not switch it to your server. Try again.");
+      if (!joined) throw new Error("The cloud machine was updated, but this computer could not switch it to the server. Try again.");
       // Sign in… on one provider signs in that one; Install or Fix signs in
       // nobody; the others stay as they are.
       const signIn = isCloudCliKind(options?.signIn) ? options.signIn : undefined;

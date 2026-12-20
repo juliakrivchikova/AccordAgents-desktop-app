@@ -48,7 +48,7 @@ export async function awaitMoveOffSsh(desktopApp: MoveOffSshApp, say: (message: 
       if (last?.phase !== "error" && last?.phase !== "needs-attention") continue;
       // An attempt that failed while this turn waited is its answer; one
       // that failed before is tried again, as its Retry would.
-      if (last.updatedAt > startedAt) throw new Error(`The program on your cloud machine could not be updated: ${last.error ?? last.message}`);
+      if (last.updatedAt > startedAt) throw new Error(`The program on the cloud machine could not be updated: ${last.error ?? last.message}`);
       if (connected && !retried) void desktopApp.retryMachineUpdate?.(machine.id);
     }
     retried ||= connected;
@@ -63,12 +63,12 @@ export async function awaitMoveOffSsh(desktopApp: MoveOffSshApp, say: (message: 
         if (!desktopApp.machineLinkService?.isMachineConnected(machine.id)) void desktopApp.retryMachineUpdate?.(machine.id);
       }
     }
-    tell(connected ? "Updating the program on your cloud machine to work through your server…" : "Waiting for your cloud machine to connect…");
+    tell(connected ? "Updating the program on the cloud machine to work through the server…" : "Waiting for your cloud machine to connect…");
     if (connected) desktopApp.evaluateMachineUpdates?.();
     if (Date.now() >= deadline) {
       throw new Error(connected
-        ? `The program on your cloud machine is still being updated. ${again} in a few minutes.`
-        : "Your cloud machine did not connect to your server. Check it in Settings → Machines → AWS instance.");
+        ? `The program on the cloud machine is still being updated. ${again} in a few minutes.`
+        : "The cloud machine did not connect to the server. Check it in Settings → Machines → AWS instance.");
     }
     await new Promise((resolve) => setTimeout(resolve, timing.pollMs));
   }

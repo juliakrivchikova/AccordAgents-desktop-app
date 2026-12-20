@@ -16,7 +16,7 @@ import type { AwsDependencies } from "../dependencies";
  *  has not moved to the server yet: nothing but its tags could carry this
  *  computer's environment there, and it does not read them yet. */
 const LEGACY_INSTANCE_OF_ANOTHER_COMPUTER = "This AWS instance was set up over SSH by an earlier version of AccordAgents on another computer. "
-  + "This computer can add its environment to it once that computer has updated AccordAgents and moved the instance to your server.";
+  + "This computer can add its environment to it once that computer has updated AccordAgents and moved the instance to the server.";
 
 /** Prepares the User's AWS machine, or replaces it. */
 export class Preparation {
@@ -105,7 +105,7 @@ export class Preparation {
       // is kept until the instance is saved: a retry after a launch whose
       // answer was lost goes on with that launch's instance, whether AWS
       // lists it by its tags above yet or only by that token.
-      if (!this.deps.joinedLaunch) throw new Error("This computer cannot launch an instance that joins your server.");
+      if (!this.deps.joinedLaunch) throw new Error("This computer cannot launch an instance that joins the server.");
       const tokens = this.deps.settings as SettingsService & {
         getAwsWorkerProvisioningToken?: () => Promise<string | undefined>;
         saveAwsWorkerProvisioningToken?: (token: string | undefined) => Promise<void>;

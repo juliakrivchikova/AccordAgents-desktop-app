@@ -87,7 +87,7 @@ export class AutoStop {
       // The machine takes the key with its settings and says in its hello
       // which key it runs with, or which it refused.
       const machine = machines.find((item) => machineThroughServer(item));
-      if (!machine?.lastHello) return { message: "Works once the instance's machine has joined your server." };
+      if (!machine?.lastHello) return { message: "Works once the instance's machine has joined the server." };
       if (machine.lastHello.maintenance?.powerKeyRefusedId === keyId) {
         return { message: "AWS does not accept the automatic-stop key.", action: "set-up-again", actionLabel: "Set up again" };
       }

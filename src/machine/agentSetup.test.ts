@@ -189,7 +189,7 @@ test("a second request for the agent setup, made while the first still waits for
   release();
   while (sent.filter((body) => body.type === "machine.maintenance.result").length < 2) await new Promise((resolve) => setTimeout(resolve, 20));
   const messages = (requestId: string) => sent.flatMap((body) => body.type === "machine.maintenance.progress" && body.requestId === requestId && body.message ? [body.message] : []);
-  assert.ok(messages("second").some((message) => /from your server… \d+%/.test(message)), JSON.stringify(messages("second")));
+  assert.ok(messages("second").some((message) => /from the server… \d+%/.test(message)), JSON.stringify(messages("second")));
   assert.deepEqual(sent.filter((body): body is MachineMaintenanceResultBody => body.type === "machine.maintenance.result").map((body) => body.ok), [true, true]);
 });
 

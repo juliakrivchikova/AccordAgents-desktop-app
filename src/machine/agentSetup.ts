@@ -165,7 +165,7 @@ export class MachineAgentSetupApplier {
         await this.fetchUnit(unit, partial, (bytes) => {
           done += bytes;
           const percent = Math.min(99, Math.floor((done / Math.max(1, total)) * 100));
-          if (percent !== said) this.say(`Getting your agent setup from your server… ${percent}%`);
+          if (percent !== said) this.say(`Getting the agent setup from the server… ${percent}%`);
           said = percent;
         });
       }
@@ -196,7 +196,7 @@ export class MachineAgentSetupApplier {
         const piece = unit.pieces[index]!;
         const sealed = await withTransferRetries(() => this.options.download(piece)).catch((error: unknown) => {
           if ((error as { status?: unknown }).status === 404) {
-            throw new Error("Your server no longer has part of the agent setup. The computer that set up this machine puts it up again when it next runs.");
+            throw new Error("The server no longer has part of the agent setup. The computer that set up this machine puts it up again when it next runs.");
           }
           throw error;
         });

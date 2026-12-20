@@ -46,7 +46,7 @@ export function createAwsServices(desktopApp: DesktopApp): void {
       addEnvironment: async (instanceId) => { await createAwsMachine(desktopApp, { name: AWS_MACHINE_NAME, instanceId }); },
       operate: (machineId, operation, onProgress) => {
         const link = desktopApp.machineLinkService;
-        if (!link) return Promise.reject(new Error("The connection to your server has not started yet. Try again in a minute."));
+        if (!link) return Promise.reject(new Error("The connection to the server has not started yet. Try again in a minute."));
         // Installing the tools can be quiet for minutes at a time.
         return link.operateMachine(machineId, operation, { onProgress, silenceMs: 15 * 60_000 });
       },

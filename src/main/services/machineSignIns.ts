@@ -97,7 +97,7 @@ export class MachineSignIns {
     try {
       say(`Starting the ${name} sign-in…`);
       const link = this.link();
-      if (!link) throw new Error("The connection to your server has not started yet. Try again in a minute.");
+      if (!link) throw new Error("The connection to the server has not started yet. Try again in a minute.");
       await link.operateMachine(machineId, { op: "sign-in", provider }, {
         signal: signIn.abort.signal,
         aliveEveryMs: MACHINE_SIGN_IN_ALIVE_MS,

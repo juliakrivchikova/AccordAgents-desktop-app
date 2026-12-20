@@ -68,7 +68,7 @@ export class DiskGrowth {
     // Its machine grows its own file system, asked through the server. One
     // on an instance set up over SSH does it once it moved there (2.9): the
     // marker stays until then.
-    if (!prepared.handle.joined) throw new Error("The program on your cloud machine is being updated to work through your server. Try again in a few minutes.");
+    if (!prepared.handle.joined) throw new Error("The program on the cloud machine is being updated to work through the server. Try again in a few minutes.");
     if (!this.deps.joinedOperate) throw new Error("This computer cannot reach that instance's machine.");
     await this.aws.preparation.ensureJoinedRunning(prepared);
     await this.deps.joinedOperate(prepared.info.instanceId, { op: "disk.grow" });

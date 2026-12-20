@@ -599,7 +599,7 @@ test("an instance this computer set up over SSH moves to the server first, then 
   // A move that ended without the instance switched to the server is not taken for one.
   handle = { ...handle, joined: undefined };
   const stuck = await new AwsWorkerSetupService(aws as any, settings as any, { ...JOINED, awaitMove: async () => undefined }).start({ operationId: "legacy-3" });
-  assert.match(stuck.operation.message, /could not switch it to your server/);
+  assert.match(stuck.operation.message, /could not switch it to the server/);
 });
 
 

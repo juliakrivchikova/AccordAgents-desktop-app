@@ -170,7 +170,7 @@ export class HostedPreparation {
  *  admin cancelled its password prompt. */
 export function prepareFailure(result: CommandResult): string {
   const said = result.stderr.trim();
-  if (/User canceled|-128/.test(said)) return "The administrator's password was not given. Try again when you are ready.";
+  if (/User canceled|-128/.test(said)) return "The administrator's password was not given. Try again when ready.";
   const last = said.split("\n").map((line) => line.replace(/^\d+:\d+: execution error: /, "").replace(/ \(\d+\)$/, "").trim()).filter(Boolean).pop();
   return last || `Preparing this Mac stopped (${result.exitCode ?? "timed out"}).`;
 }

@@ -283,7 +283,7 @@ export class AwsWorkerSetupService {
   private async awaitMove(prepared: PreparedAwsWorker,
     emit: (phase: AwsWorkerOperationSnapshot["phase"], message: string) => Promise<AwsWorkerOperationSnapshot>): Promise<PreparedAwsWorker> {
     const move = this.program?.awaitMove;
-    if (!move) throw new Error("This computer cannot move an instance set up over SSH to your server.");
+    if (!move) throw new Error("This computer cannot move an instance set up over SSH to the server.");
     await emit("waiting-running", "Waiting for the instance to be running…");
     // Saved by the preparation above; port 22 opens to this computer for the move.
     await this.aws.ensureInstanceRunning();
@@ -295,7 +295,7 @@ export class AwsWorkerSetupService {
     }
     const handle = (await this.settings.getPublicSettings()).cloudRuns.awsHandle;
     if (!handle?.joined || handle.instanceId !== prepared.info.instanceId) {
-      throw new Error("Your cloud machine was updated, but this computer could not switch it to your server. Try again.");
+      throw new Error("The cloud machine was updated, but this computer could not switch it to the server. Try again.");
     }
     return { ...prepared, handle };
   }
@@ -316,7 +316,7 @@ export class AwsWorkerSetupService {
     setSteps: (steps: AwsSetupStep[]) => void;
   }): Promise<AwsWorkerStartResult> {
     const joined = this.program?.joined;
-    if (!joined) throw new Error("This computer cannot set up an instance that joins your server by itself.");
+    if (!joined) throw new Error("This computer cannot set up an instance that joins the server by itself.");
     const instanceId = prepared.info.instanceId;
     await ui.emit("waiting-running", "Waiting for the instance to be running…");
     await this.aws.ensureJoinedRunning(prepared);
@@ -356,15 +356,15 @@ export class AwsWorkerSetupService {
     let said = "";
     while (!(environment.machineId && environment.connected)) {
       if (environment.refused) throw new Error(environment.refused);
-      if (!environment.machineId && !environment.pending) throw new Error("The instance's invite to your server lapsed before it joined. Try again.");
+      if (!environment.machineId && !environment.pending) throw new Error("The instance's invite to the server lapsed before it joined. Try again.");
       if (this.now().getTime() >= deadline) {
         throw new Error(environment.machineId
-          ? "The instance joined your server but its machine is not connected now. Check that the instance is running, then try again."
+          ? "The instance joined the server but its machine is not connected now. Check that the instance is running, then try again."
           // Nothing reaches an instance that never joined: it is replaced
           // (agreement «единый механизм…», 2.7.5 (a)).
-          : `The instance did not join your server in ${JOIN_WAIT_MS / 60_000} minutes, and nothing else reaches it. Delete the instance on this page, then set it up again.`);
+          : `The instance did not join the server in ${JOIN_WAIT_MS / 60_000} minutes, and nothing else reaches it. Delete the instance on this page, then set it up again.`);
       }
-      const message = environment.machineId ? "Connecting to your server…" : "The instance is installing the AccordAgents program and joining your server…";
+      const message = environment.machineId ? "Connecting to your server…" : "The instance is installing the AccordAgents program and joining the server…";
       if (message !== said) { said = message; await say(message); }
       await new Promise((resolve) => setTimeout(resolve, joined.pollMs ?? 3_000));
       environment = await joined.environment(instanceId);

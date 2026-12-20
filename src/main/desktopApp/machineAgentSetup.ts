@@ -123,7 +123,7 @@ export async function ensureMachineAgentSetup(desktopApp: DesktopApp, machine: M
   const key = `${machine.id}:${machine.lastHello?.instanceId ?? ""}`;
   if (activeOn.get(key) === pack.fingerprint) return;
   const link = desktopApp.machineLinkService;
-  if (!link) throw new Error("The connection to your server has not started yet. Try again in a minute.");
+  if (!link) throw new Error("The connection to the server has not started yet. Try again in a minute.");
   say("Making the agent setup ready on the machine…");
   await link.operateMachine(machine.id, { op: "agents.setup", fingerprint: pack.fingerprint }, {
     onProgress: (progress) => { if (progress.message) say(progress.message); },

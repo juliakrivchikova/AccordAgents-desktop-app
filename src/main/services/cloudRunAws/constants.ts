@@ -11,7 +11,7 @@ export const AWS_INSTANCE_GONE_NOTICE = "Your cloud machine no longer exists in 
 /** A moved instance's tags are not read yet because this computer's AWS keys
  *  are from before that right (the User, 2026-12-18: the keys get it when she
  *  runs the AWS setup command once more during the move). */
-export const INSTANCE_TAGS_NEED_SETUP_COMMAND = "Another computer can add its environment to this instance once you run the AWS setup command again with an AWS administrator account: this app's AWS access does not let the instance read its tags yet.";
+export const INSTANCE_TAGS_NEED_SETUP_COMMAND = "Another computer can add its environment to this instance once the AWS setup command is run again with an AWS administrator account: this app's AWS access does not let the instance read its tags yet.";
 
 export const OLD_MACHINE_NOT_REMOVED = "Your old cloud machine could not be removed from this computer yet";
 

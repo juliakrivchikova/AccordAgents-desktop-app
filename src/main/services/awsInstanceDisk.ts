@@ -117,7 +117,7 @@ export class AwsInstanceDiskService {
   /** The instance's own machine, through the server. */
   private async target(): Promise<DiskTarget> {
     const machine = await this.options.machine();
-    if (!machine) throw new Error("The program on your cloud machine is being updated to work through your server. Try again in a few minutes.");
+    if (!machine) throw new Error("The program on the cloud machine is being updated to work through the server. Try again in a few minutes.");
     return { key: machine.key, machine: machine.run };
   }
 

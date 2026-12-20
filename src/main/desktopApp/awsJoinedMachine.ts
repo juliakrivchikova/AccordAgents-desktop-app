@@ -47,7 +47,7 @@ export async function awsJoinedEnvironment(desktopApp: DesktopApp, instanceId: s
 export async function operateAwsMachine(desktopApp: DesktopApp, instanceId: string, operation: MachineMaintenanceOperation,
   call: MachineOperationCall = {}): Promise<unknown> {
   const link = desktopApp.machineLinkService;
-  if (!link) throw new Error("The connection to your server has not started yet. Try again in a minute.");
+  if (!link) throw new Error("The connection to the server has not started yet. Try again in a minute.");
   const deadline = Date.now() + CONNECT_WAIT_MS;
   let instanceAsked = false;
   for (;;) {
@@ -63,7 +63,7 @@ export async function operateAwsMachine(desktopApp: DesktopApp, instanceId: stri
       if (state === "absent" || state === "terminated") throw new Error("The AWS instance is no longer available.");
       if (state === "stopped" || state === "stopping") throw new Error(`The AWS instance is ${state}. Start the instance and wait until it is running.`);
     }
-    if (Date.now() >= deadline || call.signal?.aborted) throw new Error("The instance's machine is not connected to your server right now. Try again once it is.");
+    if (Date.now() >= deadline || call.signal?.aborted) throw new Error("The instance's machine is not connected to the server right now. Try again once it is.");
     await new Promise((resolve) => setTimeout(resolve, 3_000));
   }
 }
@@ -89,7 +89,7 @@ export async function prepareJoinedCloudRun(desktopApp: DesktopApp, request: { p
   if (status.state !== "running") {
     const startable = status.state === "stopped" || status.state === "stopping" || status.state === "pending";
     if (!request.startStopped || !startable) {
-      throw new InstanceNotRunningError(status.message || "Start your AWS instance in Settings → Machines, then select Cloud run again.", startable);
+      throw new InstanceNotRunningError(status.message || "Start the AWS instance in Settings → Machines, then select Cloud run again.", startable);
     }
     say("Starting your AWS instance…");
     await desktopApp.cloudRunAwsService.ensureInstanceRunning();
@@ -97,14 +97,14 @@ export async function prepareJoinedCloudRun(desktopApp: DesktopApp, request: { p
   if (!handle.joined) {
     await awaitMoveOffSsh(desktopApp, say, "Select Cloud run again");
     handle = (await desktopApp.settingsService.getPublicSettings()).cloudRuns.awsHandle;
-    if (!handle?.joined) throw new Error("Your cloud machine was updated, but this computer could not switch it to your server. Select Cloud run again.");
+    if (!handle?.joined) throw new Error("The cloud machine was updated, but this computer could not switch it to the server. Select Cloud run again.");
   }
   const environment = await awsJoinedEnvironment(desktopApp, handle.instanceId);
   if (!environment.machineId) throw new Error("This computer's machine on the instance is not set up yet. Finish the setup in Settings → Machines → AWS instance.");
   if (!environment.connected) {
     say("Waiting for your cloud machine to connect…");
     if (!await desktopApp.machineLinkService?.waitForConnected(environment.machineId, CONNECT_WAIT_MS)) {
-      throw new Error("Your cloud machine did not connect to your server. Check it in Settings → Machines → AWS instance.");
+      throw new Error("The cloud machine did not connect to the server. Check it in Settings → Machines → AWS instance.");
     }
   }
   const machine = (await desktopApp.settingsService.listMachines()).find((item) => item.id === environment.machineId);

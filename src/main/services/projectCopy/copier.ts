@@ -46,7 +46,7 @@ export async function copyProjectThroughServer(options: ProjectCopyOptions, mach
     () => link.operate(machineId, { op: "project.inspect", slug }, { signal }) as Promise<MachineMirrorInspection>));
   if (existing) return existing;
   const snapshot = await writeProjectSnapshot(localPath, options.snapshots, signal, (percent) => {
-    progress?.(`Reading your project · ${percent}%`);
+    progress?.(`Reading the project · ${percent}%`);
   });
   const copy: MachineProjectCopy = {
     copyId: copyIdOf(slug, snapshot.sha256), slug, bytes: snapshot.bytes, sha256: snapshot.sha256, pieceBytes: COPY_PIECE_BYTES,

@@ -704,14 +704,14 @@ test("a cloud member's reply that failed here before its turn started stays wher
   let attempts = 0;
   h.desktopChat.setCloudRunPreparation(async () => {
     attempts += 1;
-    if (attempts === 1) throw new Error("Start your AWS instance in Settings → Machines, then select Cloud run again.");
+    if (attempts === 1) throw new Error("Start the AWS instance in Settings → Machines, then select Cloud run again.");
     return "box";
   });
   await h.desktopChat.sendMessage({ conversationId: "chat-failed-start", content: "@drew first" } as never);
   const failed = await until(() => h.desktopStorage.getConversation("chat-failed-start"), (chat) =>
     Boolean(chat?.messages.some((message) => message.participantId === cloudy.id && message.status === "error")));
   const failure = failed!.messages.find((message) => message.participantId === cloudy.id && message.status === "error")!;
-  assert.match(failure.content, /Start your AWS instance/);
+  assert.match(failure.content, /Start the AWS instance/);
   assert.equal(failure.metadata?.serverSeq, undefined, "only this computer has it");
   // Its machine is ready now: it answers the next messages.
   await new Promise((resolve) => setTimeout(resolve, 20));

@@ -62,7 +62,7 @@ export async function machineInviteOwner(desktopApp: DesktopApp): Promise<{ clie
   const hub = await desktopApp.settingsService.getHubConfig().catch(() => undefined);
   const client = desktopApp.hubClient;
   if (!hub || !client) throw new Error(SET_UP_SERVER_FOR_MACHINES);
-  if (!hub.hubId || !hub.hubKey) throw new Error("This computer does not know your server's key yet. Update your server from Settings → Your server, then try again.");
+  if (!hub.hubId || !hub.hubKey) throw new Error("This computer does not know the server's key yet. Update the server from Settings → Your server, then try again.");
   if (!desktopApp.hubOwnerConfirmed) throw new Error("Your server has not confirmed this computer yet. Try again in a moment.");
   const identity = await desktopApp.deviceIdentityService.getOrCreateDeviceIdentity();
   return { client, hubId: hub.hubId, owner: { identity, hub: { url: hub.url, hubId: hub.hubId, hubKey: hub.hubKey }, ownerName: await ownerName() } };
