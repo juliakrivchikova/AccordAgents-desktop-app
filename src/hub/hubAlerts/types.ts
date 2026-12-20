@@ -97,6 +97,9 @@ export interface HubAlertsOptions {
   twilioBaseUrl?: string;
   /** The server inside the app: Twilio can never reach it. */
   embedded?: boolean;
+  /** The server answers only listed addresses: Twilio's key presses come
+   *  from others, so a call is confirmed by answering it. */
+  addressesLimited?: boolean;
   /** Local QA only: where Twilio reaches this server (a tunnel). */
   publicUrlOverride?: string;
   callPollMs?: number;

@@ -21,6 +21,9 @@ export interface HubServerOptions {
   hubKey?: HubKey;
   /** Files Let's Encrypt validation reads over plain HTTP. */
   acmeWebroot?: string;
+  /** The only addresses answered (IPv4 ranges); none given: any address.
+   *  Anyone may still read a certificate check on plain HTTP. */
+  allowedAddresses?: readonly string[];
   /** The phone's reads: chat list, pages and changes from the server's copy. */
   phone?: HubPhoneApi;
   /** The owner published the composer catalog. */
