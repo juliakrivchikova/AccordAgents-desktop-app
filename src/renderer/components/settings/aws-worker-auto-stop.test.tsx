@@ -5,7 +5,7 @@ import { createRoot } from "react-dom/client";
 import { TooltipProvider } from "@/components/ui/tooltip";
 
 import type { AwsWorkerStatus, CloudRunsSettings, SetAwsAutoStopRequest } from "../../../shared/types";
-import { AwsSettingsPage } from "./aws-settings-page";
+import { HOSTED_NONE, MachinesHost, THIS_MAC } from "./aws-settings-page-harness.test";
 
 declare global {
   var ACCORD_RENDERER_JSDOM: boolean | undefined;
@@ -28,8 +28,13 @@ async function mount(setAutoStop: (request: SetAwsAutoStopRequest) => Promise<Aw
   let status = options.initial ?? OFF;
   (window as unknown as { consensus: unknown }).consensus = {
     getAwsWorkerStatus: async () => status,
+    getThisMachine: async () => THIS_MAC,
     onAwsWorkerProgress: () => () => undefined,
     listMachines: async () => ({ machines: [], status: [] }), onMachinesUpdated: () => () => undefined,
+    listRemoteVmSetups: async () => [], onRemoteVmSetupProgress: () => () => undefined,
+    getHostedMachines: async () => HOSTED_NONE, onHostedMachinesUpdated: () => () => undefined, listHostedCreations: async () => [],
+    getMachineStarts: async () => ({ requests: [], events: [] }), onMachineStartsChanged: () => () => undefined,
+    getHostedPreparation: async () => undefined, onHostedPrepareProgress: () => () => undefined, onHostedCreateProgress: () => () => undefined,
     listMachineInstalls: async () => [], getAppVersion: async () => "1.0.0", onMachineInstallProgress: () => () => undefined,
     onCloudRunSetupProgress: () => () => undefined, getCloudRunSetupProgress: async () => undefined,
     getAwsWorkerBootstrapCommand: async (region: string) => { regions.push(region); return options.command ? options.command(region) : `setup-command-for-${region}`; },
@@ -47,10 +52,14 @@ async function mount(setAutoStop: (request: SetAwsAutoStopRequest) => Promise<Aw
   document.body.append(container);
   const root = createRoot(container);
   mounted = root;
-  await act(async () => { root.render(<TooltipProvider><AwsSettingsPage settings={SETTINGS} onDeleted={async () => undefined} /></TooltipProvider>); });
+  await act(async () => { root.render(<TooltipProvider><MachinesHost settings={SETTINGS} onDeleted={async () => undefined} /></TooltipProvider>); });
   await act(async () => {});
   const find = <T extends HTMLElement>(testId: string): T | null => document.querySelector<T>(`[data-testid="${testId}"]`);
   const settle = async (): Promise<void> => { for (let i = 0; i < 5; i++) await act(async () => {}); };
+  await settle();
+  // Settings → Machines → the AWS instance.
+  const row = find("machines-aws");
+  if (row) { await act(async () => { row.click(); }); await settle(); }
   const click = async (element: Element | null): Promise<void> => {
     assert.ok(element, "missing element to click");
     await act(async () => { (element as HTMLElement).click(); });

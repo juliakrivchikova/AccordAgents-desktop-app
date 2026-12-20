@@ -153,7 +153,7 @@ export class NewChatOffers {
           machineId = machines.find((item) => item.awsInstanceId === cloudInstanceId)?.id
             ?? installs.find((record) => record.target?.hostKeyAlias === `accordagents-${cloudInstanceId}`)?.machineId;
         }
-        if (!machineReason && !machineId) machineReason = "Its cloud machine is not set up yet. Set it up in Settings → AWS on your computer.";
+        if (!machineReason && !machineId) machineReason = "Its cloud machine is not set up yet. Set it up in Settings → Machines on your computer.";
       }
       // The server asks a machine for its turns only once the machine is one
       // of its devices; until then nothing would answer from the phone.

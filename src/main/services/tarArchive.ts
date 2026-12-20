@@ -8,7 +8,9 @@ export type TarEntry =
   | { kind: "directory"; path: string; mode: number; mtimeMs: number }
   /** `scriptToLf`: a script written with CRLF goes with LF, as Linux runs it
    *  ("#!/usr/bin/env bash\r" is no interpreter there). */
-  | { kind: "file"; path: string; mode: number; mtimeMs: number; size: number; scriptToLf?: boolean }
+  | { kind: "file"; path: string; mode: number; mtimeMs: number; size: number; scriptToLf?: boolean;
+    /** Its mode as it is, as rsync -a sends it: no script rule. */
+    exactMode?: boolean; }
   | { kind: "symlink"; path: string; mode: number; mtimeMs: number; linkTarget: string };
 
 const MAX_CONVERTED_SCRIPT_BYTES = 1 << 20;
@@ -41,7 +43,7 @@ async function* tarChunks(root: string, entries: Iterable<TarEntry>, onFileBytes
     try {
       const stats = await handle.stat();
       const head = Buffer.alloc(2);
-      const script = stats.size >= 2 && (await handle.read(head, 0, 2, 0)).bytesRead === 2 && head.toString("latin1") === "#!";
+      const script = !entry.exactMode && stats.size >= 2 && (await handle.read(head, 0, 2, 0)).bytesRead === 2 && head.toString("latin1") === "#!";
       const file = { ...entry, size: stats.size, mtimeMs: stats.mtimeMs, mode: script ? entry.mode | 0o111 : entry.mode };
       const converted = script && entry.scriptToLf && stats.size <= MAX_CONVERTED_SCRIPT_BYTES ? lfScript(await handle.readFile()) : undefined;
       if (converted) {

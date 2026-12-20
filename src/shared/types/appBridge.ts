@@ -4,10 +4,7 @@ import type {
   CreateMachineRequest, CreateMachineResult, MachineEnrollmentRequest, MachineListResult, MachineTrustedDevicesResult,
   SaveTrustedDeviceRequest, RemoveMachineRequest, MachineInactivityQuestion, AnswerMachineInactivityRequest
 } from "../machineLink";
-import type {
-  MachineInstallRecord, MachineInstallRequest, MachineInstallResult, MachineInstallSnapshot, MachineMirrorBootstrapRequest,
-  MachineMirrorBootstrapResult, MachineRuntimePayloadInfo, MachineRuntimeProbe, MachineSshTarget, MachineUpgradeRequest
-} from "../machineInstall";
+import type { MachineInstallRecord, MachineInstallSnapshot } from "../machineInstall";
 import type { AvatarStudioTurnRequest, AvatarStudioTurnResult, ReadCustomAvatarResult, SaveCustomAvatarRequest } from "../avatarStudio";
 import type {
   AgentEnvironmentSnapshot, DeleteAgentEnvironmentVariableRequest, SaveAgentEnvironmentVariableRequest
@@ -43,8 +40,7 @@ import type { StopWaitingTaskRequest } from "./memberRequests";
 import type { ChatSearchRequest, ChatSearchResponse } from "./chatSearch";
 import type { CliImportListResult, CliImportRequest, CliImportResult } from "./cliImport";
 import type {
-  CloudCliKind, CloudRunsSettingsUpdate, CloudRunWorkerDoctorReport, CloudRunWorkerSettings, CloudRunWorkerSetupProgress,
-  CloudRunWorkerTestResult
+  CloudCliKind, CloudRunsSettingsUpdate, CloudRunWorkerDoctorReport, CloudRunWorkerSetupProgress
 } from "./cloudRuns";
 import type {
   ChatPromptSuggestion, ChatPromptSuggestionsUpdate, ChatRunningMessageTarget, Conversation, ConversationMessagePage,
@@ -155,11 +151,11 @@ export interface AppBridge {
   setChatAutoWatchWakeLimit(limit: number): Promise<AppSettings>;
   setChatPromptContext(settings: ChatPromptContextSettings): Promise<AppSettings>;
   saveCloudRunsSettings(update: CloudRunsSettingsUpdate): Promise<AppSettings>;
-  testCloudRunWorker(request?: CloudRunWorkerSettings): Promise<CloudRunWorkerTestResult>;
-  diagnoseCloudRunWorker(request?: CloudRunWorkerSettings): Promise<CloudRunWorkerDoctorReport>;
-  /** `signIn`: sign in only this provider; without it every enabled
-   *  provider must be signed in, as before. */
-  setupCloudRunWorker(request?: CloudRunWorkerSettings, options?: { signIn?: CloudCliKind | "none" }): Promise<CloudRunWorkerDoctorReport>;
+  /** The checks of this computer's machine on the AWS instance. */
+  diagnoseCloudRunWorker(): Promise<CloudRunWorkerDoctorReport>;
+  /** Installs what is missing there. `signIn`: sign in only this provider;
+   *  "none": nobody. */
+  setupCloudRunWorker(options?: { signIn?: CloudCliKind | "none" }): Promise<CloudRunWorkerDoctorReport>;
   getCloudRunSetupProgress(): Promise<CloudRunWorkerSetupProgress | null>;
   submitCloudRunAuthCode(request: { requestId: string; code: string }): Promise<void>;
   cancelCloudRunAuth(requestId: string): Promise<void>;
@@ -187,7 +183,7 @@ export interface AppBridge {
    *  members' work, with the kinds of work she saw on each; a copy that
    *  holds any other kind by then stays. */
   deleteAwsInstanceFiles(paths: string[], options?: { withWork?: AwsDiskChosenWork }): Promise<AwsDiskChangeResult>;
-  /** Settings → AWS → Projects: the project copies on the instance and this
+  /** Settings → Machines → AWS instance → Projects: the project copies on the instance and this
    *  computer's projects that could be added. */
   listAwsInstanceProjects(): Promise<AwsInstanceProjects>;
   /** Copies one of this computer's projects to the instance; resolves when
@@ -413,30 +409,73 @@ export interface AppBridge {
   removeSemanticSearchKey(): Promise<import("../memory").MemoryResult<import("../memory").SemanticSettingsView>>;
   // Machines transport: machines that host participants.
   listMachines(): Promise<MachineListResult>;
+  /** This computer for Settings → Machines: its model, size and whether it can run virtual machines. */
+  getThisMachine(): Promise<import("./thisMachine").ThisMachineInfo>;
   getCloudRunPreparation(request: Pick<import("../cloudRunPreparation").PrepareCloudRunRequest, "provider" | "instanceId">): Promise<import("../cloudRunPreparation").CloudRunPreparationState | undefined>;
   prepareCloudRun(request: import("../cloudRunPreparation").PrepareCloudRunRequest): Promise<import("../cloudRunPreparation").PrepareCloudRunResult>;
   onCloudRunPreparationProgress(callback: (snapshot: import("../cloudRunPreparation").CloudRunPreparationState) => void): () => void;
   createMachine(request: CreateMachineRequest): Promise<CreateMachineResult>;
   removeMachine(request: RemoveMachineRequest): Promise<MachineListResult>;
   machineEnrollment(request: MachineEnrollmentRequest): Promise<CreateMachineResult>;
+  /** A Server link for a remote VM (Remote → Add machine → Remote VM). */
+  createMachineInvite(): Promise<import("../machineLink").CreateMachineInviteResult>;
+  /** Virtual machines on this Mac (Settings → Machines → Hosted). */
+  getHostedMachines(): Promise<import("./hostedMachines").HostedMachinesView>;
+  /** Prepares this Mac for machines once; the preparation that runs, if one does. */
+  prepareHostedMac(): Promise<import("./hostedMachines").HostedPrepareSnapshot>;
+  getHostedPreparation(): Promise<import("./hostedMachines").HostedPrepareSnapshot | undefined>;
+  onHostedPrepareProgress(callback: (snapshot: import("./hostedMachines").HostedPrepareSnapshot) => void): () => void;
+  /** A Server link checked with its server: whose it is, how long it works. */
+  checkHostedLink(link: string): Promise<import("./hostedMachines").HostedLinkCheck>;
+  /** What a new machine (no id) or this one may be given. */
+  getHostedSizeLimits(vmId?: string): Promise<import("./hostedMachines").HostedSizeLimits>;
+  createHostedMachine(request: import("./hostedMachines").CreateHostedVmRequest): Promise<import("./hostedMachines").HostedCreateSnapshot>;
+  listHostedCreations(): Promise<import("./hostedMachines").HostedCreateSnapshot[]>;
+  onHostedCreateProgress(callback: (snapshot: import("./hostedMachines").HostedCreateSnapshot) => void): () => void;
+  resizeHostedMachine(request: import("./hostedMachines").ResizeHostedVmRequest): Promise<import("./hostedMachines").HostedMachinesView>;
+  deleteHostedMachine(vmId: string): Promise<import("./hostedMachines").HostedMachinesView>;
+  onHostedMachinesUpdated(callback: (view: import("./hostedMachines").HostedMachinesView) => void): () => void;
+  /** A new AWS instance that joins the User's server by itself. */
+  createAwsMachine(request: import("../machineLink").CreateAwsMachineRequest): Promise<import("../machineLink").CreateAwsMachineResult>;
   onMachinesUpdated(callback: (result: MachineListResult) => void): () => void;
+  /** Virtual machines' starts waiting for confirmation and their copies' events
+   *  (mockups v16 D1, D9); confirmed, dismissed or removed from their card. */
+  getMachineStarts(): Promise<import("../machineDiskKey").MachineStartsView>;
+  /** Installs once more a release of a machine's program that was swapped back. */
+  retryMachineProgram(machineId: string): Promise<void>;
+  confirmMachineStart(requestId: string, startHash: string): Promise<import("../machineDiskKey").MachineStartsView>;
+  dismissMachineKeyEvent(eventId: string): Promise<import("../machineDiskKey").MachineStartsView>;
+  removeMachineByDevice(deviceId: string): Promise<import("../machineDiskKey").MachineStartsView>;
+  onMachineStartsChanged(callback: (view: import("../machineDiskKey").MachineStartsView) => void): () => void;
+  /** A remote VM's checks: what is installed and signed in there, through the server. */
+  checkRemoteVm(machineId: string): Promise<CloudRunWorkerDoctorReport>;
+  /** Finish setup of a remote VM; the one already running when there is one. */
+  /** `choice`: what the VM gets, chosen before its first setup. */
+  setUpRemoteVm(machineId: string, choice?: import("../machineSharing").MachineFirstChoice): Promise<import("./remoteVm").RemoteVmSetupSnapshot>;
+  /** What a machine gets from this computer; null for one from before the choice (it gets everything). */
+  getMachineSharing(machineId: string): Promise<import("../machineSharing").MachineSharingState | null>;
+  saveMachineSharing(machineId: string, sharing: import("../machineSharing").MachineSharing): Promise<import("../machineSharing").MachineSharingState>;
+  getMachineSharingSources(): Promise<import("../machineSharing").MachineSharingSources>;
+  /** A machine's disk and projects by its id: what the AWS page's Disk and Projects do, for a remote VM. */
+  getMachineDisk(machineId: string, options?: { refresh?: boolean }): Promise<AwsDiskReport>;
+  cleanMachineDisk(machineId: string, category: AwsDiskCleanCategory): Promise<AwsDiskChangeResult>;
+  listMachineFiles(machineId: string, path?: string): Promise<AwsDiskListing>;
+  deleteMachineFiles(machineId: string, paths: string[], options?: { withWork?: AwsDiskChosenWork }): Promise<AwsDiskChangeResult>;
+  listMachineProjects(machineId: string): Promise<AwsInstanceProjects>;
+  addMachineProject(machineId: string, localPath: string): Promise<void>;
+  cancelMachineProjectAdd(machineId: string, localPath: string): Promise<void>;
+  onMachineProjectProgress(callback: (progress: AwsInstanceProjectProgress & { machineId: string }) => void): () => void;
+  listRemoteVmSetups(): Promise<import("./remoteVm").RemoteVmSetupSnapshot[]>;
+  onRemoteVmSetupProgress(callback: (snapshot: import("./remoteVm").RemoteVmSetupSnapshot) => void): () => void;
   /** Machines the User is asked about because they stopped being used. */
   listMachineInactivityQuestions(): Promise<MachineInactivityQuestion[]>;
   answerMachineInactivity(request: AnswerMachineInactivityRequest): Promise<MachineInactivityQuestion[]>;
   onMachineInactivityQuestions(callback: (questions: MachineInactivityQuestion[]) => void): () => void;
-  // Machines transport: installing and upgrading the runtime on a machine.
-  // This is the only SSH path to a machine; messaging always goes through
-  // the User's server.
-  probeMachineInstall(request: { machineId: string; target: MachineSshTarget }): Promise<MachineRuntimeProbe>;
-  installMachine(request: MachineInstallRequest): Promise<MachineInstallResult>;
-  upgradeMachine(request: MachineUpgradeRequest): Promise<MachineInstallResult>;
-  bootstrapMachineProjectMirror(request: MachineMirrorBootstrapRequest): Promise<MachineMirrorBootstrapResult>;
+  /** The programs this desktop installed on machines, and their updates. */
   listMachineInstalls(): Promise<MachineInstallRecord[]>;
   listTrustedDevices(): Promise<MachineTrustedDevicesResult>;
   trustDevice(request: SaveTrustedDeviceRequest): Promise<MachineTrustedDevicesResult>;
   untrustDevice(deviceId: string): Promise<MachineTrustedDevicesResult>;
-  /** What runtime this desktop would install on a machine, or why it cannot. */
-  machineRuntimePayload(): Promise<MachineRuntimePayloadInfo>;
   onMachineInstallProgress(callback: (snapshot: MachineInstallSnapshot) => void): () => void;
   onReviewProgress(callback: (progress: import("./desktopProgress").DesktopProgress) => void): () => void;
   resyncReviewProgress(key: string): Promise<import("./desktopProgress").DesktopProgressPacket | undefined>;

@@ -15,8 +15,11 @@
  *     participant-created worktree. An upgrade replaces code and nothing else.
  */
 
-import { shellQuotePosix } from "./cloudRunWorkers";
+import { shellQuotePosix } from "../../shared/shellQuote";
+import type { DeviceEventBlobReference } from "../../shared/deviceEventBlobs";
 import { machineProfileVariables } from "../../shared/machineInstall";
+import { MACHINE_PROGRAM_DIR, MACHINE_PROGRAM_WATCHED_FILE } from "../../shared/machineProgram";
+import { MACHINE_WATCHDOG_CONFIG_DIR } from "./machineWatchdog";
 import type {
   MachineDrainReport,
   MachineMirrorInspection,
@@ -452,7 +455,7 @@ export function machineInstallDependenciesScript(layout: MachineInstallLayout, r
 export function machineActivateReleaseScript(
   layout: MachineInstallLayout,
   release: string,
-  state: { version: string; digest: string; installedAt: string }
+  state: { version: string; digest: string; installedAt: string; archive?: DeviceEventBlobReference }
 ): string {
   const releaseDir = shellQuotePosix(`${layout.releasesDir}/${release}`);
   const link = shellQuotePosix(layout.currentLink);
@@ -462,7 +465,7 @@ export function machineActivateReleaseScript(
     `test -f ${releaseDir}/accordagents-machine.cjs || { echo "release ${release} is incomplete" >&2; exit 1; }`,
     `ln -sfn ${releaseDir} ${pending}`,
     `mv -Tf ${pending} ${link}`,
-    `printf '%s' ${shellQuotePosix(JSON.stringify({ version: state.version, digest: state.digest, installedAt: state.installedAt, release }))} > ${shellQuotePosix(layout.statePath)}`,
+    `printf '%s' ${shellQuotePosix(JSON.stringify({ version: state.version, digest: state.digest, installedAt: state.installedAt, release, ...(state.archive ? { archive: state.archive } : {}) }))} > ${shellQuotePosix(layout.statePath)}`,
     `sync ${shellQuotePosix(layout.installRoot)} 2>/dev/null || sync || true`,
     `printf 'active-release=%s\\n' "$(basename "$(readlink ${link})")"`
   ].join("\n");
@@ -476,6 +479,21 @@ export interface MachineServiceUnitOptions {
   nodePath: string;
   path?: string;
   profileHome?: string;
+  /** The watchdog's line before each start (machineWatchdog.ts): a machine
+   *  whose program updates itself. */
+  watchdogStartLine?: string;
+}
+
+/** A machine's name in a unit line: on one line, its `%` kept literal (systemd
+ *  reads `%x` as a specifier). */
+function systemdText(value: string): string {
+  return value.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/%/g, "%%");
+}
+
+/** One quoted word for `Environment=`: unquoted, systemd split a name with
+ *  spaces and the machine said only its first word (AWS QA 2026-12-18). */
+function systemdWord(value: string): string {
+  return `"${systemdText(value).replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 }
 
 /** The systemd unit. `KillSignal=SIGTERM` with a long stop timeout is not
@@ -486,9 +504,11 @@ export function machineServiceUnit(options: MachineServiceUnitOptions): string {
   const { layout } = options;
   const lines = [
     "[Unit]",
-    `Description=AccordAgents machine (${options.machineName})`,
+    `Description=AccordAgents machine (${systemdText(options.machineName)})`,
     "After=network-online.target",
     "Wants=network-online.target",
+    // Its watchdog counts the starts: systemd never gives up on it.
+    ...(options.watchdogStartLine ? ["StartLimitIntervalSec=0"] : []),
     "",
     "[Service]",
     "Type=simple",
@@ -496,7 +516,7 @@ export function machineServiceUnit(options: MachineServiceUnitOptions): string {
     `Environment=HOME=${options.profileHome ?? options.home}`,
     `Environment=ACCORDAGENTS_MACHINE_ENROLLMENT=${layout.enrollmentPath}`,
     `Environment=ACCORDAGENTS_USER_DATA_DIR=${layout.userDataDir}`,
-    `Environment=ACCORDAGENTS_MACHINE_NAME=${options.machineName}`
+    `Environment=${systemdWord(`ACCORDAGENTS_MACHINE_NAME=${options.machineName}`)}`
   ];
   if (options.path) {
     lines.push(`Environment=PATH=${options.path}`);
@@ -511,6 +531,10 @@ export function machineServiceUnit(options: MachineServiceUnitOptions): string {
   }
   if (layout.serviceScope === "system") {
     lines.push(`User=${options.user}`);
+  }
+  if (options.watchdogStartLine) {
+    // Copying the state before a switch takes a while on a big database.
+    lines.push(options.watchdogStartLine, "TimeoutStartSec=20min");
   }
   lines.push(
     `ExecStart=${options.nodePath} ${layout.currentLink}/accordagents-machine.cjs`,
@@ -550,6 +574,32 @@ export function machineInstallServiceScript(layout: MachineInstallLayout, user: 
     `sudo -n install -m 0644 "$UNIT_INPUT" /etc/systemd/system/${unit}`,
     "sudo -n systemctl daemon-reload",
     `sudo -n systemctl enable ${shellQuotePosix(unit)}`
+  ].join("\n");
+}
+
+/** The one-time move of a machine set up over SSH (agreement «единый механизм
+ *  обслуживания машин через сервер», 2.9): the release just activated installs
+ *  its root helper and watchdog as root (src/machine/takeWatchdog.ts), and on
+ *  an AWS instance the loader that takes another computer's environment from
+ *  the instance's tags. Run after the unit with the watchdog's line is
+ *  written, before it starts. */
+export function machineTakeWatchdogScript(layout: MachineInstallLayout, nodePath: string, user: string, awsEnvironments = false): string {
+  return [
+    PREAMBLE,
+    `sudo -n ${shellQuotePosix(nodePath)} ${shellQuotePosix(`${layout.currentLink}/accordagents-machine.cjs`)} --take-watchdog`
+      + ` --user ${shellQuotePosix(user)} --service ${shellQuotePosix(layout.serviceName)}`
+      + ` --install-root ${shellQuotePosix(layout.installRoot)} --user-data ${shellQuotePosix(layout.userDataDir)}`
+      + (awsEnvironments ? " --aws-environments" : "")
+  ].join("\n");
+}
+
+/** A move that did not take, before the release it replaced is put back: the
+ *  environment's watchdog file goes, so the watchdog leaves that one alone. */
+export function machineDropWatchdogScript(layout: MachineInstallLayout): string {
+  return [
+    PREAMBLE,
+    `sudo -n rm -f ${shellQuotePosix(`${MACHINE_WATCHDOG_CONFIG_DIR}/${layout.serviceName}.env`)}`,
+    `rm -f ${shellQuotePosix(`${layout.installRoot}/${MACHINE_PROGRAM_DIR}/${MACHINE_PROGRAM_WATCHED_FILE}`)}`
   ].join("\n");
 }
 

@@ -11,7 +11,7 @@
     <!-- The home screen icon: iOS reads this, not the manifest, and without it
          draws a grey letter (the User, 2026-11-01). -->
     <link rel="apple-touch-icon" href="apple-touch-icon.png" />
-    <link rel="stylesheet" href="mobile-app.css?v=2026-12-20-timeline-steady" />
+    <link rel="stylesheet" href="mobile-app.css?v=2026-12-20-mac-vms" />
   </head>
   <body>
     <div class="mobile-stage">
@@ -321,6 +321,8 @@
             <p>Coordinate AI agents in one workspace</p>
             <p id="new-chat-note" class="new-chat-note" role="status" hidden></p>
           </div>
+          <!-- A machine's start to confirm, as over a chat's composer. -->
+          <div id="new-chat-machine-dock" class="awaiting-dock new-chat-machine-dock" role="region" aria-label="Waiting for an answer" hidden></div>
           <div class="new-chat-card">
             <!-- The members an @ in the first message can name, as the
                  computer's New chat offers them while typing. -->
@@ -400,15 +402,15 @@
       </main>
     </div>
     <!-- The database description both the page and the service worker load. -->
-    <script src="mobile-db.js?v=2026-12-20-timeline-steady" defer></script>
-    <script src="jsqr.js?v=2026-12-20-timeline-steady" defer></script>
+    <script src="mobile-db.js?v=2026-12-20-mac-vms" defer></script>
+    <script src="jsqr.js?v=2026-12-20-mac-vms" defer></script>
     <!-- How the phone talks to the User's server (signed requests carrying
          its operations), and the rules shared with the desktop verbatim
          (avatars, timeline visibility), bundled from src/shared by the mobile
          build. -->
-    <script src="mobile-hub-client.js?v=2026-12-20-timeline-steady" defer></script>
-    <script src="mobile-shared.js?v=2026-12-20-timeline-steady" defer></script>
-    <script src="mobile-running-turns.js?v=2026-12-20-timeline-steady" defer></script>
-    <script src="mobile-app.js?v=2026-12-20-timeline-steady" defer></script>
+    <script src="mobile-hub-client.js?v=2026-12-20-mac-vms" defer></script>
+    <script src="mobile-shared.js?v=2026-12-20-mac-vms" defer></script>
+    <script src="mobile-running-turns.js?v=2026-12-20-mac-vms" defer></script>
+    <script src="mobile-app.js?v=2026-12-20-mac-vms" defer></script>
   </body>
 </html>

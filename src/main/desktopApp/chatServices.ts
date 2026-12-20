@@ -1,5 +1,7 @@
+import { statfs } from "node:fs/promises";
+import { machineFirstChoiceSteps } from "./machineFirstChoice";
+import os from "node:os";
 import path from "node:path";
-import { cloudEnvironmentDirectory } from "../services/cloudRunPreparation";
 import { app, ipcMain } from "electron";
 import { DesktopProgressPublisher } from "./desktopProgressPublisher";
 import type { ReviewProgress } from "../../shared/types";
@@ -7,8 +9,17 @@ import { artifactMembersForConversation } from "../../shared/artifacts";
 import { ArtifactClient } from "../services/artifactClient";
 import { ArtifactStore } from "../services/artifactStore";
 import { ChatService } from "../services/chat";
-import { CloudRunDoctorService } from "../services/cloudRunDoctor";
+import { MachineSignIns } from "../services/machineSignIns";
+import { RemoteVmSetup } from "../services/remoteVmSetup";
+import { enabledCloudProviders, providersSignedInByKey } from "../services/cloudRunDoctor";
 import { CloudRunSetupSession } from "../services/cloudRunSetupSession";
+import { runCommand } from "../services/command";
+import { HostedMachines, runToItsEnd } from "../services/hostedMachines/hostedMachines";
+import { HostedPreparation } from "../services/hostedMachines/hostedPrepare";
+import { hostedLayout } from "../services/hostedMachines/hostLayout";
+import { readThisMachine } from "../services/hostedMachines/thisMachine";
+import { machineLoader } from "./awsMachineJoin";
+import { machineRuntimePayload } from "./machines";
 import { sendToMainWindow } from "./windowState";
 import { openExternalUrl } from "./windows";
 import type { DesktopApp } from "./desktopApp";
@@ -55,18 +66,44 @@ export function createChatServices(desktopApp: DesktopApp): void {
     }
   }, desktopApp.userSkillsService, (progress) => emitReviewProgress(desktopApp, progress));
 
-  desktopApp.cloudRunDoctorService = new CloudRunDoctorService({
-    environmentForWorker: async (worker, readOnly) => {
-      if (!worker.hostKeyAlias?.startsWith("accordagents-i-")) return {};
-      const directory = cloudEnvironmentDirectory((await desktopApp.deviceIdentityService.getOrCreateDeviceIdentity()).originId);
-      return desktopApp.machineInstallerService.providerEnvironment(worker, `~/${directory}`, readOnly);
+  desktopApp.machineSignIns = new MachineSignIns(() => desktopApp.machineLinkService, (url) => {
+    void openExternalUrl(url).catch(() => undefined);
+  });
+  desktopApp.remoteVmSetup = new RemoteVmSetup({
+    link: () => desktopApp.machineLinkService,
+    signIns: desktopApp.machineSignIns,
+    machine: async (machineId) => (await desktopApp.settingsService.listMachines()).find((machine) => machine.id === machineId),
+    scope: async (machineId) => ({
+      providers: enabledCloudProviders((await desktopApp.settingsService.getPublicSettings()).providers),
+      // A VM given no environment variables has no keys to sign in with.
+      signedInByKey: (await desktopApp.settingsService.getMachineSharing(machineId))?.sharing.environment === false
+        ? [] : providersSignedInByKey(await desktopApp.settingsService.listAgentEnvironmentVariables())
+    }),
+    firstChoice: machineFirstChoiceSteps(desktopApp),
+    publish: (snapshot) => sendToMainWindow(desktopApp, "machines:remote-vm-setup-progress", snapshot)
+  });
+
+  const hostedLayoutNow = hostedLayout();
+  const runHosted = (command: string, args: string[], options: { input?: string; timeoutMs?: number } = {}) =>
+    runToItsEnd(runCommand, command, args, { ...options, primeLoginShellEnv: false });
+  desktopApp.hostedPreparation = new HostedPreparation({
+    layout: hostedLayoutNow,
+    run: runHosted,
+    user: () => os.userInfo().username,
+    publish: (snapshot) => sendToMainWindow(desktopApp, "hosted:prepare-progress", snapshot)
+  });
+  desktopApp.hostedMachines = new HostedMachines({
+    layout: hostedLayoutNow,
+    run: runHosted,
+    preparation: desktopApp.hostedPreparation,
+    loader: () => machineLoader(machineRuntimePayload().dir),
+    thisMachine: readThisMachine,
+    diskSpace: async () => {
+      const volume = await statfs(hostedLayoutNow.qa ? hostedLayoutNow.root : "/");
+      return { totalBytes: volume.blocks * volume.bsize, freeBytes: volume.bavail * volume.bsize };
     },
-    openExternal: (url) => {
-      void openExternalUrl(url).catch(() => undefined);
-    },
-    logger: (event, payload) => {
-      void desktopApp.debugLogService.write(event, payload);
-    }
+    publishCreation: (snapshot) => sendToMainWindow(desktopApp, "hosted:create-progress", snapshot),
+    publishView: (view) => sendToMainWindow(desktopApp, "hosted:updated", view)
   });
 
   desktopApp.cloudRunSetupSession = new CloudRunSetupSession();

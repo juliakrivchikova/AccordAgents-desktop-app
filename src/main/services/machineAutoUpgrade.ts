@@ -2,7 +2,10 @@ import {
   compareVersions,
   isMachineInstallTerminalPhase,
   isAutoUpgradeOf,
+  isMachineAutoUpgradeOperation,
+  isMachineRecoveryOperation,
   machineAutoUpgradeOperationPrefix,
+  MACHINE_RECOVERY_OPERATION_PREFIX,
   type MachineInstallRecord,
   type MachineInstallResult,
   type MachineInstallSnapshot,
@@ -58,6 +61,16 @@ export interface MachineAutoUpgradeOptions {
    *  approval raised, a member added in its CLI's own mode). Not given: no
    *  wait (tests). */
   serverVersion?: () => Promise<string | undefined>;
+  /** The machine's last hello says its program updates itself: its one-time
+   *  move over SSH is done (2.9), and nothing reaches it over SSH again. */
+  updatesItself?: (machineId: string) => boolean;
+  /** Asked over SSH of a machine whose move was cut short: nothing of its
+   *  program runs, so moving it again stops nothing. Not given: a move cut
+   *  short waits for the machine to connect (tests). */
+  programDown?: (record: MachineInstallRecord, target: MachineSshTarget) => Promise<boolean>;
+  /** Whether the machine is connected now, without asking it anything. Not
+   *  given: taken as connected. */
+  isConnected?: (machineId: string) => boolean;
   /** Holds the machine's turns for the duration; returns the release. */
   holdTurns?: (machineId: string, reason: string) => () => void;
   /** Progress for Settings → Machines; the installer's own snapshots are
@@ -140,20 +153,33 @@ export class MachineAutoUpgradeService {
     if (this.inFlight.has(id)) return;
     // Never installed from here: there is no target to upgrade over.
     if (!record.installedVersion || !record.target?.host) return this.settle(id);
+    // Moved (agreement «единый механизм…», 2.9): it updates itself through
+    // the server, and nothing reaches it over SSH again.
+    if (record.transitionedAt || this.options.updatesItself?.(id) === true) return this.settle(id);
     const last = record.lastOperation;
     if (last && !isMachineInstallTerminalPhase(last.phase)) return; // a setup action is running
+    // A move cut short (the desktop closed or SSH dropped mid-drain) can leave
+    // the program stopped, and then the machine never connects to say it is
+    // idle. Once per start of this desktop it is moved again over SSH, after
+    // the machine itself says nothing of the program runs (2.9); so is one
+    // whose program is gone for another reason, when the User asks again.
+    const cutShort = Boolean(last && moveCutShort(last) || this.retryRequested.has(id)) && !this.attempted.has(id);
     // This desktop version already failed on this machine; the row shows why
     // and the manual button is the way forward.
     // An update the desktop's closing cut short is finished, not held back.
     const versionFailed = Boolean(last && last.phase !== "ready" && isAutoUpgradeOf(last.operationId, this.options.desktopVersion)
       && last.recovery?.kind !== "machine-busy" && !last.interrupted) && !this.retryRequested.has(id);
-    // The stored version is what this desktop last installed; only a machine
-    // it says is behind is asked what it actually runs.
+    // The stored version is what this desktop last installed; a machine it
+    // says is behind is asked what it actually runs. The same version is due
+    // too where the one-time move can install its watchdog (2.9): a machine
+    // whose user has no root without a password cannot take one, and its
+    // same release is not reinstalled on every start for nothing.
+    const versionOrderStored = compareVersions(this.options.desktopVersion, record.installedVersion);
     const versionDue = !this.attempted.has(id) && !versionFailed
-      && compareVersions(this.options.desktopVersion, record.installedVersion) > 0;
+      && (versionOrderStored > 0 || (versionOrderStored === 0 && record.serviceScope === "system"));
     // Handing over a key reinstalls this desktop's runtime, so it never goes
     // to a machine this desktop knows runs a newer one.
-    const powerKey = compareVersions(this.options.desktopVersion, record.installedVersion) >= 0
+    const powerKey = versionOrderStored >= 0
       ? await this.options.powerDue?.(record).catch(() => undefined)
       : undefined;
     // One attempt per key and per state of its record: a temporary failure the
@@ -170,15 +196,17 @@ export class MachineAutoUpgradeService {
         const dueAt = Date.parse(retry.failedAt) + (this.options.powerRetryMs ?? 60 * 60_000);
         if (Number.isFinite(dueAt) && dueAt > Date.now()) this.scheduleRetry(id, dueAt - Date.now());
       }
-      return this.settle(id);
+      // Nothing else is due: a move cut short needs the machine to be away.
+      if (!cutShort || this.options.isConnected?.(id) !== false) return this.settle(id);
     }
     const activity = await this.options.machineActivity(id);
-    if (!activity?.connected) return this.settle(id);
-    const running = activity.appVersion ?? record.installedVersion;
+    const resume = cutShort && !activity?.connected;
+    if (!resume && (!activity?.connected || (!versionDue && !powerDue))) return this.settle(id);
+    const running = activity?.appVersion ?? record.installedVersion;
     const versionOrder = compareVersions(this.options.desktopVersion, running);
-    const upgrade = versionDue && versionOrder > 0;
+    const upgrade = (versionDue || resume) && (versionOrder > 0 || (versionOrder === 0 && record.serviceScope === "system"));
     // Nor does a key re-run an update of this version that already failed here.
-    const power = powerDue && versionOrder >= 0 && !(versionOrder > 0 && versionFailed);
+    const power = !resume && powerDue && versionOrder >= 0 && !(versionOrder > 0 && versionFailed);
     if (!upgrade && !power) {
       // Asked once per key: a machine that cannot take it now is not probed again.
       if (powerAttempt) this.attemptedPower.add(powerAttempt);
@@ -218,7 +246,7 @@ export class MachineAutoUpgradeService {
       }
       return;
     }
-    if (!activity.fresh || machineActivityIsBusy(activity)) {
+    if (activity && (!activity.fresh || machineActivityIsBusy(activity))) {
       if (!this.waiting.has(id)) {
         this.waiting.add(id);
         this.log("machines.auto-upgrade.waiting", { machineId: id, running, desktop: this.options.desktopVersion, fresh: activity.fresh,
@@ -239,19 +267,29 @@ export class MachineAutoUpgradeService {
       }
       return;
     }
+    if (resume && !(await this.options.programDown?.(record, target).catch(() => false))) {
+      // Its program is still there (stopping, or out of touch) or the machine
+      // could not be asked: the periodic re-check looks again.
+      if (!this.waiting.has(id)) {
+        this.waiting.add(id);
+        this.log("machines.auto-upgrade.program-alive", { machineId: id, running, desktop: this.options.desktopVersion });
+      }
+      return;
+    }
     this.waiting.delete(id);
     this.retryRequested.delete(id);
     if (upgrade) this.attempted.add(id);
     if (power && powerAttempt) this.attemptedPower.add(powerAttempt);
     this.inFlight.add(id);
-    this.log("machines.auto-upgrade.start", { machineId: id, running, desktop: this.options.desktopVersion, upgrade, power });
+    this.log("machines.auto-upgrade.start", { machineId: id, running, desktop: this.options.desktopVersion, upgrade, power, resume });
     const release = this.options.holdTurns?.(id, upgrade
       ? `updating the runtime to ${this.options.desktopVersion}; the turn starts when the update is done`
       : "setting up automatic stop on the machine; the turn starts when that is done");
     try {
       const result = await this.options.upgrade({
         machineId: id,
-        operationId: `${this.operationPrefix()}-${Date.now()}`,
+        // A resumed move must not stop a program that came back meanwhile.
+        operationId: `${resume ? `${MACHINE_RECOVERY_OPERATION_PREFIX}${this.options.desktopVersion}` : this.operationPrefix()}-${Date.now()}`,
         target,
         installRoot: record.installRoot || undefined,
         userDataDir: record.userDataDir || undefined,
@@ -310,4 +348,12 @@ export class MachineAutoUpgradeService {
   private log(event: string, payload: Record<string, unknown>): void {
     this.options.logger?.(event, payload);
   }
+}
+
+/** The last move (an automatic update, or a move resumed after one) ended
+ *  without finishing, and not because a member's work made it step back. */
+function moveCutShort(last: MachineInstallSnapshot): boolean {
+  if (last.phase !== "error" && last.phase !== "needs-attention") return false;
+  if (last.recovery?.kind === "machine-busy") return false;
+  return isMachineAutoUpgradeOperation(last.operationId) || isMachineRecoveryOperation(last.operationId);
 }

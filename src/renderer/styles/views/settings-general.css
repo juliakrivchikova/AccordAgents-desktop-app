@@ -29,12 +29,14 @@
   margin-left: auto;
 }
 
-.settings-view .gen-section {
+.settings-view .gen-section,
+.gen-aws-dialog .gen-section {
   max-width: 740px;
   margin: 0 0 24px;
 }
 
-.settings-view .gen-section:last-child {
+.settings-view .gen-section:last-child,
+.gen-aws-dialog .gen-section:last-child {
   margin-bottom: 0;
 }
 
@@ -43,10 +45,12 @@
   margin: 0 0 12px;
 }
 
-/* Sections, cards and rows follow the ChatGPT desktop app's settings: a 14px
+/* Sections, cards and rows follow the ChatGPT desktop app's settings (the
+   same inside a settings dialog, as mockup H1 shows them): a 14px
    section title, 13px row titles over 12px secondary lines, hairline card
    edges and dividers, 12px by 16px row padding. */
-.settings-view .gen-section-head {
+.settings-view .gen-section-head,
+.gen-aws-dialog .gen-section-head {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
@@ -54,7 +58,8 @@
   margin-bottom: 16px;
 }
 
-.settings-view .gen-section-title {
+.settings-view .gen-section-title,
+.gen-aws-dialog .gen-section-title {
   margin: 0;
   font-size: var(--ui-fs-13);
   font-weight: 500;
@@ -62,22 +67,26 @@
   color: var(--app-text-strong);
 }
 
-.settings-view .gen-section-title-solo {
+.settings-view .gen-section-title-solo,
+.gen-aws-dialog .gen-section-title-solo {
   margin-bottom: 16px;
 }
 
-.settings-view .gen-section-meta {
+.settings-view .gen-section-meta,
+.gen-aws-dialog .gen-section-meta {
   font-size: 12px;
   color: var(--app-text-secondary);
 }
 
-.settings-view .gen-card {
+.settings-view .gen-card,
+.gen-aws-dialog .gen-card {
   background: var(--app-surface);
   border: 1px solid var(--app-hairline);
   border-radius: 12px;
 }
 
-.settings-view .gen-card-divider {
+.settings-view .gen-card-divider,
+.gen-aws-dialog .gen-card-divider {
   height: 0;
   border-top: 0.5px solid var(--app-hairline);
   margin: 0 16px;
@@ -176,26 +185,30 @@
 
 /* ---- General card rows ---- */
 
-.settings-view .gen-row {
+.settings-view .gen-row,
+.gen-aws-dialog .gen-row {
   display: flex;
   align-items: center;
   gap: 20px;
   padding: 12px 16px;
 }
 
-.settings-view .gen-row-text {
+.settings-view .gen-row-text,
+.gen-aws-dialog .gen-row-text {
   flex: 1;
   min-width: 0;
 }
 
-.settings-view .gen-row-title {
+.settings-view .gen-row-title,
+.gen-aws-dialog .gen-row-title {
   font-size: var(--ui-fs-13);
   font-weight: 500;
   line-height: var(--ui-lh-13);
   color: var(--app-text-strong);
 }
 
-.settings-view .gen-row-desc {
+.settings-view .gen-row-desc,
+.gen-aws-dialog .gen-row-desc {
   max-width: 430px;
   font-size: var(--ui-fs-12);
   line-height: var(--ui-lh-12);
@@ -755,119 +768,6 @@
 .settings-view .machines-runtime-status {
   margin-top: 4px;
   font-size: 12px;
-}
-
-/* Machine setup: installing and upgrading the runtime over SSH. */
-.machine-setup {
-  margin-top: 12px;
-  padding: 12px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--muted);
-}
-
-.machine-setup-fields {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-}
-
-.machine-setup-field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
-
-.machine-setup-field-wide {
-  grid-column: span 2;
-}
-
-.machine-setup-actions {
-  display: flex;
-  gap: 8px;
-  margin-top: 12px;
-  flex-wrap: wrap;
-}
-
-.machine-setup-progress {
-  margin-top: 12px;
-}
-
-.machine-setup-steps {
-  list-style: none;
-  margin: 0 0 8px;
-  padding: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-}
-
-.machine-setup-step {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 12px;
-  color: var(--muted-foreground);
-}
-
-.machine-setup-step.is-done,
-.machine-setup-step.is-current {
-  color: var(--foreground);
-}
-
-.machine-setup-step-mark {
-  display: inline-flex;
-  width: 14px;
-  justify-content: center;
-}
-
-.machine-setup-message {
-  font-size: 13px;
-  color: var(--foreground);
-}
-
-.machine-setup-note {
-  margin-top: 6px;
-  font-size: 12px;
-  color: var(--app-muted);
-}
-
-.machine-setup-recovery {
-  margin-top: 8px;
-  font-size: 12px;
-  color: var(--foreground);
-}
-
-.machine-setup-log {
-  margin-top: 6px;
-  max-height: 160px;
-  overflow: auto;
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 11px;
-  line-height: 1.4;
-  white-space: pre-wrap;
-  color: var(--app-muted);
-  background: var(--background);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 8px;
-}
-
-@media (max-width: 620px) {
-  .machine-setup-fields {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .machine-setup-field-wide {
-    grid-column: span 1;
-  }
-}
-
-.machines-payload {
-  padding: 0 16px 12px;
-  font-size: 12px;
-  color: var(--app-muted);
 }
 
 /* Automatic stop: one switch in the instance card. Every AWS dialog renders

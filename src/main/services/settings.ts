@@ -1,6 +1,7 @@
 import path from "node:path";
+import type { MachineSharing, MachineSharingState } from "../../shared/machineSharing";
 import { userDataPath } from "../platform";
-import type { MachineRecord, MachineSettingsSnapshot } from "../../shared/machineLink";
+import type { MachineRecord, MachineServerAddress, MachineSettingsSnapshot } from "../../shared/machineLink";
 import type { EnvironmentNameState, EnvironmentSaveResult } from "../../shared/environmentSave";
 import type { TrustedDeviceRecord } from "../../shared/machineTrust";
 import type { MachineInstallRecord } from "../../shared/machineInstall";
@@ -19,6 +20,7 @@ import type { AwsWorkerCredentials } from "./awsWorkerProvisioning";
 import type { HubLinkConfig } from "../../shared/hubSetup";
 import type { AwsWorkerGoneNotice, LeavingMachine } from "./settings/aws/leavingMachines";
 import type { StoredHubPhoneInvite } from "./settings/machines/hubSetting";
+import type { AwsMachineInvite, NewMachineInvite, StoredMachineInvite } from "./settings/machines/machineInvites";
 import type { RelayRemovalFailure, RelayRemovalRecord } from "./settings/machines/relayRemovalRecords";
 import type { SettingsUsageEvent } from "./settings/members/memberUsageEvent";
 import { createSettingsModules, type SettingsModules } from "./settings/modules";
@@ -28,6 +30,7 @@ export type { RelayRemovalRecord, RelayRemovalPending, RelayRemovalFailure } fro
 export { BUILTIN_CHAT_ROLE_IDS, DEFAULT_MEMBER_ROLE_ID } from "./settings/roles/defaultRoles";
 export type { SettingsUsageEvent } from "./settings/members/memberUsageEvent";
 export type { StoredHubPhoneInvite } from "./settings/machines/hubSetting";
+export type { StoredMachineInvite } from "./settings/machines/machineInvites";
 
 /** The app's settings. The work is done by the parts in ./settings. */
 export class SettingsService {
@@ -290,6 +293,16 @@ export class SettingsService {
     return this.modules.machineRegistry.saveMachine(record, pairing);
   }
 
+  /** Only while it is still one of this computer's machines; false when gone. */
+  updateMachine(record: MachineRecord, options?: { serverMoveDone?: boolean }): Promise<boolean> {
+    return this.modules.machineRegistry.updateMachine(record, options);
+  }
+
+  /** Its owner's server moved: the machine's pairing names the new one (machineRegistry.ts). */
+  moveMachineServer(id: string, to: MachineServerAddress, since: string): Promise<MachineRecord | undefined> {
+    return this.modules.machineRegistry.moveMachineServer(id, to, since);
+  }
+
   restoreMachineEnrollment(id: string, requested: MobilePairingPackage, installed: MobilePairingPackage, installedMachineId = id): Promise<MachineRecord> {
     return this.modules.machineRegistry.restoreMachineEnrollment(id, requested, installed, installedMachineId);
   }
@@ -345,6 +358,31 @@ export class SettingsService {
   /** The invites the server and the machines are told are settled. */
   resolvedPhoneInviteIds(): Promise<string[]> {
     return this.modules.phoneInvites.resolvedPhoneInviteIds();
+  }
+
+  /** A Server link made here, saved before its server hears of it. */
+  saveMachineInvite(invite: NewMachineInvite): Promise<void> {
+    return this.modules.machineInvites.saveMachineInvite(invite);
+  }
+
+  noteAwsMachineInvite(inviteId: string, change: Partial<AwsMachineInvite>): Promise<void> {
+    return this.modules.machineInvites.noteAwsMachineInvite(inviteId, change);
+  }
+
+  dropMachineInvite(inviteId: string): Promise<void> {
+    return this.modules.machineInvites.dropMachineInvite(inviteId);
+  }
+
+  listMachineInvites(): Promise<StoredMachineInvite[]> {
+    return this.modules.machineInvites.listMachineInvites();
+  }
+
+  machineInviteConfirmKey(invite: StoredMachineInvite): Buffer | undefined {
+    return this.modules.machineInvites.machineInviteConfirmKey(invite);
+  }
+
+  advanceMachineInvite(inviteId: string, next: { state: "accepting" | "accepted" | "refused"; deviceId: string; machineId?: string }): Promise<StoredMachineInvite> {
+    return this.modules.machineInvites.advanceMachineInvite(inviteId, next);
   }
 
   /**
@@ -408,6 +446,22 @@ export class SettingsService {
 
   saveMachineInstall(record: MachineInstallRecord): Promise<void> {
     return this.modules.machineRegistry.saveMachineInstall(record);
+  }
+
+  listMachineProjects(): Promise<Record<string, Record<string, string>>> {
+    return this.modules.machineRegistry.listMachineProjects();
+  }
+
+  saveMachineProjects(machineId: string, projects: Record<string, string>): Promise<void> {
+    return this.modules.machineRegistry.saveMachineProjects(machineId, projects);
+  }
+
+  getMachineSharing(machineId: string): Promise<MachineSharingState | undefined> {
+    return this.modules.machineRegistry.getMachineSharing(machineId);
+  }
+
+  saveMachineSharing(machineId: string, sharing: MachineSharing): Promise<MachineSharingState> {
+    return this.modules.machineRegistry.saveMachineSharing(machineId, sharing);
   }
 
   removeMachineInstall(machineId: string): Promise<void> {

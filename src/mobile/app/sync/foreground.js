@@ -4,7 +4,8 @@ import { renderChatList } from "../chats/chatListView.js";
 import { closeChatSearch } from "../chats/chatSearch.js";
 import { adoptWorkerUnread, loadChats } from "../chats/chatStore.js";
 import { openConversation, selectedConversationId } from "../chats/openChat.js";
-import { closeNewChat, newChatAfterServerAnswered } from "../newChat/newChatOffer.js";
+import { refreshMachineStarts } from "../cards/machineCards.js";
+import { closeNewChat, newChatAfterServerAnswered, openNewChat } from "../newChat/newChatOffer.js";
 import { canSync } from "../outbox/sending.js";
 import { loadPairing } from "../pairing/pairing.js";
 import { chatViewOf } from "../sessions/sessionsState.js";
@@ -47,6 +48,7 @@ export function resyncAfterForeground() {
     if (openId) await requestTimelineViaRelay(pairing, openId).catch(function () { return 0; });
     startServerChanges();
     void markHubNoticesSeen();
+    void refreshMachineStarts();
     await render("synced");
   })().finally(function () {
     foregroundResyncPromise = undefined;
@@ -134,6 +136,14 @@ export function wireWorkerMessages() {
     // on screen is not left on the icon as unread until the next return.
     if (event.data && event.data.type === "accord-unread-changed") {
       void adoptWorkerUnread().then(renderChatList).catch(function () { return undefined; });
+    }
+    // A machine's start waits (a push came about it): its card is read now.
+    if (event.data && event.data.type === "accord-machine-starts") void refreshMachineStarts();
+    // Its notification tapped: the card stands over the open chat's composer,
+    // or on New chat when no chat is open.
+    if (event.data && event.data.type === "accord-open-machine-starts") {
+      void refreshMachineStarts();
+      if (!selectedConversationId()) void openNewChat();
     }
   });
 }

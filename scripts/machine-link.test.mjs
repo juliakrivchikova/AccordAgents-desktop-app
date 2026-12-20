@@ -31,6 +31,7 @@ function machineSettings(records, pairings, snapshot = () => snapshotOf("first")
   return {
     listMachines: async () => records,
     saveMachine: async (next) => { Object.assign(records.find((record) => record.id === next.id) ?? {}, next); return records; },
+    updateMachine: async (next) => { const found = records.find((record) => record.id === next.id); if (found) Object.assign(found, next); return Boolean(found); },
     removeMachine: async () => [],
     getMachinePairing: async (key) => pairings.find((pairing) => pairing.rendezvousId === key),
     exportMachineSettingsSnapshot: async () => snapshot()
@@ -156,7 +157,6 @@ test("through the server's room the desktop and its machine greet each other, an
   await host.start();
   await waitFor(() => link.isMachineConnected("machine-1") && record.lastHello?.appVersion === "machine-v" && host.isDesktopConnected(), 10_000, "the greeting");
   assert.equal(record.lastHello.deviceId, machine.deviceId, "the machine greeted with the identity setup read");
-  assert.equal(link.presenceState("machine-1"), "connected");
   await waitFor(() => names.includes("Box"), 5_000, "the name the desktop gave it");
 
   // Its activity, asked afresh; two callers share one request, and the
@@ -174,7 +174,6 @@ test("through the server's room the desktop and its machine greet each other, an
   const busy = await link.machineActivity("machine-1");
   assert.deepEqual(busy.activeRunIds, ["turn-1"], "a member running now is seen without waiting for the next reconnect");
   assert.equal(machineActivityIsBusy(busy), true);
-  assert.equal(link.hasActiveMachineWork(), true);
 
   // Its member's live progress, for this window.
   const shown = [];
@@ -334,6 +333,35 @@ test("each machine's settings are published on the server sealed for that machin
   link.close();
 });
 
+test("a machine that waits for its owner's choice gets nothing of this computer's setup, only what keeps it going; chosen, it gets it", async () => {
+  const machine = createDeviceIdentity(new Date().toISOString());
+  const pairing = offlinePairing();
+  const records = [{ id: "a", name: "A", deviceId: machine.originId, devicePublicKeyDerBase64: machine.publicKeyDerBase64, pairingKey: pairing.rendezvousId, createdAt: new Date().toISOString() }];
+  const published = [];
+  let waiting = true;
+  const server = { url: "https://new.example", hubId: "hub-new", hubKey: "key-new" };
+  const link = new MachineLinkService(machineSettings(records, [pairing], () => snapshotOf("first")), { write: async () => undefined }, {
+    appVersion: "test", desktopDeviceId: DESKTOP_ID, deviceIdentity: desktopEvents.deviceIdentity,
+    publishSettings: async (machineId, sealed) => { published.push({ machineId, sealed }); },
+    machineAwaitsChoice: async () => waiting,
+    machineMaintenance: async () => ({ gitIdentity: { name: "Lena", email: "lena@example.com" }, server }),
+    machinePlugins: () => ({ version: 1, plugins: [] })
+  });
+  const open = (sealed) => openChannelPayload(sealed, deriveMachineChannelKey(machine, DESKTOP_ISSUER.publicKeyDerBase64, pairing.rendezvousId));
+  await link.syncSettings();
+  const before = await open(published[0].sealed);
+  assert.deepEqual(before.settings.agentEnvironment, []);
+  assert.deepEqual(before.maintenance, { server });
+  assert.equal(before.plugins, undefined);
+  waiting = false;
+  await link.syncSettings();
+  const after = await open(published[1].sealed);
+  assert.equal(after.settings.agentEnvironment[0].value, "secret-token");
+  assert.deepEqual(after.maintenance.gitIdentity, { name: "Lena", email: "lena@example.com" });
+  assert.deepEqual(after.plugins, { version: 1, plugins: [] });
+  link.close();
+});
+
 test("the desktop dispatches nothing to a machine, and answers to a machine member's cards are not the room's", async () => {
   const pairing = offlinePairing();
   const record = { id: "machine-x", name: "X", deviceId: MACHINE_ID, devicePublicKeyDerBase64: hostEvents.publicKeyDerBase64, pairingKey: pairing.rendezvousId,
@@ -386,9 +414,6 @@ test("script requests go to the one machine, resolve on its answer, and refuse a
   await link.modules.machineMessages.handleBody(connection, { type: "machine.scripts.changed" });
   assert.deepEqual(changed, ["machine-s"]);
 
-  assert.equal(link.machineKeepsAwake(), true, "switched-on scripts keep the box from the AWS idle stop");
-  assert.equal(link.hasActiveMachineWork(), false, "but they are not a run");
-
   const waiting = link.scriptsRequest("machine-s", { op: "list" });
   await new Promise((resolve) => setImmediate(resolve));
   rejectPendingScripts(connection, "The machine went away.");
@@ -396,11 +421,6 @@ test("script requests go to the one machine, resolve on its answer, and refuse a
 
   connection.machineDeviceId = undefined;
   await assert.rejects(link.scriptsRequest("machine-s", { op: "list" }), /not connected/);
-  assert.equal(link.machineKeepsAwake(), false, "a machine that is away is not counted");
-  record.awsInstanceId = "i-box";
-  assert.equal(link.machineKeepsAwake("i-box"), true, "for its own AWS instance, what it last said counts even while the link is down");
-  assert.equal(link.machineKeepsAwake("i-other"), false, "another instance is not kept on by this machine's scripts");
-  delete record.awsInstanceId;
   connection.machineDeviceId = "dev-s";
   record.lastHello = { ...record.lastHello, scriptsSupported: undefined };
   await assert.rejects(link.scriptsRequest("machine-s", { op: "list" }), /older runtime/);
@@ -514,4 +534,67 @@ test("a machine whose new connection takes the seat of its old one is asked for 
     assert.deepEqual(types, ["machine.member.background.request", "machine.hello.request"],
       "it is asked what runs now and, with no hello of its own, for a hello");
   } finally { link.close(); }
+});
+
+test("an operation asked as the machine just connected waits for its hello and is judged by the program that greets", async () => {
+  // Its last hello is from a program before maintenance; the one now starting can do it.
+  const record = { id: "machine-o", name: "Box", deviceId: "dev-o", pairingKey: "rv-o", createdAt: new Date().toISOString(),
+    lastHello: { protocol: MACHINE_LINK_PROTOCOL, deviceId: "dev-o", instanceId: "run-1" } };
+  const link = new MachineLinkService(machineSettings([record], []), { write: async () => undefined }, {
+    appVersion: "test", desktopDeviceId: DESKTOP_ID, deviceIdentity: desktopEvents.deviceIdentity });
+  const sent = [];
+  const connection = { record, machineDeviceId: "dev-o", helloSeen: false, pendingScripts: new Map(), pendingOperations: new Map(), progress: new Map(),
+    client: { close() {} }, pairing: { issuer: { originId: DESKTOP_ID } } };
+  link.modules.machineConnections.connections.set(record.id, connection);
+  link.modules.machineMessages.send = async (_connection, body) => { sent.push(body); };
+
+  const asked = link.operateMachine("machine-o", { op: "checks", scope: { providers: [] } });
+  await settle(50);
+  assert.equal(sent.filter((body) => body.type === "machine.maintenance.request").length, 0, "nothing is asked before the machine greets");
+  record.lastHello = { ...record.lastHello, instanceId: "run-2", maintenance: { operations: ["checks"] } };
+  connection.helloSeen = true;
+  link.modules.machineConnections.emitter.emit("hello", { machineId: "machine-o" });
+  await settle(50);
+  const request = sent.find((body) => body.type === "machine.maintenance.request");
+  assert.ok(request, "once greeted, the operation is asked");
+  await link.modules.machineMessages.handleBody(connection, { type: "machine.maintenance.result", requestId: request.requestId, ok: true, end: "done", result: { ok: true } });
+  assert.deepEqual(await asked, { ok: true });
+  link.close();
+});
+
+test("while its owner's server moved, a machine that follows its server finds the new one in its document on the one it is on, and nothing else there", async () => {
+  const machineA = createDeviceIdentity(new Date().toISOString());
+  const machineB = createDeviceIdentity(new Date().toISOString());
+  const pairingA = offlinePairing();
+  const pairingB = offlinePairing();
+  const createdAt = new Date().toISOString();
+  const from = { url: "https://old.example", hubId: "hub-old", hubKey: "b2xk" };
+  const to = { url: "https://new.example", hubId: "hub-new", hubKey: "bmV3" };
+  const follows = { maintenance: { operations: [], followsServer: true } };
+  const records = [
+    { id: "a", name: "A", deviceId: machineA.originId, devicePublicKeyDerBase64: machineA.publicKeyDerBase64, pairingKey: pairingA.rendezvousId, createdAt,
+      lastHello: follows, serverMove: { from, since: createdAt } },
+    // B's program cannot follow its server: it is set up again, never told.
+    { id: "b", name: "B", deviceId: machineB.originId, devicePublicKeyDerBase64: machineB.publicKeyDerBase64, pairingKey: pairingB.rendezvousId, createdAt,
+      lastHello: { maintenance: { operations: [] } }, serverMove: { from, since: createdAt } }
+  ];
+  const published = [];
+  const onOld = [];
+  const link = new MachineLinkService(machineSettings(records, [pairingA, pairingB]), { write: async () => undefined }, {
+    appVersion: "test", desktopDeviceId: DESKTOP_ID, deviceIdentity: desktopEvents.deviceIdentity,
+    publishSettings: async (machineId, sealed) => { published.push({ machineId, sealed }); },
+    publishSettingsOn: async (server, machineId, sealed) => { onOld.push({ server, machineId, sealed }); },
+    machineMaintenance: async () => ({ server: to }),
+    machineProjects: async () => ({ "/Users/me/project": "/home/a/project" })
+  });
+  await link.syncSettings();
+  assert.deepEqual(published.map((item) => item.machineId).sort(), ["a", "b"], "on the new server, as every machine");
+  assert.deepEqual(onOld.map((item) => [item.server.url, item.machineId]), [[from.url, "a"]]);
+  const document = await openChannelPayload(onOld[0].sealed, deriveMachineChannelKey(machineA, DESKTOP_ISSUER.publicKeyDerBase64, pairingA.rendezvousId));
+  assert.equal(isMachineSettingsDocument(document), true);
+  assert.deepEqual(document.maintenance, { server: to }, "where to go, and nothing it would apply");
+  assert.deepEqual(document.projects, {});
+  await link.syncSettings();
+  assert.equal(onOld.length, 1, "told once");
+  link.close();
 });

@@ -1,3 +1,5 @@
+import { HUB_MACHINE_JOIN_SCHEMA_SQL } from "./hubMachineJoinStore";
+import { MACHINE_DISK_KEY_SCHEMA_SQL, machineDiskKeyRosterSql } from "./hubMachineDiskKeyStore";
 import { HUB_PHONE_INVITE_MAX_LIFETIME_MS, isHubPhoneScope, type HubDevice, type HubDeviceRole, type HubPhoneEnrollment, type HubPhoneEnrollmentRecord, type HubPhoneInvite, type HubPhoneScope } from "../../shared/hubProtocol";
 
 /** The hub's own tables, beside the chat tables StorageService keeps (the
@@ -85,7 +87,9 @@ const HUB_ADDED_COLUMNS: Array<{ table: string; column: string; definition: stri
 export interface HubNotice {
   seq: number;
   conversationId: string;
-  kind: "reply" | "approval";
+  /** "machine": a virtual machine's start waits for the owner, or a copy
+   *  tried one; it is about no chat (conversationId is empty). */
+  kind: "reply" | "approval" | "machine";
   title: string;
   body: string;
   createdAt: string;
@@ -115,10 +119,18 @@ export class HubStorage {
 
   constructor(private readonly database: Database) {}
 
+  /** Every hub table exists: the claims' and the disk keys' too, which a
+   *  change of the roster reads and clears in its transaction. */
+  async ensureReady(): Promise<void> {
+    await this.init();
+  }
+
   private async init(): Promise<void> {
     this.ready ??= (async () => {
       await this.database.init();
       await this.database.execute(HUB_SCHEMA_SQL);
+      await this.database.execute(HUB_MACHINE_JOIN_SCHEMA_SQL);
+      await this.database.execute(MACHINE_DISK_KEY_SCHEMA_SQL);
       // The relay's sealed mailboxes and claims, from before the relay was
       // removed: nothing reads them any more.
       await this.database.execute(`
@@ -184,6 +196,9 @@ export class HubStorage {
       ${resolved ? `update hub_phone_invites set cancelled_at = ${quote(now)} where invite_id in (${resolved}) and used_at is null and cancelled_at is null;` : ""}
       delete from hub_push_subscriptions where device_id not in (select device_id from hub_devices);
       delete from hub_phone_state where device_id not in (select device_id from hub_devices);
+      -- A machine taken off the roster: the server no longer releases its
+      -- disk key (agreement on disk encryption, 11).
+      ${machineDiskKeyRosterSql(now)}
       commit;
     `);
   }
@@ -400,6 +415,21 @@ export class HubStorage {
       from conversations c, json_each(coalesce(nullif(c.body_json, ''), c.payload_json), '$.metadata.participants') p
       where instr(coalesce(nullif(c.body_json, ''), c.payload_json), '"sessionHandoff"') > 0
         and json_valid(coalesce(nullif(c.body_json, ''), c.payload_json));
+    `);
+    return rows.map((row) => row.blobHash).filter((hash): hash is string => typeof hash === "string");
+  }
+
+  /** The bodies the settings of the machines in the roster name (their
+   *  parts of the User's agent setup); a removed machine's are let go. */
+  async namedMachineSettingsHashes(): Promise<string[]> {
+    await this.init();
+    const rows = await this.database.query<{ blobHash: string | null }>(`
+      select distinct b.value as blobHash
+      from hub_documents d, json_each(d.value_json, '$.bodies') b
+      where substr(d.key, 1, 17) = 'machine-settings:'
+        and json_valid(d.value_json)
+        and json_type(d.value_json, '$.bodies') = 'array'
+        and substr(d.key, 18) in (select machine_id from hub_devices where role = 'machine' and machine_id is not null);
     `);
     return rows.map((row) => row.blobHash).filter((hash): hash is string => typeof hash === "string");
   }

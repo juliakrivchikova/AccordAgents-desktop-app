@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { EC2Client, Instance } from "@aws-sdk/client-ec2";
-import type { EC2InstanceConnectClient } from "@aws-sdk/client-ec2-instance-connect";
 
 import {
+  awsRefusedRequest,
   awsWorkerInstanceInfoFromSdkInstance,
   isAwsAuthorizationError,
   SdkEc2Client
@@ -104,7 +104,7 @@ test("tag discovery includes shutting-down and selects only the app-tagged secur
         throw new Error(`Unexpected ${command.constructor.name}`);
     }
   });
-  const client = new SdkEc2Client(ec2 as EC2Client, fakeClient(async () => ({})) as EC2InstanceConnectClient, "eu-west-1");
+  const client = new SdkEc2Client(ec2 as EC2Client, "eu-west-1");
   const workers = await client.findWorkerInstances();
   assert.ok(discoveryFilters.find((filter) => filter.Name === "instance-state-name")?.Values?.includes("shutting-down"));
   assert.equal(workers[0]?.securityGroupId, "sg-app");
@@ -144,7 +144,7 @@ test("tag discovery tolerates missing optional volume and instance-type permissi
         throw new Error(`Unexpected ${command.constructor.name}`);
     }
   });
-  const client = new SdkEc2Client(ec2 as EC2Client, fakeClient(async () => ({})) as EC2InstanceConnectClient, "us-east-1");
+  const client = new SdkEc2Client(ec2 as EC2Client, "us-east-1");
 
   const workers = await client.findWorkerInstances();
 
@@ -164,7 +164,7 @@ test("describeInstance translates InvalidInstanceID.NotFound to absence", async 
     error.name = "InvalidInstanceID.NotFound";
     throw error;
   });
-  const client = new SdkEc2Client(ec2 as EC2Client, fakeClient(async () => ({})) as EC2InstanceConnectClient, "us-east-1");
+  const client = new SdkEc2Client(ec2 as EC2Client, "us-east-1");
   assert.equal(await client.describeInstance("i-gone"), undefined);
 });
 
@@ -185,7 +185,7 @@ test("describeInstance of a terminated instance says terminated without asking f
       SecurityGroups: [{ GroupId: "sg-gone" }]
     }] }] };
   });
-  const client = new SdkEc2Client(ec2 as EC2Client, fakeClient(async () => ({})) as EC2InstanceConnectClient, "us-east-1");
+  const client = new SdkEc2Client(ec2 as EC2Client, "us-east-1");
   const info = await client.describeInstance("i-gone");
   assert.equal(info?.state, "terminated");
   assert.equal(info?.region, "us-east-1");
@@ -196,7 +196,7 @@ test("describeInstance says which account the instance belongs to", async () => 
   const ec2 = fakeClient(async (command) => command.constructor.name === "DescribeInstancesCommand"
     ? { Reservations: [{ OwnerId: "210987654321", Instances: [{ InstanceId: "i-gone", State: { Name: "terminated" } }] }] }
     : {});
-  const client = new SdkEc2Client(ec2 as EC2Client, fakeClient(async () => ({})) as EC2InstanceConnectClient, "us-east-1");
+  const client = new SdkEc2Client(ec2 as EC2Client, "us-east-1");
   assert.equal((await client.describeInstance("i-gone"))?.ownerId, "210987654321");
 });
 
@@ -206,7 +206,7 @@ test("terminateInstance treats InvalidInstanceID.NotFound as an idempotent succe
     error.name = "InvalidInstanceID.NotFound";
     throw error;
   });
-  const client = new SdkEc2Client(ec2 as EC2Client, fakeClient(async () => ({})) as EC2InstanceConnectClient, "us-east-1");
+  const client = new SdkEc2Client(ec2 as EC2Client, "us-east-1");
   await assert.doesNotReject(() => client.terminateInstance("i-gone"));
 });
 
@@ -225,7 +225,7 @@ test("deleteKeyPair skips the doomed delete-by-name when the key is already gone
     denied.name = "UnauthorizedOperation";
     throw denied;
   });
-  const client = new SdkEc2Client(ec2 as EC2Client, fakeClient(async () => ({})) as EC2InstanceConnectClient, "us-east-1");
+  const client = new SdkEc2Client(ec2 as EC2Client, "us-east-1");
   await assert.doesNotReject(() => client.deleteKeyPair("accordagents-worker-gone"));
   assert.equal(sent.includes("DeleteKeyPairCommand"), false);
 });
@@ -239,7 +239,7 @@ test("deleteKeyPair deletes the key when it still exists", async () => {
     }
     return {};
   });
-  const client = new SdkEc2Client(ec2 as EC2Client, fakeClient(async () => ({})) as EC2InstanceConnectClient, "us-east-1");
+  const client = new SdkEc2Client(ec2 as EC2Client, "us-east-1");
   await client.deleteKeyPair("accordagents-worker-live");
   assert.equal(sent.includes("DeleteKeyPairCommand"), true);
 });
@@ -260,7 +260,7 @@ test("device ingress replacement revokes only this device's stale rule", async (
     }
     return {};
   });
-  const client = new SdkEc2Client(ec2 as EC2Client, fakeClient(async () => ({})) as EC2InstanceConnectClient, "us-east-1");
+  const client = new SdkEc2Client(ec2 as EC2Client, "us-east-1");
   await client.replaceDeviceSshIngress("sg-app", "203.0.113.9/32", "device-a");
   const revoke = calls.find((call) => call.name === "RevokeSecurityGroupIngressCommand");
   assert.deepEqual(revoke?.input.IpPermissions[0].IpRanges, [
@@ -268,6 +268,33 @@ test("device ingress replacement revokes only this device's stale rule", async (
   ]);
 });
 
+test("letting a moved instance read its tags keeps whether it requires IMDSv2", async () => {
+  const sent: Array<{ name: string; input: any }> = [];
+  const client = new SdkEc2Client(fakeClient(async (command) => {
+    sent.push({ name: command.constructor.name, input: command.input });
+    if (command.constructor.name === "DescribeInstancesCommand") {
+      return { Reservations: [{ Instances: [{ InstanceId: "i-old", MetadataOptions: { HttpTokens: "optional", InstanceMetadataTags: "disabled" } }] }] };
+    }
+    return {};
+  }) as EC2Client, "us-east-1");
+  await client.allowInstanceTagsInMetadata("i-old");
+  assert.deepEqual(sent.at(-1), { name: "ModifyInstanceMetadataOptionsCommand", input: { InstanceId: "i-old", InstanceMetadataTags: "enabled", HttpTokens: "optional" } });
+  sent.length = 0;
+  const reading = new SdkEc2Client(fakeClient(async (command) => {
+    sent.push({ name: command.constructor.name, input: command.input });
+    return { Reservations: [{ Instances: [{ InstanceId: "i-old", MetadataOptions: { HttpTokens: "required", InstanceMetadataTags: "enabled" } }] }] };
+  }) as EC2Client, "us-east-1");
+  await reading.allowInstanceTagsInMetadata("i-old");
+  assert.deepEqual(sent.map((item) => item.name), ["DescribeInstancesCommand"], "one that reads them already is left alone");
+});
+
 function fakeClient(send: (command: any) => Promise<any>): { send: (command: any) => Promise<any> } {
   return { send };
 }
+
+test("only an answer AWS gave and refused counts as a launch that did not happen", () => {
+  assert.equal(awsRefusedRequest(Object.assign(new Error("Insufficient capacity"), { $metadata: { httpStatusCode: 400 } })), true);
+  assert.equal(awsRefusedRequest(Object.assign(new Error("socket hang up"), { code: "ECONNRESET" })), false);
+  assert.equal(awsRefusedRequest(Object.assign(new Error("Internal error"), { $metadata: { httpStatusCode: 500 } })), false);
+  assert.equal(awsRefusedRequest(Object.assign(new Error("Timed out"), { $metadata: {} })), false);
+});

@@ -8,6 +8,8 @@ import type { ChatSearchDocument } from "../../shared/chatSearchDocuments";
 import type { ForkFromMessagePoint } from "../../shared/forkToNewChat";
 import { DeviceEventBlobStorage } from "./deviceEventBlobStorage";
 import { HubStorage } from "./hubStorage";
+import type { HubMachineJoinStore } from "./hubMachineJoinStore";
+import type { HubMachineDiskKeyStore } from "./hubMachineDiskKeyStore";
 import { systemSqliteExecutable } from "./sqliteCli";
 import { HubOpsStore } from "./hubOpsStore";
 import { HubClientOpsStore } from "./hubOpsClient";
@@ -371,6 +373,15 @@ export class StorageService {
    *  push subscriptions; on a device that uses one, where it stands with it. */
   hub(): HubStorage {
     return this.modules.relatedStores.hub();
+  }
+
+  /** On the User's server: Server links and the machines that claimed them. */
+  hubMachineJoin(): HubMachineJoinStore {
+    return this.modules.relatedStores.hubMachineJoin();
+  }
+
+  hubMachineDiskKeys(): HubMachineDiskKeyStore {
+    return this.modules.relatedStores.hubMachineDiskKeys();
   }
 
   /** This device's operations for the User's server, and its failed sends. */

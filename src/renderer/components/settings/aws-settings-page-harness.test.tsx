@@ -1,16 +1,21 @@
-// The AWS page mounted in a DOM with a bridge that records every call; the
-// page's tests share it.
+// Settings → Machines mounted in a DOM with a bridge that records every call,
+// opened on the AWS instance's page when there is one; the page's tests share it.
 import assert from "node:assert/strict";
-import { act } from "react";
+import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { TooltipProvider } from "@/components/ui/tooltip";
 
 import type {
   AwsDiskReport, AwsInstanceProjectProgress, AwsInstanceProjects, AwsWorkerOperationSnapshot, AwsWorkerStartRequest, AwsWorkerStatus, CloudRunWorkerDoctorReport,
-  CloudRunWorkerSetupProgress, CloudRunsSettings
+  CloudRunWorkerSetupProgress, CloudRunsSettings, CreateHostedVmRequest, HostedCreateSnapshot, HostedMachinesView, HostedPrepareSnapshot,
+  RemoteVmSetupSnapshot, ThisMachineInfo
 } from "../../../shared/types";
-import { AwsSettingsPage } from "./aws-settings-page";
-import { forgetAwsSetupChecks } from "./aws-setup-section";
+import type { MachineFirstChoice, MachineSharing, MachineSharingSources, MachineSharingState } from "../../../shared/machineSharing";
+import { type MachinePage, MachinesSettingsPage } from "./machines-settings-page";
+import { SettingsView } from "./settings-view";
+import { forgetAwsSetupChecks } from "./use-aws-setup-checks";
+import { forgetRemoteVmChecks } from "./use-remote-vm-setup";
+import { forgetThisMachine } from "./this-machine-section";
 import { clearAwsAttention, useAwsAttention } from "./use-aws-attention";
 
 declare global {
@@ -49,6 +54,24 @@ export const PROJECTS: AwsInstanceProjects = {
   freeBytes: 3_700_000_000
 };
 
+export const SOURCES: MachineSharingSources = { claudeMd: true, agentsMd: false, skills: 12, rules: 3, environment: 2,
+  projects: [{ path: "/Users/me/IdeaProjects/landing", label: "landing" }, { path: "/Users/me/notes", label: "notes" }] };
+
+export const THIS_MAC: ThisMachineInfo = { model: "MacBook Pro", chip: "Apple M4 Pro", memoryBytes: 48 * 1024 ** 3, cores: 14, diskBytes: 994_662_584_320, canHostMachines: true };
+
+const GIB = 1024 ** 3;
+/** Hosted on a Mac not prepared yet: 48 GB of memory, 8 GB kept for macOS. */
+export const HOSTED_NONE: HostedMachinesView = { host: { prepared: false, missing: ["Lima 2.3.1"], installed: false }, vms: [], capacity: {
+  memoryBytes: 48 * GIB, keptMemoryBytes: 8 * GIB, diskBytes: 1000 * GIB, keptDiskBytes: 100 * GIB, freeDiskBytes: 500 * GIB, cores: 14 } };
+export const LENA_VM = { id: "aa-lena000001", name: "Lena", ownerName: "Lena", system: "Ubuntu 24.04", memoryBytes: 16 * GIB, cpus: 4,
+  diskBytes: 100 * GIB, diskUsedBytes: 12 * GIB, memoryUsedBytes: 5 * GIB, state: "running" } as const;
+
+/** Machines as Settings shows it: the page of one machine opens from the list. */
+export function MachinesHost(props: { settings: CloudRunsSettings; onDeleted: () => Promise<void> }): JSX.Element {
+  const [page, setPage] = useState<MachinePage>();
+  return <MachinesSettingsPage settings={props.settings} onAwsDeleted={props.onDeleted} page={page} onPage={setPage} />;
+}
+
 let mounted: ReturnType<typeof createRoot> | undefined;
 
 interface Bridge {
@@ -56,6 +79,11 @@ interface Bridge {
   progress: Array<(progress: CloudRunWorkerSetupProgress) => void>;
   projectProgress: Array<(progress: AwsInstanceProjectProgress) => void>;
   operations: Array<(operation: AwsWorkerOperationSnapshot) => void>;
+  vmSetup: Array<(snapshot: RemoteVmSetupSnapshot) => void>;
+  hostedPrepare: Array<(snapshot: HostedPrepareSnapshot) => void>;
+  hostedCreate: Array<(snapshot: HostedCreateSnapshot) => void>;
+  hostedViews: Array<(view: HostedMachinesView) => void>;
+  machineLists: Array<(list: unknown) => void>;
 }
 
 /** The Settings sidebar's AWS dot, as the sidebar reads it. */
@@ -78,22 +106,42 @@ export async function mount(options: {
   clean?: (category: string) => Promise<unknown>;
   list?: (path?: string) => Promise<unknown>;
   del?: (paths: string[]) => Promise<unknown>;
-  /** Settings → AWS → Projects. */
+  /** Settings → Machines → AWS instance → Projects. */
   projects?: () => AwsInstanceProjects;
   add?: (localPath: string) => Promise<void>;
   keepSetupChecks?: boolean;
   /** The User's server; set up unless a test says otherwise. */
   hubUrl?: string | null;
+  /** Stay on the Machines list instead of opening the instance's page. */
+  listOnly?: boolean;
+  /** Inside Settings itself, with its title row. */
+  inSettings?: boolean;
+  thisMachine?: ThisMachineInfo;
+  /** Add machine → Remote VM → Get link. */
+  invite?: () => Promise<{ link: string; expiresAt: string }>;
+  /** A remote VM's checks, and its Finish setup. */
+  vmChecks?: (machineId: string) => Promise<CloudRunWorkerDoctorReport>;
+  vmSetup?: (machineId: string) => Promise<RemoteVmSetupSnapshot>;
+  /** Hosted: the machines on this Mac, read each time it is asked. */
+  hosted?: () => HostedMachinesView;
+  /** What every machine gets from this computer; none recorded unless a test says. */
+  sharing?: MachineSharingState | null;
+  saveSharing?: (machineId: string, sharing: MachineSharing) => Promise<MachineSharingState>;
 } = {}) {
   assert.equal(globalThis.ACCORD_RENDERER_JSDOM, true, "run this test with scripts/renderer-jsdom-setup.mjs");
   if (mounted) { const previous = mounted; mounted = undefined; await act(async () => { previous.unmount(); }); }
-  if (!options.keepSetupChecks) forgetAwsSetupChecks();
+  if (!options.keepSetupChecks) { forgetAwsSetupChecks(); forgetRemoteVmChecks(); }
+  forgetThisMachine();
   clearAwsAttention();
   let status = options.status ?? RUNNING;
-  const bridge: Bridge = { calls: {}, progress: [], projectProgress: [], operations: [] };
+  const bridge: Bridge = { calls: {}, progress: [], projectProgress: [], operations: [], vmSetup: [], hostedPrepare: [], hostedCreate: [], hostedViews: [], machineLists: [] };
+  const hostedView = (): HostedMachinesView => options.hosted?.() ?? HOSTED_NONE;
+  // As the main process does after a change: the new view goes out to every window.
+  const publishHosted = (): HostedMachinesView => { const next = hostedView(); for (const listener of bridge.hostedViews) listener(next); return next; };
   const record = (name: string, ...args: unknown[]): void => { (bridge.calls[name] ??= []).push(args); };
   (window as unknown as { consensus: unknown }).consensus = {
     getAwsWorkerStatus: options.getStatus ?? (async () => status),
+    getThisMachine: async () => options.thisMachine ?? THIS_MAC,
     onAwsWorkerProgress: (listener: (operation: AwsWorkerOperationSnapshot) => void) => { bridge.operations.push(listener); return () => undefined; },
     startAwsWorker: async (request: AwsWorkerStartRequest) => {
       record("startAwsWorker", request);
@@ -114,7 +162,56 @@ export async function mount(options: {
     getHubSetupState: async () => options.hubUrl === null ? { status: "none", bundledVersion: "1" } : { status: "ready", url: options.hubUrl ?? "https://hub.example", bundledVersion: "1" },
     reconnectAwsMachine: async (machineId?: string) => { record("reconnectAwsMachine", machineId); return status; },
     listMachines: async () => options.machines ?? { machines: [], status: [] },
-    onMachinesUpdated: () => () => undefined,
+    removeMachine: async (request: { id: string }) => { record("removeMachine", request); return { machines: [], status: [] }; },
+    onMachinesUpdated: (listener: (list: unknown) => void) => {
+      bridge.machineLists.push(listener);
+      return () => { bridge.machineLists.splice(bridge.machineLists.indexOf(listener), 1); };
+    },
+    checkRemoteVm: async (machineId: string) => { record("checkRemoteVm", machineId); return options.vmChecks ? options.vmChecks(machineId) : { ok: true, message: "Ready.", checks: [] }; },
+    setUpRemoteVm: async (machineId: string, choice?: MachineFirstChoice) => {
+      record("setUpRemoteVm", ...(choice ? [machineId, choice] : [machineId]));
+      return options.vmSetup ? options.vmSetup(machineId) : new Promise(() => undefined);
+    },
+    getMachineSharing: async (machineId: string) => { record("getMachineSharing", machineId); return options.sharing ?? null; },
+    saveMachineSharing: async (machineId: string, sharing: MachineSharing) => {
+      record("saveMachineSharing", machineId, sharing);
+      return options.saveSharing ? options.saveSharing(machineId, sharing) : { sharing, chosenAt: "2026-12-19T00:00:00.000Z" };
+    },
+    getMachineSharingSources: async () => SOURCES,
+    listRemoteVmSetups: async () => [],
+    onRemoteVmSetupProgress: (listener: (snapshot: RemoteVmSetupSnapshot) => void) => {
+      bridge.vmSetup.push(listener);
+      return () => { bridge.vmSetup.splice(bridge.vmSetup.indexOf(listener), 1); };
+    },
+    getHostedMachines: async () => hostedView(),
+    getMachineStarts: async () => ({ requests: [], events: [] }),
+    onMachineStartsChanged: () => () => undefined,
+    getHostedPreparation: async () => undefined,
+    listHostedCreations: async () => [],
+    prepareHostedMac: async (): Promise<HostedPrepareSnapshot> => {
+      record("prepareHostedMac");
+      return { operationId: "prepare-1", phase: "running", message: "Preparing this Mac.", steps: [{ id: "check", state: "current" }] };
+    },
+    checkHostedLink: async (text: string) => { record("checkHostedLink", text); return { ok: true, ownerName: "Lena", expiresAt: new Date(Date.now() + 23.5 * 3_600_000).toISOString(), hubUrl: "https://lena.example" }; },
+    getHostedSizeLimits: async (vmId?: string) => {
+      record("getHostedSizeLimits", vmId);
+      return vmId ? { minMemoryGiB: 5, maxMemoryGiB: 40, minCpus: 1, maxCpus: 14, minDiskGiB: 100, maxDiskGiB: 600 }
+        : { minMemoryGiB: 2, maxMemoryGiB: 40, minCpus: 1, maxCpus: 14, minDiskGiB: 20, maxDiskGiB: 500 };
+    },
+    createHostedMachine: async (request: CreateHostedVmRequest): Promise<HostedCreateSnapshot> => {
+      record("createHostedMachine", request);
+      return { operationId: "create-1", vmId: "aa-new0000001", name: request.name, ownerName: "Lena", memoryGiB: request.memoryGiB, cpus: request.cpus,
+        diskGiB: request.diskGiB, phase: "running", message: "Creating the machine.", steps: [{ id: "create", state: "current" }] };
+    },
+    resizeHostedMachine: async (request: unknown) => { record("resizeHostedMachine", request); return publishHosted(); },
+    deleteHostedMachine: async (vmId: string) => { record("deleteHostedMachine", vmId); return publishHosted(); },
+    onHostedPrepareProgress: (listener: (snapshot: HostedPrepareSnapshot) => void) => { bridge.hostedPrepare.push(listener); return () => undefined; },
+    onHostedCreateProgress: (listener: (snapshot: HostedCreateSnapshot) => void) => { bridge.hostedCreate.push(listener); return () => undefined; },
+    onHostedMachinesUpdated: (listener: (view: HostedMachinesView) => void) => {
+      bridge.hostedViews.push(listener);
+      return () => { bridge.hostedViews.splice(bridge.hostedViews.indexOf(listener), 1); };
+    },
+    createMachineInvite: async () => { record("createMachineInvite"); return options.invite ? options.invite() : { link: "https://hub.example/join#secret", expiresAt: "2026-12-19T00:00:00.000Z" }; },
     listMachineInstalls: async () => options.installs ?? [],
     getAppVersion: async () => options.appVersion ?? "1.11.2-beta.3",
     onMachineInstallProgress: () => () => undefined,
@@ -146,8 +243,11 @@ export async function mount(options: {
       bridge.projectProgress.push(listener);
       return () => { bridge.projectProgress.splice(bridge.projectProgress.indexOf(listener), 1); };
     },
+    getMachineDisk: async (machineId: string) => { record("getMachineDisk", machineId); return options.disk ?? DISK; },
+    listMachineProjects: async (machineId: string) => { record("listMachineProjects", machineId); return options.projects ? options.projects() : PROJECTS; },
+    onMachineProjectProgress: () => () => undefined,
     diagnoseCloudRunWorker: async () => { record("diagnoseCloudRunWorker"); return options.checks ?? CHECKS; },
-    setupCloudRunWorker: async (request?: unknown, setupOptions?: unknown) => { record("setupCloudRunWorker", request, setupOptions); return new Promise(() => undefined); },
+    setupCloudRunWorker: async (setupOptions?: unknown) => { record("setupCloudRunWorker", setupOptions); return new Promise(() => undefined); },
     onCloudRunSetupProgress: (listener: (progress: CloudRunWorkerSetupProgress) => void) => { bridge.progress.push(listener); return () => undefined; },
     getCloudRunSetupProgress: async () => undefined,
     openExternal: async (url: string) => { record("openExternal", url); },
@@ -165,7 +265,12 @@ export async function mount(options: {
   const deleted: string[] = [];
   const page = (): JSX.Element => (
     <TooltipProvider>
-      <AwsSettingsPage settings={options.settings ?? SETTINGS} onDeleted={async () => { deleted.push("deleted"); }} />
+      {options.inSettings ? (
+        <SettingsView {...{
+          section: "machines", settings: { cloudRuns: options.settings ?? SETTINGS, providers: [] }, agents: [], sidebarCollapsed: false,
+          saveCloudRunsSettings: async () => { deleted.push("deleted"); }, onExpandSidebar: () => undefined, onClose: () => undefined
+        } as unknown as Parameters<typeof SettingsView>[0]} />
+      ) : <MachinesHost settings={options.settings ?? SETTINGS} onDeleted={async () => { deleted.push("deleted"); }} />}
       <AttentionProbe />
     </TooltipProvider>
   );
@@ -173,6 +278,14 @@ export async function mount(options: {
   // setImmediate, not setTimeout: tests that mock timers still settle.
   const settle = async (): Promise<void> => { for (let i = 0; i < 8; i++) await act(async () => { await new Promise((resolve) => setImmediate(resolve)); }); };
   await settle();
+  /** Opens the AWS instance's page from Machines → Remote, as the User does. */
+  const openInstance = async (): Promise<void> => {
+    const row = document.querySelector<HTMLElement>('[data-testid="machines-aws"]');
+    if (!row || options.listOnly) return;
+    await act(async () => { row.click(); });
+    await settle();
+  };
+  await openInstance();
   /** Leaves Settings and comes back, with the same app behind it. */
   const remount = async (): Promise<void> => {
     await act(async () => { mounted?.unmount(); });
@@ -180,6 +293,7 @@ export async function mount(options: {
     mounted = next;
     await act(async () => { next.render(page()); });
     await settle();
+    await openInstance();
   };
   const find = <T extends HTMLElement>(testId: string): T | null => document.querySelector<T>(`[data-testid="${testId}"]`);
   const button = (label: string, scope: ParentNode = document): HTMLButtonElement | null =>
@@ -212,7 +326,12 @@ export async function mount(options: {
     await act(async () => { t.mock.timers.tick(ms); });
     await settle();
   };
-  return { bridge, find, button, click, type, choose, settle, deleted, remount, tick, setStatus: (next: AwsWorkerStatus) => { status = next; } };
+  /** Machines → Add machine → On your AWS: the window that connects AWS. */
+  const openConnect = async (): Promise<void> => {
+    await click(find("machines-add"));
+    await click(find("machines-add-aws"));
+  };
+  return { bridge, find, button, click, type, choose, settle, deleted, remount, tick, openConnect, openInstance, setStatus: (next: AwsWorkerStatus) => { status = next; } };
 }
 
 export async function unmount(): Promise<void> {

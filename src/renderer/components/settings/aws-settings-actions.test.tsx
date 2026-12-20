@@ -201,7 +201,7 @@ test("the sidebar's AWS mark follows what the page found and clears when the ins
   assert.equal(ui.find("attention-probe")?.getAttribute("data-attention"), "true", "little free space");
   await ui.click(ui.find("aws-instance-delete"));
   await ui.click(ui.find("aws-delete-dialog-confirm"));
-  assert.ok(ui.find("aws-worker-connect"));
+  assert.ok(ui.find("machines-add"), "back on Machines, which offers a new machine");
   assert.equal(ui.find("attention-probe")?.getAttribute("data-attention"), "false");
   await unmount();
 });

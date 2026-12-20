@@ -30,7 +30,7 @@ export function useAppChatContexts(state: AppState, chatActions: ChatActions, na
   }), [state.agents, state.settings.providers, state.settings.cliProviderHosts, openSettingsSection]);
   const urgentAlertActions = React.useMemo(() => ({
     openAlertSettings: () => openSettingsSection("alerts"),
-    openServerSettings: () => openSettingsSection("aws")
+    openServerSettings: () => openSettingsSection("machines")
   }), [openSettingsSection]);
   return { forkToNewChat, subagentActions, urgentAlertActions };
 }

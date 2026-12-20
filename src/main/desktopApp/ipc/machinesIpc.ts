@@ -3,18 +3,23 @@ import type {
   AnswerMachineInactivityRequest, CreateMachineRequest, CreateMachineResult, MachineEnrollmentRequest, MachineInactivityQuestion,
   MachineListResult, MachineTrustedDevicesResult, RemoveMachineRequest, SaveTrustedDeviceRequest
 } from "../../../shared/machineLink";
-import type {
-  MachineInstallRecord, MachineInstallRequest, MachineInstallResult, MachineMirrorBootstrapRequest, MachineMirrorBootstrapResult,
-  MachineRuntimePayloadInfo, MachineRuntimeProbe, MachineSshTarget, MachineUpgradeRequest
-} from "../../../shared/machineInstall";
+import type { MachineInstallRecord } from "../../../shared/machineInstall";
 import { publishHubRoster } from "../hubRoster";
-import { assertMachineId, assertMachineSshTarget, machineListResult, trustedDevicesResult } from "../machineRequests";
+import { assertMachineId, machineListResult, trustedDevicesResult } from "../machineRequests";
 import { createMachine, removeMachine } from "../machines";
+import { createMachineInvite } from "../machineInvites";
+import { createAwsMachine } from "../awsMachineJoin";
+import type { CreateAwsMachineRequest } from "../../../shared/machineLink";
+import { readThisMachine } from "../../services/hostedMachines/thisMachine";
+import type { CreateHostedVmRequest, ResizeHostedVmRequest } from "../../../shared/types";
 import { sendToMainWindow } from "../windowState";
+import { machineFirstChoiceFrom } from "./machineFilesIpc";
 import type { DesktopApp } from "../desktopApp";
 
 export function registerMachinesIpc(desktopApp: DesktopApp): void {
   ipcMain.handle("machines:list", async (): Promise<MachineListResult> => machineListResult(desktopApp));
+
+  ipcMain.handle("machines:this-machine", () => readThisMachine());
 
   ipcMain.handle("machines:prepare-cloud-run", async (_event, request: import("../../../shared/cloudRunPreparation").PrepareCloudRunRequest) => {
     return desktopApp.cloudRunPreparation.prepare(request, () => {});
@@ -25,6 +30,42 @@ export function registerMachinesIpc(desktopApp: DesktopApp): void {
   ipcMain.handle("machines:create", async (_event, request: CreateMachineRequest): Promise<CreateMachineResult> => {
     return createMachine(desktopApp, request);
   });
+
+  ipcMain.handle("machines:create-invite", () => createMachineInvite(desktopApp));
+
+  ipcMain.handle("machines:create-aws", (_event, request: CreateAwsMachineRequest) => createAwsMachine(desktopApp, request));
+
+  // Finish setup of a remote VM, and the checks that say it is needed.
+  ipcMain.handle("machines:remote-vm-checks", (_event, machineId: string) => desktopApp.remoteVmSetup.checks(assertMachineId(machineId)));
+  ipcMain.handle("machines:remote-vm-setup", (_event, machineId: string, choice?: unknown) =>
+    desktopApp.remoteVmSetup.start(assertMachineId(machineId), machineFirstChoiceFrom(choice)));
+  ipcMain.handle("machines:remote-vm-setups", () => desktopApp.remoteVmSetup.list());
+
+  // Virtual machines on this Mac (Hosted).
+  ipcMain.handle("hosted:view", () => desktopApp.hostedMachines.view());
+  ipcMain.handle("hosted:prepare", () => desktopApp.hostedPreparation.start());
+  ipcMain.handle("hosted:prepare-state", () => desktopApp.hostedPreparation.snapshot());
+  ipcMain.handle("hosted:check-link", (_event, link: unknown) => desktopApp.hostedMachines.checkLink(typeof link === "string" ? link.slice(0, 4096) : ""));
+  ipcMain.handle("hosted:limits", (_event, vmId: unknown) => desktopApp.hostedMachines.limits(typeof vmId === "string" ? vmId : undefined));
+  ipcMain.handle("hosted:create", (_event, request: CreateHostedVmRequest) => desktopApp.hostedMachines.create(request));
+  ipcMain.handle("hosted:creations", () => desktopApp.hostedMachines.listCreations());
+  ipcMain.handle("hosted:resize", (_event, request: ResizeHostedVmRequest) => desktopApp.hostedMachines.resize(request));
+  ipcMain.handle("hosted:delete", (_event, vmId: unknown) => desktopApp.hostedMachines.remove(typeof vmId === "string" ? vmId : ""));
+
+  // Try again for a release of its program that was swapped back (F4).
+  ipcMain.handle("machines:program-retry", async (_event, machineId: unknown) => {
+    const id = assertMachineId(machineId);
+    const link = desktopApp.machineLinkService;
+    if (!link?.machineSupports(id, "program.retry")) throw new Error("The machine is not connected now.");
+    await link.operateMachine(id, { op: "program.retry" });
+  });
+
+  // Starts of virtual machines waiting for confirmation (mockups v16 D1, D9).
+  const text = (value: unknown) => typeof value === "string" ? value.slice(0, 200) : "";
+  ipcMain.handle("machine-starts:view", () => desktopApp.machineStartsWatch.view());
+  ipcMain.handle("machine-starts:confirm", (_event, requestId: unknown, startHash: unknown) => desktopApp.machineStartsWatch.confirm(text(requestId), text(startHash)));
+  ipcMain.handle("machine-starts:dismiss", (_event, eventId: unknown) => desktopApp.machineStartsWatch.dismiss(text(eventId)));
+  ipcMain.handle("machine-starts:remove", (_event, deviceId: unknown) => desktopApp.machineStartsWatch.remove(text(deviceId)));
 
   ipcMain.handle("machines:inactivity-questions", (): MachineInactivityQuestion[] => desktopApp.machineInactivityQuestions.list());
 
@@ -42,42 +83,6 @@ export function registerMachinesIpc(desktopApp: DesktopApp): void {
       throw new Error("Machine id is required.");
     }
     return removeMachine(desktopApp, id);
-  });
-
-  ipcMain.handle("machines:install-probe", async (_event, request: { machineId: string; target: MachineSshTarget }): Promise<MachineRuntimeProbe> => {
-    return desktopApp.machineInstallerService.probe(assertMachineSshTarget(request?.target));
-  });
-
-  ipcMain.handle("machines:install", async (_event, request: MachineInstallRequest): Promise<MachineInstallResult> => {
-    return desktopApp.machineInstallerService.install(
-      { ...request, machineId: assertMachineId(request?.machineId), target: assertMachineSshTarget(request?.target) },
-      (snapshot) => sendToMainWindow(desktopApp, "machines:install-progress", snapshot)
-    ).then(async (result) => {
-      sendToMainWindow(desktopApp, "machines:updated", await machineListResult(desktopApp));
-      return result;
-    });
-  });
-
-  ipcMain.handle("machines:upgrade", async (_event, request: MachineUpgradeRequest): Promise<MachineInstallResult> => {
-    return desktopApp.machineInstallerService.upgrade(
-      { ...request, machineId: assertMachineId(request?.machineId), target: assertMachineSshTarget(request?.target) },
-      (snapshot) => sendToMainWindow(desktopApp, "machines:install-progress", snapshot)
-    ).then(async (result) => {
-      sendToMainWindow(desktopApp, "machines:updated", await machineListResult(desktopApp));
-      return result;
-    });
-  });
-
-  ipcMain.handle("machines:bootstrap-mirror", async (_event, request: MachineMirrorBootstrapRequest): Promise<MachineMirrorBootstrapResult> => {
-    // Defaults to the project the app currently has open, so the Machines
-    // screen does not need its own project picker.
-    const localPath = (typeof request?.localPath === "string" ? request.localPath.trim() : "")
-      || (await desktopApp.settingsService.getPublicSettings()).lastRepoPath?.trim()
-      || "";
-    if (!localPath) {
-      throw new Error("Open a project first; there is nothing to put on the machine.");
-    }
-    return desktopApp.machineInstallerService.bootstrapProjectMirror({ machineId: assertMachineId(request?.machineId), localPath });
   });
 
   ipcMain.handle("machines:install-list", async (): Promise<MachineInstallRecord[]> => desktopApp.settingsService.listMachineInstalls());
@@ -103,8 +108,6 @@ export function registerMachinesIpc(desktopApp: DesktopApp): void {
     publishHubRoster(desktopApp);
     return trustedDevicesResult(desktopApp);
   });
-
-  ipcMain.handle("machines:install-payload", async (): Promise<MachineRuntimePayloadInfo> => desktopApp.machineInstallerService.readPayload());
 
   ipcMain.handle("machines:enrollment", async (_event, request: MachineEnrollmentRequest): Promise<CreateMachineResult> => {
     const id = typeof request?.id === "string" ? request.id.trim() : "";

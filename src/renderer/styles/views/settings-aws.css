@@ -1,4 +1,4 @@
-/* Settings → AWS. The page is General's sections and rows; what is new here
+/* Settings → Machines → AWS instance. The page is General's sections and rows; what is new here
    is the disk bar, the file tree, the setup marks and the dialog details.
    Dialogs render outside the settings view, so their rules hang off the
    dialog class. */
@@ -360,4 +360,29 @@
   font: inherit;
   text-decoration: underline;
   cursor: pointer;
+}
+
+/* The log of a program release that was swapped back (mockup v16 F4). */
+.gen-program-log-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--app-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.gen-program-log {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  overflow-x: auto;
+  border-radius: var(--ui-radius-8);
+  background: var(--ui-bg-subtle);
+  color: var(--app-muted);
+  font: 11px/1.45 var(--font-mono);
+  white-space: pre-wrap;
 }

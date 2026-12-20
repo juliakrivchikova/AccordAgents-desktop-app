@@ -116,7 +116,7 @@
   --app-toggle-knob: #ffffff;
   /* Keyboard focus: the control's own 1px edge darkens; no outer ring. */
   --app-focus-border: var(--ui-primary);
-  /* Settings → AWS disk bar: one quiet hue per kind of thing on the disk. */
+  /* Settings → Machines → AWS instance disk bar: one quiet hue per kind of thing on the disk. */
   --app-disk-1: #8b93a7;
   --app-disk-2: #b6bcc9;
   --app-disk-3: #d6a54a;

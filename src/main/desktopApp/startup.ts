@@ -1,12 +1,15 @@
 import { noteUsageProgress, publishDesktopProgress } from "./chatServices";
+import { defaultLocalGitIdentity } from "../services/cloudRunDoctor";
 import { ipcMain } from "electron";
 import { ChatImagePreviews } from "../services/chatImagePreviews";
 import path from "node:path";
 import { app, BrowserWindow, dialog, powerMonitor, protocol } from "electron";
 import { createBackgroundTray } from "../backgroundTray";
+import { HubClient } from "../services/hubClient";
 import { HubTunnelClient } from "../services/hubTunnelClient";
 import { MachineLinkService } from "../services/machineLink";
 import { machinePowerNeedsDelivery } from "../services/machineInstaller";
+import { machineStartWaiting } from "../../shared/machineDiskKey";
 import { MACHINE_POWER_MAX_ATTEMPTS, MACHINE_POWER_RETRY_MS } from "../../shared/machineInstall";
 import type { MobilePairingPackage } from "../../shared/mobilePairing";
 import { openServerUpdateLoader, updateServerBeforeOpening } from "../services/serverUpdateLoader";
@@ -18,7 +21,6 @@ import {
 import { releaseVersion } from "../services/appUpdateLatest";
 import { MachineAutoUpgradeService } from "../services/machineAutoUpgrade";
 import { machineUpgradeTarget } from "../services/machineUpgradeTarget";
-import { MachineRecoveryService } from "../services/machineRecovery";
 import { MachineInactivityCheck } from "../services/machineInactivity";
 import { ensureLoginShellEnvPrimed } from "../services/command";
 import { FILE_PREVIEW_PROTOCOL } from "../../shared/filePreview";
@@ -31,8 +33,9 @@ import {
 } from "./hubLink";
 import { hubFeedReads, publishHubRoster } from "./hubRoster";
 import { registerIpc } from "./ipc/registerIpc";
-import { inspectCloudMachine, machineListResult } from "./machineRequests";
+import { machineListResult } from "./machineRequests";
 import { removeRelayEra } from "./machines";
+import { forgetRuntimeOnServer, putRuntimeOnce, shippedRuntime } from "./machineInvites";
 import { broadcastScripts } from "./scheduledScripts";
 import { startServerChatLinkOnce } from "./serverChat";
 import { installMediaPermissionGate } from "./speech";
@@ -43,6 +46,8 @@ import { MAIN_DIRECTORY } from "../mainDirectory";
 import type { DesktopApp } from "./desktopApp";
 import type { AppUpdateState } from "../../shared/types";
 import { memberEnvironmentState, saveMemberEnvironment } from "./memberEnvironment";
+import { agentSetupBodiesMissing, agentSetupFor, startMachineAgentSetupRefresh } from "./machineAgentSetup";
+import { machineThroughServer } from "../../shared/machineLink";
 
 /** Starts everything once Electron is ready, then opens the window. */
 export function startWhenReady(desktopApp: DesktopApp): void {
@@ -229,17 +234,60 @@ export function startWhenReady(desktopApp: DesktopApp): void {
         saveMemberEnvironment: (name, value, replace) => saveMemberEnvironment(desktopApp, name, value, replace),
         memberEnvironmentState: (name) => memberEnvironmentState(desktopApp, name),
         // Each machine's settings go to the User's server, sealed for it alone.
-        publishSettings: async (machineId, sealed) => {
+        publishSettings: async (machineId, sealed, bodies) => {
           const client = desktopApp.hubClient;
           if (!client) throw new Error("This computer is not linked to your server.");
+          await client.putMachineSettings({ machineId, sealed, ...(bodies.length ? { bodies } : {}) });
+        },
+        // A machine still on the server this computer left learns there where it moved.
+        publishSettingsOn: async (server, machineId, sealed) => {
+          const client = new HubClient({ url: server.url, identity: () => desktopApp.deviceIdentityService.getOrCreateDeviceIdentity(),
+            expect: async () => ({ hubId: server.hubId, hubKey: server.hubKey }) });
           await client.putMachineSettings({ machineId, sealed });
         },
+        agentSetupBodiesMissing: (missing) => { forgetRuntimeOnServer(missing); return agentSetupBodiesMissing(desktopApp, missing); },
         // Where this desktop's projects were copied on each machine.
-        machineProjects: async (machineId) => (await desktopApp.settingsService.listMachineInstalls()).find((record) => record.machineId === machineId)?.projects ?? {},
+        machineProjects: (machineId) => desktopApp.cloudRunPreparation.machineProjects(machineId),
+        // What its owner chose the machine gets (shared/machineSharing.ts).
+        machineGetsEnvironment: async (machineId) => (await desktopApp.settingsService.getMachineSharing(machineId))?.sharing.environment !== false,
+        machineAwaitsChoice: async (machineId) => {
+          const state = await desktopApp.settingsService.getMachineSharing(machineId);
+          return Boolean(state && !state.chosenAt);
+        },
         // Its machines have the plugins this computer has (shared/pluginMirror.ts).
-        machinePlugins: () => desktopApp.pluginMirror.current()
+        machinePlugins: () => desktopApp.pluginMirror.current(),
+        // Commits made on its machines carry this computer's git identity.
+        machineMaintenance: async (machineId) => {
+          const machine = (await desktopApp.settingsService.listMachines()).find((item) => item.id === machineId);
+          // A machine on an instance that joined the server by itself takes
+          // its stop key here; one set up over SSH got it from its installer.
+          const power = machine?.awsInstanceId && machineThroughServer(machine) ? await desktopApp.cloudRunAwsService.machinePowerFor(machineId).catch(() => undefined) : undefined;
+          // A machine whose program takes the agent setup from here gets it
+          // through the server (rules, MCP servers, skills).
+          const agentSetup = await agentSetupFor(desktopApp, machine);
+          // The server this computer uses now: a machine on another one moves to it.
+          const hub = await desktopApp.settingsService.getHubConfig().catch(() => undefined);
+          const server = hub?.hubId && hub.hubKey ? { url: hub.url, hubId: hub.hubId, hubKey: hub.hubKey } : undefined;
+          // A machine whose program updates itself gets the one this desktop
+          // ships, put on the server first (agreement «единый механизм…», 2.6).
+          const runtime = machine?.lastHello?.maintenance?.updatesItself && hub?.hubId && desktopApp.hubClient
+            ? await shippedRuntime().then(async (archive) => {
+              await putRuntimeOnce(desktopApp.hubClient!, hub.hubId!, archive);
+              return archive.offer;
+            }).catch((error: unknown) => {
+              void desktopApp.debugLogService.write("machine.runtime.publish-error", { machineId, message: error instanceof Error ? error.message : String(error) });
+              return undefined;
+            })
+            : undefined;
+          return {
+            gitIdentity: await defaultLocalGitIdentity(), ...(power ? { power } : {}), ...(agentSetup ? { agentSetup } : {}), ...(server ? { server } : {}),
+            ...(runtime ? { runtime } : {})
+          };
+        }
       });
       const machineLink = desktopApp.machineLinkService;
+      // Its agent setup goes to the machines that take it through the server.
+      startMachineAgentSetupRefresh(desktopApp);
       // Settings → Plugins follows where they stand on each machine; a
       // machine that appears has this computer's plugins read for it.
       let pluginPlacesKey = "";
@@ -257,9 +305,11 @@ export function startWhenReady(desktopApp: DesktopApp): void {
       desktopApp.chatService.setRemoteTurnPreparation({
         beforeRemoteTurn: () => machineLink.syncSettings(),
         machineProjectReady: async (machineId, repoPath) => {
+          if ((await desktopApp.cloudRunPreparation.machineProjects(machineId))[repoPath]) return true;
           const install = (await desktopApp.settingsService.listMachineInstalls()).find((record) => record.machineId === machineId);
-          // A machine set up by hand keeps its own folders.
-          return !install || Boolean(install.projects?.[repoPath]);
+          // A machine set up by hand keeps its own folders, unless it takes
+          // copies through the server: then its turn waits for the copy.
+          return !install && !machineLink.machineSupports(machineId, "project.copy");
         }
       });
       desktopApp.chatService.setMachineWaitReason((machineId) => machineLink.turnWaitReason(machineId));
@@ -379,9 +429,7 @@ export function startWhenReady(desktopApp: DesktopApp): void {
         machineActivity: (machineId) => link.machineActivity(machineId),
         resolveTarget: (record) => machineUpgradeTarget(record, {
           machineInstanceId: async (machineId) => (await desktopApp.settingsService.listMachines()).find((item) => item.id === machineId)?.awsInstanceId,
-          configuredInstanceId: async () => (await desktopApp.settingsService.getPublicSettings()).cloudRuns.awsHandle?.instanceId,
-          ensureExistingWorker: (instanceId, options) => desktopApp.cloudRunAwsService.ensureExistingWorkerForRun(instanceId, options),
-          inspect: () => desktopApp.cloudRunAwsService.workerForInspection(),
+          moveTarget: (instanceId) => desktopApp.cloudRunAwsService.moveTarget(instanceId),
           log: (event, payload) => { void desktopApp.debugLogService.write(event, payload); }
         }),
         payloadReady: () => {
@@ -401,6 +449,9 @@ export function startWhenReady(desktopApp: DesktopApp): void {
           const client = desktopApp.hubOwnerConfirmed ? desktopApp.hubClient : undefined;
           return client ? (await client.health()).version : undefined;
         },
+        updatesItself: (machineId) => link.machineUpdatesItself(machineId),
+        programDown: (record, target) => desktopApp.machineInstallerService.programDown(target, record),
+        isConnected: (machineId) => link.isMachineConnected(machineId),
         holdTurns: (machineId, reason) => link.holdTurns(machineId, reason),
         onProgress: (snapshot) => sendToMainWindow(desktopApp, "machines:install-progress", snapshot),
         onChanged: async () => { sendToMainWindow(desktopApp, "machines:updated", await machineListResult(desktopApp)); },
@@ -408,34 +459,14 @@ export function startWhenReady(desktopApp: DesktopApp): void {
       });
       // A hello the desktop itself asked for (machineActivity) is not announced
       // here, so evaluating on every hello cannot feed itself.
-      link.onHello((event) => { void autoUpgrade.evaluate(event.machineId); });
-      desktopApp.evaluateMachineUpdates = () => { void autoUpgrade.evaluate(); };
-      desktopApp.machineRecovery = new MachineRecoveryService({
-        now: () => Date.now(),
-        linkStartedAt: () => desktopApp.machineLinkStartedAt,
-        // Where the machine is met says whether it is there: its room on the
-        // relay, or on the User's server for a machine that talks only to it.
-        linkState: (machineId) => link.presenceState(machineId),
-        machineOnInstance: () => desktopApp.cloudRunAwsService.autoStopMachineRecord(),
-        instanceRunningSince: () => desktopApp.cloudRunAwsService.instanceRunningSince(),
-        setupRunning: (machineId) => Boolean(desktopApp.machineInstallerService.activeOperation(machineId)),
-        inspect: (record) => inspectCloudMachine(desktopApp, record),
-        reinstall: async (machineId) => {
-          // A turn sent meanwhile waits for the new program instead of
-          // reaching one that is about to be stopped.
-          const release = link.holdTurns(machineId, "The cloud machine's program is being set up again.");
-          try {
-            await desktopApp.cloudRunPreparation.prepareRuntime({ agentsChecked: true, machineId, automatic: true });
-          } finally {
-            release();
-          }
-          void autoUpgrade.evaluate();
-          void machineListResult(desktopApp).then((result) => sendToMainWindow(desktopApp, "machines:updated", result)).catch(() => undefined);
-        },
-        log: (event, payload) => { void desktopApp.debugLogService.write(event, payload); }
+      link.onHello((event) => {
+        void autoUpgrade.evaluate(event.machineId);
+        // A machine set up over SSH that moved to the server (2.9): its instance is a joined one now.
+        void desktopApp.cloudRunAwsService.noteMachinesMoved().catch((error: unknown) => {
+          void desktopApp.debugLogService.write("aws-worker.moved-off-ssh.error", { message: error instanceof Error ? error.message : String(error) });
+        });
       });
-      const recoveryTimer = setInterval(() => { void desktopApp.machineRecovery?.check(); }, 60_000);
-      recoveryTimer.unref?.();
+      desktopApp.evaluateMachineUpdates = () => { void autoUpgrade.evaluate(); };
       desktopApp.retryMachineUpdate = (machineId) => autoUpgrade.retry(machineId);
       desktopApp.chatService.onParticipantRunSettled(() => { if (autoUpgrade.hasWaiting()) void autoUpgrade.evaluate(); });
       // A turn started from the phone ends on the machine without an event this
@@ -469,9 +500,14 @@ export function startWhenReady(desktopApp: DesktopApp): void {
         // Its last read of the server's feed counts as activity too (it may
         // work for the phone while this desktop is closed).
         lastActiveAt: async (machine) => machine.deviceId ? (await hubFeedReads(desktopApp))?.get(machine.deviceId) : undefined,
+        startWaiting: (machineId) => {
+          const starts = desktopApp.machineStartsWatch?.view();
+          return Boolean(starts && machineStartWaiting(starts, machineId));
+        },
         lastCheckAt: () => desktopApp.settingsService.getMachineInactivityCheckAt(),
         saveLastCheckAt: (at) => desktopApp.settingsService.saveMachineInactivityCheckAt(at),
-        ask: (machine) => desktopApp.machineInactivityQuestions.ask({ machineId: machine.id, name: machine.name, inactiveDays: machine.inactiveDays }),
+        ask: (machine) => desktopApp.machineInactivityQuestions.ask({ machineId: machine.id, name: machine.name, inactiveDays: machine.inactiveDays,
+          ...(machine.encrypted ? { encrypted: true } : {}) }),
         log: (event, payload) => { void desktopApp.debugLogService.write(event, payload); }
       }).start();
       link.onHello((event) => desktopApp.machineInactivityQuestions.settle(event.machineId, "active"));

@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { AwsWorkerOperationSnapshot, AwsWorkerStartRequest, AwsWorkerStatus } from "../../shared/types";
+import type { AwsWorkerOperationSnapshot, AwsWorkerStartRequest, AwsWorkerStatus, CloudRunWorkerSetupProgress } from "../../shared/types";
 import { AwsWorkerSetupService } from "./awsWorkerSetup";
 import type { PreparedAwsWorker } from "./cloudRunAws";
-import { CloudRunDoctorService } from "./cloudRunDoctor";
 
 const PROVIDER_SETTINGS = { getPublicSettings: async () => ({ providers: [
   { kind: "codex-cli", enabled: true, label: "Codex" }
@@ -12,8 +11,8 @@ const PROVIDER_SETTINGS = { getPublicSettings: async () => ({ providers: [
 const PREPARED: PreparedAwsWorker = {
   credentials: { accessKeyId: "AKIAEXAMPLE0001XYZ", secretAccessKey: "secret", region: "us-east-1" },
   handle: {
-    instanceId: "i-shared", securityGroupId: "sg-1", keyName: "key", region: "us-east-1",
-    instanceType: "t3.small", rootVolumeSizeGb: 8, createdAt: "2026-01-01T00:00:00.000Z"
+    instanceId: "i-shared", securityGroupId: "sg-1", keyName: "", region: "us-east-1",
+    instanceType: "t3.small", rootVolumeSizeGb: 8, createdAt: "2026-01-01T00:00:00.000Z", joined: true
   },
   info: { instanceId: "i-shared", state: "running", publicIp: "198.51.100.10" },
   actualSpec: { instanceId: "i-shared", region: "us-east-1", instanceType: "t3.small", rootVolumeSizeGb: 8 },
@@ -21,21 +20,15 @@ const PREPARED: PreparedAwsWorker = {
   created: false
 };
 
-/** A Claude login that waits until the User skips it, on a worker where
- *  Codex is signed in and Claude is not. */
-function claudeSkippableWorker(onCommand: (command: string) => void = () => undefined): CloudRunDoctorService {
-  return new CloudRunDoctorService({ sshExec: async request => {
-    onCommand(request.command);
-    if (request.command.includes('["auth", "login"]')) return new Promise((_resolve, reject) => {
-      if (request.signal?.aborted) { reject(new Error("cancelled")); return; }
-      request.signal?.addEventListener("abort", () => reject(new Error("cancelled")));
-      request.onStdout?.("https://claude.com/cai/oauth/authorize?state=aws-test\n");
-    });
-    if (!request.command.includes("have rsync")) return "";
-    return ["rsync=ok", "git=ok", "gh=ok", "java=ok", "node=ok", "codex=ok", "claude=ok", "build-essential=ok",
-      "sudo=ok", "userns=0", "git-name=Test", "git-email=test@example.com", "codex-auth=ok", "claude-auth=missing"].join("\n");
-  } });
-}
+/** This computer's machine on the instance, joined and connected, set up
+ *  before: a setup only asks it to install the tools. */
+const JOINED = { installed: async () => true, joined: {
+  pollMs: 1,
+  environment: async () => ({ machineId: "m-aws", connected: true, seen: true }),
+  addEnvironment: async () => { throw new Error("its environment is there"); },
+  operate: async () => ({ ok: true, message: "Ready.", checks: [] }),
+  signIn: async () => { throw new Error("no sign-in on a later setup"); }
+} };
 
 const ALL_PROVIDERS = { getPublicSettings: async () => ({ providers: [
   { kind: "codex-cli", enabled: true, label: "Codex" }, { kind: "claude-code", enabled: true, label: "Claude" },
@@ -43,194 +36,26 @@ const ALL_PROVIDERS = { getPublicSettings: async () => ({ providers: [
 ] }) };
 const RUNNING_AWS = {
   prepareWorker: async () => ({ ...PREPARED }), resumePendingVolumeExpansion: async (value: PreparedAwsWorker) => value,
-  hasAcceptedMismatch: async () => false, ensurePreparedRunning: async () => ({ host: "test-worker" }),
+  hasAcceptedMismatch: async () => false, ensureJoinedRunning: async () => undefined,
   status: async () => ({ configured: true, state: "running" })
 };
-
-test("the first setup offers each sign-in, goes on when the User skips one, and installs the cloud program", async () => {
-  const saved: AwsWorkerOperationSnapshot[] = [];
-  const settings = { ...ALL_PROVIDERS, getAwsWorkerOperation: async () => undefined,
-    saveAwsWorkerOperation: async (value: AwsWorkerOperationSnapshot) => { saved.push(value); } };
-  const doctor = claudeSkippableWorker();
-  const installed: string[] = [];
-  const program = {
-    installed: async (instanceId: string) => { installed.push(`asked:${instanceId}`); return false; },
-    install: async (progress: (message: string) => void) => { progress("Copying runtime to the machine…"); installed.push("installed"); }
-  };
-  let skipped = false;
-  const service = new AwsWorkerSetupService(RUNNING_AWS as any, doctor, settings as any, program);
-  const result = await service.start({ operationId: "aws-first" }, value => {
-    if (value.authRequestId && !skipped) {
-      assert.equal(saved.at(-1), value, "the challenge is persisted before the UI can act on it");
-      assert.equal(value.authProvider, "claude-code");
-      assert.equal(value.setupSteps?.find((step) => step.state === "current")?.id, "sign-in-claude");
-      skipped = true;
-      doctor.cancelAuth(value.authRequestId);
-    }
-  });
-  assert.equal(skipped, true, "the Claude sign-in was offered");
-  assert.equal(result.operation.phase, "ready");
-  assert.deepEqual(installed, ["asked:i-shared", "installed"]);
-  assert.deepEqual(result.operation.setupSteps?.map((step) => [step.id, step.state]), [
-    ["instance", "done"], ["tools", "done"], ["sign-in-codex", "done"], ["sign-in-claude", "skipped"], ["program", "done"]
-  ]);
-  assert.match(result.operation.message, /Claude Code is not signed in/);
-  // The program's own steps were shown while it installed.
-  assert.ok(saved.some((value) => value.message === "Copying runtime to the machine…"
-    && value.setupSteps?.find((step) => step.id === "program")?.state === "current"));
-  assert.equal(saved.at(-1)?.authRequestId, undefined, "a finished setup waits on no sign-in");
-});
-
-test("with Grok on, the first setup installs grok with the tools and offers its sign-in as its own step", async () => {
-  const saved: AwsWorkerOperationSnapshot[] = [];
-  const settings = { getPublicSettings: async () => ({ providers: [
-    { kind: "codex-cli", enabled: true, label: "Codex" }, { kind: "grok-cli", enabled: true, label: "Grok" }
-  ] }), getAwsWorkerOperation: async () => undefined, saveAwsWorkerOperation: async (value: AwsWorkerOperationSnapshot) => { saved.push(value); } };
-  let installedGrok = false;
-  const doctor = new CloudRunDoctorService({ sshExec: async request => {
-    if (request.command.includes("x.ai/cli/install.sh")) { installedGrok = true; return ""; }
-    if (request.command.includes("login --device-auth")) return new Promise((_resolve, reject) => {
-      if (request.signal?.aborted) { reject(new Error("cancelled")); return; }
-      request.signal?.addEventListener("abort", () => reject(new Error("cancelled")));
-      request.onStdout?.("To sign in, open this URL in your browser:\n  https://accounts.x.ai/oauth2/device?user_code=TJ2T-424G\n");
-    });
-    if (!request.command.includes("have rsync")) return "";
-    return ["rsync=ok", "git=ok", "gh=ok", "java=ok", "node=ok", "codex=ok", "claude=ok", "build-essential=ok",
-      "sudo=ok", "userns=0", "git-name=Test", "git-email=test@example.com", "codex-auth=ok",
-      installedGrok ? "grok=ok" : "grok=missing", "grok-auth=missing"].join("\n");
-  } });
-  const program = { installed: async () => false, install: async () => undefined };
-  const service = new AwsWorkerSetupService(RUNNING_AWS as any, doctor, settings as any, program);
-  let offered: AwsWorkerOperationSnapshot | undefined;
-  const result = await service.start({ operationId: "aws-grok" }, value => {
-    if (value.authRequestId && value.authUrl && !offered) {
-      offered = value;
-      doctor.cancelAuth(value.authRequestId);
-    }
-  });
-  assert.equal(installedGrok, true, "grok is installed with the tools");
-  assert.equal(offered?.authProvider, "grok-cli");
-  assert.equal(offered?.authCode, "TJ2T-424G");
-  assert.equal(offered?.setupSteps?.find((step) => step.state === "current")?.id, "sign-in-grok");
-  assert.equal(result.operation.phase, "ready");
-  assert.deepEqual(result.operation.setupSteps?.map((step) => [step.id, step.state]), [
-    ["instance", "done"], ["tools", "done"], ["sign-in-codex", "done"], ["sign-in-grok", "skipped"], ["program", "done"]
-  ]);
-  assert.match(result.operation.message, /Grok is not signed in/);
-});
-
-test("with Codex, Claude Code and Grok on, each sign-in comes in its own step, in the order they are listed", async () => {
-  const settings = { getPublicSettings: async () => ({ providers: [
-    { kind: "codex-cli", enabled: true, label: "Codex" }, { kind: "claude-code", enabled: true, label: "Claude" }, { kind: "grok-cli", enabled: true, label: "Grok" }
-  ] }), getAwsWorkerOperation: async () => undefined, saveAwsWorkerOperation: async () => undefined };
-  const waitForSkip = (request: { signal?: AbortSignal; onStdout?: (chunk: string) => void }, output: string) => new Promise<string>((_resolve, reject) => {
-    if (request.signal?.aborted) { reject(new Error("cancelled")); return; }
-    request.signal?.addEventListener("abort", () => reject(new Error("cancelled")));
-    request.onStdout?.(output);
-  });
-  const doctor = new CloudRunDoctorService({ sshExec: async request => {
-    if (request.command.includes('["auth", "login"]')) return waitForSkip(request, "https://claude.com/cai/oauth/authorize?state=aws-test\n");
-    if (request.command.includes("login --device-auth")) return waitForSkip(request, "  https://accounts.x.ai/oauth2/device?user_code=TJ2T-424G\n");
-    if (!request.command.includes("have rsync")) return "";
-    return ["rsync=ok", "git=ok", "gh=ok", "java=ok", "node=ok", "codex=ok", "claude=ok", "build-essential=ok",
-      "sudo=ok", "userns=0", "git-name=Test", "git-email=test@example.com", "codex-auth=ok", "claude-auth=missing",
-      "grok=ok", "grok-auth=missing"].join("\n");
-  } });
-  const service = new AwsWorkerSetupService(RUNNING_AWS as any, doctor, settings as any, { installed: async () => false, install: async () => undefined });
-  const offered: Array<[string | undefined, string | undefined]> = [];
-  const result = await service.start({ operationId: "aws-three" }, value => {
-    if (value.authRequestId && value.authUrl && !offered.some(([, id]) => id === value.authRequestId)) {
-      offered.push([value.setupSteps?.find((step) => step.state === "current")?.id, value.authRequestId]);
-      assert.equal(value.authProvider, offered.length === 1 ? "claude-code" : "grok-cli");
-      doctor.cancelAuth(value.authRequestId);
-    }
-  });
-  assert.deepEqual(offered.map(([step]) => step), ["sign-in-claude", "sign-in-grok"]);
-  assert.deepEqual(result.operation.setupSteps?.map((step) => [step.id, step.state]), [
-    ["instance", "done"], ["tools", "done"], ["sign-in-codex", "done"], ["sign-in-claude", "skipped"], ["sign-in-grok", "skipped"], ["program", "done"]
-  ]);
-  assert.match(result.operation.message, /Claude Code and Grok are not signed in/);
-});
-
-test("a later start of the instance asks for no sign-in and leaves the installed program alone", async () => {
-  const commands: string[] = [];
-  const settings = { ...ALL_PROVIDERS, getAwsWorkerOperation: async () => undefined, saveAwsWorkerOperation: async () => undefined };
-  let installs = 0;
-  const program = { installed: async () => true, install: async () => { installs++; } };
-  const service = new AwsWorkerSetupService(RUNNING_AWS as any, claudeSkippableWorker((command) => commands.push(command)), settings as any, program);
-  const offered: string[] = [];
-  const result = await service.start({ operationId: "aws-restart" }, value => { if (value.authRequestId) offered.push(value.authRequestId); });
-  assert.equal(result.operation.phase, "ready");
-  assert.deepEqual(offered, []);
-  assert.equal(commands.some((command) => command.includes('["auth", "login"]')), false);
-  assert.equal(installs, 0);
-  assert.deepEqual(result.operation.setupSteps?.map((step) => step.id), ["instance", "tools"]);
-});
-
-test("a cloud program that cannot install stops the setup with its reason, and a retry does not ask again for a skipped sign-in", async () => {
-  let stored: AwsWorkerOperationSnapshot | undefined;
-  const settings = { ...ALL_PROVIDERS, getAwsWorkerOperation: async () => stored,
-    saveAwsWorkerOperation: async (value: AwsWorkerOperationSnapshot) => { stored = value; } };
-  const doctor = claudeSkippableWorker();
-  let fail = true;
-  const program = {
-    installed: async () => false,
-    install: async () => { if (fail) throw new Error("Set up your server first (Settings → Your server): cloud machines connect through it."); }
-  };
-  const service = new AwsWorkerSetupService(RUNNING_AWS as any, doctor, settings as any, program);
-  const offered: string[] = [];
-  const onProgress = (value: AwsWorkerOperationSnapshot): void => {
-    if (value.authRequestId && !offered.includes(value.authRequestId)) { offered.push(value.authRequestId); doctor.cancelAuth(value.authRequestId); }
-  };
-  const failed = await service.start({ operationId: "aws-retry" }, onProgress);
-  assert.equal(failed.operation.phase, "error");
-  assert.match(failed.operation.message, /^The cloud program could not be installed: Set up your server first/);
-  assert.deepEqual(failed.operation.setupSteps?.find((step) => step.id === "program"), {
-    ...failed.operation.setupSteps?.find((step) => step.id === "program"), state: "failed"
-  });
-  assert.equal(offered.length, 1);
-  fail = false;
-  const retried = await service.start({ operationId: "aws-retry" }, onProgress);
-  assert.equal(retried.operation.phase, "ready");
-  assert.equal(offered.length, 1, "the skipped Claude sign-in is not asked again in the same setup");
-  assert.equal(retried.operation.setupSteps?.find((step) => step.id === "sign-in-claude")?.state, "skipped");
-});
-
-test("tools that could not be installed are named on the tools step, not on a sign-in", async () => {
-  const settings = { ...ALL_PROVIDERS, getAwsWorkerOperation: async () => undefined, saveAwsWorkerOperation: async () => undefined };
-  const doctor = {
-    waitForCloudInit: async () => undefined,
-    setup: async (_worker: unknown, progress: (value: any) => void) => {
-      progress({ stage: "codex-auth", message: "Codex sign-in skipped." });
-      return { ok: false, message: "1 check failing.", checks: [{ id: "rsync", label: "rsync", status: "fail" }] };
-    }
-  };
-  const service = new AwsWorkerSetupService(RUNNING_AWS as any, doctor as any, settings as any, { installed: async () => false, install: async () => undefined });
-  const result = await service.start({ operationId: "aws-tools-fail" });
-  assert.equal(result.operation.phase, "error");
-  const steps = Object.fromEntries((result.operation.setupSteps ?? []).map((step) => [step.id, step]));
-  assert.equal(steps.tools.state, "failed");
-  assert.equal(steps.tools.detail, "Not ready: rsync.");
-  assert.equal(steps["sign-in-codex"].state, "skipped");
-  assert.equal(steps.program.state, "pending", "the program is not installed on tools that are not ready");
-});
 
 test("without the User's server the setup says so before anything is created or anyone is asked to sign in", async () => {
   let prepared = 0;
   const aws = { ...RUNNING_AWS, prepareWorker: async () => { prepared++; return { ...PREPARED }; } };
   const settings = { ...ALL_PROVIDERS, getAwsWorkerOperation: async () => undefined, saveAwsWorkerOperation: async () => undefined };
-  const program = { installed: async () => false, install: async () => undefined,
+  const program = { installed: async () => false,
     ready: async () => { throw new Error("Set up your server first (Settings → Your server): cloud machines connect through it."); } };
-  const service = new AwsWorkerSetupService(aws as any, {} as any, settings as any, program);
+  const service = new AwsWorkerSetupService(aws as any, settings as any, program);
   const result = await service.start({ operationId: "no-server" });
   assert.equal(result.operation.phase, "error");
   assert.equal(prepared, 0, "no instance is created");
   assert.deepEqual(result.operation.setupSteps?.map((step) => [step.id, step.state]), [["instance", "failed"]]);
   assert.match(result.operation.message, /Set up your server first/);
   // An instance whose program is set up starts without a server check.
-  const started = new AwsWorkerSetupService(aws as any, { waitForCloudInit: async () => undefined, setup: async () => ({ ok: true, message: "", checks: [] }) } as any,
-    { ...settings, getPublicSettings: async () => ({ ...(await ALL_PROVIDERS.getPublicSettings()), cloudRuns: { awsHandle: { instanceId: "i-shared" } } }) } as any,
-    { ...program, installed: async () => true });
+  const started = new AwsWorkerSetupService(aws as any,
+    { ...settings, listAgentEnvironmentVariables: async () => [], getPublicSettings: async () => ({ ...(await ALL_PROVIDERS.getPublicSettings()), cloudRuns: { awsHandle: { instanceId: "i-shared" } } }) } as any,
+    { ...JOINED, ready: program.ready });
   assert.equal((await started.start({ operationId: "start-only" })).operation.phase, "ready");
 });
 
@@ -240,7 +65,7 @@ test("an interrupted setup marks its running step as not finished", async () => 
     authRequestId: "req", authUrl: "https://example.com", setupSteps: [{ id: "instance", state: "done" }, { id: "tools", state: "current", detail: "Installing…" }]
   };
   const settings = { getAwsWorkerOperation: async () => stored, saveAwsWorkerOperation: async (value: AwsWorkerOperationSnapshot) => { stored = value; } };
-  await new AwsWorkerSetupService({} as any, {} as any, settings as any).recoverInterruptedOperation();
+  await new AwsWorkerSetupService({} as any, settings as any).recoverInterruptedOperation();
   assert.equal(stored?.phase, "error");
   assert.equal(stored?.authRequestId, undefined);
   assert.deepEqual(stored?.setupSteps?.map((step) => step.state), ["done", "failed"]);
@@ -252,11 +77,11 @@ test("explicit type downsizing asks for a decision even if larger capacity was p
     prepareWorker: async () => ({ ...PREPARED, actualSpec: { ...PREPARED.actualSpec, instanceType: "t3.large" } }),
     resumePendingVolumeExpansion: async (prepared: PreparedAwsWorker) => prepared,
     hasAcceptedMismatch: async () => true,
-    ensurePreparedRunning: async () => { runs++; return { host: "x" }; },
+    ensureJoinedRunning: async () => { runs++; return { host: "x" }; },
     status: async () => ({ configured: true })
   };
   const settings = { ...PROVIDER_SETTINGS, saveAwsWorkerOperation: async () => undefined, getAwsWorkerOperation: async () => undefined };
-  const service = new AwsWorkerSetupService(aws as any, {} as any, settings as any);
+  const service = new AwsWorkerSetupService(aws as any, settings as any, JOINED);
   const result = await service.start({ operationId: "downsize", intent: "resize", expectedInstanceId: "i-shared", instanceType: "t3.small", rootVolumeSizeGb: 8 });
   assert.equal(result.operation.phase, "needs-decision");
   assert.equal(result.operation.specMismatch?.actual.instanceType, "t3.large");
@@ -273,11 +98,11 @@ test("keeping the current size during a resize starts nothing and restores the s
     resumePendingVolumeExpansion: async (prepared: PreparedAwsWorker) => prepared,
     keepCurrentSize: async (instanceId: string) => { kept = instanceId; return PREPARED.actualSpec; },
     acceptMismatch: async () => { throw new Error("keeping the current size must not record a mismatch acceptance"); },
-    ensurePreparedRunning: async () => { runs++; return { host: "x" }; },
+    ensureJoinedRunning: async () => { runs++; return { host: "x" }; },
     status: async () => ({ configured: true, state: "stopped" })
   };
   const settings = { ...PROVIDER_SETTINGS, saveAwsWorkerOperation: async () => undefined, getAwsWorkerOperation: async () => undefined };
-  const service = new AwsWorkerSetupService(aws as any, {} as any, settings as any);
+  const service = new AwsWorkerSetupService(aws as any, settings as any, JOINED);
   const result = await service.start({
     operationId: "keep", intent: "resize", resolution: "keep", expectedInstanceId: PREPARED.info.instanceId,
     expectedDesiredSpec: { instanceType: "t3.medium", rootVolumeSizeGb: PREPARED.desiredSpec.rootVolumeSizeGb },
@@ -295,11 +120,11 @@ test("an access check is read-only: a refusal becomes permission recovery and no
   const aws = {
     probeAccess: async () => { throw refusal; },
     prepareWorker: async () => { prepares++; return PREPARED; },
-    ensurePreparedRunning: async () => { throw new Error("a check must not start the instance"); },
+    ensureJoinedRunning: async () => { throw new Error("a check must not start the instance"); },
     status: async () => ({ configured: true, message: refusal.message })
   };
   const settings = { ...PROVIDER_SETTINGS, saveAwsWorkerOperation: async () => undefined, getAwsWorkerOperation: async () => undefined };
-  const service = new AwsWorkerSetupService(aws as any, {} as any, settings as any);
+  const service = new AwsWorkerSetupService(aws as any, settings as any, JOINED);
   const result = await service.start({ operationId: "check", intent: "check" });
   assert.equal(result.operation.phase, "error");
   assert.equal(result.operation.intent, "check");
@@ -315,10 +140,10 @@ test("a confirmed access check reports the instance state and starts nothing; pa
     adoptCredentials: async (blob: string) => { calls.push(`adopt:${blob}`); },
     probeAccess: async () => { calls.push("probe"); return { configured: true, state: "stopped" }; },
     prepareWorker: async () => { throw new Error("a check must not prepare"); },
-    ensurePreparedRunning: async () => { throw new Error("a check must not start"); }
+    ensureJoinedRunning: async () => { throw new Error("a check must not start"); }
   };
   const settings = { ...PROVIDER_SETTINGS, saveAwsWorkerOperation: async () => undefined, getAwsWorkerOperation: async () => undefined };
-  const service = new AwsWorkerSetupService(aws as any, {} as any, settings as any);
+  const service = new AwsWorkerSetupService(aws as any, settings as any, JOINED);
   const result = await service.start({ operationId: "check-ok", intent: "check", blob: "accord-aws-v1:new" });
   assert.equal(result.operation.phase, "ready");
   assert.match(result.operation.message, /AWS access confirmed · instance stopped/);
@@ -332,10 +157,10 @@ test("a check in flight is saved as running and never handed to a different requ
   const aws = {
     probeAccess: () => new Promise<{ configured: boolean; state: string }>(resolve => { release = resolve; }),
     prepareWorker: async () => { throw new Error("must not prepare"); },
-    ensurePreparedRunning: async () => { throw new Error("must not start"); }
+    ensureJoinedRunning: async () => { throw new Error("must not start"); }
   };
   const settings = { ...PROVIDER_SETTINGS, saveAwsWorkerOperation: async (operation: AwsWorkerOperationSnapshot | undefined) => { phases.push(operation?.phase ?? "cleared"); }, getAwsWorkerOperation: async () => undefined };
-  const service = new AwsWorkerSetupService(aws as any, {} as any, settings as any);
+  const service = new AwsWorkerSetupService(aws as any, settings as any, JOINED);
   const check = service.start({ operationId: "check-live", intent: "check" });
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(phases, ["starting"], "the running check is persisted before AWS answers");
@@ -360,15 +185,14 @@ test("what each intent may touch: a check reads only, keep changes only the save
         case "prepareWorker": return { ...PREPARED, actualSpec: actual, desiredSpec: { instanceType: request.instanceType ?? actual.instanceType, rootVolumeSizeGb: request.rootVolumeSizeGb ?? actual.rootVolumeSizeGb } };
         case "resumePendingVolumeExpansion": return args[0];
         case "hasAcceptedMismatch": return false;
-        case "ensurePreparedRunning": return { host: "x" };
+        case "ensureJoinedRunning": return { host: "x" };
         case "keepCurrentSize": return actual;
         case "adoptCredentials": case "acceptMismatch": return undefined;
         default: throw new Error(`unexpected AWS call ${method}`);
       }
     } });
-    const doctor = { waitForCloudInit: async () => undefined, setup: async () => ({ ok: true, message: "Worker ready.", checks: [] }) };
     const settings = { ...PROVIDER_SETTINGS, saveAwsWorkerOperation: async () => undefined, getAwsWorkerOperation: async () => undefined };
-    const service = new AwsWorkerSetupService(aws as any, doctor as any, settings as any);
+    const service = new AwsWorkerSetupService(aws as any, settings as any, JOINED);
     const result = await service.start({ ...request } as AwsWorkerStartRequest);
     return { touched, phase: result.operation.phase, message: result.operation.message };
   };
@@ -380,18 +204,18 @@ test("what each intent may touch: a check reads only, keep changes only the save
   assert.deepEqual(keep.touched, ["keepCurrentSize", "status"]);
   assert.equal(keep.phase, "ready");
   const start = await run({ operationId: "s", intent: "setup" });
-  assert.deepEqual(start.touched, ["prepareWorker", "resumePendingVolumeExpansion", "hasAcceptedMismatch", "ensurePreparedRunning", "status"]);
+  assert.deepEqual(start.touched, ["prepareWorker", "resumePendingVolumeExpansion", "hasAcceptedMismatch", "ensureJoinedRunning", "status"]);
   assert.equal(start.phase, "ready");
   for (const intent of ["check", "resize"] as const) {
     const touched = intent === "check" ? check.touched : keep.touched;
-    assert.equal(touched.includes("ensurePreparedRunning"), false, `${intent} must never start the instance`);
+    assert.equal(touched.includes("ensureJoinedRunning"), false, `${intent} must never start the instance`);
   }
 });
 
 test("restarting after an interrupted check keeps its intent and never resumes a launch", async () => {
   let saved: AwsWorkerOperationSnapshot = { operationId: "check-restart", intent: "check", phase: "starting", message: "Checking AWS access…", updatedAt: "2026-09-13T00:00:00Z" };
   const settings = { ...PROVIDER_SETTINGS, getAwsWorkerOperation: async () => saved, saveAwsWorkerOperation: async (next: AwsWorkerOperationSnapshot) => { saved = next; } };
-  const service = new AwsWorkerSetupService({} as any, {} as any, settings as any);
+  const service = new AwsWorkerSetupService({} as any, settings as any);
   await service.recoverInterruptedOperation();
   assert.equal(saved.intent, "check");
   assert.equal(saved.phase, "error");
@@ -407,18 +231,14 @@ test("start orchestrates the exact visible phases and reaches ready", async () =
     prepareWorker: async () => ({ ...PREPARED }),
     resumePendingVolumeExpansion: async (prepared: PreparedAwsWorker) => prepared,
     hasAcceptedMismatch: async () => false,
-    ensurePreparedRunning: async () => ({ host: "198.51.100.10" }),
+    ensureJoinedRunning: async () => ({ host: "198.51.100.10" }),
     status: async () => status
-  };
-  const doctor = {
-    waitForCloudInit: async () => undefined,
-    setup: async () => ({ ok: true, message: "Worker ready.", checks: [] })
   };
   const settings = { ...PROVIDER_SETTINGS,
     saveAwsWorkerOperation: async (operation: AwsWorkerOperationSnapshot) => { saved.push(operation); },
     getAwsWorkerOperation: async () => undefined
   };
-  const service = new AwsWorkerSetupService(aws as any, doctor as any, settings as any);
+  const service = new AwsWorkerSetupService(aws as any, settings as any, JOINED);
   const result = await service.start({ operationId: "op-1" }, (operation) => phases.push(operation.phase));
   assert.deepEqual(phases, ["starting", "waiting-running", "setting-up", "ready"]);
   assert.equal(result.operation.phase, "ready");
@@ -438,11 +258,11 @@ test("undersized adopted worker stops before running until the user decides", as
     prepareWorker: async () => ({ ...PREPARED, mismatch }),
     resumePendingVolumeExpansion: async (prepared: PreparedAwsWorker) => prepared,
     hasAcceptedMismatch: async () => false,
-    ensurePreparedRunning: async () => { ensureCalls += 1; return { host: "x" }; },
+    ensureJoinedRunning: async () => { ensureCalls += 1; return { host: "x" }; },
     status: async () => ({ configured: true })
   };
   const settings = { ...PROVIDER_SETTINGS, saveAwsWorkerOperation: async () => undefined, getAwsWorkerOperation: async () => undefined };
-  const service = new AwsWorkerSetupService(aws as any, {} as any, settings as any);
+  const service = new AwsWorkerSetupService(aws as any, settings as any, JOINED);
   const result = await service.start({ operationId: "op-2" });
   assert.equal(result.operation.phase, "needs-decision");
   assert.equal(result.operation.specMismatch?.diskTooSmall, true);
@@ -462,18 +282,14 @@ test("retry reuses the persisted provisioning token", async () => {
     },
     resumePendingVolumeExpansion: async (prepared: PreparedAwsWorker) => prepared,
     hasAcceptedMismatch: async () => false,
-    ensurePreparedRunning: async () => ({ host: "198.51.100.10" }),
+    ensureJoinedRunning: async () => ({ host: "198.51.100.10" }),
     status: async () => ({ configured: attempts > 1 })
-  };
-  const doctor = {
-    waitForCloudInit: async () => undefined,
-    setup: async () => ({ ok: true, message: "Worker ready.", checks: [] })
   };
   const settings = { ...PROVIDER_SETTINGS,
     saveAwsWorkerOperation: async (operation: AwsWorkerOperationSnapshot) => { snapshot = operation; },
     getAwsWorkerOperation: async () => snapshot
   };
-  const service = new AwsWorkerSetupService(aws as any, doctor as any, settings as any);
+  const service = new AwsWorkerSetupService(aws as any, settings as any, JOINED);
   const first = await service.start({ operationId: "op-stable", clientToken: "token-stable" });
   assert.equal(first.operation.phase, "error");
   const second = await service.start({ operationId: "op-stable" });
@@ -496,18 +312,14 @@ test("DescribeRegions authorization denial requests an AWS authorization refresh
     },
     resumePendingVolumeExpansion: async (prepared: PreparedAwsWorker) => prepared,
     hasAcceptedMismatch: async () => false,
-    ensurePreparedRunning: async () => ({ host: "198.51.100.10" }),
+    ensureJoinedRunning: async () => ({ host: "198.51.100.10" }),
     status: async () => ({ configured: true, state: "running" })
-  };
-  const doctor = {
-    waitForCloudInit: async () => undefined,
-    setup: async () => ({ ok: true, message: "Worker ready.", checks: [] })
   };
   const settings = { ...PROVIDER_SETTINGS,
     saveAwsWorkerOperation: async (operation: AwsWorkerOperationSnapshot) => { snapshot = operation; },
     getAwsWorkerOperation: async () => snapshot
   };
-  const service = new AwsWorkerSetupService(aws as any, doctor as any, settings as any);
+  const service = new AwsWorkerSetupService(aws as any, settings as any, JOINED);
   const failed = await service.start({ operationId: "op-auth", clientToken: "token-auth" });
   assert.equal(failed.operation.phase, "error");
   assert.equal(failed.operation.remediation, "refresh-aws-authorization");
@@ -529,7 +341,7 @@ test("authorization denial records the active scoped worker IAM user", async () 
     saveAwsWorkerOperation: async () => undefined,
     getAwsWorkerOperation: async () => undefined
   };
-  const service = new AwsWorkerSetupService(aws as any, {} as any, settings as any);
+  const service = new AwsWorkerSetupService(aws as any, settings as any, JOINED);
 
   const failed = await service.start({ operationId: "op-active-auth" });
 
@@ -548,29 +360,26 @@ test("non-authorization setup failures do not request an AWS authorization refre
     saveAwsWorkerOperation: async () => undefined,
     getAwsWorkerOperation: async () => undefined
   };
-  const service = new AwsWorkerSetupService(aws as any, {} as any, settings as any);
+  const service = new AwsWorkerSetupService(aws as any, settings as any, JOINED);
   const failed = await service.start({ operationId: "op-capacity" });
   assert.equal(failed.operation.remediation, undefined);
   assert.match(failed.operation.message, /capacity/);
 });
 
-test("doctor access failures do not request an AWS authorization refresh", async () => {
+test("a machine whose tools fail to install does not request an AWS authorization refresh", async () => {
   const aws = {
     prepareWorker: async () => ({ ...PREPARED }),
     resumePendingVolumeExpansion: async (prepared: PreparedAwsWorker) => prepared,
     hasAcceptedMismatch: async () => false,
-    ensurePreparedRunning: async () => ({ host: "198.51.100.10" }),
+    ensureJoinedRunning: async () => ({ host: "198.51.100.10" }),
     status: async () => ({ configured: true, state: "running" })
   };
-  const doctor = {
-    waitForCloudInit: async () => undefined,
-    setup: async () => { throw new Error("GitHub API returned 403 access denied"); }
-  };
-  const settings = { ...PROVIDER_SETTINGS,
+  const program = { ...JOINED, joined: { ...JOINED.joined, operate: async () => { throw new Error("GitHub API returned 403 access denied"); } } };
+  const settings = { ...PROVIDER_SETTINGS, listAgentEnvironmentVariables: async () => [],
     saveAwsWorkerOperation: async () => undefined,
     getAwsWorkerOperation: async () => undefined
   };
-  const service = new AwsWorkerSetupService(aws as any, doctor as any, settings as any);
+  const service = new AwsWorkerSetupService(aws as any, settings as any, program);
   const failed = await service.start({ operationId: "op-doctor-access" });
   assert.equal(failed.operation.phase, "error");
   assert.equal(failed.operation.remediation, undefined);
@@ -591,7 +400,7 @@ test("mismatch resolution rejects a desired spec that differs from the displayed
     status: async () => ({ configured: true })
   };
   const settings = { ...PROVIDER_SETTINGS, saveAwsWorkerOperation: async () => undefined, getAwsWorkerOperation: async () => undefined };
-  const service = new AwsWorkerSetupService(aws as any, {} as any, settings as any);
+  const service = new AwsWorkerSetupService(aws as any, settings as any, JOINED);
   const result = await service.start({
     operationId: "op-stale",
     resolution: "recreate",
@@ -602,32 +411,28 @@ test("mismatch resolution rejects a desired spec that differs from the displayed
   assert.match(result.operation.message, /required worker size changed/);
 });
 
-test("queued doctor progress cannot overwrite the terminal ready snapshot", async () => {
+test("queued tool progress cannot overwrite the terminal ready snapshot", async () => {
   const saved: AwsWorkerOperationSnapshot[] = [];
   const aws = {
     prepareWorker: async () => ({ ...PREPARED }),
     resumePendingVolumeExpansion: async (prepared: PreparedAwsWorker) => prepared,
     hasAcceptedMismatch: async () => false,
-    ensurePreparedRunning: async () => ({ host: "198.51.100.10" }),
+    ensureJoinedRunning: async () => ({ host: "198.51.100.10" }),
     status: async () => ({ configured: true })
   };
-  const doctor = {
-    waitForCloudInit: async (_worker: unknown, progress: (value: any) => void) => {
-      progress({ stage: "cloud-init", message: "slow-progress" });
-    },
-    setup: async (_worker: unknown, progress: (value: any) => void) => {
-      progress({ stage: "diagnose", message: "final-progress" });
-      return { ok: true, message: "Worker ready.", checks: [] };
-    }
-  };
-  const settings = { ...PROVIDER_SETTINGS,
+  const program = { ...JOINED, joined: { ...JOINED.joined, operate: async (_machineId: string, _operation: unknown, progress: (value: { phase: string; message?: string }) => void) => {
+    progress({ phase: "tools", message: "slow-progress" });
+    progress({ phase: "tools", message: "final-progress" });
+    return { ok: true, message: "Ready.", checks: [] };
+  } } };
+  const settings = { ...PROVIDER_SETTINGS, listAgentEnvironmentVariables: async () => [],
     saveAwsWorkerOperation: async (operation: AwsWorkerOperationSnapshot) => {
       if (operation.message === "slow-progress") await new Promise((resolve) => setTimeout(resolve, 5));
       saved.push(operation);
     },
     getAwsWorkerOperation: async () => undefined
   };
-  const service = new AwsWorkerSetupService(aws as any, doctor as any, settings as any);
+  const service = new AwsWorkerSetupService(aws as any, settings as any, program);
   await service.start({ operationId: "op-ordered" });
   assert.equal(saved.at(-1)?.phase, "ready");
   assert.deepEqual(saved.filter((item) => item.phase === "setting-up").map((item) => item.message), [
@@ -643,7 +448,7 @@ test("size Apply rejects a changed instance before provisioning or modifying any
     status: async () => ({ configured: true, state: "running", actualSpec: { ...PREPARED.actualSpec, rootVolumeSizeGb: 64 } }),
     prepareWorker: async () => { prepares++; return PREPARED; }
   };
-  const service = new AwsWorkerSetupService(aws as any, {} as any, { getAwsWorkerOperation: async () => undefined, saveAwsWorkerOperation: async () => undefined } as any);
+  const service = new AwsWorkerSetupService(aws as any, { getAwsWorkerOperation: async () => undefined, saveAwsWorkerOperation: async () => undefined } as any);
   const result = await service.start({ operationId: "stale-size", intent: "resize", rootVolumeSizeGb: 41, expectedInstanceId: "i-shared", expectedActualSpec: { instanceType: "t3.small", rootVolumeSizeGb: 40 } });
   assert.equal(result.operation.phase, "error");
   assert.match(result.operation.message, /instance changed/);
@@ -657,9 +462,186 @@ test("size Apply cannot shrink the current disk even through direct IPC", async 
     status: async () => ({ configured: true, state: "running", actualSpec }),
     prepareWorker: async () => { prepares++; return PREPARED; }
   };
-  const service = new AwsWorkerSetupService(aws as any, {} as any, { getAwsWorkerOperation: async () => undefined, saveAwsWorkerOperation: async () => undefined } as any);
+  const service = new AwsWorkerSetupService(aws as any, { getAwsWorkerOperation: async () => undefined, saveAwsWorkerOperation: async () => undefined } as any);
   const result = await service.start({ operationId: "smaller-size", intent: "resize", rootVolumeSizeGb: 8, expectedInstanceId: "i-shared", expectedActualSpec: actualSpec });
   assert.equal(result.operation.phase, "error");
   assert.match(result.operation.message, /cannot shrink/);
   assert.equal(prepares, 0);
+});
+
+test("the first setup: this computer's machine joins, then installs the tools itself and signs in", async () => {
+  const saved: AwsWorkerOperationSnapshot[] = [];
+  const settings = { ...PROVIDER_SETTINGS, getAwsWorkerOperation: async () => undefined, listAgentEnvironmentVariables: async () => [],
+    saveAwsWorkerOperation: async (value: AwsWorkerOperationSnapshot) => { saved.push(value); } };
+  const joinedPrepared: PreparedAwsWorker = { ...PREPARED };
+  const started: string[] = [];
+  const aws = { ...RUNNING_AWS, prepareWorker: async () => ({ ...joinedPrepared }),
+    ensureJoinedRunning: async () => { started.push("running"); } };
+  // Another computer's machine is on it: this computer adds its environment,
+  // whose invite the instance claims, then its machine connects.
+  const environments = [{}, { pending: true }, { machineId: "m-aws" }, { machineId: "m-aws", connected: true }];
+  const calls: string[] = [];
+  const program = {
+    installed: async () => false,
+    joined: {
+      pollMs: 1,
+      environment: async () => environments.length > 1 ? environments.shift()! : environments[0],
+      addEnvironment: async (instanceId: string) => { calls.push(`add:${instanceId}`); },
+      operate: async (machineId: string, operation: unknown, onProgress: (progress: { phase: string; message?: string }) => void) => {
+        calls.push(`${machineId}:${JSON.stringify(operation)}`);
+        onProgress({ phase: "tools", message: "Installing Codex…" });
+        return { ok: true, message: "Ready.", checks: [{ id: "codex", label: "Codex", status: "pass" }, { id: "codex-auth", label: "Codex signed in", status: "warn" }] };
+      },
+      signIn: async (machineId: string, provider: string, publish: (progress: CloudRunWorkerSetupProgress) => Promise<unknown> | void) => {
+        calls.push(`sign-in:${machineId}:${provider}`);
+        await publish({ stage: "codex-auth", message: "Enter the code on the Codex page.", authUrl: "https://auth.example/device", authCode: "ABCD-EFGH",
+          authProvider: "codex-cli", authRequestId: "sign-in-1" });
+        return { outcome: "completed" as const, message: "Codex sign-in completed." };
+      }
+    }
+  };
+  const service = new AwsWorkerSetupService(aws as any, settings as any, program);
+  const result = await service.start({ operationId: "aws-joined" });
+  assert.equal(result.operation.phase, "ready", result.operation.message);
+  assert.deepEqual(started, ["running"]);
+  assert.deepEqual(calls, ["add:i-shared", `m-aws:${JSON.stringify({ op: "tools.setup", scope: { providers: ["codex-cli"], signedInByKey: [] } })}`, "sign-in:m-aws:codex-cli"]);
+  assert.deepEqual(result.operation.setupSteps?.map((step) => [step.id, step.state]), [["instance", "done"], ["program", "done"], ["tools", "done"], ["sign-in-codex", "done"]]);
+  assert.ok(saved.some((value) => value.message === "Installing Codex…" && value.setupSteps?.find((step) => step.id === "tools")?.state === "current"));
+  // The page and code are in the window while the sign-in waits, and gone after.
+  assert.ok(saved.some((value) => value.authCode === "ABCD-EFGH" && value.authRequestId === "sign-in-1"
+    && value.setupSteps?.find((step) => step.id === "sign-in-codex")?.state === "current"));
+  assert.equal(result.operation.authUrl, undefined);
+});
+
+test("a joined instance's skipped sign-in is skipped in the steps, said in Ready, and not asked again by a retry", async () => {
+  let previous: AwsWorkerOperationSnapshot | undefined;
+  const settings = { ...PROVIDER_SETTINGS, getAwsWorkerOperation: async () => previous, listAgentEnvironmentVariables: async () => [],
+    saveAwsWorkerOperation: async (value: AwsWorkerOperationSnapshot) => { previous = value; } };
+  const aws = { ...RUNNING_AWS, prepareWorker: async () => ({ ...PREPARED, handle: { ...PREPARED.handle, keyName: "", joined: true } }),
+    ensureJoinedRunning: async () => undefined };
+  let signIns = 0;
+  const program = { installed: async () => false, joined: {
+    pollMs: 1,
+    environment: async () => ({ machineId: "m-aws", connected: true, seen: false }),
+    addEnvironment: async () => undefined,
+    operate: async () => ({ ok: true, message: "Ready.", checks: [{ id: "codex-auth", label: "Codex signed in", status: "warn" }] }),
+    signIn: async () => { signIns++; return { outcome: "skipped" as const, message: "Codex sign-in skipped." }; }
+  } };
+  const service = new AwsWorkerSetupService(aws as any, settings as any, program);
+  const first = await service.start({ operationId: "aws-joined-skip" });
+  assert.equal(first.operation.phase, "ready");
+  assert.match(first.operation.message, /Codex is not signed in/);
+  assert.deepEqual(first.operation.setupSteps?.find((step) => step.id === "sign-in-codex")?.state, "skipped");
+  const again = await service.start({ operationId: "aws-joined-skip" });
+  assert.equal(again.operation.phase, "ready");
+  assert.equal(signIns, 1);
+});
+
+test("a joined instance whose machine reports missing tools ends with the tools step failed and a retry", async () => {
+  const settings = { ...PROVIDER_SETTINGS, getAwsWorkerOperation: async () => undefined, listAgentEnvironmentVariables: async () => [],
+    saveAwsWorkerOperation: async () => undefined };
+  const aws = { ...RUNNING_AWS, prepareWorker: async () => ({ ...PREPARED, handle: { ...PREPARED.handle, keyName: "", joined: true } }),
+    ensureJoinedRunning: async () => undefined };
+  const program = { installed: async () => true, joined: {
+    pollMs: 1,
+    environment: async () => ({ machineId: "m-aws", connected: true, seen: true }),
+    addEnvironment: async () => { throw new Error("its environment is there"); },
+    operate: async () => ({ ok: false, message: "Codex is not installed.", checks: [{ id: "codex", label: "Codex", status: "fail" }] }),
+    signIn: async () => { throw new Error("no sign-in after tools that failed"); }
+  } };
+  const service = new AwsWorkerSetupService(aws as any, settings as any, program);
+  const result = await service.start({ operationId: "aws-joined-fail" });
+  assert.equal(result.operation.phase, "error");
+  assert.equal(result.operation.retryable, true);
+  assert.deepEqual(result.operation.setupSteps?.map((step) => [step.id, step.state, step.detail]), [
+    ["instance", "done", "t3.small · 8 GiB disk · us-east-1"], ["tools", "failed", "Not ready: Codex."]
+  ]);
+});
+
+test("with Codex, Claude Code and Grok on, each sign-in comes in its own step, in the order they are listed", async () => {
+  const settings = { getPublicSettings: async () => ({ providers: [
+    { kind: "grok-cli", enabled: true, label: "Grok" }, { kind: "claude-code", enabled: true, label: "Claude" }, { kind: "codex-cli", enabled: true, label: "Codex" }
+  ] }), getAwsWorkerOperation: async () => undefined, listAgentEnvironmentVariables: async () => [], saveAwsWorkerOperation: async () => undefined };
+  const asked: string[] = [];
+  const program = { installed: async () => false, joined: { ...JOINED.joined,
+    environment: async () => ({ machineId: "m-aws", connected: true, seen: false }),
+    operate: async () => ({ ok: true, message: "Ready.", checks: [] }),
+    signIn: async (_machineId: string, provider: string) => { asked.push(provider); return { outcome: "skipped" as const, message: `${provider} skipped.` }; }
+  } };
+  const result = await new AwsWorkerSetupService(RUNNING_AWS as any, settings as any, program).start({ operationId: "all-three" });
+  assert.equal(result.operation.phase, "ready");
+  assert.deepEqual(asked, ["codex-cli", "claude-code", "grok-cli"]);
+  assert.deepEqual(result.operation.setupSteps?.map((step) => step.id), ["instance", "program", "tools", "sign-in-codex", "sign-in-claude", "sign-in-grok"]);
+});
+
+test("an instance this computer set up over SSH moves to the server first, then is set up through it", async () => {
+  let handle: Record<string, unknown> = { ...PREPARED.handle, joined: undefined, keyName: "accordagents-worker-a" };
+  const settings = { ...PROVIDER_SETTINGS, getAwsWorkerOperation: async () => undefined, listAgentEnvironmentVariables: async () => [],
+    saveAwsWorkerOperation: async () => undefined,
+    getPublicSettings: async () => ({ ...(await PROVIDER_SETTINGS.getPublicSettings()), cloudRuns: { awsHandle: handle } }) };
+  const order: string[] = [];
+  const aws = { ...RUNNING_AWS, prepareWorker: async () => ({ ...PREPARED, handle: { ...handle } }),
+    ensureInstanceRunning: async () => { order.push("running"); },
+    ensureJoinedRunning: async () => { order.push("joined-running"); } };
+  const program = { ...JOINED, awaitMove: async (say: (message: string) => void) => {
+    order.push("move");
+    say("Updating the program on your cloud machine…");
+    handle = { ...handle, joined: true, keyName: "" };
+  } };
+  const result = await new AwsWorkerSetupService(aws as any, settings as any, program).start({ operationId: "legacy" });
+  assert.equal(result.operation.phase, "ready", result.operation.message);
+  assert.deepEqual(order, ["running", "move", "joined-running"]);
+  // A computer that cannot move it says so, and nothing reaches it over SSH.
+  handle = { ...handle, joined: undefined, keyName: "accordagents-worker-a" };
+  const refused = await new AwsWorkerSetupService(aws as any, settings as any, JOINED).start({ operationId: "legacy-2" });
+  assert.equal(refused.operation.phase, "error");
+  assert.match(refused.operation.message, /cannot move an instance set up over SSH/);
+  // A move that ended without the instance switched to the server is not taken for one.
+  handle = { ...handle, joined: undefined };
+  const stuck = await new AwsWorkerSetupService(aws as any, settings as any, { ...JOINED, awaitMove: async () => undefined }).start({ operationId: "legacy-3" });
+  assert.match(stuck.operation.message, /could not switch it to the server/);
+});
+
+
+test("the first setup asks what the machine gets once it joined, and goes on as a first setup with the answer", async () => {
+  let previous: AwsWorkerOperationSnapshot | undefined;
+  const settings = { ...PROVIDER_SETTINGS, getAwsWorkerOperation: async () => previous, listAgentEnvironmentVariables: async () => [{ key: "OPENAI_API_KEY" }],
+    saveAwsWorkerOperation: async (value: AwsWorkerOperationSnapshot) => { previous = value; } };
+  const calls: string[] = [];
+  let sharing: { sharing: Record<string, boolean>; chosenAt?: string } = { sharing: { claudeMd: false, agentsMd: false, skills: false, rules: false, environment: false } };
+  // Its machine joined during the first run: the answer's run finds it seen.
+  let seen = false;
+  const program = { installed: async () => false, joined: {
+    pollMs: 1,
+    environment: async () => { const value = { machineId: "m-aws", connected: true, seen }; seen = true; return value; },
+    addEnvironment: async () => undefined,
+    operate: async (_machineId: string, operation: { op: string; scope?: { signedInByKey?: string[] } }) => {
+      calls.push(`${operation.op}:${JSON.stringify(operation.scope?.signedInByKey ?? [])}`);
+      return { ok: true, message: "Ready.", checks: [{ id: "codex-auth", label: "Codex signed in", status: "warn" }] };
+    },
+    signIn: async () => { calls.push("sign-in"); return { outcome: "completed" as const, message: "Signed in." }; },
+    firstChoice: {
+      sharing: async () => sharing as never,
+      save: async (_machineId: string, choice: { sharing: Record<string, boolean> }) => { calls.push("save"); sharing = { sharing: choice.sharing, chosenAt: "now" }; },
+      ready: async () => { calls.push("ready"); },
+      copy: async (_machineId: string, projects: readonly string[]) => { calls.push(...projects.map((item) => `copy:${item}`)); return { copied: ["site"], failed: [] }; },
+      copiedText: () => "Copied: site."
+    }
+  } };
+  const service = new AwsWorkerSetupService(RUNNING_AWS as any, settings as any, program);
+  const asked = await service.start({ operationId: "aws-first" });
+  assert.equal(asked.operation.phase, "needs-decision");
+  assert.deepEqual(asked.operation.machineChoice, { machineId: "m-aws" });
+  assert.deepEqual(calls, [], "nothing is set up before the choice");
+  // Put off, then Start again without an answer: asked again.
+  assert.equal((await service.start({ operationId: "aws-first" })).operation.phase, "needs-decision");
+
+  const choice = { sharing: { claudeMd: true, agentsMd: true, skills: true, rules: true, environment: false }, projects: ["/Users/lena/site"] };
+  const done = await service.start({ operationId: "aws-first", machineChoice: choice });
+  assert.equal(done.operation.phase, "ready", done.operation.message);
+  // Without its environment variables the machine has no keys to sign in with.
+  assert.deepEqual(calls, ["save", "ready", "copy:/Users/lena/site", "tools.setup:[]", "sign-in"]);
+  assert.deepEqual(done.operation.setupSteps?.map((step) => [step.id, step.state]),
+    [["instance", "done"], ["program", "done"], ["sharing", "done"], ["projects", "done"], ["tools", "done"], ["sign-in-codex", "done"]]);
+  assert.equal(done.operation.machineChoice, undefined);
 });

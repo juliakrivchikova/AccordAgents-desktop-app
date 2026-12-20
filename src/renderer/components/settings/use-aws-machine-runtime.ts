@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { AwsWorkerStatus } from "../../../shared/types";
-import type { MachineLinkStatus, MachineListResult, MachineRecord } from "../../../shared/machineLink";
+import type { MachineLinkStatus, MachineRecord } from "../../../shared/machineLink";
+import { useMachineList } from "./use-machine-list";
 import {
   machineRuntimeStatus,
   type MachineInstallRecord,
@@ -30,17 +31,12 @@ export interface AwsMachineRuntime {
 /** The cloud program on the AWS instance: its version, its updates and its
  *  link to this computer, kept current from the desktop's own events. */
 export function useAwsMachineRuntime(status: AwsWorkerStatus | null): AwsMachineRuntime {
-  const [machines, setMachines] = useState<MachineListResult>();
-  const [unavailable, setUnavailable] = useState(false);
+  const { machines, unavailable } = useMachineList();
   const [installs, setInstalls] = useState<MachineInstallRecord[]>([]);
   const [liveOps, setLiveOps] = useState<Record<string, MachineInstallSnapshot>>({});
   const [desktopVersion, setDesktopVersion] = useState<string>();
   useEffect(() => {
     let cancelled = false;
-    let version = 0;
-    void window.consensus.listMachines().then(value => { if (!cancelled && version === 0) setMachines(value); })
-      .catch(() => { if (!cancelled && version === 0) setUnavailable(true); });
-    const off = window.consensus.onMachinesUpdated(value => { version++; if (!cancelled) { setMachines(value); setUnavailable(false); } });
     const refreshInstalls = (): void => {
       void window.consensus.listMachineInstalls?.().then(records => { if (!cancelled) setInstalls(records); }).catch(() => undefined);
     };
@@ -50,7 +46,7 @@ export function useAwsMachineRuntime(status: AwsWorkerStatus | null): AwsMachine
       setLiveOps(current => ({ ...current, [snapshot.machineId]: snapshot }));
       refreshInstalls();
     });
-    return () => { cancelled = true; off(); offInstall?.(); };
+    return () => { cancelled = true; offInstall?.(); };
   }, []);
 
   const id = status?.actualSpec?.instanceId ?? status?.handle?.instanceId;

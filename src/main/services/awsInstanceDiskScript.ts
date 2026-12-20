@@ -89,7 +89,7 @@ CACHE_DIRS = [os.path.join(HOME, ".npm"), os.path.join(HOME, ".cache"),
 QA_BROWSERS = [os.path.join(c, "ms-playwright") for c in CACHE_DIRS]
 # Sign-ins that live in a cache folder.
 CACHE_SIGN_INS = [os.path.join(c, "huggingface", name) for c in CACHE_DIRS for name in ("token", "stored_tokens")]
-PROGRAM_ROOT = re.compile(r"accordagents-(?:[0-9a-f]{24}|machine)")
+PROGRAM_ROOT = re.compile(r"accordagents-(?:[0-9a-f]{24}|machine|env-[0-9a-f]{24})")
 PROC = os.environ.get("ACCORDAGENTS_DISK_PROC", "/proc")
 UNIT_DIRS = ["/etc/systemd/system", os.path.join(HOME, ".config/systemd/user")]
 GIT_ENV = dict(os.environ, GIT_OPTIONAL_LOCKS="0", GIT_TERMINAL_PROMPT="0")
@@ -251,6 +251,9 @@ def other_roots():
 
 def program_data_for(root):
     name = os.path.basename(root)
+    # An environment that joined by itself keeps its data in .accordagents/env-<key>.
+    if name.startswith("accordagents-env-"):
+        return os.path.join(DOT, name[len("accordagents-"):])
     return os.path.join(DOT, "machine" if name == "accordagents-machine" else name)
 
 def owned(p):

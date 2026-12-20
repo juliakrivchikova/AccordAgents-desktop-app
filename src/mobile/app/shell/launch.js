@@ -4,6 +4,7 @@ import {
   isNearBottom, keepingReaderAtLatest, openThreadRootId, placeJumpToLatest, scrollToLatest, scrollToLatestWhenSettled,
   setJumpToLatestVisible, setOpenThreadRootId, threadSurface
 } from "../chat/chatScroll.js";
+import { startMachineStartsWatch } from "../cards/machineCards.js";
 import { loadEarlierMessages } from "../chat/loadEarlier.js";
 import { startThinkingClock } from "../chat/messageRows.js";
 import { render } from "../chat/render.js";
@@ -768,6 +769,7 @@ export async function initHubSession(pairing) {
   void ensurePushSubscription().catch(function () { return undefined; });
   startHubProgressPolling();
   void refreshHubMachines();
+  startMachineStartsWatch();
   void markHubNoticesSeen();
   void pruneSentHubEntries().catch(function () { return undefined; });
 }

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { updateFailureText } from "./aws-program-section";
-import { setupItems } from "./aws-setup-section";
+import { setupItems } from "./aws-setup-items";
 import { formatBytes, keptText } from "./use-aws-disk";
 import { deleteQuestion } from "./aws-disk-browser";
 import { awsStatusNeedsAttention } from "./use-aws-attention";

@@ -435,7 +435,14 @@ export const HUB_MACHINE_SETTINGS_PATH = "/v3/machine-settings";
 export interface HubMachineSettingsPut {
   machineId: string;
   sealed: string;
+  /** The bodies the sealed document names (its parts of the User's agent
+   *  setup): the server keeps them while a machine in its roster has this
+   *  document, past the day an upload is kept. Their hashes only. */
+  bodies?: string[];
 }
+
+/** At most this many bodies one machine's settings keep on the server. */
+export const HUB_MACHINE_SETTINGS_MAX_BODIES = 2048;
 
 export interface HubMachineSettings {
   /** Absent while the computer has published nothing for this machine. */

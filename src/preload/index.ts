@@ -20,15 +20,7 @@ import type {
 } from "../shared/machineLink";
 import type {
   MachineInstallRecord,
-  MachineInstallRequest,
-  MachineInstallResult,
-  MachineInstallSnapshot,
-  MachineMirrorBootstrapRequest,
-  MachineMirrorBootstrapResult,
-  MachineRuntimePayloadInfo,
-  MachineRuntimeProbe,
-  MachineSshTarget,
-  MachineUpgradeRequest
+  MachineInstallSnapshot
 } from "../shared/machineInstall";
 import type {
   AwsDiskChosenWork,
@@ -67,7 +59,6 @@ import type {
   ChatSearchRequest,
   CloudRunsSettingsUpdate,
   CloudCliKind,
-  CloudRunWorkerSettings,
   CloudRunWorkerSetupProgress,
   ConnectAwsWorkerRequest,
   AwsWorkerOperationSnapshot,
@@ -429,9 +420,8 @@ const bridge: AppBridge = {
   setChatPromptContext: (settings: ChatPromptContextSettings) =>
     ipcRenderer.invoke("settings:set-chat-prompt-context", settings),
   saveCloudRunsSettings: (update: CloudRunsSettingsUpdate) => ipcRenderer.invoke("settings:save-cloud-runs", update),
-  testCloudRunWorker: (request?: CloudRunWorkerSettings) => ipcRenderer.invoke("cloud-runs:test-worker", request),
-  diagnoseCloudRunWorker: (request?: CloudRunWorkerSettings) => ipcRenderer.invoke("cloud-runs:diagnose-worker", request),
-  setupCloudRunWorker: (request?: CloudRunWorkerSettings, options?: { signIn?: CloudCliKind | "none" }) => ipcRenderer.invoke("cloud-runs:setup-worker", request, options),
+  diagnoseCloudRunWorker: () => ipcRenderer.invoke("cloud-runs:diagnose-worker"),
+  setupCloudRunWorker: (options?: { signIn?: CloudCliKind | "none" }) => ipcRenderer.invoke("cloud-runs:setup-worker", options),
   getCloudRunSetupProgress: () => ipcRenderer.invoke("cloud-runs:get-setup-progress"),
   submitCloudRunAuthCode: request => ipcRenderer.invoke("cloud-runs:submit-auth-code", request),
   cancelCloudRunAuth: requestId => ipcRenderer.invoke("cloud-runs:cancel-auth", requestId),
@@ -607,6 +597,7 @@ const bridge: AppBridge = {
   updateArtifactDraftRoster: (request: UpdateArtifactDraftRosterRequest) => ipcRenderer.invoke("artifacts:drafts:set-roster", request),
   publishArtifact: (request: PublishArtifactRequest) => ipcRenderer.invoke("artifacts:publish", request),
   listMachines: (): Promise<MachineListResult> => ipcRenderer.invoke("machines:list"),
+  getThisMachine: () => ipcRenderer.invoke("machines:this-machine"),
   prepareCloudRun: (request) => ipcRenderer.invoke("machines:prepare-cloud-run", request),
   getCloudRunPreparation: (request) => ipcRenderer.invoke("machines:get-cloud-run-preparation", request),
   onCloudRunPreparationProgress: (callback) => {
@@ -617,19 +608,39 @@ const bridge: AppBridge = {
   createMachine: (request: CreateMachineRequest): Promise<CreateMachineResult> => ipcRenderer.invoke("machines:create", request),
   removeMachine: (request: RemoveMachineRequest): Promise<MachineListResult> => ipcRenderer.invoke("machines:remove", request),
   machineEnrollment: (request: MachineEnrollmentRequest): Promise<CreateMachineResult> => ipcRenderer.invoke("machines:enrollment", request),
-  probeMachineInstall: (request: { machineId: string; target: MachineSshTarget }): Promise<MachineRuntimeProbe> =>
-    ipcRenderer.invoke("machines:install-probe", request),
-  installMachine: (request: MachineInstallRequest): Promise<MachineInstallResult> => ipcRenderer.invoke("machines:install", request),
-  upgradeMachine: (request: MachineUpgradeRequest): Promise<MachineInstallResult> => ipcRenderer.invoke("machines:upgrade", request),
-  bootstrapMachineProjectMirror: (request: MachineMirrorBootstrapRequest): Promise<MachineMirrorBootstrapResult> =>
-    ipcRenderer.invoke("machines:bootstrap-mirror", request),
+  createMachineInvite: (): Promise<import("../shared/machineLink").CreateMachineInviteResult> => ipcRenderer.invoke("machines:create-invite"),
+  getHostedMachines: () => ipcRenderer.invoke("hosted:view"),
+  prepareHostedMac: () => ipcRenderer.invoke("hosted:prepare"),
+  getHostedPreparation: () => ipcRenderer.invoke("hosted:prepare-state"),
+  checkHostedLink: (link) => ipcRenderer.invoke("hosted:check-link", link),
+  getHostedSizeLimits: (vmId) => ipcRenderer.invoke("hosted:limits", vmId),
+  createHostedMachine: (request) => ipcRenderer.invoke("hosted:create", request),
+  listHostedCreations: () => ipcRenderer.invoke("hosted:creations"),
+  resizeHostedMachine: (request) => ipcRenderer.invoke("hosted:resize", request),
+  deleteHostedMachine: (vmId) => ipcRenderer.invoke("hosted:delete", vmId),
+  onHostedPrepareProgress: (callback) => {
+    const listener = (_event: unknown, snapshot: import("../shared/types").HostedPrepareSnapshot): void => callback(snapshot);
+    ipcRenderer.on("hosted:prepare-progress", listener);
+    return () => ipcRenderer.off("hosted:prepare-progress", listener);
+  },
+  onHostedCreateProgress: (callback) => {
+    const listener = (_event: unknown, snapshot: import("../shared/types").HostedCreateSnapshot): void => callback(snapshot);
+    ipcRenderer.on("hosted:create-progress", listener);
+    return () => ipcRenderer.off("hosted:create-progress", listener);
+  },
+  onHostedMachinesUpdated: (callback) => {
+    const listener = (_event: unknown, view: import("../shared/types").HostedMachinesView): void => callback(view);
+    ipcRenderer.on("hosted:updated", listener);
+    return () => ipcRenderer.off("hosted:updated", listener);
+  },
+  createAwsMachine: (request: import("../shared/machineLink").CreateAwsMachineRequest): Promise<import("../shared/machineLink").CreateAwsMachineResult> =>
+    ipcRenderer.invoke("machines:create-aws", request),
   listMachineInstalls: (): Promise<MachineInstallRecord[]> => ipcRenderer.invoke("machines:install-list"),
   listTrustedDevices: (): Promise<MachineTrustedDevicesResult> => ipcRenderer.invoke("machines:trusted-devices"),
   trustDevice: (request: SaveTrustedDeviceRequest): Promise<MachineTrustedDevicesResult> =>
     ipcRenderer.invoke("machines:trust-device", request),
   untrustDevice: (deviceId: string): Promise<MachineTrustedDevicesResult> =>
     ipcRenderer.invoke("machines:untrust-device", deviceId),
-  machineRuntimePayload: (): Promise<MachineRuntimePayloadInfo> => ipcRenderer.invoke("machines:install-payload"),
   onMachineInstallProgress: (callback: (snapshot: MachineInstallSnapshot) => void) => {
     const listener = (_event: unknown, snapshot: MachineInstallSnapshot): void => callback(snapshot);
     ipcRenderer.on("machines:install-progress", listener);
@@ -642,10 +653,43 @@ const bridge: AppBridge = {
     ipcRenderer.on("plan-usage:changed", listener);
     return () => ipcRenderer.removeListener("plan-usage:changed", listener);
   },
+  checkRemoteVm: (machineId: string) => ipcRenderer.invoke("machines:remote-vm-checks", machineId),
+  setUpRemoteVm: (machineId, choice) => ipcRenderer.invoke("machines:remote-vm-setup", machineId, choice),
+  getMachineSharing: (machineId) => ipcRenderer.invoke("machines:sharing", machineId),
+  saveMachineSharing: (machineId, sharing) => ipcRenderer.invoke("machines:sharing-save", machineId, sharing),
+  getMachineSharingSources: () => ipcRenderer.invoke("machines:sharing-sources"),
+  getMachineDisk: (machineId, options) => ipcRenderer.invoke("machines:disk", machineId, options),
+  cleanMachineDisk: (machineId, category) => ipcRenderer.invoke("machines:disk-clean", machineId, category),
+  listMachineFiles: (machineId, path) => ipcRenderer.invoke("machines:disk-list", machineId, path),
+  deleteMachineFiles: (machineId, paths, options) => ipcRenderer.invoke("machines:disk-delete", machineId, paths, options),
+  listMachineProjects: (machineId) => ipcRenderer.invoke("machines:projects", machineId),
+  addMachineProject: (machineId, localPath) => ipcRenderer.invoke("machines:project-add", machineId, localPath),
+  cancelMachineProjectAdd: (machineId, localPath) => ipcRenderer.invoke("machines:project-add-cancel", machineId, localPath),
+  onMachineProjectProgress: (callback) => {
+    const listener = (_event: unknown, progress: AwsInstanceProjectProgress & { machineId: string }): void => callback(progress);
+    ipcRenderer.on("machines:project-progress", listener);
+    return () => ipcRenderer.off("machines:project-progress", listener);
+  },
+  listRemoteVmSetups: () => ipcRenderer.invoke("machines:remote-vm-setups"),
+  onRemoteVmSetupProgress: (callback) => {
+    const listener = (_event: unknown, snapshot: import("../shared/types").RemoteVmSetupSnapshot): void => callback(snapshot);
+    ipcRenderer.on("machines:remote-vm-setup-progress", listener);
+    return () => ipcRenderer.off("machines:remote-vm-setup-progress", listener);
+  },
   onMachinesUpdated: (callback: (result: MachineListResult) => void) => {
     const listener = (_event: unknown, result: MachineListResult): void => callback(result);
     ipcRenderer.on("machines:updated", listener);
     return () => ipcRenderer.off("machines:updated", listener);
+  },
+  getMachineStarts: () => ipcRenderer.invoke("machine-starts:view"),
+  retryMachineProgram: (machineId) => ipcRenderer.invoke("machines:program-retry", machineId),
+  confirmMachineStart: (requestId, startHash) => ipcRenderer.invoke("machine-starts:confirm", requestId, startHash),
+  dismissMachineKeyEvent: (eventId) => ipcRenderer.invoke("machine-starts:dismiss", eventId),
+  removeMachineByDevice: (deviceId) => ipcRenderer.invoke("machine-starts:remove", deviceId),
+  onMachineStartsChanged: (callback) => {
+    const listener = (_event: unknown, view: import("../shared/machineDiskKey").MachineStartsView): void => callback(view);
+    ipcRenderer.on("machine-starts:changed", listener);
+    return () => ipcRenderer.off("machine-starts:changed", listener);
   },
   listScripts: () => ipcRenderer.invoke("scripts:list"),
   getScriptRevision: (request) => ipcRenderer.invoke("scripts:get-revision", request),

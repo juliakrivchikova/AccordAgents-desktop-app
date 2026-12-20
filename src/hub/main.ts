@@ -17,6 +17,10 @@ import { HubChangeFeed, HubPhoneApi } from "./hubPhone";
 import { HubProgress, HubWaker, cardNotice, phoneMessageHomes, replyNotice, turnHomes } from "./hubPhoneState";
 import { isDeviceEventBlobReference } from "../shared/deviceEventBlobs";
 import { HubServer } from "./hubServer";
+import type { MachineKeyNotice } from "./hubServer/machineDiskKeys";
+import { machineCopyNotice, machineStartNotice } from "../shared/machineStartTexts";
+import { readCloudInstanceId } from "./hubInstance";
+import { MACHINE_SETTINGS_PIN_REASON } from "./hubServer/requestChecks";
 import { loadOrCreateHubKey, type HubKey } from "./hubKey";
 
 declare const __HUB_VERSION__: string | undefined;
@@ -90,6 +94,13 @@ export function hubId(dir = userDataPath()): string {
   const id = `hub-${randomUUID()}`;
   writeFileSync(file, JSON.stringify({ hubId: id }), { mode: 0o600 });
   return id;
+}
+
+/** What a phone's notification says about a machine's disk key (agreement on
+ *  disk encryption, 12; the words are settled with the mockups v16). */
+function machineKeyNotice(notice: MachineKeyNotice): Parameters<ReturnType<StorageService["hub"]>["addNotice"]>[0] {
+  const words = notice.kind === "start" ? machineStartNotice(notice.machineName, notice.addressChanged === true, "phone") : machineCopyNotice(notice.machineName);
+  return { conversationId: "", kind: "machine", title: words.title, body: words.body, createdAt: new Date().toISOString() };
 }
 
 /**
@@ -272,7 +283,12 @@ export function composeHub(options: {
     ops,
     memory,
     tasks,
-    alerts
+    alerts,
+    // A machine's start waits for the owner, or a copy tried one: her
+    // phones that see the whole account are rung (none of one chat).
+    onMachineKeyNotice: (notice) => {
+      void notify(machineKeyNotice(notice)).catch((error) => log("hub.notice.error", { message: error instanceof Error ? error.message : String(error) }));
+    }
   });
   waker.start();
   void semantic.start().catch((error: unknown) => log("hub.semantic.start-error", { message: error instanceof Error ? error.message : String(error) }));
@@ -332,6 +348,12 @@ export async function startHub(args: HubArgs): Promise<() => Promise<void>> {
     ec2Endpoint: loopbackEndpoint(process.env.ACCORDAGENTS_HUB_EC2_ENDPOINT)
   });
   const { server } = hub;
+  // Before it answers anyone: a server on another instance than last time
+  // was restored from a snapshot, and releases no disk key until its owner's
+  // computer checks the roster with it.
+  // A slow metadata service is asked again: a server that cannot tell its
+  // instance waits for the roster as a restored one does.
+  await server.noteInstance(await readCloudInstanceId(fetch, 3));
   const https = Boolean(args.cert && args.key && existsSync(args.cert) && existsSync(args.key));
   if (https) {
     await server.listenHttps(args.httpsPort, { cert: args.cert!, key: args.key! }, args.host);
@@ -354,6 +376,7 @@ export async function startHub(args: HubArgs): Promise<() => Promise<void>> {
     renewPins: async () => {
       // Each on its own: a failure of one never skips the other's pins.
       await renewSessionPins(storage).catch((error: unknown) => log("hub.session-pins.error", { message: error instanceof Error ? error.message : String(error) }));
+      await renewMachineSettingsPins(storage).catch((error: unknown) => log("hub.machine-settings-pins.error", { message: error instanceof Error ? error.message : String(error) }));
       await renewPicturePins(storage);
     }
   });
@@ -424,6 +447,12 @@ async function renewPicturePins(storage: StorageService): Promise<void> {
  *  it was put up with a day's pin only. */
 async function renewSessionPins(storage: StorageService): Promise<void> {
   await storage.deviceEventBlobs().pinOnly(await storage.hub().namedSessionHandoffHashes(), "session");
+}
+
+/** The parts of the User's agent setup a machine's settings name are kept
+ *  while that machine is in the roster, looked up before every sweep. */
+async function renewMachineSettingsPins(storage: StorageService): Promise<void> {
+  await storage.deviceEventBlobs().pinOnly(await storage.hub().namedMachineSettingsHashes(), MACHINE_SETTINGS_PIN_REASON);
 }
 
 function loopbackEndpoint(value: string | undefined): string | undefined {

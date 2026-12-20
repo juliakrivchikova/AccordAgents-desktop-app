@@ -20,9 +20,13 @@ import path from "node:path";
 import { artifactMembersForConversation } from "../shared/artifacts";
 import { assertMobilePairingPackage, type MobilePairingPackage } from "../shared/mobilePairing";
 import { deriveMachineChannelKey } from "../shared/machineChannelKey";
-import { isMachineSettingsDocument } from "../shared/machineLink";
+import { isMachineServerAddress, isMachineSettingsDocument, type MachineServerAddress } from "../shared/machineLink";
+import { isMachineAgentSetupPack } from "../shared/machineAgentSetup";
+import { MachineAgentSetupApplier } from "./agentSetup";
+import { machineSystemSummary } from "./systemSummary";
 import { createArtifactToolDispatcher, urgentAlertOutboxStore, wireArtifactToolHandler, wireChatAppToolHandlers, wireMemoryToolHandler, wireTaskToolHandler, wireUrgentAlertToolHandler } from "../main/appToolWiring";
 import { createHeadlessPlatform, setHostPlatform, userDataPath } from "../main/platform";
+import { MachineOwnerConflict, noteFreshJoinData, recordMachineOwnerOnceKnown, startForMachineOwner } from "./machineOwner";
 import { AgentEnvironmentService } from "../main/services/agentEnvironment";
 import { AppMcpService } from "../main/services/appMcp";
 import { AppSkillsService } from "../main/services/appSkills";
@@ -56,84 +60,27 @@ import { StorageService } from "../main/services/storage";
 import { UserSkillsService } from "../main/services/userSkills";
 import { ScriptService, handleScriptsOperation } from "../main/services/scripts";
 import { HubTunnelClient } from "../main/services/hubTunnelClient";
+import { finishSetupCommand, runMachineJoin } from "./join";
+import { parseArgs, type MachineArgs } from "./args";
+import { MachineProgramUpdater } from "./programUpdate";
+import { fetchConfirmedRelease } from "./programFetch";
+import { commitHostReboot } from "./hostReboot";
+import { machineWatchdogScript, machineWatchdogUnits, MACHINE_WATCHDOG_VERSION } from "../main/services/machineWatchdog";
+import { machineRootHelperScript } from "../main/services/machineRootHelper";
+import { takeWatchdog } from "./takeWatchdog";
+import { isEncryptedMachine, rootHelper, rootHelperKnows, startDiskPassChanges, type DiskPassChanges } from "./diskPass";
+import { startKernelChecks } from "./kernelTrial";
+import { abandonCutShortMove, finishCutShortMove, forgetLeftServers, moveToServer, moveUnfinished, namesAnotherServer } from "./serverMove";
+import { MachineJoinRefused } from "../main/services/machineJoinClient";
+import { MACHINE_JOIN_REFUSED_EXIT_CODE } from "../shared/machineJoin";
 import { HubClient } from "../main/services/hubClient";
 import { ServerChatLink } from "../main/services/serverChatLink";
 import { PlanUsageLink } from "../main/services/planUsageLink";
 import { ScriptSecretStore, ScriptStore } from "../main/services/scriptStore";
 import { machineScriptHostPhrase } from "../shared/scripts";
-
-interface MachineArgs {
-  enrollmentPath: string;
-  userDataDir?: string;
-  machineName?: string;
-  configurePower?: boolean;
-  /** Setup only: ask AWS whether the key on stdin works, writing nothing. */
-  checkPower?: boolean;
-  /** Setup only: put back the power key the last configure replaced (a
-   *  runtime that did not come back after the handover). */
-  revertPower?: boolean;
-  maintenanceCommand?: string[];
-  /** Setup only: print this machine's device identity (creating it once). */
-  deviceIdentity?: boolean;
-}
-
-function parseArgs(argv: string[]): MachineArgs {
-  let enrollmentPath = process.env.ACCORDAGENTS_MACHINE_ENROLLMENT?.trim() ?? "";
-  let userDataDir = process.env.ACCORDAGENTS_USER_DATA_DIR?.trim() || undefined;
-  let machineName = process.env.ACCORDAGENTS_MACHINE_NAME?.trim() || undefined;
-  let configurePower = false;
-  let checkPower = false;
-  let revertPower = false;
-  let deviceIdentity = false;
-  let maintenance = false;
-  let maintenanceCommand: string[] | undefined;
-  for (let index = 0; index < argv.length; index += 1) {
-    const arg = argv[index];
-    const next = (): string => {
-      const value = argv[index + 1];
-      if (value === undefined) {
-        throw new Error(`${arg} requires a value.`);
-      }
-      index += 1;
-      return value;
-    };
-    if (arg === "--" && maintenance) {
-      maintenanceCommand = argv.slice(index + 1);
-      break;
-    } else if (arg === "--maintenance") {
-      maintenance = true;
-    } else if (arg === "--enrollment") {
-      enrollmentPath = next();
-    } else if (arg === "--user-data") {
-      userDataDir = next();
-    } else if (arg === "--name") {
-      machineName = next();
-    } else if (arg === "--configure-power") {
-      configurePower = true;
-    } else if (arg === "--check-power") {
-      checkPower = true;
-    } else if (arg === "--revert-power") {
-      revertPower = true;
-    } else if (arg === "--device-identity") {
-      deviceIdentity = true;
-    } else if (arg === "--help" || arg === "-h") {
-      console.log("Usage: accordagents-machine --enrollment <pairing.json> [--user-data <dir>] [--name <machine name>]\nSetup only: accordagents-machine --check-power (bounded JSON on stdin; asks AWS, writes nothing)\nSetup only: accordagents-machine --configure-power --user-data <dir> (bounded JSON on stdin; keys never in argv)\nSetup only: accordagents-machine --revert-power --user-data <dir> (puts back the key the last --configure-power replaced)");
-      process.exit(0);
-    }
-  }
-  if ([configurePower, revertPower, checkPower].filter(Boolean).length > 1) throw new Error("--check-power, --configure-power and --revert-power cannot be combined.");
-  if (maintenance && (!maintenanceCommand?.length || !userDataDir || configurePower || revertPower || checkPower)) {
-    throw new Error("Maintenance requires --user-data <dir> -- <command> [args] and cannot configure power at the same time.");
-  }
-  if (deviceIdentity && !userDataDir) {
-    throw new Error("Setup commands require --user-data <dir>.");
-  }
-  if (!enrollmentPath && !configurePower && !revertPower && !checkPower && !maintenance && !deviceIdentity) {
-    throw new Error("A machine enrollment file is required (--enrollment <pairing.json> or ACCORDAGENTS_MACHINE_ENROLLMENT).");
-  }
-  return { enrollmentPath: path.resolve(enrollmentPath || "."), userDataDir, machineName, configurePower, checkPower, revertPower, maintenanceCommand,
-    deviceIdentity };
-}
+import { MachineOperationRunner } from "../main/services/machineOperations/runner";
+import { machineOperations, applyGitIdentity, machineMaintenanceHandler, takePowerKeyFromDocument } from "./maintenance";
+import { MachineProjectCopies } from "./projectCopy";
 
 async function runMachineMaintenance(args: MachineArgs): Promise<void> {
   setHostPlatform(createHeadlessPlatform({ userDataDir: args.userDataDir }));
@@ -179,19 +126,19 @@ async function printDeviceIdentity(args: MachineArgs): Promise<void> {
   setHostPlatform(createHeadlessPlatform({ userDataDir: args.userDataDir }));
   const storage = new StorageService({ sqliteExecutable: "sqlite3" });
   await storage.init();
+  // A key made here is a new machine's that no machine ran with yet, as
+  // --join notes it: the join that follows does not take it for one.
+  if (!(await storage.getDeviceIdentityRecord())) await noteFreshJoinData(args.userDataDir!);
   const identity = await new DeviceIdentityService(storage).getOrCreateDeviceIdentity();
   await finishSetupCommand({ originId: identity.originId, publicKeyDerBase64: identity.publicKeyDerBase64 });
 }
 
-/** The storage keeps a sqlite3 process open; a setup command prints its one
- *  JSON line and exits instead of waiting for it. */
-function finishSetupCommand(result: unknown): Promise<never> {
-  return new Promise(() => {
-    process.stdout.write(`${JSON.stringify(result)}\n`, () => process.exit(0));
-  });
-}
 
 const POWER_KEY_CHECK_RETRY_MS = 5_000;
+/** A move to its owner's new server that could not be checked is tried again
+ *  this often; the server it left is asked to forget its key this often. */
+const SERVER_MOVE_RETRY_MS = 5 * 60_000;
+const SERVER_MOVE_FORGET_RETRY_MS = 60 * 60_000;
 
 /** The power key the installer pipes in: bounded, valid, and for this very
  * instance (IMDSv2). Anything wrong with it is a refusal, not a retry. */
@@ -274,7 +221,14 @@ function appSkillsSourceRoot(appPath: string): string {
 export async function startMachine(args: MachineArgs): Promise<() => Promise<void>> {
   const platform = createHeadlessPlatform({ userDataDir: args.userDataDir });
   setHostPlatform(platform);
+  // A move to another server cut short once its boot named that server: it
+  // ends before this program reaches either one, even for a release on trial
+  // (until it ends, /boot and the enrollment may name different servers, and
+  // it only ends a move begun before; closing review, 2026-12-20).
+  await finishCutShortMove({ enrollmentPath: args.enrollmentPath, userDataDir: userDataPath(), helper: rootHelper(), log: (event, data) => console.log(`${event} ${JSON.stringify(data)}`) })
+    .catch((error: unknown) => console.error(`The cut-short move to another server is not finished yet: ${error instanceof Error ? error.message : String(error)}`));
   const enrollment = readEnrollment(args.enrollmentPath);
+  const ownerRecord = await startForMachineOwner(userDataPath(), enrollment.issuer.originId);
 
   const settingsService = new SettingsService({ profileHome: process.env.ACCORD_AGENTS_MACHINE_PROFILE_HOME });
   const storageService = new StorageService({ sqliteExecutable: "sqlite3" });
@@ -412,7 +366,18 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
     .then((name) => typeof name === "string" && name.trim() ? name.trim() : undefined)
     .catch(() => undefined);
   const hubUrl = enrollment.hubUrl;
-  const hubClient = new HubClient({ url: hubUrl, identity: deviceIdentity });
+  // A machine that joined by a Server link knows its server's key: every
+  // request, the live link and its room wait for the server to prove it.
+  const pin = enrollment.hubKey ? { hubId: enrollment.hubId, hubKey: enrollment.hubKey } : undefined;
+  const hubClient = new HubClient({ url: hubUrl, identity: deviceIdentity, ...(pin ? { expect: async () => pin } : {}) });
+  // Its program updates itself from the release its owner's document names,
+  // with its watchdog to swap back one that does not confirm (2.6).
+  const program = new MachineProgramUpdater({
+    installRoot: process.cwd(), appDir: __dirname, download: (reference) => hubClient.downloadBytes(reference),
+    serverVersion: async () => (await hubClient.health()).version, log, onChanged: () => hostRef?.noteReportChanged()
+  });
+  await program.start();
+  void program.noteServer(hubUrl).catch(() => undefined);
   // The User's server owns every chat (Д1): this machine writes its members'
   // replies there and takes their turns from there, like every device (Д2).
   // It moves nothing there: the computer did that.
@@ -423,12 +388,39 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
     chat: chatService,
     readPaused: () => goingDown(),
     identity: deviceIdentity,
-    hubConfig: async () => ({ url: hubUrl }),
+    hubConfig: async () => ({ url: hubUrl, ...pin }),
     machineNames: async () => [],
     movesChats: false,
     artifacts: artifactService,
     log
   });
+  // Maintenance its computer asks for through the server, done here
+  // (agreement «единый механизм…», 2.1); the git identity comes with its settings.
+  let gitIdentity: { name?: string; email?: string } = {};
+  // The agent setup its settings name, taken from the User's server.
+  const agentSetup = new MachineAgentSetupApplier({
+    setupRoot: path.join(process.cwd(), "agent-setup"),
+    ...(process.env.ACCORD_AGENTS_MACHINE_PROFILE_HOME ? { profileHome: process.env.ACCORD_AGENTS_MACHINE_PROFILE_HOME } : {}),
+    download: (reference) => hubClient.downloadBytes(reference),
+    log
+  });
+  const copies = new MachineProjectCopies({ installRoot: process.cwd(), send: (body) => host.sendMaintenance(body) });
+  const operations = new MachineOperationRunner({
+    journalPath: path.join(userDataPath(), "maintenance-journal.json"),
+    instanceId: () => host.runtimeInstanceId,
+    handle: machineMaintenanceHandler({ installRoot: process.cwd(), userDataDir: userDataPath(), program, copies,
+      ...(process.env.ACCORD_AGENTS_MACHINE_PROFILE_HOME ? { profileHome: process.env.ACCORD_AGENTS_MACHINE_PROFILE_HOME } : {}) }, () => gitIdentity, agentSetup),
+    send: (body) => host.sendMaintenance(body),
+    changeRefused: () => host.goingDown() ? "The machine is stopping; try again once it is back."
+      : program.inTrial() ? "The machine is starting a new version of its program; try again in a few minutes." : undefined,
+    onChanged: () => host.noteReportChanged()
+  });
+  /** The stop key this program's idle stop runs with, and the last one it
+   *  refused, as its hello says (ids only). */
+  let heldPowerKeyId: string | undefined;
+  /** Why its last move to another server failed, for its page (its report). */
+  let serverMoveFailure: { reason: string; at: string } | undefined;
+  let refusedPowerKeyId: string | undefined;
   const host: MachineHostService = new MachineHostService(chatService, debugLogService, {
     pairing: enrollment,
     deviceId: identity.originId,
@@ -439,7 +431,8 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
     // This machine meets the computer that set it up in its room on the
     // User's server, for live control only.
     createClient: (pairing: MobilePairingPackage) => new HubTunnelClient({
-      hubUrl, rendezvousId: pairing.rendezvousId, role: "machine", identity: deviceIdentity
+      hubUrl, rendezvousId: pairing.rendezvousId, role: "machine", identity: deviceIdentity,
+      ...(pin ? { verify: async () => { await hubClient.health(); } } : {})
     }),
     storage: storageService,
     instancePath: path.join(userDataPath(), "machine-instance.json"),
@@ -454,6 +447,9 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
       try { return presence?.stopIntent()?.phase === "committed"; }
       catch { return false; }
     },
+    // A release on trial runs no task, not even one started by hand, and
+    // keeps no change a rollback would lose (2.6).
+    scriptChangesRefused: () => program.inTrial() ? "The machine is starting a new version of its program; try again in a few minutes." : undefined,
     detectProviders: () => cliAgentRunner.detectAgents(),
     // The mode, model and effort its CLIs start in with this machine's own
     // config: a main session that runs here starts in them.
@@ -480,9 +476,29 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
     scripts: {
       handle: (operation) => handleScriptsOperation(scriptService, operation),
       keepsHostAwake: () => scriptService.keepsHostAwake(),
+      running: () => scriptService.scriptsRunning(),
       scheduledCount: () => scriptService.scheduledCount(),
     },
-    plugins: () => pluginMirror.currentReports()
+    plugins: () => pluginMirror.currentReports(),
+    maintenance: {
+      operations: machineOperations(isEncryptedMachine(), rootHelperKnows, program.updatesItself),
+      followsServer: !isEncryptedMachine() || rootHelperKnows("disk-server"),
+      updatesItself: program.updatesItself,
+      request: (body) => operations.request(body),
+      input: (body) => operations.input(body),
+      piece: (body) => copies.piece(body),
+      report: () => ({
+        version: 1, at: new Date().toISOString(), appVersion: platform.appVersion(),
+        ...(isEncryptedMachine() ? { diskEncrypted: true } : {}), operations: operations.summaries(),
+        ...(program.updatesItself ? { program: program.report() } : {}),
+        system: machineSystemSummary(),
+        ...(serverMoveFailure ? { serverMoveFailure } : {})
+      }),
+      // A release on trial keeps the machine on while it has its time to
+      // confirm; past that (its server gone meanwhile) it may stop as before.
+      busy: () => operations.busy() || program.trialHoldsMachine(),
+      powerKey: () => ({ ...(heldPowerKeyId ? { powerKeyId: heldPowerKeyId } : {}), ...(refusedPowerKeyId ? { powerKeyRefusedId: refusedPowerKeyId } : {}) })
+    }
   });
   goingDown = () => host.goingDown();
   hostRef = host;
@@ -553,6 +569,68 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
     homeOverride: process.env.ACCORDAGENTS_CLI_MEMORY_HOME,
     log
   });
+  /** A new stop key was saved: the program restarts once nothing runs, so
+   *  its idle stop runs with it (the service manager starts it again). */
+  let restartWhenIdle = false;
+  /** Its owner's server moved: once it moved, this program starts again on
+   *  the new one when idle; a move that could not be checked is tried again. */
+  let moving: Promise<void> | undefined;
+  /** It moved and starts again on the new server: a release staged against
+   *  the one it left is not switched to on the way (never newer than its server). */
+  let movedServer = false;
+  /** The server its latest document names: a move tried again goes there. */
+  let moveTarget: MachineServerAddress | undefined;
+  /** An encrypted VM's pass changes, started once it is identified: a move
+   *  waits for that, so it holds them. */
+  let diskPassChanges: DiskPassChanges | undefined;
+  let markIdentified: () => void = () => undefined;
+  // The servers it left forget its disk key record: started once a release
+  // is confirmed, asked again every hour until they did (§11, 2.6).
+  const leftServers = forgetLeftServers({
+    userDataDir: userDataPath(), enrollmentPath: args.enrollmentPath, connectedTo: enrollment.hubUrl, identity: deviceIdentity, log, retryMs: SERVER_MOVE_FORGET_RETRY_MS
+  });
+  const identified = new Promise<void>((resolve) => { markIdentified = resolve; });
+  /** Follows the latest document's server, one step at a time: another one
+   *  is moved to; the one it is on gives up a move cut short. A release on
+   *  trial does either once confirmed: /boot is not put back (2.6). */
+  const followServer = (): void => {
+    if (moving || restartWhenIdle) return;
+    moving = (async () => {
+      await identified;
+      await new Promise<void>((resolve) => program.whenConfirmed(resolve));
+      // What the latest document names, read once it may go (closing review, 2026-12-20).
+      const target = moveTarget;
+      if (!target) {
+        await abandonCutShortMove({ enrollmentPath: args.enrollmentPath, userDataDir: userDataPath(), helper: rootHelper(), log });
+        leftServers.poke();
+        moving = undefined;
+        if (moveTarget) followServer();
+        return;
+      }
+      // The record it copies is the last one on the server it leaves: no
+      // change of pass there from now on, until it starts on the new one.
+      const release = await diskPassChanges?.hold();
+      try {
+        await moveToServer({
+          target, enrollmentPath: args.enrollmentPath, userDataDir: userDataPath(), identity: deviceIdentity, current: hubClient,
+          encrypted: isEncryptedMachine(), helper: rootHelper(), log
+        });
+      } catch (error) {
+        release?.();
+        throw error;
+      }
+      movedServer = true;
+      restartWhenIdle = true;
+      serverMoveFailure = undefined;
+      hostRef?.noteReportChanged();
+    })().catch((error: unknown) => {
+      log("machine.server-move.failed", { message: error instanceof Error ? error.message : String(error) });
+      serverMoveFailure = { reason: error instanceof Error ? error.message : String(error), at: new Date().toISOString() };
+      hostRef?.noteReportChanged();
+      setTimeout(() => { moving = undefined; if (moveTarget || moveUnfinished(userDataPath())) followServer(); }, SERVER_MOVE_RETRY_MS).unref?.();
+    });
+  };
+  const refusedPowerKeys = new Set<string>();
   // The settings the computer published for this machine on the User's
   // server, sealed for it alone.
   const machineSettings = new MachineServerSettings({
@@ -563,13 +641,41 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
       return document;
     },
     apply: async (document) => {
+      // Its owner's server moved: the machine goes there first, and reads
+      // its settings there (agreement «единый механизм…», 2.2).
+      const server = document.maintenance?.server;
+      if (isMachineServerAddress(server) && namesAnotherServer(enrollment, server)) {
+        moveTarget = server;
+        followServer();
+        return;
+      }
+      moveTarget = undefined;
+      // It names the server this machine is on again: a move cut short is given up.
+      if (moveUnfinished(userDataPath())) followServer();
+      program.want(document.maintenance?.runtime);
       await cliAgentRunner.rememberPlanUsageEnvironment();
       await settingsService.importMachineSettingsSnapshot(document.settings);
       chatService.setMachineProjects(document.projects);
       publishedProjects = { ...document.projects };
       cliMemorySync.projectsChanged();
-      // Installs take minutes: they run on their own, not before the turn.
-      void pluginMirror.setWanted(pluginMirrorSetFromWire(document.plugins));
+      // Plugins, the git identity and the agent setup change files a rollback
+      // does not put back: a release on trial applies the latest document's
+      // once it is confirmed (2.6; closing review, 2026-12-20).
+      const outside = (): void => {
+        // Installs take minutes: they run on their own, not before the turn.
+        void pluginMirror.setWanted(pluginMirrorSetFromWire(document.plugins));
+        gitIdentity = document.maintenance?.gitIdentity ?? {};
+        // Fetching and unpacking can take minutes: on its own, not before the turn.
+        agentSetup.want(isMachineAgentSetupPack(document.maintenance?.agentSetup) ? document.maintenance.agentSetup : undefined);
+        void applyGitIdentity(gitIdentity).catch((error: unknown) => log("machine.git-identity.error", { message: error instanceof Error ? error.message : String(error) }));
+      };
+      program.whenConfirmedLatest("document", outside);
+      // A stop key the setup command made, for an instance that joined the
+      // server by itself: taken, then this program restarts once idle.
+      void takePowerKeyFromDocument(document.maintenance?.power, {
+        current: () => settingsService.getMachinePower(), save: (config) => settingsService.saveMachinePower(config), refused: refusedPowerKeys, log,
+        onRefused: (keyId) => { refusedPowerKeyId = keyId; void host.publishPowerStatus().catch(() => undefined); }
+      }).then((taken) => { if (taken) restartWhenIdle = true; }, (error: unknown) => log("machine.power-key.error", { message: error instanceof Error ? error.message : String(error) }));
     },
     onImported: async () => {
       cliAgentRunner.setRunTimeoutMs(await settingsService.getCliAgentRunTimeoutMs());
@@ -596,6 +702,8 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
   // while this machine stops; its settings and its project folder as the
   // computer last published them.
   chatService.setServerTurnPreparation(async (turn) => {
+    // A release on trial takes no turns: they wait on the server (2.6).
+    if (program.inTrial()) return false;
     if (!host.takesNewWork()) {
       host.noteWorkDeclined();
       return false;
@@ -620,6 +728,7 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
     void chatService.resumeServerCards({ messages: false }).catch((error) => log("machine.server-cards.resume-error", { message: error instanceof Error ? error.message : String(error) }));
   });
   const powerConfig = await settingsService.getMachinePower();
+  heldPowerKeyId = powerConfig?.credentials.accessKeyId;
   if (!powerConfig) {
     const priorPower = await storageService.machinePower().read();
     if (priorPower && await storageService.machinePower().stopFence(priorPower.bootId)) {
@@ -660,6 +769,8 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
   // ones whose home is that machine), then its settings, then its chats and
   // turns. A machine the roster does not name yet runs nothing and asks again.
   let stopping = false;
+  let stopMachine: (() => Promise<void>) | undefined;
+  let stopDiskPass: (() => void) | undefined;
   const linking = (async () => {
     for (let attempt = 1; !stopping; attempt += 1) {
       try {
@@ -667,6 +778,20 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
         if (me.role !== "machine" || !me.machineId) throw new Error(`The server knows this device as ${me.role}, not as a machine.`);
         chatService.setHostMachineId(me.machineId);
         log("machine.server.identified", { machineId: me.machineId, attempt });
+        // An encrypted VM's pass changes once it is in, and every hour; the
+        // kernel it started on is the one that boots, a newer one gets its trial.
+        // Each changes /boot or a server's record, which a rollback does not
+        // put back: a release on trial does them once confirmed (2.6).
+        program.whenConfirmed(() => {
+          if (stopping) return;
+          leftServers.start();
+          if (!isEncryptedMachine()) return;
+          const passChanges = startDiskPassChanges({ hub: () => hubClient, log, paused: () => moveUnfinished(userDataPath()) });
+          diskPassChanges = passChanges;
+          const stopKernel = startKernelChecks({ log });
+          stopDiskPass = () => { passChanges.stop(); stopKernel(); };
+        });
+        markIdentified();
         break;
       } catch (error) {
         log("machine.server.identify-failed", { attempt, message: error instanceof Error ? error.message : String(error) });
@@ -674,6 +799,30 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
       }
     }
     if (stopping) return;
+    // Old data without an owner record is recorded only now: this server
+    // admitted this machine's key, so the enrollment is truly its owner's.
+    if (ownerRecord === "unrecorded") {
+      try {
+        await recordMachineOwnerOnceKnown(userDataPath(), enrollment.issuer.originId);
+        log("machine.owner.recorded", {});
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        log("machine.owner.record-failed", { message });
+        if (error instanceof MachineOwnerConflict) {
+          console.error(message);
+          // The same shutdown as SIGTERM, once this step has returned (the
+          // shutdown waits for it), then a failed exit for the service manager.
+          setImmediate(() => void stopMachine?.().then(() => process.exit(1), (stopError: unknown) => {
+            console.error(`Machine shutdown is not complete: ${stopError instanceof Error ? stopError.message : String(stopError)}`);
+            process.exit(1);
+          }));
+          return;
+        }
+        // It serves on; the next start tries again. Until then `--join` in
+        // this directory refuses, so say why here, where it can be seen.
+        console.error(`This machine's owner could not be recorded in ${userDataPath()}: ${message}`);
+      }
+    }
     await machineSettings.refresh("start");
     machineSettings.start();
     if (stopping) return;
@@ -681,9 +830,18 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
     cliMemorySync.start();
     await serverChatLink.start();
     // Its members' decided removals a restart left waiting (Д2: made here).
-    void chatService.resumeQueuedMemberRemovals().catch((error) => log("machine.member-removal.resume-error", { message: error instanceof Error ? error.message : String(error) }));
+    program.whenConfirmed(() => void chatService.resumeQueuedMemberRemovals().catch((error) => log("machine.member-removal.resume-error", { message: error instanceof Error ? error.message : String(error) })));
   })().catch((error) => log("machine.server.link-error", { message: error instanceof Error ? error.message : String(error) }));
-  void scriptService.start().catch((error) => debugLogService.write("scripts.start.error", { message: String(error) }));
+  // Scheduled tasks, its turns and its members' cards wait for a release on
+  // trial to confirm (2.6); one swapped back never ran them.
+  program.whenConfirmed(() => void scriptService.start().catch((error) => debugLogService.write("scripts.start.error", { message: String(error) })));
+  if (program.inTrial()) {
+    program.whenConfirmed(() => {
+      void chatService.resumeServerTurns().catch((error) => log("machine.server-turns.resume-error", { message: error instanceof Error ? error.message : String(error) }));
+      void chatService.resumeServerCards({ messages: false }).catch((error) => log("machine.server-cards.resume-error", { message: error instanceof Error ? error.message : String(error) }));
+    });
+    void program.confirmWhenReady(identified).catch((error: unknown) => log("machine.program.confirm-error", { message: error instanceof Error ? error.message : String(error) }));
+  }
   idlePower?.ready();
   // A runtime with no AWS key is still an equal deployment on this host: it
   // publishes both busy and idle, and may veto another runtime's stop.
@@ -710,12 +868,14 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
   let stopRequest: Promise<void> | undefined;
   const stopOnce = async (): Promise<void> => {
     stopping = true;
+    leftServers.stop();
     presenceClosed = true;
     if (presenceTimer) clearInterval(presenceTimer);
     await presenceRefresh;
     try { presence?.publish(true); } catch (error) {
       log("machine.host-power.shutdown-claim-failed", { message: String(error) });
     }
+    program.stop();
     await scriptService.stop();
     // Nothing new is taken from here on; the members running now end, and
     // what they wrote last (their replies, their turns' ends) is queued for
@@ -729,6 +889,7 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
     machineSettings.stop();
     pluginMirror.close();
     stopLive();
+    stopDiskPass?.();
     planUsageLink.stop();
     idlePower?.close();
     await idlePower?.releaseAfterShutdown();
@@ -742,19 +903,54 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
     }
     await appMcpService.stop();
   };
-  return () => {
+  stopMachine = () => {
     stopRequest ??= stopOnce().catch((error: unknown) => {
       stopRequest = undefined;
       throw error;
     });
     return stopRequest;
   };
+  const restartTimer = setInterval(() => {
+    // A new stop key, a server it moved to, or a release of its program
+    // staged: it restarts once idle, its outbox sent (2.6).
+    if ((!restartWhenIdle && !program.readyToSwitch()) || stopping) {
+      if (!stopping) scriptService.holdStarts(false);
+      return;
+    }
+    void host.hasWorkForIdleStop({ countKeepAwake: false, countScripts: false }).then(async (busy) => {
+      // Nothing but tasks going, or nothing at all: no new task starts, so
+      // frequent ones cannot put the restart off for good, nor start in its
+      // way (closing review, 2026-12-20).
+      scriptService.holdStarts(!busy);
+      if (busy || stopping || scriptService.scriptsRunning()) return;
+      // Committed from here: no run starts, Run now included (closing review, 2026-12-20).
+      scriptService.closeForRestart(true);
+      // Restarting anyway (a new stop key): the staged release goes with it.
+      const update = !movedServer && program.readyToSwitch();
+      if (update) await program.requestSwitch();
+      log("machine.restart.when-idle", { update: Boolean(update) });
+      await stopMachine!();
+      process.exit(0);
+    }).catch((error: unknown) => {
+      scriptService.holdStarts(false);
+      scriptService.closeForRestart(false);
+      log("machine.restart.error", { message: error instanceof Error ? error.message : String(error) });
+    });
+  }, 30_000);
+  restartTimer.unref();
+  return stopMachine;
 }
 
 if (require.main === module) {
   const args = parseArgs(process.argv.slice(2));
   (args.maintenanceCommand ? runMachineMaintenance(args).then(() => undefined) :
     args.deviceIdentity ? printDeviceIdentity(args).then(() => undefined) :
+    args.rootHelper ? finishSetupCommand({ script: machineRootHelperScript() }) :
+    args.watchdog ? finishSetupCommand({ script: machineWatchdogScript(), version: MACHINE_WATCHDOG_VERSION, units: machineWatchdogUnits() }) :
+    args.takeWatchdog ? takeWatchdog(args.takeWatchdog) :
+    args.fetchRelease ? fetchConfirmedRelease({ userDataDir: args.userDataDir!, enrollmentPath: args.enrollmentPath, installRoot: process.cwd() }).then(() => undefined) :
+    args.hostReboot ? commitHostReboot(args.userDataDir!).then((code) => process.exit(code)) :
+    args.join ? runMachineJoin({ ...args, enrollmentPath: args.enrollmentPath ? path.resolve(args.enrollmentPath) : undefined }).then(() => undefined) :
     args.configurePower ? configureMachinePower(args).then(() => undefined) :
     args.checkPower ? checkMachinePower().then(() => undefined) :
     args.revertPower ? revertMachinePower(args).then(() => undefined) : startMachine(args))
@@ -774,6 +970,7 @@ if (require.main === module) {
     })
     .catch((error) => {
       console.error(error instanceof Error ? error.message : String(error));
-      process.exit(error instanceof MachinePowerRefusal ? MACHINE_POWER_REFUSED_EXIT_CODE : 1);
+      process.exit(error instanceof MachinePowerRefusal ? MACHINE_POWER_REFUSED_EXIT_CODE
+        : error instanceof MachineJoinRefused ? MACHINE_JOIN_REFUSED_EXIT_CODE : 1);
     });
 }

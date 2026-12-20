@@ -2,6 +2,7 @@ import type { MachineRecord } from "../../../shared/machineLink";
 import type { TrustedDeviceRecord } from "../../../shared/machineTrust";
 import type { MachineInstallRecord } from "../../../shared/machineInstall";
 import type { MachinePowerHandoffRecord } from "../../../shared/machinePowerHandoff";
+import type { MachineSharing } from "../../../shared/machineSharing";
 import type {
   AgentEnvironmentValueProtection, ChatBehaviorRuleConfig, ChatSavedPromptConfig, AwsWorkerHandleInfo, AwsWorkerOperationSnapshot,
   AwsWorkerSpec, AwsWorkerVolumeExpansion, CloudRunsSettings, CloudRunWorkerMode, CliProviderHostCli, CliProviderHostVendor,
@@ -12,6 +13,7 @@ import type { CustomAvatarSummary } from "../../../shared/avatarStudio";
 import type { HubLinkConfig } from "../../../shared/hubSetup";
 import type { AwsWorkerGoneNotice, LeavingMachine } from "./aws/leavingMachines";
 import type { StoredHubPhoneInvite } from "./machines/hubSetting";
+import type { StoredMachineInvite } from "./machines/machineInvites";
 import type { RelayRemovalFailure, RelayRemovalPending, RelayRemovalRecord } from "./machines/relayRemovalRecords";
 
 type StoredProviderSettings = ProviderSettings & {
@@ -134,6 +136,15 @@ export interface StoredSettings {
    *  root, service, installed version). Never travels to a machine: it carries
    *  this desktop's way in. */
   machineInstalls?: MachineInstallRecord[];
+  /** Where this desktop's projects are on machines it did not install over
+   *  SSH (a VM or computer that joined by link, a machine copied to through
+   *  the server): machine id → this desktop's path → the machine's path. */
+  machineProjects?: Record<string, Record<string, string>>;
+  /** What members on each machine get from this computer, as its owner chose
+   *  at the machine's first connection (shared/machineSharing.ts): machine
+   *  id → the choice, or that it waits for one (a machine that joined by a
+   *  link, until its owner chose). A machine without either gets everything. */
+  machineSharing?: Record<string, (MachineSharing & { chosenAt: string }) | { pending: true }>;
   /** Devices the User has said may use this desktop's machines. Their public
    *  keys are what a machine checks a command's signature against; there is
    *  nothing secret in them. */
@@ -141,6 +152,8 @@ export interface StoredSettings {
   /** Phone invites this desktop made for its server, and what became of
    *  each: a phone enrolled with it, or it was revoked. */
   hubPhoneInvites?: StoredHubPhoneInvite[];
+  /** Server links this desktop made for machines, and what became of each. */
+  machineInvites?: StoredMachineInvite[];
   machineDeviceRevocations?: Record<string, string>;
   /** When the records set up through the shared relay were taken off this
    *  desktop, and what they were: its presence means the removal ran. */

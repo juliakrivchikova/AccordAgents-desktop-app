@@ -12,11 +12,19 @@
  * (machineControlAuthentication, machineChannelSealing).
  */
 
+import type { AwsMachinePowerConfig } from "./machinePower";
+import type { MachineAgentSetupPack } from "./machineAgentSetup";
 import type { CliStartDefaultsByKind } from "./cliStartDefaults";
 import type { ChatBackgroundTask, ChatMessage, ChatProviderKind } from "./types";
 import type { MachineProgressFrame } from "./machineProgress";
+import type { MachineRuntimeOffer } from "./machineJoin";
+import type { MachineCopyAckBody, MachineCopyPieceBody } from "./machineProjectCopy";
 import type { TrustedDeviceRecord } from "./machineTrust";
 import type { MachinePluginReport, MachinePluginsStateBody } from "./pluginMirror";
+import type {
+  MachineMaintenanceInputBody, MachineMaintenanceOp, MachineMaintenanceProgressBody, MachineMaintenanceRequestBody,
+  MachineMaintenanceResultBody, MachineReport, MachineReportBody
+} from "./machineMaintenance";
 
 export const MACHINE_LINK_PROTOCOL = "accord-machine-link-v1";
 
@@ -54,6 +62,45 @@ export interface MachineSettingsDocument {
    *  machine cannot use never stops the rest of this document. Absent from a
    *  computer from before: the machine keeps its plugins as they are. */
   plugins?: unknown;
+  /** What the machine keeps itself to (agreement «единый механизм…», 2.1):
+   *  absent from a computer from before. */
+  maintenance?: MachineMaintenanceDocument;
+}
+
+/** The maintenance part of a machine's document. */
+export interface MachineMaintenanceDocument {
+  /** The computer's git identity, for commits made on the machine. */
+  gitIdentity?: { name?: string; email?: string };
+  /** The key the machine stops its own AWS instance with when idle, for an
+   *  instance that joined the server by itself (the setup command made it;
+   *  an instance set up over SSH got it from its installer). */
+  power?: AwsMachinePowerConfig;
+  /** The User's agent setup (rules, MCP servers, skills) for a machine that
+   *  takes it from here (its hello lists "agents.setup"); checked with
+   *  isMachineAgentSetupPack where it is used. */
+  agentSetup?: MachineAgentSetupPack;
+  /** The server its owner's computer uses now. Another one than the machine
+   *  is on: its owner's server moved, and the machine moves to it (2.2). */
+  server?: MachineServerAddress;
+  /** The machine program its owner's computer ships, for a machine whose
+   *  program updates itself (hello.maintenance.updatesItself, 2.6); checked
+   *  with isMachineRuntimeOffer where it is used. */
+  runtime?: MachineRuntimeOffer;
+}
+
+/** A server as a machine pins it: where it is, its id and its key. */
+export interface MachineServerAddress {
+  url: string;
+  hubId: string;
+  hubKey: string;
+}
+
+export function isMachineServerAddress(value: unknown): value is MachineServerAddress {
+  if (!value || typeof value !== "object") return false;
+  const address = value as Partial<MachineServerAddress>;
+  return typeof address.url === "string" && /^https?:\/\/[A-Za-z0-9.:/_-]+$/.test(address.url) && address.url.length <= 500
+    && typeof address.hubId === "string" && /^[A-Za-z0-9_.:-]{1,200}$/.test(address.hubId)
+    && typeof address.hubKey === "string" && /^[A-Za-z0-9+/=]{1,400}$/.test(address.hubKey);
 }
 
 export function isMachineSettingsDocument(value: unknown): value is MachineSettingsDocument {
@@ -93,6 +140,22 @@ export interface MachineHelloBody {
   unsentWarning?: string;
   /** This runtime hosts scheduled scripts (absent before scripts existed). */
   scriptsSupported?: boolean;
+  /** The maintenance operations this runtime does itself through the
+   *  server (shared/machineMaintenance.ts); absent before they existed, when
+   *  the computer that set it up maintains it over SSH. */
+  maintenance?: {
+    operations: MachineMaintenanceOp[];
+    /** The stop key this program runs its idle stop with, and the last one
+     *  it refused, by their AWS access key ids (no secret). */
+    powerKeyId?: string;
+    powerKeyRefusedId?: string;
+    /** It moves to the server its document names (2.2): its owner's
+     *  computer tells it on the server it is on when that server is left. */
+    followsServer?: boolean;
+    /** Its program updates itself from the release its document names, and
+     *  its watchdog swaps a release back that does not confirm (2.6). */
+    updatesItself?: boolean;
+  };
   /** This runtime restarts its members' CLI processes when the User asks
    *  (a turn with request kind "restart"); absent before that existed, when
    *  such a turn would be taken as an ordinary turn of the member. */
@@ -399,7 +462,14 @@ export type MachineLinkMessage =
   | MachineEnvironmentSaveBody
   | MachineEnvironmentStateBody
   | MachineEnvironmentAnswerBody
-  | MachinePluginsStateBody;
+  | MachinePluginsStateBody
+  | MachineMaintenanceRequestBody
+  | MachineMaintenanceProgressBody
+  | MachineMaintenanceInputBody
+  | MachineMaintenanceResultBody
+  | MachineReportBody
+  | MachineCopyPieceBody
+  | MachineCopyAckBody;
 
 export type MachineLinkMessageType = MachineLinkMessage["type"];
 
@@ -426,6 +496,13 @@ const MESSAGE_TYPE_TABLE: Record<MachineLinkMessageType, true> = {
   "machine.environment.state": true,
   "machine.environment.answer": true,
   "machine.plugins.state": true,
+  "machine.maintenance.request": true,
+  "machine.maintenance.progress": true,
+  "machine.maintenance.input": true,
+  "machine.maintenance.result": true,
+  "machine.report": true,
+  "machine.copy.piece": true,
+  "machine.copy.ack": true,
 };
 
 const MESSAGE_TYPES: ReadonlySet<string> = new Set<string>(Object.keys(MESSAGE_TYPE_TABLE));
@@ -468,6 +545,28 @@ export interface CreateMachineRequest {
   name: string;
 }
 
+/** A Server link for a remote VM: whoever creates the VM pastes it. */
+export interface CreateMachineInviteResult {
+  link: string;
+  expiresAt: string;
+}
+
+/** Remote → Add machine → On your AWS: a new instance that joins the User's
+ *  server by itself (no key pair, no inbound port). */
+export interface CreateAwsMachineRequest {
+  name: string;
+  instanceType?: string;
+  rootVolumeSizeGb?: number;
+  /** An app instance that already is another computer's machine: this
+   *  computer adds its own environment to it instead of launching one. */
+  instanceId?: string;
+}
+
+export interface CreateAwsMachineResult {
+  instanceId: string;
+  inviteId: string;
+}
+
 export interface CreateMachineResult {
   machine: MachineRecord;
   /** The enrollment file contents for the machine runtime (`--enrollment`). */
@@ -504,6 +603,8 @@ export interface MachineInactivityQuestion {
   machineId: string;
   name: string;
   inactiveDays: number;
+  /** An encrypted VM: Remove first says that its disk cannot be opened again. */
+  encrypted?: boolean;
 }
 
 export interface AnswerMachineInactivityRequest {
@@ -519,11 +620,21 @@ export function machineSigningKey(record: Pick<MachineRecord, "lastHello" | "dev
   return record.lastHello?.publicKeyDerBase64 ?? record.devicePublicKeyDerBase64;
 }
 
+/** The machine is reached only through its owner's server: it joined by a
+ *  Server link or by its AWS identity, or it was set up over SSH and has
+ *  moved, its program updating itself (agreement «единый механизм
+ *  обслуживания машин через сервер», 2.9). */
+export function machineThroughServer(record: Pick<MachineRecord, "joinedByLink" | "lastHello">): boolean {
+  return Boolean(record.joinedByLink) || record.lastHello?.maintenance?.updatesItself === true;
+}
+
 export interface MachineRecord {
   id: string;
   name: string;
   /** Stable association with the existing AWS instance; survives setup retries. */
   awsInstanceId?: string;
+  /** A machine that joined by a Server link (a remote VM): the link's id. */
+  joinedByLink?: string;
   /** Relay device id of the machine (its chat-event origin id) once it has
    *  connected; empty until the first hello. */
   deviceId: string;
@@ -533,8 +644,14 @@ export interface MachineRecord {
   pairingKey: string;
   createdAt: string;
   lastSeenAt?: string;
+  /** Its owner's server moved: until it greets on the new one, its document
+   *  on the server it is on tells it where to go (agreement «единый
+   *  механизм…», 2.2). */
+  serverMove?: { from: MachineServerAddress; since: string };
   lastHello?: Omit<MachineHelloBody, "type">;
   /** Where the plugins it was given stand there, as it last said
    *  (machine.plugins.state), kept for while it is away. */
   plugins?: MachinePluginReport[];
+  /** How it said it is, last time (machine.report), kept for while it is away. */
+  lastReport?: MachineReport;
 }

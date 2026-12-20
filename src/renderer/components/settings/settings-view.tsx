@@ -1,4 +1,5 @@
 import { type ReactNode, useState } from "react";
+import { ArrowLeftIcon, XIcon } from "@phosphor-icons/react";
 import type {
   AgentEnvironmentSnapshot,
   AgentHealth,
@@ -24,13 +25,12 @@ import { AppearanceSettingsSection } from "./appearance-settings-section";
 import { SavedPromptsSettingsSection } from "./saved-prompts-settings-section";
 import { EnvironmentSettingsSection } from "./environment-settings-section";
 import { PluginsSettingsSection } from "./plugins/plugins-settings-section";
-import { XIcon } from "@phosphor-icons/react";
-import { AwsSettingsPage } from "./aws-settings-page";
+import { type MachinePage, MachinesSettingsPage } from "./machines-settings-page";
 import { ScriptsSettingsSection } from "./scripts-settings-section";
 import { AlertsSettingsSection } from "./alerts-settings-section";
 import { MemorySettingsSection } from "./memory-settings-section";
 
-export type SettingsSection = "general" | "appearance" | "aws" | "environment" | "scripts" | "alerts" | "saved-prompts" | "plugins" | "memory";
+export type SettingsSection = "general" | "appearance" | "machines" | "environment" | "scripts" | "alerts" | "saved-prompts" | "plugins" | "memory";
 
 export function SettingsView(props: {
   section: SettingsSection;
@@ -63,12 +63,19 @@ export function SettingsView(props: {
   onClose: () => void;
 }): JSX.Element {
   const [headerAction, setHeaderAction] = useState<ReactNode>();
+  // The machine whose page is open; leaving Machines closes it.
+  const [machinePage, setMachinePage] = useState<MachinePage>();
+  const [pageSection, setPageSection] = useState(props.section);
+  if (pageSection !== props.section) {
+    setPageSection(props.section);
+    setMachinePage(undefined);
+  }
   const title = props.section === "general"
     ? "General"
     : props.section === "appearance"
       ? "Appearance"
-    : props.section === "aws"
-      ? "AWS"
+    : props.section === "machines"
+      ? machinePage?.title ?? "Machines"
     : props.section === "environment"
       ? "Environment"
     : props.section === "scripts"
@@ -85,6 +92,10 @@ export function SettingsView(props: {
         <div className="settings-view-head" data-titlebar>
           <div className="settings-view-head-lead">
             {props.sidebarCollapsed && <span className="settings-view-sidebar-toggle"><SidebarToggleButton expanded={false} onToggle={props.onExpandSidebar} /></span>}
+            {machinePage ? (
+              <IconButton size="sm" icon={ArrowLeftIcon} label="Back to machines" tooltip="Back to machines"
+                data-testid="machines-page-back" onClick={() => setMachinePage(undefined)} />
+            ) : null}
             <h1>{title}</h1>
           </div>
           <div className="settings-view-head-actions">
@@ -159,10 +170,12 @@ export function SettingsView(props: {
             setChatPromptContext={props.setChatPromptContext}
           />
         )}
-        {props.section === "aws" && (
-          <AwsSettingsPage
+        {props.section === "machines" && (
+          <MachinesSettingsPage
             settings={props.settings.cloudRuns}
-            onDeleted={() => props.saveCloudRunsSettings({ mode: "aws" })}
+            onAwsDeleted={() => props.saveCloudRunsSettings({ mode: "aws" })}
+            page={machinePage}
+            onPage={setMachinePage}
           />
         )}
       </div>

@@ -11,10 +11,10 @@ import { isTaskChangeAction } from "../../shared/tasks";
 import {
   HUB_ARTIFACT_PATH, HUB_ARTIFACTS_PATH, HUB_CARDS_PATH, HUB_CHAT_PATH, HUB_CHATS_PATH, HUB_FEED_PATH, HUB_OPS_PATH,
   HUB_TURNS_PATH, type HubCardsResponse, type HubFeedGone, type HubLiveSettings, type HubMachineSettings,
-  type HubMachineSettingsPut, type HubTurnsResponse
+  HUB_MACHINE_SETTINGS_MAX_BODIES, type HubMachineSettingsPut, type HubTurnsResponse
 } from "../../shared/hubOps";
 import { HubRequestError, json, parseJson } from "./httpAnswers";
-import { MACHINE_ID, machineSettingsKey, planUsageKey, validPlanUsage } from "./requestChecks";
+import { BLOB_HASH, MACHINE_ID, MACHINE_SETTINGS_PIN_REASON, machineSettingsKey, planUsageKey, validPlanUsage } from "./requestChecks";
 import type { HubServerModules } from "./modules";
 import type { HubServerDependencies } from "./dependencies";
 
@@ -142,8 +142,22 @@ export class DeviceRequests {
           typeof parsed.sealed !== "string" || parsed.sealed.length === 0 || parsed.sealed.length > HUB_MAX_BODY_BYTES) {
         throw new HubRequestError(400, "Invalid machine settings.");
       }
+      const bodies = parsed.bodies ?? [];
+      if (!Array.isArray(bodies) || bodies.length > HUB_MACHINE_SETTINGS_MAX_BODIES || !bodies.every((hash) => typeof hash === "string" && BLOB_HASH.test(hash))) {
+        throw new HubRequestError(400, "Invalid machine settings.");
+      }
       const updatedAt = new Date(this.deps.now()).toISOString();
-      await hub.setDocument(machineSettingsKey(parsed.machineId), { sealed: parsed.sealed, updatedAt }, updatedAt);
+      // Kept before the document names them, so no sweep in between takes them.
+      const blobs = this.deps.options.storage.deviceEventBlobs();
+      await blobs.pin(bodies, MACHINE_SETTINGS_PIN_REASON);
+      // A document never names what the machine could not read: the
+      // computer puts the missing parts up again and publishes once more.
+      const missing = await blobs.missing(bodies);
+      if (missing.length) {
+        json(response, 409, { error: "Parts of the agent setup this machine's settings name are not on the server.", missing });
+        return 409;
+      }
+      await hub.setDocument(machineSettingsKey(parsed.machineId), { sealed: parsed.sealed, updatedAt, ...(bodies.length ? { bodies } : {}) }, updatedAt);
       void this.server.liveSockets.tellMachine(parsed.machineId, { type: "settings" } satisfies HubLiveSettings);
       this.deps.options.debugLog?.("hub.machine-settings.published", { machineId: parsed.machineId, bytes: parsed.sealed.length });
       json(response, 200, { ok: true, updatedAt });

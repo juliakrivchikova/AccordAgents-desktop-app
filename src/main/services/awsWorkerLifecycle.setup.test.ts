@@ -7,8 +7,8 @@ import test from "node:test";
 import { AWS_WORKER_ROOT_VOLUME_SIZE_GB_DEFAULT } from "../../shared/cloudRuns";
 import { machinePowerPolicy } from "../../shared/machinePower";
 import {
-  AWS_WORKER_BLOB_PREFIX, AWS_WORKER_TAG_KEY, buildBootstrapCommand, buildScopedWorkerPolicy, buildWorkerCloudInit,
-  buildWorkerInstanceSpec, encodeWorkerBlob, ipToCidr, parseWorkerBlob
+  AWS_WORKER_BLOB_PREFIX, AWS_WORKER_TAG_KEY, buildBootstrapCommand, buildScopedWorkerPolicy,
+  encodeWorkerBlob, ipToCidr, parseWorkerBlob
 } from "./awsWorkerProvisioning";
 import { CREDS } from "./cloudRunAws/test/lifecycleFixtures";
 
@@ -67,7 +67,7 @@ test("scoped policy limits state changes to tagged instances in-region", () => {
   assert.deepEqual(run.Condition["ForAllValues:StringEquals"]["aws:TagKeys"], [AWS_WORKER_TAG_KEY, "Name"]);
   const tags = policy.Statement.find((statement) => statement.Sid === "TagWorkerResourcesAtCreation");
   assert.ok(tags);
-  assert.deepEqual(tags.Condition.StringEquals["ec2:CreateAction"], ["RunInstances", "CreateSecurityGroup", "ImportKeyPair"]);
+  assert.deepEqual(tags.Condition.StringEquals["ec2:CreateAction"], ["RunInstances", "CreateSecurityGroup"]);
   assert.ok(Array.isArray(tags.Resource));
   assert.equal(policy.Statement.some((statement) => statement.Action.includes("ec2:CreateTags") && statement.Resource === "*"), false);
   const manage = policy.Statement.find((statement) => statement.Sid === "ManageTaggedInstances");
@@ -78,6 +78,14 @@ test("scoped policy limits state changes to tagged instances in-region", () => {
   assert.ok(discover);
   assert.ok(discover.Action.includes("ec2:DescribeRegions"));
   assert.equal(discover.Resource, "*");
+  // Nothing reaches an instance over SSH any more (agreement «единый механизм…», 2.10).
+  const actions = policy.Statement.flatMap((statement) => statement.Action);
+  assert.equal(actions.includes("ec2:ImportKeyPair"), false);
+  assert.equal(actions.some((action) => action.startsWith("ec2-instance-connect:")), false);
+  // A moved instance is let read its tags, only an app instance in-region.
+  const readTags = policy.Statement.find((statement) => statement.Sid === "LetMachinesReadTheirTags");
+  assert.deepEqual(readTags?.Action, ["ec2:ModifyInstanceMetadataOptions"]);
+  assert.equal(readTags?.Condition.StringEquals[`ec2:ResourceTag/${AWS_WORKER_TAG_KEY}`], "1");
 });
 
 test("bootstrap command creates a scoped user and prints a paste blob", () => {
@@ -445,29 +453,6 @@ test("the setup command only ever names well-formed keys and still connects wher
   assert.doesNotMatch(unscoped, /POWER_USER=/, "a region the stop-key policy cannot name gets no stop key");
   assert.match(unscoped, /Paste this into AccordAgents/);
   assert.equal(spawnSync("bash", ["-n"], { input: unscoped, encoding: "utf8" }).status, 0);
-});
-
-test("cloud-init and instance spec carry the toolchain and tag", () => {
-  const init = buildWorkerCloudInit();
-  assert.match(init, /@openai\/codex/);
-  assert.match(init, /apparmor_restrict_unprivileged_userns=0/);
-  assert.doesNotMatch(init, /accordagents-mtu\.service/);
-  assert.doesNotMatch(init, /ip link set dev "\$IF" mtu 1200/);
-  const spec = buildWorkerInstanceSpec({ imageId: "ami-1", rootDeviceName: "/dev/sda1", keyName: "k", securityGroupId: "sg-1" });
-  assert.equal(spec.instanceType, "t3.small");
-  assert.equal(spec.rootVolumeSizeGb, AWS_WORKER_ROOT_VOLUME_SIZE_GB_DEFAULT);
-  assert.equal(
-    buildWorkerInstanceSpec({
-      imageId: "ami-1",
-      rootDeviceName: "/dev/sda1",
-      keyName: "k",
-      securityGroupId: "sg-1",
-      rootVolumeSizeGb: 64
-    }).rootVolumeSizeGb,
-    64
-  );
-  assert.equal(spec.tagKey, AWS_WORKER_TAG_KEY);
-  assert.equal(Buffer.from(spec.userData, "base64").toString("utf8"), init);
 });
 
 test("ipToCidr validates and appends /32", () => {

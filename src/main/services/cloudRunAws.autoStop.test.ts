@@ -1,40 +1,9 @@
 import assert from "node:assert/strict";
-import type { MachineRecoveryFailure } from "./machineRecovery";
 import test from "node:test";
-import { awsDependencies } from "./cloudRunAws/test/awsParts";
 import { encodeWorkerBlob } from "./awsWorkerProvisioning";
 import {
-  FakeEc2Client, FakeSettings, installFor, NEW_CREDS, OLD_CREDS, OLD_HANDLE, POWER_HANDLE, POWER_KEY, powerSettings, serviceWith,
-  waitFor
+  FakeEc2Client, FakeSettings, installFor, NEW_CREDS, OLD_CREDS, OLD_HANDLE, POWER_HANDLE, POWER_KEY, powerSettings, serviceWith
 } from "./cloudRunAws/test/awsFixtures";
-
-test("a Settings-only AWS operation rearms automatic idle stop", async () => {
-  const settings = new FakeSettings();
-  // Automatic stop is on: a stop key for the instance's region is saved.
-  settings.credentials = { ...OLD_CREDS, power: { accessKeyId: "AKIAPOWERKEY000000001", secretAccessKey: "power-secret" } };
-  settings.handle = { ...OLD_HANDLE, instanceId: "i-0123456789abcdef0" };
-  settings.mode = "aws";
-  const client = new FakeEc2Client({ instanceId: "i-0123456789abcdef0", state: "running", publicIp: "198.51.100.10" });
-  const service = serviceWith(settings, new Map([[OLD_CREDS.accessKeyId, client]]), {
-    idleStopMs: 5,
-    idleStopRetryMs: 5,
-    automaticStopGate: {
-      authorizeAutomaticWorkerStop: async () => ({
-        allowed: true,
-        lease: { leaseId: "stop-lease", expiresAt: new Date(Date.now() + 30_000).toISOString() }
-      }),
-      renewAutomaticWorkerStopLease: async (_worker, lease) => lease,
-      releaseAutomaticWorkerStopLease: async () => undefined
-    }
-  });
-
-  await service.withRunReference("settings-operation", async () => {
-    await service.ensureWorkerForRun();
-    assert.equal(awsDependencies(service).lifecycle.activeRuns, 1);
-  });
-  assert.equal(awsDependencies(service).lifecycle.activeRuns, 0);
-  await waitFor(() => client.state?.state === "stopped");
-});
 
 test("only the machine on this app's instance gets the stop key, scoped to the instance's region", async () => {
   const settings = powerSettings();
@@ -55,9 +24,8 @@ test("the switch is on only with a stop key the User left on; Diagnostics names 
   const settings = powerSettings();
   const client = new FakeEc2Client({ instanceId: POWER_HANDLE.instanceId, state: "running" });
   let connected: boolean | undefined = true;
-  let recoveryFailure: MachineRecoveryFailure | undefined;
   const service = serviceWith(settings, new Map([[OLD_CREDS.accessKeyId, client]]),
-    { machineConnected: () => connected, machineRecoveryFailure: () => recoveryFailure });
+    { machineConnected: () => connected });
   const autoStop = async () => (await service.status()).autoStop;
   const ON = { enabled: true, needsSetup: false };
   const SET_UP_AGAIN = { ...ON, problem: { message: "AWS does not accept the automatic-stop key.", action: "set-up-again", actionLabel: "Set up again" } };
@@ -130,38 +98,12 @@ test("the switch is on only with a stop key the User left on; Diagnostics names 
   assert.deepEqual(await autoStop(), SET_UP_AGAIN, "a key AWS stopped accepting is set up again");
   settings.machines[0] = { id: "cloud", awsInstanceId: POWER_HANDLE.instanceId };
   connected = false;
-  assert.deepEqual(await autoStop(), ON, "a program out of touch is brought back by the app; the User is not asked");
-  assert.equal((await service.status()).machineProblem, undefined);
-  recoveryFailure = { kind: "setup", reason: "ssh: connect to host 203.0.113.9 port 22: Operation timed out\nmore detail" };
-  const DOWN = "The AccordAgents program on the cloud machine is not running, and the app could not start it again. "
-    + "ssh: connect to host 203.0.113.9 port 22: Operation timed out. It tries again by itself. "
-    + "Until it is, cloud members don't run and the instance does not stop by itself.";
-  assert.equal((await service.status()).machineProblem, DOWN, "only what did not come back is shown, as itself and with its reason");
-  assert.deepEqual(await autoStop(), ON, "not as a detail of automatic stop");
-  settings.autoStopEnabled = false;
-  assert.deepEqual(await service.status().then((status) => [status.autoStop, status.machineProblem]),
-    [{ enabled: false, needsSetup: false }, DOWN], "switched off or not");
-  settings.autoStopEnabled = true;
-  recoveryFailure = { kind: "agents" };
-  assert.match((await service.status()).machineProblem ?? "", /agents it started are still running there\. The app starts it again once they finish\./);
-  recoveryFailure = { kind: "running" };
-  assert.match((await service.status()).machineProblem ?? "", /is running, but this computer has not heard from it/);
-  recoveryFailure = { kind: "check", reason: "The AWS instance is stopping, so nothing was started." };
-  assert.match((await service.status()).machineProblem ?? "", /could not reach the machine to check it\. The AWS instance is stopping/);
-  recoveryFailure = { kind: "setup", reason: "ssh: connect to host 203.0.113.9 port 22: Operation timed out\nmore detail" };
-  client.state = { instanceId: POWER_HANDLE.instanceId, state: "stopped" };
-  assert.deepEqual(await service.status().then((status) => [status.autoStop, status.machineProblem]), [ON, undefined],
-    "a stopped instance has no program to run");
+  assert.deepEqual(await autoStop(), ON, "a program out of touch comes back by itself (systemd, its watchdog); the User is not asked");
   client.state = { instanceId: POWER_HANDLE.instanceId, state: "running", launchedAt: new Date(Date.now() - 3_600_000).toISOString() };
-  assert.equal((await service.probeAccess()).machineProblem, DOWN, "the read-only check reports it too");
-  connected = undefined;
-  assert.equal((await service.status()).machineProblem, undefined, "nothing is said while this desktop does not know yet");
-  connected = false;
   assert.equal(await service.instanceRunningSince(), Date.parse(client.state.launchedAt!));
   client.state = { instanceId: POWER_HANDLE.instanceId, state: "stopped" };
   assert.equal(await service.instanceRunningSince(), undefined);
   client.state = { instanceId: POWER_HANDLE.instanceId, state: "running" };
-  recoveryFailure = undefined;
   connected = true;
   settings.installs = [installFor("desk-box", { power: { keyId: POWER_KEY.accessKeyId, configuredAt: "t" } })];
   assert.equal((await autoStop())?.problem?.message, "Works once the cloud program is installed (see Cloud program).", "a machine elsewhere does not count");
@@ -213,7 +155,7 @@ test("a pasted stop key is kept with the app's key; one for another region is re
   assert.equal(settings.credentials, OLD_CREDS);
   await service.adoptCredentials(encodeWorkerBlob(withPower));
   assert.deepEqual(settings.credentials, withPower);
-  assert.equal(client.runCount, 0, "turning on automatic stop creates nothing");
+  assert.equal(client.stopCount + client.terminatedInstances.length, 0, "turning on automatic stop changes nothing on the instance");
   // A later result without a stop key (none could be made) keeps the one the
   // app has: it is still valid, and the machine may be running with it.
   const later = { ...NEW_CREDS, accessKeyId: "AKIANEWWORKER0000009" };

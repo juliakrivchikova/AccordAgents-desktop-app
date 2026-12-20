@@ -16,7 +16,7 @@ export const WINDOW_STATE_STOP_CHANNEL = "app:window-state-stop";
 export const WINDOW_SCREEN_SETTINGS_SECTIONS = [
   "general",
   "appearance",
-  "aws",
+  "machines",
   "environment",
   "scripts",
   "alerts",
@@ -51,7 +51,7 @@ const WINDOW_SCREEN_PANEL_SET: ReadonlySet<string> = new Set<string>(WINDOW_SCRE
 /** A window that never said which screen it shows. */
 export const WINDOW_SCREEN_UNKNOWN = "unknown";
 
-/** "chat", "chat+terminal+file", "settings/aws". */
+/** "chat", "chat+terminal+file", "settings/machines". */
 export function windowScreenName(view: WindowScreenView, panels: readonly WindowScreenPanel[]): string {
   return [view, ...panels].join("+");
 }

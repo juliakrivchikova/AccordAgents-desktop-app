@@ -13,6 +13,7 @@ import { registerChatIpc } from "./chatIpc";
 import { registerScriptsIpc } from "./scriptsIpc";
 import { registerChatCardsIpc } from "./chatCardsIpc";
 import { registerMachinesIpc } from "./machinesIpc";
+import { registerMachineFilesIpc } from "./machineFilesIpc";
 import { registerHubIpc } from "./hubIpc";
 import { registerSpeechIpc } from "./speechIpc";
 import { registerArtifactsIpc } from "./artifactsIpc";
@@ -39,6 +40,7 @@ export function registerIpc(desktopApp: DesktopApp): void {
   registerScriptsIpc(desktopApp);
   registerChatCardsIpc(desktopApp);
   registerMachinesIpc(desktopApp);
+  registerMachineFilesIpc(desktopApp);
   registerHubIpc(desktopApp);
   registerSpeechIpc(desktopApp);
   registerArtifactsIpc(desktopApp);

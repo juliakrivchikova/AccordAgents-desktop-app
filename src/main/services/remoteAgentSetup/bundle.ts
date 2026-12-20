@@ -170,29 +170,6 @@ export async function buildPortableAgentSetupBundle(
   }
 }
 
-export function portableInvocationFromBundle(bundle: PortableAgentSetupBundle): PortableAgentSetupInvocation {
-  return portableInvocationFromPrepared(bundle.fingerprint, bundle);
-}
-
-export function portableInvocationFromPrepared(
-  fingerprint: string,
-  prepared: PortableAgentSetupPreparedInvocation,
-  manifest?: Pick<PortableAgentSetupManifest, "fileCount" | "totalBytes">
-): PortableAgentSetupInvocation {
-  const advisories = [
-    ...(prepared.advisories ?? []),
-    ...(manifest
-      ? portableAgentSetupScaleAdvisories(manifest.fileCount, manifest.totalBytes)
-      : [])
-  ];
-  return {
-    fingerprint,
-    ...(prepared.codexConfigOverrides ? { codexConfigOverrides: prepared.codexConfigOverrides } : {}),
-    ...(prepared.claudeMcpServers ? { claudeMcpServers: prepared.claudeMcpServers } : {}),
-    ...(advisories.length > 0 ? { advisories: [...new Set(advisories)] } : {})
-  };
-}
-
 export function portableAgentSetupScaleAdvisories(fileCount: number, totalBytes: number): string[] {
   if (fileCount < PORTABLE_SETUP_LARGE_FILE_COUNT && totalBytes < PORTABLE_SETUP_LARGE_TOTAL_BYTES) {
     return [];
@@ -246,24 +223,6 @@ export async function preparePortableAgentSetupInvocation(
 
 function portableConfigBytes(values: readonly string[]): number {
   return values.reduce((total, value) => total + Buffer.byteLength(value), 0);
-}
-
-export async function portableInvocationSourceStats(
-  roots: PortableAgentSetupRoots,
-  signal?: AbortSignal
-): Promise<string> {
-  const records = [];
-  for (const filePath of [
-    path.join(roots.codexHomeDir, "config.toml"),
-    path.join(roots.homeDir, ".claude.json")
-  ]) {
-    assertPortableSetupNotAborted(signal);
-    const fileStats = await lstat(filePath).catch(() => undefined);
-    records.push(fileStats?.isFile()
-      ? [fileStats.size, fileStats.mtimeMs, fileStats.ctimeMs, fileStats.ino]
-      : null);
-  }
-  return JSON.stringify(records);
 }
 
 export function resolvePortableAgentSetupRoots(

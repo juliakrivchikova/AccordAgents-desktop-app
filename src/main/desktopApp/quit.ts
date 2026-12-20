@@ -146,6 +146,7 @@ function stopWhatEndsWithTheApp(desktopApp: DesktopApp): void {
     () => desktopApp.localCliSignInService.shutdown(),
     // Its live link to the server and its timers end with the app.
     () => desktopApp.planUsageLink.stop(),
+    () => desktopApp.machineStartsWatch?.stop(),
     () => desktopApp.cliMemorySync?.stop()
   ];
   // One that fails leaves the others to stop.

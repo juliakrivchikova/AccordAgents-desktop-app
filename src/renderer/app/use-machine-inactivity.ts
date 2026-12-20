@@ -7,6 +7,8 @@ import { errorText } from "./conversation-helpers";
 export function useMachineInactivityQuestions(onError: (message: string) => void): {
   questions: MachineInactivityQuestion[];
   answer: (machineId: string, answer: "keep" | "remove") => void;
+  /** Removes it, for a dialog that shows a failure itself. */
+  remove: (machineId: string) => Promise<void>;
 } {
   const [questions, setQuestions] = React.useState<MachineInactivityQuestion[]>([]);
   React.useEffect(() => {
@@ -25,5 +27,8 @@ export function useMachineInactivityQuestions(onError: (message: string) => void
       .then(setQuestions)
       .catch((caught) => onError(errorText(caught)));
   }, [onError]);
-  return { questions, answer };
+  const remove = React.useCallback(async (machineId: string) => {
+    setQuestions(await window.consensus.answerMachineInactivity({ machineId, answer: "remove" }));
+  }, []);
+  return { questions, answer, remove };
 }

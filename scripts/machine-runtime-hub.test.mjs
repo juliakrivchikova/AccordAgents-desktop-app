@@ -98,6 +98,7 @@ test("the built machine runtime takes its member's turns from the server, applie
   const settings = {
     listMachines: async () => [record],
     saveMachine: async (next) => { Object.assign(record, next); return [record]; },
+    updateMachine: async (next) => { Object.assign(record, next); return true; },
     removeMachine: async () => [],
     getMachinePairing: async (key) => (key === pairing.rendezvousId ? pairing : undefined),
     exportMachineSettingsSnapshot: async () => ({ version: 1, exportedAt: new Date().toISOString(), settingsJson: JSON.stringify({ machineAutoStopEnabled: false }), agentEnvironment: [] })

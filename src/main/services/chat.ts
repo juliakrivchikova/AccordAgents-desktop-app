@@ -37,7 +37,6 @@ import type { ChatChoiceExecutionGuard } from "./chat/choices/choiceAnswers";
 import { userSkillRunContext } from "./chat/choices/mentions";
 import type { SelfCompactionEnd } from "./chat/compaction/selfCompactionMarks";
 import type { MachineLinkPort } from "./chat/host/bodyTransport";
-import type { CloudRunAwsResolver, CloudRunDoctorProbe } from "./chat/host/machineSupport";
 import type { ParticipantMoveApplied } from "./chat/members/chatMembers";
 import type { ChatParticipantRun } from "./chat/runs/activeRuns";
 import type { RemoteTurns } from "./chat/server/remoteTurns";
@@ -226,14 +225,6 @@ export class ChatService {
    *  for this machine say now (before a member works in it). */
   refreshMachineRepository(conversationId: string): Promise<void> {
     return this.modules.host.refreshMachineRepository(conversationId);
-  }
-
-  setCloudRunAwsService(service: CloudRunAwsResolver): void {
-    this.modules.machineSupport.setCloudRunAwsService(service);
-  }
-
-  setCloudRunDoctorService(service: CloudRunDoctorProbe): void {
-    this.modules.machineSupport.setCloudRunDoctorService(service);
   }
 
   setArtifactCleanup(handler: (conversationId: string) => Promise<void>): void {

@@ -1,18 +1,48 @@
+import { createHash } from "node:crypto";
+import path from "node:path";
 import { CloudRunPreparationService } from "../services/cloudRunPreparation";
 import { app } from "electron";
 import { machineSigningKey } from "../../shared/machineLink";
 import { MachineInstallerService } from "../services/machineInstaller";
 import { MachinePowerHandoffService } from "../services/machinePowerHandoff";
-import { providersSignedInByKey } from "../services/cloudRunDoctor";
-import { isMachineAutoUpgradeOperation, isMachineRecoveryOperation } from "../../shared/machineInstall";
-import { SET_UP_SERVER_FOR_MACHINES, createMachine, machineRuntimePayload, requireMachineLink } from "./machines";
+import { isMachineAutoUpgradeOperation, isMachineRecoveryOperation, type MachineMirrorBootstrapResult } from "../../shared/machineInstall";
+import { machineRuntimePayload, requireMachineLink } from "./machines";
 import { sendToMainWindow } from "./windowState";
 import type { DesktopApp } from "./desktopApp";
+import { prepareJoinedCloudRun } from "./awsJoinedMachine";
+import { copyProjectThroughServer } from "../services/projectCopy/copier";
+import { sweepProjectSnapshots } from "../services/projectCopy/snapshot";
+
+/**
+ * Puts a project on a machine once, through the server (agreement «единый
+ * механизм обслуживания машин через сервер», 2.5). A machine set up over SSH
+ * takes copies once its one-time move gave it a program that does (2.9).
+ */
+export async function bootstrapMachineProject(desktopApp: DesktopApp, machineId: string, localPath: string,
+  signal?: AbortSignal, progress?: (message: string) => void): Promise<MachineMirrorBootstrapResult> {
+  const link = desktopApp.machineLinkService;
+  if (!link?.machineSupports(machineId, "project.copy")) {
+    throw new Error("The program on this machine is too old to take a copy of the project. It is updated automatically once the machine is connected and idle; try again then.");
+  }
+  return copyProjectThroughServer({
+    link: link.projectCopyLink(),
+    snapshots: projectSnapshotFolder(),
+    waitForConnected: async (id, timeoutMs) => Boolean(await desktopApp.machineLinkService?.waitForConnected(id, timeoutMs))
+  }, machineId, localPath, signal, progress);
+}
+
+/** Where this profile keeps the snapshots it sends: its own folder, so a
+ *  second copy of the app never takes another's snapshot for a leftover. */
+function projectSnapshotFolder(): string {
+  const profile = createHash("sha256").update(app.getPath("userData")).digest("hex").slice(0, 12);
+  return path.join(app.getPath("temp"), `accordagents-project-copies-${profile}`);
+}
 
 export function createMachineSetup(desktopApp: DesktopApp): void {
+  // A snapshot left when the app quit or stopped mid-copy goes as it starts.
+  void sweepProjectSnapshots(projectSnapshotFolder()).catch(() => undefined);
   desktopApp.machineInstallerService = new MachineInstallerService({
     store: desktopApp.settingsService,
-    doctor: desktopApp.cloudRunDoctorService,
     getEnrollmentJson: (machineId) => requireMachineLink(desktopApp).enrollmentJson(machineId),
     restoreEnrollment: (machineId, requested, installed, installedMachineId) => requireMachineLink(desktopApp).restoreEnrollment(machineId, requested, installed, installedMachineId),
     waitForConnected: (machineId, timeoutMs, expectAppVersion) =>
@@ -20,10 +50,10 @@ export function createMachineSetup(desktopApp: DesktopApp): void {
     roomLinkDown: (machineId) => desktopApp.machineLinkService?.roomLinkDown(machineId) ?? false,
     payload: machineRuntimePayload,
     machineName: async (machineId) => (await desktopApp.settingsService.listMachines()).find((machine) => machine.id === machineId)?.name,
-    prepareProfile: desktopApp.prepareMachineProfile,
     // The runtime it installs says its key: the User's server admits it from
     // then on (the roster names it), before it first connects.
     adoptIdentity: (machineId, identity) => requireMachineLink(desktopApp).adoptMachineIdentity(machineId, identity),
+    updatesItself: (machineId) => desktopApp.machineLinkService?.machineUpdatesItself(machineId) ?? false,
     identityKnown: async (machineId) => {
       const machine = (await desktopApp.settingsService.listMachines()).find((item) => item.id === machineId);
       return Boolean(machine?.deviceId && machineSigningKey(machine));
@@ -63,43 +93,13 @@ export function createMachineSetup(desktopApp: DesktopApp): void {
   desktopApp.cloudRunPreparation = new CloudRunPreparationService({
     onProgress: snapshot => sendToMainWindow(desktopApp, "machines:cloud-run-progress", snapshot),
     configuredInstanceId: async () => (await desktopApp.settingsService.getPublicSettings()).cloudRuns.awsHandle?.instanceId,
-    appVersion: app.getVersion(),
-    environmentId: async () => (await desktopApp.deviceIdentityService.getOrCreateDeviceIdentity()).originId,
-    aws: desktopApp.cloudRunAwsService,
-    listMachines: () => desktopApp.settingsService.listMachines(),
     listInstalls: () => desktopApp.settingsService.listMachineInstalls(),
-    createMachine: async (name, instanceId) => (await createMachine(desktopApp, { name }, instanceId)).machine,
-    requireServer: async () => {
-      if (!await desktopApp.settingsService.getHubConfig()) throw new Error(SET_UP_SERVER_FOR_MACHINES);
-    },
-    install: (request, progress) => desktopApp.machineInstallerService.install(request, progress),
-    signedInByKey: async () => providersSignedInByKey(await desktopApp.settingsService.listAgentEnvironmentVariables()),
-    awaitActiveInstall: async (machineId) => { await desktopApp.machineInstallerService.activeOperation(machineId)?.catch(() => undefined); },
-    isConnected: (machineId) => Boolean(desktopApp.machineLinkService?.isMachineConnected(machineId)),
-    roomLinkDown: (machineId) => desktopApp.machineLinkService?.roomLinkDown(machineId) ?? false,
-    waitForConnected: async (machineId, timeoutMs) => Boolean(await desktopApp.machineLinkService?.waitForConnected(machineId, timeoutMs)),
-    instanceRunningSince: () => desktopApp.cloudRunAwsService.instanceRunningSince(),
-    bootstrapProject: (machineId, localPath, signal, progress) => desktopApp.machineInstallerService.bootstrapProjectMirror({ machineId, localPath }, signal, progress),
+    bootstrapProject: (machineId, localPath, signal, progress) => bootstrapMachineProject(desktopApp, machineId, localPath, signal, progress),
+    copiesThroughServer: (machineId) => Boolean(desktopApp.machineLinkService?.machineSupports(machineId, "project.copy")),
+    listCopies: () => desktopApp.settingsService.listMachineProjects(),
+    saveCopies: (machineId, projects) => desktopApp.settingsService.saveMachineProjects(machineId, projects),
     saveInstall: (record) => desktopApp.settingsService.saveMachineInstall(record),
-    prepareMachine: async (worker, record) => {
-      if (!worker.host) throw new Error("AWS did not return an address for this instance.");
-      const current = { ...record, target: { ...worker, host: worker.host } };
-      await desktopApp.machineInstallerService.ensureEnvironmentOwner(current);
-      await desktopApp.prepareMachineProfile(current);
-    },
-    prepareProvider: async (worker, provider, record, progress) => {
-      if (!worker.host) throw new Error("AWS did not return an address for this instance.");
-      const scopedWorker = { ...worker, workerRoot: record.installRoot };
-      const options = { requiredProviderKind: provider, profileHome: record.profileHome, maintenance: {
-        runtimePath: `${record.installRoot}/current/accordagents-machine.cjs`,
-        userDataDir: record.userDataDir,
-        capabilityPath: `${record.installRoot}/current/maintenance-v1`
-      }, signedInByKey: providersSignedInByKey(await desktopApp.settingsService.listAgentEnvironmentVariables()) };
-      progress({ message: "Checking the provider on your cloud machine…" });
-      let report = await desktopApp.cloudRunDoctorService.diagnose(scopedWorker, options);
-      if (!report.ok) report = await desktopApp.cloudRunDoctorService.setup(scopedWorker, progress, options);
-      if (!report.ok) throw new Error(report.message);
-    }
+    joined: (request, report) => prepareJoinedCloudRun(desktopApp, request, report)
   });
 
   void desktopApp.machineInstallerService.recoverInterruptedOperation();
