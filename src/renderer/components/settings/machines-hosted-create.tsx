@@ -54,7 +54,8 @@ export function HostedCreateDialog(props: { open: boolean; onClose: () => void; 
   const [link, setLink] = useState("");
   const [check, setCheck] = useState<HostedLinkCheck | "checking">();
   const [name, setName] = useState("");
-  const [named, setNamed] = useState(false);
+  // Typed by the User: a link checked later does not replace it.
+  const named = useRef(false);
   const [limits, setLimits] = useState<HostedSizeLimits>();
   const [size, setSize] = useState<HostedSize>();
   const [creating, setCreating] = useState(false);
@@ -63,7 +64,7 @@ export function HostedCreateDialog(props: { open: boolean; onClose: () => void; 
 
   useEffect(() => {
     if (!props.open) return;
-    setLink(""); setCheck(undefined); setName(""); setNamed(false); setError(undefined); setSize(undefined); setLimits(undefined);
+    setLink(""); setCheck(undefined); setName(""); named.current = false; setError(undefined); setSize(undefined); setLimits(undefined);
     void window.consensus.getHostedSizeLimits().then((next) => { setLimits(next); setSize(sizeChoice(next)); })
       .catch((failure: unknown) => setError(cleanIpcError(failure)));
   }, [props.open]);
@@ -78,7 +79,7 @@ export function HostedCreateDialog(props: { open: boolean; onClose: () => void; 
       void window.consensus.checkHostedLink(text).then((result) => {
         if (asked.current !== mine) return;
         setCheck(result);
-        if (result.ok && !named) setName(result.ownerName);
+        if (result.ok && !named.current) setName(result.ownerName);
       }).catch((failure: unknown) => { if (asked.current === mine) setCheck({ ok: false, error: cleanIpcError(failure) }); });
     }, 400);
     return () => window.clearTimeout(timer);
@@ -120,7 +121,7 @@ export function HostedCreateDialog(props: { open: boolean; onClose: () => void; 
           : check && !check.ok ? <div className="gen-row-error" data-testid="hosted-create-link-error">{check.error}</div> : null}
         <FormRow label="Name" htmlFor="hosted-create-name">
           <Input id="hosted-create-name" value={name} maxLength={60} data-testid="hosted-create-name"
-            onChange={(event) => { setName(event.target.value); setNamed(true); }} />
+            onChange={(event) => { setName(event.target.value); named.current = true; }} />
         </FormRow>
         <FormRow label="System">
           <AppSelect value="ubuntu" options={[{ value: "ubuntu", label: "Linux · Ubuntu 24.04" }]} placeholder="System" size="sm"

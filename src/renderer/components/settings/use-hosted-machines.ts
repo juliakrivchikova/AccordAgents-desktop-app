@@ -47,9 +47,12 @@ export function useHostedMachines(enabled: boolean): HostedMachinesControl {
   useEffect(() => {
     if (!enabled) return undefined;
     refresh();
-    void window.consensus.getHostedPreparation().then((snapshot) => { if (snapshot) setPreparation(snapshot); }).catch(() => undefined);
-    void window.consensus.listHostedCreations().then(setCreations).catch(() => undefined);
+    // Progress pushed before these first reads came back is newer than them.
+    let preparationPushed = false;
+    void window.consensus.getHostedPreparation().then((snapshot) => { if (snapshot && !preparationPushed) setPreparation(snapshot); }).catch(() => undefined);
+    void window.consensus.listHostedCreations().then((listed) => { for (const snapshot of listed) track(snapshot); }).catch(() => undefined);
     const offPrepare = window.consensus.onHostedPrepareProgress((snapshot) => {
+      preparationPushed = true;
       setPreparation(snapshot);
       if (snapshot.phase !== "running") refresh();
     });

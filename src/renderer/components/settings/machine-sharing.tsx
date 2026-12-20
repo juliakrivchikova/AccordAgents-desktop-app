@@ -46,16 +46,17 @@ function SharingRows(props: { sharing: MachineSharing; sources?: MachineSharingS
 }
 
 /** This computer's agent setup, environment and projects, read once a view
- *  that shows them opens. */
-function useSharingSources(active: boolean): MachineSharingSources | undefined {
-  const [sources, setSources] = useState<MachineSharingSources>();
+ *  that shows them opens, or why they could not be read. */
+function useSharingSources(active: boolean): { sources?: MachineSharingSources; error?: string } {
+  const [read, setRead] = useState<{ sources?: MachineSharingSources; error?: string }>({});
   useEffect(() => {
     if (!active) return undefined;
     let cancelled = false;
-    void window.consensus.getMachineSharingSources().then((next) => { if (!cancelled) setSources(next); }).catch(() => undefined);
+    void window.consensus.getMachineSharingSources().then((sources) => { if (!cancelled) setRead({ sources }); })
+      .catch((cause: unknown) => { if (!cancelled) setRead({ error: cleanError(cause) }); });
     return () => { cancelled = true; };
   }, [active]);
-  return sources;
+  return read;
 }
 
 /**
@@ -85,7 +86,7 @@ export function useWaitingForChoice(machineIds: readonly string[], key: string):
  * copied to it now. Members on the machine get only what is chosen.
  */
 export function MachineChoiceDialog(props: { open: boolean; machineName: string; busy?: boolean; onCancel: () => void; onContinue: (choice: MachineFirstChoice) => void }): JSX.Element {
-  const sources = useSharingSources(props.open);
+  const { sources, error: sourcesError } = useSharingSources(props.open);
   const [sharing, setSharing] = useState<MachineSharing>(SHARE_EVERYTHING);
   const [projects, setProjects] = useState<string[]>();
   // The newest project is ticked to start with (mockup H1).
@@ -106,7 +107,7 @@ export function MachineChoiceDialog(props: { open: boolean; machineName: string;
       note="A copy is the machine’s own from then on and is never overwritten. A project not chosen here is copied when a chat in it first runs on the machine."
       actions={<>
         <Button type="button" variant="outline" size="sm" data-testid="machine-choice-cancel" disabled={props.busy} onClick={props.onCancel}>Cancel</Button>
-        <Button type="button" size="sm" data-testid="machine-choice-continue" disabled={props.busy || !sources}
+        <Button type="button" size="sm" data-testid="machine-choice-continue" disabled={props.busy || (!sources && !sourcesError)}
           onClick={() => props.onContinue({ sharing, projects: chosen })}>Continue</Button>
       </>}
     >
@@ -119,7 +120,8 @@ export function MachineChoiceDialog(props: { open: boolean; machineName: string;
       <section className="gen-section">
         <h2 className="gen-section-title gen-section-title-solo">Projects to copy now</h2>
         <div className="gen-card" data-testid="machine-choice-projects">
-          {!sources ? <div className="gen-row"><Delayed><AwsWaiting>Reading the projects on this computer…</AwsWaiting></Delayed></div>
+          {sourcesError ? <div className="gen-row"><div className="gen-row-error">The projects on this computer could not be read: {sourcesError}</div></div>
+            : !sources ? <div className="gen-row"><Delayed><AwsWaiting>Reading the projects on this computer…</AwsWaiting></Delayed></div>
             : !sources.projects.length ? <div className="gen-row"><div className="gen-row-desc">No projects on this computer yet.</div></div>
             : sources.projects.map((project, index) => (
               <Fragment key={project.path}>
@@ -150,7 +152,7 @@ export function MachineChoiceDialog(props: { open: boolean; machineName: string;
  */
 export function MachineSharingSection(props: { machineId: string | undefined; place: string }): JSX.Element | null {
   const { machineId } = props;
-  const sources = useSharingSources(Boolean(machineId));
+  const { sources } = useSharingSources(Boolean(machineId));
   const [state, setState] = useState<MachineSharingState | null>();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();

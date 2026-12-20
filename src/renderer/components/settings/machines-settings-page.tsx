@@ -49,9 +49,6 @@ export function MachinesSettingsPage(props: {
   // One setup window for the whole screen: it stays when the instance
   // appears and its row turns into a machine to open.
   const setupView = useAwsSetupView(control);
-  // Measured here, not on the instance's page, so its mark in the list is
-  // current when Machines opens.
-  const checks = useAwsInstanceChecks(control, setupView);
   const thisMachine = useThisMachine();
   const measuredProblem = usePublishedAwsAttention();
   const [tab, setTab] = useState<MachinesTab>("remote");
@@ -69,11 +66,17 @@ export function MachinesSettingsPage(props: {
   const [prepareError, setPrepareError] = useState<string>();
   // The AWS instance's first setup asks what its machine gets (mockup H1);
   // Cancel puts it off, and Setup asks again.
-  const awsChoice = control.machineChoice && control.currentOperation ? `${control.currentOperation.operationId}:${control.currentOperation.updatedAt}` : undefined;
+  const awsChoice = control.machineChoice && control.currentOperation ? `${control.currentOperation.operationId}:${control.machineChoice.machineId}` : undefined;
   const [awsChoiceClosed, setAwsChoiceClosed] = useState<string>();
+  // A new attempt (Setup) asks again; the same one published again does not.
+  useEffect(() => { if (control.busy) setAwsChoiceClosed(undefined); }, [control.busy]);
   const status = control.status;
   // This computer's machine on the instance: what it gets shows on its page.
-  const awsMachineId = machineList.machines?.machines.find((machine) => machine.awsInstanceId && machine.awsInstanceId === status?.handle?.instanceId)?.id;
+  const awsMachine = machineList.machines?.machines.find((machine) => machine.awsInstanceId && machine.awsInstanceId === status?.handle?.instanceId);
+  const awsMachineId = awsMachine?.id;
+  // Measured here, not on the instance's page, so its mark in the list is
+  // current when Machines opens.
+  const checks = useAwsInstanceChecks(control, setupView, awsMachine?.lastReport?.program);
   const vmIds = remoteVms(machineList.machines).map((machine) => machine.id);
   const waiting = useWaitingForChoice(awsMachineId ? [...vmIds, awsMachineId] : vmIds,
     [page?.id, control.currentOperation?.phase, ...vmIds.map((id) => vmSetup.running(id))].join(":"));

@@ -51,8 +51,9 @@ export function refreshMachineStarts() {
       try {
         answer = await client.getJson(shared.MACHINE_STARTS_PATH, {}, { timeoutMs: 10_000 });
       } catch (error) {
-        // Not reached: what is shown stays until the next read.
-        if (!(error && typeof error.status === "number" && error.status > 0)) return;
+        // Only a server from before machines' starts (404) has none; any
+        // other failure keeps what is shown until the next read.
+        if (!(error && error.status === 404)) return;
       }
     }
     const requests = Array.isArray(answer && answer.requests)

@@ -15,8 +15,10 @@ export const useMachineStarts = (): MachineStartsView => {
   const [view, setView] = useState<MachineStartsView>(EMPTY);
   useEffect(() => {
     let current = true;
-    const stop = window.consensus.onMachineStartsChanged((next) => setView(shown(next)));
-    void window.consensus.getMachineStarts().then((next) => { if (current) setView(shown(next)); }, () => undefined);
+    // A view pushed before the first read came back is newer than it.
+    let pushed = false;
+    const stop = window.consensus.onMachineStartsChanged((next) => { pushed = true; setView(shown(next)); });
+    void window.consensus.getMachineStarts().then((next) => { if (current && !pushed) setView(shown(next)); }, () => undefined);
     return () => {
       current = false;
       stop();

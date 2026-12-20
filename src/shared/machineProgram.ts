@@ -1,5 +1,4 @@
 import type { DeviceEventBlobReference } from "./deviceEventBlobs";
-import type { MachineRuntimeOffer } from "./machineJoin";
 
 /**
  * A machine's program updates itself, with a rollback (agreement «единый
@@ -109,14 +108,5 @@ export interface MachineProgramReport {
   failed?: { version: string; digest: string; reason: string; at: string };
 }
 
-export function isMachineRuntimeOffer(value: unknown): value is MachineRuntimeOffer {
-  if (!value || typeof value !== "object") return false;
-  const offer = value as Partial<MachineRuntimeOffer>;
-  const archive = offer.archive as Partial<DeviceEventBlobReference> | undefined;
-  return typeof offer.version === "string" && /^[0-9A-Za-z.+-]{1,64}$/.test(offer.version)
-    && typeof offer.digest === "string" && /^[0-9a-f]{64}$/.test(offer.digest)
-    && Boolean(archive) && archive!.type === "device.event.blob"
-    && typeof archive!.blobHash === "string" && /^sha256:[0-9a-f]{64}$/.test(archive!.blobHash)
-    && Number.isSafeInteger(archive!.byteLength) && archive!.byteLength! > 0
-    && Number.isSafeInteger(archive!.fragments) && archive!.fragments! > 0;
-}
+/** One check for an offer, the same one a join takes (size limit included). */
+export { isMachineRuntimeOffer } from "./machineJoin";
