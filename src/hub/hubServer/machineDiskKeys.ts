@@ -161,7 +161,8 @@ export class MachineDiskKeys {
    * gets its wrapped key only when nothing of it runs now and its owner
    * confirmed this very start.
    */
-  async unlock(value: unknown, address: string): Promise<MachineUnlockResponse> {
+  async unlock(value: unknown, socketAddress: string): Promise<MachineUnlockResponse> {
+    const address = plainAddress(socketAddress);
     const body = value as { deviceId?: unknown; generation?: unknown; nonce?: unknown; start?: unknown; mac?: unknown } | undefined;
     if (typeof body?.deviceId !== "string" || !DEVICE_ID.test(body.deviceId) || !Number.isSafeInteger(body.generation) || (body.generation as number) < 1 ||
         typeof body.nonce !== "string" || !NONCE.test(body.nonce) || !isHex32(body.start) || !isHex32(body.mac)) {
@@ -306,7 +307,7 @@ export class MachineDiskKeys {
     confirmer(device);
     const body = value as Partial<MachineKeyEventDismissRequest> | undefined;
     if (typeof body?.eventId !== "string" || !/^[0-9a-f-]{36}$/.test(body.eventId)) throw new HubRequestError(400, "Invalid event.");
-    await this.store.dismissEvent(body.eventId);
+    await this.store.dismissEvent(body.eventId, this.iso());
     this.server.liveSockets.tellConfirmers();
     return { ok: true };
   }
@@ -376,6 +377,12 @@ export function machineCanConfirmStarts(device: HubDevice): boolean {
   } catch {
     return false;
   }
+}
+
+/** An IPv4 address as people know it: a dual-stack socket reports one as
+ *  "::ffff:31.153.39.57", which the start card would show as it is. */
+export function plainAddress(address: string): string {
+  return address.replace(/^::ffff:(?=\d+\.\d+\.\d+\.\d+$)/i, "");
 }
 
 function macMatches(keyHex: string, text: string, macHex: string): boolean {

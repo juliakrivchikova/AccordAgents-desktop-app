@@ -52,6 +52,9 @@ export const MACHINE_DISK_KEY_SCHEMA_SQL = `
     start_hash text not null,
     at text not null,
     address text not null,
+    -- Read by the owner (Got it): kept until it ages out, so the same copy
+    -- trying again is not told about a second time.
+    read_at text,
     unique(device_id, kind, start_hash)
   );
   -- The owner removed the machine from a phone: its key is gone, and her
@@ -144,6 +147,9 @@ export class HubMachineDiskKeyStore {
     this.ready ??= (async () => {
       await this.database.init();
       await this.database.execute(MACHINE_DISK_KEY_SCHEMA_SQL);
+      // Tables made by test servers of builds before read_at.
+      const columns = await this.database.query<{ name: string }>("pragma table_info(hub_machine_key_events);");
+      if (!columns.some((column) => column.name === "read_at")) await this.database.execute("alter table hub_machine_key_events add column read_at text;");
     })();
     try {
       await this.ready;
@@ -352,7 +358,7 @@ export class HubMachineDiskKeyStore {
   async events(since: string): Promise<Array<{ eventId: string; deviceId: string; kind: "copy-while-running"; at: string; address: string }>> {
     await this.init();
     return this.database.query(`select event_id as eventId, device_id as deviceId, kind, at, address from hub_machine_key_events
-      where at >= ${quote(since)} order by at desc limit 100;`);
+      where at >= ${quote(since)} and read_at is null order by at desc limit 100;`);
   }
 
   async releases(deviceId: string): Promise<Array<{ generation: number; at: string; address: string }>> {
@@ -368,10 +374,11 @@ export class HubMachineDiskKeyStore {
     return typeof rows[0]?.name === "string" && rows[0].name ? rows[0].name : undefined;
   }
 
-  /** A copy's event the owner read: gone for all her devices. */
-  async dismissEvent(eventId: string): Promise<void> {
+  /** A copy's event the owner read: gone for all her devices, and that copy's
+   *  start stays known, so its next try adds no event. */
+  async dismissEvent(eventId: string, now: string): Promise<void> {
     await this.init();
-    await this.database.execute(`delete from hub_machine_key_events where event_id = ${quote(eventId)};`);
+    await this.database.execute(`update hub_machine_key_events set read_at = ${quote(now)} where event_id = ${quote(eventId)} and read_at is null;`);
   }
 
   /**

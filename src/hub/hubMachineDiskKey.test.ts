@@ -19,6 +19,7 @@ import {
   type MachineStartsResponse
 } from "../shared/machineDiskKey";
 import { hubMachineClaimSigningText, hubMachineInviteSigningText, type HubMachineClaim, type HubMachineInvite } from "../shared/machineJoin";
+import { plainAddress } from "./hubServer/machineDiskKeys";
 import { composeHub } from "./main";
 import { pairPhone } from "./test/hubPhoneFixtures";
 
@@ -201,6 +202,12 @@ function oldChatPhone(s: Server, endpoint?: string) {
 function sql(s: Server, statement: string): string {
   return execFileSync("sqlite3", [s.db, statement]).toString().trim();
 }
+
+test("a start's address reads as people know it: IPv4 from a dual-stack socket loses its ::ffff: prefix", () => {
+  assert.equal(plainAddress("::ffff:31.153.39.57"), "31.153.39.57");
+  assert.equal(plainAddress("2a02:587::1"), "2a02:587::1");
+  assert.equal(plainAddress("::ffff:abcd"), "::ffff:abcd");
+});
 
 test("a machine's first start waits for its owner's yes, not for being accepted, and gets its own key only with the start it was given to", async (t) => {
   const { s } = await freshServer(t);
@@ -594,10 +601,16 @@ test("a machine removed where its start is answered gets no key from then on, be
   const live = new WebSocket(`${s.base.replace("http", "ws")}/v1/live?auth=${encodeURIComponent(auth)}`);
   await new Promise((resolve, reject) => { live.addEventListener("open", resolve); live.addEventListener("error", reject); });
   t.after(() => live.close());
-  assert.equal((await poll(s, other, newStart())).status, 409);
+  const copy = newStart();
+  assert.equal((await poll(s, other, copy)).status, 409);
   const [event] = (await starts(s)).events;
   assert.ok(event);
   assert.equal((await s.call(chatPhone, "POST", MACHINE_STARTS_DISMISS_PATH, { eventId: event.eventId })).status, 403);
   assert.deepEqual(await phone.client.postJson(MACHINE_STARTS_DISMISS_PATH, { eventId: event.eventId }), { ok: true });
   assert.deepEqual((await starts(s)).events, []);
+  // The same copy trying again is not news; another copy is.
+  assert.equal((await poll(s, other, copy)).status, 409);
+  assert.deepEqual((await starts(s)).events, [], "read once, not asked about again");
+  assert.equal((await poll(s, other, newStart())).status, 409);
+  assert.equal((await starts(s)).events.length, 1, "another copy's try");
 });

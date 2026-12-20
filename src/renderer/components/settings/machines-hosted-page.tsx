@@ -64,7 +64,7 @@ export function HostedVmPage(props: { view: HostedMachinesView | undefined; vmId
         <h2 className="gen-section-title gen-section-title-solo">Size</h2>
         <div className="gen-card">
           <Row title="Memory, processors, disk"
-            desc={`${gb(vm.memoryBytes)} GB · ${vm.cpus} cores · ${gb(vm.diskBytes)} GB${used}. Memory can be made smaller, but not below what the machine uses; the disk only grows.`}
+            desc={`${gb(vm.memoryBytes)} GB · ${vm.cpus} cores · ${gb(vm.diskBytes)} GB${used}.${removed ? "" : " Memory can be made smaller, but not below what the machine uses; the disk only grows."}`}
             action={removed ? undefined : { label: "Change size…", onClick: () => setSizing(true), testId: "hosted-vm-size", disabled: vm.state === "creating" }} />
         </div>
       </section>
