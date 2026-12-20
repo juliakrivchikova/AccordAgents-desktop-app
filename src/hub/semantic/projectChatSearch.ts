@@ -4,8 +4,9 @@ import {
   CHAT_SEARCH_DEFAULT_LIMIT, CHAT_SEARCH_MAX_LIMIT, MEMORY_QUERY_MAX_CHARS, type ChatSearchHit, type ChatSearchValue, type MemoryResult
 } from "../../shared/memory";
 import { searchWords, snippetOf } from "../memoryWordSearch";
-import { beforeSql } from "../memoryValidation";
 import { momentAsked } from "../../shared/searchMoment";
+import { messageSettledBeforeSql } from "../../main/services/messageAtMoment";
+import { beforeSql } from "../memoryValidation";
 import { searchedProject } from "../memoryProjects";
 import { MESSAGE_COLUMNS, messageOfRow, type HubSemantic, type MessageRow } from "./hubSemantic";
 import { messagePassages, printableText, takeTurns } from "./semanticVectors";
@@ -94,18 +95,37 @@ async function meaningHits(
   const print = deps.semantic?.enabled() ? await deps.semantic.printQuery(query, QUERY_PRINT_TIMEOUT_MS) : undefined;
   if (!print || !deps.semantic) return undefined;
   // Only the messages written before the moment are ranked (read from the
-  // database: a message printed but not there is not given).
+  // database: a message printed but not there is not given); of those, only
+  // the ones that stood complete before it are given, the closest first:
+  // that is read of the closest few at a time, not of every message.
   const only = before ? await messagesBefore(deps.storage, member.projectPath, before) : undefined;
   // A few more than asked: some fall under the closeness wanted, or are
-  // hidden since they were printed.
-  const close = (await deps.semantic.messageCloseness(print, new Set(titles.keys()), Math.min(CHAT_SEARCH_MAX_LIMIT * 2, limit * 2), only)).filter((item) => item.score >= CHAT_MEANING_MIN);
-  const rows = await messageRows(deps.storage, close);
+  // hidden since they were printed (with `before`, all of them ranked, read
+  // the most at a time).
+  const batch = before ? CHAT_SEARCH_MAX_LIMIT * 2 : Math.min(CHAT_SEARCH_MAX_LIMIT * 2, limit * 2);
+  const close = (await deps.semantic.messageCloseness(print, new Set(titles.keys()), before ? Number.MAX_SAFE_INTEGER : batch, only)).filter((item) => item.score >= CHAT_MEANING_MIN);
   const hits: ChatSearchHit[] = [];
-  for (const item of close) {
+  for (let start = 0; start < close.length && hits.length < limit; start += batch) {
+    const items = close.slice(start, start + batch);
+    hits.push(...meaningBatchHits(items, await messageRows(deps.storage, items, before), { member, titles, words }).slice(0, limit - hits.length));
+  }
+  return hits;
+}
+
+/** The hits of some of the closest messages, in their order: each read
+ *  again, so one hidden or emptied since it was printed (or, with `before`,
+ *  not complete by then) is not given. */
+function meaningBatchHits(
+  items: Awaited<ReturnType<HubSemantic["messageCloseness"]>>,
+  rows: Map<string, ReadRow>,
+  asked: { member: { conversationId: string }; titles: Map<string, string>; words: ReturnType<typeof searchWords> }
+): ChatSearchHit[] {
+  const { member, titles, words } = asked;
+  const hits: ChatSearchHit[] = [];
+  for (const item of items) {
     const row = rows.get(`${item.conversationId}\n${item.messageId}`);
-    // Read again: hidden or emptied since it was printed, it is not given.
     const text = row ? printableText(messageOfRow(row)) : undefined;
-    if (!row || !text || (before && !(Date.parse(row.createdAt) < Date.parse(before)))) continue;
+    if (!row || !text) continue;
     const range = messagePassages(text).ranges[item.part];
     const passage = range ? text.slice(range.start, range.end) : text;
     hits.push({
@@ -117,7 +137,6 @@ async function meaningHits(
       snippet: snippetOf(passage, words, SNIPPET_CHARS),
       ...(item.conversationId === member.conversationId ? { thisChat: true as const } : {})
     });
-    if (hits.length >= limit) break;
   }
   return hits;
 }
@@ -153,7 +172,7 @@ async function wordHits(
 type ReadRow = MessageRow & { label: string | null; createdAt: string };
 
 /** The messages of the project's chats written strictly before `before`,
- *  as "chat\nmessage" keys. */
+ *  as "chat\nmessage" keys (read by their time alone: cheap for every message). */
 async function messagesBefore(storage: StorageService, projectPath: string | undefined, before: string): Promise<Set<string>> {
   const rows = await storage.sqlExecutor().queryJson<{ key: string }>(`select m.conversation_id || char(10) || m.message_id as key from conversation_messages m
     where m.conversation_id in (select id from conversations where kind = 'chat' and coalesce(repo_path, '') = ${quote(projectPath ?? "")})
@@ -161,14 +180,15 @@ async function messagesBefore(storage: StorageService, projectPath: string | und
   return new Set(rows.map((row) => row.key));
 }
 
-/** The messages named, read through their index (chat and message id). */
-async function messageRows(storage: StorageService, items: Array<{ conversationId: string; messageId: string }>): Promise<Map<string, ReadRow>> {
+/** The messages named, read through their index (chat and message id);
+ *  with `before`, only those that stood complete strictly before it. */
+async function messageRows(storage: StorageService, items: Array<{ conversationId: string; messageId: string }>, before?: string): Promise<Map<string, ReadRow>> {
   const rows = new Map<string, ReadRow>();
   if (!items.length) return rows;
   const where = items.map((item) => `(m.conversation_id = ${quote(item.conversationId)} and m.message_id = ${quote(item.messageId)})`).join(" or ");
   const read = await storage.sqlExecutor().queryJson<ReadRow>(`select ${MESSAGE_COLUMNS},
     json_extract(m.payload_json, '$.participantLabel') as label, m.created_at as createdAt
-    from conversation_messages m where json_valid(m.payload_json) and (${where});`);
+    from conversation_messages m where json_valid(m.payload_json) and (${where})${before ? ` and ${messageSettledBeforeSql("m", before)}` : ""};`);
   for (const row of read) rows.set(`${row.conversationId}\n${row.messageId}`, row);
   return rows;
 }

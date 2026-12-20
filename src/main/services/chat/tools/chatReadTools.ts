@@ -26,6 +26,7 @@ import { normalizeChatMessageReadRequest } from "./toolInputs";
 import { chatMessagesAround, chatMessagesPage, readFilters } from "./chatMessageWindow";
 import { readOtherChatAttachmentsViaServer, readOtherChatViaServer } from "../../memoryTools";
 import { CHAT_ATTACHMENTS_LIST_MAX } from "../../../../shared/memory";
+import { messageAtMoment, messageSettledBefore } from "../../messageAtMoment";
 import { appMcpToolNamesFor, appToolCapabilitiesForRolePolicy, memberToolCapabilities } from "../turns/promptSections";
 import { accordFromAnySessionOn, compactWithoutAskingOn } from "../../../../shared/newChatDefaults";
 import { memberCompactionRightNow } from "../compaction/compactionRight";
@@ -193,12 +194,13 @@ export class ChatReadTools {
     if (request.conversationId && request.conversationId !== conversation.id) {
       return this.readOtherChatForTool(actor, request);
     }
-    // Nothing newer than its turn's snapshot, and with `before` nothing
-    // written since that moment (a past moment replayed), exists for the read.
-    const writtenBefore = request.before ? Date.parse(request.before) : undefined;
+    // Nothing newer than its turn's snapshot, and with `before` nothing that
+    // did not stand complete by that moment (a past moment replayed: each
+    // message as it stood then, services/messageAtMoment.ts), exists for the read.
+    const { before } = request;
     const sequencedMessages = conversation.messages.map((message, sequence) => ({ message, sequence }))
       .filter(({ message, sequence }) => !(typeof actor.snapshotMaxSequence === "number" && sequence > actor.snapshotMaxSequence)
-        && (writtenBefore === undefined || Date.parse(message.createdAt) < writtenBefore));
+        && (!before || messageSettledBefore(message, before)));
     // What this member may read: not a turn-finished note (the User's pointer
     // back to a reply members can read in full) or a closed Accord's line
     // (her own view of the chat).
@@ -218,7 +220,7 @@ export class ChatReadTools {
       chatTitle: conversation.title,
       requesterParticipantId: requester.id,
       filters: readFilters(request),
-      messages: selectedMessages.map(({ message, sequence }) => chatMessageForTool(message, sequence, request.detail)),
+      messages: selectedMessages.map(({ message, sequence }) => chatMessageForTool(before ? messageAtMoment(message, before) : message, sequence, request.detail)),
       page: {
         oldestSequence,
         newestSequence,

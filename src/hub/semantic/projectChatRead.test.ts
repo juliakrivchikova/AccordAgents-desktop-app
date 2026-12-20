@@ -117,6 +117,43 @@ test("before: only the messages written before the moment exist for the read, it
   assert.ok(!refused.ok && refused.error.code === "invalid_request" && /ISO 8601 with its time zone/.test(refused.error.message));
 });
 
+test("before: each message as it stood then, in every detail: a reply still being written is not there, a card answered later is open, later reactions and a request's statuses are not given", async (t) => {
+  const ms = (n: number, plus = 0): string => new Date(Date.parse(at(n)) + plus).toISOString();
+  const reactor = { actorId: "u", actorLabel: "User", actorKind: "user" as const, at: at(7) };
+  const storage = await storageWith(t, [chat("there", "Releases", "/work/b", [
+    message("q", 1, "Which one?"),
+    // Its turn ran from 10:02 to 10:04.
+    message("reply", 2, "the answer", { metadata: { runId: "r1", workedMs: 120_000 } }),
+    message("card", 4, "Pick one", { metadata: { runId: "r2", workedMs: 1_000, reactions: { "👍": [reactor] }, pendingChoice: {
+      id: "k", title: "Pick", question: "Which?", options: [{ id: "a", label: "A" }, { id: "b", label: "B" }], askedAt: ms(4, 1_000),
+      status: "selected", selectedOptionId: "b", customAnswer: "B", selectedAt: at(6), responseMessageId: "m9" } } }),
+    message("ask", 5, "", { metadata: { participantRequest: { id: "q1", requesterParticipantId: "p1", requesterHandle: "taylor", status: "completed",
+      items: [{ targetParticipantId: "p2", targetHandle: "sam", prompt: "Check", status: "answered", replyMessageId: "m9" }] } } as never })
+  ])]);
+  const read = async (before: string, detail: "text" | "turn" | "full" = "text", messageId?: string) =>
+    valueOf(await readProjectChat({ storage }, A, { chatId: "there", before, detail, ...(messageId ? { messageId } : {}) }));
+  const byId = (value: ChatReadValue) => Object.fromEntries(value.messages.map((item) => [String(item.id), item as Record<string, any>]));
+  for (const detail of ["text", "turn", "full"] as const) {
+    assert.deepEqual(ids(await read(ms(4, -1), detail)), ["q"], detail);
+    assert.deepEqual(ids(await read(ms(4, -1), detail, "reply")), [], detail);
+    assert.deepEqual(ids(await read(ms(4, 1), detail)), ["q", "reply"], detail);
+  }
+  // The card: open at 10:06 and before it, answered a millisecond after; in full too.
+  const open = byId(await read(at(6))).card!.choice;
+  assert.deepEqual([open.status, open.selectedOptionId, open.customAnswer], ["pending", undefined, undefined]);
+  const openFull = byId(await read(at(6), "full")).card!.metadata.pendingChoice;
+  assert.deepEqual([openFull.status, openFull.selectedOptionId, openFull.selectedAt, openFull.responseMessageId], ["pending", undefined, undefined, undefined]);
+  assert.deepEqual([byId(await read(ms(6, 1))).card!.choice.selectedOptionId, byId(await read(ms(6, 1), "full")).card!.metadata.pendingChoice.responseMessageId], ["b", undefined]);
+  // Reactions: none at 10:07, there a millisecond after.
+  assert.deepEqual([byId(await read(at(7))).card!.reactions, byId(await read(at(7), "full")).card!.metadata.reactions], [undefined, undefined]);
+  assert.deepEqual(byId(await read(ms(7, 1))).card!.reactions, { "👍": [reactor] });
+  // A request: who was asked, never how it went or which message answered.
+  assert.deepEqual(JSON.parse(JSON.stringify(byId(await read(ms(7, 1))).ask!.participantRequest)), { id: "q1", requester: "@taylor", items: [{ target: "@sam" }] });
+  // Without before, as it is now.
+  const now = valueOf(await readProjectChat({ storage }, A, { chatId: "there" }));
+  assert.deepEqual([byId(now).card!.choice.selectedOptionId, byId(now).ask!.participantRequest.status], ["b", "completed"]);
+});
+
 test("a read says what is wrong with its numbers and a quote in a name changes nothing", async (t) => {
   const storage = await storageWith(t, [chat("here", "Here", "/work/a", [message("h0", 0, "hello")])]);
   const deps = { storage };

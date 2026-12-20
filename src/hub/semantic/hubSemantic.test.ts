@@ -390,8 +390,14 @@ test("before: chats and notes as they stood at a moment, by words and by meaning
   await h.say(CHAT_C, "Beta deploy of the other project.", "user", "2026-10-01T10:00:00.000Z");
   const noProjectOld = await h.say(CHAT_N, "Beta deploy without a project.", "user", "2026-11-01T10:00:00.000Z");
   await h.say(CHAT_N, "Beta deploy without a project, later.", "user", "2026-12-05T10:00:00.000Z");
+  // A reply whose turn ran from 10:00 to 11:00: still being written before 11:00.
+  const writing: ChatMessage = { id: randomUUID(), role: "participant", participantId: taylor.id, participantLabel: "taylor", content: "Lunch at noon, then the walk.",
+    createdAt: "2026-11-20T10:00:00.000Z", status: "done", metadata: { runId: "r1", workedMs: 3_600_000 } };
+  await h.write({ opId: writing.id, kind: "message.create", conversationId: CHAT_B, message: writing } as HubOp);
   const search = (query: string, extra: Record<string, unknown> = {}, member = h.member) => h.ok<ChatSearchValue>({ action: "chat-search", ...member, query, ...extra });
   const ids = (value: ChatSearchValue) => value.hits.map((hit) => hit.messageId);
+  const writtenBy = async (query: string) => [ids(await search(query, { before: "2026-11-20T11:00:00.000Z" })), ids(await search(query, { before: "2026-11-20T11:00:00.001Z" }))];
+  assert.deepEqual(await writtenBy("lunch"), [[], [writing.id]]);
 
   // By words: the best before the moment, not the best overall cut to `limit` first.
   assert.notEqual(ids(await search("beta deploy", { limit: 1 }))[0], old.id);
@@ -432,10 +438,11 @@ test("before: chats and notes as they stood at a moment, by words and by meaning
 
   // By meaning: the same bounds, applied before ranking.
   assert.ok((await h.memory({ action: "semantic-key", key: GOOD_KEY })).ok);
-  await until(() => h.ok<SemanticSettingsView>({ action: "semantic-settings" }), (value) => value.catchingUp === false && value.notesPrinted === 2 && value.messagesPrinted === 7);
+  await until(() => h.ok<SemanticSettingsView>({ action: "semantic-settings" }), (value) => value.catchingUp === false && value.notesPrinted === 2 && value.messagesPrinted === 8);
   assert.notEqual(ids(await search("выкатка", { limit: 1 }))[0], old.id);
   const byMeaning = await search("выкатка", { limit: 1, before: "2026-11-15T00:00:00Z" });
   assert.deepEqual([ids(byMeaning), byMeaning.ranking, byMeaning.before], [[old.id], "meaning", "2026-11-15T00:00:00.000Z"]);
+  assert.deepEqual(await writtenBy("обед"), [[], [writing.id]]);
   assert.deepEqual(await search("выкатка", { before: "2026-01-01" }), { hits: [], ranking: "any-word", before: "2026-01-01T00:00:00.000Z" });
   assert.deepEqual(ids(await search("выкатка", { before: "2026-12-01" }, { conversationId: CHAT_N, participantId: taylor.id })), [noProjectOld.id]);
   assert.deepEqual(await titles("выкатка", { before: moment }), { titles: ["Shipping the beta"], ranking: "meaning", before: moment });
