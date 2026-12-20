@@ -132,12 +132,15 @@ test("not switched, and nothing written: a busy member, a stale menu, the same p
   await assert.rejects(large.service.providerSwitches.switchProvider({ ...large.request(), target: { kind: "claude-code", model: "claude-sonnet-4-5" } }),
     /Needs up to ~\d+k tokens; 167k fit before it compacts/);
 
-  const unchecked = switchFixture(SESSION, "2.0.1");
-  const offer = await unchecked.service.providerSwitches.check({ conversationId: "chat-switch", participantId: "codex-admin", targets: [{ kind: "claude-code", model: "opus" }] });
-  assert.equal(offer.verdicts[0].verdict.reason, "cli-version-unverified", "a CLI whose files were not checked is not written into");
-  await assert.rejects(unchecked.service.providerSwitches.switchProvider(unchecked.request()), /not yet checked for moving sessions/);
+  const offerOf = async (fixture: ReturnType<typeof switchFixture>) => (await fixture.service.providerSwitches.check({ conversationId: "chat-switch", participantId: "codex-admin", targets: [{ kind: "claude-code", model: "opus" }] })).verdicts[0].verdict;
+  assert.equal((await offerOf(switchFixture(SESSION, "2.0.1"))).available, true, "a CLI version of its own is no reason");
+  const changed = switchFixture();
+  assert.equal((await offerOf(changed)).available, true);
+  changed.adapters["claude-code"].formatChanged = async () => "Claude Code 2.0.1 writes its user records without parentUuid as the app writes it.";
+  await assert.rejects(changed.service.providerSwitches.switchProvider(changed.request()), /new format the app cannot write yet/, "the switch reads the format again, not the menu's");
+  assert.equal((await offerOf(changed)).reason, "format-changed", "a CLI whose own records show another format is not written into");
 
-  for (const fixture of [busy, tasks, stale, same, large, unchecked]) {
+  for (const fixture of [busy, tasks, stale, same, large, changed]) {
     assert.deepEqual(fixture.adapters["claude-code"].imports, []);
     assert.equal((fixture.storage.current.metadata.participants[0] as ChatParticipant).kind, "codex-cli");
   }
@@ -334,10 +337,9 @@ interface HeldInserts {
   asText?: SessionSnapshotItem[];
 }
 
-function fakeAdapter(kind: ChatProviderKind, held: Map<string, SessionSnapshot>, verified: string[], inserts: Map<string, HeldInserts>): FakeAdapter {
+function fakeAdapter(kind: ChatProviderKind, held: Map<string, SessionSnapshot>, inserts: Map<string, HeldInserts>): FakeAdapter {
   const adapter: FakeAdapter = {
     kind,
-    verifiedCliVersions: verified,
     imports: [],
     discarded: [],
     async exportSession(input: TranscriptExportInput) {
@@ -395,12 +397,7 @@ function switchFixture(items: SessionSnapshotItem[] = SESSION, claudeVersion = C
   } as Conversation;
   const held = new Map<string, SessionSnapshot>([["codex-1", { format: SESSION_SNAPSHOT_FORMAT, source: { kind: "codex-cli", sessionId: "codex-1" }, items }]]);
   const inserts = new Map<string, HeldInserts>();
-  const adapters: Record<ChatProviderKind, FakeAdapter> = {
-    "claude-code": fakeAdapter("claude-code", held, [CLAUDE_VERSION], inserts),
-    "codex-cli": fakeAdapter("codex-cli", held, [], inserts),
-    "gemini-cli": fakeAdapter("gemini-cli", held, [OTHER_CLI_VERSION], inserts),
-    "grok-cli": fakeAdapter("grok-cli", held, [], inserts)
-  };
+  const adapters = Object.fromEntries((["claude-code", "codex-cli", "gemini-cli", "grok-cli"] as const).map((kind) => [kind, fakeAdapter(kind, held, inserts)])) as Record<ChatProviderKind, FakeAdapter>;
   const closed: Array<{ conversationId: string; participantId: string }> = [];
   const storage = {
     current: clone(conversation) as any,

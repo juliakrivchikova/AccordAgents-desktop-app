@@ -90,8 +90,6 @@ export type SessionTransferBlockCode =
   | "unsupported-item"
   /** The source CLI's record could not be read as its format is known. */
   | "unreadable"
-  /** The CLI's version is not one whose session files the adapter was checked against. */
-  | "unverified-cli-version"
   /** The session runs on another device: the switch is made on the device that holds it. */
   | "elsewhere"
   /** The member is working (a turn, a compaction, a restart, a move, background
@@ -193,7 +191,8 @@ export type ProviderSwitchUnavailableReason =
   | "images-not-accepted"
   | "images-too-large"
   | "result-too-long"
-  | "cli-version-unverified"
+  /** The target CLI's own newest records show a format other than the one the app writes. */
+  | "format-changed"
   /** The target cannot take a session yet (Codex through an added provider:
    *  its import would start the session on OpenAI). */
   | "target-unsupported"

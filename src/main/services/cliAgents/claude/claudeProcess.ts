@@ -1,6 +1,6 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import type { ConversationKind, ParticipantConfig } from "../../../../shared/types";
+import type { ParticipantConfig } from "../../../../shared/types";
 import { buildAgentContextUsage } from "../../../../shared/agentContext";
 import { commandEnvironment } from "../../command";
 import {
@@ -25,7 +25,7 @@ import { findModelId } from "../models/modelLists";
 import { reportSessionId } from "../runs/outputText";
 import { asRecord, findSessionId, lineSplitter, stringField } from "../runs/records";
 import { agentRunEnv, normalizedExtraReadableDirs } from "../runs/runEnvironment";
-import type { CliAgentRunOptions, WarmAgentEntry } from "../types";
+import type { MemberRunArgs, WarmAgentEntry } from "../types";
 import type { CliModules } from "../modules";
 import { CLAUDE_GET_USAGE_CAPABILITY, runsOnOwnSignIn } from "../../cliPlanUsage";
 
@@ -43,32 +43,18 @@ const CLAUDE_INPUT_CLOSED_EXIT_WAIT_MS = 5_000;
 // The last of its stderr, from which a failed reply takes its reason.
 const MAX_KEPT_STDERR_CHARS = 2_000;
 
+type ClaudeWarmArgs = [...MemberRunArgs, claudeExecutable: string];
+
 /** A member's live Claude Code process. */
 export class ClaudeProcess {
   constructor(private readonly cli: Pick<CliModules, "claudeReplyFlow" | "claudeSettings" | "cliRuns" | "planUsage" | "warmAgentClose" | "warmAgents">) {}
 
-  async createClaudeWarmAgent(
-    key: string,
-    scopeKey: string,
-    participant: ParticipantConfig,
-    repoPath: string | undefined,
-    kind: ConversationKind,
-    options: CliAgentRunOptions,
-    claudeExecutable: string
-  ): Promise<WarmAgentEntry> {
-    return this.cli.warmAgents.createTrackedWarmAgent(key, () => this.constructClaudeWarmAgent(key, scopeKey, participant, repoPath, kind, options, claudeExecutable), options.agentEnvGeneration,
-      options.memberSkillsDir);
+  async createClaudeWarmAgent(key: string, scopeKey: string, ...args: ClaudeWarmArgs): Promise<WarmAgentEntry> {
+    const options = args[3];
+    return this.cli.warmAgents.createTrackedWarmAgent(key, () => this.constructClaudeWarmAgent(key, scopeKey, ...args), options.agentEnvGeneration, options.memberSkillsDir);
   }
 
-  private async constructClaudeWarmAgent(
-    key: string,
-    scopeKey: string,
-    participant: ParticipantConfig,
-    repoPath: string | undefined,
-    kind: ConversationKind,
-    options: CliAgentRunOptions,
-    claudeExecutable: string
-  ): Promise<WarmAgentEntry> {
+  private async constructClaudeWarmAgent(key: string, scopeKey: string, ...[participant, repoPath, kind, options, claudeExecutable]: ClaudeWarmArgs): Promise<WarmAgentEntry> {
     const newSessionId = options.persistSession && !options.sessionId ? randomUUID() : undefined;
     const extraReadableDirs = normalizedExtraReadableDirs(options.extraReadableDirs);
     const toolConfig = claudeToolConfig(kind, repoPath, extraReadableDirs, options);

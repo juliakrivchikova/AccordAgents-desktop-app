@@ -87,9 +87,8 @@ export function providerSwitchReasonText(verdict: Pick<ProviderSwitchVerdict, "r
       return "The session's pictures are too big for it";
     case "result-too-long":
       return "Would cut a long tool result in the session";
-    case "cli-version-unverified":
-    case "unverified-cli-version":
-      return "Its CLI version is not yet checked for moving sessions";
+    case "format-changed":
+      return "Its CLI keeps sessions in a new format the app cannot write yet";
     case "target-unsupported":
       return "Sessions cannot be moved into it yet";
     case "session-missing":

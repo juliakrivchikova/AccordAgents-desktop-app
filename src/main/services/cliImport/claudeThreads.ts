@@ -1,10 +1,10 @@
 import type { Dirent } from "node:fs";
-import { open, readdir, readFile, stat } from "node:fs/promises";
+import { readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { parseJsonRecord } from "../cliAgents/runs/records";
 import { claudeProjectsDir, findClaudeTranscript } from "../memberSessionFiles";
 import { claudeAppSessionFolders, claudeAppSessions, type ClaudeAppSession } from "./claudeAppSessions";
-import { afterLeadingBlocks, fileLines, isoTime, leadingBlockName, oneLine } from "./text";
+import { afterLeadingBlocks, fileLines, isoTime, leadingBlockName, oneLine, tailLines } from "./text";
 import type { CliImportHistory, CliImportHistoryEntry, CliThreadFound, CliThreadReader } from "./types";
 
 // The list is only the sessions the Claude desktop app shows in its sidebar
@@ -154,7 +154,7 @@ async function appThreadOf(session: ClaudeAppSession, files: readonly string[]):
 async function claudeThreadOf(file: string): Promise<CliThreadFound | undefined> {
   const sessionId = path.basename(file, ".jsonl");
   const info = await stat(file);
-  const tail = await tailLines(file, info.size);
+  const tail = await tailLines(file, info.size, TAIL_BYTES);
   const named = [
     lastField(tail, "customTitle", "custom-title") ?? await sidecarTitle(file, sessionId),
     lastField(tail, "aiTitle", "ai-title"),
@@ -170,21 +170,6 @@ async function claudeThreadOf(file: string): Promise<CliThreadFound | undefined>
     title,
     updatedAt: info.mtime.toISOString()
   };
-}
-
-/** The last 64 KiB of a session as lines (the first may begin mid-line, so it
- *  is dropped). */
-async function tailLines(file: string, size: number): Promise<string[]> {
-  const handle = await open(file, "r");
-  try {
-    const start = Math.max(0, size - TAIL_BYTES);
-    const buffer = Buffer.alloc(size - start);
-    const { bytesRead } = await handle.read(buffer, 0, buffer.length, start);
-    const lines = buffer.toString("utf8", 0, bytesRead).split("\n");
-    return start > 0 ? lines.slice(1) : lines;
-  } finally {
-    await handle.close();
-  }
 }
 
 /** A string field of the last line that has it (of that `type`, when one is

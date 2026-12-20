@@ -38,8 +38,8 @@ test("pictures, long results and the request cap each keep a model out, before i
 
 test("every reason reads as plain English, with none of the separators the UI does not use", () => {
   const reasons: Array<ProviderSwitchUnavailableReason | SessionTransferBlockCode> = [
-    "too-large", "limit-unknown", "images-not-accepted", "images-too-large", "result-too-long", "cli-version-unverified", "target-unsupported",
-    "session-missing", "compaction-encrypted", "compaction-pending", "truncated-result", "unsupported-item", "unreadable", "unverified-cli-version", "elsewhere", "busy"
+    "too-large", "limit-unknown", "images-not-accepted", "images-too-large", "result-too-long", "format-changed", "target-unsupported",
+    "session-missing", "compaction-encrypted", "compaction-pending", "truncated-result", "unsupported-item", "unreadable", "elsewhere", "busy"
   ];
   for (const reason of reasons) {
     const text = providerSwitchReasonText({ reason: reason as ProviderSwitchUnavailableReason, neededTokens: 412_300, limitTokens: 367_000 });

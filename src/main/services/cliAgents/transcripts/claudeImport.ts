@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { asRecord, isRecord } from "../../../../shared/stableJson";
 import type { SessionSnapshotItem, SessionSnapshotPart } from "../../../../shared/types";
 
 /**
@@ -33,6 +34,9 @@ export interface ClaudeRecordContext {
 const CLAUDE_TOOL_ID = /^[A-Za-z0-9_-]{1,128}$/;
 const SYNTHETIC_MODEL = "<synthetic>";
 const COMPACT_BOUNDARY_CONTENT = "Conversation compacted";
+/** The start of the id of each reply an import writes, and of each of its records' uuid (still a v4 uuid): what tells its records from the CLI's own. */
+const IMPORTED_REPLY_ID = "msg_import_";
+const IMPORTED_UUID_START = "a11cc0de";
 
 export function claudeSessionRecords(items: readonly SessionSnapshotItem[], context: ClaudeRecordContext): ClaudeRecord[] {
   const writer = new ClaudeRecordWriter(context);
@@ -124,7 +128,7 @@ class ClaudeRecordWriter {
     this.reply = undefined;
     this.replyEndsWithMessage = false;
     if (!reply) return;
-    const id = `msg_import_${randomUUID().replace(/-/g, "").slice(0, 20)}`;
+    const id = `${IMPORTED_REPLY_ID}${randomUUID().replace(/-/g, "").slice(0, 20)}`;
     const stopReason = reply.some((blocks) => blocks.some((block) => block.type === "tool_use")) ? "tool_use" : "end_turn";
     for (const content of reply) {
       this.add("assistant", {
@@ -150,7 +154,7 @@ class ClaudeRecordWriter {
   }
 
   private add(type: string, fields: ClaudeRecord): void {
-    const uuid = randomUUID();
+    const uuid = `${IMPORTED_UUID_START}${randomUUID().slice(IMPORTED_UUID_START.length)}`;
     this.records.push({
       parentUuid: this.parent,
       isSidechain: false,
@@ -221,4 +225,52 @@ function assistantText(parts: SessionSnapshotPart[]): ClaudeBlock[] {
 function contentBlock(part: SessionSnapshotPart): ClaudeBlock {
   if (part.type === "text") return { type: "text", text: part.text };
   return { type: "image", source: { type: "base64", media_type: part.mimeType, data: part.dataBase64 } };
+}
+
+/** One of each kind of record an import writes: a compaction that opens the session, plain messages, a compaction after them. */
+const SAMPLE_TEXT: SessionSnapshotPart[] = [{ type: "text", text: "-" }];
+const SAMPLE_ITEMS: SessionSnapshotItem[] = [{ type: "message", role: "user", compactionSummary: true, parts: SAMPLE_TEXT }, { type: "message", role: "user", parts: SAMPLE_TEXT },
+  { type: "message", role: "assistant", parts: SAMPLE_TEXT }, { type: "message", role: "user", compactionSummary: true, parts: SAMPLE_TEXT }];
+
+/**
+ * Claude Code names no format version: its own records (of the newest version not above the one it runs now)
+ * show the format written here while each field written here is still on its records of that kind, with the same kind of
+ * value on at least one, and its newest file (`files` come newest first) has a version on each. A kind it wrote none of says
+ * nothing; its own new fields change nothing (it adds some in most versions).
+ */
+export function claudeFieldMissing(files: readonly ClaudeRecord[][], cliVersion?: string): string | undefined {
+  const own = files.flat();
+  const order = (a: string, b: string) => b.localeCompare(a, undefined, { numeric: true });
+  const version = own.map((record) => record.version).filter((value): value is string => typeof value === "string" && (!cliVersion || order(value, cliVersion) >= 0)).sort(order)[0];
+  const samples = claudeSessionRecords(SAMPLE_ITEMS, { sessionId: "-", cwd: "-", version: "-", now: 0 });
+  const unversioned = files[0]?.find((record) => typeof record.version !== "string" && samples.some((sample) => recordKind(sample) === recordKind(record)));
+  if (unversioned) return `Claude Code writes its ${recordKind(unversioned)} records without version as the app writes it.`;
+  for (const sample of samples) {
+    const theirs = own.filter((record) => record.version === version && recordKind(record) === recordKind(sample));
+    const missing = theirs.length > 0 ? fieldPaths(sample).find((field) => !theirs.some((record) => sameKind(valueAt(record, field), valueAt(sample, field), field))) : undefined;
+    if (missing) return `Claude Code ${version} writes its ${recordKind(sample)} records without ${missing.join(".")} as the app writes it.`;
+  }
+  return undefined;
+}
+
+/** A compaction's records differ by what started it (only a manual one is marked isMeta). */
+const recordKind = (record: ClaudeRecord): string =>
+  [record.type, record.subtype, asRecord(record.compactMetadata)?.trigger, record.isCompactSummary === true ? "compact summary" : undefined].filter((part) => typeof part === "string").join(" ");
+
+export function isImportedClaudeRecord(record: ClaudeRecord): boolean {
+  return String(asRecord(record.message)?.id).startsWith(IMPORTED_REPLY_ID) || String(record.uuid).startsWith(IMPORTED_UUID_START);
+}
+
+function fieldPaths(record: ClaudeRecord, prefix: string[] = []): string[][] {
+  return Object.entries(record).flatMap(([key, value]) => (isRecord(value) ? fieldPaths(value, [...prefix, key]) : [[...prefix, key]]));
+}
+
+function valueAt(record: ClaudeRecord, field: string[]): unknown {
+  return field.reduce<unknown>((value, key) => asRecord(value)?.[key], record);
+}
+
+/** Null takes any kind; a message's content is its text or its blocks alike (Claude's API takes both). */
+function sameKind(theirs: unknown, ours: unknown, field: string[]): boolean {
+  const kind = (value: unknown) => (Array.isArray(value) || (typeof value === "string" && field[field.length - 1] === "content") ? "list" : typeof value);
+  return theirs !== undefined && (theirs === null || ours === null || kind(theirs) === kind(ours));
 }

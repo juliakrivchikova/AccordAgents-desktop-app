@@ -5,53 +5,26 @@ import { asRecord, stringField } from "../runs/records";
 import type { CliAgentOutputCallback } from "../types";
 
 
+/** The record `value` is when its `type` is `type`. */
+function recordOfType(value: unknown, type: string): Record<string, unknown> | undefined {
+  const record = asRecord(value);
+  return record && stringField(record, "type") === type ? record : undefined;
+}
+
 export function extractClaudeStreamEventTextDelta(event: unknown): string | undefined {
-  const record = asRecord(event);
-  if (!record) {
-    return undefined;
-  }
-  if (stringField(record, "type") !== "stream_event") {
-    return undefined;
-  }
-  const inner = asRecord(record.event);
-  if (!inner) {
-    return undefined;
-  }
-  if (stringField(inner, "type") !== "content_block_delta") {
-    return undefined;
-  }
-  const delta = asRecord(inner.delta);
-  if (!delta) {
-    return undefined;
-  }
-  if (stringField(delta, "type") !== "text_delta") {
-    return undefined;
-  }
-  return stringField(delta, "text");
+  const inner = recordOfType(recordOfType(event, "stream_event")?.event, "content_block_delta");
+  const delta = recordOfType(inner?.delta, "text_delta");
+  return delta ? stringField(delta, "text") : undefined;
 }
 
 export function extractClaudeWarmAssistantText(event: unknown): string | undefined {
-  const record = asRecord(event);
-  if (!record) {
-    return undefined;
-  }
-  const type = stringField(record, "type");
-  if (type !== "assistant") {
-    return undefined;
-  }
-  const message = asRecord(record.message);
-  if (message) {
-    return textFromAssistantMessageItem(message);
-  }
-  return textFromAssistantMessageItem(record);
+  const record = recordOfType(event, "assistant");
+  return record ? textFromAssistantMessageItem(asRecord(record.message) ?? record) : undefined;
 }
 
 export function extractClaudeWarmResultText(event: unknown): string | undefined {
   const record = asRecord(event);
-  if (!record) {
-    return undefined;
-  }
-  return stringField(record, "result") ?? stringField(record, "content") ?? stringField(record, "message");
+  return record ? stringField(record, "result") ?? stringField(record, "content") ?? stringField(record, "message") : undefined;
 }
 
 /**

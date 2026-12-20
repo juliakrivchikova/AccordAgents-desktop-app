@@ -14,8 +14,6 @@ export {
   CODEX_UNKNOWN_MODEL_TOOL_RESULT_MEMORY_LIMIT_BYTES
 } from "./codexTruncation";
 
-export const CODEX_VERIFIED_CLI_VERSIONS = ["0.177.4"] as const;
-
 const CODEX_EXECUTABLE = "codex";
 const IMPORT_TIMEOUT_MS = 120_000;
 const DISCARD_TIMEOUT_MS = 60_000;
@@ -33,7 +31,6 @@ const PERSIST_RETRY_MS = 200;
  */
 export const codexTranscriptAdapter: TranscriptAdapter = {
   kind: "codex-cli",
-  verifiedCliVersions: CODEX_VERIFIED_CLI_VERSIONS,
   exportSession: exportCodexSession,
   importSession: importCodexSession,
   discardSession: discardCodexSession

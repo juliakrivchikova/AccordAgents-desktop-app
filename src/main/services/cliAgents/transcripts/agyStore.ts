@@ -1,9 +1,11 @@
-import { readdir, rename, rm, stat } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { open, rename, rm, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { runCommand } from "../../command";
 import { geminiUserSettingsPath } from "../../geminiExec";
+import { newestFiles } from "./ownRecords";
 
 /**
  * agy's own store, as agy 1.6.0 keeps it (step0-antigravity.md section 3):
@@ -22,9 +24,11 @@ const STEP_BATCH_BYTES = 16 * 1024 * 1024;
 /** Generation records read at once, newest first: only the latest keeps the
  *  whole model input, the older ones keep its usage only (step 0). */
 const GENERATION_BATCH_ROWS = 16;
-/** Conversations tried, newest first, for one whose record format a new one is made in. */
+/** Conversations tried, newest first, for one whose record format a new one is made in (the app's imports are not counted). */
 const TEMPLATE_CANDIDATES = 10;
 const IMPORTING_SUFFIX = ".importing";
+/** The database header's application id an import sets ("AAG1"; agy leaves it 0): its record format is the app's copy, not agy's own. */
+const IMPORT_APPLICATION_ID = 0x41414731;
 
 export interface AgyStepRow {
   idx: number;
@@ -127,47 +131,59 @@ export async function findLatestGeneration<T>(sqlite: string, database: string, 
 }
 
 /** The record format of the newest conversation agy wrote here that is its
- *  own (no parent: not a subagent's). A new conversation is made in exactly
+ *  own (no parent: not a subagent's; not an import). A new conversation is made in exactly
  *  this format: agy 1.6.0 makes its `steps` table through its ORM, so the
  *  schema is taken from agy's own files, never written from memory. */
 export async function readStoreFormat(sqlite: string, env: NodeJS.ProcessEnv): Promise<AgyStoreFormat> {
-  const folder = conversationsFolder(env);
-  const names = await readdir(folder).catch(() => [] as string[]);
-  const candidates = await Promise.all(names
-    .filter((name) => name.endsWith(".db") && AGY_CONVERSATION_ID.test(name.slice(0, -3)))
-    .map(async (name) => ({ file: path.join(folder, name), modified: (await stat(path.join(folder, name)).catch(() => undefined))?.mtimeMs ?? 0 })));
-  candidates.sort((a, b) => b.modified - a.modified);
-  for (const candidate of candidates.slice(0, TEMPLATE_CANDIDATES)) {
-    const format = await storeFormatOf(sqlite, candidate.file).catch(() => undefined);
-    if (format) return format;
+  for await (const { layout, source } of agyConversations(sqlite, env)) {
+    const tables = new Set(layout.statements.map((sql) => /^CREATE TABLE (?:IF NOT EXISTS )?[`"]?(\w+)/i.exec(sql)?.[1]?.toLowerCase()));
+    if (!["steps", "trajectory_meta", "trajectory_metadata_blob", "parent_references"].every((table) => tables.has(table))) continue;
+    const [row] = await sqliteRows<{ trajectory_type: number | null; source: number | null; parents: number }>(sqlite, source, "select (select trajectory_type from trajectory_meta limit 1) as trajectory_type, " +
+      "(select source from trajectory_meta limit 1) as source, (select count(*) from parent_references) as parents;").catch(() => []);
+    if (row && row.trajectory_type !== null && row.parents === 0) return { ...layout, trajectoryType: row.trajectory_type, trajectorySource: row.source ?? 0 };
   }
   throw new Error("Antigravity has no conversation of its own on this computer to take its record format from.");
 }
 
-async function storeFormatOf(sqlite: string, database: string): Promise<AgyStoreFormat | undefined> {
-  const [row] = await sqliteRows<{
-    user_version: number; page_size: number; auto_vacuum: number; trajectory_type: number | null; source: number | null; parents: number; statements: string;
-  }>(sqlite, await readOnlySource(database), [
-    "select (select user_version from pragma_user_version) as user_version,",
-    "(select page_size from pragma_page_size) as page_size,",
-    "(select auto_vacuum from pragma_auto_vacuum) as auto_vacuum,",
-    "(select trajectory_type from trajectory_meta limit 1) as trajectory_type,",
-    "(select source from trajectory_meta limit 1) as source,",
-    "(select count(*) from parent_references) as parents,",
-    "(select json_group_array(sql) from (select sql from sqlite_master where sql is not null and name not like 'sqlite\\_%' escape '\\' order by rowid)) as statements;"
-  ].join(" "));
-  if (!row || row.trajectory_type === null || row.parents > 0) return undefined;
-  const statements = JSON.parse(row.statements) as string[];
-  const tables = new Set(statements.map((sql) => /^CREATE TABLE (?:IF NOT EXISTS )?[`"]?(\w+)/i.exec(sql)?.[1]?.toLowerCase()));
-  if (!["steps", "trajectory_meta", "trajectory_metadata_blob"].every((table) => tables.has(table))) return undefined;
-  return {
-    statements,
-    userVersion: row.user_version,
-    pageSize: row.page_size,
-    autoVacuum: row.auto_vacuum,
-    trajectoryType: row.trajectory_type,
-    trajectorySource: row.source ?? 0
-  };
+/** The layouts of agy's `count` newest conversations but imports (a subagent's and an empty one have it too), however they are laid out. */
+export async function newestStoreLayouts(sqlite: string, env: NodeJS.ProcessEnv, count: number): Promise<AgyStoreLayout[]> {
+  const layouts: AgyStoreLayout[] = [];
+  for await (const { layout } of agyConversations(sqlite, env)) if (layouts.push(layout) === count) break;
+  return layouts;
+}
+
+/** What says agy's database layout: its schema and its version (`user_version`). */
+export function storeFormatFingerprint(format: AgyStoreLayout): string {
+  return createHash("sha256").update(JSON.stringify([format.userVersion, format.statements])).digest("hex");
+}
+
+export type AgyStoreLayout = Pick<AgyStoreFormat, "statements" | "userVersion" | "pageSize" | "autoVacuum">;
+
+/** agy's conversations, last made first (an old one it resumes keeps the layout it was made in), but the app's imports and
+ *  any still being made: each with its layout. */
+async function* agyConversations(sqlite: string, env: NodeJS.ProcessEnv): AsyncGenerator<{ layout: AgyStoreLayout; source: string[] }> {
+  const accept = (name: string) => name.endsWith(".db") && AGY_CONVERSATION_ID.test(name.slice(0, -3));
+  let tried = 0;
+  for (const file of await newestFiles(conversationsFolder(env), 0, accept, "made")) {
+    if (tried === TEMPLATE_CANDIDATES) return;
+    if (await isImportDatabase(file)) continue;
+    tried += 1;
+    const source = await readOnlySource(file);
+    const [row] = await sqliteRows<{ user_version: number; page_size: number; auto_vacuum: number; statements: string }>(sqlite, source, [
+      "select (select user_version from pragma_user_version) as user_version,",
+      "(select page_size from pragma_page_size) as page_size, (select auto_vacuum from pragma_auto_vacuum) as auto_vacuum,",
+      "(select json_group_array(sql) from (select sql from sqlite_master where sql is not null and name not like 'sqlite\\_%' escape '\\' order by rowid)) as statements;"
+    ].join(" ")).catch(() => []);
+    if (row && row.statements !== "[]") yield { source, layout: { statements: JSON.parse(row.statements) as string[], userVersion: row.user_version, pageSize: row.page_size, autoVacuum: row.auto_vacuum } };
+  }
+}
+
+/** An import's mark, read from the database header (SQLite keeps the application id at byte 68) without starting sqlite3. */
+async function isImportDatabase(file: string): Promise<boolean> {
+  const handle = await open(file, "r").catch(() => undefined);
+  const header = Buffer.alloc(4);
+  await handle?.read(header, 0, header.length, 68).finally(() => handle.close()).catch(() => undefined);
+  return !handle || header.readUInt32BE(0) === IMPORT_APPLICATION_ID;
 }
 
 function sqlBlob(bytes: Buffer | undefined): string {
@@ -183,6 +199,7 @@ function newConversationScript(format: AgyStoreFormat, rows: NewConversationRows
     `PRAGMA auto_vacuum = ${format.autoVacuum};`,
     ...format.statements.map((sql) => `${sql};`),
     `PRAGMA user_version = ${format.userVersion};`,
+    `PRAGMA application_id = ${IMPORT_APPLICATION_ID};`,
     "BEGIN;",
     "INSERT INTO trajectory_meta (trajectory_id, cascade_id, trajectory_type, source) " +
       `VALUES ('${rows.trajectoryId}', '${rows.conversationId}', ${format.trajectoryType}, ${format.trajectorySource});`,

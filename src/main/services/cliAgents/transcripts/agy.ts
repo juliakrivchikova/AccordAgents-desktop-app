@@ -1,8 +1,13 @@
 import { SESSION_SNAPSHOT_FORMAT, type SessionExportResult, type SessionSnapshot } from "../../../../shared/types";
-import { AgyRecordBlock, blocked, decodeSteps, generationWithInput, snapshotItems, type AgyGeneration, type AgyStep } from "./agyExport";
+import { decodeSteps, generationWithInput, snapshotItems, type AgyGeneration, type AgyStep } from "./agyExport";
 import { conversationRows, newImportIdentity } from "./agyImport";
-import { AGY_CONVERSATION_ID, conversationDatabase, findLatestGeneration, isFile, readSteps, readStoreFormat, removeConversation, writeNewConversation } from "./agyStore";
-import type { TranscriptAdapter, TranscriptExportInput, TranscriptImportInput, TranscriptImportResult, TranscriptLocation } from "./types";
+import {
+  AGY_CONVERSATION_ID, conversationDatabase, findLatestGeneration, isFile, newestStoreLayouts, readSteps, readStoreFormat, removeConversation, storeFormatFingerprint, writeNewConversation,
+  type AgyStoreLayout
+} from "./agyStore";
+import {
+  blocked, exportBlock, RecordBlock, type TranscriptAdapter, type TranscriptExportInput, type TranscriptImportInput, type TranscriptImportResult, type TranscriptLocation
+} from "./types";
 
 /**
  * Antigravity (`agy`, both its ACP mode and its print mode on a Gemini API
@@ -10,8 +15,8 @@ import type { TranscriptAdapter, TranscriptExportInput, TranscriptImportInput, T
  * from agy's own SQLite record of it and a new one is written there
  * (docs/design/provider-switch/step0-antigravity.md). agy has no import of
  * its own; a conversation written into its store is taken by `agy --print
- * --conversation <id>` and by ACP `session/load` (step 0), so writing is
- * only for the agy versions this was checked against.
+ * --conversation <id>` and by ACP `session/load` (step 0), so it is written
+ * only while agy's own conversations have the layout checked then.
  */
 
 /** agy cuts a tool's output to this many characters (its start and end) when
@@ -26,7 +31,8 @@ import type { TranscriptAdapter, TranscriptExportInput, TranscriptImportInput, T
  *  the same: comparing a result's UTF-8 bytes with it stays on the safe side. */
 export const AGY_TOOL_OUTPUT_LIMIT_CHARS = 10_240;
 
-const AGY_VERIFIED_CLI_VERSIONS = ["1.6.0"] as const;
+/** agy's database layout as step 0 checked it with agy 1.6.0 (the same in 1.6.1), as `storeFormatFingerprint` takes it. */
+const AGY_STORE_FORMAT = "65930300de10d6ab89de64901f5c2ea76ddb7a2ed6bb0a86b613dd403df40ba8";
 
 export interface AgyTranscriptOptions {
   /** The sqlite3 CLI to read and write agy's store with (the app's bundled one on Windows). */
@@ -51,8 +57,7 @@ async function exportAgySession(sqlite: string, input: TranscriptExportInput): P
     };
     return { ok: true, snapshot };
   } catch (error) {
-    if (error instanceof AgyRecordBlock) return { ok: false, block: error.block };
-    throw error;
+    return exportBlock(error);
   }
 }
 
@@ -62,7 +67,7 @@ async function readConversation(sqlite: string, database: string): Promise<{ ste
     const generation = await findLatestGeneration(sqlite, database, generationWithInput);
     return { steps: decodeSteps(rows), generation };
   } catch (error) {
-    if (error instanceof AgyRecordBlock) throw error;
+    if (error instanceof RecordBlock) throw error;
     return blocked("unreadable", "Antigravity's record of the conversation could not be read.");
   }
 }
@@ -85,6 +90,17 @@ async function importAgySession(sqlite: string, input: TranscriptImportInput): P
   return { sessionId: identity.conversationId };
 }
 
+/** agy's newest conversations but the app's imports have the layout it writes now (both newest other than the one checked: one
+ *  still being made is not), and an import copies the layout of its newest conversation of its own (agyStore.ts): either says it
+ *  changed; with none, nothing does. */
+async function agyFormatChanged(sqlite: string, env: NodeJS.ProcessEnv): Promise<string | undefined> {
+  const other = (layout: AgyStoreLayout | undefined) => layout !== undefined && storeFormatFingerprint(layout) !== AGY_STORE_FORMAT;
+  const recent = await newestStoreLayouts(sqlite, env, 2).catch(() => []);
+  const format = [recent.every(other) ? recent[0] : undefined, await readStoreFormat(sqlite, env).catch(() => undefined)].find(other);
+  if (!format) return undefined;
+  return `Antigravity keeps its conversations in a database of another layout (version ${format.userVersion}).`;
+}
+
 async function discardAgySession(sqlite: string, location: TranscriptLocation): Promise<void> {
   await removeConversation(sqlite, location.env, location.sessionId);
 }
@@ -93,7 +109,7 @@ export function createAgyTranscriptAdapter(options: AgyTranscriptOptions = {}): 
   const sqlite = options.sqliteExecutable ?? "sqlite3";
   return {
     kind: "gemini-cli",
-    verifiedCliVersions: AGY_VERIFIED_CLI_VERSIONS,
+    formatChanged: (env) => agyFormatChanged(sqlite, env),
     exportSession: (input) => exportAgySession(sqlite, input),
     importSession: (input) => importAgySession(sqlite, input),
     discardSession: (location) => discardAgySession(sqlite, location)
