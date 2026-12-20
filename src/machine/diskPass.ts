@@ -33,8 +33,8 @@ export type DiskPassHub = Pick<HubClient, "machineDiskKey" | "putMachineDiskKeyN
 export type DiskPassHelper = (args: string[]) => Promise<string>;
 
 export class DiskPassRefused extends Error {}
-/** The helper stopped part-way through writing /boot: it may name either server. */
-export class DiskStateUnsure extends Error {}
+/** The helper refused before it changed anything (exit 2). */
+export class DiskHelperRefused extends Error {}
 
 export function rootHelper(): DiskPassHelper {
   return async (args) => {
@@ -43,7 +43,7 @@ export function rootHelper(): DiskPassHelper {
     } catch (error) {
       // Exit 4: what the server holds does not open this disk's key.
       if (error instanceof CommandError && error.result.exitCode === 4) throw new DiskPassRefused(error.result.stderr.trim() || error.message);
-      if (error instanceof CommandError && error.result.exitCode === 5) throw new DiskStateUnsure(error.result.stderr.trim() || error.message);
+      if (error instanceof CommandError && error.result.exitCode === 2) throw new DiskHelperRefused(error.result.stderr.trim() || error.message);
       throw error instanceof CommandError ? new Error(error.result.stderr.trim() || error.message) : error;
     }
   };

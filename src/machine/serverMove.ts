@@ -6,7 +6,7 @@ import type { HubSigningIdentity } from "../main/services/hubAuth";
 import { machineDiskKeyRecordText } from "../shared/machineDiskKey";
 import { sameHubUrl } from "../shared/machineJoin";
 import type { MachineServerAddress } from "../shared/machineLink";
-import { DiskStateUnsure, type DiskPassHelper } from "./diskPass";
+import { DiskHelperRefused, type DiskPassHelper } from "./diskPass";
 
 /**
  * The owner's server moved (agreement «единый механизм…», 2.2; on disk
@@ -82,12 +82,15 @@ export async function moveToServer(options: ServerMoveOptions): Promise<void> {
   }
   const movedFrom: MachineServerAddress = { url: enrollment.hubUrl ?? "", hubId: enrollment.hubId ?? "", hubKey: enrollment.hubKey ?? "" };
   if (options.encrypted) {
-    await writeAtomically(path.join(options.userDataDir, SERVER_MOVING_FILE), JSON.stringify({ target, movedFrom }));
-    // Refused, its boot still names the server it is on: no move to finish.
-    // Stopped part-way, its boot may name either: the move is finished or
-    // given up later, as one cut short.
+    const intent = path.join(options.userDataDir, SERVER_MOVING_FILE);
+    const earlier = existsSync(intent);
+    await writeAtomically(intent, JSON.stringify({ target, movedFrom }));
+    // Refused before it wrote /boot, with no move unfinished before it: no
+    // move to finish. Anything else (a write stopped part-way, a helper that
+    // timed out or was ended) may leave /boot naming either server: the move
+    // is finished or given up later, as one cut short (closing review, 2026-12-20).
     await options.helper(["disk-server", target.url, target.hubId, target.hubKey]).catch(async (error: unknown) => {
-      if (!(error instanceof DiskStateUnsure)) await rm(path.join(options.userDataDir, SERVER_MOVING_FILE), { force: true });
+      if (error instanceof DiskHelperRefused && !earlier) await rm(intent, { force: true });
       throw error;
     });
   }
@@ -122,15 +125,15 @@ export async function abandonCutShortMove(options: Pick<ServerMoveOptions, "enro
 
 async function completeMove(options: Pick<ServerMoveOptions, "enrollmentPath" | "userDataDir" | "log">, enrollment: Record<string, unknown>,
   target: MachineServerAddress, movedFrom: MachineServerAddress, encrypted: boolean): Promise<void> {
+  // The server it leaves is noted before its enrollment names the new one,
+  // and a note that cannot be written keeps the move unfinished: the one it
+  // left is always asked to forget its record once it starts on the new one
+  // (§11), never while it is still on it (finishServerMove; closing review, 2026-12-20).
+  if (encrypted && movedFrom.url && !sameHubUrl(movedFrom.url, target.url)) {
+    await writeAtomically(path.join(options.userDataDir, SERVER_MOVED_FROM_FILE), JSON.stringify(movedFrom));
+  }
   await writeAtomically(options.enrollmentPath, JSON.stringify({ ...enrollment, hubUrl: target.url, hubId: target.hubId, hubKey: target.hubKey }, null, 2));
   options.log("machine.server-moved", { to: target.url });
-  // Only once its enrollment names the new server: the one it left is asked
-  // to forget its record when it starts there, never while it is still on it.
-  if (encrypted && movedFrom.url && !sameHubUrl(movedFrom.url, target.url)) {
-    await writeFile(path.join(options.userDataDir, SERVER_MOVED_FROM_FILE), JSON.stringify(movedFrom), { mode: 0o600 }).catch((error: unknown) => {
-      options.log("machine.server-move.note-failed", { message: error instanceof Error ? error.message : String(error) });
-    });
-  }
   await rm(path.join(options.userDataDir, SERVER_MOVING_FILE), { force: true });
 }
 
