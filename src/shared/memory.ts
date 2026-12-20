@@ -520,7 +520,7 @@ export const CHAT_READ_BYTES_MAX = 300_000;
 export interface ChatReadValue {
   conversationId: string;
   chatTitle: string;
-  filters: Record<string, unknown>;
+  filters: Record<string, unknown> & { before?: string; beforeSettled?: true };
   messages: Record<string, unknown>[];
   page: {
     oldestSequence?: number;

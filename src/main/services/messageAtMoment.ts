@@ -22,9 +22,11 @@ const SETTLED_FIELDS = [
   "participantRequestDepth", "participantRequestBatchId", "participantRequestChainRootId", "combinedRequestMessageIds",
   "nativeCommand", "workedMs", "sessionCut", "importNotice", "turnStartedAt", "takenAt", "appMessageSource", "scriptId",
   "scriptName", "artifactEventId", "accordLaunchMessageId", "interimPosts", "processingTranscript", "fileChanges", "activityEvents", "terminalReason",
-  "editedAt", "compaction", "memberStop", "accordResolution", "askedParticipantIds", "continuesRunIds", "taskNotice"
+  "editedAt", "compaction", "memberStop", "accordResolution", "askedParticipantIds", "continuesRunIds", "taskNotice",
+  "accordLaunch", "accordLaunchByMainSession", "providerSwitch", "scriptFollowUpOf"
 ] as const satisfies ReadonlyArray<keyof ChatMessageMetadata>;
-const REQUEST_FIELDS = ["id", "requesterParticipantId", "requesterHandle", "source", "resumeRequester", "depth", "requesterDepth", "chainRootId", "createdAt", "triggerMessageId", "delegation"] as const;
+const REQUEST_FIELDS = ["id", "requesterParticipantId", "requesterHandle", "source", "resumeRequester", "depth", "requesterDepth", "chainRootId", "createdAt", "triggerMessageId",
+  "requesterTurnSegmentId", "requesterRunId", "servesRequestId", "delegation"] as const;
 const REQUEST_ITEM_FIELDS = ["targetParticipantId", "targetHandle", "targetKind", "prompt", "title", "reason", "taskId", "taskPart", "deliver", "createdAt"] as const;
 const CHOICE_CLOSED_AT = ["selectedAt", "cancelledAt", "expiredAt", "memberGoneAt", "archivedAt"] as const;
 

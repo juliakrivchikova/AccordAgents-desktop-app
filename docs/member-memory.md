@@ -324,8 +324,11 @@ not there yet.
   reads a chat of any project (attachments and documents of another
   project's chats stay closed, not decided, so its messages carry no hint to
   read them). The server says the `before`
-  and `project` it applied; an app that asked for one and is not told (a
-  server older than the app) gives nothing of the answer and says so.
+  and `project` it applied, and for messages `beforeSettled` (each given as
+  it stood then); an app that asked for one and is not told (a server older
+  than the app, beta.18 and beta.19 among them for messages: they gave them
+  as they are now) gives nothing of the answer and says so. The member never
+  sees `beforeSettled`.
 
 ## Runbooks are skills
 
