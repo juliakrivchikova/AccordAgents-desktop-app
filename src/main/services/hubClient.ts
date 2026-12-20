@@ -112,11 +112,14 @@ export class HubIdentityError extends HubTransientError {
  *  request that carries the User's data asks for a fresh proof every time. */
 const IDENTITY_TTL_MS = 60_000;
 
-/** A fetch that did not get an answer becomes a HubTransientError; an answer,
- *  whatever it says, is returned. */
 /** Each fragment index once, at most FRAGMENTS_AT_ONCE at a time; after a
- *  failure no new one starts, and the first failure is what is thrown. */
-async function eachFragment(count: number, work: (index: number) => Promise<void>): Promise<void> {
+ *  failure no new one starts, and the first failure is what is thrown. The
+ *  fragments sent together share the link, so each may take as much longer
+ *  as there are of them: `timeoutMs` keeps the slowest link that worked one
+ *  fragment at a time working. */
+async function eachFragment(count: number, work: (index: number, timeoutMs: number) => Promise<void>): Promise<void> {
+  const workers = Math.min(FRAGMENTS_AT_ONCE, count);
+  const timeoutMs = REQUEST_TIMEOUT_MS * workers;
   let next = 0;
   let failed: { error: unknown } | undefined;
   const worker = async (): Promise<void> => {
@@ -124,15 +127,18 @@ async function eachFragment(count: number, work: (index: number) => Promise<void
       const index = next;
       next += 1;
       try {
-        await work(index);
+        await work(index, timeoutMs);
       } catch (error) {
         failed ??= { error };
       }
     }
   };
-  await Promise.all(Array.from({ length: Math.min(FRAGMENTS_AT_ONCE, count) }, worker));
+  await Promise.all(Array.from({ length: workers }, worker));
   if (failed) throw failed.error;
 }
+
+/** A fetch that did not get an answer becomes a HubTransientError; an answer,
+ *  whatever it says, is returned. */
 
 async function reach(fetchImpl: typeof fetch, url: string, init: RequestInit): Promise<Response> {
   try {
@@ -513,9 +519,9 @@ export class HubClient {
    *  again harmlessly. `reference`: the bytes' name, when the caller has
    *  it already (it is not worked out again). */
   async uploadBytes(bytes: Buffer, reference: DeviceEventBlobReference = blobReferenceOf(bytes)): Promise<DeviceEventBlobReference> {
-    await eachFragment(reference.fragments, async (index) => {
+    await eachFragment(reference.fragments, async (index, timeoutMs) => {
       const part = bytes.subarray(index * BLOB_FRAGMENT_MAX_BYTES, Math.min(bytes.length, (index + 1) * BLOB_FRAGMENT_MAX_BYTES));
-      await this.request("PUT", hubBlobFragmentPath(reference, index), part, "application/octet-stream");
+      await this.request("PUT", hubBlobFragmentPath(reference, index), part, "application/octet-stream", timeoutMs);
     });
     return reference;
   }
@@ -526,11 +532,11 @@ export class HubClient {
     await this.verified();
     const identity = await this.options.identity();
     const parts: Buffer[] = new Array<Buffer>(reference.fragments);
-    await eachFragment(reference.fragments, async (index) => {
+    await eachFragment(reference.fragments, async (index, timeoutMs) => {
       const pathWithQuery = hubBlobFragmentPath(reference, index);
       const response = await this.reachServer(`${this.base}${pathWithQuery}`, {
         headers: { authorization: signHubRequest(identity, { method: "GET", pathWithQuery }) },
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+        signal: AbortSignal.timeout(timeoutMs)
       });
       if (!response.ok) throw new HubHttpError(response.status, `The hub could not give a fragment (${response.status}).`);
       parts[index] = Buffer.from(await response.arrayBuffer());
