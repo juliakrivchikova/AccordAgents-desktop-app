@@ -1,12 +1,12 @@
 import {
-  HOSTED_ACCOUNT, HOSTED_ACCOUNT_REAL_NAME, HOSTED_NETWORK_LABEL, HOSTED_PF_ANCHOR, HOSTED_SERVICE_LABEL, LIMA_ARCHIVE_SHA256, LIMA_VERSION
+  HOSTED_ACCOUNT, HOSTED_ACCOUNT_REAL_NAME, HOSTED_NETWORK_LABEL, HOSTED_PF_ANCHOR, HOSTED_ROOT, HOSTED_SERVICE_LABEL, LIMA_ARCHIVE_SHA256, LIMA_VERSION
 } from "./hostLayout";
 
 /**
  * What preparing this Mac puts in place (plan «Виртуалки на Mac», «Подготовка
  * Mac»; mockup A2), as shell the app writes:
  * - the one command the admin's app runs as the service account, which only
- *   drives Lima for the machines (create, start, stop, size, delete, hand a
+ *   drives Lima for the machines (create, start, resize, delete, hand a
  *   new machine its Server link) and, as the background service, starts
  *   every machine with the Mac and again when its process ended;
  * - the root script that installs Lima, the hidden service account, that
@@ -36,6 +36,9 @@ export function hostedCommandScript(): string {
 # as the machines' service account. Written by AccordAgents; do not edit.
 set -euo pipefail
 umask 077
+# Bytes, not characters: a machine's console line that is not valid UTF-8
+# fails a text tool under a UTF-8 locale, and with it the whole list.
+export LC_ALL=C
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P)
 export HOME="$ROOT/VMs"
 export LIMA_HOME="$ROOT/VMs/lima"
@@ -66,6 +69,17 @@ lock() {
   trap 'kill "$KEEPER" 2>/dev/null; rmdir "$LOCKED" 2>/dev/null || true' EXIT
 }
 alive() { local pid; pid=$(cat "$(dir "$1")/ha.pid" 2>/dev/null || true); [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; }
+# No machine starts before the network rule holds (§9): root's network
+# service marks it each minute it holds, since this boot of the Mac. Only a
+# test copy, marked so and outside the real folder, has no network rule.
+network_holds() {
+  if [ -f "$ROOT/qa-copy" ] && [ "$ROOT" != ${q(HOSTED_ROOT)} ]; then return 0; fi
+  local mark boot
+  mark=$(stat -f %m "$ROOT/network.ok" 2>/dev/null) || return 1
+  boot=$(sysctl -n kern.boottime | sed -E 's/^[{] sec = ([0-9]+),.*/\\1/')
+  [[ "$boot" =~ ^[0-9]+$ ]] || return 1
+  [ "$mark" -gt "$boot" ] && [ $(( $(date +%s) - mark )) -lt 180 ]
+}
 case "$cmd" in
   version)
     "$LIMACTL" --version ;;
@@ -84,7 +98,10 @@ case "$cmd" in
       if [ -f "$d/accordagents.json" ]; then echo "meta $name $(head -c 4096 "$d/accordagents.json" | base64 | tr -d '\\n')"; fi
       if [ -f "$d/serialv.log" ]; then
         # A machine just started has said nothing yet: no line is no failure.
-        { grep -a '^accordagents-' "$d/serialv.log" 2>/dev/null || true; } | tail -n 40 | cut -c1-400 | while IFS= read -r line; do echo "line $name $line"; done
+        # What it uses comes every 5 minutes: only the newest such line, so
+        # the one line that said it is ready is never pushed out.
+        { { grep -a '^accordagents-' "$d/serialv.log" 2>/dev/null || true; } | { grep -av '^accordagents-usage' || true; } | tail -n 40
+          { grep -a '^accordagents-usage' "$d/serialv.log" 2>/dev/null || true; } | tail -n 1; } | cut -c1-400 | while IFS= read -r line; do echo "line $name $line"; done
       fi
     done ;;
   create)
@@ -107,6 +124,7 @@ case "$cmd" in
     vm "\${1:-}"; lock "$1"
     touch "$(dir "$1")/accordagents.autostart"
     if alive "$1"; then exit 0; fi
+    network_holds || fail "The network rule for the machines does not hold yet; the machine starts once it does."
     if [ "\${3:-}" = running ]; then
       nohup "$LIMACTL" start --tty=false --timeout="\${2:-600}s" "$1" </dev/null >"$(dir "$1")/accordagents.start.log" 2>&1 &
       starting=$!
@@ -121,13 +139,13 @@ case "$cmd" in
       exit 0
     fi
     "$LIMACTL" start --tty=false --timeout="\${2:-600}s" "$1" ;;
-  stop)
-    vm "\${1:-}"; lock "$1"
-    rm -f "$(dir "$1")/accordagents.autostart"
-    if alive "$1"; then "$LIMACTL" stop "$1" || "$LIMACTL" stop --force "$1"; fi ;;
-  size)
+  resize)
+    # resize <machine> <memory> <cpus> <disk>: stopped and changed under one
+    # lock, and it stays one the service starts: whoever asked may be gone
+    # before its start (start, next).
     vm "\${1:-}"; num "\${2:-}"; num "\${3:-}"; num "\${4:-}"; lock "$1"
-    if alive "$1"; then fail "Stop the machine before changing its size."; fi
+    touch "$(dir "$1")/accordagents.autostart"
+    if alive "$1"; then "$LIMACTL" stop "$1" || "$LIMACTL" stop --force "$1"; fi
     "$LIMACTL" edit --tty=false --memory="$2" --cpus="$3" --disk="$4" "$1" ;;
   link)
     # The machine's Server link, from stdin to the machine's memory (/run):
@@ -186,6 +204,7 @@ case "$cmd" in
         [ -d "$d/accordagents.lock" ] && continue
         name=$(basename "$d")
         if alive "$name"; then "$0" watch "$name" </dev/null || true; continue; fi
+        network_holds || continue
         echo "$(date -u +%FT%TZ) starting $name"
         "$0" start "$name" 600 running </dev/null &
       done
@@ -245,7 +264,10 @@ export function hostedPrepareScript(root: string): string {
   const networkPlist = plist(HOSTED_NETWORK_LABEL, [
     `  <key>ProgramArguments</key><array><string>/bin/sh</string><string>-c</string><string>` +
       `/sbin/pfctl -s info 2&gt;/dev/null | grep -q 'Status: Enabled' || /sbin/pfctl -E; ` +
-      `/sbin/pfctl -a '${HOSTED_PF_ANCHOR}' -f '${root}/network.pf'</string></array>`,
+      `/sbin/pfctl -a '${HOSTED_PF_ANCHOR}' -f '${root}/network.pf'; ` +
+      // The mark the machines' starts wait for: the rule is loaded and pf on.
+      `if /sbin/pfctl -a '${HOSTED_PF_ANCHOR}' -sr 2&gt;/dev/null | grep -q block &amp;&amp; /sbin/pfctl -s info 2&gt;/dev/null | grep -q 'Status: Enabled'; ` +
+      `then touch '${root}/network.ok'; else rm -f '${root}/network.ok'; fi</string></array>`,
     "  <key>RunAtLoad</key><true/>",
     // Again every minute: another program may turn the firewall off, and
     // `self` is this Mac's addresses when the rule is read.
@@ -329,10 +351,11 @@ chmod 644 /Library/LaunchDaemons/${HOSTED_NETWORK_LABEL}.plist
 launchctl bootout system/${HOSTED_NETWORK_LABEL} >/dev/null 2>&1 || true
 launchctl bootstrap system /Library/LaunchDaemons/${HOSTED_NETWORK_LABEL}.plist
 for _ in 1 2 3 4 5 6 7 8 9 10; do
-  /sbin/pfctl -a '${HOSTED_PF_ANCHOR}' -sr 2>/dev/null | grep -q block && break
+  /sbin/pfctl -a '${HOSTED_PF_ANCHOR}' -sr 2>/dev/null | grep -q block && [ -f "$ROOT/network.ok" ] && break
   sleep 1
 done
 /sbin/pfctl -a '${HOSTED_PF_ANCHOR}' -sr 2>/dev/null | grep -q block || { echo "The network rule for the machines did not take." >&2; exit 1; }
+[ -f "$ROOT/network.ok" ] || { echo "The network rule for the machines did not take." >&2; exit 1; }
 /sbin/pfctl -s info 2>/dev/null | grep -q 'Status: Enabled' || { echo "The macOS firewall (pf) did not turn on." >&2; exit 1; }
 step done
 `;
@@ -363,6 +386,7 @@ ${command.replace(/\n$/, "")}
 ${END}
 chmod 755 "$ROOT/bin/accordagents-vms"
 step network
+touch "$ROOT/qa-copy"
 step done
 `;
 }

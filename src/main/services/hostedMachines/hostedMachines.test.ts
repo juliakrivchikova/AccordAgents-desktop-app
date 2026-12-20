@@ -1,15 +1,15 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import type { HostedCreateSnapshot, HostedVm } from "../../../shared/types";
 import type { MachineJoinPackage } from "../../../shared/machineJoin";
-import type { CommandResult } from "../command";
+import { CommandError, runCommand, type CommandResult } from "../command";
 import type { CheckedServerLink } from "./hostedLink";
-import { commandFailure, HostedMachines } from "./hostedMachines";
+import { commandFailure, HostedMachines, runToItsEnd } from "./hostedMachines";
 import { rootRunner, type HostedPreparation } from "./hostedPrepare";
 import { hostedCapacity, hostedSizeLimits, MACHINE_WAITING_OWNER_LINE, parseHostedStatus } from "./hostedStatus";
 import { HOSTED_IMAGE, hostedLayout } from "./hostLayout";
@@ -35,6 +35,8 @@ function stand(options: {
   running?: boolean;
   failStatus?: () => boolean;
   stopFails?: boolean;
+  /** Its command is the one an earlier version installed. */
+  olderCommand?: boolean;
 }) {
   const calls: Array<{ file: string; args: string[]; input?: string }> = [];
   const snapshots: HostedCreateSnapshot[] = [];
@@ -54,7 +56,7 @@ function stand(options: {
       const command = layout.qa ? args : args.slice(4);
       calls.push({ file, args, ...(runOptions?.input !== undefined ? { input: runOptions.input } : {}) });
       if (command[0] === "start" && options.startFails) return result("", 1, 'time="2026-12-18" level=fatal msg="vz: \\"failed\\" to start"\n');
-      if (command[0] === "stop" && options.stopFails) return result("", 1, 'level=fatal msg="the machine did not stop"');
+      if (command[0] === "resize" && options.stopFails) return result("", 1, 'level=fatal msg="the machine did not stop"');
       if (command[0] === "create") made = command[1]!;
       if (command[0] === "start") started = true;
       // Before its start the machine has said nothing (the size check reads the list too).
@@ -62,7 +64,9 @@ function stand(options: {
       if (command[0] === "status") return result(started ? options.status[Math.min(statusCalls++, options.status.length - 1)]!.join("\n").replaceAll(VM, made) : "");
       return result();
     },
-    preparation: { status: async () => ({ prepared: true, missing: [], installed: true }) } as unknown as HostedPreparation,
+    preparation: { status: async () => options.olderCommand
+      ? { prepared: false, missing: ["a newer machines' command"], installed: true }
+      : { prepared: true, missing: [], installed: true } } as unknown as HostedPreparation,
     loader: async () => "#!/bin/sh\necho loader\n",
     thisMachine: async () => ({ model: "Mac Studio", chip: "Apple M2 Ultra", memoryBytes: 64 * GIB, cores: 24, diskBytes: 1000 * GIB, canHostMachines: true }),
     diskSpace: async () => ({ totalBytes: 1000 * GIB, freeBytes: 800 * GIB }),
@@ -181,7 +185,15 @@ test("two creations asked together get no more than this Mac has free", async ()
 test("a resize whose stop fails starts the machine again, so the service goes on starting it", async () => {
   const ui = stand({ status: [[lima("Running"), meta(), ...said("state ready")]], running: true, stopFails: true });
   await assert.rejects(ui.machines.resize({ vmId: VM, memoryGiB: 8, cpus: 4, diskGiB: 100 }), /did not stop/);
-  assert.deepEqual(ui.commands().map((command) => command[0]).filter((name) => name !== "status"), ["stop", "start"]);
+  assert.deepEqual(ui.commands().map((command) => command[0]).filter((name) => name !== "status"), ["resize", "start"]);
+});
+
+test("a Mac whose machines' command an earlier version installed takes no change until it is prepared again, and is still read", async () => {
+  const ui = stand({ status: [[lima("Running"), meta(), ...said("state ready")]], running: true, olderCommand: true });
+  await assert.rejects(ui.machines.resize({ vmId: VM, memoryGiB: 8, cpus: 4, diskGiB: 100 }), /preparing again/);
+  await assert.rejects(ui.machines.remove(VM), /preparing again/);
+  assert.deepEqual(ui.commands().map((command) => command[0]).filter((name) => name !== "status"), []);
+  assert.equal((await ui.machines.view()).vms[0]?.state, "running");
 });
 
 test("a machine its owner's computer has not accepted in three minutes is left waiting, not deleted", async () => {
@@ -239,7 +251,12 @@ test("macOS keeps a sixteenth of the memory (at least 8 GB) and a tenth of the d
   assert.equal(hostedSizeLimits(studio, [vm]).minDiskGiB, 20);
 });
 
-test("Lima's failures are its own last words; a refused sudo asks to prepare this Mac again", () => {
+test("Lima's failures are its own last words; a refused sudo asks to prepare this Mac again", async () => {
+  // Through the app's command runner, which rejects a failed command.
+  assert.equal(commandFailure(await runToItsEnd(runCommand, "/bin/sh", ["-c", "echo 'Stop the machine first.' >&2; exit 64"], {})), "Stop the machine first.");
+  // One that ended well but was not given its input (a link) is no success.
+  const notGiven = async (): Promise<CommandResult> => { throw new CommandError("write EPIPE", result("", 0, "write EPIPE")); };
+  await assert.rejects(runToItsEnd(notGiven, "accordagents-vms", ["link", VM], {}), /EPIPE/);
   assert.equal(commandFailure(result("", 1, "level=info msg=\"x\"\nlevel=fatal msg=\"instance \\\"aa\\\" not found\"\n")), 'instance "aa" not found');
   assert.match(commandFailure(result("", 1, "sudo: a password is required\n")), /Prepare this Mac again/);
 });
@@ -274,6 +291,53 @@ test("the command reads a machine that has said nothing yet (just started, its c
     const run = spawnSync("bash", [path.join(root, "bin", "accordagents-vms"), "status"], { encoding: "utf8" });
     assert.equal(run.status, 0, run.stderr);
     assert.deepEqual(parseHostedStatus(run.stdout).map((item) => [item.id, item.name, item.state]), [[VM, "Lena", "starting"]]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("the list keeps the line that said a machine is ready, whatever its usage lines and bytes; a start waits for the network rule; a resize stays started", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "hosted-lines-"));
+  try {
+    const vm = path.join(root, "VMs", "lima", VM);
+    mkdirSync(path.join(root, "bin"), { recursive: true });
+    mkdirSync(path.join(root, "lima", "2.3.1", "bin"), { recursive: true });
+    symlinkSync("2.3.1", path.join(root, "lima", "current"));
+    writeFileSync(path.join(root, "lima", "2.3.1", "bin", "limactl"),
+      `#!/bin/sh
+echo "$@" >> ${JSON.stringify(path.join(root, "limactl.calls"))}
+[ "$1" = list ] && echo '${lima("Running")}'
+exit 0
+`);
+    chmodSync(path.join(root, "lima", "2.3.1", "bin", "limactl"), 0o755);
+    mkdirSync(vm, { recursive: true });
+    writeFileSync(path.join(vm, "lima.yaml"), "vmType: vz\n");
+    writeFileSync(path.join(vm, "ha.pid"), String(process.pid));
+    // Up for hours: one ready line, then usage every 5 minutes, one line not UTF-8.
+    const usage = Array.from({ length: 45 }, (_, index) => `accordagents-usage memory=${index + 1} disk=1`);
+    writeFileSync(path.join(vm, "serialv.log"), Buffer.concat([Buffer.from(`accordagents-state ready\n${usage.join("\n")}\naccordagents-say `), Buffer.from([0xd0, 0x0a])]));
+    const command = path.join(root, "bin", "accordagents-vms");
+    writeFileSync(command, hostedCommandScript());
+    const run = (...args: string[]) => spawnSync("bash", [command, ...args], { encoding: "utf8", env: { ...process.env, LC_ALL: "en_US.UTF-8" } });
+    const status = run("status");
+    assert.equal(status.status, 0, status.stderr);
+    assert.deepEqual(parseHostedStatus(status.stdout).map((item) => [item.state, item.memoryUsedBytes]), [["running", 45]]);
+    // A resize leaves it one the service starts, whoever asked for it gone.
+    assert.equal(run("resize", VM, "8", "4", "100").status, 0);
+    assert.ok(readFileSync(path.join(root, "limactl.calls"), "utf8").includes(`edit --tty=false --memory=8 --cpus=4 --disk=100 ${VM}`));
+    assert.ok(statSync(path.join(vm, "accordagents.autostart")).isFile());
+    // A machine starts only while root's mark of the network rule is fresh,
+    // whether or not the rule's file is there; only a marked test copy goes without.
+    rmSync(path.join(vm, "ha.pid"));
+    const refused = run("start", VM, "600");
+    assert.equal(refused.status, 64);
+    assert.match(refused.stderr, /network rule/);
+    writeFileSync(path.join(root, "network.ok"), "");
+    assert.equal(run("start", VM, "600").status, 0);
+    assert.ok(readFileSync(path.join(root, "limactl.calls"), "utf8").includes(`start --tty=false --timeout=600s ${VM}`));
+    rmSync(path.join(root, "network.ok"));
+    writeFileSync(path.join(root, "qa-copy"), "");
+    assert.equal(run("start", VM, "600").status, 0);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

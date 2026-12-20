@@ -3,7 +3,7 @@ import type {
   CreateHostedVmRequest, HostedCreateSnapshot, HostedCreateStep, HostedCreateStepId, HostedLinkCheck, HostedMachinesView,
   HostedSizeLimits, HostedVm, HostedVmState, ResizeHostedVmRequest, ThisMachineInfo
 } from "../../../shared/types";
-import type { CommandResult } from "../command";
+import { CommandError, type CommandResult } from "../command";
 import { checkServerLink, serverOwnerName, type CheckedServerLink } from "./hostedLink";
 import type { HostedPreparation } from "./hostedPrepare";
 import { hostedCapacity, hostedSizeLimits, parseHostedStatus, type HostedVmMeta } from "./hostedStatus";
@@ -330,16 +330,18 @@ export class HostedMachines {
   async resize(request: ResizeHostedVmRequest): Promise<HostedMachinesView> {
     if (!isHostedVmId(request?.vmId)) throw new Error("Not a machine.");
     if (this.busy.has(request.vmId)) throw new Error("The machine is busy with another change.");
+    await this.preparedForThisVersion();
     const limits = await this.limits(request.vmId);
     checkSize(request, limits, "resize");
     this.busy.add(request.vmId);
     try {
       try {
-        await this.command(["stop", request.vmId], { timeoutMs: 5 * 60_000 });
-        await this.command(["size", request.vmId, String(request.memoryGiB), String(request.cpus), String(request.diskGiB)], { timeoutMs: 5 * 60_000 });
+        // Stopped and changed in one command: should this app end before the
+        // start below, the service starts it again (closing review, 2026-12-20).
+        await this.command(["resize", request.vmId, String(request.memoryGiB), String(request.cpus), String(request.diskGiB)], { timeoutMs: 10 * 60_000 });
       } finally {
         // Back up whatever happened to its stop or its size: a machine is
-        // never left off, nor left out of the service's starts.
+        // never left off.
         await this.command(["start", request.vmId, "600", "running"], { timeoutMs: 6 * 60_000 }).catch(() => undefined);
       }
     } finally {
@@ -354,8 +356,20 @@ export class HostedMachines {
     if (this.busy.has(vmId) && ![...this.creations.values()].some((creation) => creation.snapshot.vmId === vmId)) {
       throw new Error("The machine is busy with another change.");
     }
+    await this.preparedForThisVersion();
     await this.command(["delete", vmId], { timeoutMs: 5 * 60_000 });
     return this.publishView();
+  }
+
+  /** A change goes to the machines' command this version wrote: one an
+   *  earlier version installed may not know it (closing review, 2026-12-20).
+   *  Reading the machines needs no more than one that is there. */
+  private async preparedForThisVersion(): Promise<void> {
+    const host = await this.deps.preparation.status();
+    if (host.prepared) return;
+    throw new Error(host.otherAccount
+      ? "Another account of this Mac manages its machines."
+      : "This Mac needs preparing again for this version: Create machine does it, with an administrator's password.");
   }
 
   private async publishView(): Promise<HostedMachinesView> {
@@ -388,6 +402,22 @@ function checkSize(request: { memoryGiB: number; cpus: number; diskGiB: number }
   if (request.cpus < limits.minCpus || request.cpus > limits.maxCpus) throw new Error(`Processors: from ${limits.minCpus} to ${limits.maxCpus}.`);
   if (request.diskGiB < limits.minDiskGiB) throw new Error(kind === "resize" ? `Disk: at least ${limits.minDiskGiB} GB — a disk only grows.` : `Disk: at least ${limits.minDiskGiB} GB.`);
   if (request.diskGiB > limits.maxDiskGiB) throw new Error(`Disk: this Mac has room for ${limits.maxDiskGiB} GB.`);
+}
+
+/** A command of the machines run to its end: one that failed is answered
+ *  with what it said, for the caller to turn into words (a rejection said
+ *  only "/usr/bin/sudo exited with code 1", closing review 2026-12-20). A
+ *  command that ended well but could not be given its input (a Server link)
+ *  is no success: that still rejects. */
+export async function runToItsEnd<O>(run: (command: string, args: string[], options: O) => Promise<CommandResult>,
+  command: string, args: string[], options: O): Promise<CommandResult> {
+  try {
+    return await run(command, args, options);
+  } catch (error) {
+    const result = error instanceof CommandError ? error.result : undefined;
+    if (result && (result.timedOut || (result.exitCode !== null && result.exitCode !== 0))) return result;
+    throw error;
+  }
 }
 
 /** Lima's last words, without its log decoration. */

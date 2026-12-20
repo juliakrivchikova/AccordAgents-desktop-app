@@ -14,7 +14,7 @@ import { RemoteVmSetup } from "../services/remoteVmSetup";
 import { enabledCloudProviders, providersSignedInByKey } from "../services/cloudRunDoctor";
 import { CloudRunSetupSession } from "../services/cloudRunSetupSession";
 import { runCommand } from "../services/command";
-import { HostedMachines } from "../services/hostedMachines/hostedMachines";
+import { HostedMachines, runToItsEnd } from "../services/hostedMachines/hostedMachines";
 import { HostedPreparation } from "../services/hostedMachines/hostedPrepare";
 import { hostedLayout } from "../services/hostedMachines/hostLayout";
 import { readThisMachine } from "../services/hostedMachines/thisMachine";
@@ -85,7 +85,7 @@ export function createChatServices(desktopApp: DesktopApp): void {
 
   const hostedLayoutNow = hostedLayout();
   const runHosted = (command: string, args: string[], options: { input?: string; timeoutMs?: number } = {}) =>
-    runCommand(command, args, { ...options, primeLoginShellEnv: false });
+    runToItsEnd(runCommand, command, args, { ...options, primeLoginShellEnv: false });
   desktopApp.hostedPreparation = new HostedPreparation({
     layout: hostedLayoutNow,
     run: runHosted,

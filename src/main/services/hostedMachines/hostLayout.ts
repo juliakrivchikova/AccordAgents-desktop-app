@@ -32,13 +32,16 @@ export const HOSTED_NETWORK_LABEL = "com.accordagents.vms-network";
  *  the system's rules file is not edited. */
 export const HOSTED_PF_ANCHOR = "com.apple/250.AccordAgents";
 
+/** Where a prepared Mac keeps its machines, root-owned. */
+export const HOSTED_ROOT = "/Library/AccordAgents";
+
 /** Set only for a test copy (QA): the machines under that folder, as the
  *  tester, with nothing installed system-wide. */
 const QA_ROOT_ENV = "ACCORDAGENTS_HOSTED_ROOT";
 
 export function hostedLayout(env: NodeJS.ProcessEnv = process.env): HostedLayout {
   const qaRoot = env[QA_ROOT_ENV]?.trim();
-  const root = qaRoot && path.isAbsolute(qaRoot) ? qaRoot : "/Library/AccordAgents";
+  const root = qaRoot && path.isAbsolute(qaRoot) ? qaRoot : HOSTED_ROOT;
   const vmsHome = path.join(root, "VMs");
   return {
     root,
