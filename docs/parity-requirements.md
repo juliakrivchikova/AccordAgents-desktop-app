@@ -314,15 +314,20 @@ service; approved by the User on 2026-12-18 together with the AWS key's
 right to set them), carry only the public start-up line of an invite. A Mac
 that hosts virtual machines creates, sizes and deletes them on that Mac and
 reads only the status lines of their console; a virtual machine talks only
-to the server named by its link. Two direct paths remain, setup and
+to the server named by its link. Three direct paths remain, setup and
 maintenance only, and none may be made to carry anything else: installing
 and upgrading the server itself over SSH, from the computer that set it up;
-and the one-time move of an AWS machine an earlier version set up over SSH,
+the one-time move of an AWS machine an earlier version set up over SSH,
 for as long as the app carries it (the User decides when a later release
 removes it, and that release strikes this path): at its first contact the
 computer installs the new program and its watchdog there over SSH a last
 time, and once every environment on the instance has moved it takes its own
-SSH key back out of the instance.
+SSH key back out of the instance; and, until that same release, the upgrade
+over SSH of a machine an earlier version set up under an account without
+root rights, which cannot take the watchdog and so never moves: its program
+is upgraded from the computer that set it up, as before (what is left, for
+those machines, of the path this list carried before the move: "installing
+and upgrading the machine program … the automatic upgrade included").
 
 ## Exceptions
 
