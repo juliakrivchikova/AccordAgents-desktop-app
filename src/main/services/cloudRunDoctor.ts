@@ -94,6 +94,9 @@ export interface CloudRunDoctorServiceOptions {
   /** On the machine itself: what it does as root goes through its root
    *  helper (machineRootHelper.ts) instead of sudo over SSH. */
   rootCommand?: (request: MachineRootAction) => string;
+  /** On the machine itself: its root helper is there, so it installs as
+   *  root without a blanket passwordless sudo (an encrypted machine has none). */
+  rootHelperReady?: () => boolean;
 }
 
 export class CloudRunDoctorService {
@@ -101,6 +104,7 @@ export class CloudRunDoctorService {
   private readonly localGitIdentity: () => Promise<{ name?: string; email?: string }>;
   private readonly logger?: (event: string, payload: Record<string, unknown>) => void;
   private readonly rootCommand?: CloudRunDoctorServiceOptions["rootCommand"];
+  private readonly rootHelperReady?: CloudRunDoctorServiceOptions["rootHelperReady"];
   private readonly claudeAuth: CloudRunClaudeAuth;
   /** Codex and Grok sign-ins waiting on the User, by request id, so Skip ends them. */
   private readonly deviceLogins = new Map<string, AbortController>();
@@ -110,6 +114,7 @@ export class CloudRunDoctorService {
     this.localGitIdentity = options.localGitIdentity ?? defaultLocalGitIdentity;
     this.logger = options.logger;
     this.rootCommand = options.rootCommand;
+    this.rootHelperReady = options.rootHelperReady;
     this.claudeAuth = new CloudRunClaudeAuth(this.sshExec);
   }
 
@@ -143,7 +148,12 @@ export class CloudRunDoctorService {
     } catch (error) {
       return failedReport("connect", checksFailureDetail(errorMessage(error)));
     }
-    const checks = parseProbeOutput(output, options);
+    const parsed = parseProbeOutput(output, options);
+    // An encrypted machine has no blanket sudo: its fixes run as root through
+    // the root helper, which is all the "sudo" check stands for.
+    const checks = this.rootCommand && this.rootHelperReady?.() === true
+      ? parsed.map((check) => check.id === "sudo" ? { ...check, status: "pass" as const, detail: undefined } : check)
+      : parsed;
     const failing = checks.filter((check) => check.status === "fail");
     const warning = checks.filter((check) => check.status === "warn");
     const ok = failing.length === 0;

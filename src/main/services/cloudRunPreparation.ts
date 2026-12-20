@@ -20,6 +20,16 @@ interface Options {
   joined(request: { provider: CloudCliKind; startStopped: boolean }, report: (snapshot: Omit<CloudRunPreparationProgress, "operationId">) => void): Promise<MachineRecord | undefined>;
 }
 
+type JoinedListener = (snapshot: Omit<CloudRunPreparationProgress, "operationId">) => void;
+
+/** The preparation running now, and who hears its progress. */
+interface JoinedPreparation {
+  provider: CloudCliKind;
+  done: Promise<MachineRecord | undefined>;
+  listeners: Set<JoinedListener>;
+  latest?: Omit<CloudRunPreparationProgress, "operationId">;
+}
+
 function withoutTrailingSlash(path: string): string {
   return path.length > 1 ? path.replace(/\/+$/, "") : path;
 }
@@ -43,6 +53,7 @@ export class CloudRunPreparationService {
   private projectTasks = new Map<string, Promise<void>>();
   private recordWrites: Promise<unknown> = Promise.resolve();
   private states = new Map<string, CloudRunPreparationState>();
+  private active?: JoinedPreparation;
 
   constructor(private readonly options: Options) {}
 
@@ -240,7 +251,10 @@ export class CloudRunPreparationService {
     throw new Error(message);
   }
 
-  /** The configured instance's machine, made ready through the server. */
+  /** The configured instance's machine, made ready through the server. One
+   *  preparation runs at a time, as over SSH: a caller for the same provider
+   *  joins it and hears its progress, another provider waits for it and then
+   *  checks its own sign-in. */
   private async prepareJoined(request: PrepareCloudRunRequest, progress: (snapshot: CloudRunPreparationProgress) => void,
     startStopped: boolean): Promise<PrepareCloudRunResult | undefined> {
     const say = (snapshot: Omit<CloudRunPreparationProgress, "operationId">): void => {
@@ -248,14 +262,46 @@ export class CloudRunPreparationService {
       progress({ operationId: request.operationId, ...snapshot });
     };
     try {
-      const machine = await this.options.joined({ provider: request.provider, startStopped }, say);
-      if (!machine) return undefined;
-      this.publish(request, "ready", { message: "Cloud run is ready." }, machine);
-      progress({ operationId: request.operationId, message: "Cloud run is ready." });
-      return { machine };
+      for (;;) {
+        const active = this.active;
+        if (active && active.provider !== request.provider) {
+          say({ message: "Waiting for the other cloud setup to finish…" });
+          await active.done.catch(() => undefined);
+          continue;
+        }
+        const run = active ?? this.startJoined(request.provider, startStopped, say);
+        if (active) {
+          run.listeners.add(say);
+          if (active.latest) say(active.latest);
+        }
+        try {
+          const machine = await run.done;
+          if (!machine) return undefined;
+          this.publish(request, "ready", { message: "Cloud run is ready." }, machine);
+          progress({ operationId: request.operationId, message: "Cloud run is ready." });
+          return { machine };
+        } catch (error) {
+          // A turn that joined a selection's preparation, which stopped at
+          // the stopped instance, starts the instance itself.
+          if (active && startStopped && error instanceof InstanceNotRunningError && error.startable) continue;
+          throw error;
+        } finally {
+          run.listeners.delete(say);
+        }
+      }
     } catch (error) {
       this.publish(request, "error", { message: error instanceof Error ? error.message : String(error) });
       throw error;
     }
+  }
+
+  private startJoined(provider: CloudCliKind, startStopped: boolean, listener: JoinedListener): JoinedPreparation {
+    const run: JoinedPreparation = { provider, listeners: new Set([listener]), done: Promise.resolve(undefined) };
+    run.done = this.options.joined({ provider, startStopped }, (snapshot) => {
+      run.latest = snapshot;
+      for (const listener of run.listeners) listener(snapshot);
+    }).finally(() => { if (this.active === run) this.active = undefined; });
+    this.active = run;
+    return run;
   }
 }

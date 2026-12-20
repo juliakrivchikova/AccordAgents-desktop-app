@@ -8,6 +8,7 @@ import { SET_UP_SERVER_FOR_MACHINES } from "./machines";
 import type { MachineOperationCall } from "../services/machineLink/machineOperations";
 import type { DesktopApp } from "./desktopApp";
 import { ensureMachineAgentSetup } from "./machineAgentSetup";
+import { awaitMoveOffSsh } from "./awsMoveOffSsh";
 import { SIGN_IN_STAGE } from "../services/machineSignIns";
 import type { CloudRunPreparationProgress } from "../../shared/cloudRunPreparation";
 
@@ -18,11 +19,6 @@ export const AWS_MACHINE_NAME = "Cloud run";
 /** How long an operation waits for the instance's machine to connect after
  *  its instance was started. */
 const CONNECT_WAIT_MS = 5 * 60_000;
-
-/** How long a turn waits for the one-time move of a machine set up over SSH:
- *  the program and its watchdog are copied and built on the machine. */
-const MOVE_WAIT_MS = 20 * 60_000;
-const MOVE_POLL_MS = 5_000;
 
 /**
  * Where this computer's environment on an instance that joined the server by
@@ -53,12 +49,20 @@ export async function operateAwsMachine(desktopApp: DesktopApp, instanceId: stri
   const link = desktopApp.machineLinkService;
   if (!link) throw new Error("The connection to your server has not started yet. Try again in a minute.");
   const deadline = Date.now() + CONNECT_WAIT_MS;
+  let instanceAsked = false;
   for (;;) {
     const environment = await awsJoinedEnvironment(desktopApp, instanceId);
     // What its program can do is judged by the operation itself, from the
     // hello of the program that runs now.
     if (environment.machineId && environment.connected) return link.operateMachine(environment.machineId, operation, call);
     if (!environment.machineId && !environment.pending) throw new Error("This computer's machine on the instance is not set up yet. Finish the setup on this page.");
+    // Only a machine whose instance runs or boots is waited for.
+    if (!instanceAsked) {
+      instanceAsked = true;
+      const state = (await desktopApp.cloudRunAwsService.status().catch(() => undefined))?.state;
+      if (state === "absent" || state === "terminated") throw new Error("The AWS instance is no longer available.");
+      if (state === "stopped" || state === "stopping") throw new Error(`The AWS instance is ${state}. Start the instance and wait until it is running.`);
+    }
     if (Date.now() >= deadline || call.signal?.aborted) throw new Error("The instance's machine is not connected to your server right now. Try again once it is.");
     await new Promise((resolve) => setTimeout(resolve, 3_000));
   }
@@ -128,52 +132,6 @@ export async function prepareJoinedCloudRun(desktopApp: DesktopApp, request: { p
   }
   readyProviders.set(runKey, new Set([...readyProviders.get(runKey) ?? [], request.provider]));
   return machine;
-}
-
-/**
- * An instance set up over SSH by an earlier version: its machines move to the
- * server once each is connected and idle, by their automatic update, the last
- * time SSH reaches them (agreement «единый механизм…», 2.9). A turn and the
- * setup on the AWS page wait for that instead of reaching the machine over
- * SSH as they once did. `again` says how to try again after a timeout.
- */
-export async function awaitMoveOffSsh(desktopApp: DesktopApp, say: (message: string) => void, again: string): Promise<void> {
-  const startedAt = new Date().toISOString();
-  const deadline = Date.now() + MOVE_WAIT_MS;
-  let said = "";
-  let retried = false;
-  const tell = (message: string): void => { if (message !== said) { said = message; say(message); } };
-  for (;;) {
-    const machines = await desktopApp.cloudRunAwsService.machinesToMove();
-    if (!machines) return;
-    if (!machines.length) {
-      throw new Error("This computer has no machine on this AWS instance, and an instance set up over SSH by an earlier version cannot take one any more.");
-    }
-    const waiting = machines.filter((machine) => !machineThroughServer(machine));
-    if (!waiting.length) {
-      await desktopApp.cloudRunAwsService.noteMachinesMoved();
-      return;
-    }
-    const installs = await desktopApp.settingsService.listMachineInstalls();
-    const connected = waiting.every((machine) => desktopApp.machineLinkService?.isMachineConnected(machine.id));
-    for (const machine of waiting) {
-      const last = installs.find((record) => record.machineId === machine.id)?.lastOperation;
-      if (last?.phase !== "error" && last?.phase !== "needs-attention") continue;
-      // An attempt that failed while this turn waited is its answer; one
-      // that failed before is tried again, as its Retry would.
-      if (last.updatedAt > startedAt) throw new Error(`The program on your cloud machine could not be updated: ${last.error ?? last.message}`);
-      if (connected && !retried) void desktopApp.retryMachineUpdate?.(machine.id);
-    }
-    retried ||= connected;
-    tell(connected ? "Updating the program on your cloud machine to work through your server…" : "Waiting for your cloud machine to connect…");
-    if (connected) desktopApp.evaluateMachineUpdates?.();
-    if (Date.now() >= deadline) {
-      throw new Error(connected
-        ? `The program on your cloud machine is still being updated. ${again} in a few minutes.`
-        : "Your cloud machine did not connect to your server. Check it in Settings → Machines → AWS instance.");
-    }
-    await new Promise((resolve) => setTimeout(resolve, MOVE_POLL_MS));
-  }
 }
 
 /** The agent setup as it is here now, on the machine and switched on, before

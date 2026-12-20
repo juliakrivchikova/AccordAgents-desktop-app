@@ -525,20 +525,6 @@ export function awsWorkerInstanceInfoFromSdkInstance(instance: Instance | undefi
   };
 }
 
-function sshPermission(cidr: string): {
-  IpProtocol: string;
-  FromPort: number;
-  ToPort: number;
-  IpRanges: Array<{ CidrIp: string; Description: string }>;
-} {
-  return {
-    IpProtocol: "tcp",
-    FromPort: 22,
-    ToPort: 22,
-    IpRanges: [{ CidrIp: cidr, Description: "AccordAgents desktop" }]
-  };
-}
-
 function isDuplicatePermission(error: unknown): boolean {
   const name = (error as { name?: string })?.name ?? "";
   return name === "InvalidPermission.Duplicate";

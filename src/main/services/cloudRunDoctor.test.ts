@@ -623,6 +623,26 @@ test("setup without sudo skips installs and reports remaining gaps", async () =>
   assert.equal(report.checks.find((check) => check.id === "rsync")?.status, "fail");
 });
 
+test("a machine without blanket sudo installs through its root helper when the helper is there", async () => {
+  const probe = (rsync: string) => [
+    `rsync=${rsync}`, "git=ok", "gh=ok", "java=ok", "node=ok", "codex=ok",
+    "build-essential=ok", "sudo=missing", "userns=0",
+    "git-name=Dev", "git-email=dev@example.com", "persistent-storage=ok", "codex-auth=ok"
+  ].join("\n");
+  let installed = false;
+  const { service, commands } = doctorWith(async (request) => {
+    if (request.command.startsWith("ROOT ")) {
+      installed = true;
+      return "";
+    }
+    return request.command.includes("have rsync") ? probe(installed ? "ok" : "missing") : "";
+  }, { rootCommand: (request: { action: string }) => `ROOT ${request.action}`, rootHelperReady: () => true });
+  const report = await service.setup(WORKER);
+  assert.ok(commands.includes("ROOT apt"), "the missing package is installed through the root helper");
+  assert.equal(report.checks.find((check) => check.id === "rsync")?.status, "pass");
+  assert.equal(report.checks.find((check) => check.id === "sudo")?.status, "pass", "no sudo warning while the root helper runs the fixes");
+});
+
 type FakeCodexMode = "logged-in" | "login-odd" | "login-broken" | "no-openai-auth" | "account" | "signed-out" | "initialize-error" | "error" | "error-with-account" | "crash" | "silent" | "stuck";
 
 interface FakeCodex {

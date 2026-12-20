@@ -14,7 +14,8 @@ import { machineListResult } from "../machineRequests";
 import { DESKTOP_LINK_STARTUP_GRACE_MS } from "../usageSignals";
 import { sendToMainWindow } from "../windowState";
 import type { DesktopApp } from "../desktopApp";
-import { awaitMoveOffSsh, awsJoinedEnvironment, operateAwsMachine } from "../awsJoinedMachine";
+import { awsJoinedEnvironment, operateAwsMachine } from "../awsJoinedMachine";
+import { awaitMoveOffSsh } from "../awsMoveOffSsh";
 import { SIGN_IN_STAGE } from "../../services/machineSignIns";
 import { machineDoctorReport } from "../../services/awsWorkerSetup";
 
@@ -187,6 +188,13 @@ export function registerCloudRunsIpc(desktopApp: DesktopApp): void {
 
   const awsInstanceProjects = new AwsInstanceProjectsService({
     record: async () => {
+      // An instance that joined the server: its machine, as a remote VM's page asks it.
+      const joined = joinedInstanceId((await desktopApp.settingsService.getPublicSettings()).cloudRuns.awsHandle);
+      if (joined) {
+        const machineId = (await awsJoinedEnvironment(desktopApp, joined)).machineId;
+        return machineId ? { machineId, projects: await desktopApp.cloudRunPreparation.machineProjects(machineId),
+          ready: Boolean(desktopApp.machineLinkService?.machineSupports(machineId, "project.copy")) } : undefined;
+      }
       const record = await desktopApp.cloudRunAwsService.programRecordOnInstance();
       return record ? { machineId: record.machineId, projects: record.projects, ready: Boolean(record.installRoot) } : undefined;
     },

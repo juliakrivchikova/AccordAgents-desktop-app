@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { CloudRunPreparationService } from "./cloudRunPreparation";
+import { CloudRunPreparationService, InstanceNotRunningError } from "./cloudRunPreparation";
 import { conversationOnMachine } from "../../shared/machineRepository";
 import type { Conversation } from "../../shared/types";
 import type { MachineRecord } from "../../shared/machineLink";
@@ -88,6 +88,55 @@ test("a machine of another instance, an instance not set up, a failure and an un
   await assert.rejects(unknown.service.prepare({ operationId: "x", provider: "other" as never }, () => undefined), /supported provider/);
   await assert.rejects(unknown.service.prepare({ operationId: " ", provider: "codex-cli" }, () => undefined), /supported provider/);
   assert.deepEqual(unknown.calls, []);
+});
+
+test("preparations run one at a time: the same provider joins the running one, another provider waits for it", async () => {
+  const h = harness();
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const joined = h.options.joined;
+  const service = new CloudRunPreparationService({ ...h.options, joined: async (asked, report) => {
+    if (h.calls.length === 0) {
+      h.calls.push(`joined:${asked.provider}`);
+      report({ message: "Installing Codex…" });
+      await gate;
+      return MACHINE;
+    }
+    return joined(asked, report);
+  } });
+  const heard = { first: [] as string[], second: [] as string[], other: [] as string[] };
+  const first = service.prepare(request, (snapshot) => heard.first.push(snapshot.message));
+  await new Promise((resolve) => setImmediate(resolve));
+  const second = service.prepare({ ...request, operationId: "two" }, (snapshot) => heard.second.push(snapshot.message));
+  const other = service.prepare({ operationId: "three", provider: "claude-code" }, (snapshot) => heard.other.push(snapshot.message));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(h.calls, ["joined:codex-cli"], "nothing else runs while the first preparation does");
+  release();
+  assert.equal((await first).machine?.id, "machine-1");
+  assert.equal((await second).machine?.id, "machine-1");
+  await other;
+  assert.deepEqual(h.calls, ["joined:codex-cli", "joined:claude-code"]);
+  assert.deepEqual(heard.second, ["Installing Codex…", "Cloud run is ready."], "a joining caller hears the running preparation");
+  assert.deepEqual(heard.other, ["Waiting for the other cloud setup to finish…", "Checking Codex sign-in…", "Cloud run is ready."]);
+});
+
+test("a member's turn that joined a selection's preparation stopped at the stopped instance starts the instance itself", async () => {
+  const h = harness();
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const service = new CloudRunPreparationService({ ...h.options, joined: async ({ provider, startStopped }) => {
+    h.calls.push(`joined:${provider}${startStopped ? ":start" : ""}`);
+    if (startStopped) return MACHINE;
+    await gate;
+    throw new InstanceNotRunningError("The instance is stopped.", true);
+  } });
+  const selection = service.prepare(request, () => undefined);
+  await new Promise((resolve) => setImmediate(resolve));
+  const turn = service.prepare({ ...request, operationId: "turn" }, () => undefined, { startStopped: true });
+  release();
+  await assert.rejects(selection, /stopped/);
+  assert.equal((await turn).machine?.id, "machine-1");
+  assert.deepEqual(h.calls, ["joined:codex-cli", "joined:codex-cli:start"]);
 });
 
 test("a machine that joined by itself gets its project copies through the server, recorded apart from install records", async () => {

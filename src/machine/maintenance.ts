@@ -59,6 +59,7 @@ export function machineMaintenanceHandler(folders: MachineMaintenanceFolders, gi
   const doctor = new CloudRunDoctorService({
     sshExec: (request) => localExec(request, timing.pathFirst),
     rootCommand: (request) => rootCommandHere(request, timing.rootHelperPath ?? MACHINE_ROOT_HELPER_PATH),
+    rootHelperReady: () => existsSync(timing.rootHelperPath ?? MACHINE_ROOT_HELPER_PATH),
     localGitIdentity: async () => gitIdentity()
   });
   const settings: CloudRunWorkerSettings = { host: "localhost", workerRoot: folders.installRoot };

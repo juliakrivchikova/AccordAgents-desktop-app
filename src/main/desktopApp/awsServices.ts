@@ -6,7 +6,8 @@ import { SET_UP_SERVER_FOR_MACHINES, removeMachine } from "./machines";
 import { DESKTOP_LINK_STARTUP_GRACE_MS } from "./usageSignals";
 import type { DesktopApp } from "./desktopApp";
 import { createAwsMachine } from "./awsMachineJoin";
-import { AWS_MACHINE_NAME, awaitMoveOffSsh, awsJoinedEnvironment, operateAwsMachine } from "./awsJoinedMachine";
+import { AWS_MACHINE_NAME, awsJoinedEnvironment, operateAwsMachine } from "./awsJoinedMachine";
+import { awaitMoveOffSsh } from "./awsMoveOffSsh";
 
 export function createAwsServices(desktopApp: DesktopApp): void {
   /** Resolves once the machine link has started, or could not start. */
