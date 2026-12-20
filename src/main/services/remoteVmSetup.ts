@@ -185,5 +185,5 @@ function readyMessage(steps: RemoteVmSetupStep[]): string {
   const notSignedIn = SIGN_IN_ORDER.filter((kind) => steps.some((step) => step.id === SIGN_IN_STEP[kind] && step.state === "skipped")).map((kind) => CLI_NAME[kind]);
   if (!notSignedIn.length) return "Ready.";
   const names = notSignedIn.length === 1 ? notSignedIn[0] : `${notSignedIn.slice(0, -1).join(", ")} and ${notSignedIn[notSignedIn.length - 1]}`;
-  return `Ready. ${names} ${notSignedIn.length === 1 ? "is" : "are"} not signed in; sign in with Finish setup in Machines when you need ${notSignedIn.length === 1 ? "it" : "them"}.`;
+  return `Ready. ${names} ${notSignedIn.length === 1 ? "is" : "are"} not signed in; Finish setup in Machines signs ${notSignedIn.length === 1 ? "it" : "them"} in later.`;
 }
