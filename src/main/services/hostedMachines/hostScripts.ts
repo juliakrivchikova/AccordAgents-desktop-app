@@ -46,8 +46,10 @@ fail() { echo "$*" >&2; exit 64; }
 vm() { [[ "\${1:-}" =~ ^aa-[a-z0-9]{10}$ ]] || fail "Not a machine: \${1:-}"; }
 num() { [[ "\${1:-}" =~ ^[1-9][0-9]{0,4}$ ]] || fail "Not a number: \${1:-}"; }
 dir() { printf '%s/%s' "$LIMA_HOME" "$1"; }
-# One change of a machine at a time, the service's start included. A lock its
-# holder left behind when it died is taken after 15 minutes.
+# One change of a machine at a time, the service's start included. Its
+# holder touches the lock each minute while it lives (a first start holds it
+# up to 30 minutes); one left untouched for 15 minutes, its holder died, is
+# taken.
 lock() {
   local d n=0
   d="$(dir "$1")/accordagents.lock"
@@ -58,7 +60,10 @@ lock() {
     sleep 1
   done
   LOCKED=$d
-  trap 'rmdir "$LOCKED" 2>/dev/null || true' EXIT
+  ( while sleep 60; do kill -0 $$ 2>/dev/null || exit 0; touch -c "$d" 2>/dev/null || exit 0; done ) </dev/null >/dev/null 2>&1 &
+  KEEPER=$!
+  disown "$KEEPER" 2>/dev/null || true
+  trap 'kill "$KEEPER" 2>/dev/null; rmdir "$LOCKED" 2>/dev/null || true' EXIT
 }
 alive() { local pid; pid=$(cat "$(dir "$1")/ha.pid" 2>/dev/null || true); [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; }
 case "$cmd" in

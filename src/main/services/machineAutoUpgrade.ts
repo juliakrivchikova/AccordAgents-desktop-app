@@ -161,8 +161,9 @@ export class MachineAutoUpgradeService {
     // A move cut short (the desktop closed or SSH dropped mid-drain) can leave
     // the program stopped, and then the machine never connects to say it is
     // idle. Once per start of this desktop it is moved again over SSH, after
-    // the machine itself says nothing of the program runs (2.9).
-    const cutShort = Boolean(last && moveCutShort(last)) && !this.attempted.has(id);
+    // the machine itself says nothing of the program runs (2.9); so is one
+    // whose program is gone for another reason, when the User asks again.
+    const cutShort = Boolean(last && moveCutShort(last) || this.retryRequested.has(id)) && !this.attempted.has(id);
     // This desktop version already failed on this machine; the row shows why
     // and the manual button is the way forward.
     // An update the desktop's closing cut short is finished, not held back.

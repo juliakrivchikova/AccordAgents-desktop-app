@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -9,7 +10,7 @@ import type { MachineJoinPackage } from "../../../shared/machineJoin";
 import type { CommandResult } from "../command";
 import type { CheckedServerLink } from "./hostedLink";
 import { commandFailure, HostedMachines } from "./hostedMachines";
-import type { HostedPreparation } from "./hostedPrepare";
+import { rootRunner, type HostedPreparation } from "./hostedPrepare";
 import { hostedCapacity, hostedSizeLimits, MACHINE_WAITING_OWNER_LINE, parseHostedStatus } from "./hostedStatus";
 import { HOSTED_IMAGE, hostedLayout } from "./hostLayout";
 import { HOSTED_HUNG_ROUNDS, hostedCommandScript, hostedPrepareScript, hostedQaPrepareScript } from "./hostScripts";
@@ -33,6 +34,7 @@ function stand(options: {
   /** A machine already there and started. */
   running?: boolean;
   failStatus?: () => boolean;
+  stopFails?: boolean;
 }) {
   const calls: Array<{ file: string; args: string[]; input?: string }> = [];
   const snapshots: HostedCreateSnapshot[] = [];
@@ -52,6 +54,7 @@ function stand(options: {
       const command = layout.qa ? args : args.slice(4);
       calls.push({ file, args, ...(runOptions?.input !== undefined ? { input: runOptions.input } : {}) });
       if (command[0] === "start" && options.startFails) return result("", 1, 'time="2026-12-18" level=fatal msg="vz: \\"failed\\" to start"\n');
+      if (command[0] === "stop" && options.stopFails) return result("", 1, 'level=fatal msg="the machine did not stop"');
       if (command[0] === "create") made = command[1]!;
       if (command[0] === "start") started = true;
       // Before its start the machine has said nothing (the size check reads the list too).
@@ -161,6 +164,24 @@ test("a server that does not answer is not a start waiting for its owner; time s
   assert.equal(left.phase, "done");
   assert.match(left.message, /waits for Lena’s server; once it answers, Lena is asked/);
   assert.ok(!silent.snapshots.some((snapshot) => snapshot.steps.some((step) => /is asked on/.test(step.detail ?? ""))), "nobody is asked while its server does not answer");
+
+  // One that stops each time it is started is not followed for ever.
+  const looping = stand({ status: [[lima("Running"), meta(), ...said("step encrypt", "step program", "step connect")], [lima("Stopped"), meta()]], claims: ["accepted"] });
+  await looping.machines.create(NEW);
+  assert.match((await looping.done).message, /did not finish in an hour/);
+});
+
+test("two creations asked together get no more than this Mac has free", async () => {
+  const ui = stand({ status: [[lima("Running"), meta(), ...said("step program")]], claims: ["open"] });
+  const results = await Promise.allSettled([ui.machines.create({ ...NEW, memoryGiB: 40 }), ui.machines.create({ ...NEW, memoryGiB: 40 })]);
+  assert.deepEqual(results.map((item) => item.status), ["fulfilled", "rejected"]);
+  assert.doesNotMatch(String((results[1] as PromiseRejectedResult).reason), /already used/);
+});
+
+test("a resize whose stop fails starts the machine again, so the service goes on starting it", async () => {
+  const ui = stand({ status: [[lima("Running"), meta(), ...said("state ready")]], running: true, stopFails: true });
+  await assert.rejects(ui.machines.resize({ vmId: VM, memoryGiB: 8, cpus: 4, diskGiB: 100 }), /did not stop/);
+  assert.deepEqual(ui.commands().map((command) => command[0]).filter((name) => name !== "status"), ["stop", "start"]);
 });
 
 test("a machine its owner's computer has not accepted in three minutes is left waiting, not deleted", async () => {
@@ -352,4 +373,19 @@ test("an encrypted machine's boot lines say where its start stands, and a machin
   ], claims: ["pending", "accepted"] });
   await slow.machines.create(NEW);
   assert.match((await slow.done).message, /starts once Lena confirms its start/);
+});
+
+test("preparing the Mac runs as root only a copy of the script it wrote, from a folder its account cannot change", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "hosted-root-"));
+  const text = "#!/bin/bash\necho \"$1 $2\"\n";
+  writeFileSync(path.join(dir, "prepare.sh"), text);
+  writeFileSync(path.join(dir, "lima.tar.gz"), "x");
+  const run = (sha: string) => spawnSync("/bin/bash", ["-c", rootRunner(sha), "accordagents", path.join(dir, "prepare.sh"), "lena", path.join(dir, "lima.tar.gz")], { encoding: "utf8" });
+  const good = run(createHash("sha256").update(text).digest("hex"));
+  assert.equal(good.status, 0);
+  assert.match(good.stdout, /^lena \/private\/var\/tmp\/accordagents-prepare\.\w+\/lima\.tar\.gz$/m, "the archive is the copy");
+  const swapped = run("0".repeat(64));
+  assert.equal(swapped.status, 1);
+  assert.match(swapped.stderr, /changed before it ran/);
+  rmSync(dir, { recursive: true, force: true });
 });

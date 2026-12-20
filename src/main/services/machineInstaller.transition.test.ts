@@ -80,6 +80,18 @@ test("a machine on this release that has not moved yet still takes its watchdog,
   assert.equal(result.record.transitionedAt, "2026-09-07T00:00:00.000Z");
 });
 
+test("a watchdog that fails to install leaves the machine running its new program, not stopped; the move is tried again", async () => {
+  const h = harness({ probe: RUNNING_OLD, updatesItself: () => false, watchdogFailure: "sudo: a terminal is required" });
+  const result = await h.service.upgrade({ machineId: "m1", operationId: "op6", target: TARGET });
+  assert.equal(result.snapshot.phase, "ready");
+  const take = indexOf(h, (script) => script.includes("--take-watchdog"));
+  const drop = indexOf(h, (script) => script.includes("rm -f '/etc/accordagents/watchdog.d/accordagents-machine.env'"));
+  const start = indexOf(h, (script) => /systemctl start 'accordagents-machine\.service'/.test(script));
+  assert.ok(take >= 0 && drop > take && start > drop, `watchdog ${take} < dropped ${drop} < start ${start}`);
+  assert.ok(result.snapshot.warnings?.some((warning) => /watchdog could not be installed/.test(warning)));
+  assert.equal(result.record.transitionedAt, undefined);
+});
+
 test("a machine whose user has no root without a password takes no watchdog and is not counted as moved", async () => {
   const h = harness({ probe: probeOutput({ ...Object.fromEntries(RUNNING_OLD.trim().split("\n").filter((line) => !line.startsWith("release="))
     .map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)])), "service-scope": "user", sudo: "missing" }, ["1.3.0-old"]),

@@ -612,4 +612,8 @@ test("only a move cut short is resumed without the machine connecting; a step ba
     await h.service.evaluate();
     assert.equal(h.upgrades.length, 0, lastOperation?.operationId ?? "no operation");
   }
+  // Its program gone for another reason, it is moved again when the User asks (Reconnect on the AWS page).
+  const asked = harness({ records: [record({})], activity: () => undefined, isConnected: () => false, programDown: async () => true });
+  await asked.service.retry("m1");
+  assert.equal(asked.upgrades.length, 1);
 });

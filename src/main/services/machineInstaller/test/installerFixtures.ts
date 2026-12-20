@@ -118,6 +118,8 @@ export function harness(options: {
   identityFailure?: string;
   /** The machine's last hello says its program updates itself (2.9). */
   updatesItself?: (machineId: string) => boolean;
+  /** Installing the watchdog fails (sudo refuses, a timeout). */
+  watchdogFailure?: string;
 } = {}): Harness {
   const calls: MachineSshExecRequest[] = [];
   const uploads: Array<{ remoteDir: string }> = [];
@@ -172,6 +174,7 @@ export function harness(options: {
         throw new CommandError("ssh failed", { command: "ssh", args: [], stdout: "", stderr: "", exitCode: options.configureFailure.exitCode, timedOut: options.configureFailure.timedOut ?? false } as never);
       }
       if (options.revertFailure && request.script.includes("--revert-power")) throw new Error("ssh: connection reset");
+      if (options.watchdogFailure && request.script.includes("--take-watchdog")) throw new Error(options.watchdogFailure);
       if (request.script.includes("printf 'home=%s")) {
         if (options.probeFailure) throw typeof options.probeFailure === "string" ? new Error(options.probeFailure) : options.probeFailure;
         if (activated) {

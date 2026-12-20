@@ -58,6 +58,8 @@ interface Creation {
 export class HostedMachines {
   private readonly creations = new Map<string, Creation>();
   private readonly busy = new Set<string>();
+  /** One creation is admitted at a time: the next sees what it takes. */
+  private admitting: Promise<unknown> = Promise.resolve();
   /** The last list read in full: a read that fails keeps the machines on screen. */
   private lastVms: HostedVm[] = [];
 
@@ -138,16 +140,22 @@ export class HostedMachines {
   async create(request: CreateHostedVmRequest): Promise<HostedCreateSnapshot> {
     const link = await (this.deps.checkLink ?? checkServerLink)(String(request?.link ?? ""));
     if (link.state !== "open") throw new Error("This link was already used. Ask its owner for a new one.");
-    const limits = await this.limits();
-    checkSize(request, limits, "new");
-    const vmId = `aa-${randomBytes(10).toString("hex").replace(/[^a-z0-9]/g, "").slice(0, 10).padEnd(10, "0")}`;
-    const snapshot: HostedCreateSnapshot = {
-      operationId: randomUUID(), vmId, name: cleanName(String(request.name ?? "")), ownerName: serverOwnerName(link.package),
-      memoryGiB: request.memoryGiB, cpus: request.cpus, diskGiB: request.diskGiB,
-      phase: "running", message: "Creating the machine.", steps: STEP_IDS.map((id) => ({ id, state: "pending" }))
-    };
-    const creation: Creation = { snapshot, link };
-    this.creations.set(snapshot.operationId, creation);
+    const admitted = this.admitting.then(async (): Promise<Creation> => {
+      checkSize(request, await this.limits(), "new");
+      const vmId = `aa-${randomBytes(10).toString("hex").replace(/[^a-z0-9]/g, "").slice(0, 10).padEnd(10, "0")}`;
+      const snapshot: HostedCreateSnapshot = {
+        operationId: randomUUID(), vmId, name: cleanName(String(request.name ?? "")), ownerName: serverOwnerName(link.package),
+        memoryGiB: request.memoryGiB, cpus: request.cpus, diskGiB: request.diskGiB,
+        phase: "running", message: "Creating the machine.", steps: STEP_IDS.map((id) => ({ id, state: "pending" }))
+      };
+      const creation: Creation = { snapshot, link };
+      this.creations.set(snapshot.operationId, creation);
+      return creation;
+    });
+    this.admitting = admitted.catch(() => undefined);
+    const creation = await admitted;
+    const { snapshot } = creation;
+    const { vmId } = snapshot;
     this.busy.add(vmId);
     void this.runCreation(creation).finally(() => {
       this.busy.delete(vmId);
@@ -252,6 +260,12 @@ export class HostedMachines {
       if (vm.state === "old-copy") throw new Error("Its disk is an old copy and cannot be opened.");
       if (vm.state === "copy-running") throw new Error(`Another copy of this machine is connected to ${owner}’s server.`);
       if (vm.state === "disk-failed") throw new Error("Could not finish its encrypted disk. Delete it and create it again with a new link.");
+      const waiting = vm.state === "waiting-start" || vm.state === "waiting-server";
+      if (!waiting) stopWaiting();
+      const said = vm.detail;
+      if (vm.state !== "running" && !waiting && this.now() - started > SETUP_TIMEOUT_MS) {
+        throw new Error(`The machine's setup did not finish in an hour${said ? `: ${said}` : "."}`);
+      }
       // Set up in its encrypted disk, it restarts from there; under Apple's
       // virtualization a restart stops it, so it is started again.
       if (vm.state === "stopped") {
@@ -267,7 +281,7 @@ export class HostedMachines {
       // Its first start from its encrypted disk waits for its owner, as every
       // start does (agreement on disk encryption, §5.5); while its server
       // cannot be reached or does not prove itself, nobody is asked yet.
-      if (vm.state === "waiting-start" || vm.state === "waiting-server") {
+      if (waiting) {
         const server = vm.state === "waiting-server";
         reach("confirm", server ? `Waiting for ${owner}’s server.` : `${owner} is asked on ${owner}’s computer and phone. Every start of the machine waits for ${owner}.`);
         waitingSince ??= this.now();
@@ -282,11 +296,9 @@ export class HostedMachines {
       }
       // Confirmed: it opens its disk and connects.
       if (step === "confirm") {
-        stopWaiting();
         reach("connect");
         continue;
       }
-      const said = vm.detail;
       const reached = (id: HostedCreateStepId): boolean => output.includes(`line ${vmId} accordagents-step ${id}`);
       if (step === "system" && (reached("encrypt") || reached("program"))) reach("encrypt", this.encryptDetail(creation));
       else if (step === "system" && said) this.setStep(creation, "system", "current", said);
@@ -306,7 +318,6 @@ export class HostedMachines {
           return "program";
         }
       }
-      if (this.now() - started > SETUP_TIMEOUT_MS) throw new Error(`The machine's setup did not finish in an hour${said ? `: ${said}` : "."}`);
     }
   }
 
@@ -323,11 +334,12 @@ export class HostedMachines {
     checkSize(request, limits, "resize");
     this.busy.add(request.vmId);
     try {
-      await this.command(["stop", request.vmId], { timeoutMs: 5 * 60_000 });
       try {
+        await this.command(["stop", request.vmId], { timeoutMs: 5 * 60_000 });
         await this.command(["size", request.vmId, String(request.memoryGiB), String(request.cpus), String(request.diskGiB)], { timeoutMs: 5 * 60_000 });
       } finally {
-        // Back up whatever happened to its size: a machine is never left off.
+        // Back up whatever happened to its stop or its size: a machine is
+        // never left off, nor left out of the service's starts.
         await this.command(["start", request.vmId, "600", "running"], { timeoutMs: 6 * 60_000 }).catch(() => undefined);
       }
     } finally {

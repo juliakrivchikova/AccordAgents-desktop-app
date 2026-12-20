@@ -58,8 +58,9 @@ export function registerMachineFilesIpc(desktopApp: DesktopApp): void {
   ipcMain.handle("machines:sharing", async (_event, machineId: string) => (await desktopApp.settingsService.getMachineSharing(assertMachineId(machineId))) ?? null);
   ipcMain.handle("machines:sharing-save", async (_event, machineId: string, sharing: unknown) => {
     if (!isMachineSharing(sharing)) throw new Error("Choose what the machine gets.");
-    await saveMachineSharing(desktopApp, assertMachineId(machineId), sharing);
-    return desktopApp.settingsService.getMachineSharing(machineId);
+    const id = assertMachineId(machineId);
+    await saveMachineSharing(desktopApp, id, sharing);
+    return desktopApp.settingsService.getMachineSharing(id);
   });
   ipcMain.handle("machines:sharing-sources", () => machineSharingSources(desktopApp));
 }

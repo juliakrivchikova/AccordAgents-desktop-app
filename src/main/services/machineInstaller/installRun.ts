@@ -441,13 +441,22 @@ export class InstallRun {
       if (takesWatchdog) {
         await emit("service", "Installing the machine's watchdog…");
         watchdogTaken = true;
-        await exec({
-          target: request.target,
-          // An AWS instance takes another computer's environment from its
-          // tags from now on (the User, 2026-12-18).
-          script: machineTakeWatchdogScript(layout, nodePath, request.target.user ?? "ubuntu", isAwsMachineAlias(request.target.hostKeyAlias ?? "")),
-          timeoutMs: SHORT_TIMEOUT_MS
-        });
+        try {
+          await exec({
+            target: request.target,
+            // An AWS instance takes another computer's environment from its
+            // tags from now on (the User, 2026-12-18).
+            script: machineTakeWatchdogScript(layout, nodePath, request.target.user ?? "ubuntu", isAwsMachineAlias(request.target.hostKeyAlias ?? "")),
+            timeoutMs: SHORT_TIMEOUT_MS
+          });
+        } catch (error) {
+          // The runtime is stopped and its new release active: it is started
+          // as it is, without the watchdog (its unit's line for it may fail),
+          // and the move is tried again.
+          await exec({ target: request.target, script: machineDropWatchdogScript(layout), timeoutMs: SHORT_TIMEOUT_MS }).catch(() => undefined);
+          watchdogTaken = false;
+          warnings.push(`Its watchdog could not be installed (${remoteCommandFailure(error)}), so it does not update itself yet; its one-time move is tried again.`);
+        }
       } else {
         warnings.push("This machine's user cannot run commands as root without a password, so its watchdog could not be installed and it does not update itself.");
       }
@@ -576,8 +585,8 @@ export class InstallRun {
       }
 
       // The move counts once the program that runs says it updates itself.
-      const moved = takesWatchdog && this.deps.options.updatesItself?.(record.machineId) === true;
-      if (takesWatchdog && !moved) {
+      const moved = watchdogTaken && this.deps.options.updatesItself?.(record.machineId) === true;
+      if (watchdogTaken && !moved) {
         warnings.push("The machine runs the new program, but it did not say it updates itself; its one-time move is tried again.");
       }
       record = {

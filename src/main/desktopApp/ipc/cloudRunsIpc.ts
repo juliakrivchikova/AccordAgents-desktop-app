@@ -70,7 +70,8 @@ export function registerCloudRunsIpc(desktopApp: DesktopApp): void {
         onProgress: (progress) => { if (progress.message) publish({ stage: progress.phase, message: progress.message }); },
         silenceMs: 15 * 60_000
       }));
-      if (!signIn || report.checks.find((check) => check.id === SIGN_IN_STAGE[signIn])?.status === "pass") return report;
+      // Tools that did not install are the answer, not a sign-in that would fail for them.
+      if (!signIn || !report.ok || report.checks.find((check) => check.id === SIGN_IN_STAGE[signIn])?.status === "pass") return report;
       const machineId = (await awsJoinedEnvironment(desktopApp, joined)).machineId;
       if (!machineId) throw new Error("This computer's machine on the instance is not set up yet. Finish the setup on this page.");
       await desktopApp.machineSignIns.run(machineId, signIn, publish);
@@ -145,10 +146,15 @@ export function registerCloudRunsIpc(desktopApp: DesktopApp): void {
     if (record?.lastOperation && !isMachineInstallTerminalPhase(record.lastOperation.phase)) {
       throw new Error("The cloud machine is being set up right now. Try again when that finishes.");
     }
-    // Still on an instance set up over SSH: its key goes over with the
-    // one-time move, which waits until the machine is connected and idle.
-    if (!record || !desktopApp.machineLinkService?.isMachineConnected(record.machineId)) {
-      throw new Error("The cloud machine is not connected to this computer. Its key goes over once it connects.");
+    if (!record) throw new Error("This computer has no machine on this AWS instance.");
+    // Still on an instance set up over SSH and its program gone: the
+    // one-time move installs it there again, once the machine itself says
+    // nothing of the program runs (2.9).
+    if (!desktopApp.machineLinkService?.isMachineConnected(record.machineId)) {
+      await desktopApp.retryMachineUpdate?.(record.machineId);
+      void desktopApp.debugLogService.write("machines.auto-stop.reconnect-move", { machineId: record.machineId });
+      sendToMainWindow(desktopApp, "machines:updated", await machineListResult(desktopApp));
+      return desktopApp.cloudRunAwsService.status();
     }
     // A connected program is never drained by this button: the key goes
     // over the way automatic updates hand it over, once the machine is idle

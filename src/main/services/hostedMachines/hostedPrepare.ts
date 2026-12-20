@@ -88,16 +88,17 @@ export class HostedPreparation {
       this.setStep(step, "current", `Lima ${LIMA_VERSION}: checked.`);
       const script = path.join(work, "prepare.sh");
       const { layout } = this.deps;
-      await writeFile(script, layout.qa ? hostedQaPrepareScript(layout.root) : hostedPrepareScript(layout.root), { mode: 0o600 });
+      const text = layout.qa ? hostedQaPrepareScript(layout.root) : hostedPrepareScript(layout.root);
+      await writeFile(script, text, { mode: 0o600 });
       if (!layout.qa) this.setStep(step, "current", "macOS asks for an administrator's password once.");
       const result = layout.qa
         ? await this.deps.run("/bin/bash", [script, this.deps.user(), archive], { timeoutMs: 10 * 60_000 })
         : await this.deps.run("/usr/bin/osascript", [
           "-e", "on run argv",
-          "-e", "do shell script \"/bin/bash \" & quoted form of item 1 of argv & \" \" & quoted form of item 2 of argv & \" \" & " +
-            "quoted form of item 3 of argv with prompt \"AccordAgents prepares this Mac for virtual machines.\" with administrator privileges",
+          "-e", "do shell script \"/bin/bash -c \" & quoted form of item 1 of argv & \" accordagents \" & quoted form of item 2 of argv & \" \" & " +
+            "quoted form of item 3 of argv & \" \" & quoted form of item 4 of argv with prompt \"AccordAgents prepares this Mac for virtual machines.\" with administrator privileges",
           "-e", "end run",
-          script, this.deps.user(), archive
+          rootRunner(createHash("sha256").update(text).digest("hex")), script, this.deps.user(), archive
         ], { timeoutMs: 15 * 60_000 });
       const reached = [...result.stdout.matchAll(/^accordagents-step: (\S+)/gm)].map((match) => match[1]);
       for (const id of ["virtualization", "service", "network"] as const) {
@@ -176,4 +177,22 @@ export function prepareFailure(result: CommandResult): string {
 
 async function exists(file: string): Promise<boolean> {
   return stat(file).then(() => true, () => false);
+}
+
+/**
+ * What runs as root: the script and the archive are first copied out of this
+ * account's temporary folder into one only root can write, and the script is
+ * run only when it is the one this app wrote (its hash is in this command,
+ * which no file holds). The archive's own checksum is checked on the copy.
+ */
+export function rootRunner(scriptSha256: string): string {
+  if (!/^[0-9a-f]{64}$/.test(scriptSha256)) throw new Error("Not a SHA-256.");
+  return [
+    "set -u",
+    "d=$(/usr/bin/mktemp -d /private/var/tmp/accordagents-prepare.XXXXXX) || exit 1",
+    "trap '/bin/rm -rf \"$d\"' EXIT",
+    "/bin/cp \"$1\" \"$d/prepare.sh\" && /bin/cp \"$3\" \"$d/lima.tar.gz\" || exit 1",
+    `[ "$(/usr/bin/shasum -a 256 "$d/prepare.sh" | /usr/bin/cut -d' ' -f1)" = ${scriptSha256} ] || { echo "The preparation changed before it ran. Try again." >&2; exit 1; }`,
+    "/bin/bash \"$d/prepare.sh\" \"$2\" \"$d/lima.tar.gz\""
+  ].join("\n");
 }
