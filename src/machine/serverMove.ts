@@ -24,6 +24,10 @@ import type { DiskPassHelper } from "./diskPass";
 
 /** What the machine keeps until the server it left forgot its record. */
 export const SERVER_MOVED_FROM_FILE = "server-moved-from.json";
+/** A move whose checks passed, from just before its boot names the new
+ *  server until its enrollment does: cut short between the two, the program
+ *  finishes it as it starts again, before it reaches either server. */
+export const SERVER_MOVING_FILE = "server-moving.json";
 
 export class ServerMoveRefused extends Error {}
 
@@ -70,20 +74,59 @@ export async function moveToServer(options: ServerMoveOptions): Promise<void> {
     }
     // It opens this disk's key with the pass /boot holds (no key leaves a server for it).
     await options.helper(["disk-pass-check", String(kept.generation), kept.confirmKey, kept.wrappedKey]);
-    await options.helper(["disk-server", target.url, target.hubId, target.hubKey]);
   }
   const movedFrom: MachineServerAddress = { url: enrollment.hubUrl ?? "", hubId: enrollment.hubId ?? "", hubKey: enrollment.hubKey ?? "" };
-  const written = `${options.enrollmentPath}.moving`;
-  await writeFile(written, JSON.stringify({ ...enrollment, hubUrl: target.url, hubId: target.hubId, hubKey: target.hubKey }, null, 2), { mode: 0o600 });
-  await rename(written, options.enrollmentPath);
+  if (options.encrypted) {
+    await writeAtomically(path.join(options.userDataDir, SERVER_MOVING_FILE), JSON.stringify({ target, movedFrom }));
+    // Refused, its boot still names the server it is on: no move to finish.
+    await options.helper(["disk-server", target.url, target.hubId, target.hubKey]).catch(async (error: unknown) => {
+      await rm(path.join(options.userDataDir, SERVER_MOVING_FILE), { force: true });
+      throw error;
+    });
+  }
+  await completeMove(options, enrollment, target, movedFrom, options.encrypted);
+}
+
+/** Finishes a move cut short after its checks passed (SERVER_MOVING_FILE):
+ *  its boot names the new server, then its enrollment. True when it did. */
+export async function finishCutShortMove(options: Pick<ServerMoveOptions, "enrollmentPath" | "userDataDir" | "helper" | "log">): Promise<boolean> {
+  const file = path.join(options.userDataDir, SERVER_MOVING_FILE);
+  if (!existsSync(file)) return false;
+  const { target, movedFrom } = JSON.parse(await readFile(file, "utf8")) as { target: MachineServerAddress; movedFrom: MachineServerAddress };
+  await options.helper(["disk-server", target.url, target.hubId, target.hubKey]);
+  const enrollment = JSON.parse(await readFile(options.enrollmentPath, "utf8")) as Record<string, unknown>;
+  await completeMove(options, enrollment, target, movedFrom, true);
+  return true;
+}
+
+/** The latest document names the server it is on again: a move cut short
+ *  is given up, its boot naming this server once more. */
+export async function abandonCutShortMove(options: Pick<ServerMoveOptions, "enrollmentPath" | "userDataDir" | "helper" | "log">): Promise<void> {
+  const file = path.join(options.userDataDir, SERVER_MOVING_FILE);
+  if (!existsSync(file)) return;
+  const enrollment = JSON.parse(await readFile(options.enrollmentPath, "utf8")) as { hubUrl?: string; hubId?: string; hubKey?: string };
+  await options.helper(["disk-server", enrollment.hubUrl ?? "", enrollment.hubId ?? "", enrollment.hubKey ?? ""]);
+  await rm(file, { force: true });
+  options.log("machine.server-move.given-up", { stays: enrollment.hubUrl ?? "" });
+}
+
+async function completeMove(options: Pick<ServerMoveOptions, "enrollmentPath" | "userDataDir" | "log">, enrollment: Record<string, unknown>,
+  target: MachineServerAddress, movedFrom: MachineServerAddress, encrypted: boolean): Promise<void> {
+  await writeAtomically(options.enrollmentPath, JSON.stringify({ ...enrollment, hubUrl: target.url, hubId: target.hubId, hubKey: target.hubKey }, null, 2));
   options.log("machine.server-moved", { to: target.url });
   // Only once its enrollment names the new server: the one it left is asked
   // to forget its record when it starts there, never while it is still on it.
-  if (options.encrypted && movedFrom.url) {
+  if (encrypted && movedFrom.url) {
     await writeFile(path.join(options.userDataDir, SERVER_MOVED_FROM_FILE), JSON.stringify(movedFrom), { mode: 0o600 }).catch((error: unknown) => {
       options.log("machine.server-move.note-failed", { message: error instanceof Error ? error.message : String(error) });
     });
   }
+  await rm(path.join(options.userDataDir, SERVER_MOVING_FILE), { force: true });
+}
+
+async function writeAtomically(file: string, text: string): Promise<void> {
+  await writeFile(`${file}.moving`, text, { mode: 0o600 });
+  await rename(`${file}.moving`, file);
 }
 
 /** Started on the new server: the one it left forgets its disk key record.

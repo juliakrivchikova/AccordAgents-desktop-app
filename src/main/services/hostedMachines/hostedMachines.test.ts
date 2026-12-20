@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -389,6 +389,79 @@ exit 0
   }
 });
 
+test("the service starts a machine whose lock was taken in another boot of the Mac (power lost mid-resize), never one a change holds now", async () => {
+  const root = mkdtempSync(path.join(tmpdir(), "hosted-stale-lock-"));
+  try {
+    const calls = path.join(root, "limactl.calls");
+    mkdirSync(path.join(root, "bin"), { recursive: true });
+    mkdirSync(path.join(root, "lima", "2.3.1", "bin"), { recursive: true });
+    symlinkSync("2.3.1", path.join(root, "lima", "current"));
+    writeFileSync(path.join(root, "qa-copy"), "");
+    writeFileSync(path.join(root, "lima", "2.3.1", "bin", "limactl"), `#!/bin/sh
+echo "$@" >> ${JSON.stringify(calls)}
+[ "$1" = list ] && echo 0
+[ "$1" = start ] && { echo $$ > "$LIMA_HOME/$4/ha.pid"; exec sleep 3; }
+exit 0
+`, { mode: 0o755 });
+    // Both locks were touched just now; only the boot they were taken in differs.
+    const tools = path.join(root, "tools");
+    mkdirSync(tools);
+    writeFileSync(path.join(tools, "sysctl"), `#!/bin/sh\n[ "$2" = kern.bootsessionuuid ] && { echo this-boot; exit 0; }\nexec /usr/sbin/sysctl "$@"\n`, { mode: 0o755 });
+    // Its name comes first, so the round looked at it before the start.
+    const held = "aa-00heldnow1";
+    for (const [id, boot] of [[VM, "another-boot"], [held, "this-boot"]] as const) {
+      mkdirSync(path.join(root, "VMs", "lima", id, "accordagents.lock"), { recursive: true });
+      writeFileSync(path.join(root, "VMs", "lima", id, "accordagents.lock", "boot"), `${boot}\n`);
+      writeFileSync(path.join(root, "VMs", "lima", id, "lima.yaml"), "vmType: vz\n");
+      writeFileSync(path.join(root, "VMs", "lima", id, "accordagents.autostart"), "");
+    }
+    writeFileSync(path.join(root, "bin", "accordagents-vms"), hostedCommandScript(), { mode: 0o755 });
+    const serve = spawn("bash", [path.join(root, "bin", "accordagents-vms"), "serve"], {
+      stdio: "ignore", detached: true, env: { ...process.env, PATH: `${tools}:${process.env.PATH}` }
+    });
+    const starts = () => { try { return readFileSync(calls, "utf8").split("\n").filter((line) => line.startsWith("start ")); } catch { return []; } };
+    try {
+      for (let waited = 0; starts().length === 0 && waited < 15_000; waited += 100) await new Promise((resolve) => setTimeout(resolve, 100));
+    } finally {
+      process.kill(-serve.pid!, "SIGKILL");
+    }
+    assert.deepEqual(starts().map((line) => line.split(" ").pop()), [VM]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("changes that find one lock left behind take it one at a time, never two at once", async () => {
+  const root = mkdtempSync(path.join(tmpdir(), "hosted-lock-race-"));
+  try {
+    const calls = path.join(root, "limactl.calls");
+    mkdirSync(path.join(root, "bin"), { recursive: true });
+    mkdirSync(path.join(root, "lima", "2.3.1", "bin"), { recursive: true });
+    symlinkSync("2.3.1", path.join(root, "lima", "current"));
+    // Each change notes whether another was inside at the same time.
+    writeFileSync(path.join(root, "lima", "2.3.1", "bin", "limactl"), `#!/bin/sh
+mkdir ${JSON.stringify(path.join(root, "inside"))} 2>/dev/null || echo together >> ${JSON.stringify(calls)}
+echo "$@" >> ${JSON.stringify(calls)}
+sleep 0.2
+rmdir ${JSON.stringify(path.join(root, "inside"))} 2>/dev/null
+exit 0
+`, { mode: 0o755 });
+    const lock = path.join(root, "VMs", "lima", VM, "accordagents.lock");
+    mkdirSync(lock, { recursive: true });
+    utimesSync(lock, new Date("2001-01-01"), new Date("2001-01-01"));
+    writeFileSync(path.join(root, "bin", "accordagents-vms"), hostedCommandScript(), { mode: 0o755 });
+    const statuses = await Promise.all(Array.from({ length: 8 }, () => new Promise<number | null>((resolve) => {
+      spawn("bash", [path.join(root, "bin", "accordagents-vms"), "resize", VM, "4", "2", "20"], { stdio: "ignore" }).on("exit", resolve);
+    })));
+    assert.deepEqual(statuses, Array(8).fill(0));
+    const lines = readFileSync(calls, "utf8").trim().split("\n");
+    assert.equal(lines.filter((line) => line === "together").length, 0, lines.join("\n"));
+    assert.equal(lines.filter((line) => line.startsWith("edit ")).length, 8);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("the service ends a running machine that said nothing for 20 minutes, never one waiting for its owner or its server", () => {
   const root = mkdtempSync(path.join(tmpdir(), "hosted-watch-"));
   try {
@@ -431,6 +504,24 @@ test("the service ends a running machine that said nothing for 20 minutes, never
     writeFileSync(path.join(vm, "ha.stderr.log"), `{"msg":"[VZ] - vm state change: \`VirtualMachineStateError\`"}\n`, { flag: "a" });
     watch();
     assert.deepEqual(stops(), [`stop --force ${VM}`, `stop --force ${VM}`]);
+    // A change that holds it now keeps it; a lock its holder left behind does not.
+    const lock = path.join(vm, "accordagents.lock");
+    mkdirSync(lock);
+    watch();
+    assert.equal(stops().length, 2, "a change holds it");
+    utimesSync(lock, new Date("2001-01-01"), new Date("2001-01-01"));
+    watch();
+    assert.equal(stops().length, 3, "the lock its holder left behind is taken");
+    assert.equal(statSync(lock, { throwIfNoEntry: false }), undefined);
+    // Hung while a change holds it: its count is kept, and it is ended at the first look once free.
+    writeFileSync(path.join(vm, "ha.stderr.log"), "");
+    screen("\naccordagents-step unlock\n\naccordagents-state unlocked\n\naccordagents-usage memory=2 disk=2\n");
+    mkdirSync(lock);
+    for (let round = 0; round <= HOSTED_HUNG_ROUNDS + 2; round += 1) watch();
+    assert.equal(stops().length, 3, "a change holds it");
+    rmSync(lock, { recursive: true });
+    watch();
+    assert.equal(stops().length, 4);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

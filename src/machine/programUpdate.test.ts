@@ -197,6 +197,10 @@ test("a release on trial runs nothing that waits for it until it is in on its se
   assert.equal(updater.inTrial(), true);
   let confirmed = 0;
   updater.whenConfirmed(() => { confirmed += 1; });
+  // Its documents' plugins, git identity and agent setup: only the newest, once confirmed.
+  const applied: string[] = [];
+  updater.whenConfirmedLatest("document", () => applied.push("older"));
+  updater.whenConfirmedLatest("document", () => applied.push("newest"));
   updater.want(c.offer);
   await settled(updater);
   assert.deepEqual(updater.report().pending, { version: "1.1.0", digest: c.offer.digest, state: "waiting", reason: "The release that runs is still on trial." });
@@ -207,9 +211,15 @@ test("a release on trial runs nothing that waits for it until it is in on its se
   await new Promise((resolve) => setTimeout(resolve, 50));
   assert.equal(confirmed, 0, "not before its server recognised it");
   assert.ok(fs.existsSync(path.join(s.program, "trial.json")));
+  assert.equal(applied.length, 0, "nothing of it before it is confirmed");
   identify();
+  // A document that arrives as the trial ends, while the rest of the
+  // confirmation is still being written, is applied after the one held.
+  while (updater.inTrial()) await new Promise((resolve) => setImmediate(resolve));
+  updater.whenConfirmedLatest("document", () => applied.push("after"));
   await confirming;
   assert.equal(confirmed, 1);
+  assert.deepEqual(applied, ["newest", "after"]);
   assert.equal(updater.inTrial(), false);
   assert.ok(!fs.existsSync(path.join(s.program, "trial.json")));
   const state = JSON.parse(fs.readFileSync(path.join(s.install, "install-state.json"), "utf8")) as Record<string, unknown>;

@@ -19,6 +19,8 @@ export class Scheduler {
   /** While a restart waits for the runs going now: nothing new starts, and
    *  what falls due meanwhile stays due, for after the restart. */
   private startsHeld = false;
+  /** Scripts this pass took a due run of and is about to start. */
+  private claiming = 0;
 
   constructor(
     private readonly scripts: Pick<ScriptModules, "scriptHost" | "scriptRecords" | "scriptRuns">,
@@ -131,9 +133,10 @@ export class Scheduler {
     return this.scheduledIds.size > 0 || this.running();
   }
 
-  /** True while a script runs or is starting. */
+  /** True while a script runs or is starting, or a due run of one is being
+   *  taken: a restart that held new runs waits for that one too. */
   running(): boolean {
-    return this.scripts.scriptRuns.running.size > 0 || this.scripts.scriptRuns.starting.size > 0;
+    return this.claiming > 0 || this.scripts.scriptRuns.running.size > 0 || this.scripts.scriptRuns.starting.size > 0;
   }
 
   /** Holds new runs (a restart waits for the ones going), or lets them go. */
@@ -172,6 +175,23 @@ export class Scheduler {
     }
     if (!record.enabled) return undefined;
     if (this.startsHeld) return undefined;
+    let claimed = false;
+    try {
+      return await this.takeDueRun(id, record, now, () => {
+        // Held meanwhile (a restart): it stays due, for after it. Otherwise
+        // from here its run is taken (its next time written) and started,
+        // and a restart that holds new runs waits for it (closing review, 2026-12-20).
+        if (this.startsHeld) return false;
+        this.claiming += 1;
+        claimed = true;
+        return true;
+      });
+    } finally {
+      if (claimed) this.claiming -= 1;
+    }
+  }
+
+  private async takeDueRun(id: string, record: ScriptRecord, now: number, claim: () => boolean): Promise<number | undefined> {
     const due = await this.deps.options.store.withScript(id, async () => {
       const runtime = await this.deps.options.store.readRuntime(id);
       let dueAt = runtime.nextDueAt ? Date.parse(runtime.nextDueAt) : Number.NaN;
@@ -180,7 +200,7 @@ export class Scheduler {
         runtime.nextDueAt = iso(dueAt);
         await this.deps.options.store.writeRuntime(id, runtime);
       }
-      if (dueAt > now) return { run: false as const, nextAt: dueAt };
+      if (dueAt > now || !claim()) return { run: false as const, nextAt: dueAt };
       const next = nextScriptDueAt(record.schedule, dueAt, now);
       runtime.nextDueAt = iso(next);
       await this.deps.options.store.writeRuntime(id, runtime);

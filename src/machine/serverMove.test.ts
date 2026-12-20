@@ -8,7 +8,7 @@ import { HubHttpError, type HubClient } from "../main/services/hubClient";
 import { createDeviceIdentity } from "../main/services/deviceIdentity";
 import type { MachineDiskKeyRecord } from "../shared/machineDiskKey";
 import type { MachineServerAddress } from "../shared/machineLink";
-import { SERVER_MOVED_FROM_FILE, ServerMoveRefused, finishServerMove, moveToServer, namesAnotherServer } from "./serverMove";
+import { SERVER_MOVED_FROM_FILE, SERVER_MOVING_FILE, ServerMoveRefused, abandonCutShortMove, finishCutShortMove, finishServerMove, moveToServer, namesAnotherServer } from "./serverMove";
 
 /**
  * A machine whose owner's server moved (agreement «единый механизм…», 2.2;
@@ -21,7 +21,7 @@ const record: MachineDiskKeyRecord = { generation: 3, confirmKey: hex("c"), wrap
 const oldServer: MachineServerAddress = { url: "https://old.example", hubId: "hub-old", hubKey: "b2xk" };
 const newServer: MachineServerAddress = { url: "https://new.example", hubId: "hub-new", hubKey: "bmV3" };
 
-async function stand(t: test.TestContext, options: { encrypted: boolean; kept?: MachineDiskKeyRecord; next?: boolean; role?: string }) {
+async function stand(t: test.TestContext, options: { encrypted: boolean; kept?: MachineDiskKeyRecord; next?: boolean; role?: string; boot?: "cut" | "refused" }) {
   const dir = await mkdtemp(path.join(tmpdir(), "machine-move-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const enrollmentPath = path.join(dir, "enrollment.json");
@@ -37,10 +37,15 @@ async function stand(t: test.TestContext, options: { encrypted: boolean; kept?: 
   } as unknown as HubClient;
   const move = () => moveToServer({
     target: newServer, enrollmentPath, userDataDir: dir, identity: async () => identity, current, encrypted: options.encrypted,
-    helper: async (args) => { helperCalls.push(args); return ""; }, log: () => undefined, client: () => next
+    helper: (args) => {
+      helperCalls.push(args);
+      if (args[0] !== "disk-server" || !options.boot) return Promise.resolve("");
+      // Cut short there (the VM lost power), or refused by the root helper.
+      return options.boot === "cut" ? new Promise<string>(() => undefined) : Promise.reject(new Error("Not a server."));
+    }, log: () => undefined, client: () => next
   });
   const enrollment = async () => JSON.parse(await readFile(enrollmentPath, "utf8")) as Record<string, unknown>;
-  return { dir, move, enrollment, helperCalls, moved: () => moved, identity };
+  return { dir, enrollmentPath, move, enrollment, helperCalls, moved: () => moved, identity };
 }
 
 test("a machine moves to the server its document names, by its address", () => {
@@ -60,6 +65,33 @@ test("an encrypted machine keeps its record on the new server, checks it, names 
   const enrollment = await machine.enrollment();
   assert.deepEqual([enrollment.hubUrl, enrollment.hubId, enrollment.hubKey, enrollment.rendezvousId], [newServer.url, newServer.hubId, newServer.hubKey, "room"]);
   assert.deepEqual(JSON.parse(await readFile(path.join(machine.dir, SERVER_MOVED_FROM_FILE), "utf8")), oldServer, "kept until the old server forgot its record");
+});
+
+test("a move cut short once its boot named the new server ends as the program starts again, before it reaches either server; a refused one leaves nothing to end", async (t) => {
+  const machine = await stand(t, { encrypted: true, boot: "cut" });
+  void machine.move();
+  while (!machine.helperCalls.some((args) => args[0] === "disk-server")) await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal((await machine.enrollment()).hubUrl, oldServer.url, "cut short: its enrollment names the old server");
+  const calls: string[][] = [];
+  const finish = () => finishCutShortMove({ enrollmentPath: machine.enrollmentPath, userDataDir: machine.dir, helper: async (args) => { calls.push(args); return ""; }, log: () => undefined });
+  assert.equal(await finish(), true);
+  assert.deepEqual(calls, [["disk-server", newServer.url, newServer.hubId, newServer.hubKey]]);
+  assert.equal((await machine.enrollment()).hubUrl, newServer.url);
+  assert.deepEqual(JSON.parse(await readFile(path.join(machine.dir, SERVER_MOVED_FROM_FILE), "utf8")), oldServer);
+  assert.equal(await finish(), false, "nothing left to end");
+  // Its owner named the server it is on again before it ended: given up.
+  const given = await stand(t, { encrypted: true, boot: "cut" });
+  void given.move();
+  while (!given.helperCalls.some((args) => args[0] === "disk-server")) await new Promise((resolve) => setTimeout(resolve, 5));
+  const back: string[][] = [];
+  await abandonCutShortMove({ enrollmentPath: given.enrollmentPath, userDataDir: given.dir, helper: async (args) => { back.push(args); return ""; }, log: () => undefined });
+  assert.deepEqual(back, [["disk-server", oldServer.url, oldServer.hubId, oldServer.hubKey]], "its boot names the server it is on");
+  assert.equal(existsSync(path.join(given.dir, SERVER_MOVING_FILE)), false);
+  assert.equal((await given.enrollment()).hubUrl, oldServer.url);
+  const refused = await stand(t, { encrypted: true, boot: "refused" });
+  await assert.rejects(refused.move(), /Not a server/);
+  assert.equal(existsSync(path.join(refused.dir, SERVER_MOVING_FILE)), false);
+  assert.equal((await refused.enrollment()).hubUrl, oldServer.url);
 });
 
 test("a record the new server keeps otherwise, a change of pass midway, or a server that does not know it as a machine: it stays", async (t) => {

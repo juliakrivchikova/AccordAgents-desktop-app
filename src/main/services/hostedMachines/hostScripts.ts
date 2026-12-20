@@ -69,16 +69,43 @@ fail() { echo "$*" >&2; exit 64; }
 vm() { [[ "\${1:-}" =~ ^aa-[a-z0-9]{10}$ ]] || fail "Not a machine: \${1:-}"; }
 num() { [[ "\${1:-}" =~ ^[1-9][0-9]{0,4}$ ]] || fail "Not a number: \${1:-}"; }
 dir() { printf '%s/%s' "$LIMA_HOME" "$1"; }
+boot_time() { sysctl -n kern.boottime | sed -E 's/^[{] sec = ([0-9]+),.*/\\1/'; }
+boot_id() { sysctl -n kern.bootsessionuuid 2>/dev/null || true; }
 # One change of a machine at a time, the service's start included. Its
 # holder touches the lock each minute while it lives (a first start holds it
-# up to 30 minutes); one left untouched for 15 minutes, its holder died, is
-# taken.
+# up to 30 minutes). One its holder left behind is taken: untouched for 15
+# minutes, or taken in another boot of the Mac (its power went off
+# mid-change). The boot is told by its id, not by the time it began, which
+# moves when the clock is set (closing review, 2026-12-20).
+make_lock() { mkdir "$1" 2>/dev/null || return 1; boot_id > "$1/boot" 2>/dev/null || true; }
+free_lock() { rm -f "$1/boot"; rmdir "$1" 2>/dev/null; }
+stale() {
+  local m held now
+  m=$(stat -f %m "$1" 2>/dev/null) || return 1
+  held=$(cat "$1/boot" 2>/dev/null || true); now=$(boot_id)
+  { [ -n "$held" ] && [ -n "$now" ] && [ "$held" != "$now" ]; } || [ $(( $(date +%s) - m )) -gt "\${2:-900}" ]
+}
+# Removes a lock its holder left behind. One taker at a time, who looks at it
+# again under the taker's own lock: two that saw it left behind at once never
+# both take it, the second finding the first one's new lock (closing review,
+# 2026-12-20). A taker holds its lock for an instant; one it left is taken
+# after a minute.
+take_stale() {
+  local t="$1.taking" taken=1
+  if ! mkdir "$t" 2>/dev/null; then
+    stale "$t" 60 && rmdir "$t" 2>/dev/null
+    return 1
+  fi
+  stale "$1" && free_lock "$1" && taken=0
+  rmdir "$t" 2>/dev/null || true
+  return $taken
+}
 lock() {
   local d n=0
   d="$(dir "$1")/accordagents.lock"
   [ -d "$(dir "$1")" ] || fail "There is no machine $1."
-  until mkdir "$d" 2>/dev/null; do
-    if [ -n "$(find "$d" -maxdepth 0 -mmin +15 2>/dev/null)" ]; then rmdir "$d" 2>/dev/null || true; continue; fi
+  until make_lock "$d"; do
+    take_stale "$d" && continue
     n=$((n + 1)); [ $n -lt 900 ] || { echo "The machine is busy with another change." >&2; exit 75; }
     sleep 1
   done
@@ -86,7 +113,7 @@ lock() {
   ( while sleep 60; do kill -0 $$ 2>/dev/null || exit 0; touch -c "$d" 2>/dev/null || exit 0; done ) </dev/null >/dev/null 2>&1 &
   KEEPER=$!
   disown "$KEEPER" 2>/dev/null || true
-  trap 'kill "$KEEPER" 2>/dev/null; rmdir "$LOCKED" 2>/dev/null || true' EXIT
+  trap 'kill "$KEEPER" 2>/dev/null || true; free_lock "$LOCKED" || true' EXIT
 }
 alive() { local pid; pid=$(cat "$(dir "$1")/ha.pid" 2>/dev/null || true); [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; }
 # No machine starts before the network rule holds (§9): root's network
@@ -96,7 +123,7 @@ network_holds() {
   if [ -f "$ROOT/qa-copy" ] && [ "$ROOT" != ${q(HOSTED_ROOT)} ]; then return 0; fi
   local mark boot
   mark=$(stat -f %m "$ROOT/network.ok" 2>/dev/null) || return 1
-  boot=$(sysctl -n kern.boottime | sed -E 's/^[{] sec = ([0-9]+),.*/\\1/')
+  boot=$(boot_time)
   [[ "$boot" =~ ^[0-9]+$ ]] || return 1
   [ "$mark" -gt "$boot" ] && [ $(( $(date +%s) - mark )) -lt 180 ]
 }
@@ -255,10 +282,11 @@ case "$cmd" in
         if [ "$n" -lt ${HOSTED_HUNG_ROUNDS} ]; then echo "\${size:-0} $n" > "$f"; exit 0; fi
         why="it said nothing for $((n * ${HOSTED_SERVICE_ROUND_SECONDS} / 60)) minutes: it is hung" ;;
     esac
-    rm -f "$f"
-    mkdir "$d/accordagents.lock" 2>/dev/null || exit 0
+    # Busy with a change: its count is kept, and the next round looks again.
     LOCKED="$d/accordagents.lock"
-    trap 'rmdir "$LOCKED" 2>/dev/null || true' EXIT
+    make_lock "$LOCKED" || { take_stale "$LOCKED" && make_lock "$LOCKED"; } || exit 0
+    trap 'free_lock "$LOCKED" || true' EXIT
+    rm -f "$f"
     echo "$(date -u +%FT%TZ) $1: $why, and starts again"
     "$LIMACTL" stop --force "$1" ;;
   delete)
@@ -275,8 +303,9 @@ case "$cmd" in
     while true; do
       for d in "$LIMA_HOME"/aa-*; do
         [ -f "$d/accordagents.autostart" ] || continue
-        # Being changed or started already.
-        [ -d "$d/accordagents.lock" ] && continue
+        # Being changed or started already; a lock its holder left behind
+        # is no change, and the start takes it (closing review, 2026-12-20).
+        [ -d "$d/accordagents.lock" ] && ! stale "$d/accordagents.lock" && continue
         name=$(basename "$d")
         if alive "$name"; then "$0" watch "$name" </dev/null || true; continue; fi
         network_holds || continue

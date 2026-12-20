@@ -70,7 +70,7 @@ import { machineRootHelperScript } from "../main/services/machineRootHelper";
 import { takeWatchdog } from "./takeWatchdog";
 import { isEncryptedMachine, rootHelper, rootHelperKnows, startDiskPassChanges, type DiskPassChanges } from "./diskPass";
 import { startKernelChecks } from "./kernelTrial";
-import { finishServerMove, moveToServer, namesAnotherServer } from "./serverMove";
+import { abandonCutShortMove, finishCutShortMove, finishServerMove, moveToServer, namesAnotherServer } from "./serverMove";
 import { MachineJoinRefused } from "../main/services/machineJoinClient";
 import { MACHINE_JOIN_REFUSED_EXIT_CODE } from "../shared/machineJoin";
 import { HubClient } from "../main/services/hubClient";
@@ -221,6 +221,10 @@ function appSkillsSourceRoot(appPath: string): string {
 export async function startMachine(args: MachineArgs): Promise<() => Promise<void>> {
   const platform = createHeadlessPlatform({ userDataDir: args.userDataDir });
   setHostPlatform(platform);
+  // A move to another server cut short once its boot named that server: it
+  // ends before this program reaches either one (closing review, 2026-12-20).
+  await finishCutShortMove({ enrollmentPath: args.enrollmentPath, userDataDir: userDataPath(), helper: rootHelper(), log: (event, data) => console.log(`${event} ${JSON.stringify(data)}`) })
+    .catch((error: unknown) => console.error(`The cut-short move to another server is not finished yet: ${error instanceof Error ? error.message : String(error)}`));
   const enrollment = readEnrollment(args.enrollmentPath);
   const ownerRecord = await startForMachineOwner(userDataPath(), enrollment.issuer.originId);
 
@@ -624,18 +628,27 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
         return;
       }
       moveTarget = undefined;
+      // It names the server this machine is on again: a move cut short is given up.
+      if (!moving) void abandonCutShortMove({ enrollmentPath: args.enrollmentPath, userDataDir: userDataPath(), helper: rootHelper(), log })
+        .catch((error: unknown) => log("machine.server-move.give-up-failed", { message: error instanceof Error ? error.message : String(error) }));
       program.want(document.maintenance?.runtime);
       await cliAgentRunner.rememberPlanUsageEnvironment();
       await settingsService.importMachineSettingsSnapshot(document.settings);
       chatService.setMachineProjects(document.projects);
       publishedProjects = { ...document.projects };
       cliMemorySync.projectsChanged();
-      // Installs take minutes: they run on their own, not before the turn.
-      void pluginMirror.setWanted(pluginMirrorSetFromWire(document.plugins));
-      gitIdentity = document.maintenance?.gitIdentity ?? {};
-      // Fetching and unpacking can take minutes: on its own, not before the turn.
-      agentSetup.want(isMachineAgentSetupPack(document.maintenance?.agentSetup) ? document.maintenance.agentSetup : undefined);
-      void applyGitIdentity(gitIdentity).catch((error: unknown) => log("machine.git-identity.error", { message: error instanceof Error ? error.message : String(error) }));
+      // Plugins, the git identity and the agent setup change files a rollback
+      // does not put back: a release on trial applies the latest document's
+      // once it is confirmed (2.6; closing review, 2026-12-20).
+      const outside = (): void => {
+        // Installs take minutes: they run on their own, not before the turn.
+        void pluginMirror.setWanted(pluginMirrorSetFromWire(document.plugins));
+        gitIdentity = document.maintenance?.gitIdentity ?? {};
+        // Fetching and unpacking can take minutes: on its own, not before the turn.
+        agentSetup.want(isMachineAgentSetupPack(document.maintenance?.agentSetup) ? document.maintenance.agentSetup : undefined);
+        void applyGitIdentity(gitIdentity).catch((error: unknown) => log("machine.git-identity.error", { message: error instanceof Error ? error.message : String(error) }));
+      };
+      program.whenConfirmedLatest("document", outside);
       // A stop key the setup command made, for an instance that joined the
       // server by itself: taken, then this program restarts once idle.
       void takePowerKeyFromDocument(document.maintenance?.power, {

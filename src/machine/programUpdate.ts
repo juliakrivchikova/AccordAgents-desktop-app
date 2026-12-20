@@ -72,6 +72,7 @@ export class MachineProgramUpdater {
   private switchFailed?: MarkFile;
   private confirmed?: MachineProgramInstallState;
   private confirmedListeners: Array<() => void> = [];
+  private latestOnConfirm = new Map<string, () => void>();
   private retryTimer?: ReturnType<typeof setTimeout>;
   private upTimer?: ReturnType<typeof setTimeout>;
   private stopped = false;
@@ -128,6 +129,16 @@ export class MachineProgramUpdater {
     else this.confirmedListeners.push(listener);
   }
 
+  /** Like whenConfirmed, but of the listeners given under one name only the
+   *  latest runs: a release on trial applies its newest document then. */
+  whenConfirmedLatest(name: string, listener: () => void): void {
+    if (!this.trial) { this.latestOnConfirm.delete(name); return listener(); }
+    if (!this.latestOnConfirm.has(name)) {
+      this.confirmedListeners.push(() => { const latest = this.latestOnConfirm.get(name); this.latestOnConfirm.delete(name); latest?.(); });
+    }
+    this.latestOnConfirm.set(name, listener);
+  }
+
   /**
    * Confirms a release on trial once it is in on its server and recognised
    * there (`identified`), runs the code its trial names, and has run for
@@ -157,11 +168,16 @@ export class MachineProgramUpdater {
     await rm(path.join(this.dir, MACHINE_PROGRAM_TRIAL_FILE), { force: true });
     this.confirmed = state;
     this.trial = undefined;
+    // Its listeners run as the trial ends, before anything is awaited: a
+    // document arriving meanwhile is applied after the one they hold, never
+    // under it (closing review, 2026-12-20).
+    for (const listener of this.confirmedListeners.splice(0)) {
+      try { listener(); } catch (error) { this.options.log("machine.program.confirmed-listener-error", { message: String(error) }); }
+    }
     this.options.log("machine.program.confirmed", { release: trial.release, version: this.running.version });
     await this.keepSums(trial.release).catch(() => undefined);
     await this.prune(trial.previous).catch((error: unknown) => this.options.log("machine.program.prune-error", { message: String(error) }));
     this.options.onChanged();
-    for (const listener of this.confirmedListeners.splice(0)) listener();
     if (this.wanted) this.want(this.wanted);
   }
 
