@@ -1,4 +1,4 @@
-import { readFile, rename, rm, writeFile } from "node:fs/promises";
+import { open, readFile, rename, rm } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { HubClient, HubHttpError } from "../main/services/hubClient";
@@ -92,38 +92,32 @@ async function move(options: ServerMoveOptions): Promise<void> {
   if (!options.encrypted) return completeMove(options, enrollment, target, movedFrom, [], false);
   const held = await options.current.machineDiskKey();
   if (held.next) throw new Error("A change of the disk's pass is not finished; the move waits for it.");
-  // Noted as one to forget at (if it was) until the move ends there: a
-  // move cut short here leaves its record on it. No forget pass runs meanwhile (serially).
-  const intent = path.join(userDataDir, SERVER_MOVING_FILE);
-  let earlier: MoveIntent | undefined;
-  let left: MachineServerAddress[] = [];
-  try {
-    await next.moveMachineDiskKey(held.current);
-    const kept = (await next.machineDiskKey()).current;
-    if (machineDiskKeyRecordText(me.deviceId, kept) !== machineDiskKeyRecordText(me.deviceId, held.current)) {
-      throw new ServerMoveRefused("The new server keeps another disk key record than this machine's.");
-    }
-    // It opens this disk's key with the pass /boot holds (no key leaves a server for it).
-    await options.helper(["disk-pass-check", String(kept.generation), kept.confirmKey, kept.wrappedKey]);
-    earlier = await readIntent(userDataDir);
-    // A move before it that is not finished went elsewhere: that server is left too.
-    left = earlier ? [...(earlier.left ?? []), earlier.target].filter((server) => !sameHubUrl(server.url, target.url)) : [];
-    await writeAtomically(intent, JSON.stringify({ target, movedFrom, left } satisfies MoveIntent));
-  } catch (error) {
-    // Nothing durable is left only when this disk cannot be written at all.
-    await noteLeft(userDataDir, [target], [movedFrom.url]).catch((noteError: unknown) => noteFailed(options, noteError));
-    throw error;
+  // The new server is one to forget at from before it takes the record
+  // until the move ends there: a move that fails, or a program stopped
+  // anywhere from here, leaves it noted. Not noted, it does not move. No
+  // forget pass runs meanwhile (serially), and none asks a server an
+  // unfinished move's intent lists (closing review, 2026-12-20).
+  await noteLeft(userDataDir, [target], [movedFrom.url]);
+  await next.moveMachineDiskKey(held.current);
+  const kept = (await next.machineDiskKey()).current;
+  if (machineDiskKeyRecordText(me.deviceId, kept) !== machineDiskKeyRecordText(me.deviceId, held.current)) {
+    throw new ServerMoveRefused("The new server keeps another disk key record than this machine's.");
   }
+  // It opens this disk's key with the pass /boot holds (no key leaves a server for it).
+  await options.helper(["disk-pass-check", String(kept.generation), kept.confirmKey, kept.wrappedKey]);
+  const intent = path.join(userDataDir, SERVER_MOVING_FILE);
+  const earlier = await readIntent(userDataDir);
+  // A move before it that is not finished went elsewhere: that server is left too.
+  const left = earlier ? [...(earlier.left ?? []), earlier.target].filter((server) => !sameHubUrl(server.url, target.url)) : [];
+  await writeAtomically(intent, JSON.stringify({ target, movedFrom, left } satisfies MoveIntent));
   // Refused before it wrote /boot, with no move unfinished before it: no
-  // move to finish, and the new server is one to forget at. Anything else (a
+  // move to finish (the new server stays noted). Anything else (a
   // write stopped part-way, a helper that timed out or was ended) may leave
   // /boot naming either server: the move is finished or given up later, as
   // one cut short (closing review, 2026-12-20).
   await options.helper(["disk-server", target.url, target.hubId, target.hubKey]).catch(async (error: unknown) => {
-    // Not noted, the intent stays: given up, the new server is noted then.
-    if (error instanceof DiskHelperRefused && !earlier) {
-      await noteLeft(userDataDir, [target], [movedFrom.url]).then(() => rm(intent, { force: true })).catch((noteError: unknown) => noteFailed(options, noteError));
-    }
+    // Not removed, the intent is finished or given up later: the refusal is what the owner sees.
+    if (error instanceof DiskHelperRefused && !earlier) await rm(intent, { force: true }).catch(() => undefined);
     throw error;
   });
   await completeMove(options, enrollment, target, movedFrom, left, true);
@@ -201,14 +195,22 @@ async function writeLeft(userDataDir: string, servers: MachineServerAddress[]): 
   else await rm(file, { force: true });
 }
 
-/** A move that failed keeps its own reason; what could not be noted is logged. */
-function noteFailed(options: Pick<ServerMoveOptions, "log">, error: unknown): void {
-  options.log("machine.server-move.note-failed", { message: error instanceof Error ? error.message : String(error) });
-}
 
+/** On disk before the next step relies on it: a VM that loses power right
+ *  after finds the old file or the new one whole, never an empty one. */
 async function writeAtomically(file: string, text: string): Promise<void> {
-  await writeFile(`${file}.moving`, text, { mode: 0o600 });
+  const written = await open(`${file}.moving`, "w", 0o600);
+  try {
+    await written.writeFile(text);
+    await written.sync();
+  } finally {
+    await written.close();
+  }
   await rename(`${file}.moving`, file);
+  // The rename too, where the file system can sync a folder.
+  const folder = await open(path.dirname(file), "r").catch(() => undefined);
+  await folder?.sync().catch(() => undefined);
+  await folder?.close();
 }
 
 /** The servers it left forget its disk key record, never one its boot names

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -22,10 +22,16 @@ const record: MachineDiskKeyRecord = { generation: 3, confirmKey: hex("c"), wrap
 const oldServer: MachineServerAddress = { url: "https://old.example", hubId: "hub-old", hubKey: "b2xk" };
 const newServer: MachineServerAddress = { url: "https://new.example", hubId: "hub-new", hubKey: "bmV3" };
 
+const until = async (done: () => boolean) => {
+  for (let tries = 0; !done(); tries += 1) {
+    if (tries > 400) assert.fail("It did not get there.");
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+};
 const noted = async (dir: string) => existsSync(path.join(dir, SERVER_MOVED_FROM_FILE))
   ? (JSON.parse(await readFile(path.join(dir, SERVER_MOVED_FROM_FILE), "utf8")) as MachineServerAddress[]).map((server) => server.url) : [];
 
-async function stand(t: test.TestContext, options: { encrypted: boolean; kept?: MachineDiskKeyRecord; next?: boolean; role?: string; boot?: "cut" | "refused" | "partly"; checked?: Promise<void> }) {
+async function stand(t: test.TestContext, options: { encrypted: boolean; kept?: MachineDiskKeyRecord; next?: boolean; role?: string; boot?: "cut" | "refused" | "partly"; checked?: Promise<void>; stuck?: boolean }) {
   const dir = await mkdtemp(path.join(tmpdir(), "machine-move-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const enrollmentPath = path.join(dir, "enrollment.json");
@@ -36,7 +42,8 @@ async function stand(t: test.TestContext, options: { encrypted: boolean; kept?: 
   const current = { machineDiskKey: async () => ({ ok: true, current: record, ...(options.next ? { next: { ...record, generation: 4 } } : {}) }) } as unknown as HubClient;
   const next = {
     me: async () => ({ deviceId: identity.originId, role: options.role ?? "machine", name: "VM" }),
-    moveMachineDiskKey: async (value: MachineDiskKeyRecord) => { moved = value; return { ok: true }; },
+    // Stuck: the program stops while the new server takes its record.
+    moveMachineDiskKey: (value: MachineDiskKeyRecord) => { moved = value; return options.stuck ? new Promise(() => undefined) : Promise.resolve({ ok: true }); },
     machineDiskKey: async () => ({ ok: true, current: options.kept ?? moved })
   } as unknown as HubClient;
   const move = () => moveToServer({
@@ -119,16 +126,42 @@ test("a move cut short once its boot named the new server ends as the program st
 });
 
 test("the server it leaves is noted before its enrollment names the new one; a note that cannot be written keeps the move unfinished", async (t) => {
-  const machine = await stand(t, { encrypted: true });
+  let check: () => void = () => undefined;
+  const machine = await stand(t, { encrypted: true, checked: new Promise<void>((resolve) => { check = resolve; }) });
   const note = path.join(machine.dir, SERVER_MOVED_FROM_FILE);
+  const moving = machine.move();
+  moving.catch(() => undefined);
+  await until(() => machine.helperCalls.length > 0);
   await mkdir(`${note}.moving`);
-  await assert.rejects(machine.move());
+  check();
+  await assert.rejects(moving);
   assert.equal((await machine.enrollment()).hubUrl, oldServer.url, "its enrollment still names the server it is on");
   assert.equal(existsSync(path.join(machine.dir, SERVER_MOVING_FILE)), true);
   await rm(`${note}.moving`, { recursive: true });
   assert.equal(await finishCutShortMove({ enrollmentPath: machine.enrollmentPath, userDataDir: machine.dir, helper: async () => "", log: () => undefined }), true);
   assert.equal((await machine.enrollment()).hubUrl, newServer.url);
   assert.deepEqual(await noted(machine.dir), [oldServer.url]);
+  // Not noted as one to forget at, the new server is not given its record.
+  const unnoted = await stand(t, { encrypted: true });
+  await mkdir(path.join(unnoted.dir, `${SERVER_MOVED_FROM_FILE}.moving`));
+  await assert.rejects(unnoted.move());
+  assert.equal(unnoted.moved(), undefined);
+  // Stopped while the new server takes its record: started again (its files
+  // as they were), there is no move to end, and the new server is asked to forget.
+  const stopped = await stand(t, { encrypted: true, stuck: true });
+  void stopped.move();
+  await until(() => stopped.moved() !== undefined);
+  const again = await mkdtemp(path.join(tmpdir(), "machine-move-"));
+  t.after(() => rm(again, { recursive: true, force: true }));
+  await cp(stopped.dir, again, { recursive: true });
+  const enrollmentPath = path.join(again, "enrollment.json");
+  assert.equal(await finishCutShortMove({ enrollmentPath, userDataDir: again, helper: async () => "", log: () => undefined }), false);
+  const asked: string[] = [];
+  assert.equal(await finishServerMove({
+    userDataDir: again, enrollmentPath, connectedTo: oldServer.url, identity: async () => stopped.identity, log: () => undefined,
+    client: (server) => ({ forgetMachineDiskKey: async () => { asked.push(server.url); return { ok: true }; } }) as unknown as HubClient
+  }), true);
+  assert.deepEqual(asked, [newServer.url]);
   // Its intent cannot be written once the new server took its record: that server is one to forget at.
   const unwritten = await stand(t, { encrypted: true });
   await mkdir(path.join(unwritten.dir, `${SERVER_MOVING_FILE}.moving`));
@@ -175,7 +208,7 @@ test("a server is never asked to forget while a move puts its record there", asy
   const machine = await stand(t, { encrypted: true, checked: new Promise<void>((resolve) => { check = resolve; }) });
   await writeFile(path.join(machine.dir, SERVER_MOVED_FROM_FILE), JSON.stringify([newServer]));
   const moving = machine.move();
-  while (!machine.helperCalls.length) await new Promise((resolve) => setTimeout(resolve, 5));
+  await until(() => machine.helperCalls.length > 0);
   const asked: string[] = [];
   const forgetting = finishServerMove({
     userDataDir: machine.dir, enrollmentPath: machine.enrollmentPath, connectedTo: oldServer.url, identity: async () => machine.identity, log: () => undefined,
