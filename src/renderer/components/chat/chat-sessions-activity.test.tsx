@@ -240,6 +240,11 @@ test("her message to a busy member is in her queue from the moment it is sent, i
   const messages = [...base.messages, running, sent];
   const rows = queuedRowsOf(sessionsOf({ ...base, messages }).mainMessages, messages);
   assert.deepEqual([...rows], [["u-sent", { runIds: [], sendAll: { count: 1, runs: [] } }]], "queued at once: it was drawn sent, then grew into the queue");
+  assert.equal(queuedRowsOf(sessionsOf({ ...base, messages }).mainMessages, messages, DREW.id).size, 0, "not in the queue of a member it was not sent to");
+  const first = chatMessage("u-first-queued", "user", 12, { content: "First" });
+  const firstReply = chatMessage("main-first-queued", "participant", 12, { participantId: MAIN.id, status: "pending", content: "", metadata: { runId: "run-q", sourceMessageId: "u-first-queued", queuedBehind: { handle: "main" } } } as Partial<ChatMessage>);
+  const both = [...base.messages, running, first, firstReply, sent];
+  assert.equal(queuedRowsOf(sessionsOf({ ...base, messages: both }).mainMessages, both).get("u-sent")?.sendAll?.count, 1, "Send now, not Send 2 now: one of them has nothing to send yet");
   let renderer: ReactTestRenderer | undefined;
   act(() => { renderer = create(<TooltipProvider><ChatMessageItem {...itemProps(sent, { presentation: "sessions", queued: rows.get("u-sent"), onStopRun: noop, onSendNow: noop })} /></TooltipProvider>); });
   assert.deepEqual(renderer!.root.findAll((node) => node.type === "button").map((node) => `${node.props["aria-label"] ?? textOf(node)}${node.props.disabled ? " off" : ""}`),

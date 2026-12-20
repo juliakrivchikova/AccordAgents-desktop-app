@@ -87,6 +87,8 @@ export function appendProgress(log: ReviewProgress[], item: ReviewProgress): Rev
     dropped.push(entry);
     return false;
   });
+  // Bodies alone past the cap (runs whose end never came here): the oldest go all the same.
+  while (kept.length > PROGRESS_LOG_LIMIT) dropped.push(kept.shift()!);
   log.splice(0, log.length, ...kept);
   return dropped;
 }

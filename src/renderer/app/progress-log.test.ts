@@ -150,6 +150,9 @@ test("the log keeps only the newest items, and a reply still running keeps its o
   assert.equal(log[1].runId, "run-26");
   // Its message is stored without its steps until it ends: pushed out, the reply was drawn empty (2026-12-19).
   assert.equal(getMessageLiveProgress("reply-mine")?.activityEvents?.length, 47);
+  // Replies whose end never came here are capped all the same.
+  for (let index = 0; index < PROGRESS_LOG_LIMIT + 5; index += 1) recordProgress(flush(`run-lost-${index}`, 1, { messageId: `reply-lost-${index}`, text: "x" }));
+  assert.equal(getProgressLog().length, PROGRESS_LOG_LIMIT);
   clearProgressStore();
 });
 

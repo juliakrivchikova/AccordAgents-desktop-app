@@ -132,7 +132,7 @@ export function newestActivityBlocks<T extends { kind: string; event?: ChatAgent
 }
 
 /** Steps Claude Code folds: one line, the step it is at while `live`, then
- *  how many of each they were; pressed, their rows under it. */
+ *  how many of each they were; pressed, their rows under it (an empty thought only where the line says its time). */
 function ChatSessionsStepFold(props: { events: readonly ChatAgentActivityEvent[]; live?: boolean }): JSX.Element | null {
   const [open, setOpen] = useState(false);
   const newest = props.events[props.events.length - 1]!;
@@ -150,7 +150,7 @@ function ChatSessionsStepFold(props: { events: readonly ChatAgentActivityEvent[]
         <span className="chat-sessions-activity-text">{text}</span>
         <CaretRightIcon className="chat-sessions-step-fold-caret" size={12} aria-hidden />
       </button>
-      {open && <div className="chat-sessions-step-fold-rows">{props.events.filter((event) => !isEmptyThought(event)).map((event) => <ChatSessionsActivityRow event={event} key={event.id} />)}</div>}
+      {open && <div className="chat-sessions-step-fold-rows">{props.events.filter((event) => props.live || !isEmptyThought(event)).map((event) => <ChatSessionsActivityRow event={event} key={event.id} />)}</div>}
     </>
   );
 }

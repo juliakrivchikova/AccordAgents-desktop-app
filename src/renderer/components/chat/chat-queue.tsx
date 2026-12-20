@@ -25,7 +25,7 @@ const NO_QUEUED_ROWS: ReadonlyMap<string, ChatQueuedRow> = new Map();
 /** Her queued messages among `shown`, oldest first; `only`: a member's own
  *  session, its queue alone. */
 export function queuedRowsOf(shown: readonly ChatMessage[], messages: readonly ChatMessage[], only?: string): ReadonlyMap<string, ChatQueuedRow> {
-  const { queued } = userQueueOf(messages), unreplied = queuedBeforeReply(messages); // no reply yet: in it at once, controls off
+  const { queued } = userQueueOf(messages), unreplied = queuedBeforeReply(messages, only); // no reply yet: in it at once, controls off
   if (queued.size === 0 && unreplied.size === 0) return NO_QUEUED_ROWS;
   const waiting = waitingMessagesOfAll(messages);
   const items = shown.flatMap((message) => {
@@ -34,10 +34,9 @@ export function queuedRowsOf(shown: readonly ChatMessage[], messages: readonly C
     return here.length > 0 || unreplied.has(message.id) ? [{ id: message.id, members, here }] : [];
   });
   const runs = items.flatMap((item) => item.here.flatMap((member) => (member.behind ? [[member.behind.runId, member.runId] as const] : [])));
-  return new Map(items.map((item, index) => [item.id, {
-    runIds: item.members.map((member) => member.runId),
-    ...(index === items.length - 1 && (runs.length > 0 || items.some((entry) => unreplied.has(entry.id))) ? { sendAll: { count: items.length, runs } } : {})
-  }]));
+  // Send now stays under the last while it cannot send (no reply yet, a turn ending): it came and went with them.
+  const count = Math.max(1, items.filter((item) => item.here.some((member) => member.behind)).length);
+  return new Map(items.map((item, index) => [item.id, { runIds: item.members.map((member) => member.runId), ...(index === items.length - 1 ? { sendAll: { count, runs } } : {}) }]));
 }
 
 /** The rows keeping their identity while unchanged: a queued message's row is

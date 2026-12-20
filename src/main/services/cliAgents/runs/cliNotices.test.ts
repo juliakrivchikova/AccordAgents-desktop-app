@@ -69,6 +69,17 @@ test("Claude Code: its thinking folds to Thought for Ns, and goes when it was na
   });
   assert.deepEqual(narrated(false), []);
   assert.deepEqual(narrated(true), []);
+  // Its record after the next thinking block began: the folded one goes, the one in progress stays.
+  assert.deepEqual(rows((out) => {
+    const say = (record: Record<string, unknown>) => applyClaudeNotices(notices, record, out, warned);
+    say(block("content_block_start", { content_block: { type: "thinking" } }));
+    say(block("content_block_delta", { delta: { type: "thinking_delta", thinking: "Said aloud" } }));
+    say(block("content_block_stop", {}));
+    say({ type: "stream_event", event: { type: "content_block_start", index: 1, content_block: { type: "thinking" } } });
+    say({ type: "stream_event", event: { type: "content_block_delta", index: 1, delta: { type: "thinking_delta", thinking: "Real thought" } } });
+    say({ type: "assistant", narration_block_indexes: [0], message: { content: [{ type: "thinking", thinking: "Said aloud" }] } });
+  }).map((row) => row.split(" | ")[0]), ["tool"]);
+  assert.equal(notices.lastThought, undefined);
 });
 
 test("a hook running shows nothing, for Claude Code or Codex: hooks run on every tool call, and a row for each flashed (the User, 2026-12-19)", () => {

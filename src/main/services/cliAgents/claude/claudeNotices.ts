@@ -37,11 +37,14 @@ export function applyClaudeNotices(notices: ClaudeNotices, record: Record<string
   if (record.parent_tool_use_id !== undefined && record.parent_tool_use_id !== null) return;
   if (type === "stream_event") return noteClaudeThinking(notices, asRecord(record.event), onOutput);
   if (type === "result" || type === "error") return endCliThought(notices, onOutput);
-  const narrated = type === "assistant" ? notices.thought ?? notices.lastThought : undefined;
-  // A thinking block that is narration is the model's words (streamText.ts), no thought; 2.1.337 sends its assistant record before its content_block_stop.
-  if (narrated && extractClaudeNarrationTexts(record).includes(narrated.text.trim())) {
+  // A thinking block that is narration is the model's words (streamText.ts), no thought; 2.1.337 sends its assistant
+  // record before its content_block_stop (thought), or after it, maybe once the next block began (lastThought).
+  const said = type === "assistant" && (notices.thought || notices.lastThought) ? extractClaudeNarrationTexts(record) : [];
+  for (const narrated of new Set([notices.thought, notices.lastThought])) {
+    if (!narrated || !said.includes(narrated.text.trim())) continue;
     onOutput?.({ kind: "tool", text: "", activityItemId: narrated.itemId, activityRemove: true });
     if (narrated === notices.thought) notices.thought = notices.thinkingBlock = undefined;
+    else notices.lastThought = undefined;
   }
   if (type === "rate_limit_event") return noteClaudeLimit(asRecord(record.rate_limit_info), onOutput, warned);
   if (type !== "system") return;

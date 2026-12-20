@@ -24,8 +24,8 @@ export function withQueue(rows, all, screen) {
   watchQueueEdit(conversationId, all, queued);
   const shown = shared.withoutRemovedMessages(rows, sessionsMessageOf, messages);
   const waiting = screen === null ? new Map() : shared.waitingMessagesOfAll(messages);
-  // One with no reply made yet is in it at once, its controls off until the reply comes (queuedBeforeReply).
-  const unreplied = screen === null || typeof shared.queuedBeforeReply !== "function" ? new Set() : shared.queuedBeforeReply(messages);
+  // No reply made yet: in it at once, controls off (queuedBeforeReply); Send now stays under the last while it cannot send.
+  const unreplied = screen === null || typeof shared.queuedBeforeReply !== "function" ? new Set() : shared.queuedBeforeReply(messages, screen || undefined);
   const items = [];
   for (const row of shown) {
     const id = sessionsMessageOf(row).id;
@@ -41,7 +41,7 @@ export function withQueue(rows, all, screen) {
     const edit = queueEditOf(conversationId, id);
     if (!item && !edit) return row;
     return { ...row, waiting: item ? undefined : row.waiting, queuedEdit: edit,
-      ...(item ? { queued: { id: id, members: item.members, ...(id === last && (behind.length > 0 || items.some(function (item) { return unreplied.has(item.id); })) ? { sendAll: { count: items.length, behind: behind } } : {}) } } : {}) };
+      ...(item ? { queued: { id: id, members: item.members, ...(id === last ? { sendAll: { count: Math.max(1, items.filter(function (item) { return item.here.some(function (member) { return member.behind; }); }).length), behind: behind } } : {}) } } : {}) };
   });
 }
 

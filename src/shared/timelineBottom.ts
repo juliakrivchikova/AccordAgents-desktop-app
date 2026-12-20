@@ -157,15 +157,15 @@ export function orderTimelineBottom<T>(
 
 /** Her messages with no reply made yet, to members all writing one begun before them: in her queue at the bottom from
  *  the moment she sends them. Until their replies were made they stood above the live rows, then jumped under them, and
- *  looked sent, then queued (the User, 2026-12-19). */
-export function queuedBeforeReply(messages: readonly OrderMessage[]): ReadonlySet<string> {
+ *  looked sent, then queued (the User, 2026-12-19). `askedOf`: only those asked of that member. */
+export function queuedBeforeReply(messages: readonly OrderMessage[], askedOf?: string): ReadonlySet<string> {
   const over = overRunningReplies(messages);
   const since = new Map(messages.filter((message) => isReplyBeingWritten(message) && message.participantId && !over.has(message.id))
     .map((message) => [message.participantId!, turnStartOf(message)] as const));
-  const replied = new Set(messages.flatMap((message) => (isReplyTo(message) ? [message.metadata!.sourceMessageId!] : [])));
+  const replied = new Set(messages.flatMap((message) => (isReplyTo(message) ? [message.metadata!.sourceMessageId!, ...message.metadata?.combinedRequestMessageIds ?? []] : [])));
   return new Set(messages.filter((message) => {
     const asked = message.role === "user" && !replied.has(message.id) ? chatMessageAddressees(message) : [];
-    return asked.length > 0 && asked.every((id) => (since.get(id) ?? message.createdAt) < message.createdAt);
+    return asked.length > 0 && (!askedOf || asked.includes(askedOf)) && asked.every((id) => (since.get(id) ?? message.createdAt) < message.createdAt);
   }).map((message) => message.id));
 }
 
