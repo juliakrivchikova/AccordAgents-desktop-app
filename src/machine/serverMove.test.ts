@@ -9,6 +9,7 @@ import { createDeviceIdentity } from "../main/services/deviceIdentity";
 import type { MachineDiskKeyRecord } from "../shared/machineDiskKey";
 import type { MachineServerAddress } from "../shared/machineLink";
 import { SERVER_MOVED_FROM_FILE, SERVER_MOVING_FILE, ServerMoveRefused, abandonCutShortMove, finishCutShortMove, finishServerMove, moveToServer, namesAnotherServer } from "./serverMove";
+import { DiskStateUnsure } from "./diskPass";
 
 /**
  * A machine whose owner's server moved (agreement «единый механизм…», 2.2;
@@ -21,7 +22,7 @@ const record: MachineDiskKeyRecord = { generation: 3, confirmKey: hex("c"), wrap
 const oldServer: MachineServerAddress = { url: "https://old.example", hubId: "hub-old", hubKey: "b2xk" };
 const newServer: MachineServerAddress = { url: "https://new.example", hubId: "hub-new", hubKey: "bmV3" };
 
-async function stand(t: test.TestContext, options: { encrypted: boolean; kept?: MachineDiskKeyRecord; next?: boolean; role?: string; boot?: "cut" | "refused" }) {
+async function stand(t: test.TestContext, options: { encrypted: boolean; kept?: MachineDiskKeyRecord; next?: boolean; role?: string; boot?: "cut" | "refused" | "partly" }) {
   const dir = await mkdtemp(path.join(tmpdir(), "machine-move-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const enrollmentPath = path.join(dir, "enrollment.json");
@@ -40,7 +41,8 @@ async function stand(t: test.TestContext, options: { encrypted: boolean; kept?: 
     helper: (args) => {
       helperCalls.push(args);
       if (args[0] !== "disk-server" || !options.boot) return Promise.resolve("");
-      // Cut short there (the VM lost power), or refused by the root helper.
+      // Cut short there (the VM lost power), refused by the root helper, or stopped part-way through /boot.
+      if (options.boot === "partly") return Promise.reject(new DiskStateUnsure("The new server could not be saved."));
       return options.boot === "cut" ? new Promise<string>(() => undefined) : Promise.reject(new Error("Not a server."));
     }, log: () => undefined, client: () => next
   });
@@ -88,6 +90,18 @@ test("a move cut short once its boot named the new server ends as the program st
   assert.deepEqual(back, [["disk-server", oldServer.url, oldServer.hubId, oldServer.hubKey]], "its boot names the server it is on");
   assert.equal(existsSync(path.join(given.dir, SERVER_MOVING_FILE)), false);
   assert.equal((await given.enrollment()).hubUrl, oldServer.url);
+  // Stopped part-way through /boot: its intent stays, to be finished or given up.
+  const partly = await stand(t, { encrypted: true, boot: "partly" });
+  await assert.rejects(partly.move(), DiskStateUnsure);
+  assert.equal(existsSync(path.join(partly.dir, SERVER_MOVING_FILE)), true);
+  assert.equal((await partly.enrollment()).hubUrl, oldServer.url);
+  // Given up and then cut short itself: it ends on the server it is on, which is never asked to forget its record.
+  await assert.rejects(abandonCutShortMove({ enrollmentPath: partly.enrollmentPath, userDataDir: partly.dir, helper: async () => { throw new Error("cut"); }, log: () => undefined }));
+  const ended: string[][] = [];
+  assert.equal(await finishCutShortMove({ enrollmentPath: partly.enrollmentPath, userDataDir: partly.dir, helper: async (args) => { ended.push(args); return ""; }, log: () => undefined }), true);
+  assert.deepEqual(ended, [["disk-server", oldServer.url, oldServer.hubId, oldServer.hubKey]]);
+  assert.equal((await partly.enrollment()).hubUrl, oldServer.url);
+  assert.equal(existsSync(path.join(partly.dir, SERVER_MOVED_FROM_FILE)), false);
   const refused = await stand(t, { encrypted: true, boot: "refused" });
   await assert.rejects(refused.move(), /Not a server/);
   assert.equal(existsSync(path.join(refused.dir, SERVER_MOVING_FILE)), false);

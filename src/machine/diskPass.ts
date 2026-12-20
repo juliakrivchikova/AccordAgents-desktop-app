@@ -33,6 +33,8 @@ export type DiskPassHub = Pick<HubClient, "machineDiskKey" | "putMachineDiskKeyN
 export type DiskPassHelper = (args: string[]) => Promise<string>;
 
 export class DiskPassRefused extends Error {}
+/** The helper stopped part-way through writing /boot: it may name either server. */
+export class DiskStateUnsure extends Error {}
 
 export function rootHelper(): DiskPassHelper {
   return async (args) => {
@@ -41,6 +43,7 @@ export function rootHelper(): DiskPassHelper {
     } catch (error) {
       // Exit 4: what the server holds does not open this disk's key.
       if (error instanceof CommandError && error.result.exitCode === 4) throw new DiskPassRefused(error.result.stderr.trim() || error.message);
+      if (error instanceof CommandError && error.result.exitCode === 5) throw new DiskStateUnsure(error.result.stderr.trim() || error.message);
       throw error instanceof CommandError ? new Error(error.result.stderr.trim() || error.message) : error;
     }
   };
@@ -122,13 +125,16 @@ export function startDiskPassChanges(options: {
   helper?: DiskPassHelper;
   log: (event: string, data: Record<string, unknown>) => void;
   everyMs?: number;
+  /** No change while it says so: a move to another server is not finished,
+   *  and /boot may name either server (closing review, 2026-12-20). */
+  paused?: () => boolean;
 }): DiskPassChanges {
   const helper = options.helper ?? rootHelper();
   let current: Promise<void> | undefined;
   let stopped = false;
   let holds = 0;
   const run = (): void => {
-    if (current || stopped || holds) return;
+    if (current || stopped || holds || options.paused?.()) return;
     current = changeDiskPass(options.hub(), helper).then(
       (result) => options.log(result === "changed" ? "machine.disk-pass.changed" : "machine.disk-pass.none", {}),
       (error: unknown) => options.log("machine.disk-pass.failed", { message: error instanceof Error ? error.message : String(error) })

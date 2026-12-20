@@ -118,3 +118,20 @@ test("a tick that finds nothing due is not running, and a run held before it is 
   const runs = await finishedRuns(h, request.scriptId, 1);
   assert.deepEqual(runs.map((row) => row.status), ["ok"]);
 });
+
+test("once a restart is committed no run starts, Run now included; if it could not go, the due run starts", async (t) => {
+  const h = await harness(t);
+  const request = await approvedScript(h);
+  h.service.closeForRestart(true);
+  await assert.rejects(h.service.runNow(request.scriptId), /stopping/);
+  const runtime = await h.store.readRuntime(request.scriptId);
+  runtime.nextDueAt = new Date(Date.now() - 1000).toISOString();
+  await h.store.writeRuntime(request.scriptId, runtime);
+  await h.service.tick();
+  assert.equal(h.service.scriptsRunning(), false);
+  assert.equal((await h.store.readRuntime(request.scriptId)).nextDueAt, runtime.nextDueAt, "it stays due");
+  h.service.closeForRestart(false);
+  await h.service.tick();
+  const runs = await finishedRuns(h, request.scriptId, 1);
+  assert.deepEqual(runs.map((row) => row.status), ["ok"]);
+});

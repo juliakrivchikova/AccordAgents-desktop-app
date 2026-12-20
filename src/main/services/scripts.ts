@@ -56,6 +56,11 @@ export class ScriptService {
     this.modules.scheduler.holdStarts(held);
   }
 
+  /** A restart is committed: no run starts, Run now included, until it went or could not. */
+  closeForRestart(closing: boolean): void {
+    this.modules.scheduler.closeForRestart(closing);
+  }
+
   /** Settings → Environment changed on this host: a task waiting for one
    *  of its variables is shown as it now is. */
   environmentChanged(): void {

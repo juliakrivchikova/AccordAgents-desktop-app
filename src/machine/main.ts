@@ -70,7 +70,7 @@ import { machineRootHelperScript } from "../main/services/machineRootHelper";
 import { takeWatchdog } from "./takeWatchdog";
 import { isEncryptedMachine, rootHelper, rootHelperKnows, startDiskPassChanges, type DiskPassChanges } from "./diskPass";
 import { startKernelChecks } from "./kernelTrial";
-import { abandonCutShortMove, finishCutShortMove, finishServerMove, moveToServer, namesAnotherServer } from "./serverMove";
+import { abandonCutShortMove, finishCutShortMove, finishServerMove, moveToServer, moveUnfinished, namesAnotherServer } from "./serverMove";
 import { MachineJoinRefused } from "../main/services/machineJoinClient";
 import { MACHINE_JOIN_REFUSED_EXIT_CODE } from "../shared/machineJoin";
 import { HubClient } from "../main/services/hubClient";
@@ -222,7 +222,9 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
   const platform = createHeadlessPlatform({ userDataDir: args.userDataDir });
   setHostPlatform(platform);
   // A move to another server cut short once its boot named that server: it
-  // ends before this program reaches either one (closing review, 2026-12-20).
+  // ends before this program reaches either one, even for a release on trial
+  // (until it ends, /boot and the enrollment may name different servers, and
+  // it only ends a move begun before; closing review, 2026-12-20).
   await finishCutShortMove({ enrollmentPath: args.enrollmentPath, userDataDir: userDataPath(), helper: rootHelper(), log: (event, data) => console.log(`${event} ${JSON.stringify(data)}`) })
     .catch((error: unknown) => console.error(`The cut-short move to another server is not finished yet: ${error instanceof Error ? error.message : String(error)}`));
   const enrollment = readEnrollment(args.enrollmentPath);
@@ -583,31 +585,44 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
   let diskPassChanges: DiskPassChanges | undefined;
   let markIdentified: () => void = () => undefined;
   const identified = new Promise<void>((resolve) => { markIdentified = resolve; });
-  const moveServer = (target: MachineServerAddress): void => {
-    moveTarget = target;
+  /** Follows the latest document's server, one step at a time: another one
+   *  is moved to; the one it is on gives up a move cut short. A release on
+   *  trial does either once confirmed: /boot is not put back (2.6). */
+  const followServer = (): void => {
     if (moving || restartWhenIdle) return;
     moving = (async () => {
+      await identified;
+      await new Promise<void>((resolve) => program.whenConfirmed(resolve));
+      // What the latest document names, read once it may go (closing review, 2026-12-20).
+      const target = moveTarget;
+      if (!target) {
+        await abandonCutShortMove({ enrollmentPath: args.enrollmentPath, userDataDir: userDataPath(), helper: rootHelper(), log });
+        moving = undefined;
+        if (moveTarget) followServer();
+        return;
+      }
       // The record it copies is the last one on the server it leaves: no
       // change of pass there from now on, until it starts on the new one.
-      await identified;
       const release = await diskPassChanges?.hold();
       try {
         await moveToServer({
           target, enrollmentPath: args.enrollmentPath, userDataDir: userDataPath(), identity: deviceIdentity, current: hubClient,
           encrypted: isEncryptedMachine(), helper: rootHelper(), log
         });
-        movedServer = true;
-        restartWhenIdle = true;
-        serverMoveFailure = undefined;
-        hostRef?.noteReportChanged();
       } catch (error) {
         release?.();
-        log("machine.server-move.failed", { message: error instanceof Error ? error.message : String(error) });
-        serverMoveFailure = { reason: error instanceof Error ? error.message : String(error), at: new Date().toISOString() };
-        hostRef?.noteReportChanged();
-        setTimeout(() => { moving = undefined; if (moveTarget) moveServer(moveTarget); }, SERVER_MOVE_RETRY_MS).unref?.();
+        throw error;
       }
-    })();
+      movedServer = true;
+      restartWhenIdle = true;
+      serverMoveFailure = undefined;
+      hostRef?.noteReportChanged();
+    })().catch((error: unknown) => {
+      log("machine.server-move.failed", { message: error instanceof Error ? error.message : String(error) });
+      serverMoveFailure = { reason: error instanceof Error ? error.message : String(error), at: new Date().toISOString() };
+      hostRef?.noteReportChanged();
+      setTimeout(() => { moving = undefined; if (moveTarget || moveUnfinished(userDataPath())) followServer(); }, SERVER_MOVE_RETRY_MS).unref?.();
+    });
   };
   const refusedPowerKeys = new Set<string>();
   // The settings the computer published for this machine on the User's
@@ -624,13 +639,13 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
       // its settings there (agreement «единый механизм…», 2.2).
       const server = document.maintenance?.server;
       if (isMachineServerAddress(server) && namesAnotherServer(enrollment, server)) {
-        moveServer(server);
+        moveTarget = server;
+        followServer();
         return;
       }
       moveTarget = undefined;
       // It names the server this machine is on again: a move cut short is given up.
-      if (!moving) void abandonCutShortMove({ enrollmentPath: args.enrollmentPath, userDataDir: userDataPath(), helper: rootHelper(), log })
-        .catch((error: unknown) => log("machine.server-move.give-up-failed", { message: error instanceof Error ? error.message : String(error) }));
+      if (moveUnfinished(userDataPath())) followServer();
       program.want(document.maintenance?.runtime);
       await cliAgentRunner.rememberPlanUsageEnvironment();
       await settingsService.importMachineSettingsSnapshot(document.settings);
@@ -765,13 +780,17 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
         log("machine.server.identified", { machineId: me.machineId, attempt });
         // An encrypted VM's pass changes once it is in, and every hour; the
         // kernel it started on is the one that boots, a newer one gets its trial.
-        void forgetLeftServer();
-        if (isEncryptedMachine()) {
-          const passChanges = startDiskPassChanges({ hub: () => hubClient, log });
+        // Each changes /boot or a server's record, which a rollback does not
+        // put back: a release on trial does them once confirmed (2.6).
+        program.whenConfirmed(() => {
+          if (stopping) return;
+          void forgetLeftServer();
+          if (!isEncryptedMachine()) return;
+          const passChanges = startDiskPassChanges({ hub: () => hubClient, log, paused: () => moveUnfinished(userDataPath()) });
           diskPassChanges = passChanges;
           const stopKernel = startKernelChecks({ log });
           stopDiskPass = () => { passChanges.stop(); stopKernel(); };
-        }
+        });
         markIdentified();
         break;
       } catch (error) {
@@ -903,6 +922,8 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
       // way (closing review, 2026-12-20).
       scriptService.holdStarts(!busy);
       if (busy || stopping || scriptService.scriptsRunning()) return;
+      // Committed from here: no run starts, Run now included (closing review, 2026-12-20).
+      scriptService.closeForRestart(true);
       // Restarting anyway (a new stop key): the staged release goes with it.
       const update = !movedServer && program.readyToSwitch();
       if (update) await program.requestSwitch();
@@ -911,6 +932,7 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
       process.exit(0);
     }).catch((error: unknown) => {
       scriptService.holdStarts(false);
+      scriptService.closeForRestart(false);
       log("machine.restart.error", { message: error instanceof Error ? error.message : String(error) });
     });
   }, 30_000);

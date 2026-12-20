@@ -16,6 +16,8 @@ export class Scheduler {
   /** Timers arm only after start(); runs are refused only after stop(). */
   private started = false;
   stopped = false;
+  /** A restart is committed to going: no run starts, by hand either. */
+  closing = false;
   /** While a restart waits for the runs going now: nothing new starts, and
    *  what falls due meanwhile stays due, for after the restart. */
   private startsHeld = false;
@@ -146,6 +148,14 @@ export class Scheduler {
     if (!held) this.schedule(0);
   }
 
+  /** A restart that found nothing running is committed: from then on no run
+   *  starts, Run now included, until it goes or could not (closing review, 2026-12-20). */
+  closeForRestart(closing: boolean): void {
+    if (this.closing === closing) return;
+    this.closing = closing;
+    if (!closing) this.schedule(0);
+  }
+
   /** How many switched-on scripts keep the host awake, for "Kept on by …". */
   scheduledCount(): number {
     return this.scheduledIds.size;
@@ -174,14 +184,14 @@ export class Scheduler {
       return undefined;
     }
     if (!record.enabled) return undefined;
-    if (this.startsHeld) return undefined;
+    if (this.startsHeld || this.closing) return undefined;
     let claimed = false;
     try {
       return await this.takeDueRun(id, record, now, () => {
         // Held meanwhile (a restart): it stays due, for after it. Otherwise
         // from here its run is taken (its next time written) and started,
         // and a restart that holds new runs waits for it (closing review, 2026-12-20).
-        if (this.startsHeld) return false;
+        if (this.startsHeld || this.closing) return false;
         this.claiming += 1;
         claimed = true;
         return true;

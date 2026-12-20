@@ -188,19 +188,22 @@ aa_first_record() {
 }
 
 # Its owner's server moved (§11): /boot names the new one, its passes kept.
+# Exit 2: refused, nothing written. Exit 5: its copies may be written in part,
+# so /boot may name either server (closing review, 2026-12-20).
 aa_server_set() {
   local dir="$1" hub="$2" hubid="$3" hubkey="$4" state updated
   [ -n "$hub" ] && [ -n "$hubid" ] && [ -n "$hubkey" ] || { echo "No server named." >&2; return 2; }
-  state=$(aa_state_read "$dir") || { echo "The disk's state cannot be read." >&2; return 3; }
+  state=$(aa_state_read "$dir") || { echo "The disk's state cannot be read." >&2; return 2; }
   updated=$(printf '%s\n' "$state" | awk -v hub="$hub" -v hubid="$hubid" -v hubkey="$hubkey" '
     $1 == "hub" { print "hub " hub; next }
     $1 == "hubid" { print "hubid " hubid; next }
     $1 == "hubkey" { print "hubkey " hubkey; next }
     { print }')
-  [ "$updated" = "$state" ] && return 0
-  printf '%s\n' "$updated" | aa_state_write "$dir" || { echo "The new server could not be saved." >&2; return 3; }
+  # Both copies written each time: after one stopped part-way, the merged
+  # view may name the new server while the second copy names the old one.
+  printf '%s\n' "$updated" | aa_state_write "$dir" || { echo "The new server could not be saved." >&2; return 5; }
   state=$(aa_state_read "$dir") && [ "$(aa_state_get "$state" hub)" = "$hub" ] && [ "$(aa_state_get "$state" hubid)" = "$hubid" ] \
-    && [ "$(aa_state_get "$state" hubkey)" = "$hubkey" ] || { echo "The new server did not save." >&2; return 3; }
+    && [ "$(aa_state_get "$state" hubkey)" = "$hubkey" ] || { echo "The new server did not save." >&2; return 5; }
 }
 
 # <g> is current on the server: every pass before it stopped now, and one

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash, createHmac, generateKeyPairSync, hkdfSync, randomBytes, sign } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -402,6 +402,15 @@ test("a machine whose server moved names the new one in both copies on /boot and
     assert.equal(done.status, 2, args.join(" "));
   }
   assert.equal(sh(`aa_state_read ${q(dir)}`).out.trim(), moved, "a refused server changed nothing");
+  // Its second copy cannot be written: /boot may name either server now.
+  await mkdir(path.join(dir, "state.2.new"));
+  done = run("https://other.example", "hub-other", "b3Ro");
+  assert.equal(done.status, 5, done.stderr);
+  await rm(path.join(dir, "state.2.new"), { recursive: true });
+  // Tried again, its first copy already naming it: both copies do now.
+  done = run("https://other.example", "hub-other", "b3Ro");
+  assert.equal(done.status, 0, done.stderr);
+  for (const copy of ["state.1", "state.2"]) assert.match(await readFile(path.join(dir, copy), "utf8"), /^hub https:\/\/other\.example$/m, copy);
   await rm(keyFile);
   assert.equal(run("https://x.example", "hub-x", "eA==").status, 3, "a disk that is not encrypted has no server on /boot");
 });

@@ -3,7 +3,7 @@ import { createHmac, hkdfSync, randomBytes } from "node:crypto";
 import test from "node:test";
 import { HubHttpError } from "../main/services/hubClient";
 import { machineDiskConfirmInfo, machineDiskWrapInfo, type MachineDiskKeyRecord, type MachineDiskKeyState } from "../shared/machineDiskKey";
-import { DiskPassRefused, changeDiskPass, type DiskPassHelper, type DiskPassHub } from "./diskPass";
+import { DiskPassRefused, changeDiskPass, startDiskPassChanges, type DiskPassHelper, type DiskPassHub } from "./diskPass";
 
 /**
  * The hourly change of pass (agreement on disk encryption, §6) against a
@@ -104,6 +104,19 @@ test("a change cut short goes on from what the server holds, and a machine its s
   assert.equal(await changeDiskPass(s.hub, vm.helper), "changed");
   assert.deepEqual(vm.calls, ["disk-pass-done 1", "disk-pass-check 2", "disk-pass-done 2"], "nothing filed twice");
   assert.equal(await changeDiskPass(server(undefined).hub, machine().helper), "none");
+});
+
+test("no pass changes while a move to another server is not finished; it changes once the move ended", async () => {
+  const vm = machine();
+  const s = server(vm.first());
+  let moving = true;
+  const changes = startDiskPassChanges({ hub: () => s.hub, helper: vm.helper, log: () => undefined, everyMs: 20, paused: () => moving });
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal(vm.calls.length, 0, "nothing while it moves");
+  moving = false;
+  for (let waited = 0; !vm.calls.includes("disk-pass-done 2") && waited < 2000; waited += 20) await new Promise((resolve) => setTimeout(resolve, 20));
+  changes.stop();
+  assert.deepEqual(vm.calls.slice(0, 4), ["disk-pass-done 1", "disk-pass-next 1", "disk-pass-check 2", "disk-pass-done 2"]);
 });
 
 test("with the kernel it runs gone, an encrypted VM boots the newest one by its numbers", async () => {
