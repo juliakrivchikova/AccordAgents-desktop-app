@@ -9,7 +9,7 @@ import type { MachineMaintenanceOperation } from "../../../shared/machineMainten
 import { MachineProjectCopies } from "../../../machine/projectCopy";
 import { copyProjectThroughServer, type ProjectCopyLink } from "./copier";
 
-function setUp(t: TestContext, options: { failFirstCopy?: string } = {}) {
+function setUp(t: TestContext, options: { failFirstCopy?: string; beforeCopy?: (snapshots: string) => void } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pcopier-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const source = path.join(dir, "project");
@@ -35,6 +35,7 @@ function setUp(t: TestContext, options: { failFirstCopy?: string } = {}) {
       if (operation.op !== "project.copy") throw new Error("not this");
       copies += 1;
       if (copies === 1 && options.failFirstCopy) throw new Error(options.failFirstCopy);
+      options.beforeCopy?.(snapshots);
       return machine.receive(operation.copy, context);
     },
     sendCopyPiece: async (_machineId, piece: MachineCopyPieceBody) => { setImmediate(() => machine.piece(piece)); },
@@ -66,4 +67,12 @@ test("a copy cut off by the machine's restart is asked again and finishes; one r
   await assert.rejects(copyProjectThroughServer({ link: refused.link, snapshots: refused.snapshots, retryDelayMs: 1 }, "m", refused.source), /needs about/);
   assert.deepEqual(refused.asked, ["project.inspect", "project.copy"]);
   assert.deepEqual(fs.readdirSync(refused.snapshots), []);
+});
+
+test("a copy whose snapshot here changed while it was sent ends with why, not after the machine's silence", { timeout: 10_000 }, async (t) => {
+  const s = setUp(t, { beforeCopy: (snapshots) => {
+    for (const name of fs.readdirSync(snapshots)) fs.truncateSync(path.join(snapshots, name), 0);
+  } });
+  await assert.rejects(copyProjectThroughServer({ link: s.link, snapshots: s.snapshots, retryDelayMs: 1 }, "m", s.source), /changed while it was sent/);
+  assert.deepEqual(s.asked, ["project.inspect", "project.copy"]);
 });

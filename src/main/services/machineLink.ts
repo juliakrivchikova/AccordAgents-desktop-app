@@ -91,8 +91,8 @@ export class MachineLinkService {
   }
 
   /** Closes a machine's connection. It stays enrolled until `forgetMachine`. */
-  disconnectMachine(machineId: string): Promise<void> {
-    return this.modules.machineConnections.disconnectMachine(machineId);
+  disconnectMachine(machineId: string, reason?: string): Promise<void> {
+    return this.modules.machineConnections.disconnectMachine(machineId, reason);
   }
 
   /** The machine is no longer enrolled: removed from the app. */

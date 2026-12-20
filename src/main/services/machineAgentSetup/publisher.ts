@@ -46,10 +46,43 @@ interface PublisherCache {
   /** The packs of machines whose owner left items out, by variant
    *  (shared/machineSharing.ts), built from the same sources as `current`. */
   variants?: Record<string, MachineAgentSetupPack>;
+  /** Bodies the server said it no longer has: units naming them are put up
+   *  again by the next refresh. The packs stay as they were until then, so a
+   *  document never names a pack with parts left out under its fingerprint
+   *  (the server refuses one naming a missing body, and keeps the last). */
+  stale?: string[];
+}
+
+/** The unit has a piece among these bodies. */
+function namesAny(unit: MachineAgentSetupUnit, bodies: ReadonlySet<string>): boolean {
+  return unit.pieces.some((piece) => bodies.has(piece.blobHash));
 }
 
 /** Under the day the server keeps an upload nothing names yet. */
 const SENT_REUSE_MS = 20 * 60 * 60_000;
+
+interface RunningRefresh {
+  variants: string[];
+  done: Promise<AgentSetupRefresh>;
+  controller: AbortController;
+  /** Callers waiting for its result. */
+  waiters: number;
+}
+
+/** The promise's outcome, or the signal's abort, whichever comes first. */
+function untilAborted<T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.reject(abortError(signal));
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = (): void => reject(abortError(signal));
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
+  });
+}
+
+function abortError(signal: AbortSignal): Error {
+  return signal.reason instanceof Error ? signal.reason : new DOMException("This operation was aborted", "AbortError");
+}
 
 export interface AgentSetupRefresh {
   pack: MachineAgentSetupPack;
@@ -67,7 +100,7 @@ export interface AgentSetupRefresh {
  * longer has (it answered so) is put up again on the next refresh.
  */
 export class MachineAgentSetupPublisher {
-  private running?: { variants: string[]; done: Promise<AgentSetupRefresh> };
+  private running?: RunningRefresh;
   private progressListeners = new Set<(message: string) => void>();
   /** Source files read so far: a later look reads only what moved. */
   private readonly fileHashes: PortableSourceFileHashes = new Map();
@@ -93,13 +126,18 @@ export class MachineAgentSetupPublisher {
       for (;;) {
         const running = this.running;
         if (running && wanted.every((variant) => running.variants.includes(variant))) {
-          const result = await running.done;
+          const result = await this.waitFor(running, options.signal);
           return { ...result, packs: Object.fromEntries(Object.entries(result.packs).filter(([key]) => !key || wanted.includes(key))) };
         }
-        if (running) { await running.done.catch(() => undefined); continue; }
-        const done = this.refreshNow(options.signal, wanted).finally(() => { this.running = undefined; });
-        this.running = { variants: wanted, done };
-        return await done;
+        if (running) { await untilAborted(running.done.catch(() => undefined), options.signal); continue; }
+        // Its own signal: one caller's Stop ends it only once nobody else waits.
+        const controller = new AbortController();
+        let run!: RunningRefresh;
+        const done = this.refreshNow(controller.signal, wanted).finally(() => { if (this.running === run) this.running = undefined; });
+        void done.catch(() => undefined);
+        run = { variants: wanted, controller, waiters: 0, done };
+        this.running = run;
+        return await this.waitFor(run, options.signal);
       }
     } finally {
       if (listener) this.progressListeners.delete(listener);
@@ -111,15 +149,25 @@ export class MachineAgentSetupPublisher {
   async forget(blobHashes: readonly string[]): Promise<void> {
     const missing = new Set(blobHashes);
     const cache = await this.load();
-    const names = (pack: MachineAgentSetupPack | undefined): boolean => Boolean(pack?.units.some((unit) => unit.pieces.some((piece) => missing.has(piece.blobHash))));
+    const names = (pack: MachineAgentSetupPack | undefined): boolean => Boolean(pack?.units.some((unit) => namesAny(unit, missing)));
     if (!names(cache.current) && !Object.values(cache.variants ?? {}).some(names)) return;
-    const keep = (unit: MachineAgentSetupUnit): boolean => !unit.pieces.some((piece) => missing.has(piece.blobHash));
-    // Without its source: the next refresh builds again and puts them up. A
-    // variant naming them is built again with it.
-    await this.save({ version: 1,
-      ...(cache.current ? { current: { ...cache.current, units: cache.current.units.filter(keep) } } : {}),
-      sent: Object.fromEntries(Object.entries(cache.sent ?? {}).filter(([, entry]) => keep(entry.unit))),
-      variants: Object.fromEntries(Object.entries(cache.variants ?? {}).filter(([, pack]) => !names(pack))) });
+    // Without its source: the next refresh builds again and puts them up.
+    const { source: _source, ...rest } = cache;
+    await this.save({ ...rest,
+      sent: Object.fromEntries(Object.entries(cache.sent ?? {}).filter(([, entry]) => !namesAny(entry.unit, missing))),
+      stale: [...new Set([...cache.stale ?? [], ...missing])] });
+  }
+
+  /** The running refresh's result, or this caller's Stop; the refresh stops
+   *  when the last caller waiting for it stopped. */
+  private async waitFor(run: RunningRefresh, signal: AbortSignal | undefined): Promise<AgentSetupRefresh> {
+    run.waiters += 1;
+    try {
+      return await untilAborted(run.done, signal);
+    } finally {
+      run.waiters -= 1;
+      if (run.waiters === 0 && this.running === run) run.controller.abort(signal?.reason);
+    }
   }
 
   private say(message: string): void {
@@ -155,6 +203,7 @@ export class MachineAgentSetupPublisher {
       }
     }
     const startedAt = Date.now();
+    const stale = new Set(cache.stale ?? []);
     this.say("Packing the agent setup (rules, MCP servers, skills)…");
     const bundle = await buildPortableAgentSetupBundle({ ...roots, sourceFingerprint, preparedInvocation, signal,
       ...(this.options.tempDir ? { tempDir: this.options.tempDir } : {}) });
@@ -170,7 +219,7 @@ export class MachineAgentSetupPublisher {
       const known = new Map([
         ...Object.values(cache.sent ?? {}).filter((entry) => Date.now() - entry.at < SENT_REUSE_MS).map((entry) => [entry.unit.hash, entry.unit] as const),
         ...[cache.current, ...Object.values(cache.variants ?? {})].flatMap((pack) => pack?.units ?? []).map((unit) => [unit.hash, unit] as const)
-      ]);
+      ].filter(([, unit]) => !namesAny(unit, stale)));
       const sentNow: NonNullable<PublisherCache["sent"]> = { ...cache.sent ?? {} };
       const toSend = [...new Map(planned.flatMap((build) => build.plans).filter((plan) => !known.has(plan.hash)).map((plan) => [plan.hash, plan] as const)).values()];
       const total = toSend.reduce((sum, plan) => sum + plan.contentBytes, 0);
@@ -256,8 +305,10 @@ export class MachineAgentSetupPublisher {
         ? { stat: parsed.source.stat, content: parsed.source.content } : undefined;
       const variants = Object.fromEntries(Object.entries(parsed.variants && typeof parsed.variants === "object" ? parsed.variants : {})
         .filter(([key, pack]) => key.length > 0 && key.length <= 200 && isMachineAgentSetupPack(pack)));
+      const stale = Array.isArray(parsed.stale) ? parsed.stale.filter((hash): hash is string => typeof hash === "string") : [];
       return {
         version: 1,
+        ...(stale.length ? { stale } : {}),
         ...(isMachineAgentSetupPack(parsed.current) ? { current: { version: parsed.current.version, fingerprint: parsed.current.fingerprint, units: parsed.current.units } } : {}),
         ...(source ? { source } : {}),
         ...(Object.keys(sent).length ? { sent } : {}),

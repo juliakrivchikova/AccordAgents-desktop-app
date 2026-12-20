@@ -56,8 +56,8 @@ export async function removeMachine(desktopApp: DesktopApp, id: string): Promise
   // A remote VM still being accepted would be made again from its claim.
   if (record) await refuseRemovedMachineClaim(desktopApp, record);
   // Erasing cannot be undone: only after what can still refuse the removal on the server.
-  await retireEncryptedMachine(desktopApp, id);
-  await desktopApp.machineLinkService?.disconnectMachine(id);
+  const retired = await retireEncryptedMachine(desktopApp, id);
+  await desktopApp.machineLinkService?.disconnectMachine(id, MACHINE_REMOVED);
   try {
     // Every device that was handed this machine's power key loses the handoff
     // with the machine; the key itself still needs rotating, and the outcome
@@ -72,9 +72,10 @@ export async function removeMachine(desktopApp: DesktopApp, id: string): Promise
     // about it is settled with it.
     desktopApp.machineInactivityQuestions.settle(id, "remove");
   } catch (error) {
-    // Not removed: it stays a machine of this desktop, connected again, and
-    // nothing kept for it is dropped.
-    if (record) await desktopApp.machineLinkService?.connectMachine(record).catch(() => undefined);
+    // Not removed: it stays a machine of this desktop and nothing kept for it
+    // is dropped. One that erased its disk key and powered off is not
+    // connected again: Remove again finishes it.
+    if (record && !retired) await desktopApp.machineLinkService?.connectMachine(record).catch(() => undefined);
     throw error;
   }
   await desktopApp.machineLinkService?.forgetMachine(id);
@@ -85,6 +86,9 @@ export async function removeMachine(desktopApp: DesktopApp, id: string): Promise
   return result;
 }
 
+/** What an operation still waited for on a removed machine ends with. */
+const MACHINE_REMOVED = "The machine was removed.";
+
 /** How long an encrypted VM may take to erase its disk key. */
 const RETIRE_WAIT_MS = 60_000;
 
@@ -94,15 +98,17 @@ const RETIRE_WAIT_MS = 60_000;
  * removed either way: its server forgets its key record with the roster, so
  * no start of it is given the key again.
  */
-async function retireEncryptedMachine(desktopApp: DesktopApp, id: string): Promise<void> {
+async function retireEncryptedMachine(desktopApp: DesktopApp, id: string): Promise<boolean> {
   const link = desktopApp.machineLinkService;
-  if (!link?.machineSupports(id, "machine.retire")) return;
+  if (!link?.machineSupports(id, "machine.retire")) return false;
   try {
     // Waited for by its silence, never cancelled: an erase is not stopped halfway.
     await link.operateMachine(id, { op: "machine.retire" }, { silenceMs: RETIRE_WAIT_MS });
     void desktopApp.debugLogService.write("machine.retired", { machineId: id });
+    return true;
   } catch (error) {
     void desktopApp.debugLogService.write("machine.retire-failed", { machineId: id, message: error instanceof Error ? error.message : String(error) });
+    return false;
   }
 }
 

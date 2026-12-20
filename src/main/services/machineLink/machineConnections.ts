@@ -149,8 +149,10 @@ export class MachineConnections {
     });
   }
 
-  /** Closes a machine's connection. It stays enrolled until `forgetMachine`. */
-  async disconnectMachine(machineId: string): Promise<void> {
+  /** Closes a machine's connection. It stays enrolled until `forgetMachine`.
+   *  `reason` ends what was still waited for of it: by default a connection
+   *  made again (a copy goes on once it is back). */
+  async disconnectMachine(machineId: string, reason = "The connection to the machine was restarted."): Promise<void> {
     // A connection still being set up is closed once it is there.
     await this.connecting.get(machineId)?.done;
     const connection = this.connections.get(machineId);
@@ -159,7 +161,7 @@ export class MachineConnections {
     this.connections.delete(machineId);
     if (connection.helloRequestTimer) clearTimeout(connection.helloRequestTimer);
     rejectPendingScripts(connection, "The machine was removed.");
-    this.link.machineOperations.dropAll(connection, "The machine was removed.");
+    this.link.machineOperations.dropAll(connection, reason);
     connection.client.close();
     this.link.machineMessages.emitMemberBackground({ machineId, snapshot: [] });
     this.emitStatus();
@@ -167,7 +169,7 @@ export class MachineConnections {
 
   /** The machine is no longer enrolled: removed from the app. */
   async forgetMachine(machineId: string): Promise<void> {
-    await this.disconnectMachine(machineId);
+    await this.disconnectMachine(machineId, "The machine was removed.");
     this.enrolled.delete(machineId);
     this.link.settingsPublication.publishedSettings.delete(machineId);
   }

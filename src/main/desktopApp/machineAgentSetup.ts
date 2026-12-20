@@ -76,8 +76,19 @@ export function startMachineAgentSetupRefresh(desktopApp: DesktopApp): () => voi
   first.unref?.();
   timer.unref?.();
   // A machine that greets may be one that takes it now (a new one, or one
-  // whose program was updated).
-  const stopHello = desktopApp.machineLinkService?.onHello(() => run());
+  // whose program was updated): looked at once per run of its program, not
+  // on every hello (a power warning greets again).
+  const greeted = new Set<string>();
+  const stopHello = desktopApp.machineLinkService?.onHello(({ machineId }) => {
+    void desktopApp.settingsService.listMachines().then((machines) => {
+      const machine = machines.find((item) => item.id === machineId);
+      if (!machineTakesAgentSetup(machine)) return;
+      const key = `${machineId}:${machine?.lastHello?.instanceId ?? ""}`;
+      if (greeted.has(key)) return;
+      greeted.add(key);
+      run();
+    }, () => undefined);
+  });
   return () => { clearTimeout(first); clearInterval(timer); stopHello?.(); };
 }
 
@@ -89,7 +100,11 @@ export async function agentSetupBodiesMissing(desktopApp: DesktopApp, missing: r
   await desktopApp.machineAgentSetup.forget(missing);
   if (Date.now() - lastMissingRetry < MISSING_RETRY_MS) return;
   lastMissingRetry = Date.now();
-  void refreshMachineAgentSetup(desktopApp).catch((error: unknown) => {
+  // A missing program alone (no machine takes the agent setup) is put up
+  // again by the settings published once more.
+  void refreshMachineAgentSetup(desktopApp).then(async (packs) => {
+    if (!packs) await desktopApp.machineLinkService?.syncSettings();
+  }).catch((error: unknown) => {
     void desktopApp.debugLogService.write("machine-agent-setup.refresh-error", { message: error instanceof Error ? error.message : String(error) });
   });
 }

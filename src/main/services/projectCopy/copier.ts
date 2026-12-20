@@ -59,11 +59,18 @@ export async function copyProjectThroughServer(options: ProjectCopyOptions, mach
       if (percent !== shown && !signal?.aborted) { shown = percent; progress?.(`Copying your project to the cloud · ${percent}%`); }
     }
   });
-  const sending = sender.run().catch(() => undefined);
+  // The copy ends when its sending fails (the snapshot here changed or could
+  // not be read): the machine would only wait for pieces that never come.
+  const stop = new AbortController();
+  const stopWith = (reason: unknown): void => { if (!stop.signal.aborted) stop.abort(reason); };
+  const onAbort = (): void => stopWith(signal?.reason);
+  if (signal?.aborted) onAbort();
+  signal?.addEventListener("abort", onAbort, { once: true });
+  const sending = sender.run().catch((error: unknown) => stopWith(error instanceof Error ? error : new Error(String(error))));
   try {
     progress?.("Copying your project to the cloud for the first time…");
-    const result = await attempt(options, machineId, signal, () => link.operate(machineId, { op: "project.copy", copy }, {
-      signal, silenceMs: SILENCE_MS,
+    const result = await attempt(options, machineId, stop.signal, () => link.operate(machineId, { op: "project.copy", copy }, {
+      signal: stop.signal, silenceMs: SILENCE_MS,
       onProgress: (step) => {
         if (step.phase !== "Receiving the project" && step.phase !== "Waiting for another change on this machine to finish") {
           progress?.(step.message ?? `${step.phase}…`);
@@ -72,7 +79,12 @@ export async function copyProjectThroughServer(options: ProjectCopyOptions, mach
     }) as Promise<{ inspection: MachineMirrorInspection; copied: boolean }>);
     if (!result.copied) return existingMirrorResult(result.inspection) ?? { inspection: result.inspection, action: "refused", message: "The machine's copy of this project could not be read; it was left untouched." };
     return { inspection: result.inspection, action: "created", message: MIRROR_CREATED_MESSAGE };
+  } catch (error) {
+    // Stopped by the failed sending: its reason, not "Stopped.".
+    if (stop.signal.aborted && !signal?.aborted && stop.signal.reason instanceof Error) throw stop.signal.reason;
+    throw error;
   } finally {
+    signal?.removeEventListener("abort", onAbort);
     sender.stop();
     await sending;
     await removeProjectSnapshot(snapshot.file);

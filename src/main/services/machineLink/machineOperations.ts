@@ -16,6 +16,10 @@ const SILENCE_MS = 3 * 60_000;
 /** How long an operation asked as the machine just connected waits for its
  *  hello, which says what its program can do. */
 const HELLO_WAIT_MS = 30_000;
+/** After Stop: how long the machine's own word on how the step ended is
+ *  waited for, before the operation ends here without it (its journal and
+ *  report still say how it ended there). */
+const STOP_ANSWER_MS = 10_000;
 
 export interface MachineOperationCall {
   onProgress?: (progress: MachineOperationProgress) => void;
@@ -39,6 +43,10 @@ export interface PendingMachineOperation {
   silenceMs: number;
   timer?: ReturnType<typeof setTimeout>;
   alive?: ReturnType<typeof setInterval>;
+  /** Takes its Stop listener off the caller's signal. */
+  detach?: () => void;
+  /** Stopped here: its end is waited for only a short while. */
+  stopping?: boolean;
 }
 
 /**
@@ -117,12 +125,23 @@ export class MachineOperations {
         pending.alive.unref?.();
       }
       try { call.onRequest?.(pending.requestId); } catch { /* a listener never breaks the link */ }
-      call.signal?.addEventListener("abort", () => {
-        if (!connection.pendingOperations.has(pending.requestId)) return;
-        void this.link.machineMessages.send(connection, {
-          type: "machine.maintenance.input", requestId: pending.requestId, input: { kind: "cancel" }
-        }).catch(() => undefined);
-      }, { once: true });
+      const signal = call.signal;
+      if (signal) {
+        const onAbort = (): void => {
+          if (connection.pendingOperations.get(pending.requestId) !== pending) return;
+          const stopped = (): void => this.settle(connection, pending, new Error("Stopped."));
+          if (!connection.machineDeviceId) return stopped();
+          pending.stopping = true;
+          if (pending.timer) clearTimeout(pending.timer);
+          pending.timer = setTimeout(stopped, STOP_ANSWER_MS);
+          pending.timer.unref?.();
+          void this.link.machineMessages.send(connection, {
+            type: "machine.maintenance.input", requestId: pending.requestId, input: { kind: "cancel" }
+          }).catch(stopped);
+        };
+        signal.addEventListener("abort", onAbort, { once: true });
+        pending.detach = () => signal.removeEventListener("abort", onAbort);
+      }
       this.arm(connection, pending);
       void this.ask(connection, pending).catch((error: unknown) => this.settle(connection, pending, error instanceof Error ? error : new Error(String(error))));
     });
@@ -222,6 +241,7 @@ export class MachineOperations {
 
   /** Waits for the next word from the machine, not for the whole operation. */
   private arm(connection: MachineConnection, pending: PendingMachineOperation): void {
+    if (pending.stopping) return;
     if (pending.timer) clearTimeout(pending.timer);
     pending.timer = setTimeout(() => {
       this.settle(connection, pending, new Error(`${connection.record.name} has not said anything about this for a while. It may still be doing it; its page shows how it ends.`));
@@ -234,6 +254,7 @@ export class MachineOperations {
     connection.pendingOperations.delete(pending.requestId);
     if (pending.timer) clearTimeout(pending.timer);
     if (pending.alive) clearInterval(pending.alive);
+    pending.detach?.();
     if (error) {
       void this.deps.debugLogs.write("machine-link.operation.failed", { machineId: connection.record.id, op: pending.operation.op, message: error.message });
       pending.reject(error);

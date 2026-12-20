@@ -131,6 +131,9 @@ test("the agent setup reaches a machine through the server, and a change sends o
   // The server lost the big skill (swept): it goes up again on the next refresh.
   for (const hash of bigPieces) s.server.delete(hash);
   await s.publisher.forget([...bigPieces]);
+  // Until it went up again, settings name the pack as it was, whole: never
+  // one without the skill under the same fingerprint.
+  assert.deepEqual(await s.publisher.current(), second.pack);
   s.uploads.length = 0;
   const third = await s.publisher.refresh();
   assert.equal(third.pack.fingerprint, second.pack.fingerprint);
@@ -281,4 +284,16 @@ test("a machine whose owner left items out gets a bundle without them, and turni
   assert.equal(again.packs[variant]?.fingerprint, without.fingerprint);
   assert.deepEqual(s.uploads, []);
   assert.equal((await s.publisher.current(variant))?.fingerprint, without.fingerprint);
+});
+
+test("one caller's Stop does not end a refresh another caller waits for", async (t) => {
+  const s = await stand(t);
+  const stopped = new AbortController();
+  const first = s.publisher.refresh({ signal: stopped.signal });
+  const second = s.publisher.refresh();
+  stopped.abort();
+  await assert.rejects(first, { name: "AbortError" });
+  const { pack } = await second;
+  assert.ok(pack.units.every((unit) => unit.pieces.every((piece) => s.server.has(piece.blobHash))));
+  assert.equal((await s.publisher.current())?.fingerprint, pack.fingerprint);
 });

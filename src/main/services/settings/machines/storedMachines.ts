@@ -68,9 +68,10 @@ function serverMoveOf(value: unknown): Pick<MachineRecord, "serverMove"> | undef
 
 const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 
-/** What each machine gets from this computer, read back: dropped on read, a
- *  machine still waiting for its owner's choice got everything after the
- *  next start. */
+/** What each machine gets from this computer, read back: an entry that is
+ *  neither a choice nor a wait for one is dropped (that machine gets
+ *  everything); a machine still waiting for its owner's choice gets nothing
+ *  until she chose. */
 export function normalizeMachineSharing(value: unknown): StoredSettings["machineSharing"] {
   if (!isRecord(value)) return undefined;
   const entries = Object.entries(value).flatMap(([id, entry]): Array<[string, NonNullable<StoredSettings["machineSharing"]>[string]]> => {
