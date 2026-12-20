@@ -224,8 +224,10 @@ test("a search by date or by project asked of a server older than this app gives
     const refusedOld = refused(await callMemoryTool(server(older), actor, tool, { query: "beta", before: "2026-12-01" }), "server_unavailable");
     assert.match(refusedOld.message, /older than this app and cannot search by date yet.*does not mean there is nothing/);
     assert.equal(asked.at(-1)?.before, "2026-12-01");
-    // A current server says the moment it searched by; its answer is given.
-    const current = ok<Record<string, unknown>>(await callMemoryTool(server({ ...older, before: "2026-12-01T00:00:00.000Z" }), actor, tool, { query: "beta", before: "2026-12-01" }));
+    // A current server says the moment it searched by (and, for messages, that it gave them as they stood then); its answer is given.
+    const settled = tool === APP_CHAT_SEARCH_TOOL ? { beforeSettled: true } : {};
+    if (tool === APP_CHAT_SEARCH_TOOL) refused(await callMemoryTool(server({ ...older, before: "2026-12-01T00:00:00.000Z" }), actor, tool, { query: "beta", before: "2026-12-01" }), "server_unavailable");
+    const current = ok<Record<string, unknown>>(await callMemoryTool(server({ ...older, before: "2026-12-01T00:00:00.000Z", ...settled }), actor, tool, { query: "beta", before: "2026-12-01" }));
     assert.equal(current.before, "2026-12-01T00:00:00.000Z");
     // Without it, nothing is asked or checked.
     ok(await callMemoryTool(server(older), actor, tool, { query: "beta" }));

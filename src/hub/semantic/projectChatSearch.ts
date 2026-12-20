@@ -80,7 +80,7 @@ export async function searchProjectChats(
   const ranking: ChatSearchValue["ranking"] = byMeaning?.length ? "meaning" : "any-word";
   deps.log("hub.chat-search", { conversationId: member.conversationId, chats: titles.size, found: hits.length, ranking, words: Boolean(byWords), before: Boolean(before) });
   const catchingUp = byMeaning !== undefined && deps.semantic && !deps.semantic.complete();
-  return { ok: true, value: { hits, ranking, ...(catchingUp ? { catchingUp: true } : {}), ...(before ? { before } : {}), ...(project ? { project: project.path ?? "" } : {}) } };
+  return { ok: true, value: { hits, ranking, ...(catchingUp ? { catchingUp: true } : {}), ...(before ? { before, beforeSettled: true as const } : {}), ...(project ? { project: project.path ?? "" } : {}) } };
 }
 
 /** The messages closest in meaning, as the chat shows them now; undefined

@@ -155,7 +155,7 @@ export async function readProjectChat(
       chatTitle: chat.title,
       filters: {
         conversationId: chatId, messageId, ...(before !== undefined ? { messagesBefore: before } : {}), ...(after !== undefined ? { messagesAfter: after } : {}),
-        threadId, beforeSequence, afterSequence, limit, detail, ...(written ? { before: written } : {})
+        threadId, beforeSequence, afterSequence, limit, detail, ...(written ? { before: written, beforeSettled: true } : {})
       },
       messages: shown.slice(low, high + 1),
       page: {

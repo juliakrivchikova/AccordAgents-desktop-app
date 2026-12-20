@@ -55,7 +55,8 @@ test("a message stands complete before a moment by one rule, in the code and in 
   await storage.init();
   await storage.saveConversation({ id: "c", title: "C", kind: "chat", createdAt: iso(B - 120_000), updatedAt: iso(B),
     messages: CASES.map(([item]) => item), findings: [], metadata: { participants: [] } } as unknown as Conversation);
-  // Both sides of every bound the cases sit on.
+  // A row whose payload is not JSON is not one, and fails nothing; both sides of every bound the cases sit on.
+  await storage.sqlExecutor().runSql(`insert into conversation_messages (conversation_id, sequence, message_id, created_at, payload_json) values ('c', 999, 'broken', '${iso(B - 60_000)}', '{"role":');`);
   for (const bound of [B - 1, B, B + 1, B + 2]) {
     const rows = await storage.sqlExecutor().queryJson<{ id: string }>(
       `select message_id as id from conversation_messages m where ${messageSettledBeforeSql("m", iso(bound))} order by sequence;`);

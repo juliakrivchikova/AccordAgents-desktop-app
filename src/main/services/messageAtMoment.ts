@@ -21,10 +21,11 @@ const SETTLED_FIELDS = [
   "fileAttachments", "hiddenFromTimeline", "sourceMessageId", "requesterParticipantId", "runId", "turnSegmentId",
   "participantRequestDepth", "participantRequestBatchId", "participantRequestChainRootId", "combinedRequestMessageIds",
   "nativeCommand", "workedMs", "sessionCut", "importNotice", "turnStartedAt", "takenAt", "appMessageSource", "scriptId",
-  "scriptName", "artifactEventId", "accordLaunchMessageId", "interimPosts", "processingTranscript", "fileChanges", "activityEvents", "terminalReason"
+  "scriptName", "artifactEventId", "accordLaunchMessageId", "interimPosts", "processingTranscript", "fileChanges", "activityEvents", "terminalReason",
+  "editedAt", "compaction", "memberStop", "accordResolution", "askedParticipantIds", "continuesRunIds", "taskNotice"
 ] as const satisfies ReadonlyArray<keyof ChatMessageMetadata>;
-const REQUEST_FIELDS = ["id", "requesterParticipantId", "requesterHandle", "source", "resumeRequester", "depth", "createdAt", "triggerMessageId", "delegation"] as const;
-const REQUEST_ITEM_FIELDS = ["targetParticipantId", "targetHandle", "targetKind", "prompt", "title", "reason", "taskId", "taskPart", "deliver"] as const;
+const REQUEST_FIELDS = ["id", "requesterParticipantId", "requesterHandle", "source", "resumeRequester", "depth", "requesterDepth", "chainRootId", "createdAt", "triggerMessageId", "delegation"] as const;
+const REQUEST_ITEM_FIELDS = ["targetParticipantId", "targetHandle", "targetKind", "prompt", "title", "reason", "taskId", "taskPart", "deliver", "createdAt"] as const;
 const CHOICE_CLOSED_AT = ["selectedAt", "cancelledAt", "expiredAt", "memberGoneAt", "archivedAt"] as const;
 
 /** Whether the message stood complete, as it is stored now, strictly before
@@ -47,7 +48,9 @@ export function messageSettledBefore(message: Pick<ChatMessage, "role" | "create
 }
 
 /** messageSettledBefore as an SQL condition on a stored message's row
- *  (`created_at`, `payload_json`, of the table aliased `alias`). */
+ *  (`created_at`, `payload_json`, of the table aliased `alias`). A row whose
+ *  payload is not JSON is not one, and stops nothing (SQLite stops a whole
+ *  statement on malformed JSON: `case` reads it only once it is valid). */
 export function messageSettledBeforeSql(alias: string, before: string): string {
   const bound = Date.parse(before);
   if (!Number.isFinite(bound)) return "0";
@@ -57,7 +60,8 @@ export function messageSettledBeforeSql(alias: string, before: string): string {
   // Whole milliseconds since 1970, as Date.parse reads them (null when unreadable).
   const ms = (value: string): string => `cast(round((julianday(${value}) - 2440587.5) * 86400000.0) as integer)`;
   const start = `case when ${type("metadata.turnStartedAt")} = 'text' then ${field("metadata.turnStartedAt")} else ${column("created_at")} end`;
-  return `(coalesce(${ms(column("created_at"))} < ${bound}, 0)
+  return `(case when not json_valid(${column("payload_json")}) then 0 else
+    coalesce(${ms(column("created_at"))} < ${bound}, 0)
     and coalesce(${field("status")}, '') <> 'pending'
     and (${type("metadata.editedAt")} is null or coalesce(${type("metadata.editedAt")} = 'text' and ${ms(field("metadata.editedAt"))} < ${bound}, 0))
     and case
@@ -65,7 +69,8 @@ export function messageSettledBeforeSql(alias: string, before: string): string {
       when ${type("metadata.workedMs")} is not null then 0
       when ${field("role")} = 'participant' and ${type("metadata.runId")} is not null and ${type("metadata.appMessageSource")} is null then 0
       else 1
-    end)`;
+    end
+  end)`;
 }
 
 /** The message as it stood at `before`: what it holds since (its card's

@@ -484,6 +484,10 @@ export interface ChatSearchValue {
   catchingUp?: boolean;
   /** As MemorySearchValue's, for messages. */
   before?: string;
+  /** Said with `before` by a server that gives each message as it stood
+   *  then (services/messageAtMoment.ts); one that says only `before` gave
+   *  them as they are now, and an app gives nothing of its answer. */
+  beforeSettled?: true;
   project?: string;
 }
 

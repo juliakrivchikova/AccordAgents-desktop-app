@@ -312,8 +312,9 @@ not there yet.
   for the User, 2026-12-20: whatever the stored message cannot tell is left
   out): a member's reply when its turn ended (its turn's start plus
   `workedMs`; a turn reply that recorded no end, one still running, or a
-  message edited since is not there), a post, a request or her message when
-  it was written. A card answered, cancelled or expired at or after the
+  message edited since is not there, nor the posts a member made inside
+  such a reply), a post of its own, a request or her message when it was
+  written. A card answered, cancelled or expired at or after the
   moment is open; reactions keep those given before it (each has its time);
   a request's statuses and its answers' ids carry no time and are not given;
   of the rest of what it stores only what is fixed once it is complete is

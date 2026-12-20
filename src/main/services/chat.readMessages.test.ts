@@ -114,7 +114,10 @@ test("before: in its own chat only the messages written before the moment exist 
   } }));
   await assert.rejects(() => service.readChatMessagesForTool(actor, { conversationId: "other", messageId: "x1", before }), /older than this app and cannot read another chat by date yet/);
   assert.equal((asked[0] as { before?: string }).before, "2026-12-01T10:05:00.000Z");
+  // One that read by the moment but gave the messages as they are now (beta.19) gives nothing either.
   filters = { before: "2026-12-01T10:05:00.000Z" };
+  await assert.rejects(() => service.readChatMessagesForTool(actor, { conversationId: "other", messageId: "x1", before }), /cannot read another chat by date yet/);
+  filters = { before: "2026-12-01T10:05:00.000Z", beforeSettled: true };
   assert.deepEqual(idsOf(await service.readChatMessagesForTool(actor, { conversationId: "other", messageId: "x1", before })), ["x1"]);
   filters = {};
   assert.deepEqual(idsOf(await service.readChatMessagesForTool(actor, { conversationId: "other", messageId: "x1" })), ["x1"]);

@@ -407,7 +407,7 @@ test("before: chats and notes as they stood at a moment, by words and by meaning
   assert.deepEqual(ids(await search("beta deploy", { before: "2026-12-02T12:00:00+02:00" })), [old.id]);
   assert.equal((await search("beta deploy", { before: "2026-12-02T10:00:00.001Z" })).hits.length, 2);
   // A bound that leaves nothing finds nothing, and says it searched by date.
-  assert.deepEqual(await search("beta deploy", { before: "2026-01-01" }), { hits: [], ranking: "any-word", before: "2026-01-01T00:00:00.000Z" });
+  assert.deepEqual(await search("beta deploy", { before: "2026-01-01" }), { hits: [], ranking: "any-word", before: "2026-01-01T00:00:00.000Z", beforeSettled: true });
   // A chat with no project searches the chats with no project, bounded the same way.
   assert.deepEqual(ids(await search("beta deploy", { before: "2026-12-01" }, { conversationId: CHAT_N, participantId: taylor.id })), [noProjectOld.id]);
   // Without it, as before; a moment without its zone, or a day that does not exist, is refused.
@@ -443,7 +443,7 @@ test("before: chats and notes as they stood at a moment, by words and by meaning
   const byMeaning = await search("выкатка", { limit: 1, before: "2026-11-15T00:00:00Z" });
   assert.deepEqual([ids(byMeaning), byMeaning.ranking, byMeaning.before], [[old.id], "meaning", "2026-11-15T00:00:00.000Z"]);
   assert.deepEqual(await writtenBy("обед"), [[], [writing.id]]);
-  assert.deepEqual(await search("выкатка", { before: "2026-01-01" }), { hits: [], ranking: "any-word", before: "2026-01-01T00:00:00.000Z" });
+  assert.deepEqual(await search("выкатка", { before: "2026-01-01" }), { hits: [], ranking: "any-word", before: "2026-01-01T00:00:00.000Z", beforeSettled: true });
   assert.deepEqual(ids(await search("выкатка", { before: "2026-12-01" }, { conversationId: CHAT_N, participantId: taylor.id })), [noProjectOld.id]);
   assert.deepEqual(await titles("выкатка", { before: moment }), { titles: ["Shipping the beta"], ranking: "meaning", before: moment });
   // A note changed after the moment may hold what was learned since: left out.

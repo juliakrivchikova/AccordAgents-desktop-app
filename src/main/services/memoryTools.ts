@@ -105,7 +105,7 @@ export async function callMemoryTool(access: MemoryServerAccess | undefined, act
         ...(args.project !== undefined ? { project: args.project as string } : {})
       });
       // A server older than this app ignores them: what it found is not given.
-      const older = result.ok ? olderThanFilters(args, result.value) : undefined;
+      const older = result.ok ? olderThanFilters(args, result.value, true) : undefined;
       if (older) return older;
       if (!result.ok) {
         // A server older than this app has no such search yet.
@@ -233,8 +233,9 @@ export async function readOtherChatViaServer(
     detail: request.detail,
     ...(request.before ? { before: request.before } : {})
   }, "read other chats", "Search finds a message of another chat; the chat itself is readable after the update.");
-  // A server older than this app ignores `before`: the later messages it read are not given.
-  if (request.before && !value.filters?.before) {
+  // A server older than this app ignores `before`, or gives the messages as
+  // they are now (one that does not say beforeSettled): what it read is not given.
+  if (request.before && !value.filters?.beforeSettled) {
     throw new OtherChatReadError("Your server is older than this app and cannot read another chat by date yet; it will once it updates. Read it with messagesAfter 0 meanwhile.", "server_unavailable");
   }
   return {
@@ -306,10 +307,11 @@ async function askServerAboutOtherChat<T>(access: MemoryServerAccess | undefined
 }
 
 /** A search by date or in a named project asked of a server older than this
- *  app, which ignored it and searched everything or the chat's own project:
- *  nothing it found is given. Undefined when the server did what was asked. */
-function olderThanFilters(args: Record<string, unknown>, value: { before?: string; project?: string }): MemoryResult<never> | undefined {
-  const dates = args.before !== undefined && !value.before;
+ *  app, which ignored it and searched everything or the chat's own project
+ *  (or, for messages, gave them as they are now: `settled`): nothing it found
+ *  is given. Undefined when the server did what was asked. */
+function olderThanFilters(args: Record<string, unknown>, value: { before?: string; beforeSettled?: true; project?: string }, settled = false): MemoryResult<never> | undefined {
+  const dates = args.before !== undefined && (!value.before || (settled && !value.beforeSettled));
   if (!dates && !(args.project !== undefined && value.project === undefined)) return undefined;
   return { ok: false, error: { code: "server_unavailable", message: `Your server is older than this app and cannot search ${dates ? "by date" : "another project"} yet; it will once it updates. Nothing was searched: this does not mean there is nothing.` } };
 }
