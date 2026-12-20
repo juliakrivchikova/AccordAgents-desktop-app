@@ -568,6 +568,29 @@ test("a machine whose owner's server moved brings its record once, a damaged cop
   assert.equal(sql(old.s, "select count(*) from hub_machine_disk_keys;"), "0");
 });
 
+test("a move cut short is tried again with the record its pass changed to meanwhile, kept until this server released its key", async (t) => {
+  const old = await freshServer(t);
+  const machine = new Machine();
+  const filed = await claim(old.s, machine);
+  await accept(old.s, machine, filed.invite.inviteId);
+  const s = await server(t, await dataDir(t, "accord-disk-keys-retry-"), old.s.owner);
+  assert.equal((await s.call(s.owner, "PUT", "/v1/roster", { devices: roster(s, [machine]) })).status, 200);
+  const move = async (record: MachineDiskKeyRecord) => (await s.call(machine.identity, "PUT", MACHINE_DISK_KEY_MOVE_PATH, { record })).status;
+  assert.equal(await move(filed.record), 200);
+  // Its pass changed on the server it is still on before it tried again.
+  const changed = machine.record(2);
+  assert.equal(await move(changed), 200);
+  assert.equal(await move(filed.record), 409, "never back to an older one");
+  const kept = ((await s.call(machine.identity, "GET", MACHINE_DISK_KEY_PATH)).body as { current: MachineDiskKeyRecord }).current;
+  assert.equal(machineDiskKeyRecordText(machine.deviceId, kept), machineDiskKeyRecordText(machine.deviceId, changed));
+  // Once it started here, its record changes only as a pass change does.
+  const boot = newStart();
+  assert.equal((await poll(s, machine, boot)).body.state, "waiting-owner");
+  assert.equal((await confirmStart(s)).status, 200);
+  assert.ok((await poll(s, machine, boot)).body.wrappedKey);
+  assert.equal(await move(machine.record(3)), 409);
+});
+
 test("a server's damaged copy of a moved record does not open the key, so the machine does not move", async (t) => {
   const { s } = await freshServer(t);
   const machine = new Machine();

@@ -222,7 +222,10 @@ export class HubMachineDiskKeyStore {
    * A machine on this server's roster moved here from its owner's server
    * before (agreement on disk encryption, §11): its record is kept as it was
    * there, once. True when the record this server keeps is exactly that one
-   * (put now, or by the same move before).
+   * (put now, or by the same move before). A move cut short after its record
+   * landed here is tried again with the newer record its pass changed to
+   * meanwhile on the server it is still on: that one replaces the record
+   * here as long as this server never released its key nor saw it start.
    */
   async adoptMoved(deviceId: string, record: MachineDiskKeyRecord, now: string): Promise<boolean> {
     await this.init();
@@ -233,6 +236,10 @@ export class HubMachineDiskKeyStore {
         select ${device}, ${quote(now)}, ${quote(now)} where exists (select 1 from hub_devices where device_id = ${device} and role = 'machine')
           and not exists (select 1 from hub_machine_removals where device_id = ${device})
         on conflict(device_id) do nothing;
+      delete from hub_machine_disk_keys where device_id = ${device} and pending = 0 and generation < ${record.generation}
+        and (select count(*) from hub_machine_disk_keys where device_id = ${device}) = 1
+        and not exists (select 1 from hub_machine_disk_key_releases where device_id = ${device})
+        and not exists (select 1 from hub_machine_starts where device_id = ${device});
       insert into hub_machine_disk_keys(device_id, generation, confirm_key, wrapped_key, pending, created_at)
         select ${device}, ${record.generation}, ${quote(record.confirmKey)}, ${quote(record.wrappedKey)}, 0, ${quote(now)}
         where exists (select 1 from hub_machine_disk_key_machines where device_id = ${device})
