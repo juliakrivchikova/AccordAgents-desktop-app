@@ -1,4 +1,5 @@
 import { isAcceptableHubUrl } from "./hubProtocol";
+import { isRecord } from "./stableJson";
 export const MOBILE_PAIRING_VERSION = 1;
 
 /** machine-host: a machine that hosts participants enrolls with this
@@ -216,6 +217,3 @@ function assertBase64Url(value: string, label: string): void {
   }
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value && typeof value === "object" && !Array.isArray(value));
-}

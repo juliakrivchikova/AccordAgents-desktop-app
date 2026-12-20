@@ -2,7 +2,7 @@ import type { SendChatMessageOptions, StartChatOptions } from "./chat-action-typ
 import type { Conversation } from "../../shared/types";
 import { applyConversationUpdate, messagePageAfterUpdate } from "../../shared/conversationUpdates";
 import { newChatStartParticipants, startAccordInNewChat } from "./new-chat-start";
-import { hasMultipleMentionedParticipants, initialChatTitle } from "./chat-action-helpers";
+import { deliveryTargetIds, hasMultipleMentionedParticipants, initialChatTitle } from "./chat-action-helpers";
 import { errorText, mergeProgressIntoConversation } from "./conversation-helpers";
 import { buildOptimisticUserMessage, clearOptimisticMessage, isOptimisticSendContent, pruneCommittedOptimisticMessages, recordOptimisticMessage, withOptimisticMessages, withoutOptimisticMessage, withoutOptimisticMessages } from "./optimistic-messages";
 import { clearNewChatChoices } from "./new-chat-draft";
@@ -221,7 +221,9 @@ export function createChatSendActions(state: AppState, conversationActions: Conv
           chatThreadRootId: options.chatThreadRootId,
           skillMentions,
           repoFileMentions: options.repoFileMentions,
-          targetParticipantIds
+          targetParticipantIds: targetParticipantIds ?? (state.conversation?.id === conversationId
+            ? deliveryTargetIds(state.conversation, content, { threadId: options.threadId, parentMessageId: options.parentMessageId, chatThreadRootId: options.chatThreadRootId })
+            : undefined)
         })
       : undefined;
     if (optimisticMessage) {

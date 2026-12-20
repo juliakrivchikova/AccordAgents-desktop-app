@@ -1,9 +1,9 @@
 import type { CliAgentOutputCallback } from "../types";
-import { emitStatusRow, emitWarningRow, endCliStatusRow, noteCliThought, noteHookRow, showCliStatusRow, type CliStatusRows, type CliThought } from "../runs/outputText";
+import { emitStatusRow, emitWarningRow, endCliStatusRow, noteCliThought, showCliStatusRow, type CliStatusRows, type CliThought } from "../runs/outputText";
 import { asRecord, stringField } from "../runs/records";
 
 /** Where a turn's notices go: its rows, its thought, its message (a turn's, or the one whose thread is opening). */
-export type CodexNoticeHolder = CliStatusRows & { thought?: CliThought; onOutput?: CliAgentOutputCallback; hooks?: Set<string> };
+export type CodexNoticeHolder = CliStatusRows & { thought?: CliThought; onOutput?: CliAgentOutputCallback };
 
 /**
  * What Codex's terminal shows of a turn besides its steps, in its words
@@ -70,20 +70,17 @@ function codexReasoningLine(summary: string): string | undefined {
 
 const HOOK_ENDED: Record<string, string> = { failed: "Hook failed", blocked: "Blocked by hook", stopped: "Hook stopped" };
 
-/** A hook as its TUI shows it: "Running hook" (or its own status words) while
- *  it runs; gone once done, unless it failed, blocked or said something. */
+/** A hook that failed, blocked or said something, in its TUI's words. One running shows nothing: hooks run on every
+ *  tool call, and a row for each flashed under the step line (the User, 2026-12-19). */
 function noteCodexHook(run: Record<string, unknown> | undefined, pending: CodexNoticeHolder): void {
   const id = stringField(run ?? {}, "id");
-  if (!run || !id) return;
+  const status = stringField(run ?? {}, "status") ?? "running";
+  if (!run || !id || status === "running") return;
   const itemId = `hook:${id}`;
-  const status = stringField(run, "status") ?? "running";
-  noteHookRow(pending, itemId, status === "running");
-  if (status === "running") return emitStatusRow(pending.onOutput, stringField(run, "statusMessage")?.trim() || "Running hook", "started", itemId);
   const said = (Array.isArray(run.entries) ? run.entries : []).map(asRecord).find((entry) => entry?.kind === "warning");
   const text = stringField(said ?? {}, "text")?.trim();
   if (HOOK_ENDED[status]) return emitStatusRow(pending.onOutput, HOOK_ENDED[status]!, "failed", itemId, text);
-  if (text) return emitStatusRow(pending.onOutput, `Hook · ${text}`, "completed", itemId);
-  pending.onOutput?.({ kind: "tool", text: "Running hook", activityItemId: itemId, activityRemove: true });
+  if (text) emitStatusRow(pending.onOutput, `Hook · ${text}`, "completed", itemId);
 }
 
 /** What a Codex process says outside any one turn (codex 0.177): its MCP servers starting, as its status line says it

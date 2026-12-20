@@ -1,3 +1,4 @@
+import { asRecord } from "./stableJson";
 import { TASK_PLAN_MAX_STEPS, TASK_PLAN_STEP_MAX_CHARS, type TaskPlanStep, type TaskPlanStepStatus } from "./tasks";
 
 /**
@@ -41,18 +42,14 @@ export function applyPlanOp(plan: readonly PlanStep[], op: PlanOp): PlanStep[] {
   return plan.map((step) => step.id === id ? { ...step, ...(next ? { status: next } : {}), ...(text ? { text: cut(text) } : {}) } : step);
 }
 
-function record(value: unknown): Record<string, unknown> | undefined {
-  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
-}
-
 /** Claude Code: a tool call of the member's own (not a subagent's). */
 export function claudeToolPlanOp(toolName: string, input: unknown): PlanOp | undefined {
-  const args = record(input);
+  const args = asRecord(input);
   if (!args) return undefined;
   if (toolName === "TodoWrite" && Array.isArray(args.todos)) {
     return {
       replace: args.todos.flatMap((todo) => {
-        const item = record(todo);
+        const item = asRecord(todo);
         const text = typeof item?.content === "string" ? item.content : typeof item?.subject === "string" ? item.subject : "";
         return text.trim() ? [{ text: cut(text), status: status(item?.status) }] : [];
       })
@@ -72,18 +69,18 @@ const CLAUDE_TASK_CREATED = /^Task #(\S+) created successfully: ([^\n]+)/;
 /** Claude Code: TaskCreate's answer names the new task's id ("Task #3 created successfully: …"). */
 export function claudeToolResultPlanOp(content: unknown): PlanOp | undefined {
   const text = typeof content === "string" ? content
-    : Array.isArray(content) ? content.map((part) => typeof record(part)?.text === "string" ? record(part)!.text as string : "").join("") : "";
+    : Array.isArray(content) ? content.map((part) => typeof asRecord(part)?.text === "string" ? asRecord(part)!.text as string : "").join("") : "";
   const match = CLAUDE_TASK_CREATED.exec(text.trim());
   return match ? { add: { id: match[1], text: match[2] } } : undefined;
 }
 
 /** Codex app-server `turn/plan/updated`: the turn's whole plan. */
 export function codexPlanOp(params: unknown): PlanOp | undefined {
-  const plan = record(params)?.plan;
+  const plan = asRecord(params)?.plan;
   if (!Array.isArray(plan)) return undefined;
   return {
     replace: plan.flatMap((entry) => {
-      const item = record(entry);
+      const item = asRecord(entry);
       const text = typeof item?.step === "string" ? item.step : "";
       return text.trim() ? [{ text: cut(text), status: status(item?.status) }] : [];
     })
@@ -92,11 +89,11 @@ export function codexPlanOp(params: unknown): PlanOp | undefined {
 
 /** ACP `session/update` with `sessionUpdate: "plan"` (Grok): the whole plan. */
 export function acpPlanOp(update: unknown): PlanOp | undefined {
-  const value = record(update);
+  const value = asRecord(update);
   if (value?.sessionUpdate !== "plan" || !Array.isArray(value.entries)) return undefined;
   return {
     replace: value.entries.flatMap((entry) => {
-      const item = record(entry);
+      const item = asRecord(entry);
       const text = typeof item?.content === "string" ? item.content : "";
       return text.trim() ? [{ text: cut(text), status: status(item?.status) }] : [];
     })
@@ -111,7 +108,7 @@ export const ANTIGRAVITY_STEPS_TOOL = "update_steps";
  *  ACP a `tool_call` and in print mode a transcript tool call, whose
  *  arguments agy writes as JSON text. */
 export function antigravityStepsPlanOp(toolName: string, input: unknown): PlanOp | undefined {
-  const raw = toolName === ANTIGRAVITY_STEPS_TOOL ? record(input)?.steps : undefined;
+  const raw = toolName === ANTIGRAVITY_STEPS_TOOL ? asRecord(input)?.steps : undefined;
   let steps: unknown = raw;
   if (typeof raw === "string") {
     try {
@@ -122,7 +119,7 @@ export function antigravityStepsPlanOp(toolName: string, input: unknown): PlanOp
   }
   if (!Array.isArray(steps)) return undefined;
   const replace = steps.flatMap((entry) => {
-    const item = record(entry);
+    const item = asRecord(entry);
     const text = typeof item?.title === "string" ? item.title : "";
     return text.trim() ? [{ text: cut(text), status: status(item?.status) }] : [];
   });

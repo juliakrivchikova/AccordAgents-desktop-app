@@ -107,4 +107,4 @@ export {
 export { ALERT_CALL_CONTACT_PHOTO_PNG_BASE64 } from "./alertCallContactPhoto";
 // The bottom of the timeline: replies being written last, the User's
 // messages not taken yet under them, a taken one where it was taken.
-export { orderTimelineBottom, timelinePlacedAt, withoutRemovedMessages } from "./timelineBottom";
+export { orderTimelineBottom, queuedBeforeReply, timelinePlacedAt, withoutRemovedMessages } from "./timelineBottom";

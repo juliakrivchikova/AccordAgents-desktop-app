@@ -19,7 +19,7 @@ import {
   subscribeRestartingMembers,
   subscribeRunProgress
 } from "./progress-store";
-import { useMembersCompactingInTurn } from "./use-progress-store";
+import { useMembersCompactingInTurn, useMessageLiveProgress, useMessagesLiveProgress } from "./use-progress-store";
 
 function step(runId: string, sequence: number): ChatAgentActivityEvent {
   return {
@@ -139,13 +139,21 @@ test("a finished reply and an ended run keep none of their steps or text", () =>
   assert.equal(chatThinkingRows(log).length, 0);
 });
 
-test("the log keeps only the newest items", () => {
-  const log: ReviewProgress[] = [];
+test("the log keeps only the newest items, and a reply still running keeps its own", () => {
+  clearProgressStore();
+  recordProgress(flush("run-mine", 47, { messageId: "reply-mine", text: "words" }));
   for (let index = 0; index < PROGRESS_LOG_LIMIT + 25; index += 1) {
-    appendProgress(log, { runId: `run-${index}`, phase: "debate", message: "working", createdAt: new Date(Date.UTC(2026, 11, 1, 6, 0, 0, index)).toISOString() });
+    recordProgress({ runId: `run-${index}`, phase: "debate", message: "working", createdAt: new Date(Date.UTC(2026, 11, 1, 6, 0, 0, index)).toISOString() });
   }
+  const log = getProgressLog();
   assert.equal(log.length, PROGRESS_LOG_LIMIT);
-  assert.equal(log[0].runId, "run-25");
+  assert.equal(log[1].runId, "run-26");
+  // Its message is stored without its steps until it ends: pushed out, the reply was drawn empty (2026-12-19).
+  assert.equal(getMessageLiveProgress("reply-mine")?.activityEvents?.length, 47);
+  // Replies whose end never came here are capped all the same.
+  for (let index = 0; index < PROGRESS_LOG_LIMIT + 5; index += 1) recordProgress(flush(`run-lost-${index}`, 1, { messageId: `reply-lost-${index}`, text: "x" }));
+  assert.equal(getProgressLog().length, PROGRESS_LOG_LIMIT);
+  clearProgressStore();
 });
 
 test("live plan is deduplicated across frames, preserved when a frame omits plan, and cleared on finish", () => {
@@ -235,6 +243,30 @@ test("who compacts in their turn changes the app only at a compaction, not at ea
     act(() => { recordProgress(item); flushProgressStoreNow(); });
   }
   assert.deepEqual(seen, ["", "main", ""]);
+  act(() => root.unmount());
+  clearProgressStore();
+});
+
+test("a running reply keeps its steps from the end of its run until it is saved done", () => {
+  clearProgressStore();
+  const seen: string[] = [];
+  const Probe = (props: { pending: boolean }) => {
+    const one = useMessageLiveProgress(props.pending ? "reply-h" : undefined);
+    const many = useMessagesLiveProgress(props.pending ? ["reply-h"] : []);
+    seen.push(`${one?.activityEvents?.length ?? 0}/${many.get("reply-h")?.activityEvents?.length ?? 0}`);
+    return null;
+  };
+  let root!: ReturnType<typeof create>;
+  act(() => { root = create(createElement(Probe, { pending: true })); });
+  act(() => { recordProgress(flush("run-h", 3, { messageId: "reply-h", text: "words" })); flushProgressStoreNow(); });
+  act(() => {
+    recordProgress({ runId: "run-h", phase: "done", message: "Done.", createdAt: "2026-12-01T06:01:00.000Z" });
+    flushProgressStoreNow();
+  });
+  assert.equal(getMessageLiveProgress("reply-h"), undefined);
+  assert.equal(seen.at(-1), "3/3");
+  act(() => root.update(createElement(Probe, { pending: false })));
+  assert.equal(seen.at(-1), "0/0");
   act(() => root.unmount());
   clearProgressStore();
 });

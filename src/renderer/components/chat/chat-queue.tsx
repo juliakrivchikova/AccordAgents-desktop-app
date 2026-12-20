@@ -2,6 +2,7 @@ import { useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent, t
 import { InfoIcon, PencilSimpleIcon, XIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
+import { queuedBeforeReply } from "../../../shared/timelineBottom";
 import { userQueueOf, waitingMessagesOfAll } from "../../../shared/waitingMessages";
 import type { ChatMessage } from "../../../shared/types";
 import { IconButton } from "../primitives";
@@ -24,20 +25,18 @@ const NO_QUEUED_ROWS: ReadonlyMap<string, ChatQueuedRow> = new Map();
 /** Her queued messages among `shown`, oldest first; `only`: a member's own
  *  session, its queue alone. */
 export function queuedRowsOf(shown: readonly ChatMessage[], messages: readonly ChatMessage[], only?: string): ReadonlyMap<string, ChatQueuedRow> {
-  const { queued } = userQueueOf(messages);
-  if (queued.size === 0) return NO_QUEUED_ROWS;
+  const { queued } = userQueueOf(messages), unreplied = queuedBeforeReply(messages, only); // no reply yet: in it at once, controls off
+  if (queued.size === 0 && unreplied.size === 0) return NO_QUEUED_ROWS;
   const waiting = waitingMessagesOfAll(messages);
   const items = shown.flatMap((message) => {
     const members = queued.has(message.id) ? waiting.get(message.id) ?? [] : [];
     const here = only ? members.filter((member) => member.participantId === only) : members;
-    return here.length > 0 ? [{ id: message.id, members, here }] : [];
+    return here.length > 0 || unreplied.has(message.id) ? [{ id: message.id, members, here }] : [];
   });
   const runs = items.flatMap((item) => item.here.flatMap((member) => (member.behind ? [[member.behind.runId, member.runId] as const] : [])));
-
-  return new Map(items.map((item, index) => [item.id, {
-    runIds: item.members.map((member) => member.runId),
-    ...(index === items.length - 1 && runs.length > 0 ? { sendAll: { count: items.length, runs } } : {})
-  }]));
+  // Send now stays under the last while it cannot send (no reply yet, a turn ending): it came and went with them.
+  const count = Math.max(1, items.filter((item) => item.here.some((member) => member.behind)).length);
+  return new Map(items.map((item, index) => [item.id, { runIds: item.members.map((member) => member.runId), ...(index === items.length - 1 ? { sendAll: { count, runs } } : {}) }]));
 }
 
 /** The rows keeping their identity while unchanged: a queued message's row is
@@ -54,7 +53,6 @@ export function useQueuedRows(rows: ReadonlyMap<string, ChatQueuedRow>): Readonl
     kept.current = next;
     return new Map([...next].map(([id, entry]) => [id, entry.row]));
   }, [rows]);
-
   return useStableMap(stable);
 }
 
@@ -89,11 +87,11 @@ export function ChatQueuedActions({ messageId, row, copy, onTakeBack }: {
     <>
       {copy}
       {editor && (
-        <IconButton size="xs" icon={PencilSimpleIcon} label="Edit" tooltip="Edit" disabled={removed} data-testid="chat-queued-edit"
+        <IconButton size="xs" icon={PencilSimpleIcon} label="Edit" tooltip="Edit" disabled={removed || row.runIds.length === 0} data-testid="chat-queued-edit"
           onClick={() => void editor.start(messageId)} />
       )}
       {onTakeBack && (
-        <IconButton size="xs" icon={XIcon} label="Remove from queue" tooltip="Remove from queue" disabled={removed} data-testid="chat-queued-remove"
+        <IconButton size="xs" icon={XIcon} label="Remove from queue" tooltip="Remove from queue" disabled={removed || row.runIds.length === 0} data-testid="chat-queued-remove"
           onClick={() => {
             setRemoved(true);
             row.runIds.forEach(onTakeBack);
@@ -113,7 +111,7 @@ export function ChatQueueSendAll({ sendAll, onSendNow }: {
   const [pressed, setPressed] = useState<string>();
   const key = sendAll.runs.join();
   return (
-    <Button variant="ghost" size="xs" className="chat-queue-send-all text-ui-text-2" disabled={pressed === key} data-testid="chat-queue-send-all"
+    <Button variant="ghost" size="xs" className="chat-queue-send-all text-ui-text-2" disabled={pressed === key || sendAll.runs.length === 0} data-testid="chat-queue-send-all"
       onClick={() => {
         setPressed(key);
         sendAll.runs.forEach(([runId, waitingRunId]) => onSendNow(runId, waitingRunId));

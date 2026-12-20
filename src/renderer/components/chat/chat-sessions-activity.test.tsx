@@ -233,6 +233,24 @@ test("a message no member has taken yet stands faded at the bottom, as Claude's 
   assert.equal(queuedRowsOf(sessions.mainMessages, messages, DREW.id).size, 0, "not in the queue of a member it was not sent to");
 });
 
+test("her message to a busy member is in her queue from the moment it is sent, its controls off until its reply is made", () => {
+  const base = sessionsConversation();
+  const running = chatMessage("main-running", "participant", 12, { participantId: MAIN.id, status: "pending", content: "", metadata: { runId: "run-running", sourceMessageId: "u-first" } } as Partial<ChatMessage>);
+  const sent = chatMessage("u-sent", "user", 13, { content: "And the docs?", metadata: { askedParticipantIds: [MAIN.id] } } as Partial<ChatMessage>);
+  const messages = [...base.messages, running, sent];
+  const rows = queuedRowsOf(sessionsOf({ ...base, messages }).mainMessages, messages);
+  assert.deepEqual([...rows], [["u-sent", { runIds: [], sendAll: { count: 1, runs: [] } }]], "queued at once: it was drawn sent, then grew into the queue");
+  assert.equal(queuedRowsOf(sessionsOf({ ...base, messages }).mainMessages, messages, DREW.id).size, 0, "not in the queue of a member it was not sent to");
+  const first = chatMessage("u-first-queued", "user", 12, { content: "First" });
+  const firstReply = chatMessage("main-first-queued", "participant", 12, { participantId: MAIN.id, status: "pending", content: "", metadata: { runId: "run-q", sourceMessageId: "u-first-queued", queuedBehind: { handle: "main" } } } as Partial<ChatMessage>);
+  const both = [...base.messages, running, first, firstReply, sent];
+  assert.equal(queuedRowsOf(sessionsOf({ ...base, messages: both }).mainMessages, both).get("u-sent")?.sendAll?.count, 1, "Send now, not Send 2 now: one of them has nothing to send yet");
+  let renderer: ReactTestRenderer | undefined;
+  act(() => { renderer = create(<TooltipProvider><ChatMessageItem {...itemProps(sent, { presentation: "sessions", queued: rows.get("u-sent"), onStopRun: noop, onSendNow: noop })} /></TooltipProvider>); });
+  assert.deepEqual(renderer!.root.findAll((node) => node.type === "button").map((node) => `${node.props["aria-label"] ?? textOf(node)}${node.props.disabled ? " off" : ""}`),
+    ["Copy message", "Remove from queue off", "Send now off"]);
+});
+
 test("a message to several members keeps under it what can be done for each one that has not taken it yet, saying who; one taken by all names nobody", () => {
   const base = sessionsConversation();
   const both = chatMessage("u-both", "user", 13, { content: "Both of you: the footer", metadata: { deliveryTargets: [MAIN.id, DREW.id] } } as Partial<ChatMessage>);
