@@ -8,7 +8,8 @@ import {
  * - the one command the admin's app runs as the service account, which only
  *   drives Lima for the machines (create, start, resize, delete, hand a
  *   new machine its Server link) and, as the background service, starts
- *   every machine with the Mac and again when its process ended;
+ *   every machine with the Mac and again when its process ended, each under
+ *   a sandbox profile that closes this Mac to it;
  * - the root script that installs Lima, the hidden service account, that
  *   command, the sudo rule for it, the background service and the network
  *   rule that lets the machines reach only the internet.
@@ -25,6 +26,25 @@ export const HOSTED_HUNG_ROUNDS = 40;
  *  takes (machineDiskScripts.ts, disk-unlock). */
 const WAITING_LINES = ["waiting-start", "waiting-server", "removed", "old-copy", "running", "disk-failed"]
   .map((state) => `"accordagents-state ${state}"*`).join("|");
+
+/** What Lima's agent, and with it a machine's whole network, may not reach:
+ *  any address of this Mac (loopback, its LAN and IPv6 addresses), but the
+ *  one port Lima's own ssh to the machine listens on. macOS's firewall skips
+ *  traffic to the Mac's own addresses (pf skips lo0), so the network rule
+ *  alone left this Mac open to its machines (live run, 2026-12-20). The User
+ *  chose a sandbox profile with a check before each start as the first step,
+ *  and an own Lima build that filters addresses as the later one
+ *  (2026-12-20). Every child of Lima's start keeps it. */
+export const HOSTED_SANDBOX_PROFILE = [
+  "(version 1)",
+  "(allow default)",
+  "(deny network-outbound (remote ip4 \"localhost:*\"))",
+  // No IPv6 at all: its "localhost" leaves out IPv4 addresses mapped into
+  // IPv6 (::ffff:127.0.0.1), and a plain "ip" rule stops closing IPv4 once an
+  // ip6 one is there (macOS 26.6). The machines' network is IPv4 only.
+  "(deny network-outbound (remote ip6 \"*:*\"))",
+  "(allow network-outbound (remote tcp4 (string-append \"localhost:\" (param \"SSH_PORT\"))))"
+].join("\n");
 
 /** The machines' own command. Its folder is found from where it lies, so a
  *  test copy under another folder runs it unchanged. Lima is never given a
@@ -80,6 +100,56 @@ network_holds() {
   [[ "$boot" =~ ^[0-9]+$ ]] || return 1
   [ "$mark" -gt "$boot" ] && [ $(( $(date +%s) - mark )) -lt 180 ]
 }
+# Lima's agent, which carries a machine's network, runs under this macOS
+# sandbox profile: no address of this Mac but its ssh port. The firewall never
+# sees traffic to this Mac's own addresses.
+SANDBOX=${q(HOSTED_SANDBOX_PROFILE)}
+# The addresses no process under the profile may reach: each of this Mac's
+# own, and its IPv4 ones mapped into IPv6.
+addresses() {
+  { printf '%s\\n' 127.0.0.1 ::1; /sbin/ifconfig 2>/dev/null | awk '$1 == "inet" || $1 == "inet6" { print $2 }'; } | sort -u |
+    awk '{ print } /^[0-9.]+$/ { print "::ffff:" $0 }'
+}
+# A port is taken when anything listens on it at any address of this Mac (the
+# profile opens the ssh port on all of them), or another machine has it.
+taken() {
+  local d
+  # awk reads it all: an early grep -q would fail the pipe under pipefail.
+  /usr/sbin/netstat -an -p tcp 2>/dev/null |
+    awk -v p="$1" '$6 == "LISTEN" { n = split($4, a, "."); if (a[n] == p) f = 1 } END { exit !f }' && return 0
+  for d in "$LIMA_HOME"/aa-*; do
+    [ "$d" != "$(dir "$2")" ] && grep -Eqs "^[[:space:]]+localPort:[[:space:]]*$1[[:space:]]*$" "$d/lima.yaml" && return 0
+  done
+  return 1
+}
+# That port, fixed in the machine's settings before its start, so its profile
+# opens exactly the one Lima listens on: kept while free, another one outside
+# macOS's range for outgoing ports when it is new or another program took it.
+ssh_port() {
+  local p
+  p=$("$LIMACTL" list --format '{{.SSHLocalPort}}' "$1" 2>/dev/null | tail -n 1 || true)
+  if ! { [[ "$p" =~ ^[1-9][0-9]{3,4}$ ]] && [ "$p" -lt 49152 ] && ! taken "$p" "$1"; }; then
+    p=""
+    for _ in $(seq 1 100); do
+      p=$((20000 + RANDOM % 20000)); taken "$p" "$1" || break; p=""
+    done
+    [ -n "$p" ] || fail "This Mac has no free port for the machine's ssh."
+  fi
+  if ! grep -Eq "^[[:space:]]+localPort:[[:space:]]*$p[[:space:]]*$" "$(dir "$1")/lima.yaml"; then
+    "$LIMACTL" edit --tty=false --set ".ssh.localPort = $p" "$1" >/dev/null || fail "Lima did not take the machine's ssh port."
+  fi
+  echo "$p"
+}
+# The check before each start: under the profile no address of this Mac
+# answers, nc itself refused. Anything else, and the machine does not start.
+closed() {
+  local a out
+  [ -x /usr/bin/sandbox-exec ] || return 1
+  for a in $(addresses); do
+    out=$(/usr/bin/sandbox-exec -p "$SANDBOX" -D SSH_PORT="$1" /usr/bin/nc -v -z -G 2 "$a" 9 2>&1 || true)
+    case "$out" in *"port 9 (tcp) failed: Operation not permitted"*) ;; *) return 1 ;; esac
+  done
+}
 case "$cmd" in
   version)
     "$LIMACTL" --version ;;
@@ -125,8 +195,13 @@ case "$cmd" in
     touch "$(dir "$1")/accordagents.autostart"
     if alive "$1"; then exit 0; fi
     network_holds || fail "The network rule for the machines does not hold yet; the machine starts once it does."
+    port=$(ssh_port "$1") || exit $?
+    closed "$port" || fail "The macOS sandbox does not close this Mac to the machine, so the machine does not start."
+    run=(/usr/bin/sandbox-exec -p "$SANDBOX" -D SSH_PORT="$port" "$LIMACTL" start --tty=false --timeout="\${2:-600}s" "$1")
     if [ "\${3:-}" = running ]; then
-      nohup "$LIMACTL" start --tty=false --timeout="\${2:-600}s" "$1" </dev/null >"$(dir "$1")/accordagents.start.log" 2>&1 &
+      # Not nohup: macOS's nohup first detaches from the console and fails
+      # where there is none, the background service (live run, 2026-12-20).
+      ( trap '' HUP; exec "\${run[@]}" ) </dev/null >"$(dir "$1")/accordagents.start.log" 2>&1 &
       starting=$!
       n=0
       until alive "$1"; do
@@ -138,7 +213,7 @@ case "$cmd" in
       done
       exit 0
     fi
-    "$LIMACTL" start --tty=false --timeout="\${2:-600}s" "$1" ;;
+    "\${run[@]}" ;;
   resize)
     # resize <machine> <memory> <cpus> <disk>: stopped and changed under one
     # lock, and it stays one the service starts: whoever asked may be gone
@@ -218,9 +293,10 @@ esac
 
 /** The network rule: the machines' traffic leaves this Mac through the
  *  service account's sockets (Lima's user-mode network), so a rule on that
- *  account closes this Mac, the other machines and the local network to
- *  them, and leaves the internet (the User, 2026-12-17: «только интернет»).
- *  Lima reaches each machine over loopback; that stays open to it. */
+ *  account closes the other machines and the local network to them, and
+ *  leaves the internet (the User, 2026-12-17: «только интернет»). This Mac's
+ *  own addresses never pass the firewall: the sandbox profile closes them
+ *  (HOSTED_SANDBOX_PROFILE). */
 export function hostedNetworkRules(): string {
   return [
     "# AccordAgents virtual machines reach only the internet. Written by AccordAgents.",

@@ -90,6 +90,10 @@ The runtime never has root. What the agents need from the system (apt packages, 
 
 Local check on one Mac: a hub started with `--set-owner` (it prints its `hubId` and `hubKey`), the isolated desktop's `settings.json` naming `{"hub": {"url": "http://127.0.0.1:<port>", "hubId", "hubKey"}}` (`ACCORDAGENTS_HUB_URL` carries no key, so Get link refuses under it), Get link through the UI, then the `--join` command above with a new `--user-data` directory, and the runtime with `--enrollment <user-data>/enrollment.json`.
 
+### Virtual machines on a Mac: what closes the Mac to them
+
+A Mac that hosts virtual machines runs them with Lima's user-mode network, so all their traffic leaves through the sockets of Lima's agent, under the machines' service account (`src/main/services/hostedMachines/hostScripts.ts`). Two things close what is not the internet. The network rule (a pf anchor on that account) closes the local network and the other machines. macOS's firewall skips traffic to the Mac's own addresses (pf skips `lo0`), so the Mac itself is closed by a macOS sandbox profile under which every start of Lima runs: no IPv4 address of the Mac and no IPv6 at all (the machines' network is IPv4 only), except the one port Lima's ssh to the machine listens on, which the command fixes in the machine's settings before the start (`HOSTED_SANDBOX_PROFILE`). Before each start the command checks under the profile that no address of the Mac answers, and refuses to start the machine otherwise. The User chose this as the first step on 2026-12-20; the later step is an own Lima build that filters addresses itself.
+
 ### systemd unit
 
 ```ini

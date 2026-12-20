@@ -13,7 +13,7 @@ import { commandFailure, HostedMachines, runToItsEnd } from "./hostedMachines";
 import { rootRunner, type HostedPreparation } from "./hostedPrepare";
 import { hostedCapacity, hostedSizeLimits, MACHINE_WAITING_OWNER_LINE, parseHostedStatus } from "./hostedStatus";
 import { HOSTED_IMAGE, hostedLayout } from "./hostLayout";
-import { HOSTED_HUNG_ROUNDS, hostedCommandScript, hostedPrepareScript, hostedQaPrepareScript } from "./hostScripts";
+import { HOSTED_HUNG_ROUNDS, HOSTED_SANDBOX_PROFILE, hostedCommandScript, hostedPrepareScript, hostedQaPrepareScript } from "./hostScripts";
 import { hostedLimaYaml, hostedProvisionScript } from "./limaTemplate";
 
 const GIB = 1024 ** 3;
@@ -338,6 +338,52 @@ exit 0
     rmSync(path.join(root, "network.ok"));
     writeFileSync(path.join(root, "qa-copy"), "");
     assert.equal(run("start", VM, "600").status, 0);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("the background service starts a machine under the sandbox profile, where nohup cannot detach; never where the profile leaves this Mac open", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "hosted-daemon-start-"));
+  try {
+    const vm = path.join(root, "VMs", "lima", VM);
+    const tools = path.join(root, "tools");
+    const calls = path.join(root, "limactl.calls");
+    mkdirSync(path.join(root, "bin"), { recursive: true });
+    mkdirSync(path.join(root, "lima", "2.3.1", "bin"), { recursive: true });
+    mkdirSync(tools);
+    mkdirSync(vm, { recursive: true });
+    symlinkSync("2.3.1", path.join(root, "lima", "current"));
+    writeFileSync(path.join(vm, "lima.yaml"), "vmType: vz\n");
+    writeFileSync(path.join(root, "qa-copy"), "");
+    // Lima: a new machine has no ssh port yet; its start tries this Mac,
+    // says its agent runs, then stays a while.
+    writeFileSync(path.join(root, "lima", "2.3.1", "bin", "limactl"), `#!/bin/sh
+echo "$@" >> ${JSON.stringify(calls)}
+[ "$1" = list ] && echo 0
+[ "$1" = start ] && { /usr/bin/nc -v -z -G 1 127.0.0.1 9 >> ${JSON.stringify(calls)} 2>&1; echo $$ > ${JSON.stringify(path.join(vm, "ha.pid"))}; exec sleep 3; }
+exit 0
+`);
+    chmodSync(path.join(root, "lima", "2.3.1", "bin", "limactl"), 0o755);
+    // macOS's nohup in a launchd daemon, which has no console.
+    writeFileSync(path.join(tools, "nohup"), "#!/bin/sh\necho \"nohup: can't detach from console: Inappropriate ioctl for device\" >&2\nexit 127\n");
+    chmodSync(path.join(tools, "nohup"), 0o755);
+    const command = path.join(root, "bin", "accordagents-vms");
+    const start = () => spawnSync("bash", [command, "start", VM, "600", "running"], {
+      encoding: "utf8", env: { ...process.env, PATH: `${tools}:${process.env.PATH}` }, timeout: 60_000
+    });
+    writeFileSync(command, hostedCommandScript());
+    const started = start();
+    assert.equal(started.status, 0, started.stderr);
+    assert.match(readFileSync(calls, "utf8"), /edit --tty=false --set \.ssh\.localPort = \d+ /);
+    assert.match(readFileSync(calls, "utf8"), /127\.0\.0\.1 port 9 \(tcp\) failed: Operation not permitted/);
+    // A profile that no longer closes this Mac (macOS stopped keeping it): no start.
+    rmSync(path.join(vm, "ha.pid"));
+    writeFileSync(command, hostedCommandScript().replace(HOSTED_SANDBOX_PROFILE, "(version 1)\n(allow default)"));
+    const refused = start();
+    assert.equal(refused.status, 64);
+    assert.match(refused.stderr, /sandbox/);
+    assert.equal(readFileSync(calls, "utf8").split("\n").filter((line) => line.startsWith("start ")).length, 1);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
