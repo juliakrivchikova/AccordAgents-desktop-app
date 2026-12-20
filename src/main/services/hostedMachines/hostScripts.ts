@@ -373,18 +373,26 @@ fi
 ln -sfh "$VERSION" "$ROOT/lima/current"
 
 step service
-if ! dscl . -read "/Users/$ACCOUNT" >/dev/null 2>&1; then
-  uid=""
+free_id() {
   for n in $(seq 450 499); do
-    if [ -z "$(dscl . -search /Users UniqueID "$n" 2>/dev/null)" ] && [ -z "$(dscl . -search /Groups PrimaryGroupID "$n" 2>/dev/null)" ]; then uid=$n; break; fi
+    if [ -z "$(dscl . -search /Users UniqueID "$n" 2>/dev/null)" ] && [ -z "$(dscl . -search /Groups PrimaryGroupID "$n" 2>/dev/null)" ]; then echo "$n"; return 0; fi
   done
-  [ -n "$uid" ] || { echo "This Mac has no free id for the machines' account." >&2; exit 1; }
-  if ! dscl . -read "/Groups/$ACCOUNT" >/dev/null 2>&1; then
-    dscl . -create "/Groups/$ACCOUNT"
-    dscl . -create "/Groups/$ACCOUNT" PrimaryGroupID "$uid"
-    dscl . -create "/Groups/$ACCOUNT" Password '*'
-  fi
-  gid=$(dscl . -read "/Groups/$ACCOUNT" PrimaryGroupID | awk '{print $2}')
+  echo "This Mac has no free id for the machines' account." >&2; exit 1
+}
+field() { { dscl . -read "$1" "$2" 2>/dev/null || true; } | awk '{print $2}'; }
+# Either may be missing alone: a removal cut short can leave the account
+# without its group. The group then takes the account's group id back.
+gid=$(field "/Groups/$ACCOUNT" PrimaryGroupID)
+if [ -z "$gid" ]; then
+  gid=$(field "/Users/$ACCOUNT" PrimaryGroupID)
+  if ! [[ "$gid" =~ ^[0-9]+$ ]] || [ -n "$(dscl . -search /Groups PrimaryGroupID "$gid" 2>/dev/null)" ]; then gid=$(free_id); fi
+  dscl . -create "/Groups/$ACCOUNT"
+  dscl . -create "/Groups/$ACCOUNT" PrimaryGroupID "$gid"
+  dscl . -create "/Groups/$ACCOUNT" Password '*'
+fi
+if [ -z "$(field "/Users/$ACCOUNT" UniqueID)" ]; then
+  uid=$gid
+  [ -z "$(dscl . -search /Users UniqueID "$uid" 2>/dev/null)" ] || uid=$(free_id)
   dscl . -create "/Users/$ACCOUNT"
   dscl . -create "/Users/$ACCOUNT" UniqueID "$uid"
   dscl . -create "/Users/$ACCOUNT" PrimaryGroupID "$gid"
@@ -394,6 +402,7 @@ if ! dscl . -read "/Users/$ACCOUNT" >/dev/null 2>&1; then
   dscl . -create "/Users/$ACCOUNT" Password '*'
   dscl . -create "/Users/$ACCOUNT" IsHidden 1
 fi
+dscl . -create "/Users/$ACCOUNT" PrimaryGroupID "$gid"
 install -d -o "$ACCOUNT" -g "$ACCOUNT" -m 700 "$ROOT/VMs" "$ROOT/VMs/lima"
 cat > "$ROOT/bin/accordagents-vms.new" <<'${END}'
 ${command.replace(/\n$/, "")}
