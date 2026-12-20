@@ -23,6 +23,7 @@ import { deriveMachineChannelKey } from "../shared/machineChannelKey";
 import { isMachineServerAddress, isMachineSettingsDocument, type MachineServerAddress } from "../shared/machineLink";
 import { isMachineAgentSetupPack } from "../shared/machineAgentSetup";
 import { MachineAgentSetupApplier } from "./agentSetup";
+import { machineSystemSummary } from "./systemSummary";
 import { createArtifactToolDispatcher, urgentAlertOutboxStore, wireArtifactToolHandler, wireChatAppToolHandlers, wireMemoryToolHandler, wireTaskToolHandler, wireUrgentAlertToolHandler } from "../main/appToolWiring";
 import { createHeadlessPlatform, setHostPlatform, userDataPath } from "../main/platform";
 import { MachineOwnerConflict, noteFreshJoinData, recordMachineOwnerOnceKnown, startForMachineOwner } from "./machineOwner";
@@ -411,6 +412,8 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
   /** The stop key this program's idle stop runs with, and the last one it
    *  refused, as its hello says (ids only). */
   let heldPowerKeyId: string | undefined;
+  /** Why its last move to another server failed, for its page (its report). */
+  let serverMoveFailure: { reason: string; at: string } | undefined;
   let refusedPowerKeyId: string | undefined;
   const host: MachineHostService = new MachineHostService(chatService, debugLogService, {
     pairing: enrollment,
@@ -477,7 +480,9 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
       report: () => ({
         version: 1, at: new Date().toISOString(), appVersion: platform.appVersion(),
         ...(isEncryptedMachine() ? { diskEncrypted: true } : {}), operations: operations.summaries(),
-        ...(program.updatesItself ? { program: program.report() } : {})
+        ...(program.updatesItself ? { program: program.report() } : {}),
+        system: machineSystemSummary(),
+        ...(serverMoveFailure ? { serverMoveFailure } : {})
       }),
       // A release on trial keeps the machine on while it has its time to
       // confirm; past that (its server gone meanwhile) it may stop as before.
@@ -585,9 +590,13 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
         });
         movedServer = true;
         restartWhenIdle = true;
+        serverMoveFailure = undefined;
+        hostRef?.noteReportChanged();
       } catch (error) {
         release?.();
         log("machine.server-move.failed", { message: error instanceof Error ? error.message : String(error) });
+        serverMoveFailure = { reason: error instanceof Error ? error.message : String(error), at: new Date().toISOString() };
+        hostRef?.noteReportChanged();
         setTimeout(() => { moving = undefined; if (moveTarget) moveServer(moveTarget); }, SERVER_MOVE_RETRY_MS).unref?.();
       }
     })();

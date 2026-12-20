@@ -97,7 +97,11 @@ export interface MachineProgramReport {
   confirmed?: MachineProgramRelease;
   /** The release its owner's document names, when it is not running yet, and
    *  what it waits for. */
-  pending?: { version: string; digest: string; state: "downloading" | "installing" | "ready" | "waiting"; reason?: string };
+  pending?: {
+    version: string; digest: string; state: "downloading" | "installing" | "ready" | "waiting"; reason?: string;
+    /** What a waiting release waits for, when its page says it in its own words. */
+    waitsFor?: "server" | "space";
+  };
   /** The last release that was swapped back; it is not installed again by
    *  itself ("Try again" is the operation program.retry). */
   rolledBack?: { version: string; digest: string; reason: string; log?: string; at: string };

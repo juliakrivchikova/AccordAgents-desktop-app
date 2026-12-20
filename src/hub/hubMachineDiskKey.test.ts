@@ -13,7 +13,8 @@ import { machineClaimConfirmation, machineJoinKeys, newMachineJoinSecret } from 
 import { sealChannelPayload } from "../main/services/machineChannelSealing";
 import { StorageService } from "../main/services/storage";
 import {
-  MACHINE_DISK_KEY_CONFIRM_PATH, MACHINE_DISK_KEY_MOVE_PATH, MACHINE_DISK_KEY_PATH, MACHINE_STARTS_CONFIRM_PATH, MACHINE_STARTS_PATH, MACHINE_UNLOCK_NONCE_PATH, MACHINE_UNLOCK_PATH,
+  MACHINE_DISK_KEY_CONFIRM_PATH, MACHINE_DISK_KEY_MOVE_PATH, MACHINE_DISK_KEY_PATH, MACHINE_STARTS_CONFIRM_PATH, MACHINE_STARTS_DISMISS_PATH, MACHINE_STARTS_PATH,
+  MACHINE_STARTS_REMOVE_PATH, MACHINE_UNLOCK_NONCE_PATH, MACHINE_UNLOCK_PATH,
   machineDiskConfirmInfo, machineDiskKeyConfirmText, machineDiskKeyRecordText, machineDiskWrapInfo, machineUnlockText, type MachineDiskKeyRecord,
   type MachineStartsResponse
 } from "../shared/machineDiskKey";
@@ -558,4 +559,45 @@ test("a server's damaged copy of a moved record does not open the key, so the ma
   const kept = ((await s.call(machine.identity, "GET", MACHINE_DISK_KEY_PATH)).body as { current: MachineDiskKeyRecord }).current;
   assert.notEqual(sha256Hex(machineDiskKeyRecordText(machine.deviceId, kept)), sha256Hex(machineDiskKeyRecordText(machine.deviceId, record)));
   assert.notDeepEqual(machine.unwrap(4, kept.wrappedKey), machine.k);
+});
+
+test("a machine removed where its start is answered gets no key from then on, before the owner's computer takes it off the roster; a copy's event read once is gone for every device", async (t) => {
+  const { s } = await freshServer(t);
+  const machine = new Machine();
+  const filed = await claim(s, machine);
+  await accept(s, machine, filed.invite.inviteId);
+  const boot = newStart();
+  await poll(s, machine, boot);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  const notice = sql(s, "select title || ' | ' || body from hub_notices order by seq desc limit 1;");
+  assert.equal(notice, "“VM 0” is waiting for start confirmation | Remote VM. Start to be confirmed.", "the phone's words, no new network before any release");
+  const chatPhone = oldChatPhone(s);
+  assert.equal((await s.call(chatPhone, "POST", MACHINE_STARTS_REMOVE_PATH, { deviceId: machine.deviceId })).status, 403, "a phone of one chat cannot");
+  assert.equal((await s.call(s.owner, "POST", MACHINE_STARTS_REMOVE_PATH, { deviceId: "machine-nobody" })).status, 404);
+  const phone = await pairPhone(s as unknown as Parameters<typeof pairPhone>[0]);
+  assert.deepEqual(await phone.client.postJson(MACHINE_STARTS_REMOVE_PATH, { deviceId: machine.deviceId }), { ok: true });
+  const listed = await starts(s);
+  assert.deepEqual(listed.requests, [], "its start is answered");
+  assert.deepEqual(listed.removals?.map((removal) => removal.deviceId), [machine.deviceId], "for the owner's computer to finish");
+  assert.equal((await poll(s, machine, boot)).status, 410, "no key, though it is still on the roster");
+  await filed.again();
+  assert.equal(sql(s, "select count(*) from hub_machine_disk_keys;"), "0", "a claim sent again brings none back");
+  // The computer takes it off the roster: the removal is finished.
+  assert.equal((await s.call(s.owner, "PUT", "/v1/roster", { devices: roster(s, []) })).status, 200);
+  assert.deepEqual((await starts(s)).removals, []);
+
+  // A copy of another machine tried to start while it ran: read on one device, gone on all.
+  const other = new Machine();
+  const second = await claim(s, other);
+  await accept(s, other, second.invite.inviteId);
+  const auth = signHubRequest(other.identity, { method: "GET", pathWithQuery: "/v1/live" });
+  const live = new WebSocket(`${s.base.replace("http", "ws")}/v1/live?auth=${encodeURIComponent(auth)}`);
+  await new Promise((resolve, reject) => { live.addEventListener("open", resolve); live.addEventListener("error", reject); });
+  t.after(() => live.close());
+  assert.equal((await poll(s, other, newStart())).status, 409);
+  const [event] = (await starts(s)).events;
+  assert.ok(event);
+  assert.equal((await s.call(chatPhone, "POST", MACHINE_STARTS_DISMISS_PATH, { eventId: event.eventId })).status, 403);
+  assert.deepEqual(await phone.client.postJson(MACHINE_STARTS_DISMISS_PATH, { eventId: event.eventId }), { ok: true });
+  assert.deepEqual((await starts(s)).events, []);
 });

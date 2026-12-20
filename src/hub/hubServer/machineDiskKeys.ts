@@ -3,7 +3,8 @@ import type { HubDevice } from "../../shared/hubProtocol";
 import {
   MACHINE_KEY_EVENT_KEPT_MS, MACHINE_START_CONFIRMATION_MS, MACHINE_START_SHOWN_MS, MACHINE_UNLOCK_POLL_MS, canonicalMachineDiskKeyRecord, isHex32,
   isMachineDiskKeyRecord, machineDiskKeyConfirmText, machineDiskKeyRecordText, machineUnlockText, type MachineDiskKeyConfirmRequest,
-  type MachineDiskKeyMoveRequest, type MachineDiskKeyNextRequest, type MachineDiskKeyRecord, type MachineDiskKeyState, type MachineStartConfirmRequest, type MachineStartsResponse,
+  type MachineDiskKeyMoveRequest, type MachineDiskKeyNextRequest, type MachineDiskKeyRecord, type MachineDiskKeyState, type MachineKeyEventDismissRequest,
+  type MachineRemoveRequest, type MachineStartConfirmRequest, type MachineStartsResponse,
   type MachineUnlockNonceResponse, type MachineUnlockRefusal, type MachineUnlockResponse
 } from "../../shared/machineDiskKey";
 import { sha256Hex } from "../../main/services/hubAuth";
@@ -42,6 +43,8 @@ export interface MachineKeyNotice {
   kind: "start" | "copy-while-running";
   deviceId: string;
   machineName: string;
+  /** A start from another network than the last start the server released. */
+  addressChanged?: boolean;
 }
 
 export class MachineDiskKeys {
@@ -198,7 +201,7 @@ export class MachineDiskKeys {
       const requestId = `machine-start-${randomUUID()}`;
       await this.store.openStart(requestId, deviceId, startHash, address, this.iso());
       start = await this.store.start(deviceId);
-      this.tell({ kind: "start", deviceId, machineName: name });
+      this.tell({ kind: "start", deviceId, machineName: name, addressChanged: keys.lastReleaseAddress !== undefined && keys.lastReleaseAddress !== address });
       this.deps.options.debugLog?.("hub.machine-keys.start", { deviceId, requestId });
     } else {
       await this.store.polled(start.requestId, this.iso());
@@ -280,6 +283,7 @@ export class MachineDiskKeys {
     confirmer(device);
     const now = this.deps.now();
     const reads = await this.deps.options.storage.hubOps().cursorTimes().catch(() => new Map<string, { updatedAt: string }>());
+    const live = new Set(this.server.liveSockets.live.values());
     const requests = await Promise.all((await this.store.openStarts(new Date(now - MACHINE_START_SHOWN_MS).toISOString())).map(async (start) => {
       const keys = await this.store.keys(start.deviceId);
       const lastSeenAt = reads.get(start.deviceId)?.updatedAt;
@@ -287,13 +291,41 @@ export class MachineDiskKeys {
       return {
         requestId: start.requestId, deviceId: start.deviceId, machineName: await this.machineName(start.deviceId), requestedAt: start.requestedAt,
         address: start.address, addressChanged: keys.lastReleaseAddress !== undefined && keys.lastReleaseAddress !== start.address, startHash: start.startHash,
-        ...(lastSeenAt ? { lastSeenAt } : {}), ...(confirmed ? { confirmedAt: confirmed } : {})
+        ...(keys.lastReleaseAddress ? { lastAddress: keys.lastReleaseAddress } : {}),
+        ...(lastSeenAt ? { lastSeenAt } : {}), ...(confirmed ? { confirmedAt: confirmed } : {}), online: live.has(start.deviceId)
       };
     }));
     const events = await Promise.all((await this.store.events(new Date(now - MACHINE_KEY_EVENT_KEPT_MS).toISOString())).map(async (event) => ({
-      ...event, machineName: await this.machineName(event.deviceId)
+      ...event, machineName: await this.machineName(event.deviceId), online: live.has(event.deviceId)
     })));
-    return { ok: true, requests, events };
+    return { ok: true, requests, events, removals: await this.store.removals() };
+  }
+
+  /** The owner read a copy's event (Got it): her other devices stop showing it. */
+  async dismissEvent(device: HubDevice, value: unknown): Promise<{ ok: true }> {
+    confirmer(device);
+    const body = value as Partial<MachineKeyEventDismissRequest> | undefined;
+    if (typeof body?.eventId !== "string" || !/^[0-9a-f-]{36}$/.test(body.eventId)) throw new HubRequestError(400, "Invalid event.");
+    await this.store.dismissEvent(body.eventId);
+    this.server.liveSockets.tellConfirmers();
+    return { ok: true };
+  }
+
+  /**
+   * The owner removes a machine where she answers its start or a copy's
+   * event (agreement on disk encryption, §8: the event comes with Remove
+   * machine). The server never releases its key again from now on, without
+   * her computer; her computer, told by the starts, takes it off the roster
+   * and erases a running machine's disk (§11) when it is next on.
+   */
+  async remove(device: HubDevice, value: unknown): Promise<{ ok: true }> {
+    confirmer(device);
+    const body = value as Partial<MachineRemoveRequest> | undefined;
+    if (typeof body?.deviceId !== "string" || !DEVICE_ID.test(body.deviceId)) throw new HubRequestError(400, "Invalid machine.");
+    if (!await this.store.remove(body.deviceId, device.deviceId, this.iso())) throw new HubRequestError(404, "This server knows no such machine.");
+    this.deps.options.debugLog?.("hub.machine-keys.removed", { deviceId: body.deviceId, by: device.deviceId });
+    this.server.liveSockets.tellConfirmers();
+    return { ok: true };
   }
 
   /** The owner's explicit yes to one start, from a desktop or a phone that

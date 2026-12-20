@@ -56,7 +56,9 @@ export type HostedVmState =
   /** The disk is older than its server's record of its key. */
   | "old-copy"
   /** Another copy of this machine is connected to its owner's server. */
-  | "copy-running";
+  | "copy-running"
+  /** Its encrypted disk could not be made: it is deleted and made again. */
+  | "disk-failed";
 
 export interface HostedVm {
   /** Lima's name for it. */
@@ -113,8 +115,9 @@ export interface CreateHostedVmRequest {
   diskGiB: number;
 }
 
-/** Creating one machine (mockup A4). */
-export type HostedCreateStepId = "create" | "system" | "program" | "connect";
+/** Creating one machine (mockups A4, E1, E2): its disk is encrypted, and its
+ *  first start from it waits for its owner, as every start does. */
+export type HostedCreateStepId = "create" | "system" | "encrypt" | "program" | "confirm" | "connect";
 
 export interface HostedCreateStep extends Omit<AwsSetupStep, "id"> {
   id: HostedCreateStepId;

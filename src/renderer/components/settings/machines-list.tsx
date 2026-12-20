@@ -5,7 +5,8 @@ import { AwsWaiting } from "./aws-dialog";
 import { AwsInstanceLines, awsInstanceLines } from "./aws-connect-section";
 import type { AwsSetupView } from "./aws-setup-progress";
 import { Row } from "./aws-row";
-import { RemoteVmState, remoteVms } from "./machines-remote-vm";
+import { RemoteVmState, remoteVmMoveUnfinished, remoteVms } from "./machines-remote-vm";
+import { machinesWaitingStart, useMachineStarts } from "../../app/use-machine-starts";
 import type { RemoteVmSetupControl } from "./use-remote-vm-setup";
 import type { AwsWorkerControl } from "./use-aws-worker-control";
 import { awsWorkerStateLabel } from "./use-aws-worker-status";
@@ -64,13 +65,14 @@ interface RemoteMachinesProps {
  *  then the remote VMs that joined by a Server link. */
 export function RemoteMachines(props: RemoteMachinesProps): JSX.Element {
   const vms = remoteVms(props.list);
+  const waitingStart = machinesWaitingStart(useMachineStarts());
   const aws = <AwsMachine {...props} />;
   // Without remote VMs the AWS part says it all, "No machines yet" included.
   if (vms.length === 0) return aws;
   return <>
     {awsShown(props) ? aws : null}
     {vms.map((machine) => <RemoteVmRow key={machine.id} machine={machine} onOpen={() => props.onOpenRemoteVm(machine)} setup={props.vmSetup}
-      waiting={props.waiting.has(machine.id)} connected={Boolean(props.list?.status.find((item) => item.machineId === machine.id)?.connected)} />)}
+      waiting={props.waiting.has(machine.id)} waitingStart={waitingStart.has(machine.id)} connected={Boolean(props.list?.status.find((item) => item.machineId === machine.id)?.connected)} />)}
   </>;
 }
 
@@ -126,19 +128,20 @@ function AwsMachine(props: RemoteMachinesProps): JSX.Element {
 
 /** A remote VM in Remote: its name, whether it is connected now, and what
  *  it still needs, with Finish setup (mockup B4); the row opens its page. */
-function RemoteVmRow(props: { machine: MachineRecord; connected: boolean; waiting: boolean; setup: RemoteVmSetupControl; onOpen: () => void }): JSX.Element {
+function RemoteVmRow(props: { machine: MachineRecord; connected: boolean; waiting: boolean; waitingStart: boolean; setup: RemoteVmSetupControl; onOpen: () => void }): JSX.Element {
   const { machine, setup } = props;
   const testId = `machines-remote-vm-${machine.id}`;
   const running = setup.running(machine.id);
   // One whose owner has not chosen what it gets is not set up yet (mockup H1).
   const need = props.connected ? setup.need(machine.id) ?? (props.waiting ? "setup" : undefined) : undefined;
   const error = setup.error?.machineId === machine.id ? setup.error.message : undefined;
+  const moving = remoteVmMoveUnfinished(machine);
   return (
-    <MachineLinkRow title={machine.name} testId={testId} onOpen={props.onOpen}
+    <MachineLinkRow title={machine.name} testId={testId} onOpen={props.onOpen} attention={moving}
       action={need || running ? { label: "Finish setup", onClick: () => setup.start(machine.id), testId: `${testId}-finish-setup` } : undefined}
       specs={<>
         <span>Remote VM</span>
-        <span data-testid={`${testId}-state`}><RemoteVmState machine={machine} connected={props.connected} /></span>
+        <span data-testid={`${testId}-state`}>{moving ? "Still on the old server" : <RemoteVmState machine={machine} connected={props.connected} waitingStart={props.waitingStart} place="row" />}</span>
         {running ? <span><AwsWaiting>Setting up…</AwsWaiting></span>
           : need ? <span data-testid={`${testId}-need`}>{need === "sign-ins" ? "sign-ins needed" : "setup needed"}</span> : null}
         {error ? <span className="gen-row-error" role="alert">{error}</span> : null}
@@ -150,6 +153,6 @@ function RemoteVmRow(props: { machine: MachineRecord; connected: boolean; waitin
 export function MachinesEmpty(): JSX.Element {
   return (
     <Row testId="machines-remote-empty" title="No machines yet"
-      desc="Machines run your cloud members. Add one on your AWS, or a remote VM someone creates for you." />
+      desc="Machines run cloud members. Add an AWS instance, or a remote VM created with a Server link." />
   );
 }

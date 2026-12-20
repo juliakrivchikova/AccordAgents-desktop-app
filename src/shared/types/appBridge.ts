@@ -438,6 +438,15 @@ export interface AppBridge {
   /** A new AWS instance that joins the User's server by itself. */
   createAwsMachine(request: import("../machineLink").CreateAwsMachineRequest): Promise<import("../machineLink").CreateAwsMachineResult>;
   onMachinesUpdated(callback: (result: MachineListResult) => void): () => void;
+  /** Virtual machines' starts waiting for confirmation and their copies' events
+   *  (mockups v16 D1, D9); confirmed, dismissed or removed from their card. */
+  getMachineStarts(): Promise<import("../machineDiskKey").MachineStartsView>;
+  /** Installs once more a release of a machine's program that was swapped back. */
+  retryMachineProgram(machineId: string): Promise<void>;
+  confirmMachineStart(requestId: string, startHash: string): Promise<import("../machineDiskKey").MachineStartsView>;
+  dismissMachineKeyEvent(eventId: string): Promise<import("../machineDiskKey").MachineStartsView>;
+  removeMachineByDevice(deviceId: string): Promise<import("../machineDiskKey").MachineStartsView>;
+  onMachineStartsChanged(callback: (view: import("../machineDiskKey").MachineStartsView) => void): () => void;
   /** A remote VM's checks: what is installed and signed in there, through the server. */
   checkRemoteVm(machineId: string): Promise<CloudRunWorkerDoctorReport>;
   /** Finish setup of a remote VM; the one already running when there is one. */

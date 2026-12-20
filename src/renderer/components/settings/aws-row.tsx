@@ -8,6 +8,8 @@ export function Row(props: {
   error?: ReactNode;
   action?: { label: string; onClick: () => void; disabled?: boolean; testId?: string; ariaLabel?: string };
   testId?: string;
+  /** More under its lines (a log that opens). */
+  extra?: ReactNode;
 }): JSX.Element {
   return (
     <div className="gen-row" data-testid={props.testId}>
@@ -15,6 +17,7 @@ export function Row(props: {
         <div className="gen-row-title">{props.title}</div>
         {props.desc ? <div className="gen-row-desc">{props.desc}</div> : null}
         {props.error ? <div className="gen-row-error">{props.error}</div> : null}
+        {props.extra}
       </div>
       {props.action ? (
         <div className="gen-actions">

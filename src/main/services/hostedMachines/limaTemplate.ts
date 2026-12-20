@@ -1,6 +1,6 @@
 import { shellQuotePosix } from "../../../shared/shellQuote";
 import { MACHINE_BOOTSTRAP_PATH, MACHINE_LOADER_PATH, machineBootstrapScript } from "../machineBootstrap";
-import { HOSTED_JOINED_PATH, HOSTED_STATE_UNIT, LOADER_ENCRYPTING_LINE, LOADER_RESTARTING_EXIT_CODE } from "../machineDiskScripts";
+import { HOSTED_JOINED_PATH, HOSTED_STATE_UNIT, LOADER_ENCRYPTING_LINE, LOADER_RESTARTING_EXIT_CODE, LOADER_TOOLS_LINE } from "../machineDiskScripts";
 import { HOSTED_IMAGE } from "./hostLayout";
 
 /**
@@ -202,7 +202,8 @@ function hostedJoinScript(name: string): string {
     "  say state waiting-link",
     `  until [ -s ${LINK} ]; do sleep 2; done`,
     "fi",
-    "say step program",
+    // Node first, on the open root: what encrypts the disk runs on it.
+    "say step prepare",
     // Only its own progress lines go to the console; the installers' output
     // stays in the machine's log, and its last line says why one stopped.
     `LOG=${SETUP_LOG}`,
@@ -217,6 +218,7 @@ function hostedJoinScript(name: string): string {
     "  case \"$line\" in \"accordagents: \"*) ;; *) continue;; esac",
     "  text=\"${line#accordagents: }\"",
     `  if [ "$text" = ${shellQuotePosix(LOADER_ENCRYPTING_LINE)} ]; then say step encrypt; fi`,
+    `  if [ "$text" = ${shellQuotePosix(LOADER_TOOLS_LINE)} ]; then say step program; fi`,
     `  if [ "$text" = ${shellQuotePosix(LOADER_JOINING_LINE)} ]; then say step connect; fi`,
     "  say say \"$text\"",
     "done",

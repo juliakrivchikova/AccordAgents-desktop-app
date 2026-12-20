@@ -37,12 +37,13 @@ export function HostedVmState(props: { vm: HostedVm }): JSX.Element {
     case "waiting-link": return <>Waiting for its Server link</>;
     case "stopped": return <>Stopped</>;
     case "failed": return <>Needs attention</>;
-    // Its encrypted disk (agreement on disk encryption, §12; mockup v16 to come).
+    // Its encrypted disk (agreement on disk encryption, §12; mockup v16 E3).
     case "waiting-start": return <>Waiting for {vm.ownerName || "its owner"} to confirm the start</>;
     case "waiting-server": return <>Waiting for {ownerServer(vm)}</>;
     case "removed": return <>Removed by {vm.ownerName || "its owner"}. {vm.ownerName ? `${vm.ownerName}’s server` : "Its owner’s server"} no longer releases its disk key</>;
     case "old-copy": return <>This disk is an old copy and cannot be opened</>;
-    case "copy-running": return <>Another copy of this machine is running</>;
+    case "copy-running": return <>Another copy of this machine is connected to {ownerServer(vm)}</>;
+    case "disk-failed": return <>Could not finish its encrypted disk. Delete it and create it again with a new link</>;
   }
 }
 
@@ -64,7 +65,7 @@ export function HostedMachines(props: {
     {view.vms.map((vm, index) => (
       <div key={vm.id}>
         {index > 0 ? <div className="gen-card-divider" /> : null}
-        <MachineLinkRow testId={`machines-hosted-${vm.id}`} attention={vm.state === "failed"} onOpen={() => props.onOpen(vm)}
+        <MachineLinkRow testId={`machines-hosted-${vm.id}`} attention={vm.state === "failed" || vm.state === "disk-failed"} onOpen={() => props.onOpen(vm)}
           title={<><span className={`gen-aws-swatch is-c${hostedColor(view, vm)}`} aria-hidden />{vm.name} · Linux</>}
           specs={<><span>{hostedSpecs(vm)}</span><span><HostedVmState vm={vm} /></span></>} />
       </div>
@@ -77,7 +78,7 @@ export function HostedMachines(props: {
 export function HostedEmpty(): JSX.Element {
   return (
     <Row testId="machines-hosted-empty" title="No virtual machines on this Mac yet"
-      desc="Each machine runs here and connects to the server whose link you paste when you create it. The first one also prepares this Mac." />
+      desc="Each machine runs here and connects to the server whose link is pasted when it is created. The first one also prepares this Mac." />
   );
 }
 

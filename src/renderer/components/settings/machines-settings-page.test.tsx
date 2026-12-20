@@ -189,7 +189,7 @@ test("a remote VM's page shows its program and connection, and removes it from m
     machines: { machines: [joined], status: [{ machineId: "m-vm", name: joined.name, connected: false }] } });
   await ui.click(ui.find("machines-remote-vm-m-vm"));
   assert.equal(document.querySelector(".settings-view-head h1")?.textContent, "Alex's Mac Studio");
-  assert.equal(ui.find("remote-vm-state")?.querySelector(".gen-row-title")?.textContent, "Offline");
+  assert.equal(ui.find("remote-vm-state")?.textContent, "Offline");
   assert.equal(ui.find("machine-instance-settings"), null, "not the AWS page");
   await ui.click(ui.find("remote-vm-remove"));
   await ui.click(ui.find("remote-vm-remove-dialog-confirm"));

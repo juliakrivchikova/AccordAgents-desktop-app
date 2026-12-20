@@ -1,4 +1,4 @@
-const ASSET_VERSION = "2026-12-20-document-subject";
+const ASSET_VERSION = "2026-12-20-machine-starts";
 // Tied to the marker the documented deploy step bumps, so a new shell really
 // replaces the cached one rather than living beside it.
 const CACHE_NAME = `accordagents-mobile-shell-v73-${ASSET_VERSION}`;
@@ -115,6 +115,9 @@ const UNREAD_META_KEY = "unreadConversations";
 // member that started waiting on a permission or a choice.
 const REPLY_NOTICE_KIND = "mobile.notice.reply";
 const APPROVAL_NOTICE_KIND = "mobile.notice.approval";
+// A virtual machine's start waits for confirmation, or a copy of one tried to
+// start: about no chat, it says what the server wrote (machineStartTexts.ts).
+const MACHINE_NOTICE_KIND = "mobile.notice.machine";
 const HUB_PAIRING_META_KEY = "hub-pairing";
 const HUB_IDENTITY_META_KEY = "hub-identity";
 
@@ -158,7 +161,7 @@ async function backgroundServerSync() {
     return {
       synced: true,
       stored: notices.length,
-      arrivals: notices.map((notice) => ({
+      arrivals: notices.map((notice) => notice.kind === "machine" ? machineArrival(notice) : ({
         conversationId: typeof notice.conversationId === "string" ? notice.conversationId : "",
         kind: notice.kind === "approval" ? APPROVAL_NOTICE_KIND : REPLY_NOTICE_KIND,
         title: typeof notice.title === "string" ? notice.title : "",
@@ -171,6 +174,37 @@ async function backgroundServerSync() {
   } catch (error) {
     return { synced: false, reason: String(error && error.message || error) };
   }
+}
+
+function machineArrival(notice) {
+  const text = (value) => typeof value === "string" ? value.slice(0, 300) : "";
+  return { conversationId: "", kind: MACHINE_NOTICE_KIND, title: text(notice.title), body: text(notice.body) };
+}
+
+/** The machines' notifications, the newest of each (a second for the same
+ *  machine and kind replaces the first), and the open page reads the cards. */
+async function showMachineNotifications(arrivals) {
+  const byTitle = new Map();
+  for (const arrival of arrivals) {
+    if (arrival.kind === MACHINE_NOTICE_KIND && arrival.title) byTitle.set(arrival.title, arrival);
+  }
+  for (const arrival of byTitle.values()) {
+    await self.registration.showNotification(arrival.title, {
+      body: arrival.body,
+      icon: NOTIFICATION_ICON,
+      badge: NOTIFICATION_ICON,
+      tag: "accordagents-machine-" + arrival.title,
+      data: { action: "machine" }
+    });
+  }
+  if (byTitle.size > 0) {
+    try {
+      for (const client of await self.clients.matchAll({ type: "window", includeUncontrolled: true })) client.postMessage({ type: "accord-machine-starts" });
+    } catch {
+      // The page reads them when it next comes to the front.
+    }
+  }
+  return byTitle.size;
 }
 
 function noticeId(value) {
@@ -308,10 +342,11 @@ async function applyBadge(count) {
  *  notification on screen is what iOS counts against the subscription. */
 async function showArrivalNotifications(result, namedOnly) {
   const arrivals = result && result.synced && Array.isArray(result.arrivals) ? result.arrivals : [];
+  const machines = await showMachineNotifications(arrivals).catch(() => 0);
   const notifications = await describeArrivals(arrivals).catch(() => []);
   if (notifications.length === 0) {
-    if (namedOnly) {
-      return false;
+    if (namedOnly || machines > 0) {
+      return machines > 0;
     }
     await self.registration.showNotification(NOTIFICATION_TITLE, {
       body: NOTIFICATION_FALLBACK_BODY,
@@ -410,6 +445,21 @@ self.addEventListener("message", (event) => {
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const data = event.notification.data || {};
+  if (data.action === "machine") {
+    // The machine's card stands over the open chat's composer, or on New
+    // chat, where a fresh start opens.
+    event.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(async (clients) => {
+      for (const client of clients) {
+        if ("focus" in client) {
+          const focused = await client.focus();
+          (focused || client).postMessage({ type: "accord-open-machine-starts" });
+          return focused;
+        }
+      }
+      return self.clients.openWindow("./");
+    }));
+    return;
+  }
   // The chat the notification named, and the message in it it is about. A
   // notification shown before these were kept names only its chat (it opens
   // at its end); the one that says "Open AccordAgents" names none and opens

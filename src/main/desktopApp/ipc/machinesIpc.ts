@@ -52,6 +52,21 @@ export function registerMachinesIpc(desktopApp: DesktopApp): void {
   ipcMain.handle("hosted:resize", (_event, request: ResizeHostedVmRequest) => desktopApp.hostedMachines.resize(request));
   ipcMain.handle("hosted:delete", (_event, vmId: unknown) => desktopApp.hostedMachines.remove(typeof vmId === "string" ? vmId : ""));
 
+  // Try again for a release of its program that was swapped back (F4).
+  ipcMain.handle("machines:program-retry", async (_event, machineId: unknown) => {
+    const id = assertMachineId(machineId);
+    const link = desktopApp.machineLinkService;
+    if (!link?.machineSupports(id, "program.retry")) throw new Error("The machine is not connected now.");
+    await link.operateMachine(id, { op: "program.retry" });
+  });
+
+  // Starts of virtual machines waiting for confirmation (mockups v16 D1, D9).
+  const text = (value: unknown) => typeof value === "string" ? value.slice(0, 200) : "";
+  ipcMain.handle("machine-starts:view", () => desktopApp.machineStartsWatch.view());
+  ipcMain.handle("machine-starts:confirm", (_event, requestId: unknown, startHash: unknown) => desktopApp.machineStartsWatch.confirm(text(requestId), text(startHash)));
+  ipcMain.handle("machine-starts:dismiss", (_event, eventId: unknown) => desktopApp.machineStartsWatch.dismiss(text(eventId)));
+  ipcMain.handle("machine-starts:remove", (_event, deviceId: unknown) => desktopApp.machineStartsWatch.remove(text(deviceId)));
+
   ipcMain.handle("machines:inactivity-questions", (): MachineInactivityQuestion[] => desktopApp.machineInactivityQuestions.list());
 
   ipcMain.handle("machines:inactivity-answer", async (_event, request: AnswerMachineInactivityRequest): Promise<MachineInactivityQuestion[]> => {

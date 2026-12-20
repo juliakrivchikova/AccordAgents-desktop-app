@@ -20,6 +20,9 @@ export function HostedVmPage(props: { view: HostedMachinesView | undefined; vmId
   const vm = props.view?.vms.find((item) => item.id === props.vmId);
   if (!vm) return null;
   const owner = vm.ownerName || "Its owner";
+  // Removed by its owner (mockup v16 E4): its disk can never open again, so
+  // only Delete is left.
+  const removed = vm.state === "removed";
   const remove = async (): Promise<void> => {
     setPending(true);
     setError(undefined);
@@ -40,7 +43,7 @@ export function HostedVmPage(props: { view: HostedMachinesView | undefined; vmId
       <section className="gen-section">
         <div className="gen-card">
           <div className="gen-aws-summary">
-            <div className="gen-aws-summary-main"><strong className="gen-aws-state" data-testid="hosted-vm-state">{vm.state === "running" ? "Running" : <HostedVmState vm={vm} />}</strong></div>
+            <div className="gen-aws-summary-main"><strong className="gen-aws-state" data-testid="hosted-vm-state">{vm.state === "running" ? "Running" : removed ? `Removed by ${vm.ownerName || "its owner"}` : <HostedVmState vm={vm} />}</strong></div>
             <div className="gen-aws-specs">
               <span>{vm.system}</span><span>{vm.cpus} cores</span><span>{gb(vm.memoryBytes)} GB RAM</span><span>{gb(vm.diskBytes)} GB disk</span>
             </div>
@@ -52,7 +55,9 @@ export function HostedVmPage(props: { view: HostedMachinesView | undefined; vmId
         <h2 className="gen-section-title gen-section-title-solo">Owner</h2>
         <div className="gen-card">
           <Row testId="hosted-vm-owner" title={vm.ownerName ? ownerServer(vm) : "Its owner’s server"}
-            desc={`${vm.state === "running" ? "Connected · the" : "The"} machine runs ${owner}’s agents. ${owner}’s chats are on that server; AccordAgents does not show them here.`} />
+            desc={vm.state === "removed"
+              ? `${owner} removed this machine. ${owner}’s server no longer releases its disk key, so it cannot start again.`
+              : `${vm.state === "running" ? "Connected · the" : "The"} machine runs ${owner}’s agents. ${owner}’s chats are on that server; AccordAgents does not show them here.`} />
         </div>
       </section>
       <section className="gen-section">
@@ -60,12 +65,12 @@ export function HostedVmPage(props: { view: HostedMachinesView | undefined; vmId
         <div className="gen-card">
           <Row title="Memory, processors, disk"
             desc={`${gb(vm.memoryBytes)} GB · ${vm.cpus} cores · ${gb(vm.diskBytes)} GB${used}. Memory can be made smaller, but not below what the machine uses; the disk only grows.`}
-            action={{ label: "Change size…", onClick: () => setSizing(true), testId: "hosted-vm-size", disabled: vm.state === "creating" }} />
+            action={removed ? undefined : { label: "Change size…", onClick: () => setSizing(true), testId: "hosted-vm-size", disabled: vm.state === "creating" }} />
         </div>
       </section>
       <section className="gen-section">
         <div className="gen-card">
-          <Row title="Delete machine" desc={`Deletes the machine and everything on its disk. ${owner}’s server and chats stay.`}
+          <Row title="Delete machine" desc={removed ? `Deletes the machine and frees its ${gb(vm.diskBytes)} GB on this Mac.` : `Deletes the machine and everything on its disk. ${owner}’s server and chats stay.`}
             action={{ label: "Delete…", onClick: () => { setError(undefined); setDeleting(true); }, testId: "hosted-vm-delete" }} />
         </div>
       </section>
@@ -105,7 +110,7 @@ function HostedResizeDialog(props: { vm: HostedVm; open: boolean; onClose: () =>
   };
   return (
     <AwsDialog open={props.open} title="Change size" testId="hosted-resize" busy={busy} onClose={props.onClose}
-      description={`${vm.name}’s machine restarts to take the new size.`}
+      description={`${vm.name}’s machine restarts to take the new size and starts again once ${vm.ownerName || "its owner"} confirms its start.`}
       actions={<>
         <Button type="button" variant="outline" size="sm" disabled={busy} onClick={props.onClose}>Cancel</Button>
         <Button type="button" size="sm" data-testid="hosted-resize-submit" disabled={!limits || !changed || busy} onClick={() => void save()}>Change size</Button>
@@ -114,7 +119,7 @@ function HostedResizeDialog(props: { vm: HostedVm; open: boolean; onClose: () =>
       {limits ? <div className="flex flex-col gap-4">
         <HostedSizeFields limits={limits} size={size} current={current} onChange={setSize} />
         <p className="text-xs leading-relaxed text-muted-foreground">
-          Disk: at least {limits.minDiskGiB} GB — it only grows. Memory: at least {limits.minMemoryGiB} GB.
+          Disk only grows: at least {limits.minDiskGiB} GB. Memory: at least {limits.minMemoryGiB} GB.
         </p>
         <p className="text-xs leading-relaxed text-muted-foreground">
           Free on this Mac: {Math.max(0, limits.maxMemoryGiB - current.memoryGiB)} GB memory · {Math.max(0, limits.maxDiskGiB - current.diskGiB)} GB disk.

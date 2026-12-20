@@ -257,15 +257,15 @@ export class MachineProgramUpdater {
     if (this.switchFailed?.digest === offer.digest) return waiting("Switching to this release failed. Try again to install it once more.");
     if (this.trial) return waiting("The release that runs is still on trial.");
     const server = await this.options.serverVersion().catch(() => undefined);
-    if (!server) return this.later(offer, "Its server cannot be asked which program it runs.");
+    if (!server) return this.later(offer, "Its server cannot be asked which program it runs.", "server");
     // Never newer than its server (an older server would undo what it writes).
-    if (compareVersions(offer.version, server) > 0) return this.later(offer, `Its server runs ${server}; it is updated first.`);
+    if (compareVersions(offer.version, server) > 0) return this.later(offer, `Its server runs ${server}; it is updated first.`, "server");
     const release = releaseName(offer);
     const target = path.join(this.releasesDir, release);
     try {
       if (!this.whole(target, offer)) {
         const free = await (this.options.freeBytes ?? freeBytes)(this.options.installRoot);
-        if (free < STAGING_RESERVE_BYTES + offer.archive.byteLength * 20) return this.later(offer, "There is not enough free disk space to install it.");
+        if (free < STAGING_RESERVE_BYTES + offer.archive.byteLength * 20) return this.later(offer, "There is not enough free disk space to install it.", "space");
         this.setPending({ version: offer.version, digest: offer.digest, state: "downloading" });
         const archive = await this.keepArchive(offer);
         this.setPending({ version: offer.version, digest: offer.digest, state: "installing" });
@@ -284,8 +284,8 @@ export class MachineProgramUpdater {
   }
 
   /** Waits, says why, and looks again later. */
-  private later(offer: MachineRuntimeOffer, reason: string): void {
-    this.setPending({ version: offer.version, digest: offer.digest, state: "waiting", reason });
+  private later(offer: MachineRuntimeOffer, reason: string, waitsFor?: "server" | "space"): void {
+    this.setPending({ version: offer.version, digest: offer.digest, state: "waiting", reason, ...(waitsFor ? { waitsFor } : {}) });
     if (this.retryTimer) clearTimeout(this.retryTimer);
     this.retryTimer = setTimeout(() => { if (this.wanted?.digest === offer.digest) this.want(this.wanted); }, STAGING_RETRY_MS);
     this.retryTimer.unref?.();

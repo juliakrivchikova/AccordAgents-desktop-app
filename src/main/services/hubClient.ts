@@ -42,7 +42,7 @@ import {
   type HubMachineEnrollRequest, type HubMachineEnrollResponse, type HubMachineInvite, type HubMachineJoinCheckResponse
 } from "../../shared/machineJoin";
 import {
-  MACHINE_DISK_KEY_CONFIRM_PATH, MACHINE_DISK_KEY_MOVE_PATH, MACHINE_DISK_KEY_PATH, MACHINE_STARTS_CONFIRM_PATH, MACHINE_STARTS_PATH, type MachineDiskKeyConfirmRequest, type MachineDiskKeyMoveRequest,
+  MACHINE_DISK_KEY_CONFIRM_PATH, MACHINE_DISK_KEY_MOVE_PATH, MACHINE_DISK_KEY_PATH, MACHINE_STARTS_CONFIRM_PATH, MACHINE_STARTS_DISMISS_PATH, MACHINE_STARTS_PATH, MACHINE_STARTS_REMOVE_PATH, type MachineDiskKeyConfirmRequest, type MachineDiskKeyMoveRequest,
   type MachineDiskKeyNextRequest, type MachineDiskKeyRecord, type MachineDiskKeyState, type MachineStartsResponse
 } from "../../shared/machineDiskKey";
 
@@ -385,6 +385,16 @@ export class HubClient {
   /** The owner's explicit yes to one start. */
   confirmMachineStart(requestId: string, startHash: string): Promise<{ ok: boolean }> {
     return this.request("POST", MACHINE_STARTS_CONFIRM_PATH, JSON.stringify({ requestId, startHash }), "application/json");
+  }
+
+  /** The owner read a copy's event: gone on all her devices. */
+  /** Removes a machine of hers by its device: its key is released no more. */
+  removeMachineByDevice(deviceId: string): Promise<{ ok: boolean }> {
+    return this.request("POST", MACHINE_STARTS_REMOVE_PATH, JSON.stringify({ deviceId }), "application/json");
+  }
+
+  dismissMachineKeyEvent(eventId: string): Promise<{ ok: boolean }> {
+    return this.request("POST", MACHINE_STARTS_DISMISS_PATH, JSON.stringify({ eventId }), "application/json");
   }
 
   /** An encrypted VM's own disk key record, and its next one while a

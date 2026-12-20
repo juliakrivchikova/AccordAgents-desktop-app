@@ -21,6 +21,7 @@ import { FOLDER_BUSY_REASON, folderBusy, normalizeProjectPath, projectLabelForPa
 import { useComposerNoticeClearance } from "./use-composer-notice-clearance";
 import { FolderPicker } from "./new-chat-folder-picker";
 import { NewChatComposerToolbar } from "./new-chat-composer-toolbar";
+import { ChatMachineStartsDock } from "./chat-machine-start-cards";
 import { handleNewChatPromptKeyDown } from "./new-chat-prompt-keydown";
 import { useNewChatPromptEffects } from "./use-new-chat-prompt-effects";
 import { useNewChatMainSession } from "./use-new-chat-main-session";
@@ -197,6 +198,7 @@ export function NewChatScreen(props: NewChatScreenProps): JSX.Element {
       {/* The composer stands where the chat keeps its own, with the same
           strip, so nothing moves when the chat starts. */}
       <div ref={dockRef} className="new-chat-dock" hidden={needsProviderSetup}>
+        <ChatMachineStartsDock />
         {props.repoInfo && !props.repoInfo.isRepo && props.repoInfo.error && (
           <div className="repo-status new-chat-repo-status bad">
             <XCircleIcon size={16} aria-hidden />

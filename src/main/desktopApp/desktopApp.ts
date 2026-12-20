@@ -12,6 +12,7 @@ import type { ScriptService } from "../services/scripts";
 import type { ScriptHub } from "../services/scriptHub";
 import type { HubClient } from "../services/hubClient";
 import type { PlanUsageLink } from "../services/planUsageLink";
+import type { MachineStartsWatch } from "../services/machineStartsWatch";
 import type { ServerChatLink } from "../services/serverChatLink";
 import type { MemoryMirror } from "../services/memoryMirror";
 import type { DesktopTasks } from "../services/desktopTasks";
@@ -132,6 +133,8 @@ export interface DesktopApp {
   hubClient: HubClient | undefined;
   /** The plan usage rings: this computer's CLI accounts and the machines' through the server. */
   planUsageLink: PlanUsageLink;
+  /** Virtual machines' starts waiting for confirmation, and their copies' events. */
+  machineStartsWatch: MachineStartsWatch;
   hubRosterPublish: Promise<void> | undefined;
   hubRosterAgain: boolean;
   hubRosterRetry: ReturnType<typeof setTimeout> | undefined;

@@ -136,16 +136,16 @@ test("never newer than its server, never older than itself, never without room",
   const c = await release("1.1.0");
   const old = await release("0.9.0");
   const s = await stand(t, [c, old]);
-  for (const [options, reason] of [
-    [{ server: "1.0.5" }, "Its server runs 1.0.5; it is updated first."],
-    [{ server: undefined }, "Its server cannot be asked which program it runs."],
-    [{ server: "1.1.0", free: 512 * 1024 ** 2 }, "There is not enough free disk space to install it."]
+  for (const [options, reason, waitsFor] of [
+    [{ server: "1.0.5" }, "Its server runs 1.0.5; it is updated first.", "server"],
+    [{ server: undefined }, "Its server cannot be asked which program it runs.", "server"],
+    [{ server: "1.1.0", free: 512 * 1024 ** 2 }, "There is not enough free disk space to install it.", "space"]
   ] as const) {
     const updater = s.updater(options);
     await updater.start();
     updater.want(c.offer);
     await settled(updater);
-    assert.deepEqual(updater.report().pending, { version: "1.1.0", digest: c.offer.digest, state: "waiting", reason });
+    assert.deepEqual(updater.report().pending, { version: "1.1.0", digest: c.offer.digest, state: "waiting", reason, waitsFor });
     updater.stop();
   }
   const updater = s.updater({ server: "1.1.0" });

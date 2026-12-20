@@ -40,7 +40,7 @@ export function AddMachineDialog(props: {
         <div className="border-t border-ui-border-subtle" />
         <MachineOption
           title="Remote VM"
-          desc="Someone creates it for you on their computer, with a link from you."
+          desc="Created on another computer with a Server link from here."
           action="Get link"
           testId="machines-add-remote-vm"
           onClick={props.onRemoteVm}

@@ -83,7 +83,7 @@ export class RemoteVmSetup {
     try {
       const machineId = snapshot.machineId;
       const machine = await this.deps.machine(machineId);
-      if (!machine) throw new Error("This VM is no longer among your machines.");
+      if (!machine) throw new Error("This VM is no longer among the machines.");
       const link = this.connected(machineId);
       if (!choice && await waitsForChoice(this.deps.firstChoice, machineId)) throw new Error("Choose what the VM gets from this computer first.");
       const hello = machine.lastHello;

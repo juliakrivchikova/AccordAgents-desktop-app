@@ -3,7 +3,7 @@ import { chmod, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/
 import path from "node:path";
 import { MACHINE_BOOTSTRAP_PATH, MACHINE_LOADER_PATH } from "../main/services/machineBootstrap";
 import {
-  HOSTED_STATE_UNIT, LOADER_ENCRYPTING_LINE, MACHINE_DISK_HOOK_PATH, MACHINE_DISK_INITRAMFS_NEEDS, MACHINE_DISK_KEY_FILE, MACHINE_DISK_KEYSCRIPT_PATH,
+  HOSTED_STATE_UNIT, LOADER_ENCRYPTING_LINE, LOADER_TOOLS_LINE, MACHINE_DISK_HOOK_PATH, MACHINE_DISK_INITRAMFS_NEEDS, MACHINE_DISK_KEY_FILE, MACHINE_DISK_KEYSCRIPT_PATH,
   MACHINE_DISK_MAPPER, MACHINE_DISK_STATE_DIR, MACHINE_DISK_UNLOCK_PATH, MACHINE_DISK_WATCHDOG_PATH, MACHINE_DISK_WATCHDOG_STOP_PATH,
   machineDiskInitramfsHook, machineDiskKeyscript, machineDiskLibScript, machineDiskPassFunctions, machineDiskUnlockScript,
   machineDiskWatchdogScript, machineDiskWatchdogStopScript
@@ -316,6 +316,7 @@ export async function encryptAndSetUp(options: { user: string; name: string }, l
   await configureNewRoot(disk);
   // What a machine needs goes onto the encrypted disk, not the small open
   // root it was copied from (§5.3); run again, it does only what is missing.
+  say(LOADER_TOOLS_LINE);
   await chroot(["/bin/bash", MACHINE_BOOTSTRAP_PATH], { lines: (line) => process.stdout.write(`${line}\n`) });
   // The program, its identity, the claim with the disk's record: all on the
   // encrypted disk, by this same loader run inside it.

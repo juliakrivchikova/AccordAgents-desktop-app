@@ -111,11 +111,16 @@ export interface MachineStartRequestView {
   address: string;
   /** Not the address of the last start the server released. */
   addressChanged: boolean;
+  /** The address of that last released start, when there was one. */
+  lastAddress?: string;
   /** When the machine last read the server, if it ever did. */
   lastSeenAt?: string;
   startHash: string;
   /** Someone confirmed it; it waits for the machine to take its key. */
   confirmedAt?: string;
+  /** The machine is connected to the server now (what its Remove says); a
+   *  server from before leaves it out. */
+  online?: boolean;
 }
 
 /** A copy of a running machine tried to start. */
@@ -126,18 +131,52 @@ export interface MachineKeyEventView {
   kind: "copy-while-running";
   at: string;
   address: string;
+  online?: boolean;
+}
+
+/** The owner removed a machine from a phone: the server releases its key no
+ *  more, and her computer finishes the removal when it is next on. */
+export interface MachineRemovalView {
+  deviceId: string;
+  requestedAt: string;
 }
 
 export interface MachineStartsResponse {
   ok: true;
   requests: MachineStartRequestView[];
   events: MachineKeyEventView[];
+  /** A server from before the phone could remove a machine leaves it out. */
+  removals?: MachineRemovalView[];
+}
+
+/** What this computer shows of them, each with the machine it knows by that
+ *  device and whether that machine is connected now (what its Remove says). */
+export interface MachineStartsView {
+  requests: Array<MachineStartRequestView & MachineStartsLocal>;
+  events: Array<MachineKeyEventView & MachineStartsLocal>;
+}
+
+export interface MachineStartsLocal {
+  machineId?: string;
+  online?: boolean;
 }
 
 /** POST /v1/machine-starts/confirm: the owner's explicit yes to one start. */
 export interface MachineStartConfirmRequest {
   requestId: string;
   startHash: string;
+}
+
+/** POST /v1/machine-starts/dismiss: the owner read a copy's event (Got it). */
+export interface MachineKeyEventDismissRequest {
+  eventId: string;
+}
+
+/** POST /v1/machine-starts/remove: the owner removes a machine where she
+ *  answers its start or a copy's event; from a phone her computer is not
+ *  needed for its key to be released no more. */
+export interface MachineRemoveRequest {
+  deviceId: string;
 }
 
 /** A live word to the owner's devices: read the starts again. */
@@ -152,6 +191,8 @@ export const MACHINE_DISK_KEY_CONFIRM_PATH = "/v1/machine/disk-key/confirm";
 export const MACHINE_DISK_KEY_MOVE_PATH = "/v1/machine/disk-key/move";
 export const MACHINE_STARTS_PATH = "/v1/machine-starts";
 export const MACHINE_STARTS_CONFIRM_PATH = "/v1/machine-starts/confirm";
+export const MACHINE_STARTS_DISMISS_PATH = "/v1/machine-starts/dismiss";
+export const MACHINE_STARTS_REMOVE_PATH = "/v1/machine-starts/remove";
 
 /** How often a waiting machine asks. */
 export const MACHINE_UNLOCK_POLL_MS = 5_000;

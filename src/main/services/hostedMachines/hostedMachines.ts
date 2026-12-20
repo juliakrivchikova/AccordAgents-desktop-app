@@ -33,18 +33,21 @@ export interface HostedMachinesDeps {
 }
 
 const GIB = 1024 ** 3;
-const STEP_IDS: HostedCreateStepId[] = ["create", "system", "program", "connect"];
+const STEP_IDS: HostedCreateStepId[] = ["create", "system", "encrypt", "program", "confirm", "connect"];
 /** Lima's first start downloads the system image (about 600 MB). */
 const START_TIMEOUT_S = 30 * 60;
 /** A machine's states that say more than its creation's step. */
 const OWN_STATES: ReadonlySet<HostedVmState> = new Set<HostedVmState>([
-  "running", "waiting-owner", "waiting-link", "failed", "waiting-start", "waiting-server", "removed", "old-copy", "copy-running"
+  "running", "waiting-owner", "waiting-link", "failed", "waiting-start", "waiting-server", "removed", "old-copy", "copy-running", "disk-failed"
 ]);
 /** The machine's own setup: its packages, its program, joining. */
 const SETUP_TIMEOUT_MS = 60 * 60_000;
 /** Its owner's computer accepts it by itself when it is open; a machine
  *  waits longer for one that is closed, without this window. */
 const OWNER_WAIT_MS = 3 * 60_000;
+/** How long the window follows its first start waiting for its owner: the
+ *  machine waits as long as it takes, the window says so and ends. */
+const CONFIRM_WAIT_MS = 30 * 60_000;
 
 interface Creation {
   snapshot: HostedCreateSnapshot;
@@ -175,15 +178,16 @@ export class HostedMachines {
       this.setStep(creation, "system", "current", "The first machine on this Mac downloads Ubuntu (about 600 MB).");
       await this.command(["start", vmId, String(START_TIMEOUT_S)], { timeoutMs: (START_TIMEOUT_S + 60) * 1000 });
       this.setStep(creation, "system", "done");
-      step = "program";
-      this.setStep(creation, "program", "current");
+      step = "encrypt";
+      this.setStep(creation, "encrypt", "current", this.encryptDetail(creation));
       await this.giveLink(creation);
       step = await this.followSetup(creation);
       creation.snapshot = { ...creation.snapshot, phase: "done" };
       this.emit(creation);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      this.setStep(creation, step, "failed", message);
+      // The step it stopped at, wherever the machine's own setup had got to.
+      this.setStep(creation, creation.snapshot.steps.find((item) => item.state === "current")?.id ?? step, "failed", message);
       // Nothing of a machine that never got its link is worth keeping.
       if (created && (step === "create" || step === "system")) await this.command(["delete", vmId], { timeoutMs: 5 * 60_000 }).catch(() => undefined);
       creation.snapshot = { ...creation.snapshot, phase: "error", message };
@@ -207,13 +211,22 @@ export class HostedMachines {
     throw lastError instanceof Error ? lastError : new Error("The machine did not take its link.");
   }
 
-  /** The machine's own setup, from its console lines, until its server
-   *  accepted it (or its owner's computer is not there to accept it). */
+  /** The machine's own setup, from its console lines, until it is
+   *  connected to its server (or its owner is not there yet to accept it or
+   *  to confirm its first start: it goes on by itself then). */
   private async followSetup(creation: Creation): Promise<HostedCreateStepId> {
     const started = this.now();
-    let step: HostedCreateStepId = "program";
+    const owner = creation.snapshot.ownerName;
+    // Moved on by reach() too, so it is not narrowed to its first value.
+    let step = "encrypt" as HostedCreateStepId;
     let pendingSince: number | undefined;
+    let confirmSince: number | undefined;
     let lastCheck = 0;
+    const reach = (next: HostedCreateStepId, detail?: string): void => {
+      for (const id of STEP_IDS.slice(STEP_IDS.indexOf(step), STEP_IDS.indexOf(next))) this.setStep(creation, id, "done");
+      step = next;
+      this.setStep(creation, next, "current", detail);
+    };
     for (;;) {
       await this.sleep(3_000);
       const output = await this.command(["status"], { timeoutMs: 30_000 });
@@ -221,57 +234,62 @@ export class HostedMachines {
       if (!vm) throw new Error("The machine is gone from this Mac.");
       if (vm.state === "waiting-link") await this.giveLink(creation);
       if (vm.state === "failed" && vm.detail) throw new Error(vm.detail);
-      const owner = creation.snapshot.ownerName;
       if (vm.state === "removed") throw new Error(`${owner} removed the machine from ${owner}’s server.`);
       if (vm.state === "old-copy") throw new Error("Its disk is an old copy and cannot be opened.");
-      if (vm.state === "copy-running") throw new Error("Another copy of this machine is running.");
+      if (vm.state === "copy-running") throw new Error(`Another copy of this machine is connected to ${owner}’s server.`);
+      if (vm.state === "disk-failed") throw new Error("Could not finish its encrypted disk. Delete it and create it again with a new link.");
       // Set up in its encrypted disk, it restarts from there; under Apple's
       // virtualization a restart stops it, so it is started again.
       if (vm.state === "stopped") {
         await this.command(["start", creation.snapshot.vmId, "600", "running"], { timeoutMs: 6 * 60_000 });
         continue;
       }
+      if (vm.state === "running") {
+        reach("connect");
+        this.setStep(creation, "connect", "done");
+        creation.snapshot = { ...creation.snapshot, message: `The machine is connected to ${owner}’s server.` };
+        return "connect";
+      }
       // Its first start from its encrypted disk waits for its owner, as every
       // start does (agreement on disk encryption, §5.5).
-      if (vm.state === "waiting-start") {
-        this.setStep(creation, "program", "done");
-        this.setStep(creation, "connect", "done", `Waiting for ${owner} to confirm the start.`);
-        creation.snapshot = { ...creation.snapshot, message: `The machine starts once ${owner} confirms its start on ${owner}’s phone or computer.` };
-        return "connect";
+      if (vm.state === "waiting-start" || vm.state === "waiting-server") {
+        if (step !== "confirm") reach("confirm", `${owner} is asked on ${owner}’s computer and phone. Every start of the machine waits for ${owner}.`);
+        confirmSince ??= this.now();
+        if (this.now() - confirmSince > CONFIRM_WAIT_MS) {
+          this.setStep(creation, "confirm", "done", `Waiting for ${owner} to confirm the start.`);
+          creation.snapshot = { ...creation.snapshot, message: `The machine starts once ${owner} confirms its start on ${owner}’s phone or computer.` };
+          return "confirm";
+        }
+        continue;
+      }
+      // Confirmed: it opens its disk and connects.
+      if (step === "confirm") {
+        reach("connect");
+        continue;
       }
       const said = vm.detail;
-      const reachedConnect = output.includes(`line ${creation.snapshot.vmId} accordagents-step connect`);
-      if (reachedConnect && step === "program") {
-        this.setStep(creation, "program", "done");
-        step = "connect";
-        this.setStep(creation, "connect", "current");
-      } else if (said) {
-        this.setStep(creation, step, "current", said);
-      }
-      if (vm.state === "running") {
-        this.setStep(creation, "program", "done");
-        this.setStep(creation, "connect", "done");
-        creation.snapshot = { ...creation.snapshot, message: `The machine is connected to ${creation.snapshot.ownerName}’s server.` };
-        return "connect";
-      }
-      // Its owner's server says how its claim stands.
-      if (step === "connect" && creation.link && this.now() - lastCheck > 15_000) {
+      if (step === "encrypt" && output.includes(`line ${creation.snapshot.vmId} accordagents-step program`)) reach("program", said);
+      else if (step === "program" && said) this.setStep(creation, "program", "current", said);
+      // Joining its owner's server: the server says how its claim stands.
+      const joining = output.includes(`line ${creation.snapshot.vmId} accordagents-step connect`);
+      if (joining && step === "program" && creation.link && this.now() - lastCheck > 15_000) {
         lastCheck = this.now();
         const claim = await (this.deps.checkLink ?? checkServerLink)(creation.link.link).then((checked) => checked.state, () => undefined);
-        if (claim === "refused") throw new Error(`${creation.snapshot.ownerName}’s computer did not accept the machine.`);
+        if (claim === "refused") throw new Error(`${owner}’s computer did not accept the machine.`);
         if (claim === "pending") pendingSince ??= this.now();
         else if (claim) pendingSince = undefined;
         if (pendingSince !== undefined && this.now() - pendingSince > OWNER_WAIT_MS) {
-          this.setStep(creation, "connect", "done", `Waiting for ${creation.snapshot.ownerName}’s computer to accept it.`);
-          creation.snapshot = {
-            ...creation.snapshot,
-            message: `The machine waits until ${creation.snapshot.ownerName} opens AccordAgents; it connects then by itself.`
-          };
-          return "connect";
+          this.setStep(creation, "program", "done", `Waiting for ${owner}’s computer to accept it.`);
+          creation.snapshot = { ...creation.snapshot, message: `The machine waits until ${owner} opens AccordAgents; it connects then by itself.` };
+          return "program";
         }
       }
       if (this.now() - started > SETUP_TIMEOUT_MS) throw new Error(`The machine's setup did not finish in an hour${said ? `: ${said}` : "."}`);
     }
+  }
+
+  private encryptDetail(creation: Creation): string {
+    return `Its key is kept on ${creation.snapshot.ownerName}’s server. Nobody on this Mac can open the disk.`;
   }
 
   /** A new size (A7): memory and processors both ways, never below what

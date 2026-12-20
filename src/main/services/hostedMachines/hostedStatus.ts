@@ -151,7 +151,7 @@ function toVm(id: string, vm: Collected): HostedVm {
     state = DISK_STATES[progress.state as keyof typeof DISK_STATES];
     detail = undefined;
   } else if (progress.state === "disk-failed") {
-    state = "failed";
+    state = "disk-failed";
   } else if (progress.state === "failed") {
     state = "setting-up";
   } else if (progress.step === "unlock") {

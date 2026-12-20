@@ -178,6 +178,20 @@ export interface MachineReport {
    *  swapped back (agreement «единый механизм…», 2.6); absent from a program
    *  that does not update itself. */
   program?: MachineProgramReport;
+  /** What the machine is (its page shows it); absent from older programs. */
+  system?: MachineSystemSummary;
+  /** Its move to the server its owner's computer uses failed last with this
+   *  (mockup v16 G2); it tries again every 5 minutes meanwhile. */
+  serverMoveFailure?: { reason: string; at: string };
+}
+
+export interface MachineSystemSummary {
+  /** "Ubuntu 24.04". */
+  os: string;
+  cores: number;
+  memoryBytes: number;
+  /** The whole disk its root file system is on, when it could be read. */
+  diskBytes?: number;
 }
 
 export interface MachineReportBody {

@@ -322,3 +322,9 @@
 .new-chat-picker .members-sheet-panel {
   max-height: 78%;
 }
+
+/* A machine's start to confirm, over New chat's card as over a chat's
+   composer, its sides in line with the card's. */
+.new-chat-machine-dock {
+  padding: 0 10px 8px;
+}

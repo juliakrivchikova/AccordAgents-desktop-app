@@ -136,11 +136,13 @@ export function HostedCreateDialog(props: { open: boolean; onClose: () => void; 
   );
 }
 
-const CREATE_LABEL: Record<HostedCreateStepId, string> = {
-  create: "Create the machine",
-  system: "Install Ubuntu 24.04",
-  program: "Cloud program and tools",
-  connect: "Connect to the server"
+const CREATE_LABEL: Record<HostedCreateStepId, (owner: string) => string> = {
+  create: () => "Create the machine",
+  system: () => "Install Ubuntu 24.04",
+  encrypt: () => "Encrypt the disk",
+  program: () => "Cloud program and tools",
+  confirm: (owner) => `${owner} confirms the start`,
+  connect: (owner) => `Connect to ${owner}’s server`
 };
 
 /** Creating one machine (mockup A4). Hiding it leaves the creation running. */
@@ -150,7 +152,7 @@ export function HostedCreatingDialog(props: { snapshot: HostedCreateSnapshot | u
   const live = snapshot.phase === "running";
   const failed = snapshot.phase === "error";
   const owner = snapshot.ownerName;
-  const label = (id: string): string => id === "connect" ? `Connect to ${owner}’s server` : CREATE_LABEL[id as HostedCreateStepId];
+  const label = (id: string): string => CREATE_LABEL[id as HostedCreateStepId](owner);
   return (
     <AwsDialog open={props.open} title={failed ? "The machine was not created" : live ? `Creating ${snapshot.name}’s machine` : `${snapshot.name}’s machine is ready`}
       testId="hosted-creating" dismissible={!live} onClose={props.onClose}

@@ -108,3 +108,10 @@ export { ALERT_CALL_CONTACT_PHOTO_PNG_BASE64 } from "./alertCallContactPhoto";
 // The bottom of the timeline: replies being written last, the User's
 // messages not taken yet under them, a taken one where it was taken.
 export { orderTimelineBottom, timelinePlacedAt, withoutRemovedMessages } from "./timelineBottom";
+// A virtual machine's start to confirm and a copy that tried to start: the
+// same words on the phone's card as on the computer's (mockups v16 D4).
+export {
+  MACHINE_COPY_EXPLAINED, MACHINE_EVENT_GOT_IT, MACHINE_REMOVE_DETAIL, MACHINE_REMOVE_OPTION, MACHINE_START_CONFIRM, MACHINE_START_SHORT,
+  machineClock, machineCopyTitle, machineRemoveDescription, machineRemoveTitle, machineStartFacts, machineStartTitle
+} from "./machineStartTexts";
+export { MACHINE_STARTS_CONFIRM_PATH, MACHINE_STARTS_DISMISS_PATH, MACHINE_STARTS_PATH, MACHINE_STARTS_REMOVE_PATH } from "./machineDiskKey";

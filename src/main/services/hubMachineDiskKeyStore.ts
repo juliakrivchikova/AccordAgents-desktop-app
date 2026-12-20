@@ -54,6 +54,13 @@ export const MACHINE_DISK_KEY_SCHEMA_SQL = `
     address text not null,
     unique(device_id, kind, start_hash)
   );
+  -- The owner removed the machine from a phone: its key is gone, and her
+  -- computer finishes the removal (the roster) when it is next on.
+  create table if not exists hub_machine_removals (
+    device_id text primary key,
+    requested_at text not null,
+    requested_by text not null
+  );
 `;
 
 /** Which machines may hold a key: on the roster, or with a claim the owner
@@ -76,6 +83,7 @@ export function machineDiskKeyRosterSql(now: string): string {
     delete from hub_machine_disk_key_releases where device_id not in (select device_id from hub_machine_disk_key_machines);
     delete from hub_machine_starts where device_id not in (select device_id from hub_machine_disk_key_machines);
     delete from hub_machine_key_events where device_id not in (select device_id from hub_machine_disk_key_machines);
+    delete from hub_machine_removals where device_id not in (select device_id from hub_devices where role = 'machine');
   `;
 }
 
@@ -84,10 +92,12 @@ export function machineDiskKeyRosterSql(now: string): string {
 export function machineDiskKeyClaimSql(deviceId: string, record: MachineDiskKeyRecord, now: string, when: string): string {
   return `
     insert into hub_machine_disk_key_machines(device_id, created_at) select ${quote(deviceId)}, ${quote(now)} where ${when}
+      and not exists (select 1 from hub_machine_removals where device_id = ${quote(deviceId)})
       on conflict(device_id) do nothing;
     insert into hub_machine_disk_keys(device_id, generation, confirm_key, wrapped_key, pending, created_at)
       select ${quote(deviceId)}, ${record.generation}, ${quote(record.confirmKey)}, ${quote(record.wrappedKey)}, 0, ${quote(now)}
-      where ${when} and (select count(*) from hub_machine_disk_keys where device_id = ${quote(deviceId)}) = 0;
+      where ${when} and (select count(*) from hub_machine_disk_keys where device_id = ${quote(deviceId)}) = 0
+        and exists (select 1 from hub_machine_disk_key_machines where device_id = ${quote(deviceId)});
   `;
 }
 
@@ -215,6 +225,7 @@ export class HubMachineDiskKeyStore {
       begin immediate;
       insert into hub_machine_disk_key_machines(device_id, created_at, on_roster_at)
         select ${device}, ${quote(now)}, ${quote(now)} where exists (select 1 from hub_devices where device_id = ${device} and role = 'machine')
+          and not exists (select 1 from hub_machine_removals where device_id = ${device})
         on conflict(device_id) do nothing;
       insert into hub_machine_disk_keys(device_id, generation, confirm_key, wrapped_key, pending, created_at)
         select ${device}, ${record.generation}, ${quote(record.confirmKey)}, ${quote(record.wrappedKey)}, 0, ${quote(now)}
@@ -355,6 +366,48 @@ export class HubMachineDiskKeyStore {
     const rows = await this.database.query<{ name: string | null }>(`
       select json_extract(claim_json, '$.name') as name from hub_machine_invites where device_id = ${quote(deviceId)} order by claimed_at desc limit 1;`);
     return typeof rows[0]?.name === "string" && rows[0].name ? rows[0].name : undefined;
+  }
+
+  /** A copy's event the owner read: gone for all her devices. */
+  async dismissEvent(eventId: string): Promise<void> {
+    await this.init();
+    await this.database.execute(`delete from hub_machine_key_events where event_id = ${quote(eventId)};`);
+  }
+
+  /**
+   * The owner removed the machine where she answers its start (a phone
+   * without her computer): in one transaction its key, what was released,
+   * its starts and events go, as when it leaves the roster, and the removal
+   * is kept for her computer to finish. False for a device that is no
+   * machine of hers.
+   */
+  async remove(deviceId: string, by: string, now: string): Promise<boolean> {
+    await this.init();
+    const device = quote(deviceId);
+    const rows = await this.database.query<{ held: number }>(`
+      begin immediate;
+      insert into hub_machine_removals(device_id, requested_at, requested_by) select ${device}, ${quote(now)}, ${quote(by)}
+        where ${MAY_HOLD(device)} on conflict(device_id) do nothing;
+      delete from hub_machine_disk_keys where device_id in (select device_id from hub_machine_removals where device_id = ${device});
+      delete from hub_machine_disk_key_releases where device_id in (select device_id from hub_machine_removals where device_id = ${device});
+      delete from hub_machine_starts where device_id in (select device_id from hub_machine_removals where device_id = ${device});
+      delete from hub_machine_key_events where device_id in (select device_id from hub_machine_removals where device_id = ${device});
+      delete from hub_machine_disk_key_machines where device_id in (select device_id from hub_machine_removals where device_id = ${device});
+      commit;
+      select count(*) as held from hub_machine_removals where device_id = ${device};
+    `);
+    return Number(rows[0]?.held ?? 0) === 1;
+  }
+
+  async removed(deviceId: string): Promise<boolean> {
+    await this.init();
+    const rows = await this.database.query<{ held: number }>(`select count(*) as held from hub_machine_removals where device_id = ${quote(deviceId)};`);
+    return Number(rows[0]?.held ?? 0) === 1;
+  }
+
+  async removals(): Promise<Array<{ deviceId: string; requestedAt: string }>> {
+    await this.init();
+    return this.database.query(`select device_id as deviceId, requested_at as requestedAt from hub_machine_removals order by requested_at;`);
   }
 
   /** After the server was restored from a snapshot: no start or yes made

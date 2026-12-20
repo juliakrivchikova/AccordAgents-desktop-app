@@ -35,6 +35,8 @@ export const HOSTED_STATE_UNIT = "accordagents-hosted-state";
 export const LOADER_RESTARTING_EXIT_CODE = 3;
 /** What the loader says when it starts on the disk (the hosted setup shows it as a step). */
 export const LOADER_ENCRYPTING_LINE = "Encrypting the disk.";
+/** What it says when the program and the tools go onto the encrypted disk. */
+export const LOADER_TOOLS_LINE = "Installing the cloud program and tools.";
 /** What the keyscript leaves in the initramfs's memory as it begins: the
  *  initramfs watchdog's sign that this start reached its unlock (§11). */
 export const MACHINE_DISK_UNLOCK_STARTED = "/run/accordagents-unlock-started";

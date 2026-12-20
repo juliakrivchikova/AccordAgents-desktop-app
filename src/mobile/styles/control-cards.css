@@ -162,3 +162,26 @@
   font: inherit;
   text-align: left;
 }
+
+/* --- A machine's start or copy (mockups v16 D4) ------------------------------
+   The approval card's parts: what is known of the start reads quieter than
+   the question, and Remove machine… asks in place, its Remove in the
+   danger color. */
+.machine-card-facts {
+  margin-top: 4px;
+  opacity: 0.75;
+}
+
+.machine-card-question {
+  font-weight: 600;
+}
+
+.control-card-option.is-danger {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.machine-card-error {
+  color: var(--danger);
+  opacity: 1;
+}

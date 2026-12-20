@@ -18,6 +18,7 @@ import { HubProgress, HubWaker, cardNotice, phoneMessageHomes, replyNotice, turn
 import { isDeviceEventBlobReference } from "../shared/deviceEventBlobs";
 import { HubServer } from "./hubServer";
 import type { MachineKeyNotice } from "./hubServer/machineDiskKeys";
+import { machineCopyNotice, machineStartNotice } from "../shared/machineStartTexts";
 import { readCloudInstanceId } from "./hubInstance";
 import { MACHINE_SETTINGS_PIN_REASON } from "./hubServer/requestChecks";
 import { loadOrCreateHubKey, type HubKey } from "./hubKey";
@@ -104,10 +105,8 @@ export function hubId(dir = userDataPath()): string {
 /** What a phone's notification says about a machine's disk key (agreement on
  *  disk encryption, 12; the words are settled with the mockups v16). */
 function machineKeyNotice(notice: MachineKeyNotice): Parameters<ReturnType<StorageService["hub"]>["addNotice"]>[0] {
-  return {
-    conversationId: "", kind: "machine", title: notice.machineName, createdAt: new Date().toISOString(),
-    body: notice.kind === "start" ? "Waits for you to confirm its start." : "A copy of this machine tried to start while the machine is running."
-  };
+  const words = notice.kind === "start" ? machineStartNotice(notice.machineName, notice.addressChanged === true, "phone") : machineCopyNotice(notice.machineName);
+  return { conversationId: "", kind: "machine", title: words.title, body: words.body, createdAt: new Date().toISOString() };
 }
 
 export function composeHub(options: {

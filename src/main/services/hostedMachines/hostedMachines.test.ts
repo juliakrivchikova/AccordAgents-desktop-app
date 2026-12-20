@@ -90,7 +90,8 @@ test("a machine is made from a checked link: the link reaches it only on stdin, 
   assert.equal(started.ownerName, "Lena", "the owner by first name");
   const final = await ui.done;
   assert.equal(final.phase, "done");
-  assert.deepEqual(final.steps.map((step) => step.state), ["done", "done", "done", "done"]);
+  assert.deepEqual(final.steps.map((step) => [step.id, step.state]),
+    [["create", "done"], ["system", "done"], ["encrypt", "done"], ["program", "done"], ["confirm", "done"], ["connect", "done"]]);
   assert.deepEqual(ui.commands().map((command) => command[0]).filter((name) => name !== "status"), ["create", "meta", "start", "link"]);
   const yaml = ui.calls.find((call) => call.args[0] === "create")!.input!;
   assert.ok(!yaml.includes("the-secret-part"), "the template keeps no link");
@@ -108,6 +109,26 @@ test("a machine whose system does not start is deleted, with Lima's own words; i
   assert.equal(final.message, 'vz: "failed" to start');
   assert.equal(final.steps.find((step) => step.id === "system")?.state, "failed");
   assert.deepEqual(ui.commands().map((command) => command[0]).filter((name) => name !== "status"), ["create", "meta", "start", "delete"]);
+});
+
+test("a new machine's steps follow its boot: tools, the owner's confirmation while its start waits, then its connection", async () => {
+  const ui = stand({ status: [
+    [lima("Running"), meta(), ...said("step prepare")],
+    [lima("Running"), meta(), ...said("step prepare", "step program")],
+    [lima("Running"), meta(), ...said("step program", "step connect")],
+    [lima("Running"), meta(), ...said("step unlock", "state waiting-start")],
+    [lima("Running"), meta(), ...said("step unlock", "state unlocked")],
+    [lima("Running"), meta(), ...said("step unlock", "state unlocked", "state ready")]
+  ], claims: ["accepted"] });
+  await ui.machines.create(NEW);
+  const final = await ui.done;
+  assert.equal(final.phase, "done");
+  assert.ok(final.steps.every((step) => step.state === "done"));
+  const current = (snapshot: HostedCreateSnapshot) => snapshot.steps.find((step) => step.state === "current");
+  const order = ui.snapshots.map((snapshot) => current(snapshot)?.id).filter((id, index, all) => id && id !== all[index - 1]);
+  assert.deepEqual(order, ["create", "system", "encrypt", "program", "confirm", "connect"]);
+  const confirming = ui.snapshots.map(current).find((step) => step?.id === "confirm");
+  assert.match(confirming?.detail ?? "", /Lena is asked on Lena’s computer and phone/);
 });
 
 test("a machine its owner's computer has not accepted in three minutes is left waiting, not deleted", async () => {
@@ -273,7 +294,7 @@ test("an encrypted machine's boot lines say where its start stands, and a machin
   assert.equal(at("step unlock").state, "starting", "opening its disk, it starts; it is not set up again");
   assert.equal(at("state unlocked", "state ready").state, "running");
   assert.deepEqual([at("state disk-failed Its boot partition cannot be read.").state, at("state disk-failed Its boot partition cannot be read.").detail],
-    ["failed", "Its boot partition cannot be read."]);
+    ["disk-failed", "Its boot partition cannot be read."]);
   assert.equal(at("state constructor").state, "starting", "a word of its own is no state");
 
   // Its restart from the encrypted disk stops it under Apple's virtualization: it is started again, not waited for.

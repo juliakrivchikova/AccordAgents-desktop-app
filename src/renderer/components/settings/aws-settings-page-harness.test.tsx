@@ -184,6 +184,8 @@ export async function mount(options: {
       return () => { bridge.vmSetup.splice(bridge.vmSetup.indexOf(listener), 1); };
     },
     getHostedMachines: async () => hostedView(),
+    getMachineStarts: async () => ({ requests: [], events: [] }),
+    onMachineStartsChanged: () => () => undefined,
     getHostedPreparation: async () => undefined,
     listHostedCreations: async () => [],
     prepareHostedMac: async (): Promise<HostedPrepareSnapshot> => {

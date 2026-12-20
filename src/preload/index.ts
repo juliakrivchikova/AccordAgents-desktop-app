@@ -681,6 +681,16 @@ const bridge: AppBridge = {
     ipcRenderer.on("machines:updated", listener);
     return () => ipcRenderer.off("machines:updated", listener);
   },
+  getMachineStarts: () => ipcRenderer.invoke("machine-starts:view"),
+  retryMachineProgram: (machineId) => ipcRenderer.invoke("machines:program-retry", machineId),
+  confirmMachineStart: (requestId, startHash) => ipcRenderer.invoke("machine-starts:confirm", requestId, startHash),
+  dismissMachineKeyEvent: (eventId) => ipcRenderer.invoke("machine-starts:dismiss", eventId),
+  removeMachineByDevice: (deviceId) => ipcRenderer.invoke("machine-starts:remove", deviceId),
+  onMachineStartsChanged: (callback) => {
+    const listener = (_event: unknown, view: import("../shared/machineDiskKey").MachineStartsView): void => callback(view);
+    ipcRenderer.on("machine-starts:changed", listener);
+    return () => ipcRenderer.off("machine-starts:changed", listener);
+  },
   listScripts: () => ipcRenderer.invoke("scripts:list"),
   getScriptRevision: (request) => ipcRenderer.invoke("scripts:get-revision", request),
   getScriptRuns: (request) => ipcRenderer.invoke("scripts:runs", request),

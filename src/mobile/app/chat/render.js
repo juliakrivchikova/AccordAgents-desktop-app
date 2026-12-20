@@ -4,6 +4,7 @@ import { pendingControlCards } from "../cards/cardAnswers.js";
 import { buildCardIndex, cardRowsState, noteProgressFor, typingInChatCard } from "../cards/cardRows.js";
 import { controlCardSignature, renderTailCards } from "../cards/tailCards.js";
 import { awaitingDockItems, isAwaitingAlertRow, renderAwaitingDock } from "../cards/awaitingDock.js";
+import { machineDockItems } from "../cards/machineCards.js";
 import {
   chatScrollState, groupRowsIntoThreads, isNearBottom, openThreadRootId, renderThreadHeader, renderThreadReplyAction,
   scrollToLatestWhenSettled, setJumpToLatestVisible, setOpenStreamRunId, setOpenThreadRootId, threadSurface
@@ -430,10 +431,11 @@ export async function render(connectionStatus) {
   // The desktop pins it above the chat's own composer only, not a thread's;
   // the sessions view keeps a quiet line of it there.
   renderAccordDock(activeId, openThreadRootId() || sessionMember || accordScreen ? null : accordLinesState.renderAccordProgress.docked, Boolean(sessions));
+  // A machine's start to confirm comes after the chat's own, as on the computer.
   renderAwaitingDock(awaitingDockItems(pendingControlCards(activeId), pinnedAlertRows, sessions ? function (card) {
     const asked = card.sourceMessageId && sessions.openCardIds.has(card.sourceMessageId) ? sessions.messagesById.get(card.sourceMessageId) : undefined;
     return asked ? sessionsMemberChoiceOf(sessions, asked.participantId, asked.participantLabel) : undefined;
-  } : undefined));
+  } : undefined).concat(machineDockItems()));
   renderStreamView(rows, connectionStatus);
   const openThread = sessions ? undefined : openThreadRootId();
   const chatRows = rows;
