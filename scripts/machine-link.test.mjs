@@ -333,6 +333,35 @@ test("each machine's settings are published on the server sealed for that machin
   link.close();
 });
 
+test("a machine that waits for its owner's choice gets nothing of this computer's setup, only what keeps it going; chosen, it gets it", async () => {
+  const machine = createDeviceIdentity(new Date().toISOString());
+  const pairing = offlinePairing();
+  const records = [{ id: "a", name: "A", deviceId: machine.originId, devicePublicKeyDerBase64: machine.publicKeyDerBase64, pairingKey: pairing.rendezvousId, createdAt: new Date().toISOString() }];
+  const published = [];
+  let waiting = true;
+  const server = { url: "https://new.example", hubId: "hub-new", hubKey: "key-new" };
+  const link = new MachineLinkService(machineSettings(records, [pairing], () => snapshotOf("first")), { write: async () => undefined }, {
+    appVersion: "test", desktopDeviceId: DESKTOP_ID, deviceIdentity: desktopEvents.deviceIdentity,
+    publishSettings: async (machineId, sealed) => { published.push({ machineId, sealed }); },
+    machineAwaitsChoice: async () => waiting,
+    machineMaintenance: async () => ({ gitIdentity: { name: "Lena", email: "lena@example.com" }, server }),
+    machinePlugins: () => ({ version: 1, plugins: [] })
+  });
+  const open = (sealed) => openChannelPayload(sealed, deriveMachineChannelKey(machine, DESKTOP_ISSUER.publicKeyDerBase64, pairing.rendezvousId));
+  await link.syncSettings();
+  const before = await open(published[0].sealed);
+  assert.deepEqual(before.settings.agentEnvironment, []);
+  assert.deepEqual(before.maintenance, { server });
+  assert.equal(before.plugins, undefined);
+  waiting = false;
+  await link.syncSettings();
+  const after = await open(published[1].sealed);
+  assert.equal(after.settings.agentEnvironment[0].value, "secret-token");
+  assert.deepEqual(after.maintenance.gitIdentity, { name: "Lena", email: "lena@example.com" });
+  assert.deepEqual(after.plugins, { version: 1, plugins: [] });
+  link.close();
+});
+
 test("the desktop dispatches nothing to a machine, and answers to a machine member's cards are not the room's", async () => {
   const pairing = offlinePairing();
   const record = { id: "machine-x", name: "X", deviceId: MACHINE_ID, devicePublicKeyDerBase64: hostEvents.publicKeyDerBase64, pairingKey: pairing.rendezvousId,

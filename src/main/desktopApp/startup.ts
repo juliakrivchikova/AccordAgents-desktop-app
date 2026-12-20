@@ -249,6 +249,10 @@ export function startWhenReady(desktopApp: DesktopApp): void {
         machineProjects: (machineId) => desktopApp.cloudRunPreparation.machineProjects(machineId),
         // What its owner chose the machine gets (shared/machineSharing.ts).
         machineGetsEnvironment: async (machineId) => (await desktopApp.settingsService.getMachineSharing(machineId))?.sharing.environment !== false,
+        machineAwaitsChoice: async (machineId) => {
+          const state = await desktopApp.settingsService.getMachineSharing(machineId);
+          return Boolean(state && !state.chosenAt);
+        },
         // Its machines have the plugins this computer has (shared/pluginMirror.ts).
         machinePlugins: () => desktopApp.pluginMirror.current(),
         // Commits made on its machines carry this computer's git identity.

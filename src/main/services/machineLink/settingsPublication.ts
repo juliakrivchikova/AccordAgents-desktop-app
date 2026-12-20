@@ -62,11 +62,18 @@ export class SettingsPublication {
       if (!pairing?.hubUrl || pairing.issuer.originId !== this.deps.options.desktopDeviceId) continue;
       try {
         shared ??= await this.deps.settings.exportMachineSettingsSnapshot();
+        // Until its owner chose what it gets, a machine gets nothing of this
+        // computer's setup: no environment, agent setup, plugins or git
+        // identity, only what keeps it going (closing review, 2026-12-20).
+        const waiting = await this.deps.options.machineAwaitsChoice?.(record.id) === true;
         // A machine its owner chose to give no environment variables gets none.
-        const snapshot: MachineSettingsSnapshot = await this.deps.options.machineGetsEnvironment?.(record.id) === false ? { ...shared, agentEnvironment: [] } : shared;
-        const maintenance: MachineMaintenanceDocument = await this.deps.options.machineMaintenance?.(record.id) ?? {};
+        const snapshot: MachineSettingsSnapshot = waiting || await this.deps.options.machineGetsEnvironment?.(record.id) === false ? { ...shared, agentEnvironment: [] } : shared;
+        const full: MachineMaintenanceDocument = await this.deps.options.machineMaintenance?.(record.id) ?? {};
+        const maintenance: MachineMaintenanceDocument = waiting
+          ? { ...(full.power ? { power: full.power } : {}), ...(full.server ? { server: full.server } : {}), ...(full.runtime ? { runtime: full.runtime } : {}) }
+          : full;
         const projects = await this.deps.options.machineProjects?.(record.id) ?? {};
-        const plugins = this.deps.options.machinePlugins?.();
+        const plugins = waiting ? undefined : this.deps.options.machinePlugins?.();
         // What the server keeps while the document names it: the agent setup,
         // the program the machine is to run, and the one it confirmed last,
         // which its watchdog installs again when its own copy is gone (2.7).

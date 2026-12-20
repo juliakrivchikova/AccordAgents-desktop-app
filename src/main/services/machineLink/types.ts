@@ -42,6 +42,9 @@ export interface MachineLinkOptions {
   /** Whether the machine's owner gave its members this computer's
    *  environment variables (shared/machineSharing.ts); unset is yes. */
   machineGetsEnvironment?: (machineId: string) => Promise<boolean>;
+  /** The machine waits for its owner's choice of what it gets: until then
+   *  it gets nothing of this computer's setup (mockup H1). Unset is no. */
+  machineAwaitsChoice?: (machineId: string) => Promise<boolean>;
   /** The plugins this desktop's CLIs have, for its machines to have too
    *  (shared/pluginMirror.ts); undefined until they were read. */
   machinePlugins?: () => PluginMirrorSet | undefined;
