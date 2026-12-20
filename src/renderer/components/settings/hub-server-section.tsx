@@ -17,6 +17,8 @@ const STEP_LABELS: Record<HubSetupStep, string> = {
 };
 
 const HUB_STATE_REFRESH_MS = 10_000;
+/** Typing that pauses this long asks for the command for what was typed. */
+const COMMAND_PAUSE_MS = 400;
 
 /** Where a pasted line points, for the User to see before anything is copied
  *  there: read as Install reads it, so a line it refuses names no place. */
@@ -39,6 +41,7 @@ export function HubServerSection(): JSX.Element {
   const [state, setState] = useState<HubSetupState>();
   const [open, setOpen] = useState(false);
   const [region, setRegion] = useState("us-east-1");
+  const [addresses, setAddresses] = useState("");
   const [command, setCommand] = useState("");
   const [commandError, setCommandError] = useState<string>();
   const [blob, setBlob] = useState("");
@@ -46,6 +49,10 @@ export function HubServerSection(): JSX.Element {
   /** The line the start-over question was about: another line is asked anew. */
   const [askedBlob, setAskedBlob] = useState<string>();
   const mounted = useRef(true);
+  /** The newest command asked for: an older answer arriving later is dropped. */
+  const commandAsked = useRef(0);
+  /** The fields the shown command was asked for ("" once they are edited). */
+  const askedFor = useRef("");
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
   useEffect(() => {
@@ -60,21 +67,40 @@ export function HubServerSection(): JSX.Element {
     return () => { window.clearInterval(timer); stop(); };
   }, []);
 
-  const loadCommand = async (next: string): Promise<void> => {
+  const loadCommand = async (next: string, allowed = addresses): Promise<void> => {
+    const asked = ++commandAsked.current;
+    askedFor.current = `${next}\n${allowed}`;
     setCommandError(undefined);
     try {
-      const result = await window.consensus.getHubSetupCommand({ region: next.trim() });
-      if (mounted.current) setCommand(result.command);
+      const result = await window.consensus.getHubSetupCommand({ region: next.trim(), allowedAddresses: allowed });
+      if (mounted.current && asked === commandAsked.current) setCommand(result.command);
     } catch (cause) {
-      if (mounted.current) { setCommand(""); setCommandError(cleanError(cause)); }
+      if (mounted.current && asked === commandAsked.current) { setCommand(""); setCommandError(cleanError(cause)); }
     }
   };
+  /** A command made for other fields is never left to copy; the new one is
+   *  asked for once typing pauses. */
+  const edit = (apply: () => void): void => {
+    commandAsked.current += 1;
+    askedFor.current = "";
+    setCommand("");
+    setCommandError(undefined);
+    apply();
+  };
   const installing = state?.status === "installing";
+  useEffect(() => {
+    if (!open || installing || askedFor.current === `${region}\n${addresses}`) return;
+    const timer = window.setTimeout(() => void loadCommand(region, addresses), COMMAND_PAUSE_MS);
+    return () => window.clearTimeout(timer);
+  }, [region, addresses]);
   useEffect(() => {
     if (!open || installing) return;
     const known = state?.server?.region ?? state?.defaultRegion;
     if (known) setRegion(known);
-    void loadCommand(known ?? region);
+    // Set up again: the list the server has now, so it is not lost.
+    const allowed = state?.server?.allowedAddresses?.join(", ") ?? addresses;
+    setAddresses(allowed);
+    void loadCommand(known ?? region, allowed);
   }, [open]);
 
   const run = async (request: { blob?: string; startOver?: boolean }): Promise<void> => {
@@ -97,8 +123,9 @@ export function HubServerSection(): JSX.Element {
   const updateAvailable = ready && Boolean(state?.server?.installedVersion && state.server.installedVersion !== state.bundledVersion);
   const current = state?.phase ? HUB_SETUP_STEPS.indexOf(state.phase as HubSetupStep) : -1;
   const failedStep = state?.status === "failed" ? current : -1;
+  const onlyFrom = state?.server?.allowedAddresses?.length ? ` Reachable only from ${state.server.allowedAddresses.join(", ")}.` : "";
   const running = state?.url
-    ? `Running at ${state.url}${state.server?.installedVersion ? ` · version ${state.server.installedVersion}` : ""}. The text of your chats and their search are kept there.`
+    ? `Running at ${state.url}${state.server?.installedVersion ? ` · version ${state.server.installedVersion}` : ""}. The text of your chats and their search are kept there.${onlyFrom}`
     : undefined;
   const description = installing
     ? state?.message ?? "Setting up…"
@@ -152,8 +179,14 @@ export function HubServerSection(): JSX.Element {
         <label className="gen-aws-field">
           <span>Region</span>
           <input className="gen-input" aria-label="AWS region" value={region} disabled={installing}
-            onChange={(event) => setRegion(event.target.value)} onBlur={() => void loadCommand(region)} />
+            onChange={(event) => { const value = event.target.value; edit(() => setRegion(value)); }} />
         </label>
+        <label className="gen-aws-field">
+          <span>Allowed addresses</span>
+          <input className="gen-input" aria-label="Allowed addresses" data-testid="hub-server-addresses" value={addresses} disabled={installing}
+            placeholder="Any address" onChange={(event) => { const value = event.target.value; edit(() => setAddresses(value)); }} />
+        </label>
+        <div className="gen-row-desc">The server lets in only these IPv4 addresses or ranges, separated by commas, such as 203.0.113.7 or 203.0.113.0/24. Empty: any address.</div>
         <AwsCommandBox command={command} error={commandError} label="Copy server setup command" testId="hub-server-command" />
         <AwsPasteField value={blob} disabled={installing} onChange={setBlob} ariaLabel="Server setup result" placeholder={`${HUB_SETUP_BLOB_PREFIX}…`} testId="hub-server-paste" />
         {destination ? <div className="gen-row-desc" data-testid="hub-server-destination">Installs on {destination}.</div> : null}

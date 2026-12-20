@@ -64,7 +64,8 @@ export function registerHubIpc(desktopApp: DesktopApp): void {
 
   ipcMain.handle("hub:setup-command", async (_event, request: import("../../../shared/hubSetup").HubSetupCommandRequest) => {
     const region = typeof request?.region === "string" ? request.region.trim() : "";
-    return { command: await desktopApp.hubInstaller.command(region), region };
+    const allowed = typeof request?.allowedAddresses === "string" ? request.allowedAddresses : "";
+    return { command: await desktopApp.hubInstaller.command(region, allowed), region };
   });
 
   ipcMain.handle("hub:install", (_event, request: import("../../../shared/hubSetup").HubInstallRequest) => desktopApp.hubInstaller.install({

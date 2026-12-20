@@ -22,6 +22,7 @@ import { machineCopyNotice, machineStartNotice } from "../shared/machineStartTex
 import { readCloudInstanceId } from "./hubInstance";
 import { MACHINE_SETTINGS_PIN_REASON } from "./hubServer/requestChecks";
 import { loadOrCreateHubKey, type HubKey } from "./hubKey";
+import { readAllowedAddresses } from "./hubServer/allowedAddresses";
 
 declare const __HUB_VERSION__: string | undefined;
 const HUB_VERSION = typeof __HUB_VERSION__ === "string" ? __HUB_VERSION__ : "dev";
@@ -36,6 +37,8 @@ interface HubArgs {
   cert?: string;
   key?: string;
   acmeWebroot?: string;
+  /** The file with the only addresses the server answers (setup writes it). */
+  allowedAddresses?: string;
   /** Local runs only: serve the whole API over plain HTTP. */
   insecureHttp?: boolean;
 }
@@ -57,6 +60,7 @@ function parseArgs(argv: string[]): HubArgs {
     else if (arg === "--cert") args.cert = next();
     else if (arg === "--key") args.key = next();
     else if (arg === "--acme-webroot") args.acmeWebroot = next();
+    else if (arg === "--allowed-addresses") args.allowedAddresses = next();
     else if (arg === "--insecure-http") args.insecureHttp = true;
     else throw new Error(`Unknown argument ${arg}.`);
   }
@@ -118,6 +122,8 @@ export function composeHub(options: {
   hubKey?: HubKey;
   log: (event: string, payload: Record<string, unknown>) => void;
   acmeWebroot?: string;
+  /** The only addresses answered; none given: any address. */
+  allowedAddresses?: readonly string[];
   /** Local QA and tests: where the EC2 API is reached instead of AWS. */
   ec2Endpoint?: string;
   /** Tests: the push service and AWS are stand-ins. */
@@ -270,6 +276,8 @@ export function composeHub(options: {
     ...(qaTelegram && /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(qaTelegram) ? { telegramBaseUrl: qaTelegram } : {}),
     ...(qaTwilio && /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(qaTwilio) ? { twilioBaseUrl: qaTwilio } : {}),
     ...(options.embedded ? { embedded: true } : {}),
+    // Twilio's key presses come from addresses not on the list.
+    ...(options.allowedAddresses ? { addressesLimited: true } : {}),
     ...options.alerts,
     publicUrlOverride
   });
@@ -277,6 +285,7 @@ export function composeHub(options: {
     hubId: options.hubId, version: options.version, storage, search, vapidPublicKey: options.keys.publicKey,
     ...(options.hubKey ? { hubKey: options.hubKey } : {}),
     ...(options.acmeWebroot ? { acmeWebroot: options.acmeWebroot } : {}), debugLog: log,
+    ...(options.allowedAddresses ? { allowedAddresses: options.allowedAddresses } : {}),
     phone: phoneApi,
     onCatalogChanged: () => phoneApi.catalogChanged(),
     onProgress: (frames) => { for (const frame of frames) progress.noteFrame(frame); },
@@ -341,8 +350,11 @@ export async function startHub(args: HubArgs): Promise<() => Promise<void>> {
   // The service, not a one-off setup command, compacts its database.
   await storage.keepFileCompact();
   const keys = loadOrCreateVapidKeys(path.join(userDataPath(), "vapid.json"));
+  const allowedAddresses = readAllowedAddresses(args.allowedAddresses, log);
+  if (allowedAddresses) log("hub.allowed-addresses", { count: allowedAddresses.length });
   const hub = composeHub({
     storage, hubId: hubId(), version: HUB_VERSION, keys, hubKey: startupHubKey(log), log, acmeWebroot: args.acmeWebroot,
+    ...(allowedAddresses ? { allowedAddresses } : {}),
     // QA only: a stand-in for AWS on this computer. A signed start request
     // never goes to any other address than AWS's own.
     ec2Endpoint: loopbackEndpoint(process.env.ACCORDAGENTS_HUB_EC2_ENDPOINT)

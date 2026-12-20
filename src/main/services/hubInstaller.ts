@@ -13,7 +13,9 @@ import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
+  isAllowedAddressList,
   isHubServerAddress,
+  parseAllowedAddresses,
   parseHubServerBlob,
   type HubInstallRequest,
   type HubLinkConfig,
@@ -156,11 +158,12 @@ export class HubInstaller {
     return this.withVersion(linked?.url ? { status: "ready", ...link, ...extra } : { status: "none", ...extra });
   }
 
-  /** The command for Settings; it names this desktop's key for the server
-   *  and a label the line it prints must carry. */
-  async command(region: string): Promise<string> {
+  /** The command for Settings; it names this desktop's key for the server,
+   *  a label the line it prints must carry, and the only addresses the
+   *  server is to let in (typed; empty: any). */
+  async command(region: string, allowedAddresses = ""): Promise<string> {
     const nonce = randomBytes(18).toString("base64url");
-    const command = buildHubSetupCommand(region, await this.publicKey(), nonce);
+    const command = buildHubSetupCommand(region, await this.publicKey(), nonce, process.platform, parseAllowedAddresses(allowedAddresses));
     await this.rememberNonce(nonce);
     return command;
   }
@@ -362,6 +365,8 @@ export class HubInstaller {
       const hubKey = typeof owner.hubKey === "string" && owner.hubKey ? owner.hubKey : undefined;
 
       this.progress("starting", "Starting the hub…");
+      // The hub refuses everyone else too, the same addresses AWS lets in.
+      await this.remote(server, hubAllowedAddressesScript(server.allowedAddresses ?? []), SHORT_TIMEOUT_MS);
       await this.remote(server, hubServiceScript(), SHORT_TIMEOUT_MS);
       serviceMayBeStopped = false;
       await this.waitForHealth(`http://${server.ip}`, hubId, "the hub over HTTP", hubKey);
@@ -404,7 +409,8 @@ export class HubInstaller {
         await (this.options.sleep ?? delay)(CONNECT_RETRY_MS);
       }
     }
-    throw new Error(`This computer could not log in to the server at ${server.ip}: ${setupFailure(last)}`);
+    const listed = server.allowedAddresses?.length ? ` The server lets in only ${server.allowedAddresses.join(", ")}: if this computer's address is not among them, set up again with it added.` : "";
+    throw new Error(`This computer could not log in to the server at ${server.ip}: ${setupFailure(last)}${listed}`);
   }
 
   private async waitForHealth(url: string, hubId: string, what: string, hubKey?: string): Promise<void> {
@@ -527,7 +533,7 @@ export function hubServiceUnit(): string {
     "[Service]",
     `User=${HUB_SERVICE_USER}`,
     `Group=${HUB_SERVICE_USER}`,
-    `ExecStart=/usr/bin/env node ${HUB_ROOT}/current/accordagents-hub.cjs --user-data ${HUB_DATA} --http-port 80 --https-port 443 --cert ${HUB_TLS}/fullchain.pem --key ${HUB_TLS}/privkey.pem --acme-webroot ${HUB_ACME}`,
+    `ExecStart=/usr/bin/env node ${HUB_ROOT}/current/accordagents-hub.cjs --user-data ${HUB_DATA} --http-port 80 --https-port 443 --cert ${HUB_TLS}/fullchain.pem --key ${HUB_TLS}/privkey.pem --acme-webroot ${HUB_ACME} --allowed-addresses ${HUB_ALLOWED_ADDRESSES}`,
     "AmbientCapabilities=CAP_NET_BIND_SERVICE",
     "CapabilityBoundingSet=CAP_NET_BIND_SERVICE",
     "NoNewPrivileges=true",
@@ -546,6 +552,22 @@ export function hubServiceUnit(): string {
     "[Install]",
     "WantedBy=multi-user.target",
     ""
+  ].join("\n");
+}
+
+/** The addresses the hub lets in, in root's directory: the service reads
+ *  the file and cannot point root's write elsewhere. */
+const HUB_ALLOWED_ADDRESSES = `${HUB_VAR}/allowed-addresses.json`;
+
+/** Writes the addresses the hub lets in, or removes the file (any address). */
+export function hubAllowedAddressesScript(allowedAddresses: readonly string[]): string {
+  const file = HUB_ALLOWED_ADDRESSES;
+  if (!allowedAddresses.length) return `rm -f ${file}`;
+  if (!isAllowedAddressList([...allowedAddresses])) throw new Error("The allowed addresses are not IPv4 addresses or ranges.");
+  return [
+    "set -e",
+    `printf '%s\n' '${JSON.stringify({ addresses: allowedAddresses })}' > ${file}.tmp`,
+    `chown root:root ${file}.tmp && chmod 644 ${file}.tmp && mv -f ${file}.tmp ${file}`
   ].join("\n");
 }
 

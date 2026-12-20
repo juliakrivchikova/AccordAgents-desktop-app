@@ -233,7 +233,8 @@ export class AlertSettings {
   }
 
   callMode(settings: StoredSettings): "keypad" | "answer" {
-    return !this.deps.options.embedded && (this.deps.options.publicUrlOverride || settings.publicUrl) ? "keypad" : "answer";
+    const unreachable = this.deps.options.embedded || this.deps.options.addressesLimited;
+    return !unreachable && (this.deps.options.publicUrlOverride || settings.publicUrl) ? "keypad" : "answer";
   }
 
   private settingsView(settings: StoredSettings): UrgentAlertSettingsView {

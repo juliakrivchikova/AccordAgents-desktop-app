@@ -495,7 +495,8 @@ test("the hub this desktop uses and a machine's key from setup survive a fresh S
     return service;
   };
   try {
-    const server = { version: 1 as const, region: "us-east-1", instanceName: "accordagents-hub", ip: "203.0.113.10", user: "ubuntu", installedAt: "2026-10-18T19:28:02.800Z", installedVersion: "1.11.2" };
+    // The allowed addresses too: an update after a restart writes them again.
+    const server = { version: 1 as const, region: "us-east-1", instanceName: "accordagents-hub", ip: "203.0.113.10", user: "ubuntu", installedAt: "2026-10-18T19:28:02.800Z", installedVersion: "1.11.2", allowedAddresses: ["198.51.100.7/32"] };
     await instance().saveHubConfig({ url: "https://203.0.113.10", hubId: "hub-1", hubKey: "MCowBQYDK2VwAyEAhubkey", server });
     await instance().saveMachine({ id: "machine-1", name: "Box", deviceId: "device-machine", pairingKey: "pairing-1", createdAt: "2026-10-18T00:00:00.000Z", devicePublicKeyDerBase64: "MCowBQYDK2VwAyEAkey" });
     const restarted = instance();
