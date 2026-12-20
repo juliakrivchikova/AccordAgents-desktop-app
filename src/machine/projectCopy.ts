@@ -4,6 +4,7 @@ import { mkdir, open, readdir, rm, rmdir, stat, statfs, type FileHandle } from "
 import path from "node:path";
 import type { MachineMirrorInspection } from "../shared/machineInstall";
 import type { MachineCopyAckBody, MachineCopyPieceBody, MachineProjectCopy } from "../shared/machineProjectCopy";
+import { abortableWait } from "../main/services/chat/runs/abortableWait";
 import { runCommand } from "../main/services/command";
 import { machineMirrorProbeScript, machinePublishMirrorScript, parseMachineMirrorProbe } from "../main/services/machineInstallScripts";
 import type { MachineOperationContext } from "../main/services/machineOperations/runner";
@@ -56,6 +57,8 @@ interface Receiving {
   wake?: () => void;
   /** Its request asked again (`keep`), or another snapshot took its place. */
   replaced?: "keep" | "drop";
+  /** All of it came: it is being checked, unpacked and published. */
+  whole?: boolean;
   /** Settles once its request ended and its file is closed. */
   ended: Promise<void>;
 }
@@ -97,12 +100,18 @@ export class MachineProjectCopies {
     const earlier = [...this.receiving.values()].find((item) => item.copy.slug === copy.slug);
     if (earlier) {
       const same = earlier.copy.copyId === copy.copyId;
-      if (!same && this.now() - Math.max(earlier.heardAt, earlier.askedAt()) < ABANDONED_MS) {
-        throw new Error("This project is being copied to the machine already.");
+      // One that came in full is unpacked and published first; a request
+      // after it finds the copy there (closing review, 2026-12-20: a request that
+      // shared its folder could publish a half-unpacked tree).
+      if (!earlier.whole) {
+        if (!same && this.now() - Math.max(earlier.heardAt, earlier.askedAt()) < ABANDONED_MS) {
+          throw new Error("This project is being copied to the machine already.");
+        }
+        earlier.replaced = same ? "keep" : "drop";
+        earlier.wake?.();
       }
-      earlier.replaced = same ? "keep" : "drop";
-      earlier.wake?.();
-      await earlier.ended;
+      // Its own Stop still ends this request while it waits.
+      await abortableWait(earlier.ended, context.signal);
       if (this.receiving.has(copy.copyId) || [...this.receiving.values()].some((item) => item.copy.slug === copy.slug)) {
         throw new Error("This project is being copied to the machine already.");
       }
@@ -137,11 +146,12 @@ export class MachineProjectCopies {
       try {
         await this.ack(receiving);
         await this.untilWhole(receiving, context);
+        receiving.whole = true;
       } catch (error) {
         if (receiving.replaced === "drop") keepSpool = false;
         throw error;
       } finally {
-        this.receiving.delete(copy.copyId);
+        if (!receiving.whole) this.receiving.delete(copy.copyId);
         await receiving.writes.catch(() => undefined);
       }
       await file.close().catch(() => undefined);
@@ -175,6 +185,7 @@ export class MachineProjectCopies {
     } finally {
       await file.close().catch(() => undefined);
       if (!keepSpool) await rm(spool, { force: true }).catch(() => undefined);
+      this.receiving.delete(copy.copyId);
       endReceiving?.();
     }
   }
@@ -189,6 +200,8 @@ export class MachineProjectCopies {
       return;
     }
     receiving.heardAt = this.now();
+    // Sent again after all of it came: it has it.
+    if (receiving.whole) { void this.ack(receiving, body.offset); return; }
     if (receiving.queued >= QUEUED_PIECES) return; // the computer sends it again
     receiving.queued += 1;
     receiving.writes = receiving.writes.then(() => this.write(receiving, body)).catch((error: unknown) => {

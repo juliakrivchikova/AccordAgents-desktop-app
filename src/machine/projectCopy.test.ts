@@ -119,6 +119,31 @@ test("a project arrives whole through lost and damaged pieces, and is published 
   assert.ok(steps.includes("Unpacking the project") && steps.includes("Receiving the project"));
 });
 
+test("asked again while it is unpacked, the same snapshot waits for that copy and finds it, never sharing its folder", async (t) => {
+  const s = await stand(t);
+  let unpacked!: () => void;
+  const held = new Promise<void>((resolve) => { unpacked = resolve; });
+  let publishing!: () => void;
+  const reached = new Promise<void>((resolve) => { publishing = resolve; });
+  const { machine, link } = room(s, { publish: async (staging, repo) => { publishing(); await held; await publish(staging, repo); } });
+  const sender = new ProjectCopySender(link, MACHINE, s.copy, s.snapshot.file, { resendAfterMs: 300, tickMs: 5 });
+  const sending = sender.run();
+  const first = machine.receive(s.copy, context(new AbortController().signal));
+  await reached;
+  sender.stop();
+  await sending;
+  // Its own Stop ends a request that waits for that copy.
+  const stopped = new AbortController();
+  const waiting = machine.receive(s.copy, context(stopped.signal));
+  stopped.abort(new Error("Stopped by its computer."));
+  await assert.rejects(waiting, /Stopped by its computer/);
+  const again = machine.receive(s.copy, context(new AbortController().signal));
+  unpacked();
+  assert.equal((await first).copied, true);
+  assert.deepEqual([(await again).copied, (await again).inspection.state], [false, "clean"]);
+  assert.deepEqual(files(s.repo), files(s.source));
+});
+
 test("cut off at 40% (its program restarted), the copy goes on from what the machine has, and nothing is published before", async (t) => {
   const s = await stand(t);
   const first = room(s, { silenceMs: 200 });
