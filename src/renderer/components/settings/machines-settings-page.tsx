@@ -116,7 +116,7 @@ export function MachinesSettingsPage(props: {
     <RemoteVmSetupDialog setup={vmSetup.dialog} />
     <MachineChoiceDialog open={Boolean(awsChoice) && awsChoice !== awsChoiceClosed} busy={control.locked} onCancel={() => setAwsChoiceClosed(awsChoice)}
       onContinue={(choice) => void control.start(undefined, control.baseSpec, "setup", choice)}
-      machineName={machineList.machines?.machines.find((machine) => machine.id === control.machineChoice?.machineId)?.name ?? "The AWS instance"} />
+      machineName="AWS instance" />
     <MachineChoiceDialog open={Boolean(vmSetup.choice.machineId)} onCancel={vmSetup.choice.cancel} onContinue={vmSetup.choice.choose}
       machineName={machineList.machines?.machines.find((machine) => machine.id === vmSetup.choice.machineId)?.name ?? "The VM"} />
     <AwsConnectDialog control={control} setupView={setupView} hasCredentials={props.settings.hasAwsCredentials}

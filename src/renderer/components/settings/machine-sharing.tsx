@@ -91,14 +91,21 @@ export function MachineChoiceDialog(props: { open: boolean; machineName: string;
   const [projects, setProjects] = useState<string[]>();
   // The newest project is ticked to start with (mockup H1).
   useEffect(() => { if (sources && projects === undefined) setProjects(sources.projects.slice(0, 1).map((project) => project.path)); }, [sources, projects]);
-  useEffect(() => { if (!props.open) { setSharing(SHARE_EVERYTHING); setProjects(undefined); } }, [props.open]);
+  // A closing dialog keeps its name and what was chosen while it fades: its
+  // machine is let go at once, and a fallback name flashed (QA, 2026-12-20).
+  // It starts afresh when it opens again.
+  const [opened, setOpened] = useState({ open: props.open, name: props.machineName });
+  if (props.open && (!opened.open || opened.name !== props.machineName)) {
+    if (!opened.open) { setSharing(SHARE_EVERYTHING); setProjects(undefined); }
+    setOpened({ open: true, name: props.machineName });
+  } else if (!props.open && opened.open) setOpened({ ...opened, open: false });
   const chosen = projects ?? [];
   const toggle = (path: string, on: boolean): void => setProjects(on ? [...chosen, path] : chosen.filter((item) => item !== path));
   return (
     <AwsDialog
       open={props.open}
       wide
-      title={`What “${props.machineName}” gets from this computer`}
+      title={`What “${props.open ? props.machineName : opened.name}” gets from this computer`}
       testId="machine-choice"
       busy={props.busy}
       dismissible={false}

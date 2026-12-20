@@ -39,7 +39,8 @@ test("the AWS instance's setup asks what it gets once it joined; put off, its ro
   const answer = (request: AwsWorkerStartRequest, extra: Partial<AwsWorkerOperationSnapshot>): AwsWorkerOperationSnapshot => ({
     operationId: request.operationId, clientToken: request.clientToken, intent: request.intent, phase: "ready", message: "Done", updatedAt: new Date(Date.now() + asked).toISOString(), ...extra
   });
-  const machine = { ...VM, id: "m-aws", name: "AWS instance", awsInstanceId: "i-0943" };
+  // Its machine keeps the name AWS setups always gave it; the dialog names it as the page does.
+  const machine = { ...VM, id: "m-aws", name: "Cloud run", awsInstanceId: "i-0943" };
   const ui = await mount({ listOnly: true, sharing: { sharing: SHARE_NOTHING }, machines: { machines: [machine], status: [] }, start: async (request) => {
     if (request.machineChoice) return { operation: answer(request, {}), status: RUNNING };
     asked += 1;
