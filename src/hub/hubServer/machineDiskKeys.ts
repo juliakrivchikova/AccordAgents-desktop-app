@@ -21,11 +21,17 @@ const UNLOCK_CALLS_PER_MACHINE = 60;
 /** A number is good for one poll, this long. */
 const NONCE_MS = 60_000;
 const NONCES_KEPT = 20_000;
+/** Numbers asked under one machine's id do not crowd out the others': a
+ *  machine asks for one right before each poll, so a few are plenty. */
+const NONCES_PER_MACHINE = 8;
 /** A start whose boot polled this recently holds the machine's request: a
  *  second boot asking meanwhile (a copy) waits instead of replacing it. */
 const START_HELD_MS = 3 * MACHINE_UNLOCK_POLL_MS;
-/** How long a live socket has to answer a ping before a start goes on. */
-const LIVE_ANSWER_MS = 2_500;
+/** How long a live socket has to answer a ping before a start goes on: long
+ *  enough for a busy machine, whose socket a copy's poll would otherwise close
+ *  (and be taken for an ordinary start); short against the 30 s heartbeat
+ *  for a machine that crashed and starts again. */
+const LIVE_ANSWER_MS = 10_000;
 const DEVICE_ID = /^[A-Za-z0-9_:.-]{1,200}$/;
 const NONCE = /^[A-Za-z0-9_-]{43}$/;
 /** Where the server keeps whether it was restored from a snapshot. */
@@ -49,6 +55,7 @@ export interface MachineKeyNotice {
 
 export class MachineDiskKeys {
   private readonly nonces = new Map<string, { deviceId: string; startHash: string; at: number }>();
+  private readonly noncesOf = new Map<string, string[]>();
   private readonly calls = new Map<string, number[]>();
   private readonly machineCalls = new Map<string, number[]>();
   private state?: Promise<KeyState>;
@@ -110,8 +117,17 @@ export class MachineDiskKeys {
    * it, and no start or yes from before counts.
    */
   async noteInstance(instanceId: string | undefined): Promise<void> {
-    if (!instanceId) return;
     const state = await this.keyState();
+    if (!instanceId) {
+      // It knew its instance and cannot read it now: it may have been
+      // restored, so it waits for the roster too (its instance stays as it
+      // was, to compare with at its next start).
+      if (state.instanceId !== undefined && !state.lockedSince) {
+        await this.saveState({ ...state, lockedSince: this.iso() });
+        this.deps.options.debugLog?.("hub.machine-keys.instance-unknown", {});
+      }
+      return;
+    }
     if (state.instanceId === instanceId) return;
     const restored = state.instanceId !== undefined;
     if (restored) await this.store.clearStarts();
@@ -151,6 +167,10 @@ export class MachineDiskKeys {
       if (this.nonces.size >= NONCES_KEPT) throw new HubRequestError(429, "Too many requests; try again in a minute.");
     }
     const nonce = randomBytes(32).toString("base64url");
+    const own = (this.noncesOf.get(body.deviceId) ?? []).filter((kept) => this.nonces.has(kept));
+    while (own.length >= NONCES_PER_MACHINE) this.nonces.delete(own.shift()!);
+    own.push(nonce);
+    this.noncesOf.set(body.deviceId, own);
     this.nonces.set(nonce, { deviceId: body.deviceId, startHash: body.startHash, at: now });
     return { ok: true, nonce, generations: [keys.current.generation, ...(keys.next ? [keys.next.generation] : [])] };
   }
@@ -285,7 +305,7 @@ export class MachineDiskKeys {
     confirmer(device);
     const now = this.deps.now();
     const reads = await this.deps.options.storage.hubOps().cursorTimes().catch(() => new Map<string, { updatedAt: string }>());
-    const live = new Set(this.server.liveSockets.live.values());
+    const live = this.server.liveSockets.connectedDevices();
     const requests = await Promise.all((await this.store.openStarts(new Date(now - MACHINE_START_SHOWN_MS).toISOString())).map(async (start) => {
       const keys = await this.store.keys(start.deviceId);
       const lastSeenAt = reads.get(start.deviceId)?.updatedAt;

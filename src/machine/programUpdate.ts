@@ -274,7 +274,7 @@ export class MachineProgramUpdater {
       await this.keepSums(release);
       this.staged = { release, version: offer.version, digest: offer.digest, archive: offer.archive };
       // Named no more meanwhile: what is named now says what is pending.
-      if (this.wanted?.digest !== offer.digest) return;
+      if (this.wanted?.digest !== offer.digest) return this.namedNoMore();
       this.setPending({ version: offer.version, digest: offer.digest, state: "ready" });
       this.options.log("machine.program.staged", { release });
     } catch (error) {
@@ -283,8 +283,15 @@ export class MachineProgramUpdater {
     }
   }
 
+  /** A release its owner's document stopped naming while it was staged: no
+   *  release is pending, or the one named now is staged next (want). */
+  private namedNoMore(): void {
+    if (!this.wanted) this.setPending(undefined);
+  }
+
   /** Waits, says why, and looks again later. */
   private later(offer: MachineRuntimeOffer, reason: string, waitsFor?: "server" | "space"): void {
+    if (this.wanted?.digest !== offer.digest) return this.namedNoMore();
     this.setPending({ version: offer.version, digest: offer.digest, state: "waiting", reason, ...(waitsFor ? { waitsFor } : {}) });
     if (this.retryTimer) clearTimeout(this.retryTimer);
     this.retryTimer = setTimeout(() => { if (this.wanted?.digest === offer.digest) this.want(this.wanted); }, STAGING_RETRY_MS);

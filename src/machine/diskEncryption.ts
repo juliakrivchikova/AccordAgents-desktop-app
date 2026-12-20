@@ -279,7 +279,7 @@ async function switchBoot(): Promise<void> {
   // It boots the kernel it runs on now, the one known to work (§11).
   const running = (await output("uname", ["-r"])).trim();
   const kernel = versions.includes(running) ? running : [...versions].sort(compareKernelVersions).at(-1)!;
-  const entry = (await readFile("/boot/grub/grub.cfg", "utf8")).match(new RegExp(`\\$menuentry_id_option '(gnulinux-${kernel.replace(/[.]/g, "\\.")}-advanced-[^']+)'`))?.[1];
+  const entry = (await readFile("/boot/grub/grub.cfg", "utf8")).match(new RegExp(`\\$menuentry_id_option '(gnulinux-${kernel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}-advanced-[^']+)'`))?.[1];
   if (!entry) throw new Error(`GRUB's menu has no entry of its own for the kernel ${kernel}.`);
   await chroot(["grub-set-default", entry]);
   await writeFile(SWITCHED, `${new Date().toISOString()}\n`);

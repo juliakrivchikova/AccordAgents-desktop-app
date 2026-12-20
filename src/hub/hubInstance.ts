@@ -8,7 +8,15 @@ const METADATA = "http://169.254.169.254/latest";
  * from a snapshot always comes up on a new instance: that is how it learns it
  * was restored (agreement on disk encryption, 11).
  */
-export async function readCloudInstanceId(fetchImpl: typeof fetch = fetch): Promise<string | undefined> {
+export async function readCloudInstanceId(fetchImpl: typeof fetch = fetch, tries = 1): Promise<string | undefined> {
+  for (let attempt = 1; ; attempt += 1) {
+    const id = await readOnce(fetchImpl);
+    if (id || attempt >= tries) return id;
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+  }
+}
+
+async function readOnce(fetchImpl: typeof fetch): Promise<string | undefined> {
   try {
     const token = await fetchImpl(`${METADATA}/api/token`, {
       method: "PUT", headers: { "x-aws-ec2-metadata-token-ttl-seconds": "60" }, signal: AbortSignal.timeout(METADATA_TIMEOUT_MS)

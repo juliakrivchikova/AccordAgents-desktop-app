@@ -291,7 +291,7 @@ test("while the machine is connected a copy is refused and its owner told; a soc
   t.after(() => { dead.destroy(); });
   const started = Date.now();
   assert.equal((await poll(s, machine, newStart())).body.state, "waiting-owner");
-  assert.ok(Date.now() - started < 5_000, "it waits for the ping, not the heartbeat");
+  assert.ok(Date.now() - started < 15_000, "it waits for the ping, not the heartbeat");
 });
 
 test("only the owner's desktop or a phone that sees the whole account confirms, once, for 15 minutes", async (t) => {
@@ -485,6 +485,19 @@ test("a server restored from a snapshot releases nothing until its owner's compu
   const released = await poll(s, kept, before);
   assert.equal(released.body.state, "released");
   assert.deepEqual(kept.unwrap(1, released.body.wrappedKey as string), kept.k);
+});
+
+test("a server that knew its instance and cannot read it at start waits for the roster as a restored one does", async (t) => {
+  const dir = await dataDir(t);
+  const owner = createDeviceIdentity(new Date().toISOString());
+  let s = await server(t, dir, owner, "i-0dddddddddddddddd");
+  const machine = new Machine();
+  await accept(s, machine, (await claim(s, machine)).invite.inviteId);
+  await s.close();
+  s = await server(t, dir, owner);
+  assert.equal((await poll(s, machine, newStart())).status, 423);
+  assert.equal((await s.call(s.owner, "PUT", "/v1/roster", { devices: roster(s, [machine]) })).status, 200);
+  assert.equal((await poll(s, machine, newStart())).status, 200);
 });
 
 test("a restart keeps a start and its yes; the number from before it is asked again", async (t) => {

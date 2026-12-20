@@ -53,6 +53,11 @@ export class LiveSockets {
     return false;
   }
 
+  /** The devices connected by their live link or in a room, as answers() counts them. */
+  connectedDevices(): Set<string> {
+    return new Set([...this.live.values(), ...[...this.server.rooms.members.values()].flatMap((members) => [...members.values()].map((member) => member.deviceId))]);
+  }
+
   /** A start waits for the owner (or a copy tried one): the devices that may
    *  confirm it read the starts again. */
   tellConfirmers(): void {

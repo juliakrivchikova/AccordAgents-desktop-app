@@ -96,12 +96,6 @@ export function hubId(dir = userDataPath()): string {
   return id;
 }
 
-/**
- * The hub's parts and how they hear of each other: the chats as the server
- * owns them (operations, the feed, turns, cards), and what the phone is shown
- * and rung for. Shared by the program, the server inside the app and their
- * tests, so a test runs the hub as it is put together.
- */
 /** What a phone's notification says about a machine's disk key (agreement on
  *  disk encryption, 12; the words are settled with the mockups v16). */
 function machineKeyNotice(notice: MachineKeyNotice): Parameters<ReturnType<StorageService["hub"]>["addNotice"]>[0] {
@@ -109,6 +103,12 @@ function machineKeyNotice(notice: MachineKeyNotice): Parameters<ReturnType<Stora
   return { conversationId: "", kind: "machine", title: words.title, body: words.body, createdAt: new Date().toISOString() };
 }
 
+/**
+ * The hub's parts and how they hear of each other: the chats as the server
+ * owns them (operations, the feed, turns, cards), and what the phone is shown
+ * and rung for. Shared by the program, the server inside the app and their
+ * tests, so a test runs the hub as it is put together.
+ */
 export function composeHub(options: {
   storage: StorageService;
   hubId: string;
@@ -351,7 +351,9 @@ export async function startHub(args: HubArgs): Promise<() => Promise<void>> {
   // Before it answers anyone: a server on another instance than last time
   // was restored from a snapshot, and releases no disk key until its owner's
   // computer checks the roster with it.
-  await server.noteInstance(await readCloudInstanceId());
+  // A slow metadata service is asked again: a server that cannot tell its
+  // instance waits for the roster as a restored one does.
+  await server.noteInstance(await readCloudInstanceId(fetch, 3));
   const https = Boolean(args.cert && args.key && existsSync(args.cert) && existsSync(args.key));
   if (https) {
     await server.listenHttps(args.httpsPort, { cert: args.cert!, key: args.key! }, args.host);

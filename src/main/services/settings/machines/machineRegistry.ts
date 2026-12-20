@@ -101,6 +101,7 @@ export class MachineRegistry {
       machineInstalls: stored.machineInstalls?.map(install => install.machineId === id ? { ...install, machineId: installedMachineId,
         lastOperation: install.lastOperation ? { ...install.lastOperation, machineId: installedMachineId } : undefined } : install),
       ...(stored.machineSharing?.[id] && installedMachineId !== id ? { machineSharing: renameKey(stored.machineSharing, id, installedMachineId) } : {}),
+      ...(stored.machineProjects?.[id] && installedMachineId !== id ? { machineProjects: renameKey(stored.machineProjects, id, installedMachineId) } : {}),
       encryptedMachinePairings: this.settings.secrets.sealJson(JSON.stringify(pairings))
     }, true);
     return restored;
