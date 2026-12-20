@@ -55,6 +55,11 @@ const OPS_TIMEOUT_MS = 120_000;
  *  list of notes named every file of its CLI's own memory there); a longer
  *  read goes as POST, which the server takes for any memory or task action. */
 const READ_ADDRESS_MAX_CHARS = 8 * 1024;
+/** Fragments of one body go up and down this many at a time. One at a time,
+ *  the round trips to a far server set the pace, not its bandwidth: a
+ *  machine on another continent got a 1.4 GB agent setup at about 200 KB/s
+ *  (QA, 2026-12-20). */
+const FRAGMENTS_AT_ONCE = 6;
 
 /** The little of a WebSocket the live link uses. */
 interface LiveSocket {
@@ -109,6 +114,26 @@ const IDENTITY_TTL_MS = 60_000;
 
 /** A fetch that did not get an answer becomes a HubTransientError; an answer,
  *  whatever it says, is returned. */
+/** Each fragment index once, at most FRAGMENTS_AT_ONCE at a time; after a
+ *  failure no new one starts, and the first failure is what is thrown. */
+async function eachFragment(count: number, work: (index: number) => Promise<void>): Promise<void> {
+  let next = 0;
+  let failed: { error: unknown } | undefined;
+  const worker = async (): Promise<void> => {
+    while (!failed && next < count) {
+      const index = next;
+      next += 1;
+      try {
+        await work(index);
+      } catch (error) {
+        failed ??= { error };
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(FRAGMENTS_AT_ONCE, count) }, worker));
+  if (failed) throw failed.error;
+}
+
 async function reach(fetchImpl: typeof fetch, url: string, init: RequestInit): Promise<Response> {
   try {
     return await fetchImpl(url, init);
@@ -488,10 +513,10 @@ export class HubClient {
    *  again harmlessly. `reference`: the bytes' name, when the caller has
    *  it already (it is not worked out again). */
   async uploadBytes(bytes: Buffer, reference: DeviceEventBlobReference = blobReferenceOf(bytes)): Promise<DeviceEventBlobReference> {
-    for (let index = 0; index < reference.fragments; index += 1) {
+    await eachFragment(reference.fragments, async (index) => {
       const part = bytes.subarray(index * BLOB_FRAGMENT_MAX_BYTES, Math.min(bytes.length, (index + 1) * BLOB_FRAGMENT_MAX_BYTES));
       await this.request("PUT", hubBlobFragmentPath(reference, index), part, "application/octet-stream");
-    }
+    });
     return reference;
   }
 
@@ -500,16 +525,16 @@ export class HubClient {
     if (!isDeviceEventBlobReference(reference)) throw new Error("Not a blob reference.");
     await this.verified();
     const identity = await this.options.identity();
-    const parts: Buffer[] = [];
-    for (let index = 0; index < reference.fragments; index += 1) {
+    const parts: Buffer[] = new Array<Buffer>(reference.fragments);
+    await eachFragment(reference.fragments, async (index) => {
       const pathWithQuery = hubBlobFragmentPath(reference, index);
       const response = await this.reachServer(`${this.base}${pathWithQuery}`, {
         headers: { authorization: signHubRequest(identity, { method: "GET", pathWithQuery }) },
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
       });
       if (!response.ok) throw new HubHttpError(response.status, `The hub could not give a fragment (${response.status}).`);
-      parts.push(Buffer.from(await response.arrayBuffer()));
-    }
+      parts[index] = Buffer.from(await response.arrayBuffer());
+    });
     const bytes = Buffer.concat(parts);
     if (`sha256:${sha256Hex(bytes)}` !== reference.blobHash || bytes.length !== reference.byteLength) throw new Error("The hub's copy of that body does not match its name.");
     return bytes;
