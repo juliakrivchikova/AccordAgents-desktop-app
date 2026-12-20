@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { ThisMachineInfo } from "../../../shared/types";
+import { Summary } from "./aws-row";
 
 // The last read, so coming back to Machines shows it at once; each visit asks
 // again (the app keeps a full read, and retries one that failed in part).
@@ -45,19 +46,12 @@ export function ThisMachineSection(props: { info: ThisMachineInfo | null; childr
     <section className="gen-section" data-testid="this-machine">
       <div className="gen-section-head"><h2 className="gen-section-title">This machine</h2></div>
       <div className="gen-card">
-        <div className="gen-aws-summary">
-          <div className="gen-aws-summary-main">
-            <strong className="gen-aws-state" data-testid="this-machine-model">{info ? info.model : "This computer"}</strong>
-          </div>
-          {info ? (
-            <div className="gen-aws-specs" data-testid="this-machine-specs">
-              {info.chip ? <span>{info.chip}</span> : null}
-              <span>{memoryText(info.memoryBytes)}</span>
-              <span>{info.cores} cores</span>
-              <span>{diskText(info.diskBytes)}</span>
-            </div>
-          ) : null}
-        </div>
+        <Summary stateTestId="this-machine-model" state={info ? info.model : "This computer"} specsTestId="this-machine-specs" specs={info ? <>
+          {info.chip ? <span>{info.chip}</span> : null}
+          <span>{memoryText(info.memoryBytes)}</span>
+          <span>{info.cores} cores</span>
+          <span>{diskText(info.diskBytes)}</span>
+        </> : undefined} />
         {props.children}
       </div>
     </section>

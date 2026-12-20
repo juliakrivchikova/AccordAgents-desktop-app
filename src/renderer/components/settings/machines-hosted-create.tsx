@@ -6,6 +6,7 @@ import type {
   HostedCreateSnapshot, HostedCreateStepId, HostedLinkCheck, HostedPrepareSnapshot, HostedPrepareStepId, HostedSizeLimits
 } from "../../../shared/types";
 import { cleanIpcError } from "../../lib/ipc-error";
+import { useAsyncAction } from "../../lib/use-async-action";
 import { AppSelect, FormRow } from "../primitives";
 import { AwsDialog, AwsWaiting } from "./aws-dialog";
 import { SetupSteps } from "./setup-steps";
@@ -58,15 +59,14 @@ export function HostedCreateDialog(props: { open: boolean; onClose: () => void; 
   const named = useRef(false);
   const [limits, setLimits] = useState<HostedSizeLimits>();
   const [size, setSize] = useState<HostedSize>();
-  const [creating, setCreating] = useState(false);
-  const [error, setError] = useState<string>();
+  const creation = useAsyncAction();
   const asked = useRef(0);
 
   useEffect(() => {
     if (!props.open) return;
-    setLink(""); setCheck(undefined); setName(""); named.current = false; setError(undefined); setSize(undefined); setLimits(undefined);
+    setLink(""); setCheck(undefined); setName(""); named.current = false; creation.setError(undefined); setSize(undefined); setLimits(undefined);
     void window.consensus.getHostedSizeLimits().then((next) => { setLimits(next); setSize(sizeChoice(next)); })
-      .catch((failure: unknown) => setError(cleanIpcError(failure)));
+      .catch((failure: unknown) => creation.setError(cleanIpcError(failure)));
   }, [props.open]);
 
   // The link is checked once the User stops typing; a later paste wins.
@@ -86,28 +86,19 @@ export function HostedCreateDialog(props: { open: boolean; onClose: () => void; 
   }, [link]);
 
   const checked = check && check !== "checking" && check.ok ? check : undefined;
-  const create = async (): Promise<void> => {
-    if (!checked || !size) return;
-    setCreating(true);
-    setError(undefined);
-    try {
-      props.onCreated(await window.consensus.createHostedMachine({ link: link.trim(), name: name.trim(), ...size }));
-    } catch (failure) {
-      setError(cleanIpcError(failure));
-    } finally {
-      setCreating(false);
-    }
+  const create = (): void => {
+    if (checked && size) void creation.run(async () => props.onCreated(await window.consensus.createHostedMachine({ link: link.trim(), name: name.trim(), ...size })));
   };
   const room = !limits ? undefined
     : limits.maxMemoryGiB < limits.minMemoryGiB ? "This Mac has no memory free for another machine."
       : limits.maxDiskGiB < limits.minDiskGiB ? `This Mac has no disk space free for another machine: it needs ${limits.minDiskGiB} GB.` : undefined;
   return (
-    <AwsDialog open={props.open} title="Create a machine" testId="hosted-create" busy={creating} onClose={props.onClose}
+    <AwsDialog open={props.open} title="Create a machine" testId="hosted-create" busy={creation.pending} onClose={props.onClose}
       description="An isolated machine on this Mac. It connects to the server from the link."
       actions={<>
-        <Button type="button" variant="outline" size="sm" disabled={creating} onClick={props.onClose}>Cancel</Button>
-        <Button type="button" size="sm" data-testid="hosted-create-submit" disabled={!checked || !name.trim() || !size || Boolean(room) || creating}
-          onClick={() => void create()}>Create machine</Button>
+        <Button type="button" variant="outline" size="sm" disabled={creation.pending} onClick={props.onClose}>Cancel</Button>
+        <Button type="button" size="sm" data-testid="hosted-create-submit" disabled={!checked || !name.trim() || !size || Boolean(room) || creation.pending}
+          onClick={create}>Create machine</Button>
       </>}
     >
       <div className="flex flex-col gap-4">
@@ -131,7 +122,7 @@ export function HostedCreateDialog(props: { open: boolean; onClose: () => void; 
         {limits && !room ? <p className="text-xs leading-relaxed text-muted-foreground" data-testid="hosted-create-free">
           Free on this Mac: {limits.maxMemoryGiB} GB memory · {limits.maxDiskGiB} GB disk.</p> : null}
         {room ? <div className="gen-row-error">{room}</div> : null}
-        {error ? <div className="gen-row-error" role="alert" data-testid="hosted-create-error">{error}</div> : null}
+        {creation.error ? <div className="gen-row-error" role="alert" data-testid="hosted-create-error">{creation.error}</div> : null}
       </div>
     </AwsDialog>
   );

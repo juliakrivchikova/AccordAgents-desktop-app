@@ -3,7 +3,7 @@ import type { AwsWorkerStatus } from "../../../shared/types";
 import { AwsWaiting } from "./aws-dialog";
 import type { AwsMachineRuntime } from "./use-aws-machine-runtime";
 import { cleanError } from "./aws-shared";
-import { Row } from "./aws-row";
+import { Card, Row } from "./aws-row";
 import { MachineProgramRow } from "./machine-program-row";
 
 /** "the machine's disk is full" reads as a sentence end in "failed: …". */
@@ -80,18 +80,15 @@ export function AwsProgramSection(props: {
           : runtime.machine ? { desc: <AwsWaiting>Reconnecting to this computer…</AwsWaiting> }
             : { desc: "Not set up yet. It sets itself up when you choose this instance in a member's settings." };
   return (
-    <section className="gen-section">
-      <h2 className="gen-section-title gen-section-title-solo">Cloud program</h2>
-      <div className="gen-card">
-        {versionRow}
-        {connection ? (
-          <>
-            <div className="gen-card-divider" />
-            <Row title="Connection" testId="aws-cloud-run-readiness" desc={connection.desc}
-              error={connection.error} />
-          </>
-        ) : null}
-      </div>
-    </section>
+    <Card title="Cloud program">
+      {versionRow}
+      {connection ? (
+        <>
+          <div className="gen-card-divider" />
+          <Row title="Connection" testId="aws-cloud-run-readiness" desc={connection.desc}
+            error={connection.error} />
+        </>
+      ) : null}
+    </Card>
   );
 }

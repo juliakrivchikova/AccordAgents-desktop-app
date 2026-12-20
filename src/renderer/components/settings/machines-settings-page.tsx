@@ -87,16 +87,14 @@ export function MachinesSettingsPage(props: {
   // An instance removed while its page is open (in AWS, or by Delete) leaves
   // nothing to show there: back to the list, which says what happened.
   const awsGone = page?.id === "aws" && Boolean(status) && !control.configured;
-  useEffect(() => { if (awsGone) onPage(undefined); }, [awsGone]);
   // The same for a remote VM removed elsewhere, or a list that cannot be
   // read; its title follows a new name.
   const vm = page?.id === "remote-vm" ? machineList.machines?.machines.find((machine) => machine.id === page.machineId) : undefined;
   const vmGone = page?.id === "remote-vm" && (machineList.unavailable || Boolean(machineList.machines) && !vm);
-  useEffect(() => { if (vmGone) onPage(undefined); }, [vmGone]);
   useEffect(() => { if (page?.id === "remote-vm" && vm && vm.name !== page.title) onPage({ ...page, title: vm.name }); }, [vm?.name]);
   // Only a list read in full says a machine is gone; a failed read does not.
   const hostedGone = page?.id === "hosted" && Boolean(hosted.view) && !hosted.view?.error && !hosted.view?.vms.some((item) => item.id === page.vmId);
-  useEffect(() => { if (hostedGone) onPage(undefined); }, [hostedGone]);
+  useEffect(() => { if (awsGone || vmGone || hostedGone) onPage(undefined); }, [awsGone, vmGone, hostedGone]);
   const prepared = hosted.preparation?.operationId === preparingId && hosted.preparation?.phase === "done";
   useEffect(() => { if (prepared) { setPreparingId(undefined); setCreateOpen(true); } }, [prepared]);
   const createMachine = (): void => {
@@ -143,17 +141,11 @@ export function MachinesSettingsPage(props: {
         <div className="roles-toolbar">
           {tabs.length > 1 ? <SettingsFilterTabs label="Machines" tabs={tabs} selected={shown} onSelect={setTab} testId="machines-tab" /> : null}
           <div className="roles-toolbar-spacer" />
-          {shown === "hosted" ? (
-            <Button type="button" className="roles-new-button" data-testid="machines-create" disabled={!hosted.view} onClick={createMachine}>
-              <PlusIcon size={15} aria-hidden />
-              Create machine
-            </Button>
-          ) : (
-            <Button type="button" className="roles-new-button" data-testid="machines-add" onClick={() => setAdding(true)}>
-              <PlusIcon size={15} aria-hidden />
-              Add machine
-            </Button>
-          )}
+          <Button type="button" className="roles-new-button" data-testid={shown === "hosted" ? "machines-create" : "machines-add"}
+            disabled={shown === "hosted" && !hosted.view} onClick={shown === "hosted" ? createMachine : () => setAdding(true)}>
+            <PlusIcon size={15} aria-hidden />
+            {shown === "hosted" ? "Create machine" : "Add machine"}
+          </Button>
         </div>
         {prepareError && shown === "hosted" ? <div className="gen-row-error" role="alert" data-testid="machines-create-error">{prepareError}</div> : null}
         <div className="gen-card machines-list">

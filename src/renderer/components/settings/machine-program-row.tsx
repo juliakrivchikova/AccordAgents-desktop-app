@@ -2,7 +2,7 @@ import { useState } from "react";
 import { CaretDownIcon, CaretRightIcon } from "@phosphor-icons/react";
 import type { MachineProgramReport } from "../../../shared/machineProgram";
 import { compareVersions } from "../../../shared/machineInstall";
-import { cleanIpcError } from "../../lib/ipc-error";
+import { useAsyncAction } from "../../lib/use-async-action";
 import { AwsWaiting } from "./aws-dialog";
 import { Row } from "./aws-row";
 
@@ -71,29 +71,16 @@ export function machineProgramView(report: MachineProgramReport, place: "VM" | "
  *  release that was swapped back. */
 export const MachineProgramRow = (props: { machineId: string; report: MachineProgramReport; place: "VM" | "instance"; connected: boolean; testId: string }): JSX.Element => {
   const [retried, setRetried] = useState<string>();
-  const [retrying, setRetrying] = useState(false);
-  const [retryError, setRetryError] = useState<string>();
+  const retrying = useAsyncAction();
   const [logOpen, setLogOpen] = useState(false);
   const view = machineProgramView(props.report, props.place, retried);
   const target = props.report.rolledBack?.version ?? props.report.failed?.version;
-  const retry = async (): Promise<void> => {
-    setRetrying(true);
-    setRetryError(undefined);
-    try {
-      await window.consensus.retryMachineProgram(props.machineId);
-      setRetried(target);
-    } catch (failure) {
-      setRetryError(cleanIpcError(failure));
-    } finally {
-      setRetrying(false);
-    }
-  };
-  const error = [view.error, retryError].filter(Boolean).join(" ");
+  const error = [view.error, retrying.error].filter(Boolean).join(" ");
   return (
     <Row testId={props.testId} title={view.title}
       desc={view.desc ? view.waiting ? <AwsWaiting>{view.desc}</AwsWaiting> : view.desc : undefined}
       error={error || undefined}
-      action={view.retry ? { label: "Try again", onClick: () => void retry(), disabled: retrying || !props.connected, testId: `${props.testId}-retry` } : undefined}
+      action={view.retry ? { label: "Try again", onClick: () => void retrying.run(async () => { await window.consensus.retryMachineProgram(props.machineId); setRetried(target); }), disabled: retrying.pending || !props.connected, testId: `${props.testId}-retry` } : undefined}
       extra={view.log ? <>
         <button type="button" className="gen-program-log-toggle" aria-expanded={logOpen} onClick={() => setLogOpen(!logOpen)}>
           Log of version {view.log.version}

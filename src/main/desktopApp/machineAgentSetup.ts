@@ -67,9 +67,7 @@ export async function refreshMachineAgentSetup(desktopApp: DesktopApp, options: 
 /** Looks at start and every few minutes while this computer runs. */
 export function startMachineAgentSetupRefresh(desktopApp: DesktopApp): () => void {
   const run = (): void => {
-    void refreshMachineAgentSetup(desktopApp).catch((error: unknown) => {
-      void desktopApp.debugLogService.write("machine-agent-setup.refresh-error", { message: error instanceof Error ? error.message : String(error) });
-    });
+    void refreshMachineAgentSetup(desktopApp).catch(refreshFailed(desktopApp));
   };
   const first = setTimeout(run, 30_000);
   const timer = setInterval(run, REFRESH_EVERY_MS);
@@ -104,9 +102,12 @@ export async function agentSetupBodiesMissing(desktopApp: DesktopApp, missing: r
   // again by the settings published once more.
   void refreshMachineAgentSetup(desktopApp).then(async (packs) => {
     if (!packs) await desktopApp.machineLinkService?.syncSettings();
-  }).catch((error: unknown) => {
-    void desktopApp.debugLogService.write("machine-agent-setup.refresh-error", { message: error instanceof Error ? error.message : String(error) });
-  });
+  }).catch(refreshFailed(desktopApp));
+}
+
+/** A refresh that failed, written to the log: the next one tries again. */
+export function refreshFailed(desktopApp: DesktopApp): (error: unknown) => void {
+  return (error) => void desktopApp.debugLogService.write("machine-agent-setup.refresh-error", { message: error instanceof Error ? error.message : String(error) });
 }
 
 /**
