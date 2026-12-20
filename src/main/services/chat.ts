@@ -1,5 +1,5 @@
 import type { CliStartDefaultsByKind } from "../../shared/cliStartDefaults";
-import type { ForkToNewChatMachineSupport } from "../../shared/forkToNewChat";
+import type { ForkMachineFeature, ForkToNewChatMachineSupport } from "../../shared/forkToNewChat";
 import type { ImportedThread } from "./chat/conversations/chatImports";
 import type { CliModesMachineSupport } from "../../shared/chatAccessModes";
 import { randomUUID } from "node:crypto";
@@ -190,7 +190,7 @@ export class ChatService {
   }
 
   /** Desktop side: see machineForkToNewChatSupport. */
-  setMachineForkToNewChatSupport(lookup: ((machineId: string, kind?: ChatProviderKind) => ForkToNewChatMachineSupport) | undefined): void {
+  setMachineForkToNewChatSupport(lookup: ((machineId: string, kind?: ChatProviderKind, feature?: ForkMachineFeature) => ForkToNewChatMachineSupport) | undefined): void {
     this.modules.machineSupport.setMachineForkToNewChatSupport(lookup);
   }
 
@@ -599,7 +599,7 @@ export class ChatService {
   // (or the turn's own trigger). Worked out by the app from its own records,
   // so a member cannot tie a document to an Accord it does not lead.
   accordLaunchMessageIdForActor(actor: ChatAppMcpActor): Promise<string | undefined> {
-    return this.modules.accord.accordLaunchMessageIdForActor(actor);
+    return this.modules.accord.accordLaunchForActor(actor).then((launch) => launch?.messageId);
   }
 
   // Where a member's new draft collection is filed, or why the main session

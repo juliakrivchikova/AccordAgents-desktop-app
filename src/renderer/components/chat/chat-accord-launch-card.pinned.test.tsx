@@ -88,7 +88,7 @@ test("the newest Accord with a document is pinned above the composer: stages, no
   const byClass = (className: string) => root().findAll((node) => typeof node.props?.className === "string" && node.props.className.split(" ").includes(className));
   assert.equal(textOf(byClass("chat-accord-dock-title")[0]!), "Ship or wait");
   assert.match(textOf(byClass("chat-accord-dock-meta")[0]!), /^Accord · led by @taylor · with @drew$/);
-  assert.equal(textOf(byClass("chat-accord-progress-status")[0]!), "v1 · 1/2 signed");
+  assert.equal(textOf(byClass("status-pill")[0]!), "v1 · 1/2 signed");
   assert.deepEqual(byClass("chat-accord-progress-label").map(textOf), ["Drafts", "v1 published", "Signatures", "Accord reached"]);
   assert.deepEqual(byClass("chat-accord-progress-stage").map((node) => node.props.className.split(" ")[1]), ["is-done", "is-done", "is-active", "is-todo"]);
   assert.equal(textOf(byClass("chat-accord-progress-note-head")[0]!), "v1 · note by @taylor");
@@ -101,7 +101,7 @@ test("the newest Accord with a document is pinned above the composer: stages, no
   const toggle = root().find((node) => node.type === "button" && node.props?.className === "chat-accord-dock-toggle");
   act(() => { toggle.props.onClick(); });
   assert.equal(byClass("chat-accord-progress-stage").length, 0);
-  assert.equal(textOf(byClass("chat-accord-progress-status")[0]!), "v1 · 1/2 signed", "the folded line keeps the state");
+  assert.equal(textOf(byClass("status-pill")[0]!), "v1 · 1/2 signed", "the folded line keeps the state");
   act(() => { renderer!.unmount(); renderer = render(); });
   assert.equal(byClass("chat-accord-progress-stage").length, 0, "still folded when shown again");
 

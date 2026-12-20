@@ -13,6 +13,7 @@ import { SidebarProjectRow, type SidebarProjectActions } from "./sidebar-project
 import { CARET, ROW } from "./sidebar-row-classes";
 import {
   SidebarSessionContextMenu,
+  type SidebarChatFork,
   type SidebarContextTarget,
   type SidebarRowSection
 } from "./sidebar-session-context-menu";
@@ -73,6 +74,8 @@ export interface SidebarProps {
   onUnarchive?: (id: string) => void;
   onDelete?: (id: string) => Promise<void>;
   onSetPinned?: (id: string, pinned: boolean) => void;
+  /** Fork in a chat's menu (stable: the sidebar is not drawn again for it). */
+  chatFork?: SidebarChatFork;
   onToggleSidebar?: () => void;
   // Small window-level controls (the theme) shown next to Settings.
   footerActions?: ReactNode;
@@ -100,6 +103,7 @@ export const Sidebar = memo(function Sidebar({
   onUnarchive,
   onDelete,
   onSetPinned,
+  chatFork,
   onToggleSidebar,
   footerActions
 }: SidebarProps): JSX.Element {
@@ -210,6 +214,7 @@ export const Sidebar = memo(function Sidebar({
           onArchive={onArchive}
           onUnarchive={onUnarchive}
           onRequestDelete={setDeleteTarget}
+          chatFork={chatFork}
         >
           {pinnedSessions.length > 0 && (
             <SidebarSection label="Pinned" testId="pinned-group" open={!pinnedCollapsed} onOpenChange={(open) => updateSidebarSections(() => ({ pinnedCollapsed: !open }))}>

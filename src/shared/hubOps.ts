@@ -504,6 +504,8 @@ export interface HubArtifactRecord {
   /** What the content rests on, written by its editors: not part of any
    *  revision, so nobody signs it and changing it keeps the signatures. */
   rationale?: string;
+  /** What the document answers or is about: set at creation, never changed, in no revision. */
+  subject?: string;
 }
 
 /** One immutable revision, without its body. `originalVersion` is the number
@@ -803,7 +805,7 @@ function isArtifactRecord(value: unknown): value is HubArtifactRecord {
     isRecord(policy) && Object.values(policy).every((entry) => isRecord(entry) && isStringList(entry.allowedReaders) && isStringList(entry.requiredReaders)) &&
     Number.isSafeInteger(value.draftRosterRevision) && Number.isSafeInteger(value.headVersion) &&
     isText(value.createdAt, 64) && isText(value.updatedAt, 64) && isOptionalText(value.archivedAt, 64) &&
-    isOptionalText(value.originMessageId, 256) && (value.rationale === undefined || typeof value.rationale === "string");
+    isOptionalText(value.originMessageId, 256) && [value.rationale, value.subject].every((text) => text === undefined || typeof text === "string");
 }
 
 function isArtifactRevision(value: unknown): value is HubArtifactRevision {

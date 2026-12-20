@@ -29,6 +29,25 @@ export function validateContent(content: unknown): string | undefined {
   return undefined;
 }
 
+/** A subject without the spaces around it, or none (absent or only spaces);
+ *  a message when it cannot be one. Its words and line breaks are kept. */
+export function normalizeSubject(subject: unknown): { subject?: string } | string {
+  if (subject === undefined || subject === null) {
+    return {};
+  }
+  if (typeof subject !== "string") {
+    return "subject must be a string.";
+  }
+  if (subject.includes("\u0000")) {
+    return "subject cannot contain a NUL character.";
+  }
+  if (Buffer.byteLength(subject, "utf8") > ARTIFACT_CONTENT_MAX_BYTES) {
+    return `A subject is limited to ${Math.floor(ARTIFACT_CONTENT_MAX_BYTES / 1024)} KB.`;
+  }
+  const trimmed = subject.trim();
+  return trimmed ? { subject: trimmed } : {};
+}
+
 export function validateRationale(rationale: unknown): string | undefined {
   if (typeof rationale !== "string") {
     return "rationale must be a string (empty clears it).";

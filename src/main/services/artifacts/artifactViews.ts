@@ -16,6 +16,7 @@ export function collectingValue(
   return {
     lifecycle: "collecting_drafts",
     summary,
+    ...(record.subject ? { subject: record.subject } : {}),
     allowedDraftAuthors: record.allowedDraftAuthors,
     requiredDraftAuthors: record.requiredDraftAuthors,
     audiencePolicyByAuthor: actor === "user" || actor === record.owner ? record.audiencePolicyByAuthor : {},

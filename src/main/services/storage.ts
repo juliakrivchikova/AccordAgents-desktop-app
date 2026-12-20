@@ -5,6 +5,7 @@ import type {
   ConversationMessagePageRequest, ConversationSummary
 } from "../../shared/types";
 import type { ChatSearchDocument } from "../../shared/chatSearchDocuments";
+import type { ForkFromMessagePoint } from "../../shared/forkToNewChat";
 import { DeviceEventBlobStorage } from "./deviceEventBlobStorage";
 import { HubStorage } from "./hubStorage";
 import { systemSqliteExecutable } from "./sqliteCli";
@@ -203,11 +204,18 @@ export class StorageService {
   }
 
   /** The member's newest reply that ended a turn of its CLI (the rule of
-   *  isMemberTurnEnd), as Fork to new chat keeps it (forkSeenReplyOf): where
-   *  the copy ends. Read newest first, stopping at the first, and only the
-   *  fields the cut needs (a reply can carry a long transcript). */
+   *  isMemberTurnEnd: not one whose turn went on in the next reply), as Fork
+   *  to new chat keeps it (forkSeenReplyOf): where the copy ends. Read
+   *  newest first, stopping at the first, and only the fields the cut needs
+   *  (a reply can carry a long transcript). */
   conversationLastTurnEnd(conversationId: string, participantId: string): Promise<ChatForkSeenReply | undefined> {
     return this.modules.conversationReads.conversationLastTurnEnd(conversationId, participantId);
+  }
+
+  /** Fork from here: where a fork from this message copies and cuts, read
+   *  from the whole chat (forkFromMessagePoint's rule). */
+  conversationForkPoint(conversationId: string, messageId: string): Promise<ForkFromMessagePoint | undefined> {
+    return this.modules.conversationReads.conversationForkPoint(conversationId, messageId);
   }
 
   /** One message of a chat by its id: a single read through the chat's

@@ -9,6 +9,7 @@ import { openWorkedFolds, sessionsRules } from "./sessionsState.js";
 import { activitySignature } from "../sync/timelinePayload.js";
 import { hasWorkedOrder, workedOpenSignature, workedPiecesElement } from "./workedOrder.js";
 import { answeredCardsSignature, turnCardsOf } from "../cards/cardRows.js";
+import { textElement } from "../base/elements.js";
 
 /** A desktop-style running time: 12s, 3m 4s, 1h 2m. */
 export function formatWorked(startedAt) {
@@ -26,8 +27,7 @@ export function formatWorkedMs(ms) {
 }
 
 export function sessionsElapsedElement(since, className) {
-  const node = document.createElement("span");
-  node.className = "sessions-elapsed" + (className ? " " + className : "");
+  const node = textElement("span", "sessions-elapsed" + (className ? " " + className : ""));
   node.dataset.startedAt = since;
   node.textContent = node.classList.contains("is-compact") ? compactElapsed(since) : formatWorked(since);
   return node;
@@ -49,11 +49,9 @@ export function compactElapsed(startedAt) {
  *  member waiting on its own requests waits for). */
 export function sessionsStatusElement(status, label) {
   const shared = sessionsRules();
-  const node = document.createElement("span");
-  node.className = "sessions-status is-" + status;
+  const node = textElement("span", "sessions-status is-" + status);
   node.dataset.workStatus = status;
-  const dot = document.createElement("span");
-  dot.className = "sessions-status-dot";
+  const dot = textElement("span", "sessions-status-dot");
   dot.setAttribute("aria-hidden", "true");
   node.append(dot, document.createTextNode(label || (shared ? shared.SESSIONS_WORK_STATUS_LABELS[status] || status : status)));
   return node;
@@ -85,8 +83,7 @@ let codexMarkCount = 0;
  *  beside it, as T3 Code shows it (the User, 2026-11-21); `options.tile`
  *  puts it on its logo tile (the classic New chat's main session row). */
 export function providerLogoElement(kind, className, options) {
-  const tile = document.createElement("span");
-  tile.className = "provider-logo" + (className ? " " + className : "") + (options && options.tile ? "" : " is-bare");
+  const tile = textElement("span", "provider-logo" + (className ? " " + className : "") + (options && options.tile ? "" : " is-bare"));
   tile.dataset.providerKind = kind || "unknown";
   const label = memberKindLabel(kind);
   if (label) {
@@ -119,8 +116,7 @@ export function providerLogoElement(kind, className, options) {
     svg.append(defs, path);
     tile.append(svg);
   } else if (kind === "claude-code" || kind === "gemini-cli" || kind === "grok-cli") {
-    const mark = document.createElement("span");
-    mark.className = "provider-logo-mark " + (kind === "claude-code" ? "is-claude" : kind === "grok-cli" ? "is-grok" : "is-antigravity");
+    const mark = textElement("span", "provider-logo-mark " + (kind === "claude-code" ? "is-claude" : kind === "grok-cli" ? "is-grok" : "is-antigravity"));
     mark.setAttribute("aria-hidden", "true");
     tile.append(mark);
   }
@@ -130,10 +126,8 @@ export function providerLogoElement(kind, className, options) {
 /** A member's logo with its task's state as a dot at its corner (T3's
  *  delegation row). */
 function providerLogoWithStatus(kind, status) {
-  const wrap = document.createElement("span");
-  wrap.className = "sessions-logo";
-  const dot = document.createElement("span");
-  dot.className = "sessions-logo-dot is-" + status;
+  const wrap = textElement("span", "sessions-logo");
+  const dot = textElement("span", "sessions-logo-dot is-" + status);
   dot.setAttribute("aria-hidden", "true");
   wrap.append(providerLogoElement(kind), dot);
   return wrap;
@@ -151,31 +145,22 @@ export function sessionsDelegationRowElement(view) {
   row.dataset.focusMessage = view.focus || "";
   row.dataset.taskStatus = view.status;
   row.setAttribute("aria-label", view.title + ": " + (shared ? shared.SESSIONS_WORK_STATUS_LABELS[view.status] : view.status));
-  const main = document.createElement("span");
-  main.className = "sessions-delegation-main";
-  const title = document.createElement("strong");
-  title.className = "sessions-delegation-title";
-  title.textContent = view.title;
+  const main = textElement("span", "sessions-delegation-main");
+  const title = textElement("strong", "sessions-delegation-title", view.title);
   main.append(title);
   if (view.line) {
-    const result = document.createElement("span");
-    result.className = "sessions-delegation-result" + (view.lineMuted ? " is-muted" : "");
-    result.textContent = view.line;
+    const result = textElement("span", "sessions-delegation-result" + (view.lineMuted ? " is-muted" : ""), view.line);
     main.append(result);
   }
   // What its member wrote on it on its own after answering, under its answer.
   if (view.followUpLine) {
-    const followUp = document.createElement("span");
-    followUp.className = "sessions-delegation-result";
-    followUp.textContent = view.followUpLine;
+    const followUp = textElement("span", "sessions-delegation-result", view.followUpLine);
     main.append(followUp);
   }
   row.append(providerLogoWithStatus(view.kind, view.status), main);
   if (view.since) row.append(sessionsElapsedElement(view.since, "sessions-delegation-time"));
   else if (typeof view.durationMs === "number") {
-    const time = document.createElement("span");
-    time.className = "sessions-delegation-time";
-    time.textContent = formatWorkedMs(view.durationMs);
+    const time = textElement("span", "sessions-delegation-time", formatWorkedMs(view.durationMs));
     row.append(time);
   }
   row.append(lineIcon(["m9 18 6-6-6-6"], 14));
@@ -234,10 +219,8 @@ function sessionsRunningStatus(entry) {
  *  "Waiting for you" while its member's turn is held up by her card, as on
  *  the desktop (the User, 2026-12-03). */
 function sessionsWorkingElement(entry, heldForUser) {
-  const wrap = document.createElement("div");
-  wrap.className = "sessions-working";
-  const head = document.createElement("div");
-  head.className = "sessions-working-head";
+  const wrap = textElement("div", "sessions-working");
+  const head = textElement("div", "sessions-working-head");
   head.setAttribute("role", "status");
   if (heldForUser) {
     const shared = sessionsRules();
@@ -334,9 +317,7 @@ export function sessionsWorkedElement(entry) {
   const wrap = document.createElement("div");
   if (!steps) {
     wrap.className = "sessions-worked is-plain";
-    const text = document.createElement("span");
-    text.className = "sessions-worked-label";
-    text.textContent = label;
+    const text = textElement("span", "sessions-worked-label", label);
     wrap.append(text);
     return wrap;
   }
@@ -370,12 +351,9 @@ export function stepsFoldToggle(key, label, open) {
  *  as the duration only, then its words and each block of its steps as a
  *  folded line that opens and closes alone. */
 function turnElement(entry, label) {
-  const wrap = document.createElement("div");
-  wrap.className = "sessions-worked is-plain is-turn";
+  const wrap = textElement("div", "sessions-worked is-plain is-turn");
   if (label) {
-    const text = document.createElement("span");
-    text.className = "sessions-worked-label";
-    text.textContent = label;
+    const text = textElement("span", "sessions-worked-label", label);
     wrap.append(text);
   }
   wrap.append(workedPiecesElement(entry, turnCardsOf(entry)));
@@ -390,8 +368,7 @@ function foldElement(entry, label, className) {
   wrap.className = "sessions-worked" + (className ? " " + className : "") + (open ? " is-open" : "");
   wrap.append(stepsFoldToggle(key, label, open));
   if (open) {
-    const body = document.createElement("div");
-    body.className = "sessions-worked-body";
+    const body = textElement("div", "sessions-worked-body");
     body.append(sessionsActivityElement(entry, false));
     wrap.append(body);
   }

@@ -4,7 +4,7 @@ import { chatParts } from "./chat/test/chatParts";
 import { sessionsMembersWaitingOnOwnRequests, sessionsOwnRequestWaitLabel, sessionsTaskEntries } from "../../shared/mainSessionView";
 import type { ChatMessage, ChatParticipantRequestBatch, Conversation } from "../../shared/types";
 import { CHAT_ARCHIVED_INTERRUPTION, PARTICIPANT_REQUEST_STOPPED_BY_USER } from "./chat/constants";
-import { mainActor, resumesOf, waitFor } from "./chat/test/mainSessionFixtures";
+import { mainActor, member, resumesOf, waitFor } from "./chat/test/mainSessionFixtures";
 import { selfCompactionResumeRunId } from "./chat/compaction/selfCompactionMarks";
 import { addedAnswerFor, closeEndedQuestions, followUpAnswerFor, requestAnswerFor, requestWorkedFor, servedRequestId, settleWaitingItems } from "./chat/requests/requestAnswers";
 import { asksMainThenAnswers, batches, itemOf, machineMemberChat, replyText, requestBy, scenario, settle, taskEnded, type Reply } from "./chat/test/ownRequestFixtures";
@@ -441,4 +441,14 @@ test("the User's Stop of a member's running turn closes the questions it asked i
   await waitFor(() => itemOf(storage.current, "main-id")?.status === "interrupted");
   await settle();
   assert.equal(workerTurns(), 1, "not resumed with the answers to a question of a stopped turn");
+});
+
+test("a request a member gets goes to its Claude Code as nobody's message; only the User's own go as a person's (claudeWarmUserMessage)", async () => {
+  const byUser: unknown[] = [];
+  const { service } = scenario({ worker: async () => ({ ok: true, content: "unused" }), others: [member("y-id", "y", { kind: "claude-code", model: "sonnet" })],
+    othersRun: async (_participant, runOptions) => { byUser.push(runOptions?.warm?.byUser); return "LEMON"; } });
+  assert.equal((await service.requestParticipantsFromTool(mainActor(undefined, { turnSegmentId: "turn-main", runId: "run-main" }), { requests: [{ target: "y", prompt: "Which fruit?" }] })).ok, true);
+  await waitFor(() => byUser.length === 1);
+  assert.deepEqual(byUser, [false]);
+  await settle();
 });

@@ -2,15 +2,12 @@ import type { ReactNode } from "react";
 
 import type {
   ChatAppToolApproval,
-  ChatAppToolApprovalRequest,
-  ChatClaudePlanDecision,
-  ChatUserQuestionAnswers,
-  ChatAppToolApprovalScope,
   ChatParticipant,
   ChatParticipantConfig,
   CliProviderHost,
   ChatRoleConfig
 } from "../../../shared/types";
+import type { RespondToChatAppToolApproval } from "../../app/chat-action-types";
 import { ChatAppToolApprovalCard } from "./chat-app-tool-approval-card";
 
 export function ChatAppToolApprovalList(props: {
@@ -23,16 +20,7 @@ export function ChatAppToolApprovalList(props: {
   embedded?: boolean;
   /** One more button at the end of each card's own row of buttons (the task box's Open in chat). */
   footerAction?: ReactNode;
-  onRespond: (
-    approvalId: string,
-    approve: boolean,
-    scope?: ChatAppToolApprovalScope,
-    draftOverride?: ChatAppToolApprovalRequest,
-    codexDecisionId?: string,
-    planDecision?: ChatClaudePlanDecision,
-    questionAnswers?: ChatUserQuestionAnswers,
-    signInCallbackUrl?: string
-  ) => Promise<void>;
+  onRespond: RespondToChatAppToolApproval;
 }): JSX.Element {
   return (
     <div className="chat-app-tool-approval-list" aria-label="Pending app tool approvals">

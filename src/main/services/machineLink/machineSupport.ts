@@ -1,7 +1,7 @@
 import { normalizeCliStartDefaultsByKind, type CliStartDefaultsByKind } from "../../../shared/cliStartDefaults";
 import type { MachineMemberRestartSupport, MemberProcessFeature } from "../../../shared/memberRestart";
 import type { MachineSessionMoveSupport, MachineSessionMoveTarget } from "../../../shared/memberSessionMove";
-import { forkToNewChatSupportFromHello, type ForkToNewChatMachineSupport } from "../../../shared/forkToNewChat";
+import { forkToNewChatSupportFromHello, type ForkMachineFeature, type ForkToNewChatMachineSupport } from "../../../shared/forkToNewChat";
 import { cliModesSupportFromHello, neverAskingModesFromHello, type CliModesMachineSupport } from "../../../shared/chatAccessModes";
 import type { ChatProviderKind } from "../../../shared/types";
 import type { MachineLinkModules } from "./modules";
@@ -39,8 +39,8 @@ export class MachineSupport {
    *  session in another chat (Fork to new chat), by the last hello it sent
    *  this desktop, connected or not: its program changes only through this
    *  desktop. */
-  forkToNewChatSupport(machineId: string, kind?: ChatProviderKind): ForkToNewChatMachineSupport {
-    return forkToNewChatSupportFromHello((this.link.machineConnections.connections.get(machineId)?.record ?? this.link.machineConnections.enrolled.get(machineId))?.lastHello, kind);
+  forkToNewChatSupport(machineId: string, kind?: ChatProviderKind, feature?: ForkMachineFeature): ForkToNewChatMachineSupport {
+    return forkToNewChatSupportFromHello((this.link.machineConnections.connections.get(machineId)?.record ?? this.link.machineConnections.enrolled.get(machineId))?.lastHello, kind, feature);
   }
 
   /** Whether a machine runs Codex's Full Access and Plan mode as the menus

@@ -4,12 +4,9 @@ import { ArrowDownIcon, ArrowUpIcon, ArrowElbowDownLeftIcon, ClipboardTextIcon }
 import { Button } from "@/components/ui/button";
 import type {
   ChatAppToolApproval,
-  ChatAppToolApprovalRequest,
-  ChatAppToolApprovalScope,
-  ChatClaudePlanDecision,
-  ChatUserQuestionAnswers,
   ChatParticipant
 } from "../../../shared/types";
+import type { RespondToChatAppToolApproval } from "../../app/chat-action-types";
 import {
   CLAUDE_PLAN_APPROVAL_INTRO,
   CLAUDE_PLAN_APPROVAL_QUESTION,
@@ -53,16 +50,7 @@ export function ChatClaudePlanApprovalCard(props: {
   embedded?: boolean;
   /** One more button at the end of the card's row of buttons (the task box's Open in chat). */
   footerAction?: ReactNode;
-  onRespond: (
-    approvalId: string,
-    approve: boolean,
-    scope?: ChatAppToolApprovalScope,
-    draftOverride?: ChatAppToolApprovalRequest,
-    codexDecisionId?: string,
-    planDecision?: ChatClaudePlanDecision,
-    questionAnswers?: ChatUserQuestionAnswers,
-    signInCallbackUrl?: string
-  ) => Promise<void>;
+  onRespond: RespondToChatAppToolApproval;
 }): JSX.Element {
   const { approval, request } = props;
   const requester = props.participants.find((participant) => participant.id === approval.requesterParticipantId);

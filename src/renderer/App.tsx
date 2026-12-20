@@ -54,6 +54,7 @@ import { TopBarPlanUsage } from "./components/chat/plan-usage/top-bar-plan-usage
 import { useAppAccord } from "./app/use-app-accord";
 import { usePluginNewChat } from "./app/use-plugin-new-chat";
 import { useAppChatContexts } from "./app/use-app-chat-contexts";
+import { useChatForks } from "./app/use-chat-forks";
 import { useSidebarFocusSwitch } from "./app/use-sidebar-focus-switch";
 import { AppSettingsView } from "./app/app-settings-view";
 import { AppNewChatScreen } from "./app/app-new-chat-screen";
@@ -95,6 +96,7 @@ function App(): JSX.Element {
   useTaskChatOpens(navigation);
   useFileEditLifecycle({ conversationId: state.conversation?.id, artifacts, openChat: navigation.openChat });
   const { forkToNewChat, subagentActions, urgentAlertActions } = useAppChatContexts(state, chatActions, navigation);
+  const chatForks = useChatForks(state, chatActions, navigation.openChat, machineForkSupport);
   const { openSettingsSection } = navigation;
   const { focusAfterSwitch, collapseSidebar, expandSidebar, closeSettings } = useSidebarFocusSwitch(state, navigation);
 
@@ -233,6 +235,7 @@ function App(): JSX.Element {
       mainSessionActions={sessionsMember.mainSessionActions}
       topBar={chatUsesInlineTopBar ? chatTopBar : undefined}
       artifacts={artifacts}
+      messageFork={chatForks.messages}
     />
   ) : undefined;
   const shellTopBar = state.railView === "settings" || chatUsesInlineTopBar
@@ -279,6 +282,7 @@ function App(): JSX.Element {
             onUnarchive={handleSidebarUnarchive}
             onDelete={handleSidebarDelete}
             onSetPinned={handleSidebarSetPinned}
+            chatFork={chatForks.sidebar}
             onToggleSidebar={handleSidebarToggle}
             footerActions={windowActions}
           />

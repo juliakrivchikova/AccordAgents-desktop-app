@@ -402,11 +402,14 @@ export class ChatSearchIndex {
     offset?: number;
     /** Best match first (a member's search by any word), not newest chat first. */
     orderByRank?: boolean;
+    /** Only messages created strictly before this ISO moment (a member's search of a past moment). */
+    createdBefore?: string;
   }): Promise<StoredChatSearchQueryResult> {
     await this.ensureChatSearchIndex();
     if (request.conversationIds.length === 0) {
       return { titleMatches: [], messageMatches: [], messageMatchCount: 0, matchedChatCount: 0 };
     }
+    const written = request.createdBefore ? `julianday(created_at) < julianday(${sqlString(request.createdBefore)})` : "1";
     const rows = await this.storage.sqlite.queryJson<{
       rowKind: "title" | "message" | "counts";
       conversationId?: string | null;
@@ -461,6 +464,7 @@ export class ChatSearchIndex {
         where chat_search_fts match ${sqlString(request.matchQuery)}
           and conversation_id in ${sqlStringList(request.conversationIds)}
           and document_kind = 'message'
+          and ${written}
         order by ${request.orderByRank ? "bm25(chat_search_fts) asc, " : ""}conversation_updated_at desc, conversation_id asc, created_at asc, message_id asc
         limit ${request.limit}
         offset ${Math.max(0, Math.floor(request.offset ?? 0))}
@@ -483,6 +487,7 @@ export class ChatSearchIndex {
         from chat_search_fts
         where chat_search_fts match ${sqlString(request.matchQuery)}
           and conversation_id in ${sqlStringList(request.conversationIds)}
+          and (document_kind <> 'message' or ${written})
       )
       select * from (
         select * from title_matches

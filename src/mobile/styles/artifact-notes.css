@@ -125,3 +125,28 @@
   margin-top: 2px;
   line-height: 1.6;
 }
+
+/* A band as a document note: a head line, then text that stops after three lines. */
+.note-band {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 11px 14px 12px;
+  border-top: 1px solid var(--bd);
+  background: var(--note-card);
+}
+
+.note-band-head {
+  color: var(--mut);
+  font-size: 12.5px;
+}
+
+.note-band-body {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}

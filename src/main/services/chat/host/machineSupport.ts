@@ -1,5 +1,5 @@
 import type { CliStartDefaultsByKind } from "../../../../shared/cliStartDefaults";
-import type { ForkToNewChatMachineSupport } from "../../../../shared/forkToNewChat";
+import type { ForkMachineFeature, ForkToNewChatMachineSupport } from "../../../../shared/forkToNewChat";
 import { cliModesTurnRefusal, type CliModesMachineSupport } from "../../../../shared/chatAccessModes";
 import type { HubNewChatOptions } from "../../../../shared/hubProtocol";
 import type { MachineSessionMoveTarget } from "../../../../shared/memberSessionMove";
@@ -32,8 +32,9 @@ export class MachineSupport {
    *  (its last hello), and its name; by machine id or AWS instance id. */
   machineSessionMove?: (target: { machineId?: string; instanceId?: string }) => MachineSessionMoveTarget;
   /** Desktop side: whether a machine starts a main session from a copy of a
-   *  member's session in another chat (Fork to new chat; its last hello). */
-  machineForkToNewChatSupport?: (machineId: string, kind?: ChatProviderKind) => ForkToNewChatMachineSupport;
+   *  member's session in another chat (Fork to new chat), and one cut exactly
+   *  at a message (Fork from here); its last hello. */
+  machineForkToNewChatSupport?: (machineId: string, kind?: ChatProviderKind, feature?: ForkMachineFeature) => ForkToNewChatMachineSupport;
   machineCliModesSupport?: (machineId: string) => CliModesMachineSupport;
   /** Desktop side: the CLIs whose never-asking mode a machine's program runs
    *  (its last hello); undefined while it has never greeted. */
@@ -56,7 +57,7 @@ export class MachineSupport {
   }
 
   /** Desktop side: see machineForkToNewChatSupport. */
-  setMachineForkToNewChatSupport(lookup: ((machineId: string, kind?: ChatProviderKind) => ForkToNewChatMachineSupport) | undefined): void {
+  setMachineForkToNewChatSupport(lookup: ((machineId: string, kind?: ChatProviderKind, feature?: ForkMachineFeature) => ForkToNewChatMachineSupport) | undefined): void {
     this.machineForkToNewChatSupport = lookup;
   }
 

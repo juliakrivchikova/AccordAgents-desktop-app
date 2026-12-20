@@ -112,9 +112,19 @@ export function forkStartedCleanIdentityNote(conversation: Conversation, partici
 
 /** The chat's line that a fork could not copy its source's session and
  *  started a clean session in that turn ("now": the CLI started it clean
- *  itself, Claude Code's one-shot start). */
-export function forkStartedCleanNotice(conversation: Conversation, participant: ChatParticipant, forkSource: ChatSessionForkSource, when: "now" | "turn"): string {
+ *  itself, Claude Code's one-shot start); `cutRefused`: Fork from here's copy
+ *  could not end at the message, why. */
+export function forkStartedCleanNotice(
+  conversation: Conversation,
+  participant: ChatParticipant,
+  forkSource: ChatSessionForkSource,
+  when: "now" | "turn",
+  cutRefused?: string
+): string {
   const origin = otherChatForkOrigin(conversation, participant, forkSource.participantId);
+  if (origin && cutRefused) {
+    return `@${participant.handle} could not copy @${origin.handle}'s session up to the message you forked from (${cutRefused}), so it starts a clean session.`;
+  }
   const source = origin ? undefined : chatParticipants(conversation).find((item) => item.id === forkSource.participantId);
   const sessionName = origin ? forkOriginSessionName(origin) : source ? `@${source.handle}'s session` : "the session it was forked from";
   return when === "now"

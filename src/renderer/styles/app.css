@@ -34,6 +34,7 @@
 @import "./views/chat-conversation/slash-menu.css" layer(components);
 @import "./views/chat-conversation/images.css" layer(components);
 @import "./views/chat-conversation/artifact-notes.css" layer(components);
+@import "./views/chat-conversation/member-chips.css" layer(components);
 @import "./views/chat-conversation/accord-cards.css" layer(components);
 @import "./views/chat-conversation/accord-dock.css" layer(components);
 @import "./views/chat-conversation/awaiting-dock.css" layer(components);
@@ -53,6 +54,7 @@
 @import "./views/artifacts/proposals.css" layer(components);
 @import "./views/artifacts/panel-layout.css" layer(components);
 @import "./views/artifacts/reading.css" layer(components);
+@import "./views/artifacts/subject.css" layer(components);
 @import "./views/artifacts/title-menu.css" layer(components);
 @import "./views/artifacts/versions.css" layer(components);
 @import "./views/terminal.css" layer(components);

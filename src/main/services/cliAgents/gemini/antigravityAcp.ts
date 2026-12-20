@@ -251,6 +251,8 @@ export class AntigravityAcpProcess extends AcpAgentProcess {
           cutMissed = earlierGone ? FORK_CUT_SESSION_GONE : FORK_CUT_NOT_IN_SESSION;
         }
       }
+      // Fork from here (forkCut.exact): no copy rather than a whole one.
+      if (cut?.exact && cutMissed) throw Object.assign(new Error(`Antigravity could not end the copy there: ${cutMissed}`), { forkCutMissed: cutMissed });
       return { opened: await sendFork(sourceSessionId), cutMissed, sourceSessionId };
     } catch (error) {
       throw Object.assign(error instanceof Error ? error : new Error(String(error)), { forkCopyFailed: true });

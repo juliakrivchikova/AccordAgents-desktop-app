@@ -85,6 +85,10 @@ export interface PublishedArtifactReadResult {
   lifecycle: "published";
   summary: ArtifactSummary;
   version: ArtifactVersionContent;
+  /** What the document answers or is about, set when it was created and
+   *  never changed afterwards; not part of any version, so nobody signs it.
+   *  Absent when its creator gave none. */
+  subject?: string;
   /** The document's rationale: not signed, and the same for every version. */
   rationale?: string;
   history?: ArtifactVersionMeta[];
@@ -116,6 +120,8 @@ export type ArtifactDraftView = ArtifactDraftSummary | ArtifactDraftContent;
 export interface CollectingArtifactReadResult {
   lifecycle: "collecting_drafts";
   summary: ArtifactSummary;
+  /** As PublishedArtifactReadResult.subject. */
+  subject?: string;
   allowedDraftAuthors: string[];
   requiredDraftAuthors: string[];
   audiencePolicyByAuthor: ArtifactDraftAudiencePolicyByAuthor;
@@ -187,6 +193,8 @@ export interface CreatePublishedArtifactRequest {
   contributors?: string[];
   requiredSigners?: string[];
   labels?: string[];
+  /** What the document answers or is about (PublishedArtifactReadResult.subject). */
+  subject?: string;
 }
 
 export interface CreateCollectingArtifactRequest {
@@ -202,6 +210,8 @@ export interface CreateCollectingArtifactRequest {
   requiredDraftAuthors: string[];
   audiencePolicyByAuthor: ArtifactDraftAudiencePolicyByAuthor;
   operationId: string;
+  /** What the document answers or is about (PublishedArtifactReadResult.subject). */
+  subject?: string;
   /** The chat message this collection was started for. Set by the app from
    *  the creating member's turn, never taken from the member's arguments. */
   originMessageId?: string;

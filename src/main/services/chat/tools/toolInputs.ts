@@ -1,6 +1,7 @@
 import type { ChatAccordResolutionMetadata, ChatMessage, ChatMessageReactions, Conversation } from "../../../../shared/types";
 import { normalizeChatReactionEmoji } from "../../../../shared/chatReactions";
 import { CHAT_READ_AROUND_MAX } from "../../../../shared/memory";
+import { momentAsked } from "../../../../shared/searchMoment";
 import { normalizeChatImageMimeType } from "../attachments/imageRecords";
 import { CHAT_CONTEXT_READ_DEFAULT_LIMIT, CHAT_FILE_MAX_ATTACHMENTS } from "../constants";
 import { messageAuthor } from "../members/identity";
@@ -213,7 +214,7 @@ export function toggleReactionOnMessage(
 }
 
 export function normalizeChatMessageReadRequest(raw: unknown): {
-  /** Another chat of this chat's project (the User, 2026-12-13). */
+  /** Another chat (the User, 2026-12-13; any project's, 2026-12-20). */
   conversationId?: string;
   messageId?: string;
   /** With `messageId`: how many messages before and after it to give too. */
@@ -224,11 +225,15 @@ export function normalizeChatMessageReadRequest(raw: unknown): {
   afterSequence?: number;
   limit: number;
   detail: "text" | "turn" | "full";
+  /** Only messages created strictly before this moment, as UTC ISO. */
+  before?: string;
 } {
   if (raw !== undefined && raw !== null && (typeof raw !== "object" || Array.isArray(raw))) {
     throw new Error("Chat message read request must be an object.");
   }
   const record = (raw ?? {}) as Record<string, unknown>;
+  const before = momentAsked(record.before ?? undefined);
+  if (typeof before === "object") throw new Error(before.message);
   const messageId = typeof record.messageId === "string"
     ? record.messageId.trim() || undefined
     : undefined;
@@ -246,6 +251,7 @@ export function normalizeChatMessageReadRequest(raw: unknown): {
   }
   return {
     ...(conversationId ? { conversationId } : {}),
+    ...(before ? { before } : {}),
     messageId,
     ...(messagesBefore !== undefined ? { messagesBefore } : {}),
     ...(messagesAfter !== undefined ? { messagesAfter } : {}),

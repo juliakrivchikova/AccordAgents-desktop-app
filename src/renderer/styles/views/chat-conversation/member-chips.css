@@ -1,0 +1,81 @@
+/* Members as chips: each member's mark, its name and a check once it has
+   done its part; one waiting for is outlined dashed. And a short status in a
+   pill beside them, green once everything is done (member-chips.tsx). */
+.member-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.member-chips:empty {
+  display: none;
+}
+
+.member-chip {
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px 2px 3px;
+  border: 1px solid var(--app-border);
+  border-radius: 999px;
+  color: var(--app-text);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.member-chip.is-waiting:not(.is-given) {
+  border-style: dashed;
+  border-color: var(--app-accent);
+}
+
+/* A chip that opens something. */
+button.member-chip {
+  background: none;
+  cursor: pointer;
+  font-family: inherit;
+  text-align: left;
+  transition: background-color 120ms var(--ui-ease-out);
+}
+
+button.member-chip:hover {
+  background: var(--ui-row-hover);
+}
+
+button.member-chip:focus-visible {
+  outline: 2px solid var(--ui-focus-ring);
+  outline-offset: 2px;
+}
+
+.member-chip-avatar-slot {
+  display: inline-flex;
+  flex: none;
+}
+
+.member-chip-avatar {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  font-size: 11px;
+}
+
+.member-chip-check {
+  margin-left: -1px;
+  color: var(--ui-link);
+}
+
+.status-pill {
+  flex: none;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--app-accent-soft);
+  color: var(--ui-link);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.status-pill.is-complete {
+  background: var(--app-success-soft);
+  color: var(--app-success);
+}

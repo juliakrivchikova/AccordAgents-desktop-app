@@ -477,6 +477,24 @@ export class MemberSessions {
     this.saveTurnSession(conversation, session);
   }
 
+  /** Saves a session made before its member's first turn (a fork's copy, an
+   *  imported thread's), unless one was saved meanwhile. */
+  saveStartingSession(conversation: Conversation, session: ChatParticipantSession): void {
+    void this.chat.store.withChatMutation(conversation, async () => {
+      if (chatSessions(conversation).some((item) => item.participantId === session.participantId)) return;
+      upsertSession(conversation, session);
+      this.chat.store.queueSnapshot(conversation);
+    }).catch((error) => this.persistFailed(conversation, session.participantId, error));
+  }
+
+  private persistFailed(conversation: Conversation, participantId: string, error: unknown): void {
+    void this.deps.debugLogs.write("chat.session.persist-failed", {
+      conversationId: conversation.id,
+      participantId,
+      error: error instanceof Error ? error.message : String(error)
+    });
+  }
+
   /** Saves a turn's copy of the member's session now, newer than any copy read before, not at the turn's end: what
    *  its CLI took meanwhile (a new session's id, a skill it started on) outlives a restart before the turn ends. */
   saveTurnSession(conversation: Conversation, session: ChatParticipantSession): void {
@@ -491,13 +509,7 @@ export class MemberSessions {
       upsertSession(conversation, session);
       conversation.updatedAt = now;
       this.chat.store.queueSnapshot(conversation);
-    }).catch((error) => {
-      void this.deps.debugLogs.write("chat.session.persist-failed", {
-        conversationId: conversation.id,
-        participantId: session.participantId,
-        error: error instanceof Error ? error.message : String(error)
-      });
-    });
+    }).catch((error) => this.persistFailed(conversation, session.participantId, error));
   }
 
   /** A session with no id from its CLI yet that turns here run on (a new one, or one saved before its CLI named it:

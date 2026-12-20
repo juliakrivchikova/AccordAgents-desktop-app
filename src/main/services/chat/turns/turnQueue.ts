@@ -598,9 +598,9 @@ export class TurnQueue {
    * scheduled task's) waiting for the member counts (the composer's send-now).
    * The runs that go into the member's running turn now, or are there already
    * (a message in a Claude Code member's live CLI); none when no such message
-   * waits here yet.
+   * waits here yet. `there`: the composer's send-now also gets those there already.
    */
-  joinRunningTurn(conversationId: string, participantId: string, waitingRunId?: string): string[] {
+  joinRunningTurn(conversationId: string, participantId: string, waitingRunId?: string, there?: Set<string>): string[] {
     const joined: string[] = [];
     for (const [runId, entry] of this.heldRuns) {
       if (entry.conversationId !== conversationId || entry.participantId !== participantId) continue;
@@ -618,7 +618,7 @@ export class TurnQueue {
       // Running already (the member's running turn itself, or a message in
       // its live CLI), or delivered into it: a message named is there.
       if (held.running || held.joinNow || held.priority === "live") {
-        if (waitingRunId) joined.push(runId);
+        if (waitingRunId) joined.push(runId); else there?.add(runId);
         held.cutForSendNow?.();
         held.cutForSendNow = undefined;
         continue;

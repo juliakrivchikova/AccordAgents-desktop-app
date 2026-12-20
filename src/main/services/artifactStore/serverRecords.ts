@@ -30,8 +30,11 @@ export function revisionMeta(row: RevisionMetaRow): HubArtifactRevisionMeta {
 }
 
 export function hubRecord(record: ArtifactRecord): HubArtifactRecord {
-  const { archivedAt, originMessageId, rationale, ...rest } = record;
-  return { ...rest, ...(archivedAt ? { archivedAt } : {}), ...(originMessageId ? { originMessageId } : {}), ...(rationale ? { rationale } : {}) };
+  const { archivedAt, originMessageId, rationale, subject, ...rest } = record;
+  return {
+    ...rest, ...(archivedAt ? { archivedAt } : {}), ...(originMessageId ? { originMessageId } : {}), ...(rationale ? { rationale } : {}),
+    ...(subject ? { subject } : {})
+  };
 }
 
 export function hubDraft(draft: ArtifactDraftRecord): HubArtifactDraftRow {

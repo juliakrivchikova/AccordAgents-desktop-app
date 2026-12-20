@@ -4,7 +4,7 @@ import {
   APP_TASKS_BOARD_TOOL, APP_TASKS_COMMENT_TOOL, APP_TASKS_CREATE_TOOL, APP_TASKS_LIST_TOOL, APP_TASKS_PLAN_TOOL, APP_TASKS_READ_TOOL,
   APP_TASKS_SUBSCRIBE_TOOL, APP_TASKS_UPDATE_TOOL
 } from "./toolNames";
-import type { AppMcpToolContract } from "./types";
+import { READ_ONLY, type AppMcpToolContract } from "./types";
 
 const LINK = {
   "type": "object",
@@ -81,7 +81,6 @@ const CHECKLIST_CHANGE = {
   }
 };
 
-const READ_ONLY = { "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false };
 const CHANGES = { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false };
 
 /** Tasks and their project's board (shared/tasks.ts): every member reads and

@@ -5,14 +5,12 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import type {
   ChatAppToolApproval,
-  ChatAppToolApprovalRequest,
-  ChatAppToolApprovalScope,
-  ChatClaudePlanDecision,
   ChatParticipant,
   ChatUserQuestion,
   ChatUserQuestionAnswers,
   ChatUserQuestionSet
 } from "../../../shared/types";
+import type { RespondToChatAppToolApproval } from "../../app/chat-action-types";
 import { USER_QUESTION_ANSWER_MAX_CHARS, detachedQuestionNote, userQuestionAnswersSummary, userQuestionCardTitle } from "../../../shared/userQuestions";
 import { avatarForParticipant } from "../avatar/avatar";
 import { chatParticipantDisplayName, chatParticipantReference } from "../conversation/conversation-display";
@@ -79,16 +77,7 @@ export function ChatUserQuestionCard(props: {
   participants: ChatParticipant[];
   submitting: boolean;
   embedded?: boolean;
-  onRespond: (
-    approvalId: string,
-    approve: boolean,
-    scope?: ChatAppToolApprovalScope,
-    draftOverride?: ChatAppToolApprovalRequest,
-    codexDecisionId?: string,
-    planDecision?: ChatClaudePlanDecision,
-    questionAnswers?: ChatUserQuestionAnswers,
-    signInCallbackUrl?: string
-  ) => Promise<void>;
+  onRespond: RespondToChatAppToolApproval;
 }): JSX.Element {
   const { approval, question: set } = props;
   const requester = props.participants.find((participant) => participant.id === approval.requesterParticipantId);

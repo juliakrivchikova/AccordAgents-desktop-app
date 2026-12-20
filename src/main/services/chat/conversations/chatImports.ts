@@ -7,7 +7,6 @@ import { normalizeChatReasoningEffort } from "../../../../shared/reasoningEffort
 import type {
   ChatImportNotice, ChatMessage, ChatParticipant, ChatParticipantSession, ChatProviderKind, Conversation
 } from "../../../../shared/types";
-import { chatSessions, upsertSession } from "../members/identity";
 import { rebuildLastMessagesByParticipant } from "../store/lastMessages";
 import { chatCreateLogPayload, createChatMessage } from "../store/messages";
 import { chatIntro } from "../store/titles";
@@ -69,17 +68,7 @@ export class ChatImports {
     session.sessionId = origin.sessionId;
     session.importIntroPending = true;
     void this.deps.debugLogs.write("chat.session.import-start", { conversationId: conversation.id, participantId: participant.id, kind: origin.kind });
-    void this.chat.store.withChatMutation(conversation, async () => {
-      if (chatSessions(conversation).some((item) => item.participantId === participant.id)) return;
-      upsertSession(conversation, session);
-      this.chat.store.queueSnapshot(conversation);
-    }).catch((error) => {
-      void this.deps.debugLogs.write("chat.session.persist-failed", {
-        conversationId: conversation.id,
-        participantId: participant.id,
-        error: error instanceof Error ? error.message : String(error)
-      });
-    });
+    this.chat.memberSessions.saveStartingSession(conversation, session);
   }
 
   /** The session an imported main session that has not run yet takes with
