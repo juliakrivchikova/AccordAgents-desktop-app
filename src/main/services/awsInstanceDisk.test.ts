@@ -533,8 +533,8 @@ test("another instance is measured again, and a failed measurement does not stic
 
 test("an instance whose machines have not moved to the server yet is not asked", async () => {
   const disk = new AwsInstanceDiskService({ machine: async () => undefined });
-  await assert.rejects(disk.report(), /being updated to work through your server/);
-  await assert.rejects(disk.clean("caches"), /being updated to work through your server/);
+  await assert.rejects(disk.report(), /being updated to work through the server/);
+  await assert.rejects(disk.clean("caches"), /being updated to work through the server/);
 });
 
 test("the service refuses malformed requests before reaching the instance", async () => {

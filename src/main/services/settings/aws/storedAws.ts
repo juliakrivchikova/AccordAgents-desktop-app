@@ -1,5 +1,5 @@
 import type {
-  AwsWorkerHandleInfo, AwsSetupStep, AwsWorkerOperationSnapshot, AwsWorkerSpec, AwsWorkerVolumeExpansion, CloudRunsSettings,
+  AwsWorkerHandleInfo, AwsSetupStep, AwsSetupStepId, AwsWorkerOperationSnapshot, AwsWorkerSpec, AwsWorkerVolumeExpansion, CloudRunsSettings,
   CloudRunRemoteExecutionMode
 } from "../../../../shared/types";
 import { normalizeAwsInstanceType, normalizeAwsRootVolumeSizeGb, normalizeOptionalAwsRootVolumeSizeGb } from "../../../../shared/cloudRuns";
@@ -89,8 +89,11 @@ export function normalizeAwsWorkerOperation(value: unknown): AwsWorkerOperationS
     || typeof record.message !== "string" || typeof record.updatedAt !== "string") {
     return undefined;
   }
-  // The page reads the steps as they are: anything else is dropped.
-  const stepIds = new Set(["instance", "tools", "sign-in-codex", "sign-in-claude", "sign-in-grok", "program"]);
+  // The page reads the steps as they are: anything else is dropped. Every step
+  // id is listed here by type, so a new step is never dropped on the way back.
+  const stepIds = new Set(Object.keys({
+    instance: true, tools: true, "sign-in-codex": true, "sign-in-claude": true, "sign-in-grok": true, program: true, sharing: true, projects: true
+  } satisfies Record<AwsSetupStepId, true>));
   const stepStates = new Set(["pending", "current", "done", "skipped", "failed"]);
   const setupSteps = Array.isArray(record.setupSteps) ? record.setupSteps.filter((step): step is AwsSetupStep => Boolean(step)
     && typeof step === "object" && stepIds.has(step.id) && stepStates.has(step.state)
