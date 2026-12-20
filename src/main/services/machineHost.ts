@@ -61,6 +61,8 @@ export interface MachineHostOptions {
   nativeProcessDbPath?: string;
   /** True while another deployment on this host has committed an idle stop. */
   hostStopCommitted?: () => boolean;
+  /** Why the desktop's changes to its scheduled tasks are refused now. */
+  scriptChangesRefused?: () => string | undefined;
   /** A stop another program on this instance has made final, as read (not
    *  assumed when it cannot be read): the feed is not read then. */
   hostStopSeen?: () => boolean;
@@ -92,6 +94,8 @@ export interface MachineHostOptions {
     /** True while an enabled script needs this machine awake for its next run,
      *  or a script is running now. */
     keepsHostAwake(): boolean;
+    /** True while a script runs or is starting. */
+    running?(): boolean;
     /** How many switched-on scripts keep it awake, for the desktop to show. */
     scheduledCount?(): number;
   };
@@ -215,7 +219,8 @@ export class MachineHostService {
     this.now = options.now ?? (() => new Date());
     if (options.readCliStartDefaults) this.startDefaults = new CliStartDefaultsFeed(options.readCliStartDefaults);
     this.scriptRequests = new MachineScriptRequests({ scripts: options.scripts, instanceId: this.instanceId, now: this.now,
-      stopping: () => this.idleFenced || Boolean(this.options.hostStopCommitted?.()), send: (reply, to) => this.send(reply, to) });
+      stopping: () => this.idleFenced || Boolean(this.options.hostStopCommitted?.()), changeRefused: () => this.options.scriptChangesRefused?.(),
+      send: (reply, to) => this.send(reply, to) });
     const sequence = nextInstanceSequenceInFile(options.instancePath);
     this.instanceSequence = sequence.sequence;
     if (sequence.error) void this.debugLogs.write("machine-host.instance.unavailable", { message: sequence.error });
@@ -417,11 +422,14 @@ export class MachineHostService {
 
   /** All work of this runtime: members running, scripts that keep it awake,
    *  and anything it wrote that the server has not taken yet. */
-  async hasWorkForIdleStop(options: { countKeepAwake?: boolean } = {}): Promise<boolean> {
+  async hasWorkForIdleStop(options: { countKeepAwake?: boolean; countScripts?: boolean } = {}): Promise<boolean> {
     // An enabled scheduled script must find the machine awake at its next
     // due time. This vetoes idle stop only; it is not a run, so the desktop's
     // update gate (hello run ids) does not wait for it, nor does a restart.
     if ((options.countKeepAwake !== false && this.options.scripts?.keepsHostAwake()) || this.options.maintenance?.busy()) return true;
+    // A task running now is work, whatever its schedule: a restart for an
+    // update does not cut it off (it asks without, to hold new runs).
+    if (options.countScripts !== false && this.options.scripts?.running?.()) return true;
     // A desktop's hold (an update about to run) keeps it on, as the update's
     // own maintenance does: a turn it turned down meanwhile is taken when the
     // hold ends, and other programs on the instance see it busy.

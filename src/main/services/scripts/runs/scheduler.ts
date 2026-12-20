@@ -16,6 +16,9 @@ export class Scheduler {
   /** Timers arm only after start(); runs are refused only after stop(). */
   private started = false;
   stopped = false;
+  /** While a restart waits for the runs going now: nothing new starts, and
+   *  what falls due meanwhile stays due, for after the restart. */
+  private startsHeld = false;
 
   constructor(
     private readonly scripts: Pick<ScriptModules, "scriptHost" | "scriptRecords" | "scriptRuns">,
@@ -125,7 +128,19 @@ export class Scheduler {
   /** True while a switched-on script needs this host awake for its next
    *  run, or a script is running. A cloud machine does not stop when idle then. */
   keepsHostAwake(): boolean {
-    return this.scheduledIds.size > 0 || this.scripts.scriptRuns.running.size > 0 || this.scripts.scriptRuns.starting.size > 0;
+    return this.scheduledIds.size > 0 || this.running();
+  }
+
+  /** True while a script runs or is starting. */
+  running(): boolean {
+    return this.scripts.scriptRuns.running.size > 0 || this.scripts.scriptRuns.starting.size > 0;
+  }
+
+  /** Holds new runs (a restart waits for the ones going), or lets them go. */
+  holdStarts(held: boolean): void {
+    if (this.startsHeld === held) return;
+    this.startsHeld = held;
+    if (!held) this.schedule(0);
   }
 
   /** How many switched-on scripts keep the host awake, for "Kept on by …". */
@@ -156,6 +171,7 @@ export class Scheduler {
       return undefined;
     }
     if (!record.enabled) return undefined;
+    if (this.startsHeld) return undefined;
     const due = await this.deps.options.store.withScript(id, async () => {
       const runtime = await this.deps.options.store.readRuntime(id);
       let dueAt = runtime.nextDueAt ? Date.parse(runtime.nextDueAt) : Number.NaN;

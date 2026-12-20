@@ -11,6 +11,9 @@ interface ScriptRequestsDeps {
   now: () => Date;
   /** The machine is stopping after being idle: no change starts. */
   stopping: () => boolean;
+  /** Why no change starts now otherwise: a release of its program on trial
+   *  runs no task and keeps nothing a rollback would lose (2.6). */
+  changeRefused?: () => string | undefined;
   send(reply: MachineLinkMessage, to?: string): Promise<void>;
 }
 
@@ -30,6 +33,7 @@ export class MachineScriptRequests {
       const scripts = this.deps.scripts;
       const expiresAt = typeof body.expiresAt === "string" ? Date.parse(body.expiresAt) : Number.NaN;
       let reply: MachineLinkMessage;
+      const refused = changesScripts(body.operation) ? this.deps.changeRefused?.() : undefined;
       if (!scripts) {
         reply = fail("This machine runtime does not host scheduled tasks; upgrade it.");
       } else if (body.instanceId !== this.deps.instanceId) {
@@ -40,6 +44,8 @@ export class MachineScriptRequests {
         reply = fail("This request is too old; nothing was changed.");
       } else if (changesScripts(body.operation) && this.deps.stopping()) {
         reply = fail("The machine is stopping after being idle; try again when it is awake.");
+      } else if (refused) {
+        reply = fail(refused);
       } else {
         try {
           reply = { type: "machine.scripts.result", requestId: body.requestId, ok: true, result: await scripts.handle(body.operation) };

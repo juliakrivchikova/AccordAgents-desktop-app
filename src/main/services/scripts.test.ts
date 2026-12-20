@@ -249,6 +249,24 @@ test("a due run while the previous one is still going is skipped", async (t) => 
   assert.ok(statuses.includes("ok"), statuses.join(","));
 });
 
+test("held while a restart waits, a due run does not start and stays due; let go, it runs", async (t) => {
+  const h = await harness(t);
+  const request = await approvedScript(h);
+  const runtime = await h.store.readRuntime(request.scriptId);
+  const due = Date.now() - 1000;
+  runtime.nextDueAt = new Date(due).toISOString();
+  await h.store.writeRuntime(request.scriptId, runtime);
+  h.service.holdStarts(true);
+  await h.service.tick();
+  assert.deepEqual(await h.service.runs(request.scriptId), []);
+  assert.equal(Date.parse((await h.store.readRuntime(request.scriptId)).nextDueAt!), due, "still due, for after the restart");
+  assert.equal(h.service.keepsHostAwake(), true);
+  h.service.holdStarts(false);
+  await h.service.tick();
+  const runs = await finishedRuns(h, request.scriptId, 1);
+  assert.deepEqual(runs.map((row) => row.status), ["ok"]);
+});
+
 function alive(pid: number): boolean {
   try {
     process.kill(pid, 0);

@@ -441,6 +441,9 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
       try { return presence?.stopIntent()?.phase === "committed"; }
       catch { return false; }
     },
+    // A release on trial runs no task, not even one started by hand, and
+    // keeps no change a rollback would lose (2.6).
+    scriptChangesRefused: () => program.inTrial() ? "The machine is starting a new version of its program; try again in a few minutes." : undefined,
     detectProviders: () => cliAgentRunner.detectAgents(),
     // The mode, model and effort its CLIs start in with this machine's own
     // config: a main session that runs here starts in them.
@@ -467,6 +470,7 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
     scripts: {
       handle: (operation) => handleScriptsOperation(scriptService, operation),
       keepsHostAwake: () => scriptService.keepsHostAwake(),
+      running: () => scriptService.scriptsRunning(),
       scheduledCount: () => scriptService.scheduledCount(),
     },
     plugins: () => pluginMirror.currentReports(),
@@ -876,16 +880,26 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
   const restartTimer = setInterval(() => {
     // A new stop key, a server it moved to, or a release of its program
     // staged: it restarts once idle, its outbox sent (2.6).
-    if ((!restartWhenIdle && !program.readyToSwitch()) || stopping) return;
-    void host.hasWorkForIdleStop({ countKeepAwake: false }).then(async (busy) => {
-      if (busy || stopping) return;
+    if ((!restartWhenIdle && !program.readyToSwitch()) || stopping) {
+      if (!stopping) scriptService.holdStarts(false);
+      return;
+    }
+    void host.hasWorkForIdleStop({ countKeepAwake: false, countScripts: false }).then(async (busy) => {
+      // Nothing but tasks going, or nothing at all: no new task starts, so
+      // frequent ones cannot put the restart off for good, nor start in its
+      // way (closing review, 2026-12-20).
+      scriptService.holdStarts(!busy);
+      if (busy || stopping || scriptService.scriptsRunning()) return;
       // Restarting anyway (a new stop key): the staged release goes with it.
       const update = !movedServer && program.readyToSwitch();
       if (update) await program.requestSwitch();
       log("machine.restart.when-idle", { update: Boolean(update) });
       await stopMachine!();
       process.exit(0);
-    }).catch((error: unknown) => log("machine.restart.error", { message: error instanceof Error ? error.message : String(error) }));
+    }).catch((error: unknown) => {
+      scriptService.holdStarts(false);
+      log("machine.restart.error", { message: error instanceof Error ? error.message : String(error) });
+    });
   }, 30_000);
   restartTimer.unref();
   return stopMachine;
