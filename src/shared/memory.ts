@@ -484,6 +484,10 @@ export interface ChatSearchValue {
   catchingUp?: boolean;
   /** As MemorySearchValue's, for messages. */
   before?: string;
+  /** Said with `before` by a server that gives each message as it stood
+   *  then (services/messageAtMoment.ts); one that says only `before` gave
+   *  them as they are now, and an app gives nothing of its answer. */
+  beforeSettled?: true;
   project?: string;
 }
 
@@ -516,7 +520,7 @@ export const CHAT_READ_BYTES_MAX = 300_000;
 export interface ChatReadValue {
   conversationId: string;
   chatTitle: string;
-  filters: Record<string, unknown>;
+  filters: Record<string, unknown> & { before?: string; beforeSettled?: true };
   messages: Record<string, unknown>[];
   page: {
     oldestSequence?: number;

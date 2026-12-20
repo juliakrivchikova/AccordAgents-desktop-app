@@ -1,5 +1,6 @@
 import type { ChatMessage, Conversation } from "../../../../shared/types";
 import type { ChatSearchDocument } from "../../../../shared/chatSearchDocuments";
+import { messageSettledBeforeSql } from "../../messageAtMoment";
 import { sanitizeConversationWarnings } from "../../../../shared/warnings";
 import { SQLITE_MIGRATION_TIMEOUT_MS } from "../constants";
 import { clearLegacyAccordState, isStoredChatParticipant } from "../conversations/conversationBody";
@@ -402,14 +403,18 @@ export class ChatSearchIndex {
     offset?: number;
     /** Best match first (a member's search by any word), not newest chat first. */
     orderByRank?: boolean;
-    /** Only messages created strictly before this ISO moment (a member's search of a past moment). */
-    createdBefore?: string;
+    /** Only messages that stood complete strictly before this ISO moment (a
+     *  member's search of a past moment: services/messageAtMoment.ts). */
+    settledBefore?: string;
   }): Promise<StoredChatSearchQueryResult> {
     await this.ensureChatSearchIndex();
     if (request.conversationIds.length === 0) {
       return { titleMatches: [], messageMatches: [], messageMatchCount: 0, matchedChatCount: 0 };
     }
-    const written = request.createdBefore ? `julianday(created_at) < julianday(${sqlString(request.createdBefore)})` : "1";
+    const written = request.settledBefore
+      ? `exists (select 1 from conversation_messages m where m.conversation_id = chat_search_fts.conversation_id
+          and m.message_id = chat_search_fts.message_id and ${messageSettledBeforeSql("m", request.settledBefore)})`
+      : "1";
     const rows = await this.storage.sqlite.queryJson<{
       rowKind: "title" | "message" | "counts";
       conversationId?: string | null;

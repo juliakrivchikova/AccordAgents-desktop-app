@@ -114,9 +114,37 @@ test("before: in its own chat only the messages written before the moment exist 
   } }));
   await assert.rejects(() => service.readChatMessagesForTool(actor, { conversationId: "other", messageId: "x1", before }), /older than this app and cannot read another chat by date yet/);
   assert.equal((asked[0] as { before?: string }).before, "2026-12-01T10:05:00.000Z");
+  // One that read by the moment but gave the messages as they are now (beta.19) gives nothing either.
   filters = { before: "2026-12-01T10:05:00.000Z" };
+  await assert.rejects(() => service.readChatMessagesForTool(actor, { conversationId: "other", messageId: "x1", before }), /cannot give another chat's messages as they stood at a moment yet/);
+  filters = { before: "2026-12-01T10:05:00.000Z", beforeSettled: true };
   assert.deepEqual(idsOf(await service.readChatMessagesForTool(actor, { conversationId: "other", messageId: "x1", before })), ["x1"]);
   filters = {};
   assert.deepEqual(idsOf(await service.readChatMessagesForTool(actor, { conversationId: "other", messageId: "x1" })), ["x1"]);
   assert.equal("before" in asked.at(-1)!, false);
+});
+
+test("before: in its own chat each message as it stood then: a reply still being written is not there, a card answered later is open, later reactions and a request's statuses are not given", async () => {
+  const { participant, conversation } = chatWith(2);
+  const at = (minute: number, plus = 0) => new Date(Date.UTC(2026, 11, 1, 11, minute) + plus).toISOString();
+  const member = { role: "participant" as const, participantId: participant.id, participantLabel: "@codex", status: "done" as const };
+  conversation.messages.push(
+    // Its turn ran from 11:00 to 11:02, and its card was answered at 11:03 and liked at 11:04.
+    { ...member, id: "reply", content: "Pick one", createdAt: at(0), metadata: { runId: "r1", workedMs: 120_000, reactions: { "👍": [{ actorId: "u", actorLabel: "User", actorKind: "user", at: at(4) }] },
+      pendingChoice: { id: "k", title: "Pick", question: "Which?", options: [{ id: "a", label: "A" }], askedAt: at(2), status: "selected", selectedOptionId: "a", selectedAt: at(3) } } },
+    { ...member, id: "ask", content: "", createdAt: at(1), metadata: { participantRequest: { id: "q1", requesterHandle: "codex", status: "completed",
+      items: [{ targetHandle: "sam", status: "answered", replyMessageId: "later" }] } as never } }
+  );
+  const { service } = testService({ conversation });
+  const actor = turnActor(participant, { snapshotMaxSequence: undefined });
+  const read = async (before: string, detail: "text" | "turn" | "full" = "text") =>
+    Object.fromEntries(((await service.readChatMessagesForTool(actor, { before, detail })).messages as Array<Record<string, any>>).map((item) => [item.id, item]));
+  for (const detail of ["text", "turn", "full"] as const) {
+    assert.deepEqual(Object.keys(await read(at(2, -1), detail)), ["m0", "m1", "ask"], detail);
+    assert.deepEqual(Object.keys(await read(at(2, 1), detail)), ["m0", "m1", "reply", "ask"], detail);
+  }
+  assert.deepEqual([(await read(at(3))).reply!.choice.status, (await read(at(3))).reply!.choice.selectedOptionId, (await read(at(3), "full")).reply!.metadata.pendingChoice.selectedOptionId], ["pending", undefined, undefined]);
+  assert.equal((await read(at(3, 1))).reply!.choice.selectedOptionId, "a");
+  assert.deepEqual([(await read(at(4))).reply!.reactions, Object.keys((await read(at(4, 1))).reply!.reactions)], [undefined, ["👍"]]);
+  assert.deepEqual(JSON.parse(JSON.stringify((await read(at(4, 1))).ask!.participantRequest)), { id: "q1", requester: "@codex", items: [{ target: "@sam" }] });
 });

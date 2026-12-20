@@ -6,7 +6,7 @@ import { chatMessageForTool, type ChatMessageToolDetail } from "../../main/servi
 import { CHAT_READ_AROUND_MAX, CHAT_READ_BYTES_MAX, type ChatReadRequest, type ChatReadValue, type MemoryResult } from "../../shared/memory";
 import type { ChatMessage } from "../../shared/types";
 import { momentAsked } from "../../shared/searchMoment";
-import { beforeSql } from "../memoryValidation";
+import { messageAtMoment, messageSettledBeforeSql } from "../../main/services/messageAtMoment";
 import { quote } from "./projectChatScope";
 
 export interface ProjectChatReadDeps {
@@ -31,9 +31,10 @@ interface Row {
  * the project's chats; 2026-12-20: nor another project's, found by a search
  * naming it), shaped as the member's own chat is read by
  * app_chat_read_messages: the same filters, the same messages, with the
- * chat's title. With `before`, only the messages written before that moment
- * exist for the read (a past moment replayed: its neighbours, pages and
- * counts too). One answer holds at most CHAT_READ_BYTES_MAX of messages.
+ * chat's title. With `before`, only the messages that stood complete before
+ * that moment exist for the read (a past moment replayed: its neighbours,
+ * pages and counts too), each as it stood then (services/messageAtMoment.ts).
+ * One answer holds at most CHAT_READ_BYTES_MAX of messages.
  */
 export async function readProjectChat(
   deps: ProjectChatReadDeps,
@@ -69,7 +70,7 @@ export async function readProjectChat(
   const chat = (await sql.queryJson<{ title: string; project: string }>(
     `select title, coalesce(repo_path, '') as project from conversations where kind = 'chat' and id = ${quote(chatId)};`))[0];
   if (!chat) return { ok: false, error: { code: "access_denied", message: "There is no such chat. Search finds the chats and their ids." } };
-  const inChat = `conversation_id = ${quote(chatId)}${written ? ` and ${beforeSql("created_at", written)}` : ""}`;
+  const inChat = `conversation_id = ${quote(chatId)}${written ? ` and ${messageSettledBeforeSql("", written)}` : ""}`;
   // A message's steps and changed files are not in what a member reads
   // unless it asks for everything: they are most of a long reply's bytes.
   const payload = detail === "full" ? "payload_json" : "json_remove(payload_json, '$.metadata.activityEvents', '$.metadata.fileChanges')";
@@ -125,7 +126,7 @@ export async function readProjectChat(
   // the one asked for are kept first (the newest of a page, the oldest after
   // a bound), and the answer says how many were left out.
   const attachmentsChat = chat.project === (member.projectPath ?? "") ? chatId : undefined;
-  const shown = candidates.map((row) => withAttachmentReadHints(chatMessageForTool(row.message, row.sequence, detail), attachmentsChat));
+  const shown = candidates.map((row) => withAttachmentReadHints(chatMessageForTool(written ? messageAtMoment(row.message, written) : row.message, row.sequence, detail), attachmentsChat));
   const sizes = shown.map((item) => JSON.stringify(item).length);
   let low = Math.max(0, anchor);
   let high = low;
@@ -154,7 +155,7 @@ export async function readProjectChat(
       chatTitle: chat.title,
       filters: {
         conversationId: chatId, messageId, ...(before !== undefined ? { messagesBefore: before } : {}), ...(after !== undefined ? { messagesAfter: after } : {}),
-        threadId, beforeSequence, afterSequence, limit, detail, ...(written ? { before: written } : {})
+        threadId, beforeSequence, afterSequence, limit, detail, ...(written ? { before: written, beforeSettled: true } : {})
       },
       messages: shown.slice(low, high + 1),
       page: {
