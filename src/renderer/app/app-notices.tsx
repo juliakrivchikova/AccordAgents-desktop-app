@@ -1,5 +1,8 @@
 import { HardDrivesIcon, XIcon } from "@phosphor-icons/react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
+import type { MachineInactivityQuestion } from "../../shared/machineLink";
+import { MachineRemoveDialog } from "../components/settings/machine-remove-dialog";
 import { useMachineInactivityQuestions } from "./use-machine-inactivity";
 import { IconButton, Notice } from "../components/primitives";
 import { displayNoticeText, errorText } from "./conversation-helpers";
@@ -29,6 +32,9 @@ export function AppNotices(props: {
   // no dismiss button and "Dismiss all" leaves them.
   const { setError } = props;
   const machineInactivity = useMachineInactivityQuestions(setError);
+  // An encrypted VM's Remove erases its disk for good: it is asked as on its
+  // page (mockups D7, D8), not done at one click (closing review, 2026-12-20).
+  const [removing, setRemoving] = useState<{ question: MachineInactivityQuestion; open: boolean }>();
   function dismissWarnings(keys: string[]): void {
     const dismissed = keys.filter(Boolean);
     if (dismissed.length === 0) return;
@@ -50,6 +56,11 @@ export function AppNotices(props: {
   }
 
   const machineQuestions = machineInactivity.questions;
+  // Open only while it is still asked: a machine that came back meanwhile
+  // settled it, and its Remove would do nothing.
+  const removingAsked = Boolean(removing && machineQuestions.some((item) => item.machineId === removing.question.machineId));
+  // …and it stays closed should the machine be asked about again later.
+  useEffect(() => { if (removing?.open && !removingAsked) setRemoving((current) => current && { ...current, open: false }); }, [removing?.open, removingAsked]);
   if (!props.error && props.warnings.length === 0 && machineQuestions.length === 0 && !props.crashReportsNotice) {
     return null;
   }
@@ -118,7 +129,7 @@ export function AppNotices(props: {
                 Keep
               </Button>
               <Button type="button" variant="outline" size="sm" data-testid="machine-inactivity-remove"
-                onClick={() => machineInactivity.answer(question.machineId, "remove")}>
+                onClick={() => question.encrypted ? setRemoving({ question, open: true }) : machineInactivity.answer(question.machineId, "remove")}>
                 Remove
               </Button>
             </div>
@@ -142,6 +153,10 @@ export function AppNotices(props: {
           </Notice>
         </div>
       ))}
+      {removing && (
+        <MachineRemoveDialog open={removing.open && removingAsked} name={removing.question.name} encrypted online={false} testId="machine-inactivity-remove-dialog"
+          remove={() => machineInactivity.remove(removing.question.machineId)} onClose={() => setRemoving({ ...removing, open: false })} />
+      )}
     </div>
   );
 }

@@ -599,6 +599,8 @@ export interface MachineInactivityQuestion {
   machineId: string;
   name: string;
   inactiveDays: number;
+  /** An encrypted VM: Remove first says that its disk cannot be opened again. */
+  encrypted?: boolean;
 }
 
 export interface AnswerMachineInactivityRequest {

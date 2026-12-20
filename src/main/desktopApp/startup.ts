@@ -9,6 +9,7 @@ import { HubClient } from "../services/hubClient";
 import { HubTunnelClient } from "../services/hubTunnelClient";
 import { MachineLinkService } from "../services/machineLink";
 import { machinePowerNeedsDelivery } from "../services/machineInstaller";
+import { machineStartWaiting } from "../../shared/machineDiskKey";
 import { MACHINE_POWER_MAX_ATTEMPTS, MACHINE_POWER_RETRY_MS } from "../../shared/machineInstall";
 import type { MobilePairingPackage } from "../../shared/mobilePairing";
 import { openServerUpdateLoader, updateServerBeforeOpening } from "../services/serverUpdateLoader";
@@ -499,9 +500,14 @@ export function startWhenReady(desktopApp: DesktopApp): void {
         // Its last read of the server's feed counts as activity too (it may
         // work for the phone while this desktop is closed).
         lastActiveAt: async (machine) => machine.deviceId ? (await hubFeedReads(desktopApp))?.get(machine.deviceId) : undefined,
+        startWaiting: (machineId) => {
+          const starts = desktopApp.machineStartsWatch?.view();
+          return Boolean(starts && machineStartWaiting(starts, machineId));
+        },
         lastCheckAt: () => desktopApp.settingsService.getMachineInactivityCheckAt(),
         saveLastCheckAt: (at) => desktopApp.settingsService.saveMachineInactivityCheckAt(at),
-        ask: (machine) => desktopApp.machineInactivityQuestions.ask({ machineId: machine.id, name: machine.name, inactiveDays: machine.inactiveDays }),
+        ask: (machine) => desktopApp.machineInactivityQuestions.ask({ machineId: machine.id, name: machine.name, inactiveDays: machine.inactiveDays,
+          ...(machine.encrypted ? { encrypted: true } : {}) }),
         log: (event, payload) => { void desktopApp.debugLogService.write(event, payload); }
       }).start();
       link.onHello((event) => desktopApp.machineInactivityQuestions.settle(event.machineId, "active"));

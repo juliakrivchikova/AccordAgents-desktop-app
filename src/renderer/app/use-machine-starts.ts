@@ -35,6 +35,3 @@ export const machineStartCardCount = (view: MachineStartsView): number =>
 export const machinesWaitingStart = (view: MachineStartsView): Set<string> =>
   new Set(view.requests.flatMap((request) => !request.confirmedAt && request.machineId ? [request.machineId] : []));
 
-/** The start of one machine that waits for confirmation, if one does. */
-export const machineStartWaiting = (view: MachineStartsView, machineId: string): MachineStartsView["requests"][number] | undefined =>
-  view.requests.find((request) => !request.confirmedAt && request.machineId === machineId);

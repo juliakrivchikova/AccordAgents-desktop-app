@@ -156,6 +156,10 @@ export interface MachineStartsView {
   events: Array<MachineKeyEventView & MachineStartsLocal>;
 }
 
+/** The start of one machine that waits for confirmation, if one does. */
+export const machineStartWaiting = (view: MachineStartsView, machineId: string): MachineStartsView["requests"][number] | undefined =>
+  view.requests.find((request) => !request.confirmedAt && request.machineId === machineId);
+
 export interface MachineStartsLocal {
   machineId?: string;
   online?: boolean;

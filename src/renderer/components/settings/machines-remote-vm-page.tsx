@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
 import type { MachineListResult } from "../../../shared/machineLink";
 import { machineRemoveRowDescription } from "../../../shared/machineStartTexts";
-import { machineStartWaiting, useMachineStarts } from "../../app/use-machine-starts";
+import { machineStartWaiting } from "../../../shared/machineDiskKey";
+import { useMachineStarts } from "../../app/use-machine-starts";
 import { Row } from "./aws-row";
 import { RemoteVmState, remoteVmConnectionText, remoteVmMoveText, remoteVmMoveUnfinished, remoteVmSpecs } from "./machines-remote-vm";
 import { MachineRemoveDialog } from "./machine-remove-dialog";
