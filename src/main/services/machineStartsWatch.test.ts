@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import test from "node:test";
 import type { MachineStartsResponse } from "../../shared/machineDiskKey";
 import type { HubClient } from "./hubClient";
@@ -10,7 +13,7 @@ const START = {
 };
 const EVENT = { eventId: "e1", deviceId: "dev-lena", machineName: "Lena", kind: "copy-while-running" as const, at: "2026-12-20T09:42:00.000Z", address: "85.12.4.9" };
 
-function watch(options: { answers: Array<MachineStartsResponse | Promise<MachineStartsResponse>>; removeFails?: boolean }) {
+function watch(options: { answers: Array<MachineStartsResponse | Promise<MachineStartsResponse>>; removeFails?: boolean; liveOnRemove?: boolean; toldPath?: string }) {
   const notices: string[] = [];
   const removed: string[] = [];
   const posted: string[] = [];
@@ -20,6 +23,8 @@ function watch(options: { answers: Array<MachineStartsResponse | Promise<Machine
     removeMachineByDevice: async (deviceId: string) => {
       posted.push(deviceId);
       if (options.removeFails) throw new Error("server down");
+      // The server tells this computer live that the machine was removed.
+      if (options.liveOnRemove) void machines.refresh();
     }
   } as unknown as HubClient;
   const machines = new MachineStartsWatch({
@@ -27,8 +32,9 @@ function watch(options: { answers: Array<MachineStartsResponse | Promise<Machine
     // A machine removed here is gone from this computer's machines.
     machines: async () => [{ id: "m-lena", deviceId: "dev-lena", online: false }].filter((machine) => !removed.includes(machine.id)),
     notify: (notice) => notices.push(notice.title),
-    finishRemoval: async (machineId) => { removed.push(machineId); },
+    finishRemoval: async (machineId) => { await new Promise((resolve) => setImmediate(resolve)); removed.push(machineId); },
     log: () => undefined,
+    ...(options.toldPath ? { toldPath: options.toldPath } : {}),
     pollMs: 3_600_000
   });
   return { machines, notices, removed, posted };
@@ -72,4 +78,22 @@ test("Remove machine… on a card removes a known machine here even when the ser
   assert.deepEqual([stand.posted, stand.removed], [["dev-lena"], ["m-lena"]]);
   await assert.rejects(stand.machines.remove("dev-other"), /server down/);
   assert.deepEqual(stand.removed, ["m-lena"]);
+});
+
+test("Remove machine… on a card removes once, though the server's live word about it comes meanwhile", async () => {
+  const stand = watch({ answers: [answer({ removals: [{ deviceId: "dev-lena", requestedAt: "2026-12-20T09:43:00.000Z" }] })], liveOnRemove: true });
+  await stand.machines.remove("dev-lena");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(stand.removed, ["m-lena"]);
+});
+
+test("a start or a copy's event told before the app restarted is not told again; a new one is", async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "machine-starts-told-"));
+  const toldPath = path.join(dir, "hub", "told.json");
+  const first = watch({ answers: [answer({ requests: [START], events: [EVENT] })], toldPath });
+  await first.machines.refresh();
+  const again = watch({ answers: [answer({ requests: [START, { ...START, requestId: "r2", addressChanged: false }], events: [EVENT] })], toldPath });
+  await again.machines.refresh();
+  assert.deepEqual([first.notices.length, again.notices], [2, ["“Lena” is waiting for start confirmation"]]);
+  await rm(dir, { recursive: true, force: true });
 });

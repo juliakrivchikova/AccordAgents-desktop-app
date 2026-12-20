@@ -46,7 +46,8 @@ export function createHubLink(desktopApp: DesktopApp): void {
     },
     notify: (notice) => showSystemNotice(desktopApp, notice),
     finishRemoval: async (machineId) => { await removeMachine(desktopApp, machineId); },
-    log: (event, payload) => void desktopApp.debugLogService.write(event, payload)
+    log: (event, payload) => void desktopApp.debugLogService.write(event, payload),
+    toldPath: path.join(app.getPath("userData"), "hub", "machine-starts-told.json")
   });
   desktopApp.machineStartsWatch.onChanged((view) => sendToMainWindow(desktopApp, "machine-starts:changed", view));
   desktopApp.planUsageLink.start();

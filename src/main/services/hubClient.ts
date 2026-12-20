@@ -387,12 +387,12 @@ export class HubClient {
     return this.request("POST", MACHINE_STARTS_CONFIRM_PATH, JSON.stringify({ requestId, startHash }), "application/json");
   }
 
-  /** The owner read a copy's event: gone on all her devices. */
   /** Removes a machine of hers by its device: its key is released no more. */
   removeMachineByDevice(deviceId: string): Promise<{ ok: boolean }> {
     return this.request("POST", MACHINE_STARTS_REMOVE_PATH, JSON.stringify({ deviceId }), "application/json");
   }
 
+  /** The owner read a copy's event: read on all her devices. */
   dismissMachineKeyEvent(eventId: string): Promise<{ ok: boolean }> {
     return this.request("POST", MACHINE_STARTS_DISMISS_PATH, JSON.stringify({ eventId }), "application/json");
   }

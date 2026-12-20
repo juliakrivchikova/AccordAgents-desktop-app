@@ -111,10 +111,11 @@ test("a machine whose system does not start is deleted, with Lima's own words; i
   assert.deepEqual(ui.commands().map((command) => command[0]).filter((name) => name !== "status"), ["create", "meta", "start", "delete"]);
 });
 
-test("a new machine's steps follow its boot: tools, the owner's confirmation while its start waits, then its connection", async () => {
+test("a new machine's steps follow its boot: its disk once it says so, tools, the owner's confirmation while its start waits, then its connection", async () => {
   const ui = stand({ status: [
-    [lima("Running"), meta(), ...said("step prepare")],
-    [lima("Running"), meta(), ...said("step prepare", "step program")],
+    [lima("Running"), meta(), ...said("step prepare", "say Installing Node.js.")],
+    [lima("Running"), meta(), ...said("step prepare", "step encrypt")],
+    [lima("Running"), meta(), ...said("step prepare", "step encrypt", "step program")],
     [lima("Running"), meta(), ...said("step program", "step connect")],
     [lima("Running"), meta(), ...said("step unlock", "state waiting-start")],
     [lima("Running"), meta(), ...said("step unlock", "state unlocked")],
@@ -129,6 +130,37 @@ test("a new machine's steps follow its boot: tools, the owner's confirmation whi
   assert.deepEqual(order, ["create", "system", "encrypt", "program", "confirm", "connect"]);
   const confirming = ui.snapshots.map(current).find((step) => step?.id === "confirm");
   assert.match(confirming?.detail ?? "", /Lena is asked on Lena’s computer and phone/);
+  const installing = ui.snapshots.find((snapshot) => current(snapshot)?.detail === "Installing Node.js.");
+  assert.equal(installing && current(installing)?.id, "system", "installing on its open system is not encrypting yet");
+});
+
+test("a server that does not answer is not a start waiting for its owner; time spent waiting is not the setup's hour, and a start that waits again moves the steps back", async () => {
+  const waiting = (state: string) => [lima("Running"), meta(), ...said("step unlock", `state ${state}`)];
+  const unlocked = [lima("Running"), meta(), ...said("step unlock", "state unlocked")];
+  const ui = stand({ status: [
+    [lima("Running"), meta(), ...said("step encrypt", "step program", "step connect")],
+    ...Array.from({ length: 150 }, () => waiting("waiting-server")),
+    ...Array.from({ length: 350 }, () => waiting("waiting-start")),
+    ...Array.from({ length: 800 }, () => unlocked),
+    waiting("waiting-start"), unlocked,
+    [lima("Running"), meta(), ...said("step unlock", "state unlocked", "state ready")]
+  ], claims: ["accepted"] });
+  await ui.machines.create(NEW);
+  const final = await ui.done;
+  assert.equal(final.phase, "done", "an hour and more since its setup began, most of it waiting");
+  const confirm = ui.snapshots.map((snapshot) => snapshot.steps.find((step) => step.id === "confirm")!);
+  assert.equal(confirm.find((step) => step.state === "current")?.detail, "Waiting for Lena’s server.");
+  const both = ui.snapshots.filter((snapshot) => snapshot.steps.filter((step) => step.state === "current").length > 1);
+  assert.equal(both.length, 0, "one step at a time, back or forth");
+  const connecting = ui.snapshots.findIndex((snapshot) => snapshot.steps.at(-1)!.state === "current");
+  assert.ok(confirm.slice(connecting).some((step) => step.state === "current"), "waiting again, it is back at the confirmation");
+
+  const silent = stand({ status: [[lima("Running"), meta(), ...said("step encrypt", "step program", "step connect", "step unlock", "state waiting-server")]], claims: ["accepted"] });
+  await silent.machines.create(NEW);
+  const left = await silent.done;
+  assert.equal(left.phase, "done");
+  assert.match(left.message, /waits for Lena’s server; once it answers, Lena is asked/);
+  assert.ok(!silent.snapshots.some((snapshot) => snapshot.steps.some((step) => /is asked on/.test(step.detail ?? ""))), "nobody is asked while its server does not answer");
 });
 
 test("a machine its owner's computer has not accepted in three minutes is left waiting, not deleted", async () => {

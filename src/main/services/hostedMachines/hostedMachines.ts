@@ -163,6 +163,7 @@ export class HostedMachines {
     const { vmId } = creation.snapshot;
     let step: HostedCreateStepId = "create";
     let created = false;
+    let offered = false;
     try {
       this.setStep(creation, "create", "current");
       const spec = { name: creation.snapshot.name, memoryGiB: creation.snapshot.memoryGiB, cpus: creation.snapshot.cpus, diskGiB: creation.snapshot.diskGiB };
@@ -177,9 +178,10 @@ export class HostedMachines {
       step = "system";
       this.setStep(creation, "system", "current", "The first machine on this Mac downloads Ubuntu (about 600 MB).");
       await this.command(["start", vmId, String(START_TIMEOUT_S)], { timeoutMs: (START_TIMEOUT_S + 60) * 1000 });
-      this.setStep(creation, "system", "done");
-      step = "encrypt";
-      this.setStep(creation, "encrypt", "current", this.encryptDetail(creation));
+      // Up, it installs on its open system what encrypting its disk needs;
+      // the disk is encrypted only once it says so.
+      this.setStep(creation, "system", "current");
+      offered = true;
       await this.giveLink(creation);
       step = await this.followSetup(creation);
       creation.snapshot = { ...creation.snapshot, phase: "done" };
@@ -189,7 +191,7 @@ export class HostedMachines {
       // The step it stopped at, wherever the machine's own setup had got to.
       this.setStep(creation, creation.snapshot.steps.find((item) => item.state === "current")?.id ?? step, "failed", message);
       // Nothing of a machine that never got its link is worth keeping.
-      if (created && (step === "create" || step === "system")) await this.command(["delete", vmId], { timeoutMs: 5 * 60_000 }).catch(() => undefined);
+      if (created && !offered) await this.command(["delete", vmId], { timeoutMs: 5 * 60_000 }).catch(() => undefined);
       creation.snapshot = { ...creation.snapshot, phase: "error", message };
       this.emit(creation);
     }
@@ -213,24 +215,36 @@ export class HostedMachines {
 
   /** The machine's own setup, from its console lines, until it is
    *  connected to its server (or its owner is not there yet to accept it or
-   *  to confirm its first start: it goes on by itself then). */
+   *  to confirm its first start, or its server does not answer: it goes on
+   *  by itself then). */
   private async followSetup(creation: Creation): Promise<HostedCreateStepId> {
-    const started = this.now();
     const owner = creation.snapshot.ownerName;
+    const vmId = creation.snapshot.vmId;
+    // The setup's hour leaves out the time it waited for its owner or her server.
+    let started = this.now();
     // Moved on by reach() too, so it is not narrowed to its first value.
-    let step = "encrypt" as HostedCreateStepId;
+    let step = "system" as HostedCreateStepId;
     let pendingSince: number | undefined;
-    let confirmSince: number | undefined;
+    let waitingSince: number | undefined;
     let lastCheck = 0;
     const reach = (next: HostedCreateStepId, detail?: string): void => {
-      for (const id of STEP_IDS.slice(STEP_IDS.indexOf(step), STEP_IDS.indexOf(next))) this.setStep(creation, id, "done");
+      const from = STEP_IDS.indexOf(step);
+      const to = STEP_IDS.indexOf(next);
+      // Forward, the steps between are done; back (its start waits again), the later ones are not.
+      if (to > from) for (const id of STEP_IDS.slice(from, to)) this.setStep(creation, id, "done");
+      else for (const id of STEP_IDS.slice(to + 1, from + 1)) this.setStep(creation, id, "pending");
       step = next;
       this.setStep(creation, next, "current", detail);
+    };
+    const stopWaiting = (): void => {
+      if (waitingSince === undefined) return;
+      started += this.now() - waitingSince;
+      waitingSince = undefined;
     };
     for (;;) {
       await this.sleep(3_000);
       const output = await this.command(["status"], { timeoutMs: 30_000 });
-      const vm = parseHostedStatus(output).find((item) => item.id === creation.snapshot.vmId);
+      const vm = parseHostedStatus(output).find((item) => item.id === vmId);
       if (!vm) throw new Error("The machine is gone from this Mac.");
       if (vm.state === "waiting-link") await this.giveLink(creation);
       if (vm.state === "failed" && vm.detail) throw new Error(vm.detail);
@@ -241,7 +255,7 @@ export class HostedMachines {
       // Set up in its encrypted disk, it restarts from there; under Apple's
       // virtualization a restart stops it, so it is started again.
       if (vm.state === "stopped") {
-        await this.command(["start", creation.snapshot.vmId, "600", "running"], { timeoutMs: 6 * 60_000 });
+        await this.command(["start", vmId, "600", "running"], { timeoutMs: 6 * 60_000 });
         continue;
       }
       if (vm.state === "running") {
@@ -251,27 +265,35 @@ export class HostedMachines {
         return "connect";
       }
       // Its first start from its encrypted disk waits for its owner, as every
-      // start does (agreement on disk encryption, §5.5).
+      // start does (agreement on disk encryption, §5.5); while its server
+      // cannot be reached or does not prove itself, nobody is asked yet.
       if (vm.state === "waiting-start" || vm.state === "waiting-server") {
-        if (step !== "confirm") reach("confirm", `${owner} is asked on ${owner}’s computer and phone. Every start of the machine waits for ${owner}.`);
-        confirmSince ??= this.now();
-        if (this.now() - confirmSince > CONFIRM_WAIT_MS) {
-          this.setStep(creation, "confirm", "done", `Waiting for ${owner} to confirm the start.`);
-          creation.snapshot = { ...creation.snapshot, message: `The machine starts once ${owner} confirms its start on ${owner}’s phone or computer.` };
+        const server = vm.state === "waiting-server";
+        reach("confirm", server ? `Waiting for ${owner}’s server.` : `${owner} is asked on ${owner}’s computer and phone. Every start of the machine waits for ${owner}.`);
+        waitingSince ??= this.now();
+        if (this.now() - waitingSince > CONFIRM_WAIT_MS) {
+          this.setStep(creation, "confirm", "done", server ? `Waiting for ${owner}’s server.` : `Waiting for ${owner} to confirm the start.`);
+          creation.snapshot = { ...creation.snapshot, message: server
+            ? `The machine waits for ${owner}’s server; once it answers, ${owner} is asked to confirm the start.`
+            : `The machine starts once ${owner} confirms its start on ${owner}’s phone or computer.` };
           return "confirm";
         }
         continue;
       }
       // Confirmed: it opens its disk and connects.
       if (step === "confirm") {
+        stopWaiting();
         reach("connect");
         continue;
       }
       const said = vm.detail;
-      if (step === "encrypt" && output.includes(`line ${creation.snapshot.vmId} accordagents-step program`)) reach("program", said);
+      const reached = (id: HostedCreateStepId): boolean => output.includes(`line ${vmId} accordagents-step ${id}`);
+      if (step === "system" && (reached("encrypt") || reached("program"))) reach("encrypt", this.encryptDetail(creation));
+      else if (step === "system" && said) this.setStep(creation, "system", "current", said);
+      if (step === "encrypt" && reached("program")) reach("program", said);
       else if (step === "program" && said) this.setStep(creation, "program", "current", said);
       // Joining its owner's server: the server says how its claim stands.
-      const joining = output.includes(`line ${creation.snapshot.vmId} accordagents-step connect`);
+      const joining = reached("connect");
       if (joining && step === "program" && creation.link && this.now() - lastCheck > 15_000) {
         lastCheck = this.now();
         const claim = await (this.deps.checkLink ?? checkServerLink)(creation.link.link).then((checked) => checked.state, () => undefined);

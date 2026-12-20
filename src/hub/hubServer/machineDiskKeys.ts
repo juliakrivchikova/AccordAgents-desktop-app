@@ -213,6 +213,7 @@ export class MachineDiskKeys {
       const wrappedKey = await this.store.release(start.requestId, deviceId, startHash, generation, address, this.iso());
       if (wrappedKey) {
         this.deps.options.debugLog?.("hub.machine-keys.released", { deviceId, requestId: start.requestId, generation });
+        this.server.liveSockets.tellConfirmers();
         return { ok: true, state: "released", generation, wrappedKey };
       }
     }
@@ -344,6 +345,8 @@ export class MachineDiskKeys {
       throw new HubRequestError(409, "This start is no longer waiting.");
     }
     this.deps.options.debugLog?.("hub.machine-keys.confirmed", { deviceId: start.deviceId, requestId: start.requestId, by: device.deviceId });
+    // Her other devices take the card down now, not at their next read.
+    this.server.liveSockets.tellConfirmers();
     return { ok: true };
   }
 

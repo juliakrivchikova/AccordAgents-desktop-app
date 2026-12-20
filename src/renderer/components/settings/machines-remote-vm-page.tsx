@@ -37,7 +37,8 @@ function RemoteVmPageBody(props: { list: MachineListResult | undefined; machineI
   const start = machineStartWaiting(useMachineStarts(), props.machineId);
   if (!machine) return null;
   const version = (link?.lastHello ?? machine.lastHello)?.appVersion;
-  const encrypted = machine.lastReport?.diskEncrypted === true;
+  // Only an encrypted VM's start waits: one waiting for its first has sent no report yet.
+  const encrypted = machine.lastReport?.diskEncrypted === true || Boolean(start);
   return (
     <div className="gen-aws-page" data-testid="remote-vm-page">
       <section className="gen-section">

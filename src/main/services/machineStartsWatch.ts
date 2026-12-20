@@ -1,3 +1,5 @@
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
 import type { HubClient } from "./hubClient";
 import type { MachineStartsResponse, MachineStartsView } from "../../shared/machineDiskKey";
 import { machineCopyNotice, machineStartNotice } from "../../shared/machineStartTexts";
@@ -10,7 +12,7 @@ const POLL_MS = 60_000;
  * encryption, §7, §8; mockups v16 D1, D2, D9): reads the starts that wait
  * for the owner and the copies' events from her server, when it says live
  * that they changed and once a minute; tells her once per start with a
- * system notification; confirms and dismisses; and finishes a removal she
+ * system notification, across restarts of the app; confirms and dismisses; and finishes a removal she
  * made from her phone (the server releases that machine's key no more).
  */
 export class MachineStartsWatch {
@@ -22,6 +24,7 @@ export class MachineStartsWatch {
   private reading?: Promise<void>;
   private again = false;
   private generation = 0;
+  private toldRead?: Promise<void>;
 
   constructor(private readonly options: {
     client: () => HubClient | undefined;
@@ -31,6 +34,9 @@ export class MachineStartsWatch {
     /** Takes the machine off this computer's machines and the roster. */
     finishRemoval: (machineId: string) => Promise<void>;
     log: (event: string, payload: Record<string, unknown>) => void;
+    /** Where the starts and events already told are kept, so a restart of
+     *  the app does not tell them again. */
+    toldPath?: string;
     pollMs?: number;
   }) {}
 
@@ -91,15 +97,21 @@ export class MachineStartsWatch {
    *  once, then the machine is removed here as from Settings. */
   async remove(deviceId: string): Promise<MachineStartsView> {
     const machineId = await this.machineIdOf(deviceId);
+    // The server's live word about this removal does not start a second one meanwhile.
+    this.removing.add(deviceId);
     try {
-      await this.require().removeMachineByDevice(deviceId);
-    } catch (error) {
-      // Removed here anyway: the roster it publishes takes its key off the
-      // server as a removal from Settings does.
-      if (!machineId) throw error;
-      this.options.log("machine-starts.remove-error", { deviceId, message: error instanceof Error ? error.message : String(error) });
+      try {
+        await this.require().removeMachineByDevice(deviceId);
+      } catch (error) {
+        // Removed here anyway: the roster it publishes takes its key off the
+        // server as a removal from Settings does.
+        if (!machineId) throw error;
+        this.options.log("machine-starts.remove-error", { deviceId, message: error instanceof Error ? error.message : String(error) });
+      }
+      if (machineId) await this.options.finishRemoval(machineId);
+    } finally {
+      this.removing.delete(deviceId);
     }
-    if (machineId) await this.options.finishRemoval(machineId);
     await this.refresh();
     return this.current;
   }
@@ -119,7 +131,9 @@ export class MachineStartsWatch {
     if (!client) return;
     const generation = this.generation;
     const answer: MachineStartsResponse = await client.machineStarts();
+    await this.readTold();
     if (generation !== this.generation) return;
+    const before = [...this.told].sort().join(",");
     for (const request of answer.requests) {
       if (this.told.has(request.requestId) || request.confirmedAt) continue;
       this.told.add(request.requestId);
@@ -130,6 +144,10 @@ export class MachineStartsWatch {
       this.told.add(event.eventId);
       this.options.notify(machineCopyNotice(event.machineName));
     }
+    // What the server no longer lists never comes back: it is forgotten.
+    const listed = new Set([...answer.requests.map((request) => request.requestId), ...answer.events.map((event) => event.eventId)]);
+    for (const id of this.told) if (!listed.has(id)) this.told.delete(id);
+    if ([...this.told].sort().join(",") !== before) await this.writeTold();
     const machines = new Map((await this.options.machines()).flatMap((machine) => machine.deviceId ? [[machine.deviceId, machine] as const] : []));
     if (generation !== this.generation) return;
     for (const removal of answer.removals ?? []) {
@@ -141,6 +159,23 @@ export class MachineStartsWatch {
       return machine ? { ...item, machineId: machine.id, online: machine.online === true } : item;
     };
     this.set({ requests: answer.requests.map(withMachine), events: answer.events.map(withMachine) });
+  }
+
+  private readTold(): Promise<void> {
+    const file = this.options.toldPath;
+    this.toldRead ??= !file ? Promise.resolve() : readFile(file, "utf8").then((text) => {
+      const ids: unknown = JSON.parse(text);
+      if (Array.isArray(ids)) for (const id of ids) if (typeof id === "string") this.told.add(id);
+    }).catch(() => undefined);
+    return this.toldRead;
+  }
+
+  private async writeTold(): Promise<void> {
+    const file = this.options.toldPath;
+    if (!file) return;
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, JSON.stringify([...this.told]), { mode: 0o600 })
+      .catch((error: unknown) => this.options.log("machine-starts.told-error", { message: error instanceof Error ? error.message : String(error) }));
   }
 
   /** A removal made on her phone: the machine goes here too. */
