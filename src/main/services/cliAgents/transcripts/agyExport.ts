@@ -1,12 +1,13 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { SessionSnapshotItem, SessionSnapshotPart, SessionTransferBlock, SessionTransferBlockCode } from "../../../../shared/types";
+import type { SessionSnapshotItem, SessionSnapshotPart } from "../../../../shared/types";
 import {
   CHAT_MODEL, ERROR_DETAILS, GENERATOR, GENERIC, GENERIC_RESULT, MEDIA, MEDIA_METADATA, PLANNER, PROMPT, PROMPT_SOURCE, STEP,
   STEP_METADATA, STEP_STATUS, STEP_TYPE, TEXT_OR_SCOPE, TOOL_CALL, USER_INPUT, WireMessage
 } from "./agyProto";
 import type { AgyStepRow } from "./agyStore";
+import { blocked } from "./types";
 
 /**
  * What agy's model holds of a conversation, from agy's own record
@@ -18,16 +19,6 @@ import type { AgyStepRow } from "./agyStore";
  * A conversation no generation was recorded for yet (one an import made) is
  * read from its steps. Its system prompt and tools are not part of it.
  */
-
-export class AgyRecordBlock extends Error {
-  constructor(readonly block: SessionTransferBlock) {
-    super(block.detail ?? block.code);
-  }
-}
-
-export function blocked(code: SessionTransferBlockCode, detail: string): never {
-  throw new AgyRecordBlock({ code, detail });
-}
 
 /** agy's own reasoning of one model response, its fields unchanged: the
  *  thought text (kept, sent only for Claude models), its signatures (Gemini's

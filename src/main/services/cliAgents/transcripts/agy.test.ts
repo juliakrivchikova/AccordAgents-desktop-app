@@ -2,19 +2,19 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { compareSnapshots, snapshotForTarget } from "../../../../shared/sessionSnapshot";
 import { SESSION_SNAPSHOT_FORMAT, type SessionExportResult, type SessionSnapshot, type SessionSnapshotItem, type SessionSnapshotPart } from "../../../../shared/types";
 import { agyTranscriptAdapter } from "./agy";
+import { fixtureItems, fixturePart } from "./fixture.test-helpers";
 import {
   CHAT_MODEL, GENERATOR, GENERIC, GENERIC_RESULT, MEDIA, MEDIA_METADATA, PLANNER, PROMPT, PROMPT_SOURCE, STEP, STEP_METADATA, STEP_STATUS,
   STEP_TYPE, TEXT_OR_SCOPE, TOOL_CALL, USER_INPUT, WireMessage, WireWriter
 } from "./agyProto";
 
-const PROBES = path.resolve("docs/design/provider-switch/probes");
 
 /** agy 1.6.0's conversation schema: the statements in its binary, and its
  *  ORM's `steps` table (the adapter copies whatever agy's own file has). */
@@ -116,43 +116,18 @@ function blockCode(result: SessionExportResult): string | undefined {
   return result.ok ? undefined : result.block.code;
 }
 
-interface FixtureItem {
-  type: "message" | "reasoning" | "tool_call" | "tool_result";
-  role?: "user" | "assistant";
-  parts?: Array<{ type: "text" | "image"; text?: string; mimeType?: string; path?: string; sha256?: string }>;
-  text?: string;
-  id?: string;
-  name?: string;
-  arguments?: unknown;
-  callId?: string;
-  isError?: boolean;
-  content?: Array<{ type: "text"; text: string }>;
-}
-
 /** The step-0 fixture as a snapshot from another provider: its reasoning is
  *  that provider's, which the switch leaves out for agy (snapshotForTarget). */
 async function fixtureSnapshot(): Promise<SessionSnapshot> {
-  const fixture = JSON.parse(await readFile(path.join(PROBES, "fixture.json"), "utf8")) as { items: FixtureItem[] };
   const items: SessionSnapshotItem[] = [];
-  for (const item of fixture.items) {
+  for (const item of await fixtureItems()) {
     if (item.type === "reasoning") items.push({ type: "reasoning", provider: "claude-code", native: { thinking: item.text } });
     if (item.type === "tool_call") items.push({ type: "tool_call", id: item.id ?? "", name: item.name ?? "", arguments: JSON.stringify(item.arguments) });
     if (item.type === "tool_result") {
-      const content = (item.content ?? []).map((part): SessionSnapshotPart => ({ type: "text", text: part.text }));
+      const content = (item.content ?? []).map((part): SessionSnapshotPart => ({ type: "text", text: part.text ?? "" }));
       items.push(item.isError ? { type: "tool_result", callId: item.callId ?? "", isError: true, content } : { type: "tool_result", callId: item.callId ?? "", content });
     }
-    if (item.type !== "message") continue;
-    const parts: SessionSnapshotPart[] = [];
-    for (const part of item.parts ?? []) {
-      if (part.type === "text") {
-        parts.push({ type: "text", text: part.text ?? "" });
-        continue;
-      }
-      const data = await readFile(path.join(PROBES, part.path ?? ""));
-      assert.equal(createHash("sha256").update(data).digest("hex"), part.sha256);
-      parts.push({ type: "image", mimeType: part.mimeType ?? "", dataBase64: data.toString("base64") });
-    }
-    items.push({ type: "message", role: item.role ?? "user", parts });
+    if (item.type === "message") items.push({ type: "message", role: item.role ?? "user", parts: await Promise.all((item.parts ?? []).map(fixturePart)) });
   }
   return { format: SESSION_SNAPSHOT_FORMAT, source: { kind: "claude-code", sessionId: "fixture" }, items };
 }
@@ -326,5 +301,19 @@ test("agy: discarding an import removes its conversation, its brain folder and i
     assert.equal(sqlite(summaries, "select count(*) from conversation_parents;").trim(), "0");
     assert.equal(blockCode(await agyTranscriptAdapter.exportSession(location)), "session-missing");
     await assert.rejects(agyTranscriptAdapter.discardSession({ ...location, sessionId: "../conversations" }), /id agy does not make/);
+  });
+});
+
+test("agy: a database layout other than the one checked closes the move into it; an import is no sample of agy's own", async () => {
+  await inTempAgyHome(async (place) => {
+    assert.equal(await agyTranscriptAdapter.formatChanged!(place.env), undefined);
+    const own = await writeAgyConversation(place, [userStep("own")]);
+    assert.match(await agyTranscriptAdapter.formatChanged!(place.env) ?? "", /another layout \(version 5\)/);
+    const move = () => agyTranscriptAdapter.importSession({ snapshot: snapshotOf([{ type: "message", role: "user", parts: [{ type: "text", text: "Hi" }] }]), cwd: place.cwd, env: place.env });
+    await move().then(() => rm(path.join(place.agy, "conversations", `${own}.db`)));
+    assert.equal(await agyTranscriptAdapter.formatChanged!(place.env), undefined);
+    await assert.rejects(move(), /no conversation of its own/);
+    sqlite(path.join(place.agy, "conversations", `${randomUUID()}.db`), "create table other (id integer); pragma user_version = 7;");
+    assert.match(await agyTranscriptAdapter.formatChanged!(place.env) ?? "", /version 7/, "its newest decide, whatever their layout");
   });
 });

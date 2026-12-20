@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -8,6 +8,7 @@ import { SESSION_SNAPSHOT_FORMAT } from "../../../../shared/types";
 import type { SessionExportResult, SessionSnapshot, SessionSnapshotItem } from "../../../../shared/types";
 import { claudeProjectFolderName } from "../../memberSessionFiles";
 import { claudeTranscriptAdapter } from "./claude";
+import { claudeFieldMissing } from "./claudeImport";
 
 type Row = Record<string, unknown>;
 
@@ -626,7 +627,23 @@ test("discarding an import removes every copy and can be repeated", async () => 
   });
 });
 
-test("the adapter is checked against Claude Code 2.1.337", () => {
-  assert.equal(claudeTranscriptAdapter.kind, "claude-code");
-  assert.deepEqual([...claudeTranscriptAdapter.verifiedCliVersions], ["2.1.337"]);
+test("Claude Code's format is the fields the app writes, on its own records of the version it runs, kind by kind; its imports and new fields aside", async () => {
+  const reply = { id: "m", type: "message", role: "assistant", model: "m", content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } };
+  const own = (version: string, fields: Row = {}) => [userRow("u", null, "Hi", { version, promptId: "p", ...fields }), row("assistant", "a", "u", { version, message: reply, ...fields })];
+  const compaction = (trigger: string) => row("system", "b", null, { subtype: "compact_boundary", content: "Compacted", level: "info", compactMetadata: { trigger, preTokens: 1 } });
+  assert.equal(claudeFieldMissing([[...own("2.1.337", { gitBranch: undefined }), ...own("2.1.352")]]), undefined, "an older version's records say nothing");
+  assert.match(claudeFieldMissing([[...own("2.1.337", { gitBranch: undefined }), ...own("2.1.352")]], "2.1.337") ?? "", /2\.1\.337 writes its user records without gitBranch/);
+  assert.equal(claudeFieldMissing([[...own("2.1.337"), compaction("auto")]]), undefined, "only a manual compaction is marked isMeta");
+  const unversioned = [row("assistant", "c", "a", { version: undefined, message: reply })];
+  assert.match(claudeFieldMissing([[...own("2.1.337"), ...unversioned]]) ?? "", /its assistant records without version/);
+  assert.equal(claudeFieldMissing([own("2.1.337"), unversioned]), undefined, "only its newest file says what it writes now");
+  assert.match(claudeFieldMissing([[...own("2.1.337"), compaction("manual")]]) ?? "", /system compact_boundary manual records without isMeta/);
+  await withConfigDir(async (env, configDir) => {
+    await writeNative(configDir, own("2.1.352", { parentUuid: undefined }));
+    const items: SessionSnapshotItem[] = [{ type: "message", role: "user", parts: [{ type: "text", text: "Hi" }] }, { type: "message", role: "assistant", parts: [{ type: "text", text: "Hello" }] }];
+    await claudeTranscriptAdapter.importSession({ snapshot: snapshotOf(items), cwd: "/w", env, cliVersion: "2.1.352" });
+    const { sessionId } = await claudeTranscriptAdapter.importSession({ snapshot: snapshotOf(items.slice(0, 1)), cwd: "/w", env, cliVersion: "2.1.352" });
+    await appendFile(transcriptPath(configDir, "/w", sessionId), `${JSON.stringify(row("assistant", "b", null, { version: "2.1.352", message: reply, parentUuid: undefined }))}\n`);
+    assert.match(await claudeTranscriptAdapter.formatChanged!(env, "2.1.353") ?? "", /Claude Code 2\.1\.352 writes its user records without parentUuid/, "the app's own imports say nothing");
+  });
 });

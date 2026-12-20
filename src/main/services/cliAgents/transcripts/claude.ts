@@ -1,11 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { readFile, rm } from "node:fs/promises";
+import { readFile, rm, stat } from "node:fs/promises";
 import { snapshotForTarget } from "../../../../shared/sessionSnapshot";
 import { SESSION_SNAPSHOT_FORMAT } from "../../../../shared/types";
 import type { SessionExportResult } from "../../../../shared/types";
 import { claudeProjectsDir, findClaudeTranscript, placeClaudeTranscript } from "../../memberSessionFiles";
+import { fileLines, tailLines } from "../../cliImport/text";
+import { parseJsonRecord } from "../runs/records";
 import { readClaudeSession } from "./claudeExport";
-import { claudeSessionRecords } from "./claudeImport";
+import { claudeFieldMissing, claudeSessionRecords, isImportedClaudeRecord } from "./claudeImport";
+import { newestFiles } from "./ownRecords";
 import type { TranscriptAdapter, TranscriptExportInput, TranscriptImportInput, TranscriptImportResult, TranscriptLocation } from "./types";
 
 /**
@@ -16,12 +19,25 @@ import type { TranscriptAdapter, TranscriptExportInput, TranscriptImportInput, T
  * `claude --resume` continues (claudeImport.ts). Neither calls the model.
  */
 
-/** The version step 0 checked the session format against (`claude --version`: "2.1.337 (Claude Code)"). */
-const CLAUDE_VERIFIED_CLI_VERSIONS = ["2.1.337"] as const;
+/** The version written on the records when the CLI's own is not known: the one step 0 checked the format with. */
+const CLAUDE_RECORD_VERSION = "2.1.337";
+/** The CLI's own newest session files read for its format, how much of the end of each, and how far into one its first reply is looked for. */
+const OWN_SESSION_FILES = 5;
+const OWN_TAIL_BYTES = 256 * 1024;
+const FIRST_REPLY_LINES = 200;
 
 export const claudeTranscriptAdapter: TranscriptAdapter = {
   kind: "claude-code",
-  verifiedCliVersions: CLAUDE_VERIFIED_CLI_VERSIONS,
+
+  async formatChanged(env: NodeJS.ProcessEnv, cliVersion?: string): Promise<string | undefined> {
+    const own: Record<string, unknown>[][] = [];
+    for (const file of await newestFiles(claudeProjectsDir(env), 1, (name) => name.endsWith(".jsonl"))) {
+      if (own.length === OWN_SESSION_FILES) break;
+      const records = await ownClaudeRecords(file).catch(() => []);
+      if (records.length > 0) own.push(records);
+    }
+    return claudeFieldMissing(own, bareVersion(cliVersion));
+  },
 
   async exportSession(input: TranscriptExportInput): Promise<SessionExportResult> {
     const file = await findClaudeTranscript(claudeProjectsDir(input.env), input.sessionId);
@@ -50,7 +66,7 @@ export const claudeTranscriptAdapter: TranscriptAdapter = {
     const records = claudeSessionRecords(snapshotForTarget(input.snapshot, "claude-code").items, {
       sessionId,
       cwd: input.cwd,
-      version: bareVersion(input.cliVersion) ?? CLAUDE_VERIFIED_CLI_VERSIONS[0],
+      version: bareVersion(input.cliVersion) ?? CLAUDE_RECORD_VERSION,
       now: Date.now()
     });
     const transcript = Buffer.from(records.map((record) => `${JSON.stringify(record)}\n`).join(""), "utf8");
@@ -75,4 +91,17 @@ export const claudeTranscriptAdapter: TranscriptAdapter = {
 
 function bareVersion(reported: string | undefined): string | undefined {
   return reported?.match(/\d+\.\d+\.\d+/)?.[0];
+}
+
+/** The CLI's own records at the end of a session file: none an import wrote, and none in a file an import began (its first reply is one). */
+async function ownClaudeRecords(file: string): Promise<Record<string, unknown>[]> {
+  let looked = 0;
+  for await (const line of fileLines(file)) {
+    if (++looked > FIRST_REPLY_LINES) break;
+    const record = parseJsonRecord(line);
+    if (record?.type !== "assistant") continue;
+    const tail = isImportedClaudeRecord(record) ? [] : await tailLines(file, (await stat(file)).size, OWN_TAIL_BYTES);
+    return tail.flatMap<Record<string, unknown>>((text) => parseJsonRecord(text) ?? []).filter((own) => !isImportedClaudeRecord(own));
+  }
+  return [];
 }

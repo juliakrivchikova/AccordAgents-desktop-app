@@ -9,12 +9,11 @@ import {
   type SessionSnapshot,
   type SessionSnapshotItem,
   type SessionSnapshotPart,
-  type SessionSnapshotReasoning,
-  type SessionTransferBlock,
-  type SessionTransferBlockCode
+  type SessionSnapshotReasoning
 } from "../../../../shared/types";
 import { parseJsonRecord } from "../runs/records";
-import type { TranscriptAdapter, TranscriptExportInput, TranscriptImportInput, TranscriptImportResult, TranscriptLocation } from "./types";
+import { newestFiles } from "./ownRecords";
+import { blocked, exportBlock, type TranscriptAdapter, type TranscriptExportInput, type TranscriptImportInput, type TranscriptImportResult, type TranscriptLocation } from "./types";
 
 /**
  * Grok Build keeps a session in `<GROK_HOME>/sessions/<cwd, percent-encoded>/<id>/`
@@ -43,8 +42,9 @@ export const GROK_MAX_REQUEST_BYTES = 50 * 1024 * 1024;
  *  prompt, tools and skills, tens of thousands of tokens in step 0. */
 export const GROK_REQUEST_RESERVE_BYTES = 1024 * 1024;
 
-const GROK_VERIFIED_CLI_VERSIONS = ["1.0.112"] as const;
 const CHAT_FORMAT_VERSION = 1;
+/** Grok's last written sessions of its own whose summaries are read for its format. */
+const OWN_SUMMARIES = 20;
 const HISTORY_FILE = "chat_history.jsonl";
 const UPDATES_FILE = "updates.jsonl";
 const SUMMARY_FILE = "summary.json";
@@ -78,16 +78,6 @@ type GrokEntry =
   | GrokAssistantEntry
   | { type: "tool_result"; tool_call_id: string; content: string }
   | { type: "reasoning"; [field: string]: unknown };
-
-class GrokRecordBlock extends Error {
-  constructor(readonly block: SessionTransferBlock) {
-    super(block.detail ?? block.code);
-  }
-}
-
-function blocked(code: SessionTransferBlockCode, detail: string): never {
-  throw new GrokRecordBlock({ code, detail });
-}
 
 /** The folder Grok names after a cwd: every byte but A-Z a-z 0-9 - . _ ~
  *  percent-encoded (Python's `quote(cwd, safe="")`, as step 0 found it). */
@@ -146,8 +136,7 @@ async function exportGrokSession(input: TranscriptExportInput): Promise<SessionE
     };
     return { ok: true, snapshot };
   } catch (error) {
-    if (error instanceof GrokRecordBlock) return { ok: false, block: error.block };
-    throw error;
+    return exportBlock(error);
   }
 }
 
@@ -384,6 +373,20 @@ function sessionSummary(sessionId: string, input: TranscriptImportInput, home: s
   };
 }
 
+/** Grok numbers its record format in each session's summary: of its last written sessions, the one made last says it (one it
+ *  resumes keeps its own), the app's imports left out. */
+async function grokFormatChanged(env: NodeJS.ProcessEnv): Promise<string | undefined> {
+  const own: Record<string, unknown>[] = [];
+  for (const file of await newestFiles(path.join(grokHome(env), "sessions"), 2, (name) => name === SUMMARY_FILE)) {
+    const summary = own.length < OWN_SUMMARIES ? parseJsonRecord(await readFile(file, "utf8").catch(() => "")) : undefined;
+    if (summary && summary.generated_title !== IMPORT_TITLE) own.push(summary);
+  }
+  const made = (summary: Record<string, unknown>) => Date.parse(String(summary.created_at)) || 0;
+  const [newest] = own.sort((a, b) => made(b) - made(a));
+  const version = newest?.chat_format_version;
+  return !newest || version === CHAT_FORMAT_VERSION ? undefined : `Grok keeps its sessions in record format ${JSON.stringify(version ?? null)}, not ${CHAT_FORMAT_VERSION}.`;
+}
+
 async function discardGrokSession(location: TranscriptLocation): Promise<void> {
   if (!isSessionFolderName(location.sessionId)) throw new Error("Refusing to remove a Grok session folder whose name Grok does not make.");
   await rm(grokSessionFolder(location.env, location.cwd, location.sessionId), { recursive: true, force: true });
@@ -391,7 +394,7 @@ async function discardGrokSession(location: TranscriptLocation): Promise<void> {
 
 export const grokTranscriptAdapter: TranscriptAdapter = {
   kind: "grok-cli",
-  verifiedCliVersions: GROK_VERIFIED_CLI_VERSIONS,
+  formatChanged: grokFormatChanged,
   exportSession: exportGrokSession,
   importSession: importGrokSession,
   discardSession: discardGrokSession

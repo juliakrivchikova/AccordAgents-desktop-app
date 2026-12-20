@@ -1,8 +1,7 @@
-import type {
-  SessionInsertsMode, SessionInsertsSummary, SessionSnapshotItem, SessionSnapshotPart, SessionTransferBlock, SessionTransferBlockCode
-} from "../../../../shared/types";
+import type { SessionInsertsMode, SessionInsertsSummary, SessionSnapshotItem, SessionSnapshotPart, SessionTransferBlock } from "../../../../shared/types";
 import { claudeInsertOf, claudeToolReferenceName } from "./claudeInserts";
 import { SessionInsertTally } from "./inserts";
+import { blocked as stop, exportBlock } from "./types";
 
 /**
  * What Claude Code's model holds now, read from the CLI's record of the
@@ -110,16 +109,6 @@ const REQUEST_BLOB_TYPE = "api-request-blob";
 const REQUEST_TYPE = "api-request";
 const SENT_TEXTS_SEPARATOR = "\u0000";
 
-class ClaudeExportStop extends Error {
-  constructor(readonly block: SessionTransferBlock) {
-    super(block.detail ?? block.code);
-  }
-}
-
-function stop(code: SessionTransferBlockCode, detail: string): never {
-  throw new ClaudeExportStop({ code, detail });
-}
-
 /** Reads a session record (the JSONL text) into the snapshot's items. */
 export interface ClaudeReadOptions {
   /** Claude Code's own inserts (messages sent mid-turn, files read again,
@@ -138,8 +127,7 @@ export function readClaudeSession(text: string, options: ClaudeReadOptions = {})
     const inserts = state.tally.summary();
     return { ok: true, items, ...(model ? { model } : {}), ...(inserts ? { inserts } : {}) };
   } catch (error) {
-    if (error instanceof ClaudeExportStop) return { ok: false, block: error.block };
-    throw error;
+    return exportBlock(error);
   }
 }
 

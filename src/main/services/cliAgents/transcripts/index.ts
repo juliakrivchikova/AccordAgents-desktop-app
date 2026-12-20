@@ -43,13 +43,6 @@ export function importSupported(kind: ChatProviderKind, hostId: string | undefin
   return !(kind === "codex-cli" && hostId);
 }
 
-/** Codex takes history through its app-server's own call (thread/inject_items);
- *  the others only through their session files, written for the CLI versions
- *  those were checked against (decisions-for-review.md item 6). */
-export function importNeedsVerifiedVersion(kind: ChatProviderKind): boolean {
-  return kind !== "codex-cli";
-}
-
 /** The bare version a CLI's `--version` names ("2.1.337 (Claude Code)", "codex-cli 0.177.4"). */
 export function bareCliVersion(reported: string | undefined): string | undefined {
   return reported?.match(/\d+\.\d+\.\d+/)?.[0];

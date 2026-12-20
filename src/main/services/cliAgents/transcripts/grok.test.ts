@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
@@ -7,9 +7,8 @@ import path from "node:path";
 import test from "node:test";
 import { compareSnapshots, snapshotForTarget } from "../../../../shared/sessionSnapshot";
 import { SESSION_SNAPSHOT_FORMAT, type SessionExportResult, type SessionSnapshot, type SessionSnapshotItem, type SessionSnapshotPart } from "../../../../shared/types";
+import { fixtureItems, fixturePart } from "./fixture.test-helpers";
 import { GROK_MAX_REQUEST_BYTES, grokCwdFolder, grokDropsPictures, grokTranscriptAdapter } from "./grok";
-
-const PROBES = path.resolve("docs/design/provider-switch/probes");
 
 interface Place {
   env: NodeJS.ProcessEnv;
@@ -49,40 +48,11 @@ async function historyLines(folder: string): Promise<Array<Record<string, unknow
   return (await readFile(path.join(folder, "chat_history.jsonl"), "utf8")).trim().split("\n").map((line) => JSON.parse(line) as Record<string, unknown>);
 }
 
-interface FixturePart {
-  type: "text" | "image";
-  text?: string;
-  mimeType?: string;
-  path?: string;
-  sha256?: string;
-}
-
-interface FixtureItem {
-  type: "message" | "reasoning" | "tool_call" | "tool_result";
-  role?: "user" | "assistant";
-  parts?: FixturePart[];
-  text?: string;
-  id?: string;
-  name?: string;
-  arguments?: unknown;
-  callId?: string;
-  isError?: boolean;
-  content?: FixturePart[];
-}
-
-async function fixturePart(part: FixturePart): Promise<SessionSnapshotPart> {
-  if (part.type === "text") return { type: "text", text: part.text ?? "" };
-  const data = await readFile(path.join(PROBES, part.path ?? ""));
-  assert.equal(createHash("sha256").update(data).digest("hex"), part.sha256);
-  return { type: "image", mimeType: part.mimeType ?? "", dataBase64: data.toString("base64") };
-}
-
 /** The step-0 fixture as a Grok member's snapshot: its reasoning is one Grok
  *  wrote (encrypted), so it must come back unchanged. */
 async function fixtureSnapshot(): Promise<SessionSnapshot> {
-  const fixture = JSON.parse(await readFile(path.join(PROBES, "fixture.json"), "utf8")) as { items: FixtureItem[] };
   const items: SessionSnapshotItem[] = [];
-  for (const item of fixture.items) {
+  for (const item of await fixtureItems()) {
     if (item.type === "message") items.push({ type: "message", role: item.role ?? "user", parts: await Promise.all((item.parts ?? []).map(fixturePart)) });
     if (item.type === "reasoning") {
       const native = { type: "reasoning", id: "rs_fixture_1", summary: [{ type: "summary_text", text: item.text }], encrypted_content: "ENC-M-REASON-1-OPAQUE", status: "completed" };
@@ -266,5 +236,17 @@ test("what Grok cannot hold whole is refused before anything is written", async 
     await writeSession(place, "2b3c4d5e-0000-4000-8000-000000000001", [{ type: "user", content: [{ type: "image", url: big }], prompt_index: 0 }]);
     const result = await grokTranscriptAdapter.exportSession({ sessionId: "2b3c4d5e-0000-4000-8000-000000000001", cwd: place.cwd, env: place.env });
     assert.equal(result.ok ? "exported" : result.block.code, "truncated-result", "Grok's model no longer holds every picture its record keeps");
+  });
+});
+
+test("Grok's format is the record format its last made session of its own names; the app's imports aside", async () => {
+  await inTempGrokHome(async (place) => {
+    assert.equal(await grokTranscriptAdapter.formatChanged!(place.env), undefined, "no session of its own: nothing says it changed");
+    await writeSession(place, randomUUID(), [], { chat_format_version: 2, created_at: "2026-12-20T10:00:00.000001Z" });
+    const snapshot: SessionSnapshot = { format: SESSION_SNAPSHOT_FORMAT, source: { kind: "grok-cli", sessionId: "s" }, items: [{ type: "message", role: "user", parts: [{ type: "text", text: "Hi" }] }] };
+    await grokTranscriptAdapter.importSession({ snapshot, cwd: place.cwd, env: place.env });
+    assert.match(await grokTranscriptAdapter.formatChanged!(place.env) ?? "", /record format 2, not 1/);
+    for (const [version, made] of [[1, "11"], [0, "09"]]) await writeSession(place, randomUUID(), [], { chat_format_version: version, created_at: `2026-12-20T${made}:00:00Z` });
+    assert.equal(await grokTranscriptAdapter.formatChanged!(place.env), undefined, "the session it made last names its format; an older one it resumes keeps its own");
   });
 });

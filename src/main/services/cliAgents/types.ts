@@ -41,6 +41,9 @@ export interface CliRun {
 /** A `/compact` of the member's session: a run without a message. */
 export type CliCompaction = Omit<CliRun, "prompt">;
 
+/** A member's run: the member, the folder it runs in, the chat's kind and the run's options. */
+export type MemberRunArgs = [participant: ParticipantConfig, repoPath: string | undefined, kind: ConversationKind, options: CliAgentRunOptions];
+
 export interface CliAgentRunOptions {
   persistSession?: boolean;
   sessionId?: string;

@@ -4,7 +4,7 @@ import { commandEnvironment, ensureLoginShellEnvPrimed } from "../../command";
 import type { ParticipantRunResult } from "../../providers";
 import { errorText, failedCompact } from "../runs/outputText";
 import { agentRunEnv, withAppMcpClientStatus } from "../runs/runEnvironment";
-import type { CliAgentCompactResult, CliAgentRunOptions, CliCompaction, CliRun, WarmAgentEntry } from "../types";
+import type { CliAgentCompactResult, CliAgentRunOptions, CliCompaction, CliRun, MemberRunArgs, WarmAgentEntry } from "../types";
 import { processExited, warmAgentKey, warmAgentScopeKey, withoutWarm } from "../warm/warmKeys";
 import type { CliModules } from "../modules";
 import type { CliDependencies } from "../dependencies";
@@ -148,14 +148,7 @@ export class AcpRuns {
 
   /** The member's live process for these settings: the one running, or a new
    *  one once any other process of the member has closed. */
-  private liveEntry(
-    key: string,
-    scopeKey: string,
-    participant: ParticipantConfig,
-    repoPath: string | undefined,
-    kind: ConversationKind,
-    options: CliAgentRunOptions
-  ): Promise<WarmAgentEntry> {
+  private liveEntry(key: string, scopeKey: string, ...[participant, repoPath, kind, options]: MemberRunArgs): Promise<WarmAgentEntry> {
     return this.cli.warmAgents.acquireWarmEntry(key, scopeKey, options.warm?.conversationId, async () => {
       const entry = await this.cli.warmAgents.createTrackedWarmAgent(key, () => this.spawn(key, scopeKey, participant, repoPath, kind, options), options.agentEnvGeneration,
         options.memberSkillsDir);
@@ -164,14 +157,7 @@ export class AcpRuns {
     });
   }
 
-  private async spawn(
-    key: string,
-    scopeKey: string,
-    participant: ParticipantConfig,
-    repoPath: string | undefined,
-    kind: ConversationKind,
-    options: CliAgentRunOptions
-  ): Promise<WarmAgentEntry> {
+  private async spawn(key: string, scopeKey: string, ...[participant, repoPath, kind, options]: MemberRunArgs): Promise<WarmAgentEntry> {
     await ensureLoginShellEnvPrimed();
     const executable = await this.cli.cliRuns.providerExecutableForRun(this.provider.executable, options);
     const child = await this.cli.warmAgents.spawnResidentProcess(scopeKey, executable, this.provider.launchArgs(repoPath, kind, options), {

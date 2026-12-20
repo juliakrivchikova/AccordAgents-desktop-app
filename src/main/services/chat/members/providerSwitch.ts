@@ -11,9 +11,7 @@ import type {
 } from "../../../../shared/types";
 import type { CliAgentRunner } from "../../cliAgents";
 import { commandEnvironment, ensureLoginShellEnvPrimed } from "../../command";
-import {
-  bareCliVersion, importDifferences, importNeedsVerifiedVersion, importSupported, transcriptAdapterFor, type TranscriptLocation
-} from "../../cliAgents/transcripts";
+import { bareCliVersion, importDifferences, importSupported, transcriptAdapterFor, type TranscriptLocation } from "../../cliAgents/transcripts";
 import { snapshotFingerprint } from "../../cliAgents/transcripts/inserts";
 import type { TranscriptAdapter } from "../../cliAgents/transcripts/types";
 import { chatFolderPath } from "../store/chatFolder";
@@ -26,6 +24,8 @@ import type { ChatDependencies } from "../dependencies";
 
 /** A switch the User asked for, kept a while by its id: asking again (a lost answer) reads it, never redoes it. */
 const OPERATION_MEMORY_MS = 10 * 60_000;
+/** How long a CLI's format, read from its own newest records, is taken as read: the menu asks for each model. */
+const FORMAT_CHECK_MS = 60_000;
 
 /** Where a member's session is, and the target's would be: the folder its CLI runs it in, and the chat's own. */
 interface SessionPlace {
@@ -74,6 +74,7 @@ interface MovedSession {
  */
 export class ProviderSwitches {
   private readonly operations = new Map<string, Promise<Conversation | undefined>>();
+  private readonly formatChecks = new Map<string, { until: number; changed: Promise<boolean> }>();
   /** Each CLI's reader and writer of its own session record; tests put their own. */
   adapterFor: (kind: ChatProviderKind) => TranscriptAdapter = transcriptAdapterFor;
 
@@ -165,7 +166,7 @@ export class ProviderSwitches {
           const read = await this.readSource(conversation, source);
           if (!read.ok) throw new Error(`Could not switch ${label}: ${this.blockText(read.block)}.`);
           const chosen = chosenReading(read.reading, request, label);
-          const verdict = await this.verdictFor(current, chosen.snapshot, request.target);
+          const verdict = await this.verdictFor(current, chosen.snapshot, request.target, true);
           if (!verdict.available) throw new Error(`Could not switch ${label}: ${providerSwitchReasonText(verdict)}.`);
           const snapshot = snapshotForTarget(chosen.snapshot, request.target.kind, request.target.hostId);
           movedBytes = measureSnapshot(snapshot).textBytes;
@@ -318,16 +319,27 @@ export class ProviderSwitches {
     };
   }
 
-  private async verdictFor(member: ChatParticipant, snapshot: SessionSnapshot | undefined, target: ProviderSwitchTarget): Promise<ProviderSwitchVerdict> {
+  private async verdictFor(member: ChatParticipant, snapshot: SessionSnapshot | undefined, target: ProviderSwitchTarget, fresh = false): Promise<ProviderSwitchVerdict> {
     const moves = snapshot !== undefined && snapshot.items.length > 0;
     if (moves && !importSupported(target.kind, target.hostId)) return { available: false, reason: "target-unsupported", neededTokens: 0 };
-    if (moves && importNeedsVerifiedVersion(target.kind)) {
-      const version = await this.cliVersion(target.kind);
-      if (!version || !this.adapterFor(target.kind).verifiedCliVersions.includes(version)) {
-        return { available: false, reason: "cli-version-unverified", neededTokens: 0 };
-      }
-    }
+    if (moves && await this.formatChanged(member, target, fresh)) return { available: false, reason: "format-changed", neededTokens: 0 };
     return this.sizeVerdict(member, snapshot, target);
+  }
+
+  /** Whether the target CLI's own newest records show a format other than the one the app writes (decisions-for-review.md item 6). A failed check
+   *  says nothing changed, the switch itself (`fresh`) reads again, and a change seen is not kept (a file mid-write must not close the move for long). */
+  private formatChanged(member: ChatParticipant, target: ProviderSwitchTarget, fresh: boolean): Promise<boolean> {
+    const key = `${target.kind}:${target.hostId ?? ""}:${member.id}`;
+    const known = this.formatChecks.get(key);
+    if (!fresh && known && known.until > Date.now()) return known.changed;
+    const changed = (async () => {
+      const detail = await this.adapterFor(target.kind).formatChanged?.(await this.runEnvOf(await this.memberOnTarget(member, target)), await this.cliVersion(target.kind));
+      if (detail) void this.deps.debugLogs.write("chat.provider-switch.format-changed", { to: target.kind, detail });
+      return Boolean(detail);
+    })().catch(() => false);
+    this.formatChecks.set(key, { until: Date.now() + FORMAT_CHECK_MS, changed });
+    void changed.then((seen) => seen && this.formatChecks.get(key)?.changed === changed && this.formatChecks.delete(key));
+    return changed;
   }
 
   /** A move back to the session from before the last switch: nothing is imported, so only another model's size matters. */

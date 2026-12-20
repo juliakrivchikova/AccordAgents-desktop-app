@@ -1,12 +1,12 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
-import type { CliTranscriptMark, ConversationKind, ParticipantConfig } from "../../../../shared/types";
+import type { CliTranscriptMark, ParticipantConfig } from "../../../../shared/types";
 import { spawnCommand } from "../../command";
 import { endOrphanedNativeSession, type OrphanedSessionEnd } from "../../nativeExecutorRecovery";
 import { spawnNativeProcess } from "../../nativeProcess";
 import { usesNativeProcessRegistry } from "../../nativeProcessRegistry";
 import { type ClaudePermissionMode, isClaudePermissionMode } from "../claude/permissionModes";
 import type { ParticipantRunResult } from "../../providers";
-import type { CliAgentOutputCallback, CliAgentRunOptions, CodexMcpSignIn, WarmAgentEntry } from "../types";
+import type { CliAgentOutputCallback, CliAgentRunOptions, CodexMcpSignIn, MemberRunArgs, WarmAgentEntry } from "../types";
 import { canTakeTurns, claudeBypassKey, processExited, warmAgentKey, warmAgentScopeKey, warmConversationId, warmKeyAgentEnvKey } from "./warmKeys";
 import { WarmEnvironment } from "./warmEnvironment";
 import type { CliModules } from "../modules";
@@ -449,12 +449,7 @@ export class WarmAgents {
    *  too) gets the environment as it is now. The turn holds that process
    *  until `release` (called once the turn is over), so it is not replaced
    *  under the turn before the turn reaches it. */
-  withBusyMemberEnvironment(
-    participant: ParticipantConfig,
-    repoPath: string | undefined,
-    kind: ConversationKind,
-    options: CliAgentRunOptions
-  ): { options: CliAgentRunOptions; release: () => void } {
+  withBusyMemberEnvironment(...[participant, repoPath, kind, options]: MemberRunArgs): { options: CliAgentRunOptions; release: () => void } {
     const unchanged = { options, release: (): void => undefined };
     if (!options.warm || options.nativeGoal || kind !== "chat") return unchanged;
     const scopeKey = warmAgentScopeKey(options.warm);

@@ -14,7 +14,7 @@ import { claudeDenialLayerLabel, claudePermissionDenials } from "./output";
 import type { ClaudePermissionDenialDiagnostic, ClaudeToolConfig } from "./types";
 import { CLAUDE_MODEL_PROBE_TIMEOUT_MS } from "../models/claudeModelProbe";
 import { agentModeForRun, agentRunEnv } from "../runs/runEnvironment";
-import type { ClaudePermissionDenialLayer, CliAgentRunOptions } from "../types";
+import type { ClaudePermissionDenialLayer, CliAgentRunOptions, MemberRunArgs } from "../types";
 import { warmAgentKey, warmAgentScopeKey, warmKeyClaudeChrome } from "../warm/warmKeys";
 import type { CliModules } from "../modules";
 import type { CliDependencies } from "../dependencies";
@@ -78,12 +78,7 @@ export class ClaudeSettings {
    *  like the dedicated CLI, a session already running keeps what it started
    *  with, and nothing waits. A run that would not use that process anyway (a
    *  goal, or other settings changed too) gets the setting as it is now. */
-  async withClaudeChrome(
-    participant: ParticipantConfig,
-    repoPath: string | undefined,
-    kind: ConversationKind,
-    options: CliAgentRunOptions
-  ): Promise<CliAgentRunOptions> {
+  async withClaudeChrome(...[participant, repoPath, kind, options]: MemberRunArgs): Promise<CliAgentRunOptions> {
     if (options.claudeChrome !== undefined || options.isolated || kind !== "chat") return options;
     await ensureLoginShellEnvPrimed();
     const env = commandEnvironment(agentRunEnv(options), CLAUDE_CODE_COMMAND_ENV_OPTIONS);

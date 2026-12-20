@@ -7,6 +7,9 @@ import type { CliAgentRunOptions, WarmAgentEntry } from "../types";
 import type { CliModules } from "../modules";
 import type { CliDependencies } from "../dependencies";
 
+type CodexWarmArgs = [participant: ParticipantConfig, repoPath: string | undefined, diffMode: GitDiffMode | undefined, kind: ConversationKind, options: CliAgentRunOptions,
+  codexExecutable: string];
+
 /** A member's live codex app-server process. */
 export class CodexAppServer {
   constructor(
@@ -17,29 +20,11 @@ export class CodexAppServer {
     private readonly deps: Pick<CliDependencies, "debugLogs">
   ) {}
 
-  async createCodexAppServerWarmAgent(
-    key: string,
-    scopeKey: string,
-    participant: ParticipantConfig,
-    repoPath: string | undefined,
-    diffMode: GitDiffMode | undefined,
-    kind: ConversationKind,
-    options: CliAgentRunOptions,
-    codexExecutable: string
-  ): Promise<WarmAgentEntry> {
-    return this.cli.warmAgents.createTrackedWarmAgent(key, () => this.constructCodexAppServerWarmAgent(key, scopeKey, participant, repoPath, diffMode, kind, options, codexExecutable), options.agentEnvGeneration);
+  async createCodexAppServerWarmAgent(key: string, scopeKey: string, ...args: CodexWarmArgs): Promise<WarmAgentEntry> {
+    return this.cli.warmAgents.createTrackedWarmAgent(key, () => this.constructCodexAppServerWarmAgent(key, scopeKey, ...args), args[4].agentEnvGeneration);
   }
 
-  private async constructCodexAppServerWarmAgent(
-    key: string,
-    scopeKey: string,
-    participant: ParticipantConfig,
-    repoPath: string | undefined,
-    diffMode: GitDiffMode | undefined,
-    kind: ConversationKind,
-    options: CliAgentRunOptions,
-    codexExecutable: string
-  ): Promise<WarmAgentEntry> {
+  private async constructCodexAppServerWarmAgent(key: string, scopeKey: string, ...[participant, repoPath, diffMode, kind, options, codexExecutable]: CodexWarmArgs): Promise<WarmAgentEntry> {
     // `-c` overrides are global codex options; the app-server honors them for
     // every thread it hosts, which is how a member on an added provider reaches
     // that provider's Responses endpoint, and its node_repl reaches Chrome.

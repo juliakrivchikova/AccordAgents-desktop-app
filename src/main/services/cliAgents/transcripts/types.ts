@@ -1,4 +1,4 @@
-import type { ChatProviderKind, SessionExportResult, SessionInsertsMode, SessionSnapshot } from "../../../../shared/types";
+import type { ChatProviderKind, SessionExportResult, SessionInsertsMode, SessionSnapshot, SessionTransferBlock, SessionTransferBlockCode } from "../../../../shared/types";
 
 /**
  * Reads a member's CLI session into the neutral snapshot, and writes a
@@ -47,14 +47,31 @@ export interface TranscriptImportResult {
 
 export interface TranscriptAdapter {
   kind: ChatProviderKind;
-  /** The CLI versions whose session records this adapter was checked
-   *  against, as `--version` reports them. Import into any other version is
-   *  refused (the User's rule, decisions-for-review.md item 6): a changed
-   *  record format could lose part of a session without any error. */
-  verifiedCliVersions: readonly string[];
+  /** What in the CLI's own newest records differs from the format this
+   *  adapter writes, if anything (ownRecords.ts): import into it is then
+   *  refused, as a changed format could lose part of a session without any
+   *  error (`cliVersion`: the one it reports now). None for a CLI that takes history through a call of its own. */
+  formatChanged?(env: NodeJS.ProcessEnv, cliVersion?: string): Promise<string | undefined>;
   exportSession(input: TranscriptExportInput): Promise<SessionExportResult>;
   importSession(input: TranscriptImportInput): Promise<TranscriptImportResult>;
   /** Removes a session import made that never became the member's (the switch
    *  failed or was cancelled before it took effect). Idempotent. */
   discardSession(location: TranscriptLocation): Promise<void>;
+}
+
+/** Why a CLI's record cannot be read or carried over whole: thrown where a reader meets it, its export's answer. */
+export class RecordBlock extends Error {
+  constructor(readonly block: SessionTransferBlock) {
+    super(block.detail ?? block.code);
+  }
+}
+
+export function blocked(code: SessionTransferBlockCode, detail: string): never {
+  throw new RecordBlock({ code, detail });
+}
+
+/** An export's answer for what stopped it: the block, or the error again when it is none. */
+export function exportBlock(error: unknown): { ok: false; block: SessionTransferBlock } {
+  if (error instanceof RecordBlock) return { ok: false, block: error.block };
+  throw error;
 }
