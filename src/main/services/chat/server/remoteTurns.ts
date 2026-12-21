@@ -2,6 +2,7 @@ import type { CloudRunPreparationProgress, CloudRunSelection } from "../../../..
 import { newOpId, serverSeqOf } from "../../chatServerOps";
 import type { HubTurn } from "../../../../shared/hubOps";
 import type { ChatMessage, ChatMessageMetadata, ChatParticipant, ChatProviderKind, Conversation } from "../../../../shared/types";
+import { endedWaitMarks, remotePlaceholderMarks } from "../../../../shared/remotePlaceholders";
 import { chatParticipants } from "../members/identity";
 import { RemoteTurnNotStartedError } from "./remoteTurnErrors";
 import { createChatMessage } from "../store/messages";
@@ -32,13 +33,9 @@ export class RemoteTurns {
   /** Machines transport: participants whose home is an enrolled machine run
    *  there through the machine link; the desktop keeps the pending bubble,
    *  progress, and the final messages exactly as for a local participant. */
-  setCloudRunPreparation(prepare: NonNullable<RemoteTurns["prepareCloudSelection"]>): void {
-    this.prepareCloudSelection = prepare;
-  }
+  setCloudRunPreparation(prepare: NonNullable<RemoteTurns["prepareCloudSelection"]>): void { this.prepareCloudSelection = prepare; }
 
-  setMachineProjectPreparation(prepare: NonNullable<RemoteTurns["prepareMachineProject"]>): void {
-    this.prepareMachineProject = prepare;
-  }
+  setMachineProjectPreparation(prepare: NonNullable<RemoteTurns["prepareMachineProject"]>): void { this.prepareMachineProject = prepare; }
 
   async prepareParticipantProjects(repoPath: string | undefined, participants: Array<{ homeMachineId?: string }>, signal?: AbortSignal, progress?: (message: string) => void): Promise<void> {
     if (!repoPath || !this.prepareMachineProject) return;
@@ -48,10 +45,14 @@ export class RemoteTurns {
     }
   }
 
-  /** Desktop side: why a machine cannot take turns right now, if it cannot. */
-  setMachineWaitReason(reason: ((machineId: string) => string | undefined) | undefined): void {
-    this.machineWaitReason = reason;
+  /** Waiting for a machine, with why it cannot take turns now when this device knows. */
+  machinePendingOf(machineId: string | undefined): NonNullable<ChatMessageMetadata["machinePending"]> {
+    const reason = machineId ? this.machineWaitReason?.(machineId) : undefined;
+    return { machineName: machineId ? this.chat.serverLink.current?.machineName(machineId) ?? "the machine" : "this computer", at: new Date().toISOString(), ...(reason ? { reason } : {}) };
   }
+
+  /** Desktop side: why a machine cannot take turns right now, if it cannot. */
+  setMachineWaitReason(reason: ((machineId: string) => string | undefined) | undefined): void { this.machineWaitReason = reason; }
 
   /** Desktop side: see beforeRemoteTurn and machineProjectReady. */
   setRemoteTurnPreparation(preparation: {
@@ -116,20 +117,28 @@ export class RemoteTurns {
         },
         "pending"
       );
-      placeholder.metadata = { ...placeholder.metadata, serverPlaceholder: true };
       const created = placeholder;
       await this.chat.store.withChatMutation(conversation, async () => {
+        created.metadata = { ...created.metadata, serverPlaceholder: true, ...remotePlaceholderMarks(conversation.messages, participant, triggerMessage, () => this.machinePendingOf(participant.homeMachineId)) };
         conversation.messages.push(created);
         conversation.updatedAt = new Date().toISOString();
         this.chat.store.queueSnapshot(conversation);
       });
     }
     const bubble = placeholder;
-    const setOnBubble = async (patch: (metadata: ChatMessageMetadata) => ChatMessageMetadata) => {
+    // Its machine's wait replaces the line before it at once (no bare bubble); a placeholder queued there is marked again, one queued here or a bubble writing keeps its marks.
+    const waitingForMachine = ({ cloudRunPreparation: _done, ...rest }: ChatMessageMetadata, message: ChatMessage): ChatMessageMetadata => {
+      if (rest.queuedBehind || (rest.turnQueued && !rest.serverPlaceholder)) return rest;
+      const { turnQueued: _again, machinePending: _was, ...marked } = rest;
+      return endedWaitMarks(message).length > 0 ? marked : { ...marked, ...(rest.serverPlaceholder ? remotePlaceholderMarks(conversation.messages, participant, triggerMessage,
+        () => this.machinePendingOf(participant.homeMachineId)) : { machinePending: this.machinePendingOf(participant.homeMachineId) }) };
+    };
+    /** Patches the turn's bubbles still writing, or every one of them (`ended`). */
+    const setOnBubble = async (patch: (metadata: ChatMessageMetadata, message: ChatMessage) => ChatMessageMetadata, ended = false) => {
       await this.chat.store.withChatMutation(conversation, async () => {
         for (const message of conversation.messages) {
-          if (message.participantId === participant.id && message.metadata?.runId === bubble.metadata?.runId && message.status === "pending") {
-            message.metadata = patch({ ...(message.metadata ?? {}) });
+          if (message.participantId === participant.id && message.metadata?.runId === bubble.metadata?.runId && (ended || message.status === "pending")) {
+            message.metadata = patch({ ...(message.metadata ?? {}) }, message);
           }
         }
         this.chat.store.queueSnapshot(conversation);
@@ -156,7 +165,6 @@ export class RemoteTurns {
         try { machineId = await Promise.race([preparing, cancelled]); }
         finally { if (abort) signal?.removeEventListener("abort", abort); }
         signal?.throwIfAborted();
-        await setOnBubble((metadata) => { delete metadata.cloudRunPreparation; return metadata; });
         await this.chat.store.withChatMutation(conversation, async () => {
           const members = chatParticipants(conversation);
           const ready = members.find((item) => item.id === participant.id);
@@ -165,6 +173,7 @@ export class RemoteTurns {
           await this.chat.store.saveConversation(conversation);
           participant = { ...ready, homeMachineId: machineId };
         });
+        await setOnBubble(waitingForMachine);
       }
       if (participant.homeMachineId) {
         const machineId = participant.homeMachineId;
@@ -186,7 +195,7 @@ export class RemoteTurns {
             emitProgress(localRunId, progress, "initial", message, { participantLabel: `@${participant.handle}` });
             void setOnBubble((metadata) => ({ ...metadata, cloudRunPreparation: { operationId: localRunId, message } })).catch(() => undefined);
           });
-          await setOnBubble((metadata) => { delete metadata.cloudRunPreparation; return metadata; });
+          await setOnBubble(waitingForMachine);
         }
         await this.beforeRemoteTurn?.(machineId).catch((error: unknown) => {
           void this.deps.debugLogs.write("chat.remote-turn.prepare-error", { conversationId: conversation.id, machineId, message: error instanceof Error ? error.message : String(error) });
@@ -209,13 +218,10 @@ export class RemoteTurns {
       // that could not start does (only this device has it).
       throw new RemoteTurnNotStartedError(error instanceof Error ? error.message : String(error));
     }
-    const machineName = participant.homeMachineId ? link.machineName(participant.homeMachineId) ?? "the machine" : "this computer";
+    const { machineName } = this.machinePendingOf(participant.homeMachineId);
     const placed = (turn: HubTurn) => turn.state !== "requested";
     const ended = (turn: HubTurn) => turn.state === "finished" || turn.state === "stopped";
-    // Why the machine cannot take it right now (its runtime is being
-    // updated), when this device knows.
-    const waitReason = participant.homeMachineId ? this.machineWaitReason?.(participant.homeMachineId) : undefined;
-    await setOnBubble((metadata) => ({ ...metadata, machinePending: { machineName, at: new Date().toISOString(), ...(waitReason ? { reason: waitReason } : {}) } }));
+    await setOnBubble(waitingForMachine);
     // The requests that go out with it are on the server before the member's
     // device reads them (Д13), as the message the turn answers is.
     const combined = options.combinedTriggerIds ?? [];
@@ -238,7 +244,8 @@ export class RemoteTurns {
     let turn: HubTurn | undefined = asked.turn;
     try {
       if (!turn || !placed(turn)) turn = await this.chat.serverTurns.waitForServerTurn(serverRunId, placed, signal);
-      await setOnBubble((metadata) => { delete metadata.machinePending; return metadata; });
+      // Taken: why it waited no longer holds; its wait shows until the reply's own line (ChatMessageFooter).
+      await setOnBubble(({ machinePending: was, ...rest }) => (was ? { ...rest, machinePending: { machineName: was.machineName, at: was.at } } : rest));
       // The member's device may have written its bubble before this one
       // showed the placeholder: the placeholder goes.
       await this.chat.store.withChatMutation(conversation, async () => {
@@ -256,15 +263,7 @@ export class RemoteTurns {
       await setOnBubble((metadata) => ({ ...metadata, stopPending: { machineName, at: new Date().toISOString() } }));
       turn = await this.chat.serverTurns.waitForServerTurn(serverRunId, ended);
       // Confirmed: whatever the bubble's state now, it no longer waits.
-      await this.chat.store.withChatMutation(conversation, async () => {
-        for (const message of conversation.messages) {
-          if (message.participantId === participant.id && message.metadata?.runId === serverRunId && message.metadata?.stopPending) {
-            const { stopPending: _confirmed, ...rest } = message.metadata;
-            message.metadata = rest;
-          }
-        }
-        this.chat.store.queueSnapshot(conversation);
-      });
+      await setOnBubble(({ stopPending: _confirmed, ...rest }) => rest, true);
     }
     const refreshed = await this.chat.store.requireChat(conversation.id);
     // Never taken, or withdrawn by its requester while it still waited on its

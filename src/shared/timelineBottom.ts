@@ -157,16 +157,26 @@ export function orderTimelineBottom<T>(
 
 /** Her messages with no reply made yet, to members all writing one begun before them: in her queue at the bottom from
  *  the moment she sends them. Until their replies were made they stood above the live rows, then jumped under them, and
- *  looked sent, then queued (the User, 2026-12-19). `askedOf`: only those asked of that member. */
+ *  looked sent, then queued (the User, 2026-12-19); a placeholder is no reply. `askedOf`: only those asked of that member. */
 export function queuedBeforeReply(messages: readonly OrderMessage[], askedOf?: string): ReadonlySet<string> {
-  const over = overRunningReplies(messages);
-  const since = new Map(messages.filter((message) => isReplyBeingWritten(message) && message.participantId && !over.has(message.id))
-    .map((message) => [message.participantId!, turnStartOf(message)] as const));
-  const replied = new Set(messages.flatMap((message) => (isReplyTo(message) ? [message.metadata!.sourceMessageId!, ...message.metadata?.combinedRequestMessageIds ?? []] : [])));
+  const since = writingSince(messages);
+  const replied = new Set(messages.flatMap((message) => (isReplyTo(message) && !message.metadata?.serverPlaceholder ? [message.metadata!.sourceMessageId!, ...message.metadata?.combinedRequestMessageIds ?? []] : [])));
   return new Set(messages.filter((message) => {
     const asked = message.role === "user" && !replied.has(message.id) ? chatMessageAddressees(message) : [];
     return asked.length > 0 && (!askedOf || asked.includes(askedOf)) && asked.every((id) => (since.get(id) ?? message.createdAt) < message.createdAt);
   }).map((message) => message.id));
+}
+
+/** When each member began the reply it writes now (not one marked running that is over); the earliest: a placeholder can come after it. */
+function writingSince(messages: readonly OrderMessage[]): Map<string, string> {
+  const over = overRunningReplies(messages);
+  return new Map(messages.filter((message) => isReplyBeingWritten(message) && message.participantId && !over.has(message.id))
+    .map((message) => [message.participantId!, turnStartOf(message)] as const).sort(([, left], [, right]) => right.localeCompare(left)));
+}
+
+/** Whether a member writes a reply begun before `message` came: the message waits in its queue (queuedBeforeReply). */
+export function writesReplyBegunBefore(messages: readonly OrderMessage[], participantId: string, message: Pick<ChatMessage, "createdAt">): boolean {
+  return (writingSince(messages).get(participantId) ?? message.createdAt) < message.createdAt;
 }
 
 /** The rows without her messages she removed from her queue (userQueueOf),
