@@ -157,7 +157,7 @@ export async function setup(t: test.TestContext) {
     },
     apply: async (document) => {
       applied.push(document);
-      machineChat.setMachineProjects(document.projects);
+      machineChat.setMachineDocument(document);
     },
     log: () => undefined
   });

@@ -59,3 +59,13 @@ export function subagentReadyOnMachine(machine: SubagentMachine | undefined): Ch
   const installed = new Set((machine?.lastHello?.providers ?? []).filter((item) => item.installed).map((item) => item.kind));
   return CLI_PROVIDER_DISPLAY_ORDER.filter((kind) => installed.has(kind));
 }
+
+/** A place a main session may put a new member (docs/main-session.md): the
+ *  User's computer (no id) or one of her machines, with the CLIs ready there. */
+export interface MemberPlace { id?: string; name: string; ready: ChatProviderKind[] }
+
+/** The places as the computer published them for a machine: what is not one is left out. */
+export function memberPlacesFrom(value: unknown): MemberPlace[] {
+  return (Array.isArray(value) ? value : []).flatMap((item: Partial<MemberPlace> | null) => item && typeof item.name === "string" && Array.isArray(item.ready)
+    ? [{ ...(typeof item.id === "string" ? { id: item.id } : {}), name: item.name, ready: CLI_PROVIDER_DISPLAY_ORDER.filter((kind) => item.ready!.includes(kind)) }] : []);
+}

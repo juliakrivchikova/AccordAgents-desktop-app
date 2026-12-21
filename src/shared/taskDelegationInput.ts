@@ -18,6 +18,8 @@ export interface ChatTaskDelegationInput {
   title?: string;
   start?: "clean" | "fork";
   handle?: string;
+  /** Where it runs: "computer" or one of the User's machines (name or id). */
+  place?: string;
   kind?: ChatProviderKind;
   model?: string;
   reasoningEffort?: ChatReasoningEffort;
@@ -137,10 +139,12 @@ function newMemberFields(record: Record<string, unknown>): NewMemberFields {
   const model = trimmedText(record.model);
   const reasoningEffort = trimmedText(record.reasoningEffort);
   const reason = trimmedText(record.reason);
+  const place = trimmedText(record.place);
   return {
     ...(title ? { title: shortenAtWord(title, SESSIONS_TASK_GIVEN_TITLE_MAX_CHARS) } : {}),
     ...(record.start === "fork" || record.start === "clean" ? { start: record.start } : {}),
     ...(handle ? { handle } : {}),
+    ...(place ? { place: place.slice(0, 200) } : {}),
     ...(kind ? { kind: kind as ChatProviderKind } : {}),
     ...(model ? { model } : {}),
     ...(reasoningEffort ? { reasoningEffort: reasoningEffort as ChatReasoningEffort } : {}),

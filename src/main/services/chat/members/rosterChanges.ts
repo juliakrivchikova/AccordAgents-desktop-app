@@ -21,7 +21,7 @@ import type { ChatDependencies } from "../dependencies";
 /** Prepares and applies approved role and roster changes. */
 export class RosterChanges {
   constructor(
-    private readonly chat: Pick<ChatModules, "agentEnvironment" | "autoWatch" | "creation">,
+    private readonly chat: Pick<ChatModules, "agentEnvironment" | "autoWatch" | "creation" | "host">,
     private readonly deps: Pick<ChatDependencies, "settings">
   ) {}
 
@@ -258,7 +258,8 @@ export class RosterChanges {
       participantConfigId: participant.participantConfigId ?? savedPresetIdByOperationIndex.get(index)
     }));
     const agents = await this.chat.agentEnvironment.detectAgentsForReadiness();
-    assertParticipantProvidersReady(participantInputs, agents, settings.providers ?? [], settings.cliProviderHosts ?? []);
+    // This device's CLIs tell nothing of a member that runs on another one.
+    assertParticipantProvidersReady(participantInputs.filter((input) => this.chat.host.runsHere(input)), agents, settings.providers ?? [], settings.cliProviderHosts ?? []);
     const managementEscalation = participants.some((participant, index) => {
       const operation = request.operations[index];
       const role = roleById.get(participant.roleConfigId);

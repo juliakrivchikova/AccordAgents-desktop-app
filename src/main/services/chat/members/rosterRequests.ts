@@ -217,6 +217,7 @@ export function normalizeRosterChangeRequest(raw: unknown): ChatRosterChangeRequ
           reasoningEffort: normalizeChatReasoningEffort(participantRecord.reasoningEffort, kind),
           avatarId: typeof participantRecord.avatarId === "string" ? participantRecord.avatarId.trim() || undefined : undefined,
           hostId: typeof participantRecord.hostId === "string" ? participantRecord.hostId.trim() || undefined : undefined,
+          ...(typeof participantRecord.homeMachineId === "string" && participantRecord.homeMachineId.trim() ? { homeMachineId: participantRecord.homeMachineId.trim() } : {}),
           // Full Access only by the User's own choice, never by a tool's input.
           agentMode: chatAgentModeFromAgent(participantRecord.agentMode),
           permissions: chatAgentPermissionsFromAgent(participantRecord.permissions),
@@ -544,6 +545,7 @@ export function normalizeParticipantChangeRequest(raw: unknown): ChatParticipant
           reasoningEffort: normalizeChatReasoningEffort(participantRecord.reasoningEffort, kind),
           avatarId: typeof participantRecord.avatarId === "string" ? participantRecord.avatarId.trim() || undefined : undefined,
           hostId: typeof participantRecord.hostId === "string" ? participantRecord.hostId.trim() || undefined : undefined,
+          ...(typeof participantRecord.homeMachineId === "string" && participantRecord.homeMachineId.trim() ? { homeMachineId: participantRecord.homeMachineId.trim() } : {}),
           // Full Access only by the User's own choice, never by a tool's input.
           agentMode: chatAgentModeFromAgent(participantRecord.agentMode),
           permissions: permissionsProvided

@@ -70,7 +70,8 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   bodies are never added to a prompt automatically (the User, 2026-12-03).
 - **It creates members itself, without a card** (once the User asked for a
   member or agreed to one in that chat, or for the hand-off when she changes
-  the subject mid-task), and gives them a task in the
+  the subject mid-task; another place, or her Manage members "ask", is her
+  card's, below), and gives them a task in the
   same call (`app_chat_delegate_task`): a clean session that gets only the
   task, or a **fork** of the main session's own CLI session (Claude
   `--resume <id> --fork-session`, Codex app-server `thread/fork`,
@@ -97,6 +98,35 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   belongs to a task (`assignee`, `taskId`, `type`, `priority`, `description`,
   `checklist`) without `task` is refused as a task left out by mistake, and so
   is a fork, which copies the conversation only for a task given now.
+- **A new member runs where the main session runs** (the User, 2026-12-20:
+  «инструкции должны говорить, что надо выбирать свою же unless нет веской
+  причины делать по другому, если все же решение создать на другой - это
+  всегда через аппрув пользователя»). `app_chat_delegate_task` takes an
+  optional `place`: `"computer"` (her computer) or one of her machines by its
+  name in Settings → Machines (its id works too); an unknown name is refused
+  with the places it knows (`namedOtherPlace`). Left out, or naming the main
+  session's own place, nothing changes. Another place is never added
+  silently: the call answers `pending_user_approval` and raises the card every
+  member addition shows ("wants to add a member", on the computer and the
+  phone), whose reason and summary say where the member would run and that it
+  is not where the main session runs (`Delegation.askForMember`); the task
+  waits with the card (`ChatParticipantChangeRequest.delegation`). Approved,
+  the member is added there, its task goes on the board and to it as to a
+  member already in the chat (`Delegation.giveApprovedTask`), and its reply
+  comes back to the main session; declined, nothing is added or put on the
+  board, the chat says so in a line, and the main session is not woken (as a
+  CLI stops after a denial and waits for the user). The same card holds every
+  new member while the main session's Manage members is "ask" (before, the
+  tool refused and pointed at a tool that cannot add members in this chat). A
+  member that waits for the card starts clean. The place's CLIs are checked
+  before any card, wherever the main session runs: the computer publishes its
+  places, each with its ready CLIs (its own, and those each machine reported),
+  in every machine's settings document through her server (`MemberPlace`,
+  `places`, `Delegation.memberPlaces`), as stale as a machine's own report.
+  Her server holds a machine to it: in a chat with a main session a member a
+  machine adds without a card runs on that machine (`additionAllowed` in
+  `src/hub/hubMachineScope/memberChanges.ts`); one elsewhere needs her
+  approval of that very addition, at the place she approved.
 - Work with another provider goes through AccordAgents. The main session
   delegates one task to each reviewer the User asked for so the User can follow each
   review in the right panel. A review skill supplies the brief and criteria.

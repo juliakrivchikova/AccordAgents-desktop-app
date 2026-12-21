@@ -48,6 +48,8 @@ export interface MachineLinkOptions {
   /** The plugins this desktop's CLIs have, for its machines to have too
    *  (shared/pluginMirror.ts); undefined until they were read. */
   machinePlugins?: () => PluginMirrorSet | undefined;
+  /** Where a main session's new member may run, with the CLIs ready there (MemberPlace[]). */
+  memberPlaces?: () => Promise<unknown>;
   /** The maintenance part of each machine's document (git identity…). */
   machineMaintenance?: (machineId: string) => Promise<MachineMaintenanceDocument>;
   now?: () => Date;

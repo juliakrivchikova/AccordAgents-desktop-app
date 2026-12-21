@@ -13,7 +13,7 @@ import {
 import type { HubMemberRules } from "../../shared/hubProtocol";
 import type { ChatAgentPermissions, ChatAppToolApprovalPolicy, ChatParticipant } from "../../shared/types";
 import { permissionsWithin, startingPermissions } from "./memberRights";
-import { CHAT_ASSISTANT_ROLE_ID, handleKey, rank } from "./records";
+import { CHAT_ASSISTANT_ROLE_ID, handleKey, rank, runsOnMachine } from "./records";
 import type { Approved, ApprovedMember, MemberChanges, RoleRule, Update } from "./types";
 import { memberChangeTool } from "./grants";
 
@@ -158,10 +158,10 @@ function isApprovedMember(member: ChatParticipant, approved: ApprovedMember, rul
 /** Whether the app would have added this member for one of the machine's
  *  members, and how: one that may change members without a card (unless the
  *  new member would manage members beyond its role) — in a chat with a main
- *  session, with nothing beyond its own rights and the main session's, as
- *  the server has them before this write, wherever the new member runs —
- *  or the User's approval of this very addition, one member for each she
- *  approved ("card"). */
+ *  session, on this machine, with nothing beyond its own rights and the main
+ *  session's as the server has them before this write (another place is her
+ *  card's, docs/main-session.md) — or the User's approval of this very
+ *  addition, one member for each she approved ("card"). */
 export function additionAllowed(member: ChatParticipant, changes: MemberChanges): ChatParticipant | "card" | undefined {
   const { rules, mainSession } = changes;
   const role = rules?.roles[member.roleConfigId];
@@ -177,7 +177,7 @@ export function additionAllowed(member: ChatParticipant, changes: MemberChanges)
     const adders = changes.machineMembers.filter((requester) => managesWithoutCard(requester, rules, changes.policies, mainSession) &&
       (!mainSession
         ? normalizeChatAgentMode(member.agentMode) !== "full-access" && !normalizeChatAgentPermissions(member.permissions).scheduleWithoutAsking
-        : withinMember(member, requester, rules) && withinMember(member, mainSession, rules)));
+        : runsOnMachine(member, requester.homeMachineId) && withinMember(member, requester, rules) && withinMember(member, mainSession, rules)));
     // The member the machine names as the one that added it, when it is one.
     const named = adders.find((requester) => requester.id === member.delegatedByParticipantId);
     if (named ?? adders[0]) return named ?? adders[0];

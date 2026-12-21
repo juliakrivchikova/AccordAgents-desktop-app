@@ -3,6 +3,7 @@ import type { CloudRunRemoteExecutionMode } from "./cloudRuns";
 import type { ChatAgentMode, ChatAgentPermissions, ChatAppToolCapability, ChatReasoningEffort } from "./members";
 import type { ChatProviderKind, ProviderModelCatalog, ProviderReasoningEffortOption } from "./providers";
 import type { ChatManageRolesParticipantsResolution, ChatRoleParticipantDefaults } from "./roles";
+import type { ChatTaskDelegationInput } from "../taskDelegationInput";
 
 export type ChatRosterChangeOperationType = "add";
 
@@ -16,6 +17,8 @@ export interface ChatRosterChangeParticipantInput {
   reasoningEffort?: ChatReasoningEffort;
   avatarId?: string;
   hostId?: string;
+  /** The machine it runs on (none: the User's computer); only a delegation's card sets it. */
+  homeMachineId?: string;
   agentMode?: ChatAgentMode;
   permissions?: ChatAgentPermissions;
   remoteExecution?: CloudRunRemoteExecutionMode;
@@ -106,7 +109,14 @@ export type ChatParticipantChangeOperation = ChatParticipantAddNewOperation | Ch
 export interface ChatParticipantChangeRequest {
   reason?: string;
   operations: ChatParticipantChangeOperation[];
+  /** The main session's app_chat_delegate_task waiting on this card: given once User approves. */
+  delegation?: ChatPendingDelegation;
 }
+
+/** A delegation waiting on User's card, with the turn that asked (docs/main-session.md). */
+export type ChatPendingDelegation = ChatTaskDelegationInput & {
+  from: { triggerMessageId?: string; triggerThreadId?: string; depth: number; chainRootId?: string; capabilities: ChatAppToolCapability[] };
+};
 
 // A member asks to take another member out of the chat. The app resolves the
 // target when the request is made; the stored handle is for display only.
