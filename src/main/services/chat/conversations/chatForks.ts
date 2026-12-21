@@ -104,7 +104,7 @@ export class ChatForks {
       // and asks them as its role gives.
       const base = normalizeParticipantPermissionsForRole(role, newChatMemberPermissions(Boolean(repoPath)), true);
       const { agentMode, permissions } = forkedMainSessionAccess(base, running);
-      const [created] = await this.chat.creation.ensureMainSessionParticipant([], running.kind, {
+      const [created] = await this.chat.creation.ensureMainSessionParticipant([], running, {
         repoPath,
         requested: {
           handle: MAIN_SESSION_HANDLE,

@@ -98,9 +98,10 @@ same feedback as a member running on your computer.
 ## Requirements
 
 - macOS on Apple Silicon, or Windows x64 (stable releases only).
-- At least one supported CLI installed and signed in: Claude Code (`claude`),
-  Codex CLI (`codex`), Antigravity CLI (`agy`), or Grok Build (`grok`); a
-  member bound to an added provider needs only its API key. First-run setup
+- At least one supported CLI installed: Claude Code (`claude`), Codex CLI
+  (`codex`), Antigravity CLI (`agy`), or Grok Build (`grok`). It is signed in
+  with your account, or runs on the API key of a provider added in Settings →
+  General (Z.ai GLM, DeepSeek and others). First-run setup
   shows the install and login commands for each on macOS and links to the
   official guide on Windows; it copies a command only when you choose Copy
   and never installs software or signs in for you.

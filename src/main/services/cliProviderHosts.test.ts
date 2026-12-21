@@ -209,6 +209,13 @@ test("readiness: a bound member needs the CLI to run and the provider to have a 
   const google = { cli: "gemini-cli" as const, hasApiKey: true };
   assert.equal(readinessForParticipant({ kind: "gemini-cli" }, agySignedOut, [{ kind: "gemini-cli", enabled: true }]), "sign-in-required");
   assert.equal(readinessForParticipant({ kind: "gemini-cli", host: google }, agySignedOut, [{ kind: "gemini-cli", enabled: true }]), "ready");
+  // The sign-in check timed out: its answer does not matter to a member on a key.
+  const unknownSignIn = agents.map((agent) => ({ ...agent, authentication: "unknown" as const }));
+  assert.equal(readinessForParticipant({ kind: "claude-code" }, unknownSignIn, providers), "could-not-verify");
+  assert.equal(readinessForParticipant({ kind: "claude-code", host: ZAI }, unknownSignIn, providers), "ready");
+  const cannotRun = agents.map((agent) => ({ ...agent, runnable: "failed" as const }));
+  assert.equal(readinessForParticipant({ kind: "claude-code", host: ZAI }, cannotRun, providers), "failed-to-run");
+  assert.equal(readinessForParticipant({ kind: "claude-code", host: ZAI }, agents, [{ kind: "claude-code", enabled: false }]), "disabled");
   const missing: AgentHealth[] = [{ kind: "claude-code", label: "Claude Code", installed: false, detection: "not-detected" }];
   assert.equal(readinessForParticipant({ kind: "claude-code", host: ZAI }, missing, providers), "not-detected");
 });

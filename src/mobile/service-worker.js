@@ -1,4 +1,4 @@
-const ASSET_VERSION = "2026-12-20-mac-vms";
+const ASSET_VERSION = "2026-12-21-key-only-chat";
 // Tied to the marker the documented deploy step bumps, so a new shell really
 // replaces the cached one rather than living beside it.
 const CACHE_NAME = `accordagents-mobile-shell-v73-${ASSET_VERSION}`;

@@ -8,7 +8,7 @@ import {
   type NewChatProviderOffer
 } from "../../../../shared/newChat";
 import {
-  mainSessionProviderKey, mainSessionProviderOptions, type MainSessionProviderOption
+  defaultMainSessionProvider, mainSessionProviderKey, mainSessionProviderOptions, type MainSessionProviderOption
 } from "../../../../shared/mainSessionProviders";
 import { normalizedChatAvatarId } from "../../../../shared/chatAvatarCatalog";
 import type { HubNewChatOptions } from "../../../../shared/hubProtocol";
@@ -20,10 +20,9 @@ import { normalizeChatReasoningEffort, reasoningEffortOptionsForProvider } from 
 import { cliProviderHostDefaultModel, cliProviderHostDefaultModelLabel, cliProviderHostModelCatalog, isCliProviderHostCli } from "../../../../shared/cliProviderHosts";
 import { startAccessOnProvider } from "../../../../shared/cliStartDefaults";
 import { newChatMemberPermissions, normalizeChatAgentMode, normalizeChatAgentPermissions } from "../../../../shared/agentPermissions";
-import { assistantSubstituteNote, resolveAssistantProviderKind } from "../../../../shared/cliReadiness";
+import { assistantSubstituteNote, NO_READY_CLI_MESSAGE } from "../../../../shared/cliReadiness";
 import { CHAT_ADMINISTRATOR_ROLE_ID } from "../constants";
 import { assertParticipantProvidersReady, normalizeParticipantPermissionsForRole } from "../members/identity";
-import { newChatBlockedReason } from "../store/titles";
 import type { ChatModules } from "../modules";
 import type { ChatDependencies } from "../dependencies";
 
@@ -83,8 +82,8 @@ export class NewChatOffers {
     const agents = await this.chat.agentEnvironment.detectAgentsForReadiness("submit");
     await this.deps.settings.ensureAssistantProviderDefault(agents);
     const settings = await this.deps.settings.ensureGenericChatParticipantSeeds(agents);
-    const assistantKind = resolveAssistantProviderKind({ agents, providers: settings.providers, explicitKind: settings.assistantProviderKind });
-    const unavailable = newChatBlockedReason(agents, settings, assistantKind);
+    const mainProvider = defaultMainSessionProvider(agents, settings);
+    const unavailable = mainProvider ? undefined : NO_READY_CLI_MESSAGE;
     // With no provider ready for the main session, the phone shows why, as
     // this computer's New chat does, and starts nothing.
     let mainSession: ChatParticipant | undefined;
@@ -93,7 +92,7 @@ export class NewChatOffers {
       // newChatParticipants takes repository reading away for a chat without one.
       // Started as Settings → General → New chats says (the model, effort,
       // mode, machine and compaction right travel with it to the phone).
-      [mainSession] = await this.chat.creation.ensureMainSessionParticipant([], assistantKind, { hasProject: true, newChatDefaults: true });
+      [mainSession] = await this.chat.creation.ensureMainSessionParticipant([], mainProvider, { hasProject: true, newChatDefaults: true });
     } catch (error) {
       if (!unavailable) throw error;
     }
@@ -181,7 +180,9 @@ export class NewChatOffers {
         ...(machineReason ? { machineUnavailable: machineReason } : {}), ...(projects ? { projects } : {}) });
     }
     const { projects, defaultProject } = newChatProjects(summaries, settings.lastRepoPath);
-    const assistantNote = assistantSubstituteNote({ agents, providers: settings.providers, explicitKind: settings.assistantProviderKind });
+    const assistantNote = assistantSubstituteNote({
+      agents, providers: settings.providers, explicitKind: settings.assistantProviderKind, addedProvider: mainProvider?.hostLabel
+    });
     // Named by its role, not a fresh id, so an unchanged offer is not
     // published again. A phone from before reads `assistant`: it gets the
     // main session there too, and so makes a main-session chat.

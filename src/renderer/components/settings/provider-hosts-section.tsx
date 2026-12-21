@@ -4,7 +4,7 @@ import { KeyIcon, PencilSimpleIcon, PlusIcon, TrashIcon, XIcon } from "@phosphor
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import type { AgentHealth, CliProviderHost, CliProviderHostCli, CliProviderHostUpdate, CliProviderHostVendor } from "../../../shared/types";
+import type { AgentHealth, CliProviderHost, CliProviderHostCli, CliProviderHostUpdate, CliProviderHostVendor, ProviderSettings } from "../../../shared/types";
 import {
   CLI_PROVIDER_HOST_CLIS,
   cliProviderHostDefaultBaseUrl,
@@ -13,7 +13,7 @@ import {
   cliProviderHostVendorLabel,
   cliProviderHostVendorsFor
 } from "../../../shared/cliProviderHosts";
-import { deriveAgentReadiness } from "../../../shared/cliReadiness";
+import { readinessForParticipant } from "../../../shared/cliReadiness";
 import { AppSelect, FormRow, IconButton } from "../primitives";
 import { DeleteConfirmationDialog } from "./delete-confirmation-dialog";
 
@@ -24,6 +24,7 @@ const CLI_LABELS: Record<CliProviderHostCli, string> = { "claude-code": "Claude 
 export function ProviderHostRows(props: {
   hosts: CliProviderHost[];
   agents: AgentHealth[];
+  providers: ProviderSettings[];
   onAdd: () => void;
   onEdit: (host: CliProviderHost) => void;
 }): JSX.Element {
@@ -38,7 +39,7 @@ export function ProviderHostRows(props: {
             </span>
             <div className="gen-cli-text">
               <div className="gen-cli-name">{host.label}</div>
-              <div className="gen-cli-sub">{hostStatusLine(host, props.agents)}</div>
+              <div className="gen-cli-sub">{hostStatusLine(host, props.agents, props.providers)}</div>
             </div>
             <IconButton
               label={`Edit ${host.label}`}
@@ -62,19 +63,25 @@ export function ProviderHostRows(props: {
   );
 }
 
-function hostStatusLine(host: CliProviderHost, agents: AgentHealth[]): string {
-  const cliReadiness = deriveAgentReadiness(agents.find((agent) => agent.kind === host.cli));
-  const via = `via ${CLI_LABELS[host.cli]}`;
-  if (cliReadiness === "not-detected") {
-    return `${CLI_LABELS[host.cli]} not detected · ${via}`;
+function hostStatusLine(host: CliProviderHost, agents: AgentHealth[], providers: ProviderSettings[]): string {
+  const cli = CLI_LABELS[host.cli];
+  const via = `via ${cli}`;
+  switch (readinessForParticipant({ kind: host.cli, host }, agents, providers)) {
+    case "disabled":
+      return `${cli} is turned off`;
+    case "checking":
+      return `Checking ${cli}`;
+    case "could-not-verify":
+      return `Could not verify ${cli}`;
+    case "not-detected":
+      return `${cli} not detected · ${via}`;
+    case "failed-to-run":
+      return `${cli} failed to run · ${via}`;
+    case "sign-in-required":
+      return `API key missing · ${via}`;
+    case "ready":
+      return `Ready · ${cliProviderHostVendorLabel(host.vendor)} · ${via}`;
   }
-  if (cliReadiness === "failed-to-run") {
-    return `${CLI_LABELS[host.cli]} failed to run · ${via}`;
-  }
-  if (!host.hasApiKey) {
-    return `API key missing · ${via}`;
-  }
-  return `Ready · ${cliProviderHostVendorLabel(host.vendor)} · ${via}`;
 }
 
 export interface ProviderHostEditorState {

@@ -91,7 +91,7 @@ export class ChatImports {
     if (!repoPath || !existsSync(repoPath)) {
       throw new Error("Choose a folder for this thread: the one it ran in is gone.");
     }
-    const [created] = await this.chat.creation.ensureMainSessionParticipant([], thread.kind, {
+    const [created] = await this.chat.creation.ensureMainSessionParticipant([], { kind: thread.kind }, {
       repoPath,
       newChatDefaults: true,
       requested: {

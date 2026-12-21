@@ -76,6 +76,23 @@ test("a new chat that opens in the sessions view has no members picker: unified 
   }
 });
 
+test("with no CLI signed in New chat opens on an added provider that has its key; without the key it shows the setup", async () => {
+  installModelBridge();
+  const host = { id: "zai-host", label: "Z.ai GLM", cli: "claude-code" as const, vendor: "zai" as const, baseUrl: "https://api.z.ai/api/anthropic", updatedAt: "2026-12-21T00:00:00.000Z" };
+  const agents = readyAgents().map((agent) => ({ ...agent, authentication: "required" as const }));
+  for (const hasApiKey of [true, false]) {
+    const view = await mount(<NewChatScreen {...baseProps(agents, { settings: { ...SETTINGS, cliProviderHosts: [{ ...host, hasApiKey }] } })} />);
+    try {
+      assert.equal(byTestId("cli-readiness-panel") === null, hasApiKey);
+      assert.equal(view.host.querySelector("textarea")?.closest("[hidden]") === null, hasApiKey, "the message field is on screen");
+      assert.equal(byTestId("new-chat-assistant-note"), null, "nothing saved: nothing replaced");
+      if (hasApiKey) assert.match(control("model").textContent ?? "", /GLM/);
+    } finally {
+      await view.done();
+    }
+  }
+});
+
 test("the chip's nested picker chooses this chat's provider, model and effort, with access in the CLI's own terms and nothing about members", async () => {
   installModelBridge();
   const settings = { ...SETTINGS, assistantProviderKind: "codex-cli" as const };

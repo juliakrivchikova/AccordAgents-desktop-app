@@ -53,6 +53,8 @@ test("the refusal rule: only a chosen provider that is gone, or a shown one that
   assert.equal(newChatProviderChangedRefusal({ kind: "claude-code" }, claude, claude, [claude, codex]), undefined);
   assert.match(newChatProviderChangedRefusal(undefined, claude, codex, [codex]) ?? "", /^Claude Code is not ready any more/);
   assert.match(newChatProviderChangedRefusal({ kind: "claude-code", hostId: "zai" }, undefined, codex, [codex]) ?? "", /The chat would start on Codex/);
+  const zai = { kind: "claude-code" as const, hostId: "zai", label: "Z.ai GLM" };
+  assert.match(newChatProviderChangedRefusal(undefined, claude, zai, [zai]) ?? "", /The chat would start on Z\.ai GLM/, "the same CLI on the User's key is another provider");
 });
 
 test("stale New Chat readiness refresh failure fails closed and preserves the complete draft", async () => {

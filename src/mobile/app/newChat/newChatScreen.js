@@ -135,8 +135,12 @@ export function renderNewChatState() {
   }
   const blocked = !offer ? note : offer.unavailable;
   // The Assistant on another CLI than the one saved in Settings: said, as
-  // the computer's New chat says it, and nothing is blocked.
-  const assistantNote = !note && !blocked && offer && offer.assistantNote ? offer.assistantNote : "";
+  // the computer's New chat says it, and nothing is blocked. It is about the
+  // provider offered, so not once another one is chosen.
+  const offered = newChatLead(offer);
+  const selected = newChatMainSelection(offer);
+  const asOffered = !offered || !selected || (selected.provider.kind === offered.kind && (selected.provider.hostId || "") === (offered.hostId || ""));
+  const assistantNote = !note && !blocked && offer && offer.assistantNote && asOffered ? offer.assistantNote : "";
   const shown = note || blocked || assistantNote;
   if (noteNode) {
     noteNode.textContent = shown || "";

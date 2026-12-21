@@ -288,6 +288,7 @@ export function testService(options: {
     assistantProviderKind?: ChatProviderKind;
     lastSuccessfulChatProviderKind?: ChatProviderKind;
     newChatDefaults?: AppSettings["newChatDefaults"];
+    cliProviderHosts?: AppSettings["cliProviderHosts"];
     /** A field a settings file from before may still hold (ignored). */
     legacyDefaultChatView?: string;
   };
@@ -401,7 +402,7 @@ export function testService(options: {
     chatSavedPrompts: [],
     chatParticipantConfigs: clone(settingsState.chatParticipantConfigs),
     chatParticipantSeedState: {},
-    cliProviderHosts: [],
+    cliProviderHosts: options.settings?.cliProviderHosts ?? [],
     assistantProviderKind,
     lastSuccessfulChatProviderKind: options.settings?.lastSuccessfulChatProviderKind,
     ...(options.settings?.newChatDefaults ? { newChatDefaults: options.settings.newChatDefaults } : {}),

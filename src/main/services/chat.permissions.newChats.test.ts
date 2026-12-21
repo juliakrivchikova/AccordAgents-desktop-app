@@ -5,7 +5,7 @@ import { hubTurnRunId } from "../../shared/hubOps";
 import { defaultChatAgentPermissions } from "../../shared/agentPermissions";
 import { MAIN_SESSION_ROLE_ID, chatViewFor } from "../../shared/mainSession";
 import type {
-  AgentHealth, ChatMessage, ChatParticipant, ChatParticipantConfig, ChatRoleConfig, ParticipantConfig
+  AgentHealth, ChatMessage, ChatParticipant, ChatParticipantConfig, ChatRoleConfig, CliProviderHost, ParticipantConfig
 } from "../../shared/types";
 import {
   ADMIN_ROLE, chatConversation, chatParticipant, fakeServerLink, installedChatAgents, NOW, participantManagerActor, ROLE,
@@ -334,6 +334,67 @@ test("a saved main session CLI that is not ready gives way to a ready one, on th
   assert.equal(offered?.assistant.kind, "codex-cli");
   assert.equal(offered?.assistantNote, "Codex runs this chat: Claude Code, your saved choice, needs sign-in.",
     "the note names the saved CLI, so the saved choice is still Claude Code");
+});
+
+const ZAI: CliProviderHost = {
+  id: "zai-host", label: "Z.ai GLM", cli: "claude-code", vendor: "zai", baseUrl: "https://api.z.ai/api/anthropic", hasApiKey: true, updatedAt: NOW
+};
+const signedOut = (kind: AgentHealth["kind"], label: string): AgentHealth =>
+  ({ kind, label, installed: true, detection: "detected", runnable: "ready", authentication: "required" });
+
+test("with no CLI signed in a chat starts on an added provider that has its key, on the computer and the phone", { timeout: 10_000 }, async () => {
+  const { service } = testService({
+    agents: [signedOut("claude-code", "Claude Code"), signedOut("codex-cli", "Codex")],
+    settings: { chatRoleConfigs: [ADMIN_ROLE, ROLE], cliProviderHosts: [ZAI] }
+  });
+  const mainOf = (result: Awaited<ReturnType<typeof service.createConversation>>): ChatParticipant | undefined =>
+    (result.conversation.metadata.participants as ChatParticipant[]).find((participant) => participant.roleConfigId === MAIN_SESSION_ROLE_ID);
+
+  const own = mainOf(await service.createConversation({ title: "Fresh chat", participants: [], skipDefaultParticipants: true }));
+  assert.deepEqual([own?.kind, own?.hostId], ["claude-code", "zai-host"]);
+
+  const row = { handle: "main", roleConfigId: MAIN_SESSION_ROLE_ID, kind: "claude-code" as const };
+  const asked = mainOf(await service.createConversation({ title: "Fresh chat", participants: [{ ...row, hostId: "zai-host" }], skipDefaultParticipants: true }));
+  assert.equal(asked?.hostId, "zai-host");
+  await assert.rejects(
+    () => service.createConversation({ title: "Fresh chat", participants: [row], skipDefaultParticipants: true }),
+    /Claude Code requires sign-in/,
+    "the CLI's own sign-in is not replaced by the added provider"
+  );
+
+  const offered = await service.newChatOptions([]);
+  assert.equal(offered?.unavailable, undefined);
+  assert.deepEqual([offered?.mainSession?.kind, offered?.mainSession?.hostId], ["claude-code", "zai-host"]);
+  assert.deepEqual(offered?.mainSessionProviders?.map((provider) => provider.hostId), ["zai-host"]);
+  assert.equal(offered?.assistantNote, undefined, "nothing saved: nothing replaced");
+});
+
+test("an added provider starts no chat without its key or its CLI, and gives way to a signed-in CLI", { timeout: 10_000 }, async () => {
+  const roles = [ADMIN_ROLE, ROLE];
+  const missing: AgentHealth = { kind: "claude-code", label: "Claude Code", installed: false, detection: "not-detected" };
+  for (const [agents, host] of [
+    [[signedOut("claude-code", "Claude Code")], { ...ZAI, hasApiKey: false }],
+    [[missing], ZAI]
+  ] as const) {
+    const { service } = testService({ agents: [...agents], settings: { chatRoleConfigs: roles, cliProviderHosts: [host] } });
+    await assert.rejects(() => service.createConversation({ title: "Fresh chat", participants: [] }), /Set up and sign in to at least one CLI provider/);
+    assert.ok((await service.newChatOptions([]))?.unavailable);
+  }
+
+  const codex: AgentHealth = { ...signedOut("codex-cli", "Codex"), authentication: "ready" };
+  const { service } = testService({ agents: [signedOut("claude-code", "Claude Code"), codex], settings: { chatRoleConfigs: roles, cliProviderHosts: [ZAI] } });
+  const offered = await service.newChatOptions([]);
+  assert.deepEqual([offered?.mainSession?.kind, offered?.mainSession?.hostId], ["codex-cli", undefined]);
+});
+
+test("a saved CLI that needs sign-in gives way to an added provider only with a note that names it", { timeout: 10_000 }, async () => {
+  const { service } = testService({
+    agents: [signedOut("claude-code", "Claude Code")],
+    settings: { chatRoleConfigs: [ADMIN_ROLE, ROLE], assistantProviderKind: "claude-code", cliProviderHosts: [ZAI] }
+  });
+  const offered = await service.newChatOptions([]);
+  assert.equal(offered?.mainSession?.hostId, "zai-host");
+  assert.match(offered?.assistantNote ?? "", /Z\.ai GLM.*Claude Code/);
 });
 
 test("chat creation allows an unready provider only for remote participants", async () => {

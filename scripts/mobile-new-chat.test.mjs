@@ -420,7 +420,8 @@ test("in the sessions view the phone's New chat has no members: its chip chooses
       { kind: "codex-cli", label: "Codex", defaultModelLabel: "GPT-5.5", models: [{ id: "gpt-5.5-mini", label: "GPT-5.5 mini" }], efforts }
     ],
     // A computer that runs Codex's Full Access and Plan mode.
-    cliModes: { machines: {} }
+    cliModes: { machines: {} },
+    assistantNote: "Codex runs this chat: Claude Code, your saved choice, needs sign-in."
   };
   const published = await hub.call("PUT", "/v1/catalog", { catalog: { version: 1, publishedAt: new Date().toISOString(), roles: { "main-session": "Main session" }, prompts: [], skills: [], avatars: {}, newChat } });
   assert.equal(published.ok, true);
@@ -464,9 +465,12 @@ test("in the sessions view the phone's New chat has no members: its chip chooses
   assert.deepEqual((await accessRows()).filter((row) => row.chosen).map((row) => row.id), ["workspace-write"], "the preset stays under Plan mode");
   assert.equal(await app.evaluate(`document.querySelectorAll('#new-chat-model-options [data-runs-on]').length`), 0, "no Runs on without a machine");
 
+  // The note is about the provider offered: gone once another is chosen.
+  assert.equal(await app.evaluate(`document.getElementById("new-chat-note").hidden`), false, "Codex is still the one offered");
   // Closed without sending, the chip's choice is gone, as on the computer.
   await app.evaluate(`document.querySelector('#new-chat-model-options [data-provider-kind="claude-code"][data-host-id=""]').click()`);
   await app.waitFor(`document.getElementById("new-chat-model-label").textContent === "Opus 5.5"`, "Claude Code chosen");
+  assert.equal(await app.evaluate(`document.getElementById("new-chat-note").hidden`), true, "it does not name Codex for a chat on Claude Code");
   await app.evaluate(`document.querySelector('#new-chat-model-sheet [data-new-chat-picker-close]').click()`);
   await app.evaluate(`document.getElementById("new-chat-close").click()`);
   await app.waitFor(`document.getElementById("new-chat-screen").hidden`, "New chat closed");

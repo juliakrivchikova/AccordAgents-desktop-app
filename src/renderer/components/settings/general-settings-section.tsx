@@ -24,7 +24,7 @@ import { ClaudeProgressRow } from "./claude-progress-row";
 import { DevicePairingSection } from "./device-pairing-section";
 import { HubServerSection } from "./hub-server-section";
 import { MachinesSection } from "./machines-section";
-import { deriveAgentReadiness } from "../../../shared/cliReadiness";
+import { deriveAgentReadiness, readinessForParticipant } from "../../../shared/cliReadiness";
 import { FileOpenDropdown } from "./file-open-dropdown";
 import { ProviderHostEditorDialog, ProviderHostRows, type ProviderHostEditorState } from "./provider-hosts-section";
 import {
@@ -89,7 +89,7 @@ export function GeneralSettingsSection(props: {
       provider.enabled
     ) === "ready"
   ).length + props.cliProviderHosts.filter(
-    (host) => host.hasApiKey && deriveAgentReadiness(props.agents.find((agent) => agent.kind === host.cli)) === "ready"
+    (host) => readinessForParticipant({ kind: host.cli, host }, props.agents, props.providers) === "ready"
   ).length;
   const totalCount = props.providers.length + props.cliProviderHosts.length;
   return (
@@ -134,6 +134,7 @@ export function GeneralSettingsSection(props: {
           <ProviderHostRows
             hosts={props.cliProviderHosts}
             agents={props.agents}
+            providers={props.providers}
             onAdd={() => setHostEditor({ type: "create" })}
             onEdit={(host) => setHostEditor({ type: "edit", host })}
           />

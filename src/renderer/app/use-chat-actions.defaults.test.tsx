@@ -10,7 +10,8 @@ import { readyAgent, settings } from "./use-chat-actions.test-helpers";
 
 for (const scenario of [
   { name: "Claude Code's own sign-in", choice: { kind: "claude-code" as const }, hostId: undefined },
-  { name: "an added provider (Z.ai GLM on Claude Code)", choice: { kind: "claude-code" as const, hostId: "zai-host" }, hostId: "zai-host" }
+  { name: "an added provider (Z.ai GLM on Claude Code)", choice: { kind: "claude-code" as const, hostId: "zai-host" }, hostId: "zai-host" },
+  { name: "an added provider, none chosen and no CLI signed in", choice: undefined, hostId: "zai-host", signedOut: true }
 ]) {
   test(`in the sessions view a new chat is made with its main session alone, on the provider the chip chose: ${scenario.name}`, async () => {
     let createRequest: { participants: ChatParticipantInput[] } | undefined;
@@ -38,7 +39,7 @@ for (const scenario of [
     let providerReset = false;
     const state = {
       question: "@codex please look at the login",
-      agents: [readyAgent("claude-code"), readyAgent("codex-cli")],
+      agents: [readyAgent("claude-code"), readyAgent("codex-cli")].map((agent) => scenario.signedOut ? { ...agent, authentication: "required" as const } : agent),
       settings: currentSettings,
       selectedChatParticipantConfigIds: new Set<string>(["member-codex"]),
       selectedChatParticipantRuntimeOverrides: { "__new-chat-main-session__": { model: "haiku", reasoningEffort: "low" } },

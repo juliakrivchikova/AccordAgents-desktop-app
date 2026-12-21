@@ -163,23 +163,24 @@ export function readinessForProvider(
 
 /** Readiness for one member. A member bound to an added provider brings its own
  *  credential (the provider's API key, checked when it runs), and the CLI itself
- *  reports it as signed in with that key in its environment — so the built-in
- *  sign-in requirement does not apply; a provider without a key is the
- *  equivalent of "sign-in required". */
+ *  reports it as signed in with that key in its environment, so the CLI's own
+ *  sign-in does not count, whatever its check said; a provider without a key is
+ *  the equivalent of "sign-in required". */
 export function readinessForParticipant(
   participant: { kind: ChatProviderKind; host?: Pick<CliProviderHost, "cli" | "hasApiKey"> },
   agents: AgentHealth[],
   providers: Array<Pick<ProviderSettings, "kind" | "enabled">>
 ): AgentReadinessState {
-  const state = readinessForProvider(participant.kind, agents, providers);
   const host = participant.host && participant.host.cli === participant.kind ? participant.host : undefined;
   if (!host) {
-    return state;
+    return readinessForProvider(participant.kind, agents, providers);
   }
-  if (state === "ready" || state === "sign-in-required") {
-    return host.hasApiKey ? "ready" : "sign-in-required";
-  }
-  return state;
+  const health = agents.find((agent) => agent.kind === participant.kind);
+  const state = deriveAgentReadiness(
+    health?.authentication ? { ...health, authentication: "ready" } : health,
+    providerEnabled(providers, participant.kind)
+  );
+  return state === "ready" && !host.hasApiKey ? "sign-in-required" : state;
 }
 
 export function readyProviderKinds(
@@ -211,8 +212,8 @@ export function resolveAssistantProviderKind(options: {
   return preferredReadyAssistantProviderKind(options.agents, options.providers);
 }
 
-/** Why no chat can start: no CLI is ready. The same words on the computer
- *  and the phone. */
+/** Why no chat can start: no CLI is ready, nor an added provider with its key.
+ *  The same words on the computer and the phone. */
 export const NO_READY_CLI_MESSAGE = "Set up and sign in to at least one CLI provider to start a chat.";
 
 const SUBSTITUTE_REASON: Record<Exclude<AgentReadinessState, "ready">, string> = {
@@ -234,17 +235,21 @@ export function assistantSubstituteNote(options: {
   /** Who takes the CLI when it is named ("The Assistant"); a new chat's main
    *  session is named by nothing: the CLI runs the chat. */
   subject?: string;
+  /** The added provider the chat runs on when no CLI is ready, by name: it
+   *  spends the User's own key, so New chat says so. */
+  addedProvider?: string;
 }): string | undefined {
   const saved = options.explicitKind;
-  const used = resolveAssistantProviderKind(options);
-  if (!saved || !used || used === saved) {
+  const usedKind = resolveAssistantProviderKind(options);
+  const used = usedKind ? CLI_PROVIDER_SETUP[usedKind].label : options.addedProvider;
+  if (!saved || !used || usedKind === saved) {
     return undefined;
   }
   const state = readinessForProvider(saved, options.agents, options.providers);
   const why = state === "ready" ? "is not ready" : SUBSTITUTE_REASON[state];
   return options.subject
-    ? `${options.subject} uses ${CLI_PROVIDER_SETUP[used].label} in this chat: ${CLI_PROVIDER_SETUP[saved].label}, your saved choice, ${why}.`
-    : `${CLI_PROVIDER_SETUP[used].label} runs this chat: ${CLI_PROVIDER_SETUP[saved].label}, your saved choice, ${why}.`;
+    ? `${options.subject} uses ${used} in this chat: ${CLI_PROVIDER_SETUP[saved].label}, your saved choice, ${why}.`
+    : `${used} runs this chat: ${CLI_PROVIDER_SETUP[saved].label}, your saved choice, ${why}.`;
 }
 
 export function isAgentSnapshotStale(agents: AgentHealth[], now = Date.now()): boolean {

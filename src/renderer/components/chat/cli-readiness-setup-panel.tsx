@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { ArrowSquareOutIcon, ArrowsClockwiseIcon, GearSixIcon, ShieldCheckIcon, TerminalIcon } from "@phosphor-icons/react";
+import { ArrowSquareOutIcon, ArrowsClockwiseIcon, GearSixIcon, KeyIcon, ShieldCheckIcon, TerminalIcon } from "@phosphor-icons/react";
 
 import type {
   AgentHealth,
@@ -30,7 +30,8 @@ type OnError = (message: string | undefined) => void;
 /**
  * The New chat screen while no CLI is ready: one list, a row per CLI with its
  * state and its next step as one button at the row's end, and the Terminal
- * way under it (the User chose this layout, 2026-11-27).
+ * way under it (the User chose this layout, 2026-11-27). Under the list, the
+ * way without a CLI account: an added provider's API key.
  */
 export function CliReadinessSetupPanel(props: {
   agents: AgentHealth[];
@@ -88,6 +89,13 @@ export function CliReadinessSetupPanel(props: {
         })}
       </ul>
       {actionError && <p className="inline-error cli-readiness-error">{actionError}</p>}
+      <p className="cli-readiness-note">
+        <KeyIcon aria-hidden />
+        <span>
+          {"No account for these CLIs? Claude Code, once installed, also runs on another vendor's API key: Z.ai GLM, Kimi, MiniMax or DeepSeek. "}
+          <Button variant="link" size="xs" className="h-auto p-0 text-ui-12" onClick={props.onOpenSettings}>Add provider in Settings</Button>
+        </span>
+      </p>
       <p className="cli-readiness-note">
         <ShieldCheckIcon aria-hidden />
         <span>AccordAgents never installs software. Sign in runs the CLI's own sign-in, and the CLI keeps your credentials.</span>

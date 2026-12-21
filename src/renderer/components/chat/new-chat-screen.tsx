@@ -49,7 +49,6 @@ export function NewChatScreen(props: NewChatScreenProps): JSX.Element {
     setPendingImages: props.onPendingImagesChange
   });
   const {
-    readyKinds,
     sessionsView,
     providerOptions,
     mainProvider,
@@ -129,7 +128,7 @@ export function NewChatScreen(props: NewChatScreenProps): JSX.Element {
   const hasPrompt = props.prompt.trim().length > 0;
   const canSubmit = Boolean(mainKind) && (hasPrompt || dictation.hasPendingSpeech || images.readyImages.length > 0 || mentions.selectedSkillMentions.length > 0) && !images.hasInvalidImages && !props.busy && !dictation.sending && !validation;
   const hasLeadingPluginToken = draftStartsWithPluginMention(props.prompt, mentions.selectedPluginMentions);
-  const needsProviderSetup = readyKinds.length === 0;
+  const needsProviderSetup = !mainProvider;
 
   useNewChatPromptEffects({
     promptRef,
@@ -204,7 +203,7 @@ export function NewChatScreen(props: NewChatScreenProps): JSX.Element {
           </div>
         )}
 
-        {readyKinds.length > 0 && validation && <div className="inline-error new-chat-error">{validation}</div>}
+        {!needsProviderSetup && validation && <div className="inline-error new-chat-error">{validation}</div>}
         {!needsProviderSetup && chosenProviderGone && mainProvider && (
           <p className="new-chat-assistant-note" data-testid="new-chat-assistant-note">
             {`The provider chosen on the model chip is not ready now: this chat would start on ${mainProvider.label || mainProvider.kind}.`}

@@ -55,7 +55,7 @@ export class MessageSending {
     const repoPath = request.repoPath?.trim() || undefined;
     // A prediction: without a main session it is made for the members alone.
     const participants = assistantProviderKind || mainSessionInput
-      ? await this.chat.creation.ensureMainSessionParticipant(requestedParticipants, assistantProviderKind, { repoPath, requested: mainSessionInput })
+      ? await this.chat.creation.ensureMainSessionParticipant(requestedParticipants, assistantProviderKind && { kind: assistantProviderKind }, { repoPath, requested: mainSessionInput })
         .catch(() => requestedParticipants)
       : requestedParticipants;
     const mainSession = mainSessionMemberOf(participants);

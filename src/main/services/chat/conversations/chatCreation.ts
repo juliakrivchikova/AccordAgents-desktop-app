@@ -15,6 +15,7 @@ import { preservedRemoteExecution } from "../../../../shared/chatParticipantHome
 import { normalizeAutoChatTitle } from "../../../../shared/chatTitles";
 import { isChatProviderKind } from "../../../../shared/chatProviders";
 import { NO_READY_CLI_MESSAGE, readyProviderKinds, resolveAssistantProviderKind } from "../../../../shared/cliReadiness";
+import { defaultMainSessionProvider, type MainSessionProviderChoice } from "../../../../shared/mainSessionProviders";
 import { CHAT_ADMINISTRATOR_ROLE_ID, HANDLE_PATTERN } from "../constants";
 import {
   assertParticipantProvidersReady, chatParticipants, normalizeBehaviorRuleIds, normalizeParticipantPermissionsForRole,
@@ -22,7 +23,7 @@ import {
 } from "../members/identity";
 import { rebuildLastMessagesByParticipant } from "../store/lastMessages";
 import { chatCreateLogPayload, createChatMessage } from "../store/messages";
-import { chatIntro, newChatBlockedReason } from "../store/titles";
+import { chatIntro } from "../store/titles";
 import { emitProgress } from "../turns/replyMessages";
 import type { ProgressCallback } from "../types";
 import type { ChatModules } from "../modules";
@@ -72,16 +73,11 @@ export class ChatCreation {
       signal?.throwIfAborted();
       await this.deps.settings.ensureAssistantProviderDefault(agents);
       const settings = await this.deps.settings.ensureGenericChatParticipantSeeds(agents);
-      const assistantProviderKind = resolveAssistantProviderKind({
-        agents,
-        providers: settings.providers,
-        explicitKind: settings.assistantProviderKind
-      });
-      const readyKinds = readyProviderKinds(agents, settings.providers);
-      const cannotStart = newChatBlockedReason(agents, settings, assistantProviderKind);
-      if (cannotStart || !assistantProviderKind) {
-        throw new Error(cannotStart ?? "Could not choose a provider for the new chat. Check General Settings and try again.");
+      const mainProvider = defaultMainSessionProvider(agents, settings);
+      if (!mainProvider) {
+        throw new Error(NO_READY_CLI_MESSAGE);
       }
+      const readyKinds = readyProviderKinds(agents, settings.providers);
       const hasRequestedParticipants = request.participants.length > 0;
       const skipDefaultParticipants = request.skipDefaultParticipants === true;
       const participantInputs = hasRequestedParticipants
@@ -100,7 +96,7 @@ export class ChatCreation {
       // the User changed it there, is that main session.
       const { mainSession: mainSessionInput, members: memberInputs } = splitMainSessionInput(participantInputs);
       const requestedParticipants = await this.validateParticipants(memberInputs, [], true);
-      const participants = await this.ensureMainSessionParticipant(requestedParticipants, assistantProviderKind, {
+      const participants = await this.ensureMainSessionParticipant(requestedParticipants, mainProvider, {
         repoPath: requestedRepoPath,
         requested: mainSessionInput,
         newChatDefaults: true
@@ -245,7 +241,7 @@ export class ChatCreation {
    */
   async ensureMainSessionParticipant(
     participants: ChatParticipant[],
-    preferredKind: ChatProviderKind | undefined,
+    preferred: MainSessionProviderChoice | undefined,
     options: { repoPath?: string; hasProject?: boolean; requested?: ChatParticipantInput; newChatDefaults?: boolean } = {}
   ): Promise<ChatParticipant[]> {
     const existing = mainSessionMemberOf(participants);
@@ -261,9 +257,10 @@ export class ChatCreation {
     const handles = new Set(participants.map((participant) => participant.handle.toLowerCase()));
     const handle = uniqueHandle(requested?.handle.trim().replace(/^@/, "") || MAIN_SESSION_HANDLE, handles);
     const kind = (requested?.kind as ChatProviderKind | undefined)
-      ?? preferredKind
+      ?? preferred?.kind
       ?? participants[0]?.kind
       ?? await this.defaultAdministratorProviderKind(settings.providers);
+    const hostId = (requested ?? preferred)?.hostId?.trim() || undefined;
     const hasProject = options.hasProject ?? Boolean(options.repoPath?.trim());
     let agentMode: ChatAgentMode = requested?.agentMode ?? "default";
     let permissions: ChatAgentPermissions = requested?.permissions
@@ -274,7 +271,7 @@ export class ChatCreation {
         .then((machines) => machines.map((machine) => machine.id), () => undefined);
       const start = newChatMainSessionStart(
         settings.newChatDefaults,
-        { kind, hostId: requested?.hostId?.trim() || undefined },
+        { kind, hostId },
         machineIds,
         settings.subagentDefaults
       );
@@ -303,6 +300,7 @@ export class ChatCreation {
         handle,
         roleConfigId: role.id,
         kind,
+        hostId,
         agentMode,
         permissions
       }

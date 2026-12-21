@@ -1537,7 +1537,9 @@ provider from its own, and a choice made there wins for that chat.
   mode, where it runs once a machine exists); the model's menu lists the
   providers first: every ready CLI and every added provider whose CLI is
   ready and which has its key (`mainSessionProviderOptions`). The default provider is Settings →
-  General → New chats' Provider (`resolveMainSessionProvider`); the
+  General → New chats' Provider (`resolveMainSessionProvider`), or, with no
+  CLI signed in, the first added provider in that list, so an API key alone
+  starts a chat; the
   controls' choice is for that one chat and never changes the setting. It
   stays with the unsent New chat, as its text does, when the User opens
   another chat or Settings and comes back and when she quits the app, until
