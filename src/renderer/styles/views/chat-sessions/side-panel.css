@@ -797,6 +797,32 @@ button.aa-icon-button > svg.chat-agent-stop-icon {
 }
 
 /* MCP servers. */
+.chat-side-mcp-group + .chat-side-mcp-group {
+  margin-top: 6px;
+}
+
+.chat-side-mcp-group-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0 10px;
+  color: var(--ui-text-3);
+  font-size: var(--ui-fs-11);
+}
+
+.chat-side-mcp-providers {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+
+.chat-side-mcp-providers .chat-provider-icon {
+  width: 13px;
+  height: 13px;
+}
+
 .chat-side-mcp-note {
   display: flex;
   align-items: center;

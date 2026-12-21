@@ -52,6 +52,16 @@ export interface AgentMcpServerReport {
   status?: string;
   /** How many tools the CLI listed for it, when it listed them. */
   toolCount?: number;
+  /** The plugin that brought the server, when the CLI names it. */
+  plugin?: string;
+  /** The services one server stands for: Codex puts every app connected in
+   *  ChatGPT behind its single `codex_apps`. */
+  apps?: AgentMcpAppReport[];
+}
+
+export interface AgentMcpAppReport {
+  name: string;
+  toolCount?: number;
 }
 
 /** A member's mode. "full-access" never asks: Codex's Full Access preset

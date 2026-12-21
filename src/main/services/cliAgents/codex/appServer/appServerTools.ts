@@ -1,4 +1,5 @@
 import { normalizeAgentToolSurface, type AgentMcpServerReport, type AgentToolSurface } from "../../../../../shared/agentToolSurface";
+import type { AgentMcpAppReport } from "../../../../../shared/types";
 import type { ParticipantRunResult } from "../../../providers";
 import { asRecord, stringField } from "../../runs/records";
 import type { AppServerModules } from "./modules";
@@ -17,6 +18,18 @@ interface ThreadToolsState {
   /** The status snapshot whose detail read succeeded for every ready server. */
   readFor?: string;
   reading?: Promise<void>;
+}
+
+/** Codex's one server for every app connected in ChatGPT; each tool names its app. */
+const CODEX_APPS_SERVER = "codex_apps";
+
+function codexApps(tools: readonly unknown[]): AgentMcpAppReport[] {
+  const counts = new Map<string, number>();
+  for (const tool of tools) {
+    const name = stringField(asRecord(asRecord(tool)?._meta) ?? {}, "connector_name");
+    if (name) counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  return [...counts].sort(([left], [right]) => left.localeCompare(right)).map(([name, toolCount]) => ({ name, toolCount }));
 }
 
 function statusKey(statuses: ReadonlyMap<string, string>): string {
@@ -50,7 +63,8 @@ export class AppServerTools {
     const params = asRecord(record.params) ?? {};
     const threadId = stringField(params, "threadId");
     const name = stringField(params, "name");
-    const status = stringField(params, "status");
+    // "failed" alone would hide that a sign-in, not the server, ran out.
+    const status = stringField(params, "failureReason") === "reauthenticationRequired" ? "authenticationRequired" : stringField(params, "status");
     if (!threadId || !name || !status) return;
     let state = this.threads.get(threadId);
     if (!state) {
@@ -120,8 +134,16 @@ export class AppServerTools {
         { threadId, serverName: name, detail: "toolsAndAuthOnly" }, SERVER_STATUS_TIMEOUT_MS).catch(() => undefined);
       const entry = asRecord((asRecord(answer)?.data as unknown[] | undefined)?.[0]);
       if (!entry) complete = false;
-      const toolCount = entry ? Object.keys(asRecord(entry.tools) ?? {}).length : undefined;
-      servers.push({ name, status: (entry && stringField(entry, "runtimeStatus")) || status, ...(toolCount ? { toolCount } : {}) });
+      const tools = entry ? Object.values(asRecord(entry.tools) ?? {}) : [];
+      const plugin = entry ? stringField(entry, "pluginId") : undefined;
+      const apps = name === CODEX_APPS_SERVER ? codexApps(tools) : [];
+      servers.push({
+        name,
+        status: (entry && stringField(entry, "runtimeStatus")) || status,
+        ...(tools.length ? { toolCount: tools.length } : {}),
+        ...(plugin ? { plugin } : {}),
+        ...(apps.length ? { apps } : {})
+      });
     }
     if (statusKey(state.statuses) !== key) return;
     state.surface = normalizeAgentToolSurface({ source: "codex-cli", updatedAt: new Date().toISOString(), mcpServers: servers });

@@ -5,6 +5,7 @@ import type { Conversation } from "../../shared/types";
 import { updateParticipantToolSurface } from "./chat/members/toolSurfaces";
 import { ClaudeReplyFlow } from "./cliAgents/claude/claudeReplyFlow";
 import { claudeToolSurface, newClaudeWarmReply, noteClaudeToolContext } from "./cliAgents/claude/replies";
+import { followClaudePendingServers } from "./cliAgents/claude/pendingServers";
 import { AppServerTools } from "./cliAgents/codex/appServer/appServerTools";
 
 test("Claude Code's system/init becomes its own tools and each MCP server with its state and tool count", () => {
@@ -81,6 +82,44 @@ test("Codex: the thread's servers as it started them, each ready one asked by it
     { name: "webstorm", status: "failed" }
   ]);
   assert.equal((await tools.withSurface({ participant: {} as never, ok: true, content: "", sessionId: "other-thread" })).toolSurface, undefined);
+});
+
+test("Codex: a sign-in that ran out is not a failure, and codex_apps and plugin servers say what they are", async () => {
+  const { tools, status } = codexTools((name) => name === "codex_apps"
+    ? { data: [{ name, runtimeStatus: "connected", pluginId: null, tools: {
+      a: { _meta: { connector_name: "Vercel" } }, b: { _meta: { connector_name: "Figma" } }, c: { _meta: { connector_name: "Vercel" } } } }] }
+    : { data: [{ name, runtimeStatus: "connected", pluginId: "build-ios-apps@openai", tools: { a: {} } }] });
+  status("codex_apps", "ready");
+  status("xcodebuildmcp", "ready");
+  tools.handleNotification({ method: "mcpServer/startupStatus/updated", params: { threadId: "t-1", name: "polar", status: "failed", failureReason: "reauthenticationRequired" } });
+  status("webstorm", "failed");
+  const result = await tools.withSurface({ participant: {} as never, ok: true, content: "", sessionId: "t-1" });
+  assert.deepEqual(result.toolSurface?.mcpServers, [
+    { name: "codex_apps", status: "connected", toolCount: 3, apps: [{ name: "Figma", toolCount: 1 }, { name: "Vercel", toolCount: 2 }] },
+    { name: "polar", status: "authenticationRequired" },
+    { name: "webstorm", status: "failed" },
+    { name: "xcodebuildmcp", status: "connected", toolCount: 1, plugin: "build-ios-apps@openai" }
+  ]);
+});
+
+test("Claude Code: servers pending at system/init are asked about until none is", async (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout"] });
+  const toolContext: Parameters<typeof followClaudePendingServers>[0] = {};
+  const answers = ["pending", "connected"];
+  let asked = 0;
+  const noteLine = followClaudePendingServers(toolContext, async () => {
+    const status = answers[asked++];
+    return { subtype: "success", response: { mcpServers: [{ name: "claude.ai Linear", status, ...(status === "connected" ? { tools: [{}, {}] } : {}) }] } };
+  }, () => true);
+  noteClaudeToolContext({ tools: ["Bash"], mcp_servers: [{ name: "claude.ai Linear", status: "pending" }] }, toolContext);
+  noteLine();
+  noteLine();
+  for (let look = 0; look < 6; look += 1) {
+    context.mock.timers.tick(20_000);
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  assert.equal(asked, 2);
+  assert.deepEqual(toolContext.toolSurface?.mcpServers, [{ name: "claude.ai Linear", status: "connected", toolCount: 2 }]);
 });
 
 test("Codex: a server it did not answer for is asked again with the next turn's end", async () => {

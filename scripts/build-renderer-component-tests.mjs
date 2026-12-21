@@ -69,6 +69,7 @@ await build({
     "renderer/components/chat/chat-sessions-panels.menus.test.tsx",
     "renderer/components/chat/chat-side-panel-sections.test.tsx",
     "renderer/components/chat/chat-side-panel-sections.panels.test.tsx",
+    "renderer/components/side-panel/side-panel-mcp-data.test.ts",
     "renderer/components/side-panel/side-panel-sections.test.tsx",
     "renderer/components/side-panel/side-panel-hooks.test.tsx",
     "renderer/components/chat/chat-right-panel-store.test.tsx",

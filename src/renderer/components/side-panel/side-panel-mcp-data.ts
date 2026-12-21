@@ -1,6 +1,6 @@
 import { normalizeAgentToolSurface } from "../../../shared/agentToolSurface";
 import { CLI_PROVIDER_SETUP } from "../../../shared/cliReadiness";
-import type { ChatParticipant, ChatProviderKind, Conversation } from "../../../shared/types";
+import type { AgentMcpServerReport, ChatParticipant, ChatProviderKind, Conversation } from "../../../shared/types";
 
 export type SidePanelMcpStatus =
   | "failed"
@@ -22,7 +22,15 @@ export interface SidePanelMcpMemberStatus {
   updatedAt: string;
 }
 
+/** What a row is to the User: a service connected in the member's account
+ *  (claude.ai, ChatGPT), a server of the CLI's own config, or one a plugin
+ *  brought. */
+export type SidePanelMcpKind = "connector" | "server" | "plugin";
+
 export interface SidePanelMcpServerRow {
+  /** Unique in the list: the same service can be a connector and a server. */
+  key: string;
+  kind: SidePanelMcpKind;
   name: string;
   status: SidePanelMcpStatus;
   statusLabel: string;
@@ -31,6 +39,7 @@ export interface SidePanelMcpServerRow {
 }
 
 export interface SidePanelMcpSummary {
+  /** Every row, those that need attention first. */
   servers: SidePanelMcpServerRow[];
   uninstrumentedProviders: ChatProviderKind[];
   latestUpdatedAt?: string;
@@ -42,6 +51,8 @@ export interface SidePanelMcpSummary {
 }
 
 const INTERNAL_APP_MCP_SERVER = "accord_agents";
+/** Codex's one server for every app connected in ChatGPT. */
+const CODEX_APPS_SERVER = "codex_apps";
 const INSTRUMENTED_PROVIDERS = new Set<ChatProviderKind>(["claude-code", "codex-cli"]);
 
 const STATUS_PRIORITY: Record<SidePanelMcpStatus, number> = {
@@ -102,6 +113,35 @@ export function classifyMcpServerStatus(rawStatus: string | undefined): {
   }
 }
 
+interface McpEntry {
+  kind: SidePanelMcpKind;
+  name: string;
+  toolCount?: number;
+}
+
+/** What one reported server stands for in the list. Claude Code names a
+ *  connector "claude.ai Sentry" and a plugin's server "plugin:acme:sentry";
+ *  Codex names the plugin apart, and the apps behind `codex_apps`. */
+function mcpEntries(server: AgentMcpServerReport): McpEntry[] {
+  const { name, toolCount } = server;
+  if (name.toLowerCase() === CODEX_APPS_SERVER) {
+    return server.apps
+      ? server.apps.map((app) => ({ kind: "connector", ...app }))
+      : [{ kind: "connector", name: "ChatGPT apps", toolCount }];
+  }
+  const connector = /^claude\.ai\s+(.+)$/i.exec(name);
+  if (connector) return [{ kind: "connector", name: connector[1]!, toolCount }];
+  const plugin = /^plugin:[^:]+:(.+)$/i.exec(name);
+  if (plugin || server.plugin) return [{ kind: "plugin", name: plugin?.[1] ?? name, toolCount }];
+  return [{ kind: "server", name, toolCount }];
+}
+
+/** One service under the names two CLIs give it: "Prism MCP", "prism_mcp". */
+function mcpEntryKey(entry: McpEntry): string {
+  const name = entry.name.toLowerCase();
+  return `${entry.kind}:${name.replace(/[\s_-]+/g, "") || name}`;
+}
+
 function memberDisplayLabel(
   participant: ChatParticipant,
   mainSessionId: string | undefined,
@@ -127,7 +167,7 @@ export function buildSidePanelMcpSummary(
     ? (rawRecord as Record<string, unknown>)
     : {};
   const mainSessionId = conversation.metadata.mainSessionParticipantId;
-  const grouped = new Map<string, { name: string; membersById: Map<string, SidePanelMcpMemberStatus> }>();
+  const grouped = new Map<string, { kind: SidePanelMcpKind; name: string; membersById: Map<string, SidePanelMcpMemberStatus> }>();
   const uninstrumented = new Set<ChatProviderKind>();
   let latestUpdatedAt: string | undefined;
   let omittedServers = 0;
@@ -150,29 +190,31 @@ export function buildSidePanelMcpSummary(
     omittedServers = Math.max(omittedServers, surface.moreServers ?? 0);
     const label = memberDisplayLabel(participant, mainSessionId, memberTitle);
     for (const server of surface.mcpServers) {
-      const key = server.name.trim().toLowerCase();
-      if (!key || key === INTERNAL_APP_MCP_SERVER) {
+      if (server.name.trim().toLowerCase() === INTERNAL_APP_MCP_SERVER) {
         continue;
       }
       const { normalizedStatus, statusLabel } = classifyMcpServerStatus(server.status);
-      const entry = grouped.get(key) ?? { name: server.name, membersById: new Map<string, SidePanelMcpMemberStatus>() };
-      const existing = entry.membersById.get(participant.id);
-      if (!existing || STATUS_PRIORITY[normalizedStatus] < STATUS_PRIORITY[existing.normalizedStatus]) {
-        entry.membersById.set(participant.id, {
-          participantId: participant.id,
-          label,
-          kind: participant.kind,
-          statusLabel,
-          normalizedStatus,
-          ...(server.toolCount !== undefined ? { toolCount: server.toolCount } : {}),
-          updatedAt: surface.updatedAt
-        });
+      for (const entry of mcpEntries(server)) {
+        const key = mcpEntryKey(entry);
+        const row = grouped.get(key) ?? { kind: entry.kind, name: entry.name, membersById: new Map<string, SidePanelMcpMemberStatus>() };
+        const existing = row.membersById.get(participant.id);
+        if (!existing || STATUS_PRIORITY[normalizedStatus] < STATUS_PRIORITY[existing.normalizedStatus]) {
+          row.membersById.set(participant.id, {
+            participantId: participant.id,
+            label,
+            kind: participant.kind,
+            statusLabel,
+            normalizedStatus,
+            ...(entry.toolCount !== undefined ? { toolCount: entry.toolCount } : {}),
+            updatedAt: surface.updatedAt
+          });
+        }
+        grouped.set(key, row);
       }
-      grouped.set(key, entry);
     }
   }
 
-  const servers: SidePanelMcpServerRow[] = [...grouped.values()].map(({ name, membersById }) => {
+  const servers: SidePanelMcpServerRow[] = [...grouped].map(([key, { kind, name, membersById }]) => {
     const members = [...membersById.values()];
     let serverLatest: string | undefined;
     for (const member of members) {
@@ -183,10 +225,10 @@ export function buildSidePanelMcpSummary(
     const distinctStatuses = new Set(members.map((member) => member.normalizedStatus));
     const distinctLabels = new Set(members.map((member) => member.statusLabel));
     if (distinctStatuses.size > 1 || distinctLabels.size > 1) {
-      return { name, status: "mixed", statusLabel: "Mixed", ...(serverLatest ? { latestUpdatedAt: serverLatest } : {}), members };
+      return { key, kind, name, status: "mixed", statusLabel: "Mixed", ...(serverLatest ? { latestUpdatedAt: serverLatest } : {}), members };
     }
     const first = members[0]!;
-    return { name, status: first.normalizedStatus, statusLabel: first.statusLabel, ...(serverLatest ? { latestUpdatedAt: serverLatest } : {}), members };
+    return { key, kind, name, status: first.normalizedStatus, statusLabel: first.statusLabel, ...(serverLatest ? { latestUpdatedAt: serverLatest } : {}), members };
   });
 
   servers.sort((left, right) =>

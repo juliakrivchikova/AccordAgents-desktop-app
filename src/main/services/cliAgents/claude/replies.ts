@@ -365,6 +365,31 @@ export function noteClaudeToolContext(record: Record<string, unknown>, toolConte
   toolContext.toolSurface = claudeToolSurface(record) ?? toolContext.toolSurface;
 }
 
+/** The report with each server as the CLI's `mcp_status` says it is now: its
+ *  state, and its tools once it is connected. */
+export function claudeToolSurfaceNow(surface: AgentToolSurface, response: Record<string, unknown>, updatedAt = new Date().toISOString()): AgentToolSurface {
+  const live = new Map<string, Record<string, unknown>>();
+  for (const item of Array.isArray(response.mcpServers) ? response.mcpServers : []) {
+    const record = asRecord(item);
+    const name = record && stringField(record, "name");
+    if (name) live.set(name, record);
+  }
+  return normalizeAgentToolSurface({
+    ...surface,
+    updatedAt,
+    mcpServers: surface.mcpServers.map((server) => {
+      const record = live.get(server.name);
+      if (!record) return server;
+      const toolCount = Array.isArray(record.tools) ? record.tools.length : 0;
+      return { ...server, status: stringField(record, "status") ?? server.status, ...(toolCount ? { toolCount } : {}) };
+    })
+  }) ?? surface;
+}
+
+export function claudeHasPendingServers(surface: AgentToolSurface | undefined): boolean {
+  return surface?.mcpServers.some((server) => server.status === "pending") ?? false;
+}
+
 /** `system/init` as a tool report: its own tools by name, and each MCP
  *  server with the state the CLI gave it and how many tools it lists for it
  *  (`mcp__<server>__<tool>`). A server still pending at init has its tools

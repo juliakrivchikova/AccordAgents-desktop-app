@@ -20,6 +20,7 @@ import {
   settleClaudeWarmReply
 } from "./replies";
 import { noteClaudeTurnCompaction } from "./turnCompaction";
+import { followClaudePendingServers } from "./pendingServers";
 import type { ClaudeWarmControlAsk, ClaudeWarmProcessHooks, ClaudeWarmProcessState } from "./types";
 import { findModelId } from "../models/modelLists";
 import { reportSessionId } from "../runs/outputText";
@@ -334,6 +335,7 @@ export class ClaudeProcess {
 
     child.stdout.on("data", lineSplitter((line) => {
       this.handleClaudeWarmLine(line, participant, newSessionId, state, hooks, ownSignIn());
+      followPendingServers();
       refreshCapturedBackgroundProcesses();
       this.cli.claudeReplyFlow.reportClaudeBackgroundTasks(state, participant);
       notifyIfIdle();
@@ -379,6 +381,7 @@ export class ClaudeProcess {
         state.controlWaiters.set(requestId, finish);
         signal?.addEventListener("abort", onAbort, { once: true });
       });
+    const followPendingServers = followClaudePendingServers(state.toolContext, askControl, () => !closed && child.exitCode === null && !child.killed);
     const entry: WarmAgentEntry = {
       key,
       scopeKey,
