@@ -12,7 +12,6 @@ export function wireChatToMachines(desktopApp: DesktopApp): void {
     return result.machine.id;
   });
 
-  desktopApp.chatService.setCloudRunAwsService(desktopApp.cloudRunAwsService);
   desktopApp.chatService.setPromptSuggestionsListener((update) => sendToMainWindow(desktopApp, "chat:prompt-suggestions", update));
   desktopApp.chatService.onBackgroundTasksChanged((event) => sendToMainWindow(desktopApp, "chat:background-tasks", event));
   desktopApp.chatService.setMachineProjectPreparation((machineId, localPath, signal, progress) => desktopApp.cloudRunPreparation.prepareProject(machineId, localPath, signal, progress));
@@ -22,6 +21,5 @@ export function wireChatToMachines(desktopApp: DesktopApp): void {
     if (await desktopApp.cloudRunPreparation.forgetProject(machineId, localPath)) void desktopApp.debugLogService.write("machines.project.missing-forgotten", { machineId });
   });
 
-  desktopApp.chatService.setCloudRunDoctorService(desktopApp.cloudRunDoctorService);
   wireChatAppToolHandlers(desktopApp.appMcpService, desktopApp.chatService);
 }

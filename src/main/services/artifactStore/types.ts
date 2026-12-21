@@ -27,6 +27,8 @@ export interface ArtifactRecord {
   originMessageId?: string;
   /** The unsigned rationale (HubArtifactRecord). */
   rationale?: string;
+  /** What the document answers or is about, fixed at creation (HubArtifactRecord). */
+  subject?: string;
 }
 
 export interface ArtifactDraftRecord {

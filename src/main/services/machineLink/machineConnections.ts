@@ -1,7 +1,6 @@
 import { EventEmitter } from "node:events";
 import type { MachineLinkStatus, MachineRecord } from "../../../shared/machineLink";
 import type { MobilePairingPackage } from "../../../shared/mobilePairing";
-import type { MachineRecoveryLinkState } from "../machineRecovery";
 import { HELLO_REQUEST_GRACE_MS } from "./constants";
 import { errorMessage } from "./linkText";
 import { rejectPendingScripts } from "./scriptRequests";
@@ -21,7 +20,7 @@ export class MachineConnections {
   closed = false;
 
   constructor(
-    private readonly link: Pick<MachineLinkModules, "machineMessages" | "settingsPublication" | "turnHolds">,
+    private readonly link: Pick<MachineLinkModules, "machineMessages" | "machineOperations" | "settingsPublication" | "turnHolds">,
     private readonly deps: Pick<MachineLinkDependencies, "debugLogs" | "options" | "settings">
   ) {}
 
@@ -101,6 +100,7 @@ export class MachineConnections {
       outbound: Promise.resolve(),
       helloSeen: false,
       pendingScripts: new Map(),
+      pendingOperations: new Map(),
       progress: new Map()
     };
     this.connections.set(record.id, connection);
@@ -149,8 +149,10 @@ export class MachineConnections {
     });
   }
 
-  /** Closes a machine's connection. It stays enrolled until `forgetMachine`. */
-  async disconnectMachine(machineId: string): Promise<void> {
+  /** Closes a machine's connection. It stays enrolled until `forgetMachine`.
+   *  `reason` ends what was still waited for of it: by default a connection
+   *  made again (a copy goes on once it is back). */
+  async disconnectMachine(machineId: string, reason = "The connection to the machine was restarted."): Promise<void> {
     // A connection still being set up is closed once it is there.
     await this.connecting.get(machineId)?.done;
     const connection = this.connections.get(machineId);
@@ -159,6 +161,7 @@ export class MachineConnections {
     this.connections.delete(machineId);
     if (connection.helloRequestTimer) clearTimeout(connection.helloRequestTimer);
     rejectPendingScripts(connection, "The machine was removed.");
+    this.link.machineOperations.dropAll(connection, reason);
     connection.client.close();
     this.link.machineMessages.emitMemberBackground({ machineId, snapshot: [] });
     this.emitStatus();
@@ -166,7 +169,7 @@ export class MachineConnections {
 
   /** The machine is no longer enrolled: removed from the app. */
   async forgetMachine(machineId: string): Promise<void> {
-    await this.disconnectMachine(machineId);
+    await this.disconnectMachine(machineId, "The machine was removed.");
     this.enrolled.delete(machineId);
     this.link.settingsPublication.publishedSettings.delete(machineId);
   }
@@ -230,30 +233,6 @@ export class MachineConnections {
     });
   }
 
-  /** True while any connected machine says it is working. The AWS idle stop
-   *  asks this before stopping a box. */
-  hasActiveMachineWork(): boolean {
-    for (const connection of this.connections.values()) {
-      if (!connection.machineDeviceId) continue;
-      if ((connection.record.lastHello?.activeRunIds?.length ?? 0) > 0) return true;
-    }
-    return false;
-  }
-
-  /** True while scheduled scripts need a machine awake. Asked about one AWS
-   *  instance, only the machines on it count, by what they last said even when
-   *  the link is down at that moment; otherwise any connected one. */
-  machineKeepsAwake(awsInstanceId?: string): boolean {
-    const onInstance = awsInstanceId
-      ? [...this.connections.values()].filter((connection) => connection.record.awsInstanceId === awsInstanceId)
-      : [];
-    if (onInstance.length > 0) return onInstance.some((connection) => connection.record.lastHello?.keepAwake === true);
-    for (const connection of this.connections.values()) {
-      if (connection.machineDeviceId && connection.record.lastHello?.keepAwake === true) return true;
-    }
-    return false;
-  }
-
   /** Every hello a machine sends: a (re)connect, a restart, a status change,
    *  or an answer to `machine.hello.request`. */
   onHello(listener: (event: { machineId: string; appVersion?: string; deviceId?: string }) => void): () => void {
@@ -268,13 +247,6 @@ export class MachineConnections {
     return Boolean(this.connections.get(machineId)?.machineDeviceId);
   }
 
-  /** This desktop's own way into the machine's room on the User's server is
-   *  open, so a machine missing there is missing, not hidden by an outage on
-   *  this side. */
-  reachesRoom(machineId: string): boolean {
-    return this.connections.get(machineId)?.client.currentState() === "connected";
-  }
-
   /** This desktop has its own way into the machine's room on the User's
    *  server and it is down (reconnecting, or still being opened): the
    *  machine missing there may only be hidden by that. A machine with no
@@ -283,12 +255,6 @@ export class MachineConnections {
     if (this.connecting.has(machineId)) return true;
     const connection = this.connections.get(machineId);
     return connection !== undefined && connection.client.currentState() !== "connected";
-  }
-
-  /** Whether the machine's program is in touch, as its room says. */
-  presenceState(machineId: string): MachineRecoveryLinkState {
-    if (this.isMachineConnected(machineId)) return "connected";
-    return this.reachesRoom(machineId) ? "out-of-touch" : "unknown";
   }
 
   /** Resolves on the next hello from this machine that arrives after the call

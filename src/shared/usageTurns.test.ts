@@ -46,7 +46,7 @@ test("a failed turn's class comes from what its reply says, as the chat shows it
     ["@main: This participant session is owned by another running app instance.", "session_busy"],
     ["@agentplan: The provider process identity could not be recorded; no native input was sent.", "session_busy"],
     ["@main run failed before a response was produced: The machine runtime was installed but has not connected.", "machine"],
-    ["@mia run failed before a response was produced: Start your AWS instance in Settings → AWS, then select Cloud run again.", "machine"],
+    ["@mia run failed before a response was produced: Start the AWS instance in Settings → Machines, then select Cloud run again.", "machine"],
     ["@claude failed before it returned a response.\n\n@claude failed on its machine.", "machine"],
     ["@x remote run failed to start: ssh exited with code 255", "machine"],
     ["@taylor requested remote execution, but Cloud Runs is disabled.", "machine"],

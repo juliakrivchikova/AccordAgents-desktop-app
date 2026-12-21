@@ -3,7 +3,8 @@ import type { AwsWorkerStatus } from "../../../shared/types";
 import { AwsWaiting } from "./aws-dialog";
 import type { AwsMachineRuntime } from "./use-aws-machine-runtime";
 import { cleanError } from "./aws-shared";
-import { Row } from "./aws-row";
+import { Card, Row } from "./aws-row";
+import { MachineProgramRow } from "./machine-program-row";
 
 /** "the machine's disk is full" reads as a sentence end in "failed: …". */
 export function updateFailureText(target: string | undefined, reason: string | undefined): string {
@@ -43,7 +44,12 @@ export function AwsProgramSection(props: {
   };
 
   let versionRow: JSX.Element;
-  if (!running) {
+  const program = runtime.machine?.lastReport?.program;
+  if (running && runtime.machine && program) {
+    // A program that updates itself says how it stands (mockups v16 F1–F4).
+    versionRow = <MachineProgramRow machineId={runtime.machine.id} report={program} place="instance"
+      connected={Boolean(runtime.link?.connected)} testId="aws-program-version" />;
+  } else if (!running) {
     versionRow = <Row title={title} desc={runtime.machine ? "Starts with the instance." : "Setting the instance up installs it."} />;
   } else if (retrying || runtime.runtime?.state === "updating") {
     versionRow = <Row title={title} desc={<AwsWaiting>{runtime.runtime?.state === "updating" ? runtime.runtime.text : runtime.machine ? "Retrying the update…" : "Installing the cloud program…"}</AwsWaiting>} />;
@@ -74,18 +80,15 @@ export function AwsProgramSection(props: {
           : runtime.machine ? { desc: <AwsWaiting>Reconnecting to this computer…</AwsWaiting> }
             : { desc: "Not set up yet. It sets itself up when you choose this instance in a member's settings." };
   return (
-    <section className="gen-section">
-      <h2 className="gen-section-title gen-section-title-solo">Cloud program</h2>
-      <div className="gen-card">
-        {versionRow}
-        {connection ? (
-          <>
-            <div className="gen-card-divider" />
-            <Row title="Connection" testId="aws-cloud-run-readiness" desc={connection.desc}
-              error={[connection.error, status.machineProblem].filter(Boolean).join(" ") || undefined} />
-          </>
-        ) : null}
-      </div>
-    </section>
+    <Card title="Cloud program">
+      {versionRow}
+      {connection ? (
+        <>
+          <div className="gen-card-divider" />
+          <Row title="Connection" testId="aws-cloud-run-readiness" desc={connection.desc}
+            error={connection.error} />
+        </>
+      ) : null}
+    </Card>
   );
 }

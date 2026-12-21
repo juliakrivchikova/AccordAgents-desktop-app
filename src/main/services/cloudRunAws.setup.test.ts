@@ -9,37 +9,6 @@ import {
   OLD_HANDLE, OLD_RUNNING, POWER_HANDLE, powerSettings, serviceWith
 } from "./cloudRunAws/test/awsFixtures";
 
-test("Cloud selection refuses a replaced or missing instance without provisioning another", async () => {
-  const settings = new FakeSettings();
-  settings.credentials = OLD_CREDS;
-  settings.handle = OLD_HANDLE;
-  const client = new FakeEc2Client();
-  client.state = undefined;
-  const service = serviceWith(settings, new Map([[OLD_CREDS.accessKeyId, client]]));
-  await assert.rejects(service.ensureExistingWorkerForRun("i-other"), /instance changed/);
-  await assert.rejects(service.ensureExistingWorkerForRun(OLD_HANDLE.instanceId), /no longer available/);
-  assert.equal(client.runCount, 0);
-});
-
-test("bringing a program back reaches a running instance only: nothing is started, grown or held to the configured size", async () => {
-  const settings = new FakeSettings();
-  settings.credentials = OLD_CREDS;
-  settings.handle = OLD_HANDLE;
-  settings.awsRootVolumeSizeGb = 64;
-  settings.volumeExpansion = { instanceId: OLD_HANDLE.instanceId, volumeId: "vol-1", targetSizeGb: 64, updatedAt: "t" };
-  const client = new FakeEc2Client({ instanceId: OLD_HANDLE.instanceId, state: "stopped" });
-  const service = serviceWith(settings, new Map([[OLD_CREDS.accessKeyId, client]]));
-  await assert.rejects(service.ensureExistingWorkerForRun(OLD_HANDLE.instanceId, { start: false }), /is stopped, so nothing was started/);
-  assert.equal(client.state?.state, "stopped", "a stop is never undone");
-  assert.deepEqual(client.modifiedSizes, [], "a pending disk growth is left for a Cloud run the User chooses");
-  client.state = { instanceId: OLD_HANDLE.instanceId, state: "running", publicIp: "198.51.100.7", rootVolumeSizeGb: 8 };
-  const worker = await service.ensureExistingWorkerForRun(OLD_HANDLE.instanceId, { start: false });
-  assert.equal(worker.host, "198.51.100.7");
-  assert.deepEqual(client.modifiedSizes, []);
-  assert.deepEqual(client.authorizedCidrs, ["203.0.113.9/32"], "this device's SSH access is renewed for its current address");
-  await assert.rejects(service.ensureExistingWorkerForRun("i-other", { start: false }), /instance changed/);
-});
-
 test("bootstrap command reuses a stable device-scoped IAM identity", async () => {
   const settings = new FakeSettings();
   const service = serviceWith(settings, new Map());
@@ -115,7 +84,7 @@ test("connectWorker refuses to overwrite an active existing worker", async () =>
   await assert.rejects(() => service.connectWorker(encodeWorkerBlob(NEW_CREDS)), /already configured/);
   assert.deepEqual(settings.credentials, OLD_CREDS);
   assert.deepEqual(settings.handle, OLD_HANDLE);
-  assert.deepEqual(newClient.importedKeyPairs, []);
+  assert.deepEqual(newClient.launches, []);
 });
 
 test("connectWorker does not overwrite saved settings when new provisioning fails", async () => {
@@ -125,13 +94,13 @@ test("connectWorker does not overwrite saved settings when new provisioning fail
   settings.mode = "aws";
   const oldClient = new FakeEc2Client({ instanceId: "i-old", state: "terminated" });
   const newClient = new FakeEc2Client();
-  newClient.importError = new Error("import failed");
+  newClient.discovered = [];
   const service = serviceWith(settings, new Map([
     [OLD_CREDS.accessKeyId, oldClient],
     [NEW_CREDS.accessKeyId, newClient]
-  ]));
+  ]), { joinedLaunch: async () => { throw new Error("launch failed"); } });
 
-  await assert.rejects(() => service.connectWorker(encodeWorkerBlob(NEW_CREDS)), /import failed/);
+  await assert.rejects(() => service.connectWorker(encodeWorkerBlob(NEW_CREDS)), /launch failed/);
   assert.deepEqual(settings.credentials, OLD_CREDS);
   assert.deepEqual(settings.handle, OLD_HANDLE);
 });
@@ -167,7 +136,6 @@ test("prepareWorker adopts the tagged account worker without creating a duplicat
     region: "us-east-1",
     availabilityZone: "us-east-1a",
     securityGroupId: "sg-shared",
-    keyName: "launch-key",
     instanceType: "t3.medium",
     vCpu: 2,
     memoryMiB: 4096,
@@ -183,8 +151,9 @@ test("prepareWorker adopts the tagged account worker without creating a duplicat
   });
   assert.equal(prepared.info.instanceId, "i-shared");
   assert.equal(prepared.handle.adopted, true);
+  assert.equal(prepared.handle.joined, true);
   assert.equal(prepared.mismatch, undefined);
-  assert.equal(client.runCount, 0);
+  assert.equal(client.launches.length, 0);
 });
 
 test("refreshed credentials adopt the configured tagged worker before replacing saved credentials", async () => {
@@ -214,7 +183,7 @@ test("refreshed credentials adopt the configured tagged worker before replacing 
   assert.equal(prepared.info.instanceId, "i-old");
   assert.deepEqual(settings.credentials, NEW_CREDS);
   assert.equal(settings.handle?.instanceId, "i-old");
-  assert.equal(newClient.runCount, 0);
+  assert.equal(newClient.launches.length, 0);
 });
 
 test("worker discovery retries a transient DescribeInstances authorization denial", async () => {
@@ -227,7 +196,7 @@ test("worker discovery retries a transient DescribeInstances authorization denia
   const prepared = await service.prepareWorker({ operationId: "transient-describe", blob: encodeWorkerBlob(NEW_CREDS) });
   assert.equal(prepared.info.instanceId, "i-new");
   assert.ok(client.findCalls >= 2);
-  assert.equal(client.runCount, 1);
+  assert.equal(client.launches.length, 1);
 });
 
 test("cross-region discovery retries a transient DescribeInstances authorization denial", async () => {
@@ -246,7 +215,7 @@ test("cross-region discovery retries a transient DescribeInstances authorization
   const prepared = await service.prepareWorker({ operationId: "transient-regional-describe", blob: encodeWorkerBlob(NEW_CREDS) });
   assert.equal(prepared.info.instanceId, "i-new");
   assert.ok(west.findCalls >= 2);
-  assert.equal(local.runCount, 1);
+  assert.equal(local.launches.length, 1);
 });
 
 test("persistent DescribeInstances denial preserves configured credentials and handle", async () => {
@@ -266,7 +235,7 @@ test("persistent DescribeInstances denial preserves configured credentials and h
     /not authorized to perform/
   );
   assert.equal(refreshed.findCalls, 4);
-  assert.equal(refreshed.runCount, 0);
+  assert.equal(refreshed.launches.length, 0);
   assert.deepEqual(settings.credentials, OLD_CREDS);
   assert.deepEqual(settings.handle, OLD_HANDLE);
 });
@@ -281,7 +250,7 @@ test("worker discovery retries a transient authorization denial without weakenin
   const prepared = await service.prepareWorker({ operationId: "transient-auth", blob: encodeWorkerBlob(NEW_CREDS) });
   assert.equal(prepared.info.instanceId, "i-new");
   assert.ok(client.listRegionCalls >= 2);
-  assert.equal(client.runCount, 1);
+  assert.equal(client.launches.length, 1);
 });
 
 test("worker discovery surfaces a persistent authorization denial without creating a worker", async () => {
@@ -296,7 +265,7 @@ test("worker discovery surfaces a persistent authorization denial without creati
     /not authorized to perform/
   );
   assert.equal(client.listRegionCalls, 4);
-  assert.equal(client.runCount, 0);
+  assert.equal(client.launches.length, 0);
   assert.equal(settings.credentials, undefined);
   assert.equal(settings.handle, undefined);
 });
@@ -323,7 +292,7 @@ test("prepareWorker returns an explicit mismatch for an undersized tagged worker
   });
   assert.equal(prepared.mismatch?.computeTooSmall, true);
   assert.equal(prepared.mismatch?.diskTooSmall, true);
-  assert.equal(client.runCount, 0);
+  assert.equal(client.launches.length, 0);
 });
 
 test("cross-region adopted workers use the handle region for start, stop, and delete", async () => {
@@ -338,7 +307,6 @@ test("cross-region adopted workers use the handle region for start, stop, and de
     region: "eu-west-1",
     availabilityZone: "eu-west-1a",
     securityGroupId: "sg-eu",
-    keyName: "launch-eu",
     instanceType: "t3.small",
     vCpu: 2,
     memoryMiB: 2048,
@@ -353,7 +321,7 @@ test("cross-region adopted workers use the handle region for start, stop, and de
   ]));
   const prepared = await service.prepareWorker({ operationId: "cross-region", blob: encodeWorkerBlob(NEW_CREDS) });
   assert.equal(prepared.handle.region, "eu-west-1");
-  await service.ensurePreparedRunning(prepared);
+  await service.ensureJoinedRunning(prepared);
   await service.stopWorker();
   await service.deleteWorker();
   assert.equal(east.describeCalls, 0);
@@ -362,7 +330,7 @@ test("cross-region adopted workers use the handle region for start, stop, and de
   assert.deepEqual(west.terminatedInstances, ["i-eu"]);
 });
 
-test("concurrent preparation shares one creation and one client token", async () => {
+test("concurrent preparation shares one creation", async () => {
   const settings = new FakeSettings();
   const client = new FakeEc2Client();
   client.discovered = [];
@@ -370,8 +338,7 @@ test("concurrent preparation shares one creation and one client token", async ()
   const request = { operationId: "same-operation", clientToken: "stable-token", blob: encodeWorkerBlob(NEW_CREDS) };
   const [first, second] = await Promise.all([service.prepareWorker(request), service.prepareWorker(request)]);
   assert.equal(first.info.instanceId, second.info.instanceId);
-  assert.equal(client.runCount, 1);
-  assert.deepEqual(client.runTokens, ["stable-token"]);
+  assert.equal(client.launches.length, 1);
 });
 
 test("preparation never returns another request's instance, size or credentials", async () => {
@@ -389,36 +356,31 @@ test("preparation never returns another request's instance, size or credentials"
       { expectedInstanceId: "i-other" }, { blob: encodeWorkerBlob(OLD_CREDS) }, { clientToken: "another" }]) {
       await assert.rejects(service.prepareWorker({ ...request, ...change }), /still running/);
     }
-    assert.equal(client.runCount, 0);
+    assert.equal(client.launches.length, 0);
   } finally { release(); }
   assert.equal((await active).desiredSpec.rootVolumeSizeGb, 40);
   await assert.rejects(service.prepareWorker({ ...request, expectedInstanceId: "i-other" }), /instance changed/,
     "after the first finishes the new request executes its own guard");
-  assert.equal(client.runCount, 1);
+  assert.equal(client.launches.length, 1);
 });
 
-test("an ambiguous launch persists its token for a later runtime retry", async () => {
+test("a launch whose answer was lost is tried again with its own token, kept until the instance is saved", async () => {
   const settings = new FakeSettings();
   const client = new FakeEc2Client();
-  const originalRun = client.runInstance.bind(client);
-  let ambiguous = true;
-  client.runInstance = async (spec) => {
-    if (ambiguous) {
-      ambiguous = false;
-      client.runCount += 1;
-      client.runTokens.push(spec.clientToken);
-      throw new Error("socket closed after launch");
+  client.discovered = [];
+  const launch = client.launchJoined.bind(client);
+  client.launchJoined = async (spec) => {
+    if (client.launches.length === 0) {
+      client.launches.push(spec);
+      throw Object.assign(new Error("socket hang up"), { code: "ECONNRESET" });
     }
-    return originalRun(spec);
+    return launch(spec);
   };
   const service = serviceWith(settings, new Map([[NEW_CREDS.accessKeyId, client]]));
-  await assert.rejects(
-    () => service.prepareWorker({ operationId: "first-runtime", clientToken: "persisted-token", blob: encodeWorkerBlob(NEW_CREDS) }),
-    /socket closed/
-  );
-  assert.equal(settings.provisioningToken, "persisted-token");
-  await service.prepareWorker({ operationId: "later-runtime", blob: encodeWorkerBlob(NEW_CREDS) });
-  assert.deepEqual(client.runTokens, ["persisted-token", "persisted-token"]);
+  await assert.rejects(service.prepareWorker({ operationId: "first", clientToken: "first-token", blob: encodeWorkerBlob(NEW_CREDS) }), /socket hang up/);
+  assert.equal(settings.provisioningToken, "first-token");
+  await service.prepareWorker({ operationId: "second", clientToken: "second-token", blob: encodeWorkerBlob(NEW_CREDS) });
+  assert.deepEqual(client.launches.map((spec) => spec.clientToken), ["first-token", "first-token"]);
   assert.equal(settings.provisioningToken, undefined);
 });
 
@@ -428,45 +390,44 @@ test("post-create reconciliation tolerates an initially invisible tagged instanc
   let afterCreateScans = 0;
   const originalFind = client.findWorkerInstances.bind(client);
   client.findWorkerInstances = async () => {
-    if (client.runCount === 0) return [];
+    if (client.launches.length === 0) return [];
     afterCreateScans += 1;
     if (afterCreateScans === 1) return [];
     return originalFind();
   };
   const service = serviceWith(settings, new Map([[NEW_CREDS.accessKeyId, client]]));
   await service.prepareWorker({ operationId: "reconcile", clientToken: "reconcile-token", blob: encodeWorkerBlob(NEW_CREDS) });
-  assert.equal(client.runCount, 1);
+  assert.equal(client.launches.length, 1);
   assert.ok(afterCreateScans >= 3);
 });
 
-test("disk expansion retry resumes only filesystem work after EBS already grew", async () => {
+test("disk growth retried after its machine failed resumes only the file system work once EBS already grew", async () => {
   const settings = new FakeSettings();
   settings.credentials = NEW_CREDS;
   const info: AwsWorkerInstanceInfo = {
     instanceId: "i-grow",
     state: "running",
-    publicIp: "198.51.100.40",
     region: "us-east-1",
     availabilityZone: "us-east-1a",
-    securityGroupId: "sg-grow",
-    keyName: "launch-grow",
+    securityGroupId: "sg-machines",
     instanceType: "t3.small",
     rootVolumeId: "vol-grow",
     rootVolumeSizeGb: 8
   };
   const client = new FakeEc2Client(info);
-  let filesystemAttempts = 0;
-  const filesystemCommands: string[] = [];
+  let attempts = 0;
   const service = serviceWith(settings, new Map([[NEW_CREDS.accessKeyId, client]]), {
-    sshExec: async (_worker, command) => {
-      filesystemAttempts += 1;
-      filesystemCommands.push(command);
-      if (filesystemAttempts === 1) throw new Error("resize failed");
+    joinedOperate: async () => {
+      attempts += 1;
+      if (attempts === 1) throw new Error("resize failed");
+      return { sizeGb: 16 };
     }
   });
+  const handle = { instanceId: "i-grow", region: "us-east-1", securityGroupId: "sg-machines", keyName: "", joined: true, rootVolumeId: "vol-grow",
+    instanceType: "t3.small", rootVolumeSizeGb: 8, createdAt: "2026-12-19T00:00:00.000Z" };
   const prepared = {
     credentials: NEW_CREDS,
-    handle: { ...OLD_HANDLE, instanceId: "i-grow", securityGroupId: "sg-grow", rootVolumeId: "vol-grow" },
+    handle,
     info,
     actualSpec: { instanceId: "i-grow", region: "us-east-1", instanceType: "t3.small", rootVolumeSizeGb: 8 },
     desiredSpec: { instanceType: "t3.small", rootVolumeSizeGb: 16 },
@@ -482,14 +443,10 @@ test("disk expansion retry resumes only filesystem work after EBS already grew",
   await assert.rejects(() => service.growDisk(prepared), /resize failed/);
   assert.equal(settings.volumeExpansion?.targetSizeGb, 16);
   assert.deepEqual(client.modifiedSizes, [16]);
-  assert.ok(filesystemCommands[0].includes("PKNAME \"$root\" | head -1 | tr -d '[:space:]'"));
-  assert.ok(filesystemCommands[0].includes("PARTN \"$root\" | head -1 | tr -d '[:space:]'"));
-  settings.handle = prepared.handle;
-  settings.awsRootVolumeSizeGb = 16;
-  await service.ensureWorkerForRun();
+  await service.growDisk(prepared);
   assert.equal(settings.volumeExpansion, undefined);
-  assert.deepEqual(client.modifiedSizes, [16]);
-  assert.equal(filesystemAttempts, 2);
+  assert.deepEqual(client.modifiedSizes, [16], "EBS is not asked to grow again");
+  assert.equal(attempts, 2);
 });
 
 test("explicit disk input is rejected before settings or AWS are touched instead of silently clamped", async () => {
@@ -511,7 +468,7 @@ test("a size edit refuses discovery of a replacement or missing instance without
     client.discovered = discovered;
     const service = serviceWith(settings, new Map([[NEW_CREDS.accessKeyId, client]]));
     await assert.rejects(service.prepareWorker({ operationId: "resize-stale", expectedInstanceId: "i-old", rootVolumeSizeGb: 41 }), /instance changed/);
-    assert.equal(client.runCount, 0);
+    assert.equal(client.launches.length, 0);
     assert.equal(settings.handle, OLD_HANDLE);
     assert.equal(settings.awsRootVolumeSizeGb, 8);
   }
@@ -531,7 +488,7 @@ test("probeAccess leaves AWS's refusal intact while status() reports it as a mes
   assert.match(status.message ?? "", /not authorized/);
   client.describeError = undefined;
   assert.equal((await service.probeAccess()).state, "stopped");
-  assert.equal(client.runCount, 0);
+  assert.equal(client.launches.length, 0);
 });
 
 test("adoptCredentials saves pasted credentials only after they read the existing instance", async () => {
@@ -558,7 +515,7 @@ test("adoptCredentials saves pasted credentials only after they read the existin
   await service2.adoptCredentials(encodeWorkerBlob(NEW_CREDS));
   assert.equal(settings.credentials?.accessKeyId, NEW_CREDS.accessKeyId);
   assert.equal(settings.handle, OLD_HANDLE);
-  assert.equal(accepting.runCount, 0);
+  assert.equal(accepting.launches.length, 0);
 });
 
 test("an instance AWS no longer has is removed once it is older than AWS's visibility delay", async () => {
@@ -585,7 +542,7 @@ test("a new instance is not started over a saved instance that cannot be checked
       assert.equal(isAwsAuthorizationError(error), false);
       return true;
     });
-    assert.equal(client.runCount, 0);
+    assert.equal(client.launches.length, 0);
     assert.deepEqual(removed, []);
     assert.deepEqual(settings.handle, OLD_HANDLE);
   }
@@ -595,7 +552,7 @@ test("a new instance is not started over a saved instance that cannot be checked
     const client = new InstancesEc2Client();
     const service = serviceWith(settings, new Map([[OLD_CREDS.accessKeyId, client]]), { removeMachine });
     await assert.rejects(service.prepareWorker({ operationId: "fresh" }), /AWS does not show the previous instance i-old yet/);
-    assert.equal(client.runCount, 0, "no second instance beside one AWS has not shown yet");
+    assert.equal(client.launches.length, 0, "no second instance beside one AWS has not shown yet");
     assert.deepEqual(removed, []);
   }
 });

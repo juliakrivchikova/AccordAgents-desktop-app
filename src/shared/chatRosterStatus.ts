@@ -1,4 +1,4 @@
-import { activeRunSummaryForConversation } from "./chatActiveRuns";
+import { activeRunSummaryForConversation, chatParticipantIds } from "./chatActiveRuns";
 import { readParticipantCompactions } from "./chatRunState";
 import type { ChatParticipantRosterStatus } from "./chatParticipantStatus";
 import type { ChatAgentActivityEvent, ChatAppToolApproval, ChatBackgroundTask, Conversation } from "./types";
@@ -135,24 +135,6 @@ export function buildChatParticipantStatusMap(
   }
 
   return statuses;
-}
-
-function chatParticipantIds(conversation: Conversation): Set<string> {
-  const participants = conversation.metadata.participants;
-  const ids = new Set<string>();
-  if (!Array.isArray(participants)) {
-    return ids;
-  }
-  for (const item of participants) {
-    if (!item || typeof item !== "object" || Array.isArray(item)) {
-      continue;
-    }
-    const id = (item as { id?: unknown }).id;
-    if (typeof id === "string" && id.trim()) {
-      ids.add(id);
-    }
-  }
-  return ids;
 }
 
 /** Members whose own work in this chat is still live, as the chat's saved

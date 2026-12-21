@@ -4,13 +4,13 @@ import { mkdtemp, readFile, readdir, rm, utimes, writeFile, mkdir } from "node:f
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { HUB_SETUP_BLOB_PREFIX, parseHubServerBlob, type HubLinkConfig, type HubSetupState } from "../../shared/hubSetup";
+import { HUB_SETUP_BLOB_PREFIX, parseAllowedAddresses, parseHubServerBlob, type HubLinkConfig, type HubSetupState } from "../../shared/hubSetup";
 import { CommandError, type CommandOptions, type CommandResult } from "./command";
 import { createDeviceIdentity } from "./deviceIdentity";
 import { signHubText } from "./hubAuth";
 import { hubProofSigningText } from "../../shared/hubProtocol";
 import { buildHubSetupCommand, hubLaunchScript } from "./hubProvisioning";
-import { HubInstaller, hubActivateScript, hubCertificateScript, hubPrepareScript, hubServiceScript, hubServiceUnit, hubSetOwnerScript, hubStartOverScript, removeStaleHubTemp, sshQuoted, type HubLinkRequest } from "./hubInstaller";
+import { HubInstaller, hubActivateScript, hubAllowedAddressesScript, hubCertificateScript, hubPrepareScript, hubServiceScript, hubServiceUnit, hubSetOwnerScript, hubStartOverScript, removeStaleHubTemp, sshQuoted, type HubLinkRequest } from "./hubInstaller";
 
 const KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIG0eZ0lJqBq3mH5w2m7uQx0w8Y7j1o0a2n4b6c8d0e2f accordagents-hub";
 
@@ -47,6 +47,22 @@ test("the line the command prints is read back, with whatever was pasted around 
   assert.throws(() => parseHubServerBlob("accord-aws-v1:abc"), /accord-hub-v1/);
   assert.throws(() => parseHubServerBlob(blobFor("1.2.3.4; reboot")));
   assert.throws(() => parseHubServerBlob(blobFor("1.2.3.4", { hostKeys: ["ssh-ed25519 AAAA\n1.2.3.4 ssh-rsa EVIL"] })));
+});
+
+test("allowed addresses are read as typed and refused when they are not IPv4 addresses or ranges", () => {
+  assert.deepEqual(parseAllowedAddresses(" 203.0.113.7, 198.51.100.0/24\n203.0.113.7 "), ["203.0.113.7/32", "198.51.100.0/24"]);
+  assert.deepEqual(parseAllowedAddresses(""), []);
+  for (const bad of ["203.0.113.256", "203.0.113.7/33", "2001:db8::1", "203.0.113.7]; reboot", "example.com"]) assert.throws(() => parseAllowedAddresses(bad), /IPv4/);
+  assert.throws(() => parseAllowedAddresses(Array.from({ length: 31 }, (_, i) => `10.0.0.${i}`).join(",")), /At most 30/);
+  const blob = (allowedAddresses: unknown) => `${HUB_SETUP_BLOB_PREFIX}${Buffer.from(JSON.stringify({ version: 1, region: "us-east-1", instanceName: "accordagents-hub", ip: "3.14.15.92", user: "ubuntu", allowedAddresses })).toString("base64")}`;
+  assert.deepEqual(parseHubServerBlob(blob(["203.0.113.7/32"])).allowedAddresses, ["203.0.113.7/32"]);
+  assert.throws(() => parseHubServerBlob(blob(["203.0.113.7/32 reboot"])));
+  // The hub's own copy, beside AWS's firewall: written as root, or removed.
+  bashSyntax(hubAllowedAddressesScript(["203.0.113.7/32"]));
+  assert.match(hubAllowedAddressesScript(["203.0.113.7/32"]), /"addresses":\["203\.0\.113\.7\/32"\]/);
+  assert.equal(hubAllowedAddressesScript([]), "rm -f /var/lib/accordagents-hub/allowed-addresses.json");
+  assert.throws(() => hubAllowedAddressesScript(["1.2.3.4/32' ; reboot"]));
+  assert.match(hubServiceUnit(), /--allowed-addresses \/var\/lib\/accordagents-hub\/allowed-addresses\.json/);
 });
 
 test("every script the installer runs on the server is valid bash", () => {
@@ -354,6 +370,16 @@ k=$(grep -o 'PAIR-[0-9]*' "$key"); c=$(grep -o 'PAIR-[0-9]*' "$cert")
   assert.equal(parseHubServerBlob(runIt()).ip, "3.14.15.92");
   const started = execFileSync("cat", [path.join(dir, "aws.log")], { encoding: "utf8" }).split("\n").filter((line) => line.includes("start-instance")).length;
   assert.equal(started, 2);
+  // With allowed addresses: SSH and the app's port take only them, 80 stays
+  // open for the certificate check, and the line says what was set.
+  const before = execFileSync("cat", [path.join(dir, "aws.log")], { encoding: "utf8" });
+  assert.ok(before.split("\n").filter((line) => line.includes("put-instance-public-ports")).every((line) => !line.includes("cidrs")), "no list: any address");
+  const limited = buildHubSetupCommand("us-east-1", KEY, NONCE, "darwin", ["203.0.113.7/32", "198.51.100.0/24"]);
+  const line = execFileSync("zsh", ["-c", limited], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, LANG: "C" }, encoding: "utf8" });
+  assert.deepEqual(parseHubServerBlob(line).allowedAddresses, ["203.0.113.7/32", "198.51.100.0/24"]);
+  const ports = execFileSync("cat", [path.join(dir, "aws.log")], { encoding: "utf8" }).split("\n").filter((entry) => entry.includes("put-instance-public-ports")).at(-1);
+  assert.equal(ports?.split("--port-infos ")[1], "fromPort=22,toPort=22,protocol=tcp,cidrs=[203.0.113.7/32,198.51.100.0/24] fromPort=80,toPort=80,protocol=tcp fromPort=443,toPort=443,protocol=tcp,cidrs=[203.0.113.7/32,198.51.100.0/24]");
+  assert.throws(() => buildHubSetupCommand("us-east-1", KEY, NONCE, "darwin", ["1.2.3.4/32]' ; reboot"]));
   // AWS that reports no keys for the server: no line, nothing logged in to.
   await writeFile(path.join(dir, "nokeys"), "");
   const sshCalls = execFileSync("cat", [path.join(dir, "ssh.log")], { encoding: "utf8" }).split("\n").length;

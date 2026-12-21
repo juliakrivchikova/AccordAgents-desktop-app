@@ -78,8 +78,11 @@ import type { ResolvedChatParticipantRole } from "../types";
  *  CLAUDE.md/AGENTS.md, update/archive superseded notes) and separated
  *  board task rules into MEMBER_TASK_BOARD_INSTRUCTIONS. 42: an Accord's
  *  subject is User's question verbatim, with at most one line saying where
- *  the context is (DEFAULT_MAIN_SESSION_INSTRUCTIONS). */
-const CHAT_ROLE_RUNTIME_CONFIG_VERSION = 42;
+ *  the context is (DEFAULT_MAIN_SESSION_INSTRUCTIONS). 43: Codex members reach
+ *  Chrome through node_repl, else offer Playwright (codexBrowserInstructions).
+ *  44: a new member runs where the main session runs; another place, or its
+ *  Manage members ask, goes through User's card (DEFAULT_MAIN_SESSION_INSTRUCTIONS). */
+const CHAT_ROLE_RUNTIME_CONFIG_VERSION = 44;
 
 export function memoryIndexKey(conversationId: string, participantId: string): string {
   return `${conversationId}\u0000${participantId}`;

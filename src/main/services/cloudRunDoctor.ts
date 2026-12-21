@@ -1,3 +1,4 @@
+import { headlessBrowserInstallScript, type MachineHelperAptPackage, type MachineRootAction } from "./machineRootHelper";
 import type {
   ChatProviderKind,
   CloudCliKind,
@@ -8,17 +9,10 @@ import type {
   CloudRunWorkerSettings,
   CloudRunWorkerSetupProgress
 } from "../../shared/types";
-import {
-  buildCloudRunSshTarget,
-  cloudRunSshOptionArgs,
-  normalizeCloudRunWorkerSettings,
-  shellQuotePosix
-} from "./cloudRunWorkers";
+import { normalizeCloudRunWorkerSettings, shellQuotePosix } from "./cloudRunWorkers";
 import { CommandError, runCommand } from "./command";
-import { isTransientSshError, runWithSshRetries } from "./sshRetry";
 import type { RemoteRunWorkerTarget } from "./remoteWorkerTarget";
-import { remoteProfileCommand } from "./remoteWorkerTarget";
-import { machineMaintenanceCommand, type MachineMaintenanceTarget } from "./machineMaintenanceCommand";
+import type { MachineMaintenanceTarget } from "./machineMaintenanceCommand";
 import { CloudRunClaudeAuth } from "./cloudRunClaudeAuth";
 import { isCloudCliKind } from "../../shared/cloudRunPreparation";
 import type { Readable } from "node:stream";
@@ -36,7 +30,7 @@ const BASE_REQUIRED_CHECKS: ReadonlySet<CloudRunWorkerCheckId> = new Set([
 ]);
 
 const CHECK_LABELS: Record<CloudRunWorkerCheckId, string> = {
-  "connect": "SSH connection",
+  "connect": "Running the checks",
   "sudo": "Passwordless sudo",
   "rsync": "rsync",
   "git": "git",
@@ -58,7 +52,7 @@ const CHECK_LABELS: Record<CloudRunWorkerCheckId, string> = {
   "sqlite3": "sqlite3 CLI"
 };
 
-interface CloudRunDoctorOptions {
+export interface CloudRunDoctorOptions {
   requirePersistentStorage?: boolean;
   requiredProviderKind?: ChatProviderKind;
   requiredProviderKinds?: ChatProviderKind[];
@@ -90,32 +84,38 @@ export interface CloudRunSshExecRequest {
 }
 
 export interface CloudRunDoctorServiceOptions {
-  // Injectable for tests. Returns stdout; throws on non-zero exit/timeouts.
-  sshExec?: (request: CloudRunSshExecRequest) => Promise<string>;
+  /** Runs a command on the machine, in its own shell (the machine runs its
+   *  checks and installs itself: src/machine/maintenance.ts). Returns stdout;
+   *  throws on a non-zero exit or a timeout. Nothing reaches a machine over
+   *  SSH (agreement «единый механизм…», 2.10). */
+  sshExec: (request: CloudRunSshExecRequest) => Promise<string>;
   localGitIdentity?: () => Promise<{ name?: string; email?: string }>;
-  openExternal?: (url: string) => void;
   logger?: (event: string, payload: Record<string, unknown>) => void;
-  /** Covers AWS Start/Check/Set up as well as the participant picker. */
-  environmentForWorker?: (worker: RemoteRunWorkerTarget, readOnly: boolean) => Promise<{ profileHome?: string; workerRoot?: string }>;
+  /** On the machine itself: what it does as root goes through its root
+   *  helper (machineRootHelper.ts) instead of sudo over SSH. */
+  rootCommand?: (request: MachineRootAction) => string;
+  /** On the machine itself: its root helper is there, so it installs as
+   *  root without a blanket passwordless sudo (an encrypted machine has none). */
+  rootHelperReady?: () => boolean;
 }
 
 export class CloudRunDoctorService {
   private readonly sshExec: (request: CloudRunSshExecRequest) => Promise<string>;
   private readonly localGitIdentity: () => Promise<{ name?: string; email?: string }>;
-  private readonly openExternal?: (url: string) => void;
   private readonly logger?: (event: string, payload: Record<string, unknown>) => void;
-  private readonly environmentForWorker?: CloudRunDoctorServiceOptions["environmentForWorker"];
+  private readonly rootCommand?: CloudRunDoctorServiceOptions["rootCommand"];
+  private readonly rootHelperReady?: CloudRunDoctorServiceOptions["rootHelperReady"];
   private readonly claudeAuth: CloudRunClaudeAuth;
   /** Codex and Grok sign-ins waiting on the User, by request id, so Skip ends them. */
   private readonly deviceLogins = new Map<string, AbortController>();
 
-  constructor(options: CloudRunDoctorServiceOptions = {}) {
-    this.sshExec = options.sshExec ?? defaultSshExec;
+  constructor(options: CloudRunDoctorServiceOptions) {
+    this.sshExec = options.sshExec;
     this.localGitIdentity = options.localGitIdentity ?? defaultLocalGitIdentity;
-    this.openExternal = options.openExternal;
     this.logger = options.logger;
-    this.environmentForWorker = options.environmentForWorker;
-    this.claudeAuth = new CloudRunClaudeAuth(this.sshExec, this.openExternal);
+    this.rootCommand = options.rootCommand;
+    this.rootHelperReady = options.rootHelperReady;
+    this.claudeAuth = new CloudRunClaudeAuth(this.sshExec);
   }
 
   submitAuthCode(requestId: string, code: string): void { this.claudeAuth.submit(requestId, code); }
@@ -125,19 +125,15 @@ export class CloudRunDoctorService {
   }
   isAuthActive(requestId: string): boolean { return this.claudeAuth.isActive(requestId) || this.deviceLogins.has(requestId); }
 
-  private async resolveWorker(settings: CloudRunWorkerSettings, options: CloudRunDoctorOptions, readOnly = false): Promise<(RemoteRunWorkerTarget & { maintenance?: MachineMaintenanceTarget }) | undefined> {
-    const worker = workerTarget(settings, options.maintenance, options.profileHome);
-    if (worker && !Object.hasOwn(options, "profileHome") && this.environmentForWorker) {
-      Object.assign(worker, await this.environmentForWorker(worker, readOnly));
-    }
-    return worker;
+  private async resolveWorker(settings: CloudRunWorkerSettings, options: CloudRunDoctorOptions): Promise<(RemoteRunWorkerTarget & { maintenance?: MachineMaintenanceTarget }) | undefined> {
+    return workerTarget(settings, options.maintenance, options.profileHome);
   }
 
   async diagnose(
     settings: CloudRunWorkerSettings,
     options: CloudRunDoctorOptions = {}
   ): Promise<CloudRunWorkerDoctorReport> {
-    const worker = await this.resolveWorker(settings, options, true);
+    const worker = await this.resolveWorker(settings, options);
     if (!worker) {
       return failedReport("connect", "Worker host is not configured.");
     }
@@ -150,9 +146,14 @@ export class CloudRunDoctorService {
         retryAttempts: 1
       });
     } catch (error) {
-      return failedReport("connect", sshConnectionFailureDetail(errorMessage(error)));
+      return failedReport("connect", checksFailureDetail(errorMessage(error)));
     }
-    const checks = parseProbeOutput(output, options);
+    const parsed = parseProbeOutput(output, options);
+    // An encrypted machine has no blanket sudo: its fixes run as root through
+    // the root helper, which is all the "sudo" check stands for.
+    const checks = this.rootCommand && this.rootHelperReady?.() === true
+      ? parsed.map((check) => check.id === "sudo" ? { ...check, status: "pass" as const, detail: undefined } : check)
+      : parsed;
     const failing = checks.filter((check) => check.status === "fail");
     const warning = checks.filter((check) => check.status === "warn");
     const ok = failing.length === 0;
@@ -193,7 +194,7 @@ export class CloudRunDoctorService {
     }
     const hasSudo = !failing("sudo");
 
-    const aptPackages: string[] = [];
+    const aptPackages: MachineHelperAptPackage[] = [];
     if (failing("rsync")) aptPackages.push("rsync");
     if (failing("git")) aptPackages.push("git");
     if (failing("gh")) aptPackages.push("gh");
@@ -209,32 +210,33 @@ export class CloudRunDoctorService {
     if (hasSudo) {
       if (aptPackages.length > 0) {
         await progress("apt", `Installing ${aptPackages.join(", ")}…`);
-        await this.fix(worker, `sudo -n DEBIAN_FRONTEND=noninteractive apt-get update -qq && sudo -n DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ${aptPackages.join(" ")}`);
+        await this.fix(worker, this.root({ action: "apt", packages: aptPackages },
+          `sudo -n DEBIAN_FRONTEND=noninteractive apt-get update -qq && sudo -n DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ${aptPackages.join(" ")}`));
       }
       if (failing("node")) {
         // Distro nodejs is too old for the codex npm wrapper; use NodeSource 22
         // to match the proven worker provisioning.
         await progress("node", "Installing Node.js 22 (NodeSource)…");
-        await this.fix(worker, "curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -nE bash - && sudo -n DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nodejs");
+        await this.fix(worker, this.root({ action: "node22" }, "curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -nE bash - && sudo -n DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nodejs"));
       }
       if (failing("browser")) {
         // Ubuntu's `chromium` is snap-backed and unreliable on a headless EC2
         // box, so install Google's .deb. It also pulls the GTK/NSS/ALSA stack
         // Electron needs, which is why this runs before any Electron QA.
-        await progress("browser", "Installing Google Chrome (headless browser QA)…");
-        await this.fix(worker, "tmp=\"$(mktemp -d)\" && curl -fsSL -o \"$tmp/chrome.deb\" https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb && sudo -n DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \"$tmp/chrome.deb\" && rm -rf \"$tmp\"");
+        await progress("browser", "Installing the headless browser for browser QA…");
+        await this.fix(worker, this.root({ action: "chrome" }, `sudo -n bash -c ${shellQuotePosix(headlessBrowserInstallScript())}`));
       }
       if (blocking("codex")) {
         await progress("codex", "Installing the Codex CLI…");
-        await this.fix(worker, "sudo -n npm install -g @openai/codex");
+        await this.fix(worker, this.root({ action: "npm-global", package: "@openai/codex" }, "sudo -n npm install -g @openai/codex"));
       }
       if (blocking("claude")) {
         await progress("claude", "Installing the Claude Code CLI…");
-        await this.fix(worker, "sudo -n npm install -g @anthropic-ai/claude-code");
+        await this.fix(worker, this.root({ action: "npm-global", package: "@anthropic-ai/claude-code" }, "sudo -n npm install -g @anthropic-ai/claude-code"));
       }
       if (failing("userns")) {
         await progress("userns", "Allowing unprivileged user namespaces (required by the Codex sandbox)…");
-        await this.fix(worker, "sudo -n sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 && printf 'kernel.apparmor_restrict_unprivileged_userns=0\\n' | sudo -n tee /etc/sysctl.d/99-accordagents-userns.conf > /dev/null");
+        await this.fix(worker, this.root({ action: "userns" }, "sudo -n sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 && printf 'kernel.apparmor_restrict_unprivileged_userns=0\\n' | sudo -n tee /etc/sysctl.d/99-accordagents-userns.conf > /dev/null"));
       }
     }
     // Grok's own installer needs no sudo: it puts grok in ~/.grok/bin of the
@@ -286,6 +288,32 @@ export class CloudRunDoctorService {
     return this.diagnose(scopedSettings, scopedOptions);
   }
 
+  /**
+   * One CLI's own sign-in and nothing else, as the setup runs it: a machine
+   * runs this for the computer that asked, through the server (agreement
+   * «единый механизм…», 2.4). Its steps carry the sign-in page and code as
+   * the setup's do. Throws when the sign-in did not complete.
+   */
+  async signIn(
+    settings: CloudRunWorkerSettings,
+    provider: CloudCliKind,
+    onProgress: (progress: CloudRunWorkerSetupProgress) => void | Promise<unknown>,
+    options: CloudRunDoctorOptions = {}
+  ): Promise<void> {
+    const worker = await this.resolveWorker(settings, options);
+    if (!worker) throw new Error("Worker host is not configured.");
+    if (provider === "claude-code") {
+      await this.claudeAuth.run(worker, onProgress);
+      return;
+    }
+    let ended: { outcome: NonNullable<CloudRunWorkerSetupProgress["signInOutcome"]>; message: string } | undefined;
+    await this.runDeviceAuth(worker, (stage, message, extra = {}) => {
+      if (extra.signInOutcome) ended = { outcome: extra.signInOutcome, message };
+      return onProgress({ stage, message, ...extra });
+    }, provider);
+    if (ended?.outcome !== "completed") throw new Error(ended?.message ?? "The sign-in did not complete.");
+  }
+
   async waitForCloudInit(
     settings: CloudRunWorkerSettings,
     onProgress?: (progress: CloudRunWorkerSetupProgress) => void | Promise<unknown>
@@ -298,6 +326,10 @@ export class CloudRunDoctorService {
       command: "command -v cloud-init >/dev/null 2>&1 && sudo -n cloud-init status --wait >/dev/null || true",
       timeoutMs: 10 * 60_000
     });
+  }
+
+  private root(request: MachineRootAction, overSsh: string): string {
+    return this.rootCommand ? this.rootCommand(request) : overSsh;
   }
 
   private async fix(worker: RemoteRunWorkerTarget, command: string): Promise<void> {
@@ -329,7 +361,6 @@ export class CloudRunDoctorService {
     let buffered = "";
     let authUrl: string | undefined;
     let authCode: string | undefined;
-    let opened = false;
     let lastProgressKey = "";
     let published: Promise<unknown> = Promise.resolve();
     let publishError: unknown;
@@ -371,10 +402,6 @@ export class CloudRunDoctorService {
               await progress(stage, challenge.authCode
                 ? `Approve the ${name} sign-in with the device code.`
                 : `Approve the ${name} sign-in; waiting for the device code…`, challenge);
-              if (!opened && !abort.signal.aborted) {
-                opened = true;
-                this.openExternal?.(challenge.authUrl);
-              }
             }).catch(error => { publishError = error; abort.abort(); });
           }
         }
@@ -415,7 +442,7 @@ function workerTarget(settings: CloudRunWorkerSettings, maintenance?: MachineMai
   return normalized.host ? { ...normalized, host: normalized.host, maintenance, profileHome } : undefined;
 }
 
-// One SSH round-trip probing everything; each line is `key=value`. Grok is
+// One pass probing everything; each line is `key=value`. Grok is
 // probed only where a Grok member needs it or its sign-in is offered, beside
 // the rest rather than after it: `grok models` asks x.ai, as the Codex probe
 // asks OpenAI, and the two waits must not add up against PROBE_TIMEOUT_MS.
@@ -661,64 +688,8 @@ function failedReport(id: CloudRunWorkerCheckId, detail: string): CloudRunWorker
   };
 }
 
-async function defaultSshExec(request: CloudRunSshExecRequest): Promise<string> {
-  const target = buildCloudRunSshTarget(request.worker);
-  // Some networks (e.g. a client behind a lossy VPN to a distant region) drop
-  // packets during SSH's multi-round-trip key exchange, so a single attempt
-  // fails at "banner exchange" ~half the time even though a fresh attempt
-  // usually succeeds. Retry transient connection failures. For streaming /
-  // interactive commands (device-auth) it is only safe to retry if nothing was
-  // emitted yet — a drop before the login prints its URL is just a failed
-  // connect, but re-running after output would double-prompt.
-  let producedOutput = false;
-  const onStdout = request.onStdout
-    ? (chunk: string) => {
-        producedOutput = true;
-        request.onStdout?.(chunk);
-      }
-    : undefined;
-  const sshArgs = request.keepAlive === "none"
-    ? withoutServerAliveOptions(cloudRunSshOptionArgs(request.worker))
-    : cloudRunSshOptionArgs(request.worker);
-  const result = await runWithSshRetries(
-    () => runCommand("ssh", [
-      ...sshArgs,
-      target,
-      remoteProfileCommand(request.worker.profileHome, request.worker.maintenance
-        ? machineMaintenanceCommand(request.worker.maintenance, `bash -c ${shellQuotePosix(request.command)}`)
-        : request.command)
-    ], {
-      timeoutMs: request.timeoutMs,
-      onStdout,
-      inputStream: request.inputStream,
-      signal: request.signal
-    }),
-    {
-      attempts: request.worker.maintenance ? 1 : request.retryAttempts,
-      signal: request.signal,
-      isTransient: (error) => !producedOutput && isTransientSshError(error)
-    }
-  );
-  return result.stdout;
-}
-
-function withoutServerAliveOptions(args: string[]): string[] {
-  const next: string[] = [];
-  for (let index = 0; index < args.length; index += 1) {
-    if (
-      args[index] === "-o" &&
-      (args[index + 1]?.startsWith("ServerAliveInterval=") ||
-        args[index + 1]?.startsWith("ServerAliveCountMax="))
-    ) {
-      index += 1;
-      continue;
-    }
-    next.push(args[index]);
-  }
-  return next;
-}
-
-async function defaultLocalGitIdentity(): Promise<{ name?: string; email?: string }> {
+/** This computer's git identity (`git config --global`). */
+export async function defaultLocalGitIdentity(): Promise<{ name?: string; email?: string }> {
   const read = async (key: string): Promise<string | undefined> => {
     try {
       const result = await runCommand("git", ["config", "--global", key], { timeoutMs: 10_000 });
@@ -734,16 +705,6 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function sshConnectionFailureDetail(message: string): string {
-  if (isLikelyAwsKeyMismatch(message)) {
-    return `SSH connection failed: ${message} This looks like the local AWS worker private key is missing or does not match the EC2 key pair. Delete and recreate the AWS worker; EC2 key pairs are only applied when an instance is launched.`;
-  }
-  return `SSH connection failed: ${message}`;
-}
-
-function isLikelyAwsKeyMismatch(message: string): boolean {
-  const lower = message.toLowerCase();
-  return lower.includes("permission denied (publickey)")
-    || lower.includes("identity file") && lower.includes("not accessible")
-    || lower.includes(".pem") && lower.includes("no such file");
+function checksFailureDetail(message: string): string {
+  return `The machine could not run its checks: ${message}`;
 }

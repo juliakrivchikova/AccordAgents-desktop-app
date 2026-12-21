@@ -885,6 +885,9 @@ test("agy ACP session/fork copies sessions with per-turn cuts, fallback notices,
       assert.deepEqual([(await run(cutByTime.entry, "hi")).forkCutMissed, (await cutByTime.log()).find((m) => m.method === "session/fork")?.params._meta], [undefined, { jetbrains: { air: { fork: { messageId: "step-1" } } } }]);
       const refusedSaid: string[] = [], refused = start({ ...access("default"), forkFromSessionId: "known-session", forkCut: { at: "step-99999" }, onForkCutMissed: (r) => refusedSaid.push(r) });
       assert.deepEqual([(await run(refused.entry, "hi")).forkCutMissed, refusedSaid, (await refused.log()).filter((m) => m.method === "session/fork").length], ["that reply is not in its session", ["that reply is not in its session"], 2]);
+      const exact = start({ ...access("default"), forkFromSessionId: "known-session", forkCut: { at: "step-99999", exact: true } });
+      await assert.rejects(run(exact.entry, "hi"), (e: Error & { forkCopyFailed?: boolean; forkCutMissed?: string }) => e.forkCopyFailed === true && e.forkCutMissed === "that reply is not in its session");
+      assert.equal((await exact.log()).filter((m) => m.method === "session/fork").length, 1, "Fork from here: no copy rather than a whole one");
       const goneSaid: string[] = [], gone = start({ ...access("default"), forkFromSessionId: "known-session", forkCut: { at: "step-1", sessionId: "lost-session" }, onForkCutMissed: (r) => goneSaid.push(r) });
       const resGone = await run(gone.entry, "hi");
       assert.deepEqual([resGone.forkCutMissed, goneSaid], ["its session changed after its last reply, and that earlier session is gone", [resGone.forkCutMissed]]);

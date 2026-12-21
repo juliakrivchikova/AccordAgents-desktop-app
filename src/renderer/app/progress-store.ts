@@ -1,7 +1,7 @@
 import { restartingMembers, type MemberRestartInProgress } from "../../shared/memberRestart";
 import type { AgentRunProgress, ReviewProgress } from "../../shared/types";
 import { liveMessageProgressById } from "../components/chat/chat-conversation-progress";
-import { PROGRESS_LOG_LIMIT, appendProgress } from "./progress-log";
+import { appendProgress } from "./progress-log";
 
 export {
   useChatThinkingRows,
@@ -181,11 +181,10 @@ function syncNonMessageRunFromLog(runId: string): void {
 /** Appends a progress event preserving appendProgress semantics (500-item cap,
  *  body eviction, carried plan) and schedules scoped notifications. */
 export function recordProgress(item: ReviewProgress): void {
-  const evicted = log.length >= PROGRESS_LOG_LIMIT ? log[0] : undefined;
-  appendProgress(log, item);
+  const dropped = appendProgress(log, item);
   const pushed = log[log.length - 1]!;
 
-  if (evicted && log[0] !== evicted) {
+  for (const evicted of dropped) {
     const evictedMsgId = evicted.agentProgress?.messageId;
     if (evictedMsgId) {
       if (liveByMessageId.get(evictedMsgId) === evicted.agentProgress) {

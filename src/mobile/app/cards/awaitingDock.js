@@ -4,6 +4,7 @@ import { mobileSharedRules } from "../members/avatars.js";
 import { sessionsChoiceElement } from "../sessions/sessionsCards.js";
 import { openMemberSession } from "../sessions/sessionsState.js";
 import { controlCardElement } from "./controlCard.js";
+import { machineCardElement, machineItemSignature } from "./machineCards.js";
 import { controlCardSignature } from "./tailCards.js";
 
 // Everything that waits for the User's answer, pinned above the composer
@@ -36,11 +37,13 @@ export function awaitingDockItems(cards, alertRows, memberChoiceOf) {
 }
 
 function itemSignature(item) {
+  if (item.machine) return machineItemSignature(item);
   if (item.card) return controlCardSignature(item.card) + (item.memberChoice ? JSON.stringify(item.memberChoice) : "");
   return JSON.stringify([item.entry.urgentAlert, item.entry.participantLabel, item.entry.content]);
 }
 
 function itemElement(item) {
+  if (item.machine) return machineCardElement(item);
   if (item.card && item.memberChoice) {
     // "… asks" over the card, opening the member's session, as on the timeline.
     const row = document.createElement("div");
@@ -62,9 +65,10 @@ function itemElement(item) {
 }
 
 /** Draws the dock, over every composer of the chat (its threads and its
- *  members' sessions too): a card asked there waits for her there as well. */
-export function renderAwaitingDock(items) {
-  const dock = document.getElementById("awaiting-dock");
+ *  members' sessions too): a card asked there waits for her there as well.
+ *  New chat has a dock of its own for the machines' cards. */
+export function renderAwaitingDock(items, dockId) {
+  const dock = document.getElementById(dockId || "awaiting-dock");
   if (!dock) return;
   wireAwaitingDock(dock);
   const shown = items;

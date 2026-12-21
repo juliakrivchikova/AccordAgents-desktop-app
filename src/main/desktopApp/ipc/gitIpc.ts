@@ -1,8 +1,7 @@
 import { RecentReads } from "./recentReads";
-import type { GitRepoInfo } from "../../../shared/types";
 import { FOLDER_BUSY_REASON, folderBusy } from "../../../shared/newChat";
 import { ipcMain } from "electron";
-import type { GitDiffRequest, GitSwitchBranchRequest, ListChatPullRequestsRequest, RepoFileSearchRequest } from "../../../shared/types";
+import type { GitDiffRequest, GitRepoInfo, GitSwitchBranchRequest, ListChatPullRequestsRequest, RepoFileSearchRequest } from "../../../shared/types";
 import type { DesktopApp } from "../desktopApp";
 
 export function registerGitIpc(desktopApp: DesktopApp): void {
@@ -31,16 +30,9 @@ export function registerGitIpc(desktopApp: DesktopApp): void {
     const conversationId = typeof request?.conversationId === "string" ? request.conversationId : "";
     const query = typeof request?.query === "string" ? request.query : "";
     const limit = typeof request?.limit === "number" ? request.limit : undefined;
-    let repoPath = "";
-    if (conversationId) {
-      const conversation = await desktopApp.storageService.getConversation(conversationId);
-      repoPath = conversation?.repoPath ?? "";
-    } else {
-      repoPath = typeof request?.repoPath === "string" ? request.repoPath.trim() : "";
-    }
-    if (!repoPath) {
-      return [];
-    }
-    return desktopApp.gitService.searchRepoFiles(repoPath, query, limit);
+    const repoPath = conversationId
+      ? (await desktopApp.storageService.getConversation(conversationId))?.repoPath ?? ""
+      : typeof request?.repoPath === "string" ? request.repoPath.trim() : "";
+    return repoPath ? desktopApp.gitService.searchRepoFiles(repoPath, query, limit) : [];
   });
 }

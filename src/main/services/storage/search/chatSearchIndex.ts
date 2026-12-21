@@ -1,5 +1,6 @@
 import type { ChatMessage, Conversation } from "../../../../shared/types";
 import type { ChatSearchDocument } from "../../../../shared/chatSearchDocuments";
+import { messageSettledBeforeSql } from "../../messageAtMoment";
 import { sanitizeConversationWarnings } from "../../../../shared/warnings";
 import { SQLITE_MIGRATION_TIMEOUT_MS } from "../constants";
 import { clearLegacyAccordState, isStoredChatParticipant } from "../conversations/conversationBody";
@@ -402,11 +403,18 @@ export class ChatSearchIndex {
     offset?: number;
     /** Best match first (a member's search by any word), not newest chat first. */
     orderByRank?: boolean;
+    /** Only messages that stood complete strictly before this ISO moment (a
+     *  member's search of a past moment: services/messageAtMoment.ts). */
+    settledBefore?: string;
   }): Promise<StoredChatSearchQueryResult> {
     await this.ensureChatSearchIndex();
     if (request.conversationIds.length === 0) {
       return { titleMatches: [], messageMatches: [], messageMatchCount: 0, matchedChatCount: 0 };
     }
+    const written = request.settledBefore
+      ? `exists (select 1 from conversation_messages m where m.conversation_id = chat_search_fts.conversation_id
+          and m.message_id = chat_search_fts.message_id and ${messageSettledBeforeSql("m", request.settledBefore)})`
+      : "1";
     const rows = await this.storage.sqlite.queryJson<{
       rowKind: "title" | "message" | "counts";
       conversationId?: string | null;
@@ -461,6 +469,7 @@ export class ChatSearchIndex {
         where chat_search_fts match ${sqlString(request.matchQuery)}
           and conversation_id in ${sqlStringList(request.conversationIds)}
           and document_kind = 'message'
+          and ${written}
         order by ${request.orderByRank ? "bm25(chat_search_fts) asc, " : ""}conversation_updated_at desc, conversation_id asc, created_at asc, message_id asc
         limit ${request.limit}
         offset ${Math.max(0, Math.floor(request.offset ?? 0))}
@@ -483,6 +492,7 @@ export class ChatSearchIndex {
         from chat_search_fts
         where chat_search_fts match ${sqlString(request.matchQuery)}
           and conversation_id in ${sqlStringList(request.conversationIds)}
+          and (document_kind <> 'message' or ${written})
       )
       select * from (
         select * from title_matches

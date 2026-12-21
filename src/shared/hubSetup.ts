@@ -21,6 +21,9 @@ export interface HubServerBlob {
   /** The server's SSH host keys as AWS reports them ("<algorithm> <key>"):
    *  the desktop trusts exactly these instead of the first key it sees. */
   hostKeys?: string[];
+  /** The only addresses the server lets in (IPv4 ranges, "a.b.c.d/n"), as
+   *  the command set them in AWS's firewall; none: any address. */
+  allowedAddresses?: string[];
 }
 
 /** The server as the desktop remembers it after setup. */
@@ -71,6 +74,8 @@ export interface HubSetupState {
 
 export interface HubSetupCommandRequest {
   region: string;
+  /** The addresses the server is to let in, as typed; empty: any address. */
+  allowedAddresses?: string;
 }
 
 export interface HubSetupCommandResult {
@@ -84,6 +89,28 @@ export interface HubInstallRequest {
   blob?: string;
   /** The User agreed to start over a server another computer set up. */
   startOver?: boolean;
+}
+
+/** AWS's firewall takes this many ranges per port at most. */
+export const HUB_MAX_ALLOWED_ADDRESSES = 30;
+const ALLOWED_RANGE = /^((?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d))\/(3[0-2]|[12]?\d)$/;
+
+/** Addresses as typed (commas, spaces or lines between them): each an IPv4
+ *  address or range, written as AWS's firewall takes it ("a.b.c.d/n"). */
+export function parseAllowedAddresses(text: string): string[] {
+  const ranges: string[] = [];
+  for (const part of text.split(/[\s,;]+/).filter(Boolean)) {
+    const range = part.includes("/") ? part : `${part}/32`;
+    if (!ALLOWED_RANGE.test(range)) throw new Error(`"${part.slice(0, 64)}" is not an IPv4 address or range such as 203.0.113.7 or 203.0.113.0/24.`);
+    if (!ranges.includes(range)) ranges.push(range);
+  }
+  if (ranges.length > HUB_MAX_ALLOWED_ADDRESSES) throw new Error(`At most ${HUB_MAX_ALLOWED_ADDRESSES} addresses or ranges.`);
+  return ranges;
+}
+
+export function isAllowedAddressList(value: unknown): value is string[] {
+  return Array.isArray(value) && value.length > 0 && value.length <= HUB_MAX_ALLOWED_ADDRESSES &&
+    value.every((range) => typeof range === "string" && ALLOWED_RANGE.test(range));
 }
 
 const REGION = /^[a-z]{2}(?:-[a-z]+)+-\d$/;
@@ -129,12 +156,14 @@ export function parseHubServerBlob(text: string): HubServerBlob {
   }
   if (!isHubServerAddress(value) ||
       (value.nonce !== undefined && !isHubNonce(value.nonce)) ||
-      (value.hostKeys !== undefined && (!Array.isArray(value.hostKeys) || value.hostKeys.length > 8 || !value.hostKeys.every((key) => typeof key === "string" && HOST_KEY.test(key))))) {
+      (value.hostKeys !== undefined && (!Array.isArray(value.hostKeys) || value.hostKeys.length > 8 || !value.hostKeys.every((key) => typeof key === "string" && HOST_KEY.test(key)))) ||
+      (value.allowedAddresses !== undefined && !isAllowedAddressList(value.allowedAddresses))) {
     throw new Error("The pasted line does not describe a server; run the command again and paste its last line.");
   }
   return {
     version: 1, region: value.region as string, instanceName: value.instanceName as string, ip: value.ip as string, user: value.user as string,
     ...(value.nonce ? { nonce: value.nonce } : {}),
-    ...(value.hostKeys?.length ? { hostKeys: value.hostKeys } : {})
+    ...(value.hostKeys?.length ? { hostKeys: value.hostKeys } : {}),
+    ...(value.allowedAddresses?.length ? { allowedAddresses: value.allowedAddresses } : {})
   };
 }

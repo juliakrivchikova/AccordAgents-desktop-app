@@ -5,6 +5,7 @@ import type {
   ChatProviderKind,
   Conversation
 } from "../../shared/types";
+import { CHAT_DELIVERY_POLICY_OPTIONS, resolveChatDeliveryTargets, type ChatDispatchReplyContext } from "../../shared/chatDeliveryPolicy";
 import { chatParticipants } from "../components/chat/chat-conversation-data";
 import { chatParticipantMentionHandle } from "../components/conversation/conversation-display";
 import {
@@ -61,6 +62,13 @@ export function initialChatTitle(initialMessage: string, imageAttachments: ChatI
   if (imageAttachments.length > 0) return newChatTitle(initialMessage, imageAttachments[0]?.filename, true);
   if (fileAttachments.length > 0) return newChatTitle(initialMessage, fileAttachments[0]?.filename, false);
   return newChatTitle(initialMessage);
+}
+
+/** Who a message goes to, as the app routes it (chatDeliveryPolicy.ts): its
+ *  just-sent copy says so, so a busy member's queue takes it at once (timelineBottom.ts). */
+export function deliveryTargetIds(conversation: Conversation, content: string, context: ChatDispatchReplyContext): string[] {
+  const participants = chatParticipants(conversation);
+  return resolveChatDeliveryTargets({ conversation, participants, content, context, options: CHAT_DELIVERY_POLICY_OPTIONS }).targets.map((target) => target.id);
 }
 
 export function hasMultipleMentionedParticipants(content: string, conversation: Conversation): boolean {

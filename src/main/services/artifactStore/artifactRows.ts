@@ -19,6 +19,7 @@ export interface ArtifactRow {
   archivedAt: string | null;
   originMessageId: string | null;
   rationale: string | null;
+  subject: string | null;
 }
 
 export interface ArtifactDraftRow {
@@ -98,7 +99,8 @@ export const ARTIFACT_SELECT = `
     updated_at as updatedAt,
     archived_at as archivedAt,
     origin_message_id as originMessageId,
-    rationale
+    rationale,
+    subject
   from artifacts
 `;
 

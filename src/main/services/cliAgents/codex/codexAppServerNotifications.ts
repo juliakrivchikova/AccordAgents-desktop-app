@@ -16,7 +16,7 @@ import { codexContextUsage } from "./execOutput";
 import { codexFileEdits } from "./codexFileEdits";
 import type { CodexAppServerPendingTurn } from "./types";
 import { handleCodexAppServerNotice } from "./appServerNotices";
-import { emitLiveOutput, emitStatusRow, endCliStatusRow, endCliThought, endHookRows, showCliStatusRow } from "../runs/outputText";
+import { emitLiveOutput, emitStatusRow, endCliStatusRow, endCliThought, showCliStatusRow } from "../runs/outputText";
 import { asRecord, findStringField, stringField } from "../runs/records";
 import type { CliDependencies } from "../dependencies";
 
@@ -373,5 +373,4 @@ function endCodexStatusRows(pending: CodexAppServerPendingTurn, status: "complet
   endCliStatusRow(pending, pending.onOutput, status, "waitRow");
   endCliStatusRow(pending, pending.onOutput, "failed", "compactionRow");
   endCliThought(pending, pending.onOutput, false);
-  endHookRows(pending, pending.onOutput);
 }

@@ -1,4 +1,5 @@
 import { compareVersions } from "./machineInstall";
+import { asRecord } from "./stableJson";
 import { normalizeChatReasoningEffort } from "./reasoningEffort";
 import type { ChatProviderKind, ChatReasoningEffort } from "./types";
 
@@ -154,9 +155,9 @@ export function claudeStartAccess(facts: ClaudeStartFacts): string | undefined {
   const mode = text(facts.permissionMode);
   if (!mode) return undefined;
   const named = mode === "acceptEdits" || mode === "plan" || mode === "auto" ? mode : "manual";
-  const settings = record(facts.effectiveSettings);
+  const settings = asRecord(facts.effectiveSettings);
   if (!settings || mode !== "default") return named;
-  const permissions = record(settings.permissions);
+  const permissions = asRecord(settings.permissions);
   if (text(permissions?.defaultMode)) return named;
   // Claude Code 2.1.337 takes the setting at the top level too.
   if (permissions?.disableAutoMode === "disable" || settings.disableAutoMode === "disable") return "manual";
@@ -179,10 +180,6 @@ export function startAccessOnProvider(provider: { kind: ChatProviderKind; hostVe
   return provider?.kind === "claude-code" && access === "auto" && provider.hostVendor && NON_CLAUDE_MODEL_VENDORS.has(provider.hostVendor)
     ? "manual"
     : access;
-}
-
-function record(value: unknown): Record<string, unknown> | undefined {
-  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 }
 
 /** The mode agy 1.5.14 starts in (`-p` runs too) as its settings.json

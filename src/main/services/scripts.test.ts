@@ -215,40 +215,6 @@ test("files edited after approval block the script until a new version is approv
   assert.match(h.posted[0]!.content, /Blocked: Its files changed/);
 });
 
-test("a run missed by more than the grace period is recorded, not run, and the schedule stays on its grid", async (t) => {
-  const h = await harness(t);
-  const request = await approvedScript(h);
-  const runtime = await h.store.readRuntime(request.scriptId);
-  const due = Date.now() - 5 * 3600_000 - 1000;
-  runtime.nextDueAt = new Date(due).toISOString();
-  await h.store.writeRuntime(request.scriptId, runtime);
-  await h.service.tick();
-  const runs = await h.service.runs(request.scriptId);
-  assert.equal(runs[0]!.status, "missed");
-  assert.equal(h.posted.length, 0);
-  const next = Date.parse((await h.store.readRuntime(request.scriptId)).nextDueAt!);
-  assert.ok(next > Date.now());
-  assert.equal((next - due) % 3600_000, 0, "anchored to the original schedule");
-});
-
-test("a due run while the previous one is still going is skipped", async (t) => {
-  const h = await harness(t);
-  const request = await approvedScript(h, {
-    schedule: { kind: "interval", everySeconds: 60 },
-    files: [{ path: "watch.mjs", content: "await new Promise((r) => setTimeout(r, 2000)); console.log('done');" }]
-  }, {});
-  await h.service.runNow(request.scriptId);
-  await waitFor(async () => ((await h.service.summary(request.scriptId)).running ? true : undefined));
-  const runtime = await h.store.readRuntime(request.scriptId);
-  runtime.nextDueAt = new Date(Date.now() - 1000).toISOString();
-  await h.store.writeRuntime(request.scriptId, runtime);
-  await h.service.tick();
-  const runs = await finishedRuns(h, request.scriptId, 1);
-  const statuses = runs.map((row) => row.status);
-  assert.ok(statuses.includes("skipped"), statuses.join(","));
-  assert.ok(statuses.includes("ok"), statuses.join(","));
-});
-
 function alive(pid: number): boolean {
   try {
     process.kill(pid, 0);

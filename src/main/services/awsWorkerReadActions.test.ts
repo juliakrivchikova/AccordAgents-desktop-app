@@ -5,7 +5,6 @@ import type { SettingsService } from "./settings";
 import type { Ec2Client, AwsWorkerInstanceInfo } from "./awsWorkerLifecycle";
 import { CloudRunAwsService } from "./cloudRunAws";
 import { AwsWorkerSetupService } from "./awsWorkerSetup";
-import type { CloudRunDoctorService } from "./cloudRunDoctor";
 
 const HANDLE: AwsWorkerHandleInfo = {
   instanceId: "i-kept", region: "us-east-1", securityGroupId: "sg-test", keyName: "saved-key",
@@ -43,11 +42,10 @@ function harness() {
   }, { get: (target, key) => key in target ? target[key as keyof typeof target] : () => forbidden(String(key)) });
   const aws = new CloudRunAwsService(settings as unknown as SettingsService, {
     createEc2Client: () => client as unknown as Ec2Client,
-    generateKeyMaterial: async () => forbidden("generate-key"),
     privateKeyPathForKeyName: name => `/keys/${name}`,
     sshExec: async () => forbidden("ssh-mutation")
   });
-  const setup = new AwsWorkerSetupService(aws, new Proxy({}, { get: (_target, key) => () => forbidden(`doctor-${String(key)}`) }) as CloudRunDoctorService, settings as unknown as SettingsService);
+  const setup = new AwsWorkerSetupService(aws, settings as unknown as SettingsService);
   return { aws, setup, touched, expansion, savedSize: () => savedSize, operation: () => operation,
     setInfo: (next: typeof info) => { info = next; }, setHandle: (next: typeof handle) => { handle = next; },
     failSave: (next?: Error) => { saveFailure = next; },
@@ -76,46 +74,6 @@ test("Keep refuses a replaced, absent or unreadable instance without changing th
     assert.equal(h.savedSize(), undefined, state);
     assert.ok(h.touched.every(call => call === "describe"), state);
   }
-});
-
-test("diagnostics reject every non-running state without starting, provisioning or growing a disk", async () => {
-  for (const state of ["stopped", "stopping", "pending", "terminated", "absent"] as const) {
-    const h = harness();
-    h.setInfo({ ...HANDLE, state });
-    await assert.rejects(h.aws.workerForInspection(), /Start the instance|no longer available/, state);
-    assert.deepEqual(h.touched, ["describe"]);
-    assert.equal(h.savedSize(), undefined);
-  }
-  const unconfigured = harness();
-  unconfigured.setHandle(undefined);
-  await assert.rejects(unconfigured.aws.workerForInspection(), /not configured/);
-  assert.deepEqual(unconfigured.touched, []);
-});
-
-test("diagnostics use the current address and saved key, never an access-enrollment or run lifecycle", async () => {
-  const h = harness();
-  h.setInfo({ ...HANDLE, state: "running", publicIp: "192.0.2.8" });
-  const worker = await h.aws.workerForInspection();
-  assert.equal(worker.host, "192.0.2.8");
-  assert.equal(worker.identityFile, "/keys/saved-key");
-  assert.equal(worker.hostKeyAlias, "accordagents-i-kept");
-  assert.deepEqual(h.touched, ["describe"]);
-  assert.equal(h.savedSize(), undefined);
-});
-
-test("a diagnostic access refusal propagates without replacing credentials or starting anything", async () => {
-  const h = harness();
-  const error = Object.assign(new Error("AccessDenied"), { name: "UnauthorizedOperation" });
-  h.fail(error);
-  await assert.rejects(h.aws.workerForInspection(), cause => cause === error);
-  assert.deepEqual(h.touched, ["describe"]);
-});
-
-test("a running instance without an address is not told to start again", async () => {
-  const h = harness();
-  h.setInfo({ ...HANDLE, state: "running" });
-  await assert.rejects(h.aws.workerForInspection(), /No public IP address/);
-  assert.deepEqual(h.touched, ["describe"]);
 });
 
 test("a failed local size save is reported as failed and a later explicit retry can succeed", async () => {

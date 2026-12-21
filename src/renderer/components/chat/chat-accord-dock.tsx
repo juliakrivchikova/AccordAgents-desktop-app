@@ -8,17 +8,14 @@ import type { MachineListResult } from "../../../shared/machineLink";
 import type { ChatParticipant } from "../../../shared/types";
 import type { DockedAccord } from "./use-accord-progress";
 import { ArtifactsContext } from "../artifacts/artifacts-context";
-import { avatarForParticipant } from "../avatar/avatar";
 import { IconButton } from "../primitives";
 import { AccordMergeIcon } from "./accord-merge-icon";
 import {
   accordDockClosing, accordDockFolded, accordDockVersion, setAccordDockClosing, setAccordDockFolded, subscribeAccordDock
 } from "./accord-dock-store";
-import { avatarForChatParticipant } from "./chat-avatars";
-import { ChatMemberMark } from "./chat-member-mark";
 import { useChatSessionsLinks, useSessionsViewText } from "./chat-sessions-links";
+import { MemberChipContent, MemberChipName, StatusPill, memberChipClassName, memberHandleKey } from "../members/member-chips";
 import { useMachineList } from "./use-cli-start-defaults";
-import { useMemberModelSummary } from "./use-member-model-summary";
 
 // The chat's newest Accord, pinned above the composer (the User, 2026-11-08):
 // where it stands, with every member's draft and signature, the current
@@ -49,39 +46,11 @@ function StageMark(props: { state: AccordStepState }): JSX.Element {
   );
 }
 
-function MemberMark(props: { handle: string; participants?: ChatParticipant[] }): JSX.Element | null {
-  const label = `@${props.handle}`;
-  const participant = props.participants?.find((item) => item.handle.toLowerCase() === props.handle.toLowerCase());
-  const avatar = participant ? avatarForChatParticipant(participant, label) : avatarForParticipant(label);
-  return <ChatMemberMark className="chat-accord-progress-avatar" markClassName="is-chip" avatar={avatar} member={participant} tooltip={null} />;
-}
-
-const handleKey = (handle: string): string => handle.replace(/^@/, "").toLowerCase();
-
 /** The main session in the sessions view, which the card's head names by
  *  nothing (it is the session the card is in). */
 function useIsUnnamedMain(): (handle: string) => boolean {
   const links = useChatSessionsLinks();
-  return (handle) => Boolean(links?.mainHandle) && handleKey(handle) === links?.mainHandle?.toLowerCase();
-}
-
-/** The model a member runs on and its effort, as its composer's chips name
- *  them ("Opus 5.5 Extra High"). */
-function MemberModelLabel(props: { member: ChatParticipant; machines: MachineListResult }): JSX.Element {
-  const { model, effort } = useMemberModelSummary(props.member, props.machines);
-  return <>{effort ? `${model} ${effort}` : model}</>;
-}
-
-/** A member's name on an Accord's card: its handle in the classic view; in
- *  the sessions view (no handles there) the model it runs on and its effort
- *  (the User, 2026-11-26), a former member its task's title. */
-function AccordMemberName(props: { handle: string; participants?: ChatParticipant[]; machines: MachineListResult }): JSX.Element {
-  const links = useChatSessionsLinks();
-  const key = handleKey(props.handle);
-  if (!links) return <>{`@${props.handle.replace(/^@/, "")}`}</>;
-  const member = props.participants?.find((item) => item.handle.toLowerCase() === key);
-  if (member) return <MemberModelLabel member={member} machines={props.machines} />;
-  return <>{links.byHandle.get(key)?.title ?? props.handle.replace(/^@/, "")}</>;
+  return (handle) => Boolean(links?.mainHandle) && memberHandleKey(handle) === links?.mainHandle?.toLowerCase();
 }
 
 /** What a click on a stage opens: a member's draft, the published version. */
@@ -103,17 +72,11 @@ function Stage(props: { stage: AccordStage; participants?: ChatParticipant[]; ma
           : <span className="chat-accord-progress-label">{stage.label}</span>}
         {detail && <span className="chat-accord-progress-detail">{detail}</span>}
         {stage.members.length > 0 && (
-          <span className="chat-accord-progress-members">
+          <span className="member-chips">
             {stage.members.map((member) => {
-              const className = `chat-accord-progress-member${member.given ? " is-given" : member.waiting ? " is-waiting" : ""}`;
+              const className = memberChipClassName(member.given ? "given" : member.waiting ? "waiting" : undefined);
               const content = (
-                <>
-                  <span aria-hidden="true" className="chat-accord-progress-avatar-slot">
-                    <MemberMark handle={member.handle} participants={props.participants} />
-                  </span>
-                  <span><AccordMemberName handle={member.handle} participants={props.participants} machines={props.machines} /></span>
-                  {member.given && <CheckIcon className="chat-accord-progress-member-check" size={12} aria-label="done" />}
-                </>
+                <MemberChipContent handle={member.handle} participants={props.participants} machines={props.machines} done={member.given} />
               );
               // A submitted draft opens in the document's panel (the User, 2026-11-26).
               const openDraft = stage.key === "drafts" && member.given ? open.draft : undefined;
@@ -229,7 +192,7 @@ function AccordHeadingPeople(props: { card: AccordLaunchCard; participants?: Cha
   const unnamed = useIsUnnamedMain();
   const { card } = props;
   const members = card.members.filter((handle) => !unnamed(handle));
-  const name = (handle: string): JSX.Element => <AccordMemberName handle={handle} participants={props.participants} machines={props.machines} />;
+  const name = (handle: string): JSX.Element => <MemberChipName handle={handle} participants={props.participants} machines={props.machines} />;
   return (
     <>
       {!unnamed(card.facilitator) && <> · led by {name(card.facilitator)}</>}
@@ -262,7 +225,7 @@ function AccordHeading(props: {
           </span>
         )}
       </span>
-      <span className="chat-accord-progress-status">{accordProgressStatus(progress)}</span>
+      <StatusPill complete={progress.reached}>{accordProgressStatus(progress)}</StatusPill>
     </>
   );
 }

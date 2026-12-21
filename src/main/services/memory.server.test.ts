@@ -4,13 +4,13 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { MEMORY_BODY_MAX_BYTES, MEMORY_NO_STATUS_NOTES, MEMORY_SWEEP_INTERVAL_MS, type MemoryIndexValue, type MemoryNote, type MemoryNoteSummary, type MemoryOwnerListValue, type MemoryPickValue, type MemoryResult, type MemorySearchValue } from "../../shared/memory";
+import { MEMORY_BODY_MAX_BYTES, MEMORY_NO_STATUS_NOTES, MEMORY_SWEEP_INTERVAL_MS, type MemoryIndexValue, type MemoryNote, type MemoryNoteSummary, type MemoryOwnerListValue, type MemoryPickValue, type MemoryResult, type MemorySearchValue, type ChatSearchValue } from "../../shared/memory";
 import { MAIN_SESSION_ROLE_ID } from "../../shared/mainSession";
 import type { ChatParticipant } from "../../shared/types";
 import { HubMemory } from "../../hub/hubMemory";
 import { HubOps } from "../../hub/hubOps";
 import { HubServer } from "../../hub/hubServer";
-import { APP_MEMORY_ARCHIVE_TOOL, APP_MEMORY_READ_TOOL, APP_MEMORY_SEARCH_TOOL, APP_MEMORY_TAGS_TOOL, APP_MEMORY_WRITE_TOOL } from "./appMcp";
+import { APP_CHAT_SEARCH_TOOL, APP_MEMORY_ARCHIVE_TOOL, APP_MEMORY_READ_TOOL, APP_MEMORY_SEARCH_TOOL, APP_MEMORY_TAGS_TOOL, APP_MEMORY_WRITE_TOOL } from "./appMcp";
 import { ChatSearchService } from "./chatSearch";
 import { DeviceIdentityService } from "./deviceIdentity";
 import { callMemoryTool, memoryIndexBlock } from "./memoryTools";
@@ -170,9 +170,11 @@ test("a session starts with every note its member sees, repository-bound notes f
     assert.deepEqual([read.value.id, read.value.body], [status.id, "Branch taylor/member-memory. Open: QA."]);
     assert.match(read.note, /Archived 2026-11-04: no longer kept up to date\./);
   }
-  // Only by those who saw it; it is never changed back into a live note.
+  // Another project's member finds it only by naming its project, and opens
+  // it by its id (the User, 2026-12-20); it is never changed back into a live note.
   assert.deepEqual((await search("desktop", CHAT_C, taylor, { query: "Memory v1", archived: true })).notes, []);
-  refused(await tool("desktop", CHAT_C, taylor, APP_MEMORY_READ_TOOL, { noteId: status.id }), "not_found");
+  assert.deepEqual((await search("desktop", CHAT_C, taylor, { query: "Memory v1", archived: true, project: "accord" })).notes.map((note) => note.id), [status.id]);
+  assert.equal(ok<MemoryNote>(await tool("desktop", CHAT_C, taylor, APP_MEMORY_READ_TOOL, { noteId: status.id })).id, status.id);
   refused(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { noteId: status.id, baseVersion: 3, kind: "article", body: "Again." }), "not_found");
   assert.ok(!(await search("desktop", CHAT_A, taylor, { query: "Memory v1" })).notes.some((note) => note.id === status.id));
 
@@ -206,6 +208,56 @@ test("a server older than this app cannot search the archive: the member is told
   // An ordinary search on it never shows a task status.
   const plain = ok<MemorySearchValue>(await callMemoryTool(old as never, actor, APP_MEMORY_SEARCH_TOOL, { query: "Old" }));
   assert.deepEqual(plain.notes.map((note) => note.id), [live.id]);
+});
+
+test("a search by date or by project asked of a server older than this app gives nothing it found: it would have searched everything, or this chat's", async () => {
+  const asked: Array<Record<string, unknown>> = [];
+  const server = (value: Record<string, unknown>) => ({ memory: async <T>(request: unknown) => {
+    asked.push(request as Record<string, unknown>);
+    return { ok: true, value } as unknown as MemoryResult<T>;
+  } });
+  const actor = { conversationId: CHAT_A, participantId: taylor.id };
+  const hit = { conversationId: CHAT_B, chatTitle: "Releases", messageId: "m1", author: "User", createdAt: "2026-12-10T10:00:00.000Z", snippet: "beta" };
+  const note = { id: "aaaaaaaa-0000-4000-8000-000000000003", kind: "article", title: "Later", tags: [], scope: "global", author: "taylor", updatedBy: "taylor",
+    version: 1, createdAt: "2026-12-10T09:00:00.000Z", updatedAt: "2026-12-10T09:00:00.000Z", awaitingRepository: false };
+  for (const [tool, older] of [[APP_CHAT_SEARCH_TOOL, { hits: [hit], ranking: "any-word" }], [APP_MEMORY_SEARCH_TOOL, { notes: [note], ranking: "any-word" }]] as const) {
+    const refusedOld = refused(await callMemoryTool(server(older), actor, tool, { query: "beta", before: "2026-12-01" }), "server_unavailable");
+    assert.match(refusedOld.message, /older than this app and cannot search by date yet.*does not mean there is nothing/);
+    assert.equal(asked.at(-1)?.before, "2026-12-01");
+    // A current server says the moment it searched by (and, for messages, that it gave them as they stood then); its answer is given.
+    const settled = tool === APP_CHAT_SEARCH_TOOL ? { beforeSettled: true } : {};
+    if (tool === APP_CHAT_SEARCH_TOOL) refused(await callMemoryTool(server({ ...older, before: "2026-12-01T00:00:00.000Z" }), actor, tool, { query: "beta", before: "2026-12-01" }), "server_unavailable");
+    const current = ok<Record<string, unknown>>(await callMemoryTool(server({ ...older, before: "2026-12-01T00:00:00.000Z", ...settled }), actor, tool, { query: "beta", before: "2026-12-01" }));
+    assert.equal(current.before, "2026-12-01T00:00:00.000Z");
+    // Without it, nothing is asked or checked.
+    ok(await callMemoryTool(server(older), actor, tool, { query: "beta" }));
+    assert.equal("before" in (asked.at(-1) ?? {}), false);
+    // A project, "" (no project) included, is checked the same way.
+    for (const project of ["other", ""]) {
+      const refusedProject = refused(await callMemoryTool(server(older), actor, tool, { query: "beta", project }), "server_unavailable");
+      assert.match(refusedProject.message, /older than this app and cannot search another project yet/);
+      assert.equal(asked.at(-1)?.project, project);
+      assert.equal(ok<Record<string, unknown>>(await callMemoryTool(server({ ...older, project: project && "/work/other" }), actor, tool, { query: "beta", project })).project, project && "/work/other");
+    }
+  }
+});
+
+test("before reaches the server from the desktop and from a cloud machine alike: chats and notes as they stood then", async (t) => {
+  const history = chat("chat-history", "/work/accord", [taylor], "History");
+  history.messages.push(
+    { id: "early", role: "user", content: "Ship the beta with the release workflow.", createdAt: "2026-11-01T10:00:00.000Z", status: "done" },
+    { id: "late", role: "user", content: "Ship the beta with the release workflow, then watch the feed.", createdAt: "2026-12-02T10:00:00.000Z", status: "done" });
+  const { tool, clock } = await setup(t, { extraChats: [history] });
+  ok(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "article", title: "Release workflow", body: "Run it on GitHub.", scope: "project" }));
+  clock.now = new Date("2026-11-10T09:00:00.000Z");
+  ok(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "article", title: "Release feed", body: "Watch it after the release.", scope: "project" }));
+  for (const [device, member] of [["desktop", taylor], ["machine", drew]] as const) {
+    const found = ok<ChatSearchValue>(await tool(device, CHAT_A, member, APP_CHAT_SEARCH_TOOL, { query: "release workflow", before: "2026-11-15" }));
+    assert.deepEqual([found.hits.map((hit) => hit.messageId), found.before], [["early"], "2026-11-15T00:00:00.000Z"]);
+    const notes = ok<MemorySearchValue>(await tool(device, CHAT_A, member, APP_MEMORY_SEARCH_TOOL, { query: "release", before: "2026-11-05T00:00:00+00:00" }));
+    assert.deepEqual([notes.notes.map((note) => note.title), notes.before], [["Release workflow"], "2026-11-05T00:00:00.000Z"]);
+    refused(await tool(device, CHAT_A, member, APP_CHAT_SEARCH_TOOL, { query: "release", before: "2026-11-15T10:00" }), "invalid_request");
+  }
 });
 
 test("the owner lists every note but old task statuses and deletes one; members no longer find it", async (t) => {
@@ -626,7 +678,7 @@ test("an empty answer to several words from an older server tells the member to 
 
 const CHAT_E = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
 
-test("a note about another of the User's projects is filed under it, by name or path, and seen in that project's chats only", async (t) => {
+test("a note about another of the User's projects is filed under it, by name or path, and seen in that project's chats (elsewhere found only by naming it)", async (t) => {
   const { tool, titles, desktopLink } = await setup(t, { extraChats: [chat(CHAT_E, "/elsewhere/twin", [taylor], "Twin project")] });
   const write = (conversationId: string, args: Record<string, unknown>) =>
     tool("desktop", conversationId, taylor, APP_MEMORY_WRITE_TOOL, { kind: "runbook", ...(args.kind === undefined ? { description: "Does the task; use it when the task comes up." } : {}), body: "Steps.", scope: "project", ...args });
@@ -634,7 +686,7 @@ test("a note about another of the User's projects is filed under it, by name or 
   // From a chat of another project, by the folder's name (any case).
   const named = await write(CHAT_A, { title: "Release the other bot", project: "Other" }) as { ok: true; value: MemoryNote; note: string };
   assert.equal(named.value.projectPath, "/work/other");
-  assert.match(named.note, /Kept for the project \/work\/other: members see it in that project's chats only/);
+  assert.match(named.note, /Kept for the project \/work\/other: members see it in that project's chats, and a chat of another project finds it only by naming the project/);
   // From a chat with no project, by its path (a trailing slash aside).
   assert.equal(ok<MemoryNote>(await write(CHAT_D, { title: "Accord release steps", project: "/work/accord/" })).projectPath, "/work/accord");
   // This chat's own project named is the same as none.

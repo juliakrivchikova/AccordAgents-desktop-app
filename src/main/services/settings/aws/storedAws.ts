@@ -1,5 +1,5 @@
 import type {
-  AwsWorkerHandleInfo, AwsSetupStep, AwsWorkerOperationSnapshot, AwsWorkerSpec, AwsWorkerVolumeExpansion, CloudRunsSettings,
+  AwsWorkerHandleInfo, AwsSetupStep, AwsSetupStepId, AwsWorkerOperationSnapshot, AwsWorkerSpec, AwsWorkerVolumeExpansion, CloudRunsSettings,
   CloudRunRemoteExecutionMode
 } from "../../../../shared/types";
 import { normalizeAwsInstanceType, normalizeAwsRootVolumeSizeGb, normalizeOptionalAwsRootVolumeSizeGb } from "../../../../shared/cloudRuns";
@@ -40,20 +40,31 @@ export function normalizeAwsWorkerHandle(value: unknown): AwsWorkerHandleInfo | 
   const securityGroupId = typeof record.securityGroupId === "string" ? record.securityGroupId.trim() : "";
   const keyName = typeof record.keyName === "string" ? record.keyName.trim() : "";
   const region = typeof record.region === "string" ? record.region.trim() : "";
-  if (!instanceId || !securityGroupId || !keyName || !region) {
+  const joined = record.joined === true;
+  if (!instanceId || !securityGroupId || (!keyName && !joined) || !region) {
     return undefined;
   }
   const rootVolumeSizeGb = normalizeOptionalAwsRootVolumeSizeGb(record.rootVolumeSizeGb);
+  const legacy = record.legacySsh;
+  const legacySsh = joined && legacy && typeof legacy === "object" && typeof legacy.accessKeyName === "string" && legacy.accessKeyName.trim()
+    && typeof legacy.movedAt === "string" ? {
+      accessKeyName: legacy.accessKeyName.trim(), movedAt: legacy.movedAt,
+      ...(typeof legacy.launchKeyName === "string" && legacy.launchKeyName.trim() ? { launchKeyName: legacy.launchKeyName.trim() } : {}),
+      ...(typeof legacy.keyRemovedAt === "string" && legacy.keyRemovedAt ? { keyRemovedAt: legacy.keyRemovedAt } : {}),
+      ...(typeof legacy.cleanedAt === "string" && legacy.cleanedAt ? { cleanedAt: legacy.cleanedAt } : {})
+    } : undefined;
   return {
     instanceId,
     securityGroupId,
     keyName,
-    accessKeyName: typeof record.accessKeyName === "string" && record.accessKeyName.trim()
-      ? record.accessKeyName.trim()
-      : keyName,
-    launchKeyName: typeof record.launchKeyName === "string" && record.launchKeyName.trim()
-      ? record.launchKeyName.trim()
-      : keyName,
+    ...(joined ? { joined: true, ...(legacySsh ? { legacySsh } : {}) } : {
+      accessKeyName: typeof record.accessKeyName === "string" && record.accessKeyName.trim()
+        ? record.accessKeyName.trim()
+        : keyName,
+      launchKeyName: typeof record.launchKeyName === "string" && record.launchKeyName.trim()
+        ? record.launchKeyName.trim()
+        : keyName
+    }),
     region,
     instanceType: normalizeAwsInstanceType(record.instanceType),
     ...(rootVolumeSizeGb ? { rootVolumeSizeGb } : {}),
@@ -78,8 +89,11 @@ export function normalizeAwsWorkerOperation(value: unknown): AwsWorkerOperationS
     || typeof record.message !== "string" || typeof record.updatedAt !== "string") {
     return undefined;
   }
-  // The page reads the steps as they are: anything else is dropped.
-  const stepIds = new Set(["instance", "tools", "sign-in-codex", "sign-in-claude", "sign-in-grok", "program"]);
+  // The page reads the steps as they are: anything else is dropped. Every step
+  // id is listed here by type, so a new step is never dropped on the way back.
+  const stepIds = new Set(Object.keys({
+    instance: true, tools: true, "sign-in-codex": true, "sign-in-claude": true, "sign-in-grok": true, program: true, sharing: true, projects: true
+  } satisfies Record<AwsSetupStepId, true>));
   const stepStates = new Set(["pending", "current", "done", "skipped", "failed"]);
   const setupSteps = Array.isArray(record.setupSteps) ? record.setupSteps.filter((step): step is AwsSetupStep => Boolean(step)
     && typeof step === "object" && stepIds.has(step.id) && stepStates.has(step.state)

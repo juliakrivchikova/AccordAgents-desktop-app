@@ -1,10 +1,10 @@
-import type { AwsWorkerHandleInfo, AwsWorkerStatus, CloudRunWorkerSettings } from "../../../../shared/types";
+import type { AwsWorkerHandleInfo, AwsWorkerStatus } from "../../../../shared/types";
 import type { AwsWorkerCredentials } from "../../awsWorkerProvisioning";
 import type { AwsWorkerInstanceInfo } from "../../awsWorkerLifecycle";
 import type { SettingsService } from "../../settings";
 import { errorMessage } from "../access/errorText";
-import { AWS_INSTANCE_GONE_NOTICE, OLD_MACHINE_NOT_REMOVED, OLD_MACHINE_UNCONFIRMED, UNVERIFIED_REASON } from "../constants";
-import { actualSpecFrom, workerSettings } from "../setup/workerSpec";
+import { AWS_INSTANCE_GONE_NOTICE, INSTANCE_TAGS_NEED_SETUP_COMMAND, OLD_MACHINE_NOT_REMOVED, OLD_MACHINE_UNCONFIRMED, UNVERIFIED_REASON } from "../constants";
+import { actualSpecFrom } from "../setup/workerSpec";
 import type { StoredAwsWorkerOperation } from "../types";
 import type { AwsModules } from "../modules";
 import type { AwsDependencies } from "../dependencies";
@@ -51,9 +51,11 @@ export class WorkerStatus {
     return (await this.deps.settings.getPublicSettings().catch(() => undefined))?.cloudRuns.awsHandle?.instanceId;
   }
 
-  /** A running instance's page says too when an old machine is still here. */
+  /** A running instance's page says too when an old machine is still here,
+   *  and when a moved instance cannot read its tags yet. */
   async withLeavingNotices(status: AwsWorkerStatus): Promise<AwsWorkerStatus> {
-    const notices = await this.leavingNotices();
+    const legacy = status.handle?.joined ? status.handle.legacySsh : undefined;
+    const notices = [...(legacy?.tagsRefusedAt && !legacy.tagsReadAt ? [INSTANCE_TAGS_NEED_SETUP_COMMAND] : []), ...await this.leavingNotices()];
     return notices.length ? { ...status, notices } : status;
   }
 
@@ -138,17 +140,6 @@ export class WorkerStatus {
       actualSpec: info ? actualSpecFrom(info, handle) : undefined,
       operation
     } };
-  }
-
-  /** Inspecting an instance (its setup, its disk) must never wake or prepare it. */
-  async workerForInspection(): Promise<CloudRunWorkerSettings> {
-    const { info, handle } = await this.existingWorker();
-    if (info.state !== "running") {
-      throw new Error(`The AWS instance is ${info.state}. Start the instance and wait until it is running before checking its runtime.`);
-    }
-    if (!info.publicIp?.trim()) throw new Error("No public IP address is available for the running instance. Refresh its status before checking the runtime.");
-    const deviceId = await this.deps.settings.getCloudRunsDeviceId();
-    return workerSettings(info.publicIp.trim(), this.aws.ec2Access.privateKeyPath(handle), deviceId, info.instanceId);
   }
 
   async existingWorker(expectedInstanceId?: string): Promise<{ info: AwsWorkerInstanceInfo; handle: AwsWorkerHandleInfo }> {

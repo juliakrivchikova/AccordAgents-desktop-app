@@ -63,9 +63,11 @@
    (chat-compaction-line.tsx): muted, as Claude Code's "Conversation
    compacted" in its transcript, with the space of a message around it. The
    main session's Stop of a member leaves the same kind of line
-   (chat-member-stop-line.tsx), in either view. */
+   (chat-member-stop-line.tsx), in either view, and so does a provider switch
+   (chat-provider-switch-line.tsx). */
 .chat-compaction-line,
-.chat-member-stop-line {
+.chat-member-stop-line,
+.chat-provider-switch-line {
   display: flex;
   align-items: center;
   gap: 6px;

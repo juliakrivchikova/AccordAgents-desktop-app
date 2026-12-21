@@ -237,6 +237,7 @@ export function ChatSidePanel(props: {
     <ArtifactsPanel
       conversationId={props.conversation.id}
       members={artifactMembersForConversation(props.conversation)}
+      participants={chatParticipants(props.conversation)}
       artifacts={artifacts.artifacts}
       loading={artifacts.loading}
       selectedId={artifacts.selectedId}

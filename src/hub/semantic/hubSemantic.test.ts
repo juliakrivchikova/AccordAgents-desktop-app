@@ -126,10 +126,10 @@ async function hub(t: test.TestContext) {
     await write({ opId: randomUUID(), kind: "conversation.create", conversationId: id,
       conversation: { title, kind: "chat", repoPath, createdAt: new Date().toISOString(), metadata: { participants: [taylor] } } } as HubOp);
   }
-  const say = async (conversationId: string, content: string, role: "user" | "participant" = "user") => {
+  const say = async (conversationId: string, content: string, role: "user" | "participant" = "user", createdAt = new Date().toISOString()) => {
     const message: ChatMessage = role === "user"
-      ? { id: randomUUID(), role, content, createdAt: new Date().toISOString(), status: "done" }
-      : { id: randomUUID(), role, participantId: taylor.id, participantLabel: "taylor", content, createdAt: new Date().toISOString(), status: "done" };
+      ? { id: randomUUID(), role, content, createdAt, status: "done" }
+      : { id: randomUUID(), role, participantId: taylor.id, participantLabel: "taylor", content, createdAt, status: "done" };
     await write({ opId: message.id, kind: "message.create", conversationId, message } as HubOp);
     return message;
   };
@@ -377,4 +377,147 @@ test("a key given again while old notes and messages are still being printed fin
   assert.ok((await h.memory({ action: "semantic-key", key: GOOD_KEY })).ok);
   const view = await until(() => h.ok<SemanticSettingsView>({ action: "semantic-settings" }), (value) => value.catchingUp === false, 40_000);
   assert.equal(view.messagesPrinted, 120);
+});
+
+test("before: chats and notes as they stood at a moment, by words and by meaning, the best of them before the cut to limit", async (t) => {
+  const h = await hub(t);
+  const CHAT_N = "chat-no-project";
+  await h.write({ opId: randomUUID(), kind: "conversation.create", conversationId: CHAT_N,
+    conversation: { title: "No project", kind: "chat", createdAt: new Date().toISOString(), metadata: { participants: [taylor] } } } as HubOp);
+  // One old message, less close and with fewer of the words asked than the newer ones.
+  const old = await h.say(CHAT_B, "Beta deploy checklist, the long version: phones, alerts, the canteen and the rest.", "user", "2026-11-01T10:00:00.000Z");
+  for (const day of ["02", "03", "04"]) await h.say(CHAT_B, `Beta deploy ${day}.`, "participant", `2026-12-${day}T10:00:00.000Z`);
+  await h.say(CHAT_C, "Beta deploy of the other project.", "user", "2026-10-01T10:00:00.000Z");
+  const noProjectOld = await h.say(CHAT_N, "Beta deploy without a project.", "user", "2026-11-01T10:00:00.000Z");
+  await h.say(CHAT_N, "Beta deploy without a project, later.", "user", "2026-12-05T10:00:00.000Z");
+  // A reply whose turn ran from 10:00 to 11:00: still being written before 11:00.
+  const writing: ChatMessage = { id: randomUUID(), role: "participant", participantId: taylor.id, participantLabel: "taylor", content: "Lunch at noon, then the walk.",
+    createdAt: "2026-11-20T10:00:00.000Z", status: "done", metadata: { runId: "r1", workedMs: 3_600_000 } };
+  await h.write({ opId: writing.id, kind: "message.create", conversationId: CHAT_B, message: writing } as HubOp);
+  const search = (query: string, extra: Record<string, unknown> = {}, member = h.member) => h.ok<ChatSearchValue>({ action: "chat-search", ...member, query, ...extra });
+  const ids = (value: ChatSearchValue) => value.hits.map((hit) => hit.messageId);
+  const writtenBy = async (query: string) => [ids(await search(query, { before: "2026-11-20T11:00:00.000Z" })), ids(await search(query, { before: "2026-11-20T11:00:00.001Z" }))];
+  assert.deepEqual(await writtenBy("lunch"), [[], [writing.id]]);
+
+  // By words: the best before the moment, not the best overall cut to `limit` first.
+  assert.notEqual(ids(await search("beta deploy", { limit: 1 }))[0], old.id);
+  const byWords = await search("beta deploy", { limit: 1, before: "2026-11-15T00:00:00Z" });
+  assert.deepEqual([ids(byWords), byWords.ranking, byWords.before, byWords.hits[0]?.createdAt], [[old.id], "any-word", "2026-11-15T00:00:00.000Z", old.createdAt]);
+  // Strictly before, in any zone: 12:00+02:00 is 10:00 UTC, the time of the newer ones.
+  assert.deepEqual(ids(await search("beta deploy", { before: "2026-12-02T12:00:00+02:00" })), [old.id]);
+  assert.equal((await search("beta deploy", { before: "2026-12-02T10:00:00.001Z" })).hits.length, 2);
+  // A bound that leaves nothing finds nothing, and says it searched by date.
+  assert.deepEqual(await search("beta deploy", { before: "2026-01-01" }), { hits: [], ranking: "any-word", before: "2026-01-01T00:00:00.000Z", beforeSettled: true });
+  // A chat with no project searches the chats with no project, bounded the same way.
+  assert.deepEqual(ids(await search("beta deploy", { before: "2026-12-01" }, { conversationId: CHAT_N, participantId: taylor.id })), [noProjectOld.id]);
+  // Without it, as before; a moment without its zone, or a day that does not exist, is refused.
+  assert.equal((await search("beta deploy")).before, undefined);
+  for (const before of ["2026-12-01T10:00", "2026-02-30", "yesterday", 1764583200000, null]) {
+    const refused = await h.memory({ action: "chat-search", ...h.member, query: "beta", before });
+    assert.ok(!refused.ok && refused.error.code === "invalid_request" && /ISO 8601 with its time zone/.test(refused.error.message), JSON.stringify(refused));
+  }
+
+  // Notes: only those last changed strictly before the moment.
+  const note = (title: string, body: string) => h.ok<MemoryNote>({ action: "write", ...h.member, requestId: randomUUID(), kind: "runbook", scope: "project", title, body, tags: [] });
+  const earlier = await note("Shipping the beta", "Run the Release workflow on GitHub.");
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const moment = new Date().toISOString();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  await note("Beta rollout steps", "Deploy the beta and watch the release feed.");
+  const titles = async (query: string, extra: Record<string, unknown> = {}) => {
+    const found = await h.ok<MemorySearchValue>({ action: "search", ...h.member, query, ...extra });
+    return { titles: found.notes.map((item) => item.title).sort(), ranking: found.ranking, before: found.before };
+  };
+  assert.deepEqual(await titles("beta release", { before: moment, limit: 1 }), { titles: ["Shipping the beta"], ranking: "any-word", before: moment });
+  assert.deepEqual((await titles("beta release")).titles, ["Beta rollout steps", "Shipping the beta"]);
+  assert.deepEqual((await titles("beta release", { before: "2026-01-01" })).titles, []);
+  const noWords = await h.ok<MemorySearchValue>({ action: "search", ...h.member, before: moment });
+  assert.deepEqual(noWords.notes.map((item) => item.title), ["Shipping the beta"]);
+  const refusedNote = await h.memory({ action: "search", ...h.member, query: "beta", before: "2026-12-01T10:00" });
+  assert.ok(!refusedNote.ok && refusedNote.error.code === "invalid_request");
+
+  // By meaning: the same bounds, applied before ranking.
+  assert.ok((await h.memory({ action: "semantic-key", key: GOOD_KEY })).ok);
+  await until(() => h.ok<SemanticSettingsView>({ action: "semantic-settings" }), (value) => value.catchingUp === false && value.notesPrinted === 2 && value.messagesPrinted === 8);
+  assert.notEqual(ids(await search("выкатка", { limit: 1 }))[0], old.id);
+  const byMeaning = await search("выкатка", { limit: 1, before: "2026-11-15T00:00:00Z" });
+  assert.deepEqual([ids(byMeaning), byMeaning.ranking, byMeaning.before], [[old.id], "meaning", "2026-11-15T00:00:00.000Z"]);
+  assert.deepEqual(await writtenBy("обед"), [[], [writing.id]]);
+  assert.deepEqual(await search("выкатка", { before: "2026-01-01" }), { hits: [], ranking: "any-word", before: "2026-01-01T00:00:00.000Z", beforeSettled: true });
+  assert.deepEqual(ids(await search("выкатка", { before: "2026-12-01" }, { conversationId: CHAT_N, participantId: taylor.id })), [noProjectOld.id]);
+  assert.deepEqual(await titles("выкатка", { before: moment }), { titles: ["Shipping the beta"], ranking: "meaning", before: moment });
+  // A note changed after the moment may hold what was learned since: left out.
+  await h.ok({ action: "write", ...h.member, requestId: randomUUID(), noteId: earlier.id, baseVersion: earlier.version, body: "Run the Release workflow, then check the feed." });
+  assert.deepEqual((await titles("выкатка", { before: moment })).titles, []);
+  assert.deepEqual((await titles("beta release", { before: moment })).titles, []);
+  // A note archived since was live then (archiving changes no text); only one archived before the moment is in its archive.
+  const kept = await note("Zebra checklist", "Check the zebra crossing before the release.");
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const liveThen = new Date().toISOString();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  await h.ok({ action: "archive", ...h.member, requestId: randomUUID(), noteId: kept.id });
+  const later = new Date(Date.now() + 60_000).toISOString();
+  const has = async (extra: Record<string, unknown>) => (await titles("zebra", extra)).titles.includes("Zebra checklist");
+  assert.deepEqual([await has({ before: liveThen }), await has({ before: liveThen, archived: true }), await has({}), await has({ archived: true }),
+    await has({ before: later }), await has({ before: later, archived: true })], [true, false, false, true, false, true]);
+});
+
+test("project: any member searches another project's chats and notes, or those with no project, by words and by meaning, and opens a note found there", async (t) => {
+  const h = await hub(t);
+  const CHAT_N = "chat-no-project";
+  await h.write({ opId: randomUUID(), kind: "conversation.create", conversationId: CHAT_N,
+    conversation: { title: "No project", kind: "chat", createdAt: new Date().toISOString(), metadata: { participants: [taylor] } } } as HubOp);
+  await h.say(CHAT_A, "Beta deploy from the plans chat.");
+  const otherOld = await h.say(CHAT_C, "Beta deploy of the other project, the first time.", "user", "2026-11-01T10:00:00.000Z");
+  const otherNew = await h.say(CHAT_C, "Beta deploy of the other project, again.", "user", "2026-12-02T10:00:00.000Z");
+  const loose = await h.say(CHAT_N, "Beta deploy without a project.");
+  const search = (query: string, extra: Record<string, unknown>) => h.ok<ChatSearchValue>({ action: "chat-search", ...h.member, query, ...extra });
+  const ids = (value: ChatSearchValue) => value.hits.map((hit) => hit.messageId).sort();
+
+  // By its folder's name (any case) or its path; the echo says which was searched.
+  const other = await search("beta deploy", { project: "OTHER" });
+  assert.deepEqual([ids(other), other.project, other.hits.every((hit) => hit.chatTitle === "Other project" && !hit.thisChat)], [[otherNew.id, otherOld.id].sort(), "/work/other", true]);
+  assert.deepEqual(ids(await search("beta deploy", { project: "/work/other", before: "2026-11-15" })), [otherOld.id]);
+  // "" names the chats with no project; the member's own project is searched as before without it.
+  const none = await search("beta deploy", { project: "" });
+  assert.deepEqual([ids(none), none.project], [[loose.id], ""]);
+  const own = await search("beta deploy", {});
+  assert.deepEqual([own.hits.map((hit) => hit.chatTitle), own.project], [["Plans"], undefined]);
+  // A project she does not have (no chat in such a folder) is refused with the list of hers, never an empty answer.
+  for (const project of ["nope", "/work/gone", 7]) {
+    const refused = await h.memory({ action: "chat-search", ...h.member, query: "beta", project });
+    assert.ok(!refused.ok && refused.error.code === "invalid_request", JSON.stringify(refused));
+    if (typeof project === "string") assert.match(refused.error.message, /Her projects: accord \(\/work\/accord\), other \(\/work\/other\)/);
+  }
+
+  // Notes: that project's and the global ones, not the asking chat's own places.
+  const write = (conversationId: string, title: string, scope: string) => h.ok<MemoryNote>({ action: "write", conversationId, participantId: taylor.id,
+    requestId: randomUUID(), kind: "article", scope, title, body: `${title}: how the beta release goes.`, tags: [] });
+  const otherNote = await write(CHAT_C, "Other project release", "project");
+  const otherChatNote = await write(CHAT_C, "Other chat's own release note", "chat");
+  await write(CHAT_A, "Accord release", "project");
+  await write(CHAT_A, "Plans chat release", "chat");
+  await write(CHAT_A, "Release everywhere", "global");
+  const titles = async (extra: Record<string, unknown>) => {
+    const found = await h.ok<MemorySearchValue>({ action: "search", ...h.member, query: "beta release", ...extra });
+    return [found.notes.map((note) => note.title).sort(), found.project];
+  };
+  assert.deepEqual(await titles({ project: "other" }), [["Other project release", "Release everywhere"], "/work/other"]);
+  assert.deepEqual(await titles({ project: "" }), [["Release everywhere"], ""]);
+  assert.deepEqual(await titles({}), [["Accord release", "Plans chat release", "Release everywhere"], undefined]);
+  const refusedNotes = await h.memory({ action: "search", ...h.member, query: "beta", project: "nope" });
+  assert.ok(!refusedNotes.ok && /Her projects/.test(refusedNotes.error.message));
+  // A note found in another project opens; another chat's own note stays closed.
+  assert.equal((await h.ok<MemoryNote>({ action: "read", ...h.member, noteId: otherNote.id })).title, "Other project release");
+  const closed = await h.memory({ action: "read", ...h.member, noteId: otherChatNote.id });
+  assert.ok(!closed.ok && closed.error.code === "not_found");
+
+  // By meaning too.
+  assert.ok((await h.memory({ action: "semantic-key", key: GOOD_KEY })).ok);
+  await until(() => h.ok<SemanticSettingsView>({ action: "semantic-settings" }), (value) => value.catchingUp === false && value.notesPrinted === 5 && value.messagesPrinted === 4);
+  const byMeaning = await search("выкатка", { project: "other", before: "2026-11-15" });
+  assert.deepEqual([ids(byMeaning), byMeaning.ranking, byMeaning.project], [[otherOld.id], "meaning", "/work/other"]);
+  assert.deepEqual(ids(await search("выкатка", { project: "" })), [loose.id]);
+  const notesByMeaning = await h.ok<MemorySearchValue>({ action: "search", ...h.member, query: "выкатка", project: "other" });
+  assert.deepEqual([notesByMeaning.notes.map((note) => note.title).sort(), notesByMeaning.ranking], [["Other project release", "Release everywhere"], "meaning"]);
 });

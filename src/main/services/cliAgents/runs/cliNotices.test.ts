@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { appendChatActivity } from "../../chat/turns/replyMessages";
 import type { ChatActivityAccumulator } from "../../chat/turns/types";
-import type { CliAgentOutputCallback } from "../types";
+import type { CliAgentOutputCallback, CliAgentOutputEvent } from "../types";
 import { noteAcpThought } from "../acp/acpUpdates";
 import type { AcpTurn } from "../acp/acpTypes";
 import { applyClaudeNotices, type ClaudeNotices } from "../claude/claudeNotices";
@@ -18,6 +18,18 @@ function rows(feed: (out: CliAgentOutputCallback) => void): string[] {
 }
 
 const block = (type: string, extra: Record<string, unknown>) => ({ type: "stream_event", event: { type, index: 0, ...extra } });
+
+test("a row its CLI took back is not counted as left out: a reply with nothing else said \"1 earlier activity omitted.\"", () => {
+  let acc: ChatActivityAccumulator = { events: [], sequence: 0, omittedCount: 0 };
+  const events: CliAgentOutputEvent[] = [
+    { kind: "tool", text: "Thinking\n", activityItemId: "t1", activityStatus: "started" },
+    { kind: "tool", text: "", activityItemId: "t1", activityRemove: true },
+    { kind: "tool", text: "Reading a.ts\n", activityItemId: "r1" }
+  ];
+  for (const event of events) acc = appendChatActivity("run", acc, event);
+  assert.equal(acc.omittedCount, 0);
+  assert.deepEqual(acc.events.map((event) => event.label), ["Reading a.ts"]);
+});
 
 test("Claude Code: its thinking folds to Thought for Ns, and goes when it was narration; its notices, hooks and limits as its terminal says them", () => {
   const warned = new Set<string>();
@@ -46,13 +58,41 @@ test("Claude Code: its thinking folds to Thought for Ns, and goes when it was na
     "warning | Over 90% of your 5-hour limit used | completed",
     "tool | Agent(Explore the repo) · Read | started"
   ]);
-  const narrated = rows((out) => {
+  // 2.1.337 sends the block's assistant record before its content_block_stop (the User's turn of 2026-12-19); either order.
+  const narrated = (stopFirst: boolean) => rows((out) => {
+    const said = { type: "assistant", narration_block_indexes: [0], message: { content: [{ type: "thinking", thinking: "Said aloud" }] } };
     applyClaudeNotices(notices, block("content_block_start", { content_block: { type: "thinking" } }), out, warned);
     applyClaudeNotices(notices, block("content_block_delta", { delta: { type: "thinking_delta", thinking: "Said aloud" } }), out, warned);
-    applyClaudeNotices(notices, block("content_block_stop", {}), out, warned);
-    applyClaudeNotices(notices, { type: "assistant", narration_block_indexes: [0], message: { content: [{ type: "thinking", thinking: "Said aloud" }] } }, out, warned);
+    if (stopFirst) applyClaudeNotices(notices, block("content_block_stop", {}), out, warned);
+    applyClaudeNotices(notices, said, out, warned);
+    if (!stopFirst) applyClaudeNotices(notices, block("content_block_stop", {}), out, warned);
   });
-  assert.deepEqual(narrated, []);
+  assert.deepEqual(narrated(false), []);
+  assert.deepEqual(narrated(true), []);
+  // Its record after the next thinking block began: the folded one goes, the one in progress stays.
+  assert.deepEqual(rows((out) => {
+    const say = (record: Record<string, unknown>) => applyClaudeNotices(notices, record, out, warned);
+    say(block("content_block_start", { content_block: { type: "thinking" } }));
+    say(block("content_block_delta", { delta: { type: "thinking_delta", thinking: "Said aloud" } }));
+    say(block("content_block_stop", {}));
+    say({ type: "stream_event", event: { type: "content_block_start", index: 1, content_block: { type: "thinking" } } });
+    say({ type: "stream_event", event: { type: "content_block_delta", index: 1, delta: { type: "thinking_delta", thinking: "Real thought" } } });
+    say({ type: "assistant", narration_block_indexes: [0], message: { content: [{ type: "thinking", thinking: "Said aloud" }] } });
+  }).map((row) => row.split(" | ")[0]), ["tool"]);
+  assert.equal(notices.lastThought, undefined);
+});
+
+test("a hook running shows nothing, for Claude Code or Codex: hooks run on every tool call, and a row for each flashed (the User, 2026-12-19)", () => {
+  const seen: string[] = [];
+  const out: CliAgentOutputCallback = (event) => { seen.push(event.text.trim()); };
+  applyClaudeNotices({}, { type: "system", subtype: "hook_started", hook_id: "a", hook_event: "PreToolUse" }, out, new Set());
+  applyClaudeNotices({}, { type: "system", subtype: "hook_response", hook_id: "a", hook_event: "PreToolUse", outcome: "success" }, out, new Set());
+  const holder = { onOutput: out };
+  handleCodexAppServerNotice("hook/started", { run: { id: "h", status: "running", statusMessage: "Checking" } }, holder);
+  handleCodexAppServerNotice("hook/completed", { run: { id: "h", status: "completed" } }, holder);
+  assert.deepEqual(seen, []);
+  handleCodexAppServerNotice("hook/completed", { run: { id: "h2", status: "blocked" } }, holder);
+  assert.deepEqual(seen, ["Blocked by hook"]);
 });
 
 test("Codex: its reasoning's latest line while it thinks, gone after; MCP servers starting; each plan-limit threshold once", () => {

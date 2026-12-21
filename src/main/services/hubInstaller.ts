@@ -13,7 +13,9 @@ import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
+  isAllowedAddressList,
   isHubServerAddress,
+  parseAllowedAddresses,
   parseHubServerBlob,
   type HubInstallRequest,
   type HubLinkConfig,
@@ -27,6 +29,7 @@ import { shellQuotePosix } from "./cloudRunWorkers";
 import { CommandError, runCommand, type CommandOptions, type CommandResult } from "./command";
 import { hubProofVerifies } from "./hubAuth";
 import { buildHubSetupCommand } from "./hubProvisioning";
+import { MIN_NODE_MAJOR, nodeSourceInstallLines } from "./nodeSourceInstall";
 
 const HUB_SERVICE_NAME = "accordagents-hub";
 const HUB_ROOT = "/opt/accordagents-hub";
@@ -42,8 +45,6 @@ const DEPLOY_HOOK = "/usr/local/sbin/accordagents-hub-cert-deploy";
 const CERT_NAME = "accordagents-hub";
 /** The certificate lives six days; it is renewed this long before its end. */
 const CERT_RENEW_BEFORE_DAYS = 2;
-const NODE_MAJOR = 22;
-const MIN_NODE_MAJOR = 20;
 /** Of the server's 512 MB: what the hub's JavaScript may use, swap beside it. */
 const HUB_HEAP_MB = 320;
 /** Longer than any setup keeps the hub stopped. */
@@ -157,11 +158,12 @@ export class HubInstaller {
     return this.withVersion(linked?.url ? { status: "ready", ...link, ...extra } : { status: "none", ...extra });
   }
 
-  /** The command for Settings; it names this desktop's key for the server
-   *  and a label the line it prints must carry. */
-  async command(region: string): Promise<string> {
+  /** The command for Settings; it names this desktop's key for the server,
+   *  a label the line it prints must carry, and the only addresses the
+   *  server is to let in (typed; empty: any). */
+  async command(region: string, allowedAddresses = ""): Promise<string> {
     const nonce = randomBytes(18).toString("base64url");
-    const command = buildHubSetupCommand(region, await this.publicKey(), nonce);
+    const command = buildHubSetupCommand(region, await this.publicKey(), nonce, process.platform, parseAllowedAddresses(allowedAddresses));
     await this.rememberNonce(nonce);
     return command;
   }
@@ -363,6 +365,8 @@ export class HubInstaller {
       const hubKey = typeof owner.hubKey === "string" && owner.hubKey ? owner.hubKey : undefined;
 
       this.progress("starting", "Starting the hub…");
+      // The hub refuses everyone else too, the same addresses AWS lets in.
+      await this.remote(server, hubAllowedAddressesScript(server.allowedAddresses ?? []), SHORT_TIMEOUT_MS);
       await this.remote(server, hubServiceScript(), SHORT_TIMEOUT_MS);
       serviceMayBeStopped = false;
       await this.waitForHealth(`http://${server.ip}`, hubId, "the hub over HTTP", hubKey);
@@ -405,7 +409,8 @@ export class HubInstaller {
         await (this.options.sleep ?? delay)(CONNECT_RETRY_MS);
       }
     }
-    throw new Error(`This computer could not log in to the server at ${server.ip}: ${setupFailure(last)}`);
+    const listed = server.allowedAddresses?.length ? ` The server lets in only ${server.allowedAddresses.join(", ")}: if this computer's address is not among them, set up again with it added.` : "";
+    throw new Error(`This computer could not log in to the server at ${server.ip}: ${setupFailure(last)}${listed}`);
   }
 
   private async waitForHealth(url: string, hubId: string, what: string, hubKey?: string): Promise<void> {
@@ -457,14 +462,7 @@ export function hubPrepareScript(): string {
     "if ! swapon --show | grep -q .; then fallocate -l 1G /swapfile && chmod 600 /swapfile && mkswap /swapfile >/dev/null && swapon /swapfile && (grep -q '^/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab); fi",
     "need=''; for p in sqlite3 curl ca-certificates gnupg; do dpkg -s $p >/dev/null 2>&1 || need=\"$need $p\"; done",
     "if [ -n \"$need\" ]; then $APT update >/dev/null && $APT install $need >/dev/null; fi",
-    "NODE_HAVE=$(node -v 2>/dev/null | sed -E 's/^v([0-9]+).*/\\1/' || true)",
-    // NodeSource's signed apt repository, not a script piped to a shell.
-    `if [ -z "$NODE_HAVE" ] || [ "$NODE_HAVE" -lt ${MIN_NODE_MAJOR} ]; then`,
-    "  install -d -m 755 /etc/apt/keyrings",
-    "  curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key | gpg --dearmor --yes -o /etc/apt/keyrings/nodesource.gpg",
-    `  echo 'deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_${NODE_MAJOR}.x nodistro main' > /etc/apt/sources.list.d/nodesource.list`,
-    "  $APT update >/dev/null && $APT install nodejs >/dev/null",
-    "fi",
+    ...nodeSourceInstallLines(),
     // An IP address certificate needs certbot 5.4 or later (webroot for IPs).
     "if ! snap list certbot >/dev/null 2>&1; then snap install --classic certbot >/dev/null; else snap refresh certbot >/dev/null 2>&1 || true; fi",
     "ln -sf /snap/bin/certbot /usr/bin/certbot",
@@ -535,7 +533,7 @@ export function hubServiceUnit(): string {
     "[Service]",
     `User=${HUB_SERVICE_USER}`,
     `Group=${HUB_SERVICE_USER}`,
-    `ExecStart=/usr/bin/env node ${HUB_ROOT}/current/accordagents-hub.cjs --user-data ${HUB_DATA} --http-port 80 --https-port 443 --cert ${HUB_TLS}/fullchain.pem --key ${HUB_TLS}/privkey.pem --acme-webroot ${HUB_ACME}`,
+    `ExecStart=/usr/bin/env node ${HUB_ROOT}/current/accordagents-hub.cjs --user-data ${HUB_DATA} --http-port 80 --https-port 443 --cert ${HUB_TLS}/fullchain.pem --key ${HUB_TLS}/privkey.pem --acme-webroot ${HUB_ACME} --allowed-addresses ${HUB_ALLOWED_ADDRESSES}`,
     "AmbientCapabilities=CAP_NET_BIND_SERVICE",
     "CapabilityBoundingSet=CAP_NET_BIND_SERVICE",
     "NoNewPrivileges=true",
@@ -554,6 +552,22 @@ export function hubServiceUnit(): string {
     "[Install]",
     "WantedBy=multi-user.target",
     ""
+  ].join("\n");
+}
+
+/** The addresses the hub lets in, in root's directory: the service reads
+ *  the file and cannot point root's write elsewhere. */
+const HUB_ALLOWED_ADDRESSES = `${HUB_VAR}/allowed-addresses.json`;
+
+/** Writes the addresses the hub lets in, or removes the file (any address). */
+export function hubAllowedAddressesScript(allowedAddresses: readonly string[]): string {
+  const file = HUB_ALLOWED_ADDRESSES;
+  if (!allowedAddresses.length) return `rm -f ${file}`;
+  if (!isAllowedAddressList([...allowedAddresses])) throw new Error("The allowed addresses are not IPv4 addresses or ranges.");
+  return [
+    "set -e",
+    `printf '%s\n' '${JSON.stringify({ addresses: allowedAddresses })}' > ${file}.tmp`,
+    `chown root:root ${file}.tmp && chmod 644 ${file}.tmp && mv -f ${file}.tmp ${file}`
   ].join("\n");
 }
 

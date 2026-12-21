@@ -1,4 +1,5 @@
 import { isAcceptableHubUrl } from "./hubProtocol";
+import { isRecord } from "./stableJson";
 export const MOBILE_PAIRING_VERSION = 1;
 
 /** machine-host: a machine that hosts participants enrolls with this
@@ -46,6 +47,10 @@ export interface MobilePairingPackage {
    *  Every enrollment made now names it; one without it is from the shared
    *  relay, which is gone. */
   hubUrl?: string;
+  /** A machine that joined by a Server link: its server's id and own key,
+   *  from the link. Every request first has the server prove it holds it. */
+  hubId?: string;
+  hubKey?: string;
   capabilities: MobilePairingCapability[];
   fingerprint: string;
   createdAt: string;
@@ -147,6 +152,10 @@ export function assertMobilePairingPackage(value: unknown, now?: Date): asserts 
   if (value.hubUrl !== undefined && (typeof value.hubUrl !== "string" || !/^https?:\/\/[^\s]+$/.test(value.hubUrl) || !isAcceptableHubUrl(value.hubUrl))) {
     throw new Error("Mobile pairing hubUrl must be an https URL (plain http only on this computer).");
   }
+  if ((value.hubId !== undefined && (typeof value.hubId !== "string" || !value.hubId)) ||
+      (value.hubKey !== undefined && (typeof value.hubKey !== "string" || !value.hubKey))) {
+    throw new Error("Mobile pairing hubId and hubKey must be non-empty strings.");
+  }
   if (!Array.isArray(value.capabilities) || value.capabilities.length === 0) {
     throw new Error("Mobile pairing package requires at least one capability.");
   }
@@ -216,6 +225,3 @@ function assertBase64Url(value: string, label: string): void {
   }
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value && typeof value === "object" && !Array.isArray(value));
-}

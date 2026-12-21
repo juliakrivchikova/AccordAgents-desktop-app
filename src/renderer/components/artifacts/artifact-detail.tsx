@@ -148,6 +148,7 @@ export function ArtifactDetailView(props: {
               testId="artifact-version-content"
               note={detail.version.note}
               rationale={viewingOlder ? undefined : detail.rationale}
+              asksSignatures={detail.summary.approval.requiredSigners.length > 0}
               onRevise={props.canEdit ? props.onStartRevise : undefined}
               reviseDisabled={props.busy}
               signLabel={`Sign v${detail.version.version}`}

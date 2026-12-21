@@ -1,6 +1,6 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import type { ConversationKind, ParticipantConfig } from "../../../../shared/types";
+import type { ParticipantConfig } from "../../../../shared/types";
 import { buildAgentContextUsage } from "../../../../shared/agentContext";
 import { commandEnvironment } from "../../command";
 import {
@@ -20,12 +20,12 @@ import {
   settleClaudeWarmReply
 } from "./replies";
 import { noteClaudeTurnCompaction } from "./turnCompaction";
-import type { ClaudeWarmProcessHooks, ClaudeWarmProcessState } from "./types";
+import type { ClaudeWarmControlAsk, ClaudeWarmProcessHooks, ClaudeWarmProcessState } from "./types";
 import { findModelId } from "../models/modelLists";
 import { reportSessionId } from "../runs/outputText";
 import { asRecord, findSessionId, lineSplitter, stringField } from "../runs/records";
 import { agentRunEnv, normalizedExtraReadableDirs } from "../runs/runEnvironment";
-import type { CliAgentRunOptions, WarmAgentEntry } from "../types";
+import type { MemberRunArgs, WarmAgentEntry } from "../types";
 import type { CliModules } from "../modules";
 import { CLAUDE_GET_USAGE_CAPABILITY, runsOnOwnSignIn } from "../../cliPlanUsage";
 
@@ -43,32 +43,18 @@ const CLAUDE_INPUT_CLOSED_EXIT_WAIT_MS = 5_000;
 // The last of its stderr, from which a failed reply takes its reason.
 const MAX_KEPT_STDERR_CHARS = 2_000;
 
+type ClaudeWarmArgs = [...MemberRunArgs, claudeExecutable: string];
+
 /** A member's live Claude Code process. */
 export class ClaudeProcess {
   constructor(private readonly cli: Pick<CliModules, "claudeReplyFlow" | "claudeSettings" | "cliRuns" | "planUsage" | "warmAgentClose" | "warmAgents">) {}
 
-  async createClaudeWarmAgent(
-    key: string,
-    scopeKey: string,
-    participant: ParticipantConfig,
-    repoPath: string | undefined,
-    kind: ConversationKind,
-    options: CliAgentRunOptions,
-    claudeExecutable: string
-  ): Promise<WarmAgentEntry> {
-    return this.cli.warmAgents.createTrackedWarmAgent(key, () => this.constructClaudeWarmAgent(key, scopeKey, participant, repoPath, kind, options, claudeExecutable), options.agentEnvGeneration,
-      options.memberSkillsDir);
+  async createClaudeWarmAgent(key: string, scopeKey: string, ...args: ClaudeWarmArgs): Promise<WarmAgentEntry> {
+    const options = args[3];
+    return this.cli.warmAgents.createTrackedWarmAgent(key, () => this.constructClaudeWarmAgent(key, scopeKey, ...args), options.agentEnvGeneration, options.memberSkillsDir);
   }
 
-  private async constructClaudeWarmAgent(
-    key: string,
-    scopeKey: string,
-    participant: ParticipantConfig,
-    repoPath: string | undefined,
-    kind: ConversationKind,
-    options: CliAgentRunOptions,
-    claudeExecutable: string
-  ): Promise<WarmAgentEntry> {
+  private async constructClaudeWarmAgent(key: string, scopeKey: string, ...[participant, repoPath, kind, options, claudeExecutable]: ClaudeWarmArgs): Promise<WarmAgentEntry> {
     const newSessionId = options.persistSession && !options.sessionId ? randomUUID() : undefined;
     const extraReadableDirs = normalizedExtraReadableDirs(options.extraReadableDirs);
     const toolConfig = claudeToolConfig(kind, repoPath, extraReadableDirs, options);
@@ -291,7 +277,7 @@ export class ClaudeProcess {
           return;
         }
         reply.written = true;
-        write(claudeWarmUserMessage(reply.prompt ?? "", reply.commandUuid, reply.images));
+        write(claudeWarmUserMessage(reply.prompt ?? "", reply.commandUuid, reply.images, reply.byUser));
         reply.prompt = undefined;
         reply.images = undefined;
         try {
@@ -378,9 +364,7 @@ export class ClaudeProcess {
       }
     });
 
-    // One of the CLI's control requests: its answer, or undefined when it did
-    // not answer in time or the wait was stopped.
-    const askControl = (request: Record<string, unknown>, timeoutMs: number, signal?: AbortSignal): Promise<Record<string, unknown> | undefined> =>
+    const askControl: ClaudeWarmControlAsk = (request, timeoutMs, signal) =>
       new Promise((resolve) => {
         const requestId = sendClaudeWarmControl(hooks, request);
         const timer = setTimeout(() => finish(undefined), timeoutMs);
@@ -475,6 +459,7 @@ export class ClaudeProcess {
             commandUuid: randomUUID(),
             prompt: turnPrompt,
             images: claude?.images,
+            byUser: claude?.byUser,
             written: false,
             started: false,
             origin: claude?.origin,
@@ -510,8 +495,7 @@ export class ClaudeProcess {
                 sendClaudeWarmControl(hooks, { subtype: "interrupt" });
               }
               entry.unusable = true;
-              removeClaudeWarmReply(state, reply);
-              reply.reject(new Error(`claude warm process timed out after ${effectiveTimeoutMs}ms`));
+              removeClaudeWarmReply(state, reply, new Error(`claude warm process timed out after ${effectiveTimeoutMs}ms`));
               hooks.settled();
             }, effectiveTimeoutMs);
             reply.timer.unref();
@@ -522,7 +506,7 @@ export class ClaudeProcess {
             reply.detachSignal = () => signal.removeEventListener("abort", abort);
           }
           state.replies.push(reply);
-          claude?.onWithdrawable?.(() => this.cli.claudeReplyFlow.withdrawClaudeWarmReply(state, reply, hooks));
+          claude?.onWithdrawable?.(() => this.cli.claudeReplyFlow.withdrawClaudeWarmReply(state, reply, hooks), () => this.cli.claudeReplyFlow.sendClaudeWarmReplyNow(state, reply, participant, askControl));
           reportSessionId(onSessionId, reply.sessionId);
           flushUnwritten();
         });
@@ -562,8 +546,7 @@ export class ClaudeProcess {
       });
       const reply = state.active;
       if (reply && !reply.settled) {
-        removeClaudeWarmReply(state, reply);
-        reply.reject(new Error(`claude warm process emitted invalid JSON: ${line.slice(0, 120)}`));
+        removeClaudeWarmReply(state, reply, new Error(`claude warm process emitted invalid JSON: ${line.slice(0, 120)}`));
         hooks.markUnusable();
         hooks.settled();
       }

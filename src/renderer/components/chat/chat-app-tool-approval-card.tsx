@@ -3,10 +3,6 @@ import { SparkleIcon } from "@phosphor-icons/react";
 
 import type {
   ChatAppToolApproval,
-  ChatAppToolApprovalRequest,
-  ChatAppToolApprovalScope,
-  ChatClaudePlanDecision,
-  ChatUserQuestionAnswers,
   ChatParticipant,
   ChatParticipantChangeRequest,
   ChatParticipantConfig,
@@ -15,6 +11,7 @@ import type {
   ChatRoleConfig,
   ChatRoleParticipantChangeRequest
 } from "../../../shared/types";
+import type { RespondToChatAppToolApproval } from "../../app/chat-action-types";
 import { avatarForParticipant } from "../avatar/avatar";
 import { chatParticipantDisplayName, chatParticipantReference } from "../conversation/conversation-display";
 import { MarkdownText } from "../content/markdown-text";
@@ -78,16 +75,7 @@ function GenericChatAppToolApprovalCard(props: {
   embedded?: boolean;
   /** One more button at the end of the card's row of buttons (the task box's Open in chat). */
   footerAction?: ReactNode;
-  onRespond: (
-    approvalId: string,
-    approve: boolean,
-    scope?: ChatAppToolApprovalScope,
-    draftOverride?: ChatAppToolApprovalRequest,
-    codexDecisionId?: string,
-    planDecision?: ChatClaudePlanDecision,
-    questionAnswers?: ChatUserQuestionAnswers,
-    signInCallbackUrl?: string
-  ) => Promise<void>;
+  onRespond: RespondToChatAppToolApproval;
 }): JSX.Element {
   const requester = props.participants.find((participant) => participant.id === props.approval.requesterParticipantId);
   const permissionRequest = chatPermissionChangeRequest(props.approval);

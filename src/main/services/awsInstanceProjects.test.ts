@@ -24,7 +24,7 @@ function service(overrides: Partial<ConstructorParameters<typeof AwsInstanceProj
   const copies: Array<{ machineId: string; localPath: string; signal: AbortSignal }> = [];
   const forgotten: Array<[string, string[]]> = [];
   const projects = new AwsInstanceProjectsService({
-    record: async () => RECORD,
+    record: async () => ({ ...RECORD, ready: true }),
     listCopies: async () => LISTING,
     knownProjects: async () => [
       { path: "/Users/me/AccordAgents", label: "AccordAgents" },

@@ -11,8 +11,8 @@ import {
   DescribeVolumesCommand,
   DescribeVolumesModificationsCommand,
   DescribeInstanceTypesCommand,
+  ModifyInstanceMetadataOptionsCommand,
   ModifyVolumeCommand,
-  ImportKeyPairCommand,
   DescribeKeyPairsCommand,
   DeleteKeyPairCommand,
   CreateSecurityGroupCommand,
@@ -25,32 +25,69 @@ import {
   StartInstancesCommand,
   StopInstancesCommand,
   TerminateInstancesCommand,
+  CreateTagsCommand,
+  DeleteTagsCommand,
   type Instance,
   type DescribeVolumesCommandOutput
 } from "@aws-sdk/client-ec2";
+import { normalizeAwsRootVolumeSizeGb } from "../../shared/cloudRuns";
 import {
-  EC2InstanceConnectClient,
-  SendSSHPublicKeyCommand
-} from "@aws-sdk/client-ec2-instance-connect";
-import {
+  DEFAULT_AWS_WORKER_INSTANCE_TYPE,
   AWS_WORKER_TAG_KEY,
-  AWS_WORKER_TAG_VALUE,
-  buildWorkerInstanceSpec
+  AWS_WORKER_TAG_VALUE
 } from "./awsWorkerProvisioning";
 import {
   awsWorkerKeyDir,
   awsWorkerPrivateKeyPath,
-  deleteAwsWorkerKeyMaterial,
-  generateOrLoadAwsWorkerKeyMaterial
+  deleteAwsWorkerKeyMaterial
 } from "./awsWorkerKeyMaterial";
 import type { AwsWorkerCredentials } from "./awsWorkerProvisioning";
 import type {
   AwsWorkerImageInfo,
   AwsWorkerInstanceInfo,
   AwsWorkerInstanceState,
-  AwsWorkerKeyMaterial,
   Ec2Client
 } from "./awsWorkerLifecycle";
+
+export interface AwsMachineInstanceSpec {
+  imageId: string;
+  rootDeviceName: string;
+  instanceType?: string;
+  rootVolumeSizeGb?: number;
+  securityGroupId: string;
+  userData: Buffer;
+  name: string;
+  /** RunInstances is idempotent on it: a retried launch is the same one. */
+  clientToken: string;
+}
+
+/** An instance RunInstances launched with a given client token. */
+export interface AwsLaunchedInstance {
+  instanceId: string;
+  accountId: string;
+  state: string;
+}
+
+/** AWS answered and refused the request, so nothing it asked for was done.
+ *  Anything else (no answer, a cut connection, AWS's own failure) may have
+ *  been done all the same. */
+export function awsRefusedRequest(error: unknown): boolean {
+  const status = (error as { $metadata?: { httpStatusCode?: unknown } } | undefined)?.$metadata?.httpStatusCode;
+  return typeof status === "number" && status >= 400 && status < 500;
+}
+
+/** An app instance as a second computer sees it before it adds its own
+ *  environment (machineEnvTags.ts). */
+export interface AwsMachineHostInfo {
+  instanceId: string;
+  state: AwsWorkerInstanceState;
+  accountId: string;
+  /** Its own metadata service gives it its tags: it takes environments
+   *  from them. Set when a machine is launched; an instance set up before
+   *  that cannot. */
+  readsTags: boolean;
+  tags: Record<string, string>;
+}
 
 export function createAwsEc2Client(credentials: AwsWorkerCredentials): Ec2Client {
   const config = {
@@ -64,7 +101,7 @@ export function createAwsEc2Client(credentials: AwsWorkerCredentials): Ec2Client
       secretAccessKey: credentials.secretAccessKey
     }
   };
-  return new SdkEc2Client(new EC2Client(config), new EC2InstanceConnectClient(config), credentials.region);
+  return new SdkEc2Client(new EC2Client(config), credentials.region);
 }
 
 export function isAwsAuthorizationError(error: unknown): boolean {
@@ -113,7 +150,6 @@ export function awsAuthorizationErrorDetails(error: unknown): AwsAuthorizationEr
 export class SdkEc2Client implements Ec2Client {
   constructor(
     private readonly client: EC2Client,
-    private readonly instanceConnect: EC2InstanceConnectClient,
     private readonly region: string
   ) {}
 
@@ -191,17 +227,6 @@ export class SdkEc2Client implements Ec2Client {
     }
   }
 
-  async importKeyPair(name: string, publicKeyMaterial: string): Promise<void> {
-    await this.client.send(new ImportKeyPairCommand({
-      KeyName: name,
-      PublicKeyMaterial: Buffer.from(publicKeyMaterial, "utf8"),
-      TagSpecifications: [{
-        ResourceType: "key-pair",
-        Tags: workerTags(name)
-      }]
-    }));
-  }
-
   async deleteKeyPair(name: string): Promise<void> {
     // A scoped worker key can only DeleteKeyPair by matching the key-pair ARN.
     // If the key is already gone, a delete-by-name can't resolve to an ARN and
@@ -253,48 +278,9 @@ export class SdkEc2Client implements Ec2Client {
     }
   }
 
-  async authorizeSshIngress(securityGroupId: string, cidr: string): Promise<void> {
-    try {
-      await this.client.send(new AuthorizeSecurityGroupIngressCommand({
-        GroupId: securityGroupId,
-        IpPermissions: [sshPermission(cidr)]
-      }));
-    } catch (error) {
-      // Idempotent: an identical rule already present is not an error.
-      if (!isDuplicatePermission(error)) {
-        throw error;
-      }
-    }
-  }
-
-  async revokeAllSshIngress(securityGroupId: string): Promise<void> {
-    const describe = await this.client.send(new DescribeSecurityGroupsCommand({ GroupIds: [securityGroupId] }));
-    const permissions = describe.SecurityGroups?.[0]?.IpPermissions ?? [];
-    const sshRules = permissions.filter((permission) => permission.FromPort === 22 && permission.ToPort === 22);
-    if (sshRules.length === 0) {
-      return;
-    }
-    await this.client.send(new RevokeSecurityGroupIngressCommand({
-      GroupId: securityGroupId,
-      IpPermissions: sshRules
-    }));
-  }
-
   async replaceDeviceSshIngress(securityGroupId: string, cidr: string, deviceId: string): Promise<void> {
     const description = deviceIngressDescription(deviceId);
-    const describe = await this.client.send(new DescribeSecurityGroupsCommand({ GroupIds: [securityGroupId] }));
-    const permissions = describe.SecurityGroups?.[0]?.IpPermissions ?? [];
-    const ownRanges = permissions
-      .filter((permission) => permission.FromPort === 22 && permission.ToPort === 22)
-      .flatMap((permission) => (permission.IpRanges ?? [])
-        .filter((range) => range.Description === description && range.CidrIp && range.CidrIp !== cidr)
-        .map((range) => ({ CidrIp: range.CidrIp, Description: range.Description })));
-    if (ownRanges.length > 0) {
-      await this.client.send(new RevokeSecurityGroupIngressCommand({
-        GroupId: securityGroupId,
-        IpPermissions: [{ IpProtocol: "tcp", FromPort: 22, ToPort: 22, IpRanges: ownRanges }]
-      }));
-    }
+    await this.revokeOwnSshRanges(securityGroupId, description, cidr);
     try {
       await this.client.send(new AuthorizeSecurityGroupIngressCommand({
         GroupId: securityGroupId,
@@ -310,40 +296,100 @@ export class SdkEc2Client implements Ec2Client {
     }
   }
 
-  async runInstance(spec: ReturnType<typeof buildWorkerInstanceSpec>): Promise<string> {
+  async revokeDeviceSshIngress(securityGroupId: string, deviceId: string): Promise<void> {
+    try {
+      await this.revokeOwnSshRanges(securityGroupId, deviceIngressDescription(deviceId));
+    } catch (error) {
+      if (!isAwsError(error, "InvalidGroup.NotFound")) throw error;
+    }
+  }
+
+  /** This computer's port 22 ranges in the group, but the one it keeps. */
+  private async revokeOwnSshRanges(securityGroupId: string, description: string, keep?: string): Promise<void> {
+    const describe = await this.client.send(new DescribeSecurityGroupsCommand({ GroupIds: [securityGroupId] }));
+    const permissions = describe.SecurityGroups?.[0]?.IpPermissions ?? [];
+    const ownRanges = permissions
+      .filter((permission) => permission.FromPort === 22 && permission.ToPort === 22)
+      .flatMap((permission) => (permission.IpRanges ?? [])
+        .filter((range) => range.Description === description && range.CidrIp && range.CidrIp !== keep)
+        .map((range) => ({ CidrIp: range.CidrIp, Description: range.Description })));
+    if (ownRanges.length === 0) return;
+    await this.client.send(new RevokeSecurityGroupIngressCommand({
+      GroupId: securityGroupId,
+      IpPermissions: [{ IpProtocol: "tcp", FromPort: 22, ToPort: 22, IpRanges: ownRanges }]
+    }));
+  }
+
+  async runMachineInstance(spec: AwsMachineInstanceSpec): Promise<{ instanceId: string; accountId: string }> {
     const result = await this.client.send(new RunInstancesCommand({
       ImageId: spec.imageId,
-      InstanceType: spec.instanceType as never,
-      KeyName: spec.keyName,
+      InstanceType: (spec.instanceType?.trim() || DEFAULT_AWS_WORKER_INSTANCE_TYPE) as never,
       SecurityGroupIds: [spec.securityGroupId],
       MinCount: 1,
       MaxCount: 1,
-      ClientToken: spec.clientToken,
-      UserData: spec.userData,
+      ClientToken: spec.clientToken.slice(0, 64),
+      UserData: spec.userData.toString("base64"),
+      // Its tags from inside: another computer's environment comes in them.
+      MetadataOptions: { HttpTokens: "required", HttpEndpoint: "enabled", InstanceMetadataTags: "enabled" },
       BlockDeviceMappings: [{
         DeviceName: spec.rootDeviceName,
-        Ebs: {
-          DeleteOnTermination: true,
-          VolumeSize: spec.rootVolumeSizeGb,
-          VolumeType: "gp3"
-        }
+        Ebs: { DeleteOnTermination: true, VolumeSize: normalizeAwsRootVolumeSizeGb(spec.rootVolumeSizeGb), VolumeType: "gp3" }
       }],
-      TagSpecifications: [{
-        ResourceType: "instance",
-        Tags: [
-          { Key: spec.tagKey, Value: spec.tagValue },
-          { Key: "Name", Value: spec.keyName }
-        ]
-      }, {
-        ResourceType: "volume",
-        Tags: workerTags(spec.keyName)
-      }]
+      TagSpecifications: [
+        { ResourceType: "instance", Tags: workerTags(spec.name) },
+        { ResourceType: "volume", Tags: workerTags(spec.name) }
+      ]
     }));
     const instanceId = result.Instances?.[0]?.InstanceId;
-    if (!instanceId) {
-      throw new Error("RunInstances did not return an instance id.");
+    if (!instanceId || !result.OwnerId) throw new Error("RunInstances did not return the instance and its account.");
+    return { instanceId, accountId: result.OwnerId };
+  }
+
+  async findInstancesByClientToken(clientToken: string): Promise<AwsLaunchedInstance[]> {
+    const result = await this.client.send(new DescribeInstancesCommand({ Filters: [{ Name: "client-token", Values: [clientToken.slice(0, 64)] }] }));
+    return (result.Reservations ?? []).flatMap((reservation) => (reservation.Instances ?? []).flatMap((instance) =>
+      instance.InstanceId && reservation.OwnerId ? [{ instanceId: instance.InstanceId, accountId: reservation.OwnerId, state: instance.State?.Name ?? "pending" }] : []));
+  }
+
+  /** One app instance of this region, as a computer that adds its own
+   *  environment to it needs it; undefined when there is none by that id. */
+  async describeMachineHost(instanceId: string): Promise<AwsMachineHostInfo | undefined> {
+    try {
+      const result = await this.client.send(new DescribeInstancesCommand({ InstanceIds: [instanceId] }));
+      const reservation = result.Reservations?.[0];
+      const instance = reservation?.Instances?.[0];
+      const base = instance ? awsWorkerInstanceInfoFromSdkInstance(instance) : undefined;
+      // One being terminated is gone for this purpose.
+      if (!instance || !base || !reservation?.OwnerId || instance.State?.Name === "shutting-down" || base.state === "terminated") return undefined;
+      const tags = Object.fromEntries((instance.Tags ?? []).flatMap((tag) => (tag.Key ? [[tag.Key, tag.Value ?? ""]] : [])));
+      if (tags[AWS_WORKER_TAG_KEY] !== AWS_WORKER_TAG_VALUE) return undefined;
+      return { instanceId, state: base.state, accountId: reservation.OwnerId, readsTags: instance.MetadataOptions?.InstanceMetadataTags === "enabled", tags };
+    } catch (error) {
+      if (isAwsError(error, "InvalidInstanceID.NotFound") || isAwsError(error, "InvalidInstanceID.Malformed")) return undefined;
+      throw error;
     }
-    return instanceId;
+  }
+
+  /** Lets the instance read its own tags from its metadata service, as a
+   *  machine is launched (an instance set up over SSH by an earlier version,
+   *  after its one-time move). Whether it requires IMDSv2 stays as it is:
+   *  the call is given the setting it has now. */
+  async allowInstanceTagsInMetadata(instanceId: string): Promise<void> {
+    const result = await this.client.send(new DescribeInstancesCommand({ InstanceIds: [instanceId] }));
+    const current = result.Reservations?.[0]?.Instances?.[0]?.MetadataOptions;
+    if (current?.InstanceMetadataTags === "enabled") return;
+    await this.client.send(new ModifyInstanceMetadataOptionsCommand({
+      InstanceId: instanceId,
+      InstanceMetadataTags: "enabled",
+      ...(current?.HttpTokens ? { HttpTokens: current.HttpTokens } : {})
+    }));
+  }
+
+  /** Takes these tags off the instance, then puts these on (machineEnvTags.ts). */
+  async replaceInstanceTags(instanceId: string, remove: readonly string[], put: ReadonlyArray<{ Key: string; Value: string }>): Promise<void> {
+    // DeleteTags without keys would take every tag off: it is never sent so.
+    if (remove.length > 0) await this.client.send(new DeleteTagsCommand({ Resources: [instanceId], Tags: remove.map((Key) => ({ Key })) }));
+    if (put.length > 0) await this.client.send(new CreateTagsCommand({ Resources: [instanceId], Tags: put.map((tag) => ({ ...tag })) }));
   }
 
   async describeInstance(instanceId: string): Promise<AwsWorkerInstanceInfo | undefined> {
@@ -355,18 +401,6 @@ export class SdkEc2Client implements Ec2Client {
     } catch (error) {
       if (isAwsError(error, "InvalidInstanceID.NotFound")) return undefined;
       throw error;
-    }
-  }
-
-  async sendSshPublicKey(instanceId: string, availabilityZone: string, osUser: string, publicKey: string): Promise<void> {
-    const result = await this.instanceConnect.send(new SendSSHPublicKeyCommand({
-      InstanceId: instanceId,
-      AvailabilityZone: availabilityZone,
-      InstanceOSUser: osUser,
-      SSHPublicKey: publicKey
-    }));
-    if (!result.Success) {
-      throw new Error("EC2 Instance Connect did not accept this device key.");
     }
   }
 
@@ -409,7 +443,7 @@ export class SdkEc2Client implements Ec2Client {
     const base = awsWorkerInstanceInfoFromSdkInstance(instance);
     if (!base) return undefined;
     const described = { ...base, region: this.region, instanceType: instance.InstanceType, keyName: instance.KeyName,
-      launchedAt: instance.LaunchTime?.toISOString(), ...(ownerId ? { ownerId } : {}) };
+      launchedAt: instance.LaunchTime?.toISOString(), ...(ownerId ? { ownerId } : {}), ...(instance.ClientToken ? { clientToken: instance.ClientToken } : {}) };
     // Nothing of a terminated instance is looked up: its disk and security
     // group may already be deleted, and asking for them would turn the one
     // answer that matters, "terminated", into an error.
@@ -491,20 +525,6 @@ export function awsWorkerInstanceInfoFromSdkInstance(instance: Instance | undefi
   };
 }
 
-function sshPermission(cidr: string): {
-  IpProtocol: string;
-  FromPort: number;
-  ToPort: number;
-  IpRanges: Array<{ CidrIp: string; Description: string }>;
-} {
-  return {
-    IpProtocol: "tcp",
-    FromPort: 22,
-    ToPort: 22,
-    IpRanges: [{ CidrIp: cidr, Description: "AccordAgents desktop" }]
-  };
-}
-
 function isDuplicatePermission(error: unknown): boolean {
   const name = (error as { name?: string })?.name ?? "";
   return name === "InvalidPermission.Duplicate";
@@ -542,16 +562,6 @@ function mapInstanceState(name: string | undefined): AwsWorkerInstanceState {
     default:
       return "absent";
   }
-}
-
-// App-generated SSH keypair, so the user never manages a key file. Generated
-// with ssh-keygen (already required for remote runs) into userData; the public
-// half is imported to EC2, the private half stays local and drives SSH.
-export async function generateAwsWorkerKeyMaterial(options: { rotate?: boolean } = {}): Promise<AwsWorkerKeyMaterial> {
-  return generateOrLoadAwsWorkerKeyMaterial({
-    keyDir: awsWorkerKeyDir(userDataPath()),
-    rotate: options.rotate
-  });
 }
 
 export async function deleteGeneratedAwsWorkerKeyMaterial(keyName: string): Promise<void> {

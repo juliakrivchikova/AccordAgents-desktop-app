@@ -6,6 +6,7 @@ import { ChatMessageHoverWhen } from "./chat-message-meta";
 import { IconButton } from "../primitives";
 import { ChatWaitingMessageActions } from "./chat-waiting-message";
 import { ChatQueuedActions } from "./chat-queue";
+import { ChatMessageForkButton } from "./chat-message-fork";
 import type { ChatMessageItemProps } from "./chat-message-item-props";
 import type { ChatMessageDerived } from "./chat-message-derived";
 
@@ -79,6 +80,7 @@ export function ChatMessageActionsBar({ props, d, copied, copyMessage, reactionP
               />
             )}
             {copyButton}
+            <ChatMessageForkButton message={message} />
             {reactAndReplyActions}
             {props.onStopRun && props.waiting?.map((line) => (
               <ChatWaitingMessageActions key={line.runId} {...line} onTakeBack={props.onStopRun!} onSendNow={props.onSendNow} />

@@ -46,8 +46,9 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   a tool, an MCP server): `tools` in `app_chat_get_participant_activity`
   lists what its CLI reported, with each server's `status` (connected/ready
   means available, failed/needs-auth is not ready); what it does
-  not list proves nothing (Codex drives a browser through its `node_repl`
-  server, whose tools are named `js`; Antigravity and Grok report nothing).
+  not list proves nothing (a Codex member reaches Chrome through its
+  `node_repl` server, whose tool is named `js`, only where ChatGPT.app set
+  that server up; Antigravity and Grok report nothing).
   The main session never tells her or writes in a brief that a member cannot
   do something unless the member itself said so when asked, and says "not
   checked" instead (the User, 2026-12-04: a main session briefed a Codex
@@ -69,7 +70,8 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   bodies are never added to a prompt automatically (the User, 2026-12-03).
 - **It creates members itself, without a card** (once the User asked for a
   member or agreed to one in that chat, or for the hand-off when she changes
-  the subject mid-task), and gives them a task in the
+  the subject mid-task; another place, or her Manage members "ask", is her
+  card's, below), and gives them a task in the
   same call (`app_chat_delegate_task`): a clean session that gets only the
   task, or a **fork** of the main session's own CLI session (Claude
   `--resume <id> --fork-session`, Codex app-server `thread/fork`,
@@ -85,6 +87,52 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   does not see, the answer marks the effort unverified; a member on an
   added provider runs the vendor's default model), what was saved for it
   (`requested`), and its mode.
+- **It adds a member without a task when the User asks for one with no work
+  named** (the User, 2026-12-18: "я хочу чтобы агент просто без разговоров
+  добавлял их по моей просьбе", replacing "a new member comes in with a task"
+  of 2026-12-06, after a main session refused "добавь астру" until she named
+  a task). `app_chat_delegate_task` without `task`: the member is added the
+  same way (same rights, provider, model and machine rules), nothing is sent
+  to it, nothing runs and nothing goes on the board; it waits until she writes
+  to it in its session or the main session gives it work. Anything that
+  belongs to a task (`assignee`, `taskId`, `type`, `priority`, `description`,
+  `checklist`) without `task` is refused as a task left out by mistake, and so
+  is a fork, which copies the conversation only for a task given now.
+- **A new member runs where the main session runs** (the User, 2026-12-20:
+  «инструкции должны говорить, что надо выбирать свою же unless нет веской
+  причины делать по другому, если все же решение создать на другой - это
+  всегда через аппрув пользователя»). `app_chat_delegate_task` takes an
+  optional `place`: `"computer"` (her computer) or one of her machines by its
+  name in Settings → Machines (its id works too); an unknown name is refused
+  with the places it knows (`namedOtherPlace`). Left out, or naming the main
+  session's own place, nothing changes. Another place is never added
+  silently: the call answers `pending_user_approval` and raises the card every
+  member addition shows ("wants to add a member", on the computer and the
+  phone), whose reason and summary say where the member would run and that it
+  is not where the main session runs (`Delegation.askForMember`); the task
+  waits with the card (`ChatParticipantChangeRequest.delegation`). Approved,
+  the member is added there, its task goes on the board and to it as to a
+  member already in the chat (`Delegation.giveApprovedTask`), and its reply
+  comes back to the main session; declined, nothing is added or put on the
+  board, the chat says so in a line, and the main session is not woken (as a
+  CLI stops after a denial and waits for the user). The same card holds every
+  new member while the main session's Manage members is "ask" (before, the
+  tool refused and pointed at a tool that cannot add members in this chat). A
+  member that waits for the card starts clean, under a name no other waiting
+  card has. Once she approved it, a member that cannot be added, or a task
+  that cannot be given, is told to the main session in the thread that asked
+  (`Delegation.tellMain`), so it does not wait for a reply. The place is only
+  ever the app's own: it is kept on the card as raised (`withDelegationPlace`),
+  and no member's tool input places a member (`rosterRequests.ts` drops it).
+  The place's CLIs are checked before any card, wherever the main session
+  runs: the computer publishes its places, each with its ready CLIs (its own,
+  and those each machine reported), in the settings document of every machine
+  whose owner chose what it gets, through her server (`MemberPlace`, `places`,
+  `Delegation.memberPlaces`), as stale as a machine's own report.
+  Her server holds a machine to it: in a chat with a main session a member a
+  machine adds without a card runs on that machine (`additionAllowed` in
+  `src/hub/hubMachineScope/memberChanges.ts`); one elsewhere needs her
+  approval of that very addition, at the place she approved.
 - Work with another provider goes through AccordAgents. The main session
   delegates one task to each reviewer the User asked for so the User can follow each
   review in the right panel. A review skill supplies the brief and criteria.
@@ -114,6 +162,11 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   An effort set alone (in the panel or General) goes with the CLI's own model,
   which it was chosen for; the main session's effort goes only with its own
   model (`Delegation.newMemberInput`, the panel's `SubagentValues`).
+  Each listed CLI's row has its own + ("New … member", the User,
+  2026-12-18): it adds a member on that CLI at once, on the model and effort
+  the main session's task would give it, with no task and nothing asked; the
+  row opens on it and it waits for the User or the main session
+  (`Delegation.addAgentMemberByUser`, `addChatParticipant` with `agent`).
   A task without a provider goes to the
   main session's own CLI when it is in the list, else to the first one; a CLI
   the chat took out is refused (`provider_not_in_chat`), one that is not ready
@@ -1069,7 +1122,19 @@ once, in the main session's text, which every CLI's main session gets.
   - the main timeline holds the User's messages to the main session, the
     main session's messages, system lines and the cards the User must
     answer; the member-added cards of its delegations are not shown
-    (`isMainSessionDelegationRosterCard`). The main session's answer to a
+    (`isMainSessionDelegationRosterCard`). Every card a member asks stands
+    in both places, on the main timeline and in that member's session,
+    waiting and answered, as its urgent alert does (the User, 2026-12-18:
+    «Всё в обоих»): its questions, permission and plan cards, its choices
+    and the answered lines of its requests ("Timer: … Created"). Waiting,
+    it is pinned above the main composer and above the member's own
+    composer; an answer in either place closes it in both, since both draw
+    the chat's one card. Answered, it stands in the member's session inside
+    the reply whose turn asked it, and on the main timeline as a row of its
+    own where it was asked (a member's choice as "… asked" with its answer
+    and the files its turn changed), never inside the member's turn there,
+    which is at most its card or its changed files (`memberCardMessages`,
+    `useMemberSessionCards`, `mainTimelineCardHolders`). The main session's answer to a
     member's request is there too, not as its text but as a "Replied" row
     (the User, 2026-11-27: an answer that also told her something reached
     only the member's session and she never saw it; the full text on the
@@ -1529,6 +1594,16 @@ chat as that chat's main session, with everything it knew
   longer has (its copy would run on another provider), one on a machine
   whose program is older (Upgrade runtime) or has never greeted this
   computer, and one on this computer whose CLI is not ready.
+- On the computer it is also "Fork" in a chat's right-click menu in the
+  sidebar (a chat that is not archived), for that chat's main session, open
+  or not (`SidebarSessionContextMenu`, `useChatForks`): the open chat
+  is judged as shown, any other by its newest messages as saved, read as the
+  service reads its source (`FORK_SOURCE_MESSAGES`); the item stays disabled
+  while that read runs, then shows the same reason as above. A chat from
+  before without a main session shows it disabled ("This chat has no main
+  session. Fork one of its members instead."). A refusal of a chat that is
+  not open comes as a notice, never as the open chat's error. The phone's
+  chat list has no such item.
 - On the phone, in the sessions view it is in the title's menu: for the main
   session on the main timeline (under the chat's view), for a member on its
   own screen (the title opens that menu there; the side panel stays on its
@@ -1638,8 +1713,10 @@ chat as that chat's main session, with everything it knew
     `forkSeenReplyOf`): the member's newest reply that ended a turn
     (`isMemberTurnEnd`: a finished reply with `workedMs` or `sessionCut`,
     which only a turn's end sets; never a post, a request or an Accord
-    launch written during a turn, so a turn still running at the tap is
-    left out with what it posted). The computer and her server read it by
+    launch written during a turn, nor a reply whose turn went on in the next
+    message's reply (`turnContinues`: her message joined the running turn,
+    or Send now; it records the point it stopped at, mid-turn), so a turn
+    still running at the tap is left out with what it posted). The computer and her server read it by
     the same query (`StorageService.conversationLastTurnEnd`); the computer
     reads it first, before its checks. The phone takes her server's
     (`HubPhoneForkSource.seen`), read again when she taps (a reply that
@@ -1715,6 +1792,60 @@ chat as that chat's main session, with everything it knew
     compaction kept) answers both words from the compacted session: its
     copy is the compaction's summary, that message and the new prompt, the
     `/compact` lines after it dropped.
+- Fork from here (agreed through the main session, 2026-12-18; the computer
+  only, every CLI Fork to new chat copies: Claude Code, Codex and, since its
+  session fork, Antigravity over ACP): Fork to new chat cut at one message instead
+  of at the member's newest turn. A fork button beside Copy under her message
+  sent to one member, and under a member's reply that ended its turn
+  (`forkFromMessageMember`: never a post or a request written during a turn,
+  a reply whose turn went on in the next one, a reply still being written, a
+  line, a message to several members), copies
+  that member: the main session on the main timeline, the member in its own
+  session (`ChatMessageForkButton`, `ChatMessageForkContext`,
+  `useChatForks`). Its hint says "Fork from here: a new chat with
+  everything up to this reply." or "Fork from here: a new chat with
+  everything before this message. The message waits in its composer.";
+  disabled, "Fork from here. <reason>". It is made, said and opened as Fork
+  to new chat is ("Forking to a new chat…", "Forked to a new chat: <title>"
+  with Open), and the new chat opens empty.
+  - Where it cuts (`forkFromMessagePoint`; the service reads the whole chat
+    as saved by the same rule, `StorageService.conversationForkPoint`,
+    checked by a test): under a reply, with its turn; under her message,
+    with the member's last turn that ended before it (one that joined a
+    running turn leaves that turn out, as Fork to new chat does a turn still
+    running), and her message waits
+    unsent in the new chat's composer as she wrote it
+    (`leaveForkedMessageInComposer`): its text with the caret after it, the
+    skills and project files she picked, and its pictures and files, read
+    from the chat forked from (loading until read; one that cannot be read
+    stays with "Could not copy this image from the message you forked
+    from." and holds the send until she removes it); before the member's
+    first turn, the new chat's main session is the same member
+    with a clean session (no `forkOrigin`, so "has not run yet" does not
+    apply).
+  - Refused when known in advance: Fork to new chat's reasons (Grok and
+    Antigravity on a Gemini API key keep theirs); for a member on a machine whose program does not
+    say it keeps the cut (hello `exactForkCutSupported`), on every message
+    of it, since it would copy past the message: "Its machine runs an older
+    program that cannot fork from a message. Upgrade its runtime in Settings
+    → Machines." (its Fork to new chat stays); for Claude Code, a compaction of its session after
+    the point with a turn after it too (`forkFromMessageRefusal`): "Its
+    session was compacted after this message, so it cannot be copied up to
+    here." The button is judged by the messages on screen; the service judges
+    again when it is chosen.
+  - At the member's newest turn it is Fork to new chat exactly (a point the
+    CLI cannot keep copies the whole session, with the "may include" line).
+    Before it (`forkOrigin.exactCut`, `forkFrom.cut.exact`), a point the CLI
+    cannot keep makes no copy, since a whole one would hold what came after
+    (`forkCutRefused` for Claude Code; Codex's `missedCut` and Antigravity's
+    `forkSession` throw): the turn
+    starts clean in the same turn, as a copy that failed does, and the chat
+    says "@main could not copy @x's session up to the message you forked
+    from (<why>), so it starts a clean session." (the sessions view: "Could
+    not copy the session up to the message you forked from (<why>), so it
+    starts a clean session.").
+  - The phone has no Fork from here yet (`forkOf.messageId` comes only from
+    the computer).
 - Claude Code 2.1.329 forks a session from another folder as well as from
   its own (checked 2026-11-21); the new chat keeps the member's project so
   the copy works in the folder it knew.

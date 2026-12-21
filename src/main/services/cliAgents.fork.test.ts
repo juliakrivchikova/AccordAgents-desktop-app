@@ -605,3 +605,21 @@ test("a fork's source is missing only by the CLIs' own words for it, not by any 
     assert.equal(isForkSourceMissingError(other), false, String(other));
   }
 });
+
+test("Fork from here: a point the CLI cannot keep makes no copy at all (the turn then starts clean), with why; never the whole session", async () => {
+  const compacted = await claudeProjectsWithTranscript("parent-session", [JSON.stringify({ type: "system", subtype: "compact_boundary", uuid: "c1", timestamp: "2026-11-21T16:30:00.000Z" })]);
+  const projects = await claudeProjectsWithTranscript("parent-session");
+  try {
+    const early = await claudeForkTurns(compacted, { at: "a1", exact: true });
+    assert.deepEqual([early.turns.length, early.result.ok, early.result.forkCopyFailed, early.result.forkCutMissed, early.said], [0, false, true, "its session was compacted after that reply", []]);
+    const late = await claudeForkTurns(projects, { at: "a1", exact: true }, [{ ok: false, content: "", error: "No message found with message.uuid of: a1" }]);
+    assert.deepEqual([late.turns.map((turn) => turn.forkResumeAt), late.result.forkCopyFailed, late.result.forkCutMissed], [["a1"], true, "that reply is not in its session"]);
+  } finally {
+    await rm(compacted, { recursive: true, force: true });
+    await rm(projects, { recursive: true, force: true });
+  }
+  const said: string[] = [];
+  const codex = await runForkedCodexTurn("child-thread", { forkCut: { at: "01a1feed-0000-7000-8000-00000000dead", exact: true }, sourceTurns: SOURCE_TURNS, said });
+  assert.deepEqual(codex.methods.filter((item) => item.method === "thread/fork").map((item) => item.params.lastTurnId), ["01a1feed-0000-7000-8000-00000000dead"]);
+  assert.deepEqual([codex.result.ok, codex.result.forkCopyFailed, codex.result.forkCutMissed, said], [false, true, "that reply is not in its session", []]);
+});

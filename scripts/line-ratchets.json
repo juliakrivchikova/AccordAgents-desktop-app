@@ -1,20 +1,20 @@
 {
   "maxTestToProdRatio": 0.54,
   "subsystems": {
-    "src/main/services/chat": 43850,
-    "src/main/services/cliAgents": 17070,
-    "src/main/services/settings": 5680,
+    "src/main/services/chat": 44568,
+    "src/main/services/cliAgents": 20976,
+    "src/main/services/settings": 5876,
     "src/main/services/storage": 3830,
-    "src/main/desktopApp": 5960,
+    "src/main/desktopApp": 7159,
     "src/main/terminal": 1170,
-    "src/hub": 17170,
-    "src/machine": 800,
-    "src/shared": 40760,
-    "src/renderer/components/chat": 31710,
-    "src/renderer/components/settings": 10250,
+    "src/hub": 17874,
+    "src/machine": 4491,
+    "src/shared": 43122,
+    "src/renderer/components/chat": 32064,
+    "src/renderer/components/settings": 11557,
     "src/renderer/styles": 23250,
     "src/components": 1850,
-    "src/mobile": 25080,
+    "src/mobile": 25369,
     "native": 720
   }
 }

@@ -7,13 +7,15 @@ import type { ChatAgentActivityEvent } from "./types";
  * a row are one line. While they run it says the step it is at; once they ran,
  * how many of each ("Read 1 file, ran 2 shell commands"). An edit, a new file,
  * a fetch, a web search and a subagent stay lines of their own, and so does
- * anything the member says between them.
+ * anything the member says between them. Its thinking folds in, summed as 2.1.337
+ * does ("Thought for 12s, read 1 file"); a thought alone stays a line of its own.
  */
 type StepEvent = Pick<ChatAgentActivityEvent, "kind" | "label" | "detail">;
 
 type FoldedStep =
   | { kind: "read"; path?: string }
   | { kind: "search" | "list" | "shell" | "silent" }
+  | { kind: "thought"; ms: number }
   | { kind: "mcp"; server: string };
 
 /** Consecutive steps as they are drawn: folded into one line, or on their own. */
@@ -76,6 +78,8 @@ function readFoldedStep(event: StepEvent): FoldedStep | undefined {
   const label = event.label.replace(/\s+/g, " ").trim();
   if (event.kind === "command") return shellStep(event.detail);
   if (/^(?:thinking|reasoning)\b/i.test(label)) return { kind: "silent" };
+  const thought = /^Thought for (?:(\d+)m ?)?(\d+)s$/i.exec(label);
+  if (thought) return { kind: "thought", ms: (Number(thought[1] ?? 0) * 60 + Number(thought[2])) * 1000 };
   if (event.kind !== "tool") return undefined;
   const mcp = /^(.+?) - \S+ \(MCP\)$/.exec(label);
   if (mcp) return { kind: "mcp", server: mcp[1]! };
@@ -95,7 +99,16 @@ export function claudeStepBlocks<T extends StepEvent>(events: readonly T[]): Cla
     else if (last?.fold) last.events.push(event);
     else blocks.push({ fold: true, events: [event] });
   }
-  return blocks;
+  // Thoughts with nothing folded beside them are lines of their own, each opening to its thought.
+  return blocks.flatMap((block) => block.fold && block.events.every((event) => foldedStep(event)?.kind === "thought")
+    ? block.events.map((event): ClaudeStepBlock<T> => ({ fold: false, event }))
+    : [block]);
+}
+
+/** How long it thought, as the CLI says it (outputText.ts endCliThought): 1s at least, then "1m 12s". */
+export function thoughtFor(ms: number): string {
+  const seconds = Math.max(1, Math.round(ms / 1000));
+  return seconds >= 60 ? `${Math.floor(seconds / 60)}m ${seconds % 60}s` : `${seconds}s`;
 }
 
 function counted(count: number, one: string, many: string): string {
@@ -103,9 +116,9 @@ function counted(count: number, one: string, many: string): string {
 }
 
 /** What folded steps say once they ran, in Claude Code's words and order;
- *  "" when they are nothing it counts (looking for a tool, thinking). */
+ *  "" when they are nothing it counts (looking for a tool, thinking now). */
 export function claudeStepSummary(events: readonly StepEvent[]): string {
-  const tally = { search: 0, list: 0, shell: 0, reads: 0, mcp: 0 };
+  const tally = { search: 0, list: 0, shell: 0, reads: 0, mcp: 0, thoughtMs: 0 };
   const paths = new Set<string>();
   const servers = new Set<string>();
   for (const event of events) {
@@ -117,11 +130,13 @@ export function claudeStepSummary(events: readonly StepEvent[]): string {
     } else if (step.kind === "mcp") {
       tally.mcp += 1;
       servers.add(step.server);
-    } else if (step.kind !== "silent") tally[step.kind] += 1;
+    } else if (step.kind === "thought") tally.thoughtMs += Math.max(step.ms, 1); // "Thought for 0s" still counts
+    else if (step.kind !== "silent") tally[step.kind] += 1;
   }
   // As the CLI counts them: the files its Read tool named, else the reads.
   const files = paths.size > 0 ? paths.size : tally.reads;
   const parts = [
+    tally.thoughtMs > 0 && `thought for ${thoughtFor(tally.thoughtMs)}`,
     tally.search > 0 && `searched for ${counted(tally.search, "pattern", "patterns")}`,
     files > 0 && `read ${counted(files, "file", "files")}`,
     tally.list > 0 && `listed ${counted(tally.list, "directory", "directories")}`,

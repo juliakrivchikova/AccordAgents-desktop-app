@@ -115,6 +115,7 @@ test("a machine member that watches the chat runs once for a User's message that
   const settings = {
     listMachines: async () => [record],
     saveMachine: async (next) => { Object.assign(record, next); return [record]; },
+    updateMachine: async (next) => { Object.assign(record, next); return true; },
     removeMachine: async () => [],
     getMachinePairing: async (key) => (key === pairing.rendezvousId ? { ...pairing, hubUrl: world.hubUrl } : undefined),
     exportMachineSettingsSnapshot: async () => ({ version: 1, exportedAt: new Date().toISOString(), settingsJson: JSON.stringify({ machineAutoStopEnabled: false }), agentEnvironment: [] })

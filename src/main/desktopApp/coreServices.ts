@@ -29,6 +29,7 @@ import { ChatSearchService } from "../services/chatSearch";
 import { CliImportService } from "../services/cliImport";
 import { defaultLocalAppDataDir } from "../services/cliImport/claudeAppSessions";
 import { resolveSqliteExecutable } from "../services/sqliteCli";
+import { useSqliteExecutableForTranscripts } from "../services/cliAgents/transcripts";
 import { PluginService } from "../services/plugins";
 import { DesktopPluginMirror } from "../services/pluginMirror/desktopPluginMirror";
 import { PluginCli, memberCommandEnvironment } from "../services/pluginMirror/pluginCli";
@@ -51,16 +52,15 @@ export function createCoreServices(desktopApp: DesktopApp): void {
   desktopApp.gitService = new GitService();
   desktopApp.settingsService = new SettingsService();
 
-  desktopApp.agentEnvironmentService = new AgentEnvironmentService(desktopApp.settingsService, undefined, undefined, (error) => {
+  const logReconcileError = (error: unknown) => {
     void desktopApp.debugLogService.write("agent-environment.reconcile-error", { message: error instanceof Error ? error.message : String(error) });
-  });
+  };
+  desktopApp.agentEnvironmentService = new AgentEnvironmentService(desktopApp.settingsService, undefined, undefined, logReconcileError);
 
   // Every successful reading of this computer brings the automatic variables in
   // step, so the cloud machines follow it without the Environment page open.
   onComputerEnvironmentRead(() => {
-    void desktopApp.agentEnvironmentService.reconcile().catch((error: unknown) => {
-      void desktopApp.debugLogService.write("agent-environment.reconcile-error", { message: error instanceof Error ? error.message : String(error) });
-    });
+    void desktopApp.agentEnvironmentService.reconcile().catch(logReconcileError);
   });
 
   desktopApp.sqliteExecutable = resolveSqliteExecutable({
@@ -69,6 +69,7 @@ export function createCoreServices(desktopApp: DesktopApp): void {
     isPackaged: app.isPackaged
   });
 
+  useSqliteExecutableForTranscripts(desktopApp.sqliteExecutable);
   desktopApp.storageService = new StorageService({ sqliteExecutable: desktopApp.sqliteExecutable });
   desktopApp.pullRequestsService = createDesktopPullRequestsService(desktopApp);
   desktopApp.debugLogService = new DebugLogService();

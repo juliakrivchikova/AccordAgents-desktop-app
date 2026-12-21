@@ -7,7 +7,7 @@ import test from "node:test";
 import { StorageService } from "../main/services/storage";
 import type { HubChatPage, HubFeedResponse, HubOp, HubOpsResponse } from "../shared/hubOps";
 import type { ChatMessage } from "../shared/types";
-import { answerOf, artifactOp, createChat, hub, id, members } from "./hubOps/test/hubOpsFixtures";
+import { answerOf, artifactOp, createChat, hub, id, members, userMessage } from "./hubOps/test/hubOpsFixtures";
 
 test("a card is raised by the member's device, answered once from any device, and settled by the device that raised it", async (t) => {
   const h = await hub(t);
@@ -80,6 +80,39 @@ test("the User answers from her computer or phone; a machine only says its own m
   assert.equal(status(await h.write(h.machine, { opId: id("op"), kind: "card.answer", conversationId: chat, cardId: "card-box-4", answer: { approve: true, auto: true } })), "accepted");
   assert.equal(status(await h.write(h.owner, { opId: id("op"), kind: "card.answer", conversationId: chat, cardId: "card-desk-4", answer: { approve: true } })), "accepted",
     "the computer answers its own member's card");
+});
+
+test("she writes to a member on a machine instead of answering its question: the machine says No to that card for her message, as her computer does", async (t) => {
+  const h = await hub(t);
+  const chat = id("chat");
+  await h.write(h.owner, createChat(chat));
+  const userQuestion = { questions: [{ id: "color", question: "Which color?", multiSelect: false, allowsOther: true, options: [{ label: "Red" }] }] };
+  const question = { approval: { id: "q", toolName: "app_tool_permission", request: { kind: "toolPermission", toolName: "AskUserQuestion", userQuestion } } };
+  for (const cardId of ["q-box", "q-box-2"]) {
+    await h.write(h.machine, { opId: id("op"), kind: "card.raise", conversationId: chat, cardId, cardKind: "permission", participantId: "p-box", card: question });
+  }
+  await h.write(h.machine, { opId: id("op"), kind: "card.raise", conversationId: chat, cardId: "bash-box", cardKind: "permission", participantId: "p-box",
+    card: { approval: { id: "b", toolName: "app_tool_permission", request: { kind: "toolPermission", toolName: "Bash" } } } });
+  await h.write(h.owner, { opId: id("op"), kind: "card.raise", conversationId: chat, cardId: "q-desk", cardKind: "permission", participantId: "p-desk", card: question });
+  const write = (message: ChatMessage, device = h.phone) => h.write(device, { opId: id("op"), kind: "message.create", conversationId: chat, message });
+  await write(userMessage("m-box", "do it the other way", ["p-box"]));
+  await write(userMessage("m-desk", "and you wait", ["p-desk"]));
+  assert.equal((await write({ ...userMessage("m-hidden", "Yes", ["p-box"]), metadata: { deliveryTargets: ["p-box"], hiddenFromTimeline: true } } as ChatMessage, h.machine))
+    .body.results[0].status, "accepted", "a machine writes the User's words only hidden");
+  const answer = (cardId: string, value: Record<string, unknown>) =>
+    h.write(h.machine, { opId: id("op"), kind: "card.answer", conversationId: chat, cardId, answer: value }).then((response) => response.body.results[0].status);
+  assert.equal(await answer("q-box", { approve: true, declinedByMessageId: "m-box" }), "rejected", "never a Yes");
+  assert.equal(await answer("q-box", { approve: false }), "rejected", "a No of its own is still not hers");
+  assert.equal(await answer("q-box", { approve: false, declinedByMessageId: "m-desk" }), "rejected", "her message to another member");
+  assert.equal(await answer("q-box", { approve: false, declinedByMessageId: "m-hidden" }), "rejected", "words it wrote as hers");
+  assert.equal(await answer("q-box", { approve: false, declinedByMessageId: "m-gone" }), "rejected", "a message the server does not have");
+  assert.equal(await answer("q-desk", { approve: false, declinedByMessageId: "m-desk" }), "rejected", "another device's card");
+  assert.equal(await answer("bash-box", { approve: false, declinedByMessageId: "m-box" }), "rejected", "only a question is declined so");
+  assert.equal(await answer("q-box", { approve: false, declinedByMessageId: "m-box" }), "accepted");
+  // Her answer first: the No for her message comes too late and her answer stands.
+  assert.equal(await h.write(h.phone, { opId: id("op"), kind: "card.answer", conversationId: chat, cardId: "q-box-2", answer: { approve: true } })
+    .then((response) => response.body.results[0].status), "accepted");
+  assert.equal(await answer("q-box-2", { approve: false, declinedByMessageId: "m-box" }), "rejected");
 });
 
 test("the main session answers its members' CLI cards from its own device; a request of its delivered now says only No, from the device that raised the card", async (t) => {

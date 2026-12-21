@@ -1,4 +1,7 @@
-import { forkToNewChatLocalProviders, forkToNewChatReasonInChat, type ForkToNewChatOffer } from "../../../../shared/forkToNewChat";
+import {
+  forkFromMessageRefusal, forkToNewChatLocalProviders, forkToNewChatReasonInChat, type ForkFromMessagePoint, type ForkMachineFeature,
+  type ForkToNewChatOffer
+} from "../../../../shared/forkToNewChat";
 import { MAIN_SESSION_HANDLE, MAIN_SESSION_ROLE_ID } from "../../../../shared/mainSession";
 import {
   newChatProjects, newChatProviderOffer, participantConfigUsage, participantConfigUsageCount, type NewChatMemberOption,
@@ -10,7 +13,7 @@ import {
 import { normalizedChatAvatarId } from "../../../../shared/chatAvatarCatalog";
 import type { HubNewChatOptions } from "../../../../shared/hubProtocol";
 import type {
-  AgentHealth, AppSettings, ChatParticipant, Conversation, ConversationSummary, CreateChatConversationRequest,
+  AgentHealth, AppSettings, ChatParticipant, ChatProviderKind, Conversation, ConversationSummary, CreateChatConversationRequest,
   ProviderModelCatalog
 } from "../../../../shared/types";
 import { normalizeChatReasoningEffort, reasoningEffortOptionsForProvider } from "../../../../shared/reasoningEffort";
@@ -44,22 +47,27 @@ export class NewChatOffers {
     private readonly deps: Pick<ChatDependencies, "cliRunner" | "settings">
   ) {}
 
-  /** Why this member (as it runs now) cannot be forked to a new chat, in the
-   *  words the menus show (forkToNewChatUnavailableReason). */
+  /** Why this member (as it runs now) cannot be forked to a new chat, or
+   *  from `point` (Fork from here), in the words the menus show
+   *  (forkToNewChatUnavailableReason, forkFromMessageRefusal). */
   forkToNewChatRefusal(
     source: Conversation,
     running: ChatParticipant,
     agents: AgentHealth[],
-    settings: Pick<AppSettings, "providers" | "cliProviderHosts">
+    settings: Pick<AppSettings, "providers" | "cliProviderHosts">,
+    point?: ForkFromMessagePoint
   ): string | undefined {
+    const support = (feature: ForkMachineFeature) => (machineId: string, kind?: ChatProviderKind) =>
+      this.chat.machineSupport.machineForkToNewChatSupport?.(machineId, kind, feature) ?? "unknown";
     return forkToNewChatReasonInChat({
       participant: running,
       conversation: source,
       agents,
       providers: settings.providers ?? [],
       hosts: settings.cliProviderHosts ?? [],
-      machineSupport: (machineId, kind) => this.chat.machineSupport.machineForkToNewChatSupport?.(machineId, kind) ?? "unknown"
-    });
+      machineSupport: support("copy"),
+      clean: Boolean(point && !point.seen)
+    }) ?? (point ? forkFromMessageRefusal(point, running, support("exactCut")) : undefined);
   }
 
   /**
@@ -145,7 +153,7 @@ export class NewChatOffers {
           machineId = machines.find((item) => item.awsInstanceId === cloudInstanceId)?.id
             ?? installs.find((record) => record.target?.hostKeyAlias === `accordagents-${cloudInstanceId}`)?.machineId;
         }
-        if (!machineReason && !machineId) machineReason = "Its cloud machine is not set up yet. Set it up in Settings → AWS on your computer.";
+        if (!machineReason && !machineId) machineReason = "Its cloud machine is not set up yet. Set it up in Settings → Machines on your computer.";
       }
       // The server asks a machine for its turns only once the machine is one
       // of its devices; until then nothing would answer from the phone.

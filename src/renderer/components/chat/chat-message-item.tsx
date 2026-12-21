@@ -16,6 +16,7 @@ import { ChatAccordClosedLine } from "./chat-accord-closed-line";
 import { accordClosedLaunchId } from "../../../shared/accordProgress";
 import { turnFinishedNoteOf } from "../../../shared/turnFinishedNoteSource";
 import { ChatMemberStopLine } from "./chat-member-stop-line";
+import { ChatProviderSwitchLine } from "./chat-provider-switch-line";
 import { ChatCompactionLine } from "./chat-compaction-line";
 import { ChatChoiceCard } from "./chat-choice-card";
 import { isWaitingChoice } from "../../../shared/chatActiveRuns";
@@ -99,6 +100,9 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: ChatMessageI
   if (message.role === "system" && message.metadata?.memberStop) {
     return <ChatMemberStopLine message={message} />;
   }
+  if (message.role === "system" && message.metadata?.providerSwitch) {
+    return <ChatProviderSwitchLine message={message} />;
+  }
   const artifactNote = artifactNoteCardForMessage(message);
   if (artifactNote) {
     return <ChatArtifactNoteCard message={message} card={artifactNote} onToggleReaction={props.onToggleReaction} />;
@@ -123,7 +127,7 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: ChatMessageI
     continued, delivery, sessions
   } = d;
   // A choice still waiting for her answer is pinned above the composer
-  // (chat-awaiting-items.ts): nothing stands here until it is answered.
+  // (shared/awaitingItems.ts): nothing stands here until it is answered.
   const choice = choiceOfMessage && !isWaitingChoice(message) ? choiceOfMessage : undefined;
   if (isEmptyFinishedReply(message) && !props.sessionsWork?.length && !props.replyCount) return null;
 

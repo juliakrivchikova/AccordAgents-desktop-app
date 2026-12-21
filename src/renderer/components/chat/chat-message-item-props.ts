@@ -1,5 +1,6 @@
 import { type ReactNode } from "react";
-import type { AgentContextUsage, AgentRunProgress, ChatAppToolApproval, ChatAppToolApprovalRequest, ChatClaudePlanDecision, ChatUserQuestionAnswers, ChatAppToolApprovalScope, ChatParticipant, ChatParticipantConfig, CliProviderHost, ChatParticipantRequestBatch, ChatRoleConfig, Conversation } from "../../../shared/types";
+import type { AgentContextUsage, AgentRunProgress, ChatAppToolApproval, ChatParticipant, ChatParticipantConfig, CliProviderHost, ChatParticipantRequestBatch, ChatRoleConfig, Conversation } from "../../../shared/types";
+import type { RespondToChatAppToolApproval } from "../../app/chat-action-types";
 import { type ParticipantCompactHandler } from "../content/participant-hover-card";
 import type { ChatParticipantRosterStatus } from "./chat-participant-menu";
 import { type SessionsReplyEntry, type SessionsTaskEntry } from "../../../shared/mainSessionView";
@@ -74,14 +75,5 @@ export interface ChatMessageItemProps {
   /** Send now on a message waiting behind the running reply `runId` (the
    *  CLI's send-now), the one waiting as `waitingRunId`, or every one. */
   onSendNow?: (runId: string, waitingRunId?: string) => void;
-  onRespondToAppToolApproval?: (
-    approvalId: string,
-    approve: boolean,
-    scope?: ChatAppToolApprovalScope,
-    draftOverride?: ChatAppToolApprovalRequest,
-    codexDecisionId?: string,
-    planDecision?: ChatClaudePlanDecision,
-    questionAnswers?: ChatUserQuestionAnswers,
-    signInCallbackUrl?: string
-  ) => Promise<void>;
+  onRespondToAppToolApproval?: RespondToChatAppToolApproval;
 }

@@ -46,6 +46,21 @@ export class ScriptService {
     return this.modules.scheduler.keepsHostAwake();
   }
 
+  /** True while a script runs or is starting. */
+  scriptsRunning(): boolean {
+    return this.modules.scheduler.running();
+  }
+
+  /** Holds new scheduled runs while a restart waits for the ones going. */
+  holdStarts(held: boolean): void {
+    this.modules.scheduler.holdStarts(held);
+  }
+
+  /** A restart is committed: no run starts, Run now included, until it went or could not. */
+  closeForRestart(closing: boolean): void {
+    this.modules.scheduler.closeForRestart(closing);
+  }
+
   /** Settings → Environment changed on this host: a task waiting for one
    *  of its variables is shown as it now is. */
   environmentChanged(): void {

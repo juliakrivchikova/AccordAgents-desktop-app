@@ -7,6 +7,7 @@ import { CloudRuns } from "./aws/cloudRuns";
 import { CustomAvatars } from "./avatars/customAvatars";
 import { HubSettings } from "./machines/hubSettings";
 import { MachinePower } from "./machines/machinePower";
+import { MachineInvites } from "./machines/machineInvites";
 import { MachineRegistry } from "./machines/machineRegistry";
 import { MachineSnapshot } from "./machines/machineSnapshot";
 import { MemberPresets } from "./members/memberPresets";
@@ -42,6 +43,7 @@ export interface SettingsModules {
   readonly machineRegistry: MachineRegistry;
   readonly trustedDevices: TrustedDevices;
   readonly phoneInvites: PhoneInvites;
+  readonly machineInvites: MachineInvites;
   readonly relayRemoval: RelayRemoval;
   readonly hubSettings: HubSettings;
   readonly machinePower: MachinePower;
@@ -69,6 +71,7 @@ export function createSettingsModules(deps: SettingsDependencies): SettingsModul
   modules.machineRegistry = new MachineRegistry(modules);
   modules.trustedDevices = new TrustedDevices(modules);
   modules.phoneInvites = new PhoneInvites(modules);
+  modules.machineInvites = new MachineInvites(modules);
   modules.relayRemoval = new RelayRemoval(modules);
   modules.hubSettings = new HubSettings(modules);
   modules.machinePower = new MachinePower(modules);

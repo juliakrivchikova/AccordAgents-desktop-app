@@ -2,16 +2,21 @@ import { artifactApprovalShortLabel, artifactMemberLabel, artifactSummaryStatusL
 import type { HubArtifactState } from "./hubOps";
 
 /** A document as a device that only reads it shows it (the phone): its name,
- *  its status line and who signed the current version, read from the
- *  server's copy by the desktop's rules (summaryFromRecord). */
+ *  its status line, its subject and who signs the current version, read
+ *  from the server's copy by the desktop's rules (summaryFromRecord). */
 export interface ArtifactReading {
   name: string;
   status: string;
-  signers: string;
+  /** Who signs the current version, in order, and whether each has. */
+  signers: { handle: string; signed: boolean }[];
+  /** What the document answers or is about, fixed when it was created. */
+  subject?: string;
   /** The current version, whose body is read by its id; none while drafts are collected. */
   head?: { versionEventId: string };
   /** What the content rests on: shown apart, nobody signed it. */
   rationale?: string;
+  /** The document asks for signatures, so its rationale is marked as not signed. */
+  asksSignatures?: boolean;
 }
 
 export function artifactReading(state: HubArtifactState): ArtifactReading {
@@ -30,17 +35,12 @@ export function artifactReading(state: HubArtifactState): ArtifactReading {
       requiredDraftCount: record.requiredDraftAuthors.length,
       submittedDraftCount: record.requiredDraftAuthors.filter((author) => submitted.has(author)).length
     });
-  const waiting = approval.requiredSigners.filter((signer) => !approval.signedCurrent.includes(signer));
-  const named = (members: string[]) => members.map(artifactMemberLabel).join(", ");
-  const signers = [
-    approval.signedCurrent.length ? `Signed: ${named(approval.signedCurrent)}` : "",
-    head && waiting.length ? `Not signed yet: ${named(waiting)}` : ""
-  ].filter(Boolean).join(" · ");
   return {
     name: record.name,
     status: `${record.archivedAt ? "Archived · " : ""}${status}`,
-    signers,
+    signers: approval.requiredSigners.map((handle) => ({ handle, signed: approval.signedCurrent.includes(handle) })),
+    ...(record.subject ? { subject: record.subject } : {}),
     ...(head ? { head: { versionEventId: head.versionEventId } } : {}),
-    ...(head && record.rationale ? { rationale: record.rationale } : {})
+    ...(head && record.rationale ? { rationale: record.rationale, asksSignatures: approval.requiredSigners.length > 0 } : {})
   };
 }

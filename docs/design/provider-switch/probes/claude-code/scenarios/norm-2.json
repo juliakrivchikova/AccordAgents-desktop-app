@@ -1,0 +1,2 @@
+{"port": 18436, "cwd": "/tmp/provider-switch-step0/claude-code/work/norm", "args": ["--effort", "low", "--permission-mode", "default", "--resume", "360a11b9-6667-4918-942a-547b49d2f51d"],
+ "turns": [{"text": "Reply with one short sentence that includes the marker N-ASSIST-3. Marker N-USER-3"}]}

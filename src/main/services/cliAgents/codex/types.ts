@@ -41,8 +41,6 @@ export interface CodexAppServerPendingTurn {
   /** Codex holding the answer for extra checks ("Giving this request a little extra thought"). */
   waitRow?: CliStatusRow;
   thought?: CliThought;
-  /** Its hooks still running (noteHookRow). */
-  hooks?: Set<string>;
   nativeGoal?: {
     status?: CodexNativeGoalStatus | "cleared";
     turnCompleted: boolean;

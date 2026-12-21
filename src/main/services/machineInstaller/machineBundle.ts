@@ -25,6 +25,12 @@ interface PayloadManifest {
   files: Array<{ path: string; bytes: number; sha256: string }>;
 }
 
+/** A release's folder on a machine, the same whoever installs it: the
+ *  desktop over SSH or the loader a fresh machine runs. */
+export function releaseName(bundle: Pick<MachineBundle, "version" | "digest">): string {
+  return `${bundle.version}-${bundle.digest.slice(0, 12)}`;
+}
+
 /**
  * Reads and verifies the runtime payload this desktop would install.
  *

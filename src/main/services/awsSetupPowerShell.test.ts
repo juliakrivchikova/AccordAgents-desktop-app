@@ -238,6 +238,13 @@ test("on Windows the permission update changes only the policy and stops for a u
   }
 });
 
+test("the Windows server command opens SSH and the app's port only to the allowed addresses, and says so in its line", () => {
+  const command = buildHubSetupCommand("us-east-1", KEY, NONCE, "win32", ["203.0.113.7/32", "198.51.100.0/24"]);
+  assert.ok(command.includes("'fromPort=22,toPort=22,protocol=tcp,cidrs=[203.0.113.7/32,198.51.100.0/24]' 'fromPort=80,toPort=80,protocol=tcp' 'fromPort=443,toPort=443,protocol=tcp,cidrs=[203.0.113.7/32,198.51.100.0/24]'"));
+  assert.ok(command.includes("$Blob.allowedAddresses = [string[]]@('203.0.113.7/32', '198.51.100.0/24')"));
+  assert.ok(!buildHubSetupCommand("us-east-1", KEY, NONCE, "win32").includes("allowedAddresses"), "no list: nothing about one");
+});
+
 test("on Windows the server command runs to its line: the first time, again, stopped, and with no keys reported", { skip }, () => {
   const aws = fakeAws();
   try {
@@ -258,6 +265,10 @@ test("on Windows the server command runs to its line: the first time, again, sto
     assert.equal(parseHubServerBlob(aws.run(command).stdout).ip, "3.14.15.92");
     assert.equal(aws.log("aws.log").filter((line) => line.includes("create-instances")).length, 1, "the server is made once");
     assert.equal(aws.log("aws.log").filter((line) => line.includes("start-instance")).length, 1, "a stopped server is started");
+
+    const limited = aws.run(buildHubSetupCommand("us-east-1", KEY, NONCE, "win32", ["203.0.113.7/32"]));
+    assert.deepEqual(parseHubServerBlob(limited.stdout).allowedAddresses, ["203.0.113.7/32"]);
+    assert.ok(aws.log("aws.log").some((call) => call.includes("fromPort=443,toPort=443,protocol=tcp,cidrs=[203.0.113.7/32]")));
 
     writeFileSync(path.join(aws.dir, "nokeys"), "");
     const sshCalls = aws.log("ssh.log").length;

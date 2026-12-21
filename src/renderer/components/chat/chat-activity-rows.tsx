@@ -4,7 +4,7 @@ import type { Icon as PhosphorIcon } from "@phosphor-icons/react";
 
 import { claudeStepBlocks, claudeStepSummary } from "../../../shared/claudeStepFold";
 import { isReplyCardEvent } from "../../../shared/replyCards";
-import { sessionsActivityRow, stepRunLabel, THOUGHT_LABEL, type SessionsActivityKind } from "../../../shared/sessionsActivity";
+import { isEmptyThought, sessionsActivityRow, stepRunLabel, THOUGHT_LABEL, type SessionsActivityKind } from "../../../shared/sessionsActivity";
 import type { ChatAgentActivityEvent } from "../../../shared/types";
 import { ChatReplyCard } from "./chat-reply-cards";
 
@@ -132,14 +132,12 @@ export function newestActivityBlocks<T extends { kind: string; event?: ChatAgent
 }
 
 /** Steps Claude Code folds: one line, the step it is at while `live`, then
- *  how many of each they were; pressed, their rows under it. */
+ *  how many of each they were; pressed, their rows under it (an empty thought only where the line says its time). */
 function ChatSessionsStepFold(props: { events: readonly ChatAgentActivityEvent[]; live?: boolean }): JSX.Element | null {
   const [open, setOpen] = useState(false);
   const newest = props.events[props.events.length - 1]!;
   const text = props.live ? sessionsActivityRow(newest).text : claudeStepSummary(props.events);
-  if (!text) {
-    return null;
-  }
+  if (!text) return null;
   return (
     <>
       <button
@@ -152,17 +150,19 @@ function ChatSessionsStepFold(props: { events: readonly ChatAgentActivityEvent[]
         <span className="chat-sessions-activity-text">{text}</span>
         <CaretRightIcon className="chat-sessions-step-fold-caret" size={12} aria-hidden />
       </button>
-      {open && <div className="chat-sessions-step-fold-rows">{props.events.map((event) => <ChatSessionsActivityRow event={event} key={event.id} />)}</div>}
+      {open && <div className="chat-sessions-step-fold-rows">{props.events.filter((event) => props.live || !isEmptyThought(event)).map((event) => <ChatSessionsActivityRow event={event} key={event.id} />)}</div>}
     </>
   );
 }
 
-/** A finished turn's block of steps, closed to one line in the app's step
- *  words ("Read 1 file ›", "3 steps ›"); pressed, its rows under it, in place;
- *  pressed again, it folds. Each block opens and closes alone. */
+/** A finished turn's block of steps, closed to one line in the app's step words ("Read 1 file ›", "3 steps ›"); pressed,
+ *  its rows under it, in place; pressed again, it folds. Each block opens and closes alone. Thoughts with nothing to
+ *  open are left out only where the line says their time ("Thought for 19s, read 3 files"). */
 export function ChatSessionsRunFold(props: { events: readonly ChatAgentActivityEvent[]; foldSteps?: boolean }): JSX.Element {
   const [open, setOpen] = useState(false);
   const label = useMemo(() => stepRunLabel(props.events, props.foldSteps), [props.events, props.foldSteps]);
+  const rows = useMemo(() => (THOUGHT_LABEL.test(label) ? props.events.filter((event) => !isEmptyThought(event)) : props.events), [label, props.events]);
+  if (rows.length === 0) return <ChatSessionsActivityRows events={props.events} foldSteps={props.foldSteps} />;
   return (
     <>
       <button
@@ -175,7 +175,7 @@ export function ChatSessionsRunFold(props: { events: readonly ChatAgentActivityE
         <span className="chat-sessions-activity-text">{label}</span>
         <CaretRightIcon className="chat-sessions-step-fold-caret" size={12} aria-hidden />
       </button>
-      {open && <div className="chat-sessions-step-fold-rows" data-testid="chat-sessions-run-fold-rows"><ChatSessionsCappedRows events={props.events} /></div>}
+      {open && <div className="chat-sessions-step-fold-rows" data-testid="chat-sessions-run-fold-rows"><ChatSessionsCappedRows events={rows} /></div>}
     </>
   );
 }

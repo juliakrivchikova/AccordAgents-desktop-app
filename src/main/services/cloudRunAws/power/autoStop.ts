@@ -7,10 +7,10 @@ import {
 } from "../../../../shared/machineInstall";
 import { parseWorkerBlob } from "../../awsWorkerProvisioning";
 import type { AwsWorkerCredentials } from "../../awsWorkerProvisioning";
-import { machineRecoveryMessage } from "../access/errorText";
 import { powerConfigFor } from "../setup/workerSpec";
 import type { AwsModules } from "../modules";
 import type { AwsDependencies } from "../dependencies";
+import { machineThroughServer } from "../../../../shared/machineLink";
 
 /** How soon after a switch change a machine's report can still predate it. */
 const SWITCH_REPORT_MARGIN_MS = 2_000;
@@ -19,7 +19,7 @@ const SWITCH_REPORT_MARGIN_MS = 2_000;
 export class AutoStop {
   constructor(
     private readonly aws: Pick<AwsModules, "bootstrap" | "installedPrograms">,
-    private readonly deps: Pick<AwsDependencies, "appVersion" | "machineConnected" | "machineRecoveryFailure" | "settings">
+    private readonly deps: Pick<AwsDependencies, "appVersion" | "machineConnected" | "settings">
   ) {}
 
   /** The phone's start key for this app's instance, as a paired phone uses it,
@@ -36,13 +36,12 @@ export class AutoStop {
     return { ...(machines.length === 1 ? { machineId: machines[0].id } : {}), config };
   }
 
-  /** The switch and the program's state added to an instance status. A
-   *  settings read that fails leaves the switch unknown, never "on". */
+  /** The switch added to an instance status. A settings read that fails
+   *  leaves the switch unknown, never "on". */
   async withMachineState(credentials: AwsWorkerCredentials, handle: AwsWorkerHandleInfo,
     status: AwsWorkerStatus): Promise<AwsWorkerStatus> {
-    const machineProblem = status.state === "running" ? await this.machineDown(handle).catch(() => undefined) : undefined;
-    const autoStop = await this.autoStopFor(credentials, handle, status.state, Boolean(machineProblem)).catch(() => undefined);
-    return { ...status, ...(autoStop ? { autoStop } : {}), ...(machineProblem ? { machineProblem } : {}) };
+    const autoStop = await this.autoStopFor(credentials, handle, status.state).catch(() => undefined);
+    return { ...status, ...(autoStop ? { autoStop } : {}) };
   }
 
   /** The stop key for a machine that runs on this app's instance, or
@@ -58,12 +57,9 @@ export class AutoStop {
   }
 
   private async autoStopFor(credentials: AwsWorkerCredentials, handle: AwsWorkerHandleInfo,
-    state: AwsWorkerStatus["state"], machineDown = false): Promise<AwsWorkerAutoStop> {
+    state: AwsWorkerStatus["state"]): Promise<AwsWorkerAutoStop> {
     const power = powerConfigFor(credentials, handle);
     if (!power) return { enabled: false, needsSetup: true };
-    // A program that is not back is shown as itself, not as a detail of
-    // automatic stop: nothing else about the switch can be fixed meanwhile.
-    if (state === "running" && machineDown) return { enabled: await this.deps.settings.getMachineAutoStopEnabled(), needsSetup: false };
     if (!await this.deps.settings.getMachineAutoStopEnabled()) {
       // Off must hold on the machine too: it is the one that stops.
       const problem = state === "running" ? await this.switchNotTaken(power, handle, false) : undefined;
@@ -87,6 +83,17 @@ export class AutoStop {
   private async autoStopProblem(power: AwsMachinePowerConfig, handle: AwsWorkerHandleInfo): Promise<AwsWorkerAutoStopProblem | undefined> {
     const keyId = power.credentials.accessKeyId;
     const { machines, records: all } = await this.aws.installedPrograms.installsOnInstance(handle);
+    if (handle.joined) {
+      // The machine takes the key with its settings and says in its hello
+      // which key it runs with, or which it refused.
+      const machine = machines.find((item) => machineThroughServer(item));
+      if (!machine?.lastHello) return { message: "Works once the instance's machine has joined the server." };
+      if (machine.lastHello.maintenance?.powerKeyRefusedId === keyId) {
+        return { message: "AWS does not accept the automatic-stop key.", action: "set-up-again", actionLabel: "Set up again" };
+      }
+      if (machine.lastHello.maintenance?.powerKeyId !== keyId) return undefined;
+      return await this.switchNotTaken(power, handle, true) ?? idleWarningProblem(machine.lastHello.idleStopWarning);
+    }
     const records = all.filter((record) => record.installedVersion);
     if (!records.length) {
       // The cloud program does the stopping; its own section installs it.
@@ -120,25 +127,7 @@ export class AutoStop {
     }
     const notTaken = await this.switchNotTaken(power, handle, true);
     if (notTaken) return notTaken;
-    const warning = warningOf(taken.machineId);
-    const kind = warning ? machineIdleWarningKind(warning) : undefined;
-    if (kind === "unconfirmed") {
-      return { message: "The cloud machine is stopping the instance and has not finished yet; it keeps trying. Stop above stops it now." };
-    }
-    if (kind !== "fault") return undefined;
-    return { message: "The cloud machine could not finish its check, so it stays on for now and tries again by itself. If this stays, stop the instance when you finish." };
-  }
-
-  /** Why the program on the instance's machine is still not back although
-   *  the app tried to bring it back itself, or nothing. */
-  private async machineDown(handle: AwsWorkerHandleInfo): Promise<string | undefined> {
-    const { records } = await this.aws.installedPrograms.installsOnInstance(handle);
-    for (const record of records) {
-      if (!record.installedVersion || this.deps.machineConnected?.(record.machineId) !== false) continue;
-      const failure = this.deps.machineRecoveryFailure?.(record.machineId);
-      if (failure) return machineRecoveryMessage(failure);
-    }
-    return undefined;
+    return idleWarningProblem(warningOf(taken.machineId));
   }
 
   /**
@@ -150,8 +139,10 @@ export class AutoStop {
   private async switchNotTaken(power: AwsMachinePowerConfig, handle: AwsWorkerHandleInfo,
     enabled: boolean): Promise<AwsWorkerAutoStopProblem | undefined> {
     const { machines, records } = await this.aws.installedPrograms.installsOnInstance(handle);
-    const holder = records.find((record) => record.power?.keyId === power.credentials.accessKeyId);
-    const machine = holder ? machines.find((item) => item.id === holder.machineId) : undefined;
+    const keyId = power.credentials.accessKeyId;
+    const holder = records.find((record) => record.power?.keyId === keyId);
+    const machine = handle.joined ? machines.find((item) => machineThroughServer(item) && item.lastHello?.maintenance?.powerKeyId === keyId)
+      : holder ? machines.find((item) => item.id === holder.machineId) : undefined;
     if (!machine?.lastHello || this.deps.machineConnected?.(machine.id) !== true) return undefined;
     const reported = machine.lastHello.autoStopEnabled;
     if (reported === undefined) {
@@ -212,4 +203,15 @@ export class AutoStop {
   async autoStopSwitchedOn(): Promise<boolean> {
     return await this.hasAutoStopKey() && await this.deps.settings.getMachineAutoStopEnabled();
   }
+}
+
+/** What the machine holding the key says about its idle stop, for the
+ *  Automatic stop row, or nothing. */
+function idleWarningProblem(warning: string | undefined): AwsWorkerAutoStopProblem | undefined {
+  const kind = warning ? machineIdleWarningKind(warning) : undefined;
+  if (kind === "unconfirmed") {
+    return { message: "The cloud machine is stopping the instance and has not finished yet; it keeps trying. Stop above stops it now." };
+  }
+  if (kind !== "fault") return undefined;
+  return { message: "The cloud machine could not finish its check, so it stays on for now and tries again by itself. If this stays, stop the instance when you finish." };
 }

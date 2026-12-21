@@ -1,5 +1,5 @@
 import { isAcceptableHubUrl } from "../../../../shared/hubProtocol";
-import { isHubServerAddress, type HubLinkConfig } from "../../../../shared/hubSetup";
+import { isAllowedAddressList, isHubServerAddress, type HubLinkConfig } from "../../../../shared/hubSetup";
 
 export function hubSettingField(value: unknown): { hub?: HubLinkConfig } {
   const hub = normalizeHubSetting(value);
@@ -19,7 +19,9 @@ function normalizeHubSetting(value: unknown): HubLinkConfig | undefined {
       server = {
         version: 1, region: record.region as string, instanceName: record.instanceName as string, ip: record.ip as string, user: record.user as string,
         ...(typeof record.installedAt === "string" ? { installedAt: record.installedAt } : {}),
-        ...(typeof record.installedVersion === "string" ? { installedVersion: record.installedVersion } : {})
+        ...(typeof record.installedVersion === "string" ? { installedVersion: record.installedVersion } : {}),
+        // Kept: an update without it would let any address in again.
+        ...(isAllowedAddressList(record.allowedAddresses) ? { allowedAddresses: record.allowedAddresses } : {})
       };
     }
   }

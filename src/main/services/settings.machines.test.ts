@@ -154,6 +154,23 @@ test("AWS machine association and prepared project paths survive settings reload
   } finally { setHostPlatform(undefined); await rm(dir, { recursive: true, force: true }); }
 });
 
+test("what a joined machine gets and its project copies survive settings reload", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "accord-machine-sharing-reload-"));
+  setHostPlatform(createHeadlessPlatform({ userDataDir: dir, appVersion: "test" }));
+  try {
+    const service = new SettingsService();
+    await service.saveMachine({ id: "vm", name: "VM", deviceId: "d-vm", pairingKey: "test", createdAt: "now", joinedByLink: "inv-1" });
+    await service.saveMachineProjects("vm", { "/Users/test/repo": "/home/ubuntu/own/workspace/mirrors/repo-1" });
+    const pending = await new SettingsService().getMachineSharing("vm");
+    assert.equal(pending?.chosenAt, undefined, "still waiting for the owner's choice after a restart");
+    assert.equal(pending?.sharing.environment, false);
+    await service.saveMachineSharing("vm", { claudeMd: true, agentsMd: false, skills: true, rules: false, environment: false });
+    const restarted = new SettingsService();
+    assert.deepEqual((await restarted.getMachineSharing("vm"))?.sharing, { claudeMd: true, agentsMd: false, skills: true, rules: false, environment: false });
+    assert.deepEqual((await restarted.listMachineProjects()).vm, { "/Users/test/repo": "/home/ubuntu/own/workspace/mirrors/repo-1" });
+  } finally { setHostPlatform(undefined); await rm(dir, { recursive: true, force: true }); }
+});
+
 test("a machine settings snapshot applies its environment in one durable write and fails without partial changes", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "accord-machine-import-"));
   const file = path.join(dir, "settings.json");
@@ -478,7 +495,8 @@ test("the hub this desktop uses and a machine's key from setup survive a fresh S
     return service;
   };
   try {
-    const server = { version: 1 as const, region: "us-east-1", instanceName: "accordagents-hub", ip: "203.0.113.10", user: "ubuntu", installedAt: "2026-10-18T19:28:02.800Z", installedVersion: "1.11.2" };
+    // The allowed addresses too: an update after a restart writes them again.
+    const server = { version: 1 as const, region: "us-east-1", instanceName: "accordagents-hub", ip: "203.0.113.10", user: "ubuntu", installedAt: "2026-10-18T19:28:02.800Z", installedVersion: "1.11.2", allowedAddresses: ["198.51.100.7/32"] };
     await instance().saveHubConfig({ url: "https://203.0.113.10", hubId: "hub-1", hubKey: "MCowBQYDK2VwAyEAhubkey", server });
     await instance().saveMachine({ id: "machine-1", name: "Box", deviceId: "device-machine", pairingKey: "pairing-1", createdAt: "2026-10-18T00:00:00.000Z", devicePublicKeyDerBase64: "MCowBQYDK2VwAyEAkey" });
     const restarted = instance();
@@ -691,4 +709,53 @@ test("Settings → General's New chats switches reach a machine with its setting
     await machine.importMachineSettingsSnapshot(await computer.exportMachineSettingsSnapshot());
     assert.equal((await machine.getPublicSettings()).newChatDefaults?.saveEnvironmentWithoutAsking, undefined, "turned off there too: it asks again");
   } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test("what a machine says while it is being removed does not bring it back", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "accord-machine-update-"));
+  const service = new SettingsService();
+  settingsDependencies(service).settingsPath = path.join(dir, "settings.json");
+  setHostPlatform(createHeadlessPlatform({ userDataDir: dir, appVersion: "test" }));
+  try {
+    const record = { id: "vm", name: "VM", pairingKey: "room-vm", createdAt: new Date().toISOString(), deviceId: "device-vm", devicePublicKeyDerBase64: "key" };
+    await service.saveMachine(record);
+    assert.equal(await service.updateMachine({ ...record, name: "VM 2" }), true);
+    assert.equal((await service.listMachines())[0]?.name, "VM 2");
+    // A greeting handled as Remove runs, in either order: the removal stays.
+    await Promise.all([service.removeMachine("vm"), service.updateMachine({ ...record, lastSeenAt: new Date().toISOString() })]);
+    assert.deepEqual(await service.listMachines(), []);
+    assert.equal(await service.updateMachine({ ...record, name: "after" }), false);
+    assert.deepEqual(await service.listMachines(), []);
+  } finally { setHostPlatform(undefined); await rm(dir, { recursive: true, force: true }); }
+});
+
+test("a machine that follows its owner's server is paired through the new one at once, and keeps the one it is on until it greets from there", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "accord-machine-move-"));
+  const service = new SettingsService();
+  settingsDependencies(service).settingsPath = path.join(dir, "settings.json");
+  setHostPlatform(createHeadlessPlatform({ userDataDir: dir, appVersion: "test" }));
+  try {
+    const pairing = { version: 1, purpose: "machine-host", rendezvousId: "room-vm", hubUrl: "https://old.example/", hubId: "hub-old", hubKey: "b2xk" } as never;
+    await service.saveMachine({ id: "vm", name: "VM", pairingKey: "room-vm", createdAt: new Date().toISOString(), deviceId: "device-vm" }, pairing);
+    const b = { url: "https://b.example", hubId: "hub-b", hubKey: "Yg==" };
+    assert.equal((await service.moveMachineServer("vm", { ...b, url: "https://old.example" }, "2026-12-18T00:00:00.000Z"))?.serverMove, undefined, "the same server, written without its slash");
+    const moved = await service.moveMachineServer("vm", b, "2026-12-18T00:00:00.000Z");
+    assert.deepEqual(moved?.serverMove, { from: { url: "https://old.example/", hubId: "hub-old", hubKey: "b2xk" }, since: "2026-12-18T00:00:00.000Z" });
+    const read = new SettingsService();
+    settingsDependencies(read).settingsPath = path.join(dir, "settings.json");
+    assert.deepEqual(await read.getMachinePairing("room-vm"), { ...(pairing as object), hubUrl: b.url, hubId: b.hubId, hubKey: b.hubKey });
+    // Moved again before it moved: it still reads its document where it is.
+    await read.moveMachineServer("vm", { url: "https://c.example", hubId: "hub-c", hubKey: "Yw==" }, "2026-12-19T00:00:00.000Z");
+    assert.deepEqual((await read.listMachines())[0]?.serverMove?.from.url, "https://old.example/");
+    assert.equal(await read.moveMachineServer("gone", b, "2026-12-19T00:00:00.000Z"), undefined);
+    // A greeting saved from a copy of the record older than the move keeps it;
+    // only a greeting on the new server ends it.
+    const { serverMove: _move, ...older } = (await read.listMachines())[0]!;
+    assert.equal(await read.updateMachine({ ...older, name: "VM 2" }), true);
+    assert.equal((await read.listMachines())[0]?.serverMove?.from.url, "https://old.example/");
+    assert.equal((await read.listMachines())[0]?.name, "VM 2");
+    assert.equal(await read.updateMachine({ ...older, name: "VM 2", lastSeenAt: "2026-12-19T00:01:00.000Z" }, { serverMoveDone: true }), true);
+    assert.equal((await read.listMachines())[0]?.serverMove, undefined);
+    assert.equal((await read.listMachines())[0]?.name, "VM 2");
+  } finally { setHostPlatform(undefined); await rm(dir, { recursive: true, force: true }); }
 });

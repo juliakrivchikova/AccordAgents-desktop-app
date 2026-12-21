@@ -8,6 +8,7 @@ import {
 } from "../../codexExec";
 import type { ParticipantRunResult } from "../../providers";
 import { CodexAppServerRunError } from "./appServerErrors";
+import { codexLaunchConfigOverrides } from "../../codexBrowserSockets";
 import { codexReasoningEffort, codexRunAccess, isCodexDeveloperInstructionsUnsupported } from "./appServerParams";
 import { errorText, failedCompact, isResumeMiss, reportSessionId, keptOptions, rerunOneShot, startingRow, withWarnings } from "../runs/outputText";
 import { readOptionalFile, withTempDir } from "../runs/records";
@@ -270,10 +271,7 @@ export class CodexRuns {
           repoPath,
           diffMode,
           kind,
-          options: {
-            ...options,
-            extraEnv: agentRunEnv(options)
-          }
+          options: { ...options, extraEnv: agentRunEnv(options), launchConfigOverrides: await codexLaunchConfigOverrides(agentRunEnv(options)) }
         });
         const codexDeltaAccumulator = { value: "" };
         let firstSession: string | undefined;

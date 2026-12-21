@@ -354,17 +354,22 @@ test("an Accord's collection records its launch: every device's copy and every n
   assert.equal(other?.metadata?.accordLaunchMessageId, undefined);
 
   // Through the App MCP wiring itself: the facilitator's collection in the
-  // launch's thread records it; a published document, or another member's
-  // collection, records nothing.
+  // launch's thread records it, with the launch's subject word for word as
+  // the document's whatever the member sent; a published document, or
+  // another member's collection, records nothing and keeps its own subject.
   let handler: ((actor: unknown, toolName: string, request: unknown) => Promise<unknown>) | undefined;
   wireArtifactToolHandler({ setArtifactToolHandler: (next: typeof handler) => { handler = next; } } as never, h.desktopChat, h.desktopTool);
   const facilitatorTurn = { ...actor, triggerMessageId: "a-reply", triggerThreadId: launchId };
   const viaTool = value<ArtifactReadResult>(await handler!(facilitatorTurn, APP_ARTIFACT_CREATE_TOOL, {
-    ...roster, name: "Via tool", operationId: "via-tool:create", originMessageId: undefined
+    ...roster, name: "Via tool", operationId: "via-tool:create", originMessageId: undefined, subject: "My retelling"
   }));
   assert.equal(viaTool.summary.originMessageId, launchId);
-  const publishedDoc = value<ArtifactReadResult>(await handler!(facilitatorTurn, APP_ARTIFACT_CREATE_TOOL, { name: "Plain", content: "Text" }));
+  assert.equal(viaTool.subject, "Sell now or hold?");
+  await until(() => h.machineArtifacts.read("drew", { conversationId: "chat-accord", artifactId: viaTool.summary.id }),
+    (read) => read.ok && read.value.subject === "Sell now or hold?");
+  const publishedDoc = value<ArtifactReadResult>(await handler!(facilitatorTurn, APP_ARTIFACT_CREATE_TOOL, { name: "Plain", content: "Text", subject: "PR #7" }));
   assert.equal(publishedDoc.summary.originMessageId, undefined);
+  assert.equal(publishedDoc.subject, "PR #7");
 });
 
 test("a stale revision is refused on both devices, with the current version to redo it on", async (t) => {

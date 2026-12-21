@@ -86,7 +86,8 @@ export class ArtifactDatabase {
       ["draft_roster_revision", "alter table artifacts add column draft_roster_revision integer not null default 0;"],
       ["archived_at", "alter table artifacts add column archived_at text;"],
       ["origin_message_id", "alter table artifacts add column origin_message_id text;"],
-      ["rationale", "alter table artifacts add column rationale text;"]
+      ["rationale", "alter table artifacts add column rationale text;"],
+      ["subject", "alter table artifacts add column subject text;"]
     ] as const;
     for (const [name, sql] of additions) {
       await this.ensureArtifactColumn(name, sql);

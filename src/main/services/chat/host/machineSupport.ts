@@ -1,29 +1,14 @@
 import type { CliStartDefaultsByKind } from "../../../../shared/cliStartDefaults";
-import type { ForkToNewChatMachineSupport } from "../../../../shared/forkToNewChat";
+import type { ForkMachineFeature, ForkToNewChatMachineSupport } from "../../../../shared/forkToNewChat";
 import { cliModesTurnRefusal, type CliModesMachineSupport } from "../../../../shared/chatAccessModes";
 import type { HubNewChatOptions } from "../../../../shared/hubProtocol";
 import type { MachineSessionMoveTarget } from "../../../../shared/memberSessionMove";
 import type {
-  ChatParticipant, ChatProviderKind, Conversation, CloudRunWorkerDoctorReport, CloudRunWorkerSettings
+  ChatParticipant, ChatProviderKind, Conversation
 } from "../../../../shared/types";
 import type { MachineMemberRestartSupport, MemberProcessFeature } from "../../../../shared/memberRestart";
 import { participantForRun } from "../members/identity";
 import type { ChatModules } from "../modules";
-
-// AWS-managed worker hook: resolves a run-ready SSH target (starting the
-// instance if needed) and tracks activity for idle auto-stop.
-export interface CloudRunAwsResolver {
-  ensureWorkerForRun(): Promise<CloudRunWorkerSettings>;
-  noteRunStarted(runId: string): void;
-  noteRunEnded(runId: string): Promise<void>;
-}
-
-export interface CloudRunDoctorProbe {
-  diagnose(
-    settings: CloudRunWorkerSettings,
-    options?: { requirePersistentStorage?: boolean; requiredProviderKind?: ChatProviderKind }
-  ): Promise<CloudRunWorkerDoctorReport>;
-}
 
 /** What each machine's runtime can do for its members, as the desktop last heard from it. */
 export class MachineSupport {
@@ -32,16 +17,15 @@ export class MachineSupport {
    *  (its last hello), and its name; by machine id or AWS instance id. */
   machineSessionMove?: (target: { machineId?: string; instanceId?: string }) => MachineSessionMoveTarget;
   /** Desktop side: whether a machine starts a main session from a copy of a
-   *  member's session in another chat (Fork to new chat; its last hello). */
-  machineForkToNewChatSupport?: (machineId: string, kind?: ChatProviderKind) => ForkToNewChatMachineSupport;
+   *  member's session in another chat (Fork to new chat), and one cut exactly
+   *  at a message (Fork from here); its last hello. */
+  machineForkToNewChatSupport?: (machineId: string, kind?: ChatProviderKind, feature?: ForkMachineFeature) => ForkToNewChatMachineSupport;
   machineCliModesSupport?: (machineId: string) => CliModesMachineSupport;
   /** Desktop side: the CLIs whose never-asking mode a machine's program runs
    *  (its last hello); undefined while it has never greeted. */
   machineNeverAskingModes?: (machineId: string) => readonly ChatProviderKind[] | undefined;
   machineFileAttachmentsSupport?: (machineId: string) => "supported" | "outdated" | "unknown";
   private machineCliStartDefaults?: (machineId: string) => CliStartDefaultsByKind | undefined;
-  private cloudRunAws?: CloudRunAwsResolver;
-  private cloudRunDoctor?: CloudRunDoctorProbe;
 
   constructor(private readonly chat: Pick<ChatModules, "serverLink">) {}
 
@@ -56,7 +40,7 @@ export class MachineSupport {
   }
 
   /** Desktop side: see machineForkToNewChatSupport. */
-  setMachineForkToNewChatSupport(lookup: ((machineId: string, kind?: ChatProviderKind) => ForkToNewChatMachineSupport) | undefined): void {
+  setMachineForkToNewChatSupport(lookup: ((machineId: string, kind?: ChatProviderKind, feature?: ForkMachineFeature) => ForkToNewChatMachineSupport) | undefined): void {
     this.machineForkToNewChatSupport = lookup;
   }
 
@@ -104,14 +88,6 @@ export class MachineSupport {
       support: this.machineCliModesSupport(machineId),
       neverAsking: this.machineNeverAskingModes?.(machineId)
     });
-  }
-
-  setCloudRunAwsService(service: CloudRunAwsResolver): void {
-    this.cloudRunAws = service;
-  }
-
-  setCloudRunDoctorService(service: CloudRunDoctorProbe): void {
-    this.cloudRunDoctor = service;
   }
 
   newChatMachineStartDefaults(machines: ReadonlyArray<{ id: string }>): Pick<HubNewChatOptions, "cliStart"> {

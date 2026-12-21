@@ -11,15 +11,16 @@ import {
   DEFAULT_MACHINE_INSTALL_DIRNAME, DEFAULT_MACHINE_SERVICE_NAME, DEFAULT_MACHINE_USER_DATA_SUFFIX, machineActivateReleaseScript,
   machinePowerScript, machineDeviceIdentityScript, machineDrainScript, machineInstallDependenciesScript, machineInstallLayout,
   machineInstallServiceScript, machinePrepareDirectoriesScript, machineServiceUnit, machineStartServiceScript,
-  parseMachineDrainReport, parseSetupCommandJson, writeFileFromStdinScript
+  machineDropWatchdogScript, machineTakeWatchdogScript, parseMachineDrainReport, parseSetupCommandJson, writeFileFromStdinScript
 } from "../machineInstallScripts";
+import { machineWatchdogStartLine } from "../machineWatchdog";
+import { isAwsMachineAlias } from "../awsWorkerHostKeys";
 import { CONNECT_TIMEOUT_MS, DEPENDENCIES_TIMEOUT_MS, DRAIN_TIMEOUT_MS, SHORT_TIMEOUT_MS, TRANSFER_TIMEOUT_MS } from "./constants";
 import { errorMessage, MACHINE_DISK_FULL_MESSAGE, remoteCommandFailure } from "./failureText";
 import {
   machinePowerNeedsDelivery, maintenanceFor, maintenanceForStagedRelease, missingRequirements, releaseName, versionFence
 } from "./installChecks";
 import { readMachineBundle } from "./machineBundle";
-import { workerSettingsFor } from "./sshTransport";
 import type { MachineSshExecRequest } from "./types";
 import type { MachineInstallerModules } from "./modules";
 import type { MachineInstallerDependencies } from "./dependencies";
@@ -115,7 +116,6 @@ export class InstallRun {
     };
 
     try {
-      const worker = workerSettingsFor(request.target);
       // Read once, before anything else: the key handed over below is the one
       // this decision saw, and a run that fails anywhere records it, so an
       // automatic update does not try it again on every hello. An automatic
@@ -128,8 +128,9 @@ export class InstallRun {
           ? machinePowerNeedsDelivery(record, power, this.deps.now())
           : record.power?.keyId !== power.credentials.accessKeyId));
       if (power && deliverPower) pendingPowerKey = power.credentials.accessKeyId;
-      // 1. Preflight. The doctor installs node/git/sqlite3, fixes the Codex
-      //    sandbox setting, and performs the provider sign-in ON the machine.
+      // 1. Preflight. Only the program and its watchdog are installed here:
+      //    the tools, sign-ins and agent setup reach a machine through the
+      //    server (agreement «единый механизм…», 2.9 and 2.10).
       await emit("preflight", "Checking the machine…");
       const initial = await this.installer.machineProbe.probe(request.target, { installRoot: record.installRoot || undefined,
         userDataDir: record.userDataDir || undefined, serviceName: record.installRoot ? record.serviceName : request.serviceName });
@@ -140,7 +141,6 @@ export class InstallRun {
       record = { ...record, installRoot: initial.installRoot, userDataDir: initial.userDataDir,
         serviceName: initial.serviceName,
         profileHome: record.profileHome ?? (record.isolatedProfile ? `${initial.installRoot}/home` : undefined) };
-      worker.workerRoot = record.installRoot;
       if (record.profileHome) {
         await this.deps.sshExec({ target: request.target,
           script: `umask 077; mkdir -p ${shellQuotePosix(record.profileHome)}`,
@@ -153,40 +153,8 @@ export class InstallRun {
       // everything from the drain onward is wrapped by the release just
       // staged, which does understand it.
       maintenance = initial.maintenanceCapable ? maintenanceFor(initial) : undefined;
-      // A setup for one provider needs that one signed in. Installing the
-      // program alone (from Settings → AWS, a recovery or an update) needs no
-      // provider: nobody may be there to approve a sign-in, and a provider the
-      // User has not signed in must not stop the program from installing.
-      const doctorOptions = { requiredProviderKinds: request.requiredProvider ? [request.requiredProvider] : [], signedInByKey: request.signedInByKey,
-        maintenance, profileHome: record.profileHome };
-      let report = await this.deps.options.doctor.diagnose(worker, doctorOptions);
-      if (!report.ok) {
-        // Each doctor frame saves a snapshot, so
-        // the writes are chained: an out-of-order save would leave the record
-        // showing an earlier step than the one the User is looking at.
-        let progressWrites: Promise<unknown> = Promise.resolve();
-        report = await this.deps.options.doctor.setup(worker, (progress) => {
-          progressWrites = progressWrites.then(() => emit("preflight", progress.message, {
-            authUrl: progress.authUrl,
-            authCode: progress.authCode,
-            authProvider: progress.authProvider,
-            authRequestId: progress.authRequestId
-          }));
-          return progressWrites;
-        }, doctorOptions);
-        await progressWrites;
-      }
-      if (!report.ok) {
-        return await fail("error", report.message, {
-          kind: "nothing-changed",
-          detail: "The machine was not changed. Fix the failing checks and run the setup again."
-        });
-      }
-      for (const check of report.checks) {
-        if (check.status === "warn") warnings.push(`${check.id}: ${check.detail ?? "warning"}`);
-      }
-
-      // Keep the first probe's resolved paths and unit name across setup.
+      // Read again with the paths the first probe resolved, after the
+      // environment was claimed.
       const probe = await this.installer.machineProbe.probe(request.target, {
         installRoot: record.installRoot,
         userDataDir: record.userDataDir,
@@ -209,6 +177,13 @@ export class InstallRun {
         serviceScope: probe.serviceScope ?? (probe.hasPasswordlessSudo ? "system" : "user")
       });
       maintenance = maintenanceFor(layout);
+      // The one-time move (agreement «единый механизм…», 2.9): the release
+      // installed here takes its root helper and watchdog, as a new machine's
+      // loader installs them, and from then on updates itself through the
+      // server. A user without root cannot have them.
+      const takesWatchdog = layout.serviceScope === "system";
+      const movedAlready = takesWatchdog && this.deps.options.updatesItself?.(record.machineId) === true;
+      let watchdogTaken = false;
       record = {
         ...record,
         installRoot: layout.installRoot,
@@ -218,10 +193,6 @@ export class InstallRun {
         installedVersion: probe.installedVersion ?? record.installedVersion,
         installedDigest: probe.installedDigest ?? record.installedDigest
       };
-      if (this.deps.options.prepareProfile) {
-        await emit("preflight", "Syncing your global skills to the machine…");
-        await this.deps.options.prepareProfile(record);
-      }
 
       // 2. The bundle this desktop would install.
       await emit("bundle", "Reading the runtime bundle…");
@@ -244,7 +215,7 @@ export class InstallRun {
       const release = releaseName(bundle);
       const previousRelease = probe.activeRelease;
       const alreadyRuns = probe.installedDigest === bundle.digest && probe.serviceState === "active" && kind === "upgrade";
-      if (alreadyRuns && !deliverPower) {
+      if (alreadyRuns && !deliverPower && (!takesWatchdog || movedAlready)) {
         await emit("ready", `Machine already runs ${bundle.version}.`, {
           installedVersion: bundle.version, previousVersion: probe.installedVersion
         });
@@ -455,7 +426,8 @@ export class InstallRun {
         profileHome: record.profileHome,
         user: request.target.user ?? "ubuntu",
         nodePath,
-        path: probe.loginPath
+        path: probe.loginPath,
+        ...(takesWatchdog ? { watchdogStartLine: machineWatchdogStartLine(layout.serviceName) } : {})
       });
       const serviceOutput = await exec({
         target: request.target,
@@ -465,6 +437,28 @@ export class InstallRun {
       });
       if (serviceOutput.includes("linger=missing")) {
         warnings.push("The runtime will stop when the last session on the machine closes: lingering could not be enabled.");
+      }
+      if (takesWatchdog) {
+        await emit("service", "Installing the machine's watchdog…");
+        watchdogTaken = true;
+        try {
+          await exec({
+            target: request.target,
+            // An AWS instance takes another computer's environment from its
+            // tags from now on (the User, 2026-12-18).
+            script: machineTakeWatchdogScript(layout, nodePath, request.target.user ?? "ubuntu", isAwsMachineAlias(request.target.hostKeyAlias ?? "")),
+            timeoutMs: SHORT_TIMEOUT_MS
+          });
+        } catch (error) {
+          // The runtime is stopped and its new release active: it is started
+          // as it is, without the watchdog (its unit's line for it may fail),
+          // and the move is tried again.
+          await exec({ target: request.target, script: machineDropWatchdogScript(layout), timeoutMs: SHORT_TIMEOUT_MS }).catch(() => undefined);
+          watchdogTaken = false;
+          warnings.push(`Its watchdog could not be installed (${remoteCommandFailure(error)}), so it does not update itself yet; its one-time move is tried again.`);
+        }
+      } else {
+        warnings.push("This machine's user cannot run commands as root without a password, so its watchdog could not be installed and it does not update itself.");
       }
 
       // The runtime is drained, so nothing else writes its settings, and it
@@ -568,6 +562,10 @@ export class InstallRun {
           }
         }
         if (rollsBack && previousRelease) {
+          // The release put back does not update itself: the watchdog leaves it alone.
+          if (watchdogTaken) {
+            await exec({ target: request.target, script: machineDropWatchdogScript(layout), timeoutMs: SHORT_TIMEOUT_MS }).catch(() => undefined);
+          }
           const rolledBack = await this.installer.installRecovery.rollback(request.target, layout, previousRelease, probe);
           return await fail("needs-attention", "The new runtime did not connect; the machine was put back on its previous version.", {
             kind: rolledBack ? "rolled-back" : "new-runtime-installed-not-started",
@@ -586,11 +584,17 @@ export class InstallRun {
         });
       }
 
+      // The move counts once the program that runs says it updates itself.
+      const moved = watchdogTaken && this.deps.options.updatesItself?.(record.machineId) === true;
+      if (watchdogTaken && !moved) {
+        warnings.push("The machine runs the new program, but it did not say it updates itself; its one-time move is tried again.");
+      }
       record = {
         ...record,
         installedVersion: bundle.version,
         installedDigest: bundle.digest,
         installedAt,
+        ...(moved ? { transitionedAt: record.transitionedAt ?? this.deps.now().toISOString() } : {}),
         ...(power && powerConfigured
           ? { power: { keyId: power.credentials.accessKeyId, configuredAt: this.deps.now().toISOString() }, powerError: undefined, powerRetry: undefined }
           : {})

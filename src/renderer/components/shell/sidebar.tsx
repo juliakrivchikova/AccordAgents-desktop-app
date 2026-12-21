@@ -13,12 +13,14 @@ import { SidebarProjectRow, type SidebarProjectActions } from "./sidebar-project
 import { CARET, ROW } from "./sidebar-row-classes";
 import {
   SidebarSessionContextMenu,
+  type SidebarChatFork,
   type SidebarContextTarget,
   type SidebarRowSection
 } from "./sidebar-session-context-menu";
 import { openCliImport } from "../cli-import/cli-import-store";
 import { SidebarTasksItem } from "../tasks/sidebar-tasks-item";
 import { SidebarNavItem } from "./sidebar-nav-item";
+import { MachinesMark } from "./machines-mark";
 import { updateSidebarSections, useSidebarSections, withKeyToggled } from "./sidebar-sections";
 import { chatSearchShortcutAria, chatSearchShortcutLabel } from "../../app/chat-search-shortcut";
 import { formatCompactRelativeTime } from "../../app/compact-relative-time";
@@ -63,7 +65,8 @@ export interface SidebarProps {
   backgroundWorkIds?: ReadonlySet<string>;
   macShortcuts?: boolean;
   onOpenSearch: () => void;
-  onOpenSettings: () => void;
+  /** Settings, or one of its sections (the machines' mark opens Machines). */
+  onOpenSettings: (section?: "machines") => void;
   onSelect: (id: string) => void;
   onNewSession: () => void;
   onNewProjectSession: (repoPath?: string) => void;
@@ -73,6 +76,8 @@ export interface SidebarProps {
   onUnarchive?: (id: string) => void;
   onDelete?: (id: string) => Promise<void>;
   onSetPinned?: (id: string, pinned: boolean) => void;
+  /** Fork in a chat's menu (stable: the sidebar is not drawn again for it). */
+  chatFork?: SidebarChatFork;
   onToggleSidebar?: () => void;
   // Small window-level controls (the theme) shown next to Settings.
   footerActions?: ReactNode;
@@ -100,6 +105,7 @@ export const Sidebar = memo(function Sidebar({
   onUnarchive,
   onDelete,
   onSetPinned,
+  chatFork,
   onToggleSidebar,
   footerActions
 }: SidebarProps): JSX.Element {
@@ -210,6 +216,7 @@ export const Sidebar = memo(function Sidebar({
           onArchive={onArchive}
           onUnarchive={onUnarchive}
           onRequestDelete={setDeleteTarget}
+          chatFork={chatFork}
         >
           {pinnedSessions.length > 0 && (
             <SidebarSection label="Pinned" testId="pinned-group" open={!pinnedCollapsed} onOpenChange={(open) => updateSidebarSections(() => ({ pinnedCollapsed: !open }))}>
@@ -295,8 +302,9 @@ export const Sidebar = memo(function Sidebar({
 
       <div className="flex h-11 shrink-0 items-center gap-0.5 border-t border-ui-border-subtle px-2">
         <div className="min-w-0 flex-1">
-          <SidebarNavItem icon={GearSixIcon} label="Settings" onClick={onOpenSettings} testId="sidebar-settings" />
+          <SidebarNavItem icon={GearSixIcon} label="Settings" onClick={() => onOpenSettings()} testId="sidebar-settings" />
         </div>
+        <MachinesMark onOpen={() => onOpenSettings("machines")} />
         {footerActions}
       </div>
 

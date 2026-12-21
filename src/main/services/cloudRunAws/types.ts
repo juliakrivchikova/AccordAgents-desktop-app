@@ -2,13 +2,10 @@ import type {
   AwsWorkerActualSpec, AwsWorkerHandleInfo, AwsWorkerSpec, AwsWorkerSpecMismatch, CloudRunWorkerSettings
 } from "../../../shared/types";
 import type { AwsWorkerCredentials } from "../awsWorkerProvisioning";
-import type { WorkerHostKey } from "../awsWorkerHostKeys";
+import type { MachineMaintenanceOperation } from "../../../shared/machineMaintenance";
 import type { AwsWorkerInstanceInfo, Ec2Client } from "../awsWorkerLifecycle";
-import { deleteGeneratedAwsWorkerKeyMaterial, generateAwsWorkerKeyMaterial } from "../awsEc2Client";
-import { AwsWorkerAccess } from "../awsWorkerAccess";
+import type { deleteGeneratedAwsWorkerKeyMaterial } from "../awsEc2Client";
 import type { SettingsService } from "../settings";
-import type { MachineRecoveryFailure } from "../machineRecovery";
-import type { RemoteRunWorkerTarget, RemoteWorkerStopAuthorization, RemoteWorkerStopLease } from "../remoteWorkerTarget";
 
 export type StoredAwsWorkerOperation = Awaited<ReturnType<SettingsService["getAwsWorkerOperation"]>>;
 
@@ -28,16 +25,12 @@ export interface CloudRunAwsServiceOptions {
   /** Whether the machine's runtime is connected to this desktop now;
    *  undefined while that is not known yet (the link is still starting). */
   machineConnected?: (machineId: string) => boolean | undefined;
-  /** Why the machine's program is still not back, after the app tried. */
-  machineRecoveryFailure?: (machineId: string) => MachineRecoveryFailure | undefined;
   createEc2Client?: (credentials: AwsWorkerCredentials) => Ec2Client;
-  generateKeyMaterial?: typeof generateAwsWorkerKeyMaterial;
   deleteKeyMaterial?: typeof deleteGeneratedAwsWorkerKeyMaterial;
+  /** Tests: this computer's SSH key files and pinned host key are removed by this instead. */
+  forgetSshKeys?: (keyName: string, instanceId: string) => Promise<void>;
   privateKeyPathForKeyName?: (keyName: string) => string;
   currentPublicIp?: () => Promise<string>;
-  /** Tests: a new machine's host key is made and pinned by these instead. */
-  workerHostKey?: { generate: (launchToken?: string) => Promise<WorkerHostKey>; pin: (alias: string, publicKey: string, launchToken?: string) => Promise<void> };
-  workerAccess?: AwsWorkerAccess;
   logger?: (event: string, payload: Record<string, unknown>) => void;
   /** Removes a machine from this desktop the way Settings → Remove does. An
    *  instance that can never come back takes the machines on it along. */
@@ -47,18 +40,24 @@ export interface CloudRunAwsServiceOptions {
    *  in the first moments after start does not race the link's own start. */
   machinesReady?: () => Promise<void>;
   now?: () => number;
-  idleStopMs?: number;
-  idleStopRetryMs?: number;
-  automaticStopGate?: {
-    authorizeAutomaticWorkerStop(worker: RemoteRunWorkerTarget, ownerId: string): Promise<RemoteWorkerStopAuthorization>;
-    renewAutomaticWorkerStopLease(worker: RemoteRunWorkerTarget, lease: RemoteWorkerStopLease): Promise<RemoteWorkerStopLease>;
-    releaseAutomaticWorkerStopLease(worker: RemoteRunWorkerTarget, lease: RemoteWorkerStopLease): Promise<void>;
-  };
   wait?: (delayMs: number) => Promise<void>;
   sshExec?: (worker: CloudRunWorkerSettings, command: string, timeoutMs: number) => Promise<void>;
   /** Whose Terminal the setup command is spelled for. */
   platform?: NodeJS.Platform;
+  /** Launches a new instance that joins the User's server by itself, with
+   *  no key pair and no inbound rule (agreement «единый механизм…», 2.2).
+   *  Without it no instance can be launched. */
+  joinedLaunch?: JoinedAwsLaunch;
+  joinedOperate?: JoinedAwsOperate;
 }
+
+/** Launches a new instance that joins the User's server; one launched
+ *  earlier with the same client token is answered instead of a second. */
+export type JoinedAwsLaunch = (credentials: AwsWorkerCredentials, spec: { instanceType: string; rootVolumeSizeGb: number; clientToken: string }) => Promise<{ instanceId: string }>;
+
+/** Asks this computer's machine on a joined instance for one operation of
+ *  the catalog, through the server, once it is connected. */
+export type JoinedAwsOperate = (instanceId: string, operation: MachineMaintenanceOperation) => Promise<unknown>;
 
 export interface PreparedAwsWorker {
   credentials: AwsWorkerCredentials;

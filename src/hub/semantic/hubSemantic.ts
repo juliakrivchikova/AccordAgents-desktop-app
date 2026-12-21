@@ -471,8 +471,9 @@ export class HubSemantic {
     return scores;
   }
 
-  /** The messages of the given chats closest to a query, closest first. */
-  async messageCloseness(query: number[], conversationIds: ReadonlySet<string>, limit: number): Promise<MessageCloseness[]> {
+  /** The messages of the given chats closest to a query, closest first;
+   *  with `only`, of those messages alone ("chat\nmessage" keys). */
+  async messageCloseness(query: number[], conversationIds: ReadonlySet<string>, limit: number, only?: ReadonlySet<string>): Promise<MessageCloseness[]> {
     const asked = queryPrint(query, MESSAGE_DIMS);
     // A compaction while waiting below moves the slots: counted again.
     for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -483,7 +484,7 @@ export class HubSemantic {
       for (const [key, entry] of [...this.messages]) {
         const split = key.indexOf("\n");
         const conversationId = key.slice(0, split);
-        if (!conversationIds.has(conversationId)) continue;
+        if (!conversationIds.has(conversationId) || (only && !only.has(key))) continue;
         // Thousands of messages: other requests are answered meanwhile.
         if (++counted % 2000 === 0) {
           await new Promise<void>((resolve) => setImmediate(resolve));

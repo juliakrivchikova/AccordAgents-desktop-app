@@ -1,4 +1,4 @@
-import { ArrowLeftIcon, BellRingingIcon, BrainIcon, CalendarDotsIcon, CloudIcon, FileTextIcon, KeyIcon, PaletteIcon, PlugIcon, SlidersHorizontalIcon } from "@phosphor-icons/react";
+import { ArrowLeftIcon, BellRingingIcon, BrainIcon, CalendarDotsIcon, FileTextIcon, HardDrivesIcon, KeyIcon, PaletteIcon, PlugIcon, SlidersHorizontalIcon } from "@phosphor-icons/react";
 import type { Icon as PhosphorIcon } from "@phosphor-icons/react";
 
 import type { ReactNode } from "react";
@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { SidebarToggleButton } from "../shell/sidebar-toggle-button";
 import type { SettingsSection } from "./settings-view";
-import { useAwsAttention } from "./use-aws-attention";
+import { SETTINGS_STATUS_POLL_MS, useMachinesAttention } from "../../app/use-machines-attention";
 
 const ROW = cn(
   "flex h-7 w-full items-center gap-2 rounded-ui-8 px-2 text-left text-ui-13 text-ui-text",
@@ -18,7 +18,7 @@ const ROW = cn(
 const SETTINGS_NAV: Array<{ section: SettingsSection; label: string; icon: PhosphorIcon }> = [
   { section: "general", label: "General", icon: SlidersHorizontalIcon },
   { section: "appearance", label: "Appearance", icon: PaletteIcon },
-  { section: "aws", label: "AWS", icon: CloudIcon },
+  { section: "machines", label: "Machines", icon: HardDrivesIcon },
   { section: "environment", label: "Environment", icon: KeyIcon },
   { section: "scripts", label: "Scheduled Tasks", icon: CalendarDotsIcon },
   { section: "alerts", label: "Alerts", icon: BellRingingIcon },
@@ -34,7 +34,8 @@ export function SettingsSidebar(props: {
   onToggleSidebar?: () => void;
   footerActions?: ReactNode;
 }): JSX.Element {
-  const awsAttention = useAwsAttention();
+  // Whatever any machine waits for, as the mark next to Settings says.
+  const machinesAttention = useMachinesAttention(SETTINGS_STATUS_POLL_MS).length > 0;
   return (
     <aside id="app-sidebar" data-shell="sidebar" className="flex min-h-0 flex-col bg-ui-sidebar text-ui-text">
       <div data-shell="sidebar-brand" data-titlebar className="app-titlebar-row sidebar-brand-row">
@@ -69,8 +70,8 @@ export function SettingsSidebar(props: {
               >
                 <Icon className={cn("size-4 shrink-0", selected ? "text-ui-select-fg" : "text-ui-text-2")} aria-hidden />
                 <span className="min-w-0 truncate">{item.label}</span>
-                {item.section === "aws" && awsAttention ? (
-                  <span className="settings-nav-attention" data-testid="settings-nav-aws-attention"><span className="sr-only">, needs attention</span></span>
+                {item.section === "machines" && machinesAttention ? (
+                  <span className="settings-nav-attention" data-testid="settings-nav-machines-attention"><span className="sr-only">, needs attention</span></span>
                 ) : null}
               </button>
             );

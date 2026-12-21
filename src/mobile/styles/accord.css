@@ -16,30 +16,13 @@
   font-weight: 500;
 }
 
-/* A member is one piece; a handle longer than the card is cut short. */
-.accord-launch-member {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  max-width: 100%;
-  vertical-align: bottom;
-}
-
-.accord-launch-handle {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--warn);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 /* A refusal reason is a sentence and wraps. */
 .accord-launch-meta > .message-status {
   white-space: normal;
 }
 
 /* The row's 32px avatar rule comes later; the card's names are smaller. */
-.accord-launch-meta .accord-launch-avatar {
+.accord-launch-meta .member-name-avatar {
   width: 18px;
   height: 18px;
   border-radius: 5px;
@@ -177,19 +160,7 @@
   color: var(--mut);
 }
 
-.accord-progress-status {
-  flex-shrink: 0;
-  margin-left: auto;
-  padding: 3px 9px;
-  border-radius: 999px;
-  background: var(--accs);
-  color: var(--acc);
-  font-size: 12px;
-  font-weight: 500;
-  white-space: nowrap;
-}
-
-.accord-dock-card.is-reached .accord-progress-status {
+.accord-dock-card.is-reached .status-pill {
   background: var(--ok-soft);
   color: var(--ok);
 }
@@ -272,75 +243,8 @@
   overflow-wrap: anywhere;
 }
 
-.accord-progress-members {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 5px;
-}
-
-.accord-progress-member {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  max-width: 100%;
-  padding: 2px 8px 2px 3px;
-  border: 1px solid var(--bd);
-  border-radius: 999px;
-  color: var(--fg);
-  font-size: 12.5px;
-  line-height: 18px;
-}
-
-.accord-progress-member .accord-launch-handle {
-  color: inherit;
-}
-
-.accord-progress-member.is-waiting {
-  border-style: dashed;
-  border-color: var(--acc);
-}
-
-.accord-progress-member .accord-launch-avatar {
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  font-size: 8px;
-}
-
-.accord-progress-member-check {
-  margin-left: -1px;
-  color: var(--acc);
-  stroke-width: 3;
-}
-
-.accord-dock-card.is-reached .accord-progress-member-check {
+.accord-dock-card.is-reached .member-chip-check {
   color: var(--ok);
-}
-
-/* A note is meant to be short; a long one stops after three lines. */
-.accord-progress-note {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 11px 14px 12px;
-  border-top: 1px solid var(--bd);
-  background: var(--note-card);
-}
-
-.accord-progress-note-head {
-  color: var(--mut);
-  font-size: 12.5px;
-}
-
-.accord-progress-note-body {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  font-size: 14px;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
 }
 
 /* The subject is her own words: drawn as message text, not as a heading. */

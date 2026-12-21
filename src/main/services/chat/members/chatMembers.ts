@@ -52,7 +52,7 @@ export class ChatMembers {
   constructor(
     private readonly chat: Pick<
       ChatModules,
-      | "activeRuns" | "appMcpGrants" | "agentEnvironment" | "autoWatch" | "choiceExpiry" | "codexApprovals" | "creation" | "host"
+      | "activeRuns" | "appMcpGrants" | "agentEnvironment" | "autoWatch" | "choiceExpiry" | "codexApprovals" | "creation" | "delegation" | "host"
       | "memberMoves" | "participantRequests" | "promptSuggestions" | "runOwners" | "store" | "toolPermissions"
     >,
     private readonly deps: Pick<ChatDependencies, "settings" | "storage">
@@ -79,6 +79,10 @@ export class ChatMembers {
   }
 
   async addParticipant(request: AddChatParticipantRequest): Promise<Conversation | undefined> {
+    if ("agent" in request) {
+      if (!isChatProviderKind(request.agent)) throw new Error("Invalid agent.");
+      return this.chat.delegation.addAgentMemberByUser(request.conversationId, request.agent);
+    }
     const read = (await this.chat.store.readStoredChatStateForRefresh(request.conversationId)).stored;
     if (!read || read.kind !== "chat") {
       return read;

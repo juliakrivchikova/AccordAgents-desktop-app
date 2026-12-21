@@ -21,6 +21,7 @@ import { ChatSearchModal } from "./components/search/chat-search-modal";
 import { CliImportDialog } from "./components/cli-import/cli-import-dialog";
 import { ChatTopBarTitle } from "./components/chat/chat-top-bar-title";
 import { ChatClassicOnly, ChatViewHeaderControls } from "./components/chat/chat-view-switch";
+import { mainSessionProviderOptions } from "../shared/mainSessionProviders";
 import { useSessionsMemberSettings } from "./app/sessions-member-settings";
 import { forkToNewChatReasonFor, useMachineForkSupport } from "./components/chat/use-fork-to-new-chat";
 import { chatViewFor } from "../shared/mainSession";
@@ -53,6 +54,7 @@ import { TopBarPlanUsage } from "./components/chat/plan-usage/top-bar-plan-usage
 import { useAppAccord } from "./app/use-app-accord";
 import { usePluginNewChat } from "./app/use-plugin-new-chat";
 import { useAppChatContexts } from "./app/use-app-chat-contexts";
+import { useChatForks } from "./app/use-chat-forks";
 import { useSidebarFocusSwitch } from "./app/use-sidebar-focus-switch";
 import { AppSettingsView } from "./app/app-settings-view";
 import { AppNewChatScreen } from "./app/app-new-chat-screen";
@@ -94,6 +96,7 @@ function App(): JSX.Element {
   useTaskChatOpens(navigation);
   useFileEditLifecycle({ conversationId: state.conversation?.id, artifacts, openChat: navigation.openChat });
   const { forkToNewChat, subagentActions, urgentAlertActions } = useAppChatContexts(state, chatActions, navigation);
+  const chatForks = useChatForks(state, chatActions, navigation.openChat, machineForkSupport);
   const { openSettingsSection } = navigation;
   const { focusAfterSwitch, collapseSidebar, expandSidebar, closeSettings } = useSidebarFocusSwitch(state, navigation);
 
@@ -119,19 +122,10 @@ function App(): JSX.Element {
     <SidebarToggleButton expanded={false} onToggle={expandSidebar} />
   ) : undefined;
   const windowActions = React.useMemo(() => <WindowActions />, []);
-  const sidebarHandlersRef = React.useRef({
+  // The sidebar's handlers stay the same functions: it is not drawn again for them.
+  const sidebarHandlers = {
     showView: navigation.showView,
-    focusAfterSwitch,
-    openChat: navigation.openChat,
-    newChatSession: conversationActions.newChatSession,
-    newProjectSession: conversationActions.newProjectSession,
-    setChatArchived: chatActions.setChatArchived,
-    deleteChatConversation: chatActions.deleteChatConversation,
-    setChatPinned: chatActions.setChatPinned,
-    collapseSidebar
-  });
-  sidebarHandlersRef.current = {
-    showView: navigation.showView,
+    openSettingsSection,
     focusAfterSwitch,
     openChat: navigation.openChat,
     newChatSession: conversationActions.newChatSession,
@@ -141,9 +135,13 @@ function App(): JSX.Element {
     setChatPinned: chatActions.setChatPinned,
     collapseSidebar
   };
+  const sidebarHandlersRef = React.useRef(sidebarHandlers);
+  sidebarHandlersRef.current = sidebarHandlers;
+  React.useEffect(() => window.consensus?.onMachinesNoticeOpened?.(() => sidebarHandlersRef.current.openSettingsSection("machines")), []);
   const handleSidebarOpenSearch = React.useCallback(() => setSearchOpen(true), []);
-  const handleSidebarOpenSettings = React.useCallback(() => {
-    sidebarHandlersRef.current.showView("settings");
+  const handleSidebarOpenSettings = React.useCallback((section?: "machines") => {
+    if (section) sidebarHandlersRef.current.openSettingsSection(section);
+    else sidebarHandlersRef.current.showView("settings");
     sidebarHandlersRef.current.focusAfterSwitch("settings-back-to-chats");
   }, []);
   const handleSidebarSelect = React.useCallback((id: string) => sidebarHandlersRef.current.openChat(id), []);
@@ -174,7 +172,8 @@ function App(): JSX.Element {
   );
   // The sessions view's settings of one member: controls under its composer,
   // its … actions in its session's header, the main session's in the title's menu.
-  const sessionsMember = useSessionsMemberSettings({ view, chatActions, forkToNewChat, forkToNewChatReason });
+  const sessionsMember = useSessionsMemberSettings({ view, chatActions, forkToNewChat, forkToNewChatReason,
+    providerOptions: mainSessionProviderOptions(state.agents, state.settings.providers, state.settings.cliProviderHosts) });
   const handleOpenAccord = React.useCallback(() => setAccordDialogOpen(true), []);
   const topBarPlanUsage = (
     <TopBarPlanUsage agents={state.agents} providers={state.settings.providers} />
@@ -231,6 +230,7 @@ function App(): JSX.Element {
       mainSessionActions={sessionsMember.mainSessionActions}
       topBar={chatUsesInlineTopBar ? chatTopBar : undefined}
       artifacts={artifacts}
+      messageFork={chatForks.messages}
     />
   ) : undefined;
   const shellTopBar = state.railView === "settings" || chatUsesInlineTopBar
@@ -277,6 +277,7 @@ function App(): JSX.Element {
             onUnarchive={handleSidebarUnarchive}
             onDelete={handleSidebarDelete}
             onSetPinned={handleSidebarSetPinned}
+            chatFork={chatForks.sidebar}
             onToggleSidebar={handleSidebarToggle}
             footerActions={windowActions}
           />

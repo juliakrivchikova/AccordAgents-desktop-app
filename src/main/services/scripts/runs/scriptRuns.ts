@@ -28,7 +28,7 @@ export class ScriptRuns {
   /** Start one run now. Throws when it cannot start. */
   async runNow(id: string): Promise<void> {
     const record = await this.scripts.scriptRecords.requireRecord(id);
-    if (this.scripts.scheduler.stopped) throw new Error(`Scheduled tasks on ${this.scripts.scriptHost.hostPhrase()} are stopping; try again in a moment.`);
+    if (this.scripts.scheduler.stopped || this.scripts.scheduler.closing) throw new Error(`Scheduled tasks on ${this.scripts.scriptHost.hostPhrase()} are stopping; try again in a moment.`);
     if (!record.approvedHash) throw new Error("Approve the task before running it.");
     if (this.running.has(id) || this.starting.has(id)) throw new Error("The task is already running.");
     this.launch(id, "Started by hand.");
@@ -36,7 +36,7 @@ export class ScriptRuns {
 
   /** Reserve the run slot synchronously, then prepare and run. */
   launch(id: string, detail: string | undefined): void {
-    if (this.scripts.scheduler.stopped || this.running.has(id) || this.starting.has(id)) return;
+    if (this.scripts.scheduler.stopped || this.scripts.scheduler.closing || this.running.has(id) || this.starting.has(id)) return;
     this.starting.add(id);
     void this.execute(id, detail)
       .catch((error) => {

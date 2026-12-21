@@ -16,7 +16,7 @@ import {
 import {
   isMainSessionDelegationRosterCard,
   latestTaskByMember,
-  openMemberCardMessages,
+  memberCardMessages,
   sessionsFormerMemberStatus,
   sessionsMemberActivity,
   sessionsMemberRows,
@@ -58,12 +58,14 @@ export interface ChatSessionsView {
   mainSessionId: string;
   index: SessionsViewIndex;
   /** The main timeline's messages: the User and the main session, and
-   *  members' choice cards still open. The main session's tasks are inside
+   *  members' choice cards, open or answered. The main session's tasks are inside
    *  the replies of the turns that gave them (workByReplyId); a task whose
    *  reply is not loaded is here on its own. */
   mainMessages: ChatMessage[];
-  /** Members' messages on the main timeline only for their open card. */
-  openCardMessageIds: ReadonlySet<string>;
+  /** Members' messages on the main timeline only for their card: a choice,
+   *  waiting or answered (it is in the member's session too), or a mention
+   *  question still open. */
+  cardMessageIds: ReadonlySet<string>;
   /** Members' finished turns on the main timeline only for the files they changed. */
   changesMessageIds: ReadonlySet<string>;
   /** The main session's answers to members' requests, each shown on the main
@@ -177,11 +179,12 @@ export function useChatSessionsView(input: {
     const index = buildSessionsViewIndex(messages, mainId);
     // A reply that has not started has no row: the message it answers says so.
     const shown = (message: ChatMessage): boolean => !isChatMessageHiddenInSessions(conversation, message) && !isWaitingReply(message);
-    const openCards = openMemberCardMessages(messages, index).filter(shown);
-    const openCardMessageIds = new Set(openCards.map((message) => message.id));
+    const cards = memberCardMessages(messages, index).filter(shown);
+    const cardMessageIds = new Set(cards.map((message) => message.id));
     // A member's urgent alert and the main session's "Replied" rows stand here too (isMainTimelineMessage),
     // and a member's finished turn that changed files, as its card.
-    // A card still waiting for the User, or an alert, wins: it is what she has to answer.
+    // A member's card, or an alert, wins: it is what she has to answer, or
+    // what she answered (its row keeps the turn's changed files under it).
     const changesMessageIds = new Set<string>();
     const lane: ChatMessage[] = [];
     const messagesById = new Map<string, ChatMessage>();
@@ -191,7 +194,7 @@ export function useChatSessionsView(input: {
       if (message.metadata?.participantRequest) {
         requestMessages.push(message);
       }
-      if (openCardMessageIds.has(message.id)) {
+      if (cardMessageIds.has(message.id)) {
         lane.push(message);
         continue;
       }
@@ -218,7 +221,7 @@ export function useChatSessionsView(input: {
       index,
       mainMessages,
       tasks,
-      openCardMessageIds,
+      cardMessageIds,
       changesMessageIds,
       answeredMemberById,
       waiting: waitingMessagesOfAll(messages),
@@ -317,7 +320,7 @@ export function useChatSessionsView(input: {
       mainSessionId: mainId,
       index,
       mainMessages: placement.mainMessages,
-      openCardMessageIds: placement.openCardMessageIds,
+      cardMessageIds: placement.cardMessageIds,
       changesMessageIds: placement.changesMessageIds,
       repliedByMessageId,
       waiting,

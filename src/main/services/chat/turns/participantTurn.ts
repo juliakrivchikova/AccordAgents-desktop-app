@@ -24,7 +24,7 @@ import {
 } from "../members/roleRuntime";
 import { closedByQuit, INTERRUPTED_REPLY_TEXT, markStoppedByQuit } from "../runs/interruptions";
 import {
-  forkCopyFailed, forkedMemberIdentityNote, forkStartedCleanIdentityNote, forkStartedCleanNotice, importedMainSessionNote, otherChatForkOrigin,
+  forkCopyFailed, forkedMemberIdentityNote, forkStartedCleanIdentityNote, forkStartedCleanNotice, forgetProviderSwitch, importedMainSessionNote, otherChatForkOrigin, providerSwitchedNote,
   recordReplySessionCut
 } from "../sessions/forkNotes";
 import { chatHistoryFiles } from "../store/chatFolder";
@@ -231,7 +231,7 @@ export class ParticipantTurn {
     // before the turn runs).
     const forkNotTold = Boolean(forkSource) || (Boolean(session.forkedFromParticipantId) && !session.instructionsAccessHash);
     const identityNoteBlock = forkedMemberIdentityNote(conversation, participant, session, forkNotTold)
-      ?? (importNotTold ? importedMainSessionNote(participant) : undefined);
+      ?? (importNotTold ? (session.providerSwitchedFrom ? providerSwitchedNote(participant, session.providerSwitchedFrom) : importedMainSessionNote(participant)) : undefined);
     const access: ChatMemberAccess = {
       agentMode,
       permissions,
@@ -445,6 +445,7 @@ export class ParticipantTurn {
     const said = { restateKey, compactionsAtStart: restateSince, carriesCurrentAccess, namedSkills, carriedMemoryList: memoryNotesNow.listGiven === true };
     const noteSaid = (): void => {
       delete session.importIntroPending;
+      forgetProviderSwitch(session);
       if (memoryNotesNow.fullNotesGiven) session.memoryFullNotesGiven = memoryNotesNow.fullNotesGiven;
       if (carriedMoveNote) delete session.movedHere;
     };
@@ -502,6 +503,14 @@ export class ParticipantTurn {
       reportedHere = sessionId.trim() || reportedHere;
       this.chat.memberSessions.persistParticipantSessionId(conversation, session, sessionId, roleRuntime);
     };
+    // A turn that cannot start: its reply says why, and the cards it raised close.
+    const refuse = (message: string): ChatMessage[] => {
+      pendingMessage.status = "error";
+      pendingMessage.content = message;
+      options.warnings.push(message);
+      this.chat.approvalDecisions.markPendingAppToolApprovalsForRunTerminal(conversation, runId, message, true);
+      return [pendingMessage];
+    };
     let executionLease: ChatExecutionLeaseMetadata | undefined;
     try {
       // Held from here, inside the try its finally ends.
@@ -513,32 +522,17 @@ export class ParticipantTurn {
       // and it has no machine to run on until the User gives it one.
       const home = chatParticipantHome(participant);
       if (home.kind === "unassigned") {
-        const message = chatParticipantHomeUnassignedMessage(participant.handle);
-        pendingMessage.status = "error";
-        pendingMessage.content = message;
-        options.warnings.push(message);
-        this.chat.approvalDecisions.markPendingAppToolApprovalsForRunTerminal(conversation, runId, message, true);
-        return [pendingMessage];
+        return refuse(chatParticipantHomeUnassignedMessage(participant.handle));
       }
       if (participant.hostId?.trim() && home.kind !== "this-machine") {
         // A machine runtime reads its own Settings; an added provider and its
         // key exist only on the computer that added them, so such a member is
         // refused there instead of failing as "provider removed".
-        const message = `@${participant.handle} cannot start: members on an added provider (${participant.hostLabel ?? "provider"}) run on this computer only. Choose this computer as its machine in the member settings.`;
-        pendingMessage.status = "error";
-        pendingMessage.content = message;
-        options.warnings.push(message);
-        this.chat.approvalDecisions.markPendingAppToolApprovalsForRunTerminal(conversation, runId, message, true);
-        return [pendingMessage];
+        return refuse(`@${participant.handle} cannot start: members on an added provider (${participant.hostLabel ?? "provider"}) run on this computer only. Choose this computer as its machine in the member settings.`);
       }
       if (agentEnvironment.problem) {
-        const message = `${agentEnvironment.problem}.`;
         await this.chat.agentEnvironment.closeWarmAgentsForParticipant(conversation.id, participant.id);
-        pendingMessage.status = "error";
-        pendingMessage.content = message;
-        options.warnings.push(message);
-        this.chat.approvalDecisions.markPendingAppToolApprovalsForRunTerminal(conversation, runId, message, true);
-        return [pendingMessage];
+        return refuse(`${agentEnvironment.problem}.`);
       }
       // A member's first turn here, on a provider perhaps chosen elsewhere (a
       // chat the phone made from an offer this computer published earlier):
@@ -615,19 +609,15 @@ export class ParticipantTurn {
           participantId: participant.id,
           contextKey: warmAgentContextKey(conversation, participant, session, runPath, workspacePath, permissions, appMcpToolInventoryKey),
           idleTimeoutMs: CHAT_WARM_AGENT_IDLE_TIMEOUT_MS,
-          origin: {
-            runId,
-            messageId: pendingMessage.id,
-            threadId: pendingMessage.metadata?.threadId,
-            chatThreadRootId: pendingMessage.metadata?.chatThreadRootId
-          },
+          origin: { runId, messageId: pendingMessage.id, threadId: pendingMessage.metadata?.threadId, chatThreadRootId: pendingMessage.metadata?.chatThreadRootId },
+          byUser: triggerMessage.role === "user",
           onSelfResumedTurn: (turn) => this.chat.selfResumedTurns.handleSelfResumedTurn(conversation.id, participant.id, turn),
           onBackgroundTasksChanged: (tasks, environmentPending, lost) => this.chat.backgroundTasks.handleBackgroundTasksChanged(conversation.id, participant.id, tasks, environmentPending, lost),
           // Always: a message that waited in the live CLI stops waiting only here
           // (waitingRunIds, its queue marks), whatever else its start does.
           onReplyStarted,
           onMessageWritten: () => { this.chat.activeRuns.promptSent(runId); takenLater = true; cliTook(); options.writeGate?.markWritten(); options.onCliMessageWritten?.(); this.chat.queueEdits.written(runId); },
-          onWithdrawable: (withdraw) => this.chat.queueEdits.withdrawable(runId, withdraw),
+          onWithdrawable: (withdraw, sendNow) => this.chat.queueEdits.withdrawable(runId, withdraw, sendNow),
           onPromptSuggestion: (text) => this.chat.promptSuggestions.receiveMemberPromptSuggestion({
             conversationId: conversation.id,
             participantId: participant.id,
@@ -674,13 +664,15 @@ export class ParticipantTurn {
         }
       }
       // The CLI could not make the copy: her message still gets its reply in
-      // this turn. When the CLI says the source session is gone, the member
-      // starts clean at once; any other failure of the copy is tried once
-      // more first. Never a failure that is not the copy's (a project folder
-      // gone, a Stop, a turn that failed after the copy was made).
+      // this turn. When the CLI says the source session is gone, or Fork from
+      // here's copy cannot end at the message, the member starts clean at
+      // once; any other failure of the copy is tried once more first. Never
+      // a failure that is not the copy's (a project folder gone, a Stop, a
+      // turn that failed after the copy was made).
       let forkStartedCleanThisTurn = false;
+      const forkCutRefused = forkSource?.cut?.exact && forkCopyFailed(result, signal) ? result.forkCutMissed : undefined;
       if (forkSource && !missingRunFolderSaid && forkCopyFailed(result, signal)) {
-        const sourceGone = isForkSourceMissingError(result.error);
+        const sourceGone = isForkSourceMissingError(result.error) || Boolean(forkCutRefused);
         void this.deps.debugLogs.write("chat.session.fork-failed", {
           conversationId: conversation.id,
           participantId: participant.id,
@@ -722,7 +714,7 @@ export class ParticipantTurn {
           });
           // Said before the clean turn runs (it may last hours, and the app
           // may stop during it) when the CLI said the copy cannot be made.
-          if (gone) this.chat.forks.postForkNotice(conversation, participant, "started-clean", forkStartedCleanNotice(conversation, participant, forkSource, "turn"));
+          if (gone) this.chat.forks.postForkNotice(conversation, participant, "started-clean", forkStartedCleanNotice(conversation, participant, forkSource, "turn", forkCutRefused));
           const reportedBeforeClean = reportedHere;
           progressSink.beginAttempt();
           result = await runCli(true);
@@ -752,7 +744,7 @@ export class ParticipantTurn {
       // raised it, and a fork may run on a cloud machine, or have been asked
       // from the phone (postForkNotice).
       const forkStartedClean = forkSource && forkStartedCleanThisTurn
-        ? forkStartedCleanNotice(conversation, participant, forkSource, "turn")
+        ? forkStartedCleanNotice(conversation, participant, forkSource, "turn", forkCutRefused)
         : forkSource && result.sessionRestarted
           ? forkStartedCleanNotice(conversation, participant, forkSource, "now")
           : undefined;
@@ -802,7 +794,7 @@ export class ParticipantTurn {
       if (sentNow) {
         // A card its cut-short step was waiting on is not answered any more,
         // on the chat as saved now (the card was saved on another copy).
-        await this.retireApprovalsCutBySendNow(conversation, participant, runId);
+        await this.chat.approvalDecisions.retireApprovalsCutBySendNow(conversation, participant, runId);
         // Cut for the message waiting behind it: what it had written stays,
         // never the CLI's cancellation notice.
         if (!(result.ok && result.content.trim())) {
@@ -985,15 +977,5 @@ export class ParticipantTurn {
       }
       progressSink.finish();
     }
-  }
-
-  /** The cards a step cut short by Send now was waiting on: not answered any
-   *  more, on the chat as it is saved now (they were saved on another copy). */
-  private async retireApprovalsCutBySendNow(conversation: Conversation, participant: ChatParticipant, runId: string): Promise<void> {
-    await this.chat.store.withChatMutation(conversation, async () => {
-      this.chat.approvalDecisions.markPendingAppToolApprovalsForRunTerminal(conversation, runId,
-        `@${participant.handle} moved on to the message sent now before this was answered.`);
-      this.chat.store.queueSnapshot(conversation);
-    });
   }
 }

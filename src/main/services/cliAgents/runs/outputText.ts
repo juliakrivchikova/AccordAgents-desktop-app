@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { TURN_COMPACTION_ITEM_PREFIX } from "../../../../shared/chatRosterStatus";
+import { thoughtFor } from "../../../../shared/claudeStepFold";
 import type { ChatAgentActivityEvent, ChatAgentActivityKind, ParticipantConfig } from "../../../../shared/types";
 import { CommandError } from "../../command";
 import { MAX_CLI_ERROR_CHARS } from "../constants";
@@ -82,18 +83,6 @@ export function startingRow(onOutput: CliAgentOutputCallback | undefined, cli: s
   return { onOutput: onOutput && ((event) => { end(); onOutput(event); }), end };
 }
 
-/** The hooks whose rows show them running (`hook:<id>`), gone once done (endHookRows). */
-export function noteHookRow(holder: { hooks?: Set<string> }, itemId: string, running: boolean): void {
-  if (running) (holder.hooks ??= new Set()).add(itemId);
-  else holder.hooks?.delete(itemId);
-}
-
-/** The turn ended: a hook it ended before goes with it. */
-export function endHookRows(holder: { hooks?: Set<string> }, onOutput: CliAgentOutputCallback | undefined): void {
-  holder.hooks?.forEach((itemId) => onOutput?.({ kind: "tool", text: "", activityItemId: itemId, activityRemove: true }));
-  holder.hooks = undefined;
-}
-
 /** A CLI's warning ("⚠ …" in Codex's terminal) where it came, in its own words. */
 export function emitWarningRow(onOutput: CliAgentOutputCallback | undefined, text: string | undefined, detail?: string): void {
   if (text?.trim()) emitLiveOutput(onOutput, "tool", `${text.trim()}\n`, undefined, { activityKind: "warning", activityStatus: "completed", ...(detail?.trim() ? { activityDetail: detail.trim() } : {}) });
@@ -125,9 +114,7 @@ export function endCliThought(holder: { thought?: CliThought }, onOutput: CliAge
   const thought = holder.thought;
   if (!thought) return;
   holder.thought = undefined;
-  const seconds = Math.max(1, Math.round((Date.now() - thought.startedAt) / 1000));
-  const took = seconds >= 60 ? `${Math.floor(seconds / 60)}m ${seconds % 60}s` : `${seconds}s`;
-  emitLiveOutput(onOutput, "tool", `Thought for ${took}\n`, undefined, keep
+  emitLiveOutput(onOutput, "tool", `Thought for ${thoughtFor(Date.now() - thought.startedAt)}\n`, undefined, keep
     ? { activityStatus: "completed", activityItemId: thought.itemId, ...(thought.text.trim() ? { activityDetail: thought.text.trim() } : {}) }
     : { activityItemId: thought.itemId, activityRemove: true });
 }

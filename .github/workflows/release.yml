@@ -17,7 +17,7 @@ name: Release
 # Secrets (repository → Settings → Secrets and variables → Actions):
 #   MACOS_CERTIFICATE_P12_BASE64, MACOS_CERTIFICATE_PASSWORD  Developer ID Application identity
 #   APPLE_CODESIGN_IDENTITY, APPLE_TEAM_ID, MACOS_BUNDLE_ID,
-#   APPLE_NOTARIZE_APPLE_ID, APPLE_NOTARIZE_PASSWORD          same values as the local .env.local
+#   APPLE_NOTARIZE_APPLE_ID, APPLE_NOTARIZE_PASSWORD          same values as in AccordAgents Settings → Environment
 #   RELEASE_REPOS_TOKEN  fine-grained token with Contents read/write on the two release repos
 #   CLOUDFLARE_API_TOKEN Cloudflare token that can deploy the phone app's Pages project
 #   CLOUDFLARE_ACCOUNT_ID the Cloudflare account that holds that Pages project

@@ -3,6 +3,7 @@ import { createServer as createHttpServer, type Server } from "node:http";
 import { createServer as createHttpsServer } from "node:https";
 import { HEARTBEAT_MS } from "./constants";
 import { certStamp } from "./httpsCertificate";
+import { addressAllowed, isCertificateCheck } from "./allowedAddresses";
 import type { HubServerModules } from "./modules";
 import type { HubServerDependencies } from "./dependencies";
 
@@ -20,15 +21,31 @@ export class HttpListeners {
    *  and the health check (`openOnly`); the rest needs TLS. Tests and local
    *  runs serve everything. */
   listenHttp(port: number, host?: string, options: { openOnly?: boolean } = {}): Promise<Server> {
-    const server = createHttpServer((request, response) => void this.server.requestRouter.handle(request, response, options.openOnly === true));
-    if (!options.openOnly) server.on("upgrade", (request, socket, head) => void this.server.liveSockets.upgrade(request, socket, head));
+    const server = createHttpServer((request, response) => {
+      // Another address gets nothing, not even an answer: the connection ends.
+      if (!this.allowed(request.socket.remoteAddress) && !isCertificateCheck(request.url)) return void request.socket.destroy();
+      void this.server.requestRouter.handle(request, response, options.openOnly === true);
+    });
+    if (!options.openOnly) {
+      server.on("upgrade", (request, socket, head) => {
+        if (!this.allowed(request.socket.remoteAddress)) return void socket.destroy();
+        void this.server.liveSockets.upgrade(request, socket, head);
+      });
+    }
     return this.listen(server, port, host);
+  }
+
+  private allowed(remote: string | undefined): boolean {
+    const list = this.deps.options.allowedAddresses;
+    return !list || addressAllowed(list, remote);
   }
 
   /** HTTPS with the certificate on disk, re-read when it is renewed. */
   listenHttps(port: number, files: { cert: string; key: string }, host?: string): Promise<Server> {
     const load = () => ({ cert: readFileSync(files.cert), key: readFileSync(files.key) });
     const server = createHttpsServer(load(), (request, response) => void this.server.requestRouter.handle(request, response));
+    // Ended before TLS: another address is not even shown the certificate.
+    server.on("connection", (socket: import("node:net").Socket) => { if (!this.allowed(socket.remoteAddress)) socket.destroy(); });
     server.on("upgrade", (request, socket, head) => void this.server.liveSockets.upgrade(request, socket, head));
     let stamp = certStamp(files);
     const reload = setInterval(() => {

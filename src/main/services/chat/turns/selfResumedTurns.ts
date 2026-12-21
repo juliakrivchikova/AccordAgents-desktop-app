@@ -165,7 +165,7 @@ export class SelfResumedTurns {
       if (sentNow) {
         // A card its cut-short step was waiting on is not answered any more,
         // on the chat as saved now (the card was saved on another copy).
-        await this.retireApprovalsCutBySendNow(conversation, participant, runId);
+        await this.chat.approvalDecisions.retireApprovalsCutBySendNow(conversation, participant, runId);
         // What it had written stays, never the CLI's cancellation notice.
         if (!(result.ok && result.content.trim())) {
           pendingMessage.content = writtenBeforeEnd.trim() ? writtenBeforeEnd : progressSink.processingTranscript(now)?.content ?? "";
@@ -208,7 +208,7 @@ export class SelfResumedTurns {
       }
     } catch (error) {
       if (controller.signal.aborted && this.chat.activeRuns.sentNowRunIds.has(runId)) {
-        await this.retireApprovalsCutBySendNow(conversation, participant, runId);
+        await this.chat.approvalDecisions.retireApprovalsCutBySendNow(conversation, participant, runId);
         // What it had streamed stays as its words.
         if (!pendingMessage.content.trim()) pendingMessage.content = progressSink.processingTranscript(new Date().toISOString())?.content ?? "";
         markParticipantMessageSentNow(pendingMessage);
@@ -300,15 +300,5 @@ export class SelfResumedTurns {
       this.chat.appMcpGrants.appMcpConnections.set(key, updated);
       this.chat.appMcpGrants.lastAppMcpGrants.set(key, grant);
     }
-  }
-
-  /** The cards a step cut short by Send now was waiting on: not answered any
-   *  more, on the chat as it is saved now (they were saved on another copy). */
-  private async retireApprovalsCutBySendNow(conversation: Conversation, participant: ChatParticipant, runId: string): Promise<void> {
-    await this.chat.store.withChatMutation(conversation, async () => {
-      this.chat.approvalDecisions.markPendingAppToolApprovalsForRunTerminal(conversation, runId,
-        `@${participant.handle} moved on to the message sent now before this was answered.`);
-      this.chat.store.queueSnapshot(conversation);
-    });
   }
 }

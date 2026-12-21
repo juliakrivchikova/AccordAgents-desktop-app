@@ -73,6 +73,7 @@ export interface ClaudeWarmProcessState {
    *  on its way) is reported as stopped with it, not as a failure. */
   interruptTarget?: ClaudeWarmReply;
   interruptRequestId?: string;
+  /** The reply whose step her Send now asked the CLI to make way in (sendClaudeWarmReplyNow), until that step ends. */ sendNowCut?: ClaudeWarmReply;
   /** The error the CLI reported outside any reply, kept for what its end is
    *  said to be (a session it could not load, then exit code 1). */
   errorOutsideReply?: string;
@@ -102,6 +103,9 @@ export interface ClaudeWarmProcessState {
   /** CliAgentWarmOptions.onCliPermissionMode, from the process's start. */
   onCliPermissionMode?: (mode: ClaudePermissionMode) => void;
 }
+
+/** One of the CLI's control requests: its answer, or undefined when it did not answer in time or the wait was stopped. */
+export type ClaudeWarmControlAsk = (request: Record<string, unknown>, timeoutMs: number, signal?: AbortSignal) => Promise<Record<string, unknown> | undefined>;
 
 export interface ClaudeWarmProcessHooks {
   write: (message: Record<string, unknown>) => void;

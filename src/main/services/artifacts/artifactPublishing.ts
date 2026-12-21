@@ -11,7 +11,7 @@ import { archivedMutationError, artifactEvent, artifactOperation } from "./artif
 import { summaryFromRecord } from "./artifactViews";
 import { artifactCreateMixedFieldError, fail, invalid, ok } from "./results";
 import {
-  hashRequest, isOriginMessageId, normalizeDraftReaders, normalizeDraftRoster, normalizeLabels, normalizeNote, validateContent,
+  hashRequest, isOriginMessageId, normalizeDraftReaders, normalizeDraftRoster, normalizeLabels, normalizeNote, normalizeSubject, validateContent,
   validateMemberSets, validateName, validateOperationId
 } from "./validation";
 import type { ArtifactModules } from "./modules";
@@ -52,6 +52,10 @@ export class ArtifactPublishing {
       if (typeof labelsResult === "string") {
         return invalid<ArtifactReadResult>(labelsResult);
       }
+      const subject = normalizeSubject(request.subject);
+      if (typeof subject === "string") {
+        return invalid<ArtifactReadResult>(subject);
+      }
       if (request.initialState === "collecting_drafts") {
         const operationIdError = validateOperationId(request.operationId);
         if (operationIdError) {
@@ -70,7 +74,8 @@ export class ArtifactPublishing {
           name,
           contributors,
           labels: labelsResult,
-          ...rosterResult
+          ...rosterResult,
+          ...subject
         });
         const prior = await this.artifacts.artifactMutations.operationResult(
           request.conversationId,
@@ -108,7 +113,8 @@ export class ArtifactPublishing {
           headVersion: 0,
           createdAt: now,
           updatedAt: now,
-          ...(isOriginMessageId(request.originMessageId) ? { originMessageId: request.originMessageId } : {})
+          ...(isOriginMessageId(request.originMessageId) ? { originMessageId: request.originMessageId } : {}),
+          ...subject
         };
         const operation = artifactOperation(
           request.conversationId,
@@ -192,7 +198,8 @@ export class ArtifactPublishing {
         draftRosterRevision: 0,
         headVersion: 1,
         createdAt: now,
-        updatedAt: now
+        updatedAt: now,
+        ...subject
       };
       const note = normalizeNote(request.note);
       const event = artifactEvent(

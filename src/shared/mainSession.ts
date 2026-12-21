@@ -204,10 +204,9 @@ export function sessionsViewLane(message: ChatMessage, index: SessionsViewIndex)
   if (typeof noticed === "string" && noticed && noticed !== mainId) {
     return { kind: "member", participantId: noticed };
   }
-  const compacted = message.role === "system" ? message.metadata?.compaction?.participantId : undefined;
-  if (typeof compacted === "string" && compacted && compacted !== mainId) {
-    return { kind: "member", participantId: compacted };
-  }
+  // So are the lines its finished compaction and its provider switch left.
+  const lineOf = message.role === "system" ? message.metadata?.compaction?.participantId ?? message.metadata?.providerSwitch?.participantId : undefined;
+  if (typeof lineOf === "string" && lineOf && lineOf !== mainId) return { kind: "member", participantId: lineOf };
   return { kind: "main" };
 }
 

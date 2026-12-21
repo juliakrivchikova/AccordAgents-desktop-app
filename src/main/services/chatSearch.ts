@@ -243,7 +243,8 @@ export class ChatSearchService {
       endMarker,
       limit: limit + 1,
       offset,
-      ...(request.anyWord ? { orderByRank: true } : {})
+      ...(request.anyWord ? { orderByRank: true } : {}),
+      ...(request.before ? { settledBefore: request.before } : {})
     }));
     const hasMore = result.messageMatches.length > limit;
     const messagePage = result.messageMatches.slice(0, limit);

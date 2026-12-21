@@ -91,7 +91,9 @@ server's.
 
 In the sessions view (docs/main-session.md) a member's alert card stands on
 the main timeline as well as in that member's session, on the computer and
-the phone; Got it in either place folds it in both.
+the phone; Got it in either place folds it in both. On the computer, while
+it waits for Got it it is pinned above the composer in both places, as
+every card a member asks is (the User, 2026-12-18: «Всё в обоих»).
 
 ## When members use it
 
@@ -167,6 +169,11 @@ Approved by the User on 2026-11-15 after five design reviews:
   Got it (voicemail can be taken for the User — accepted by the User
   2026-11-12). Alerts work only while the computer is awake. Telegram works
   the same (long polling, outbound only).
+- **Own server with allowed addresses** (set when the server is set up,
+  `src/hub/hubServer/allowedAddresses.ts`): Twilio's key presses come from
+  addresses not on the list, so calls work as with no server: answering
+  counts as Got it (the User, 2026-12-20: «сделай минимум… white ip list это
+  дополнение к уже существующим средствам защиты»).
 
 Call state is always read by polling Twilio, never from status webhooks, so a
 call ends correctly even when Twilio cannot reach the server.

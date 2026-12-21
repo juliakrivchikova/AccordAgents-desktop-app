@@ -23,12 +23,17 @@ export interface CreateChatConversationRequest {
 export interface ChatForkToNewChatSource {
   conversationId: string;
   participantId: string;
+  /** Fork from here (forkFromMessagePoint): the message the copy is cut at,
+   *  not the member's newest turn. */
+  messageId?: string;
 }
 
-export interface AddChatParticipantRequest {
-  conversationId: string;
-  participant: ChatParticipantInput;
-}
+/** A member the User adds herself: as she set it up, or (a chat with a main
+ *  session) with + on one of its Agents-list CLIs, made as the main session
+ *  makes its members and waiting for her (the User, 2026-12-18). */
+export type AddChatParticipantRequest =
+  | { conversationId: string; participant: ChatParticipantInput }
+  | { conversationId: string; agent: ChatProviderKind };
 
 export interface UpdateChatParticipantRuntimeRequest {
   conversationId: string;

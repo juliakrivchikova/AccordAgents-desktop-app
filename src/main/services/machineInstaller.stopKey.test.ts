@@ -11,7 +11,7 @@ test("the last line a failed step printed is kept, without anything shaped like 
   const h = harness({ probeFailure: new CommandError("ssh exited with code 1", {
     command: "ssh", args: [], stdout: "", exitCode: 1, timedOut: false, stderr: `curl: (22) refused: Authorization: Bearer ${token}\n`
   }) });
-  const result = await h.service.install({ machineId: "m1", operationId: "op-detail", target: TARGET });
+  const result = await h.service.upgrade({ machineId: "m1", operationId: "op-detail", target: TARGET });
   assert.equal(result.snapshot.phase, "error");
   assert.match(result.snapshot.error ?? "", /ssh exited with code 1: curl: \(22\) refused: Authorization: Bearer \[redacted\]/);
   assert.doesNotMatch(result.snapshot.error ?? "", new RegExp(token));
@@ -50,7 +50,7 @@ const at = (h: Harness, needle: string) => h.calls.findIndex((call) => call.scri
 
 test("the stop key is handed over on stdin while the runtime is drained, and counts only once it started with it", async () => {
   const h = harness({ machinePower: async () => POWER });
-  const result = await h.service.install({ machineId: "m1", operationId: "op1", target: INSTANCE });
+  const result = await h.service.upgrade({ machineId: "m1", operationId: "op1", target: INSTANCE });
   assert.equal(result.snapshot.phase, "ready");
   const check = h.calls[at(h, "--check-power")];
   assert.ok(check, "AWS is asked about the key first");
@@ -74,7 +74,7 @@ test("the stop key is handed over on stdin while the runtime is drained, and cou
 
 test("the stop key never goes to a host that is not the instance's pinned host", async () => {
   const h = harness({ machinePower: async () => POWER });
-  const result = await h.service.install({ machineId: "m1", operationId: "op1", target: TARGET });
+  const result = await h.service.upgrade({ machineId: "m1", operationId: "op1", target: TARGET });
   assert.equal(result.snapshot.phase, "ready");
   assert.equal(at(h, "--configure-power"), -1);
   assert.equal(result.record.power, undefined);
@@ -84,7 +84,7 @@ test("the stop key never goes to a host that is not the instance's pinned host",
 test("a machine that refuses the stop key is still updated; the automatic update does not retry that key, the button does", async () => {
   const refusal = "The power configuration names a different AWS machine; automatic stop is suspended.";
   const h = harness({ machinePower: async () => POWER, powerRefusal: refusal });
-  const result = await h.service.install({ machineId: "m1", operationId: "op1", target: INSTANCE });
+  const result = await h.service.upgrade({ machineId: "m1", operationId: "op1", target: INSTANCE });
   assert.equal(result.snapshot.phase, "ready", "the runtime update itself succeeded");
   assert.equal(at(h, "--configure-power"), -1, "a refused key is never written");
   assert.equal(result.record.power, undefined);
@@ -96,7 +96,8 @@ test("a machine that refuses the stop key is still updated; the automatic update
 
   const same = runningSameBundle();
   const refused = { powerError: { keyId: POWER.credentials.accessKeyId, message: refusal, failedAt: "t" } };
-  const automatic = harness({ bundleDir: same.dir, probe: same.probe, machinePower: async () => POWER });
+  // Moved already (2.9): the same release has nothing else to install.
+  const automatic = harness({ bundleDir: same.dir, probe: same.probe, machinePower: async () => POWER, updatesItself: () => true });
   automatic.records.set("m1", installedRecord(refused));
   await automatic.service.upgrade({ machineId: "m1", operationId: "auto-upgrade-1.4.0-1", target: INSTANCE });
   assert.equal(at(automatic, "--configure-power"), -1, "the automatic update leaves a refused key alone");
@@ -180,7 +181,7 @@ test("a new release that does not connect with a new key has the key put back be
 
 test("an unreadable stop key does not block the update", async () => {
   const h = harness({ machinePower: async () => { throw new Error("settings unreadable"); } });
-  const result = await h.service.install({ machineId: "m1", operationId: "op1", target: INSTANCE });
+  const result = await h.service.upgrade({ machineId: "m1", operationId: "op1", target: INSTANCE });
   assert.equal(result.snapshot.phase, "ready");
   assert.equal(at(h, "--configure-power"), -1);
   assert.ok(h.logged.some((entry) => entry.event === "machines.install.power-unavailable"));
@@ -202,7 +203,8 @@ test("a current runtime that lacks the stop key is restarted with it, without co
 test("a runtime that already has this stop key is left alone, and a version upgrade does not hand it over again", async () => {
   const same = runningSameBundle();
   const has = { power: { keyId: POWER.credentials.accessKeyId, configuredAt: "2026-09-06T00:00:00.000Z" } };
-  const h = harness({ bundleDir: same.dir, probe: same.probe, machinePower: async () => POWER });
+  // Moved already (2.9): the same release has nothing else to install.
+  const h = harness({ bundleDir: same.dir, probe: same.probe, machinePower: async () => POWER, updatesItself: () => true });
   h.records.set("m1", installedRecord(has));
   const result = await h.service.upgrade({ machineId: "m1", operationId: "auto-upgrade-1.4.0-2", target: INSTANCE });
   assert.equal(result.snapshot.phase, "ready");
@@ -237,7 +239,7 @@ test("a key that keeps failing for a temporary reason stops being tried automati
   for (let attempt = 1; attempt <= 3; attempt += 1) {
     const h = harness({ machinePower: async () => POWER, powerFailure: { exitCode: 1 } });
     if (record) h.records.set("m1", record);
-    const result = await h.service.install({ machineId: "m1", operationId: `op${attempt}`, target: INSTANCE });
+    const result = await h.service.upgrade({ machineId: "m1", operationId: `op${attempt}`, target: INSTANCE });
     record = result.record;
     assert.equal(record.powerRetry?.attempts, attempt);
   }
@@ -247,7 +249,7 @@ test("a key that keeps failing for a temporary reason stops being tried automati
 
 test("a run that fails before the key is checked still records the key, so it is not tried on every hello", async () => {
   const h = harness({ machinePower: async () => POWER, dependenciesFail: "npm install failed" });
-  const result = await h.service.install({ machineId: "m1", operationId: "op1", target: INSTANCE });
+  const result = await h.service.upgrade({ machineId: "m1", operationId: "op1", target: INSTANCE });
   assert.equal(result.snapshot.phase, "error");
   assert.equal(result.record.powerRetry?.keyId, POWER.credentials.accessKeyId);
   assert.equal(machinePowerNeedsDelivery(result.record, POWER, new Date("2026-09-07T00:10:00.000Z")), false);
@@ -322,7 +324,7 @@ test("a runtime this computer could not see connect, its own link to the server 
 test("a runtime that the machine itself says is not running is handled as one that did not come back, even with this computer's link down", async () => {
   const h = harness({ machinePower: async () => POWER, connectedSequence: [false, false, false], roomLinkDown: () => true,
     probeAfter: probeOutput({ "service-scope": "system", "service-state": "failed", enrollment: "present" }) });
-  const result = await h.service.install({ machineId: "m1", operationId: "op-failed", target: INSTANCE });
+  const result = await h.service.upgrade({ machineId: "m1", operationId: "op-failed", target: INSTANCE });
   assert.ok(at(h, "--revert-power") > 0, "the previous key is put back");
   assert.ok(h.calls.some((call) => call.script.includes("journalctl")), "its service log is read");
   assert.doesNotMatch(result.snapshot.message, /could not see it connect/);

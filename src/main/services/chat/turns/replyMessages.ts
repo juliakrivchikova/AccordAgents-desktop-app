@@ -153,7 +153,7 @@ export function appendChatActivity(
     events: capped.events,
     sequence,
     label,
-    omittedCount: Math.max(current.omittedCount + capped.dropped, sequence - capped.events.length)
+    omittedCount: current.omittedCount + capped.dropped // a row taken back (activityRemove) was never left out
   };
 }
 

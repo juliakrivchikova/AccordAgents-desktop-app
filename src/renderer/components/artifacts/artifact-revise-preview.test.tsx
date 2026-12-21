@@ -76,8 +76,12 @@ test("the rationale shows apart from the signed text, under the current version 
   };
   const renderer = create(<TooltipProvider><ArtifactDetailView {...props} /></TooltipProvider>);
   const rationale = renderer.root.findByProps({ "data-testid": "artifact-rationale" });
-  assert.ok(rationale.findByProps({ className: "artifact-rationale-head" }).children.includes(" (not agreed by the members)"));
-  assert.deepEqual(rationale.findAllByType("strong").map((node) => node.children.join("")), ["Rationale", "logs"]);
+  const head = () => renderer.root.findByProps({ className: "artifact-rationale-head" }).children;
+  assert.ok(!head().includes(" (not signed)"), "a document nobody signs does not say it");
+  assert.deepEqual(rationale.findAllByType("strong").map((node) => node.children.join("")), ["Details", "logs"]);
+  const signed = { ...props.detail, summary: { ...props.detail.summary, approval: { state: "unsigned" as const, requiredSigners: ["taylor"], signedCurrent: [] } } };
+  act(() => renderer.update(<TooltipProvider><ArtifactDetailView {...props} detail={signed} /></TooltipProvider>));
+  assert.ok(head().includes(" (not signed)"), "a document with signers marks it as not signed");
   const older = { ...props.detail, summary: { ...props.detail.summary, headVersion: 2 } };
   act(() => renderer.update(<TooltipProvider><ArtifactDetailView {...props} detail={older} /></TooltipProvider>));
   assert.equal(renderer.root.findAllByProps({ "data-testid": "artifact-rationale" }).length, 0, "an earlier version is shown without it");

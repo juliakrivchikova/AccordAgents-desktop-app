@@ -1,6 +1,6 @@
 import { isRoleOfferedForNewMembers, mainSessionParticipantId } from "../../../../shared/mainSession";
 import type {
-  AgentHealth, AppSettings, ChatAppToolApproval, ChatParticipant, ChatParticipantRequestPermission, ChatProviderKind,
+  AgentHealth, AppSettings, ChatAppToolApproval, ChatAppToolApprovalRequest, ChatParticipant, ChatParticipantRequestPermission, ChatProviderKind,
   ChatRosterAvailableOptions, ChatRosterAvailableProvider, ChatRosterCurrentParticipant, Conversation
 } from "../../../../shared/types";
 import { reasoningEffortOptionsForProvider } from "../../../../shared/reasoningEffort";
@@ -12,7 +12,7 @@ import { hasChatAppToolCapability, normalizeChatAppToolCapabilities } from "../.
 import { preservedRemoteExecution } from "../../../../shared/chatParticipantHome";
 import { APP_PARTICIPANTS_REQUEST_CHANGE_TOOL, APP_ROLES_REQUEST_CHANGE_TOOL, APP_ROSTER_REQUEST_CHANGE_TOOL } from "../../appMcp";
 import { CLI_PROVIDER_SETUP, readinessForProvider, resolveAssistantProviderKind } from "../../../../shared/cliReadiness";
-import { matchingAppToolApprovalPolicy, newAppToolApproval, upsertAppToolApproval } from "../approvals/approvalRecords";
+import { matchingAppToolApprovalPolicy, newAppToolApproval, raisePendingCard, upsertAppToolApproval } from "../approvals/approvalRecords";
 import { HANDLE_PATTERN } from "../constants";
 import { CHAT_ROSTER_CHANGE_MAX_OPERATIONS } from "./constants";
 import { chatParticipants, delegatedMemberCeiling } from "./identity";
@@ -63,55 +63,28 @@ export class RosterTools {
     const policy = matchingAppToolApprovalPolicy(conversation, requester, APP_ROSTER_REQUEST_CHANGE_TOOL, "participants.manage");
     if ((manageRolesParticipants === "allow" || policy) && !prepared.managementEscalation &&
       !await this.additionsExceedMainSession(conversation, requester, prepared.participants)) {
-      const approval = newAppToolApproval(
-        conversation,
-        requester,
-        APP_ROSTER_REQUEST_CHANGE_TOOL,
-        "participants.manage",
-        prepared.request,
-        prepared.summary,
-        "auto-applied"
-      );
-      const applied = await this.chat.store.saveChatChange(conversation, () => {
-        const added = markAddedWithoutCard(conversation, this.chat.rosterChanges.applyPreparedRosterChange(conversation, prepared), requester.id);
-        approval.appliedParticipantIds = added.map((participant) => participant.id);
-        approval.updatedAt = new Date().toISOString();
-        upsertAppToolApproval(conversation, approval);
-        conversation.messages.push(createChatMessage("system", `Auto-applied app tool request from @${requester.handle}: ${prepared.summary}.`, undefined, {
-          threadId: "system"
-        }));
-        return added;
-      });
-      return {
-        ok: true,
-        status: "auto_applied",
-        approvalId: approval.id,
-        summary: prepared.summary,
-        addedParticipants: applied.map((participant) => `@${participant.handle}`)
-      };
+      return this.addWithoutCard(conversation, requester, APP_ROSTER_REQUEST_CHANGE_TOOL, prepared, "app tool",
+        () => this.chat.rosterChanges.applyPreparedRosterChange(conversation, prepared));
     }
 
-    const approval = newAppToolApproval(
-      conversation,
-      requester,
-      APP_ROSTER_REQUEST_CHANGE_TOOL,
-      "participants.manage",
-      prepared.request,
-      prepared.summary,
-      "pending"
-    );
-    await this.chat.store.saveChatChange(conversation, () => {
+    return raisePendingCard(this.chat.store, conversation, requester, APP_ROSTER_REQUEST_CHANGE_TOOL, prepared.request, prepared.summary, "App tool");
+  }
+
+  /** Members added without a card, recorded as such (markAddedWithoutCard). */
+  private async addWithoutCard(
+    conversation: Conversation, requester: ChatParticipant, toolName: string, prepared: { request: ChatAppToolApprovalRequest; summary: string }, what: string,
+    apply: () => Promise<ChatParticipant[]> | ChatParticipant[]
+  ): Promise<Record<string, unknown>> {
+    const approval = newAppToolApproval(conversation, requester, toolName, "participants.manage", prepared.request, prepared.summary, "auto-applied");
+    const applied = await this.chat.store.saveChatChange(conversation, async () => {
+      const added = markAddedWithoutCard(conversation, await apply(), requester.id);
+      approval.appliedParticipantIds = added.map((participant) => participant.id);
+      approval.updatedAt = new Date().toISOString();
       upsertAppToolApproval(conversation, approval);
-      conversation.messages.push(createChatMessage("system", `App tool approval needed from @${requester.handle}: ${prepared.summary}.`, undefined, {
-        threadId: "system"
-      }));
+      conversation.messages.push(createChatMessage("system", `Auto-applied ${what} request from @${requester.handle}: ${prepared.summary}.`, undefined, { threadId: "system" }));
+      return added;
     });
-    return {
-      ok: true,
-      status: "pending_user_approval",
-      approvalId: approval.id,
-      summary: prepared.summary
-    };
+    return { ok: true, status: "auto_applied", approvalId: approval.id, summary: prepared.summary, addedParticipants: applied.map((participant) => `@${participant.handle}`) };
   }
 
   /** In a chat with a main session, a member any member adds without a card
@@ -314,7 +287,8 @@ export class RosterTools {
     const conversation = await this.chat.store.requireChat(actor.conversationId);
     if (isSessionsChat(conversation)) {
       // No roles, saved members or ways to add a member here (the User,
-      // 2026-12-06): a new member comes in with a task.
+      // 2026-12-06): a new member comes in with app_chat_delegate_task, with a
+      // task or, when the User asked for none, without one (2026-12-18).
       const member = (participant: ChatRosterCurrentParticipant) => rosterParticipantWithoutRoles(conversation, participant);
       return {
         conversationId: roster.conversationId,
@@ -364,27 +338,11 @@ export class RosterTools {
     const { requester, manageRolesParticipants } = await this.requireParticipantManager(conversation, actor);
     const prepared = await this.chat.rosterChanges.prepareRoleChange(normalizeRoleChangeRequest(rawRequest));
     if (manageRolesParticipants === "allow" && !prepared.managementEscalation) {
-      const approval = newAppToolApproval(
-        conversation,
-        requester,
-        APP_ROLES_REQUEST_CHANGE_TOOL,
-        "participants.manage",
-        prepared.request,
-        prepared.summary,
-        "auto-applied"
-      );
+      const approval = newAppToolApproval(conversation, requester, APP_ROLES_REQUEST_CHANGE_TOOL, "participants.manage", prepared.request, prepared.summary, "auto-applied");
       const appliedRoles = await this.chat.rosterChanges.applyPreparedRoleChange(prepared);
       await this.chat.store.saveChatChange(conversation, () => {
-        upsertAppToolApproval(conversation, {
-          ...approval,
-          updatedAt: new Date().toISOString()
-        });
-        conversation.messages.push(createChatMessage(
-          "system",
-          `Auto-applied role request from @${requester.handle}: ${prepared.summary}.`,
-          undefined,
-          { threadId: "system" }
-        ));
+        upsertAppToolApproval(conversation, { ...approval, updatedAt: new Date().toISOString() });
+        conversation.messages.push(createChatMessage("system", `Auto-applied role request from @${requester.handle}: ${prepared.summary}.`, undefined, { threadId: "system" }));
       });
       return {
         ok: true,
@@ -403,26 +361,8 @@ export class RosterTools {
           .filter((item): item is { operationIndex: number; label: string; roleConfigId: string | undefined } => Boolean(item))
       };
     }
-    const approval = newAppToolApproval(
-      conversation,
-      requester,
-      APP_ROLES_REQUEST_CHANGE_TOOL,
-      "participants.manage",
-      prepared.request,
-      prepared.summary,
-      "pending"
-    );
-    await this.chat.store.saveChatChange(conversation, () => {
-      upsertAppToolApproval(conversation, approval);
-      conversation.messages.push(createChatMessage("system", `Role approval needed from @${requester.handle}: ${prepared.summary}.`, undefined, {
-        threadId: "system"
-      }));
-    });
     return {
-      ok: true,
-      status: "pending_user_approval",
-      approvalId: approval.id,
-      summary: prepared.summary,
+      ...await raisePendingCard(this.chat.store, conversation, requester, APP_ROLES_REQUEST_CHANGE_TOOL, prepared.request, prepared.summary, "Role"),
       createdRoleRefs: prepared.request.operations
         .map((operation, operationIndex) => operation.type === "create_role"
           ? {
@@ -551,57 +491,10 @@ export class RosterTools {
     const prepared = await this.chat.rosterChanges.prepareParticipantChange(conversation, request);
     if (manageRolesParticipants === "allow" && !prepared.managementEscalation &&
       !await this.additionsExceedMainSession(conversation, requester, prepared.participants)) {
-      const approval = newAppToolApproval(
-        conversation,
-        requester,
-        APP_PARTICIPANTS_REQUEST_CHANGE_TOOL,
-        "participants.manage",
-        prepared.request,
-        prepared.summary,
-        "auto-applied"
-      );
-      const applied = await this.chat.store.saveChatChange(conversation, async () => {
-        const added = markAddedWithoutCard(conversation, await this.chat.rosterChanges.applyPreparedParticipantChange(conversation, prepared), requester.id);
-        approval.appliedParticipantIds = added.map((participant) => participant.id);
-        approval.updatedAt = new Date().toISOString();
-        upsertAppToolApproval(conversation, approval);
-        conversation.messages.push(createChatMessage(
-          "system",
-          `Auto-applied member request from @${requester.handle}: ${prepared.summary}.`,
-          undefined,
-          { threadId: "system" }
-        ));
-        return added;
-      });
-      return {
-        ok: true,
-        status: "auto_applied",
-        approvalId: approval.id,
-        summary: prepared.summary,
-        addedParticipants: applied.map((participant) => `@${participant.handle}`)
-      };
+      return this.addWithoutCard(conversation, requester, APP_PARTICIPANTS_REQUEST_CHANGE_TOOL, prepared, "member",
+        () => this.chat.rosterChanges.applyPreparedParticipantChange(conversation, prepared));
     }
-    const approval = newAppToolApproval(
-      conversation,
-      requester,
-      APP_PARTICIPANTS_REQUEST_CHANGE_TOOL,
-      "participants.manage",
-      prepared.request,
-      prepared.summary,
-      "pending"
-    );
-    await this.chat.store.saveChatChange(conversation, () => {
-      upsertAppToolApproval(conversation, approval);
-      conversation.messages.push(createChatMessage("system", `Member approval needed from @${requester.handle}: ${prepared.summary}.`, undefined, {
-        threadId: "system"
-      }));
-    });
-    return {
-      ok: true,
-      status: "pending_user_approval",
-      approvalId: approval.id,
-      summary: prepared.summary
-    };
+    return raisePendingCard(this.chat.store, conversation, requester, APP_PARTICIPANTS_REQUEST_CHANGE_TOOL, prepared.request, prepared.summary, "Member");
   }
 
   /** A member's removal request. The asking member's Manage members setting

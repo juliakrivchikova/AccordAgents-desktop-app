@@ -11,7 +11,7 @@
     <!-- The home screen icon: iOS reads this, not the manifest, and without it
          draws a grey letter (the User, 2026-11-01). -->
     <link rel="apple-touch-icon" href="apple-touch-icon.png" />
-    <link rel="stylesheet" href="mobile-app.css?v=2026-12-19-antigravity-fork" />
+    <link rel="stylesheet" href="mobile-app.css?v=2026-12-20-mac-vms" />
   </head>
   <body>
     <div class="mobile-stage">
@@ -185,11 +185,17 @@
                 <span id="artifact-state"></span>
               </div>
             </header>
+            <section id="artifact-subject" class="note-band artifact-subject" aria-label="Subject" hidden>
+              <span class="note-band-head">Subject</span>
+              <span id="artifact-subject-pill" class="status-pill"></span>
+              <span id="artifact-subject-text" class="note-band-body"></span>
+              <button id="artifact-subject-more" class="artifact-subject-more" type="button" hidden>Show all</button>
+              <span id="artifact-subject-signers" class="member-chips" aria-label="Signers"></span>
+            </section>
             <div class="stream-view-body artifact-view-body mscroll">
-              <p id="artifact-signers" class="artifact-view-signers" hidden></p>
               <div id="artifact-body" class="message-content"></div>
-              <section id="artifact-rationale" class="artifact-rationale" aria-label="Rationale" hidden>
-                <p class="artifact-view-signers"><strong>Rationale</strong> (not agreed by the members)</p>
+              <section id="artifact-rationale" class="artifact-rationale" aria-label="Details" hidden>
+                <p class="artifact-view-signers"><strong>Details</strong><span id="artifact-rationale-unsigned"> (not signed)</span></p>
                 <div id="artifact-rationale-body" class="message-content"></div>
               </section>
             </div>
@@ -315,6 +321,8 @@
             <p>Coordinate AI agents in one workspace</p>
             <p id="new-chat-note" class="new-chat-note" role="status" hidden></p>
           </div>
+          <!-- A machine's start to confirm, as over a chat's composer. -->
+          <div id="new-chat-machine-dock" class="awaiting-dock new-chat-machine-dock" role="region" aria-label="Waiting for an answer" hidden></div>
           <div class="new-chat-card">
             <!-- The members an @ in the first message can name, as the
                  computer's New chat offers them while typing. -->
@@ -394,15 +402,15 @@
       </main>
     </div>
     <!-- The database description both the page and the service worker load. -->
-    <script src="mobile-db.js?v=2026-12-19-antigravity-fork" defer></script>
-    <script src="jsqr.js?v=2026-12-19-antigravity-fork" defer></script>
+    <script src="mobile-db.js?v=2026-12-20-mac-vms" defer></script>
+    <script src="jsqr.js?v=2026-12-20-mac-vms" defer></script>
     <!-- How the phone talks to the User's server (signed requests carrying
          its operations), and the rules shared with the desktop verbatim
          (avatars, timeline visibility), bundled from src/shared by the mobile
          build. -->
-    <script src="mobile-hub-client.js?v=2026-12-19-antigravity-fork" defer></script>
-    <script src="mobile-shared.js?v=2026-12-19-antigravity-fork" defer></script>
-    <script src="mobile-running-turns.js?v=2026-12-19-antigravity-fork" defer></script>
-    <script src="mobile-app.js?v=2026-12-19-antigravity-fork" defer></script>
+    <script src="mobile-hub-client.js?v=2026-12-20-mac-vms" defer></script>
+    <script src="mobile-shared.js?v=2026-12-20-mac-vms" defer></script>
+    <script src="mobile-running-turns.js?v=2026-12-20-mac-vms" defer></script>
+    <script src="mobile-app.js?v=2026-12-20-mac-vms" defer></script>
   </body>
 </html>

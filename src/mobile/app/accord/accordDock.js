@@ -1,5 +1,6 @@
 import { accordIcon, accordLaunchAvatarSignature, accordStageElement } from "./accordCards.js";
 import { accordLinesState, closeAccordIntoChat } from "./accordLines.js";
+import { textElement } from "../base/elements.js";
 import { lineIcon } from "../base/icons.js";
 import { sessionsViewTextFor } from "../cards/cardText.js";
 import { keepingReaderAtLatest } from "../chat/chatScroll.js";
@@ -7,6 +8,7 @@ import { render } from "../chat/render.js";
 import { loadChats } from "../chats/chatStore.js";
 import { openChatState } from "../chats/openChat.js";
 import { mobileSharedRules } from "../members/avatars.js";
+import { sessionsMemberByHandle } from "../members/memberChips.js";
 import { closeMembersSheet } from "../members/membersSheet.js";
 import { sessionsStateState, setOpenMemberSessionId } from "../sessions/sessionsState.js";
 
@@ -87,13 +89,10 @@ function accordStripElement(docked) {
   strip.type = "button";
   strip.className = "accord-strip";
   strip.dataset.openAccord = docked.launchId;
-  const icon = document.createElement("span");
-  icon.className = "accord-strip-icon";
+  const icon = textElement("span", "accord-strip-icon");
   icon.setAttribute("aria-hidden", "true");
   icon.append(accordIcon(14));
-  const text = document.createElement("span");
-  text.className = "accord-strip-text";
-  text.textContent = docked.progress.title + " · " + shared.accordProgressStatus(docked.progress);
+  const text = textElement("span", "accord-strip-text", docked.progress.title + " · " + shared.accordProgressStatus(docked.progress));
   strip.setAttribute("aria-label", "Accord: " + text.textContent);
   strip.append(icon, text, lineIcon(["m9 18 6-6-6-6"], 14));
   strip.addEventListener("click", function () { openAccordScreen(docked.launchId); });
@@ -131,11 +130,6 @@ function sessionsPlainHandles(text) {
   });
 }
 
-/** A member of the open chat by its handle, as the sessions view names it. */
-export function sessionsMemberByHandle(handle) {
-  return sessionsStateState.sessionsMentionScope ? sessionsStateState.sessionsMentionScope.byHandle.get(String(handle || "").replace(/^@/, "").toLowerCase()) : undefined;
-}
-
 /** The Accord's card. Pinned above the composer by default; `inline` is the
  *  card a closed Accord's line opens in the chat, whose head and cross fold
  *  it back into the line. */
@@ -144,11 +138,9 @@ export function accordDockElement(conversationId, docked, folded, inline) {
   const progress = docked.progress;
   // On the sessions view's Accord screen members are named by their tasks.
   const entry = { conversationId: conversationId, ...(sessionsStateState.sessionsMentionScope ? { presentation: "sessions" } : {}) };
-  const card = document.createElement("section");
-  card.className = "accord-dock-card" + (progress.reached ? " is-reached" : "") + (folded ? " is-folded" : "");
+  const card = textElement("section", "accord-dock-card" + (progress.reached ? " is-reached" : "") + (folded ? " is-folded" : ""));
   card.setAttribute("aria-label", "Accord");
-  const head = document.createElement("div");
-  head.className = "accord-dock-head";
+  const head = textElement("div", "accord-dock-head");
   const toggle = document.createElement("button");
   toggle.type = "button";
   toggle.className = "accord-dock-toggle";
@@ -158,22 +150,15 @@ export function accordDockElement(conversationId, docked, folded, inline) {
     setAccordDockChoice("folded", conversationId, docked.launchId, !folded);
     renderAccordDock(conversationId, docked);
   });
-  const icon = document.createElement("span");
-  icon.className = "accord-dock-icon";
+  const icon = textElement("span", "accord-dock-icon");
   icon.setAttribute("aria-hidden", "true");
   icon.append(accordIcon(folded ? 16 : 20));
-  const heading = document.createElement("span");
-  heading.className = "accord-dock-heading";
-  const title = document.createElement("span");
-  title.className = "accord-dock-title";
-  title.textContent = progress.title;
+  const heading = textElement("span", "accord-dock-heading");
+  const title = textElement("span", "accord-dock-title", progress.title);
   heading.append(title);
   if (!folded) {
-    const meta = document.createElement("span");
-    meta.className = "accord-dock-meta";
-    const kind = document.createElement("span");
-    kind.className = "accord-dock-kind";
-    kind.textContent = "Accord";
+    const meta = textElement("span", "accord-dock-meta");
+    const kind = textElement("span", "accord-dock-kind", "Accord");
     // The sessions view names members by their tasks, not their handles,
     // and the main session by nothing (left out, as on the desktop).
     const named = function (handle) {
@@ -186,9 +171,7 @@ export function accordDockElement(conversationId, docked, folded, inline) {
     meta.append(kind, document.createTextNode((lead ? " · led by " + lead : "") + (others.length ? " · with " + others.join(", ") : "")));
     heading.append(meta);
   }
-  const status = document.createElement("span");
-  status.className = "accord-progress-status";
-  status.textContent = shared.accordProgressStatus(progress);
+  const status = textElement("span", "status-pill", shared.accordProgressStatus(progress));
   toggle.append(icon, heading, status);
   const close = document.createElement("button");
   close.type = "button";
@@ -202,23 +185,17 @@ export function accordDockElement(conversationId, docked, folded, inline) {
   head.append(toggle, close);
   card.append(head);
   if (folded) return card;
-  const stages = document.createElement("ol");
-  stages.className = "accord-progress-stages";
+  const stages = textElement("ol", "accord-progress-stages");
   stages.setAttribute("aria-label", "Accord progress");
   for (const stage of shared.accordProgressStages(progress)) stages.append(accordStageElement(entry, stage));
   card.append(stages);
   const version = progress.version;
   if (version) {
-    const note = document.createElement("div");
-    note.className = "accord-progress-note";
-    const noteHead = document.createElement("span");
-    noteHead.className = "accord-progress-note-head";
-    noteHead.textContent = sessionsViewTextFor(entry && entry.conversationId, shared.accordProgressNoteHead(version));
+    const note = textElement("div", "note-band");
+    const noteHead = textElement("span", "note-band-head", sessionsViewTextFor(entry && entry.conversationId, shared.accordProgressNoteHead(version)));
     note.append(noteHead);
     if (version.note) {
-      const body = document.createElement("span");
-      body.className = "accord-progress-note-body";
-      body.textContent = sessionsStateState.sessionsMentionScope ? sessionsPlainHandles(version.note) : version.note;
+      const body = textElement("span", "note-band-body", sessionsStateState.sessionsMentionScope ? sessionsPlainHandles(version.note) : version.note);
       note.append(body);
     }
     // Open, as on the desktop: the whole document (artifactView.js).

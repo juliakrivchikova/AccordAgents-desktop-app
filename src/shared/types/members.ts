@@ -3,6 +3,7 @@ import type { ChatProviderKind, CliProviderHostVendor, ProviderKind } from "./pr
 import type { ChatParticipantImportOrigin } from "./cliImport";
 import type { ChatBehaviorRuleSnapshot, ChatRoleParticipantDefaults, ChatRoleRuntime } from "./roles";
 import type { ChatSkillMention } from "./skills";
+import type { SessionInsertKind, SessionInsertsMode } from "./sessionTransfer";
 
 export type ChatAppToolCapability = "participants.manage" | "participants.request" | "compaction.request" | "permissions.request" | "scripts.request" | "participants.delegate" | "accord.start" | "participants.compact" | "participants.control" | "questions.ask" | "roles.manage" | "permissions.prompt" | "chat.title" | "connectors.sign-in";
 
@@ -173,6 +174,24 @@ export interface ChatParticipant {
    *  first turn resumes. Written once, by the computer, when the chat is
    *  made. */
   importOrigin?: ChatParticipantImportOrigin;
+  /** Grows with each move of its session to another provider (Settings
+   *  unchanged; docs/design/provider-switch): a switch asked for on an older
+   *  one is refused, as the member is no longer what it was checked as. */
+  providerGeneration?: number;
+  /** The providers it ran on before its current one, oldest first, each up
+   *  to the switch that left it: its earlier replies keep their provider. */
+  providerHistory?: ChatParticipantProviderSpan[];
+}
+
+/** A provider a member ran on before a switch (ChatParticipant.providerHistory). */
+export interface ChatParticipantProviderSpan {
+  kind: ChatProviderKind;
+  hostId?: string;
+  hostLabel?: string;
+  hostVendor?: CliProviderHostVendor;
+  model?: string;
+  /** When the switch that left it took effect (ISO). */
+  until: string;
 }
 
 /** Where a forked main session comes from: a member of another chat. */
@@ -189,6 +208,10 @@ export interface ChatParticipantForkOrigin {
    *  turn (the User, 2026-11-21: "When you tap Fork"). Absent when it had
    *  none. */
   seen?: ChatForkSeenReply;
+  /** Fork from here at a turn before the member's newest: a copy that
+   *  cannot end there is not made (it would hold what came after), and the
+   *  main session starts clean instead, said in the chat. */
+  exactCut?: true;
 }
 
 /** A member's reply that ended a turn, as Fork to new chat cuts the copy at
@@ -228,6 +251,8 @@ export interface ChatSessionForkCut {
   /** Why no point can be named: the whole session is copied and the chat
    *  says so. */
   unknown?: string;
+  /** ChatParticipantForkOrigin.exactCut: no copy rather than a whole one. */
+  exact?: true;
 }
 
 export interface ChatSessionForkSource {
@@ -248,6 +273,22 @@ export interface CliTranscriptMark {
   sessionId: string;
   size: number;
   at: string;
+}
+
+/** The member's session from before a provider switch, kept until its first turn after it. */
+export interface ChatProviderSwitchRestore {
+  /** Its session record then, whole (without a restore of its own). */
+  session: ChatParticipantSession;
+  /** Its binding then: provider, model, and the settings only that provider has. */
+  binding: Pick<ChatParticipant, "kind" | "hostId" | "hostLabel" | "hostVendor" | "model" | "reasoningEffort" | "agentMode" | "permissions">;
+  /** A hash of that session as the switch read it: a move back needs it unchanged (its CLI may have removed it since). */
+  fingerprint: string;
+  /** How the switch read its CLI's inserts; the hash is of that reading. */
+  inserts?: SessionInsertsMode;
+  /** A hash of the session the switch wrote, as read back: a move back needs
+   *  it unchanged too, so a first turn cut short (the app quit mid-turn)
+   *  that wrote into it is never dropped. */
+  copyFingerprint: string;
 }
 
 export interface ChatParticipantSession {
@@ -295,6 +336,21 @@ export interface ChatParticipantSession {
    *  a clean start (it would run without the imported history). Travels
    *  with the session when it moves. */
   importIntroPending?: boolean;
+  /** Its session was moved here from another provider's (docs/design/
+   *  provider-switch): with importIntroPending its first turn is told so,
+   *  once, with the chat's full instructions. */
+  providerSwitchedFrom?: {
+    kind: ChatProviderKind;
+    hostLabel?: string;
+    model?: string;
+    at: string;
+    /** What happened to the old CLI's own inserts (decisions-for-review.md item 22), per kind. */
+    inserts?: { mode: SessionInsertsMode; counts: Partial<Record<SessionInsertKind, number>>; approximate?: SessionInsertKind[] };
+  };
+  /** Until its first turn on the provider it was moved to, a move back
+   *  continues its session from before the move (docs/design/provider-switch,
+   *  decision 22); cleared by any turn, and not taken along to another device. */
+  providerSwitchRestore?: ChatProviderSwitchRestore;
   /** A hash of the member's access (repository, mode, permissions, what an
    *  @handle does) as its CLI session was last told it, in its instructions
    *  or a note: the CLI keeps the instructions a session started with, so a

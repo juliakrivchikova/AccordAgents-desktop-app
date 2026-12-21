@@ -51,8 +51,10 @@ test("stored setup steps that are not steps are dropped, so the AWS page can rea
   const service = settingsWithoutFile();
   const operation = normalizeAwsWorkerOperation({
     operationId: "op", phase: "error", message: "m", updatedAt: "t",
-    setupSteps: [{ id: "instance", state: "done" }, { id: "bogus", state: "done" }, null, { id: "tools", state: "weird" }, { id: "program", state: "failed", detail: 3 }]
+    setupSteps: [{ id: "instance", state: "done" }, { id: "bogus", state: "done" }, null, { id: "tools", state: "weird" }, { id: "program", state: "failed", detail: 3 },
+      { id: "sharing", state: "done", detail: "CLAUDE.md, skills" }, { id: "projects", state: "current" }]
   });
-  assert.deepEqual(operation!.setupSteps, [{ id: "instance", state: "done" }]);
+  // The first machine's choice stays in the steps after a reopen (mockup H2).
+  assert.deepEqual(operation!.setupSteps, [{ id: "instance", state: "done" }, { id: "sharing", state: "done", detail: "CLAUDE.md, skills" }, { id: "projects", state: "current" }]);
   assert.equal(normalizeAwsWorkerOperation({ operationId: "op", phase: "error", message: "m", updatedAt: "t", setupSteps: "x" })!.setupSteps, undefined);
 });

@@ -1,10 +1,11 @@
-import type { MachineRecord } from "../../../shared/machineLink";
+import type { MachineMaintenanceDocument, MachineRecord, MachineServerAddress } from "../../../shared/machineLink";
 import type { MobilePairingPackage } from "../../../shared/mobilePairing";
 import type { ChatBackgroundTasksEvent, ReviewProgress } from "../../../shared/types";
 import type { TunnelClient } from "../hubTunnelClient";
 import type { DeviceIdentityService } from "../deviceIdentity";
 import type { EnvironmentNameState, EnvironmentSaveResult } from "../../../shared/environmentSave";
 import type { PluginMirrorSet } from "../../../shared/pluginMirror";
+import type { PendingMachineOperation } from "./machineOperations";
 
 export interface MachineLinkOptions {
   appVersion: string;
@@ -27,13 +28,30 @@ export interface MachineLinkOptions {
   saveMemberEnvironment?: (name: string, value: string, replace: boolean) => Promise<EnvironmentSaveResult>;
   /** Where a name stands in Settings → Environment, for a machine member's card. */
   memberEnvironmentState?: (name: string) => Promise<EnvironmentNameState>;
-  /** Puts one machine's settings, sealed for it, on the User's server. */
-  publishSettings?: (machineId: string, sealed: string) => Promise<void>;
+  /** Puts one machine's settings, sealed for it, on the User's server, with
+   *  the bodies they name (its parts of the agent setup) for it to keep. */
+  publishSettings?: (machineId: string, sealed: string, bodies: string[]) => Promise<void>;
+  /** Puts a machine's document on another server than this computer's: the
+   *  one the machine is still on while its owner's server moved. */
+  publishSettingsOn?: (server: MachineServerAddress, machineId: string, sealed: string) => Promise<void>;
+  /** The server does not have these bodies a machine's settings name: they
+   *  go up again (the settings were not published). */
+  agentSetupBodiesMissing?: (blobHashes: string[]) => Promise<void>;
   /** Where this desktop's projects live on a machine (by this desktop's path). */
   machineProjects?: (machineId: string) => Promise<Record<string, string>>;
+  /** Whether the machine's owner gave its members this computer's
+   *  environment variables (shared/machineSharing.ts); unset is yes. */
+  machineGetsEnvironment?: (machineId: string) => Promise<boolean>;
+  /** The machine waits for its owner's choice of what it gets: until then
+   *  it gets nothing of this computer's setup (mockup H1). Unset is no. */
+  machineAwaitsChoice?: (machineId: string) => Promise<boolean>;
   /** The plugins this desktop's CLIs have, for its machines to have too
    *  (shared/pluginMirror.ts); undefined until they were read. */
   machinePlugins?: () => PluginMirrorSet | undefined;
+  /** Where a main session's new member may run, with the CLIs ready there (MemberPlace[]). */
+  memberPlaces?: () => Promise<unknown>;
+  /** The maintenance part of each machine's document (git identity…). */
+  machineMaintenance?: (machineId: string) => Promise<MachineMaintenanceDocument>;
   now?: () => Date;
 }
 
@@ -78,6 +96,8 @@ export interface MachineConnection {
   latestInstanceSequence?: number;
   /** Requests waiting for the machine's answer (scheduled scripts). */
   pendingScripts: Map<string, { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>;
+  /** Maintenance operations waiting for the machine's word, by request id. */
+  pendingOperations: Map<string, PendingMachineOperation>;
   /** Live progress being decoded, by run: the stream and its newest state. */
   progress: Map<string, { streamId: string; sequence: number; progress: ReviewProgress }>;
 }

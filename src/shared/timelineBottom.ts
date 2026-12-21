@@ -1,3 +1,4 @@
+import { chatMessageAddressees } from "./mainSession";
 import type { ChatMessage } from "./types";
 import { isTakeableMessage, isWaitingReply, userQueueOf } from "./waitingMessages";
 
@@ -40,46 +41,42 @@ export function timelinePlacedAt(message: Pick<ChatMessage, "role" | "createdAt"
 
 /** A reply its member is writing now (not one that waits in the queue). */
 export function isReplyBeingWritten(message: Pick<ChatMessage, "role" | "status" | "metadata">): boolean {
-  return message.role === "participant" && message.status === "pending" &&
-    !message.metadata?.queuedBehind && !message.metadata?.turnQueued;
+  return message.role === "participant" && message.status === "pending" && !message.metadata?.queuedBehind && !message.metadata?.turnQueued;
 }
 
 /** Replies still marked running that are over: their member has since
  *  finished a reply of another run made after this one was taken (a crash
- *  or a lost copy left it running). One its member's later message
- *  overtook, which finished first, still runs: that reply was made before
- *  this one was taken (the User's message is not held behind a queued post,
- *  the User, 2026-12-13). */
+ *  or a lost copy left it running), or writes the reply going on with its
+ *  turn (continuesRunIds: her message taken mid-turn jumped above its live
+ *  row until it was marked done, the User, 2026-12-19). One its member's
+ *  later message overtook, which finished first, still runs: that reply was
+ *  made before this one was taken (the User's message is not held behind a
+ *  queued post, the User, 2026-12-13). */
 export function overRunningReplies(messages: readonly Pick<ChatMessage, "id" | "role" | "status" | "participantId" | "createdAt" | "metadata">[]): Set<string> {
   const finished = new Map<string, Array<{ at: string; runId: string }>>();
   for (const message of messages) {
     const runId = message.metadata?.runId;
     if (message.role !== "participant" || !message.participantId || message.status !== "done" || !runId) continue;
-    const list = finished.get(message.participantId) ?? [];
-    // Where it stands, not when it was made: a reply made while this one
-    // waited and taken after it was taken still ends it.
-    list.push({ at: timelinePlacedAt(message), runId });
-    finished.set(message.participantId, list);
+    // Where it stands, not when it was made: a reply made while this one waited and taken after it was taken still ends it.
+    (finished.get(message.participantId) ?? finished.set(message.participantId, []).get(message.participantId)!).push({ at: timelinePlacedAt(message), runId });
   }
+  const continued = new Set(messages.flatMap((message) => (isReplyBeingWritten(message) ? message.metadata?.continuesRunIds ?? [] : [])));
   const over = new Set<string>();
   for (const message of messages) {
     if (!isReplyBeingWritten(message) || !message.participantId) continue;
     const placed = timelinePlacedAt(message);
     const runId = message.metadata?.runId;
-    if ((finished.get(message.participantId) ?? []).some((done) => done.at > placed && done.runId !== runId)) over.add(message.id);
+    const ended = (finished.get(message.participantId) ?? []).some((done) => done.at > placed && done.runId !== runId);
+    if (ended || (runId && continued.has(runId))) over.add(message.id);
   }
   return over;
 }
 
-function turnStartOf(message: OrderMessage): string {
-  const started = message.metadata?.turnStartedAt;
-  return typeof started === "string" && started ? started : message.createdAt;
-}
+const turnStartOf = (message: OrderMessage): string => message.metadata?.turnStartedAt || message.createdAt;
 
 /** A member's reply to a message (not a request it made in that turn). */
 function isReplyTo(message: OrderMessage): message is OrderMessage & { participantId: string } {
-  return message.role === "participant" && Boolean(message.participantId) && typeof message.metadata?.sourceMessageId === "string" &&
-    !message.metadata?.participantRequest;
+  return message.role === "participant" && Boolean(message.participantId) && typeof message.metadata?.sourceMessageId === "string" && !message.metadata?.participantRequest;
 }
 
 /**
@@ -97,20 +94,17 @@ export function orderTimelineBottom<T>(
   messages: readonly OrderMessage[]
 ): T[] {
   const repliesBySource = new Map<string, OrderMessage[]>();
-  for (const message of messages) {
-    if (!isReplyTo(message)) continue;
+  for (const message of messages.filter(isReplyTo)) {
     const sourceId = message.metadata!.sourceMessageId!;
-    const replies = repliesBySource.get(sourceId);
-    if (replies) replies.push(message);
-    else repliesBySource.set(sourceId, [message]);
+    repliesBySource.set(sourceId, [...(repliesBySource.get(sourceId) ?? []), message]);
   }
-  // Not taken by any member it asked yet: one member that took it places it
-  // where it took it (placedAtOf), while another's reply still waits below.
+  const over = overRunningReplies(messages);
+  const unreplied = queuedBeforeReply(messages);
+  // Not taken by any member it asked yet: one that took it places it where it took it (placedAtOf), another's reply waits below.
   const isWaitingSource = (message: OrderMessage): boolean => {
     const replies = (repliesBySource.get(message.id) ?? []).filter((reply) => isTakeableMessage(message, reply.participantId!));
-    return replies.length > 0 && replies.every(isWaitingReply);
+    return replies.length > 0 ? replies.every(isWaitingReply) : unreplied.has(message.id);
   };
-  const over = overRunningReplies(messages);
   const rest: Array<{ row: T; at: string }> = [];
   const running: Array<{ row: T; message: OrderMessage }> = [];
   const waitingSources: T[] = [];
@@ -153,15 +147,26 @@ export function orderTimelineBottom<T>(
   // reply placed at the same moment stay in the order they were made.
   rest.sort((left, right) => left.at.localeCompare(right.at));
   running.sort((left, right) => turnStartOf(left.message).localeCompare(turnStartOf(right.message)));
-  const withWaiting = (row: T): T[] => {
-    const message = messageOf(row);
-    return message ? [row, ...(waitingReplies.get(message.id) ?? [])] : [row];
-  };
+  const withWaiting = (row: T): T[] => [row, ...(waitingReplies.get(messageOf(row)?.id ?? "") ?? [])];
   return [
     ...rest.flatMap((entry) => withWaiting(entry.row)),
     ...running.flatMap((entry) => withWaiting(entry.row)),
     ...waitingSources.flatMap(withWaiting)
   ];
+}
+
+/** Her messages with no reply made yet, to members all writing one begun before them: in her queue at the bottom from
+ *  the moment she sends them. Until their replies were made they stood above the live rows, then jumped under them, and
+ *  looked sent, then queued (the User, 2026-12-19). `askedOf`: only those asked of that member. */
+export function queuedBeforeReply(messages: readonly OrderMessage[], askedOf?: string): ReadonlySet<string> {
+  const over = overRunningReplies(messages);
+  const since = new Map(messages.filter((message) => isReplyBeingWritten(message) && message.participantId && !over.has(message.id))
+    .map((message) => [message.participantId!, turnStartOf(message)] as const));
+  const replied = new Set(messages.flatMap((message) => (isReplyTo(message) ? [message.metadata!.sourceMessageId!, ...message.metadata?.combinedRequestMessageIds ?? []] : [])));
+  return new Set(messages.filter((message) => {
+    const asked = message.role === "user" && !replied.has(message.id) ? chatMessageAddressees(message) : [];
+    return asked.length > 0 && (!askedOf || asked.includes(askedOf)) && asked.every((id) => (since.get(id) ?? message.createdAt) < message.createdAt);
+  }).map((message) => message.id));
 }
 
 /** The rows without her messages she removed from her queue (userQueueOf),

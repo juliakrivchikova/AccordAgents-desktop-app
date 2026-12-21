@@ -14,6 +14,7 @@ import type {
 import { errorText } from "../../app/conversation-helpers";
 import { IconButton } from "../primitives";
 import { DeleteConfirmationDialog } from "./delete-confirmation-dialog";
+import { SettingsFilterTabs } from "./settings-filter-tabs";
 import { Delayed } from "@/components/ui/delayed";
 
 type EnvironmentFilter = "all" | "custom" | "automatic";
@@ -140,19 +141,7 @@ export function EnvironmentSettingsSection(props: {
         </label>
         <span className="roles-count" data-testid="env-count">{snapshot ? `${visible.length} shown` : loading ? <Delayed>Loading</Delayed> : ""}</span>
         <div className="roles-toolbar-spacer" />
-        <div className="roles-filter-tabs" aria-label="Variable filters">
-          {FILTER_TABS.map((tab) => (
-            <button
-              type="button"
-              className={`roles-filter-tab ${filter === tab.key ? "is-selected" : ""}`}
-              data-testid={`env-filter-${tab.key}`}
-              onClick={() => setFilter(tab.key)}
-              key={tab.key}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
+        <SettingsFilterTabs label="Variable filters" tabs={FILTER_TABS} selected={filter} onSelect={setFilter} testId="env-filter" />
         <Button type="button" className="roles-new-button" data-testid="env-new" onClick={() => setCreating(true)}>
           <PlusIcon size={15} aria-hidden />
           New variable

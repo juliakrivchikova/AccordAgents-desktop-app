@@ -824,8 +824,7 @@ export abstract class AcpAgentProcess {
     const startedAt = Date.now();
     const timeoutMs = timeoutMsOverride ?? this.launch.cli.cliRuns.runTimeoutMs;
     let decidedAs: "taken" | "after-turn" | undefined | null = null;
-    let settleDecision!: (outcome: "taken" | "after-turn" | undefined) => void;
-    const decided = new Promise<"taken" | "after-turn" | undefined>((resolve) => { settleDecision = resolve; });
+    const { promise: decided, resolve: settleDecision } = deferredPromise<"taken" | "after-turn" | undefined>();
     const decide = (outcome: "taken" | "after-turn" | undefined): void => {
       if (decidedAs !== null) return;
       decidedAs = outcome;

@@ -1,0 +1,110 @@
+{
+  "note": "Answers of the mock Gemini API for 02-print-native-session.sh. __WS__ is the run's workspace.",
+  "steps": [
+    {
+      "parts": [
+        {
+          "text": "The user wants both files; read them in parallel. Marker M-REASON-1-P4D8",
+          "thought": true
+        },
+        {
+          "text": "I will read both files at once. Marker M-ASSIST-1-W7H2"
+        },
+        {
+          "functionCall": {
+            "name": "read_file",
+            "args": {
+              "Path": "__WS__/alpha-M-ARG-1-T5N6.txt"
+            }
+          },
+          "thoughtSignature": "U0lHLU0tVFNJRy0xLVo5UTI="
+        },
+        {
+          "functionCall": {
+            "name": "read_file",
+            "args": {
+              "Path": "__WS__/beta-M-ARG-2-J8R1.txt"
+            }
+          }
+        }
+      ],
+      "matchTurn": "M-USER-1-K9F3"
+    },
+    {
+      "matchAny": "M-RESULT-1-C6L4",
+      "matchLast": "functionResponse",
+      "parts": [
+        {
+          "functionCall": {
+            "name": "ask_question",
+            "args": {
+              "questions": [
+                {
+                  "question": "Which file should I open next? Marker M-QUESTION-1-H2B7",
+                  "options": [
+                    "gamma M-OPTION-1-R3E5",
+                    "delta M-OPTION-2-V8M1"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "matchLast": "ask_question",
+      "parts": [
+        {
+          "text": "alpha has one line; beta is missing. Marker M-ASSIST-2-N1Q6"
+        }
+      ]
+    },
+    {
+      "parts": [
+        {
+          "functionCall": {
+            "name": "read_file",
+            "args": {
+              "Path": "__WS__/probe-image.png"
+            }
+          }
+        }
+      ],
+      "matchTurn": "M-USER-2-D4S3"
+    },
+    {
+      "matchAny": "M-USER-2-D4S3",
+      "matchLast": "functionResponse",
+      "parts": [
+        {
+          "text": "It is a solid pink square. Marker M-ASSIST-3-G9U2"
+        }
+      ]
+    },
+    {
+      "parts": [
+        {
+          "text": "Nothing else. Marker M-ASSIST-4-B6N0"
+        }
+      ],
+      "matchTurn": "M-USER-3-R2T7"
+    },
+    {
+      "parts": [
+        {
+          "text": "Answered after compaction. Marker M-ASSIST-5-F1J4"
+        }
+      ],
+      "matchTurn": "M-USER-4-C5K1"
+    },
+    {
+      "parts": [
+        {
+          "text": "Last answer. Marker M-ASSIST-6-H7D2"
+        }
+      ],
+      "matchTurn": "M-USER-5-L8P3"
+    }
+  ]
+}

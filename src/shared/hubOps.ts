@@ -15,6 +15,7 @@
 
 import type { ArtifactResult, ChatMessage, ChatMessageReactions, ChatReactor } from "./types";
 import { MAX_AGENT_TOOL_SURFACE_JSON } from "./agentToolSurface";
+import { isRecord } from "./stableJson";
 
 /** Protocol version of operations and the feed. A device that speaks an older
  *  one is told to update; it never writes in the old way. */
@@ -434,7 +435,14 @@ export const HUB_MACHINE_SETTINGS_PATH = "/v3/machine-settings";
 export interface HubMachineSettingsPut {
   machineId: string;
   sealed: string;
+  /** The bodies the sealed document names (its parts of the User's agent
+   *  setup): the server keeps them while a machine in its roster has this
+   *  document, past the day an upload is kept. Their hashes only. */
+  bodies?: string[];
 }
+
+/** At most this many bodies one machine's settings keep on the server. */
+export const HUB_MACHINE_SETTINGS_MAX_BODIES = 2048;
 
 export interface HubMachineSettings {
   /** Absent while the computer has published nothing for this machine. */
@@ -503,6 +511,8 @@ export interface HubArtifactRecord {
   /** What the content rests on, written by its editors: not part of any
    *  revision, so nobody signs it and changing it keeps the signatures. */
   rationale?: string;
+  /** What the document answers or is about: set at creation, never changed, in no revision. */
+  subject?: string;
 }
 
 /** One immutable revision, without its body. `originalVersion` is the number
@@ -631,10 +641,6 @@ export function isHubOpId(value: unknown): value is string {
 
 export function isHubChatId(value: unknown): value is string {
   return typeof value === "string" && CHAT_ID.test(value);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
 /** Text the server stores in a column of its own: never with a NUL (the
@@ -806,7 +812,7 @@ function isArtifactRecord(value: unknown): value is HubArtifactRecord {
     isRecord(policy) && Object.values(policy).every((entry) => isRecord(entry) && isStringList(entry.allowedReaders) && isStringList(entry.requiredReaders)) &&
     Number.isSafeInteger(value.draftRosterRevision) && Number.isSafeInteger(value.headVersion) &&
     isText(value.createdAt, 64) && isText(value.updatedAt, 64) && isOptionalText(value.archivedAt, 64) &&
-    isOptionalText(value.originMessageId, 256) && (value.rationale === undefined || typeof value.rationale === "string");
+    isOptionalText(value.originMessageId, 256) && [value.rationale, value.subject].every((text) => text === undefined || typeof text === "string");
 }
 
 function isArtifactRevision(value: unknown): value is HubArtifactRevision {

@@ -1,8 +1,7 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
-import type { ConversationKind, ParticipantConfig } from "../../../../shared/types";
 import { claudePermissionMode } from "../claude/launch";
 import { normalizedExtraReadableDirs } from "../runs/runEnvironment";
-import type { CliAgentRunOptions, CliAgentWarmOptions, WarmAgentEntry } from "../types";
+import type { CliAgentRunOptions, CliAgentWarmOptions, MemberRunArgs, WarmAgentEntry } from "../types";
 
 /** The agent environment version a member process was started with. */
 export function warmKeyAgentEnvKey(key: string): string | undefined {
@@ -31,12 +30,7 @@ export function warmConversationId(key: string): string | undefined {
   } catch { return undefined; }
 }
 
-export function warmAgentKey(
-  participant: ParticipantConfig,
-  repoPath: string | undefined,
-  kind: ConversationKind,
-  options: CliAgentRunOptions
-): string {
+export function warmAgentKey(...[participant, repoPath, kind, options]: MemberRunArgs): string {
   return JSON.stringify({
     conversationId: options.warm?.conversationId,
     participantId: options.warm?.participantId,

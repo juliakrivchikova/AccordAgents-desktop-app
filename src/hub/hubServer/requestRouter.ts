@@ -5,7 +5,7 @@ import { isDeviceEventBlobReference } from "../../shared/deviceEventBlobs";
 import {
   HUB_MAX_BODY_BYTES, HUB_MAX_SMALL_BODY_BYTES, HUB_MEMBER_RULES_PATH, HUB_PLAN_USAGE_PATH, HUB_PLAN_USAGE_REFRESH_PATH, HUB_PROGRESS_PATH, HUB_PROOF_CHALLENGE,
   HUB_PROTOCOL_VERSION, hubPhoneInviteSigningText, hubProofSigningText, type HubHealth, type HubPhoneInvite, type HubProgressPost,
-  type HubRosterRequest, type HubRosterResponse
+  type HubDevice, type HubRosterRequest, type HubRosterResponse
 } from "../../shared/hubProtocol";
 import { signHubText, verifyHubText } from "../../main/services/hubAuth";
 import { isAllowedPushEndpoint } from "../hubPush";
@@ -20,13 +20,20 @@ import {
 } from "./constants";
 import { cors, HubRequestError, json, parseJson, readBody } from "./httpAnswers";
 import { blobReference, validInviteIds, validMachineWake, validMemberRules, validRoster } from "./requestChecks";
+import {
+  HUB_MACHINE_CHALLENGE_PATH, HUB_MACHINE_CLAIMS_PATH, HUB_MACHINE_ENROLL_PATH, HUB_MACHINE_INVITE_REVOKE_PATH, HUB_MACHINE_INVITES_PATH, HUB_MACHINE_JOIN_PATH,
+  HUB_MACHINE_RUNTIME_PATH
+} from "../../shared/machineJoin";
+import {
+  MACHINE_DISK_KEY_CONFIRM_PATH, MACHINE_DISK_KEY_MOVE_PATH, MACHINE_DISK_KEY_PATH, MACHINE_STARTS_CONFIRM_PATH, MACHINE_STARTS_PATH, MACHINE_STARTS_REMOVE_PATH, MACHINE_UNLOCK_NONCE_PATH, MACHINE_UNLOCK_PATH
+} from "../../shared/machineDiskKey";
 import type { HubServerModules } from "./modules";
 import type { HubServerDependencies } from "./dependencies";
 
 /** Answers each request. */
 export class RequestRouter {
   constructor(
-    private readonly server: Pick<HubServerModules, "blobFragments" | "deviceAuth" | "deviceRequests" | "liveSockets" | "phoneEnrollment">,
+    private readonly server: Pick<HubServerModules, "blobFragments" | "deviceAuth" | "deviceRequests" | "liveSockets" | "phoneEnrollment" | "machineEnrollment" | "machineDiskKeys">,
     private readonly deps: Pick<HubServerDependencies, "now" | "options">
   ) {}
 
@@ -80,6 +87,43 @@ export class RequestRouter {
         const body = await readBody(request, ENROLL_MAX_BODY_BYTES);
         return json(response, 200, await this.server.phoneEnrollment.enroll(parseJson(body)));
       }
+      if (request.method === "POST" && (url.pathname === HUB_MACHINE_JOIN_PATH || url.pathname === HUB_MACHINE_ENROLL_PATH)) {
+        // Unsigned: the machine is not on the roster yet. The link's token
+        // finds its invite; a claim's body proves the machine's key.
+        this.server.machineEnrollment.limit(request.socket.remoteAddress ?? "");
+        const body = parseJson(await readBody(request, ENROLL_MAX_BODY_BYTES));
+        return json(response, 200, url.pathname === HUB_MACHINE_JOIN_PATH
+          ? await this.server.machineEnrollment.check(body)
+          : await this.server.machineEnrollment.enroll(body));
+      }
+      if (request.method === "POST" && (url.pathname === MACHINE_UNLOCK_NONCE_PATH || url.pathname === MACHINE_UNLOCK_PATH)) {
+        // Unsigned: a virtual machine asking for its disk key from its boot
+        // has nothing but its pass (shared/machineDiskKey.ts).
+        const address = request.socket.remoteAddress ?? "";
+        this.server.machineDiskKeys.limit(address);
+        const body = parseJson(await readBody(request, ENROLL_MAX_BODY_BYTES));
+        return json(response, 200, url.pathname === MACHINE_UNLOCK_NONCE_PATH
+          ? await this.server.machineDiskKeys.nonce(body)
+          : await this.server.machineDiskKeys.unlock(body, address));
+      }
+      if (request.method === "POST" && url.pathname === HUB_MACHINE_RUNTIME_PATH) {
+        // The machine program a link names, whole, fragment by fragment from
+        // storage; the machine checks it against the link's sealed package.
+        this.server.machineEnrollment.limit(request.socket.remoteAddress ?? "");
+        const reference = await this.server.machineEnrollment.runtime(parseJson(await readBody(request, ENROLL_MAX_BODY_BYTES)));
+        const first = await this.server.blobFragments.blobFragment(reference, 0);
+        if (!first) throw new HubRequestError(404, "The server no longer has this machine program. Ask for a new link.");
+        response.writeHead(200, { "content-type": "application/octet-stream", "content-length": reference.byteLength, "cache-control": "no-store" });
+        for (let index = 0; index < reference.fragments && !response.destroyed; index += 1) {
+          const part = index === 0 ? first : await this.server.blobFragments.blobFragment(reference, index);
+          // A fragment gone midway leaves the answer short; the machine's
+          // length and hash checks refuse it.
+          if (!part) break;
+          if (!response.write(part)) await drainedOrClosed(response);
+        }
+        response.end();
+        return;
+      }
       // A phone app from before (a mailbox token) is told it was removed, so
       // it asks to be paired again instead of going quiet.
       if (this.deps.options.phone && HUB_PHONE_PATHS.has(url.pathname) && /^Bearer /i.test(request.headers.authorization ?? "")) {
@@ -105,6 +149,8 @@ export class RequestRouter {
           deviceId: device.deviceId, role: device.role, name: device.name, ...(device.machineId ? { machineId: device.machineId } : {})
         } satisfies HubMe);
       }
+      const route = MODULE_ROUTES.get(`${request.method} ${url.pathname}`);
+      if (route) return json(response, 200, await route(this.server, device, body));
       if (url.pathname === HUB_MACHINE_SETTINGS_PATH) {
         status = await this.server.deviceRequests.handleMachineSettings(request, response, url, device, body);
         return;
@@ -182,7 +228,9 @@ export class RequestRouter {
           return json(response, 200, {
             devices: await this.deps.options.storage.hub().devices(),
             enrollments: await this.deps.options.storage.hub().phoneEnrollments(),
-            feedReads: [...(await this.deps.options.storage.hubOps().cursorTimes())].map(([deviceId, read]) => ({ deviceId, readAt: read.updatedAt }))
+            machineClaims: await this.deps.options.storage.hubMachineJoin().pendingClaims(),
+            feedReads: [...(await this.deps.options.storage.hubOps().cursorTimes())].map(([deviceId, read]) => ({ deviceId, readAt: read.updatedAt })),
+            ...(await this.server.machineDiskKeys.locked() ? { diskKeysLocked: true } : {})
           } satisfies HubRosterResponse);
         }
         if (request.method === "PUT") {
@@ -192,6 +240,9 @@ export class RequestRouter {
           await this.deps.options.storage.hub().replaceRoster(devices, new Date(this.deps.now()).toISOString(), resolved);
           this.server.deviceAuth.invalidateRoster();
           await this.server.liveSockets.disconnectRemoved();
+          // The owner's own list stands: a server restored from a snapshot
+          // releases disk keys again.
+          await this.server.machineDiskKeys.rosterChecked();
           return json(response, 200, { devices: await this.deps.options.storage.hub().devices() });
         }
       }
@@ -271,4 +322,33 @@ export class RequestRouter {
     response.writeHead(200, { "content-type": "text/plain" });
     response.end(readFileSync(file));
   }
+}
+
+/** The machine and owner routes whose whole answer is one call of a module. */
+const MODULE_ROUTES = new Map<string, (server: Pick<HubServerModules, "machineDiskKeys" | "machineEnrollment">, device: HubDevice, body: Buffer) => Promise<unknown>>([
+  [`GET ${MACHINE_DISK_KEY_PATH}`, (server, device) => server.machineDiskKeys.diskKey(device)],
+  [`PUT ${MACHINE_DISK_KEY_PATH}`, (server, device, body) => server.machineDiskKeys.putNext(device, parseJson(body))],
+  [`DELETE ${MACHINE_DISK_KEY_PATH}`, (server, device) => server.machineDiskKeys.forget(device)],
+  [`PUT ${MACHINE_DISK_KEY_MOVE_PATH}`, (server, device, body) => server.machineDiskKeys.moveIn(device, parseJson(body))],
+  [`POST ${MACHINE_DISK_KEY_CONFIRM_PATH}`, (server, device, body) => server.machineDiskKeys.confirmNext(device, parseJson(body))],
+  [`GET ${MACHINE_STARTS_PATH}`, (server, device) => server.machineDiskKeys.starts(device)],
+  [`POST ${MACHINE_STARTS_CONFIRM_PATH}`, (server, device, body) => server.machineDiskKeys.confirmStart(device, parseJson(body))],
+  [`POST ${MACHINE_STARTS_REMOVE_PATH}`, (server, device, body) => server.machineDiskKeys.remove(device, parseJson(body))],
+  [`PUT ${HUB_MACHINE_INVITES_PATH}`, (server, device, body) => server.machineEnrollment.saveInvite(device, parseJson(body))],
+  [`PUT ${HUB_MACHINE_CHALLENGE_PATH}`, (server, device, body) => server.machineEnrollment.setChallenge(device, parseJson(body))],
+  [`POST ${HUB_MACHINE_INVITE_REVOKE_PATH}`, (server, device, body) => server.machineEnrollment.revoke(device, parseJson(body))],
+  [`PUT ${HUB_MACHINE_CLAIMS_PATH}`, (server, device, body) => server.machineEnrollment.settle(device, parseJson(body))]
+]);
+/** Room in the answer's buffer again, or the answer gone; no listener stays
+ *  behind, however many fragments wait for it. */
+function drainedOrClosed(response: ServerResponse): Promise<void> {
+  return new Promise((resolve) => {
+    const done = (): void => {
+      response.off("drain", done);
+      response.off("close", done);
+      resolve();
+    };
+    response.on("drain", done);
+    response.on("close", done);
+  });
 }

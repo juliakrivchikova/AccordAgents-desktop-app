@@ -3,6 +3,7 @@ import { BusyMachines } from "./busyMachines";
 import { Enrollments } from "./enrollments";
 import { MachineConnections } from "./machineConnections";
 import { MachineMessages } from "./machineMessages";
+import { MachineOperations } from "./machineOperations";
 import { MachineScripts } from "./machineScripts";
 import { MachineSupport } from "./machineSupport";
 import { SettingsPublication } from "./settingsPublication";
@@ -16,6 +17,7 @@ export interface MachineLinkModules {
   readonly turnHolds: TurnHolds;
   readonly machineMessages: MachineMessages;
   readonly machineScripts: MachineScripts;
+  readonly machineOperations: MachineOperations;
   readonly machineSupport: MachineSupport;
   readonly busyMachines: BusyMachines;
 }
@@ -29,6 +31,7 @@ export function createMachineLinkModules(deps: MachineLinkDependencies): Machine
   modules.turnHolds = new TurnHolds(modules, deps);
   modules.machineMessages = new MachineMessages(modules, deps);
   modules.machineScripts = new MachineScripts(modules, deps);
+  modules.machineOperations = new MachineOperations(modules, deps);
   modules.machineSupport = new MachineSupport(modules);
   modules.busyMachines = new BusyMachines(modules, deps);
   return modules;

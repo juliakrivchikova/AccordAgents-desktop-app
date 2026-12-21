@@ -1,5 +1,6 @@
 import { useCallback, useRef } from "react";
 import { ChatConversationView } from "../chat/chat-conversation-view";
+import { ChatMessageForkContext, type ChatMessageFork } from "../chat/chat-message-fork";
 import type { MainSessionActions } from "../chat/chat-view-switch";
 import { EmptyState } from "../primitives";
 import { ArchivedConversationView } from "./archived-conversation-view";
@@ -37,6 +38,8 @@ export interface ConversationPanelProps {
   mainSessionActions?: MainSessionActions;
   topBar?: React.ReactNode;
   artifacts: ArtifactsState;
+  /** Fork from here under the open chat's messages. */
+  messageFork?: ChatMessageFork;
 }
 
 export function ConversationPanel({
@@ -52,7 +55,8 @@ export function ConversationPanel({
   renderMemberChip,
   mainSessionActions,
   topBar,
-  artifacts
+  artifacts,
+  messageFork
 }: ConversationPanelProps): JSX.Element | null {
   const jumpToParticipantLastMessageRef = useRef(conversationActions.jumpToParticipantLastMessage);
   jumpToParticipantLastMessageRef.current = conversationActions.jumpToParticipantLastMessage;
@@ -75,6 +79,7 @@ export function ConversationPanel({
         <LoadingBar label="Loading chat" className={leaving ? "top-[calc(var(--app-header-height)_-_1px)]" : undefined} delayMs={leaving ? undefined : 0} />
       )}
       {view.isOpeningConversation && !state.conversation ? null : view.conversationKind === "chat" && state.conversation ? (
+        <ChatMessageForkContext.Provider value={messageFork}>
         <ChatConversationView
           // One view per chat: nothing it holds (a draft image, a scroll
           // position) carries over to the next chat opened.
@@ -125,6 +130,7 @@ export function ConversationPanel({
           onSendNow={sendNowChatRun}
           onJumpToParticipantLastMessage={stableJumpToParticipantLastMessage}
         />
+        </ChatMessageForkContext.Provider>
       ) : state.conversation ? (
         // A record of the old review and plan modes: read only.
         <ArchivedConversationView

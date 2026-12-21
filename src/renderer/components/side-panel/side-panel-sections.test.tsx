@@ -185,7 +185,7 @@ test("ChatMembersPanel renders Changes, PR cap + setup, Background tasks routing
   const view = mount(
     <SubagentProvidersContext.Provider value={{
       agents: [], providers: [], hosts: [],
-      update: async () => true, openSetup: noop,
+      update: async () => true, addMember: async () => true, openSetup: noop,
       openPlugins: () => { openedPlugins += 1; },
       openEnvironment: () => { openedEnv += 1; }
     }}>
@@ -295,7 +295,7 @@ test("ChatMembersPanel renders Changes, PR cap + setup, Background tasks routing
 test("SidePullRequestsSection hides Set up for gh_missing, surfaces partial error with items, SideChangesSection hides +0 -0, and SideBackgroundTasksSection skips empty lists", () => {
   const actionsValue = {
     agents: [], providers: [], hosts: [],
-    update: async () => true, openSetup: noop, openEnvironment: noop
+    update: async () => true, addMember: async () => true, openSetup: noop, openEnvironment: noop
   };
   const missingGh: ListChatPullRequestsResult = { items: [], authState: "gh_missing", multiRepo: false };
   const view = mount(

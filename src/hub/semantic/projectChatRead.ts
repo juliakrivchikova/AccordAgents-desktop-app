@@ -5,7 +5,9 @@ import { isUserOnlyMessage } from "../../main/services/chat/members/identity";
 import { chatMessageForTool, type ChatMessageToolDetail } from "../../main/services/chat/store/historyText";
 import { CHAT_READ_AROUND_MAX, CHAT_READ_BYTES_MAX, type ChatReadRequest, type ChatReadValue, type MemoryResult } from "../../shared/memory";
 import type { ChatMessage } from "../../shared/types";
-import { projectChatNotFound, projectChatOf, quote } from "./projectChatScope";
+import { momentAsked } from "../../shared/searchMoment";
+import { messageAtMoment, messageSettledBeforeSql } from "../../main/services/messageAtMoment";
+import { quote } from "./projectChatScope";
 
 export interface ProjectChatReadDeps {
   storage: StorageService;
@@ -25,16 +27,18 @@ interface Row {
 }
 
 /**
- * A member's read of another chat of its chat's project (the User,
- * 2026-12-13: no ban on reading the project's chats), shaped as the member's
- * own chat is read by app_chat_read_messages: the same filters, the same
- * messages, with the chat's title. The same project as search (the chat's
- * project path is equal; a chat with no project reads the chats with no
- * project). One answer holds at most CHAT_READ_BYTES_MAX of messages.
+ * A member's read of another chat (the User, 2026-12-13: no ban on reading
+ * the project's chats; 2026-12-20: nor another project's, found by a search
+ * naming it), shaped as the member's own chat is read by
+ * app_chat_read_messages: the same filters, the same messages, with the
+ * chat's title. With `before`, only the messages that stood complete before
+ * that moment exist for the read (a past moment replayed: its neighbours,
+ * pages and counts too), each as it stood then (services/messageAtMoment.ts).
+ * One answer holds at most CHAT_READ_BYTES_MAX of messages.
  */
 export async function readProjectChat(
   deps: ProjectChatReadDeps,
-  member: { conversationId: string; projectPath?: string },
+  member: { projectPath?: string },
   request: Partial<ChatReadRequest>
 ): Promise<MemoryResult<ChatReadValue>> {
   const invalid = (message: string): MemoryResult<ChatReadValue> => ({ ok: false, error: { code: "invalid_request", message } });
@@ -59,11 +63,14 @@ export async function readProjectChat(
   const threadId = typeof request.threadId === "string" && request.threadId.trim() ? request.threadId.trim().slice(0, 200) : undefined;
   const detail: ChatMessageToolDetail = request.detail === "turn" || request.detail === "full" ? request.detail : "text";
   if (messageId?.includes("\u0000") || threadId?.includes("\u0000")) return invalid("A value with a NUL character cannot be read.");
+  const written = momentAsked(request.before);
+  if (typeof written === "object") return { ok: false, error: written };
 
   const sql = deps.storage.sqlExecutor();
-  const chat = await projectChatOf(sql, member, chatId);
-  if (!chat) return projectChatNotFound();
-  const inChat = `conversation_id = ${quote(chatId)}`;
+  const chat = (await sql.queryJson<{ title: string; project: string }>(
+    `select title, coalesce(repo_path, '') as project from conversations where kind = 'chat' and id = ${quote(chatId)};`))[0];
+  if (!chat) return { ok: false, error: { code: "access_denied", message: "There is no such chat. Search finds the chats and their ids." } };
+  const inChat = `conversation_id = ${quote(chatId)}${written ? ` and ${messageSettledBeforeSql("", written)}` : ""}`;
   // A message's steps and changed files are not in what a member reads
   // unless it asks for everything: they are most of a long reply's bytes.
   const payload = detail === "full" ? "payload_json" : "json_remove(payload_json, '$.metadata.activityEvents', '$.metadata.fileChanges')";
@@ -118,7 +125,8 @@ export async function readProjectChat(
   // Never more than a server should send in one answer: the messages nearest
   // the one asked for are kept first (the newest of a page, the oldest after
   // a bound), and the answer says how many were left out.
-  const shown = candidates.map((row) => withAttachmentReadHints(chatMessageForTool(row.message, row.sequence, detail), chatId));
+  const attachmentsChat = chat.project === (member.projectPath ?? "") ? chatId : undefined;
+  const shown = candidates.map((row) => withAttachmentReadHints(chatMessageForTool(written ? messageAtMoment(row.message, written) : row.message, row.sequence, detail), attachmentsChat));
   const sizes = shown.map((item) => JSON.stringify(item).length);
   let low = Math.max(0, anchor);
   let high = low;
@@ -147,7 +155,7 @@ export async function readProjectChat(
       chatTitle: chat.title,
       filters: {
         conversationId: chatId, messageId, ...(before !== undefined ? { messagesBefore: before } : {}), ...(after !== undefined ? { messagesAfter: after } : {}),
-        threadId, beforeSequence, afterSequence, limit, detail
+        threadId, beforeSequence, afterSequence, limit, detail, ...(written ? { before: written, beforeSettled: true } : {})
       },
       messages: shown.slice(low, high + 1),
       page: {
@@ -165,14 +173,15 @@ export async function readProjectChat(
 
 /** The hints to read a message's pictures and files name the chat they are
  *  in, as the attachment tools take it (`conversationId`): they read another
- *  chat of the project as they read the member's own. */
-function withAttachmentReadHints(item: Record<string, unknown>, chatId: string): Record<string, unknown> {
+ *  chat of the project as they read the member's own. Another project's
+ *  chat has none: its attachments are not read across projects (not decided
+ *  by the User, 2026-12-20). */
+function withAttachmentReadHints(item: Record<string, unknown>, chatId: string | undefined): Record<string, unknown> {
   const hint = (list: unknown): unknown => Array.isArray(list)
     ? list.map((entry) => {
-        const record = entry as Record<string, unknown>;
-        return record.readArguments && typeof record.readArguments === "object"
-          ? { ...record, readArguments: { ...(record.readArguments as Record<string, unknown>), conversationId: chatId } }
-          : record;
+        const { readTool, readArguments, ...record } = entry as Record<string, unknown>;
+        if (!chatId || !readArguments || typeof readArguments !== "object") return chatId ? { ...record, readTool, readArguments } : record;
+        return { ...record, readTool, readArguments: { ...(readArguments as Record<string, unknown>), conversationId: chatId } };
       })
     : list;
   return {

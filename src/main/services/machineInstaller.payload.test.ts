@@ -124,7 +124,6 @@ test("the payload the Machines screen shows names its size, version and source",
   }
   const broken = new MachineInstallerService({
     store: { async getMachineInstall() { return undefined; }, async saveMachineInstall() { }, async listMachineInstalls() { return []; } },
-    doctor: { async diagnose() { return { ok: true, message: "", checks: [] }; }, async setup() { return { ok: true, message: "", checks: [] }; } },
     getEnrollmentJson: async () => "",
     waitForConnected: async () => true,
     payload: { dir: "/does/not/exist", source: "packaged" }

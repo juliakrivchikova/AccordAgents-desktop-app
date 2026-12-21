@@ -230,6 +230,8 @@ export function installWindowBridge(consensusPatch: Record<string, unknown> = {}
     listPlugins: async () => ({ plugins: [], diagnostics: { checkedSources: [], errors: [], updatedAt: "" } }),
     openTerminal: async () => undefined,
     openExternal: async () => undefined,
+    getMachineStarts: async () => ({ requests: [] }),
+    onMachineStartsChanged: () => () => undefined,
     ...consensusPatch
   };
   if ((globalThis as { ACCORD_RENDERER_JSDOM?: boolean }).ACCORD_RENDERER_JSDOM) {

@@ -1,7 +1,9 @@
 import { useCallback, useMemo, useRef } from "react";
 import type { ChatParticipant } from "../../shared/types";
+import { mainSessionProviderKey, type MainSessionProviderOption } from "../../shared/mainSessionProviders";
 import { mainSessionParticipantId } from "../../shared/mainSession";
 import { memberSessionMoves } from "../../shared/memberSessionMove";
+import { sessionsViewNamesOf } from "../../shared/sessionsViewText";
 import { getRestartingMembers, useRestartingMembers } from "./progress-store";
 import { ChatMemberActionsMenu, ChatMemberComposerSettings, memberSettingsActions } from "../components/chat/chat-member-model-access";
 import { chatContextUsageByParticipant } from "../components/chat/chat-message-metadata";
@@ -23,7 +25,9 @@ function SessionMemberActionsMenu(props: Omit<Parameters<typeof ChatMemberAction
 
 export interface SessionsMemberSettingsInput {
   view: ReturnType<typeof useAppViewModel>;
-  chatActions: Pick<ChatActions, "updateChatParticipantRuntime" | "restartChatParticipant" | "removeChatParticipant">;
+  chatActions: Pick<ChatActions, "updateChatParticipantRuntime" | "restartChatParticipant" | "removeChatParticipant" | "checkChatProviderSwitch" | "switchChatParticipantProvider">;
+  /** The providers a member's session can move to (docs/design/provider-switch). */
+  providerOptions: readonly MainSessionProviderOption[];
   forkToNewChat: (participantId: string) => unknown;
   forkToNewChatReason: (participant: ChatParticipant) => string | undefined;
 }
@@ -61,6 +65,12 @@ export function sessionsMemberSettings(input: SessionsMemberSettingsInput): {
           runLocationMoves={hasRun && memberSessionMoves(participant)}
           mainSession={mainId && mainId !== memberId ? memberOf(mainId) : undefined}
           onUpdate={(participantId, patch) => chatActions.updateChatParticipantRuntime(participantId, patch)}
+          providerSwitch={{
+            options: input.providerOptions,
+            check: (targets) => chatActions.checkChatProviderSwitch(memberId, targets),
+            onSwitch: (target, generation, inserts) => void chatActions.switchChatParticipantProvider(memberId, target, generation, inserts),
+            memberTitle: mainId === memberId ? undefined : sessionsViewNamesOf(conversation)?.titleOf(participant.handle)
+          }}
         />
       );
     },
@@ -105,6 +115,7 @@ export function useSessionsMemberSettings(input: SessionsMemberSettingsInput): {
     ? JSON.stringify([
         conversation.id,
         mainId ?? "",
+        input.providerOptions.map(mainSessionProviderKey),
         view.activeChatParticipants.map((participant) => {
           const status = view.participantStatusById.get(participant.id);
           return [

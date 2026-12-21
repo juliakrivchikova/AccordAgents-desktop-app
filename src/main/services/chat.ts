@@ -1,5 +1,5 @@
 import type { CliStartDefaultsByKind } from "../../shared/cliStartDefaults";
-import type { ForkToNewChatMachineSupport } from "../../shared/forkToNewChat";
+import type { ForkMachineFeature, ForkToNewChatMachineSupport } from "../../shared/forkToNewChat";
 import type { ImportedThread } from "./chat/conversations/chatImports";
 import type { CliModesMachineSupport } from "../../shared/chatAccessModes";
 import { randomUUID } from "node:crypto";
@@ -9,6 +9,8 @@ import type { HubFeedEntry, HubOp, HubTurn } from "../../shared/hubOps";
 import type { ChatCardAppliers } from "./chatCards";
 import type { HubOpOutcome } from "./hubOpsClient";
 import type { MachineSessionMoveTarget } from "../../shared/memberSessionMove";
+import type { MachineSettingsDocument } from "../../shared/machineLink";
+import type { MemberPlace } from "../../shared/subagentReadiness";
 import type {
   AgentContextUsage, AddChatParticipantRequest, ChatAttachment, ChatBackgroundTask, ChatBackgroundTasksEvent, ChatMessage, ChatParticipant,
   ChatParticipantActivitySnapshot, ChatParticipantConfig, ChatParticipantInput, CliProviderHost, ChatPermissionRequestToolResult,
@@ -37,7 +39,6 @@ import type { ChatChoiceExecutionGuard } from "./chat/choices/choiceAnswers";
 import { userSkillRunContext } from "./chat/choices/mentions";
 import type { SelfCompactionEnd } from "./chat/compaction/selfCompactionMarks";
 import type { MachineLinkPort } from "./chat/host/bodyTransport";
-import type { CloudRunAwsResolver, CloudRunDoctorProbe } from "./chat/host/machineSupport";
 import type { ParticipantMoveApplied } from "./chat/members/chatMembers";
 import type { ChatParticipantRun } from "./chat/runs/activeRuns";
 import type { RemoteTurns } from "./chat/server/remoteTurns";
@@ -62,7 +63,7 @@ export class ChatService {
   /** Tasks whose members wait on their own requests: the User's Stop, and their count. */
   readonly requestSettling: ChatModules["requestSettling"];
   /** Members' saves into Settings → Environment (app_environment_save) and their cards. */ readonly environmentSaves: ChatModules["environmentSaves"];
-  /** Tasks on the board: a delegation's task, the main session told of moves. */ readonly tasks: ChatModules["tasks"];
+  /** Tasks on the board: a delegation's task, the main session told of moves. */ readonly tasks: ChatModules["tasks"]; /** A member's session moved to another provider. */ readonly providerSwitches: ChatModules["providerSwitches"];
 
   constructor(
     storage: StorageService,
@@ -78,7 +79,7 @@ export class ChatService {
     this.modules = createChatModules({ storage, settings, cliRunner, debugLogs, appMcp, onConversationSnapshot, userSkills, onReviewProgress, onInterruptedRunsRecovered });
     this.requestSettling = this.modules.requestSettling;
     this.environmentSaves = this.modules.environmentSaves;
-    this.tasks = this.modules.tasks;
+    this.tasks = this.modules.tasks; this.providerSwitches = this.modules.providerSwitches;
   }
 
   activeParticipantRuns(): ChatParticipantRun[] {
@@ -190,7 +191,7 @@ export class ChatService {
   }
 
   /** Desktop side: see machineForkToNewChatSupport. */
-  setMachineForkToNewChatSupport(lookup: ((machineId: string, kind?: ChatProviderKind) => ForkToNewChatMachineSupport) | undefined): void {
+  setMachineForkToNewChatSupport(lookup: ((machineId: string, kind?: ChatProviderKind, feature?: ForkMachineFeature) => ForkToNewChatMachineSupport) | undefined): void {
     this.modules.machineSupport.setMachineForkToNewChatSupport(lookup);
   }
 
@@ -217,23 +218,20 @@ export class ChatService {
     this.modules.remoteTurns.setRemoteTurnPreparation(preparation);
   }
 
-  /** Machine side: where the computer's projects live on this machine. */
-  setMachineProjects(projects: Record<string, string>): void {
-    this.modules.host.setMachineProjects(projects);
+  /** Machine side: what the computer published for this machine (its projects here, where a new member may run). */
+  setMachineDocument(document: Pick<MachineSettingsDocument, "projects" | "places">): void {
+    this.modules.host.setMachineDocument(document);
+  }
+
+  /** Where a main session's new member may run, with the CLIs ready there (published for the machines). */
+  memberPlaces(): Promise<MemberPlace[]> {
+    return this.modules.delegation.memberPlaces();
   }
 
   /** Machine side: a chat's project folder here, as the computer's settings
    *  for this machine say now (before a member works in it). */
   refreshMachineRepository(conversationId: string): Promise<void> {
     return this.modules.host.refreshMachineRepository(conversationId);
-  }
-
-  setCloudRunAwsService(service: CloudRunAwsResolver): void {
-    this.modules.machineSupport.setCloudRunAwsService(service);
-  }
-
-  setCloudRunDoctorService(service: CloudRunDoctorProbe): void {
-    this.modules.machineSupport.setCloudRunDoctorService(service);
   }
 
   setArtifactCleanup(handler: (conversationId: string) => Promise<void>): void {
@@ -599,7 +597,7 @@ export class ChatService {
   // (or the turn's own trigger). Worked out by the app from its own records,
   // so a member cannot tie a document to an Accord it does not lead.
   accordLaunchMessageIdForActor(actor: ChatAppMcpActor): Promise<string | undefined> {
-    return this.modules.accord.accordLaunchMessageIdForActor(actor);
+    return this.modules.accord.accordLaunchForActor(actor).then((launch) => launch?.messageId);
   }
 
   // Where a member's new draft collection is filed, or why the main session

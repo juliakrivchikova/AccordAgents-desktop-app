@@ -1,3 +1,4 @@
+import { isMachineCopyAck } from "../../../shared/machineProjectCopy";
 import { randomUUID } from "node:crypto";
 import {
   MACHINE_LINK_PROTOCOL, backgroundTasksFromWire, isMachineLinkEnvelope, MACHINE_ATTACHMENT_PART_BYTES, machineSigningKey,
@@ -23,7 +24,7 @@ export class MachineMessages {
   private readonly seenMessageIds = new Set<string>();
 
   constructor(
-    private readonly link: Pick<MachineLinkModules, "machineConnections" | "machineScripts" | "settingsPublication" | "turnHolds">,
+    private readonly link: Pick<MachineLinkModules, "machineConnections" | "machineScripts" | "machineOperations" | "settingsPublication" | "turnHolds">,
     private readonly deps: Pick<MachineLinkDependencies, "debugLogs" | "now" | "options">
   ) {}
 
@@ -127,6 +128,19 @@ export class MachineMessages {
         }
         return;
       }
+      case "machine.maintenance.progress":
+        this.link.machineOperations.receiveProgress(connection, body);
+        return;
+      case "machine.maintenance.result":
+        this.link.machineOperations.receiveResult(connection, body);
+        return;
+      case "machine.copy.ack":
+        if (isMachineCopyAck(body)) this.link.machineOperations.receiveCopyAck(connection, body);
+        return;
+      case "machine.report":
+        await this.link.machineOperations.receiveReport(connection, body.report);
+        this.link.machineConnections.emitStatus();
+        return;
       case "machine.scripts.changed":
         for (const listener of this.link.machineScripts.scriptsChangedListeners) {
           try { listener(connection.record.id); } catch { /* a listener failure never breaks the link */ }
@@ -206,13 +220,16 @@ export class MachineMessages {
     // A runtime that just started greets before its CLIs have said what they
     // start in: what it said before stays until it says it again.
     const previousStart = connection.record.lastHello?.cliStartDefaults;
+    // It greets on the server this computer is linked to: a move to it is done.
+    const { serverMove, ...kept } = connection.record;
+    if (serverMove) void this.deps.debugLogs.write("machine-link.server-moved", { machineId: kept.id, from: serverMove.from.url });
     connection.record = {
-      ...connection.record,
+      ...kept,
       deviceId: hello.deviceId,
       lastSeenAt: this.deps.now().toISOString(),
       lastHello: rest.cliStartDefaults || !previousStart || rest.cliModesSupported !== true ? rest : { ...rest, cliStartDefaults: previousStart }
     };
-    await this.link.settingsPublication.persistRecord(connection, true);
+    await this.link.settingsPublication.persistRecord(connection, true, { serverMoveDone: true });
     if (this.deps.options.desktopDeviceId === connection.pairing.issuer.originId) {
       await this.send(connection, { type: "machine.hello.ack", desktopDeviceId: this.deps.options.desktopDeviceId, appVersion: this.deps.options.appVersion,
         machineId: connection.record.id, machineName: connection.record.name });
@@ -220,6 +237,8 @@ export class MachineMessages {
       // A runtime that greets while its turns are held (the new one an update
       // started) holds them too until the update is done.
       this.link.turnHolds.sendTurnHold(connection.record.id);
+      // What it was doing for this computer is asked again; it answers from its journal.
+      this.link.machineOperations.askAgain(connection);
       // Its settings on the server, sealed for the key it greeted with.
       void this.link.settingsPublication.syncSettings().catch((error: unknown) => {
         void this.deps.debugLogs.write("machine-link.settings.sync-error", { machineId: connection.record.id, message: errorMessage(error) });
