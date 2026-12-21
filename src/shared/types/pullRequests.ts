@@ -19,6 +19,7 @@ export interface PullRequestRef {
 
 export interface ChatPullRequestItem extends PullRequestRef {
   title: string;
+  bodyPreview?: string;
   state: PullRequestState;
   checks?: PullRequestChecksState;
   checksSummary?: string;

@@ -180,6 +180,26 @@ export function parseGitHubRemoteUrl(
   return { host, owner: parts.owner, repo: parts.repo, webUrl: `https://${host}/${parts.owner}/${parts.repo}` };
 }
 
+const BODY_PREVIEW_LIMIT = 240;
+
+export function pullRequestBodyPreview(body: unknown): string | undefined {
+  if (typeof body !== "string") return undefined;
+  const text = body
+    .replace(/<!--[\s\S]*?(?:-->|$)/g, " ")
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/<\/?[a-zA-Z][a-zA-Z0-9-]*(?:\s+[^<>\n]*)?\/?>/g, " ")
+    .replace(/^\s{0,3}#{1,6}\s+/gm, "")
+    .replace(/^\s*(?:>\s?)+/gm, "")
+    .replace(/^\s*(?:[-*+]|\d+\.)\s+(?:\[[ xX]\]\s+)?/gm, "")
+    .replace(/[`*]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  const chars = [...text];
+  if (chars.length <= BODY_PREVIEW_LIMIT) return text || undefined;
+  return chars.slice(0, BODY_PREVIEW_LIMIT - 1).join("").trimEnd() + "…";
+}
+
 export function normalizePullRequestState(state: unknown, isDraft: unknown): PullRequestState {
   if (isDraft === true && String(state ?? "").toUpperCase() === "OPEN") {
     return "draft";

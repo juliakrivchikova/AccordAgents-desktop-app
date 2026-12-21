@@ -13,7 +13,7 @@ import { FileChangesPanelContext } from "../files/file-panel-context";
 import { SideBackgroundTasksSection } from "./side-background-tasks-section";
 import { SideChangesSection } from "./side-changes-section";
 import { buildSidePanelMcpSummary, classifyMcpServerStatus } from "./side-panel-mcp-data";
-import { SidePullRequestsSection } from "./side-pull-requests-section";
+import { pullRequestSideStatus, SidePullRequestsSection } from "./side-pull-requests-section";
 
 const noop = (): void => undefined;
 
@@ -345,6 +345,47 @@ test("SidePullRequestsSection hides Set up for gh_missing, surfaces partial erro
       </ChatBackgroundTasksContext.Provider>
     );
     assert.equal(view.host.querySelector("[data-testid=chat-side-background]"), null);
+  } finally {
+    view.done();
+  }
+});
+
+test("pullRequestSideStatus maps pending checks only on open PRs, and focused PR card mirrors the row", async () => {
+  const cases = [
+    ["open", "pending", "In progress", "info"],
+    ["open", "passing", "Open", "success"],
+    ["open", "failing", "Open", "success"],
+    ["merged", "pending", "Merged", "link"],
+    ["closed", "pending", "Closed", "danger"],
+    ["draft", "pending", "Draft", "muted"],
+    ["unavailable", undefined, "Unavailable", "muted"]
+  ] as const;
+  for (const [state, checks, label, tone] of cases) {
+    assert.deepEqual(pullRequestSideStatus({ state, checks }), { label, tone });
+  }
+  const items: ListChatPullRequestsResult["items"] = cases.map(([state, checks], i) => ({
+    key: `github.com/acme/app#${i + 1}`, host: "github.com", owner: "acme", repo: "app", number: i + 1,
+    url: `https://github.com/acme/app/pull/${i + 1}`, title: "Update panel", state, checks, sources: ["branch"],
+    headBranch: "panel", baseBranch: "beta", author: "alice", bodyPreview: "Adds a summary."
+  }));
+  const view = mount(<SidePullRequestsSection result={{ items, authState: "ok", multiRepo: false }}
+    refreshing={false} onRefresh={noop} fold={{ open: true, toggle: noop }} />);
+  try {
+    click(view.host.querySelector("[data-testid=chat-side-prs-show-all]"));
+    const rows = view.host.querySelectorAll<HTMLButtonElement>("[data-testid=chat-side-pr-row]");
+    assert.equal(rows.length, cases.length);
+    await domAct(async () => {
+      rows[0]!.focus();
+      await new Promise((resolve) => setTimeout(resolve, 550));
+    });
+    const card = document.querySelector("[data-testid=chat-side-pr-card]");
+    const expected = pullRequestSideStatus(items[0]!).label;
+    assert.ok(rows[0]!.textContent?.includes(expected));
+    assert.ok(card?.querySelector("header")?.textContent?.includes(expected));
+    assert.match(card?.querySelector("header")?.textContent ?? "", /acme\/app#1/);
+    assert.equal(card?.querySelector("strong")?.textContent, items[0]!.title);
+    assert.deepEqual([...card!.querySelectorAll("dd")].slice(0, 2).map((dd) => dd.textContent), ["panel → beta", "@alice"]);
+    assert.equal(card?.querySelector("p")?.textContent, items[0]!.bodyPreview);
   } finally {
     view.done();
   }

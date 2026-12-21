@@ -6,32 +6,6 @@
   flex: 1;
 }
 
-.chat-subagent-count {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 4px;
-  color: var(--ui-link);
-  font-size: var(--ui-fs-11);
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-}
-
-.chat-subagent-count i {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: currentColor;
-}
-
-.chat-subagent-count.is-waiting {
-  color: var(--ui-warning);
-}
-
-.chat-subagent-count.is-waiting i {
-  background: var(--ui-warning-dot);
-}
-
 .chat-subagent {
   display: grid;
   gap: 2px;

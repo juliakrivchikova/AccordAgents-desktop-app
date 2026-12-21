@@ -97,46 +97,26 @@
   align-items: center;
 }
 
-.chat-side-header-stat {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
+.chat-side-status {
+  --side-tone: var(--ui-text-3);
+  flex: none;
+  color: var(--side-tone);
   font-size: var(--ui-fs-11);
-  font-weight: 500;
   font-variant-numeric: tabular-nums;
+}
+
+.chat-side-status.is-success { --side-tone: var(--ui-success); }
+.chat-side-status.is-link { --side-tone: var(--ui-link); }
+.chat-side-status.is-danger { --side-tone: var(--ui-danger); }
+.chat-side-status.is-warning { --side-tone: var(--ui-warning); }
+.chat-side-status.is-info { --side-tone: var(--ui-info); }
+
+.chat-side-row > .chat-side-status,
+.chat-side-card-head > .chat-side-status {
+  max-width: 48%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.chat-side-header-stat i {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: currentColor;
-}
-
-.chat-side-header-stat.is-running {
-  color: var(--ui-link);
-}
-
-.chat-side-header-stat.is-danger {
-  color: var(--ui-danger);
-}
-
-.chat-side-header-stat.is-danger i {
-  background: var(--ui-danger-dot);
-}
-
-.chat-side-header-stat.is-warning {
-  color: var(--ui-warning);
-}
-
-.chat-side-header-stat.is-warning i {
-  background: var(--ui-warning-dot);
-}
-
-.chat-side-header-stat.is-muted {
-  color: var(--ui-text-3);
-  font-weight: 400;
 }
 
 .chat-members-panel .chat-accord-row {
@@ -234,15 +214,23 @@
   border-color: var(--ui-bg-subtle);
 }
 
-/* Running: the accent, the dot fading in and out with the app's own pulse
-   (chat-rt-pulse, as a running task's status dot; still for reduced motion). */
 .chat-agent-dot.is-running {
   background: var(--ui-primary);
   animation: chat-rt-pulse 1.4s ease-in-out infinite;
 }
 
+.chat-members-panel .chat-agent-dot.is-running {
+  background: var(--ui-info);
+  animation: none;
+}
+
 .chat-agent-dot.is-waiting {
   background: var(--ui-warning-dot);
+}
+
+/* Split tasks keep the live mark even when the status text is clipped. */
+.chat-task-member:has(.chat-agent-dot) .chat-task-status {
+  color: var(--ui-text-3);
 }
 
 .chat-agent-title {
@@ -498,7 +486,7 @@ button.aa-icon-button > svg.chat-agent-stop-icon {
   flex: none;
   align-items: center;
   justify-content: center;
-  color: var(--ui-text-3);
+  color: var(--side-tone, var(--ui-text-3));
 }
 
 .chat-side-row-title {
@@ -534,47 +522,10 @@ button.aa-icon-button > svg.chat-agent-stop-icon {
   color: var(--ui-text-3);
 }
 
-/* Changes diff stats. */
-.chat-side-diff-stats {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 6px;
-  font-size: var(--ui-fs-12);
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.chat-side-diff-stats .is-add {
-  color: var(--ui-success);
-}
-
-.chat-side-diff-stats .is-del {
-  color: var(--ui-danger);
-}
-
 /* Pull requests. */
-.chat-side-pr-icon.is-open {
-  color: var(--ui-success);
-}
-
-.chat-side-pr-icon.is-merged {
-  color: var(--ui-link);
-}
-
-.chat-side-pr-icon.is-closed {
-  color: var(--ui-danger);
-}
-
-.chat-side-pr-icon.is-draft,
-.chat-side-pr-icon.is-unavailable {
-  color: var(--ui-text-3);
-}
-
 .chat-side-pr-repo {
   flex: 0 1 auto;
-  max-width: 84px;
+  max-width: min(22%, 84px);
   overflow: hidden;
   color: var(--ui-text-3);
   font-size: var(--ui-fs-11);
@@ -588,40 +539,6 @@ button.aa-icon-button > svg.chat-agent-stop-icon {
   font-size: var(--ui-fs-12);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-}
-
-.chat-side-pr-end {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: flex-end;
-  min-width: 14px;
-}
-
-.chat-side-pr-state {
-  color: var(--ui-text-3);
-  font-size: var(--ui-fs-11);
-  white-space: nowrap;
-}
-
-.chat-side-status-dot {
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-}
-
-.chat-side-status-dot.is-passing {
-  background: var(--ui-success-dot);
-}
-
-.chat-side-status-dot.is-failing {
-  background: var(--ui-danger-dot);
-}
-
-.chat-side-status-dot.is-pending {
-  background: var(--ui-primary);
-  animation: chat-rt-pulse 1.4s ease-in-out infinite;
 }
 
 .chat-side-setup-row {
@@ -815,64 +732,71 @@ button.aa-icon-button > svg.chat-agent-stop-icon {
   }
 }
 
-/* MCP servers. */
-.chat-side-mcp-status {
-  display: inline-flex;
-  flex: none;
+/* Section cards share the agent card surface, with a separate metadata layout. */
+.chat-agent-card.chat-side-card {
+  grid-template-columns: minmax(0, 1fr);
+  width: min(360px, 100vw - 16px);
+  max-height: var(--radix-hover-card-content-available-height);
+  overflow: auto;
+  overflow-wrap: break-word;
+  gap: 7px;
+  padding: 12px 14px;
+}
+
+.chat-side-card-head {
+  display: flex;
   align-items: center;
-  gap: 5px;
-  color: var(--ui-text-3);
-  font-size: var(--ui-fs-11);
-  font-weight: 500;
+  gap: 6px;
+  color: var(--ui-text-2);
   white-space: nowrap;
 }
 
-.chat-side-mcp-status i {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--ui-text-3);
+.chat-side-card-head > svg {
+  flex: none;
 }
 
-.chat-side-mcp-status.is-connected {
-  color: var(--ui-success);
+.chat-side-card-category {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.chat-side-mcp-status.is-connected i {
-  background: var(--ui-success-dot);
+.chat-side-card-head > .chat-side-status {
+  margin-left: auto;
+  padding: 1px 7px;
+  font-weight: 500;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--side-tone) 4%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--side-tone) 22%, transparent);
+  line-height: 18px;
 }
 
-.chat-side-mcp-status.is-failed {
-  color: var(--ui-danger);
+.chat-side-card-summary {
+  display: -webkit-box;
+  margin: 0;
+  padding-top: 7px;
+  overflow: hidden;
+  border-top: 1px solid var(--ui-border-subtle);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
 }
 
-.chat-side-mcp-status.is-failed i {
-  background: var(--ui-danger-dot);
+.chat-side-card dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 2px 12px;
+  margin: 0;
 }
 
-.chat-side-mcp-status.is-needs-auth,
-.chat-side-mcp-status.is-mixed {
-  color: var(--ui-warning);
-}
-
-.chat-side-mcp-status.is-needs-auth i,
-.chat-side-mcp-status.is-mixed i {
-  background: var(--ui-warning-dot);
-}
-
-.chat-side-mcp-status.is-pending {
-  color: var(--ui-link);
-}
-
-.chat-side-mcp-status.is-pending i {
-  background: var(--ui-primary);
-}
-
-.chat-side-mcp-status.is-disabled {
+.chat-side-card dt,
+.chat-side-mcp-members thead {
   color: var(--ui-text-3);
-  opacity: 0.75;
 }
 
+.chat-side-card dd {
+  margin: 0;
+}
+
+/* MCP servers. */
 .chat-side-mcp-note {
   display: flex;
   align-items: center;
@@ -886,26 +810,41 @@ button.aa-icon-button > svg.chat-agent-stop-icon {
 }
 
 .chat-side-mcp-members {
-  display: grid;
-  gap: 4px;
-  margin: 4px 0;
-  padding: 0;
-  list-style: none;
+  width: 100%;
+  text-align: left;
+  font-size: var(--ui-fs-11);
+  font-variant-numeric: tabular-nums;
 }
 
-.chat-side-mcp-member {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
+.chat-side-mcp-members :is(th, td) {
+  padding: 3px 0 3px 8px;
+  font-weight: 400;
+  vertical-align: top;
+}
+
+.chat-side-mcp-members th:first-child {
+  padding-left: 0;
+}
+
+.chat-side-mcp-members :is(th, td):not(:first-child) {
+  overflow-wrap: normal;
+  white-space: nowrap;
+}
+
+.chat-side-mcp-members :is(th, td):nth-last-child(-n+2) {
+  text-align: right;
+}
+
+.chat-side-mcp-members thead {
+  border-bottom: 1px solid var(--ui-border-subtle);
 }
 
 .chat-side-mcp-member-who {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 6px;
-  min-width: 0;
   color: var(--ui-text);
+  font-size: var(--ui-fs-12);
 }
 
 .chat-side-mcp-member-who > span {
@@ -913,15 +852,8 @@ button.aa-icon-button > svg.chat-agent-stop-icon {
   overflow-wrap: anywhere;
 }
 
-.chat-side-mcp-member-meta {
-  flex: none;
-  color: var(--ui-text-3);
-  font-variant-numeric: tabular-nums;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .chat-agent-dot.is-running,
-  .chat-side-status-dot.is-pending,
   .chat-side-refreshing {
     animation: none;
   }

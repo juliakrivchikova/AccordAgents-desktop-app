@@ -1,5 +1,4 @@
 import { useMemo } from "react";
-import { HoverCard } from "radix-ui";
 import { PlugsConnectedIcon, PuzzlePieceIcon } from "@phosphor-icons/react";
 
 import { CLI_PROVIDER_SETUP } from "../../../shared/cliReadiness";
@@ -9,7 +8,8 @@ import { ChatProviderMark } from "../chat/chat-member-mark";
 import { useSubagentProvidersActions } from "../chat/subagent-providers-context";
 import { IconButton } from "../primitives";
 import type { SidePanelFoldState } from "../tasks/side-panel-folds";
-import { buildSidePanelMcpSummary, type SidePanelMcpServerRow } from "./side-panel-mcp-data";
+import { SidePanelHoverCard, type SideStatus } from "./side-panel-hover-card";
+import { buildSidePanelMcpSummary, type SidePanelMcpServerRow, type SidePanelMcpStatus } from "./side-panel-mcp-data";
 import { SidePanelSection } from "./side-panel-section";
 
 export interface SideMcpSectionProps {
@@ -19,46 +19,64 @@ export interface SideMcpSectionProps {
   fold: SidePanelFoldState;
 }
 
-const McpServerRow = ({ server }: { server: SidePanelMcpServerRow }): JSX.Element => (
-  <li>
-    <HoverCard.Root openDelay={500} closeDelay={60}>
-      <HoverCard.Trigger asChild>
+const MCP_TONE: Record<SidePanelMcpStatus, SideStatus["tone"]> = {
+  failed: "danger",
+  "needs-auth": "warning",
+  mixed: "warning",
+  pending: "info",
+  connected: "success",
+  disabled: "muted",
+  unknown: "muted"
+};
+
+interface McpServerRowProps {
+  server: SidePanelMcpServerRow;
+}
+
+const McpServerRow = ({ server }: McpServerRowProps): JSX.Element => {
+  const tone = MCP_TONE[server.status];
+  return (
+    <li>
+      <SidePanelHoverCard
+        testId="chat-side-mcp-card"
+        icon={PlugsConnectedIcon}
+        category="MCP servers"
+        status={{ label: server.statusLabel, tone }}
+        title={server.name}
+        comparison={
+          <table className="chat-side-mcp-members">
+            <thead>
+              <tr><th>Member</th><th>Status</th><th>Tools</th><th>Updated</th></tr>
+            </thead>
+            <tbody>
+              {server.members.map((member) => (
+                <tr key={member.participantId}>
+                  <th scope="row">
+                    <span className="chat-side-mcp-member-who">
+                      <ChatProviderMark member={{ kind: member.kind }} />
+                      <span>{member.label}</span>
+                    </span>
+                  </th>
+                  <td className={`chat-side-status is-${MCP_TONE[member.normalizedStatus]}`}>{member.statusLabel}</td>
+                  <td>{member.toolCount ?? "N/A"}</td>
+                  <td>{member.updatedAt && formatChatTime(member.updatedAt)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        }
+      >
         <div className="chat-side-row is-static" tabIndex={0} data-testid="chat-side-mcp-row" data-mcp-status={server.status}>
           <span className="chat-side-row-icon" aria-hidden>
             <PlugsConnectedIcon size={13} />
           </span>
           <span className="chat-side-row-title">{server.name}</span>
-          <span className={`chat-side-mcp-status is-${server.status}`}>
-            <i aria-hidden />
-            <span>{server.statusLabel}</span>
-          </span>
+          <span className={`chat-side-status is-${tone}`}>{server.statusLabel}</span>
         </div>
-      </HoverCard.Trigger>
-      <HoverCard.Portal>
-        <HoverCard.Content side="left" align="start" sideOffset={12} collisionPadding={8} className="chat-agent-card" data-testid="chat-side-mcp-card">
-          <span className="chat-agent-card-title">{server.name}</span>
-          <ul className="chat-side-mcp-members">
-            {server.members.map((member) => (
-              <li key={member.participantId} className="chat-side-mcp-member">
-                <span className="chat-side-mcp-member-who">
-                  <ChatProviderMark member={{ kind: member.kind }} />
-                  <span>{member.label}</span>
-                </span>
-                <span className="chat-side-mcp-member-meta">
-                  {[
-                    member.statusLabel,
-                    member.toolCount !== undefined ? `${member.toolCount} ${member.toolCount === 1 ? "tool" : "tools"}` : undefined,
-                    member.updatedAt ? formatChatTime(member.updatedAt) : undefined
-                  ].filter(Boolean).join(", ")}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </HoverCard.Content>
-      </HoverCard.Portal>
-    </HoverCard.Root>
-  </li>
-);
+      </SidePanelHoverCard>
+    </li>
+  );
+};
 
 export const SideMcpSection = ({
   conversation,
@@ -77,15 +95,15 @@ export const SideMcpSection = ({
   }
 
   const headerStatus = summary.failedCount > 0 ? (
-    <span className="chat-side-header-stat is-danger" data-testid="chat-side-mcp-status">
-      <i aria-hidden />{summary.failedCount} failed
+    <span className="chat-side-status is-danger" data-testid="chat-side-mcp-status">
+      {summary.failedCount} failed
     </span>
   ) : summary.needsAuthCount > 0 ? (
-    <span className="chat-side-header-stat is-warning" data-testid="chat-side-mcp-status">
-      <i aria-hidden />{summary.needsAuthCount} needs auth
+    <span className="chat-side-status is-warning" data-testid="chat-side-mcp-status">
+      {summary.needsAuthCount} needs auth
     </span>
   ) : !fold.open && summary.connectedCount > 0 ? (
-    <span className="chat-side-header-stat is-muted" data-testid="chat-side-mcp-status">
+    <span className="chat-side-status is-success" data-testid="chat-side-mcp-status">
       {summary.connectedCount} connected
     </span>
   ) : undefined;

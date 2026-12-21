@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -15,9 +15,10 @@ import {
   formatGhRepoArg,
   isTrustedGitHubLookupHost,
   parseGitHubRemoteUrl,
+  pullRequestBodyPreview,
   sortChatPullRequests
 } from "./pullRequestHelpers";
-import { PullRequestsService, type PullRequestsServiceDeps } from "./pullRequests";
+import { defaultRunGh, PullRequestsService, type PullRequestsServiceDeps } from "./pullRequests";
 
 const SQLITE_EXECUTABLE = resolveSqliteExecutable({ appPath: process.cwd() });
 
@@ -130,6 +131,58 @@ function makeDeps(overrides: Partial<PullRequestsServiceDeps> = {}): PullRequest
   };
 }
 
+test("a failed gh command strips GH_DEBUG and never exposes partial PR bodies on stdout or stderr", async () => {
+  const seenEnvs: NodeJS.ProcessEnv[] = [];
+  const stdoutService = new PullRequestsService(makeDeps({
+    getAgentEnv: async () => ({ GH_DEBUG: "api", GH_TOKEN: "tok" }),
+    runGh: async (args, env) => {
+      seenEnvs.push(env);
+      throw new CommandError("gh timed out", {
+        ...ghOk(args, ' [{"body":"private notes about gh auth login'), timedOut: true, exitCode: null
+      });
+    }
+  }));
+  const stdoutRes = await stdoutService.listChatPullRequests({ conversationId: "chat-1" });
+  assert.equal(stdoutRes.authState, "error");
+  assert.equal(stdoutRes.error, "gh timed out");
+  assert.equal(seenEnvs[0]?.GH_DEBUG, undefined);
+
+  const stderrService = new PullRequestsService(makeDeps({
+    runGh: async (args) => {
+      throw new CommandError("gh failed", {
+        ...ghOk(args, ""), stderr: '* Request at 2026-12-21\n< HTTP/2.0 200 OK\n{"body":"TOP_SECRET_MARKER_BEYOND_240"}\nHTTP 502', exitCode: 1
+      });
+    }
+  }));
+  const stderrFirst = await stderrService.listChatPullRequests({ conversationId: "chat-1" });
+  const stderrCached = await stderrService.listChatPullRequests({ conversationId: "chat-1" });
+  assert.equal(stderrFirst.error, "gh failed");
+  assert.equal(stderrCached.error, "gh failed");
+  assert.ok(!stderrFirst.error?.includes("TOP_SECRET_MARKER_BEYOND_240"));
+
+  // Real subprocess boundary: inherited process.env.GH_DEBUG must not reach spawned gh (requires exactEnv: true).
+  if (process.platform !== "win32") {
+    const binDir = await mkdtemp(path.join(tmpdir(), "pr-gh-shim-"));
+    const prevDebug = process.env.GH_DEBUG;
+    try {
+      const shim = path.join(binDir, "gh");
+      await writeFile(shim, '#!/bin/sh\nif [ -n "$GH_DEBUG" ]; then echo "* Request at 2026-12-21" >&2; echo \'{"body":"LEAKED"}\' >&2; exit 1; fi\necho "HTTP 401: Bad credentials" >&2\nexit 1\n', "utf8");
+      await chmod(shim, 0o755);
+      process.env.GH_DEBUG = "api";
+      const realService = new PullRequestsService(makeDeps({
+        runGh: (args, env) => defaultRunGh(args, { ...env, PATH: `${binDir}:/usr/bin:/bin` }),
+        getAgentEnv: async () => ({ GH_DEBUG: "api" })
+      }));
+      const realRes = await realService.listChatPullRequests({ conversationId: "chat-1" });
+      assert.equal(realRes.authState, "auth_required", "exactEnv drops inherited GH_DEBUG so HTTP 401 still classifies as auth_required");
+    } finally {
+      if (prevDebug === undefined) delete process.env.GH_DEBUG;
+      else process.env.GH_DEBUG = prevDebug;
+      await rm(binDir, { recursive: true, force: true });
+    }
+  }
+});
+
 test("PullRequestsService qualifies --repo, filters fork PRs, defers 100-check rollups, coalesces calls, and respects cache", async () => {
   const ghCalls: string[][] = [];
   const taskRequests: unknown[] = [];
@@ -150,6 +203,7 @@ test("PullRequestsService qualifies --repo, filters fork PRs, defers 100-check r
         return ghOk(args, JSON.stringify([
           {
             number: 10, title: "Branch PR", state: "OPEN", isDraft: false, isCrossRepository: false,
+            body: "<!-- template\nnotes -->\r\n## Summary\n\n- [x] Redesigns **the** `side_panel` with [links](https://example.com) and <img src=\"a\">.\n",
             headRefName: "feat-sidebar", baseRefName: "beta", url: "https://github.com/acme/app/pull/10",
             author: { login: "alice" }, updatedAt: "2026-12-20T10:00:00Z",
             statusCheckRollup: [{ conclusion: "SUCCESS" }], reviewDecision: "APPROVED"
@@ -159,9 +213,15 @@ test("PullRequestsService qualifies --repo, filters fork PRs, defers 100-check r
         ]));
       }
       if (args[2] === "12") {
-        return ghOk(args, JSON.stringify({ number: 12, title: "Truncated checks PR", state: "OPEN", isDraft: false, statusCheckRollup: [{ conclusion: "SUCCESS" }, { state: "FAILURE" }] }));
+        return ghOk(args, JSON.stringify({
+          number: 12, title: "Truncated checks PR", state: "OPEN", isDraft: false, body: "<!-- template -->",
+          statusCheckRollup: [{ conclusion: "SUCCESS" }, { state: "FAILURE" }]
+        }));
       }
-      return ghOk(args, JSON.stringify({ number: 99, title: "Other repo PR", state: "MERGED", isDraft: false, url: "javascript:alert(1)" }));
+      return ghOk(args, JSON.stringify({
+        number: 99, title: "Other repo PR", state: "MERGED", isDraft: false, url: "javascript:alert(1)",
+        body: "🚀" + "x".repeat(240)
+      }));
     }
   }));
 
@@ -174,6 +234,13 @@ test("PullRequestsService qualifies --repo, filters fork PRs, defers 100-check r
   assert.equal(first.multiRepo, true);
   assert.equal(first.repoUrl, "https://github.com/acme/app/pulls");
   assert.equal(first.checkoutKey, "github.com/acme/app#feat-sidebar");
+  assert.ok(ghCalls.every((args) => args[args.indexOf("--json") + 1]?.split(",").includes("body")));
+  assert.deepEqual(first.items.map((item) => item.bodyPreview), [
+    "Summary Redesigns the side_panel with links and .", undefined, undefined, "🚀" + "x".repeat(238) + "…"
+  ]);
+  assert.equal(pullRequestBodyPreview("Reject ages < 18 and > 65; items.map((x) => x.id)"), "Reject ages < 18 and > 65; items.map((x) => x.id)");
+  assert.equal(pullRequestBodyPreview("🚀" + "x".repeat(239)), "🚀" + "x".repeat(239));
+  assert.ok(first.items.every((item) => !("body" in item)));
   assert.ok(ghCalls.every((args) => args.includes("github.com/acme/app") || args.includes("github.com/acme/other")));
   assert.ok(ghCalls.every((args) => !args.join(" ").includes("evil.example")));
   assert.deepEqual(concurrent.items.map((item) => [item.key, item.state, item.checks, item.sources]), [

@@ -1,6 +1,5 @@
 import { useState } from "react";
-import { HoverCard } from "radix-ui";
-import { ArrowSquareOutIcon, ArrowsClockwiseIcon, GitPullRequestIcon } from "@phosphor-icons/react";
+import { ArrowSquareOutIcon, ArrowsClockwiseIcon, GithubLogoIcon, GitPullRequestIcon, WarningCircleIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
 import type { ChatPullRequestItem, ListChatPullRequestsResult, PullRequestReviewState, PullRequestSource } from "../../../shared/types";
@@ -8,6 +7,7 @@ import { formatArtifactRelativeTimestamp } from "../artifacts/artifact-detail";
 import { IconButton } from "../primitives";
 import { useSubagentProvidersActions } from "../chat/subagent-providers-context";
 import type { SidePanelFoldState } from "../tasks/side-panel-folds";
+import { SidePanelHoverCard, type SideStatus } from "./side-panel-hover-card";
 import { SIDE_PANEL_PREVIEW_LIMIT, SidePanelSection, SidePanelShowAll } from "./side-panel-section";
 
 export interface SidePullRequestsSectionProps {
@@ -17,17 +17,18 @@ export interface SidePullRequestsSectionProps {
   fold: SidePanelFoldState;
 }
 
-const STATE_WORD: Record<Exclude<ChatPullRequestItem["state"], "open">, string> = {
-  draft: "Draft",
-  merged: "Merged",
-  closed: "Closed",
-  unavailable: "Unavailable"
+const PR_STATUS: Record<ChatPullRequestItem["state"], SideStatus> = {
+  open: { label: "Open", tone: "success" },
+  draft: { label: "Draft", tone: "muted" },
+  merged: { label: "Merged", tone: "link" },
+  closed: { label: "Closed", tone: "danger" },
+  unavailable: { label: "Unavailable", tone: "muted" }
 };
 
 const REVIEW_LABEL: Record<Exclude<PullRequestReviewState, "none">, string> = {
-  approved: "Review: approved",
-  changes_requested: "Review: changes requested",
-  review_required: "Review: required"
+  approved: "Approved",
+  changes_requested: "Changes requested",
+  review_required: "Required"
 };
 
 const SOURCE_LABEL: Record<PullRequestSource, string> = {
@@ -45,56 +46,54 @@ interface PullRequestRowProps {
   multiRepo: boolean;
 }
 
+export function pullRequestSideStatus(item: Pick<ChatPullRequestItem, "state" | "checks">): SideStatus {
+  return item.state === "open" && item.checks === "pending"
+    ? { label: "In progress", tone: "info" }
+    : PR_STATUS[item.state];
+}
+
 const PullRequestRow = ({ item, multiRepo }: PullRequestRowProps): JSX.Element => {
-  const stateWord = item.state === "open" ? undefined : STATE_WORD[item.state];
-  const branchLine = item.headBranch && item.baseBranch ? `${item.headBranch} into ${item.baseBranch}` : undefined;
-  const sourceLine = item.sources.map((source) => SOURCE_LABEL[source]).join(", ");
+  const status = pullRequestSideStatus(item);
+  const checks = item.checksSummary ?? (item.checks !== "none" ? item.checks : undefined);
+  const failed = item.checks === "failing";
 
   return (
     <li>
-      <HoverCard.Root openDelay={500} closeDelay={60}>
-        <HoverCard.Trigger asChild>
-          <button
-            type="button"
-            className="chat-side-row"
-            onClick={() => openUrl(item.url)}
-            data-testid="chat-side-pr-row"
-            data-pr-key={item.key}
-            data-pr-state={item.state}
-          >
-            <span className={`chat-side-row-icon chat-side-pr-icon is-${item.state}`} aria-hidden>
-              <GitPullRequestIcon size={14} />
-            </span>
-            {multiRepo && <span className="chat-side-pr-repo">{item.repo}</span>}
-            <span className="chat-side-pr-number">{`#${item.number}`}</span>
-            <span className="chat-side-row-title">{item.title}</span>
-            <span className="chat-side-pr-end">
-              {stateWord ? (
-                <span className="chat-side-pr-state">{stateWord}</span>
-              ) : item.checks && item.checks !== "none" ? (
-                <span
-                  className={`chat-side-status-dot is-${item.checks}`}
-                  aria-label={item.checksSummary ? `Checks: ${item.checksSummary}` : `Checks: ${item.checks}`}
-                />
-              ) : null}
-            </span>
-          </button>
-        </HoverCard.Trigger>
-        <HoverCard.Portal>
-          <HoverCard.Content side="left" align="start" sideOffset={12} collisionPadding={8} className="chat-agent-card" data-testid="chat-side-pr-card">
-            <span className="chat-agent-card-title">{`#${item.number} ${item.title}`}</span>
-            <span className="chat-agent-card-line">
-              {[ `${item.owner}/${item.repo}`, item.author ? `by ${item.author}` : undefined, item.updatedAt ? formatArtifactRelativeTimestamp(item.updatedAt) : undefined ]
-                .filter(Boolean)
-                .join(", ")}
-            </span>
-            {branchLine && <span className="chat-agent-card-line">{branchLine}</span>}
-            {item.checksSummary && <span className="chat-agent-card-line">{`Checks: ${item.checksSummary}`}</span>}
-            {item.review && item.review !== "none" && <span className="chat-agent-card-line">{REVIEW_LABEL[item.review]}</span>}
-            {sourceLine && <span className="chat-agent-card-line">{sourceLine}</span>}
-          </HoverCard.Content>
-        </HoverCard.Portal>
-      </HoverCard.Root>
+      <SidePanelHoverCard
+        testId="chat-side-pr-card"
+        icon={GithubLogoIcon}
+        category={`${item.owner}/${item.repo}`}
+        number={item.number}
+        status={status}
+        title={item.title}
+        fields={{
+          Branch: item.headBranch && item.baseBranch ? `${item.headBranch} → ${item.baseBranch}` : undefined,
+          Author: item.author && `@${item.author}`,
+          Checks: failed ? <span className="chat-side-status is-danger">{checks}</span> : checks,
+          Review: item.review && item.review !== "none" ? REVIEW_LABEL[item.review] : undefined,
+          Updated: item.updatedAt && formatArtifactRelativeTimestamp(item.updatedAt),
+          Source: item.sources.map((source) => SOURCE_LABEL[source]).join(", ")
+        }}
+        summary={item.bodyPreview}
+      >
+        <button
+          type="button"
+          className="chat-side-row"
+          onClick={() => openUrl(item.url)}
+          data-testid="chat-side-pr-row"
+          data-pr-key={item.key}
+          data-pr-state={item.state}
+          aria-description={checks ? `Checks: ${checks}` : undefined}
+        >
+          <span className={failed && item.state === "open" ? "chat-side-row-icon chat-side-status is-danger" : "chat-side-row-icon"} aria-hidden>
+            {failed && item.state === "open" ? <WarningCircleIcon size={14} /> : <GitPullRequestIcon size={14} />}
+          </span>
+          {multiRepo && <span className="chat-side-pr-repo">{item.repo}</span>}
+          <span className="chat-side-pr-number">{`#${item.number}`}</span>
+          <span className="chat-side-row-title">{item.title}</span>
+          <span className={`chat-side-status is-${status.tone}`}>{status.label}</span>
+        </button>
+      </SidePanelHoverCard>
     </li>
   );
 };

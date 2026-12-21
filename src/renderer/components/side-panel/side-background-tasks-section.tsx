@@ -1,5 +1,4 @@
 import { useContext, useState, type MouseEvent } from "react";
-import { HoverCard } from "radix-ui";
 import { TerminalIcon } from "@phosphor-icons/react";
 
 import { CLI_PROVIDER_SETUP } from "../../../shared/cliReadiness";
@@ -9,6 +8,7 @@ import { ChatProviderMark } from "../chat/chat-member-mark";
 import { ChatBackgroundTasksContext } from "../chat/chat-roster-status";
 import { useStreamingElapsedSeconds } from "../chat/chat-worked-row";
 import type { SidePanelFoldState } from "../tasks/side-panel-folds";
+import { SidePanelHoverCard } from "./side-panel-hover-card";
 import { SIDE_PANEL_PREVIEW_LIMIT, SidePanelSection, SidePanelShowAll } from "./side-panel-section";
 
 export interface SideBackgroundTasksSectionProps {
@@ -108,7 +108,7 @@ export const SideBackgroundTasksSection = ({
                 <span className="chat-side-bg-owner" aria-hidden>
                   <ChatProviderMark member={entry.participant} />
                 </span>
-                <span className="chat-side-row-end">
+                <span className="chat-side-status is-info">
                   {entry.task.startedAt ? <CompactRunningDuration since={entry.task.startedAt} /> : "Running"}
                 </span>
               </span>
@@ -116,39 +116,38 @@ export const SideBackgroundTasksSection = ({
           );
           return (
             <li key={entry.key}>
-              <HoverCard.Root openDelay={500} closeDelay={60}>
-                <HoverCard.Trigger asChild>
-                  {onClick ? (
-                    <button
-                      type="button"
-                      className="chat-side-row"
-                      onClick={onClick}
-                      data-testid="chat-side-background-row"
-                      data-participant-id={entry.participant.id}
-                    >
-                      {content}
-                    </button>
-                  ) : (
-                    <div
-                      className="chat-side-row is-static"
-                      tabIndex={0}
-                      data-testid="chat-side-background-row"
-                      data-participant-id={entry.participant.id}
-                    >
-                      {content}
-                    </div>
-                  )}
-                </HoverCard.Trigger>
-                <HoverCard.Portal>
-                  <HoverCard.Content side="left" align="start" sideOffset={12} collisionPadding={8} className="chat-agent-card" data-testid="chat-side-background-card">
-                    <span className="chat-agent-card-title">{entry.task.label}</span>
-                    <span className="chat-agent-card-line">{entry.ownerLabel}</span>
-                    <span className="chat-agent-card-line">
-                      {entry.task.startedAt ? <>Running for <CompactRunningDuration since={entry.task.startedAt} /></> : "Running"}
-                    </span>
-                  </HoverCard.Content>
-                </HoverCard.Portal>
-              </HoverCard.Root>
+              <SidePanelHoverCard
+                testId="chat-side-background-card"
+                icon={TerminalIcon}
+                category="Background tasks"
+                status={{ label: "In progress", tone: "info" }}
+                title={entry.task.label}
+                fields={{
+                  Owner: entry.ownerLabel,
+                  Elapsed: entry.task.startedAt && <CompactRunningDuration since={entry.task.startedAt} />
+                }}
+              >
+                {onClick ? (
+                  <button
+                    type="button"
+                    className="chat-side-row"
+                    onClick={onClick}
+                    data-testid="chat-side-background-row"
+                    data-participant-id={entry.participant.id}
+                  >
+                    {content}
+                  </button>
+                ) : (
+                  <div
+                    className="chat-side-row is-static"
+                    tabIndex={0}
+                    data-testid="chat-side-background-row"
+                    data-participant-id={entry.participant.id}
+                  >
+                    {content}
+                  </div>
+                )}
+              </SidePanelHoverCard>
             </li>
           );
         })}

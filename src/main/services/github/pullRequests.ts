@@ -12,6 +12,7 @@ import {
   normalizePullRequestState,
   parseGitHubRemoteUrl,
   parseGitRemoteParts,
+  pullRequestBodyPreview,
   sortChatPullRequests,
   validateHttpUrl,
   type GitHubRemoteRepo
@@ -34,11 +35,12 @@ const SSH_CONFIG_TIMEOUT_MS = 2_000;
 const PR_HYDRATE_CONCURRENCY = 4;
 const GH_LIST_CHECK_ROLLUP_PAGE_BOUND = 100;
 const GH_PR_LIST_LIMIT = 100;
-const GH_PR_FIELDS = "number,title,state,isDraft,isCrossRepository,headRefName,baseRefName,url,author,updatedAt,statusCheckRollup,reviewDecision";
+const GH_PR_FIELDS = "number,title,body,state,isDraft,isCrossRepository,headRefName,baseRefName,url,author,updatedAt,statusCheckRollup,reviewDecision";
 
-interface GhPrPayload {
+interface GhPrResponse {
   number?: unknown;
   title?: unknown;
+  body?: unknown;
   state?: unknown;
   isDraft?: unknown;
   isCrossRepository?: unknown;
@@ -50,6 +52,8 @@ interface GhPrPayload {
   statusCheckRollup?: unknown;
   reviewDecision?: unknown;
 }
+
+type GhPrPayload = Omit<GhPrResponse, "body"> & Pick<ChatPullRequestItem, "bodyPreview">;
 
 interface GhErrorDetail {
   authState: Exclude<ChatPullRequestsAuthState, "ok">;
@@ -116,11 +120,18 @@ function isTaskServerUnconfigured(error: { code: string; message: string }): boo
   return error.code === "server_unavailable" && /not linked to your server/i.test(error.message);
 }
 
+function isTaintedGhOutput(text: string): boolean {
+  return /^\s*[\[{]/.test(text) || /(?:^|\n)(?:\*\s+Request at\b|[<>]\s*HTTP\/)|"\s*body\s*"\s*:/i.test(text);
+}
+
 function classifyGhError(error: unknown): GhErrorDetail {
+  // Partial JSON on stdout or GH_DEBUG=api traces on stderr can include full PR bodies.
+  const stderr = error instanceof CommandError && !isTaintedGhOutput(error.result.stderr) ? error.result.stderr : "";
+  const stdout = error instanceof CommandError && !isTaintedGhOutput(error.result.stdout) ? error.result.stdout : "";
   const errObj = error as { code?: unknown; cause?: { code?: unknown } } | null;
   const code = errObj?.code ?? errObj?.cause?.code;
   const raw = error instanceof CommandError
-    ? (error.result.stderr || error.result.stdout || error.message).trim()
+    ? (stderr || stdout || error.message).trim()
     : error instanceof Error ? error.message : String(error);
   if (code === "ENOENT" || /\bENOENT\b|command not found|not recognized as an internal/i.test(raw)) {
     return { authState: "gh_missing", message: "GitHub CLI (gh) is not installed." };
@@ -135,9 +146,12 @@ function classifyGhError(error: unknown): GhErrorDetail {
   };
 }
 
-function defaultRunGh(args: string[], env: NodeJS.ProcessEnv): Promise<CommandResult> {
+export function defaultRunGh(args: string[], env: NodeJS.ProcessEnv): Promise<CommandResult> {
+  const cleanEnv = { ...env };
+  delete cleanEnv.GH_DEBUG;
   const options: CommandOptions = {
-    env,
+    env: cleanEnv,
+    exactEnv: true,
     timeoutMs: PR_COMMAND_TIMEOUT_MS,
     killProcessGroup: true,
     primeLoginShellEnv: false
@@ -154,6 +168,10 @@ async function defaultResolveSshHost(alias: string): Promise<string | undefined>
   } catch {
     return undefined;
   }
+}
+
+function compactGhPr({ body, ...fields }: GhPrResponse): GhPrPayload {
+  return { ...fields, bodyPreview: pullRequestBodyPreview(body) };
 }
 
 function payloadToItem(
@@ -173,6 +191,7 @@ function payloadToItem(
     ...ref,
     url,
     title,
+    ...(payload.bodyPreview ? { bodyPreview: payload.bodyPreview } : {}),
     state: normalizePullRequestState(payload.state, payload.isDraft),
     ...(checks.state !== "none" ? { checks: checks.state, ...(checks.summary ? { checksSummary: checks.summary } : {}) } : {}),
     ...(review !== "none" ? { review } : {}),
@@ -286,6 +305,7 @@ export class PullRequestsService {
     const now = this.deps.now ?? Date.now;
     await ensureLoginShellEnvPrimed();
     const env = commandEnvironment(await this.deps.getAgentEnv());
+    delete env.GH_DEBUG;
     const configuredGhHost = typeof env.GH_HOST === "string" ? env.GH_HOST.trim().toLowerCase() : "";
     const configuredExtraHosts = new Set<string>(configuredGhHost && configuredGhHost !== "github.com" ? [configuredGhHost] : []);
 
@@ -722,7 +742,7 @@ export class PullRequestsService {
           env
         );
         const parsed = JSON.parse(result.stdout || "[]") as unknown;
-        const allPayloads = Array.isArray(parsed) ? (parsed as GhPrPayload[]) : [];
+        const allPayloads = Array.isArray(parsed) ? parsed.map(compactGhPr) : [];
         if (allPayloads.length >= GH_PR_LIST_LIMIT) {
           try {
             const openRes = await runGh(
@@ -732,11 +752,11 @@ export class PullRequestsService {
             const openParsed = JSON.parse(openRes.stdout || "[]") as unknown;
             if (Array.isArray(openParsed)) {
               const seen = new Set(allPayloads.map((item) => Number(item.number)));
-              for (const item of openParsed as GhPrPayload[]) {
+              for (const item of openParsed as GhPrResponse[]) {
                 const num = Number(item.number);
                 if (!seen.has(num)) {
                   seen.add(num);
-                  allPayloads.push(item);
+                  allPayloads.push(compactGhPr(item));
                 }
               }
             }
@@ -768,8 +788,8 @@ export class PullRequestsService {
       try {
         const repoArg = formatGhRepoArg(ref.host, ref.owner, ref.repo);
         const result = await runGh(["pr", "view", String(ref.number), "--repo", repoArg, "--json", GH_PR_FIELDS], env);
-        const parsed = JSON.parse(result.stdout || "{}") as GhPrPayload;
-        return { ok: true, value: parsed };
+        const parsed = JSON.parse(result.stdout || "{}") as GhPrResponse;
+        return { ok: true, value: compactGhPr(parsed) };
       } catch (error) {
         const failed = classifyGhError(error);
         onFailure?.(failed);

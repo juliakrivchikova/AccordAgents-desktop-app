@@ -1,5 +1,4 @@
 import { useContext } from "react";
-import { HoverCard } from "radix-ui";
 import { GitDiffIcon } from "@phosphor-icons/react";
 
 import { fileChangeTotals } from "../../../shared/fileChanges";
@@ -10,6 +9,7 @@ import { FileChangeCounts } from "../files/file-change-parts";
 import { fileChangesLabel } from "../files/file-changes-card";
 import { FileChangesPanelContext } from "../files/file-panel-context";
 import type { SidePanelFoldState } from "../tasks/side-panel-folds";
+import { SidePanelHoverCard } from "./side-panel-hover-card";
 import { SidePanelSection } from "./side-panel-section";
 import { formatReplyAuthor } from "./use-side-latest-changes";
 
@@ -34,8 +34,9 @@ export const SideChangesSection = ({
   const label = fileChangesLabel(totals.files);
   const author = formatReplyAuthor(message, participants, viewLabel);
   const when = formatChatTime(message.createdAt);
-  const byline = [author, when].filter(Boolean).join(", ");
-  const hasLineCounts = totals.additions > 0 || totals.deletions > 0;
+  const diff = totals.additions || totals.deletions
+    ? <FileChangeCounts additions={totals.additions} deletions={totals.deletions} />
+    : undefined;
 
   return (
     <SidePanelSection
@@ -44,35 +45,28 @@ export const SideChangesSection = ({
       testId="chat-side-changes"
       foldTestId="chat-changes-fold"
     >
-      <HoverCard.Root openDelay={500} closeDelay={60}>
-        <HoverCard.Trigger asChild>
-          <button
-            type="button"
-            className="chat-side-row"
-            onClick={() => changesContext.openChangesReview?.({ messageId: message.id })}
-            data-testid="chat-side-changes-row"
-            data-message-id={message.id}
-          >
-            <span className="chat-side-row-icon" aria-hidden>
-              <GitDiffIcon size={14} />
-            </span>
-            <span className="chat-side-row-title">{label}</span>
-            <span className="chat-side-diff-stats">
-              <FileChangeCounts additions={totals.additions} deletions={totals.deletions} />
-            </span>
-          </button>
-        </HoverCard.Trigger>
-        <HoverCard.Portal>
-          <HoverCard.Content side="left" align="start" sideOffset={12} collisionPadding={8} className="chat-agent-card" data-testid="chat-side-changes-card">
-            <span className="chat-agent-card-title">{label}</span>
-            <span className="chat-agent-card-line">Latest reply with changes</span>
-            {byline && <span className="chat-agent-card-line">{byline}</span>}
-            {hasLineCounts && (
-              <span className="chat-agent-card-line">+{totals.additions} additions, −{totals.deletions} deletions</span>
-            )}
-          </HoverCard.Content>
-        </HoverCard.Portal>
-      </HoverCard.Root>
+      <SidePanelHoverCard
+        testId="chat-side-changes-card"
+        icon={GitDiffIcon}
+        category="Changes"
+        status={{ label: "Latest", tone: "muted" }}
+        title={label}
+        fields={{ By: author, Time: when, Diff: diff }}
+      >
+        <button
+          type="button"
+          className="chat-side-row"
+          onClick={() => changesContext.openChangesReview?.({ messageId: message.id })}
+          data-testid="chat-side-changes-row"
+          data-message-id={message.id}
+        >
+          <span className="chat-side-row-icon" aria-hidden>
+            <GitDiffIcon size={14} />
+          </span>
+          <span className="chat-side-row-title">{label}</span>
+          {diff}
+        </button>
+      </SidePanelHoverCard>
     </SidePanelSection>
   );
 };

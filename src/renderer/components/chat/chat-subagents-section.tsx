@@ -88,13 +88,13 @@ export function ChatSubagentsSection(props: {
   const headerStatus = (running > 0 || waiting > 0) ? (
     <>
       {running > 0 && (
-        <span className="chat-side-header-stat is-running" data-testid="chat-subagents-running">
-          <i aria-hidden />{running} running
+        <span className="chat-side-status is-info" data-testid="chat-subagents-running">
+          {running} running
         </span>
       )}
       {waiting > 0 && (
-        <span className="chat-side-header-stat is-warning" data-testid="chat-subagents-waiting">
-          <i aria-hidden />{waiting} waiting
+        <span className="chat-side-status is-warning" data-testid="chat-subagents-waiting">
+          {waiting} waiting
         </span>
       )}
     </>
@@ -210,8 +210,8 @@ function SubagentCount(props: { provider: SubagentPanelProvider }): JSX.Element 
     return null;
   }
   return (
-    <span className={`chat-subagent-count${props.provider.waiting > 0 ? " is-waiting" : ""}`} data-testid="chat-subagent-count">
-      <i aria-hidden />{active}
+    <span className={`chat-side-status ${props.provider.waiting > 0 ? "is-warning" : "is-info"}`} data-testid="chat-subagent-count">
+      {active}
     </span>
   );
 }

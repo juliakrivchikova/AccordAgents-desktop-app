@@ -51,8 +51,8 @@ export const ChatTasksSection = (props: ChatTasksSectionProps): JSX.Element => {
       testId="chat-tasks"
       foldTestId="chat-tasks-fold"
       status={waiting > 0 ? (
-        <span className="chat-side-header-stat is-warning" data-testid="chat-tasks-waits">
-          <i aria-hidden />{waiting} {waiting === 1 ? "waits" : "wait"} for you
+        <span className="chat-side-status is-warning" data-testid="chat-tasks-waits">
+          {waiting} {waiting === 1 ? "waits" : "wait"} for you
         </span>
       ) : undefined}
       action={props.onOpenBoard ? (
@@ -106,7 +106,7 @@ export const ChatTasksSection = (props: ChatTasksSectionProps): JSX.Element => {
   );
 };
 
-/** One task: "Title  handle" over "Type · Priority · Column · Running · 2/6 · step"
+/** One task: "Title  handle" over "Type, Priority, Column, Running, 2/6, step"
  *  ("3 members" for a split task, its members under it; comments are counted only in the task, mockup v7, 16). */
 const ChatTaskRow = (props: { task: TaskSummary; status: TaskStatusView; pressed: boolean; onOpen: () => void; children?: JSX.Element | null }): JSX.Element => {
   const { task, status } = props;
