@@ -4,6 +4,14 @@ import {
 } from "./toolNames";
 import type { AppMcpToolContract } from "./types";
 
+/** How an artifact tool names its artifact: by id, or by its current name. */
+export function artifactRef(): Record<string, { type: "string"; description: string }> {
+  return {
+    artifactId: { type: "string", description: "Stable artifact id. Preferred: it survives renames." },
+    name: { type: "string", description: "Current artifact name (case-insensitive) as an alternative to artifactId." }
+  };
+}
+
 /** Documents of the chat. */
 export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
   {
@@ -46,14 +54,7 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
             "type": "string",
             "description": "Optional id of another chat of this chat's project (a search hit's conversationId; this chat when omitted). Reading only: what was published there is read; a draft its members keep among themselves is not."
           },
-          "artifactId": {
-            "type": "string",
-            "description": "Stable artifact id. Preferred: it survives renames."
-          },
-          "name": {
-            "type": "string",
-            "description": "Current artifact name (case-insensitive) as an alternative to artifactId."
-          },
+          ...artifactRef(),
           "version": {
             "type": "integer",
             "minimum": 1,
@@ -88,14 +89,7 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
             "type": "string",
             "description": "Optional id of another chat of this chat's project (a search hit's conversationId; this chat when omitted). Reading only: what was published there is read; a draft its members keep among themselves is not."
           },
-          "artifactId": {
-            "type": "string",
-            "description": "Stable artifact id. Preferred: it survives renames."
-          },
-          "name": {
-            "type": "string",
-            "description": "Current artifact name (case-insensitive) as an alternative to artifactId."
-          },
+          ...artifactRef(),
           "fromVersion": {
             "type": "integer",
             "minimum": 1
@@ -309,14 +303,7 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "artifactId": {
-            "type": "string",
-            "description": "Stable artifact id. Preferred: it survives renames."
-          },
-          "name": {
-            "type": "string",
-            "description": "Current artifact name (case-insensitive) as an alternative to artifactId."
-          },
+          ...artifactRef(),
           "baseVersion": {
             "type": "integer",
             "minimum": 1,
@@ -363,14 +350,7 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "artifactId": {
-            "type": "string",
-            "description": "Stable artifact id. Preferred: it survives renames."
-          },
-          "name": {
-            "type": "string",
-            "description": "Current artifact name (case-insensitive) as an alternative to artifactId."
-          },
+          ...artifactRef(),
           "newName": {
             "type": "string",
             "description": "New unique name within this chat."
@@ -399,14 +379,7 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "artifactId": {
-            "type": "string",
-            "description": "Stable artifact id. Preferred: it survives renames."
-          },
-          "name": {
-            "type": "string",
-            "description": "Current artifact name (case-insensitive) as an alternative to artifactId."
-          },
+          ...artifactRef(),
           "version": {
             "type": "integer",
             "minimum": 1,
@@ -441,14 +414,7 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "artifactId": {
-            "type": "string",
-            "description": "Stable artifact id. Preferred: it survives renames."
-          },
-          "name": {
-            "type": "string",
-            "description": "Current artifact name (case-insensitive) as an alternative to artifactId."
-          },
+          ...artifactRef(),
           "owner": {
             "type": "string",
             "description": "New owner (must be a chat member)."
@@ -495,14 +461,7 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "artifactId": {
-            "type": "string",
-            "description": "Stable artifact id. Preferred: it survives renames."
-          },
-          "name": {
-            "type": "string",
-            "description": "Current artifact name (case-insensitive) as an alternative to artifactId."
-          },
+          ...artifactRef(),
           "archived": {
             "type": "boolean",
             "description": "true archives the artifact; false restores it to Active."
@@ -531,14 +490,7 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "artifactId": {
-            "type": "string",
-            "description": "Stable artifact id. Preferred: it survives renames."
-          },
-          "name": {
-            "type": "string",
-            "description": "Current artifact name (case-insensitive) as an alternative to artifactId."
-          },
+          ...artifactRef(),
           "rationale": {
             "type": "string",
             "description": "The whole rationale, in Markdown; empty clears it."

@@ -53,6 +53,8 @@ export class SettingsPublication {
     const publish = this.deps.options.publishSettings;
     if (!publish || this.link.machineConnections.closed) return;
     let shared: MachineSettingsSnapshot | undefined;
+    // The same for every machine: the computer and its machines, each with its CLIs.
+    let places: unknown;
     const identity = await this.deps.options.deviceIdentity.getOrCreateDeviceIdentity();
     const failures: string[] = [];
     for (const record of await this.deps.settings.listMachines()) {
@@ -74,6 +76,8 @@ export class SettingsPublication {
           : full;
         const projects = await this.deps.options.machineProjects?.(record.id) ?? {};
         const plugins = waiting ? undefined : this.deps.options.machinePlugins?.();
+        places ??= await this.deps.options.memberPlaces?.() ?? null;
+        const placesHere = waiting ? null : places;
         // What the server keeps while the document names it: the agent setup,
         // the program the machine is to run, and the one it confirmed last,
         // which its watchdog installs again when its own copy is gone (2.7).
@@ -81,9 +85,9 @@ export class SettingsPublication {
         const confirmed = (this.link.machineConnections.machineRecord(record.id) ?? record).lastReport?.program?.confirmed?.archive?.blobHash;
         let kept = confirmed && !required.includes(confirmed) && !this.goneRuntimes.has(confirmed) ? [confirmed] : [];
         const digestOf = (bodies: string[]): string => createHash("sha256")
-          .update(JSON.stringify([machineSettingsKey(snapshot), projects, plugins ?? null, maintenance, machineKey, pairing.hubUrl, pairing.rendezvousId, bodies])).digest("hex");
+          .update(JSON.stringify([machineSettingsKey(snapshot), projects, plugins ?? null, placesHere, maintenance, machineKey, pairing.hubUrl, pairing.rendezvousId, bodies])).digest("hex");
         if (this.publishedSettings.get(record.id) !== digestOf(kept)) {
-          const document: MachineSettingsDocument = { version: 1, settings: snapshot, projects, ...(plugins ? { plugins } : {}), maintenance };
+          const document: MachineSettingsDocument = { version: 1, settings: snapshot, projects, ...(plugins ? { plugins } : {}), ...(placesHere ? { places: placesHere } : {}), maintenance };
           const sealed = await sealChannelPayload(document, deriveMachineChannelKey(identity, machineKey, pairing.rendezvousId));
           for (;;) {
             const error = await publish(record.id, sealed, [...required, ...kept]).then(() => undefined, (failure: unknown) => failure);

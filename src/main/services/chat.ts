@@ -9,6 +9,8 @@ import type { HubFeedEntry, HubOp, HubTurn } from "../../shared/hubOps";
 import type { ChatCardAppliers } from "./chatCards";
 import type { HubOpOutcome } from "./hubOpsClient";
 import type { MachineSessionMoveTarget } from "../../shared/memberSessionMove";
+import type { MachineSettingsDocument } from "../../shared/machineLink";
+import type { MemberPlace } from "../../shared/subagentReadiness";
 import type {
   AgentContextUsage, AddChatParticipantRequest, ChatAttachment, ChatBackgroundTask, ChatBackgroundTasksEvent, ChatMessage, ChatParticipant,
   ChatParticipantActivitySnapshot, ChatParticipantConfig, ChatParticipantInput, CliProviderHost, ChatPermissionRequestToolResult,
@@ -216,9 +218,14 @@ export class ChatService {
     this.modules.remoteTurns.setRemoteTurnPreparation(preparation);
   }
 
-  /** Machine side: where the computer's projects live on this machine. */
-  setMachineProjects(projects: Record<string, string>): void {
-    this.modules.host.setMachineProjects(projects);
+  /** Machine side: what the computer published for this machine (its projects here, where a new member may run). */
+  setMachineDocument(document: Pick<MachineSettingsDocument, "projects" | "places">): void {
+    this.modules.host.setMachineDocument(document);
+  }
+
+  /** Where a main session's new member may run, with the CLIs ready there (published for the machines). */
+  memberPlaces(): Promise<MemberPlace[]> {
+    return this.modules.delegation.memberPlaces();
   }
 
   /** Machine side: a chat's project folder here, as the computer's settings

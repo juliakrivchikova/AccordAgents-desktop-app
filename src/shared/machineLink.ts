@@ -62,6 +62,8 @@ export interface MachineSettingsDocument {
    *  machine cannot use never stops the rest of this document. Absent from a
    *  computer from before: the machine keeps its plugins as they are. */
   plugins?: unknown;
+  /** Where a main session here may put a new member (MemberPlace[], read with memberPlacesFrom). */
+  places?: unknown;
   /** What the machine keeps itself to (agreement «единый механизм…», 2.1):
    *  absent from a computer from before. */
   maintenance?: MachineMaintenanceDocument;

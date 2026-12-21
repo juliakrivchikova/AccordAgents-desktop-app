@@ -655,7 +655,7 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
       program.want(document.maintenance?.runtime);
       await cliAgentRunner.rememberPlanUsageEnvironment();
       await settingsService.importMachineSettingsSnapshot(document.settings);
-      chatService.setMachineProjects(document.projects);
+      chatService.setMachineDocument(document);
       publishedProjects = { ...document.projects };
       cliMemorySync.projectsChanged();
       // Plugins, the git identity and the agent setup change files a rollback

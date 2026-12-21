@@ -254,8 +254,8 @@ export function startWhenReady(desktopApp: DesktopApp): void {
           const state = await desktopApp.settingsService.getMachineSharing(machineId);
           return Boolean(state && !state.chosenAt);
         },
-        // Its machines have the plugins this computer has (shared/pluginMirror.ts).
-        machinePlugins: () => desktopApp.pluginMirror.current(),
+        // Its machines have the plugins this computer has (shared/pluginMirror.ts), and know where a member may run.
+        machinePlugins: () => desktopApp.pluginMirror.current(), memberPlaces: () => desktopApp.chatService.memberPlaces(),
         // Commits made on its machines carry this computer's git identity.
         machineMaintenance: async (machineId) => {
           const machine = (await desktopApp.settingsService.listMachines()).find((item) => item.id === machineId);
