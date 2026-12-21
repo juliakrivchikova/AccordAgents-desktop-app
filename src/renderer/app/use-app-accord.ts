@@ -1,5 +1,6 @@
 import { sessionsViewNamesOf } from "../../shared/sessionsViewText";
 import { accordCandidates, accordLaunch } from "../../shared/accordCandidates";
+import { chatSubagentProvidersOf } from "../../shared/subagentProviders";
 import { isChatAssistantParticipant } from "../components/conversation/conversation-display";
 import { subagentReadiness } from "../components/chat/subagent-panel";
 import { useMachineList } from "../components/chat/use-cli-start-defaults";
@@ -27,7 +28,8 @@ export function useAppAccord(state: AppState, view: ReturnType<typeof useAppView
   // Ready where the main session's members run (subagent-panel.ts), as the side panel lists them.
   const accordMain = accordChat ? accordEligibleParticipants.find((participant) => participant.id === accordChat.metadata.mainSessionParticipantId) : undefined;
   const accordReady = subagentReadiness({
-    agents: state.agents, providers: state.settings.providers, hosts: state.settings.cliProviderHosts ?? [], main: accordMain, machines: machineList
+    agents: state.agents, providers: state.settings.providers, hosts: state.settings.cliProviderHosts ?? [], main: accordMain,
+    defaults: state.settings.subagentDefaults, thread: chatSubagentProvidersOf(accordChat?.metadata), machines: machineList
   }).ready;
   const accordAgents = accordChat
     ? accordCandidates(accordEligibleParticipants, accordChat, { ready: accordReady, defaults: state.settings.subagentDefaults }).providers

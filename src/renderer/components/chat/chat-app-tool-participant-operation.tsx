@@ -129,6 +129,8 @@ export function ChatAppToolParticipantChangeOperation(props: {
         const participant = operation.participant;
         const role = props.roles.find((item) => item.id === participant.roleConfigId);
         const participantHost = cliProviderHostForParticipant(participant.kind, participant.hostId, hosts);
+        // An added provider runs on this computer only (runsOnThisComputerOnly).
+        const offeredHosts = participant.homeMachineId || participant.cloudRun ? [] : hosts;
         const rawPermissionLabels = rosterPermissionGrantLabels(participant);
         const customAccess = normalizeChatAgentMode(participant.agentMode) === "default";
         const broaderThanDefault = customAccess && rawPermissionLabels.some((label) => label !== "repo read");
@@ -168,7 +170,7 @@ export function ChatAppToolParticipantChangeOperation(props: {
                 label="Provider / CLI"
                 value={participantProviderLabel(participant.kind, participantHost?.label)}
                 current={chatProviderOptionId(participant.kind, participantHost?.id)}
-                options={chatProviderOptions(["codex-cli", "claude-code", "gemini-cli", "grok-cli"], hosts).map((option) => ({ value: option.id, label: option.label }))}
+                options={chatProviderOptions(["codex-cli", "claude-code", "gemini-cli", "grok-cli"], offeredHosts).map((option) => ({ value: option.id, label: option.label }))}
                 onSelect={(value) => {
                   if (value === chatProviderOptionId(participant.kind, participantHost?.id)) {
                     return;

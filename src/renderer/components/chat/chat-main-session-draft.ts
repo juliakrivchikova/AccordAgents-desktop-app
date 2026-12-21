@@ -3,6 +3,7 @@ import type { ChatParticipantConfig, ChatProviderKind, SubagentProviderEntry } f
 import { newChatMemberPermissions } from "../../../shared/agentPermissions";
 import { applyChatAccessOption, machineModesUnavailableReason, startChatAccessOption } from "../../../shared/chatAccessModes";
 import { newChatMainSessionStart, withNewChatRights, type NewChatMainSessionStart } from "../../../shared/newChatDefaults";
+import { runsOnThisComputerOnly } from "../../../shared/chatParticipantHome";
 import { isCloudCliKind, type CloudRunSelection } from "../../../shared/cloudRunPreparation";
 import type { MachineListResult } from "../../../shared/machineLink";
 import { machineOf } from "./use-cli-start-defaults";
@@ -130,6 +131,18 @@ export function newChatDesktopStartFor(
   const cloudCli = isCloudCliKind(provider.kind);
   const place = !machineId ? {} : !instanceId ? { homeMachineId: machineId } : cloudCli ? { cloudRun: { instanceId } } : {};
   return { ...rest, ...(keepAccess ? { access } : {}), ...place };
+}
+
+/** What was chosen for the main session on New chat, as its provider can have
+ *  it: an unsent draft from before the place control held an added provider
+ *  to this computer may still name a machine. */
+export function newChatMainSessionOverride(
+  chosen: ChatParticipantRuntimeOverride | undefined,
+  provider: { hostId?: string } | undefined
+): ChatParticipantRuntimeOverride | undefined {
+  if (!chosen || !provider || !runsOnThisComputerOnly(provider)) return chosen;
+  const { homeMachineId: _machine, cloudRun: _cloud, ...rest } = chosen;
+  return rest;
 }
 
 /** Where the New chat screen's main session runs: what its controls chose

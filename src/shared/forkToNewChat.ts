@@ -26,7 +26,7 @@ import {
   normalizeChatAgentMode,
   normalizeChatAgentPermissions
 } from "./agentPermissions";
-import { chatParticipantHome, preservedRemoteExecution } from "./chatParticipantHome";
+import { chatParticipantHome, preservedRemoteExecution, runsOnThisComputerOnly, THIS_COMPUTER_ONLY_REASON } from "./chatParticipantHome";
 import { cliProviderHostForParticipant } from "./cliProviderHosts";
 import { agentReadinessReason, cliProviderMetadata, readinessForParticipant } from "./cliReadiness";
 import { chatMessageAddressees, sessionsCompactionLineOf } from "./mainSession";
@@ -118,7 +118,8 @@ export function isForkableSessionParticipant(participant: Pick<ChatParticipant, 
  * - a member that never ran has no session to copy;
  * - a member on an added provider Settings no longer has would run on
  *   another one;
- * - a member on a machine needs that machine's program to do the fork;
+ * - a member on a machine needs that machine's program to do the fork, and
+ *   cannot be on an added provider, which runs on this computer only;
  * - a member on this computer needs its CLI ready here.
  */
 export function forkToNewChatUnavailableReason(check: ForkToNewChatCheck): string | undefined {
@@ -143,6 +144,7 @@ export function forkToNewChatUnavailableReason(check: ForkToNewChatCheck): strin
     return FORK_TO_NEW_CHAT_PROVIDER_GONE;
   }
   if (home.kind === "machine") {
+    if (runsOnThisComputerOnly(participant)) return `${THIS_COMPUTER_ONLY_REASON}.`;
     if (check.machineSupport === "outdated") {
       return "Its machine runs an older program. Upgrade its runtime in Settings → Machines.";
     }

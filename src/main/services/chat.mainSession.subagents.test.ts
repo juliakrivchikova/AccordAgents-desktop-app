@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import type { AgentHealth, ChatProviderKind, Conversation } from "../../shared/types";
+import type { AgentHealth, ChatProviderKind, Conversation, SubagentProviderEntry } from "../../shared/types";
 import { accordSkills, mainActor, mainSession, mainSessionChat, NOW, participantsOf, testService } from "./chat/test/mainSessionFixtures";
 
 // The chat's agents (its side panel, the User, 2026-11-26): every CLI that is
@@ -140,15 +140,19 @@ test("the main session's effort goes with a member on its own model", async () =
 // Review of 2026-11-27: an added provider, an effort set alone, a CLI taken
 // out while the CLIs were checked, and a main session on a machine.
 
-test("a main session on an added provider gives tasks to its own CLI there, though that CLI is not signed in itself", async () => {
-  const main = mainSession("claude-code", { hostId: "zai", model: "glm-5" });
-  const signedOut = readiness(["codex-cli"]).map((agent) => agent.kind === "claude-code"
-    ? { ...agent, installed: true, detection: "detected", runnable: "ready", authentication: "required" } as unknown as AgentHealth
-    : agent);
-  const { service, storage } = testService({
-    conversation: chatWithList([], main), agents: signedOut,
-    settings: { cliProviderHosts: [{ id: "zai", cli: "claude-code", label: "Z.ai", hasApiKey: true, vendor: "zai" }] as never }
+/** A main session on Z.ai through a Claude Code that is not signed in itself. */
+function zaiMainService(entries: unknown[], subagentDefaults: SubagentProviderEntry[] = []) {
+  return testService({
+    conversation: chatWithList(entries, mainSession("claude-code", { hostId: "zai", model: "glm-5" })),
+    agents: readiness(["codex-cli"]).map((agent) => agent.kind === "claude-code"
+      ? { ...agent, installed: true, detection: "detected", runnable: "ready", authentication: "required" } as unknown as AgentHealth
+      : agent),
+    settings: { subagentDefaults, cliProviderHosts: [{ id: "zai", cli: "claude-code", label: "Z.ai", hasApiKey: true, vendor: "zai" }] as never }
   });
+}
+
+test("a main session on an added provider gives tasks to its own CLI there, though that CLI is not signed in itself", async () => {
+  const { service, storage } = zaiMainService([]);
   const options = await service.describeRosterOptionsForTool(mainActor());
   assert.deepEqual(options.chatSubagents?.map((agent) => agent.kind), ["claude-code", "codex-cli"]);
   const result = await service.delegateTaskFromTool(mainActor(), { description: "What and why.", task: "Do it." });
@@ -158,6 +162,20 @@ test("a main session on an added provider gives tasks to its own CLI there, thou
   assert.equal(child.hostId, "zai", "on the main session's provider");
   assert.equal(child.model, "glm-5");
 });
+
+for (const [where, entries, defaults] of [
+  ["Settings", [], [{ kind: "claude-code", model: "sonnet" }]],
+  ["the chat", [{ kind: "claude-code", model: "sonnet" }], []]
+] as Array<[string, SubagentProviderEntry[], SubagentProviderEntry[]]>) {
+  test(`a model ${where} names for the main session's CLI needs that CLI's own sign-in: signed out, it is not among the agents`, async () => {
+    const { service, storage } = zaiMainService(entries, defaults);
+    const options = await service.describeRosterOptionsForTool(mainActor());
+    assert.deepEqual(options.chatSubagents?.map((agent) => agent.kind), ["codex-cli"]);
+    const result = await service.delegateTaskFromTool(mainActor(), { description: "What and why.", task: "Do it." });
+    assert.equal(result.ok, true, JSON.stringify(result));
+    assert.equal(childOf(storage.current, result.participantId).kind, "codex-cli", "the first agent that is ready");
+  });
+}
 
 test("an effort set alone for the main session's CLI goes with the CLI's own model, not the main session's", async () => {
   const main = mainSession("claude-code", { model: "opus", reasoningEffort: "xhigh" });

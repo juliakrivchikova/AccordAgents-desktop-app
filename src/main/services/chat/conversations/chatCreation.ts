@@ -11,7 +11,7 @@ import type {
 } from "../../../../shared/types";
 import { normalizeChatReasoningEffort } from "../../../../shared/reasoningEffort";
 import { newChatMemberPermissions, chatAgentModeForKind } from "../../../../shared/agentPermissions";
-import { preservedRemoteExecution } from "../../../../shared/chatParticipantHome";
+import { preservedRemoteExecution, runsOnThisComputerOnly, THIS_COMPUTER_ONLY_REASON } from "../../../../shared/chatParticipantHome";
 import { normalizeAutoChatTitle } from "../../../../shared/chatTitles";
 import { isChatProviderKind } from "../../../../shared/chatProviders";
 import { NO_READY_CLI_MESSAGE, readyProviderKinds, resolveAssistantProviderKind } from "../../../../shared/cliReadiness";
@@ -196,6 +196,7 @@ export class ChatCreation {
         throw new Error(`The "${role.label}" role cannot be given to @${handle}: a chat gives it only to its own session.`);
       }
       if (item.cloudRun && !isCloudCliKind(item.kind)) throw new Error("This provider does not support Cloud run.");
+      if (runsOnThisComputerOnly(item) && (item.homeMachineId || item.cloudRun)) throw new Error(`${THIS_COMPUTER_ONLY_REASON}. Choose this computer or another provider for @${handle}.`);
       const requestedRuleIds = new Set(normalizeBehaviorRuleIds(item.behaviorRuleIds));
       const behaviorRuleIds = (settings.chatBehaviorRules ?? []).map((rule) => rule.id).filter((id) => requestedRuleIds.has(id));
       const wantsAutoWatch = item.autoWatch === true || (item.autoWatch === undefined && role.participantDefaults?.autoWatch === true);

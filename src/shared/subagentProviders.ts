@@ -38,11 +38,9 @@ function runsThere(kind: ChatProviderKind, input: Pick<SubagentListInput, "ready
 
 /** The chat's Agents list, in the CLIs' display order, with each one's model and effort. */
 export function effectiveSubagentProviders(input: SubagentListInput): EffectiveSubagentProvider[] {
-  const own = new Map((input.thread?.entries ?? []).map((entry) => [entry.kind, entry]));
-  const defaults = new Map((input.defaults ?? []).map((entry) => [entry.kind, entry]));
   return CLI_PROVIDER_DISPLAY_ORDER
-    .filter((kind) => runsThere(kind, input) && !own.get(kind)?.removed)
-    .map((kind) => merged(kind, own.get(kind), defaults.get(kind)));
+    .filter((kind) => runsThere(kind, input) && !subagentRemovedInChat(input.thread, kind))
+    .map((kind) => subagentValues(kind, input));
 }
 
 /** The CLIs this chat took out that it can have back (ready where its members run). */
@@ -56,7 +54,12 @@ export function subagentRemovedInChat(thread: ChatSubagentProviders | undefined,
   return Boolean(thread?.entries.some((entry) => entry.kind === kind && entry.removed));
 }
 
-function merged(kind: ChatProviderKind, layer: SubagentProviderEntry | undefined, base: SubagentProviderEntry | undefined): EffectiveSubagentProvider {
+export type SubagentValueLayers = Pick<SubagentListInput, "defaults" | "thread">;
+
+/** An agent's model and effort: the chat's own changes, over Settings'. */
+export function subagentValues(kind: ChatProviderKind, layers: SubagentValueLayers): EffectiveSubagentProvider {
+  const layer = layers.thread?.entries.find((entry) => entry.kind === kind);
+  const base = layers.defaults?.find((entry) => entry.kind === kind);
   const source = (own: unknown, lower: unknown): SubagentValueSource => own ? "thread" : lower ? "settings" : "default";
   // An effort is chosen for a model: a model of the chat's own does not take
   // Settings' effort (Luna has no Ultra), it starts from its own default.
@@ -155,13 +158,20 @@ export function chatSubagentProvidersOf(metadata: { subagentProviders?: unknown 
   return value && typeof value === "object" ? { entries: normalizeSubagentProviderEntries(value.entries, true) } : undefined;
 }
 
+/** The added provider an agent runs through: the main session's, for its own
+ *  CLI with no model of its own. A model names one of the CLI's own backend,
+ *  reached by the CLI's own sign-in: which of the two has to be ready
+ *  (subagentReadyHere) and what the member runs on follow from this alone. */
+export function subagentHostId(agent: Pick<EffectiveSubagentProvider, "kind" | "model">, main: { kind: ChatProviderKind; hostId?: string } | undefined): string | undefined {
+  return main?.kind === agent.kind && !agent.model ? main.hostId?.trim() || undefined : undefined;
+}
+
 /** What the main session's new member for a CLI of the Agents list runs on
  *  (delegation.ts makes it so; the Agents list and the Accord window show
  *  it): what was asked for it, else the list's model and effort, else, for
  *  the main session's own CLI with nothing set, the main session's own. The
  *  main session's effort goes only with its own model: another model may lack
- *  it. "" asks for the CLI's own default. An agent of the main session's CLI
- *  with no model of its own runs through the same added provider. */
+ *  it. "" asks for the CLI's own default. */
 export function subagentMemberRuntime(
   agent: Pick<EffectiveSubagentProvider, "kind" | "model" | "reasoningEffort">,
   main: { kind: ChatProviderKind; model?: string; reasoningEffort?: ChatReasoningEffort; hostId?: string } | undefined,
@@ -172,6 +182,6 @@ export function subagentMemberRuntime(
   const model = asked.model ?? agent.model ?? (inheritsMain ? main?.model : undefined);
   const inheritsEffort = same && model === main?.model;
   const reasoningEffort = asked.reasoningEffort ?? agent.reasoningEffort ?? (inheritsEffort ? main?.reasoningEffort : undefined);
-  const hostId = same && !agent.model ? main?.hostId : undefined;
+  const hostId = subagentHostId(agent, main);
   return { ...(model ? { model } : {}), ...(reasoningEffort ? { reasoningEffort } : {}), ...(hostId ? { hostId } : {}) };
 }

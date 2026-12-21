@@ -97,11 +97,12 @@ export function ChatMembersPanel(props: ChatMembersPanelProps): JSX.Element {
   const former = props.formerRows ?? [];
   const participants = props.participants ?? [];
   const actions = useSubagentProvidersActions();
-  const { ready, checking } = subagentReadiness({
-    agents: actions?.agents ?? [], providers: actions?.providers ?? [], hosts: actions?.hosts ?? [], main: props.subagents?.main, machines
+  const layers = { defaults: props.subagents?.defaults, thread: props.subagents?.thread };
+  const { ready, needsSignIn, checking } = subagentReadiness({
+    agents: actions?.agents ?? [], providers: actions?.providers ?? [], hosts: actions?.hosts ?? [], main: props.subagents?.main, ...layers, machines
   });
-  const list = { ready, defaults: props.subagents?.defaults, thread: props.subagents?.thread, cloudRun: Boolean(props.subagents?.main?.cloudRun) };
-  const providers = subagentPanelProviders(list, props.rows.current);
+  const list = { ready, ...layers, cloudRun: Boolean(props.subagents?.main?.cloudRun) };
+  const providers = subagentPanelProviders({ ...list, needsSignIn }, props.rows.current);
   const chatId = props.conversationId ?? "";
   const hasTasks = Boolean(props.tasks);
   const tasksFold = useTasksFold(chatId);

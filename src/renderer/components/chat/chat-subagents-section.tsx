@@ -166,8 +166,11 @@ function SubagentRow(props: {
           <span className="chat-subagent-name">{provider.label}</span>
           {!props.open && <SubagentCount provider={provider} />}
         </button>
-        <SubagentValues provider={provider} main={props.main} machines={props.machines} />
-        {!provider.offList && <SubagentAddMember provider={provider} onAdded={props.onMemberAdded} />}
+        {provider.needsSignIn
+          // In the values' place: no member runs on them until then; its settings show them.
+          ? <span className="chat-side-status is-warning chat-subagent-needs-sign-in" data-testid="chat-subagent-needs-sign-in">Needs sign-in</span>
+          : <SubagentValues provider={provider} main={props.main} machines={props.machines} />}
+        {!provider.offList && !provider.needsSignIn && <SubagentAddMember provider={provider} onAdded={props.onMemberAdded} />}
         {!provider.offList && <ChatSubagentSettings provider={provider} />}
       </div>
       {props.open && (provider.rows.length > 0

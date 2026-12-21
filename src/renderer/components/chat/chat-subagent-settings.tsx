@@ -94,6 +94,14 @@ function SubagentSettingsForm(props: { provider: SubagentPanelProvider; onDone: 
             <AppSelect size="sm" className="w-full" value={effort} options={effortChoices} placeholder="Default" ariaLabel={`${provider.label} effort`} testId="chat-subagent-effort" onValueChange={setEffort} />
           </label>
         )}
+        {provider.needsSignIn && (
+          <p className="chat-subagent-pop-note" data-testid="chat-subagent-sign-in-note">
+            This model runs on {provider.label}'s own sign-in, which is not ready, so it gets no tasks. Sign in, or {[
+              provider.modelFrom === "thread" && "reset the model here",
+              inherited?.model && "choose the first model in the list in Settings → General → Agents"
+            ].filter(Boolean).join(" and ")}.
+          </p>
+        )}
         <p className="chat-subagent-pop-note">
           For this thread only. New tasks start on it; agents already working keep theirs.
           {working && " Remove is available once its agents finish."}

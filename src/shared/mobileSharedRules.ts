@@ -37,6 +37,7 @@ export { nativeGoalObjective, parseNativeGoalCommand } from "./nativeGoalCommand
 // The sessions view's access, in each CLI's own terms: the same modes and
 // words in the phone's New chat sheet as in the computer's picker.
 export { accessConfirmation, applyChatAccessOptionById, chatAccessModeSet, chatAccessOptions, confirmsBeforeChoosing, currentChatAccessId, defaultChatAccessOption, FULL_ACCESS_CONFIRMATION, selectedChatAccessOption, startChatAccessOption } from "./chatAccessModes";
+export { runsOnThisComputerOnly, THIS_COMPUTER_ONLY_REASON } from "./chatParticipantHome";
 export { newChatIntro, newChatLeadStart, newChatMainSessionFor, newChatMemberFitsProject, newChatMetadata, newChatParticipants, newChatPickedMembers, newChatTitle } from "./newChat";
 export { chatAttachmentExtension, normalizeChatFileFilename } from "./chatAttachments";
 // The list row of a chat the phone started, as the server will list it.

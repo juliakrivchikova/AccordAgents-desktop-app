@@ -42,7 +42,8 @@ for (const scenario of [
       agents: [readyAgent("claude-code"), readyAgent("codex-cli")].map((agent) => scenario.signedOut ? { ...agent, authentication: "required" as const } : agent),
       settings: currentSettings,
       selectedChatParticipantConfigIds: new Set<string>(["member-codex"]),
-      selectedChatParticipantRuntimeOverrides: { "__new-chat-main-session__": { model: "haiku", reasoningEffort: "low" } },
+      // The machine: a draft kept from before an added provider refused one.
+      selectedChatParticipantRuntimeOverrides: { "__new-chat-main-session__": { model: "haiku", reasoningEffort: "low", homeMachineId: "m-1" } },
       newChatMainSessionProvider: scenario.choice,
       setNewChatMainSessionProvider: () => { providerReset = true; },
       startingChatRef: { current: false },
@@ -67,6 +68,7 @@ for (const scenario of [
     assert.equal(main?.roleConfigId, "main-session");
     assert.equal(main?.kind, "claude-code", "the chip's provider, not Settings → General's Codex");
     assert.equal(main?.hostId, scenario.hostId);
+    assert.equal(main?.homeMachineId, scenario.hostId ? undefined : "m-1", "an added provider runs on this computer only");
     assert.equal(main?.model, "haiku");
     assert.equal(main?.reasoningEffort, "low");
     assert.equal(main?.agentMode, "default");

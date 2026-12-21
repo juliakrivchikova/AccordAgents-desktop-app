@@ -54,6 +54,8 @@ test("the menus and the service give the same reasons", () => {
   assert.equal(forkToNewChatUnavailableReason({ participant: { kind: "codex-cli" }, hasSession: true, providerUnavailable: "Codex CLI requires sign-in." }), "Codex CLI requires sign-in.");
   assert.equal(forkToNewChatUnavailableReason({ participant: { kind: "claude-code", homeMachineId: "m" }, hasSession: true, machineSupport: "supported", providerUnavailable: "not here" }), undefined,
     "a machine's member runs on that machine's CLI");
+  assert.ok(forkToNewChatUnavailableReason({ participant: { kind: "claude-code", homeMachineId: "m", hostId: "zai" }, hasSession: true, machineSupport: "supported" }),
+    "an added provider does not run on a machine, nor would the copy");
   const metadata = { participantSessions: [sessionRecord(REVIEWER, "s-1")], lastMessageByParticipant: {} };
   assert.equal(memberHasForkableSession(metadata, REVIEWER), true);
   assert.equal(memberHasForkableSession(metadata, ASSISTANT), false);

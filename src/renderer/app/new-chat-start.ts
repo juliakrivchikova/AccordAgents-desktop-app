@@ -1,6 +1,6 @@
 import type { ChatParticipantDraft } from "../components/chat/chat-participant-drafts";
 import { selectedOrMentionedChatParticipantDrafts, validateChatStartupDrafts } from "../components/chat/chat-participant-drafts";
-import { NEW_CHAT_MAIN_SESSION_PARTICIPANT_ID, newChatDesktopStartFor, newChatMainSessionParticipantDraft, newChatMainSessionPlace } from "../components/chat/chat-main-session-draft";
+import { NEW_CHAT_MAIN_SESSION_PARTICIPANT_ID, newChatDesktopStartFor, newChatMainSessionOverride, newChatMainSessionParticipantDraft, newChatMainSessionPlace } from "../components/chat/chat-main-session-draft";
 import { cliStartDefaultsFor, startAccessKey } from "../components/chat/use-cli-start-defaults";
 import { mainSessionParticipantId, newChatViewFor } from "../../shared/mainSession";
 import { startAccessOnProvider } from "../../shared/cliStartDefaults";
@@ -78,7 +78,7 @@ export async function newChatStartParticipants(
   const overrideMadeFor = state.newChatMainSessionOverrideFor;
   const mainSessionRuntimeOverride = shownProvider && mainSessionProviderKey(mainProvider) === mainSessionProviderKey(shownProvider) &&
     !(overrideMadeFor && overrideMadeFor !== mainSessionProviderKey(mainProvider))
-    ? state.selectedChatParticipantRuntimeOverrides[NEW_CHAT_MAIN_SESSION_PARTICIPANT_ID]
+    ? newChatMainSessionOverride(state.selectedChatParticipantRuntimeOverrides[NEW_CHAT_MAIN_SESSION_PARTICIPANT_ID], mainProvider)
     : undefined;
   // Every new chat has its main session first, instead of the Chat
   // Assistant (docs/main-session.md). In the sessions view nobody else:

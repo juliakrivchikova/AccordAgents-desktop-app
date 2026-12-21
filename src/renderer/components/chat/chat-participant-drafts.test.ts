@@ -120,6 +120,17 @@ test("binding to and unbinding from an added provider moves model and generated 
   assert.equal(updateChatParticipantDraft(draft({ hostId: "gone" }), SETTINGS, chatProviderOptionPatch("claude-code", plain, [ZAI])).hostId, undefined);
 });
 
+test("a member moved to an added provider runs on this computer, wherever it was set to run", () => {
+  const places: Array<Partial<ChatParticipantDraft>> = [{ homeMachineId: "m-1" }, { remoteExecution: "remote", cloudRun: { instanceId: "i-1" } }];
+  for (const place of places) {
+    const placed = draft(place);
+    const glm = updateChatParticipantDraft(placed, SETTINGS, chatProviderOptionPatch("host:host-zai", placed, [ZAI]));
+    assert.deepEqual([glm.hostId, glm.homeMachineId, glm.cloudRun, glm.remoteExecution], [ZAI.id, undefined, undefined, "local"]);
+    const codex = updateChatParticipantDraft(placed, SETTINGS, { kind: "codex-cli" });
+    assert.deepEqual([codex.homeMachineId, codex.cloudRun], [placed.homeMachineId, placed.cloudRun], "another CLI stays where it was");
+  }
+});
+
 test("removed-provider bindings read as such in preset views", () => {
   assert.equal(chatConfigProviderLabel(draft({ hostId: ZAI.id }), [ZAI]), "Z.ai GLM");
   assert.equal(chatConfigProviderLabel(draft({ hostId: "gone" }), [ZAI]), "Removed provider");

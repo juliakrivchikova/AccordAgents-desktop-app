@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { chatParts } from "./chat/test/chatParts";
-import type { ChatAppToolApproval, ChatParticipantChangeRequest, Conversation } from "../../shared/types";
+import type { AppSettings, ChatAppToolApproval, ChatParticipantChangeRequest, Conversation } from "../../shared/types";
 import { mainActor, mainSession, mainSessionChat, participantsOf, permissions, sessionRecord, testService, waitFor } from "./chat/test/mainSessionFixtures";
 import { normalizeParticipantChangeRequest, normalizeRosterChangeRequest } from "./chat/members/rosterRequests";
 
@@ -12,8 +12,8 @@ const lena = { id: "machine-1", name: "Lena Mac", lastHello: { providers: [{ kin
 const approvalsOf = (conversation: Conversation) => (conversation.metadata.pendingAppToolApprovals ?? []) as ChatAppToolApproval[];
 const task = { title: "Check the build", description: "What and why.", task: "Run the build there and report.", type: "Bug" };
 
-function placed(main = mainSession("claude-code", { agentMode: "auto", permissions: permissions({ workspaceWrite: true, requestParticipants: "allow" }) })) {
-  const parts = testService({ conversation: mainSessionChat([main], { participantSessions: [sessionRecord(main, "s")] }), machines: [lena] });
+function placed(main = mainSession("claude-code", { agentMode: "auto", permissions: permissions({ workspaceWrite: true, requestParticipants: "allow" }) }), settings: Partial<AppSettings> = {}) {
+  const parts = testService({ conversation: mainSessionChat([main], { participantSessions: [sessionRecord(main, "s")] }), machines: [lena], settings });
   chatParts(parts.service).participantRequests.startDeferredParticipantRequestRunners = () => undefined;
   return { ...parts, main };
 }
@@ -69,6 +69,45 @@ test("its own place adds at once; under Manage members ask every new member wait
   await asking.service.respondToAppToolApproval({ conversationId: asking.storage.current.id, approvalId: String(asked.approvalId), approve: true, scope: "chat" });
   const child = participantsOf(asking.storage.current).find((participant) => participant.id !== asking.main.id)!;
   assert.equal(child.homeMachineId, undefined, "where the main session runs");
+});
+
+test("a main session on an added provider: its CLI's member is refused on a machine before any card, and goes there on a model of its own", async () => {
+  const main = mainSession("claude-code", { hostId: "zai", model: "glm-5", agentMode: "auto", permissions: permissions({ workspaceWrite: true, requestParticipants: "allow" }) });
+  const cliProviderHosts = [{ id: "zai", cli: "claude-code", label: "Z.ai", hasApiKey: true, vendor: "zai" }] as never;
+  const { service, storage } = placed(main, { cliProviderHosts });
+  const refused = await service.delegateTaskFromTool(mainActor(), { ...task, place: "Lena Mac" });
+  assert.deepEqual([refused.ok, refused.code], [false, "provider_unavailable"], JSON.stringify(refused));
+  assert.match(String(refused.reason), /Z\.ai.*User's computer only.*the machine "Lena Mac"/);
+  assert.equal(approvalsOf(storage.current).length, 0, "no card");
+  const here = await service.delegateTaskFromTool(mainActor(), { ...task, place: "computer" });
+  assert.equal(here.status, "running", JSON.stringify(here));
+  assert.equal(participantsOf(storage.current).find((participant) => participant.id === here.participantId)?.hostId, "zai", "on this computer it runs on the provider");
+
+  // A model of its own runs on the machine's own sign-in, not on the provider.
+  const own = placed(main, { cliProviderHosts, subagentDefaults: [{ kind: "claude-code", model: "sonnet" }] });
+  const asked = await own.service.delegateTaskFromTool(mainActor(), { ...task, place: "Lena Mac" });
+  assert.equal(asked.status, "pending_user_approval", JSON.stringify(asked));
+  const operation = (approvalsOf(own.storage.current)[0].request as ChatParticipantChangeRequest).operations[0];
+  assert.deepEqual(operation.type === "add_new_participant_to_chat" && [operation.participant.homeMachineId, operation.participant.hostId], ["machine-1", undefined]);
+
+  // A card whose form was given the provider all the same (one left from before this rule) adds no member that could not run.
+  assert.ok(operation.type === "add_new_participant_to_chat");
+  const before = participantsOf(own.storage.current).length;
+  await own.service.respondToAppToolApproval({ conversationId: own.storage.current.id, approvalId: String(asked.approvalId), approve: true, scope: "chat",
+    draftOverride: { operations: [{ ...operation, participant: { ...operation.participant, hostId: "zai" } }] } });
+  assert.equal(participantsOf(own.storage.current).length, before);
+  assert.equal(approvalsOf(own.storage.current)[0].status, "denied");
+});
+
+test("a chat from before, whose main session is on a machine with an added provider: + adds no member that would inherit both", async () => {
+  const add = async (provider: { hostId?: string; model?: string }) => {
+    const main = mainSession("claude-code", { ...provider, homeMachineId: "machine-1", agentMode: "auto", permissions: permissions({ workspaceWrite: true, requestParticipants: "allow" }) });
+    const { service, storage } = placed(main, { cliProviderHosts: [{ id: "zai", cli: "claude-code", label: "Z.ai", hasApiKey: true, vendor: "zai" }] as never });
+    await chatParts(service).delegation.addAgentMemberByUser(storage.current.id, "claude-code").catch(() => undefined);
+    return participantsOf(storage.current).slice(1).map((participant) => participant.homeMachineId);
+  };
+  assert.deepEqual(await add({}), ["machine-1"], "on the CLI's own sign-in it runs where the main session does");
+  assert.deepEqual(await add({ hostId: "zai", model: "glm-5" }), []);
 });
 
 test("a main session on a machine places a member by the places its computer published, CLIs checked there", async () => {

@@ -7,7 +7,7 @@ import { isForkableSessionParticipant } from "../../../../shared/forkToNewChat";
 import type { ChatAgentPermissions, ChatMessage, ChatExecutionLeaseMetadata, ChatParticipant, ChatPendingMention, Conversation } from "../../../../shared/types";
 import { effectiveChatAgentPermissionsForProvider, normalizeChatAgentPermissions } from "../../../../shared/agentPermissions";
 import { parseNativeGoalCommand } from "../../../../shared/nativeGoalCommand";
-import { chatParticipantHome, chatParticipantHomeUnassignedMessage } from "../../../../shared/chatParticipantHome";
+import { chatParticipantHome, chatParticipantHomeUnassignedMessage, runsOnThisComputerOnly } from "../../../../shared/chatParticipantHome";
 import { claudeCodePermissionMode, isForkSourceMissingError, type ClaudePermissionMode, type CliAgentReplyStart } from "../../cliAgents";
 import type { ParticipantRunResult } from "../../providers";
 import { NativeProcessUnavailableError } from "../../nativeProcess";
@@ -524,10 +524,8 @@ export class ParticipantTurn {
       if (home.kind === "unassigned") {
         return refuse(chatParticipantHomeUnassignedMessage(participant.handle));
       }
-      if (participant.hostId?.trim() && home.kind !== "this-machine") {
-        // A machine runtime reads its own Settings; an added provider and its
-        // key exist only on the computer that added them, so such a member is
-        // refused there instead of failing as "provider removed".
+      if (runsOnThisComputerOnly(participant) && home.kind !== "this-machine") {
+        // Refused here instead of failing on the machine as "provider removed".
         return refuse(`@${participant.handle} cannot start: members on an added provider (${participant.hostLabel ?? "provider"}) run on this computer only. Choose this computer as its machine in the member settings.`);
       }
       if (agentEnvironment.problem) {

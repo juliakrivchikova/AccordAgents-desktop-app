@@ -104,7 +104,7 @@ export function ParticipantRuntimeControls(props: {
 
   return (
     <div className="chat-runtime-controls" aria-label={`Runtime controls for ${chatParticipantDisplayName(participant)}`}>
-      <ParticipantRunLocation kind={participant.kind} homeMachineId={participant.homeMachineId} cloudRun={participant.cloudRun}
+      <ParticipantRunLocation kind={participant.kind} hostId={participant.hostId} homeMachineId={participant.homeMachineId} cloudRun={participant.cloudRun}
         unassigned={chatParticipantHomeIsUnassigned(participant)} disabled={controlsDisabled}
         locked={props.runLocationLocked} moves={props.runLocationMoves} handle={participant.handle} onChange={update} />
 

@@ -141,7 +141,7 @@ export class RosterTools {
       return {};
     }
     // The CLIs could not be checked: none is known to be ready (a task is refused too).
-    const ready = agents ? readySubagentKinds(agents, settings, main) : [];
+    const ready = agents ? readySubagentKinds(agents, settings, { main, metadata: conversation.metadata }) : [];
     return {
       chatSubagents: chatSubagentList(conversation, settings, ready, Boolean(main.cloudRun)).map((provider) => ({
         kind: provider.kind,

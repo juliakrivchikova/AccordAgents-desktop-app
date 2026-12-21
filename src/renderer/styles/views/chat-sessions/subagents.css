@@ -71,6 +71,18 @@
   color: var(--ui-text-3);
 }
 
+/* Quiet status: a small dot and colored text, never a filled pill. */
+.chat-subagent-needs-sign-in::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--ui-warning-dot);
+  vertical-align: middle;
+}
+
 .chat-subagent-values {
   display: flex;
   flex: 0 1 auto;

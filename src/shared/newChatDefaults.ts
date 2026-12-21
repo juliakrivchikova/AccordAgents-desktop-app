@@ -9,6 +9,7 @@
 // Existing chats keep their own settings.
 
 import { chatAccessModeSet, currentChatAccessId } from "./chatAccessModes";
+import { runsOnThisComputerOnly } from "./chatParticipantHome";
 import { isChatProviderKind } from "./chatProviders";
 import { normalizeChatReasoningEffort } from "./reasoningEffort";
 import type {
@@ -200,7 +201,7 @@ export function newChatMainSessionStart(
   const sameOrNoModel = !cliEntry?.model || cliEntry.model === ownLegacy?.model;
   const reasoningEffort = cliEntry?.reasoningEffort ?? (sameOrNoModel ? ownLegacy?.reasoningEffort : undefined);
   const access = accessFor(provider.kind, cliEntry?.access) ?? ownLegacy?.access;
-  const homeMachineId = !provider.hostId && normalized.homeMachineId && (!machineIds || machineIds.includes(normalized.homeMachineId))
+  const homeMachineId = !runsOnThisComputerOnly(provider) && normalized.homeMachineId && (!machineIds || machineIds.includes(normalized.homeMachineId))
     ? normalized.homeMachineId
     : undefined;
   return {

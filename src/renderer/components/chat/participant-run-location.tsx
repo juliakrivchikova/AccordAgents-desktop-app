@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
 import type { ChatProviderKind } from "../../../shared/types";
 import type { MachineRecord } from "../../../shared/machineLink";
+import { runsOnThisComputerOnly, THIS_COMPUTER_ONLY_REASON } from "../../../shared/chatParticipantHome";
 import { isCloudCliKind, type CloudRunPreparationState, type CloudRunSelection } from "../../../shared/cloudRunPreparation";
 import { CloudProviderAuth } from "../cloud-provider-auth";
-import { AppSelect } from "../primitives";
+import { AppSelect, type AppSelectOption } from "../primitives";
 
 export function ParticipantRunLocation(props: {
   kind: ChatProviderKind;
+  hostId?: string;
   homeMachineId?: string;
   cloudRun?: CloudRunSelection;
   unassigned?: boolean;
@@ -49,10 +51,16 @@ export function ParticipantRunLocation(props: {
   }, [props.kind, Boolean(props.cloudRun), props.cloudRun?.instanceId]);
   const selected = props.cloudRun ? "cloud" : props.homeMachineId
     ? `machine:${props.homeMachineId}` : props.unassigned ? "unassigned" : "local";
-  const options = [
-    { value: "local", label: "Local · this computer" },
+  const elsewhere = [
     ...(props.kind !== "gemini-cli" ? [{ value: "cloud", label: "Cloud run · AWS" }] : []),
-    ...machines.map(machine => ({ value: `machine:${machine.id}`, label: machine.awsInstanceId ? `${machine.name} · ${machine.awsInstanceId}` : machine.name })),
+    ...machines.map(machine => ({ value: `machine:${machine.id}`, label: machine.awsInstanceId ? `${machine.name} · ${machine.awsInstanceId}` : machine.name }))
+  ];
+  // Where it is now keeps its plain name: that is what the closed control shows.
+  const held = (place: AppSelectOption): AppSelectOption => runsOnThisComputerOnly(props) && place.value !== selected
+    ? { ...place, disabled: true, hint: THIS_COMPUTER_ONLY_REASON } : place;
+  const options: AppSelectOption[] = [
+    { value: "local", label: "Local · this computer" },
+    ...elsewhere.map(held),
     ...(props.unassigned && !props.homeMachineId ? [{ value: "unassigned", label: "Choose Local or Cloud run" }] : [])
   ];
   if (props.homeMachineId && !props.cloudRun && !machines.some(machine => machine.id === props.homeMachineId)) {

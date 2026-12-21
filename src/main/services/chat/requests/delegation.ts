@@ -16,7 +16,8 @@ import {
   clampChatAgentAccess, effectiveChatAgentPermissionsForProvider, normalizeChatAgentMode, normalizeChatAgentPermissions
 } from "../../../../shared/agentPermissions";
 import { hasChatAppToolCapability } from "../../../../shared/appTools";
-import { preservedRemoteExecution } from "../../../../shared/chatParticipantHome";
+import { preservedRemoteExecution, runsOnThisComputerOnly } from "../../../../shared/chatParticipantHome";
+import { cliProviderHostForParticipant } from "../../../../shared/cliProviderHosts";
 import { APP_PARTICIPANTS_REQUEST_CHANGE_TOOL } from "../../appMcp";
 import { chatAppToolApprovals, newAppToolApproval, raisePendingCard, upsertAppToolApproval } from "../approvals/approvalRecords";
 import { runMainSessionWake } from "../turns/mainSessionWakes";
@@ -428,7 +429,7 @@ export class Delegation {
     const main = chatMainSession(conversation);
     const settings = await this.deps.settings.getPublicSettings();
     const agents = await this.readiness();
-    const ready = await this.readyWhereMembersRun(main, settings, agents);
+    const ready = await this.readyWhereMembersRun(conversation, main, settings, agents);
     const unique = [...new Set(kinds)];
     assertAccordProviders(conversation, unique, settings, ready);
     const manage = await this.chat.permissionRequests.manageRolesParticipantsPermissionForParticipant(main);
@@ -472,7 +473,7 @@ export class Delegation {
     const main = chatMainSession(conversation);
     const settings = await this.deps.settings.getPublicSettings();
     const agents = await this.readiness();
-    const ready = await this.readyWhereMembersRun(main, settings, agents);
+    const ready = await this.readyWhereMembersRun(conversation, main, settings, agents);
     const manage = await this.chat.permissionRequests.manageRolesParticipantsPermissionForParticipant(main);
     const prepared = await this.newMemberInput(conversation, main, manage, settings, { kind, start: "clean" }, { agents, ready });
     if ("refusal" in prepared) {
@@ -492,9 +493,9 @@ export class Delegation {
   /** The CLIs ready where the main session's members run: here, or on its
    *  machine, whose CLIs are those it said it has (this computer's are not
    *  the machine's). */
-  private async readyWhereMembersRun(main: ChatParticipant, settings: AppSettings, agents: AgentHealth[]): Promise<readonly ChatProviderKind[]> {
+  private async readyWhereMembersRun(conversation: Conversation, main: ChatParticipant, settings: AppSettings, agents: AgentHealth[]): Promise<readonly ChatProviderKind[]> {
     return this.chat.host.ownsParticipant(main)
-      ? readySubagentKinds(agents, settings, main)
+      ? readySubagentKinds(agents, settings, { main, metadata: conversation.metadata })
       : subagentReadyOnMachine(subagentMachineOf(main, await this.deps.settings.listMachines()));
   }
 
@@ -538,7 +539,7 @@ export class Delegation {
     } catch (error) {
       return refuse("provider_unavailable", error instanceof Error ? error.message : String(error));
     }
-    const ready = place?.ready ?? known?.ready ?? readySubagentKinds(agents, settings, caller);
+    const ready = place?.ready ?? known?.ready ?? readySubagentKinds(agents, settings, { main: caller, metadata: conversation.metadata });
     const cloudRun = !place && Boolean(caller.cloudRun);
     const subagents = chatSubagentList(conversation, settings, ready, cloudRun);
     const subagent = input.kind
@@ -556,6 +557,14 @@ export class Delegation {
     // another vendor the main session's CLI may be bound to; a fork goes there too.
     const runtime = subagentMemberRuntime(subagent, caller, { model: input.model, reasoningEffort: input.reasoningEffort });
     const childHostId = runtime.hostId;
+    // The main session's added provider does not go to a machine with its
+    // member, whose turn is refused there (participantTurn.ts): said now,
+    // before User's card. On a model of its own the member has no such provider.
+    if (place?.id && runsOnThisComputerOnly(runtime)) {
+      const provider = cliProviderHostForParticipant(kind, childHostId, settings.cliProviderHosts ?? [])?.label ?? "an added provider";
+      const others = subagents.filter((item) => item.kind !== kind).map((item) => CLI_PROVIDER_SETUP[item.kind].label).join(", ");
+      return refuse("provider_unavailable", `${CLI_PROVIDER_SETUP[kind].label} runs on ${provider} in this chat, as the main session does. Added providers run on User's computer only, not on ${placeLabel(place)}. Leave place out${others ? `, or name another agent ready there (${others})` : ""}.`);
+    }
     // A model named without a provider is one of the main session's own CLI's.
     if (!input.kind && input.model && !sameProvider) {
       return refuse("invalid_request", `Name the provider (kind) for model ${input.model}: this chat's agents send the task to ${CLI_PROVIDER_SETUP[kind].label}, not your own CLI.`);

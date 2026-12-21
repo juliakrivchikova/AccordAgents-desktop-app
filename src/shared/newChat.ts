@@ -1,6 +1,7 @@
 import { normalizeAutoChatTitle, normalizeManualChatTitle } from "./chatTitles";
 import type { CliStartDefaults } from "./cliStartDefaults";
 import { applyChatAccessOptionById, selectedChatAccessOption } from "./chatAccessModes";
+import { runsOnThisComputerOnly } from "./chatParticipantHome";
 import { DEFAULT_CHAT_VIEW, MAIN_SESSION_ROLE_ID, isChatViewMode, mainSessionMemberOf } from "./mainSession";
 import type {
   ChatParticipant,
@@ -428,7 +429,7 @@ export function newChatMainSessionFor(
     ...(model ? { model } : {}),
     ...(reasoningEffort ? { reasoningEffort } : {}),
     ...applyChatAccessOptionById(provider.kind, choice.access, offered.permissions, choice.plan, provider.start?.access),
-    ...(choice.homeMachineId ? { homeMachineId: choice.homeMachineId } : {})
+    ...(choice.homeMachineId && !runsOnThisComputerOnly(provider) ? { homeMachineId: choice.homeMachineId } : {})
   };
 }
 
@@ -454,7 +455,6 @@ export function newChatLeadStart(
     ...(model ? { model } : {}),
     ...(reasoningEffort ? { reasoningEffort } : {}),
     ...(access ? { access } : {}),
-    // An added provider runs on this computer only (its key is the computer's).
-    ...(lead?.homeMachineId && !provider.hostId ? { homeMachineId: lead.homeMachineId } : {})
+    ...(lead?.homeMachineId && !runsOnThisComputerOnly(provider) ? { homeMachineId: lead.homeMachineId } : {})
   };
 }

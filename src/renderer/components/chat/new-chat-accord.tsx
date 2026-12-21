@@ -39,7 +39,10 @@ export function NewChatAccordButton(props: {
   const members = main ? [main] : [];
   // The chat New chat will make: its main session its only member, in the sessions view.
   const chat: AccordChat = { metadata: { mainSessionParticipantId: main?.id, participants: members, chatView: "sessions" } };
-  const ready = subagentReadiness({ agents: props.agents, providers: settings.providers, hosts: settings.cliProviderHosts ?? [], main, machines }).ready;
+  const ready = subagentReadiness({
+    agents: props.agents, providers: settings.providers, hosts: settings.cliProviderHosts ?? [], main,
+    defaults: settings.subagentDefaults, thread: undefined, machines
+  }).ready;
   const candidates = accordCandidates(members, chat, { ready, defaults: settings.subagentDefaults });
   const launch = main ? accordLaunch(candidates, chat) : undefined;
   const reason = !launch ? "Set up a CLI first: Accord runs in a chat." : launch.kind === "ready" ? undefined : ACCORD_NEEDS_AGENT_SETUP_LINE;

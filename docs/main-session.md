@@ -129,6 +129,15 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   and those each machine reported), in the settings document of every machine
   whose owner chose what it gets, through her server (`MemberPlace`, `places`,
   `Delegation.memberPlaces`), as stale as a machine's own report.
+  A main session on an added provider keeps its CLI's members on that
+  provider, which runs on her computer only: such a member is refused for a
+  machine at once (`provider_unavailable`), before any card, with the agents
+  ready there. With a model of its own (Settings or the chat) the CLI runs on
+  the machine's own sign-in, so the card is raised as for any other. A card for
+  a member on a machine offers no added provider in its form. No member is
+  created with both (`ChatCreation.validateParticipants`), a saved member's
+  preset does not bring the provider to one that is on a machine, and a member
+  that has both from before is not forked to a new chat.
   Her server holds a machine to it: in a chat with a main session a member a
   machine adds without a card runs on that machine (`additionAllowed` in
   `src/hub/hubMachineScope/memberChanges.ts`); one elsewhere needs her
@@ -150,7 +159,12 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   version (`subagentProvidersByProject`) are no longer read. Ready is counted
   where the main session's members run (`src/shared/subagentReadiness.ts`): for
   a main session here, the CLIs ready here, its own CLI included when it runs
-  through an added provider with a key; for one on a machine, on that machine
+  through an added provider with a key and neither Settings nor the chat names
+  a model for it (a named model runs on the CLI's own sign-in, which then has
+  to be ready: until it is, the panel keeps the row, marked "Needs sign-in",
+  so its model can be reset there, and nothing gives it a task: not a
+  delegation, the main session's roster, the row's + or an Accord; a model from
+  Settings is taken off in Settings); for one on a machine, on that machine
   when it gives a task, and the CLIs the machine said it has installed for the
   panel and an Accord started here; a Cloud run main session's list leaves out
   Antigravity. An agent's model and effort come, in this order (the User,
@@ -1546,7 +1560,11 @@ provider from its own, and a choice made there wins for that chat.
   a chat is made from it (the User, 2026-12-02;
   `src/renderer/app/new-chat-draft.ts`). What was set
   for one provider (model, effort, access, where it runs) is dropped when
-  another is in effect, also between visits. A chosen or shown provider
+  another is in effect, also between visits. An added provider runs on this
+  computer only (`runsOnThisComputerOnly`): choosing one after a machine
+  returns the chat here, and "Runs on" shows Cloud run and the machines
+  dimmed with the reason, on the computer and the phone and in a member's
+  settings alike. A chosen or shown provider
   that stops being ready is said on the screen and the send is refused,
   never made on another one silently; so is a chosen machine that is no
   longer set up. The

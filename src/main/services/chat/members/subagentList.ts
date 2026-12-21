@@ -13,13 +13,15 @@ import type { AgentHealth, AppSettings, ChatProviderKind, Conversation, Effectiv
  *  predates readiness, counts every CLI that is not turned off in Settings. */
 export function readySubagentKinds(
   agents: AgentHealth[],
-  settings: Pick<AppSettings, "providers" | "cliProviderHosts">,
-  main?: Pick<SubagentMainPlace, "kind" | "hostId">
+  settings: Pick<AppSettings, "providers" | "cliProviderHosts" | "subagentDefaults">,
+  /** The chat they are counted for; none: this device alone. */
+  chat?: { main: Pick<SubagentMainPlace, "kind" | "hostId">; metadata: Conversation["metadata"] }
 ): ChatProviderKind[] {
   const providers = settings.providers ?? [];
   return agents.length === 0
     ? CLI_PROVIDER_DISPLAY_ORDER.filter((kind) => readinessForProvider(kind, [], providers) !== "disabled")
-    : subagentReadyHere(agents, providers, settings.cliProviderHosts ?? [], main);
+    : subagentReadyHere(agents, providers, settings.cliProviderHosts ?? [], chat?.main,
+      { defaults: settings.subagentDefaults, thread: chatSubagentProvidersOf(chat?.metadata) });
 }
 
 /** The chat's agents among the CLIs ready where its members run, with the

@@ -28,7 +28,12 @@ function newChatOptionRow(options) {
   }
   if (options.mark) row.append(options.mark);
   row.append(copy, newChatCheck(options.chosen));
-  row.addEventListener("click", options.onClick);
+  if (options.unavailable) {
+    row.setAttribute("aria-disabled", "true");
+    row.dataset.unavailable = "1";
+  } else {
+    row.addEventListener("click", options.onClick);
+  }
   return row;
 }
 
@@ -126,9 +131,11 @@ export function renderNewChatModelOptions(offer) {
     section("Runs on");
     list.append(newChatOptionRow({ label: "This computer", chosen: !selection.homeMachineId, data: { runsOn: "" },
       onClick: function () { choose({ homeMachineId: undefined }); } }));
+    const shared = mobileSharedRules();
+    const hereOnly = Boolean(shared) && typeof shared.runsOnThisComputerOnly === "function" && shared.runsOnThisComputerOnly(selection.provider);
     for (const machine of machines) {
-      list.append(newChatOptionRow({ label: machine.name, chosen: selection.homeMachineId === machine.id, data: { runsOn: machine.id },
-        detail: newChatMachineFitsProject(machine.id) ? undefined : "Does not have this project",
+      list.append(newChatOptionRow({ label: machine.name, chosen: selection.homeMachineId === machine.id, data: { runsOn: machine.id }, unavailable: hereOnly,
+        detail: hereOnly ? shared.THIS_COMPUTER_ONLY_REASON : newChatMachineFitsProject(machine.id) ? undefined : "Does not have this project",
         onClick: function () { choose({ homeMachineId: machine.id }); } }));
     }
   }

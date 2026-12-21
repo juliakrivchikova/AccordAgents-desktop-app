@@ -1,3 +1,4 @@
+import { runsOnThisComputerOnly } from "../../../shared/chatParticipantHome";
 import { WORKFLOW_MANAGER_ROLE_ID } from "../../../shared/mainSession";
 import type { AppSettings, ChatAgentPermissions, ChatRoleConfig } from "../../../shared/types";
 import {
@@ -48,6 +49,9 @@ export function updateChatParticipantDraft(
       remoteExecution: "local",
       cloudRun: undefined
     };
+  }
+  if (runsOnThisComputerOnly(next)) {
+    next = { ...next, remoteExecution: "local", cloudRun: undefined, homeMachineId: undefined };
   }
   if (!isChatAvatarIdForKind(next.avatarId, next.kind)) {
     next = { ...next, avatarId: defaultChatAvatarId(next.kind, next.handle || next.roleConfigId) };

@@ -549,7 +549,10 @@ test("on the phone's New chat the main session runs where a machine is chosen, h
     projects: [{ path: "/Users/u/site", label: "site" }, { path: "/Users/u/api", label: "api" }], defaultProject: "/Users/u/site", mainSession, assistant: mainSession,
     // The machine has only the api project (as the computer says for the member there).
     members: [{ configId: "c-boxy", uses: 0, participant: member("boxy", { id: "t-boxy", participantConfigId: "c-boxy", kind: "codex-cli" }), machineId: "m-box", projects: ["/Users/u/api"] }],
-    mainSessionProviders: [{ kind: "codex-cli", label: "Codex", defaultModelLabel: "GPT-5.5", models: [], efforts }],
+    mainSessionProviders: [
+      { kind: "codex-cli", label: "Codex", defaultModelLabel: "GPT-5.5", models: [], efforts },
+      { kind: "claude-code", hostId: "zai", hostLabel: "Z.ai GLM", hostVendor: "zai", label: "Z.ai GLM", defaultModelLabel: "GLM-5.3", models: [], efforts }
+    ],
     // The machine's program is from before Codex's Full Access and Plan mode.
     cliModes: { machines: { "m-box": false } }
   };
@@ -571,6 +574,14 @@ test("on the phone's New chat the main session runs where a machine is chosen, h
   await app.evaluate(`document.querySelector('#new-chat-model-options [data-runs-on="m-box"]').click()`);
   await app.waitFor(`document.querySelector('#new-chat-model-options [data-runs-on="m-box"]').getAttribute("aria-pressed") === "true"`, "the machine chosen");
   assert.equal(await fullAccessOffered(), false, "on a machine whose program is older: neither is offered");
+  // An added provider runs on the computer only: back there, and no machine to choose.
+  const tap = (selector) => app.evaluate(`document.querySelector('#new-chat-model-options ${selector}').click()`);
+  await tap('[data-host-id="zai"]');
+  await tap('[data-runs-on="m-box"]');
+  assert.deepEqual((await runsOn()).map(([id, , , chosen]) => [id, chosen]), [["", "true"], ["m-box", "false"]], "a tap on the machine changes nothing");
+  assert.equal(await app.evaluate(`document.querySelector('#new-chat-model-options [data-runs-on="m-box"]').getAttribute("aria-disabled")`), "true");
+  await tap('[data-provider-kind="codex-cli"]');
+  await tap('[data-runs-on="m-box"]');
   await app.waitFor(`document.querySelector('#new-chat-model-options [data-runs-on="m-box"]').getAttribute("aria-pressed") === "true"`, "the machine chosen");
   await app.evaluate(`document.querySelector('#new-chat-model-sheet [data-new-chat-picker-close]').click()`);
 

@@ -1,15 +1,19 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { act as domAct, useState } from "react";
 import { act, create, type ReactTestInstance } from "react-test-renderer";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { latestTaskByMember, sessionsMemberActivity, sessionsMemberRows, sessionsMemberTitle } from "../../../shared/mainSessionView";
+import { applySubagentProviderChange } from "../../../shared/subagentProviders";
+import type { AgentHealth, CliProviderHost, SubagentProviderEntry } from "../../../shared/types";
 import { ChatMembersPanel } from "./chat-members-panel";
 import { ChatAgentCard, formatCompactDuration } from "./chat-agent-row";
 import { memberEffortLabel, memberSupportsEffort, useMemberModelSummary } from "./use-member-model-summary";
 import { resetMemberModelCatalogs } from "./chat-member-model-name";
 import type { ChatParticipantRosterStatus } from "./chat-roster-status";
 import { DREW, GERA, MAIN, PARTICIPANTS, TAYLOR, sessionsMessages } from "./chat-sessions-fixtures.test";
-import { noop, click, textOf, byTestId, openProviders, STATUSES } from "./chat-sessions-panels.test-helpers";
+import { noop, click, textOf, byTestId, byTestIdInDom, mountDom, openProviders, STATUSES } from "./chat-sessions-panels.test-helpers";
+import { SubagentProvidersContext } from "./subagent-providers-context";
 
 test("provider rings follow the main session's machine and skip its inherited custom host", async () => {
   const host = window as unknown as { consensus: unknown };
@@ -39,6 +43,67 @@ test("provider rings follow the main session's machine and skip its inherited cu
   } finally {
     act(() => renderer?.unmount());
     host.consensus = bridge;
+  }
+});
+
+/** The Agents of a chat on Z.ai through a Claude Code that is not signed in itself. */
+function SignedOutAgents(props: { defaults?: SubagentProviderEntry[]; entries?: SubagentProviderEntry[] }): JSX.Element {
+  const [entries, setEntries] = useState(props.entries ?? []);
+  const health = { kind: "claude-code", label: "Claude Code", installed: true, detection: "detected", runnable: "ready", authentication: "required" } as AgentHealth;
+  const actions = {
+    agents: [health], providers: [], hosts: [{ id: "zai", cli: "claude-code", hasApiKey: true, label: "Z.ai" } as CliProviderHost],
+    update: async (change: Parameters<typeof applySubagentProviderChange>[1]) => { setEntries((current) => applySubagentProviderChange(current, change)); return true; },
+    addMember: async () => true, openSetup: noop
+  };
+  return (
+    <TooltipProvider><SubagentProvidersContext.Provider value={actions}>
+      <ChatMembersPanel rows={{ current: [], previous: [] }} subagents={{ defaults: props.defaults, thread: { entries }, main: { kind: "claude-code", hostId: "zai" } }}
+        activity={sessionsMemberActivity([])} runIdsByParticipantId={new Map()} memberTitle={() => ""} onOpenMember={noop} onClose={noop} />
+    </SubagentProvidersContext.Provider></TooltipProvider>
+  );
+}
+
+test("an agent whose model needs the CLI's own sign-in stays in the side panel, marked: Reset there makes it ready, a model from Settings is taken off in Settings", async () => {
+  const sonnet = { kind: "claude-code" as const, model: "sonnet" };
+  const press = async (element: HTMLElement | null | undefined): Promise<void> => {
+    assert.ok(element);
+    await domAct(async () => { element.click(); await new Promise((resolve) => setTimeout(resolve, 0)); });
+  };
+  const reset = (): HTMLButtonElement | undefined => [...document.querySelectorAll("button")].find((button) => button.textContent === "Reset");
+  const note = (): string | null | undefined => byTestIdInDom("chat-subagent-sign-in-note")?.textContent;
+  const oneStep: Array<string | null | undefined> = [];
+  const chat = await mountDom(<SignedOutAgents entries={[sonnet]} />);
+  try {
+    assert.ok(byTestIdInDom("chat-subagent-needs-sign-in"), "listed and marked");
+    assert.equal(byTestIdInDom("chat-subagent-add-member"), null, "no member can be added on it");
+    await press(byTestIdInDom("chat-subagent-settings"));
+    oneStep.push(note());
+    assert.ok(oneStep[0], "its settings say why");
+    await press(reset());
+    assert.equal(byTestIdInDom("chat-subagent-needs-sign-in"), null, "ready again on the added provider");
+    assert.ok(byTestIdInDom("chat-subagent-add-member"));
+  } finally {
+    await chat.done();
+  }
+  const settings = await mountDom(<SignedOutAgents defaults={[sonnet]} />);
+  try {
+    assert.ok(byTestIdInDom("chat-subagent-needs-sign-in"));
+    await press(byTestIdInDom("chat-subagent-settings"));
+    assert.equal(reset()?.disabled, true, "nothing of this chat's to take back");
+    oneStep.push(note());
+    assert.ok(oneStep[1]);
+  } finally {
+    await settings.done();
+  }
+  const both = await mountDom(<SignedOutAgents defaults={[sonnet]} entries={[{ ...sonnet, model: "haiku" }]} />);
+  try {
+    await press(byTestIdInDom("chat-subagent-settings"));
+    assert.ok(note());
+    assert.ok(!oneStep.includes(note()), "neither step alone is enough: the chat and Settings both name a model");
+    await press(reset());
+    assert.ok(byTestIdInDom("chat-subagent-needs-sign-in"), "Settings' model takes over");
+  } finally {
+    await both.done();
   }
 });
 

@@ -158,6 +158,15 @@ test("the phone starts its New chat controls from the main session the computer 
   assert.deepEqual(newChatLeadStart(undefined, { kind: "codex-cli" }), {});
 });
 
+test("a main session on an added provider is made to run on this computer, whatever machine the phone names", () => {
+  const offered = { id: "main-session", handle: "main", roleConfigId: "main-session", kind: "codex-cli", homeMachineId: "m-1", agentMode: "default", permissions: defaultChatAgentPermissions() } as ChatParticipant;
+  const offer = { kind: "claude-code" as const, label: "Claude Code", defaultModelLabel: "Claude Code", models: [], efforts: [] };
+  const choice = { kind: "claude-code" as const, homeMachineId: "m-1" };
+  const made = newChatMainSessionFor(offered, [offer, { ...offer, hostId: "zai", hostLabel: "Z.ai GLM" }], { ...choice, hostId: "zai" });
+  assert.deepEqual([made.hostId, made.homeMachineId], ["zai", undefined]);
+  assert.equal(newChatMainSessionFor(offered, [offer], choice).homeMachineId, "m-1", "on the CLI's own sign-in the machine stays");
+});
+
 test("the phone's new chat keeps the computer's own model and effort when the offer's list lacks them (not read yet after a restart)", () => {
   const offered = {
     id: "main-session", handle: "main", roleConfigId: "main-session", kind: "claude-code", model: "sonnet", reasoningEffort: "high", agentMode: "default",

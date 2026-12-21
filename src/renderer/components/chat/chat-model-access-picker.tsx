@@ -148,7 +148,7 @@ export const ChatMemberComposerControls = (props: ChatMemberComposerControlsProp
           {() => (
             <ComposerMenuSection label="Runs on">
               <div className="composer-menu-field">
-                <ParticipantRunLocation kind={value.kind} homeMachineId={value.homeMachineId} cloudRun={value.cloudRun} hideLabel
+                <ParticipantRunLocation kind={value.kind} hostId={value.hostId} homeMachineId={value.homeMachineId} cloudRun={value.cloudRun} hideLabel
                   disabled={props.disabled} locked={props.runsOn?.locked} moves={props.runsOn?.moves} anonymous
                   onChange={(patch: { homeMachineId?: string; cloudRun?: CloudRunSelection; remoteExecution: "local" }) => onChange(patch)} />
               </div>

@@ -186,6 +186,18 @@ test("a member the User switched keeps its provider when its saved preset change
   assert.equal(never.hostId, undefined, "one never switched follows its preset as before");
 });
 
+test("a member on a machine or a Cloud run does not take an added provider from its saved preset: it runs on this computer only", () => {
+  const hosts = [{ id: "zai", cli: "claude-code" as const, vendor: "zai" as const, label: "Z.ai GLM", baseUrl: "https://api.z.ai/api/anthropic", hasApiKey: true, updatedAt: "2026-12-22T00:00:00.000Z" }];
+  const member: ChatParticipant = { id: "m", participantConfigId: "preset", handle: "claude", roleConfigId: ROLE.id, kind: "claude-code", model: "opus" };
+  const synced = (place: Partial<ChatParticipant>) => {
+    const next = syncParticipantFromSavedConfig({ ...member, ...place }, { id: "preset", kind: "claude-code", hostId: "zai", model: "glm-5", avatarId: "fox" }, { hosts });
+    return [next.hostId, next.model, next.avatarId];
+  };
+  assert.deepEqual(synced({ homeMachineId: "box" }), [undefined, "opus", "fox"]);
+  assert.deepEqual(synced({ cloudRun: { instanceId: "i-1" } }), [undefined, "opus", "fox"]);
+  assert.deepEqual(synced({}), ["zai", "glm-5", "fox"], "here it follows its preset as before");
+});
+
 test("a session with its CLI's own inserts moves only as the User chose for them, and the chat says how", async () => {
   const fixture = switchFixture();
   const summary: SessionInsertsSummary = { counts: { "queued-message": 2, skill: 1 }, approximate: [], fingerprint: "fp-1" };

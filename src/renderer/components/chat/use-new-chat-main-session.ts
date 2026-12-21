@@ -10,6 +10,7 @@ import {
   NEW_CHAT_MAIN_SESSION_PARTICIPANT_ID,
   newChatMainSessionParticipantConfig,
   newChatDesktopStartFor,
+  newChatMainSessionOverride,
   newChatMainSessionParticipantDraft,
   newChatMainSessionPlace
 } from "./chat-main-session-draft";
@@ -112,7 +113,8 @@ export function useNewChatMainSession(props: NewChatScreenProps) {
   // Leaving New chat without sending keeps the chip's choices with the
   // unsent draft until a chat is made from it (the User, 2026-12-02;
   // app/new-chat-draft.ts).
-  const mainSessionOverride = overrideForOtherProvider ? undefined : props.selectedParticipantRuntimeOverrides[NEW_CHAT_MAIN_SESSION_PARTICIPANT_ID];
+  const chosenForMain = overrideForOtherProvider ? undefined : props.selectedParticipantRuntimeOverrides[NEW_CHAT_MAIN_SESSION_PARTICIPANT_ID];
+  const mainSessionOverride = useMemo(() => newChatMainSessionOverride(chosenForMain, mainProvider), [chosenForMain, mainProvider]);
   const machineList = useMachineList();
   // How Settings → General → New chats starts it on this provider: the
   // controls start from it (a machine no longer set up: this computer).

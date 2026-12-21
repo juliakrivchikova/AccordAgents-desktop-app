@@ -1,5 +1,6 @@
 import { CLI_PROVIDER_DISPLAY_ORDER, readinessForParticipant, readinessForProvider } from "./cliReadiness";
 import { cliProviderHostForParticipant } from "./cliProviderHosts";
+import { subagentHostId, subagentValues, type SubagentValueLayers } from "./subagentProviders";
 import type { AgentHealth, ChatProviderKind, CliProviderHost, ProviderSettings } from "./types";
 
 // Which CLIs are ready for a chat's Agents list (shared/subagentProviders.ts):
@@ -37,18 +38,22 @@ export function subagentMachineOf(main: SubagentMainPlace, machines: readonly Su
 /**
  * The CLIs ready on this device for the main session's members: those ready
  * here, and the main session's own CLI when it runs here through an added
- * provider with a key (Z.ai and the like): its agents with nothing set run
- * there too, as it does, though the CLI's own sign-in is not needed.
+ * provider with a key (Z.ai and the like): its agents run there too, though
+ * the CLI's own sign-in is not needed, unless Settings or the chat names a
+ * model for them (`layers`), which needs that sign-in.
  */
 export function subagentReadyHere(
   agents: AgentHealth[],
   providers: Array<Pick<ProviderSettings, "kind" | "enabled">>,
   hosts: ReadonlyArray<CliProviderHost>,
-  main?: Pick<SubagentMainPlace, "kind" | "hostId">
+  main: Pick<SubagentMainPlace, "kind" | "hostId"> | undefined,
+  layers: SubagentValueLayers
 ): ChatProviderKind[] {
-  const host = main ? cliProviderHostForParticipant(main.kind, main.hostId?.trim() || undefined, hosts) : undefined;
-  return CLI_PROVIDER_DISPLAY_ORDER.filter((kind) => kind === main?.kind && host
-    ? readinessForParticipant({ kind, host }, agents, providers) === "ready"
+  const hostId = main && subagentHostId(subagentValues(main.kind, layers), main);
+  const host = main && cliProviderHostForParticipant(main.kind, hostId, hosts);
+  // A provider deleted in Settings runs nothing, whatever the CLI's own sign-in.
+  return CLI_PROVIDER_DISPLAY_ORDER.filter((kind) => kind === main?.kind && hostId
+    ? Boolean(host) && readinessForParticipant({ kind, host }, agents, providers) === "ready"
     : readinessForProvider(kind, agents, providers) === "ready");
 }
 

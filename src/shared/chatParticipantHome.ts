@@ -37,6 +37,15 @@ export function chatParticipantHomeIsUnassigned(participant: ParticipantHomeFiel
   return chatParticipantHome(participant).kind === "unassigned";
 }
 
+/** A member on an added provider (hostId) runs on this computer only: a
+ *  machine reads its own Settings, and the provider and its key are here. */
+export function runsOnThisComputerOnly(member: { hostId?: string }): boolean {
+  return Boolean(member.hostId?.trim());
+}
+
+/** Why no machine can be chosen for such a member. */
+export const THIS_COMPUTER_ONLY_REASON = "Added providers run on this computer only";
+
 /** Shown wherever the member appears, so the User can see which members are
  *  waiting to be given a machine rather than discovering it on a send. */
 export const CHAT_PARTICIPANT_HOME_UNASSIGNED_LABEL = "Needs a machine";

@@ -19,7 +19,7 @@ import {
   effectiveChatAgentPermissionsForProvider, normalizeChatAgentMode, normalizeChatAgentPermissions,
   normalizeChatParticipantRequestPermission, normalizeOptionalChatParticipantRequestPermission
 } from "../../../../shared/agentPermissions";
-import { chatParticipantHome } from "../../../../shared/chatParticipantHome";
+import { chatParticipantHome, runsOnThisComputerOnly } from "../../../../shared/chatParticipantHome";
 import { claudeCodePermissionMode, type ClaudePermissionMode } from "../../cliAgents";
 import { agentReadinessReason, cliProviderMetadata, providerEnabled, readinessForParticipant } from "../../../../shared/cliReadiness";
 import { CHAT_ADMINISTRATOR_ROLE_ID } from "../constants";
@@ -441,7 +441,9 @@ export function syncParticipantFromSavedConfig(
     // A member whose provider the User switched keeps it: its session moved
     // there (ProviderSwitches), and a preset edit would leave it behind.
     const switchedByUser = (participant.providerGeneration ?? 0) > 0;
-    if (options.host !== false && !presetHostDangling && !switchedByUser) {
+    // Nor does a member elsewhere take a provider that runs on this computer only.
+    const cannotRunThere = runsOnThisComputerOnly(config) && chatParticipantHome(synced).kind !== "this-machine";
+    if (options.host !== false && !presetHostDangling && !switchedByUser && !cannotRunThere) {
       const fields = participantHostFields(config.kind, config.hostId, options.hosts ?? []);
       if ((synced.hostId ?? undefined) !== (fields.hostId ?? undefined)) {
         // A model id only exists on the side it came from (glm-* vs first-party

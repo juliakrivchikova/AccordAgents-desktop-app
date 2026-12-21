@@ -214,6 +214,47 @@ test("a new chat's main session starts in the mode her own CLI config starts it 
   }
 });
 
+test("an added provider runs on this computer only: chosen after a machine it returns the chat here, and no machine can be chosen for it", async () => {
+  installModelBridge();
+  installWindowBridge({
+    listProviderModels: async (kind: string) => CATALOGS[kind],
+    listMachines: async () => ({ machines: [{ id: "m-1", name: "Studio" }], status: [] })
+  });
+  const zai = { id: "zai-host", label: "Z.ai GLM", cli: "claude-code" as const, vendor: "zai" as const, baseUrl: "https://api.z.ai/api/anthropic", hasApiKey: true, updatedAt: "2026-12-22T00:00:00.000Z" };
+  const { state, Harness } = trackedHarness(() => ({ ...SETTINGS, assistantProviderKind: "codex-cli", cliProviderHosts: [zai] }));
+  const places = async (): Promise<HTMLElement[]> => {
+    if (!byTestId("participant-run-on")) await clickEl(control("runs-on"));
+    await openDropdown(byTestId("participant-run-on")!);
+    return [...document.querySelectorAll<HTMLElement>('[role="option"]')];
+  };
+  const choosable = (rows: HTMLElement[]): number => rows.filter((row) => row.getAttribute("aria-disabled") !== "true").length;
+  let view = await mount(<Harness />);
+  try {
+    const rows = await places();
+    const local = control("runs-on").textContent;
+    assert.deepEqual([rows.length, choosable(rows)], [3, 3], "Codex's own sign-in: here, a Cloud run and the machine");
+    await clickEl(rows[2]!);
+    assert.equal(control("runs-on").textContent, "Studio");
+
+    await openDropdown(control("model"));
+    await clickEl(allByTestId("chat-model-provider").find((row) => row.textContent === "Z.ai GLM")!);
+    assert.equal(state.provider?.hostId, "zai-host");
+    assert.equal(control("runs-on").textContent, local);
+    assert.equal(choosable(await places()), 1, "only this computer");
+  } finally {
+    await view.done();
+  }
+
+  // An unsent New chat kept from before this rule.
+  state.overrides = { "__new-chat-main-session__": { homeMachineId: "m-1" } };
+  view = await mount(<Harness />);
+  try {
+    assert.notEqual(control("runs-on").textContent, "Studio");
+  } finally {
+    await view.done();
+  }
+});
+
 test("a new chat's main session in the sessions view starts in its CLI's own default mode, and another provider's settings never carry over", async () => {
   installModelBridge();
   let settings: AppSettings = { ...SETTINGS, assistantProviderKind: "claude-code" };

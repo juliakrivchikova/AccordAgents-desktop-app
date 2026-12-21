@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { act, create, type ReactTestRenderer } from "react-test-renderer";
 
-import type { ChatAppToolApproval, ChatParticipantRemovalRequest } from "../../../shared/types";
+import type { ChatAppToolApproval, ChatParticipantRemovalRequest, ChatRosterChangeParticipantInput, CliProviderHost } from "../../../shared/types";
 import { chatAppToolApprovals, chatParticipantRemovalRequest } from "./chat-app-tool-data";
 import {
   memberRemovalConsequence,
@@ -10,6 +11,8 @@ import {
   memberRemovalResultSummary
 } from "./chat-app-tool-member-removal";
 import { reviewResultSummary } from "./chat-app-tool-approval-review";
+import { ChatAppToolParticipantChangeOperation } from "./chat-app-tool-participant-operation";
+import { chatProviderOptionId } from "./chat-participant-drafts";
 
 const NOW = "2026-10-22T07:00:00.000Z";
 
@@ -77,6 +80,28 @@ test("an addition card is not mistaken for a removal", () => {
     request: { operations: [{ type: "add_existing_participant_to_chat", participantConfigId: "preset-1" }] }
   });
   assert.equal(chatParticipantRemovalRequest(addition), undefined);
+});
+
+test("a card for a member on another machine offers no added provider, which runs on this computer only", (t) => {
+  const page = globalThis as { window?: unknown };
+  const before = page.window;
+  page.window = { consensus: { listProviderModels: () => new Promise(() => undefined) } };
+  t.after(() => { page.window = before; });
+  const zai = { id: "zai", cli: "claude-code", vendor: "zai", label: "Z.ai GLM", hasApiKey: true } as CliProviderHost;
+  const offers = (place: Partial<ChatRosterChangeParticipantInput>): boolean => {
+    const participant: ChatRosterChangeParticipantInput = { handle: "helper", roleConfigId: "generic-participant", kind: "claude-code", ...place };
+    let card: ReactTestRenderer | undefined;
+    act(() => {
+      card = create(<ChatAppToolParticipantChangeOperation request={{ operations: [{ type: "add_new_participant_to_chat", participant }] }}
+        roles={[]} savedParticipants={[]} cliProviderHosts={[zai]} onChange={() => undefined} />);
+    });
+    const lists = card!.root.findAll((node) => Array.isArray(node.props.options)).map((node) => (node.props.options as Array<{ value: string }>).map((option) => option.value));
+    act(() => card!.unmount());
+    const providers = lists.find((values) => values.includes("codex-cli"));
+    assert.ok(providers, "the providers to choose from");
+    return providers.includes(chatProviderOptionId("claude-code", "zai"));
+  };
+  assert.deepEqual([offers({}), offers({ homeMachineId: "m-1" }), offers({ cloudRun: { instanceId: "i-1" } })], [true, false, false]);
 });
 
 test("a member addition card says it waits while a machine member's addition is not applied, and never 'added' once it was not", () => {
