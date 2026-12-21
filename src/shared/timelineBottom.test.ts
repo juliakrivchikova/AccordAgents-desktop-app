@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { orderTimelineBottom, timelinePlacedAt, withoutRemovedMessages } from "./timelineBottom";
-import { remotePlaceholderMarks, withPlaceholderWaitMarks } from "./remotePlaceholders";
+import { endedWaitMarks, remotePlaceholderMarks, withPlaceholderWaitMarks } from "./remotePlaceholders";
+import { waitingMessages } from "./waitingMessages";
 import type { ChatMessage } from "./types";
 
 const at = (minute: number): string => `2026-12-13T10:${String(minute).padStart(2, "0")}:00.000Z`;
@@ -71,10 +72,16 @@ test("the bubble shown for a member on a machine says it is queued from its firs
   // own queued bubble came (2026-12-21).
   const placeholder = reply("p2", "main", "u2", 3, { serverPlaceholder: true, ...marks("main") }, "pending");
   assert.deepEqual(order([...running, sent, placeholder]), ["u1", "a1", "u2", "p2"]);
+  // Its × and Send now wait for the member's own bubble: the placeholder's run is not the member's.
+  assert.equal(waitingMessages([...running, sent, placeholder], "main").size, 0);
   // The machine's bubble under another id goes on saying what it waits for, until it ends.
   const shown = reply("p3", "drew", "u3", 3, { serverPlaceholder: true, machinePending: waiting }, "pending");
   assert.deepEqual(withPlaceholderWaitMarks(reply("r3", "drew", "u3", 3, {}, "pending"), shown).metadata?.machinePending, waiting);
   assert.equal(withPlaceholderWaitMarks(reply("r3", "drew", "u3", 3), shown).metadata?.machinePending, undefined);
+  // Once it shows words or steps of its own, it no longer waits for its machine, here or in a reopened chat.
+  const writing = reply("r3", "drew", "u3", 3, { activityEvents: [{ id: "s1" }] }, "pending");
+  assert.equal(withPlaceholderWaitMarks(writing, shown).metadata?.machinePending, undefined);
+  assert.deepEqual(endedWaitMarks(writing), ["machinePending"]);
 });
 
 test("once taken, her message and its reply stand where it was taken; a finished reply stays there", () => {

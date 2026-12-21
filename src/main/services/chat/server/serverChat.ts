@@ -4,7 +4,7 @@ import { LOCAL_MESSAGE_METADATA_KEYS, SHARED_CONVERSATION_METADATA_KEYS } from "
 import type { HubFeedEntry, HubOp, HubTurn } from "../../../../shared/hubOps";
 import type { ChatMessage, ChatMessageMetadata, ChatParticipant, Conversation } from "../../../../shared/types";
 import { accordClosedLaunchId } from "../../../../shared/accordProgress";
-import { withPlaceholderWaitMarks } from "../../../../shared/remotePlaceholders";
+import { endedWaitMarks, withPlaceholderWaitMarks } from "../../../../shared/remotePlaceholders";
 import { normalizeAgentContextUsage } from "../../../../shared/agentContext";
 import { normalizeAgentToolSurface } from "../../../../shared/agentToolSurface";
 import { updateParticipantContextUsage } from "../compaction/contextUsage";
@@ -275,7 +275,7 @@ export class ServerChat {
           const local: Record<string, unknown> = {};
           // What this device showed while the member's turn waited (for its
           // machine, for a Stop to be confirmed) ends with the turn.
-          const waitingMarks = incoming.status === "pending" ? [] : ["stopPending", "machinePending", "cloudRunPreparation", "queuedBehind"];
+          const waitingMarks = endedWaitMarks(incoming);
           for (const key of LOCAL_MESSAGE_METADATA_KEYS) {
             const value = existing?.metadata?.[key as keyof ChatMessageMetadata];
             if (value !== undefined && key !== "serverPlaceholder" && !waitingMarks.includes(key)) local[key] = value;

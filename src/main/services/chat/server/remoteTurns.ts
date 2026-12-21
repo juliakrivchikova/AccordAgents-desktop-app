@@ -132,9 +132,11 @@ export class RemoteTurns {
       });
     }
     const bubble = placeholder;
-    // Its machine's wait takes the place of the line before it in one step (no bare bubble between); a queued bubble has no row.
-    const waitingForMachine = ({ cloudRunPreparation: _done, ...rest }: ChatMessageMetadata): ChatMessageMetadata =>
-      rest.turnQueued ? rest : { ...rest, machinePending: this.machinePendingOf(participant.homeMachineId) };
+    // Its machine's wait takes the place of the line before it in one step (no bare bubble between); a queued bubble has no
+    // row. The placeholder's queue mark is said again: the reply it waited behind may have ended meanwhile.
+    const waitingForMachine = ({ cloudRunPreparation: _done, turnQueued, ...rest }: ChatMessageMetadata): ChatMessageMetadata => rest.serverPlaceholder
+      ? { ...rest, ...remotePlaceholderMarks(conversation.messages, participant, triggerMessage, () => this.machinePendingOf(participant.homeMachineId)) }
+      : turnQueued ? { ...rest, turnQueued } : { ...rest, machinePending: this.machinePendingOf(participant.homeMachineId) };
     /** Patches the turn's bubbles still writing, or every one of them (`ended`). */
     const setOnBubble = async (patch: (metadata: ChatMessageMetadata) => ChatMessageMetadata, ended = false) => {
       await this.chat.store.withChatMutation(conversation, async () => {

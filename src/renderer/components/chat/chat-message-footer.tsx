@@ -76,11 +76,12 @@ export function ChatMessageFooter({ props, d, appText, toggleReaction }: {
   );
 }
 
-/** Whether the running reply shows a line of its own: a step, its words, or
- *  where its run stands (as ChatSessionsRunningReply shows it). */
+/** Whether the running reply shows a line of its own: a step, its words, a
+ *  post, its plan, or where its run stands (as ChatSessionsRunningReply shows it). */
 function replyShowsOwnLine(d: ChatMessageDerived): boolean {
   const status = d.streamedRemoteRunStatus?.label?.trim();
-  return d.liveActivityEvents.length > 0 || Boolean(d.streamedContent?.trim()) || (Boolean(status) && !/^(thinking|running)\b/i.test(status ?? ""));
+  return d.liveActivityEvents.length > 0 || Boolean(d.streamedContent?.trim()) || d.interimPosts.length > 0 || Boolean(d.livePlan?.length) ||
+    (Boolean(status) && !/^(thinking|running)\b/i.test(status ?? ""));
 }
 
 export function participantRequestNoteClass(request: ChatParticipantRequestBatch): string {
