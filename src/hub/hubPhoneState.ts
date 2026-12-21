@@ -225,9 +225,8 @@ export function cardNotice(conversation: Conversation, card: HubCard): Omit<HubN
 
 /** Members a phone's message is for, as the phone resolved them, by home. */
 export function phoneMessageHomes(conversation: Conversation, message: ChatMessage): string[] {
-  const targets = message.metadata && Array.isArray((message.metadata as { deliveryTargets?: unknown }).deliveryTargets)
-    ? (message.metadata as { deliveryTargets: unknown[] }).deliveryTargets.filter((id): id is string => typeof id === "string")
-    : [];
+  const listed = (message.metadata as { deliveryTargets?: unknown } | undefined)?.deliveryTargets;
+  const targets = Array.isArray(listed) ? listed.filter((id): id is string => typeof id === "string") : [];
   const participants = Array.isArray(conversation.metadata?.participants) ? conversation.metadata.participants as ChatParticipant[] : [];
   return [...new Set(targets.flatMap((id) => {
     const home = participants.find((participant) => participant?.id === id)?.homeMachineId;

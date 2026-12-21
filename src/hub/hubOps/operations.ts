@@ -86,19 +86,7 @@ export class Operations {
    * alert card, and only one the server wrote, can be changed this way.
    */
   writeServerMessage(conversationId: string, message: ChatMessage): Promise<{ seq: number } | { refused: string }> {
-    const run = this.queue.then(() => this.applyServerMessage(conversationId, message));
-    this.queue = run.catch(() => undefined);
-    return run.then((outcome) => {
-      if (!("applied" in outcome)) return outcome;
-      this.ops.feed.wake();
-      for (const listener of this.ops.feed.listeners) {
-        try { listener(outcome.applied); } catch { /* a listener never breaks the order */ }
-      }
-      return { seq: outcome.applied.entry.seq };
-    }, (error: unknown) => {
-      this.ops.chatCache.cache.clear();
-      throw error;
-    });
+    return this.serverWrite(() => this.applyServerMessage(conversationId, message));
   }
 
   /**
@@ -113,7 +101,13 @@ export class Operations {
    * its controls say.
    */
   writeServerNotice(conversationId: string, message: ChatMessage, participantId: string): Promise<{ seq: number } | { refused: string }> {
-    const run = this.queue.then(() => this.applyServerNotice(conversationId, message, participantId));
+    return this.serverWrite(() => this.applyServerNotice(conversationId, message, participantId));
+  }
+
+  /** A write of the server's own, in the same order as devices' operations,
+   *  fed to every device once it is applied. */
+  private serverWrite(apply: () => Promise<{ applied: HubOpApplied } | { refused: string }>): Promise<{ seq: number } | { refused: string }> {
+    const run = this.queue.then(apply);
     this.queue = run.catch(() => undefined);
     return run.then((outcome) => {
       if (!("applied" in outcome)) return outcome;

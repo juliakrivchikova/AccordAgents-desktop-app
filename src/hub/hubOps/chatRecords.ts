@@ -153,9 +153,8 @@ export function homeDeviceId(conversation: Conversation, participantId: string, 
  *  one per member in the chat, with the id every device can name. */
 export function requestedTurnsFor(conversation: Conversation, message: ChatMessage, devices: HubDevice[], by: { by: string; at: string }): HubTurn[] {
   if (message.role !== "user") return [];
-  const targets = Array.isArray((message.metadata as { deliveryTargets?: unknown } | undefined)?.deliveryTargets)
-    ? ((message.metadata as { deliveryTargets: unknown[] }).deliveryTargets).filter((id): id is string => typeof id === "string" && id.length > 0)
-    : [];
+  const listed = (message.metadata as { deliveryTargets?: unknown } | undefined)?.deliveryTargets;
+  const targets = Array.isArray(listed) ? listed.filter((id): id is string => typeof id === "string" && id.length > 0) : [];
   return [...new Set(targets)].filter((participantId) => homeDeviceId(conversation, participantId, devices)).map((participantId) => ({
     runId: hubTurnRunId(message.id, participantId),
     conversationId: conversation.id,
