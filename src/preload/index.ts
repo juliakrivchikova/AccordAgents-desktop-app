@@ -498,6 +498,7 @@ const bridge: AppBridge = {
   inspectRepo: (repoPath: string) => ipcRenderer.invoke("git:inspect-repo", repoPath),
   switchGitBranch: (request) => ipcRenderer.invoke("git:switch-branch", request),
   getDiff: (request: GitDiffRequest) => ipcRenderer.invoke("git:get-diff", request),
+  listChatPullRequests: (request) => ipcRenderer.invoke("git:list-chat-pull-requests", request),
   searchRepoFiles: (request: RepoFileSearchRequest) => ipcRenderer.invoke("git:search-repo-files", request),
   searchUserSkills: (request: UserSkillSearchRequest) => ipcRenderer.invoke("skills:search", request),
   getUserSkillDiagnostics: (request?: UserSkillDiagnosticsRequest) => ipcRenderer.invoke("skills:diagnostics", request),
@@ -521,6 +522,8 @@ const bridge: AppBridge = {
   acknowledgeConversationPage,
   findRunningParticipantMessage: (conversationId: string, participantId: string) =>
     ipcRenderer.invoke("conversations:find-running-participant-message", conversationId, participantId),
+  findLatestFileChangesMessage: (conversationId: string) =>
+    ipcRenderer.invoke("conversations:find-latest-file-changes", conversationId),
   createChatConversation: (request: CreateChatConversationRequest) => ipcRenderer.invoke("chat:create", request),
   renameChatConversation: (request: RenameChatConversationRequest) => ipcRenderer.invoke("chat:rename", request),
   setChatArchived: (request: SetChatArchivedRequest) => ipcRenderer.invoke("chat:set-archived", request),

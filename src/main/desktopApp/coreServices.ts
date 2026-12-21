@@ -12,6 +12,7 @@ import { commandEnvironment, ensureLoginShellEnvPrimed, onComputerEnvironmentRea
 import { LocalCliSignInService } from "../services/localCliSignIn";
 import { DebugLogService } from "../services/debugLogs";
 import { GitService } from "../services/git";
+import { createDesktopPullRequestsService } from "../services/github/pullRequests";
 import { ProviderRunner } from "../services/providers";
 import { LocalFileOpenerService } from "../services/localFileOpener";
 import { FilePreviewService } from "../services/filePreview";
@@ -51,16 +52,15 @@ export function createCoreServices(desktopApp: DesktopApp): void {
   desktopApp.gitService = new GitService();
   desktopApp.settingsService = new SettingsService();
 
-  desktopApp.agentEnvironmentService = new AgentEnvironmentService(desktopApp.settingsService, undefined, undefined, (error) => {
+  const logReconcileError = (error: unknown) => {
     void desktopApp.debugLogService.write("agent-environment.reconcile-error", { message: error instanceof Error ? error.message : String(error) });
-  });
+  };
+  desktopApp.agentEnvironmentService = new AgentEnvironmentService(desktopApp.settingsService, undefined, undefined, logReconcileError);
 
   // Every successful reading of this computer brings the automatic variables in
   // step, so the cloud machines follow it without the Environment page open.
   onComputerEnvironmentRead(() => {
-    void desktopApp.agentEnvironmentService.reconcile().catch((error: unknown) => {
-      void desktopApp.debugLogService.write("agent-environment.reconcile-error", { message: error instanceof Error ? error.message : String(error) });
-    });
+    void desktopApp.agentEnvironmentService.reconcile().catch(logReconcileError);
   });
 
   desktopApp.sqliteExecutable = resolveSqliteExecutable({
@@ -71,6 +71,7 @@ export function createCoreServices(desktopApp: DesktopApp): void {
 
   useSqliteExecutableForTranscripts(desktopApp.sqliteExecutable);
   desktopApp.storageService = new StorageService({ sqliteExecutable: desktopApp.sqliteExecutable });
+  desktopApp.pullRequestsService = createDesktopPullRequestsService(desktopApp);
   desktopApp.debugLogService = new DebugLogService();
   desktopApp.chatSearchService = new ChatSearchService(desktopApp.storageService, desktopApp.debugLogService);
   // The User's own CLI threads on this computer, read where each CLI keeps

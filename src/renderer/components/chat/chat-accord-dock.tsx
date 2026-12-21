@@ -233,9 +233,10 @@ function AccordHeading(props: {
 /** An Accord in one line: "Accord · its name · where it stands ›". Above the
  *  composer in the sessions view, and at the top of its members panel; it
  *  opens the Accord in the right panel. */
-export function ChatAccordRow(props: { launch: DockedAccord; open?: boolean; testId: string; onOpen: () => void }): JSX.Element {
+export function ChatAccordRow(props: { launch: DockedAccord; open?: boolean; plain?: boolean; testId: string; onOpen: () => void }): JSX.Element {
   const artifacts = useContext(ArtifactsContext);
   const title = accordDisplayTitle(artifacts, props.launch.progress);
+  const status = accordProgressStatus(props.launch.progress);
   return (
     <button
       type="button"
@@ -249,7 +250,7 @@ export function ChatAccordRow(props: { launch: DockedAccord; open?: boolean; tes
       <AccordMergeIcon className="chat-accord-row-glyph" />
       <span className="chat-accord-row-kind">Accord</span>
       <span className="chat-accord-row-title">{title}</span>
-      <span className="chat-accord-row-status">{accordProgressStatus(props.launch.progress)}</span>
+      <span className="chat-accord-row-status">{props.plain ? status.replace(/ · /g, ", ") : status}</span>
       <CaretRightIcon className="chat-accord-row-chevron" size={14} aria-hidden="true" />
     </button>
   );

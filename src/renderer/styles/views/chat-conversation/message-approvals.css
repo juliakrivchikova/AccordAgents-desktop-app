@@ -61,7 +61,7 @@
   margin-top: 10px;
   color: var(--app-success);
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 500;
 }
 
 .chat-approval-note.is-denied,

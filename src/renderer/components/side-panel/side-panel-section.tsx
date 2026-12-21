@@ -1,0 +1,138 @@
+import type { ReactNode } from "react";
+import { CaretRightIcon } from "@phosphor-icons/react";
+
+import { LoadingBar } from "@/components/ui/loading-bar";
+import type { SidePanelFoldState } from "../tasks/side-panel-folds";
+
+export const SIDE_PANEL_PREVIEW_LIMIT = 4;
+
+export interface SidePanelSectionProps {
+  title: string;
+  count?: number;
+  fold?: SidePanelFoldState;
+  /** Quiet semantic status rendered to the right of the fold toggle. */
+  status?: ReactNode;
+  /** Optional xs IconButton action pinned to the far right of the header. */
+  action?: ReactNode;
+  /** Shows a delayed top LoadingBar while refreshing existing content. */
+  loading?: boolean;
+  /** Disable folding when a section collapses to a static header (e.g. empty Artifacts). */
+  staticHeader?: boolean;
+  testId?: string;
+  foldTestId?: string;
+  className?: string;
+  children?: ReactNode;
+}
+
+export const SidePanelSection = ({
+  title,
+  count,
+  fold,
+  status,
+  action,
+  loading,
+  staticHeader,
+  testId,
+  foldTestId,
+  className,
+  children
+}: SidePanelSectionProps): JSX.Element => {
+  const open = staticHeader ? false : (fold?.open ?? true);
+  return (
+    <div className={className ? `chat-side-section ${className}` : "chat-side-section"} data-testid={testId}>
+      {loading && <LoadingBar label={`Loading ${title.toLowerCase()}`} />}
+      <div className="chat-side-section-head">
+        {fold && !staticHeader ? (
+          <button
+            type="button"
+            className="chat-side-fold"
+            aria-expanded={open}
+            onClick={fold.toggle}
+            data-testid={foldTestId}
+          >
+            <CaretRightIcon className="chat-side-fold-caret" size={12} aria-hidden />
+            <span className="chat-side-fold-title">{title}</span>
+            {count !== undefined && count > 0 && <span className="chat-side-fold-count">{count}</span>}
+          </button>
+        ) : (
+          <div className="chat-side-fold is-static" data-testid={foldTestId}>
+            <CaretRightIcon className="chat-side-fold-caret" size={12} aria-hidden />
+            <span className="chat-side-fold-title">{title}</span>
+            {count !== undefined && count > 0 && <span className="chat-side-fold-count">{count}</span>}
+          </div>
+        )}
+        {status && <div className="chat-side-section-status">{status}</div>}
+        {action && <div className="chat-side-section-action">{action}</div>}
+      </div>
+      {open && children}
+    </div>
+  );
+};
+
+export interface SidePanelSubfoldProps {
+  title: string;
+  count: number;
+  open: boolean;
+  onToggle: () => void;
+  testId?: string;
+  toggleTestId?: string;
+  children: ReactNode;
+}
+
+export const SidePanelSubfold = ({
+  title,
+  count,
+  open,
+  onToggle,
+  testId,
+  toggleTestId,
+  children
+}: SidePanelSubfoldProps): JSX.Element | null => {
+  if (count <= 0) {
+    return null;
+  }
+  return (
+    <div className="chat-side-subfold" data-testid={testId}>
+      <button
+        type="button"
+        className="chat-side-fold chat-side-subfold-toggle"
+        aria-expanded={open}
+        onClick={onToggle}
+        data-testid={toggleTestId}
+      >
+        <CaretRightIcon className="chat-side-fold-caret" size={12} aria-hidden />
+        <span className="chat-side-fold-title">{title}</span>
+        <span className="chat-side-fold-count">{count}</span>
+      </button>
+      {open && children}
+    </div>
+  );
+};
+
+export interface SidePanelShowAllProps {
+  total: number;
+  expanded: boolean;
+  onToggle: () => void;
+  testId?: string;
+}
+
+export const SidePanelShowAll = ({
+  total,
+  expanded,
+  onToggle,
+  testId
+}: SidePanelShowAllProps): JSX.Element | null => {
+  if (total <= SIDE_PANEL_PREVIEW_LIMIT) {
+    return null;
+  }
+  return (
+    <button
+      type="button"
+      className="chat-side-show-all"
+      onClick={onToggle}
+      data-testid={testId}
+    >
+      {expanded ? "Show less" : `Show all (${total})`}
+    </button>
+  );
+};

@@ -61,6 +61,7 @@ import type { ChatProviderKind, CliProviderHostUpdate, ProviderKind, ProviderMod
 import type {
   GitDiffRequest, GitDiffResult, GitRepoInfo, GitSwitchBranchRequest, RepoFileSearchRequest, RepoFileSearchResult
 } from "./repositories";
+import type { ListChatPullRequestsRequest, ListChatPullRequestsResult } from "./pullRequests";
 import type { StartReviewResult } from "./reviews";
 import type { ChatBehaviorRuleConfigUpdate, ChatParticipantConfigUpdate, ChatRoleConfigUpdate, ChatSavedPromptConfigUpdate } from "./roles";
 import type { AppSettings, ChatPromptContextSettings, ClaudeChromeSetting, NewChatDefaultsUpdate } from "./settings";
@@ -249,6 +250,7 @@ export interface AppBridge {
    *  with git's words when it refuses. Returns the folder as it is after. */
   switchGitBranch(request: GitSwitchBranchRequest): Promise<GitRepoInfo>;
   getDiff(request: GitDiffRequest): Promise<GitDiffResult>;
+  listChatPullRequests(request: ListChatPullRequestsRequest): Promise<ListChatPullRequestsResult>;
   searchRepoFiles(request: RepoFileSearchRequest): Promise<RepoFileSearchResult[]>;
   searchUserSkills(request: UserSkillSearchRequest): Promise<UserSkillSearchResult>;
   getUserSkillDiagnostics(request?: UserSkillDiagnosticsRequest): Promise<UserSkillDiagnostics>;
@@ -274,6 +276,8 @@ export interface AppBridge {
   /** The member's message that is in progress right now, searched in the
    *  whole chat (an open chat holds only its latest page). */
   findRunningParticipantMessage(conversationId: string, participantId: string): Promise<ChatRunningMessageTarget | undefined>;
+  /** Newest reply in the whole chat with recorded file changes (may be off-page). */
+  findLatestFileChangesMessage(conversationId: string): Promise<import("./messages").ChatMessage | undefined>;
   createChatConversation(request: CreateChatConversationRequest): Promise<StartReviewResult>;
   renameChatConversation(request: RenameChatConversationRequest): Promise<ChatTitleState | undefined>;
   setChatArchived(request: SetChatArchivedRequest): Promise<Conversation | undefined>;

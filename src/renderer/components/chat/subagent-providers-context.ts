@@ -13,8 +13,12 @@ export interface SubagentProvidersActions {
   update: (change: SubagentProviderChange) => Promise<boolean>;
   /** + on a CLI's row: a new member on it that waits for the User. */
   addMember: (kind: ChatProviderKind) => Promise<boolean>;
-  /** Settings → General, where a CLI is installed and signed in. */
+  /** Settings -> General, where a CLI is installed and signed in. */
   openSetup: () => void;
+  /** Settings -> Plugins & Skills. */
+  openPlugins?: () => void;
+  /** Settings -> Environment (GH_TOKEN and local variables). */
+  openEnvironment?: () => void;
 }
 
 export const SubagentProvidersContext = createContext<SubagentProvidersActions | undefined>(undefined);

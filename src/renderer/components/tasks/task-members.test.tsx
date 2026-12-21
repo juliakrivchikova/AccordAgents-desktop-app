@@ -145,7 +145,10 @@ test("the side panel lists a split task's members under its row; a click opens t
   assert.doesNotMatch(row?.querySelector(".chat-task-meta")?.textContent ?? "", /1\/3|comment/);
   const members = [...view.host.querySelectorAll("[data-testid=chat-task-member]")];
   assert.deepEqual(members.map((item) => item.querySelector(".chat-task-member-handle")?.textContent), ["taylor", "drew"]);
-  assert.equal(members[0]!.querySelector(".chat-task-meta")?.textContent, "In progress·Running·2/4·Writing hubTasks");
+  assert.deepEqual(
+    [...members[0]!.querySelectorAll(".chat-task-meta > *")].map((node) => node.textContent),
+    ["In progress", "Running", "2/4", "Writing hubTasks"]
+  );
   assert.equal(members[0]!.querySelector(".chat-agent-dot")?.className, "chat-agent-dot is-running");
   assert.equal(members[1]!.querySelector(".chat-task-meta")?.textContent, "Backlog");
   click(members[1]);
@@ -158,7 +161,7 @@ test("the side panel lists a split task's members under its row; a click opens t
   click(view.host.querySelector("[data-testid=chat-tasks-fold]"));
   assert.equal(view.host.querySelector("[data-testid=chat-task-row]"), null);
   assert.equal(view.host.querySelector("[data-testid=chat-tasks-fold]")?.getAttribute("aria-expanded"), "false");
-  assert.equal(view.host.querySelector("[data-testid=chat-tasks-fold] .chat-tasks-fold-count")?.textContent, "1");
+  assert.equal(view.host.querySelector("[data-testid=chat-tasks-fold] .chat-side-fold-count")?.textContent, "1");
   click(view.host.querySelector("[data-testid=chat-tasks-fold]"));
   assert.ok(view.host.querySelector("[data-testid=chat-task-row]"));
 

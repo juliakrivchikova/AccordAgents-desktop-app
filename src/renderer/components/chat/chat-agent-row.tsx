@@ -99,8 +99,8 @@ export function ChatAgentCard(props: { row: ChatAgentRowData; detail: string; ba
       {props.detail && <span className="chat-agent-card-line">{props.detail}</span>}
       <span className="chat-agent-card-line">
         {row.status !== "idle" && <span className={`chat-agent-card-status is-${row.status}`}>{row.statusLabel ?? SESSIONS_WORK_STATUS_LABELS[row.status]}</span>}
-        {time !== undefined && <>{row.status !== "idle" && " · "}{time}</>}
-        {background && <>{(row.status !== "idle" || time !== undefined) && " · "}{background}</>}
+        {time !== undefined && <>{row.status !== "idle" && ", "}{time}</>}
+        {background && <>{(row.status !== "idle" || time !== undefined) && ", "}{background}</>}
       </span>
       {line && <span className="chat-agent-card-now">{line}</span>}
       {props.environmentPending && (

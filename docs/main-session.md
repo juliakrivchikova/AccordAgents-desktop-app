@@ -1292,43 +1292,54 @@ once, in the main session's text, which every CLI's main session gets.
     a dot while an Accord is open); the view switch is in the chat title's
     menu and the roster's popover is not shown. The side panel has no title,
     only its close button, as Claude desktop's right panel (the User,
-    2026-11-21), and is laid out as T3 Code's (the User, 2026-11-22;
-    `chat-members-panel.tsx`, `chat-agent-row.tsx`): sections divided by a
-    hairline; the chat's latest Accord as a row; then "Agents · N running"
-    (just "Agents" while none runs), the sessions the main session
-    delegated, never the main session itself (its settings are its
-    composer's controls), one 32px line each: the provider's bare glyph
-    with a dot only while its state matters, its only mark of it in the row
-    (no state words there; the User, 2026-11-22): Running, the accent, the
-    dot fading in and out with the app's own pulse (`chat-rt-pulse`, still
-    for reduced motion); Waiting for
-    you, amber; a session that ended (done, failed, stopped) or never
-    worked has no dot, in Previous agents and anywhere else, its hover
-    card says it (only the states `SessionsWorkStatus` has; Waiting for you also while its run is live when the User
-    holds its turn: its CLI's tool permission, a connector sign-in, a Codex
-    approval naming its run, or a choice or mention question of its that no
-    newer turn of its went past (`sessionsMembersWaitingForUser`,
-    `approvalHoldsTurn`); a request that returns at once, such as a script,
-    a role or a member, does not; its task rows and its session's header
-    say the same, and the phone reads it from its permission cards'
-    `requesterParticipantId` and `holdsTurn`), the title on one line, and
-    muted at the end how long it runs ("8m", T3 Code's compact time) or
-    worked (one waiting for the User: from its turn's start to when it
+    2026-11-21), and follows the unified Variant A flat layout (the User,
+    2026-11-22 and Accord v2 `docs/design/side-panel-v2/`;
+    `chat-members-panel.tsx`, `chat-agent-row.tsx`, `side-panel/`): 28px
+    headers and single-line rows divided by subtle hairlines, with no middle-dot
+    separators; the chat's latest Accord as a row; then Tasks (when present);
+    then collapsible Agents (open by default without tasks, folded by default
+    with tasks, remembering explicit per-chat choices) with quiet running and
+    waiting counters in the header, listing the sessions the main session
+    delegated (never the main session itself, whose settings stay in its
+    composer), one 28px line each: the provider's bare glyph with a dot only
+    while its state matters, its only mark of it in the row (no state words
+    there; the User, 2026-11-22): Running, the accent, the dot fading in and
+    out with the app's own pulse (`chat-rt-pulse`, still for reduced motion);
+    Waiting for you, amber; a session that ended (done, failed, stopped) or
+    never worked has no dot, in History and anywhere else, its hover card says
+    it (only the states `SessionsWorkStatus` has; Waiting for you also while
+    its run is live when the User holds its turn: its CLI's tool permission, a
+    connector sign-in, a Codex approval naming its run, or a choice or mention
+    question of its that no newer turn of its went past
+    (`sessionsMembersWaitingForUser`, `approvalHoldsTurn`); a request that
+    returns at once, such as a script, a role or a member, does not; its task
+    rows and its session's header say the same, and the phone reads it from its
+    permission cards' `requesterParticipantId` and `holdsTurn`), the title on
+    one line, and muted at the end how long it runs ("8m", T3 Code's compact
+    time) or worked (one waiting for the User: from its turn's start to when it
     began to wait), the same on every row; no model in a row (the User,
-    2026-11-22): its model and effort are in its hover card, its state in
-    words in its hover card and its accessible name. The phone's side panel
-    draws the same rows, without Stop all. Hovering a row that runs shows a quiet square
+    2026-11-22): its model and effort are in its hover card, its state in words
+    in its hover card and its accessible name. The phone's side panel draws the
+    same rows, without Stop all. Hovering a row that runs shows a quiet square
     Stop in the time's place (only while it runs: one waiting for her is
-    stopped from its session or answered); there is no Stop all. Hovering a row shows,
-    to its left, T3 Code's card: the title, CLI · model · effort (or "Default
-    effort") · access mode (and a non-generic role), the state · full time · "N background tasks", then
-    what it does now (its newest step) or how its task ended (its reply's
-    first line, or why it failed). While one runs or waits for the User the
-    ended ones are folded under "Previous agents" (its count while
-    folded); those no longer in the chat are folded under "Removed"
-    (`sessionsFormerMembers`). With nothing delegated it says nothing. A member opens its **whole session** in the
-    same panel (Back to the list) with its … menu in its header and a composer
-    that writes to it only; a removed member's session is read-only;
+    stopped from its session or answered); there is no Stop all. Hovering a row
+    shows, to its left, T3 Code's card: the title, CLI, model, effort (or
+    "Default effort"), access mode (and a non-generic role), the state, full
+    time, "N background tasks", then what it does now (its newest step) or how
+    its task ended (its reply's first line, or why it failed). While another
+    delegated agent runs or waits for the User, ended agent sessions fold under
+    a single "History" subfold inside Agents (keeping its count visible),
+    alongside removed agent sessions (`sessionsFormerMembers`); when no
+    delegated agent is active, finished sessions stay directly under their
+    provider. Below Agents come Changes (latest reply with recorded file changes across the whole
+    chat), Pull requests (chat and task links plus unambiguous local branch
+    PRs, capped at 4 rows with Show all), Background tasks (chat-wide running
+    background work across the main session and subagents), Artifacts (static
+    28px header with `+` when empty), Attachments (collapsed by default, hidden
+    when empty, fixed right hover slot), and MCP servers (CLI-reported runtime
+    surface only, collapsed by default). A member opens its **whole session** in
+    the same panel (Back to the list) with its … menu in its header and a
+    composer that writes to it only; a removed member's session is read-only;
   - the word "members" is never shown (desktop and phone): "Side panel",
     "Back", "Close";
   - no threads UI: every message has one place (`sessionsViewLane`); the

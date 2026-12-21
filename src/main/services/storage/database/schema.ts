@@ -109,7 +109,11 @@ export class Schema {
          where ${pendingReplyRowHintSql("payload_json")};
        create index if not exists idx_conversation_open_request on conversation_messages(conversation_id) where ${openRequestRowHint};
        create index if not exists idx_conversation_messages_attachments on conversation_messages(conversation_id, sequence)
-         where instr(payload_json, 'Attachments"') > 0;`,
+         where instr(payload_json, 'Attachments"') > 0;
+       create index if not exists idx_conversation_messages_file_changes on conversation_messages(conversation_id, sequence)
+         where instr(payload_json, '"fileChanges"') > 0;
+       create index if not exists idx_conversation_messages_pr_links on conversation_messages(conversation_id, sequence)
+         where instr(payload_json, '/pull/') > 0;`,
       SQLITE_MIGRATION_TIMEOUT_MS
     );
     // The requests asked to be answered within their requester's call, so

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { CaretRightIcon, PlusIcon, PushPinIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
@@ -13,6 +13,7 @@ import { subagentMemberRuntime } from "../../../shared/subagentProviders";
 import type { ChatParticipant, ChatProviderKind } from "../../../shared/types";
 
 import { IconButton } from "../primitives";
+import { SidePanelSection, SidePanelSubfold } from "../side-panel/side-panel-section";
 import { ChatSubagentSettings } from "./chat-subagent-settings";
 import { ProviderIcon } from "./provider-icon";
 import { hasThreadOverride, type SubagentPanelProvider } from "./subagent-panel";
@@ -46,16 +47,19 @@ export function ChatSubagentsSection(props: {
   machines: MachineListResult;
   add?: SubagentAddRequest;
   renderRow: (row: SessionsMemberRow) => JSX.Element;
-  /** Folded under the chat's tasks: one "Agents" row with how many run,
-   *  opened with a click. */
+  /** Folded state remembered per chat (open by default without tasks, folded with tasks). */
   fold?: { open: boolean; toggle: () => void };
+  /** Earlier and removed agent sessions folded inside Agents. */
+  history?: { count: number; open: boolean; onToggle: () => void; content: ReactNode };
 }): JSX.Element {
   const actions = useSubagentProvidersActions();
   const [open, setOpen] = useState<ReadonlySet<ChatProviderKind>>(new Set());
   // The Accord's request to add an agent, once Add was opened for it: Add does
   // not open again for it when it shows again later.
   const [answered, setAnswered] = useState<number>();
+  const [dismissedAddKey, setDismissedAddKey] = useState<number>();
   const running = props.providers.reduce((count, provider) => count + provider.running, 0);
+  const waiting = props.providers.reduce((count, provider) => count + provider.waiting, 0);
   const toggle = (kind: ChatProviderKind): void => setOpen((current) => {
     const next = new Set(current);
     if (!next.delete(kind)) next.add(kind);
@@ -68,26 +72,51 @@ export function ChatSubagentsSection(props: {
   // That line answered the request: a CLI taken out afterwards does not open Add by itself.
   if (accordSetup && props.add && answered !== props.add.key) setAnswered(props.add.key);
   const empty = props.providers.length === 0 && !props.checking;
-  const runningMark = running > 0 && <span className="chat-subagents-running" data-testid="chat-subagents-running"><i aria-hidden />{running} running</span>;
-  const foldToggle = props.fold && (
-    <button type="button" className="chat-tasks-fold" aria-expanded={props.fold.open} onClick={props.fold.toggle} data-testid="chat-agents-fold">
-      <CaretRightIcon className="chat-tasks-fold-caret" size={12} aria-hidden />
-      <span>Agents</span>
-      {runningMark}
-    </button>
-  );
-  if (props.fold && !props.fold.open) {
-    return <div className="chat-side-section" data-testid="chat-members-agents">{foldToggle}</div>;
-  }
+  // User-initiated Accord setup temporarily reveals Agents without overwriting saved fold state.
+  const forcedOpenForAdd = props.add !== undefined && dismissedAddKey !== props.add.key;
+  const effectiveFold = props.fold
+    ? (forcedOpenForAdd
+      ? {
+          open: true,
+          toggle: () => {
+            setDismissedAddKey(props.add!.key);
+            if (props.fold!.open) props.fold!.toggle();
+          }
+        }
+      : props.fold)
+    : undefined;
+  const headerStatus = (running > 0 || waiting > 0) ? (
+    <>
+      {running > 0 && (
+        <span className="chat-side-status is-info" data-testid="chat-subagents-running">
+          {running} running
+        </span>
+      )}
+      {waiting > 0 && (
+        <span className="chat-side-status is-warning" data-testid="chat-subagents-waiting">
+          {waiting} waiting
+        </span>
+      )}
+    </>
+  ) : undefined;
   return (
-    <div className="chat-side-section" data-testid="chat-members-agents">
-      <div className="chat-subagents-head">
-        {foldToggle || <><h3 className="chat-side-heading">Agents</h3>{runningMark}</>}
-        <span className="grow" />
-        {canAdd && <ChatSubagentAdd key={props.add?.key} addable={props.addable}
-          openAtStart={Boolean(props.add?.forAccord) && props.add?.key !== answered} note={props.add?.forAccord ? ACCORD_NEEDS_AGENT_LINE : undefined}
-          onClosed={() => setAnswered(props.add?.key)} />}
-      </div>
+    <SidePanelSection
+      title="Agents"
+      count={props.providers.length}
+      fold={effectiveFold}
+      status={headerStatus}
+      testId="chat-members-agents"
+      foldTestId="chat-agents-fold"
+      action={canAdd ? (
+        <ChatSubagentAdd
+          key={props.add?.key}
+          addable={props.addable}
+          openAtStart={Boolean(props.add?.forAccord) && props.add?.key !== answered}
+          note={props.add?.forAccord ? ACCORD_NEEDS_AGENT_LINE : undefined}
+          onClosed={() => setAnswered(props.add?.key)}
+        />
+      ) : undefined}
+    >
       {(empty || accordSetup) && (
         <div className="chat-subagents-empty" data-testid="chat-subagents-empty">
           <p className={accordSetup ? "is-note" : undefined} data-testid={accordSetup ? "chat-subagents-note" : undefined}>
@@ -101,7 +130,19 @@ export function ChatSubagentsSection(props: {
           onMemberAdded={() => setOpen((current) => new Set(current).add(provider.kind))}
           main={props.main} machines={props.machines} renderRow={props.renderRow} />
       ))}
-    </div>
+      {props.history && (
+        <SidePanelSubfold
+          title="History"
+          count={props.history.count}
+          open={props.history.open}
+          onToggle={props.history.onToggle}
+          testId="chat-members-history"
+          toggleTestId="chat-members-history-toggle"
+        >
+          {props.history.content}
+        </SidePanelSubfold>
+      )}
+    </SidePanelSection>
   );
 }
 
@@ -169,8 +210,8 @@ function SubagentCount(props: { provider: SubagentPanelProvider }): JSX.Element 
     return null;
   }
   return (
-    <span className={`chat-subagent-count${props.provider.waiting > 0 ? " is-waiting" : ""}`} data-testid="chat-subagent-count">
-      <i aria-hidden />{active}
+    <span className={`chat-side-status ${props.provider.waiting > 0 ? "is-warning" : "is-info"}`} data-testid="chat-subagent-count">
+      {active}
     </span>
   );
 }
@@ -222,7 +263,7 @@ function ChatSubagentAdd(props: {
   return (
     <Popover open={open} onOpenChange={change}>
       <PopoverTrigger asChild>
-        <IconButton icon={PlusIcon} label="Add agent" tooltip="Add agent" data-testid="chat-subagent-add" />
+        <IconButton size="xs" icon={PlusIcon} label="Add agent" tooltip="Add agent" data-testid="chat-subagent-add" />
       </PopoverTrigger>
       <PopoverContent align="end" className="chat-subagent-pop w-[300px] gap-0 p-0">
         {props.note && <p className="chat-subagent-pick-note" data-testid="chat-subagents-note">{props.note}</p>}

@@ -21,7 +21,7 @@
   --ui-primary-hover: #6447c4;
   --ui-primary-fg: #ffffff;
   --ui-select-bg: rgba(115, 87, 208, 0.1);
-  --ui-select-fg: #5a3fb8;
+  --ui-select-fg: #6049a8;
   /* Hovered and chosen rows (sidebar, lists, options) take a light tint of
      the brand color, never a gray fill (the User, 2026-11-22). */
   --ui-row-hover: rgba(115, 87, 208, 0.06);
@@ -32,21 +32,21 @@
   --ui-focus: rgba(115, 87, 208, 0.35);
   /* Keyboard focus on controls: a solid ring, 3:1 or more on every surface. */
   --ui-focus-ring: #7357d0;
-  --ui-link: #6447c4;
-  --ui-success: #15803d;
-  --ui-warning: #b45309;
-  --ui-danger: #dc2626;
-  --ui-info: #2563eb;
-  --ui-success-dot: #22c55e;
-  --ui-warning-dot: #f59e0b;
-  --ui-danger-dot: #ef4444;
-  --ui-info-dot: #3b82f6;
+  --ui-link: #674eb3;
+  --ui-success: #24784a;
+  --ui-warning: #9e5c12;
+  --ui-danger: #c23b38;
+  --ui-info: #2f67b8;
+  --ui-success-dot: #3ba66a;
+  --ui-warning-dot: #d18d26;
+  --ui-danger-dot: #d8524e;
+  --ui-info-dot: #4c82d1;
   /* A change's added and removed lines (file changes, the panel's diff). */
-  --ui-diff-added-bg: color-mix(in srgb, var(--ui-success) 10%, transparent);
-  --ui-diff-removed-bg: color-mix(in srgb, var(--ui-danger) 9%, transparent);
-  /* The numbers and sign beside a changed line, a shade stronger than the line. */
-  --ui-diff-added-gutter-bg: color-mix(in srgb, var(--ui-success) 18%, transparent);
-  --ui-diff-removed-gutter-bg: color-mix(in srgb, var(--ui-danger) 16%, transparent);
+  --ui-diff-added-bg: color-mix(in srgb, var(--ui-success) 7%, transparent);
+  --ui-diff-removed-bg: color-mix(in srgb, var(--ui-danger) 7%, transparent);
+  /* Patch numbers layer the gutter tint over the line tint. */
+  --ui-diff-added-gutter-bg: color-mix(in srgb, var(--ui-success) 8%, transparent);
+  --ui-diff-removed-gutter-bg: color-mix(in srgb, var(--ui-danger) 8%, transparent);
   --ui-code-bg: #f4f4f6;
   --ui-tooltip-bg: #18181b;
   --ui-tooltip-fg: #fafafa;
@@ -149,41 +149,16 @@
   --app-code-selection: #d9d2f5;
   --app-code-cursor: #16191f;
   --app-user-bub: var(--ui-bg-subtle);
-  --app-success: #08794e;
-  --app-success-soft: #e8f8f1;
-  --app-success-border: #b8e5cf;
   --app-status-neutral-text: #344054;
   --app-status-neutral-bg: #edf1f6;
   --app-status-neutral-border: #c9d3e1;
-  --app-status-info-text: #3730a3;
-  --app-status-info-bg: #eef1ff;
-  --app-status-info-border: #b7c2ff;
-  --app-status-success-text: #075e3f;
-  --app-status-success-bg: #ddf7ea;
-  --app-status-success-border: #7fd6ad;
-  --app-status-warning-text: #764900;
-  --app-status-warning-bg: #fff2c2;
-  --app-status-warning-border: #e8bd48;
-  --app-status-danger-text: #9f2e27;
-  --app-status-danger-bg: #ffebe9;
-  --app-status-danger-border: #ec9f97;
   --app-status-muted-text: #5d6676;
   --app-status-muted-bg: #f1f3f7;
   --app-status-muted-border: #d3d9e4;
-  --app-warning: #c98a13;
-  --app-warning-soft: #fbf4e2;
-  --app-warning-border: #ecd9a8;
-  --app-danger: #b3352d;
-  --app-danger-soft: #fff0ef;
-  --app-danger-border: #f2c0bb;
-  /* An urgent alert's card header: a saturated red, the same in both themes. */
   --app-avatar-bg: #f8fbff;
   --app-avatar-border: #cbd5e1;
   --app-avatar-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
-  --app-info: #376cc8;
-  --app-info-strong: #2459b2;
-  --app-info-soft: #edf4ff;
-  --app-info-border: #b9d0ff;
+  --app-info-strong: #2758a0;
   --app-info-fg: #ffffff;
   --app-border-subtle: var(--ui-border-subtle);
   --brand-anthropic: #d97757;
@@ -299,7 +274,6 @@
   --muted-foreground: var(--ui-text-3);
   --accent: var(--ui-select-bg);
   --accent-foreground: var(--ui-select-fg);
-  --destructive: #b3352d;
   --border: var(--ui-border);
   --input: var(--ui-border-strong);
   --ring: var(--app-focus-border);
@@ -363,22 +337,26 @@
   --ui-primary-hover: #6447c4;
   --ui-primary-fg: #ffffff;
   --ui-select-bg: rgba(143, 120, 232, 0.16);
-  --ui-select-fg: #c7b9ff;
+  --ui-select-fg: #b5a6eb;
   --ui-row-hover: rgba(143, 120, 232, 0.08);
   --ui-row-active: rgba(143, 120, 232, 0.16);
   --ui-card-hover-bg: color-mix(in srgb, var(--ui-focus-ring) 6%, var(--ui-bg));
   --ui-card-hover-border: color-mix(in srgb, var(--ui-focus-ring) 35%, var(--ui-border));
   --ui-focus: rgba(143, 120, 232, 0.45);
   --ui-focus-ring: #8f78e8;
-  --ui-link: #a996f2;
-  --ui-success: #4ade80;
-  --ui-warning: #fbbf24;
-  --ui-danger: #f87171;
-  --ui-info: #60a5fa;
-  --ui-diff-added-bg: color-mix(in srgb, var(--ui-success) 12%, transparent);
-  --ui-diff-removed-bg: color-mix(in srgb, var(--ui-danger) 12%, transparent);
-  --ui-diff-added-gutter-bg: color-mix(in srgb, var(--ui-success) 20%, transparent);
-  --ui-diff-removed-gutter-bg: color-mix(in srgb, var(--ui-danger) 20%, transparent);
+  --ui-link: #a694e6;
+  --ui-success: #5ec285;
+  --ui-warning: #dfa948;
+  --ui-danger: #e67d7a;
+  --ui-info: #6fa8e8;
+  --ui-success-dot: var(--ui-success);
+  --ui-warning-dot: var(--ui-warning);
+  --ui-danger-dot: var(--ui-danger);
+  --ui-info-dot: var(--ui-info);
+  --ui-diff-added-bg: color-mix(in srgb, var(--ui-success) 8%, transparent);
+  --ui-diff-removed-bg: color-mix(in srgb, var(--ui-danger) 8%, transparent);
+  --ui-diff-added-gutter-bg: color-mix(in srgb, var(--ui-success) 9%, transparent);
+  --ui-diff-removed-gutter-bg: color-mix(in srgb, var(--ui-danger) 9%, transparent);
   --ui-code-bg: #1d1d21;
   --ui-tooltip-bg: #ececef;
   --ui-tooltip-fg: #121214;
@@ -441,40 +419,16 @@
   --app-code-selection: #3b3554;
   --app-code-cursor: #f1f3f7;
   --app-user-bub: var(--ui-bg-subtle);
-  --app-success: #78d9aa;
-  --app-success-soft: #143b2c;
-  --app-success-border: #246e50;
   --app-status-neutral-text: #d7dce7;
   --app-status-neutral-bg: #222834;
   --app-status-neutral-border: #4b5568;
-  --app-status-info-text: #dfe4ff;
-  --app-status-info-bg: #20284d;
-  --app-status-info-border: #5364b6;
-  --app-status-success-text: #b7f7d8;
-  --app-status-success-bg: #123527;
-  --app-status-success-border: #3aa574;
-  --app-status-warning-text: #ffe4a0;
-  --app-status-warning-bg: #38280f;
-  --app-status-warning-border: #92681f;
-  --app-status-danger-text: #ffc2ba;
-  --app-status-danger-bg: #421f1d;
-  --app-status-danger-border: #a84a40;
   --app-status-muted-text: #c3c8d2;
   --app-status-muted-bg: #1b202b;
   --app-status-muted-border: #3b4352;
-  --app-warning: #f1c86c;
-  --app-warning-soft: #3b2d12;
-  --app-warning-border: #705218;
-  --app-danger: #ff8b7e;
-  --app-danger-soft: #421f1d;
-  --app-danger-border: #823c35;
   --app-avatar-bg: #1b202b;
   --app-avatar-border: #3a4353;
   --app-avatar-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
-  --app-info: #5a9cf8;
-  --app-info-strong: #8fbaff;
-  --app-info-soft: #182740;
-  --app-info-border: #38507e;
+  --app-info-strong: #92bcef;
   --app-info-fg: #07111f;
   --app-border-subtle: var(--ui-border-subtle);
   --brand-anthropic: #e8896b;
@@ -503,7 +457,6 @@
   --muted-foreground: var(--ui-text-3);
   --accent: var(--ui-select-bg);
   --accent-foreground: var(--ui-select-fg);
-  --destructive: #ff8b7e;
   --border: var(--ui-border);
   --input: var(--ui-border-strong);
   --ring: var(--app-focus-border);
@@ -541,6 +494,41 @@
   --app-terminal-bright-magenta: #d670d6;
   --app-terminal-bright-cyan: #29b8db;
   --app-terminal-bright-white: #e5e5e5;
+}
+
+/* Resolve legacy colors on each theme root, including nested appearance previews. */
+:root,
+.appearance-preview-light,
+.dark {
+  --destructive: var(--ui-danger);
+
+  --app-success: var(--ui-success);
+  --app-success-soft: color-mix(in srgb, var(--ui-success) 7%, var(--ui-bg-elevated));
+  --app-success-border: color-mix(in srgb, var(--ui-success) 28%, var(--ui-bg-elevated));
+  --app-status-success-text: var(--ui-success);
+  --app-status-success-bg: var(--app-success-soft);
+  --app-status-success-border: var(--app-success-border);
+
+  --app-warning: var(--ui-warning);
+  --app-warning-soft: color-mix(in srgb, var(--ui-warning) 7%, var(--ui-bg-elevated));
+  --app-warning-border: color-mix(in srgb, var(--ui-warning) 28%, var(--ui-bg-elevated));
+  --app-status-warning-text: var(--ui-warning);
+  --app-status-warning-bg: var(--app-warning-soft);
+  --app-status-warning-border: var(--app-warning-border);
+
+  --app-danger: var(--ui-danger);
+  --app-danger-soft: color-mix(in srgb, var(--ui-danger) 7%, var(--ui-bg-elevated));
+  --app-danger-border: color-mix(in srgb, var(--ui-danger) 28%, var(--ui-bg-elevated));
+  --app-status-danger-text: var(--ui-danger);
+  --app-status-danger-bg: var(--app-danger-soft);
+  --app-status-danger-border: var(--app-danger-border);
+
+  --app-info: var(--ui-info);
+  --app-info-soft: color-mix(in srgb, var(--ui-info) 7%, var(--ui-bg-elevated));
+  --app-info-border: color-mix(in srgb, var(--ui-info) 28%, var(--ui-bg-elevated));
+  --app-status-info-text: var(--ui-info);
+  --app-status-info-bg: var(--app-info-soft);
+  --app-status-info-border: var(--app-info-border);
 }
 
 * {

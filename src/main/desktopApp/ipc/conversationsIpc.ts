@@ -86,4 +86,9 @@ export function registerConversationsIpc(desktopApp: DesktopApp, ipc: Pick<typeo
     typeof conversationId === "string" && typeof participantId === "string"
       ? desktopApp.storageService.findRunningParticipantMessage(conversationId, participantId)
       : undefined);
+
+  ipc.handle("conversations:find-latest-file-changes", async (_event, id: string) =>
+    typeof id === "string" && id.trim()
+      ? (await desktopApp.chatService.settleForConversationRead(id.trim()), desktopApp.storageService.findLatestFileChangesMessage(id.trim()))
+      : undefined);
 }

@@ -575,7 +575,7 @@
 .settings-view .gen-aws-progress li.is-failed,
 .gen-aws-dialog .gen-aws-progress li.is-failed {
   color: var(--app-danger);
-  font-weight: 650;
+  font-weight: 500;
 }
 
 .settings-view .gen-aws-progress li.is-failed > span:first-child,
@@ -649,7 +649,7 @@
 .device-pairing-state {
   color: var(--app-danger);
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 500;
   line-height: 1.2;
 }
 

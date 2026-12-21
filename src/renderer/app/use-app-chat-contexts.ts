@@ -26,7 +26,9 @@ export function useAppChatContexts(state: AppState, chatActions: ChatActions, na
     hosts: state.settings.cliProviderHosts ?? [],
     update: (change) => updateSubagentsRef.current(change),
     addMember: (kind) => addMemberRef.current(kind),
-    openSetup: () => openSettingsSection("general")
+    openSetup: () => openSettingsSection("general"),
+    openPlugins: () => openSettingsSection("plugins"),
+    openEnvironment: () => openSettingsSection("environment")
   }), [state.agents, state.settings.providers, state.settings.cliProviderHosts, openSettingsSection]);
   const urgentAlertActions = React.useMemo(() => ({
     openAlertSettings: () => openSettingsSection("alerts"),

@@ -22,16 +22,19 @@ export function sqlStringPairList(values: Array<[string, string]>): string {
     : "(('', ''))";
 }
 
-export function parseHexJson<T>(value: unknown, context: string): T {
+function decodeHex(value: unknown, context: string, kind: "JSON" | "text"): string {
   if (typeof value !== "string" || value.length % 2 !== 0 || !/^[0-9a-f]*$/i.test(value)) {
-    throw new Error(`Invalid hexadecimal JSON returned for ${context}.`);
+    throw new Error(`Invalid hexadecimal ${kind} returned for ${context}.`);
   }
-  let json: string;
   try {
-    json = UTF8_DECODER.decode(Buffer.from(value, "hex"));
+    return UTF8_DECODER.decode(Buffer.from(value, "hex"));
   } catch {
-    throw new Error(`Invalid UTF-8 JSON returned for ${context}.`);
+    throw new Error(`Invalid UTF-8 ${kind} returned for ${context}.`);
   }
+}
+
+export function parseHexJson<T>(value: unknown, context: string): T {
+  const json = decodeHex(value, context, "JSON");
   try {
     return JSON.parse(json) as T;
   } catch {
@@ -40,14 +43,7 @@ export function parseHexJson<T>(value: unknown, context: string): T {
 }
 
 export function parseHexText(value: unknown, context: string): string {
-  if (typeof value !== "string" || value.length % 2 !== 0 || !/^[0-9a-f]*$/i.test(value)) {
-    throw new Error(`Invalid hexadecimal text returned for ${context}.`);
-  }
-  try {
-    return UTF8_DECODER.decode(Buffer.from(value, "hex"));
-  } catch {
-    throw new Error(`Invalid UTF-8 text returned for ${context}.`);
-  }
+  return decodeHex(value, context, "text");
 }
 
 export function sqliteBoolean(value: number | string | boolean | null | undefined): boolean {

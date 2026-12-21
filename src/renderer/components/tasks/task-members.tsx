@@ -6,7 +6,7 @@ import type { TaskLive, TaskMember } from "../../../shared/tasks";
 import type { ChatProviderKind } from "../../../shared/types";
 import { ChatProviderMark, ChatProviderMarkSlot } from "../chat/chat-member-mark";
 import { IconButton } from "../primitives";
-import { joined, taskStatusParts } from "./task-status-parts";
+import { taskStatusParts } from "./task-status-parts";
 import { TaskPlanSteps, TaskSectionHead } from "./task-sections";
 
 export interface TaskMembersProps {
@@ -58,7 +58,7 @@ export const TaskMembers = (props: TaskMembersProps): JSX.Element => {
                 {openSession
                   ? <button type="button" className="task-member-handle" onClick={openSession} data-testid="task-member-handle">{member.handle}</button>
                   : <span className="task-member-handle">{member.handle}</span>}
-                <span className="chat-task-meta">{joined(taskStatusParts(status))}</span>
+                <span className="chat-task-meta">{taskStatusParts(status)}</span>
                 {/* Its step shows once, in its plan (mockup v7, 13). */}
                 {status.detail && (status.tone !== "run" || !open) && <span className="chat-task-detail">{status.detail}</span>}
                 <span className="grow" />

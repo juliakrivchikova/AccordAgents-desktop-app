@@ -259,8 +259,8 @@ machines and members reach them through it; nothing keeps a copy.
   `app_tasks_create` in Blocked): one short line, at most
   `TASK_BLOCKED_REASON_MAX_CHARS`; without one the move is refused. It is
   kept as the task's `columnNote` (a part's `note`), shown on its card
-  ("Needs the AWS key · 2h"), in the side panel line ("Blocked · Waits for
-  @main · Needs the AWS key") and in its history ("Moved to Blocked: …");
+  ("Needs the AWS key · 2h"), in the desktop side panel task list row with spaced
+  parts ("Blocked  Waits for @main  Needs the AWS key") and in its history ("Moved to Blocked: …");
   members read it as `movedBecause` (`blockedBecause` on a part). Said again
   in Blocked it replaces the reason; the next move clears it, and its
   member working meanwhile does not (unlike the app's notes). A reason given
@@ -317,18 +317,22 @@ machines and members reach them through it; nothing keeps a copy.
   when the app moved it, or its member's blocked reason; the Paused column "Paused 6d"; the
   others "Since …". A task left In progress with nobody at it says
   "Since …", and the reminders above go out.
-  In the side panel (rows, the task view's assignee and members) the line
-  is always the column first, grey, then the assignee's session state in its
-  colour, then its detail: "In progress · Running · step", "In progress ·
-  2 background tasks", "Blocked · Waits for answer · 5m" (the User,
-  2026-12-03: purple is only for the word Running, and the column is always
-  second after the title). With no session state the detail is the app's
-  reason, else "since …". A split task's row says only "Column · N members";
-  its members' rows say their part's column, then their state. Board cards
-  keep the words above: a card already stands in its column. Neither a card
-  nor a side panel row counts comments: only the task's Comments heading
-  does, and a card's footer keeps its chat's name (the User, 2026-12-03,
-  as mockups v7 13 and 16).
+  In the desktop side panel task list (`ChatTasksSection`), the metadata line
+  renders optional type and red priority before the column (grey), then the
+  assignee's session state in its colour, then plan progress and detail
+  separated by spacing and commas (no middle dots): "Feature  In progress
+  Running  2/6  step", "In progress  2 background tasks", "Bug  Critical
+  Blocked  Waits for answer  2h" (the User, 2026-12-03: purple is only for the
+  word Running, and the column is always second after the title; optional type
+  and red priority labels precede it as rendered since commit 82255979). With no session state the detail is the app's reason, else
+  "since …". A split task's row shows optional type/priority, its column and
+  "N members"; its members' rows show their part's column, then their state.
+  In the open task detail view, member rows (`TaskMembers`) also separate
+  column and state with spacing (no middle dot) while keeping their existing
+  detail text; board cards keep their existing formatting. Neither a card nor a
+  side panel row counts comments: only the task's Comments heading does, and a
+  card's footer keeps its chat's name (the User, 2026-12-03, as mockups v7 13
+  and 16).
 - **Background stopped** (the User, 2026-12-02: lost background work is
   shown, nothing is woken): a task whose live state had background work
   (`backgroundLabels`, as the CLI described them) while its member now has

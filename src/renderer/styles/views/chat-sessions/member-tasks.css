@@ -33,7 +33,7 @@
   background: var(--app-surface);
   color: var(--app-text);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--ui-fs-13);
   text-align: left;
   cursor: pointer;
 }
@@ -79,7 +79,7 @@
 .chat-accord-row-status {
   flex: none;
   color: var(--app-text-secondary);
-  font-size: 12px;
+  font-size: var(--ui-fs-12);
   font-variant-numeric: tabular-nums;
 }
 

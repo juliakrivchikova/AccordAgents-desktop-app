@@ -44,6 +44,7 @@ import type { CloudRunAwsService } from "../services/cloudRunAws";
 import type { AwsWorkerSetupService } from "../services/awsWorkerSetup";
 import type { DebugLogService } from "../services/debugLogs";
 import type { GitService } from "../services/git";
+import type { PullRequestsService } from "../services/github/pullRequests";
 import type { ProviderRunner } from "../services/providers";
 import type { MachineAgentSetupPublisher } from "../services/machineAgentSetup/publisher";
 import type { LocalFileOpenerService } from "../services/localFileOpener";
@@ -90,6 +91,7 @@ export interface DesktopApp {
   teamDevice: boolean;
   crashReportingStart: CrashReportingStartResult | { active: false; error?: string };
   gitService: GitService;
+  pullRequestsService: PullRequestsService;
   settingsService: SettingsService;
   agentEnvironmentService: AgentEnvironmentService;
   sqliteExecutable: string;

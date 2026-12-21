@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowUpRightIcon, CaretRightIcon, KanbanIcon } from "@phosphor-icons/react";
+import { ArrowUpRightIcon, KanbanIcon } from "@phosphor-icons/react";
 
 import { memberLiveKey } from "../../../shared/taskLive";
 import { chatTaskGroups, taskDayLabel, taskMemberStatus, taskMembersLabel, taskStatus, type TaskStatusView } from "../../../shared/taskView";
@@ -7,7 +7,8 @@ import type { TaskBoard, TaskLive, TaskSummary } from "../../../shared/tasks";
 import type { ChatProviderKind } from "../../../shared/types";
 import { ChatProviderMark, ChatProviderMarkSlot } from "../chat/chat-member-mark";
 import { IconButton } from "../primitives";
-import { joined, taskStatusParts } from "./task-status-parts";
+import { SidePanelSection, SidePanelSubfold } from "../side-panel/side-panel-section";
+import { sidePanelTaskDetail, taskStatusParts } from "./task-status-parts";
 
 export interface ChatTasksSectionProps {
   tasks: readonly TaskSummary[];
@@ -41,73 +42,71 @@ export const ChatTasksSection = (props: ChatTasksSectionProps): JSX.Element => {
   const statusOf = (task: TaskSummary): TaskStatusView => taskStatus(task, props.lives.get(task.id), now, "panel");
   const { open, closed } = chatTaskGroups(props.tasks, props.board, (task) => statusOf(task).tone);
   const waiting = open.filter((task) => statusOf(task).tone === "wait").length;
-  const shown = props.fold?.open ?? true;
   return (
-    <div className="chat-side-section chat-tasks" data-testid="chat-tasks">
-      <div className="chat-tasks-head">
-        {props.fold
-          ? (
-            <button type="button" className="chat-tasks-fold" aria-expanded={shown} onClick={props.fold.toggle} data-testid="chat-tasks-fold">
-              <CaretRightIcon className="chat-tasks-fold-caret" size={12} aria-hidden="true" />
-              <span>Tasks</span>
-              {!shown && <span className="chat-tasks-fold-count">{open.length}</span>}
-            </button>
-          )
-          : <h3 className="chat-side-heading">Tasks</h3>}
-        {waiting > 0 && <span className="chat-tasks-waits" data-testid="chat-tasks-waits">{waiting} {waiting === 1 ? "waits" : "wait"} for you</span>}
-        <span className="grow" />
-        {props.onOpenBoard && (
-          <IconButton icon={KanbanIcon} size="xs" label="Open board" tooltip="Open board" className="chat-tasks-board" onClick={props.onOpenBoard}
-            data-testid="chat-tasks-open-board" />
-        )}
-      </div>
-      {shown && (
-        <>
-          <ul className="chat-tasks-list">
-            {open.map((task) => (
-              <ChatTaskRow key={task.id} task={task} status={statusOf(task)} pressed={task.id === props.openTaskId} onOpen={() => props.onOpenTask(task.id)}>
-                {task.members?.length ? (
-                  <ChatTaskMembers task={task} lives={props.lives} now={now} kindOf={props.memberKind} onOpenMember={props.onOpenMember} />
-                ) : null}
-              </ChatTaskRow>
-            ))}
-          </ul>
-          {props.closedTotal > 0 && (
-            <div className="chat-tasks-closed" data-testid="chat-tasks-closed">
-              <button type="button" className="chat-tasks-fold" aria-expanded={closedOpen} onClick={() => setClosedOpen((value) => !value)}>
-                <CaretRightIcon className="chat-tasks-fold-caret" size={12} aria-hidden="true" />
-                <span>Closed</span>
-                <span className="chat-tasks-fold-count">{props.closedTotal}</span>
+    <SidePanelSection
+      title="Tasks"
+      count={open.length}
+      fold={props.fold}
+      className="chat-tasks"
+      testId="chat-tasks"
+      foldTestId="chat-tasks-fold"
+      status={waiting > 0 ? (
+        <span className="chat-side-status is-warning" data-testid="chat-tasks-waits">
+          {waiting} {waiting === 1 ? "waits" : "wait"} for you
+        </span>
+      ) : undefined}
+      action={props.onOpenBoard ? (
+        <IconButton
+          icon={KanbanIcon}
+          size="xs"
+          label="Open board"
+          tooltip="Open board"
+          className="chat-tasks-board"
+          onClick={props.onOpenBoard}
+          data-testid="chat-tasks-open-board"
+        />
+      ) : undefined}
+    >
+      <ul className="chat-tasks-list">
+        {open.map((task) => (
+          <ChatTaskRow key={task.id} task={task} status={statusOf(task)} pressed={task.id === props.openTaskId} onOpen={() => props.onOpenTask(task.id)}>
+            {task.members?.length ? (
+              <ChatTaskMembers task={task} lives={props.lives} now={now} kindOf={props.memberKind} onOpenMember={props.onOpenMember} />
+            ) : null}
+          </ChatTaskRow>
+        ))}
+      </ul>
+      <SidePanelSubfold
+        title="Closed"
+        count={props.closedTotal}
+        open={closedOpen}
+        onToggle={() => setClosedOpen((value) => !value)}
+        testId="chat-tasks-closed"
+      >
+        <ul className="chat-tasks-list">
+          {closed.map((task) => (
+            <li key={task.id}>
+              <button type="button" className="chat-task-row is-closed" aria-pressed={task.id === props.openTaskId} onClick={() => props.onOpenTask(task.id)}>
+                <span className="chat-task-title">
+                  {task.labels.type && <span className="chat-task-type">{task.labels.type}</span>}
+                  {task.title}
+                </span>
+                <span className="chat-task-aside">{taskDayLabel(task.columnAt, now)}</span>
               </button>
-              {closedOpen && (
-                <ul className="chat-tasks-list">
-                  {closed.map((task) => (
-                    <li key={task.id}>
-                      <button type="button" className="chat-task-row is-closed" aria-pressed={task.id === props.openTaskId} onClick={() => props.onOpenTask(task.id)}>
-                        <span className="chat-task-title">
-                          {task.labels.type && <span className="chat-task-type">{task.labels.type}</span>}
-                          {task.title}
-                        </span>
-                        <span className="chat-task-aside">{taskDayLabel(task.columnAt, now)}</span>
-                      </button>
-                    </li>
-                  ))}
-                  {props.closedTotal > closed.length && props.onOpenBoard && (
-                    <li>
-                      <button type="button" className="message-link chat-tasks-more" onClick={props.onOpenBoard}>All {props.closedTotal} on the board</button>
-                    </li>
-                  )}
-                </ul>
-              )}
-            </div>
+            </li>
+          ))}
+          {props.closedTotal > closed.length && props.onOpenBoard && (
+            <li>
+              <button type="button" className="message-link chat-tasks-more" onClick={props.onOpenBoard}>All {props.closedTotal} on the board</button>
+            </li>
           )}
-        </>
-      )}
-    </div>
+        </ul>
+      </SidePanelSubfold>
+    </SidePanelSection>
   );
 };
 
-/** One task: "Title  handle" over "Type · Priority · Column · Running · 2/6 · step"
+/** One task: "Title  handle" over "Type, Priority, Column, Running, 2/6, step"
  *  ("3 members" for a split task, its members under it; comments are counted only in the task, mockup v7, 16). */
 const ChatTaskRow = (props: { task: TaskSummary; status: TaskStatusView; pressed: boolean; onOpen: () => void; children?: JSX.Element | null }): JSX.Element => {
   const { task, status } = props;
@@ -119,7 +118,7 @@ const ChatTaskRow = (props: { task: TaskSummary; status: TaskStatusView; pressed
   // A split task's line is its column: each member's row says its own state (mockup v7, 16).
   parts.push(...taskStatusParts(task.members?.length ? { tone: "quiet", label: status.label } : status));
   if (progress) parts.push(<span key="progress" className="tabular-nums">{progress}</span>);
-  if (status.detail && !task.members?.length) parts.push(<span key="detail" className="chat-task-detail">{status.detail}</span>);
+  if (status.detail && !task.members?.length) parts.push(<span key="detail" className="chat-task-detail">{sidePanelTaskDetail(status.detail)}</span>);
   return (
     <li>
       <button type="button" className="chat-task-row" aria-pressed={props.pressed} onClick={props.onOpen} data-testid="chat-task-row" data-task-id={task.id}>
@@ -127,7 +126,7 @@ const ChatTaskRow = (props: { task: TaskSummary; status: TaskStatusView; pressed
           <span className="chat-task-title">{task.title}</span>
           {task.assignee && <span className="chat-task-aside">{task.assignee.handle}</span>}
         </span>
-        <span className="chat-task-meta">{joined(parts)}</span>
+        <span className="chat-task-meta">{parts}</span>
       </button>
       {props.children}
     </li>
@@ -151,7 +150,7 @@ const ChatTaskMembers = (props: {
       const kind = props.kindOf?.(member.participantId);
       const parts = taskStatusParts(status);
       if (member.progress && status.tone !== "wait") parts.push(<span key="progress" className="tabular-nums">{member.progress.done}/{member.progress.total}</span>);
-      if (status.detail) parts.push(<span key="detail" className="chat-task-detail">{status.detail}</span>);
+      if (status.detail) parts.push(<span key="detail" className="chat-task-detail">{sidePanelTaskDetail(status.detail)}</span>);
       const content = (
         <>
           <span className="chat-agent-glyph">
@@ -159,7 +158,7 @@ const ChatTaskMembers = (props: {
             {(live?.state === "running" || live?.state === "waiting") && <span className={`chat-agent-dot is-${live.state}`} aria-hidden="true" />}
           </span>
           <span className="chat-task-member-handle">{member.handle}</span>
-          <span className="chat-task-meta">{joined(parts)}</span>
+          <span className="chat-task-meta">{parts}</span>
         </>
       );
       return (

@@ -224,6 +224,7 @@
 
 .chat-members-body {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   padding: 0 8px 12px;
 }
