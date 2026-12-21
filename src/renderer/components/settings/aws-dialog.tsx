@@ -48,7 +48,7 @@ export function AwsDialog(props: {
           <DialogTitle>{props.title}</DialogTitle>
           <DialogDescription>{props.description}</DialogDescription>
         </DialogHeader>
-        {props.children}
+        {props.children ? <div className="gen-aws-dialog-body">{props.children}</div> : null}
         <DialogFooter>
           {props.note ? <span className="gen-aws-dialog-note">{props.note}</span> : null}
           {props.actions}

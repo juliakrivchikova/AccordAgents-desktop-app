@@ -56,3 +56,27 @@
   position: relative;
   z-index: 1;
 }
+
+/* The first choice's Add project: a row that opens the list of projects. */
+.gen-aws-dialog .machine-choice-add {
+  width: 100%;
+  justify-content: flex-start;
+  gap: 8px;
+  border: none;
+  background: none;
+  color: var(--ui-text-2);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms var(--ui-ease-out);
+}
+
+.gen-aws-dialog .machine-choice-add:hover,
+.gen-aws-dialog .machine-choice-add[data-state="open"] {
+  background: var(--ui-row-hover);
+}
+
+.gen-aws-dialog .machine-choice-add:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--ui-focus-ring);
+}

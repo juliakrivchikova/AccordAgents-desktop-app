@@ -4,7 +4,7 @@ import type {
   HostedSizeLimits, HostedVm, HostedVmState, ResizeHostedVmRequest, ThisMachineInfo
 } from "../../../shared/types";
 import { CommandError, type CommandResult } from "../command";
-import { checkServerLink, serverOwnerName, type CheckedServerLink } from "./hostedLink";
+import { checkServerLink, type CheckedServerLink } from "./hostedLink";
 import type { HostedPreparation } from "./hostedPrepare";
 import { hostedCapacity, hostedSizeLimits, parseHostedStatus, type HostedVmMeta } from "./hostedStatus";
 import { HOSTED_IMAGE, isHostedVmId, type HostedLayout } from "./hostLayout";
@@ -101,7 +101,7 @@ export class HostedMachines {
       const listed = vms.find((vm) => vm.id === snapshot.vmId);
       const current = snapshot.steps.find((step) => step.state === "current");
       const shown: HostedVm = listed ?? {
-        id: snapshot.vmId, name: snapshot.name, ownerName: snapshot.ownerName, system: HOSTED_IMAGE.system,
+        id: snapshot.vmId, name: snapshot.name, system: HOSTED_IMAGE.system,
         memoryBytes: snapshot.memoryGiB * GIB, cpus: snapshot.cpus, diskBytes: snapshot.diskGiB * GIB, state: "creating"
       };
       // What the machine says of itself wins once it says something an
@@ -126,7 +126,7 @@ export class HostedMachines {
     try {
       const checked = await (this.deps.checkLink ?? checkServerLink)(text);
       if (checked.state !== "open") return { ok: false, error: "This link was already used. Ask its owner for a new one." };
-      return { ok: true, ownerName: serverOwnerName(checked.package), expiresAt: checked.package.expiresAt, hubUrl: checked.hubUrl };
+      return { ok: true, expiresAt: checked.package.expiresAt, hubUrl: checked.hubUrl };
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) };
     }
@@ -144,7 +144,7 @@ export class HostedMachines {
       checkSize(request, await this.limits(), "new");
       const vmId = `aa-${randomBytes(10).toString("hex").replace(/[^a-z0-9]/g, "").slice(0, 10).padEnd(10, "0")}`;
       const snapshot: HostedCreateSnapshot = {
-        operationId: randomUUID(), vmId, name: cleanName(String(request.name ?? "")), ownerName: serverOwnerName(link.package),
+        operationId: randomUUID(), vmId, name: cleanName(String(request.name ?? "")),
         memoryGiB: request.memoryGiB, cpus: request.cpus, diskGiB: request.diskGiB,
         phase: "running", message: "Creating the machine.", steps: STEP_IDS.map((id) => ({ id, state: "pending" }))
       };
@@ -178,7 +178,7 @@ export class HostedMachines {
       await this.command(["create", vmId], { input: hostedLimaYaml(spec, await this.deps.loader()), timeoutMs: 5 * 60_000 });
       created = true;
       const meta: HostedVmMeta = {
-        name: creation.snapshot.name, ownerName: creation.snapshot.ownerName, hubUrl: creation.link!.hubUrl,
+        name: creation.snapshot.name, hubUrl: creation.link!.hubUrl,
         system: HOSTED_IMAGE.system, createdAt: new Date(this.now()).toISOString()
       };
       await this.command(["meta", vmId], { input: JSON.stringify(meta) });
@@ -226,7 +226,6 @@ export class HostedMachines {
    *  to confirm its first start, or its server does not answer: it goes on
    *  by itself then). */
   private async followSetup(creation: Creation): Promise<HostedCreateStepId> {
-    const owner = creation.snapshot.ownerName;
     const vmId = creation.snapshot.vmId;
     // The setup's hour leaves out the time it waited for its owner or her server.
     let started = this.now();
@@ -256,9 +255,9 @@ export class HostedMachines {
       if (!vm) throw new Error("The machine is gone from this Mac.");
       if (vm.state === "waiting-link") await this.giveLink(creation);
       if (vm.state === "failed" && vm.detail) throw new Error(vm.detail);
-      if (vm.state === "removed") throw new Error(`${owner} removed the machine from ${owner}’s server.`);
+      if (vm.state === "removed") throw new Error("The machine was removed on the server.");
       if (vm.state === "old-copy") throw new Error("Its disk is an old copy and cannot be opened.");
-      if (vm.state === "copy-running") throw new Error(`Another copy of this machine is connected to ${owner}’s server.`);
+      if (vm.state === "copy-running") throw new Error("Another copy of this machine is connected to the server.");
       if (vm.state === "disk-failed") throw new Error("Could not finish its encrypted disk. Delete it and create it again with a new link.");
       const waiting = vm.state === "waiting-start" || vm.state === "waiting-server";
       if (!waiting) stopWaiting();
@@ -275,7 +274,7 @@ export class HostedMachines {
       if (vm.state === "running") {
         reach("connect");
         this.setStep(creation, "connect", "done");
-        creation.snapshot = { ...creation.snapshot, message: `The machine is connected to ${owner}’s server.` };
+        creation.snapshot = { ...creation.snapshot, message: "The machine is connected to the server." };
         return "connect";
       }
       // Its first start from its encrypted disk waits for its owner, as every
@@ -283,13 +282,13 @@ export class HostedMachines {
       // cannot be reached or does not prove itself, nobody is asked yet.
       if (waiting) {
         const server = vm.state === "waiting-server";
-        reach("confirm", server ? `Waiting for ${owner}’s server.` : `${owner} is asked on ${owner}’s computer and phone. Every start of the machine waits for ${owner}.`);
+        reach("confirm", server ? "Waiting for the server." : "Start to be confirmed on the computer or phone of the server’s owner. Every start of the machine waits for confirmation.");
         waitingSince ??= this.now();
         if (this.now() - waitingSince > CONFIRM_WAIT_MS) {
-          this.setStep(creation, "confirm", "done", server ? `Waiting for ${owner}’s server.` : `Waiting for ${owner} to confirm the start.`);
+          this.setStep(creation, "confirm", "done", server ? "Waiting for the server." : "Waiting for start confirmation.");
           creation.snapshot = { ...creation.snapshot, message: server
-            ? `The machine waits for ${owner}’s server; once it answers, ${owner} is asked to confirm the start.`
-            : `The machine starts once ${owner} confirms its start on ${owner}’s phone or computer.` };
+            ? "The machine waits for the server; once it answers, its start is to be confirmed."
+            : "The machine starts once its start is confirmed." };
           return "confirm";
         }
         continue;
@@ -309,12 +308,12 @@ export class HostedMachines {
       if (joining && step === "program" && creation.link && this.now() - lastCheck > 15_000) {
         lastCheck = this.now();
         const claim = await (this.deps.checkLink ?? checkServerLink)(creation.link.link).then((checked) => checked.state, () => undefined);
-        if (claim === "refused") throw new Error(`${owner}’s computer did not accept the machine.`);
+        if (claim === "refused") throw new Error("The machine was not accepted on the server.");
         if (claim === "pending") pendingSince ??= this.now();
         else if (claim) pendingSince = undefined;
         if (pendingSince !== undefined && this.now() - pendingSince > OWNER_WAIT_MS) {
-          this.setStep(creation, "program", "done", `Waiting for ${owner}’s computer to accept it.`);
-          creation.snapshot = { ...creation.snapshot, message: `The machine waits until ${owner} opens AccordAgents; it connects then by itself.` };
+          this.setStep(creation, "program", "done", "Waiting to be accepted.");
+          creation.snapshot = { ...creation.snapshot, message: "The machine is accepted once AccordAgents is open on the computer that owns the server; it connects then by itself." };
           return "program";
         }
       }
@@ -322,7 +321,7 @@ export class HostedMachines {
   }
 
   private encryptDetail(creation: Creation): string {
-    return `Its key is kept on ${creation.snapshot.ownerName}’s server. Nobody on this Mac can open the disk.`;
+    return "Its key is kept on the server. Nobody on this Mac can open the disk.";
   }
 
   /** A new size (A7): memory and processors both ways, never below what

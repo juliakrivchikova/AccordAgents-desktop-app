@@ -4,10 +4,10 @@ import { AwsDialog } from "./aws-dialog";
 import { SetupSteps } from "./setup-steps";
 import type { RemoteVmSetupControl } from "./use-remote-vm-setup";
 
-const STEP_LABEL: Record<RemoteVmSetupStepId, string> = {
+export const STEP_LABEL: Record<RemoteVmSetupStepId, string> = {
   "connection": "Connected to the server",
   "program": "Cloud program",
-  "sharing": "From this computer",
+  "sharing": "Copy instructions and tools",
   "projects": "Copy projects",
   "tools": "Tools the agents use",
   "sign-in-codex": "Sign in to Codex",

@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useState } from "react";
+import { PlusIcon, XIcon } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Switch } from "@/components/ui/switch";
 import { Delayed } from "@/components/ui/delayed";
 import {
@@ -8,10 +8,12 @@ import {
   type MachineFirstChoice, type MachineSharing, type MachineSharingItem, type MachineSharingSources, type MachineSharingState
 } from "../../../shared/machineSharing";
 import { homeRelativePath } from "../../../shared/newChat";
+import { roomLine, useCopyRoom } from "../../app/use-copy-room";
+import { IconButton, SearchPicker } from "../primitives";
 import { AwsDialog, AwsWaiting } from "./aws-dialog";
 import { Card } from "./aws-row";
 import { cleanError } from "./aws-shared";
-import { plural } from "./use-aws-disk";
+import { formatBytes, plural } from "./use-aws-disk";
 
 /** What this computer has of an item, under its name. */
 export function sharingItemText(item: MachineSharingItem, sources: MachineSharingSources | undefined): string | undefined {
@@ -61,32 +63,14 @@ function useSharingSources(active: boolean): { sources?: MachineSharingSources; 
 }
 
 /**
- * The machines whose owner has not chosen yet what they get: their rows
- * offer Finish setup, which asks first (mockup H1), so a choice put off is
- * never lost. Read again whenever `key` changes (a page closed, a setup
- * ended).
- */
-export function useWaitingForChoice(machineIds: readonly string[], key: string): ReadonlySet<string> {
-  const [waiting, setWaiting] = useState<ReadonlySet<string>>(new Set());
-  const ids = machineIds.join("\n");
-  useEffect(() => {
-    let cancelled = false;
-    void Promise.all(machineIds.map(async (id) => {
-      const state = await window.consensus.getMachineSharing(id).catch(() => null);
-      return state && !state.chosenAt ? [id] : [];
-    })).then((found) => { if (!cancelled) setWaiting(new Set(found.flat())); });
-    return () => { cancelled = true; };
-  }, [ids, key]);
-  return waiting;
-}
-
-/**
  * What a machine gets from this computer, chosen at its first connection
  * (mockup H1), the same for an AWS instance and a remote VM: its global
  * instructions, skills, rules and environment variables, and the projects
  * copied to it now. Members on the machine get only what is chosen.
  */
-export function MachineChoiceDialog(props: { open: boolean; machineName: string; busy?: boolean; onCancel: () => void; onContinue: (choice: MachineFirstChoice) => void }): JSX.Element {
+export function MachineChoiceDialog(props: {
+  open: boolean; machineName: string; machineId: string | undefined; busy?: boolean; onCancel: () => void; onContinue: (choice: MachineFirstChoice) => void;
+}): JSX.Element {
   const { sources, error: sourcesError } = useSharingSources(props.open);
   const [sharing, setSharing] = useState<MachineSharing>(SHARE_EVERYTHING);
   const [projects, setProjects] = useState<string[]>();
@@ -101,7 +85,8 @@ export function MachineChoiceDialog(props: { open: boolean; machineName: string;
     setOpened({ open: true, name: props.machineName });
   } else if (!props.open && opened.open) setOpened({ ...opened, open: false });
   const chosen = projects ?? [];
-  const toggle = (path: string, on: boolean): void => setProjects(on ? [...chosen, path] : chosen.filter((item) => item !== path));
+  const room = useCopyRoom(props.open ? props.machineId : undefined, chosen);
+  const line = room.room && roomLine(room.room);
   return (
     <AwsDialog
       open={props.open}
@@ -115,7 +100,7 @@ export function MachineChoiceDialog(props: { open: boolean; machineName: string;
       note="A copy is the machine’s own from then on and is never overwritten. A project not chosen here is copied when a chat in it first runs on the machine."
       actions={<>
         <Button type="button" variant="outline" size="sm" data-testid="machine-choice-cancel" disabled={props.busy} onClick={props.onCancel}>Cancel</Button>
-        <Button type="button" size="sm" data-testid="machine-choice-continue" disabled={props.busy || (!sources && !sourcesError)}
+        <Button type="button" size="sm" data-testid="machine-choice-continue" disabled={props.busy || (!sources && !sourcesError) || line?.fits === false}
           onClick={() => props.onContinue({ sharing, projects: chosen })}>Continue</Button>
       </>}
     >
@@ -126,19 +111,32 @@ export function MachineChoiceDialog(props: { open: boolean; machineName: string;
         {sourcesError ? <div className="gen-row"><div className="gen-row-error">The projects on this computer could not be read: {sourcesError}</div></div>
           : !sources ? <div className="gen-row"><Delayed><AwsWaiting>Reading the projects on this computer…</AwsWaiting></Delayed></div>
           : !sources.projects.length ? <div className="gen-row"><div className="gen-row-desc">No projects on this computer yet.</div></div>
-          : sources.projects.map((project, index) => (
-            <Fragment key={project.path}>
-              {index ? <div className="gen-card-divider" /> : null}
-              <label className="gen-row cursor-pointer justify-start gap-2.5" data-path={project.path}>
-                <Checkbox checked={chosen.includes(project.path)} disabled={props.busy} aria-label={`Copy ${project.label} now`}
-                  onChange={(event) => toggle(project.path, event.target.checked)} />
-                <div className="gen-row-text">
-                  <div className="gen-row-title">{project.label}</div>
-                  <div className="gen-row-desc">{homeRelativePath(project.path)}</div>
-                </div>
-              </label>
-            </Fragment>
-          ))}
+          : <>
+            {/* Only the chosen ones, so a long list never pushes Continue off the screen (the User, 2026-12-20). */}
+            {chosen.map((path) => {
+              const label = sources.projects.find((project) => project.path === path)?.label ?? homeRelativePath(path);
+              return (
+                <Fragment key={path}>
+                  <div className="gen-row" data-path={path} data-testid="machine-choice-project">
+                    <div className="gen-row-text">
+                      <div className="gen-row-title">{label}</div>
+                      <div className="gen-row-desc">{homeRelativePath(path)}</div>
+                    </div>
+                    {room.sizes[path] !== undefined ? <span className="gen-row-desc shrink-0">{formatBytes(room.sizes[path])}</span> : null}
+                    <IconButton size="xs" icon={XIcon} label={`Do not copy ${label}`} disabled={props.busy} onClick={() => setProjects(chosen.filter((item) => item !== path))} />
+                  </div>
+                  <div className="gen-card-divider" />
+                </Fragment>
+              );
+            })}
+            <SearchPicker options={sources.projects.filter((project) => !chosen.includes(project.path)).map((project) => ({ value: project.path, label: project.label, detail: homeRelativePath(project.path) }))}
+              trigger={<><PlusIcon size={15} aria-hidden />Add project</>} triggerClassName="gen-row machine-choice-add" placeholder="Search projects"
+              empty="No other projects on this computer." disabled={props.busy} testId="machine-choice-add" onPick={(path) => setProjects([...chosen, path])} />
+            {room.measuring || line ? <><div className="gen-card-divider" /><div className="gen-row" data-testid="machine-choice-room">
+              {line ? <div className={line.fits ? "gen-row-desc" : "gen-row-error"}>{line.text}</div>
+                : <Delayed><AwsWaiting>Measuring the projects and the machine’s free space…</AwsWaiting></Delayed>}
+            </div></> : null}
+          </>}
       </Card>
     </AwsDialog>
   );

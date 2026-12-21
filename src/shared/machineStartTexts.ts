@@ -1,45 +1,29 @@
 /**
- * What the owner of a virtual machine reads about its starts and copies:
- * the card above the composer, the notification on this computer and the
- * phone's push (mockups v16 D1–D3 and D9, approved by the User on
- * 2026-12-20). Impersonal, as every machine text (the User, 2026-12-19).
+ * What the owner of a virtual machine reads about its starts: the
+ * notification on this computer, and the phone's push and card (mockups v16
+ * D1–D4). Impersonal, as every machine text (the User, 2026-12-19). A copy
+ * that tries to start while its machine runs is refused, and nobody is told
+ * (the User, 2026-12-20).
  * The phone app reads them through mobileSharedRules.ts.
  */
 
 /** A machine's name in a title, so it does not read as a person's. */
-export function quotedMachineName(name: string): string {
-  return `“${name}”`;
-}
+export const quotedMachineName = (name: string): string => `“${name}”`;
+export const machineStartTitle = (name: string): string => `Confirm the start of ${quotedMachineName(name)}?`;
 
-export function machineStartTitle(name: string): string {
-  return `Confirm the start of ${quotedMachineName(name)}?`;
-}
-
-/** The phone's card says only this (D4); the computer's adds when a start is expected. */
+/** What the phone's card says of why a start waits (D4). */
 export const MACHINE_START_SHORT = "The disk opens only after confirmation.";
-export const MACHINE_START_EXPLAINED = `${MACHINE_START_SHORT} A start is expected after the Mac it runs on restarted, or after its size changed.`;
 export const MACHINE_START_CONFIRM = "Confirm the start";
 export const MACHINE_REMOVE_OPTION = "Remove machine…";
 export const MACHINE_REMOVE_DETAIL = "Erases its disk. The server stops releasing its key.";
-export const MACHINE_EVENT_GOT_IT = "Got it";
 
-export function machineCopyTitle(name: string): string {
-  return `A copy of ${quotedMachineName(name)} tried to start while the machine is running`;
-}
-
-export const MACHINE_COPY_EXPLAINED = "The server did not release its disk key. If nobody should be copying this machine, remove it: its disk is erased and no copy can open it again.";
-
-/** The system notification: on this computer it names the app the start is
- *  confirmed in; the phone's push opens it. */
+/** The system notification: on this computer it names where the start is
+ *  confirmed (a click opens it there); the phone's push opens its card. */
 export function machineStartNotice(name: string, addressChanged: boolean, where: "computer" | "phone"): { title: string; body: string } {
   return {
     title: `${quotedMachineName(name)} is waiting for start confirmation`,
-    body: `Remote VM. Start to be confirmed${where === "computer" ? " in AccordAgents" : ""}.${addressChanged ? " Requested from a new network." : ""}`
+    body: `Remote VM. Start to be confirmed${where === "computer" ? " in Settings → Machines" : ""}.${addressChanged ? " Requested from a new network." : ""}`
   };
-}
-
-export function machineCopyNotice(name: string): { title: string; body: string } {
-  return { title: machineCopyTitle(name), body: "Remote VM. The server did not release its disk key." };
 }
 
 /** "09:41" in the reader's time. */
@@ -58,17 +42,16 @@ export function machineWhen(iso: string, now: Date = new Date()): string {
   return `${date} at ${machineClock(iso)}`;
 }
 
-/** The card's lines under its title (D1): where the start came from, a new
- *  network (said in bold) and the address the last start came from, when
- *  the machine last read the server, and why a start waits. */
+/** The phone card's lines under its title (D4): where the start came from, a
+ *  new network and the address the last start came from, and when the
+ *  machine last read the server. */
 export function machineStartFacts(request: { requestedAt: string; address: string; addressChanged: boolean; lastAddress?: string; lastSeenAt?: string }, now?: Date): {
-  requested: string; newNetwork?: string; lastSeen?: string; explained: string;
+  requested: string; newNetwork?: string; lastSeen?: string;
 } {
   return {
     requested: `Requested at ${machineClock(request.requestedAt)} from ${request.address}`,
     ...(request.addressChanged ? { newNetwork: request.lastAddress ? `(last time ${request.lastAddress})` : "" } : {}),
-    ...(request.lastSeenAt ? { lastSeen: `Last connected to the server ${machineWhen(request.lastSeenAt, now)}` } : {}),
-    explained: MACHINE_START_EXPLAINED
+    ...(request.lastSeenAt ? { lastSeen: `Last connected to the server ${machineWhen(request.lastSeenAt, now)}` } : {})
   };
 }
 

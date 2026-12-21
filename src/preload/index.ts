@@ -658,6 +658,7 @@ const bridge: AppBridge = {
   getMachineSharing: (machineId) => ipcRenderer.invoke("machines:sharing", machineId),
   saveMachineSharing: (machineId, sharing) => ipcRenderer.invoke("machines:sharing-save", machineId, sharing),
   getMachineSharingSources: () => ipcRenderer.invoke("machines:sharing-sources"),
+  measureMachineCopyRoom: (machineId, projects) => ipcRenderer.invoke("machines:copy-room", machineId, projects),
   getMachineDisk: (machineId, options) => ipcRenderer.invoke("machines:disk", machineId, options),
   cleanMachineDisk: (machineId, category) => ipcRenderer.invoke("machines:disk-clean", machineId, category),
   listMachineFiles: (machineId, path) => ipcRenderer.invoke("machines:disk-list", machineId, path),
@@ -684,8 +685,6 @@ const bridge: AppBridge = {
   getMachineStarts: () => ipcRenderer.invoke("machine-starts:view"),
   retryMachineProgram: (machineId) => ipcRenderer.invoke("machines:program-retry", machineId),
   confirmMachineStart: (requestId, startHash) => ipcRenderer.invoke("machine-starts:confirm", requestId, startHash),
-  dismissMachineKeyEvent: (eventId) => ipcRenderer.invoke("machine-starts:dismiss", eventId),
-  removeMachineByDevice: (deviceId) => ipcRenderer.invoke("machine-starts:remove", deviceId),
   onMachineStartsChanged: (callback) => {
     const listener = (_event: unknown, view: import("../shared/machineDiskKey").MachineStartsView): void => callback(view);
     ipcRenderer.on("machine-starts:changed", listener);
@@ -724,6 +723,13 @@ const bridge: AppBridge = {
     const listener = (_event: Electron.IpcRendererEvent, target: TasksBoardTarget) => callback(target);
     ipcRenderer.on("tasks:board-target", listener);
     return () => ipcRenderer.removeListener("tasks:board-target", listener);
+  },
+  onMachinesNoticeOpened: (callback) => {
+    // Asked now too: a window that opened for the click was not listening yet.
+    const take = (): void => { void ipcRenderer.invoke("machines:take-notice-opened").then((clicked: boolean) => { if (clicked) callback(); }, () => undefined); };
+    ipcRenderer.on("machines:notice-opened", take);
+    take();
+    return () => ipcRenderer.removeListener("machines:notice-opened", take);
   },
   openTaskChat: (target) => ipcRenderer.invoke("tasks:open-chat", target),
   onTaskChatOpen: (callback) => {

@@ -86,3 +86,7 @@ export interface MachineSharingSources {
   environment: number;
   projects: Array<{ path: string; label: string }>;
 }
+
+/** Whether the projects chosen for a machine fit on it together: each one's
+ *  copy, what they need there, and what it has free when it can say. */
+export interface MachineCopyRoom { sizes: Record<string, number>; neededBytes: number; availableBytes?: number }

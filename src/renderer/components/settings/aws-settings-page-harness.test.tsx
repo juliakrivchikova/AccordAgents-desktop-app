@@ -10,13 +10,14 @@ import type {
   CloudRunWorkerSetupProgress, CloudRunsSettings, CreateHostedVmRequest, HostedCreateSnapshot, HostedMachinesView, HostedPrepareSnapshot,
   RemoteVmSetupSnapshot, ThisMachineInfo
 } from "../../../shared/types";
-import type { MachineFirstChoice, MachineSharing, MachineSharingSources, MachineSharingState } from "../../../shared/machineSharing";
+import type { MachineCopyRoom, MachineFirstChoice, MachineSharing, MachineSharingSources, MachineSharingState } from "../../../shared/machineSharing";
 import { type MachinePage, MachinesSettingsPage } from "./machines-settings-page";
 import { SettingsView } from "./settings-view";
 import { forgetAwsSetupChecks } from "./use-aws-setup-checks";
-import { forgetRemoteVmChecks } from "./use-remote-vm-setup";
+import { forgetRemoteVmChecks } from "../../app/use-remote-vm-needs";
 import { forgetThisMachine } from "./this-machine-section";
-import { clearAwsAttention, useAwsAttention } from "./use-aws-attention";
+import { clearAwsAttention } from "./use-aws-attention";
+import { useAwsAttention } from "../../app/use-machines-attention";
 
 declare global {
   var ACCORD_RENDERER_JSDOM: boolean | undefined;
@@ -127,6 +128,8 @@ export async function mount(options: {
   /** What every machine gets from this computer; none recorded unless a test says. */
   sharing?: MachineSharingState | null;
   saveSharing?: (machineId: string, sharing: MachineSharing) => Promise<MachineSharingState>;
+  /** What the chosen projects need on a machine and what it has free; each 1 GB on 100 GB free unless a test says. */
+  room?: (machineId: string, projects: string[]) => Promise<MachineCopyRoom>;
 } = {}) {
   assert.equal(globalThis.ACCORD_RENDERER_JSDOM, true, "run this test with scripts/renderer-jsdom-setup.mjs");
   if (mounted) { const previous = mounted; mounted = undefined; await act(async () => { previous.unmount(); }); }
@@ -178,13 +181,18 @@ export async function mount(options: {
       return options.saveSharing ? options.saveSharing(machineId, sharing) : { sharing, chosenAt: "2026-12-19T00:00:00.000Z" };
     },
     getMachineSharingSources: async () => SOURCES,
+    measureMachineCopyRoom: async (machineId: string, projects: string[]) => {
+      record("measureMachineCopyRoom", machineId, projects);
+      if (options.room) return options.room(machineId, projects);
+      return { sizes: Object.fromEntries(projects.map((path) => [path, 1_000_000_000])), neededBytes: projects.length * 1_000_000_000, availableBytes: 100_000_000_000 };
+    },
     listRemoteVmSetups: async () => [],
     onRemoteVmSetupProgress: (listener: (snapshot: RemoteVmSetupSnapshot) => void) => {
       bridge.vmSetup.push(listener);
       return () => { bridge.vmSetup.splice(bridge.vmSetup.indexOf(listener), 1); };
     },
     getHostedMachines: async () => hostedView(),
-    getMachineStarts: async () => ({ requests: [], events: [] }),
+    getMachineStarts: async () => ({ requests: [] }),
     onMachineStartsChanged: () => () => undefined,
     getHostedPreparation: async () => undefined,
     listHostedCreations: async () => [],

@@ -18,7 +18,7 @@ import { HubProgress, HubWaker, cardNotice, phoneMessageHomes, replyNotice, turn
 import { isDeviceEventBlobReference } from "../shared/deviceEventBlobs";
 import { HubServer } from "./hubServer";
 import type { MachineKeyNotice } from "./hubServer/machineDiskKeys";
-import { machineCopyNotice, machineStartNotice } from "../shared/machineStartTexts";
+import { machineStartNotice } from "../shared/machineStartTexts";
 import { readCloudInstanceId } from "./hubInstance";
 import { MACHINE_SETTINGS_PIN_REASON } from "./hubServer/requestChecks";
 import { loadOrCreateHubKey, type HubKey } from "./hubKey";
@@ -103,7 +103,7 @@ export function hubId(dir = userDataPath()): string {
 /** What a phone's notification says about a machine's disk key (agreement on
  *  disk encryption, 12; the words are settled with the mockups v16). */
 function machineKeyNotice(notice: MachineKeyNotice): Parameters<ReturnType<StorageService["hub"]>["addNotice"]>[0] {
-  const words = notice.kind === "start" ? machineStartNotice(notice.machineName, notice.addressChanged === true, "phone") : machineCopyNotice(notice.machineName);
+  const words = machineStartNotice(notice.machineName, notice.addressChanged === true, "phone");
   return { conversationId: "", kind: "machine", title: words.title, body: words.body, createdAt: new Date().toISOString() };
 }
 
@@ -293,8 +293,8 @@ export function composeHub(options: {
     memory,
     tasks,
     alerts,
-    // A machine's start waits for the owner, or a copy tried one: her
-    // phones that see the whole account are rung (none of one chat).
+    // A machine's start waits for the owner: her phones that see the whole
+    // account are rung (none of one chat).
     onMachineKeyNotice: (notice) => {
       void notify(machineKeyNotice(notice)).catch((error) => log("hub.notice.error", { message: error instanceof Error ? error.message : String(error) }));
     }
