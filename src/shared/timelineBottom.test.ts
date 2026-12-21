@@ -68,6 +68,9 @@ test("the bubble shown for a member on a machine says it is queued from its firs
   assert.deepEqual(marks("main"), { turnQueued: true });
   assert.deepEqual(marks("drew"), { machinePending: waiting });
   assert.deepEqual(marks("drew", { homeMachineId: undefined, cloudRun: {} }), {});
+  // Marked again once the running reply came after a placeholder that said it waited for its machine: queued now.
+  const shownFirst = reply("p2", "main", "u2", 3, { serverPlaceholder: true, machinePending: waiting }, "pending");
+  assert.deepEqual(remotePlaceholderMarks([sent, ...running, shownFirst], { id: "main", homeMachineId: "m1" }, sent, () => waiting), { turnQueued: true });
   // Bare, it put her message above the running reply until the machine's
   // own queued bubble came (2026-12-21).
   const placeholder = reply("p2", "main", "u2", 3, { serverPlaceholder: true, ...marks("main") }, "pending");

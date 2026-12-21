@@ -167,11 +167,12 @@ export function queuedBeforeReply(messages: readonly OrderMessage[], askedOf?: s
   }).map((message) => message.id));
 }
 
-/** When each member began the reply it is writing now (one still marked running that is over is not). */
+/** When each member began the reply it is writing now (one still marked running that is over is not); the earliest one:
+ *  a placeholder shown here for a later message of hers can come after it. */
 function writingSince(messages: readonly OrderMessage[]): Map<string, string> {
   const over = overRunningReplies(messages);
   return new Map(messages.filter((message) => isReplyBeingWritten(message) && message.participantId && !over.has(message.id))
-    .map((message) => [message.participantId!, turnStartOf(message)] as const));
+    .map((message) => [message.participantId!, turnStartOf(message)] as const).sort(([, left], [, right]) => right.localeCompare(left)));
 }
 
 /** Whether a member is writing a reply it began before `message` came: the

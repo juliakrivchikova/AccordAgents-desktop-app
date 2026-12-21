@@ -81,10 +81,10 @@ export class ServerChat {
         ...server.messages.map((message) => {
           const mine = local.get(message.id);
           if (!mine) return message;
-          const kept: Record<string, unknown> = {};
+          const kept: Record<string, unknown> = {}, ended = endedWaitMarks(message); // as message.update does
           for (const key of LOCAL_MESSAGE_METADATA_KEYS) {
             const value = mine.metadata?.[key as keyof ChatMessageMetadata];
-            if (value !== undefined && key !== "serverPlaceholder") kept[key] = value;
+            if (value !== undefined && key !== "serverPlaceholder" && !ended.includes(key)) kept[key] = value;
           }
           return { ...message, metadata: { ...(message.metadata ?? {}), ...kept } as ChatMessage["metadata"] };
         }),

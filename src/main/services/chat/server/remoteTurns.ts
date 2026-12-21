@@ -130,7 +130,7 @@ export class RemoteTurns {
     // there says so again (the reply it waited behind may have ended); one queued here, or the member's own bubble, keeps it.
     const waitingForMachine = ({ cloudRunPreparation: _done, ...rest }: ChatMessageMetadata): ChatMessageMetadata => {
       if (rest.queuedBehind || (rest.turnQueued && !rest.serverPlaceholder)) return rest;
-      const { turnQueued: _again, ...marked } = rest;
+      const { turnQueued: _again, machinePending: _was, ...marked } = rest;
       return { ...marked, ...(rest.serverPlaceholder ? remotePlaceholderMarks(conversation.messages, participant, triggerMessage,
         () => this.machinePendingOf(participant.homeMachineId)) : { machinePending: this.machinePendingOf(participant.homeMachineId) }) };
     };
