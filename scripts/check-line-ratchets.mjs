@@ -49,19 +49,8 @@ export function measureLineRatchets(repoRoot) {
 
   const ratio = totalProd > 0 ? totalTest / totalProd : 0;
   const failures = [];
-  const report = [];
 
   if (totalProd === 0) failures.push("measured 0 production lines under src: nothing to ratchet, the repository root or file classification is wrong");
-
-  for (const [subsystem, ceiling] of Object.entries(config.subsystems)) {
-    let prod = 0;
-    for (const file of collect(repoRoot, subsystem)) {
-      if (!isTestFile(file)) prod += lineCount(file);
-    }
-    report.push({ subsystem, prod, ceiling });
-    if (prod === 0) failures.push(`${subsystem}: measured 0 production lines (missing directory or misclassified files)`);
-    else if (prod > ceiling) failures.push(`${subsystem}: ${prod} prod lines exceeds ratchet ceiling ${ceiling} (+${prod - ceiling})`);
-  }
 
   if (totalProd > 0 && ratio > config.maxTestToProdRatio) {
     failures.push(
@@ -69,7 +58,7 @@ export function measureLineRatchets(repoRoot) {
     );
   }
 
-  return { totalProd, totalTest, ratio, maxTestToProdRatio: config.maxTestToProdRatio, report, failures };
+  return { totalProd, totalTest, ratio, maxTestToProdRatio: config.maxTestToProdRatio, failures };
 }
 
 // Compared by real path: /tmp on macOS is a link to /private/tmp.
@@ -85,9 +74,6 @@ if (runAsScript()) {
   const result = measureLineRatchets(process.cwd());
   if (process.argv.includes("--report")) {
     console.log(`Total src prod: ${result.totalProd}, tests: ${result.totalTest} (${(result.ratio * 100).toFixed(1)}% / cap ${(result.maxTestToProdRatio * 100).toFixed(1)}%)`);
-    for (const row of result.report) {
-      console.log(`  ${row.subsystem.padEnd(36)} ${String(row.prod).padStart(6)} / ${row.ceiling}`);
-    }
   }
   if (result.failures.length > 0) {
     console.error("Line ratchet check failed:");

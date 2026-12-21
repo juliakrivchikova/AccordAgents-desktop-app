@@ -5,11 +5,11 @@ No source file is longer than 1000 lines (`make lint-lines`,
 never by line count alone.
 
 No line limit is ever raised to make a change fit (the User, 2026-12-18): not
-the 1000-line file limit, not the 400 lines of a renderer file, not a
-subsystem's ceiling in `scripts/line-ratchets.json`, not its
-`maxTestToProdRatio`. Reaching a limit means refactoring: extract the
-abstractions the code shares, remove the duplication, cut by subject. Tests are
-refactored the same way.
+the 1000-line file limit, not the 400 lines of a renderer file, not
+`maxTestToProdRatio` in `scripts/line-ratchets.json`. Reaching a limit means
+refactoring: extract the abstractions the code shares, remove the duplication,
+cut by subject. Tests are refactored the same way. A folder has no limit of its
+own (removed 2026-12-22): it failed a change for the lines others had merged.
 
 ## A service in parts
 

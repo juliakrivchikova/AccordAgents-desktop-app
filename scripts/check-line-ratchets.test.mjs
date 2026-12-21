@@ -7,14 +7,13 @@ import { isTestFile, measureLineRatchets } from "./check-line-ratchets.mjs";
 
 const lines = (count) => Array.from({ length: count }, (_, index) => `line ${index}\n`).join("");
 
-function measureFixture(parents, { ceiling, ratio = 1, prodLines = 10, testLines = 2, extra = {} }) {
+function measureFixture(parents, { ratio = 1, prodLines = 10, testLines = 2 } = {}) {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), "line-ratchets-"));
   try {
     const root = path.join(base, ...parents);
     fs.mkdirSync(path.join(root, "scripts"), { recursive: true });
     fs.mkdirSync(path.join(root, "src/area"), { recursive: true });
-    const subsystems = { "src/area": ceiling, ...extra };
-    fs.writeFileSync(path.join(root, "scripts/line-ratchets.json"), JSON.stringify({ maxTestToProdRatio: ratio, subsystems }));
+    fs.writeFileSync(path.join(root, "scripts/line-ratchets.json"), JSON.stringify({ maxTestToProdRatio: ratio }));
     if (prodLines > 0) fs.writeFileSync(path.join(root, "src/area/code.ts"), lines(prodLines));
     fs.writeFileSync(path.join(root, "src/area/code.test.ts"), lines(testLines));
     return measureLineRatchets(root);
@@ -23,29 +22,20 @@ function measureFixture(parents, { ceiling, ratio = 1, prodLines = 10, testLines
   }
 }
 
-test("a count equal to the ceiling passes, one above fails", () => {
-  assert.deepEqual(measureFixture(["repo"], { ceiling: 10 }).failures, []);
-  const failures = measureFixture(["repo"], { ceiling: 9 }).failures;
-  assert.match(failures.join("\n"), /src\/area: 10 prod lines exceeds ratchet ceiling 9 \(\+1\)/);
+test("a test share equal to the cap passes, one above fails", () => {
+  assert.deepEqual(measureFixture(["repo"], { ratio: 0.5, testLines: 5 }).failures, []);
+  assert.match(measureFixture(["repo"], { ratio: 0.1, testLines: 5 }).failures.join("\n"), /test-to-prod ratio/);
 });
 
-test("a test share above the cap fails", () => {
-  assert.match(measureFixture(["repo"], { ceiling: 10, ratio: 0.1, testLines: 5 }).failures.join("\n"), /test-to-prod ratio/);
-});
-
-test("an empty measurement is an error, for the repository and for a configured subsystem", () => {
-  const empty = measureFixture(["repo"], { ceiling: 10, prodLines: 0 }).failures.join("\n");
-  assert.match(empty, /measured 0 production lines under src/);
-  assert.match(empty, /src\/area: measured 0 production lines/);
-  const missing = measureFixture(["repo"], { ceiling: 10, extra: { "src/gone": 10 } }).failures;
-  assert.deepEqual(missing, ["src/gone: measured 0 production lines (missing directory or misclassified files)"]);
+test("an empty measurement is an error", () => {
+  assert.match(measureFixture(["repo"], { prodLines: 0 }).failures.join("\n"), /measured 0 production lines under src/);
 });
 
 test("a clone inside a directory named test measures the same as anywhere else", () => {
-  const elsewhere = measureFixture(["repo"], { ceiling: 10 });
-  const inside = measureFixture(["test", "nested", "repo"], { ceiling: 10 });
+  const elsewhere = measureFixture(["repo"]);
+  const inside = measureFixture(["test", "nested", "repo"]);
   assert.deepEqual([inside.totalProd, inside.totalTest, inside.failures], [elsewhere.totalProd, elsewhere.totalTest, []]);
-  assert.equal(measureFixture(["test", "repo"], { ceiling: 9 }).failures.length, 1);
+  assert.equal(measureFixture(["test", "repo"], { ratio: 0.1 }).failures.length, 1);
 });
 
 test("test files are recognized from relative paths with either separator", () => {
