@@ -159,14 +159,26 @@ export function orderTimelineBottom<T>(
  *  the moment she sends them. Until their replies were made they stood above the live rows, then jumped under them, and
  *  looked sent, then queued (the User, 2026-12-19). `askedOf`: only those asked of that member. */
 export function queuedBeforeReply(messages: readonly OrderMessage[], askedOf?: string): ReadonlySet<string> {
-  const over = overRunningReplies(messages);
-  const since = new Map(messages.filter((message) => isReplyBeingWritten(message) && message.participantId && !over.has(message.id))
-    .map((message) => [message.participantId!, turnStartOf(message)] as const));
+  const since = writingSince(messages);
   const replied = new Set(messages.flatMap((message) => (isReplyTo(message) ? [message.metadata!.sourceMessageId!, ...message.metadata?.combinedRequestMessageIds ?? []] : [])));
   return new Set(messages.filter((message) => {
     const asked = message.role === "user" && !replied.has(message.id) ? chatMessageAddressees(message) : [];
     return asked.length > 0 && (!askedOf || asked.includes(askedOf)) && asked.every((id) => (since.get(id) ?? message.createdAt) < message.createdAt);
   }).map((message) => message.id));
+}
+
+/** When each member began the reply it is writing now (one still marked running that is over is not). */
+function writingSince(messages: readonly OrderMessage[]): Map<string, string> {
+  const over = overRunningReplies(messages);
+  return new Map(messages.filter((message) => isReplyBeingWritten(message) && message.participantId && !over.has(message.id))
+    .map((message) => [message.participantId!, turnStartOf(message)] as const));
+}
+
+/** Whether a member is writing a reply it began before `message` came: the
+ *  message waits in its queue (queuedBeforeReply, for each member asked). */
+export function writesReplyBegunBefore(messages: readonly OrderMessage[], participantId: string, message: Pick<ChatMessage, "createdAt">): boolean {
+  const since = writingSince(messages).get(participantId);
+  return since !== undefined && since < message.createdAt;
 }
 
 /** The rows without her messages she removed from her queue (userQueueOf),

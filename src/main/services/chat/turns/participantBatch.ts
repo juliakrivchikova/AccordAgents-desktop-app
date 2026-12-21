@@ -14,6 +14,7 @@ import { emitProgress } from "./replyMessages";
 import { memberStoppedText } from "../../machineTurnOutcome";
 import { removeTakenBackMessage, takenBackLine, takenBackMark } from "./takenBackMessages";
 import { isTakeableMessage } from "../../../../shared/waitingMessages";
+import { remotePlaceholderMarks } from "../../../../shared/remotePlaceholders";
 import type { ProgressCallback, ServerTurnOpen } from "../types";
 import type { ChatModules } from "../modules";
 
@@ -23,8 +24,8 @@ export class ParticipantBatch {
     private readonly chat: Pick<
       ChatModules,
       | "activeRuns" | "agentEnvironment" | "appQuit" | "approvalDecisions" | "chatHistory" | "members" | "messageSending"
-      | "participantRequests" | "pendingReplies" | "promptContext" | "queueEdits" | "serverLink" | "serverPlaceholders" | "serverTurns"
-      | "store" | "titles" | "turnQueue"
+      | "participantRequests" | "pendingReplies" | "promptContext" | "queueEdits" | "remoteTurns" | "serverLink" | "serverPlaceholders"
+      | "serverTurns" | "store" | "titles" | "turnQueue"
     >
   ) {}
 
@@ -213,6 +214,8 @@ export class ParticipantBatch {
             if (existingIndex >= 0) {
               conversation.messages[existingIndex] = pendingMessage;
             } else {
+              // What the member's device will say of its reply, from the first frame.
+              if (serverTurn.kind === "remote" && !queuedHere) Object.assign(pendingMessage.metadata ??= {}, remotePlaceholderMarks(conversation.messages, participant, triggerMessage, () => this.chat.remoteTurns.machinePendingOf(participant.homeMachineId)));
               conversation.messages.push(pendingMessage);
             }
             recordLastMessageByParticipant(conversation, pendingMessage);

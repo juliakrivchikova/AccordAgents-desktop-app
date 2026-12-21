@@ -81,9 +81,12 @@
   color: var(--app-muted);
 }
 
+/* The line box of the live line it hands over to (.chat-cloud-preparation > p,
+   a run's first step), so the running reply keeps its height (2026-12-21). */
 .chat-queued-badge {
   margin-top: 6px;
   font-size: 11px;
+  line-height: calc(13px * 1.4);
   color: var(--muted-foreground, var(--app-muted));
   font-style: italic;
 }

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { orderTimelineBottom, timelinePlacedAt, withoutRemovedMessages } from "./timelineBottom";
+import { remotePlaceholderMarks, withPlaceholderWaitMarks } from "./remotePlaceholders";
 import type { ChatMessage } from "./types";
 
 const at = (minute: number): string => `2026-12-13T10:${String(minute).padStart(2, "0")}:00.000Z`;
@@ -56,6 +57,24 @@ test("her message to a busy member waits at the bottom from the moment it is sen
   assert.deepEqual(order([...running, message("u2", "user", 3, { metadata: { deliveryTargets: ["main"] } })]), ["u1", "a1", "u2"]);
   // To a member not writing, it is taken at once: it stays where it was sent.
   assert.deepEqual(order([...running, message("u3", "user", 3, { metadata: { askedParticipantIds: ["drew"] } })]), ["u1", "u3", "a1"]);
+});
+
+test("the bubble shown for a member on a machine says it is queued from its first frame, so her message never jumps", () => {
+  const running = [message("u1", "user", 1), reply("a1", "main", "u1", 1, { turnStartedAt: at(1) }, "pending")];
+  const sent = message("u2", "user", 3, { metadata: { askedParticipantIds: ["main"] } });
+  const waiting = { machineName: "mini", at: at(3) };
+  const marks = (id: string, extra = {}) => remotePlaceholderMarks([...running, sent], { id, homeMachineId: "m1", ...extra }, sent, () => waiting);
+  assert.deepEqual(marks("main"), { turnQueued: true });
+  assert.deepEqual(marks("drew"), { machinePending: waiting });
+  assert.deepEqual(marks("drew", { homeMachineId: undefined, cloudRun: {} }), {});
+  // Bare, it put her message above the running reply until the machine's
+  // own queued bubble came (2026-12-21).
+  const placeholder = reply("p2", "main", "u2", 3, { serverPlaceholder: true, ...marks("main") }, "pending");
+  assert.deepEqual(order([...running, sent, placeholder]), ["u1", "a1", "u2", "p2"]);
+  // The machine's bubble under another id goes on saying what it waits for, until it ends.
+  const shown = reply("p3", "drew", "u3", 3, { serverPlaceholder: true, machinePending: waiting }, "pending");
+  assert.deepEqual(withPlaceholderWaitMarks(reply("r3", "drew", "u3", 3, {}, "pending"), shown).metadata?.machinePending, waiting);
+  assert.equal(withPlaceholderWaitMarks(reply("r3", "drew", "u3", 3), shown).metadata?.machinePending, undefined);
 });
 
 test("once taken, her message and its reply stand where it was taken; a finished reply stays there", () => {

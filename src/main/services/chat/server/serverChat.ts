@@ -4,6 +4,7 @@ import { LOCAL_MESSAGE_METADATA_KEYS, SHARED_CONVERSATION_METADATA_KEYS } from "
 import type { HubFeedEntry, HubOp, HubTurn } from "../../../../shared/hubOps";
 import type { ChatMessage, ChatMessageMetadata, ChatParticipant, Conversation } from "../../../../shared/types";
 import { accordClosedLaunchId } from "../../../../shared/accordProgress";
+import { withPlaceholderWaitMarks } from "../../../../shared/remotePlaceholders";
 import { normalizeAgentContextUsage } from "../../../../shared/agentContext";
 import { normalizeAgentToolSurface } from "../../../../shared/agentToolSurface";
 import { updateParticipantContextUsage } from "../compaction/contextUsage";
@@ -286,6 +287,8 @@ export class ServerChat {
           // The member's real bubble replaces the placeholder shown for it here.
           const runId = typeof incoming.metadata?.runId === "string" ? incoming.metadata.runId : undefined;
           if (runId && incoming.role === "participant") {
+            // Under another id (its device took the turn before this one asked for it).
+            next = withPlaceholderWaitMarks(next, conversation.messages.find((message) => message.metadata?.serverPlaceholder && message.participantId === incoming.participantId && message.metadata?.runId === runId));
             this.chat.serverPlaceholders.removeServerPlaceholders(conversation, (message) => message.participantId === incoming.participantId && message.metadata?.runId === runId);
           }
           conversation.messages.push(next);

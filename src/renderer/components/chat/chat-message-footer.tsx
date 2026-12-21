@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import { CloudProviderAuth } from "../cloud-provider-auth";
 import { ChatMessageRefusal } from "./chat-message-refusal";
 import { WarningIcon, FileTextIcon, ListChecksIcon } from "@phosphor-icons/react";
@@ -19,6 +20,13 @@ export function ChatMessageFooter({ props, d, appText, toggleReaction }: {
 }): JSX.Element {
   const { message } = props;
   const { accordLaunch, isStreaming, participantRequests, skillMentions, repoFileMentions, imageAttachments, fileAttachments, stopPending, reactionEntries, delivery } = d;
+  // Waiting for its machine shows until the reply shows a line of its own,
+  // and never again after it: a bare bubble between the two lines made the
+  // timeline below it shake (the User, 2026-12-21).
+  const ownLineShown = useRef(false);
+  if (replyShowsOwnLine(d)) ownLineShown.current = true;
+  const machinePending = isStreaming && !ownLineShown.current && !stopPending && !d.queuedBehind && !d.heldForUser && !message.metadata?.cloudRunPreparation
+    ? message.metadata?.machinePending : undefined;
   return (
         <>
           {isStreaming && message.metadata?.cloudRunPreparation && !stopPending && (
@@ -32,9 +40,9 @@ export function ChatMessageFooter({ props, d, appText, toggleReaction }: {
               <span>{machineStopPendingText(stopPending.machineName)}</span>
             </div>
           )}
-          {isStreaming && message.metadata?.machinePending && !stopPending && (
+          {machinePending && (
             <div className="chat-queued-badge">
-              <span>{machineWaitingText(message.metadata.machinePending.machineName, message.metadata.machinePending.reason)}</span>
+              <span>{machineWaitingText(machinePending.machineName, machinePending.reason)}</span>
             </div>
           )}
           {repoFileMentions.length > 0 && (
@@ -66,6 +74,13 @@ export function ChatMessageFooter({ props, d, appText, toggleReaction }: {
           ))}
         </>
   );
+}
+
+/** Whether the running reply shows a line of its own: a step, its words, or
+ *  where its run stands (as ChatSessionsRunningReply shows it). */
+function replyShowsOwnLine(d: ChatMessageDerived): boolean {
+  const status = d.streamedRemoteRunStatus?.label?.trim();
+  return d.liveActivityEvents.length > 0 || Boolean(d.streamedContent?.trim()) || (Boolean(status) && !/^(thinking|running)\b/i.test(status ?? ""));
 }
 
 export function participantRequestNoteClass(request: ChatParticipantRequestBatch): string {
