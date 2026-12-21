@@ -76,10 +76,10 @@ export class ServerChat {
         else (existing.metadata as Record<string, unknown>)[key] = value;
       }
       const me = this.chat.serverLink.current?.deviceId();
-      const fromServer = new Set(server.messages.map((message) => message.id));
       // The member's own bubble under another id takes its placeholder's place, as in message.update; one left beside it goes too.
       const runOf = (message: ChatMessage) => (message.role === "participant" && message.metadata?.runId ? `${message.participantId} ${message.metadata.runId}` : undefined);
-      const placeholders = new Map(existing.messages.flatMap((message) => (message.metadata?.serverPlaceholder && runOf(message) ? [[runOf(message)!, message] as const] : [])));
+      const fromServer = new Set(server.messages.map((message) => message.id)), runs = new Set(server.messages.flatMap((message) => runOf(message) ?? []));
+      const placeholders = new Map(existing.messages.flatMap((message) => (message.metadata?.serverPlaceholder && runOf(message) ? [[runOf(message)!, message] as const] : [])).reverse());
       existing.messages = [
         ...server.messages.map((message) => {
           const mine = local.get(message.id);
@@ -95,7 +95,7 @@ export class ServerChat {
         ...existing.messages.filter((message) => !fromServer.has(message.id) && serverSeqOf(message) === undefined &&
           (message.metadata?.serverPlaceholder || !message.metadata?.serverWriter || message.metadata.serverWriter === me))
       ];
-      this.chat.serverPlaceholders.removeServerPlaceholders(existing, (message) => server.messages.some((theirs) => runOf(theirs) !== undefined && runOf(theirs) === runOf(message)));
+      this.chat.serverPlaceholders.removeServerPlaceholders(existing, (message) => runs.has(runOf(message) ?? ""));
       for (const turn of read.turns) markServerTurn(existing, turn);
       existing.messages = sortByServerOrder(existing.messages);
       existing.updatedAt = server.updatedAt > existing.updatedAt ? server.updatedAt : existing.updatedAt;

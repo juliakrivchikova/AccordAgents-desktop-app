@@ -128,9 +128,9 @@ export class RemoteTurns {
     const bubble = placeholder;
     // Its machine's wait replaces the line before it at once (no bare bubble); a placeholder queued there is marked again, one queued here or a bubble writing keeps its marks.
     const waitingForMachine = ({ cloudRunPreparation: _done, ...rest }: ChatMessageMetadata, message: ChatMessage): ChatMessageMetadata => {
-      if (rest.queuedBehind || (rest.turnQueued && !rest.serverPlaceholder) || endedWaitMarks(message).length > 0) return rest;
+      if (rest.queuedBehind || (rest.turnQueued && !rest.serverPlaceholder)) return rest;
       const { turnQueued: _again, machinePending: _was, ...marked } = rest;
-      return { ...marked, ...(rest.serverPlaceholder ? remotePlaceholderMarks(conversation.messages, participant, triggerMessage,
+      return endedWaitMarks(message).length > 0 ? marked : { ...marked, ...(rest.serverPlaceholder ? remotePlaceholderMarks(conversation.messages, participant, triggerMessage,
         () => this.machinePendingOf(participant.homeMachineId)) : { machinePending: this.machinePendingOf(participant.homeMachineId) }) };
     };
     /** Patches the turn's bubbles still writing, or every one of them (`ended`). */
