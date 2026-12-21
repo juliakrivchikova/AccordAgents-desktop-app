@@ -8,7 +8,7 @@ import { Readable } from "node:stream";
 import type { HostedHostStatus, HostedPrepareSnapshot, HostedPrepareStep, HostedPrepareStepId } from "../../../shared/types";
 import type { CommandResult } from "../command";
 import { HOSTED_NETWORK_LABEL, HOSTED_SERVICE_LABEL, LIMA_ARCHIVE_SHA256, LIMA_ARCHIVE_URL, LIMA_VERSION, type HostedLayout } from "./hostLayout";
-import { hostedCommandScript, hostedPrepareScript, hostedQaPrepareScript } from "./hostScripts";
+import { hostedCommandScript, hostedNetworkRules, hostedPrepareScript, hostedQaPrepareScript } from "./hostScripts";
 import { supportsLimaVz } from "./thisMachine";
 
 /**
@@ -63,13 +63,20 @@ export class HostedPreparation {
     const installed = command !== undefined && await exists(path.join(layout.limaRoot, "current", "bin", "limactl"));
     if (!layout.qa) {
       if (!(await exists(`/Library/LaunchDaemons/${HOSTED_SERVICE_LABEL}.plist`))) missing.push("the background service");
-      if (!(await exists(`/Library/LaunchDaemons/${HOSTED_NETWORK_LABEL}.plist`)) || !(await exists(path.join(layout.root, "network.pf")))) {
-        missing.push("the network rule");
-      }
+      const rules = await readFile(path.join(layout.root, "network.pf"), "utf8").catch(() => undefined);
+      if (!(await exists(`/Library/LaunchDaemons/${HOSTED_NETWORK_LABEL}.plist`)) || rules === undefined) missing.push("the network rule");
+      // One an earlier version wrote may hang a new machine's setup (its
+      // answers on lo0 were blocked, 2026-12-21): prepared again, it is
+      // written as this version has it.
+      else if (rules !== hostedNetworkRules()) missing.push("a newer network rule");
       if (command !== undefined) {
         const allowed = await this.deps.run("/usr/bin/sudo", ["-n", "-u", layout.account, layout.command, "version"], { timeoutMs: 15_000 })
           .then((result) => result.exitCode === 0, () => false);
-        if (!allowed) return { prepared: false, otherAccount: missing.length === 0, missing: missing.length ? missing : ["this account's right to manage the machines"], installed: false };
+        // A Mac another account prepared stays theirs however old its parts
+        // (closing review, 2026-12-21): only what is missing outright says
+        // this account may be the one to prepare it.
+        const otherAccount = missing.every((item) => item.startsWith("a newer "));
+        if (!allowed) return { prepared: false, otherAccount, missing: otherAccount ? [...missing, "this account's right to manage the machines"] : missing, installed: false };
       }
     }
     return { prepared: missing.length === 0, missing, installed };

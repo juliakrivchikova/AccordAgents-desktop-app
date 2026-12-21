@@ -29,9 +29,10 @@ const WAITING_LINES = ["waiting-start", "waiting-server", "removed", "old-copy",
 
 /** What Lima's agent, and with it a machine's whole network, may not reach:
  *  any address of this Mac (loopback, its LAN and IPv6 addresses), but the
- *  one port Lima's own ssh to the machine listens on. macOS's firewall skips
- *  traffic to the Mac's own addresses (pf skips lo0), so the network rule
- *  alone left this Mac open to its machines (live run, 2026-12-20). The User
+ *  one port Lima's own ssh to the machine listens on. macOS's firewall may
+ *  skip traffic to the Mac's own addresses (lo0): on the Mac this was built
+ *  on it did, and the network rule alone left that Mac open to its machines
+ *  (live run, 2026-12-20); a Mac mini filtered it (2026-12-21). The User
  *  chose a sandbox profile with a check before each start as the first step,
  *  and an own Lima build that filters addresses as the later one
  *  (2026-12-20). Every child of Lima's start keeps it. */
@@ -128,8 +129,8 @@ network_holds() {
   [ "$mark" -gt "$boot" ] && [ $(( $(date +%s) - mark )) -lt 180 ]
 }
 # Lima's agent, which carries a machine's network, runs under this macOS
-# sandbox profile: no address of this Mac but its ssh port. The firewall never
-# sees traffic to this Mac's own addresses.
+# sandbox profile: no address of this Mac but its ssh port. The firewall may
+# not see traffic to this Mac's own addresses: some Macs skip it.
 SANDBOX=${q(HOSTED_SANDBOX_PROFILE)}
 # The addresses no process under the profile may reach: each of this Mac's
 # own, and its IPv4 ones mapped into IPv6.
@@ -324,15 +325,22 @@ esac
  *  service account's sockets (Lima's user-mode network), so a rule on that
  *  account closes the other machines and the local network to them, and
  *  leaves the internet (the User, 2026-12-17: «только интернет»). This Mac's
- *  own addresses never pass the firewall: the sandbox profile closes them
- *  (HOSTED_SANDBOX_PROFILE). */
+ *  own addresses are closed by the sandbox profile (HOSTED_SANDBOX_PROFILE):
+ *  some Macs filter their own loopback (lo0) and some do not.
+ *
+ *  Lima's ssh to a machine is the account talking to itself on 127.0.0.1,
+ *  and every packet of it passes, both ways. On a Mac that filters lo0 the
+ *  answer leaves "out" on lo0 too, under the same account: it is not the
+ *  state the first packet made, and a pass rule matches only first packets
+ *  by default (flags S/SA), so it fell to the block below and a new
+ *  machine's setup hung at the login (a Mac mini, 2026-12-21). */
 export function hostedNetworkRules(): string {
   return [
     "# AccordAgents virtual machines reach only the internet. Written by AccordAgents.",
     "table <accordagents-local> const { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, " +
       "192.0.0.0/24, 192.0.2.0/24, 192.168.0.0/16, 198.18.0.0/15, 198.51.100.0/24, 203.0.113.0/24, 224.0.0.0/4, 240.0.0.0/4, " +
       "::/127, fc00::/7, fe80::/10, ff00::/8 }",
-    `pass out quick proto tcp from 127.0.0.1 to 127.0.0.1 user ${HOSTED_ACCOUNT}`,
+    `pass out quick proto tcp from 127.0.0.1 to 127.0.0.1 user ${HOSTED_ACCOUNT} flags any no state`,
     `block return out quick proto { tcp udp } from any to { self, <accordagents-local> } user ${HOSTED_ACCOUNT}`,
     ""
   ].join("\n");
@@ -464,11 +472,14 @@ ${END}
 chmod 644 /Library/LaunchDaemons/${HOSTED_NETWORK_LABEL}.plist
 launchctl bootout system/${HOSTED_NETWORK_LABEL} >/dev/null 2>&1 || true
 launchctl bootstrap system /Library/LaunchDaemons/${HOSTED_NETWORK_LABEL}.plist
+# This version's rule, loaded: a Mac prepared again still holds the earlier
+# one until the service reads the file (closing review, 2026-12-21).
+loaded() { local r; r=$(/sbin/pfctl -a '${HOSTED_PF_ANCHOR}' -sr 2>/dev/null || true); grep -q block <<<"$r" && grep -q 'no state' <<<"$r"; }
 for _ in 1 2 3 4 5 6 7 8 9 10; do
-  /sbin/pfctl -a '${HOSTED_PF_ANCHOR}' -sr 2>/dev/null | grep -q block && [ -f "$ROOT/network.ok" ] && break
+  loaded && [ -f "$ROOT/network.ok" ] && break
   sleep 1
 done
-/sbin/pfctl -a '${HOSTED_PF_ANCHOR}' -sr 2>/dev/null | grep -q block || { echo "The network rule for the machines did not take." >&2; exit 1; }
+loaded || { echo "The network rule for the machines did not take." >&2; exit 1; }
 [ -f "$ROOT/network.ok" ] || { echo "The network rule for the machines did not take." >&2; exit 1; }
 /sbin/pfctl -s info 2>/dev/null | grep -q 'Status: Enabled' || { echo "The macOS firewall (pf) did not turn on." >&2; exit 1; }
 step done

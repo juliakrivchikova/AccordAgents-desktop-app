@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { tmpdir, userInfo } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import type { HostedCreateSnapshot, HostedVm } from "../../../shared/types";
@@ -12,8 +12,8 @@ import type { CheckedServerLink } from "./hostedLink";
 import { commandFailure, HostedMachines, runToItsEnd } from "./hostedMachines";
 import { rootRunner, type HostedPreparation } from "./hostedPrepare";
 import { hostedCapacity, hostedSizeLimits, MACHINE_WAITING_OWNER_LINE, parseHostedStatus } from "./hostedStatus";
-import { HOSTED_IMAGE, hostedLayout } from "./hostLayout";
-import { HOSTED_HUNG_ROUNDS, HOSTED_SANDBOX_PROFILE, hostedCommandScript, hostedPrepareScript, hostedQaPrepareScript } from "./hostScripts";
+import { HOSTED_ACCOUNT, HOSTED_IMAGE, hostedLayout } from "./hostLayout";
+import { HOSTED_HUNG_ROUNDS, HOSTED_SANDBOX_PROFILE, hostedCommandScript, hostedNetworkRules, hostedPrepareScript, hostedQaPrepareScript } from "./hostScripts";
 import { hostedLimaYaml, hostedProvisionScript } from "./limaTemplate";
 
 const GIB = 1024 ** 3;
@@ -274,6 +274,25 @@ test("every script the app writes is valid shell", () => {
     assert.equal(check.status, 0, `${name}: ${check.stderr}`);
   }
   assert.throws(() => hostedLimaYaml({ name: "x", memoryGiB: 0, cpus: 1, diskGiB: 20 }, ""), /Not a size/);
+  // The rule file preparing writes is the one its status reads as current, byte for byte.
+  const written = /^cat > "\$ROOT\/network\.pf" <<'(\w+)'\n[\s\S]*?\n\1\n/m.exec(hostedPrepareScript("/Library/AccordAgents"))?.[0];
+  const root = mkdtempSync(path.join(tmpdir(), "hosted-rules-"));
+  try {
+    assert.equal(spawnSync("bash", ["-c", `ROOT='${root}'\n${written}`]).status, 0);
+    assert.equal(readFileSync(path.join(root, "network.pf"), "utf8"), hostedNetworkRules());
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("the machines' own ssh on 127.0.0.1 passes every packet, not only the first (a Mac mini's setup hung, 2026-12-21)", { skip: process.platform !== "darwin" }, () => {
+  // As macOS's pf reads it; this Mac's own account in place of the machines'.
+  const rules = hostedNetworkRules().replaceAll(HOSTED_ACCOUNT, userInfo().username);
+  const parsed = spawnSync("/sbin/pfctl", ["-nvf", "-"], { input: rules, encoding: "utf8" });
+  assert.equal(parsed.status, 0, parsed.stderr);
+  const pass = parsed.stdout.split("\n").find((line) => line.startsWith("pass out quick"));
+  assert.match(pass ?? "", /from 127\.0\.0\.1 to 127\.0\.0\.1 user = \d+ no state$/);
+  assert.match(parsed.stdout, /^block return out quick .* to <accordagents-local> user = \d+$/m);
 });
 
 test("the command reads a machine that has said nothing yet (just started, its console empty)", () => {

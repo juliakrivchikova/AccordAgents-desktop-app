@@ -138,6 +138,9 @@ export class HostedMachines {
 
   /** A new machine from a checked link, within what this Mac has free. */
   async create(request: CreateHostedVmRequest): Promise<HostedCreateSnapshot> {
+    // Not on a Mac an earlier version prepared: its network rule hung a new
+    // machine's login (2026-12-21).
+    await this.preparedForThisVersion();
     const link = await (this.deps.checkLink ?? checkServerLink)(String(request?.link ?? ""));
     if (link.state !== "open") throw new Error("This link was already used. Ask its owner for a new one.");
     const admitted = this.admitting.then(async (): Promise<Creation> => {
