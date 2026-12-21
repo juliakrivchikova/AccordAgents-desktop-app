@@ -1,8 +1,8 @@
-/* The "/" menu over the composer: variant A of docs/design/slash-menu, the
+/* The composer's popup for "/", "#" and "@" (composer-popup.tsx): variant A of docs/design/slash-menu, the
    User's choice (2026-11-26). A kit overlay (radius 12, elevated surface,
    large shadow), one column the composer's width, grouped by kind. */
 .slash-menu {
-  /* Set inline from the composer card it sits over (chat-slash-menu.tsx). */
+  /* Set inline from the composer card it sits over (composer-popup.tsx). */
   --slash-menu-lift: 0px;
   --slash-menu-inset-left: 0px;
   --slash-menu-inset-right: 0px;
@@ -103,6 +103,21 @@
   height: 14px;
   border-radius: var(--ui-radius-4);
   object-fit: contain;
+}
+
+/* A member's mark at the size of the other rows' icons. */
+.slash-menu-icon .mini-avatar,
+.slash-menu-icon .chat-provider-icon {
+  width: 16px;
+  height: 16px;
+  border-radius: var(--ui-radius-4);
+  font-size: 8px;
+}
+
+.slash-menu-icon .chat-provider-icon svg,
+.slash-menu-icon .chat-provider-icon img {
+  width: 14px;
+  height: 14px;
 }
 
 .slash-menu-row.is-active:not(.is-unavailable) .slash-menu-icon {

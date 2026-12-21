@@ -287,39 +287,11 @@ img.chat-draft-plugin-token-icon {
   background: color-mix(in srgb, var(--app-accent) 28%, transparent);
 }
 
-.mention-menu,
 .chat-participant-popover {
   z-index: var(--z-menu);
   border-color: var(--app-border);
   background: var(--app-surface);
   box-shadow: var(--shadow-lg);
-  color: var(--app-text);
-}
-
-.mention-menu button {
-  color: var(--app-text);
-}
-
-.mention-menu button:hover {
-  background: var(--ui-row-hover);
-}
-
-.mention-menu button.selected {
-  background: color-mix(in srgb, var(--app-accent) 10%, var(--app-surface));
-  box-shadow: inset 3px 0 0 var(--app-accent);
-}
-
-.mention-menu strong {
-  color: var(--app-text-strong);
-}
-
-.mention-menu span {
-  color: var(--app-muted);
-}
-
-.mention-menu kbd {
-  border-color: var(--app-border-strong);
-  background: var(--app-surface-subtle);
   color: var(--app-text);
 }
 
@@ -350,10 +322,6 @@ img.chat-draft-plugin-token-icon {
 .chat-image-preview-frame {
   border-color: var(--app-border);
   background: var(--app-surface-subtle);
-}
-
-.file-mention-icon {
-  color: var(--ui-link);
 }
 
 .repo-file-reference-footer {
@@ -546,11 +514,6 @@ img.chat-draft-plugin-token-icon {
 .message-meta .message-when,
 .chat-message-when {
   font-variant-numeric: tabular-nums;
-}
-
-/* Mention popover section labels align with the option rows. */
-.mention-menu .chat-popover-section-title {
-  padding: 4px 10px 2px;
 }
 
 /* Chat thread roots should not look selected when the side thread is open. */

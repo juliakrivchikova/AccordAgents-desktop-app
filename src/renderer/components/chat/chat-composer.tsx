@@ -260,6 +260,8 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
           insertMention={mentions.insertMention}
           mentionIndex={mentions.mentionIndex}
           mentionOptions={mentions.mentionOptions}
+          onFileIndexChange={mentions.setFileIndex}
+          onMentionIndexChange={mentions.setMentionIndex}
           participantRoleLabel={props.participantRoleLabel}
           renderParticipantAvatar={props.renderParticipantAvatar}
           slashMenu={mentions.slashMenu}
