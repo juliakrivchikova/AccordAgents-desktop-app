@@ -51,6 +51,8 @@
     "src/renderer/components/chat/chat-sessions-no-handles.test.tsx",
     "src/renderer/components/chat/chat-side-panel-sections.test.tsx",
     "src/renderer/components/chat/chat-side-panel-sections.panels.test.tsx",
+    "src/renderer/components/side-panel/side-panel-sections.test.tsx",
+    "src/renderer/components/side-panel/side-panel-hooks.test.tsx",
     "src/renderer/components/chat/plan-usage/top-bar-plan-usage.test.tsx",
     "src/renderer/components/chat/chat-plan-card.test.tsx",
     "src/shared/sessionsViewText.test.ts",

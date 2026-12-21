@@ -4,7 +4,7 @@ import { act, create } from "react-test-renderer";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { ChatMessage, ConversationUpdate } from "../../../shared/types";
 import { AttachmentPanelContext } from "../files/file-panel-context";
-import { ChatSideFilesSection } from "./chat-side-files-section";
+import { ChatSideFilesSection } from "../side-panel/chat-side-files-section";
 import { collectChatSideFiles, useChatSideFiles } from "./use-chat-side-files";
 import { noop, click, byTestId, byAriaLabel, makeMessage } from "./chat-side-panel-sections.test-helpers";
 

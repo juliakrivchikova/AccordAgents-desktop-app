@@ -22,6 +22,8 @@ import { useStableChatMessageActions } from "./use-stable-chat-message-actions";
 import { useChatPromptSuggestions } from "./use-chat-prompt-suggestions";
 import { useChatRightPanel } from "./use-chat-right-panel";
 import { useChatSideFiles } from "./use-chat-side-files";
+import { useSideLatestChanges } from "../side-panel/use-side-latest-changes";
+import { useSidePullRequests } from "../side-panel/use-side-pull-requests";
 import { useChatSessionsChrome, useChatSessionsView } from "./use-chat-sessions-view";
 import { useChatWorkHeld } from "./use-chat-work-held";
 import { chatViewFor } from "../../../shared/mainSession";
@@ -253,11 +255,18 @@ export function useChatViewModel(props: ChatConversationViewProps) {
     panel?.kind === "members" || panel?.kind === "accord" || panel?.kind === "task" ||
     (panel?.kind === "member" && (participantsById.has(panel.participantId) || sessions?.isFormerMember(panel.participantId) === true || props.hasOlderMessages))
   );
-  const sideFiles = useChatSideFiles(
-    props.conversation.id,
-    props.conversation.messages,
-    Boolean(sessions) && (sessionsPanelOpen || artifacts.panelOpen)
-  );
+  const sidePanelActive = Boolean(sessions) && (sessionsPanelOpen || artifacts.panelOpen);
+  const sideFiles = useChatSideFiles(props.conversation.id, props.conversation.messages, sidePanelActive);
+  const sideLatestChanges = useSideLatestChanges(props.conversation.id, props.conversation.messages, sidePanelActive);
+  const sidePullRequests = useSidePullRequests({
+    conversationId: props.conversation.id,
+    enabled: Boolean(sessions && panel?.kind === "members"),
+    activeRunIds: activeRunSummary.runIds,
+    messages: props.conversation.messages,
+    repoPath: props.conversation.repoPath,
+    mainSessionLocal,
+    currentBranch: repo ? (repo.currentBranch ?? "") : undefined
+  });
   const hasThread = Boolean(selectedThreadRoot) || loadingRestoredThread || sessionsPanelOpen;
   // Every pending card is pinned above the composer (chatAwaitingItems):
   // none stands in the timeline, under its message or at its end.
@@ -366,7 +375,7 @@ export function useChatViewModel(props: ChatConversationViewProps) {
     threadTextKey, selectedThreadDraft, setSelectedThreadDraft, approvalSubmission, choiceSubmission, activityDisclosure,
     chatMessageActions, chatRoot, sidePanel, localFileOpen, attachmentPanelContext, latestComposerProgress, hasPendingParticipantMessage,
     relevantRunIds, liveProgressById, selectedThreadRoot, loadingRestoredThread, selectedThreadSummary, panel, sessionsPanelOpen,
-    sideFiles, hasThread, awaitingItems, chatTimelineRows, replyCardsByMessageId: replyCards.byMessageId, sessionsChrome, openAgentsToAdd,
+    sideFiles, sideLatestChanges, sidePullRequests, hasThread, awaitingItems, chatTimelineRows, replyCardsByMessageId: replyCards.byMessageId, sessionsChrome, openAgentsToAdd,
     sessionsNames, headerState, mainSendNow, queuedRows, queueEdits, viewport
   };
 }

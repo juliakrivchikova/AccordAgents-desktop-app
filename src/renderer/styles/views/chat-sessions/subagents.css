@@ -2,31 +2,21 @@
    2026-11-26): a quiet row per CLI the main session gives tasks to, its model
    and effort as grey text, its sessions folded under it. */
 
-.chat-subagents-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding-right: 4px;
-}
-
-.chat-subagents-head .grow,
 .chat-subagent-pop-foot .grow {
   flex: 1;
 }
 
-.chat-subagents-running,
 .chat-subagent-count {
   display: inline-flex;
   flex: none;
   align-items: center;
   gap: 4px;
   color: var(--ui-link);
-  font-size: 11px;
+  font-size: var(--ui-fs-11);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
 
-.chat-subagents-running i,
 .chat-subagent-count i {
   width: 6px;
   height: 6px;
@@ -52,7 +42,7 @@
   display: flex;
   align-items: center;
   gap: 2px;
-  height: 32px;
+  height: 28px;
   padding-right: 4px;
   border-radius: var(--ui-radius-8);
 }
@@ -75,7 +65,7 @@
   background: transparent;
   color: var(--ui-text);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--ui-fs-13);
   text-align: left;
   cursor: pointer;
 }
@@ -115,7 +105,7 @@
   min-width: 0;
   padding-left: 6px;
   color: var(--ui-text-3);
-  font-size: 12px;
+  font-size: var(--ui-fs-12);
   white-space: nowrap;
 }
 
@@ -152,14 +142,14 @@
   margin: 0;
   padding: 2px 10px 6px 34px;
   color: var(--ui-text-3);
-  font-size: 12px;
+  font-size: var(--ui-fs-12);
   line-height: 18px;
 }
 
 .chat-subagents-glabel {
   padding: 6px 10px 2px;
   color: var(--ui-text-3);
-  font-size: 11px;
+  font-size: var(--ui-fs-11);
   font-weight: 500;
 }
 
@@ -179,7 +169,7 @@
   margin: 0;
   padding: 0 6px;
   color: var(--ui-text-3);
-  font-size: 12px;
+  font-size: var(--ui-fs-12);
   line-height: 18px;
 }
 
@@ -192,7 +182,7 @@
   margin: 0;
   padding: 10px 12px 2px;
   color: var(--ui-text-2);
-  font-size: 12px;
+  font-size: var(--ui-fs-12);
   line-height: 18px;
 }
 
@@ -220,13 +210,13 @@
 
 .chat-subagent-field > span {
   color: var(--ui-text-2);
-  font-size: 12px;
+  font-size: var(--ui-fs-12);
 }
 
 .chat-subagent-pop-note {
   margin: 0;
   color: var(--ui-text-3);
-  font-size: 12px;
+  font-size: var(--ui-fs-12);
   line-height: 17px;
 }
 
@@ -243,7 +233,7 @@
   gap: 1px;
   padding: 4px;
   color: var(--ui-text);
-  font-size: 13px;
+  font-size: var(--ui-fs-13);
 }
 
 /* One line, as the Agents rows: icon, name, Add on the right. */

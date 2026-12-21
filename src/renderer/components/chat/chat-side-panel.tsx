@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useRef } from "react";
 
+import { Delayed } from "@/components/ui/delayed";
 import type { AppSettings, ChatMessage, Conversation, LocalFileOpenAction } from "../../../shared/types";
 import { artifactMembersForConversation } from "../../../shared/artifacts";
 import { ArtifactsPanel } from "../artifacts/artifacts-panel";
@@ -16,6 +17,7 @@ import { runsOnThisComputer } from "./chat-cli-readiness";
 import { formatChatTime } from "./chat-format";
 import { chatParticipants } from "./chat-message-metadata";
 import { useSessionsViewLabel } from "./chat-sessions-links";
+import { formatReplyAuthor, useResolvedChangesMessages } from "../side-panel/use-side-latest-changes";
 import { capturePanelScrollAnchor } from "./chat-virtual-panel-helpers";
 import type { ThreadRestoreAnchor } from "./use-chat-right-panel";
 
@@ -98,17 +100,36 @@ export function useChatSidePanel(props: {
   return { openInPanel, attachmentContext, changesContext, backToThread };
 }
 
-/** Who made a reply's changes and when, as the chat names them: "board · 14:32". */
+/** Who made a reply's changes and when: "board, 14:32". */
 function replyByline(message: ChatMessage, conversation: Conversation, viewLabel: (label: string) => string): string {
-  const handle = chatParticipants(conversation).find((participant) => participant.id === message.participantId)?.handle;
-  const who = viewLabel(handle ? `@${handle}` : message.participantLabel ?? "").replace(/^@/, "");
-  return [who, formatChatTime(message.createdAt)].filter(Boolean).join(" · ");
+  const who = formatReplyAuthor(message, chatParticipants(conversation), viewLabel);
+  return [who, formatChatTime(message.createdAt)].filter(Boolean).join(", ");
+}
+
+function unresolvedChangesFrame(props: {
+  title: string;
+  resolving: boolean;
+  back?: { label: string; onClick: () => void };
+  sharedResize?: SharedSidePanelResize;
+  onClose: () => void;
+}): JSX.Element {
+  return (
+    <PanelFrame title={props.title} back={props.back} sharedResize={props.sharedResize} onClose={props.onClose}>
+      <p className="file-panel-message" data-testid="file-panel-unresolved-changes" data-state={props.resolving ? "loading" : "missing"}>
+        {props.resolving
+          ? <Delayed>Loading changes…</Delayed>
+          : "This reply is not loaded. Scroll the chat back to it and open its changes again."}
+      </p>
+    </PanelFrame>
+  );
 }
 
 export function ChatSidePanel(props: {
   conversation: Conversation;
   settings: AppSettings;
   artifacts: ArtifactsState;
+  /** Off-page reply resolved by findLatestFileChangesMessage so review opens cleanly. */
+  resolvedChangesMessage?: ChatMessage;
   backToThread?: () => void;
   backToSidePanel?: () => void;
   sharedResize?: SharedSidePanelResize;
@@ -118,6 +139,10 @@ export function ChatSidePanel(props: {
   const { artifacts } = props;
   const viewLabel = useSessionsViewLabel();
   const target = artifacts.fileTarget;
+  const activeChangesId = target?.kind === "changes" ? target.messageId : target?.kind === "file" ? target.changesOf : undefined;
+  const { messages: messagesWithResolved, resolving: resolvingChanges } = useResolvedChangesMessages(
+    props.conversation.id, props.conversation.messages, props.resolvedChangesMessage, activeChangesId
+  );
   const back = props.backToThread
     ? { label: "Back to thread", onClick: props.backToThread }
     : props.backToSidePanel
@@ -139,13 +164,9 @@ export function ChatSidePanel(props: {
     );
   }
   if (target?.kind === "changes") {
-    const reply = replyFileChanges(props.conversation.messages, target.messageId);
+    const reply = replyFileChanges(messagesWithResolved, target.messageId);
     if (!reply) {
-      return (
-        <PanelFrame title="Changes" back={back} sharedResize={props.sharedResize} onClose={artifacts.closePanel}>
-          <p className="file-panel-message">This reply is not loaded. Scroll the chat back to it and open its changes again.</p>
-        </PanelFrame>
-      );
+      return unresolvedChangesFrame({ title: "Changes", resolving: resolvingChanges, back, sharedResize: props.sharedResize, onClose: artifacts.closePanel });
     }
     return (
       <FileChangesReviewPanel
@@ -160,7 +181,11 @@ export function ChatSidePanel(props: {
     );
   }
   const changesOf = target?.kind === "file" ? target.changesOf : undefined;
-  const reply = changesOf ? replyFileChanges(props.conversation.messages, changesOf) : undefined;
+  const reply = changesOf ? replyFileChanges(messagesWithResolved, changesOf) : undefined;
+  if (target?.kind === "file" && changesOf && !reply) {
+    // Never fall through to the local file reader before confirming whether a restored changesOf reply came from a cloud run.
+    return unresolvedChangesFrame({ title: "File", resolving: resolvingChanges, back, sharedResize: props.sharedResize, onClose: artifacts.closePanel });
+  }
   const at = reply && target?.kind === "file" ? fileChangeAt(reply.changes, target.path) : undefined;
   const change: FileChangeStep | undefined = reply && at ? {
     ...at,

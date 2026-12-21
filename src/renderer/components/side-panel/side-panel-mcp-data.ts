@@ -1,0 +1,222 @@
+import { normalizeAgentToolSurface } from "../../../shared/agentToolSurface";
+import { CLI_PROVIDER_SETUP } from "../../../shared/cliReadiness";
+import type { ChatParticipant, ChatProviderKind, Conversation } from "../../../shared/types";
+
+export type SidePanelMcpStatus =
+  | "failed"
+  | "needs-auth"
+  | "mixed"
+  | "pending"
+  | "connected"
+  | "disabled"
+  | "unknown";
+
+export interface SidePanelMcpMemberStatus {
+  participantId: string;
+  label: string;
+  kind: ChatProviderKind;
+  /** CLI status text as reported (title-cased for known values, verbatim otherwise). */
+  statusLabel: string;
+  normalizedStatus: Exclude<SidePanelMcpStatus, "mixed">;
+  toolCount?: number;
+  updatedAt: string;
+}
+
+export interface SidePanelMcpServerRow {
+  name: string;
+  status: SidePanelMcpStatus;
+  statusLabel: string;
+  latestUpdatedAt?: string;
+  members: SidePanelMcpMemberStatus[];
+}
+
+export interface SidePanelMcpSummary {
+  servers: SidePanelMcpServerRow[];
+  uninstrumentedProviders: ChatProviderKind[];
+  latestUpdatedAt?: string;
+  omittedServers: number;
+  failedCount: number;
+  needsAuthCount: number;
+  connectedCount: number;
+  hasAnyReport: boolean;
+}
+
+const INTERNAL_APP_MCP_SERVER = "accord_agents";
+const INSTRUMENTED_PROVIDERS = new Set<ChatProviderKind>(["claude-code", "codex-cli"]);
+
+const STATUS_PRIORITY: Record<SidePanelMcpStatus, number> = {
+  failed: 0,
+  "needs-auth": 1,
+  mixed: 2,
+  pending: 3,
+  connected: 4,
+  disabled: 5,
+  unknown: 6
+};
+
+function isNewerIso(candidate: string, current: string | undefined): boolean {
+  if (!current) return true;
+  const candidateMs = Date.parse(candidate);
+  const currentMs = Date.parse(current);
+  if (Number.isFinite(candidateMs) && Number.isFinite(currentMs)) {
+    return candidateMs > currentMs;
+  }
+  return candidate > current;
+}
+
+/** Normalizes both Claude Code (`connected`/`needs-auth`/`pending`/`failed`) and
+ *  Codex AppServer (`authenticationRequired`/`starting`/`notStarted`/`ready`/`disabled`/`cancelled`)
+ *  statuses into one canonical vocabulary without inventing connectivity when absent. */
+export function classifyMcpServerStatus(rawStatus: string | undefined): {
+  normalizedStatus: Exclude<SidePanelMcpStatus, "mixed">;
+  statusLabel: string;
+} {
+  const trimmed = rawStatus?.trim() ?? "";
+  if (!trimmed) {
+    return { normalizedStatus: "unknown", statusLabel: "Reported" };
+  }
+  switch (trimmed.toLowerCase()) {
+    case "connected":
+    case "ready":
+      // Match codexMcpServerStatus (appServerMcpSignIn.ts:32): Codex startup "ready" means connected.
+      return { normalizedStatus: "connected", statusLabel: "Connected" };
+    case "pending":
+    case "starting":
+    case "notstarted":
+    case "not_started":
+      return { normalizedStatus: "pending", statusLabel: "Pending" };
+    case "needs-auth":
+    case "needs_auth":
+    case "authenticationrequired":
+    case "notloggedin":
+      return { normalizedStatus: "needs-auth", statusLabel: "Needs auth" };
+    case "disabled":
+      return { normalizedStatus: "disabled", statusLabel: "Disabled" };
+    case "cancelled":
+    case "canceled":
+      return { normalizedStatus: "failed", statusLabel: "Cancelled" };
+    case "failed":
+      return { normalizedStatus: "failed", statusLabel: "Failed" };
+    default:
+      return { normalizedStatus: "unknown", statusLabel: trimmed };
+  }
+}
+
+function memberDisplayLabel(
+  participant: ChatParticipant,
+  mainSessionId: string | undefined,
+  memberTitle?: (participantId: string) => string
+): string {
+  if (participant.id === mainSessionId) {
+    return CLI_PROVIDER_SETUP[participant.kind].label;
+  }
+  const resolved = memberTitle?.(participant.id)?.trim();
+  if (resolved) return resolved;
+  const title = participant.taskTitle?.trim();
+  if (title) return title;
+  return CLI_PROVIDER_SETUP[participant.kind].label;
+}
+
+export function buildSidePanelMcpSummary(
+  conversation: Pick<Conversation, "metadata">,
+  participants: readonly ChatParticipant[],
+  memberTitle?: (participantId: string) => string
+): SidePanelMcpSummary {
+  const rawRecord = conversation.metadata.agentToolSurfaceByParticipant;
+  const surfaces = rawRecord && typeof rawRecord === "object" && !Array.isArray(rawRecord)
+    ? (rawRecord as Record<string, unknown>)
+    : {};
+  const mainSessionId = conversation.metadata.mainSessionParticipantId;
+  const grouped = new Map<string, { name: string; membersById: Map<string, SidePanelMcpMemberStatus> }>();
+  const uninstrumented = new Set<ChatProviderKind>();
+  let latestUpdatedAt: string | undefined;
+  let omittedServers = 0;
+  let hasAnyReport = false;
+
+  for (const participant of participants) {
+    if (!INSTRUMENTED_PROVIDERS.has(participant.kind)) {
+      uninstrumented.add(participant.kind);
+      continue;
+    }
+    const surface = normalizeAgentToolSurface(surfaces[participant.id]);
+    // Ignore stale reports left over from a previous provider on the same participant id.
+    if (!surface || surface.source !== participant.kind) {
+      continue;
+    }
+    hasAnyReport = true;
+    if (isNewerIso(surface.updatedAt, latestUpdatedAt)) {
+      latestUpdatedAt = surface.updatedAt;
+    }
+    omittedServers = Math.max(omittedServers, surface.moreServers ?? 0);
+    const label = memberDisplayLabel(participant, mainSessionId, memberTitle);
+    for (const server of surface.mcpServers) {
+      const key = server.name.trim().toLowerCase();
+      if (!key || key === INTERNAL_APP_MCP_SERVER) {
+        continue;
+      }
+      const { normalizedStatus, statusLabel } = classifyMcpServerStatus(server.status);
+      const entry = grouped.get(key) ?? { name: server.name, membersById: new Map<string, SidePanelMcpMemberStatus>() };
+      const existing = entry.membersById.get(participant.id);
+      if (!existing || STATUS_PRIORITY[normalizedStatus] < STATUS_PRIORITY[existing.normalizedStatus]) {
+        entry.membersById.set(participant.id, {
+          participantId: participant.id,
+          label,
+          kind: participant.kind,
+          statusLabel,
+          normalizedStatus,
+          ...(server.toolCount !== undefined ? { toolCount: server.toolCount } : {}),
+          updatedAt: surface.updatedAt
+        });
+      }
+      grouped.set(key, entry);
+    }
+  }
+
+  const servers: SidePanelMcpServerRow[] = [...grouped.values()].map(({ name, membersById }) => {
+    const members = [...membersById.values()];
+    let serverLatest: string | undefined;
+    for (const member of members) {
+      if (isNewerIso(member.updatedAt, serverLatest)) {
+        serverLatest = member.updatedAt;
+      }
+    }
+    const distinctStatuses = new Set(members.map((member) => member.normalizedStatus));
+    const distinctLabels = new Set(members.map((member) => member.statusLabel));
+    if (distinctStatuses.size > 1 || distinctLabels.size > 1) {
+      return { name, status: "mixed", statusLabel: "Mixed", ...(serverLatest ? { latestUpdatedAt: serverLatest } : {}), members };
+    }
+    const first = members[0]!;
+    return { name, status: first.normalizedStatus, statusLabel: first.statusLabel, ...(serverLatest ? { latestUpdatedAt: serverLatest } : {}), members };
+  });
+
+  servers.sort((left, right) =>
+    STATUS_PRIORITY[left.status] - STATUS_PRIORITY[right.status]
+    || left.name.toLowerCase().localeCompare(right.name.toLowerCase())
+    || left.name.localeCompare(right.name)
+  );
+
+  let failedCount = 0;
+  let needsAuthCount = 0;
+  let connectedCount = 0;
+  for (const server of servers) {
+    if (server.status === "failed" || server.members.some((member) => member.normalizedStatus === "failed")) {
+      failedCount += 1;
+    } else if (server.status === "needs-auth" || server.members.some((member) => member.normalizedStatus === "needs-auth")) {
+      needsAuthCount += 1;
+    }
+    if (server.status === "connected") {
+      connectedCount += 1;
+    }
+  }
+
+  return {
+    servers,
+    uninstrumentedProviders: [...uninstrumented],
+    ...(latestUpdatedAt ? { latestUpdatedAt } : {}),
+    omittedServers,
+    failedCount,
+    needsAuthCount,
+    connectedCount,
+    hasAnyReport
+  };
+}

@@ -85,8 +85,9 @@ test("the side panel lists every session but the main session as T3 Code does: g
     openProviders(root);
     assert.deepEqual(memberRows().map((row) => [row.props["data-participant-id"], row.props["data-member-status"]]), [[DREW.id, "running"], [TAYLOR.id, "waiting"]],
       "the main session is not listed; gera's task is done, so it waits under History");
-    assert.equal(textOf(root.find(byTestId("chat-members-agents")).find((node) => node.type === "h3")), "Agents");
+    assert.equal(textOf(root.find(byTestId("chat-agents-fold"))), "Agents2");
     assert.equal(textOf(root.find(byTestId("chat-subagents-running"))), "1 running");
+    assert.equal(textOf(root.find(byTestId("chat-subagents-waiting"))), "1 waiting");
     const drewRow = memberRows()[0]!;
     assert.equal(textOf(drewRow.find((node) => typeof node.props?.className === "string" && node.props.className === "chat-agent-title")), "Task for drew: fix the drew part", "named by its task");
     assert.doesNotMatch(textOf(drewRow), /Opus|opus|Claude Code/, "no model in a row (the User, 2026-11-22): its hover card names it");
@@ -126,7 +127,7 @@ test("the side panel lists every session but the main session as T3 Code does: g
     assert.equal(geraRow.props["data-member-status"], "done");
     assert.equal(geraRow.findAll((node) => typeof node.props?.className === "string" && node.props.className.startsWith("chat-agent-dot")).length, 0,
       "an ended session has no dot: its state no longer matters (its card still says it)");
-    assert.equal(textOf(root.find(byTestId("chat-members-history")).find((node) => node.type === "button" && node.props.className === "chat-agents-group-toggle")), "History", "the count goes once it is open");
+    assert.equal(textOf(root.find(byTestId("chat-members-history-toggle"))), "History2", "the count stays visible when open");
     assert.match(textOf(root.find(byTestId("chat-members-removed"))), /^Removed from this thread/, "a session no longer in the chat, under its own label");
     const gone = memberRows().find((row) => row.props["data-participant-id"] === "p-gone")!;
     assert.match(textOf(gone), /Old task/);
@@ -172,19 +173,19 @@ test("every row has the same anatomy: a waiting one says how long it worked befo
 test("an agent's hover card names its CLI, model and effort, its state and time, its background work and what it does now", () => {
   const card = (row: Parameters<typeof ChatAgentCard>[0]["row"], backgroundTasks = 0): string => {
     let renderer: ReturnType<typeof create> | undefined;
-    act(() => { renderer = create(<ChatAgentCard row={row} detail="Claude Code · Opus 5.5 · High" backgroundTasks={backgroundTasks} />); });
+    act(() => { renderer = create(<ChatAgentCard row={row} detail="Claude Code, Opus 5.5, High" backgroundTasks={backgroundTasks} />); });
     const text = renderer!.root.children.map((child) => textOf(child as ReactTestInstance)).join("|");
     act(() => renderer!.unmount());
     return text;
   };
   const base = { id: "p-drew", mark: null, title: "Ход как в Claude Code", onOpen: noop };
   const running = card({ ...base, status: "running", since: new Date(Date.now() - 516_000).toISOString(), step: "npm run build" }, 2);
-  assert.match(running, /^Ход как в Claude Code\|Claude Code · Opus 5\.5 · High\|Running · 8m 3\ds · 2 background tasks\|npm run build$/);
+  assert.match(running, /^Ход как в Claude Code\|Claude Code, Opus 5\.5, High\|Running, 8m 3\ds, 2 background tasks\|npm run build$/);
   assert.equal(card({ ...base, status: "done", durationMs: 245_000, result: "Done: new chats open in General." }),
-    "Ход как в Claude Code|Claude Code · Opus 5.5 · High|Done · 4m 5s|Done: new chats open in General.");
-  assert.equal(card({ ...base, status: "waiting" }), "Ход как в Claude Code|Claude Code · Opus 5.5 · High|Waiting for you", "no time known: none");
-  assert.equal(card({ ...base, status: "waiting", durationMs: 125_000 }), "Ход как в Claude Code|Claude Code · Opus 5.5 · High|Waiting for you · 2m 5s", "how long it worked before");
-  assert.equal(card({ ...base, status: "idle" }), "Ход как в Claude Code|Claude Code · Opus 5.5 · High|", "nothing more for one that never had a task");
+    "Ход как в Claude Code|Claude Code, Opus 5.5, High|Done, 4m 5s|Done: new chats open in General.");
+  assert.equal(card({ ...base, status: "waiting" }), "Ход как в Claude Code|Claude Code, Opus 5.5, High|Waiting for you", "no time known: none");
+  assert.equal(card({ ...base, status: "waiting", durationMs: 125_000 }), "Ход как в Claude Code|Claude Code, Opus 5.5, High|Waiting for you, 2m 5s", "how long it worked before");
+  assert.equal(card({ ...base, status: "idle" }), "Ход как в Claude Code|Claude Code, Opus 5.5, High|", "nothing more for one that never had a task");
   assert.equal(formatCompactDuration(5_000), "5s");
   assert.equal(formatCompactDuration(516_000), "8m");
   assert.equal(formatCompactDuration(90 * 60_000), "1.5h");

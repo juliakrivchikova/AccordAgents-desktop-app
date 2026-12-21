@@ -2,22 +2,8 @@
    v5): status in words, purple only while its agent works, yellow while it
    waits for the User, amber for work nobody is at; links as the chat's. */
 
-.chat-tasks-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding-right: 4px;
-}
-
-.chat-tasks-head .grow,
 .task-assignee .grow {
   flex: 1;
-}
-
-.chat-tasks-waits {
-  color: var(--ui-warning);
-  font-size: 11px;
-  font-weight: 500;
 }
 
 .chat-tasks-list {
@@ -71,7 +57,7 @@
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  font-size: 13px;
+  font-size: var(--ui-fs-13);
   font-weight: 500;
   line-height: 18px;
   overflow-wrap: anywhere;
@@ -82,17 +68,17 @@
 .chat-task-aside {
   flex: none;
   color: var(--ui-text-3);
-  font-size: 12px;
+  font-size: var(--ui-fs-12);
 }
 
 .chat-task-meta {
   display: flex;
   align-items: baseline;
-  gap: 4px;
+  gap: 8px;
   min-width: 0;
   overflow: hidden;
   color: var(--ui-text-3);
-  font-size: 12px;
+  font-size: var(--ui-fs-12);
   line-height: 16px;
   white-space: nowrap;
 }
@@ -133,8 +119,10 @@
 
 .chat-task-row.is-closed {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 8px;
+  min-height: 28px;
+  padding-block: 0;
 }
 
 .chat-task-row.is-closed .chat-task-title {
@@ -144,11 +132,8 @@
 }
 
 .chat-task-type {
+  margin-right: 6px;
   color: var(--ui-text-3);
-}
-
-.chat-task-type::after {
-  content: " · ";
 }
 
 /* A folded group under the tasks: Closed, History, the Agents. */
@@ -164,7 +149,7 @@
   background: transparent;
   color: var(--ui-text-2);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--ui-fs-12);
   font-weight: 500;
   text-align: left;
   cursor: pointer;
@@ -192,29 +177,12 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* "Closed · 12", "History · 5", "Agents · 1 running" (mockup v5). */
-.chat-tasks-fold-count::before,
-.chat-tasks-fold .chat-subagents-running::before {
-  content: "· ";
-  color: var(--ui-text-3);
-}
-
-.chat-tasks-fold .chat-subagents-running > i {
-  display: none;
-}
-
-
-.chat-subagents-head .chat-tasks-fold {
-  flex: 1;
-  width: auto;
-}
-
 .chat-tasks-more {
   padding: 4px 10px;
   border: 0;
   background: transparent;
   font: inherit;
-  font-size: 12px;
+  font-size: var(--ui-fs-12);
 }
 
 /* One task */

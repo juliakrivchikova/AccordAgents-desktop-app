@@ -12,6 +12,7 @@ import { commandEnvironment, ensureLoginShellEnvPrimed, onComputerEnvironmentRea
 import { LocalCliSignInService } from "../services/localCliSignIn";
 import { DebugLogService } from "../services/debugLogs";
 import { GitService } from "../services/git";
+import { createDesktopPullRequestsService } from "../services/github/pullRequests";
 import { ProviderRunner } from "../services/providers";
 import { LocalFileOpenerService } from "../services/localFileOpener";
 import { FilePreviewService } from "../services/filePreview";
@@ -69,6 +70,7 @@ export function createCoreServices(desktopApp: DesktopApp): void {
   });
 
   desktopApp.storageService = new StorageService({ sqliteExecutable: desktopApp.sqliteExecutable });
+  desktopApp.pullRequestsService = createDesktopPullRequestsService(desktopApp);
   desktopApp.debugLogService = new DebugLogService();
   desktopApp.chatSearchService = new ChatSearchService(desktopApp.storageService, desktopApp.debugLogService);
   // The User's own CLI threads on this computer, read where each CLI keeps

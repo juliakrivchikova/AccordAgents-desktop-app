@@ -246,6 +246,14 @@ export class StorageService {
     return this.modules.chatActivity.findRunningParticipantMessage(conversationId, participantId);
   }
 
+  findLatestFileChangesMessage(conversationId: string): Promise<ChatMessage | undefined> {
+    return this.modules.chatActivity.findLatestFileChangesMessage(conversationId);
+  }
+
+  listConversationPullRequestTexts(conversationId: string): Promise<string[]> {
+    return this.modules.chatActivity.listConversationPullRequestTexts(conversationId);
+  }
+
   listChatSearchConversationSnapshots(options: { includeParticipants?: boolean } = {}): Promise<ChatSearchConversationSnapshot[]> {
     return this.modules.chatSearchIndex.listChatSearchConversationSnapshots(options);
   }

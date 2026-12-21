@@ -18,7 +18,8 @@ export function ChatViewRightSide({ chat: props, model, showArtifactsPanel, pane
   const {
     activeRunSummary, waitingStops, sessions, artifacts, latestAccord, rightPanel, selectedThreadDraft,
     setSelectedThreadDraft, sidePanel, localFileOpen, selectedThreadRoot, loadingRestoredThread,
-    selectedThreadSummary, panel, sessionsPanelOpen, sideFiles, hasThread, sessionsChrome
+    selectedThreadSummary, panel, sessionsPanelOpen, sideFiles, sideLatestChanges, sidePullRequests,
+    hasThread, sessionsChrome, viewport
   } = model;
   return (
     <>
@@ -62,6 +63,9 @@ export function ChatViewRightSide({ chat: props, model, showArtifactsPanel, pane
             onCreateArtifact: artifacts.openCreateArtifact
           },
           files: sideFiles,
+          latestChangesMessage: sideLatestChanges,
+          pullRequests: sidePullRequests,
+          onFocusMainMessage: (messageId) => { viewport.focusChatMessage(messageId); },
           onCloseSidePanel: () => {
             artifacts.closePanel();
             rightPanel.close();
@@ -73,6 +77,7 @@ export function ChatViewRightSide({ chat: props, model, showArtifactsPanel, pane
           conversation={props.conversation}
           settings={props.settings}
           artifacts={artifacts}
+          resolvedChangesMessage={sideLatestChanges}
           backToThread={sidePanel.backToThread}
           backToSidePanel={sessions ? () => {
             artifacts.closePanel();

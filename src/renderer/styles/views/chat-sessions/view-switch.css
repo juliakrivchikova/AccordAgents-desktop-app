@@ -15,9 +15,7 @@
 .chat-delegation-row:focus-visible,
 .chat-worked-fold-toggle:focus-visible,
 .chat-member-chip:focus-visible,
-.chat-model-chip:focus-visible,
-.chat-agent-row-main:focus-visible,
-.chat-agents-group-toggle:focus-visible {
+.chat-model-chip:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
 }

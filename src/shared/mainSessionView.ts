@@ -452,9 +452,9 @@ export function sessionsMemberDetail(parts: {
   mode?: string;
   roleLabel?: string;
   roleConfigId?: string;
-}): string {
+}, separator = " · "): string {
   const role = parts.roleConfigId && parts.roleConfigId !== GENERIC_MEMBER_ROLE_ID ? parts.roleLabel : undefined;
-  return [parts.provider, parts.model, parts.effort, parts.mode, role].map((part) => part?.trim()).filter(Boolean).join(" · ");
+  return [parts.provider, parts.model, parts.effort, parts.mode, role].map((part) => part?.trim()).filter(Boolean).join(separator);
 }
 
 /** The summary heading the delegations inside a reply's "Worked for …". */

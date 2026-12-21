@@ -11,8 +11,12 @@ export interface SubagentProvidersActions {
   /** Added providers: a main session on one has its own CLI ready through it. */
   hosts: readonly CliProviderHost[];
   update: (change: SubagentProviderChange) => Promise<boolean>;
-  /** Settings → General, where a CLI is installed and signed in. */
+  /** Settings -> General, where a CLI is installed and signed in. */
   openSetup: () => void;
+  /** Settings -> Plugins & Skills. */
+  openPlugins?: () => void;
+  /** Settings -> Environment (GH_TOKEN and local variables). */
+  openEnvironment?: () => void;
 }
 
 export const SubagentProvidersContext = createContext<SubagentProvidersActions | undefined>(undefined);

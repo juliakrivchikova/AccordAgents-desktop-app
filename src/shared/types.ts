@@ -2,6 +2,7 @@
 export * from "./types/providers";
 export * from "./types/conversations";
 export * from "./types/repositories";
+export * from "./types/pullRequests";
 export * from "./types/reviews";
 export * from "./types/cloudRuns";
 export * from "./types/awsWorker";

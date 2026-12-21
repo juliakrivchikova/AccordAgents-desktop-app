@@ -180,7 +180,7 @@ test("the members panel lists the chat's latest Accord first, as a row that open
   const body = panel.root.find(hasClass("chat-members-body"));
   const first = body.findAll((node) => node.type === "button")[0];
   assert.equal(first?.props["data-testid"], "chat-members-accord", "the Accord comes first");
-  assert.match(textOf(first!), /AccordShip or waitv1 · 1\/2 signed/);
+  assert.match(textOf(first!), /AccordShip or waitv1, 1\/2 signed/);
   act(() => first!.props.onClick());
   assert.deepEqual(opened, ["launch-1"]);
   panel.unmount();

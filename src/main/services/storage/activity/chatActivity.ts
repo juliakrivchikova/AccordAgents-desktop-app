@@ -221,4 +221,57 @@ export class ChatActivity {
     const running = runningMessageForParticipant({ metadata, messages }, participantId);
     return running ? runningMessageTarget(running) : undefined;
   }
+
+  /** Newest valid message in the whole chat that recorded file changes. */
+  async findLatestFileChangesMessage(conversationId: string): Promise<ChatMessage | undefined> {
+    await this.storage.schema.init();
+    const [row] = await this.storage.sqlite.queryJson<{ sequence: number; payloadHex: string }>(
+      `select sequence, hex(payload_json) as payloadHex from conversation_messages
+       where conversation_id = ${sqlString(conversationId)} and instr(payload_json, '"fileChanges"') > 0
+         and json_valid(payload_json)
+         and json_type(payload_json, '$.metadata.fileChanges.files') = 'array'
+         and json_array_length(payload_json, '$.metadata.fileChanges.files') > 0
+       order by sequence desc limit 1;`
+    );
+    if (!row) return undefined;
+    try {
+      const message = parseHexJson<ChatMessage>(row.payloadHex, `file changes message ${conversationId}:${row.sequence}`);
+      return message.metadata?.fileChanges?.files?.length ? message : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** Message and interim-post text across the whole chat containing a PR link (projects only content and interimPosts). */
+  async listConversationPullRequestTexts(conversationId: string): Promise<string[]> {
+    await this.storage.schema.init();
+    const rows = await this.storage.sqlite.queryJson<{ sequence: number; contentHex: string | null; interimHex: string | null }>(
+      `select sequence,
+         case when instr(coalesce(json_extract(payload_json, '$.content'), ''), '/pull/') > 0 then hex(json_extract(payload_json, '$.content')) end as contentHex,
+         case when instr(coalesce(json_extract(payload_json, '$.metadata.interimPosts'), ''), '/pull/') > 0 then hex(json_extract(payload_json, '$.metadata.interimPosts')) end as interimHex
+       from conversation_messages
+       where conversation_id = ${sqlString(conversationId)} and instr(payload_json, '/pull/') > 0 and json_valid(payload_json)
+         and (instr(coalesce(json_extract(payload_json, '$.content'), ''), '/pull/') > 0
+           or instr(coalesce(json_extract(payload_json, '$.metadata.interimPosts'), ''), '/pull/') > 0)
+       order by sequence desc;`
+    );
+    const texts: string[] = [];
+    for (const row of rows) {
+      if (row.contentHex) {
+        try {
+          const content = parseHexText(row.contentHex, `pr content ${conversationId}:${row.sequence}`);
+          if (content.includes("/pull/")) texts.push(content);
+        } catch { /* ignore malformed cell */ }
+      }
+      if (row.interimHex) {
+        try {
+          const posts = parseHexJson<Array<{ content?: unknown }>>(row.interimHex, `pr interim ${conversationId}:${row.sequence}`);
+          for (const post of Array.isArray(posts) ? posts : []) {
+            if (typeof post?.content === "string" && post.content.includes("/pull/")) texts.push(post.content);
+          }
+        } catch { /* ignore malformed cell */ }
+      }
+    }
+    return texts;
+  }
 }

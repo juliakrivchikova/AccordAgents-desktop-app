@@ -49,10 +49,7 @@ export const ChatBackgroundTasksLine = ({ participantId }: ChatBackgroundTasksLi
         </HoverCard.Portal>
       </HoverCard.Root>
       {environmentPending && (
-        <>
-          <span className="chat-background-tasks-sep" aria-hidden>·</span>
-          <ChatEnvironmentPendingKey participantId={participantId} taskCount={tasks.length} />
-        </>
+        <ChatEnvironmentPendingKey participantId={participantId} taskCount={tasks.length} />
       )}
     </div>
   );

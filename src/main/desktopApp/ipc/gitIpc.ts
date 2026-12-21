@@ -2,7 +2,7 @@ import { RecentReads } from "./recentReads";
 import type { GitRepoInfo } from "../../../shared/types";
 import { FOLDER_BUSY_REASON, folderBusy } from "../../../shared/newChat";
 import { ipcMain } from "electron";
-import type { GitDiffRequest, GitSwitchBranchRequest, RepoFileSearchRequest } from "../../../shared/types";
+import type { GitDiffRequest, GitSwitchBranchRequest, ListChatPullRequestsRequest, RepoFileSearchRequest } from "../../../shared/types";
 import type { DesktopApp } from "../desktopApp";
 
 export function registerGitIpc(desktopApp: DesktopApp): void {
@@ -24,6 +24,8 @@ export function registerGitIpc(desktopApp: DesktopApp): void {
   });
 
   ipcMain.handle("git:get-diff", (_event, request: GitDiffRequest) => desktopApp.gitService.getDiff(request));
+  ipcMain.handle("git:list-chat-pull-requests", (_event, request: ListChatPullRequestsRequest) =>
+    desktopApp.pullRequestsService.listChatPullRequests(request));
 
   ipcMain.handle("git:search-repo-files", async (_event, request: RepoFileSearchRequest) => {
     const conversationId = typeof request?.conversationId === "string" ? request.conversationId : "";

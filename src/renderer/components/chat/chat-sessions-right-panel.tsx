@@ -29,6 +29,7 @@ import type { ChatSideFilesState } from "./use-chat-side-files";
 import { useMachineList } from "./use-cli-start-defaults";
 import { useMemberModelSummary, type MemberModelSummary } from "./use-member-model-summary";
 import { WAITING_TASK_STOPPING_LABEL } from "./use-waiting-task-stops";
+import type { SidePullRequestsState } from "../side-panel/use-side-pull-requests";
 import { ChatTaskPanel } from "../tasks/chat-task-panel";
 import { useChatPanelTasks } from "../tasks/use-chat-panel-tasks";
 
@@ -103,6 +104,12 @@ export function ChatSessionsRightPanel(props: {
   };
   /** Whole-chat attached files & images kept on the conversation view. */
   files?: ChatSideFilesState;
+  /** Latest reply with recorded file changes across the whole chat. */
+  latestChangesMessage?: ChatMessage;
+  /** Pull requests linked to this chat or its local branch. */
+  pullRequests?: SidePullRequestsState;
+  /** Scrolls the main timeline to a message (for main-session background tasks). */
+  onFocusMainMessage?: (messageId: string) => void;
   /** Closes the side panel while invalidating any in-flight file preview open. */
   onCloseSidePanel?: () => void;
 }): JSX.Element | null {
@@ -160,7 +167,7 @@ export function ChatSessionsRightPanel(props: {
       mode: memberAccessModeLabel(running.kind, running.agentMode, running.permissions),
       roleLabel: chatRoleLabel(settings.chatRoleConfigs, member),
       roleConfigId: member.roleConfigId
-    });
+    }, ", ");
   };
   const runningReplyMessageIds = useMemo(() => {
     if ((panel?.kind !== "members" && panel?.kind !== "task") || !sessions.activity?.runningReply) return [];
@@ -225,6 +232,9 @@ export function ChatSessionsRightPanel(props: {
       <ChatMembersPanel
         key={conversation.id}
         conversationId={conversation.id}
+        conversation={conversation}
+        participants={props.participants}
+        mainSessionId={sessions.mainSessionId}
         tasks={chatTasks.board && (chatTasks.tasks.length > 0 || chatTasks.closedTotal > 0)
           ? { tasks: chatTasks.tasks, board: chatTasks.board, closedTotal: chatTasks.closedTotal, lives: chatTasks.lives, onOpenTask: rightPanel.openTask,
             onOpenBoard: () => void window.consensus.openTasksBoard({ project: conversation.repoPath ?? "", chat: conversation.id }),
@@ -250,10 +260,13 @@ export function ChatSessionsRightPanel(props: {
         currentStep={currentStep}
         taskResult={taskResult}
         onOpenMember={rightPanel.openMember}
+        onFocusMainMessage={props.onFocusMainMessage}
         onStopRuns={props.onStopRuns}
         ownRequestWaits={sessions.ownRequestWaits}
         onStopWaitingTask={props.onStopWaitingTask}
         stoppingWaits={props.stoppingWaits}
+        latestChangesMessage={props.latestChangesMessage}
+        pullRequests={props.pullRequests}
         artifacts={props.artifacts}
         files={props.files ? { conversationId: conversation.id, items: props.files.items, listError: props.files.listError } : undefined}
         onClose={props.onCloseSidePanel ?? rightPanel.close}
