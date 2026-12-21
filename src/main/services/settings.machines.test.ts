@@ -711,6 +711,38 @@ test("Settings → General's New chats switches reach a machine with its setting
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
+test("an added provider reaches a machine by name only: its key stays on the computer, and one a machine already holds is wiped", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "accord-provider-key-"));
+  setHostPlatform(createHeadlessPlatform({ userDataDir: dir, appVersion: "test" }));
+  const make = (file: string): SettingsService => {
+    const service = new SettingsService();
+    settingsDependencies(service).settingsPath = path.join(dir, file);
+    return service;
+  };
+  const provider = { label: "GLM", cli: "claude-code" as const, vendor: "zai" as const, baseUrl: "https://api.z.ai/api/anthropic" };
+  const onDisk = async (file: string) => JSON.parse(await readFile(path.join(dir, file), "utf8")).cliProviderHosts;
+  try {
+    const computer = make("computer.json");
+    const { id } = (await computer.saveCliProviderHost({ ...provider, apiKey: "synthetic-provider-key" })).cliProviderHosts[0];
+    const withKey = await onDisk("computer.json");
+    assert.ok(withKey[0].encryptedApiKey);
+    const snapshot = await computer.exportMachineSettingsSnapshot();
+    const { updatedAt } = withKey[0];
+    assert.deepEqual(JSON.parse(snapshot.settingsJson).cliProviderHosts, [{ id, ...provider, updatedAt }], "the list travels, so a program that replaces its own drops the key too");
+    assert.equal((await computer.getCliProviderHostSecret(id))?.apiKey, "synthetic-provider-key", "the computer keeps it");
+
+    // What an earlier version left on the machine, then what one still sends.
+    const earlier = { ...snapshot, settingsJson: JSON.stringify({ ...JSON.parse(snapshot.settingsJson), cliProviderHosts: withKey }) };
+    const { cliProviderHosts: _hosts, ...withoutList } = JSON.parse(snapshot.settingsJson);
+    for (const [name, received] of Object.entries({ snapshot, earlier, withoutList: { ...snapshot, settingsJson: JSON.stringify(withoutList) } })) {
+      const file = `machine-${name}.json`;
+      await writeFile(path.join(dir, file), JSON.stringify({ settingsVersion: 1, roundLimitDefault: 1, providers: [], cliProviderHosts: withKey }));
+      await make(file).importMachineSettingsSnapshot(received);
+      assert.deepEqual(await onDisk(file), [{ id, ...provider, updatedAt }], name);
+    }
+  } finally { setHostPlatform(undefined); await rm(dir, { recursive: true, force: true }); }
+});
+
 test("what a machine says while it is being removed does not bring it back", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "accord-machine-update-"));
   const service = new SettingsService();

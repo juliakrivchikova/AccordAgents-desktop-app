@@ -4,6 +4,7 @@ import type { MobilePairingPackage } from "../../../../shared/mobilePairing";
 import { assertAgentEnvironmentKeyAllowed } from "../../../../shared/agentEnvironment";
 import type { StoredAgentEnvironmentVariable, StoredSettings } from "../types";
 import type { SettingsModules } from "../modules";
+import { keylessCliProviderHosts } from "../providers/storedHosts";
 
 /** The settings a machine is given when it is set up. */
 export class MachineSnapshot {
@@ -12,7 +13,8 @@ export class MachineSnapshot {
   /** What a machine needs to run participants exactly like this desktop:
    *  roles, rules, saved prompts, member presets, prompt-context and
    *  limit settings, and the manually configured agent environment values.
-   *  Dedicated provider/AWS credentials and machine records are excluded;
+   *  Dedicated provider/AWS credentials and machine records are excluded
+   *  (an added provider goes without its key, see keylessCliProviderHosts);
    *  secrets explicitly configured in agent environment variables travel. */
   async exportMachineSettingsSnapshot(): Promise<MachineSettingsSnapshot> {
     const stored = await this.settings.settingsStore.readStored();
@@ -56,7 +58,9 @@ export class MachineSnapshot {
     return {
       version: 1,
       exportedAt: new Date().toISOString(),
-      settingsJson: JSON.stringify(shareable),
+      // The list itself goes even when empty: it replaces the machine's, and
+      // with it the keys versions before 2026-12-22 sent there.
+      settingsJson: JSON.stringify({ ...shareable, cliProviderHosts: keylessCliProviderHosts(stored) }),
       agentEnvironment: Object.entries(environment.env)
         .filter((entry): entry is [string, string] => typeof entry[1] === "string")
         .map(([key, value]) => ({ key, value }))
@@ -91,6 +95,8 @@ export class MachineSnapshot {
     const next: StoredSettings = {
       ...stored,
       ...incoming,
+      // A computer on an earlier version still sends the keys.
+      cliProviderHosts: keylessCliProviderHosts({ ...stored, ...incoming }),
       providers: stored.providers,
       encryptedAwsCredentials: stored.encryptedAwsCredentials,
       awsWorkerHandle: stored.awsWorkerHandle,
