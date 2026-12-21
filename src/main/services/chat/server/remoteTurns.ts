@@ -2,7 +2,7 @@ import type { CloudRunPreparationProgress, CloudRunSelection } from "../../../..
 import { newOpId, serverSeqOf } from "../../chatServerOps";
 import type { HubTurn } from "../../../../shared/hubOps";
 import type { ChatMessage, ChatMessageMetadata, ChatParticipant, ChatProviderKind, Conversation } from "../../../../shared/types";
-import { remotePlaceholderMarks } from "../../../../shared/remotePlaceholders";
+import { endedWaitMarks, remotePlaceholderMarks } from "../../../../shared/remotePlaceholders";
 import { chatParticipants } from "../members/identity";
 import { RemoteTurnNotStartedError } from "./remoteTurnErrors";
 import { createChatMessage } from "../store/messages";
@@ -126,20 +126,19 @@ export class RemoteTurns {
       });
     }
     const bubble = placeholder;
-    // Its machine's wait replaces the line before it in one step (no bare bubble between). A placeholder in the member's queue
-    // there says so again (the reply it waited behind may have ended); one queued here, or the member's own bubble, keeps it.
-    const waitingForMachine = ({ cloudRunPreparation: _done, ...rest }: ChatMessageMetadata): ChatMessageMetadata => {
-      if (rest.queuedBehind || (rest.turnQueued && !rest.serverPlaceholder)) return rest;
+    // Its machine's wait replaces the line before it at once (no bare bubble); a placeholder queued there is marked again, one queued here or a bubble writing keeps its marks.
+    const waitingForMachine = ({ cloudRunPreparation: _done, ...rest }: ChatMessageMetadata, message: ChatMessage): ChatMessageMetadata => {
+      if (rest.queuedBehind || (rest.turnQueued && !rest.serverPlaceholder) || endedWaitMarks(message).length > 0) return rest;
       const { turnQueued: _again, machinePending: _was, ...marked } = rest;
       return { ...marked, ...(rest.serverPlaceholder ? remotePlaceholderMarks(conversation.messages, participant, triggerMessage,
         () => this.machinePendingOf(participant.homeMachineId)) : { machinePending: this.machinePendingOf(participant.homeMachineId) }) };
     };
     /** Patches the turn's bubbles still writing, or every one of them (`ended`). */
-    const setOnBubble = async (patch: (metadata: ChatMessageMetadata) => ChatMessageMetadata, ended = false) => {
+    const setOnBubble = async (patch: (metadata: ChatMessageMetadata, message: ChatMessage) => ChatMessageMetadata, ended = false) => {
       await this.chat.store.withChatMutation(conversation, async () => {
         for (const message of conversation.messages) {
           if (message.participantId === participant.id && message.metadata?.runId === bubble.metadata?.runId && (ended || message.status === "pending")) {
-            message.metadata = patch({ ...(message.metadata ?? {}) });
+            message.metadata = patch({ ...(message.metadata ?? {}) }, message);
           }
         }
         this.chat.store.queueSnapshot(conversation);

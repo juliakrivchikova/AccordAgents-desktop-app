@@ -37,6 +37,12 @@ test("a message on the computer to a machine member is taken and answered by the
     !chat!.messages.some((message) => message.metadata?.serverPlaceholder));
   assert.equal(shown!.messages.filter((message) => message.role === "participant").length, 1, "one bubble for the member");
   await until(async () => h.desktopChat.liveRunIds().length, (count) => count === 0);
+  // Read whole again (the feed lost its place) while a placeholder of that run is still here: it goes, as with the bubble's update.
+  const parts = chatParts(h.desktopChat), stale = (await h.desktopStorage.getConversation("chat-a"))!;
+  const left = { ...reply, id: "placeholder-left", status: "pending", content: "", metadata: { runId: reply.metadata?.runId, sourceMessageId: user.id, serverPlaceholder: true } } as ChatMessage;
+  await parts.store.withChatMutation(stale, async () => { stale.messages.push(left); await parts.store.saveConversation(stale); });
+  await parts.serverChat.reloadChatFromServer("chat-a");
+  assert.deepEqual((await h.desktopStorage.getConversation("chat-a"))!.messages.filter((message) => message.role === "participant").map((message) => message.id), [reply.id]);
 });
 
 test("a message on the computer to a machine member that watches the chat runs it once: its watch does not wake it again for the same message", async (t) => {
