@@ -5,13 +5,13 @@ import { cleanIpcError } from "../../lib/ipc-error";
 import { useAsyncAction } from "../../lib/use-async-action";
 import { AwsConfirmDialog, AwsDialog } from "./aws-dialog";
 import { Card, Row, Summary } from "./aws-row";
-import { gb, HostedVmState, ownerServer } from "./machines-hosted";
+import { gb, HostedVmState } from "./machines-hosted";
 import { HostedSizeFields, type HostedSize } from "./machines-hosted-size";
 
 /**
  * A machine on this Mac (mockup A6). The admin of this Mac only sizes it and
- * deletes it (the User, 2026-12-17): its owner's chats are on its owner's
- * server, and AccordAgents does not show them here.
+ * deletes it (the User, 2026-12-17): its chats are on its server, and
+ * AccordAgents does not show them here. No person is named (2026-12-20).
  */
 export function HostedVmPage(props: { view: HostedMachinesView | undefined; vmId: string; onDeleted: () => void }): JSX.Element | null {
   const [sizing, setSizing] = useState(false);
@@ -19,23 +19,22 @@ export function HostedVmPage(props: { view: HostedMachinesView | undefined; vmId
   const removal = useAsyncAction();
   const vm = props.view?.vms.find((item) => item.id === props.vmId);
   if (!vm) return null;
-  const owner = vm.ownerName || "Its owner";
-  // Removed by its owner (mockup v16 E4): its disk can never open again, so
+  // Removed on its server (mockup v16 E4): its disk can never open again, so
   // only Delete is left.
   const removed = vm.state === "removed";
   const used = vm.diskUsedBytes !== undefined ? ` · ${gb(vm.diskUsedBytes)} GB of the disk used` : "";
   return (
     <div className="gen-aws-page" data-testid="hosted-vm-page">
       <Card>
-        <Summary stateTestId="hosted-vm-state" state={vm.state === "running" ? "Running" : removed ? `Removed by ${vm.ownerName || "its owner"}` : <HostedVmState vm={vm} />}
+        <Summary stateTestId="hosted-vm-state" state={vm.state === "running" ? "Running" : removed ? "Removed on the server" : <HostedVmState vm={vm} />}
           specs={<><span>{vm.system}</span><span>{vm.cpus} cores</span><span>{gb(vm.memoryBytes)} GB RAM</span><span>{gb(vm.diskBytes)} GB disk</span></>} />
         {vm.detail && vm.state !== "running" ? <><div className="gen-card-divider" /><Row title="What it says" desc={vm.detail} testId="hosted-vm-detail" /></> : null}
       </Card>
-      <Card title="Owner">
-        <Row testId="hosted-vm-owner" title={vm.ownerName ? ownerServer(vm) : "Its owner’s server"}
+      <Card title="Server">
+        <Row testId="hosted-vm-owner" title={removed ? "Removed on the server" : "The server from its link"}
           desc={removed
-            ? `${owner} removed this machine. ${owner}’s server no longer releases its disk key, so it cannot start again.`
-            : `${vm.state === "running" ? "Connected · the" : "The"} machine runs ${owner}’s agents. ${owner}’s chats are on that server; AccordAgents does not show them here.`} />
+            ? "The server no longer releases its disk key, so the machine cannot start again."
+            : `${vm.state === "running" ? "Connected · the" : "The"} machine runs that server’s agents. Their chats are on that server; AccordAgents does not show them here.`} />
       </Card>
       <Card title="Size">
         <Row title="Memory, processors, disk"
@@ -43,12 +42,12 @@ export function HostedVmPage(props: { view: HostedMachinesView | undefined; vmId
           action={removed ? undefined : { label: "Change size…", onClick: () => setSizing(true), testId: "hosted-vm-size", disabled: vm.state === "creating" }} />
       </Card>
       <Card>
-        <Row title="Delete machine" desc={removed ? `Deletes the machine and frees its ${gb(vm.diskBytes)} GB on this Mac.` : `Deletes the machine and everything on its disk. ${owner}’s server and chats stay.`}
+        <Row title="Delete machine" desc={removed ? `Deletes the machine and frees its ${gb(vm.diskBytes)} GB on this Mac.` : "Deletes the machine and everything on its disk. The server and its chats stay."}
           action={{ label: "Delete…", onClick: () => { removal.setError(undefined); setDeleting(true); }, testId: "hosted-vm-delete" }} />
       </Card>
       <HostedResizeDialog vm={vm} open={sizing} onClose={() => setSizing(false)} onChanged={() => setSizing(false)} />
-      <AwsConfirmDialog open={deleting} title={`Delete ${vm.name}’s machine?`} danger pending={removal.pending} error={removal.error}
-        description={`Everything on its disk is deleted. ${owner}’s server and chats stay.`}
+      <AwsConfirmDialog open={deleting} title={`Delete “${vm.name}”?`} danger pending={removal.pending} error={removal.error}
+        description="Everything on its disk is deleted. The server and its chats stay."
         confirmLabel="Delete" testId="hosted-vm-delete-dialog" onConfirm={() => void removal.run(async () => { await window.consensus.deleteHostedMachine(vm.id); setDeleting(false); props.onDeleted(); })} onClose={() => setDeleting(false)} />
     </div>
   );
@@ -69,7 +68,7 @@ function HostedResizeDialog(props: { vm: HostedVm; open: boolean; onClose: () =>
   const changed = size.memoryGiB !== current.memoryGiB || size.cpus !== current.cpus || size.diskGiB !== current.diskGiB;
   return (
     <AwsDialog open={props.open} title="Change size" testId="hosted-resize" busy={saving.pending} onClose={props.onClose}
-      description={`${vm.name}’s machine restarts to take the new size and starts again once ${vm.ownerName || "its owner"} confirms its start.`}
+      description={`“${vm.name}” restarts to take the new size and starts again once its start is confirmed.`}
       actions={<>
         <Button type="button" variant="outline" size="sm" disabled={saving.pending} onClick={props.onClose}>Cancel</Button>
         <Button type="button" size="sm" data-testid="hosted-resize-submit" disabled={!limits || !changed || saving.pending}

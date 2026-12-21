@@ -322,36 +322,3 @@
   border-radius: 0;
   background: transparent;
 }
-
-/* A machine's start or copy card (mockups v16 D1, D9): the machine's mark
-   where a member's avatar goes, and its lines under the title. */
-.chat-machine-mark {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 999px;
-  background: var(--ui-row-active);
-  color: var(--ui-text-2);
-}
-
-.chat-machine-fact {
-  margin: 4px 0 0;
-  color: var(--app-muted);
-  font-size: 13px;
-  line-height: 1.625;
-}
-
-.chat-machine-fact strong {
-  color: var(--ui-text);
-  font-weight: 600;
-}
-
-/* New chat has its own side padding. */
-.new-chat-dock .new-chat-machine-dock {
-  padding: 0 0 var(--space-2);
-}
-
-/* In the sessions view a mark is a bare glyph on the name line. */
-.chat-view.is-sessions-view .chat-machine-mark {
-  background: none;
-}

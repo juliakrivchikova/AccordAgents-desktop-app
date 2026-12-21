@@ -63,10 +63,8 @@ export type HostedVmState =
 export interface HostedVm {
   /** Lima's name for it. */
   id: string;
-  /** What the admin called it ("Lena"). */
+  /** What the admin called it ("Build VM"). */
   name: string;
-  /** "Lena", from the link's server: the machine is on "Lena's server". */
-  ownerName: string;
   system: string;
   memoryBytes: number;
   cpus: number;
@@ -91,6 +89,8 @@ export interface HostedCapacity {
   keptDiskBytes: number;
   /** Disk a new machine may still be given. */
   freeDiskBytes: number;
+  /** How far the disk is below what stays free, when it is: none can be given. */
+  missingDiskBytes?: number;
   cores: number;
 }
 
@@ -104,7 +104,7 @@ export interface HostedMachinesView {
 
 /** A Server link checked before a machine is created with it (A3). */
 export type HostedLinkCheck =
-  | { ok: true; ownerName: string; expiresAt: string; hubUrl: string }
+  | { ok: true; expiresAt: string; hubUrl: string }
   | { ok: false; error: string };
 
 export interface CreateHostedVmRequest {
@@ -127,7 +127,6 @@ export interface HostedCreateSnapshot {
   operationId: string;
   vmId: string;
   name: string;
-  ownerName: string;
   memoryGiB: number;
   cpus: number;
   diskGiB: number;
@@ -152,4 +151,9 @@ export interface HostedSizeLimits {
   maxCpus: number;
   minDiskGiB: number;
   maxDiskGiB: number;
+  /** Why the disk may not be larger: what always stays free for macOS, and what the other machines' disks may still grow by. */
+  reserveDiskGiB: number;
+  heldDiskGiB: number;
+  /** What to free on this Mac before the smallest new machine fits (0 when it does). */
+  freeMoreDiskGiB: number;
 }

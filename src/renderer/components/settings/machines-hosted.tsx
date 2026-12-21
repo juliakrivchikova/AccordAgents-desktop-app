@@ -20,29 +20,25 @@ export function hostedSpecs(vm: HostedVm): string {
   return `${gb(vm.memoryBytes)} GB · ${vm.cpus} cores · ${gb(vm.diskBytes)} GB disk`;
 }
 
-/** "Lena’s server", or the server's own words when its owner is not known. */
-export function ownerServer(vm: HostedVm): string {
-  return vm.ownerName ? `${vm.ownerName}’s server` : "its server";
-}
-
-/** Where a machine on this Mac stands, in its row and on its page. */
+/** Where a machine on this Mac stands, in its row and on its page. Impersonal:
+ *  no person is named (the User, 2026-12-20). */
 export function HostedVmState(props: { vm: HostedVm }): JSX.Element {
   const { vm } = props;
   switch (vm.state) {
-    case "running": return <>Running · connected to {ownerServer(vm)}</>;
+    case "running": return <>Running · connected to the server</>;
     case "creating": return <AwsWaiting>Creating…</AwsWaiting>;
     case "setting-up": return <AwsWaiting>Setting up…</AwsWaiting>;
     case "starting": return <AwsWaiting>Starting…</AwsWaiting>;
-    case "waiting-owner": return <>Waiting for {vm.ownerName || "its owner"} to accept it</>;
+    case "waiting-owner": return <>Waiting to be accepted</>;
     case "waiting-link": return <>Waiting for its Server link</>;
     case "stopped": return <>Stopped</>;
     case "failed": return <>Needs attention</>;
     // Its encrypted disk (agreement on disk encryption, §12; mockup v16 E3).
-    case "waiting-start": return <>Waiting for {vm.ownerName || "its owner"} to confirm the start</>;
-    case "waiting-server": return <>Waiting for {ownerServer(vm)}</>;
-    case "removed": return <>Removed by {vm.ownerName || "its owner"}. {vm.ownerName ? `${vm.ownerName}’s server` : "Its owner’s server"} no longer releases its disk key</>;
+    case "waiting-start": return <>Waiting for start confirmation</>;
+    case "waiting-server": return <>Waiting for the server</>;
+    case "removed": return <>Removed on the server. The server no longer releases its disk key</>;
     case "old-copy": return <>This disk is an old copy and cannot be opened</>;
-    case "copy-running": return <>Another copy of this machine is connected to {ownerServer(vm)}</>;
+    case "copy-running": return <>Another copy of this machine is connected to the server</>;
     case "disk-failed": return <>Could not finish its encrypted disk. Delete it and create it again with a new link</>;
   }
 }

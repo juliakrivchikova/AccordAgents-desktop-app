@@ -517,9 +517,10 @@
   white-space: nowrap;
 }
 
-.settings-view .gen-aws-specs > * + *::before {
+/* The dot ends the part before it, so a wrapped line never starts with one. */
+.settings-view .gen-aws-specs > *:not(:last-child)::after {
   content: "·";
-  margin-right: 8px;
+  margin-left: 8px;
 }
 
 /* Start progress: on the page and in the Connect dialog. */

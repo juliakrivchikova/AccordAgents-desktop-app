@@ -1,9 +1,9 @@
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import type { HubDevice } from "../../shared/hubProtocol";
 import {
-  MACHINE_KEY_EVENT_KEPT_MS, MACHINE_START_CONFIRMATION_MS, MACHINE_START_SHOWN_MS, MACHINE_UNLOCK_POLL_MS, canonicalMachineDiskKeyRecord, isHex32,
+  MACHINE_START_CONFIRMATION_MS, MACHINE_START_SHOWN_MS, MACHINE_UNLOCK_POLL_MS, canonicalMachineDiskKeyRecord, isHex32,
   isMachineDiskKeyRecord, machineDiskKeyConfirmText, machineDiskKeyRecordText, machineUnlockText, type MachineDiskKeyConfirmRequest,
-  type MachineDiskKeyMoveRequest, type MachineDiskKeyNextRequest, type MachineDiskKeyRecord, type MachineDiskKeyState, type MachineKeyEventDismissRequest,
+  type MachineDiskKeyMoveRequest, type MachineDiskKeyNextRequest, type MachineDiskKeyRecord, type MachineDiskKeyState,
   type MachineRemoveRequest, type MachineStartConfirmRequest, type MachineStartsResponse,
   type MachineUnlockNonceResponse, type MachineUnlockRefusal, type MachineUnlockResponse
 } from "../../shared/machineDiskKey";
@@ -47,7 +47,7 @@ interface KeyState {
 
 /** What the owner's devices are told about (a phone is rung, a desktop told live). */
 export interface MachineKeyNotice {
-  kind: "start" | "copy-while-running";
+  kind: "start";
   deviceId: string;
   machineName: string;
   /** A start from another network than the last start the server released. */
@@ -194,14 +194,10 @@ export class MachineDiskKeys {
       throw new HubRequestError(401, "The pass does not match.");
     }
     this.limitMachine(deviceId);
+    // Its key is open somewhere right now: whoever asks is another copy. It
+    // is refused, and nobody is told (the User, 2026-12-20).
+    if (await this.server.liveSockets.answers(deviceId, LIVE_ANSWER_MS)) throw refusal("running");
     const name = await this.machineName(deviceId);
-    // Its key is open somewhere right now: whoever asks is another copy.
-    if (await this.server.liveSockets.answers(deviceId, LIVE_ANSWER_MS)) {
-      if (await this.store.addEvent(randomUUID(), deviceId, "copy-while-running", startHash, address, this.iso())) {
-        this.tell({ kind: "copy-while-running", deviceId, machineName: name });
-      }
-      throw refusal("running");
-    }
     let start = await this.store.start(deviceId);
     const held = start && !start.releasedAt && start.startHash !== startHash && this.deps.now() - Date.parse(start.polledAt) < START_HELD_MS;
     if (held) return { ok: true, state: "waiting-owner" };
@@ -289,7 +285,7 @@ export class MachineDiskKeys {
     return { ok: true };
   }
 
-  /** The starts that wait for the owner, and copies that tried to start. */
+  /** The starts that wait for the owner. */
   async starts(device: HubDevice): Promise<MachineStartsResponse> {
     confirmer(device);
     const now = this.deps.now();
@@ -306,26 +302,11 @@ export class MachineDiskKeys {
         ...(lastSeenAt ? { lastSeenAt } : {}), ...(confirmed ? { confirmedAt: confirmed } : {}), online: live.has(start.deviceId)
       };
     }));
-    const events = await Promise.all((await this.store.events(new Date(now - MACHINE_KEY_EVENT_KEPT_MS).toISOString())).map(async (event) => ({
-      ...event, machineName: await this.machineName(event.deviceId), online: live.has(event.deviceId)
-    })));
-    return { ok: true, requests, events, removals: await this.store.removals() };
-  }
-
-  /** The owner read a copy's event (Got it): her other devices stop showing it. */
-  async dismissEvent(device: HubDevice, value: unknown): Promise<{ ok: true }> {
-    confirmer(device);
-    const body = value as Partial<MachineKeyEventDismissRequest> | undefined;
-    if (typeof body?.eventId !== "string" || !/^[0-9a-f-]{36}$/.test(body.eventId)) throw new HubRequestError(400, "Invalid event.");
-    await this.store.dismissEvent(body.eventId, this.iso());
-    this.server.liveSockets.tellConfirmers();
-    return { ok: true };
+    return { ok: true, requests, events: [], removals: await this.store.removals() };
   }
 
   /**
-   * The owner removes a machine where she answers its start or a copy's
-   * event (agreement on disk encryption, §8: the event comes with Remove
-   * machine). The server never releases its key again from now on, without
+   * The owner removes a machine where she answers its start. The server never releases its key again from now on, without
    * her computer; her computer, told by the starts, takes it off the roster
    * and erases a running machine's disk (§11) when it is next on.
    */

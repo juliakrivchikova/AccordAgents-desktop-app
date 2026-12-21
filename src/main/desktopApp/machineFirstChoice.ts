@@ -6,7 +6,7 @@ import { commandEnvironment } from "../services/command";
 import { resolvePortableAgentSetupRoots } from "../services/remoteAgentSetup/bundle";
 import { ensureMachineAgentSetup, refreshFailed, refreshMachineAgentSetup } from "./machineAgentSetup";
 import type { DesktopApp } from "./desktopApp";
-import type { MachineFirstChoiceSteps } from "../services/machineFirstChoiceSteps";
+import { machineRoomOn, type MachineFirstChoiceSteps } from "../services/machineFirstChoiceSteps";
 
 /**
  * What a machine gets from this computer, chosen at its first connection or
@@ -93,6 +93,7 @@ export function machineFirstChoiceSteps(desktopApp: DesktopApp): MachineFirstCho
     save: (machineId, choice) => saveMachineSharing(desktopApp, machineId, choice.sharing),
     ready: (machineId, say) => makeMachineSharingReady(desktopApp, machineId, say),
     copy: (machineId, projects, say) => copyChosenProjects(desktopApp, machineId, projects, say),
+    room: (machineId, projects) => machineRoomOn(desktopApp.machineLinkService, machineId, projects, () => desktopApp.cloudRunPreparation.machineProjects(machineId)),
     copiedText
   };
 }

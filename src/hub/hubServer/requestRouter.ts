@@ -25,7 +25,7 @@ import {
   HUB_MACHINE_RUNTIME_PATH
 } from "../../shared/machineJoin";
 import {
-  MACHINE_DISK_KEY_CONFIRM_PATH, MACHINE_DISK_KEY_MOVE_PATH, MACHINE_DISK_KEY_PATH, MACHINE_STARTS_CONFIRM_PATH, MACHINE_STARTS_DISMISS_PATH, MACHINE_STARTS_PATH, MACHINE_STARTS_REMOVE_PATH, MACHINE_UNLOCK_NONCE_PATH, MACHINE_UNLOCK_PATH
+  MACHINE_DISK_KEY_CONFIRM_PATH, MACHINE_DISK_KEY_MOVE_PATH, MACHINE_DISK_KEY_PATH, MACHINE_STARTS_CONFIRM_PATH, MACHINE_STARTS_PATH, MACHINE_STARTS_REMOVE_PATH, MACHINE_UNLOCK_NONCE_PATH, MACHINE_UNLOCK_PATH
 } from "../../shared/machineDiskKey";
 import type { HubServerModules } from "./modules";
 import type { HubServerDependencies } from "./dependencies";
@@ -333,7 +333,6 @@ const MODULE_ROUTES = new Map<string, (server: Pick<HubServerModules, "machineDi
   [`POST ${MACHINE_DISK_KEY_CONFIRM_PATH}`, (server, device, body) => server.machineDiskKeys.confirmNext(device, parseJson(body))],
   [`GET ${MACHINE_STARTS_PATH}`, (server, device) => server.machineDiskKeys.starts(device)],
   [`POST ${MACHINE_STARTS_CONFIRM_PATH}`, (server, device, body) => server.machineDiskKeys.confirmStart(device, parseJson(body))],
-  [`POST ${MACHINE_STARTS_DISMISS_PATH}`, (server, device, body) => server.machineDiskKeys.dismissEvent(device, parseJson(body))],
   [`POST ${MACHINE_STARTS_REMOVE_PATH}`, (server, device, body) => server.machineDiskKeys.remove(device, parseJson(body))],
   [`PUT ${HUB_MACHINE_INVITES_PATH}`, (server, device, body) => server.machineEnrollment.saveInvite(device, parseJson(body))],
   [`PUT ${HUB_MACHINE_CHALLENGE_PATH}`, (server, device, body) => server.machineEnrollment.setChallenge(device, parseJson(body))],

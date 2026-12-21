@@ -103,7 +103,7 @@ async function joinOnce(args: { machineName?: string; enrollmentPath?: string; d
       if (owner.kind === "new") namedOwner = joinPackage.ownerDeviceId;
     },
     onProgress: (progress) => {
-      const line = progress.step === "checked" ? `Connecting to ${progress.ownerName}'s server.`
+      const line = progress.step === "checked" ? "Connecting to the server."
         : progress.step === "waiting" ? "Waiting for its owner's computer to accept this machine."
         : `Waiting for the server: ${progress.message}`;
       process.stderr.write(`${line}\n`);

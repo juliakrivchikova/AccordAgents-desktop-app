@@ -31,7 +31,7 @@ test("Hosted shows only on a computer that can run virtual machines", async () =
   await unmount();
 });
 
-test("Create machine on an unprepared Mac prepares it first, then takes the link and names the machine after its owner", async () => {
+test("Create machine on an unprepared Mac prepares it first, then takes the link and the name typed in, never a person's name", async () => {
   const ui = await mount({ listOnly: true });
   await ui.click(ui.find("machines-tab-hosted"));
   await ui.click(ui.find("machines-create"));
@@ -45,12 +45,15 @@ test("Create machine on an unprepared Mac prepares it first, then takes the link
   await ui.type(ui.find<HTMLInputElement>("hosted-create-link"), " https://lena.example/join#secret ");
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 450)); });
   await ui.settle();
-  assert.match(ui.find("hosted-create-link-ok")?.textContent ?? "", /Lena’s server · the link works for 23 more hours/);
-  assert.equal(ui.find<HTMLInputElement>("hosted-create-name")?.value, "Lena");
+  assert.match(ui.find("hosted-create-link-ok")?.textContent ?? "", /^Link checked · the link works for 23 more hours/);
+  assert.equal(ui.find<HTMLInputElement>("hosted-create-name")?.value, "", "the name is typed in, not taken from the server's owner (the User, 2026-12-20)");
+  assert.equal(ui.find<HTMLButtonElement>("hosted-create-submit")?.disabled, true, "not without a name");
+  await ui.type(ui.find<HTMLInputElement>("hosted-create-name"), "Studio VM");
   await ui.click(ui.find("hosted-create-submit"));
-  assert.deepEqual(ui.bridge.calls.createHostedMachine?.[0]?.[0], { link: "https://lena.example/join#secret", name: "Lena", memoryGiB: 8, cpus: 4, diskGiB: 100 });
+  assert.deepEqual(ui.bridge.calls.createHostedMachine?.[0]?.[0], { link: "https://lena.example/join#secret", name: "Studio VM", memoryGiB: 8, cpus: 4, diskGiB: 100 });
   assert.equal(ui.find("hosted-create"), null);
-  assert.match(ui.find("hosted-creating")?.textContent ?? "", /Creating Lena’s machine/);
+  assert.match(ui.find("hosted-creating")?.textContent ?? "", /Creating “Studio VM”/);
+  assert.doesNotMatch(document.body.textContent ?? "", /Lena/);
   await unmount();
 });
 
@@ -61,7 +64,7 @@ test("A machine on this Mac: shared memory in This machine, a page that sizes it
   await ui.click(ui.find("machines-tab-hosted"));
   await ui.click(ui.find(`machines-hosted-${LENA_VM.id}`));
   assert.equal(ui.find("hosted-vm-state")?.textContent, "Running");
-  assert.match(ui.find("hosted-vm-owner")?.textContent ?? "", /^Lena’s server/);
+  assert.match(ui.find("hosted-vm-owner")?.textContent ?? "", /^The server from its link/);
   await ui.click(ui.find("hosted-vm-size"));
   assert.equal(ui.find<HTMLButtonElement>("hosted-resize-submit")?.disabled, true, "nothing changed yet");
   await act(async () => { ui.find("hosted-size-diskGiB")?.focus(); ui.find("hosted-size-diskGiB")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });

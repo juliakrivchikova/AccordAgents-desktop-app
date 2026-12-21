@@ -122,19 +122,10 @@ function App(): JSX.Element {
     <SidebarToggleButton expanded={false} onToggle={expandSidebar} />
   ) : undefined;
   const windowActions = React.useMemo(() => <WindowActions />, []);
-  const sidebarHandlersRef = React.useRef({
+  // The sidebar's handlers stay the same functions: it is not drawn again for them.
+  const sidebarHandlers = {
     showView: navigation.showView,
-    focusAfterSwitch,
-    openChat: navigation.openChat,
-    newChatSession: conversationActions.newChatSession,
-    newProjectSession: conversationActions.newProjectSession,
-    setChatArchived: chatActions.setChatArchived,
-    deleteChatConversation: chatActions.deleteChatConversation,
-    setChatPinned: chatActions.setChatPinned,
-    collapseSidebar
-  });
-  sidebarHandlersRef.current = {
-    showView: navigation.showView,
+    openSettingsSection,
     focusAfterSwitch,
     openChat: navigation.openChat,
     newChatSession: conversationActions.newChatSession,
@@ -144,9 +135,13 @@ function App(): JSX.Element {
     setChatPinned: chatActions.setChatPinned,
     collapseSidebar
   };
+  const sidebarHandlersRef = React.useRef(sidebarHandlers);
+  sidebarHandlersRef.current = sidebarHandlers;
+  React.useEffect(() => window.consensus?.onMachinesNoticeOpened?.(() => sidebarHandlersRef.current.openSettingsSection("machines")), []);
   const handleSidebarOpenSearch = React.useCallback(() => setSearchOpen(true), []);
-  const handleSidebarOpenSettings = React.useCallback(() => {
-    sidebarHandlersRef.current.showView("settings");
+  const handleSidebarOpenSettings = React.useCallback((section?: "machines") => {
+    if (section) sidebarHandlersRef.current.openSettingsSection(section);
+    else sidebarHandlersRef.current.showView("settings");
     sidebarHandlersRef.current.focusAfterSwitch("settings-back-to-chats");
   }, []);
   const handleSidebarSelect = React.useCallback((id: string) => sidebarHandlersRef.current.openChat(id), []);

@@ -123,17 +123,6 @@ export interface MachineStartRequestView {
   online?: boolean;
 }
 
-/** A copy of a running machine tried to start. */
-export interface MachineKeyEventView {
-  eventId: string;
-  deviceId: string;
-  machineName: string;
-  kind: "copy-while-running";
-  at: string;
-  address: string;
-  online?: boolean;
-}
-
 /** The owner removed a machine from a phone: the server releases its key no
  *  more, and her computer finishes the removal when it is next on. */
 export interface MachineRemovalView {
@@ -144,7 +133,10 @@ export interface MachineRemovalView {
 export interface MachineStartsResponse {
   ok: true;
   requests: MachineStartRequestView[];
-  events: MachineKeyEventView[];
+  /** Always empty, for apps before 1.11.24-beta.23: a copy that tries to
+   *  start while its machine runs is refused and nobody is told (the User,
+   *  2026-12-20). */
+  events: [];
   /** A server from before the phone could remove a machine leaves it out. */
   removals?: MachineRemovalView[];
 }
@@ -153,7 +145,6 @@ export interface MachineStartsResponse {
  *  device and whether that machine is connected now (what its Remove says). */
 export interface MachineStartsView {
   requests: Array<MachineStartRequestView & MachineStartsLocal>;
-  events: Array<MachineKeyEventView & MachineStartsLocal>;
 }
 
 /** The start of one machine that waits for confirmation, if one does. */
@@ -171,14 +162,9 @@ export interface MachineStartConfirmRequest {
   startHash: string;
 }
 
-/** POST /v1/machine-starts/dismiss: the owner read a copy's event (Got it). */
-export interface MachineKeyEventDismissRequest {
-  eventId: string;
-}
-
 /** POST /v1/machine-starts/remove: the owner removes a machine where she
- *  answers its start or a copy's event; from a phone her computer is not
- *  needed for its key to be released no more. */
+ *  answers its start; from a phone her computer is not needed for its key to
+ *  be released no more. */
 export interface MachineRemoveRequest {
   deviceId: string;
 }
@@ -195,7 +181,6 @@ export const MACHINE_DISK_KEY_CONFIRM_PATH = "/v1/machine/disk-key/confirm";
 export const MACHINE_DISK_KEY_MOVE_PATH = "/v1/machine/disk-key/move";
 export const MACHINE_STARTS_PATH = "/v1/machine-starts";
 export const MACHINE_STARTS_CONFIRM_PATH = "/v1/machine-starts/confirm";
-export const MACHINE_STARTS_DISMISS_PATH = "/v1/machine-starts/dismiss";
 export const MACHINE_STARTS_REMOVE_PATH = "/v1/machine-starts/remove";
 
 /** How often a waiting machine asks. */
@@ -204,8 +189,6 @@ export const MACHINE_UNLOCK_POLL_MS = 5_000;
 export const MACHINE_START_CONFIRMATION_MS = 15 * 60_000;
 /** A start nobody polled for this long is no longer shown. */
 export const MACHINE_START_SHOWN_MS = 2 * 60_000;
-/** How long a copy's event is kept and shown. */
-export const MACHINE_KEY_EVENT_KEPT_MS = 7 * 24 * 60 * 60_000;
 
 const HEX32 = /^[0-9a-f]{64}$/;
 

@@ -31,3 +31,6 @@ export { AppMultiSelect, multiSelectLabel, multiSelectToggled } from "./app-mult
 
 export { ResizableTextarea } from "./resizable-textarea";
 export type { ResizableTextareaProps } from "./resizable-textarea";
+
+export { SearchPicker, searchPickerMatches } from "./search-picker";
+export type { SearchPickerOption } from "./search-picker";

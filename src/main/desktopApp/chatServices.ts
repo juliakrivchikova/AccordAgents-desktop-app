@@ -1,4 +1,4 @@
-import { statfs } from "node:fs/promises";
+import { diskSpace } from "../services/diskFree";
 import { machineFirstChoiceSteps } from "./machineFirstChoice";
 import os from "node:os";
 import path from "node:path";
@@ -98,10 +98,7 @@ export function createChatServices(desktopApp: DesktopApp): void {
     preparation: desktopApp.hostedPreparation,
     loader: () => machineLoader(machineRuntimePayload().dir),
     thisMachine: readThisMachine,
-    diskSpace: async () => {
-      const volume = await statfs(hostedLayoutNow.qa ? hostedLayoutNow.root : "/");
-      return { totalBytes: volume.blocks * volume.bsize, freeBytes: volume.bavail * volume.bsize };
-    },
+    diskSpace: () => diskSpace(hostedLayoutNow.qa ? hostedLayoutNow.root : "/"),
     publishCreation: (snapshot) => sendToMainWindow(desktopApp, "hosted:create-progress", snapshot),
     publishView: (view) => sendToMainWindow(desktopApp, "hosted:updated", view)
   });

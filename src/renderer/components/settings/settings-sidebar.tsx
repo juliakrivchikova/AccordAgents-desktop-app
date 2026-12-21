@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { SidebarToggleButton } from "../shell/sidebar-toggle-button";
 import type { SettingsSection } from "./settings-view";
-import { useAwsAttention } from "./use-aws-attention";
+import { SETTINGS_STATUS_POLL_MS, useMachinesAttention } from "../../app/use-machines-attention";
 
 const ROW = cn(
   "flex h-7 w-full items-center gap-2 rounded-ui-8 px-2 text-left text-ui-13 text-ui-text",
@@ -34,7 +34,8 @@ export function SettingsSidebar(props: {
   onToggleSidebar?: () => void;
   footerActions?: ReactNode;
 }): JSX.Element {
-  const awsAttention = useAwsAttention();
+  // Whatever any machine waits for, as the mark next to Settings says.
+  const machinesAttention = useMachinesAttention(SETTINGS_STATUS_POLL_MS).length > 0;
   return (
     <aside id="app-sidebar" data-shell="sidebar" className="flex min-h-0 flex-col bg-ui-sidebar text-ui-text">
       <div data-shell="sidebar-brand" data-titlebar className="app-titlebar-row sidebar-brand-row">
@@ -69,7 +70,7 @@ export function SettingsSidebar(props: {
               >
                 <Icon className={cn("size-4 shrink-0", selected ? "text-ui-select-fg" : "text-ui-text-2")} aria-hidden />
                 <span className="min-w-0 truncate">{item.label}</span>
-                {item.section === "machines" && awsAttention ? (
+                {item.section === "machines" && machinesAttention ? (
                   <span className="settings-nav-attention" data-testid="settings-nav-machines-attention"><span className="sr-only">, needs attention</span></span>
                 ) : null}
               </button>

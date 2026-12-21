@@ -12,7 +12,6 @@ import { ArtifactsContext } from "../artifacts/artifacts-context";
 import { ArtifactNoteProgressContext } from "./chat-artifact-note-card";
 import { ChatAccordDockSlot } from "./chat-accord-dock";
 import { ChatAwaitingDockSlot } from "./chat-awaiting-dock";
-import { useMachineStarts } from "../../app/use-machine-starts";
 import { AccordLinesContext } from "./chat-accord-closed-line";
 import { AttachmentPanelContext, FileChangesPanelContext } from "../files/file-panel-context";
 import { ChatConversationTimeline } from "./chat-conversation-timeline";
@@ -35,7 +34,6 @@ export type { ChatMessageFocusRequest } from "./chat-conversation-types";
 
 export function ChatConversationView(props: ChatConversationViewProps): JSX.Element {
   const model = useChatViewModel(props);
-  const machineStarts = useMachineStarts();
   const queueEditor = useQueueEditor(props.conversation.id, model.queueEdits);
   const {
     participantStatusById, participants, memberWaitLabels, view, sessions, held, working, topLevelMessages,
@@ -237,7 +235,6 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
             />
             <ChatAwaitingDockSlot
               items={awaitingItems}
-              machineStarts={machineStarts}
               conversationId={props.conversation.id}
               participants={participants}
               settings={props.settings}

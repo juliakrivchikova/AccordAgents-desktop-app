@@ -343,7 +343,7 @@ async function setUpKeptEnvironment(options: LoaderOptions, key: string): Promis
   if (!request) return;
   const inviteId = request.params.package.inviteId;
   if (await environmentInvite(key) === inviteId) return noteEnvironment(key, inviteId, "joined");
-  say(`Setting up the environment of ${request.params.package.ownerName}.`);
+  say("Setting up the environment.");
   await setUp({ ...options, name: request.name }, { kind: "aws", params: request.params }, JSON.stringify(request.params)).catch(async (error: unknown) => {
     if (error instanceof Refused) await noteEnvironment(key, inviteId, "refused");
     throw error;

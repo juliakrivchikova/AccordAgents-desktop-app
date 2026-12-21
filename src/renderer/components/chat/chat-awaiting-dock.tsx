@@ -7,9 +7,6 @@ import type { ChatMessageItemProps } from "./chat-message-item-props";
 import { ChatSessionsChoiceRow, type ChatSessionsTimelineContext } from "./chat-sessions-timeline-row";
 import { ChatUrgentAlertCard } from "./chat-urgent-alert-card";
 import type { ChatAwaitingItem } from "../../../shared/awaitingItems";
-import type { MachineStartsView } from "../../../shared/machineDiskKey";
-import { ChatMachineStartCards } from "./chat-machine-start-cards";
-import { machineStartCardCount } from "../../app/use-machine-starts";
 
 interface ChatAwaitingDockSlotProps {
   items: readonly ChatAwaitingItem[];
@@ -22,8 +19,6 @@ interface ChatAwaitingDockSlotProps {
   onRespondToChoice: ChatMessageItemProps["onRespondToChoice"];
   /** The sessions view: a member's choice names the member and opens its session. */
   sessions?: ChatSessionsTimelineContext;
-  /** Machines' starts to confirm, after the chat's own cards (the main chat only). */
-  machineStarts?: MachineStartsView;
   /** The reader is at the latest message: keep her there as the dock's height changes. */
   keepAtLatest?: () => void;
   children?: ReactNode;
@@ -40,8 +35,7 @@ export const ChatAwaitingDockSlot = (props: ChatAwaitingDockSlotProps): JSX.Elem
   const wrapRef = useRef<HTMLDivElement>(null);
   const keepAtLatest = useRef(props.keepAtLatest);
   keepAtLatest.current = props.keepAtLatest;
-  const machines = props.machineStarts && machineStartCardCount(props.machineStarts) > 0 ? props.machineStarts : undefined;
-  const pinned = props.items.length > 0 || machines !== undefined;
+  const pinned = props.items.length > 0;
   useEffect(() => {
     const wrap = wrapRef.current;
     if (!wrap || typeof ResizeObserver === "undefined") return undefined;
@@ -67,7 +61,6 @@ export const ChatAwaitingDockSlot = (props: ChatAwaitingDockSlotProps): JSX.Elem
               <ChatAwaitingCard item={item} {...props} />
             </div>
           ))}
-          {machines && <ChatMachineStartCards view={machines} />}
         </div>
       )}
     </div>

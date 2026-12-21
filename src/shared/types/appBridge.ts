@@ -403,6 +403,8 @@ export interface AppBridge {
   /** The main window: a chat the board asked for (also one asked for while
    *  it was opening). */
   onTaskChatOpen(callback: (target: import("../tasks").TaskChatTarget) => void): () => void;
+  /** A machine's notice was clicked: Settings → Machines opens. */
+  onMachinesNoticeOpened(callback: () => void): () => void;
   // Search by meaning (Settings → General): the User's OpenAI key, kept on her server.
   getSemanticSearchSettings(): Promise<import("../memory").SemanticSettingsResult>;
   setSemanticSearchKey(request: { key: string }): Promise<import("../memory").MemoryResult<import("../memory").SemanticSettingsView>>;
@@ -438,14 +440,12 @@ export interface AppBridge {
   /** A new AWS instance that joins the User's server by itself. */
   createAwsMachine(request: import("../machineLink").CreateAwsMachineRequest): Promise<import("../machineLink").CreateAwsMachineResult>;
   onMachinesUpdated(callback: (result: MachineListResult) => void): () => void;
-  /** Virtual machines' starts waiting for confirmation and their copies' events
-   *  (mockups v16 D1, D9); confirmed, dismissed or removed from their card. */
+  /** Virtual machines' starts waiting for confirmation (mockups v16 D1),
+   *  confirmed in Settings → Machines. */
   getMachineStarts(): Promise<import("../machineDiskKey").MachineStartsView>;
   /** Installs once more a release of a machine's program that was swapped back. */
   retryMachineProgram(machineId: string): Promise<void>;
   confirmMachineStart(requestId: string, startHash: string): Promise<import("../machineDiskKey").MachineStartsView>;
-  dismissMachineKeyEvent(eventId: string): Promise<import("../machineDiskKey").MachineStartsView>;
-  removeMachineByDevice(deviceId: string): Promise<import("../machineDiskKey").MachineStartsView>;
   onMachineStartsChanged(callback: (view: import("../machineDiskKey").MachineStartsView) => void): () => void;
   /** A remote VM's checks: what is installed and signed in there, through the server. */
   checkRemoteVm(machineId: string): Promise<CloudRunWorkerDoctorReport>;
@@ -456,6 +456,7 @@ export interface AppBridge {
   getMachineSharing(machineId: string): Promise<import("../machineSharing").MachineSharingState | null>;
   saveMachineSharing(machineId: string, sharing: import("../machineSharing").MachineSharing): Promise<import("../machineSharing").MachineSharingState>;
   getMachineSharingSources(): Promise<import("../machineSharing").MachineSharingSources>;
+  measureMachineCopyRoom(machineId: string, projects: string[]): Promise<import("../machineSharing").MachineCopyRoom>;
   /** A machine's disk and projects by its id: what the AWS page's Disk and Projects do, for a remote VM. */
   getMachineDisk(machineId: string, options?: { refresh?: boolean }): Promise<AwsDiskReport>;
   cleanMachineDisk(machineId: string, category: AwsDiskCleanCategory): Promise<AwsDiskChangeResult>;

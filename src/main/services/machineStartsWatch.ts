@@ -2,21 +2,23 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { HubClient } from "./hubClient";
 import type { MachineStartsResponse, MachineStartsView } from "../../shared/machineDiskKey";
-import { machineCopyNotice, machineStartNotice } from "../../shared/machineStartTexts";
+import { machineStartNotice } from "../../shared/machineStartTexts";
 
 /** Read again this often, besides the server's live word about a change. */
 const POLL_MS = 60_000;
+/** How long a window coming up still takes a notice's click as its own. */
+const NOTICE_CLICK_MS = 60_000;
 
 /**
  * This computer's side of a virtual machine's start (agreement on disk
- * encryption, §7, §8; mockups v16 D1, D2, D9): reads the starts that wait
- * for the owner and the copies' events from her server, when it says live
- * that they changed and once a minute; tells her once per start with a
- * system notification, across restarts of the app; confirms and dismisses; and finishes a removal she
- * made from her phone (the server releases that machine's key no more).
+ * encryption, §7, §8; mockups v16 D1, D2): reads the starts that wait for
+ * the owner from her server, when it says live that they changed and once a
+ * minute; tells her once per start with a system notification, across
+ * restarts of the app; confirms; and finishes a removal she made from her
+ * phone (the server releases that machine's key no more).
  */
 export class MachineStartsWatch {
-  private current: MachineStartsView = { requests: [], events: [] };
+  private current: MachineStartsView = { requests: [] };
   private readonly listeners = new Set<(view: MachineStartsView) => void>();
   private readonly told = new Set<string>();
   private readonly removing = new Set<string>();
@@ -34,7 +36,7 @@ export class MachineStartsWatch {
     /** Takes the machine off this computer's machines and the roster. */
     finishRemoval: (machineId: string) => Promise<void>;
     log: (event: string, payload: Record<string, unknown>) => void;
-    /** Where the starts and events already told are kept, so a restart of
+    /** Where the starts already told are kept, so a restart of
      *  the app does not tell them again. */
     toldPath?: string;
     pollMs?: number;
@@ -42,6 +44,17 @@ export class MachineStartsWatch {
 
   view(): MachineStartsView {
     return this.current;
+  }
+
+  /** A notice of these was clicked: the window opens Settings → Machines,
+   *  also one that is still loading (it asks once it is up), but not a window
+   *  that comes up long after: that click is stale. */
+  private noticeClickedAt?: number;
+  noticeOpened(): void { this.noticeClickedAt = Date.now(); }
+  takeNoticeOpened(): boolean {
+    const clickedAt = this.noticeClickedAt;
+    this.noticeClickedAt = undefined;
+    return clickedAt !== undefined && Date.now() - clickedAt < NOTICE_CLICK_MS;
   }
 
   onChanged(listener: (view: MachineStartsView) => void): () => void {
@@ -52,7 +65,7 @@ export class MachineStartsWatch {
   /** Another server (or the first): what the one before said is dropped. */
   serverChanged(): void {
     this.generation++;
-    this.set({ requests: [], events: [] });
+    this.set({ requests: [] });
     clearInterval(this.timer);
     if (!this.options.client()) return;
     this.timer = setInterval(() => void this.refresh(), this.options.pollMs ?? POLL_MS);
@@ -87,39 +100,6 @@ export class MachineStartsWatch {
     return this.current;
   }
 
-  async dismiss(eventId: string): Promise<MachineStartsView> {
-    await this.require().dismissMachineKeyEvent(eventId);
-    await this.refresh();
-    return this.current;
-  }
-
-  /** «Remove machine…» on a card: the server stops releasing its key at
-   *  once, then the machine is removed here as from Settings. */
-  async remove(deviceId: string): Promise<MachineStartsView> {
-    const machineId = await this.machineIdOf(deviceId);
-    // The server's live word about this removal does not start a second one meanwhile.
-    this.removing.add(deviceId);
-    try {
-      try {
-        await this.require().removeMachineByDevice(deviceId);
-      } catch (error) {
-        // Removed here anyway: the roster it publishes takes its key off the
-        // server as a removal from Settings does.
-        if (!machineId) throw error;
-        this.options.log("machine-starts.remove-error", { deviceId, message: error instanceof Error ? error.message : String(error) });
-      }
-      if (machineId) await this.options.finishRemoval(machineId);
-    } finally {
-      this.removing.delete(deviceId);
-    }
-    await this.refresh();
-    return this.current;
-  }
-
-  private async machineIdOf(deviceId: string): Promise<string | undefined> {
-    return (await this.options.machines()).find((machine) => machine.deviceId === deviceId)?.id;
-  }
-
   private require(): HubClient {
     const client = this.options.client();
     if (!client) throw new Error("This computer is not connected to the server.");
@@ -139,13 +119,8 @@ export class MachineStartsWatch {
       this.told.add(request.requestId);
       this.options.notify(machineStartNotice(request.machineName, request.addressChanged, "computer"));
     }
-    for (const event of answer.events) {
-      if (this.told.has(event.eventId)) continue;
-      this.told.add(event.eventId);
-      this.options.notify(machineCopyNotice(event.machineName));
-    }
     // What the server no longer lists never comes back: it is forgotten.
-    const listed = new Set([...answer.requests.map((request) => request.requestId), ...answer.events.map((event) => event.eventId)]);
+    const listed = new Set(answer.requests.map((request) => request.requestId));
     for (const id of this.told) if (!listed.has(id)) this.told.delete(id);
     if ([...this.told].sort().join(",") !== before) await this.writeTold();
     const machines = new Map((await this.options.machines()).flatMap((machine) => machine.deviceId ? [[machine.deviceId, machine] as const] : []));
@@ -158,7 +133,7 @@ export class MachineStartsWatch {
       const machine = machines.get(item.deviceId);
       return machine ? { ...item, machineId: machine.id, online: machine.online === true } : item;
     };
-    this.set({ requests: answer.requests.map(withMachine), events: answer.events.map(withMachine) });
+    this.set({ requests: answer.requests.map(withMachine) });
   }
 
   private readTold(): Promise<void> {

@@ -41,6 +41,12 @@ export function HostedPrepareDialog(props: { snapshot: HostedPrepareSnapshot | u
   );
 }
 
+/** No disk for a machine on this Mac: how much to free, and why. */
+function diskShort(limits: HostedSizeLimits): string {
+  const held = limits.heldDiskGiB ? `, ${limits.heldDiskGiB} GB is held for the disks of the machines here` : "";
+  return `Not enough disk space: free about ${limits.freeMoreDiskGiB} GB more on this Mac. A machine needs at least ${limits.minDiskGiB} GB${held}, and ${limits.reserveDiskGiB} GB always stays free for macOS.`;
+}
+
 /** How long a checked link still works, as A3 says it. */
 function linkLife(expiresAt: string): string {
   const hours = Math.floor((Date.parse(expiresAt) - Date.now()) / 3_600_000);
@@ -50,13 +56,12 @@ function linkLife(expiresAt: string): string {
 /**
  * Create a machine (mockup A3): the Server link, checked with its server as
  * it is pasted, a name, the system and a size within what this Mac has free.
+ * The name is only what the User types: nothing fills it in (2026-12-20).
  */
 export function HostedCreateDialog(props: { open: boolean; onClose: () => void; onCreated: (snapshot: HostedCreateSnapshot) => void }): JSX.Element {
   const [link, setLink] = useState("");
   const [check, setCheck] = useState<HostedLinkCheck | "checking">();
   const [name, setName] = useState("");
-  // Typed by the User: a link checked later does not replace it.
-  const named = useRef(false);
   const [limits, setLimits] = useState<HostedSizeLimits>();
   const [size, setSize] = useState<HostedSize>();
   const creation = useAsyncAction();
@@ -64,7 +69,7 @@ export function HostedCreateDialog(props: { open: boolean; onClose: () => void; 
 
   useEffect(() => {
     if (!props.open) return;
-    setLink(""); setCheck(undefined); setName(""); named.current = false; creation.setError(undefined); setSize(undefined); setLimits(undefined);
+    setLink(""); setCheck(undefined); setName(""); creation.setError(undefined); setSize(undefined); setLimits(undefined);
     void window.consensus.getHostedSizeLimits().then((next) => { setLimits(next); setSize(sizeChoice(next)); })
       .catch((failure: unknown) => creation.setError(cleanIpcError(failure)));
   }, [props.open]);
@@ -79,7 +84,6 @@ export function HostedCreateDialog(props: { open: boolean; onClose: () => void; 
       void window.consensus.checkHostedLink(text).then((result) => {
         if (asked.current !== mine) return;
         setCheck(result);
-        if (result.ok && !named.current) setName(result.ownerName);
       }).catch((failure: unknown) => { if (asked.current === mine) setCheck({ ok: false, error: cleanIpcError(failure) }); });
     }, 400);
     return () => window.clearTimeout(timer);
@@ -91,7 +95,7 @@ export function HostedCreateDialog(props: { open: boolean; onClose: () => void; 
   };
   const room = !limits ? undefined
     : limits.maxMemoryGiB < limits.minMemoryGiB ? "This Mac has no memory free for another machine."
-      : limits.maxDiskGiB < limits.minDiskGiB ? `This Mac has no disk space free for another machine: it needs ${limits.minDiskGiB} GB.` : undefined;
+      : limits.maxDiskGiB < limits.minDiskGiB ? diskShort(limits) : undefined;
   return (
     <AwsDialog open={props.open} title="Create a machine" testId="hosted-create" busy={creation.pending} onClose={props.onClose}
       description="An isolated machine on this Mac. It connects to the server from the link."
@@ -108,11 +112,11 @@ export function HostedCreateDialog(props: { open: boolean; onClose: () => void; 
         </FormRow>
         {check === "checking" ? <p className="text-xs text-muted-foreground"><AwsWaiting>Checking the link…</AwsWaiting></p>
           : checked ? <p className="flex items-center gap-1.5 text-xs text-muted-foreground" data-testid="hosted-create-link-ok">
-            <CheckIcon className="size-3.5 shrink-0" aria-hidden />{checked.ownerName}’s server · {linkLife(checked.expiresAt)}</p>
+            <CheckIcon className="size-3.5 shrink-0" aria-hidden />Link checked · {linkLife(checked.expiresAt)}</p>
           : check && !check.ok ? <div className="gen-row-error" data-testid="hosted-create-link-error">{check.error}</div> : null}
         <FormRow label="Name" htmlFor="hosted-create-name">
           <Input id="hosted-create-name" value={name} maxLength={60} data-testid="hosted-create-name"
-            onChange={(event) => { setName(event.target.value); named.current = true; }} />
+            onChange={(event) => setName(event.target.value)} />
         </FormRow>
         <FormRow label="System">
           <AppSelect value="ubuntu" options={[{ value: "ubuntu", label: "Linux · Ubuntu 24.04" }]} placeholder="System" size="sm"
@@ -128,13 +132,13 @@ export function HostedCreateDialog(props: { open: boolean; onClose: () => void; 
   );
 }
 
-const CREATE_LABEL: Record<HostedCreateStepId, (owner: string) => string> = {
-  create: () => "Create the machine",
-  system: () => "Install Ubuntu 24.04",
-  encrypt: () => "Encrypt the disk",
-  program: () => "Cloud program and tools",
-  confirm: (owner) => `${owner} confirms the start`,
-  connect: (owner) => `Connect to ${owner}’s server`
+const CREATE_LABEL: Record<HostedCreateStepId, string> = {
+  create: "Create the machine",
+  system: "Install Ubuntu 24.04",
+  encrypt: "Encrypt the disk",
+  program: "Cloud program and tools",
+  confirm: "Start confirmation",
+  connect: "Connect to the server"
 };
 
 /** Creating one machine (mockup A4). Hiding it leaves the creation running. */
@@ -143,10 +147,9 @@ export function HostedCreatingDialog(props: { snapshot: HostedCreateSnapshot | u
   if (!snapshot) return null;
   const live = snapshot.phase === "running";
   const failed = snapshot.phase === "error";
-  const owner = snapshot.ownerName;
-  const label = (id: string): string => CREATE_LABEL[id as HostedCreateStepId](owner);
+  const label = (id: string): string => CREATE_LABEL[id as HostedCreateStepId];
   return (
-    <AwsDialog open={props.open} title={failed ? "The machine was not created" : live ? `Creating ${snapshot.name}’s machine` : `${snapshot.name}’s machine is ready`}
+    <AwsDialog open={props.open} title={failed ? "The machine was not created" : live ? `Creating “${snapshot.name}”` : `“${snapshot.name}” is ready`}
       testId="hosted-creating" dismissible={!live} onClose={props.onClose}
       description={live ? `Linux · ${snapshot.memoryGiB} GB · ${snapshot.cpus} cores · ${snapshot.diskGiB} GB` : <span data-testid="hosted-creating-message">{snapshot.message}</span>}
       note={live ? STEPS_DESC : undefined}
@@ -155,7 +158,7 @@ export function HostedCreatingDialog(props: { snapshot: HostedCreateSnapshot | u
       </Button>}
     >
       <SetupSteps steps={snapshot.steps} label={label} signIn={{}} later="" live={live} testId="hosted-creating" />
-      {failed ? null : <p className="text-xs text-muted-foreground">Then {owner} sees the machine in AccordAgents and signs in to Claude Code and Codex there.</p>}
+      {failed ? null : <p className="text-xs text-muted-foreground">Then the machine shows in AccordAgents on the computer that owns the server, and its setup is finished there.</p>}
     </AwsDialog>
   );
 }

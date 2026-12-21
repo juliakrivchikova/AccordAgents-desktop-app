@@ -4,19 +4,19 @@ import { canStartChats, hubClient } from "../pairing/hubPairing.js";
 import { loadPairing } from "../pairing/pairing.js";
 import { renderAwaitingDock } from "./awaitingDock.js";
 
-// A virtual machine's start waiting for confirmation, and a copy of one that
-// tried to start (mockups v16 D4, approved by the User on 2026-12-20): cards
-// pinned above every composer of a chat, after the chat's own, and on New
-// chat, as on the computer (chat-machine-start-cards.tsx), with the
-// computer's words (src/shared/machineStartTexts.ts). Read from the server,
-// which answers a phone that sees the whole account: Confirm the start, Got
-// it, or Remove machine… once it is confirmed in place.
+// A virtual machine's start waiting for confirmation (mockup v16 D4,
+// approved by the User on 2026-12-20): cards pinned above every composer of
+// a chat, after the chat's own, and on New chat (the computer answers them
+// in Settings → Machines), with the computer's words
+// (src/shared/machineStartTexts.ts). Read from the server, which answers a
+// phone that sees the whole account: Confirm the start, or Remove machine…
+// once it is confirmed in place. A copy that tries to start while its
+// machine runs is refused, and nobody is told (the User, 2026-12-20).
 
 const POLL_MS = 60_000;
 
 const machineStarts = {
   requests: [],
-  events: [],
   signature: "",
   /** Answers on their way, by card key; refused ones say why. */
   busy: new Set(),
@@ -58,12 +58,9 @@ export function refreshMachineStarts() {
     }
     const requests = Array.isArray(answer && answer.requests)
       ? answer.requests.filter(function (request) { return request && typeof request.requestId === "string" && !request.confirmedAt; }) : [];
-    const events = Array.isArray(answer && answer.events)
-      ? answer.events.filter(function (event) { return event && typeof event.eventId === "string"; }) : [];
-    const listed = new Set(requests.map(startKey).concat(events.map(eventKey)));
+    const listed = new Set(requests.map(startKey));
     for (const key of Array.from(machineStarts.answered)) if (!listed.has(key)) machineStarts.answered.delete(key);
     machineStarts.requests = requests;
-    machineStarts.events = events;
     redraw();
   })().finally(function () {
     machineStarts.reading = undefined;
@@ -85,16 +82,10 @@ function startKey(request) {
   return "machine-start:" + request.requestId;
 }
 
-function eventKey(event) {
-  return "machine-event:" + event.eventId;
-}
-
 /** The cards the dock shows after the chat's own. */
 export function machineDockItems() {
   const shown = function (item) { return !machineStarts.answered.has(item.key); };
-  return machineStarts.requests.map(function (request) { return { key: startKey(request), machine: { start: request } }; })
-    .concat(machineStarts.events.map(function (event) { return { key: eventKey(event), machine: { event: event } }; }))
-    .filter(shown);
+  return machineStarts.requests.map(function (request) { return { key: startKey(request), machine: { start: request } }; }).filter(shown);
 }
 
 export function machineItemSignature(item) {
@@ -154,29 +145,26 @@ function setRemoving(key, on) {
 export function machineCardElement(item) {
   const shared = mobileSharedRules();
   const start = item.machine.start;
-  const subject = start || item.machine.event;
   const card = element("article", "control-card machine-card");
-  card.dataset.machineCard = start ? "start" : "event";
+  card.dataset.machineCard = "start";
   const busy = machineStarts.busy.has(item.key);
   if (busy) card.classList.add("is-on-its-way");
   const head = element("div", "control-card-head");
-  head.append(element("span", "control-card-title", start ? "Machine start" : "Machine"),
-    element("span", "control-card-who", subject.machineName + " · Remote VM"));
+  head.append(element("span", "control-card-title", "Machine start"),
+    element("span", "control-card-who", start.machineName + " · Remote VM"));
   card.append(head);
   const options = element("div", "control-card-options");
   if (machineStarts.removing.has(item.key)) {
-    card.append(element("p", "control-card-summary machine-card-question", shared.machineRemoveTitle(subject.machineName)),
-      element("p", "control-card-summary machine-card-facts", shared.machineRemoveDescription(true, subject.online === true)));
+    card.append(element("p", "control-card-summary machine-card-question", shared.machineRemoveTitle(start.machineName)),
+      element("p", "control-card-summary machine-card-facts", shared.machineRemoveDescription(true, start.online === true)));
     options.append(
-      option("Remove", "", function () { void answer(item.key, shared.MACHINE_STARTS_REMOVE_PATH, { deviceId: subject.deviceId }); }, "is-danger"),
+      option("Remove", "", function () { void answer(item.key, shared.MACHINE_STARTS_REMOVE_PATH, { deviceId: start.deviceId }); }, "is-danger"),
       option("Cancel", "", function () { setRemoving(item.key, false); }));
   } else {
-    card.append(element("p", "control-card-summary", start ? shared.machineStartTitle(subject.machineName) : shared.machineCopyTitle(subject.machineName)),
-      element("p", "control-card-summary machine-card-facts", start ? startFacts(shared, start) : shared.machineClock(subject.at) + " from " + subject.address + ". " + shared.MACHINE_COPY_EXPLAINED));
+    card.append(element("p", "control-card-summary", shared.machineStartTitle(start.machineName)),
+      element("p", "control-card-summary machine-card-facts", startFacts(shared, start)));
     options.append(
-      start
-        ? option(shared.MACHINE_START_CONFIRM, "", function () { void answer(item.key, shared.MACHINE_STARTS_CONFIRM_PATH, { requestId: start.requestId, startHash: start.startHash }); })
-        : option(shared.MACHINE_EVENT_GOT_IT, "", function () { void answer(item.key, shared.MACHINE_STARTS_DISMISS_PATH, { eventId: subject.eventId }); }),
+      option(shared.MACHINE_START_CONFIRM, "", function () { void answer(item.key, shared.MACHINE_STARTS_CONFIRM_PATH, { requestId: start.requestId, startHash: start.startHash }); }),
       option(shared.MACHINE_REMOVE_OPTION, shared.MACHINE_REMOVE_DETAIL, function () { setRemoving(item.key, true); }));
   }
   for (const button of options.querySelectorAll("button")) button.disabled = busy;

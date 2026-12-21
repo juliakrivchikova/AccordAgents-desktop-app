@@ -13,7 +13,7 @@ import { machineClaimConfirmation, machineJoinKeys, newMachineJoinSecret } from 
 import { sealChannelPayload } from "../main/services/machineChannelSealing";
 import { StorageService } from "../main/services/storage";
 import {
-  MACHINE_DISK_KEY_CONFIRM_PATH, MACHINE_DISK_KEY_MOVE_PATH, MACHINE_DISK_KEY_PATH, MACHINE_STARTS_CONFIRM_PATH, MACHINE_STARTS_DISMISS_PATH, MACHINE_STARTS_PATH,
+  MACHINE_DISK_KEY_CONFIRM_PATH, MACHINE_DISK_KEY_MOVE_PATH, MACHINE_DISK_KEY_PATH, MACHINE_STARTS_CONFIRM_PATH, MACHINE_STARTS_PATH,
   MACHINE_STARTS_REMOVE_PATH, MACHINE_UNLOCK_NONCE_PATH, MACHINE_UNLOCK_PATH,
   machineDiskConfirmInfo, machineDiskKeyConfirmText, machineDiskKeyRecordText, machineDiskWrapInfo, machineUnlockText, type MachineDiskKeyRecord,
   type MachineStartsResponse
@@ -266,7 +266,7 @@ test("a wrong pass, an unknown generation and a number used twice are refused, a
   assert.equal((await poll(s, old, newStart())).body.state, "old-copy");
 });
 
-test("while the machine is connected a copy is refused and its owner told; a socket that does not answer does not hold a start back", async (t) => {
+test("while the machine is connected a copy is refused and nobody is told; a socket that does not answer does not hold a start back", async (t) => {
   const { s } = await freshServer(t);
   const machine = new Machine();
   const filed = await claim(s, machine);
@@ -277,9 +277,11 @@ test("while the machine is connected a copy is refused and its owner told; a soc
   const copy = newStart();
   assert.equal((await poll(s, machine, copy)).status, 409);
   assert.equal((await poll(s, machine, copy)).status, 409);
-  const listed = await starts(s);
-  assert.deepEqual(listed.events.map((event) => [event.deviceId, event.kind]), [[machine.deviceId, "copy-while-running"]], "one event for one copy");
-  assert.deepEqual(listed.requests, []);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  // The User, 2026-12-20: such a copy is refused, and she does not even see it.
+  assert.deepEqual(await starts(s), { ok: true, requests: [], events: [], removals: [] });
+  assert.equal(sql(s, "select count(*) from hub_notices;"), "0", "no phone is rung");
+  assert.equal(sql(s, "select count(*) from sqlite_master where name = 'hub_machine_key_events';"), "0", "nothing kept of it");
   live.close();
 
   // A machine that crashed: its connection is still open but answers nothing.
@@ -604,7 +606,7 @@ test("a server's damaged copy of a moved record does not open the key, so the ma
   assert.notDeepEqual(machine.unwrap(4, kept.wrappedKey), machine.k);
 });
 
-test("a machine removed where its start is answered gets no key from then on, before the owner's computer takes it off the roster; a copy's event read once is gone for every device", async (t) => {
+test("a machine removed where its start is answered gets no key from then on, before the owner's computer takes it off the roster", async (t) => {
   const { s } = await freshServer(t);
   const machine = new Machine();
   const filed = await claim(s, machine);
@@ -628,25 +630,4 @@ test("a machine removed where its start is answered gets no key from then on, be
   // The computer takes it off the roster: the removal is finished.
   assert.equal((await s.call(s.owner, "PUT", "/v1/roster", { devices: roster(s, []) })).status, 200);
   assert.deepEqual((await starts(s)).removals, []);
-
-  // A copy of another machine tried to start while it ran: read on one device, gone on all.
-  const other = new Machine();
-  const second = await claim(s, other);
-  await accept(s, other, second.invite.inviteId);
-  const auth = signHubRequest(other.identity, { method: "GET", pathWithQuery: "/v1/live" });
-  const live = new WebSocket(`${s.base.replace("http", "ws")}/v1/live?auth=${encodeURIComponent(auth)}`);
-  await new Promise((resolve, reject) => { live.addEventListener("open", resolve); live.addEventListener("error", reject); });
-  t.after(() => live.close());
-  const copy = newStart();
-  assert.equal((await poll(s, other, copy)).status, 409);
-  const [event] = (await starts(s)).events;
-  assert.ok(event);
-  assert.equal((await s.call(chatPhone, "POST", MACHINE_STARTS_DISMISS_PATH, { eventId: event.eventId })).status, 403);
-  assert.deepEqual(await phone.client.postJson(MACHINE_STARTS_DISMISS_PATH, { eventId: event.eventId }), { ok: true });
-  assert.deepEqual((await starts(s)).events, []);
-  // The same copy trying again is not news; another copy is.
-  assert.equal((await poll(s, other, copy)).status, 409);
-  assert.deepEqual((await starts(s)).events, [], "read once, not asked about again");
-  assert.equal((await poll(s, other, newStart())).status, 409);
-  assert.equal((await starts(s)).events.length, 1, "another copy's try");
 });

@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useState } from "react";
+import { useEffect, useReducer } from "react";
 import type { AwsWorkerStatus } from "../../../shared/types";
 import { isLiveAwsPhase } from "./use-aws-worker-control";
 
@@ -8,7 +8,6 @@ import { isLiveAwsPhase } from "./use-aws-worker-control";
 export type AwsAttentionTopic = "program" | "disk" | "setup";
 const published = new Map<AwsAttentionTopic, boolean>();
 const listeners = new Set<() => void>();
-const STATUS_POLL_MS = 60_000;
 
 export function publishAwsAttention(topic: AwsAttentionTopic, needed: boolean): void {
   if ((published.get(topic) ?? false) === needed) return;
@@ -37,25 +36,4 @@ export function usePublishedAwsAttention(): boolean {
     return () => { listeners.delete(rerender); };
   }, []);
   return [...published.values()].some(Boolean);
-}
-
-/** True when something about the AWS instance needs the User: a problem its
- *  status reports, or one measured on it, for screens that do not watch the
- *  instance themselves (Machines has the status already). */
-export function useAwsAttention(): boolean {
-  const measured = usePublishedAwsAttention();
-  const [statusProblem, setStatusProblem] = useState(false);
-  useEffect(() => {
-    let cancelled = false;
-    const read = (): void => {
-      void window.consensus.getAwsWorkerStatus().then((status) => {
-        if (cancelled) return;
-        setStatusProblem(awsStatusNeedsAttention(status));
-      }).catch(() => undefined);
-    };
-    read();
-    const timer = setInterval(read, STATUS_POLL_MS);
-    return () => { cancelled = true; clearInterval(timer); };
-  }, []);
-  return statusProblem || measured;
 }

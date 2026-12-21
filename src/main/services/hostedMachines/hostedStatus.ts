@@ -18,7 +18,6 @@ export const MACHINE_WAITING_OWNER_LINE = "Waiting for its owner's computer to a
 /** What the admin's app keeps with a machine (in its folder, through the command). */
 export interface HostedVmMeta {
   name: string;
-  ownerName: string;
   hubUrl: string;
   system: string;
   createdAt: string;
@@ -77,7 +76,7 @@ function readMeta(base64: string): HostedVmMeta | undefined {
     const parsed = JSON.parse(Buffer.from(base64, "base64").toString("utf8")) as Partial<HostedVmMeta>;
     const text = (value: unknown, max: number): string => typeof value === "string" ? value.replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, max) : "";
     return {
-      name: text(parsed.name, 60), ownerName: text(parsed.ownerName, 100), hubUrl: text(parsed.hubUrl, 300),
+      name: text(parsed.name, 60), hubUrl: text(parsed.hubUrl, 300),
       system: text(parsed.system, 60) || HOSTED_IMAGE.system, createdAt: text(parsed.createdAt, 40)
     };
   } catch {
@@ -165,7 +164,6 @@ function toVm(id: string, vm: Collected): HostedVm {
   return {
     id,
     name: vm.meta?.name || id,
-    ownerName: vm.meta?.ownerName ?? "",
     system: vm.meta?.system || HOSTED_IMAGE.system,
     memoryBytes: vm.lima?.memory ?? 0,
     cpus: vm.lima?.cpus ?? 0,
@@ -188,18 +186,28 @@ export function hostedCapacity(input: {
   memoryBytes: number; cores: number; diskBytes: number; diskFreeBytes: number; vms: HostedVm[];
 }): HostedCapacity {
   const keptMemoryBytes = Math.max(8 * GIB, Math.round(input.memoryBytes / 16));
-  const reserve = Math.max(64 * GIB, Math.round(input.diskBytes / 10));
   const given = input.vms.reduce((sum, vm) => sum + vm.diskBytes, 0);
-  const growth = input.vms.reduce((sum, vm) => sum + Math.max(0, vm.diskBytes - (vm.diskUsedBytes ?? 0)), 0);
-  const freeDiskBytes = Math.max(0, input.diskFreeBytes - growth - reserve);
+  const room = input.diskFreeBytes - diskGrowth(input.vms) - diskReserve(input.diskBytes);
+  const freeDiskBytes = Math.max(0, room);
   return {
     memoryBytes: input.memoryBytes,
     keptMemoryBytes,
     diskBytes: input.diskBytes,
     keptDiskBytes: Math.max(0, input.diskBytes - given - freeDiskBytes),
     freeDiskBytes,
+    ...(room < 0 ? { missingDiskBytes: -room } : {}),
     cores: input.cores
   };
+}
+
+/** A tenth of the disk, at least 64 GB, always stays free for macOS. */
+function diskReserve(diskBytes: number): number {
+  return Math.max(64 * GIB, Math.round(diskBytes / 10));
+}
+
+/** What the machines' disks may still grow by: each takes on this Mac only what it holds. */
+function diskGrowth(vms: HostedVm[]): number {
+  return vms.reduce((sum, vm) => sum + Math.max(0, vm.diskBytes - (vm.diskUsedBytes ?? 0)), 0);
 }
 
 export const HOSTED_MIN_MEMORY_GIB = 2;
@@ -220,6 +228,11 @@ export function hostedSizeLimits(capacity: HostedCapacity, vms: HostedVm[], vm?:
     maxCpus: capacity.cores,
     // The disk only grows (the User, 2026-12-17).
     minDiskGiB: vm ? current : HOSTED_MIN_DISK_GIB,
-    maxDiskGiB: current + Math.floor(capacity.freeDiskBytes / GIB)
+    maxDiskGiB: current + Math.floor(capacity.freeDiskBytes / GIB),
+    reserveDiskGiB: Math.round(diskReserve(capacity.diskBytes) / GIB),
+    heldDiskGiB: Math.round(diskGrowth(others) / GIB),
+    // From what is really free, not the clamped figure: 50 GB short of the
+    // reserve needs those 50 GB freed too.
+    freeMoreDiskGiB: vm ? 0 : Math.max(0, Math.ceil((HOSTED_MIN_DISK_GIB * GIB + (capacity.missingDiskBytes ?? 0) - capacity.freeDiskBytes) / GIB))
   };
 }
