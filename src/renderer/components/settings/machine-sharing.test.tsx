@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import type { AwsWorkerOperationSnapshot, AwsWorkerStartRequest, AwsWorkerStatus } from "../../../shared/types";
-import { SHARE_EVERYTHING, SHARE_NOTHING } from "../../../shared/machineSharing";
+import { SHARE_EVERYTHING, SHARE_NOTHING, type MachineCopyRoom } from "../../../shared/machineSharing";
 import { RUNNING, mount, unmount } from "./aws-settings-page-harness.test";
 
 // What a machine gets from this computer: asked at its first connection, the
@@ -22,15 +22,39 @@ test("a VM that waits for the choice offers Finish setup, which asks what it get
 
   await ui.click(ui.find("machines-remote-vm-m-vm-finish-setup"));
   const dialog = ui.find("machine-choice")!;
-  const project = (label: string) => dialog.querySelector<HTMLInputElement>(`input[aria-label="Copy ${label} now"]`);
-  assert.equal(project("landing")?.checked, true, "the newest project is ticked to start with");
-  assert.equal(project("notes")?.checked, false);
+  const chosen = () => [...dialog.querySelectorAll<HTMLElement>('[data-testid="machine-choice-project"]')].map((row) => row.dataset.path);
+  assert.deepEqual(chosen(), ["/Users/me/IdeaProjects/landing"], "only the newest project is chosen to start with");
   await ui.click(dialog.querySelector('[data-testid="machine-sharing-skills-toggle"]'));
-  await ui.click(project("landing"));
-  await ui.click(project("notes"));
+  await ui.click(dialog.querySelector('button[aria-label="Do not copy landing"]'));
+  await ui.click(ui.find("machine-choice-add"));
+  const offered = [...document.querySelectorAll<HTMLElement>('[data-testid="machine-choice-add-list"] [role=option]')];
+  assert.deepEqual(offered.map((option) => option.textContent), ["landing~/IdeaProjects/landing", "notes~/notes"], "every project of this computer, the removed one again");
+  await ui.click(offered[1]!);
+  assert.deepEqual(chosen(), ["/Users/me/notes"]);
   await ui.click(ui.find("machine-choice-continue"));
   assert.deepEqual(ui.bridge.calls.setUpRemoteVm, [["m-vm", { sharing: { ...SHARE_EVERYTHING, skills: false }, projects: ["/Users/me/notes"] }]]);
   assert.equal(ui.find("machine-choice"), null);
+  await unmount();
+});
+
+test("the choice says what the chosen projects need on the machine, and Continue waits until they fit", async () => {
+  const sizes: Record<string, number> = { "/Users/me/IdeaProjects/landing": 30_000_000_000, "/Users/me/notes": 2_000_000_000 };
+  const room = async (_machineId: string, projects: string[]): Promise<MachineCopyRoom> => {
+    const picked = projects.map((path) => sizes[path] ?? 0);
+    return { sizes: Object.fromEntries(projects.map((path) => [path, sizes[path] ?? 0])), neededBytes: picked.reduce((sum, size) => sum + size, 0) * 2, availableBytes: 20_000_000_000 };
+  };
+  const ui = await mount({ status: { configured: false } as AwsWorkerStatus, listOnly: true, sharing: { sharing: SHARE_NOTHING }, room,
+    machines: { machines: [VM], status: [{ machineId: "m-vm", name: VM.name, connected: true }] } });
+  await ui.click(ui.find("machines-remote-vm-m-vm-finish-setup"));
+  assert.match(ui.find("machine-choice-projects")?.textContent ?? "", /landing.*30\.0 GB/);
+  assert.match(ui.find("machine-choice-room")?.textContent ?? "", /Not enough room on the machine: these need about 60\.0 GB while copying and it has 20\.0 GB free/);
+  assert.equal(ui.find<HTMLButtonElement>("machine-choice-continue")?.disabled, true);
+  await ui.click(ui.find("machine-choice-add"));
+  await ui.click(document.querySelector('[data-testid="machine-choice-add-list"] [role=option]'));
+  await ui.click(document.querySelector('button[aria-label="Do not copy landing"]'));
+  assert.deepEqual(ui.bridge.calls.measureMachineCopyRoom?.at(-1), ["m-vm", ["/Users/me/notes"]], "measured again for what is chosen now");
+  assert.match(ui.find("machine-choice-room")?.textContent ?? "", /Needs about 4\.0 GB free on the machine while copying · 20\.0 GB free there\./);
+  assert.equal(ui.find<HTMLButtonElement>("machine-choice-continue")?.disabled, false);
   await unmount();
 });
 

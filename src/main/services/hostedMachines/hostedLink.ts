@@ -49,8 +49,3 @@ export async function checkServerLink(text: string, fetchImpl: Fetch = fetch as 
   }
   return { link: text.trim(), hubUrl: parsed.hubUrl, token: keys.token, package: opened, state: checked.state };
 }
-
-/** The owner as "Lena’s server" says it: the first word of the name. */
-export function serverOwnerName(pkg: MachineJoinPackage): string {
-  return pkg.ownerName.trim().split(/\s+/)[0] || "Its owner";
-}

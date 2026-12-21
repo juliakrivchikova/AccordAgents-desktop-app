@@ -1,16 +1,17 @@
 import { useEffect, useState } from "react";
 import type { MachineStartsView } from "../../shared/machineDiskKey";
 
-const EMPTY: MachineStartsView = { requests: [], events: [] };
+const EMPTY: MachineStartsView = { requests: [] };
 
-/** An answer without its lists (a main process from before) shows none. */
+/** An answer without its list (a main process from before) shows none. */
 const shown = (view: Partial<MachineStartsView> | undefined): MachineStartsView =>
-  Array.isArray(view?.requests) && Array.isArray(view?.events) ? view as MachineStartsView : EMPTY;
+  Array.isArray(view?.requests) ? view as MachineStartsView : EMPTY;
 
-/** Virtual machines' starts that wait for confirmation and their copies'
- *  events, as this computer reads them from the server: the start cards
- *  above every composer (mockups v16 D1, D9). A confirmed start has no
- *  card: it waits only for the machine to take its key. */
+/** Virtual machines' starts that wait for confirmation, as this computer
+ *  reads them from the server: Settings → Machines
+ *  answers them, and the mark next to Settings says they wait (the User,
+ *  2026-12-20, instead of a card above every composer). A confirmed start
+ *  waits only for the machine to take its key. */
 export const useMachineStarts = (): MachineStartsView => {
   const [view, setView] = useState<MachineStartsView>(EMPTY);
   useEffect(() => {
@@ -26,12 +27,4 @@ export const useMachineStarts = (): MachineStartsView => {
   }, []);
   return view;
 };
-
-/** How many cards the machines put above the composer. */
-export const machineStartCardCount = (view: MachineStartsView): number =>
-  view.requests.filter((request) => !request.confirmedAt).length + view.events.length;
-
-/** The machines of this computer with a start waiting for confirmation. */
-export const machinesWaitingStart = (view: MachineStartsView): Set<string> =>
-  new Set(view.requests.flatMap((request) => !request.confirmedAt && request.machineId ? [request.machineId] : []));
 

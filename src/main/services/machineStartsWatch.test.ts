@@ -11,21 +11,15 @@ const START = {
   requestId: "r1", deviceId: "dev-lena", machineName: "Lena", requestedAt: "2026-12-20T09:41:00.000Z", address: "85.12.4.7",
   addressChanged: true, startHash: "h1"
 };
-const EVENT = { eventId: "e1", deviceId: "dev-lena", machineName: "Lena", kind: "copy-while-running" as const, at: "2026-12-20T09:42:00.000Z", address: "85.12.4.9" };
+/** What a server from before 1.11.24-beta.23 still lists: a copy that tried to start. */
+const OLD_SERVER_COPY = { eventId: "e1", deviceId: "dev-lena", machineName: "Lena", kind: "copy-while-running", at: "2026-12-20T09:42:00.000Z", address: "85.12.4.9" };
 
-function watch(options: { answers: Array<MachineStartsResponse | Promise<MachineStartsResponse>>; removeFails?: boolean; liveOnRemove?: boolean; toldPath?: string }) {
+function watch(options: { answers: Array<MachineStartsResponse | Promise<MachineStartsResponse>>; toldPath?: string }) {
   const notices: string[] = [];
   const removed: string[] = [];
-  const posted: string[] = [];
   let reads = 0;
   const client = {
-    machineStarts: () => options.answers[Math.min(reads++, options.answers.length - 1)]!,
-    removeMachineByDevice: async (deviceId: string) => {
-      posted.push(deviceId);
-      if (options.removeFails) throw new Error("server down");
-      // The server tells this computer live that the machine was removed.
-      if (options.liveOnRemove) void machines.refresh();
-    }
+    machineStarts: () => options.answers[Math.min(reads++, options.answers.length - 1)]!
   } as unknown as HubClient;
   const machines = new MachineStartsWatch({
     client: () => client,
@@ -37,17 +31,18 @@ function watch(options: { answers: Array<MachineStartsResponse | Promise<Machine
     ...(options.toldPath ? { toldPath: options.toldPath } : {}),
     pollMs: 3_600_000
   });
-  return { machines, notices, removed, posted };
+  return { machines, notices, removed };
 }
 
 const answer = (part: Partial<MachineStartsResponse>): MachineStartsResponse => ({ ok: true, requests: [], events: [], ...part });
 
-test("each start and each copy's event is told once, however often it is read; a confirmed start is not", async () => {
-  const stand = watch({ answers: [answer({ requests: [START, { ...START, requestId: "r0", confirmedAt: "2026-12-20T09:40:00.000Z" }], events: [EVENT] })] });
+test("each start is told once, however often it is read; a confirmed start is not, nor a copy an older server still lists", async () => {
+  const stand = watch({ answers: [{ ...answer({ requests: [START, { ...START, requestId: "r0", confirmedAt: "2026-12-20T09:40:00.000Z" }] }), events: [OLD_SERVER_COPY] } as unknown as MachineStartsResponse] });
   await stand.machines.refresh();
   await stand.machines.refresh();
-  assert.deepEqual(stand.notices, ["“Lena” is waiting for start confirmation", "A copy of “Lena” tried to start while the machine is running"]);
+  assert.deepEqual(stand.notices, ["“Lena” is waiting for start confirmation"]);
   const view = stand.machines.view();
+  assert.deepEqual(Object.keys(view), ["requests"]);
   assert.deepEqual(view.requests.map((request) => [request.requestId, request.machineId, request.online]), [["r1", "m-lena", false], ["r0", "m-lena", false]]);
 });
 
@@ -72,28 +67,13 @@ test("what the server before said is dropped when the server changes mid-read", 
   stand.machines.stop();
 });
 
-test("Remove machine… on a card removes a known machine here even when the server cannot be reached; an unknown one says why", async () => {
-  const stand = watch({ answers: [answer({})], removeFails: true });
-  await stand.machines.remove("dev-lena");
-  assert.deepEqual([stand.posted, stand.removed], [["dev-lena"], ["m-lena"]]);
-  await assert.rejects(stand.machines.remove("dev-other"), /server down/);
-  assert.deepEqual(stand.removed, ["m-lena"]);
-});
-
-test("Remove machine… on a card removes once, though the server's live word about it comes meanwhile", async () => {
-  const stand = watch({ answers: [answer({ removals: [{ deviceId: "dev-lena", requestedAt: "2026-12-20T09:43:00.000Z" }] })], liveOnRemove: true });
-  await stand.machines.remove("dev-lena");
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(stand.removed, ["m-lena"]);
-});
-
-test("a start or a copy's event told before the app restarted is not told again; a new one is", async () => {
+test("a start told before the app restarted is not told again; a new one is", async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), "machine-starts-told-"));
   const toldPath = path.join(dir, "hub", "told.json");
-  const first = watch({ answers: [answer({ requests: [START], events: [EVENT] })], toldPath });
+  const first = watch({ answers: [answer({ requests: [START] })], toldPath });
   await first.machines.refresh();
-  const again = watch({ answers: [answer({ requests: [START, { ...START, requestId: "r2", addressChanged: false }], events: [EVENT] })], toldPath });
+  const again = watch({ answers: [answer({ requests: [START, { ...START, requestId: "r2", addressChanged: false }] })], toldPath });
   await again.machines.refresh();
-  assert.deepEqual([first.notices.length, again.notices], [2, ["“Lena” is waiting for start confirmation"]]);
+  assert.deepEqual([first.notices.length, again.notices], [1, ["“Lena” is waiting for start confirmation"]]);
   await rm(dir, { recursive: true, force: true });
 });

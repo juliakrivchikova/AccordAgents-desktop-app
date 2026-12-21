@@ -4,7 +4,7 @@ import { isMachineFirstChoice, isMachineSharing } from "../../../shared/machineS
 import { AwsInstanceDiskService } from "../../services/awsInstanceDisk";
 import { AwsInstanceProjectsService } from "../../services/awsInstanceProjects";
 import { assertMachineId } from "../machineRequests";
-import { machineSharingSources, saveMachineSharing } from "../machineFirstChoice";
+import { machineFirstChoiceSteps, machineSharingSources, saveMachineSharing } from "../machineFirstChoice";
 import { sendToMainWindow } from "../windowState";
 import type { DesktopApp } from "../desktopApp";
 
@@ -45,6 +45,7 @@ export function registerMachineFilesIpc(desktopApp: DesktopApp): void {
     return entry;
   };
 
+  ipcMain.handle("machines:copy-room", (_event, machineId: unknown, projects: unknown) => machineFirstChoiceSteps(desktopApp).room!(assertMachineId(machineId), Array.isArray(projects) ? projects.filter((item): item is string => typeof item === "string").slice(0, 200) : []));
   ipcMain.handle("machines:disk", async (_event, machineId: string, options?: { refresh?: boolean }) => (await forMachine(machineId)).disk.report(options));
   ipcMain.handle("machines:disk-clean", async (_event, machineId: string, category: AwsDiskCleanCategory) => (await forMachine(machineId)).disk.clean(category));
   ipcMain.handle("machines:disk-list", async (_event, machineId: string, path?: string) => (await forMachine(machineId)).disk.list(path));

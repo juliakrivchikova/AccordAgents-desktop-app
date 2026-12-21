@@ -15,7 +15,8 @@ import { RemoteMachines } from "./machines-list";
 import { RemoteVmLinkDialog, remoteVms, useRemoteVmLink } from "./machines-remote-vm";
 import { RemoteVmPage } from "./machines-remote-vm-page";
 import { RemoteVmSetupDialog } from "./machines-remote-vm-setup";
-import { MachineChoiceDialog, useWaitingForChoice } from "./machine-sharing";
+import { MachineChoiceDialog } from "./machine-sharing";
+import { useWaitingForChoice } from "../../app/use-remote-vm-needs";
 import { useRemoteVmSetup } from "./use-remote-vm-setup";
 import { SettingsFilterTabs } from "./settings-filter-tabs";
 import { ThisMachineSection, useThisMachine } from "./this-machine-section";
@@ -114,8 +115,8 @@ export function MachinesSettingsPage(props: {
     <RemoteVmSetupDialog setup={vmSetup.dialog} />
     <MachineChoiceDialog open={Boolean(awsChoice) && awsChoice !== awsChoiceClosed} busy={control.locked} onCancel={() => setAwsChoiceClosed(awsChoice)}
       onContinue={(choice) => void control.start(undefined, control.baseSpec, "setup", choice)}
-      machineName="AWS instance" />
-    <MachineChoiceDialog open={Boolean(vmSetup.choice.machineId)} onCancel={vmSetup.choice.cancel} onContinue={vmSetup.choice.choose}
+      machineName="AWS instance" machineId={control.machineChoice?.machineId} />
+    <MachineChoiceDialog open={Boolean(vmSetup.choice.machineId)} machineId={vmSetup.choice.machineId} onCancel={vmSetup.choice.cancel} onContinue={vmSetup.choice.choose}
       machineName={machineList.machines?.machines.find((machine) => machine.id === vmSetup.choice.machineId)?.name ?? "The VM"} />
     <AwsConnectDialog control={control} setupView={setupView} hasCredentials={props.settings.hasAwsCredentials}
       open={connecting} onClose={() => setConnecting(false)} />

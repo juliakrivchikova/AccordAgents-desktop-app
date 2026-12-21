@@ -11,7 +11,7 @@ const STEP_LABEL: Record<AwsSetupStep["id"], string> = {
   "sign-in-claude": "Sign in to Claude Code",
   "sign-in-grok": "Sign in to Grok",
   "program": "Cloud program",
-  "sharing": "From this computer",
+  "sharing": "Copy instructions and tools",
   "projects": "Copy projects"
 };
 /** A start, setup or change the User can follow step by step. A size

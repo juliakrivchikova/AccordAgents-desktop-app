@@ -1,5 +1,5 @@
 import {
-  MACHINE_KEY_EVENT_KEPT_MS, MACHINE_START_CONFIRMATION_MS, type MachineDiskKeyRecord
+  MACHINE_START_CONFIRMATION_MS, type MachineDiskKeyRecord
 } from "../../shared/machineDiskKey";
 
 /**
@@ -45,18 +45,9 @@ export const MACHINE_DISK_KEY_SCHEMA_SQL = `
     confirmed_by text,
     released_at text
   );
-  create table if not exists hub_machine_key_events (
-    event_id text primary key,
-    device_id text not null,
-    kind text not null,
-    start_hash text not null,
-    at text not null,
-    address text not null,
-    -- Read by the owner (Got it): kept until it ages out, so the same copy
-    -- trying again is not told about a second time.
-    read_at text,
-    unique(device_id, kind, start_hash)
-  );
+  -- Copies that tried to start while their machine ran were kept here; such
+  -- a copy is refused and nobody is told now (the User, 2026-12-20).
+  drop table if exists hub_machine_key_events;
   -- The owner removed the machine from a phone: its key is gone, and her
   -- computer finishes the removal (the roster) when it is next on.
   create table if not exists hub_machine_removals (
@@ -74,7 +65,7 @@ const MAY_HOLD = (device: string) => `(${device} in (select device_id from hub_d
 /**
  * Run inside the transaction that changes the roster or a claim: a machine
  * that was on the roster and is not any more, whose claim was refused, or
- * whose claim is gone, loses its key record, its log, its starts and events.
+ * whose claim is gone, loses its key record, its log and its starts.
  */
 export function machineDiskKeyRosterSql(now: string): string {
   return `
@@ -85,7 +76,6 @@ export function machineDiskKeyRosterSql(now: string): string {
     delete from hub_machine_disk_keys where device_id not in (select device_id from hub_machine_disk_key_machines);
     delete from hub_machine_disk_key_releases where device_id not in (select device_id from hub_machine_disk_key_machines);
     delete from hub_machine_starts where device_id not in (select device_id from hub_machine_disk_key_machines);
-    delete from hub_machine_key_events where device_id not in (select device_id from hub_machine_disk_key_machines);
     delete from hub_machine_removals where device_id not in (select device_id from hub_devices where role = 'machine');
   `;
 }
@@ -147,9 +137,6 @@ export class HubMachineDiskKeyStore {
     this.ready ??= (async () => {
       await this.database.init();
       await this.database.execute(MACHINE_DISK_KEY_SCHEMA_SQL);
-      // Tables made by test servers of builds before read_at.
-      const columns = await this.database.query<{ name: string }>("pragma table_info(hub_machine_key_events);");
-      if (!columns.some((column) => column.name === "read_at")) await this.database.execute("alter table hub_machine_key_events add column read_at text;");
     })();
     try {
       await this.ready;
@@ -253,7 +240,7 @@ export class HubMachineDiskKeyStore {
   }
 
   /** The machine moved to another server: this one forgets its record, what
-   *  it released, its starts and its events, and never releases its key. */
+   *  it released and its starts, and never releases its key. */
   async forget(deviceId: string): Promise<void> {
     await this.init();
     const device = quote(deviceId);
@@ -262,7 +249,6 @@ export class HubMachineDiskKeyStore {
       delete from hub_machine_disk_keys where device_id = ${device};
       delete from hub_machine_disk_key_releases where device_id = ${device};
       delete from hub_machine_starts where device_id = ${device};
-      delete from hub_machine_key_events where device_id = ${device};
       delete from hub_machine_disk_key_machines where device_id = ${device};
       commit;
     `);
@@ -348,26 +334,6 @@ export class HubMachineDiskKeyStore {
     return rows.map(start);
   }
 
-  /** A copy tried to start while the machine ran: one event per start. True
-   *  when it is new. */
-  async addEvent(eventId: string, deviceId: string, kind: "copy-while-running", startHash: string, address: string, now: string): Promise<boolean> {
-    await this.init();
-    const rows = await this.database.query<{ added: number }>(`
-      delete from hub_machine_key_events where at < ${quote(new Date(Date.parse(now) - MACHINE_KEY_EVENT_KEPT_MS).toISOString())};
-      insert into hub_machine_key_events(event_id, device_id, kind, start_hash, at, address)
-        values (${quote(eventId)}, ${quote(deviceId)}, ${quote(kind)}, ${quote(startHash)}, ${quote(now)}, ${quote(address)})
-        on conflict(device_id, kind, start_hash) do nothing;
-      select count(*) as added from hub_machine_key_events where event_id = ${quote(eventId)};
-    `);
-    return Number(rows[0]?.added ?? 0) === 1;
-  }
-
-  async events(since: string): Promise<Array<{ eventId: string; deviceId: string; kind: "copy-while-running"; at: string; address: string }>> {
-    await this.init();
-    return this.database.query(`select event_id as eventId, device_id as deviceId, kind, at, address from hub_machine_key_events
-      where at >= ${quote(since)} and read_at is null order by at desc limit 100;`);
-  }
-
   async releases(deviceId: string): Promise<Array<{ generation: number; at: string; address: string }>> {
     await this.init();
     return this.database.query(`select generation, at, address from hub_machine_disk_key_releases where device_id = ${quote(deviceId)} order by seq;`);
@@ -381,17 +347,10 @@ export class HubMachineDiskKeyStore {
     return typeof rows[0]?.name === "string" && rows[0].name ? rows[0].name : undefined;
   }
 
-  /** A copy's event the owner read: gone for all her devices, and that copy's
-   *  start stays known, so its next try adds no event. */
-  async dismissEvent(eventId: string, now: string): Promise<void> {
-    await this.init();
-    await this.database.execute(`update hub_machine_key_events set read_at = ${quote(now)} where event_id = ${quote(eventId)} and read_at is null;`);
-  }
-
   /**
    * The owner removed the machine where she answers its start (a phone
    * without her computer): in one transaction its key, what was released,
-   * its starts and events go, as when it leaves the roster, and the removal
+   * its starts go, as when it leaves the roster, and the removal
    * is kept for her computer to finish. False for a device that is no
    * machine of hers.
    */
@@ -405,7 +364,6 @@ export class HubMachineDiskKeyStore {
       delete from hub_machine_disk_keys where device_id in (select device_id from hub_machine_removals where device_id = ${device});
       delete from hub_machine_disk_key_releases where device_id in (select device_id from hub_machine_removals where device_id = ${device});
       delete from hub_machine_starts where device_id in (select device_id from hub_machine_removals where device_id = ${device});
-      delete from hub_machine_key_events where device_id in (select device_id from hub_machine_removals where device_id = ${device});
       delete from hub_machine_disk_key_machines where device_id in (select device_id from hub_machine_removals where device_id = ${device});
       commit;
       select count(*) as held from hub_machine_removals where device_id = ${device};

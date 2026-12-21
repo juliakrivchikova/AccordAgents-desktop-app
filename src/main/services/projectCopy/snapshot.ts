@@ -1,10 +1,11 @@
 import { createHash, randomUUID } from "node:crypto";
 import { createWriteStream } from "node:fs";
-import { mkdir, readdir, rm, stat, statfs } from "node:fs/promises";
+import { mkdir, readdir, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { runCommand } from "../command";
+import { freeDiskBytes } from "../diskFree";
 import { isMirrorEntrySkipped } from "../projectMirror";
 import { tarArchive } from "../tarArchive";
 import { collectEntries, gitIndexModes } from "./entries";
@@ -39,10 +40,10 @@ export async function writeProjectSnapshot(localPath: string, folder: string, si
   const windows = process.platform === "win32";
   const index = await gitIndexModes(root, signal);
   const { entries, totalBytes } = await collectEntries(root, isMirrorEntrySkipped, windows ? index : { ...index, tracked: new Set() }, signal, !windows);
-  const space = await statfs(folder);
+  const free = await freeDiskBytes(folder);
   const needed = totalBytes + entries.length * 1024 + SPACE_RESERVE_BYTES;
-  if (space.bavail * space.bsize < needed) {
-    throw new Error(`This computer needs about ${gib(needed)} free to copy the project and has ${gib(space.bavail * space.bsize)}. Free some space and try again.`);
+  if (free < needed) {
+    throw new Error(`This computer needs about ${gib(needed)} free to copy the project and has ${gib(free)}. Free some space and try again.`);
   }
   const file = path.join(folder, `${randomUUID()}.tar`);
   sending.add(file);

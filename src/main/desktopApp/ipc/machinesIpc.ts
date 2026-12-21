@@ -40,6 +40,7 @@ export function registerMachinesIpc(desktopApp: DesktopApp): void {
   ipcMain.handle("machines:remote-vm-setup", (_event, machineId: string, choice?: unknown) =>
     desktopApp.remoteVmSetup.start(assertMachineId(machineId), machineFirstChoiceFrom(choice)));
   ipcMain.handle("machines:remote-vm-setups", () => desktopApp.remoteVmSetup.list());
+  ipcMain.handle("machines:take-notice-opened", () => desktopApp.machineStartsWatch?.takeNoticeOpened() ?? false);
 
   // Virtual machines on this Mac (Hosted).
   ipcMain.handle("hosted:view", () => desktopApp.hostedMachines.view());
@@ -64,8 +65,6 @@ export function registerMachinesIpc(desktopApp: DesktopApp): void {
   const text = (value: unknown) => typeof value === "string" ? value.slice(0, 200) : "";
   ipcMain.handle("machine-starts:view", () => desktopApp.machineStartsWatch.view());
   ipcMain.handle("machine-starts:confirm", (_event, requestId: unknown, startHash: unknown) => desktopApp.machineStartsWatch.confirm(text(requestId), text(startHash)));
-  ipcMain.handle("machine-starts:dismiss", (_event, eventId: unknown) => desktopApp.machineStartsWatch.dismiss(text(eventId)));
-  ipcMain.handle("machine-starts:remove", (_event, deviceId: unknown) => desktopApp.machineStartsWatch.remove(text(deviceId)));
 
   ipcMain.handle("machines:inactivity-questions", (): MachineInactivityQuestion[] => desktopApp.machineInactivityQuestions.list());
 

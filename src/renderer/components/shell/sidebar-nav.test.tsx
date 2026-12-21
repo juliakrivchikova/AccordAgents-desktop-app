@@ -19,10 +19,13 @@ import { sidebarSessionMark } from "./sidebar-session-row";
 import { reloadSidebarSections } from "./sidebar-sections";
 import { chatsWithBackgroundWork } from "../../app/use-chats-with-background-work";
 
-// The folds outlive a sidebar and are saved, so each case starts as a first launch.
+// The folds outlive a sidebar and are saved, so each case starts as a first launch;
+// the mark next to Settings reads machines that never answer, so it stays away.
 beforeEach(() => {
   window.localStorage.removeItem(SIDEBAR_SECTIONS_STORAGE_KEY);
   reloadSidebarSections();
+  const calls = ["getMachineStarts", "onMachineStartsChanged", "listMachines", "onMachinesUpdated", "getAwsWorkerStatus", "getHostedMachines", "onHostedMachinesUpdated", "onRemoteVmSetupProgress"];
+  Object.assign(window, { consensus: Object.fromEntries(calls.map((name) => [name, name.startsWith("on") ? () => () => undefined : () => new Promise(() => undefined)])) });
 });
 
 function key(overrides: Partial<ShortcutKeyEvent>): ShortcutKeyEvent {
@@ -362,9 +365,7 @@ function sidebarElement(overrides: Partial<SidebarProps>): JSX.Element {
 
 function renderSidebar(overrides: Partial<SidebarProps>): ReactTestRenderer {
   let renderer: ReactTestRenderer | undefined;
-  act(() => {
-    renderer = create(sidebarElement(overrides));
-  });
+  act(() => { renderer = create(sidebarElement(overrides)); });
   assert.ok(renderer);
   return renderer;
 }
@@ -390,11 +391,5 @@ function textOf(node: ReactTestInstance): string {
 }
 
 function summary(id: string, title: string): ConversationSummary {
-  return {
-    id,
-    title,
-    kind: "chat",
-    createdAt: "2026-09-24T00:00:00.000Z",
-    updatedAt: "2026-09-24T00:00:00.000Z"
-  } as ConversationSummary;
+  return { id, title, kind: "chat", createdAt: "2026-09-24T00:00:00.000Z", updatedAt: "2026-09-24T00:00:00.000Z" } as ConversationSummary;
 }

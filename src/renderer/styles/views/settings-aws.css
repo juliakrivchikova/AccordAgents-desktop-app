@@ -90,7 +90,21 @@
   color: var(--app-danger);
 }
 
-/* Dialogs */
+/* Dialogs: never taller than the window; the body between the title and
+   the buttons scrolls, so the buttons stay reachable (the User, 2026-12-20:
+   Continue was below the screen). */
+.gen-aws-dialog {
+  max-height: calc(100vh - 32px);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+
+.gen-aws-dialog-body {
+  display: grid;
+  min-height: 0;
+  gap: 16px;
+  overflow-y: auto;
+}
+
 .gen-aws-dialog .gen-aws-progress {
   margin: 0;
 }

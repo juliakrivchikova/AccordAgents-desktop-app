@@ -94,7 +94,7 @@ test("a machine is made from a checked link: the link reaches it only on stdin, 
     [lima("Running"), meta(), ...said("step program", "step connect", "state ready")]
   ], claims: ["accepted"] });
   const started = await ui.machines.create(NEW);
-  assert.equal(started.ownerName, "Lena", "the owner by first name");
+  assert.ok(!("ownerName" in started), "no person is named (the User, 2026-12-20)");
   const final = await ui.done;
   assert.equal(final.phase, "done");
   assert.deepEqual(final.steps.map((step) => [step.id, step.state]),
@@ -136,7 +136,7 @@ test("a new machine's steps follow its boot: its disk once it says so, tools, th
   const order = ui.snapshots.map((snapshot) => current(snapshot)?.id).filter((id, index, all) => id && id !== all[index - 1]);
   assert.deepEqual(order, ["create", "system", "encrypt", "program", "confirm", "connect"]);
   const confirming = ui.snapshots.map(current).find((step) => step?.id === "confirm");
-  assert.match(confirming?.detail ?? "", /Lena is asked on Lena’s computer and phone/);
+  assert.match(confirming?.detail ?? "", /Start to be confirmed on the computer or phone of the server’s owner/);
   const installing = ui.snapshots.find((snapshot) => current(snapshot)?.detail === "Installing Node.js.");
   assert.equal(installing && current(installing)?.id, "system", "installing on its open system is not encrypting yet");
 });
@@ -156,7 +156,7 @@ test("a server that does not answer is not a start waiting for its owner; time s
   const final = await ui.done;
   assert.equal(final.phase, "done", "an hour and more since its setup began, most of it waiting");
   const confirm = ui.snapshots.map((snapshot) => snapshot.steps.find((step) => step.id === "confirm")!);
-  assert.equal(confirm.find((step) => step.state === "current")?.detail, "Waiting for Lena’s server.");
+  assert.equal(confirm.find((step) => step.state === "current")?.detail, "Waiting for the server.");
   const both = ui.snapshots.filter((snapshot) => snapshot.steps.filter((step) => step.state === "current").length > 1);
   assert.equal(both.length, 0, "one step at a time, back or forth");
   const connecting = ui.snapshots.findIndex((snapshot) => snapshot.steps.at(-1)!.state === "current");
@@ -166,7 +166,7 @@ test("a server that does not answer is not a start waiting for its owner; time s
   await silent.machines.create(NEW);
   const left = await silent.done;
   assert.equal(left.phase, "done");
-  assert.match(left.message, /waits for Lena’s server; once it answers, Lena is asked/);
+  assert.match(left.message, /waits for the server; once it answers, its start is to be confirmed/);
   assert.ok(!silent.snapshots.some((snapshot) => snapshot.steps.some((step) => /is asked on/.test(step.detail ?? ""))), "nobody is asked while its server does not answer");
 
   // One that stops each time it is started is not followed for ever.
@@ -201,7 +201,7 @@ test("a machine its owner's computer has not accepted in three minutes is left w
   await ui.machines.create(NEW);
   const final = await ui.done;
   assert.equal(final.phase, "done");
-  assert.match(final.message, /waits until Lena opens AccordAgents/);
+  assert.match(final.message, /accepted once AccordAgents is open on the computer that owns the server/);
   assert.ok(!ui.commands().some((command) => command[0] === "delete"));
 });
 
@@ -210,7 +210,7 @@ test("a machine its owner's computer refused fails with that reason", async () =
   await ui.machines.create(NEW);
   const final = await ui.done;
   assert.equal(final.phase, "error");
-  assert.match(final.message, /Lena’s computer did not accept the machine/);
+  assert.match(final.message, /was not accepted on the server/);
 });
 
 test("outside a test copy the command runs only as the machines' account, through sudo without a password", async () => {
@@ -238,7 +238,7 @@ test("the status of each machine comes from Lima and its own console lines; anot
 });
 
 test("macOS keeps a sixteenth of the memory (at least 8 GB) and a tenth of the disk (at least 64 GB); a disk only grows", () => {
-  const vm: HostedVm = { id: VM, name: "Lena", ownerName: "Lena", system: "Ubuntu 24.04", memoryBytes: 16 * GIB, cpus: 4,
+  const vm: HostedVm = { id: VM, name: "Lena", system: "Ubuntu 24.04", memoryBytes: 16 * GIB, cpus: 4,
     diskBytes: 200 * GIB, diskUsedBytes: 50 * GIB, memoryUsedBytes: 6 * GIB, state: "running" };
   assert.equal(hostedCapacity({ memoryBytes: 16 * GIB, cores: 8, diskBytes: 500 * GIB, diskFreeBytes: 300 * GIB, vms: [] }).keptMemoryBytes, 8 * GIB);
   const studio = hostedCapacity({ memoryBytes: 256 * GIB, cores: 24, diskBytes: 2000 * GIB, diskFreeBytes: 1000 * GIB, vms: [vm] });
@@ -249,6 +249,10 @@ test("macOS keeps a sixteenth of the memory (at least 8 GB) and a tenth of the d
   assert.equal(resize.minMemoryGiB, 6, "not below what it uses");
   assert.equal(resize.maxMemoryGiB, 256 - 16 - 32, "what the others have is not free");
   assert.equal(hostedSizeLimits(studio, [vm]).minDiskGiB, 20);
+  assert.equal(hostedSizeLimits(studio, [vm]).freeMoreDiskGiB, 0);
+  // 50 GB free under a 100 GB reserve: those 50 GB and the smallest machine's 20 GB.
+  const full = hostedCapacity({ memoryBytes: 64 * GIB, cores: 12, diskBytes: 1000 * GIB, diskFreeBytes: 50 * GIB, vms: [] });
+  assert.equal(hostedSizeLimits(full, []).freeMoreDiskGiB, 70);
 });
 
 test("Lima's failures are its own last words; a refused sudo asks to prepare this Mac again", async () => {
@@ -561,7 +565,7 @@ test("an encrypted machine's boot lines say where its start stands, and a machin
   await ui.machines.create(NEW);
   const final = await ui.done;
   assert.equal(final.phase, "done");
-  assert.match(final.message, /starts once Lena confirms its start/);
+  assert.match(final.message, /starts once its start is confirmed/);
   assert.deepEqual(ui.commands().filter((command) => command[0] === "start").map((command) => command.slice(2)), [["1800"], ["600", "running"]]);
   assert.ok(!ui.commands().some((command) => command[0] === "delete"));
 
@@ -573,7 +577,7 @@ test("an encrypted machine's boot lines say where its start stands, and a machin
     [lima("Running"), meta(), ...said("step unlock", "state waiting-start")]
   ], claims: ["pending", "accepted"] });
   await slow.machines.create(NEW);
-  assert.match((await slow.done).message, /starts once Lena confirms its start/);
+  assert.match((await slow.done).message, /starts once its start is confirmed/);
 });
 
 test("preparing the Mac runs as root only a copy of the script it wrote, from a folder its account cannot change", () => {
