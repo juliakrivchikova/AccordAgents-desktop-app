@@ -3,6 +3,7 @@ import test from "node:test";
 import { chatParts } from "./chat/test/chatParts";
 import type { ChatAppToolApproval, ChatParticipantChangeRequest, Conversation } from "../../shared/types";
 import { mainActor, mainSession, mainSessionChat, participantsOf, permissions, sessionRecord, testService, waitFor } from "./chat/test/mainSessionFixtures";
+import { normalizeParticipantChangeRequest, normalizeRosterChangeRequest } from "./chat/members/rosterRequests";
 
 // A new member runs where the main session runs; another place, or its
 // Manage members "ask", waits for User's card (the User, 2026-12-20).
@@ -85,4 +86,27 @@ test("a main session on a machine places a member by the places its computer pub
   assert.equal(request.operations[0].type === "add_new_participant_to_chat" && request.operations[0].participant.homeMachineId, undefined, "on her computer");
   const here = await service.delegateTaskFromTool(mainActor(), { ...task, place: "Lena Mac" });
   assert.equal(here.status, "running", "its own machine: at once");
+});
+
+test("a place comes only from the app's own card: never from a tool's input, kept as raised for a Cloud run main session; a failure once approved is told to it", async () => {
+  const raw = { operations: [{ type: "add_new_participant_to_chat", participant: { handle: "x", roleConfigId: "r", kind: "claude-code", homeMachineId: "machine-2" } }] };
+  const operation = normalizeParticipantChangeRequest(raw).operations[0];
+  assert.equal(operation.type === "add_new_participant_to_chat" && operation.participant.homeMachineId, undefined, "a tool's input places nothing");
+  assert.equal(normalizeRosterChangeRequest({ operations: [{ type: "add", participant: raw.operations[0].participant }] }).operations[0].participant.homeMachineId, undefined);
+
+  const cloudMain = mainSession("claude-code", { agentMode: "auto", homeMachineId: "machine-1", cloudRun: { instanceId: "i-1" }, permissions: permissions({ workspaceWrite: true, requestParticipants: "allow", manageRolesParticipants: "ask" }) });
+  const cloud = testService({ conversation: mainSessionChat([cloudMain], { participantSessions: [sessionRecord(cloudMain, "s")] }) });
+  cloud.service.setHostMachineId("machine-1");
+  chatParts(cloud.service).participantRequests.startDeferredParticipantRequestRunners = () => undefined;
+  const first = await cloud.service.delegateTaskFromTool(mainActor(), task);
+  const second = await cloud.service.delegateTaskFromTool(mainActor(), task);
+  assert.notEqual(first.handle, second.handle, "two cards waiting at once never name the same member");
+  await cloud.service.respondToAppToolApproval({ conversationId: cloud.storage.current.id, approvalId: String(first.approvalId), approve: true, scope: "chat" });
+  const child = participantsOf(cloud.storage.current).find((participant) => `@${participant.handle}` === first.handle)!;
+  assert.deepEqual([child.homeMachineId, child.cloudRun], ["machine-1", { instanceId: "i-1" }], "as the main session runs");
+
+  chatParts(cloud.service).turnQueue.runParticipantTurnSerialized = async () => [];
+  participantsOf(cloud.storage.current).push({ ...child, id: "taken", handle: String(second.handle).slice(1) });
+  await cloud.service.respondToAppToolApproval({ conversationId: cloud.storage.current.id, approvalId: String(second.approvalId), approve: true, scope: "chat" });
+  await waitFor(() => cloud.storage.current.messages.some((message) => /^Could not add the member User approved for your task \(Add @\S+\): /.test(message.content)));
 });

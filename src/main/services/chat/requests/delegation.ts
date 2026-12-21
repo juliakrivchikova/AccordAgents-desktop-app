@@ -18,7 +18,8 @@ import {
 import { hasChatAppToolCapability } from "../../../../shared/appTools";
 import { preservedRemoteExecution } from "../../../../shared/chatParticipantHome";
 import { APP_PARTICIPANTS_REQUEST_CHANGE_TOOL } from "../../appMcp";
-import { newAppToolApproval, raisePendingCard, upsertAppToolApproval } from "../approvals/approvalRecords";
+import { chatAppToolApprovals, newAppToolApproval, raisePendingCard, upsertAppToolApproval } from "../approvals/approvalRecords";
+import { runMainSessionWake } from "../turns/mainSessionWakes";
 import { CHAT_ADMINISTRATOR_ROLE_ID, GENERIC_PARTICIPANT_ROLE_ID } from "../constants";
 import { assertParticipantProvidersReady, chatParticipants, chatSessions, participantForRun, uniqueHandle, upsertSession } from "../members/identity";
 import { chatSubagentList, readySubagentKinds } from "../members/subagentList";
@@ -47,10 +48,10 @@ export class Delegation {
   constructor(
     private readonly chat: Pick<
       ChatModules,
-      | "activeRuns" | "agentEnvironment" | "creation" | "forks" | "host" | "memberSessions" | "participantRequests"
-      | "permissionRequests" | "rosterChanges" | "store" | "tasks"
+      | "activeRuns" | "agentEnvironment" | "appQuit" | "creation" | "forks" | "host" | "memberSessions" | "participantRequests"
+      | "pendingReplies" | "permissionRequests" | "rosterChanges" | "store" | "tasks" | "turnQueue"
     >,
-    private readonly deps: Pick<ChatDependencies, "debugLogs" | "settings">
+    private readonly deps: Pick<ChatDependencies, "debugLogs" | "onReviewProgress" | "settings">
   ) {}
 
   /**
@@ -305,7 +306,10 @@ export class Delegation {
   private async askForMember(
     conversation: Conversation, caller: ChatParticipant, prepared: PreparedMember, input: ChatTaskDelegationInput, actor: ChatAppMcpActor, place: MemberPlace | undefined
   ): Promise<Record<string, unknown>> {
-    const { cloudRun: _cloudRun, ...participant } = prepared.item;
+    // Two cards waiting at once never name the same member: the second would be refused as she approves it.
+    const waiting = chatAppToolApprovals(conversation).filter((approval) => approval.status === "pending" && approval.toolName === APP_PARTICIPANTS_REQUEST_CHANGE_TOOL)
+      .flatMap((approval) => ((approval.request as ChatParticipantChangeRequest).operations ?? []).flatMap((operation) => operation.type === "add_new_participant_to_chat" ? [operation.participant.handle.toLowerCase()] : []));
+    const participant = { ...prepared.item, handle: uniqueHandle(prepared.baseHandle, new Set([...chatParticipants(conversation).map((member) => member.handle.toLowerCase()), ...waiting])) };
     const request: ChatParticipantChangeRequest = {
       reason: [place && `Runs on ${placeLabel(place)}, not where @${caller.handle} runs.`, input.reason].filter(Boolean).join(" ") || undefined,
       operations: [{ type: "add_new_participant_to_chat", saveAsPreset: false, participant: { ...participant, remoteExecution: preservedRemoteExecution(participant.remoteExecution) } }],
@@ -328,9 +332,18 @@ export class Delegation {
     const { from, ...task } = delegation;
     const given = await this.delegateToMember(pendingDelegationActor(conversation.id, main, from), conversation, main, { ...task, assignee: child.handle });
     if (given.ok !== false) return;
-    await this.chat.store.saveChatChange(conversation, () => {
-      conversation.messages.push(createChatMessage("system", `@${child.handle} was added, but its task was not given: ${String(given.reason ?? given.error ?? "refused")}`, undefined, { threadId: "system" }));
-    });
+    await this.tellMain(conversation.id, main.id, from, `@${child.handle} was added, but its task was not given: ${String(given.reason ?? given.error ?? "refused")}`);
+  }
+
+  /** What went wrong after User approved a member the main session asked for:
+   *  it is told in the thread that asked, not left waiting for a reply. */
+  async tellMain(conversationId: string, mainId: string, from: ChatPendingDelegation["from"], text: string): Promise<void> {
+    const conversation = await this.chat.store.requireChat(conversationId);
+    const main = chatParticipants(conversation).find((participant) => participant.id === mainId);
+    if (!main) return;
+    const line = createChatMessage("system", text, undefined, from.triggerThreadId ? { threadId: from.triggerThreadId } : undefined);
+    await this.chat.store.saveChatChange(conversation, () => { conversation.messages.push(line); });
+    if (this.chat.host.runsHere(main)) await runMainSessionWake(this.chat, this.deps, conversation, main, line);
   }
 
   /** Where a new member may run, with the CLIs ready there: on the computer

@@ -17,8 +17,9 @@ export interface ChatRosterChangeParticipantInput {
   reasoningEffort?: ChatReasoningEffort;
   avatarId?: string;
   hostId?: string;
-  /** The machine it runs on (none: the User's computer); only a delegation's card sets it. */
+  /** Where it runs, set only by the app on a delegation's card, never from a tool's input (Delegation.askForMember). */
   homeMachineId?: string;
+  cloudRun?: import("../cloudRunPreparation").CloudRunSelection;
   agentMode?: ChatAgentMode;
   permissions?: ChatAgentPermissions;
   remoteExecution?: CloudRunRemoteExecutionMode;

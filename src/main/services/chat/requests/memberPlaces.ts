@@ -1,4 +1,4 @@
-import type { ChatParticipant, ChatPendingDelegation } from "../../../../shared/types";
+import type { ChatParticipant, ChatParticipantChangeRequest, ChatPendingDelegation } from "../../../../shared/types";
 import type { MemberPlace } from "../../../../shared/subagentReadiness";
 import type { ChatTaskDelegationInput } from "../../../../shared/taskDelegationInput";
 import type { ChatAppMcpActor } from "../types";
@@ -17,6 +17,15 @@ export function namedOtherPlace(main: Pick<ChatParticipant, "homeMachineId">, pl
     return { unknown: `No place "${named}": ${known ? `the places are ${known}` : "this device does not know User's machines yet"}.` };
   }
   return (place.id ?? "") === (main.homeMachineId ?? "") ? undefined : place;
+}
+
+/** A delegation's card as she approves it: the place is the one the app chose
+ *  when it raised the card, whatever the card's form sends. */
+export function withDelegationPlace(request: ChatParticipantChangeRequest, card: ChatParticipantChangeRequest): ChatParticipantChangeRequest {
+  const placed = card.delegation && card.operations[0]?.type === "add_new_participant_to_chat" ? card.operations[0].participant : undefined;
+  const [first, ...rest] = request.operations;
+  if (!placed || first?.type !== "add_new_participant_to_chat") return request;
+  return { ...request, operations: [{ ...first, participant: { ...first.participant, homeMachineId: placed.homeMachineId, cloudRun: placed.cloudRun } }, ...rest] };
 }
 
 /** A place as the User's card says it. */

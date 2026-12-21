@@ -25,6 +25,7 @@ import { recordSelfCompactionRequested, selfCompactionRequestGuard } from "../co
 import { selfCompactionResumeFrom } from "../compaction/selfCompactionMarks";
 import { chatParticipants, formatHandleList, setParticipantCompactionPermission } from "../members/identity";
 import { memberRemovalHandles, upsertRosterChatPolicy, withTaskTitle } from "../members/removalRules";
+import { withDelegationPlace } from "../requests/memberPlaces";
 import {
   normalizeParticipantChangeRequest, normalizeRoleChangeRequest, normalizeRoleParticipantChangeRequest
 } from "../members/rosterRequests";
@@ -385,15 +386,19 @@ export class ApprovalDecisions {
     }
 
     if (approval.toolName === APP_PARTICIPANTS_REQUEST_CHANGE_TOOL) {
+      // The main session's delegation waiting on this card (Delegation.askForMember), as the card was raised.
+      const card = approval.request as ChatParticipantChangeRequest;
+      const delegation = card.delegation;
       let prepared: PreparedParticipantChange;
       try {
-        prepared = await this.chat.rosterChanges.prepareParticipantChange(conversation, normalizeParticipantChangeRequest(request.draftOverride ?? approval.request));
+        prepared = await this.chat.rosterChanges.prepareParticipantChange(conversation, withDelegationPlace(normalizeParticipantChangeRequest(request.draftOverride ?? approval.request), card));
       } catch (error) {
-        return this.refuseApproval(conversation, approval, now, "member", error);
+        await this.refuseApproval(conversation, approval, now, "member", error);
+        if (delegation) void this.chat.delegation.tellMain(conversation.id, approval.requesterParticipantId, delegation.from,
+          `Could not add the member User approved for your task (${approval.summary}): ${error instanceof Error ? error.message : String(error)}`).catch(() => undefined);
+        return conversation;
       }
       await execution?.beforeApply(approval);
-      // The main session's delegation waiting on this card (Delegation.askForMember), as the card was raised.
-      const delegation = (approval.request as ChatParticipantChangeRequest).delegation;
       const added = await this.chat.store.saveChatChange(conversation, async () => {
         const applied = await this.chat.rosterChanges.applyPreparedParticipantChange(conversation, prepared);
         if (delegation && applied[0]) applied[0] = withTaskTitle(conversation, applied[0], delegation.title);

@@ -338,27 +338,11 @@ export class RosterTools {
     const { requester, manageRolesParticipants } = await this.requireParticipantManager(conversation, actor);
     const prepared = await this.chat.rosterChanges.prepareRoleChange(normalizeRoleChangeRequest(rawRequest));
     if (manageRolesParticipants === "allow" && !prepared.managementEscalation) {
-      const approval = newAppToolApproval(
-        conversation,
-        requester,
-        APP_ROLES_REQUEST_CHANGE_TOOL,
-        "participants.manage",
-        prepared.request,
-        prepared.summary,
-        "auto-applied"
-      );
+      const approval = newAppToolApproval(conversation, requester, APP_ROLES_REQUEST_CHANGE_TOOL, "participants.manage", prepared.request, prepared.summary, "auto-applied");
       const appliedRoles = await this.chat.rosterChanges.applyPreparedRoleChange(prepared);
       await this.chat.store.saveChatChange(conversation, () => {
-        upsertAppToolApproval(conversation, {
-          ...approval,
-          updatedAt: new Date().toISOString()
-        });
-        conversation.messages.push(createChatMessage(
-          "system",
-          `Auto-applied role request from @${requester.handle}: ${prepared.summary}.`,
-          undefined,
-          { threadId: "system" }
-        ));
+        upsertAppToolApproval(conversation, { ...approval, updatedAt: new Date().toISOString() });
+        conversation.messages.push(createChatMessage("system", `Auto-applied role request from @${requester.handle}: ${prepared.summary}.`, undefined, { threadId: "system" }));
       });
       return {
         ok: true,

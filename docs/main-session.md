@@ -118,11 +118,17 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   CLI stops after a denial and waits for the user). The same card holds every
   new member while the main session's Manage members is "ask" (before, the
   tool refused and pointed at a tool that cannot add members in this chat). A
-  member that waits for the card starts clean. The place's CLIs are checked
-  before any card, wherever the main session runs: the computer publishes its
-  places, each with its ready CLIs (its own, and those each machine reported),
-  in every machine's settings document through her server (`MemberPlace`,
-  `places`, `Delegation.memberPlaces`), as stale as a machine's own report.
+  member that waits for the card starts clean, under a name no other waiting
+  card has. Once she approved it, a member that cannot be added, or a task
+  that cannot be given, is told to the main session in the thread that asked
+  (`Delegation.tellMain`), so it does not wait for a reply. The place is only
+  ever the app's own: it is kept on the card as raised (`withDelegationPlace`),
+  and no member's tool input places a member (`rosterRequests.ts` drops it).
+  The place's CLIs are checked before any card, wherever the main session
+  runs: the computer publishes its places, each with its ready CLIs (its own,
+  and those each machine reported), in the settings document of every machine
+  whose owner chose what it gets, through her server (`MemberPlace`, `places`,
+  `Delegation.memberPlaces`), as stale as a machine's own report.
   Her server holds a machine to it: in a chat with a main session a member a
   machine adds without a card runs on that machine (`additionAllowed` in
   `src/hub/hubMachineScope/memberChanges.ts`); one elsewhere needs her
