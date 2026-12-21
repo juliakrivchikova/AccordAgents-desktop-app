@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { orderTimelineBottom, timelinePlacedAt, withoutRemovedMessages } from "./timelineBottom";
+import { orderTimelineBottom, queuedBeforeReply, timelinePlacedAt, withoutRemovedMessages } from "./timelineBottom";
 import { endedWaitMarks, remotePlaceholderMarks, withPlaceholderWaitMarks } from "./remotePlaceholders";
 import { waitingMessages } from "./waitingMessages";
 import type { ChatMessage } from "./types";
@@ -74,6 +74,10 @@ test("the bubble shown for a member on a machine says it is queued from its firs
   assert.deepEqual(order([...running, sent, placeholder]), ["u1", "a1", "u2", "p2"]);
   // Its × and Send now wait for the member's own bubble: the placeholder's run is not the member's.
   assert.equal(waitingMessages([...running, sent, placeholder], "main").size, 0);
+  // Yet her message stays in the queue meanwhile: it looked sent for a moment, then queued again (2026-12-22).
+  assert.ok(queuedBeforeReply([...running, sent, placeholder]).has("u2"));
+  const heldHere = reply("p2", "main", "u2", 3, { serverPlaceholder: true, turnQueued: true, queuedBehind: { handle: "main" } }, "pending");
+  assert.equal(waitingMessages([...running, sent, heldHere], "main").size, 1);
   // The machine's bubble under another id goes on saying what it waits for, until it ends.
   const shown = reply("p3", "drew", "u3", 3, { serverPlaceholder: true, machinePending: waiting }, "pending");
   assert.deepEqual(withPlaceholderWaitMarks(reply("r3", "drew", "u3", 3, {}, "pending"), shown).metadata?.machinePending, waiting);

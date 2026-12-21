@@ -108,6 +108,11 @@ export function sessionsReplyHasActivity(activityEvents: readonly ChatAgentActiv
  * notices about the run and its posts where they came; then the turn's tasks
  * (the member rows). A reply still queued has no header: it has not started.
  */
+/** A run's status shown as its live line: not the "Thinking"/"Running" its header already says. */
+export function statusShownAsLine(status: string | undefined): boolean {
+  return Boolean(status?.trim()) && !/^(thinking|running)\b/i.test(status?.trim() ?? "");
+}
+
 export const ChatSessionsRunningReply = memo(function ChatSessionsRunningReply(props: {
   since?: string;
   content?: string;
@@ -127,7 +132,7 @@ export const ChatSessionsRunningReply = memo(function ChatSessionsRunningReply(p
   const content = props.content ?? "";
   const events = props.activityEvents ?? NO_EVENTS;
   const status = props.statusLabel?.trim();
-  const showStatus = Boolean(status) && events.length === 0 && !content.trim() && !/^(thinking|running)\b/i.test(status ?? "");
+  const showStatus = events.length === 0 && !content.trim() && statusShownAsLine(status);
   const pieces = useMemo(() => chatLiveReplyPieces(content, events, props.posts), [content, events, props.posts]);
   return (
     <div className="chat-sessions-running" data-testid="chat-sessions-running" aria-live="polite">

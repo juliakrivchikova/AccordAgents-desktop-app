@@ -33,13 +33,9 @@ export class RemoteTurns {
   /** Machines transport: participants whose home is an enrolled machine run
    *  there through the machine link; the desktop keeps the pending bubble,
    *  progress, and the final messages exactly as for a local participant. */
-  setCloudRunPreparation(prepare: NonNullable<RemoteTurns["prepareCloudSelection"]>): void {
-    this.prepareCloudSelection = prepare;
-  }
+  setCloudRunPreparation(prepare: NonNullable<RemoteTurns["prepareCloudSelection"]>): void { this.prepareCloudSelection = prepare; }
 
-  setMachineProjectPreparation(prepare: NonNullable<RemoteTurns["prepareMachineProject"]>): void {
-    this.prepareMachineProject = prepare;
-  }
+  setMachineProjectPreparation(prepare: NonNullable<RemoteTurns["prepareMachineProject"]>): void { this.prepareMachineProject = prepare; }
 
   async prepareParticipantProjects(repoPath: string | undefined, participants: Array<{ homeMachineId?: string }>, signal?: AbortSignal, progress?: (message: string) => void): Promise<void> {
     if (!repoPath || !this.prepareMachineProject) return;
@@ -56,9 +52,7 @@ export class RemoteTurns {
   }
 
   /** Desktop side: why a machine cannot take turns right now, if it cannot. */
-  setMachineWaitReason(reason: ((machineId: string) => string | undefined) | undefined): void {
-    this.machineWaitReason = reason;
-  }
+  setMachineWaitReason(reason: ((machineId: string) => string | undefined) | undefined): void { this.machineWaitReason = reason; }
 
   /** Desktop side: see beforeRemoteTurn and machineProjectReady. */
   setRemoteTurnPreparation(preparation: {
@@ -132,11 +126,14 @@ export class RemoteTurns {
       });
     }
     const bubble = placeholder;
-    // Its machine's wait takes the place of the line before it in one step (no bare bubble between); a queued bubble has no
-    // row. The placeholder's queue mark is said again: the reply it waited behind may have ended meanwhile.
-    const waitingForMachine = ({ cloudRunPreparation: _done, turnQueued, ...rest }: ChatMessageMetadata): ChatMessageMetadata => rest.serverPlaceholder
-      ? { ...rest, ...remotePlaceholderMarks(conversation.messages, participant, triggerMessage, () => this.machinePendingOf(participant.homeMachineId)) }
-      : turnQueued ? { ...rest, turnQueued } : { ...rest, machinePending: this.machinePendingOf(participant.homeMachineId) };
+    // Its machine's wait replaces the line before it in one step (no bare bubble between). A placeholder in the member's queue
+    // there says so again (the reply it waited behind may have ended); one queued here, or the member's own bubble, keeps it.
+    const waitingForMachine = ({ cloudRunPreparation: _done, ...rest }: ChatMessageMetadata): ChatMessageMetadata => {
+      if (rest.queuedBehind || (rest.turnQueued && !rest.serverPlaceholder)) return rest;
+      const { turnQueued: _again, ...marked } = rest;
+      return { ...marked, ...(rest.serverPlaceholder ? remotePlaceholderMarks(conversation.messages, participant, triggerMessage,
+        () => this.machinePendingOf(participant.homeMachineId)) : { machinePending: this.machinePendingOf(participant.homeMachineId) }) };
+    };
     /** Patches the turn's bubbles still writing, or every one of them (`ended`). */
     const setOnBubble = async (patch: (metadata: ChatMessageMetadata) => ChatMessageMetadata, ended = false) => {
       await this.chat.store.withChatMutation(conversation, async () => {
@@ -248,7 +245,8 @@ export class RemoteTurns {
     let turn: HubTurn | undefined = asked.turn;
     try {
       if (!turn || !placed(turn)) turn = await this.chat.serverTurns.waitForServerTurn(serverRunId, placed, signal);
-      // Taken: its wait shows until the reply shows a line of its own (ChatMessageFooter).
+      // Taken: why it waited no longer holds; its wait shows until the reply's own line (ChatMessageFooter).
+      await setOnBubble(({ machinePending: was, ...rest }) => (was ? { ...rest, machinePending: { machineName: was.machineName, at: was.at } } : rest));
       // The member's device may have written its bubble before this one
       // showed the placeholder: the placeholder goes.
       await this.chat.store.withChatMutation(conversation, async () => {
