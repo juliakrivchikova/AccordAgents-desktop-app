@@ -53,6 +53,20 @@ test("what she chose on the card stands: another place and Full Access; a card w
   assert.deepEqual([child.homeMachineId, child.cloudRun, selectedChatAccessOption(child.kind, child.agentMode, child.permissions)?.id], [undefined, undefined, "bypassPermissions"], "on this computer, in Bypass permissions, as she chose");
   assert.ok(storage.current.messages.some((message) => /^Applied member request from @main: Add @\S+ on the computer\.$/.test(message.content)), "the main session learns where it runs");
 
+  // Moved on the card to a machine where its CLI is not ready: refused, as before any card, and the main session is told.
+  const box = { id: "machine-2", name: "Box", lastHello: { providers: [] } };
+  const moved = testService({ conversation: mainSessionChat([main], { participantSessions: [sessionRecord(main, "s")] }), machines: [lena, box] });
+  chatParts(moved.service).participantRequests.startDeferredParticipantRequestRunners = () => undefined;
+  const third = await moved.service.delegateTaskFromTool(mainActor(), { ...task, place: "Lena Mac", kind: "claude-code" });
+  const thirdCard = approvalsOf(moved.storage.current).find((approval) => approval.id === third.approvalId)!;
+  const thirdRequest = thirdCard.request as ChatParticipantChangeRequest;
+  const [thirdOperation] = thirdRequest.operations;
+  assert.ok(thirdOperation.type === "add_new_participant_to_chat");
+  await moved.service.respondToAppToolApproval({ conversationId: moved.storage.current.id, approvalId: thirdCard.id, approve: true, scope: "chat",
+    draftOverride: { ...thirdRequest, operations: [{ ...thirdOperation, participant: { ...thirdOperation.participant, homeMachineId: "machine-2" } }] } });
+  assert.equal(participantsOf(moved.storage.current).length, 1, "nothing added");
+  assert.match(String(approvalsOf(moved.storage.current)[0].error), /Claude Code is not ready on the machine "Box"/);
+
   // A main session in its never-asking mode gives its member that mode: approved as the card has it, not lowered.
   const bypass = placed(mainSession("claude-code", applyChatAccessOptionById("claude-code", "bypassPermissions", permissions({ workspaceWrite: true, requestParticipants: "allow" }))));
   const raised = await bypass.service.delegateTaskFromTool(mainActor(), { ...task, place: "Lena Mac", kind: "claude-code" });

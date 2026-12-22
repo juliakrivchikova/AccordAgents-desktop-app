@@ -7,8 +7,9 @@ import { machineIdOf, machineOf, useMachineList } from "./use-cli-start-defaults
 
 type Place = Pick<ChatRosterChangeParticipantInput, "homeMachineId" | "cloudRun">;
 
-/** A card that only adds new members: in a chat with a main session the
- *  only kind there is (a delegation's, Delegation.askForMember). */
+/** A card that only adds new members: in a chat with a main session a
+ *  delegation's (Delegation.askForMember); members' own additions are
+ *  refused there (RosterTools.requestParticipantChangeFromTool). */
 export function addsNewMembersOnly(request: ChatParticipantChangeRequest | undefined): request is ChatParticipantChangeRequest {
   return Boolean(request && request.operations.length > 0 && request.operations.every((operation) => operation.type === "add_new_participant_to_chat"));
 }
@@ -32,7 +33,8 @@ export const ChatAppToolMemberAddition = (props: {
         <ChatMemberComposerControls
           value={accessValueOf(operation.participant, props.hosts)}
           disabled={props.disabled}
-          runsOn={{}}
+          // Where it runs is hers to change on a delegation's card (withHerCardChoices).
+          runsOn={props.request.delegation ? {} : undefined}
           withoutPlanUsage
           testId="chat-member-addition"
           onChange={(patch) => props.onChange(withParticipantPatch(props.request, index, patch))}
@@ -59,7 +61,8 @@ const RAISED_PLACE_SENTENCE = /^Runs on (?:the machine "[^"]*"|your computer), n
 export function memberAdditionReason(request: ChatParticipantChangeRequest, mainSession: Place | undefined, machines: MachineListResult): string | undefined {
   const first = request.operations[0];
   const member = first?.type === "add_new_participant_to_chat" ? first.participant : undefined;
-  const place = member && mainSession && !samePlace(member, mainSession) ? `Runs on ${placeName(member, machines)}, not where the main session runs.` : undefined;
+  // A delegation's card is the main session's own (Delegation.askForMember).
+  const place = request.delegation && member && mainSession && !samePlace(member, mainSession) ? `Runs on ${placeName(member, machines)}, not where the main session runs.` : undefined;
   const own = request.reason?.replace(RAISED_PLACE_SENTENCE, "").trim();
   return [place, own].filter(Boolean).join(" ") || undefined;
 }

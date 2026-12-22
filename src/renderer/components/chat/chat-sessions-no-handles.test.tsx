@@ -294,6 +294,7 @@ test("search results and add-member cards of a sessions-view chat name nobody an
   sessionsCard.unmount();
   // Raised by an older version on a machine: its own place sentence named a handle; the card says it from its Runs on choice.
   const older = approval(MAIN, { toolName: "app_participants_request_change", summary: "Add @reviewer on the machine \"Lena Mac\"", request: { reason: "Runs on the machine \"Lena Mac\", not where @main runs. Needs the GPU.",
+    delegation: { title: "Review", task: "Review it." },
     operations: [{ type: "add_new_participant_to_chat", participant: { handle: "reviewer", roleConfigId: "generic-participant", kind: "codex-cli", homeMachineId: "m-lena" } }] } as never });
   const olderCard = render(true, cardElement(older));
   assert.match(olderCard.text, /Runs on another machine, not where the main session runs\. Needs the GPU\./);

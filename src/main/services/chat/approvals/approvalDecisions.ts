@@ -391,7 +391,13 @@ export class ApprovalDecisions {
       const delegation = card.delegation;
       let prepared: PreparedParticipantChange;
       try {
-        prepared = await this.chat.rosterChanges.prepareParticipantChange(conversation, withHerCardChoices(normalizeParticipantChangeRequest(request.draftOverride ?? approval.request), card, request.draftOverride));
+        const chosen = withHerCardChoices(normalizeParticipantChangeRequest(request.draftOverride ?? approval.request), card, request.draftOverride);
+        const [member] = chosen.operations;
+        const [raised] = card.operations;
+        const refused = delegation && member?.type === "add_new_participant_to_chat" && raised?.type === "add_new_participant_to_chat"
+          ? await this.chat.delegation.herPlaceRefusal(member.participant, raised.participant) : undefined;
+        if (refused) throw new Error(refused);
+        prepared = await this.chat.rosterChanges.prepareParticipantChange(conversation, chosen);
       } catch (error) {
         await this.refuseApproval(conversation, approval, now, "member", error);
         if (delegation) void this.chat.delegation.tellMain(conversation.id, approval.requesterParticipantId, delegation.from,
