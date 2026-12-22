@@ -107,9 +107,13 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   with the places it knows (`namedOtherPlace`). Left out, or naming the main
   session's own place, nothing changes. Another place is never added
   silently: the call answers `pending_user_approval` and raises the card every
-  member addition shows ("wants to add a member", on the computer and the
-  phone), whose reason and summary say where the member would run and that it
-  is not where the main session runs (`Delegation.askForMember`); the task
+  member addition shows ("Asks to add a member" on the computer: the new
+  member's composer chips, model with its effort, permission mode and where it
+  runs, changed on the card with the same menus, nothing else, no role and no
+  form, the User's mockup of 2026-12-22, `ChatAppToolMemberAddition`; on the
+  phone its summary), whose summary says where the member would run and whose
+  line under the chips says it is not where the main session runs, from the
+  card's own Runs on choice (`Delegation.askForMember`); the task
   waits with the card (`ChatParticipantChangeRequest.delegation`). Approved,
   the member is added there, its task goes on the board and to it as to a
   member already in the chat (`Delegation.giveApprovedTask`), and its reply
@@ -121,9 +125,12 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   member that waits for the card starts clean, under a name no other waiting
   card has. Once she approved it, a member that cannot be added, or a task
   that cannot be given, is told to the main session in the thread that asked
-  (`Delegation.tellMain`), so it does not wait for a reply. The place is only
-  ever the app's own: it is kept on the card as raised (`withDelegationPlace`),
-  and no member's tool input places a member (`rosterRequests.ts` drops it).
+  (`Delegation.tellMain`), so it does not wait for a reply. The place is the
+  app's own or hers: the card's place as raised, or the one she chose on it,
+  and her card's mode stands too, Full Access included (`withHerCardChoices`);
+  no member's tool input places a member (`rosterRequests.ts` drops it). The
+  chat's line on her approval says where it runs, so the main session knows
+  when she moved it.
   The place's CLIs are checked before any card, wherever the main session
   runs: the computer publishes its places, each with its ready CLIs (its own,
   and those each machine reported), in the settings document of every machine
