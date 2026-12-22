@@ -411,7 +411,7 @@ export function claudeToolSurfaceNow(surface: AgentToolSurface, response: Record
       const { toolCount: before, ...rest } = server;
       const status = stringField(record, "status") ?? server.status;
       // A server that is not connected any more has no tools to count.
-      const toolCount = status === "connected" ? (Array.isArray(record.tools) && record.tools.length) || before : undefined;
+      const toolCount = status === "connected" ? (Array.isArray(record.tools) ? record.tools.length : before) : undefined;
       return { ...rest, status, ...(toolCount ? { toolCount } : {}) };
     })
   }) ?? surface;

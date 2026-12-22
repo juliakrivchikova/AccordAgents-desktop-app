@@ -31,7 +31,7 @@ export function ChatApprovalScopeNotes(props: {
       {toolPermissionRequest && (
         <p className="chat-app-tool-scope-note">
           {appText(toolPermissionRequest.agentMode === "auto" && toolPermissionRequest.toolName !== BROWSER_PERMISSION_TOOL
-            ? `Applies only to ${requesterLabel}. Claude Auto approvals are per occurrence and do not grant future calls.`
+            ? `Applies only to ${requesterLabel}. Approvals in Auto are per occurrence and do not grant future calls.`
             : toolPermissionRequest.chatScope
               ? `Applies only to ${requesterLabel}. ${once.grants}; the chat grant lets it ${chatToolPermissionScopeSummary(toolPermissionRequest.toolName, toolPermissionRequest.chatScope)} in this chat without asking.`
               : !chatToolPermissionAllowsChatScope(toolPermissionRequest)

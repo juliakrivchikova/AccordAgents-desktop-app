@@ -30,6 +30,7 @@ test("a server someone else runs is only opened, at its own port", () => {
   assert.deepEqual(one({ url: "http://localhost:8080" }), { name: "web", port: 8080, url: "http://localhost:8080/" });
   // One that names no port is served on the usual one of its kind.
   assert.equal(one({ url: "http://localhost" }).port, 80);
+  assert.equal(one({ runtimeExecutable: "npm", runtimeArgs: ["run", "dev", "--", "--port", "4000"] }).port, 4000, "the port its arguments name");
   assert.equal(one({ url: "https://app.localhost/" }).port, 443);
 });
 
@@ -87,7 +88,7 @@ test("turning autoVerify over leaves the rest of the file as written", () => {
   const noted = `{\n  // "autoVerify": true\n  "configurations": [{ "name": "web", "url": "http://x.dev", "autoVerify": true, }],\n  "autoVerify" /* on */ : true // yes\n}`;
   assert.equal(withAutoVerify(noted, false), noted.replace("*/ : true", "*/ : false"));
   assert.deepEqual(JSON.parse(withAutoVerify("{}", false)), { autoVerify: false });
-  assert.throws(() => withAutoVerify("{", true));
+  for (const broken of ["{", "[]", "null"]) assert.throws(() => withAutoVerify(broken, true), Error, broken);
 });
 
 test("a file of nothing but unfinished comments and commas is refused at once", () => {

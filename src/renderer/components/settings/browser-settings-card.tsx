@@ -64,7 +64,7 @@ export const BrowserSettingsCard = (): JSX.Element => {
         <div className="gen-row-text">
           <div className="gen-row-title">Members use the browser</div>
           <div className="gen-row-desc">
-            Members on this computer open pages in the chat’s browser, read them, click and type, and start the dev servers of your project. The change reaches a member with its next message.
+            Members on this computer open pages in the chat’s browser, read them, click and type, and start the dev servers of your project. Turned off, it stops them at once; turned on, a member has it from its next message.
           </div>
         </div>
         <Switch

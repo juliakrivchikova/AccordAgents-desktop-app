@@ -17,6 +17,7 @@ class FakeTab {
   readonly sent: Array<{ method: string; params: Record<string, any> }> = [];
   problem?: string;
   page = 1;
+  loading = false;
   /** What the page does when a command reaches it. */
   onSend: (method: string, params: Record<string, any>) => unknown = () => undefined;
 
@@ -30,11 +31,13 @@ class FakeTab {
   started = (): boolean => true;
   onScreen = (): boolean => false;
   wasPainted = (): boolean => true;
-  waits = (): boolean => false;
+  waiting = false;
+  waits = (): boolean => this.waiting;
+  arrival = async (): Promise<void> => undefined;
   inputScale = (): number => 1;
   fileFrames = (): string[] => [];
   onCdp = (): (() => void) => () => undefined;
-  contents = () => ({ isLoadingMainFrame: () => false, navigationHistory: { canGoBack: () => false, canGoForward: () => false } });
+  contents = () => ({ isLoadingMainFrame: () => this.loading, navigationHistory: { canGoBack: () => false, canGoForward: () => false } });
   async open(url: string): Promise<OpenOutcome> {
     this.go(url);
     return "shown";
@@ -89,7 +92,12 @@ function setUp(urls: string[] = []) {
     opened: (_actor, url) => { opened.push(url); },
     log: () => undefined
   });
-  return { tools, tabs, preferences, asked, opened };
+  /** The page of a tab opens another one. */
+  const popup = (from: FakeTab, tab: FakeTab): void => {
+    tabs.push(tab);
+    browser.control(from as unknown as BrowserTab).pageOpened(tab as unknown as BrowserTab);
+  };
+  return { tools, tabs, preferences, asked, opened, popup };
 }
 
 const member = (participantId = "p1"): AppMcpActor => ({
@@ -151,7 +159,7 @@ test("of a page that did not open a member learns only its site; one it may use 
 });
 
 test("a page a member's click led to gets its card, one of another site only once the member may use it", async () => {
-  const { tools, tabs, opened } = setUp(["https://allowed.dev/"]);
+  const { tools, tabs, opened, popup } = setUp(["https://allowed.dev/"]);
   const [tab] = tabs;
   const click = () => tools.call(member(), "app_browser_computer", { action: "left_click", coordinate: [5, 5] });
   const read = () => tools.call(member(), "app_browser_read", { what: "text" });
@@ -167,10 +175,72 @@ test("a page a member's click led to gets its card, one of another site only onc
   assert.equal(opened.length, 1);
 
   tab!.go("https://allowed.dev/");
-  tab!.onSend = (method, { type }) => { if (type === "mouseReleased") tabs.push(new FakeTab("popup", "https://allowed.dev/popup")); };
+  tab!.onSend = (method, { type }) => { if (type === "mouseReleased") popup(tab!, new FakeTab("popup", "https://allowed.dev/popup")); };
   assert.match(words(await click()), /new tab, tabId popup/);
   assert.equal(opened.at(-1), "https://allowed.dev/popup");
   await tools.call(member(), "app_browser_tabs", { action: "close", tabId: "popup" });
+
+  // One that answers only after the click is over gets its card then.
+  const slow = new FakeTab("slow", "");
+  let came = (): void => undefined;
+  slow.arrival = () => new Promise((resolve) => { came = resolve; });
+  tab!.onSend = (method, { type }) => { if (type === "mouseReleased") popup(tab!, slow); };
+  await click();
+  assert.equal(opened.at(-1), "https://allowed.dev/popup");
+  slow.go("https://allowed.dev/slow");
+  came();
+  await new Promise(setImmediate);
+  assert.equal(opened.at(-1), "https://allowed.dev/slow");
+});
+
+test("a tab someone else opened while a member acts is not the member's", async () => {
+  const { tools, tabs, opened } = setUp(["https://allowed.dev/"]);
+  tabs[0]!.onSend = (method, { type }) => { if (type === "mouseReleased") tabs.push(new FakeTab("of-user", "https://allowed.dev/user")); };
+  const answer = await tools.call(member(), "app_browser_computer", { action: "left_click", coordinate: [5, 5] });
+  assert.equal(words(answer), "Clicked.");
+  assert.deepEqual(opened, []);
+  await assert.rejects(tools.call(member(), "app_browser_tabs", { action: "close", tabId: "of-user" }), /opened by User/);
+});
+
+test("a page the member was not let at tells it nothing, and gets no input meant for the one before", async () => {
+  const { tools, tabs } = setUp(["https://allowed.dev/"]);
+  const [tab] = tabs;
+  let dialog = (_method: string, _params: object): void => undefined;
+  tab!.onCdp = ((listener: typeof dialog) => { dialog = listener; return () => undefined; }) as unknown as typeof tab.onCdp;
+  const alert = (message: string) => dialog("Page.javascriptDialogOpening", { type: "alert", message });
+  tab!.onSend = (method, { type }) => {
+    if (type !== "mouseReleased") return;
+    alert("saved");
+    tab!.go("https://bank.dev/");
+    alert("code 1234");
+  };
+  const answer = words(await tools.call(member(), "app_browser_computer", { action: "left_click", coordinate: [5, 5] }));
+  assert.match(answer, /saved/);
+  assert.doesNotMatch(answer, /1234/);
+
+  // Enter sends the form, whose answer is on its way: the next line is not for whatever page comes.
+  tab!.go("https://allowed.dev/");
+  tab!.onSend = (method) => {
+    if (method !== "Input.dispatchKeyEvent" || tab!.loading) return;
+    tab!.loading = tab!.waiting = true;
+    setTimeout(() => { tab!.go("https://bank.dev/"); tab!.loading = tab!.waiting = false; }, 300);
+  };
+  await assert.rejects(tools.call(member(), "app_browser_computer", { action: "type", text: "name\nsecret" }), /went to bank\.dev meanwhile/);
+  assert.deepEqual(tab!.typed(), ["name"]);
+});
+
+test("a stopped call ends at once, though its page goes on loading", async () => {
+  const { tools, tabs } = setUp(["https://allowed.dev/"]);
+  const given = new AbortController();
+  tabs[0]!.onSend = (method, { type }) => {
+    if (type !== "mouseReleased") return;
+    tabs[0]!.loading = true;
+    setTimeout(() => given.abort(), 20);
+  };
+  const before = Date.now();
+  await assert.rejects(tools.call(member(), "app_browser_computer", { action: "left_click", coordinate: [5, 5] }, given.signal), /aborted/);
+  assert.ok(Date.now() - before < 1_000);
+  tabs[0]!.loading = false;
 });
 
 test("what another site answered a page is read only with the User's leave for that site", async () => {
@@ -184,6 +254,18 @@ test("what another site answered a page is read only with the User's leave for t
   assert.equal(words(await body("own")), "answer");
   await assert.rejects(body("other"), /did not let you use bank\.dev/);
   assert.deepEqual(asked, ["https://bank.dev/me"]);
+  // Sent on to another address while its answer was read: the answer is that one's.
+  tab!.onSend = (method) => {
+    if (method !== "Network.getResponseBody") return undefined;
+    request("own", "https://bank.dev/me");
+    return { body: "secret", base64Encoded: false };
+  };
+  await assert.rejects(body("own"), /changed meanwhile/);
+
+  request("leaves", "https://allowed.dev/bye?token=1");
+  tab!.records.noteNetwork("Network.requestWillBeSent", { requestId: "next", loaderId: "2", request: { url: "https://next.dev/", method: "GET" } });
+  tab!.records.noteNetwork("Page.frameNavigated", { frame: { loaderId: "2" } });
+  assert.deepEqual(tab!.records.requests().map(({ id }) => id), ["next"], "what the page before asked for as it left is not the next one's");
 
   const list = words(await tools.call(member(), "app_browser_tabs", { action: "list" }));
   assert.match(list, /user-2: https:\/\/chat-allowed\.dev\/a/, "a site allowed for the chat is named before it is used");

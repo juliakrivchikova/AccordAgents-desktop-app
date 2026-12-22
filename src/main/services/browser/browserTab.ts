@@ -1,5 +1,5 @@
 import { WebContentsView, type BrowserWindow, type LoadURLOptions, type Rectangle, type Session, type WebContents } from "electron";
-import type { BrowserColorScheme, BrowserTabState, BrowserViewport } from "../../../shared/browser";
+import { withoutSignIn, type BrowserColorScheme, type BrowserTabState, type BrowserViewport } from "../../../shared/browser";
 import { readFavicon } from "./browserSession";
 import { hostPage, type PageHost } from "./tabContents";
 import { TabRecords } from "./tabRecords";
@@ -68,11 +68,14 @@ export class BrowserTab {
   private scale = 1;
   private readonly cdpListeners = new Set<(method: string, params: any) => void>();
 
-  constructor(private readonly options: BrowserTabOptions) {
+  private readonly options: Omit<BrowserTabOptions, "request">;
+
+  constructor({ request, ...options }: BrowserTabOptions) {
+    this.options = options;
     this.id = options.id;
     this.url = options.url;
     this.title = options.title ?? "";
-    this.request = options.request;
+    this.request = request;
   }
 
   state(): BrowserTabState {
@@ -128,7 +131,6 @@ export class BrowserTab {
     view.setBackgroundColor("#ffffff");
     this.listen(view.webContents);
     hostPage(view.webContents, this.options.host);
-    this.records.watchConsole(view.webContents);
     void this.applyEmulation();
     const { url, title } = this.target();
     this.url = "";
@@ -167,6 +169,11 @@ export class BrowserTab {
       this.options.onChanged();
       return "none";
     });
+  }
+
+  /** Settles once the page on its way came, failed, or turned out to be none. */
+  arrival(): Promise<unknown> {
+    return this.loading;
   }
 
   /** Draws the page in the window at `area`, or takes it off the window.
@@ -247,6 +254,7 @@ export class BrowserTab {
 
   /** Starts the page again, in the storage the User keeps now, when it is next used. */
   restart(): void {
+    if (!this.view && !this.problem) return;
     this.problem = undefined;
     this.favicon = undefined;
     this.dropPage();
@@ -274,7 +282,7 @@ export class BrowserTab {
     if (this.painted) return use();
     // One at a time: the first to end takes the page off the window.
     const picture = this.painting.then(() => this.painted || this.window ? use() : this.inCorner(window, use));
-    this.painting = picture.catch(() => undefined);
+    this.painting = picture.then(() => undefined, () => undefined);
     const value = await picture;
     this.painted = true;
     return value;
@@ -343,37 +351,43 @@ export class BrowserTab {
     const isPage = (): boolean => this.view?.webContents === contents;
     const onChanged = (): void => { if (isPage()) this.options.onChanged(); };
     contents.debugger.on("message", (_event, method, params) => {
-      if (method.startsWith("Network.")) this.records.noteNetwork(method, params);
+      if (!isPage()) return;
+      this.records.noteNetwork(method, params);
       for (const listener of this.cdpListeners) listener(method, params);
     });
     this.attach(contents.debugger);
+    contents.on("console-message", (message) => { if (isPage()) this.records.noteConsole(message); });
     // Clicked by the User it has the focus itself, and loses it as any page does.
     contents.on("focus", () => { if (isPage()) void this.send("Emulation.setFocusEmulationEnabled", { enabled: false }).catch(() => undefined); });
     contents.on("did-start-loading", onChanged);
     contents.on("did-stop-loading", onChanged);
     contents.on("did-start-navigation", ({ isMainFrame, isSameDocument }) => {
-      if (!isMainFrame || isSameDocument) return;
-      this.records.begin();
-      if (this.problem) this.problem = undefined;
+      if (isMainFrame && !isSameDocument && isPage()) this.problem = undefined;
     });
     const navigated = (url: string): void => {
-      if (!isPage()) return;
-      this.url = url;
+      this.url = withoutSignIn(url);
       this.opening = undefined;
       onNavigated();
       onChanged();
     };
     contents.on("did-navigate", (_event, url) => {
+      if (!isPage()) return;
       this.pages += 1;
-      this.records.arrived();
+      this.records.clearConsole();
       this.iconRead?.abort();
       this.favicon = undefined;
       this.title = "";
       navigated(url);
     });
-    contents.on("did-navigate-in-page", (_event, url, isMainFrame) => { if (isMainFrame) navigated(url); });
-    contents.on("page-title-updated", (_event, title) => { this.title = title; onNavigated(); onChanged(); });
+    contents.on("did-navigate-in-page", (_event, url, isMainFrame) => { if (isMainFrame && isPage()) navigated(url); });
+    contents.on("page-title-updated", (_event, title) => {
+      if (!isPage()) return;
+      this.title = title;
+      onNavigated();
+      onChanged();
+    });
     contents.on("page-favicon-updated", (_event, urls) => {
+      if (!isPage()) return;
       this.iconRead?.abort();
       const read = this.iconRead = new AbortController();
       void readFavicon(contents.session, urls[0] ?? "", read.signal).catch(() => undefined).then((favicon) => {

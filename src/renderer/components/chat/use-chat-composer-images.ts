@@ -272,5 +272,5 @@ export function withAttachedPicture(images: PendingChatImage[], picture: Pending
   const valid = validAttachments(images);
   if (valid.length >= CHAT_FILE_MAX_ATTACHMENTS) return [...images, tooManyAttachmentsError()];
   const error = pendingAttachmentValidationError(picture.sizeBytes, "image", totalSize(valid));
-  return [...images, error ? { ...picture, status: "error", error } : picture];
+  return [...images, error ? { ...picture, dataBase64: undefined, status: "error", error } : picture];
 }

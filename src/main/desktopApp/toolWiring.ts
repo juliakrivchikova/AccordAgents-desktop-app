@@ -58,7 +58,9 @@ export function wireAppTools(desktopApp: DesktopApp): void {
     allowedInChat: async ({ conversationId, participantId }) => {
       const chat = await desktopApp.storageService.getConversation(conversationId);
       const member = chat && chatParticipants(chat).find(({ id }) => id === participantId);
-      return (url) => Boolean(member && toolPermissionPolicyFor(chat, member, BROWSER_PERMISSION_TOOL, { url }));
+      // Kept while the member's turn lasts: without the chat's messages.
+      const rules = chat && { ...chat, messages: [] };
+      return (url) => Boolean(rules && member && toolPermissionPolicyFor(rules, member, BROWSER_PERMISSION_TOOL, { url }));
     },
     opened: (actor, url) => desktopApp.chatService.noteOpenedSite(actor.runId, url),
     log: (event, payload) => void desktopApp.debugLogService.write(event, payload)

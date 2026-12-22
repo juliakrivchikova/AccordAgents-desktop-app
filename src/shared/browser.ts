@@ -149,7 +149,7 @@ export const BROWSER_VIEWPORT_PRESETS: Record<"mobile" | "tablet", BrowserViewpo
 const LOCAL_HOST = /^(localhost|(?:[\w-]+\.)+localhost|127(?:\.\d{1,3}){3}|0\.0\.0\.0|\[::1\])$/i;
 const IPV4_HOST = /^\d{1,3}(\.\d{1,3}){3}$/;
 /** `host`, `host:port`, then a path, a query or a hash. */
-const BARE_ADDRESS = /^(\[[\da-f:]+\]|[^\s/?#:[\]]+)(:\d{1,5})?([/?#].*)?$/i;
+const BARE_ADDRESS = /^(\[[\da-f:]+\]|[^\s\\/?#:[\]]+)(:\d{1,5})?([/?#].*)?$/i;
 
 export function isLocalHost(hostname: string): boolean {
   return LOCAL_HOST.test(hostname);
@@ -205,6 +205,16 @@ export function browserPageAddress(input: string): string | undefined {
     if (url) return url.href;
   }
   return undefined;
+}
+
+/** The address as it is kept or shown: a name and a password in it are only
+ *  for the page's server. */
+export function withoutSignIn(url: string): string {
+  const parsed = parsedUrl(url);
+  if (!parsed?.username && !parsed?.password) return url;
+  parsed.username = "";
+  parsed.password = "";
+  return parsed.href;
 }
 
 /** The site of an address as permissions name it: its host without `www.`,

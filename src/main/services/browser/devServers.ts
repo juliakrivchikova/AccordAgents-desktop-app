@@ -268,7 +268,8 @@ export class DevServers {
       this.forget(root, run);
       return { url: run.url, ready: Promise.resolve(false) };
     }
-    const { file, args, cwd, env } = onPort(server, port).command!;
+    // As it was approved, unless its port is taken.
+    const { file, args, cwd, env } = (busy ? onPort(server, port) : server).command!;
     const child = spawnCommand(file, args, {
       cwd,
       env: commandEnvironment({ ...env, PORT: String(port) }),

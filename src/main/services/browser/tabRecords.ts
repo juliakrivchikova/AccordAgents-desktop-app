@@ -1,4 +1,4 @@
-import type { WebContents } from "electron";
+import type { WebContentsConsoleMessageEventParams } from "electron";
 import { cutText } from "./toolTexts";
 
 /** What a page wrote to its console and asked the network for since it was
@@ -9,19 +9,16 @@ const RECORDS_MAX = 1_000;
 /** And of one console message: a page may write out all it holds. */
 const MESSAGE_MAX_CHARS = 10_000;
 
-interface PageRecord {
-  /** Which load it came with: the page's own, or one on its way. */
-  load: number;
-}
-
-export interface ConsoleRecord extends PageRecord {
+export interface ConsoleRecord {
   level: string;
   text: string;
   source: string;
 }
 
-export interface RequestRecord extends PageRecord {
+export interface RequestRecord {
   id: string;
+  /** The page it was made for, as Chromium numbers them. */
+  page: string;
   method: string;
   url: string;
   type: string;
@@ -33,26 +30,37 @@ export interface RequestRecord extends PageRecord {
 export class TabRecords {
   private consoleRecords: ConsoleRecord[] = [];
   private requestRecords = new Map<string, RequestRecord>();
-  private load = 0;
   /** How many of the page's older ones are gone. */
   private lost = { console: 0, network: 0 };
 
-  watchConsole(contents: WebContents): void {
-    contents.on("console-message", ({ level, message, lineNumber, sourceId }) => {
-      this.consoleRecords.push({ load: this.load, level, text: cutText(message, MESSAGE_MAX_CHARS), source: sourceId ? `${sourceId}:${lineNumber}` : "" });
-      if (this.consoleRecords.length <= RECORDS_MAX) return;
-      this.consoleRecords.shift();
-      this.lost.console += 1;
-    });
+  noteConsole({ level, message, lineNumber, sourceId }: Pick<WebContentsConsoleMessageEventParams, "level" | "message" | "lineNumber" | "sourceId">): void {
+    // Copied: a part cut out of a long text would keep all of it in memory.
+    const text = Buffer.from(cutText(message, MESSAGE_MAX_CHARS)).toString();
+    this.consoleRecords.push({ level, text, source: sourceId ? `${sourceId}:${lineNumber}` : "" });
+    if (this.consoleRecords.length <= RECORDS_MAX) return;
+    this.consoleRecords.shift();
+    this.lost.console += 1;
   }
 
-  /** A CDP event of the page's Network domain. */
+  /** Another page came: what the one before it wrote is gone, its last words too. */
+  clearConsole(): void {
+    this.consoleRecords = [];
+    this.lost.console = 0;
+  }
+
+  /** A CDP event of the page: what it asked the network for, or that another page came. */
   noteNetwork(method: string, params: Record<string, any>): void {
+    if (method === "Page.frameNavigated" && !params.frame.parentId) {
+      // Its own address was asked for before it came.
+      this.requestRecords = new Map([...this.requestRecords].filter(([, { page }]) => page === params.frame.loaderId));
+      this.lost.network = 0;
+      return;
+    }
     if (method === "Network.requestWillBeSent") {
       const url = String(params.request?.url ?? "");
       if (url.startsWith("data:")) return;
       this.requestRecords.set(params.requestId, {
-        load: this.load, id: params.requestId, method: params.request.method, url, type: params.type ?? "Other", finished: false
+        id: params.requestId, page: String(params.loaderId ?? ""), method: params.request.method, url, type: params.type ?? "Other", finished: false
       });
       const oldest = this.requestRecords.keys().next().value;
       if (this.requestRecords.size > RECORDS_MAX && oldest !== undefined) {
@@ -69,18 +77,6 @@ export class TabRecords {
       known.finished = true;
       known.failure = params.blockedReason ?? params.errorText ?? "failed";
     }
-  }
-
-  /** A page is on its way: until it comes, the one that is there keeps its records. */
-  begin(): void {
-    this.load += 1;
-  }
-
-  /** It came: what the page before it said is not its own. */
-  arrived(): void {
-    this.consoleRecords = this.consoleRecords.filter(({ load }) => load === this.load);
-    this.requestRecords = new Map([...this.requestRecords].filter(([, { load }]) => load === this.load));
-    this.lost = { console: 0, network: 0 };
   }
 
   gone(kind: "console" | "network"): number {

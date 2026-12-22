@@ -5,12 +5,15 @@ import { showNewWindow, showOnCreate } from "../backgroundTestCopy";
 /** What a page asks of the browser around it. */
 export interface PageHost {
   window(): BrowserWindow | undefined;
-  /** `request`: what the page sends along, a form's fields for one. */
-  openTab(url: string, options?: { background?: boolean; request?: LoadURLOptions }): void;
+  openTab(url: string, options?: { background?: boolean }): void;
+  /** A tab the page itself opens. `request`: what it sends along, a form's fields for one. */
+  pageOpensTab(url: string, options: { background: boolean; request: LoadURLOptions }): void;
   closeTab(): void;
   openOutside(url: string): void;
   /** Whether a member acts on the page now. */
   memberActs(): boolean;
+  /** Whether the key that comes is a member's. */
+  memberTypes(): boolean;
   shortcut(shortcut: BrowserShortcut): void;
 }
 
@@ -52,7 +55,7 @@ function openWindows(contents: WebContents, host: PageHost): void {
     if (disposition === "new-window" && (isBrowserPageUrl(url) || url === "")) {
       return { action: "allow", overrideBrowserWindowOptions: { show: showOnCreate(), autoHideMenuBar: true } };
     }
-    if (isBrowserPageUrl(url)) host.openTab(url, { background: disposition === "background-tab", request: requestOf(details) });
+    if (isBrowserPageUrl(url)) host.pageOpensTab(url, { background: disposition === "background-tab", request: requestOf(details) });
     return { action: "deny" };
   });
   contents.on("did-create-window", (window) => {
@@ -76,7 +79,7 @@ function pageShortcuts(contents: WebContents, host: PageHost): void {
   contents.on("before-input-event", (event, input) => {
     const command = process.platform === "darwin" ? input.meta && !input.control : input.control && !input.meta;
     // A member's keys are for the page: they never close the User's tab.
-    if (input.type !== "keyDown" || !command || input.alt || host.memberActs()) return;
+    if (input.type !== "keyDown" || !command || input.alt || host.memberTypes()) return;
     const actions: Record<string, () => void> = input.shift
       ? { KeyB: () => host.shortcut("toggle-panel"), KeyS: () => host.shortcut("pick-element"), KeyR: () => contents.reloadIgnoringCache() }
       : {

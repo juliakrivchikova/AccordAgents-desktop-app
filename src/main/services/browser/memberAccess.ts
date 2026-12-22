@@ -1,7 +1,7 @@
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { normalizeChatAgentMode, normalizeChatAgentPermissions, runsCommandsWithoutAsking } from "../../../shared/agentPermissions";
-import { browserSite, isLocalHost } from "../../../shared/browser";
+import { browserSite, isLocalHost, withoutSignIn } from "../../../shared/browser";
 import { BROWSER_PERMISSION_TOOL } from "../../../shared/toolPermissionScope";
 import type { AppMcpActor } from "../appMcp";
 import { isPathInside } from "../repoFile";
@@ -46,10 +46,20 @@ function isProjectFile(url: string, root: string): boolean {
 export class MemberAccess {
   /** The sites she allowed a member for the turn it is on. */
   private readonly turnSites = new Map<string, { runId: string | undefined; sites: Set<string> }>();
+  /** Those she allowed it for the whole chat, as its latest turn found them. */
+  private readonly chatLeaves = new Map<string, { runId: string | undefined; allows: (url: string) => boolean }>();
   /** Cards open now, so calls made at once share one. */
   private readonly asking = new Map<string, Promise<CardAnswer>>();
 
   constructor(private readonly deps: MemberAccessDependencies) {}
+
+  /** Reads the User's leaves for the whole chat, once a turn: `mayUse` goes by them. */
+  async readChatLeaves(actor: AppMcpActor): Promise<void> {
+    const key = memberKey(actor);
+    const known = this.chatLeaves.get(key);
+    if (known && known.runId === actor.runId) return;
+    this.chatLeaves.set(key, { runId: actor.runId, allows: await this.deps.allowedInChat(actor) });
+  }
 
   /** Whether the member may read and use the page as it is, without a card.
    *  Asked before each thing it does to one, so it answers at once. */
@@ -61,15 +71,8 @@ export class MemberAccess {
     }
     const site = browserSite(url);
     return site !== undefined && (isLocalHost(parsed.hostname) || usesSitesWithoutAsking(actor)
-      || this.deps.allowedSites().includes(site) || this.sitesOf(actor).has(site));
-  }
-
-  /** Which pages the member may be told the address and title of: those of a
-   *  site allowed for the chat too, though it was not used in this turn yet. */
-  async knownPages(actor: AppMcpActor, urls: readonly string[], root: string): Promise<Set<string>> {
-    const usable = urls.filter((url) => this.mayUse(actor, url, root));
-    const others = urls.filter((url) => browserSite(url) && !usable.includes(url));
-    return new Set([...usable, ...others.length ? others.filter(await this.deps.allowedInChat(actor)) : []]);
+      || this.deps.allowedSites().includes(site) || this.sitesOf(actor).has(site)
+      || this.chatLeaves.get(memberKey(actor))?.allows(url) === true);
   }
 
   /** Lets the member at the page, after the User's leave where it needs it; throws without it. */
@@ -96,6 +99,7 @@ export class MemberAccess {
 
   /** A command of the project the member starts (a dev server): one card, one start. */
   async requireCommand(actor: AppMcpActor, command: string, reason: string, signal?: AbortSignal): Promise<void> {
+    signal?.throwIfAborted();
     if (runsCommandsWithoutAsking(normalizeChatAgentMode(actor.agentMode), normalizeChatAgentPermissions(actor.runPermissions))) return;
     const answer = await this.ask(actor, { tool_name: "Bash", input: { command }, reason }, signal);
     signal?.throwIfAborted();
@@ -117,7 +121,7 @@ export class MemberAccess {
       const answer = await abortable(open, signal);
       if (!answer.abandoned) return answer;
     }
-    const card = this.ask(actor, { tool_name: BROWSER_PERMISSION_TOOL, input: { url } }, signal).finally(() => this.asking.delete(key));
+    const card = this.ask(actor, { tool_name: BROWSER_PERMISSION_TOOL, input: { url: withoutSignIn(url) } }, signal).finally(() => this.asking.delete(key));
     this.asking.set(key, card);
     const answer = await card;
     signal?.throwIfAborted();

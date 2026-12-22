@@ -90,9 +90,9 @@ function port(value: unknown): number {
 
 /** An entry's own address and the port it serves on. A local one must be the
  *  bare origin of that port: a page of it is opened once the server is up. */
-function serverAddress(value: unknown, givenPort: number | undefined): { url?: string; port: number } {
+function serverAddress(value: unknown, givenPort: number | undefined, namedPort: number | undefined): { url?: string; port: number } {
   const raw = text(value);
-  if (!raw) return { port: givenPort ?? DEFAULT_PORT };
+  if (!raw) return { port: givenPort ?? namedPort ?? DEFAULT_PORT };
   let url: URL;
   try {
     url = new URL(raw);
@@ -114,7 +114,8 @@ function serverConfig(value: unknown, root: string): DevServerConfig {
   if (!entry || !name) throw new Error("A configuration has no name.");
   try {
     const inRoot = (item: string): string => item.split(WORKSPACE_VARIABLE).join(root);
-    const address = serverAddress(entry.url, entry.port === undefined ? undefined : port(entry.port));
+    const args = strings(entry.runtimeArgs, "runtimeArgs");
+    const address = serverAddress(entry.url, entry.port === undefined ? undefined : port(entry.port), namedPort(args));
     const program = text(entry.program);
     const file = text(entry.runtimeExecutable) ?? (program ? "node" : undefined);
     if (!file && !address.url) throw new Error(`"runtimeExecutable" or "url" is required.`);
@@ -127,7 +128,7 @@ function serverConfig(value: unknown, root: string): DevServerConfig {
       ...(file ? {
         command: {
           file: inRoot(file),
-          args: [...strings(entry.runtimeArgs, "runtimeArgs"), ...(program ? [program, ...strings(entry.args, "args")] : [])].map(inRoot),
+          args: [...args, ...(program ? [program, ...strings(entry.args, "args")] : [])].map(inRoot),
           cwd,
           env
         }
@@ -183,7 +184,9 @@ function fieldValue(plain: string, name: string): { from: number; to: number } |
  *  included) as it was. */
 export function withAutoVerify(source: string, enabled: boolean): string {
   const plain = plainJson(source);
-  const empty = Object.keys(asRecord(JSON.parse(plain)) ?? {}).length === 0;
+  const config = asRecord(JSON.parse(plain));
+  if (!config) throw new Error(`${LAUNCH_CONFIG_FILE} must hold a JSON object.`);
+  const empty = Object.keys(config).length === 0;
   const value = fieldValue(plain, "autoVerify");
   if (value) return `${source.slice(0, value.from)}${enabled}${source.slice(value.to)}`;
   const start = plain.indexOf("{") + 1;
@@ -206,6 +209,15 @@ export function devServerCommandLine(server: DevServerConfig, root: string): str
 
 /** `--port=3000`; without the port in it, it is the next argument. */
 const PORT_FLAG = /^(--port|-p)(?:=(\d+))?$/;
+
+/** The port the arguments name, where the entry itself names none. */
+function namedPort(args: readonly string[]): number | undefined {
+  const values = args.map((arg, index) => {
+    const flag = PORT_FLAG.exec(arg);
+    return Number(flag && (flag[2] ?? args[index + 1]));
+  });
+  return values.find((value) => Number.isInteger(value) && value > 0 && value <= 65_535);
+}
 
 /** The entry on another port: a port its arguments name moves with it. */
 export function onPort(server: DevServerConfig, port: number): DevServerConfig {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { browserAddress, browserAddressLabel, browserPageAddress, browserSite, browserSiteFromInput, isBrowserPageUrl } from "./browser";
+import { browserAddress, browserAddressLabel, browserPageAddress, browserSite, browserSiteFromInput, isBrowserPageUrl, withoutSignIn } from "./browser";
 
 test("the address field reads addresses, files and words as a browser does", () => {
   const read: Array<[typed: string, opens: string | undefined]> = [
@@ -31,12 +31,19 @@ test("the address field reads addresses, files and words as a browser does", () 
     ["http://", undefined],
     ["~/notes/a.html", undefined],
     ["~", undefined],
-    ["//share/a.html", undefined]
+    ["//share/a.html", undefined],
+    ["\\\\share\\a.html", undefined],
+    ["~\\notes\\a.html", undefined]
   ];
   for (const [typed, opens] of read) {
     assert.equal(browserAddress(typed), opens, typed);
     assert.equal(browserPageAddress(typed), opens?.startsWith("https://www.google.com/search") ? undefined : opens, typed);
   }
+});
+
+test("an address is kept without the name and password in it", () => {
+  assert.equal(withoutSignIn("https://me:secret@staging.example.com/a?b#c"), "https://staging.example.com/a?b#c");
+  for (const url of ["https://example.com/@me", "file:///a", "about:blank", ""]) assert.equal(withoutSignIn(url), url);
 });
 
 test("only pages open in a tab", () => {

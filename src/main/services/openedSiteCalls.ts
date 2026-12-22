@@ -1,4 +1,4 @@
-import { browserPageAddress, browserSite } from "../../shared/browser";
+import { browserPageAddress, browserSite, withoutSignIn } from "../../shared/browser";
 import type { ChatOpenedSite } from "../../shared/types";
 import { asRecord, stringField } from "./cliAgents/runs/records";
 import { APP_MCP_SERVER, antigravityArgument, antigravityMcpCall } from "./cliToolActivity";
@@ -25,7 +25,7 @@ const ANTIGRAVITY_BROWSER_TOOL = new RegExp(`^mcp_(.+?)_(${NAVIGATION}|browser_b
 /** Words that are no address ("back", "forward", "reload") open nothing. */
 function site(address: string | undefined, via: ChatOpenedSite["via"]): ChatOpenedSite[] {
   const url = address ? browserPageAddress(address) : undefined;
-  return url && browserSite(url) ? [{ url, via }] : [];
+  return url && browserSite(url) ? [{ url: withoutSignIn(url), via }] : [];
 }
 
 /** The sites one MCP call of a member opened. The app's own browser says so
@@ -58,6 +58,8 @@ export function sitesOpenedByAntigravityCall(name: string, args: Record<string, 
   // The app's own `app_browser_navigate` ends as Playwright's tool does.
   if (name.startsWith(`mcp_${APP_MCP_SERVER}_`)) return [];
   const [, server, tool] = ANTIGRAVITY_BROWSER_TOOL.exec(name) ?? [];
+  // Another tool's arguments may be whole files: they are not read.
+  if (!server) return [];
   return sitesOpenedByMcpCall(server, tool, Object.fromEntries(Object.keys(args ?? {}).map((key) => [key, antigravityArgument(args, key)])));
 }
 

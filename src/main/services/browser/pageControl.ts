@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { nativeImage, type BrowserWindow, type NativeImage } from "electron";
 import { setTimeout as delay } from "node:timers/promises";
+import { abortable } from "./abortable";
 import type { BrowserTab } from "./browserTab";
 import { keyPresses } from "./keyPresses";
 import { DESCRIBE_PICKED_ELEMENT, pageScript, type PageScript } from "./pageScripts";
@@ -15,6 +16,7 @@ const SCREENSHOT_QUALITY = 80;
 const SETTLE_MS = 150;
 /** A page that has not loaded by then is left to go on. */
 export const LOAD_WAIT_MS = 15_000;
+export const NOT_ANSWERED = "The page has not answered yet. Look at it in a while.";
 /** How an element under the pointer is marked while one is picked, in the colours of Chromium's own inspector. */
 const PICK_HIGHLIGHT = {
   showInfo: true, contentColor: { r: 111, g: 168, b: 220, a: 0.4 }, paddingColor: { r: 147, g: 196, b: 125, a: 0.35 }, marginColor: { r: 246, g: 178, b: 107, a: 0.35 }
@@ -27,12 +29,20 @@ export interface PagePoint {
 
 type MouseButton = "left" | "right";
 
+/** Whose action on the page it is. */
+export interface ActionOf {
+  /** Its call: given up, the action ends at once. */
+  signal?: AbortSignal;
+  /** Why the member may not go on with the page that is there now, nor hear what it says. */
+  refusal?: () => string | undefined;
+  /** The page opened a tab meanwhile. */
+  opened?: (tab: BrowserTab) => void;
+}
+
 /** Something a member does to the page. */
-interface PageAction {
+interface PageAction extends ActionOf {
   /** What the page said meanwhile. */
   notes: string[];
-  /** Throws once it may not go on: given up, or on a page the member was not let at. */
-  check: () => void;
   over: boolean;
 }
 
@@ -46,6 +56,8 @@ export class PageControl {
   private readonly actions = new Set<PageAction>();
   /** The one a command to the page is part of. */
   private readonly action = new AsyncLocalStorage<PageAction>();
+  /** Keys on their way to the page. */
+  private keys = 0;
 
   constructor(private readonly tab: BrowserTab, private readonly window: () => BrowserWindow | undefined) {
     tab.onCdp((method, params) => {
@@ -54,20 +66,21 @@ export class PageControl {
     });
   }
 
-  /** Runs a member's action, with `check` before each command it sends the
-   *  page. A dialog the page raises meanwhile (alert, confirm) would stop the
-   *  page for good: it is answered, and told in `notes`. A file chooser would
-   *  open on the User's screen: it does not. */
-  async acting<T>(action: () => Promise<T>, check: () => void): Promise<{ value: T; notes: string[] }> {
-    const own: PageAction = { notes: [], check, over: false };
+  /** Runs a member's action; whether it may go on is looked at before each
+   *  command it sends the page. A dialog the page raises meanwhile (alert,
+   *  confirm) would stop the page for good: it is answered, and told in
+   *  `notes`. A file chooser would open on the User's screen: it does not. */
+  async acting<T>(action: () => Promise<T>, by: ActionOf): Promise<{ value: T; notes: string[] }> {
+    const own: PageAction = { ...by, notes: [], over: false };
     this.actions.add(own);
     try {
-      const value = await this.action.run(own, async () => {
+      const value = await abortable(this.action.run(own, async () => {
         const intercepted = this.interceptFileChooser(true);
         if (this.tab.waits()) intercepted.catch(() => undefined);
         else await intercepted;
+        this.check();
         return action();
-      });
+      }), by.signal);
       return { value, notes: own.notes };
     } finally {
       own.over = true;
@@ -79,6 +92,16 @@ export class PageControl {
   /** Whether a member acts on the page now. */
   busy(): boolean {
     return this.actions.size > 0;
+  }
+
+  /** Whether a key a member pressed is on its way to the page. */
+  typing(): boolean {
+    return this.keys > 0;
+  }
+
+  /** The page opened a tab: it is of the members that act on it now. */
+  pageOpened(tab: BrowserTab): void {
+    for (const { opened } of this.actions) opened?.(tab);
   }
 
   /** The middle of the page in view. */
@@ -177,8 +200,8 @@ export class PageControl {
     const presses = keyPresses(keys, process.platform === "darwin");
     for (let count = 0; count < repeat; count += 1) {
       for (const { down, up } of presses) {
-        await this.send("Input.dispatchKeyEvent", { ...down });
-        await this.send("Input.dispatchKeyEvent", { ...up });
+        await this.key(down);
+        await this.key(up);
       }
     }
     await this.settle();
@@ -258,22 +281,33 @@ export class PageControl {
   }
 
   private note(text: string): void {
-    for (const { notes } of this.actions) notes.push(text);
+    for (const { notes, refusal } of this.actions) if (!refusal?.()) notes.push(text);
   }
 
-  private check(): void {
+  /** Throws once the member's action may not go on. */
+  check(): void {
     const action = this.action.getStore();
-    if (action && !action.over) action.check();
+    action?.signal?.throwIfAborted();
+    const refusal = action?.over ? undefined : action?.refusal?.();
+    if (refusal) throw new Error(refusal);
   }
 
   private async send<T = any>(method: string, params?: Record<string, unknown>): Promise<T> {
-    this.check();
+    await this.ready();
     return this.tab.send<T>(method, params);
+  }
+
+  /** Whether the next command may go. Chromium keeps one for the page that is
+   *  on its way: whose page that is, is looked at once it came. */
+  private async ready(): Promise<void> {
+    if (this.tab.waits()) await this.loaded();
+    if (this.tab.waits()) throw new Error(NOT_ANSWERED);
+    this.check();
   }
 
   private async interceptFileChooser(enabled: boolean): Promise<void> {
     // An empty tab has no page yet to answer.
-    if (this.tab.pageUrl() && this.tab.started()) await this.send("Page.setInterceptFileChooserDialog", { enabled });
+    if (this.tab.pageUrl() && this.tab.started()) await this.tab.send("Page.setInterceptFileChooserDialog", { enabled });
   }
 
   /** Makes a page off the screen take input as one in front of the User:
@@ -282,6 +316,16 @@ export class PageControl {
   private async takeInput(): Promise<void> {
     if (!this.tab.wasPainted()) await this.picture();
     await this.send("Emulation.setFocusEmulationEnabled", { enabled: true });
+  }
+
+  private async key(event: object): Promise<void> {
+    await this.ready();
+    this.keys += 1;
+    try {
+      await this.tab.send("Input.dispatchKeyEvent", { ...event });
+    } finally {
+      this.keys -= 1;
+    }
   }
 
   private mouse(type: string, point: PagePoint, options: Record<string, unknown> = {}): Promise<unknown> {

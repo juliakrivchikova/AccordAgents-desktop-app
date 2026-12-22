@@ -70,7 +70,7 @@ test("the CLI giving up on a waiting call aborts the wait", async () => {
   }
 });
 
-test("the wait of a client that takes only JSON (Antigravity's) ends with its connection too", async () => {
+test("the wait of a client that takes only JSON (Antigravity's) ends with its connection too", { timeout: 5_000 }, async () => {
   const service = new AppMcpService();
   let asked!: () => void;
   const open = new Promise<void>((resolve) => { asked = resolve; });
@@ -157,6 +157,25 @@ test("a notifications/cancelled for a waiting call ends its wait, as the stream 
     response.resume();
     const cancel = await post(connection.url, connection.token, { jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 21, reason: "timeout" } }, "application/json, text/event-stream");
     cancel.response.resume();
+    await aborted;
+  } finally {
+    await service.stop();
+  }
+});
+
+test("a waiting call is still cancelled by its id once the member's grant was updated", { timeout: 5_000 }, async () => {
+  const service = new AppMcpService();
+  let gone!: () => void;
+  const aborted = new Promise<void>((resolve) => { gone = resolve; });
+  service.setConnectorSignInHandler((_actor, _request, signal) => new Promise((settle) => {
+    signal?.addEventListener("abort", () => { gone(); settle({ status: "expired" }); });
+  }));
+  await service.start();
+  try {
+    const { url, token } = service.issueToken(GRANT)!;
+    (await post(url, token, call(31), "text/event-stream")).response.resume();
+    service.updateToken(token, { ...GRANT, runId: "next" });
+    (await post(url, token, { jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 31 } }, "text/event-stream")).response.resume();
     await aborted;
   } finally {
     await service.stop();

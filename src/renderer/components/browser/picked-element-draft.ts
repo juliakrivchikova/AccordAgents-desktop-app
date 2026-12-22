@@ -11,10 +11,10 @@ function pictureOf({ image }: BrowserPickedElement): PendingChatImage | undefine
   return { id: crypto.randomUUID(), kind: "image", filename: "element.jpg", mimeType: "image/jpeg", sizeBytes: Math.floor(dataBase64.length * 3 / 4), dataBase64, status: "ready" };
 }
 
-/** All the page wrote is inside the code block: an `@name` in it calls nobody
- *  into the chat, and backticks of its own (as HTML writes them) never end it. */
+/** What the page wrote, with the characters the chat reads as HTML writes
+ *  them: an `@name` in it calls nobody, and its backticks end no code block. */
 export function pickedElementNote({ url, selector, html }: Pick<BrowserPickedElement, "url" | "selector" | "html">): string {
-  const page = `<!-- ${url} -->\n<!-- ${selector} -->\n${html}`.replace(/`/g, "&#96;");
+  const page = `<!-- ${url} -->\n<!-- ${selector} -->\n${html}`.replace(/[`@]/g, (mark) => `&#${mark.charCodeAt(0)};`);
   return `Element from the browser:\n\`\`\`html\n${page}\n\`\`\`\n`;
 }
 

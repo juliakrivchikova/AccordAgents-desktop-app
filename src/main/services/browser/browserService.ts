@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { BrowserWindow, LoadURLOptions, Rectangle } from "electron";
 import {
-  browserAddress, browserSiteFromInput,
+  browserAddress, browserSiteFromInput, withoutSignIn,
   type BrowserChatState, type BrowserCommand, type BrowserDevServers, type BrowserEvent, type BrowserPreferences, type BrowserPreferencesUpdate,
   type BrowserServerCommand, type BrowserSlot, type BrowserStill
 } from "../../../shared/browser";
@@ -110,7 +110,7 @@ export class BrowserService {
       }
       case "back": return active?.contents().navigationHistory.goBack();
       case "forward": return active?.contents().navigationHistory.goForward();
-      case "reload": return active?.reload();
+      case "reload": return active?.state().url ? active.reload() : undefined;
       case "stop": return active?.contents().stop();
       case "open-outside": {
         const url = active?.state().url;
@@ -200,7 +200,9 @@ export class BrowserService {
     // Of a chat deleted meanwhile, nothing is kept.
     if (image.isEmpty() || !isThere() || !this.chats.has(conversationId)) return;
     await this.store.savePicture(conversationId, shown.url, image.resize({ width: CARD_PICTURE_WIDTH, quality: "best" }).toJPEG(CARD_PICTURE_QUALITY));
-    this.deps.emit({ type: "picture", conversationId, url: shown.url });
+    if (this.chats.has(conversationId)) this.deps.emit({ type: "picture", conversationId, url: shown.url });
+    // Deleted while it was written: it goes as the others went.
+    else await this.store.forgetChat(conversationId);
   }
 
   picture(conversationId: string, url: string): Promise<string | undefined> {
@@ -307,9 +309,11 @@ export class BrowserService {
       host: {
         window: this.deps.window,
         openTab: (url, options) => { this.addTab(conversationId, url, options); },
+        pageOpensTab: (url, options) => this.control(tab).pageOpened(this.addTab(conversationId, url, options)),
         closeTab: () => this.closeTab(conversationId, stored.id),
         openOutside: this.deps.openOutside,
         memberActs: () => this.control(tab).busy(),
+        memberTypes: () => this.control(tab).typing(),
         shortcut: (shortcut) => {
           this.deps.window()?.webContents.focus();
           this.deps.emit({ type: "shortcut", conversationId, shortcut });
@@ -343,7 +347,7 @@ export class BrowserService {
     if (!chat) return;
     const tabs = chat.tabs.map((tab): StoredTab => {
       const { id, url, title } = tab.state();
-      return { id, url, title };
+      return { id, url: withoutSignIn(url), title };
     });
     if (tabs.length > 0) this.store.chats.set(conversationId, { tabs, ...(chat.activeTabId ? { activeTabId: chat.activeTabId } : {}) });
     else this.store.chats.delete(conversationId);
@@ -378,7 +382,7 @@ export class BrowserService {
 
   private async pickElement(conversationId: string): Promise<void> {
     const tab = this.activeTab(conversationId);
-    if (!tab?.state().url) return;
+    if (!tab?.state().url || tab.state().problem) return;
     const before = this.picking;
     before?.stop.abort();
     // The shortcut pressed again ends it, as the button does.
@@ -386,9 +390,9 @@ export class BrowserService {
     const picking = { conversationId, tab, stop: new AbortController() };
     this.picking = picking;
     this.deps.emit({ type: "picking", conversationId, active: true });
-    // Escape ends it: the keyboard goes to the page.
-    tab.contents().focus();
     try {
+      // Escape ends it: the keyboard goes to the page.
+      tab.contents().focus();
       const element = await this.control(tab).pickElement(picking.stop.signal);
       if (!element) return;
       // The message goes on being written: the keyboard leaves the page.

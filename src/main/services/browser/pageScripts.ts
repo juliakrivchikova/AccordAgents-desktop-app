@@ -71,7 +71,7 @@ const nameOf = (element) => {
   const labelled = element.getAttribute("aria-labelledby")?.split(/\s+/).map((id) => element.ownerDocument.getElementById(id)?.textContent).filter(Boolean).join(" ");
   const field = /^(INPUT|SELECT|TEXTAREA)$/.test(element.tagName);
   return oneLine(element.getAttribute("aria-label") || labelled || element.getAttribute("alt")
-    || (field ? [...(element.labels ?? [])].map(wordsOf).join(" ") || element.placeholder || element.title || element.name : "")
+    || (field ? [...(element.labels ?? [])].map((label) => wordsOf(label)).join(" ") || element.placeholder || element.title || element.name : "")
     || (!field && isInteractive(element) || /^(H[1-6]|LABEL|TH|OPTION)$/.test(element.tagName) ? wordsOf(element) : "") || element.title);
 };
 const stateOf = (element) => {

@@ -99,14 +99,17 @@ export function usePageSlot(conversationId: string, shownTabId: string | undefin
       // The page is put in its place first: only there can its picture be taken.
       report(box);
       if (changed && overlaid) void cover();
-      if (performance.now() < followUntil) {
-        schedule();
-        return;
-      }
+      const moves = performance.now() < followUntil;
+      // Set once the page rests, as it restyles the whole window; at once
+      // where something is over the page: it may be a notice.
       const taken = `${Math.ceil(window.innerWidth - box.left)}px`;
-      if (taken !== clearance) {
+      if (taken !== clearance && (overlaid || !moves)) {
         clearance = taken;
         document.documentElement.style.setProperty(NOTICE_CLEARANCE, clearance);
+      }
+      if (moves) {
+        schedule();
+        return;
       }
       // A layer may move or hide without telling.
       if (overlaid) nextLook = setTimeout(schedule, COVERED_LOOK_MS);

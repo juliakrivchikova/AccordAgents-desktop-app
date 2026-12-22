@@ -534,10 +534,9 @@ export function antigravityToolActivity(name: string, args: Record<string, unkno
       return row(url ? `Fetching ${url}` : "Fetching URL", "web");
     }
     case "call_mcp_tool": {
-      const server = text("ServerName");
-      const tool = text("ToolName");
-      const called = [server, tool].filter(Boolean).join(".");
-      return row(called ? `Calling ${called}` : summary ?? "Calling MCP tool", "tool", jsonDetail(antigravityArgument(args, "Arguments"), server));
+      const call = antigravityMcpCall(args);
+      const called = [call?.server, call?.tool].filter(Boolean).join(".");
+      return row(called ? `Calling ${called}` : summary ?? "Calling MCP tool", "tool", jsonDetail(call?.input, call?.server));
     }
     default: {
       // An MCP tool agy calls by its own name: mcp_<server>_<tool>.

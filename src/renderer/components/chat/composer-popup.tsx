@@ -159,7 +159,7 @@ export const ComposerPopupItem = (props: ComposerPopupItemProps) => {
       {/* Over the menu, which sits above popovers. */}
       <TooltipContent side="top" align="start" className="z-(--z-overlay) flex-col items-start">
         {cut.name && <span>{nameText}</span>}
-        {detail && <span>{detail}</span>}
+        {detail && !(cut.name && detail === nameText) && <span>{detail}</span>}
       </TooltipContent>
     </Tooltip>
   );
