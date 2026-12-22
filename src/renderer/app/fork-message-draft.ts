@@ -39,12 +39,20 @@ function toRead({ id, filename, mimeType, sizeBytes }: ChatImageAttachment | Cha
 }
 
 async function copyAttachments(conversationId: string, message: ChatMessage, elements: PickedElement[], key: string): Promise<void> {
-  const { pairs, others } = pairElementPictures(elements, chatMessageImageAttachments(message));
+  const images = chatMessageImageAttachments(message);
+  const { pairs, others } = pairElementPictures(elements, images);
+  // Pictures keep their order ("the second image"); an element without one follows the element before it.
+  let place = -1;
+  const pictures = [
+    ...pairs.map(({ element: { picture: _name, ...element }, picture }) => {
+      if (!picture) return { place, copied: { placeholder: withPickedElementAttached([], element)[0] } };
+      place = images.indexOf(picture);
+      return { place, copied: toRead(picture, "image", element) };
+    }),
+    ...others.map((attachment) => ({ place: images.indexOf(attachment), copied: toRead(attachment, "image") }))
+  ].sort((one, other) => one.place - other.place);
   const copied: CopiedAttachment[] = [
-    // In the order she picked them, those without a picture too.
-    ...pairs.map(({ element: { picture: _name, ...element }, picture }) =>
-      picture ? toRead(picture, "image", element) : { placeholder: withPickedElementAttached([], element)[0] }),
-    ...others.map((attachment) => toRead(attachment, "image")),
+    ...pictures.map((picture) => picture.copied),
     ...chatMessageFileAttachments(message).map((attachment) => toRead(attachment, "file"))
   ];
   if (copied.length === 0) return;

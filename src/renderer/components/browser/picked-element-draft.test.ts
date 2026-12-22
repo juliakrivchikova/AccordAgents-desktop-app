@@ -61,13 +61,13 @@ test("each picture belongs to one element: a file the User attached under the sa
   assert.deepEqual(pairElementPictures([LINK, picked], [mine, hers]), { pairs: [{ element: LINK }, { element: picked, picture: mine }], others: [hers] });
 });
 
-test("a fork keeps the elements in the order they were picked, with a picture or without", () => {
+test("a fork keeps her pictures and the elements in their order, those without a picture too", () => {
   const first = { ...LINK, selector: "#first" };
   const second = { ...LINK, selector: "#second", picture: "element-2.jpg" };
   const message = { id: "m", role: "user", content: withPickedElements("Make the first match the second", [first, second]), createdAt: "",
-    metadata: { imageAttachments: [{ id: "i", filename: "element-2.jpg", mimeType: "image/jpeg", sizeBytes: 3, width: 1, height: 1 }] } } as unknown as ChatMessage;
+    metadata: { imageAttachments: ["ref.jpg", "element-2.jpg", "last.jpg"].map((filename) => ({ id: filename, filename, mimeType: "image/jpeg", sizeBytes: 3, width: 1, height: 1 })) } } as unknown as ChatMessage;
   (globalThis as unknown as { window: unknown }).window = Object.assign(globalThis.window ?? {}, { consensus: { readChatAttachment: () => new Promise(() => undefined) } });
   leaveForkedMessageInComposer("from", message, "fork");
   const draft = storedDraft<PendingChatImage[]>(draftKey("images", chatDraftKey("fork")), []);
-  assert.deepEqual(draft.map((item) => item.element?.selector), ["#first", "#second"]);
+  assert.deepEqual(draft.map((item) => item.element?.selector ?? item.filename), ["#first", "ref.jpg", "#second", "last.jpg"]);
 });

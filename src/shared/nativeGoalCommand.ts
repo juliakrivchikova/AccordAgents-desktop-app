@@ -1,3 +1,5 @@
+import { splitPickedElements } from "./pickedElements";
+
 export type NativeGoalCommandParseResult =
   | { kind: "none" }
   | { kind: "valid"; contentWithoutCommand: string }
@@ -6,7 +8,9 @@ export type NativeGoalCommandParseResult =
 const GOAL_COMMAND = "/goal";
 const TARGET_MENTION_RE = /@([A-Za-z0-9][A-Za-z0-9_-]{0,31})/g;
 
-export function parseNativeGoalCommand(content: string): NativeGoalCommandParseResult {
+/** The command is looked for in her own words; the page elements she picked stay after them. */
+export function parseNativeGoalCommand(message: string): NativeGoalCommandParseResult {
+  const content = splitPickedElements(message).text;
   const tokens = nativeGoalTokenOffsets(content);
   if (tokens.length === 0) {
     return { kind: "none" };
@@ -29,13 +33,14 @@ export function parseNativeGoalCommand(content: string): NativeGoalCommandParseR
   if (!contentWithoutCommand.replace(TARGET_MENTION_RE, "").trim()) {
     return { kind: "invalid", error: "Add a goal after /goal or before a trailing /goal." };
   }
-  return { kind: "valid", contentWithoutCommand };
+  return { kind: "valid", contentWithoutCommand: `${contentWithoutCommand}${message.slice(content.length)}` };
 }
 
 export function nativeGoalObjective(contentWithoutCommand: string, targetHandle: string): string {
   const escapedHandle = targetHandle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const targetMention = new RegExp(`(^|\\s)@${escapedHandle}(?=\\s|$)`, "i");
-  return contentWithoutCommand
+  // A goal is her words: what a page says goes with the message only.
+  return splitPickedElements(contentWithoutCommand).text
     .replace(targetMention, "$1")
     .replace(/[ \t]+(?=\n|$)/g, "")
     .replace(/[ \t]{2,}/g, " ")

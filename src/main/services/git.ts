@@ -1,5 +1,5 @@
 import { CommandError, firstCommandLookupPath, runCommand } from "./command";
-import { stat } from "node:fs/promises";
+import { realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { projectFileQuery } from "../../shared/projectTree";
 import { walkProjectFiles } from "./projectTree/projectFilter";
@@ -328,7 +328,8 @@ export class GitService {
   }
 
   private async hasGitMarker(startPath: string): Promise<boolean> {
-    let currentPath = path.resolve(startPath);
+    // As git looks: up from where a linked folder really is.
+    let currentPath = await realpath(startPath).catch(() => path.resolve(startPath));
     while (true) {
       const found = await stat(path.join(currentPath, ".git")).then(
         () => true,

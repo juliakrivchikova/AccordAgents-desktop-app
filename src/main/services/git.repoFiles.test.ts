@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -113,6 +113,7 @@ test("searchRepoFiles ranks basename matches and refreshes when index mtime is u
 
 test("searchRepoFiles lists a folder without git too, without what a project never shows", async () => {
   const folder = await mkdtemp(path.join(tmpdir(), "accordagents-plain-files-"));
+  const link = `${folder}-link`;
   try {
     await mkdir(path.join(folder, "src"));
     await mkdir(path.join(folder, "node_modules"));
@@ -125,8 +126,11 @@ test("searchRepoFiles lists a folder without git too, without what a project nev
     // A repository git cannot list is not walked: that would show what it ignores.
     await mkdir(path.join(folder, ".git"));
     await assert.rejects(service.searchRepoFiles(folder, "server"));
+    // Nor is a folder of it opened through a link from elsewhere.
+    await symlink(path.join(folder, "src"), link, "junction");
+    await assert.rejects(service.searchRepoFiles(link, "server"));
   } finally {
-    await rm(folder, { recursive: true, force: true });
+    await Promise.all([link, folder].map((made) => rm(made, { recursive: true, force: true })));
   }
 });
 

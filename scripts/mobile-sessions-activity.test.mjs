@@ -494,6 +494,15 @@ test("the queue's pencil on the phone: her message edited where it stands, held 
   await app.waitFor(`${queue}.length === 2`, "two messages queued");
   await app.evaluate(`(() => { const input = document.getElementById("composer-input"); input.value = "my half-written draft"; input.dispatchEvent(new Event("input", { bubbles: true })); })()`);
 
+  // --- edited on the computer first: Copy takes the words it has now
+  await hub.updateMessages("conv-edit", [{ ...u2, content: "And the sign-up page" }]);
+  await app.waitFor(`${row("u2")}.querySelector(".message-content").textContent === "And the sign-up page"`, "the computer's edit");
+  await app.evaluate(`Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text) => { window.copiedText = text; } } })`);
+  await press("u2", "is-copy");
+  assert.equal(await app.evaluate("window.copiedText"), "And the sign-up page", "not those it had when its controls were drawn");
+  await hub.updateMessages("conv-edit", [u2]);
+  await app.waitFor(`${row("u2")}.querySelector(".message-content").textContent === "And the signup page"`, "as it was");
+
   // --- the pencil: her message edited where it stands, held where it waits
   await app.evaluate(`${row("u2")}.querySelector(".message-bubble").click()`);
   await press("u2", "is-edit");

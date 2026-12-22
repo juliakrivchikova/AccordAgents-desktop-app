@@ -56,7 +56,9 @@ export function queuedSignature(entry) {
   return JSON.stringify([
     queued ? queued.members.map(function (member) { return [member.runId, stopRequestedRunIds.has(member.runId)]; }) : null,
     queued && queued.sendAll ? [queued.sendAll.count, queued.sendAll.behind.map(function (member) { return [member.runId, member.behind.runId, pressed(member.behind.runId)]; })] : null,
-    edit ? [edit.messageId, edit.phase, edit.reason || ""] : null
+    edit ? [edit.messageId, edit.phase, edit.reason || ""] : null,
+    // Copy and Edit take her text, which an edit on another device changes.
+    edit ? null : entry.content
   ]);
 }
 
