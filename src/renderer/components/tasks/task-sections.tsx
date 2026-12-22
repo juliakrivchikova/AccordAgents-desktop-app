@@ -2,6 +2,7 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { ArrowUpRightIcon, CaretRightIcon, CheckCircleIcon, CircleIcon, DotsThreeCircleIcon, PlusIcon, XIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
+import { Fold } from "@/components/ui/fold";
 import { Input } from "@/components/ui/input";
 import { taskDayLabel, taskLinkPlace } from "../../../shared/taskView";
 import type { TaskHistoryEntry, TaskLink, TaskPlanStep } from "../../../shared/tasks";
@@ -135,16 +136,18 @@ export const TaskHistory = (props: { history: readonly TaskHistoryEntry[] }): JS
         <span>History</span>
         <span className="chat-tasks-fold-count">{props.history.length}</span>
       </button>
-      {open && (
-        <ol className="task-history">
-          {[...props.history].reverse().map((entry, index) => (
-            <li key={`${index}:${entry.at}`}>
-              <span className="task-history-text"><b>{entry.by}</b> {entry.text}</span>
-              <time dateTime={entry.at} className="task-history-at">{historyTime(entry.at, now)}</time>
-            </li>
-          ))}
-        </ol>
-      )}
+      <Fold open={open} className="task-history-body">
+        {() => (
+          <ol className="task-history">
+            {[...props.history].reverse().map((entry, index) => (
+              <li key={`${index}:${entry.at}`}>
+                <span className="task-history-text"><b>{entry.by}</b> {entry.text}</span>
+                <time dateTime={entry.at} className="task-history-at">{historyTime(entry.at, now)}</time>
+              </li>
+            ))}
+          </ol>
+        )}
+      </Fold>
     </section>
   );
 };

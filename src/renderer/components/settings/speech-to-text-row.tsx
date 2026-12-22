@@ -71,7 +71,7 @@ export function SpeechToTextRow(): JSX.Element | null {
               aria-valuemax={state.totalBytes}
               aria-valuenow={state.downloadedBytes}
             >
-              <span style={{ width: `${percent(state)}%` }} />
+              <span style={{ transform: `scaleX(${percent(state) / 100})` }} />
             </div>
           ) : null}
           {state.status === "interrupted" && state.error ? (

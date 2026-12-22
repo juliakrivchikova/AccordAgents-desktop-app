@@ -24,6 +24,7 @@ import { attachApp, launchChrome, member, openChat, pairPage, serveMobileShell, 
 
 const require = createRequire(import.meta.url);
 const chatChanges = require("../dist/main/main/services/chatChanges.js");
+const { withPickedElements } = require("../dist/main/shared/pickedElements.js");
 for (const key of ["mainSessionParticipantId", "chatView"]) {
   if (!chatChanges.SHARED_CONVERSATION_METADATA_KEYS.includes(key)) chatChanges.SHARED_CONVERSATION_METADATA_KEYS.push(key);
 }
@@ -473,7 +474,8 @@ test("the queue's pencil on the phone: her message edited where it stands, held 
   const waitingFor = (messageId, minutesAgo) => ({ id: `q-${messageId}`, role: "participant", participantId: MAIN.id, participantLabel: "@main", content: "", status: "pending",
     createdAt: at(minutesAgo), metadata: { runId: `turn-${messageId}-${MAIN.id}`, sourceMessageId: messageId, turnQueued: true } });
   const u2 = { id: "u2", role: "user", content: "And the signup page", status: "done", createdAt: at(1), metadata: { deliveryTargets: [MAIN.id] } };
-  const u3 = { id: "u3", role: "user", content: "Then the tests", status: "done", createdAt: at(0.8), metadata: { deliveryTargets: [MAIN.id] } };
+  const picked = [{ url: "http://localhost:3000/pricing", selector: "#buy", html: "<button id=\"buy\">Buy now</button>" }];
+  const u3 = { id: "u3", role: "user", content: withPickedElements("Then the tests", picked), status: "done", createdAt: at(0.8), metadata: { deliveryTargets: [MAIN.id] } };
   await hub.createChat("conv-edit", {
     title: "Edit", participants: [MAIN], createdAt: at(31), metadata: { mainSessionParticipantId: MAIN.id, chatView: "sessions" },
     messages: [{ id: "u1", role: "user", content: "Fix the login page", status: "done", createdAt: at(3), metadata: { deliveryTargets: [MAIN.id] } }, running({ createdAt: at(2) }),
@@ -491,6 +493,15 @@ test("the queue's pencil on the phone: her message edited where it stands, held 
   const composer = `document.getElementById("composer-input").value`;
   await app.waitFor(`${queue}.length === 2`, "two messages queued");
   await app.evaluate(`(() => { const input = document.getElementById("composer-input"); input.value = "my half-written draft"; input.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+
+  // --- edited on the computer first: Copy takes the words it has now
+  await hub.updateMessages("conv-edit", [{ ...u2, content: "And the sign-up page" }]);
+  await app.waitFor(`${row("u2")}.querySelector(".message-content").textContent === "And the sign-up page"`, "the computer's edit");
+  await app.evaluate(`Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text) => { window.copiedText = text; } } })`);
+  await press("u2", "is-copy");
+  assert.equal(await app.evaluate("window.copiedText"), "And the sign-up page", "not those it had when its controls were drawn");
+  await hub.updateMessages("conv-edit", [u2]);
+  await app.waitFor(`${row("u2")}.querySelector(".message-content").textContent === "And the signup page"`, "as it was");
 
   // --- the pencil: her message edited where it stands, held where it waits
   await app.evaluate(`${row("u2")}.querySelector(".message-bubble").click()`);
@@ -523,6 +534,17 @@ test("the queue's pencil on the phone: her message edited where it stands, held 
   assert.equal(await app.evaluate(`${field("u3")}.value`), "Then the tests, all of them", "her edit stays");
   await press("u3", "is-close");
   await app.waitFor(`!${editor("u3")} && Boolean(${row("u3")}.querySelector(".message-queued-actions .is-edit"))`, "the pencil again");
+
+  // --- the element she picked on the computer is a chip, not code: an edit of her words keeps it
+  assert.deepEqual(await app.evaluate(`[${row("u3")}.querySelector(".message-content").textContent, ...[...${row("u3")}.querySelectorAll(".message-file-chip.is-element span")].map((node) => node.textContent)]`),
+    ["Then the tests", "<button> Buy now", "localhost:3000/pricing"]);
+  await press("u3", "is-edit");
+  await app.waitFor(`${field("u3")}?.value === "Then the tests"`, "her words alone in the edit box");
+  assert.equal(await app.evaluate(`${editor("u3")}.querySelector(".message-file-chip.is-element").getBoundingClientRect().height > 0`), true, "with its chip");
+  await typeIn("u3", "Then its tests");
+  await press("u3", "is-save");
+  const third = await waitForOp(hub, (op) => op.kind === "turn.edit" && op.action === "save" && op.messageId === "u3");
+  assert.equal(third.content, withPickedElements("Then its tests", picked));
 });
 
 test("a running reply whose turn waits on the User's card says Waiting for you on the phone instead of Working for, and Working for again once she answers", { timeout: 240_000 }, async (t) => {

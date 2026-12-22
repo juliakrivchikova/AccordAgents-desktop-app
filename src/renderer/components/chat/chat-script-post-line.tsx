@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { CalendarDotsIcon } from "@phosphor-icons/react";
 
+import { Fold } from "@/components/ui/fold";
 import { withoutLeadingMention } from "../../../shared/mainSession";
 import { firstTextLine } from "../../../shared/mainSessionView";
 import { sessionsMentionText } from "../../../shared/sessionsViewText";
@@ -41,7 +42,7 @@ export const ChatScriptPostLine = (props: ChatScriptPostLineProps): JSX.Element 
       aria-label={`${name}: ${preview}`} tabIndex={-1} data-testid="chat-script-post">
       <ChatCardRow icon={CalendarDotsIcon} preview={preview} outcome={`${name} · ${formatChatTime(message.createdAt)}`}
         open={open} onToggle={() => setOpen((current) => !current)} />
-      {open && <div className="chat-used-card-body"><MarkdownText content={text} /></div>}
+      <Fold open={open} motion="fade" className="chat-used-card-body"><MarkdownText content={text} /></Fold>
       {onTakeBack && props.waiting?.map((line) => <ChatWaitingMessageActions key={line.runId} {...line} onTakeBack={onTakeBack} onSendNow={props.onSendNow} />)}
     </section>
   );

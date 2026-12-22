@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  BROWSER_PERMISSION_TOOL,
   chatToolPermissionCoveredByScopes,
   chatToolPermissionIsScoped,
   chatToolPermissionScope,
@@ -113,6 +114,17 @@ test("WebFetch is scoped to the domain, file edits to the folder: the working fo
   const outside = chatToolPermissionScope("Edit", { file_path: "/srv/site/www/index.html" }, "/work/app")!;
   assert.deepEqual(outside, { kind: "folder", path: "/srv/site/www" });
   assert.equal(chatToolPermissionScope("Edit", { file_path: "relative.txt" }, "/work/app"), undefined);
+});
+
+test("the browser is scoped to the site, never to a look-alike, another port or WebFetch's own requests", () => {
+  const scope = chatToolPermissionScope(BROWSER_PERMISSION_TOOL, { url: "https://www.example.com/a" });
+  assert.deepEqual(scope, { kind: "domain", domain: "example.com" });
+  const covered = (url: string) => chatToolPermissionCoveredByScopes(BROWSER_PERMISSION_TOOL, { url }, [scope!]);
+  for (const url of ["https://example.com/", "http://www.EXAMPLE.com/b?c"]) assert.equal(covered(url), true, url);
+  for (const url of ["https://example.com:8443/", "https://example.com.evil.dev/", "https://example.com@evil.dev/", "https://sub.example.com/", "file:///example.com", "x"]) {
+    assert.equal(covered(url), false, url);
+  }
+  assert.equal(chatToolPermissionScope(BROWSER_PERMISSION_TOOL, { url: "https://example.com:8443/" }), undefined, "a port is asked about each time");
 });
 
 test("only Bash, WebFetch and edits are scoped; a stored scope is read back only when it is one", () => {

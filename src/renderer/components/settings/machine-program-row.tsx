@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { CaretDownIcon, CaretRightIcon } from "@phosphor-icons/react";
+
+import { Fold, FoldCaret } from "@/components/ui/fold";
 import type { MachineProgramReport } from "../../../shared/machineProgram";
 import { compareVersions } from "../../../shared/machineInstall";
 import { useAsyncAction } from "../../lib/use-async-action";
@@ -84,9 +85,9 @@ export const MachineProgramRow = (props: { machineId: string; report: MachinePro
       extra={view.log ? <>
         <button type="button" className="gen-program-log-toggle" aria-expanded={logOpen} onClick={() => setLogOpen(!logOpen)}>
           Log of version {view.log.version}
-          {logOpen ? <CaretDownIcon size={12} aria-hidden /> : <CaretRightIcon size={12} aria-hidden />}
+          <FoldCaret size={12} />
         </button>
-        {logOpen ? <pre className="gen-program-log">{view.log.text}</pre> : null}
+        <Fold open={logOpen}><pre className="gen-program-log">{view.log.text}</pre></Fold>
       </> : undefined} />
   );
 };

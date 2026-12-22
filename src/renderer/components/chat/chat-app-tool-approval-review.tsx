@@ -17,7 +17,7 @@ import type {
 } from "../../../shared/types";
 import { chatParticipantReference } from "../conversation/conversation-display";
 import { chatToolPermissionAllowsChatScope } from "./chat-app-tool-data";
-import { chatToolPermissionScopeOptionLabel } from "../../../shared/toolPermissionScope";
+import { browserPermissionUse, chatToolPermissionScopeOptionLabel } from "../../../shared/toolPermissionScope";
 import { reviewResultPreview } from "./chat-app-tool-review-preview";
 import { ChatUsedApprovalLine } from "./chat-used-card-row";
 import { useSessionsViewText } from "./chat-sessions-links";
@@ -368,7 +368,7 @@ export function approvalQuestion(
     return `Do you want to allow ${requester} GitHub App access to ${permissionRequest.repository_full_name}?`;
   }
   if (toolPermissionRequest) {
-    return `Do you want to allow ${requester} to use ${toolPermissionRequest.toolName}?`;
+    return `Do you want to allow ${requester} to ${browserPermissionUse(toolPermissionRequest.toolName, toolPermissionRequest.toolInput) ?? `use ${toolPermissionRequest.toolName}`}?`;
   }
   if (participantRequest) {
     if (participantRequest.requests.length === 1) {

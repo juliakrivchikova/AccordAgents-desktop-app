@@ -414,13 +414,15 @@ export class ChatService {
     return this.modules.permissionRequests.requestPermissionChangeFromTool(actor, rawRequest);
   }
 
-  /** Claude Code's permission prompt (`--permission-prompt-tool`): a card
-   *  the call waits on, up to APP_TOOL_PERMISSION_WAIT_MS (the CLI is told
-   *  to wait that long, cliAgents claudeMcpConfigJson). `abandoned` aborts
-   *  when the CLI gives up on the call (its connection closes): the card is
-   *  then expired, so the User is never offered an answer nobody reads. */
+  /** Claude Code's permission prompt (`--permission-prompt-tool`): a card the call waits on, up to
+   *  APP_TOOL_PERMISSION_WAIT_MS. `abandoned` aborts when the CLI gives up on the call: the card then expires. */
   requestToolPermissionFromTool(actor: ChatAppMcpActor, rawRequest: unknown, abandoned?: AbortSignal): Promise<Record<string, unknown>> {
     return this.modules.toolPermissions.requestToolPermissionFromTool(actor, rawRequest, abandoned);
+  }
+
+  /** A member opened a page in the app's own browser: its running reply shows it (shared/openedSites.ts). */
+  noteOpenedSite(runId: string | undefined, url: string): void {
+    this.modules.pendingReplies.noteOpenedSite(runId, { url, via: "pane" });
   }
 
   /** A member asks the User to sign in to (or reconnect) an MCP server its

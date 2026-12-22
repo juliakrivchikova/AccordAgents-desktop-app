@@ -512,6 +512,15 @@
   gap: 6px;
 }
 
+/* The gap above what a section folds goes with it. */
+.task-section:has(> .ui-fold) {
+  gap: 0;
+}
+
+.task-history-body {
+  padding-top: 6px;
+}
+
 .task-section-head {
   display: flex;
   align-items: center;

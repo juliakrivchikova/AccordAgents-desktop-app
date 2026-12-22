@@ -4,9 +4,14 @@ import { app } from "electron";
 import { NATIVE_PROCESS_REGISTRY_FILE, usesNativeProcessRegistry } from "../services/nativeProcessRegistry";
 import { quitStep } from "../terminal/quitConfirmation";
 import { createArtifactToolDispatcher, urgentAlertOutboxStore, wireArtifactToolHandler, wireMemoryToolHandler, wireTaskToolHandler, wireUrgentAlertToolHandler } from "../appToolWiring";
+import { BrowserTools } from "../services/browser/browserTools";
+import { toolPermissionPolicyFor } from "../services/chat/approvals/toolPermissionRules";
+import { chatParticipants } from "../services/chat/members/identity";
+import { liveRunPositions } from "../services/chat/turns/liveRunPositions";
 import { DesktopTasks } from "../services/desktopTasks";
 import { appSkillsSourceRoot } from "./agentDetection";
 import { TaskSync } from "../services/taskSync";
+import { BROWSER_PERMISSION_TOOL } from "../../shared/toolPermissionScope";
 import { memoryProjectName, type MemoryOwnerListValue, type MemorySettingsListRequest, type MemorySettingsListResult } from "../../shared/memory";
 import { MachineApprovalExecutor } from "../services/machineApprovalExecutor";
 import { readOwnProcessIdentity } from "../services/processTermination";
@@ -23,6 +28,7 @@ export function wireAppTools(desktopApp: DesktopApp): void {
   // deletion is an operation there, which every device applies).
   desktopApp.chatService.setConversationDeletedHandler(async (conversation) => {
     sendToMainWindow(desktopApp, "conversations:deleted", conversation.id);
+    desktopApp.browserService.forgetChat(conversation.id);
   });
 
   desktopApp.avatarStudioService = new AvatarStudioService({
@@ -46,6 +52,21 @@ export function wireAppTools(desktopApp: DesktopApp): void {
   // Members' memory lives on the User's server only (shared/memory.ts).
   wireMemoryToolHandler(desktopApp.appMcpService, desktopApp.chatService, () => desktopApp.serverChatLink, () => desktopApp.usageMilestones?.reach("memory_note_written"),
     (provider, cwd) => desktopApp.cliMemorySync.ownMemoryPlaces(provider, cwd), appSkillsSourceRoot);
+
+  desktopApp.appMcpService.setBrowserTools(new BrowserTools({
+    browser: desktopApp.browserService,
+    askUser: (actor, request, signal) => desktopApp.chatService.requestToolPermissionFromTool(actor, request, signal),
+    allowedInChat: async ({ conversationId, participantId }) => {
+      const chat = await desktopApp.storageService.getConversation(conversationId);
+      const member = chat && chatParticipants(chat).find(({ id }) => id === participantId);
+      // Kept while the member's turn lasts: without the chat's messages.
+      const rules = chat && { ...chat, messages: [] };
+      return (url) => Boolean(rules && member && toolPermissionPolicyFor(rules, member, BROWSER_PERMISSION_TOOL, { url }));
+    },
+    turnRuns: (runId) => runId !== undefined && liveRunPositions.has(runId),
+    opened: (actor, url) => desktopApp.chatService.noteOpenedSite(actor.runId, url),
+    log: (event, payload) => void desktopApp.debugLogService.write(event, payload)
+  }));
 
   // Tasks and boards live on the User's server only (shared/tasks.ts); the
   // windows showing them are told when they change.

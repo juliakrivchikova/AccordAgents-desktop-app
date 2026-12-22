@@ -1,6 +1,6 @@
 import { useContext, type ReactNode } from "react";
-import { HoverCard } from "radix-ui";
 import { KeyIcon, SquareIcon } from "@phosphor-icons/react";
+import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 
 import { SESSIONS_WORK_STATUS_LABELS, sessionsCompactDuration, type SessionsWorkStatus } from "../../../shared/mainSessionView";
 import type { MachineListResult } from "../../../shared/machineLink";
@@ -154,8 +154,8 @@ function AgentRowView(props: { row: ChatAgentRowData; detail: string }): JSX.Ele
       data-participant-id={row.id}
       data-member-status={row.status}
     >
-      <HoverCard.Root openDelay={400} closeDelay={60}>
-        <HoverCard.Trigger asChild>
+      <HoverCard openDelay={400} closeDelay={60}>
+        <HoverCardTrigger asChild>
           <button
             type="button"
             className="chat-agent-row-main"
@@ -169,13 +169,11 @@ function AgentRowView(props: { row: ChatAgentRowData; detail: string }): JSX.Ele
             <span className="chat-agent-title">{row.title}</span>
             <RowMeta row={row} environmentPending={environmentPending} />
           </button>
-        </HoverCard.Trigger>
-        <HoverCard.Portal>
-          <HoverCard.Content side="left" align="start" sideOffset={12} collisionPadding={8} className="chat-agent-card" data-testid="chat-agent-card">
-            <ChatAgentCard row={row} detail={props.detail} backgroundTasks={backgroundTasks} environmentPending={environmentPending} />
-          </HoverCard.Content>
-        </HoverCard.Portal>
-      </HoverCard.Root>
+        </HoverCardTrigger>
+        <HoverCardContent side="left" align="start" sideOffset={12} collisionPadding={8} className="chat-agent-card" data-testid="chat-agent-card">
+          <ChatAgentCard row={row} detail={props.detail} backgroundTasks={backgroundTasks} environmentPending={environmentPending} />
+        </HoverCardContent>
+      </HoverCard>
       {row.stop && (
         <IconButton
           size="xs"

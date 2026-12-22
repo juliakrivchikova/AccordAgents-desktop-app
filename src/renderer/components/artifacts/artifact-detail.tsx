@@ -7,6 +7,7 @@ import { ArtifactContentSurface } from "./artifact-content-surface";
 import { IconButton } from "../primitives";
 import { MarkdownText } from "../content/markdown-text";
 import { Delayed } from "@/components/ui/delayed";
+import { useTabSlide } from "@/components/ui/use-tab-slide";
 
 export interface ArtifactCompareState {
   fromVersion: number;
@@ -172,10 +173,11 @@ function ArtifactRevisionSurface(props: {
   const [note, setNote] = useState("");
   // Preview renders the unsaved edit; it never leaves revise mode or drops the edit.
   const [preview, setPreview] = useState(false);
+  const modeTabs = useTabSlide<HTMLDivElement>(preview ? "preview" : "edit");
   return (
     <div className="artifact-content-surface artifact-edit-surface" data-testid="artifact-revision-content">
       <div className="artifact-content-fabs artifact-edit-fabs">
-        <div className="artifact-fab-segment" role="tablist" aria-label="Artifact edit mode">
+        <div ref={modeTabs} className="artifact-fab-segment" role="tablist" aria-label="Artifact edit mode">
           <button
             type="button"
             className={preview ? "is-selected" : undefined}

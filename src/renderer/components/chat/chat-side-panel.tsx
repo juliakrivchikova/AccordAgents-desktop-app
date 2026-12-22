@@ -6,6 +6,7 @@ import { artifactMembersForConversation } from "../../../shared/artifacts";
 import { ArtifactsPanel } from "../artifacts/artifacts-panel";
 import type { ArtifactsState } from "../artifacts/use-artifacts";
 import type { FileLinkRef } from "../content/local-file-link";
+import { BrowserPanel } from "../browser/browser-panel";
 import { FileChangesReviewPanel, RecordedFilePanel } from "../files/file-changes-panel";
 import { AttachmentPanel, FilePanel, PanelFrame } from "../files/file-panel";
 import { AttachmentPanelContext, FileChangesPanelContext, type ChatAttachmentOpenItem } from "../files/file-panel-context";
@@ -162,6 +163,9 @@ export function ChatSidePanel(props: {
         openFileOutside={props.openFileOutside}
       />
     );
+  }
+  if (target?.kind === "browser") {
+    return <BrowserPanel key={props.conversation.id} conversationId={props.conversation.id} onClose={artifacts.closePanel} sharedResize={props.sharedResize} />;
   }
   if (target?.kind === "changes") {
     const reply = replyFileChanges(messagesWithResolved, target.messageId);

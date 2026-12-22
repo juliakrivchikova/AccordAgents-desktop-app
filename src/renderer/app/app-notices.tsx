@@ -1,6 +1,8 @@
 import { HardDrivesIcon, XIcon } from "@phosphor-icons/react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ComponentProps } from "react";
 import { Button } from "@/components/ui/button";
+import { useArrivalClass, useSettled } from "@/components/ui/use-arrival";
+import { cn } from "@/lib/utils";
 import type { MachineInactivityQuestion } from "../../shared/machineLink";
 import { MachineRemoveDialog } from "../components/settings/machine-remove-dialog";
 import { useMachineInactivityQuestions } from "./use-machine-inactivity";
@@ -55,6 +57,7 @@ export function AppNotices(props: {
     }
   }
 
+  const settled = useSettled(props.warningScope);
   const machineQuestions = machineInactivity.questions;
   // Open only while it is still asked: a machine that came back meanwhile
   // settled it, and its Remove would do nothing.
@@ -83,7 +86,7 @@ export function AppNotices(props: {
           corner never shows through it. The error comes first: in a
           long stack it must not be the card scrolled out of view. */}
       {props.error && (
-        <div className="app-notice-card">
+        <NoticeCard arrives={settled}>
           <Notice
             tone="error"
             role="alert"
@@ -91,10 +94,10 @@ export function AppNotices(props: {
           >
             {props.noticeText ? props.noticeText(displayNoticeText(props.error)) : displayNoticeText(props.error)}
           </Notice>
-        </div>
+        </NoticeCard>
       )}
       {props.crashReportsNotice && (
-        <div className="app-notice-card" data-testid="crash-reports-notice">
+        <NoticeCard arrives={settled} data-testid="crash-reports-notice">
           <Notice tone="info" title="Error reports and usage statistics are on">
             <p>
               AccordAgents sends them with a random ID of this installation. You can turn this off in Settings → General.
@@ -110,10 +113,10 @@ export function AppNotices(props: {
               </Button>
             </div>
           </Notice>
-        </div>
+        </NoticeCard>
       )}
       {machineQuestions.map((question) => (
-        <div className="app-notice-card" key={`machine-inactive:${question.machineId}`} data-testid="machine-inactivity-question">
+        <NoticeCard arrives={settled} key={`machine-inactive:${question.machineId}`} data-testid="machine-inactivity-question">
           <Notice
             tone="info"
             icon={HardDrivesIcon}
@@ -134,10 +137,10 @@ export function AppNotices(props: {
               </Button>
             </div>
           </Notice>
-        </div>
+        </NoticeCard>
       ))}
       {props.warnings.map((warning) => (
-        <div className="app-notice-card" key={warning.key}>
+        <NoticeCard arrives={settled} key={warning.key}>
           <Notice
             tone="warning"
             action={
@@ -151,7 +154,7 @@ export function AppNotices(props: {
           >
             {warning.text}
           </Notice>
-        </div>
+        </NoticeCard>
       ))}
       {removing && (
         <MachineRemoveDialog open={removing.open && removingAsked} name={removing.question.name} encrypted online={false} testId="machine-inactivity-remove-dialog"
@@ -160,3 +163,8 @@ export function AppNotices(props: {
     </div>
   );
 }
+
+/** Rises in when it comes, but not when its chat is opened with it. */
+const NoticeCard = ({ arrives, ...props }: ComponentProps<"div"> & { arrives: boolean }): JSX.Element => (
+  <div className={cn("app-notice-card", useArrivalClass(arrives))} {...props} />
+);

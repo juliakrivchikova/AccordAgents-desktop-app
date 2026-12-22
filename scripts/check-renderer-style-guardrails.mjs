@@ -10,15 +10,19 @@ const ignoredDirectories = new Set([".git", "dist", "node_modules", "out", "sign
 const ignoredExtensions = new Set([".avif", ".gif", ".ico", ".jpeg", ".jpg", ".png", ".svg", ".webp", ".woff", ".woff2"]);
 const runtimeCustomProperties = new Set([
   "--bar-height",
+  "--browser-page-clearance",
   "--chat-composer-clearance",
   "--chat-thread-width",
   "--radix-dropdown-menu-content-available-height",
   "--radix-hover-card-content-available-height",
   "--radix-popover-content-available-height",
   "--radix-popover-trigger-width",
+  "--radix-popper-transform-origin",
   "--segmented-tabs-count",
   "--segmented-tabs-min-item-width",
-  "--tasks-board-drawer-width"
+  "--tasks-board-drawer-width",
+  "--ui-tab-from-scale",
+  "--ui-tab-from-x"
 ]);
 const customPropertyDefinitions = new Set();
 const customPropertyUsages = [];

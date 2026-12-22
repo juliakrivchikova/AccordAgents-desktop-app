@@ -21,7 +21,7 @@ const SETTLED_FIELDS = [
   "fileAttachments", "hiddenFromTimeline", "sourceMessageId", "requesterParticipantId", "runId", "turnSegmentId",
   "participantRequestDepth", "participantRequestBatchId", "participantRequestChainRootId", "combinedRequestMessageIds",
   "nativeCommand", "workedMs", "sessionCut", "importNotice", "turnStartedAt", "takenAt", "appMessageSource", "scriptId",
-  "scriptName", "artifactEventId", "accordLaunchMessageId", "interimPosts", "processingTranscript", "fileChanges", "activityEvents", "terminalReason",
+  "scriptName", "artifactEventId", "accordLaunchMessageId", "interimPosts", "processingTranscript", "fileChanges", "openedSites", "activityEvents", "terminalReason",
   "editedAt", "compaction", "memberStop", "accordResolution", "askedParticipantIds", "continuesRunIds", "taskNotice",
   "accordLaunch", "accordLaunchByMainSession", "providerSwitch", "scriptFollowUpOf"
 ] as const satisfies ReadonlyArray<keyof ChatMessageMetadata>;

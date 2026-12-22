@@ -31,7 +31,7 @@
   height: 100%;
   transition:
     transform var(--ui-duration-slow) var(--ui-ease-out),
-    opacity var(--ui-duration-base) var(--ui-ease-out),
+    opacity var(--ui-duration-slow) var(--ui-ease-out),
     visibility 0s linear 0s;
 }
 
@@ -40,9 +40,9 @@
   opacity: 0;
   transform: translateX(-24px);
   transition:
-    transform var(--ui-duration-slow) var(--ui-ease-out),
+    transform var(--ui-duration-base) var(--ui-ease-out),
     opacity var(--ui-duration-base) var(--ui-ease-out),
-    visibility 0s linear var(--ui-duration-slow);
+    visibility 0s linear var(--ui-duration-base);
 }
 
 .app-shell-root.resizing-sidebar .app-shell-sidebar-slot > [data-shell="sidebar"] {
@@ -223,8 +223,12 @@
   /* Under popovers, menus and dialog overlays: a notice never covers a dialog
      or closes it with a stray click. */
   z-index: calc(var(--z-dropdown) + 5);
-  right: 16px;
-  bottom: calc(var(--chat-composer-clearance, 0px) + 16px);
+  /* Beside the browser's page, not over it (browser/use-page-slot.ts), and
+     never past the window's left edge. */
+  right: min(calc(var(--browser-page-clearance, 0px) + 16px), calc(100vw - min(380px, calc(100vw - 32px)) - 16px));
+  bottom: calc(var(--chat-composer-clearance, 0px) + 10px);
+  /* What a new one rises from: past the stack's end it would show a scrollbar. */
+  padding-bottom: 6px;
   display: flex;
   width: min(380px, calc(100vw - 32px));
   /* Never up into the title rows, which drag the window on macOS. */
@@ -236,8 +240,8 @@
   pointer-events: none;
 }
 
-/* A composer's @-mention and slash menus open upward into the same corner. */
-.app-shell-root:has(.mention-menu, .slash-menu) .app-notice-stack {
+/* A composer's popups ("/", "#", "@") open upward into the same corner. */
+.app-shell-root:has(.slash-menu) .app-notice-stack {
   visibility: hidden;
 }
 

@@ -10,7 +10,7 @@ import { buildAntigravityCompactPrompt } from "./cliAgents/gemini/antigravityCom
 import { withoutGoalMarker } from "./cliAgents/gemini/geminiRuns";
 import { acpAutoAnswer } from "./cliAgents/acp/acpRights";
 import { acpTextChunk } from "./cliAgents/acp/acpProtocol";
-import type { CliAgentRunOptions, WarmAgentEntry } from "./cliAgents/types";
+import type { CliAgentOutputCallback, CliAgentRunOptions, WarmAgentEntry } from "./cliAgents/types";
 import { CliAgentRunner } from "./cliAgents";
 import { afterStart, cliParts, startRow } from "./cliAgents/test/cliParts";
 import { WarmAgentClose } from "./cliAgents/warm/warmAgentClose";
@@ -401,8 +401,8 @@ test("agy's own ask_question: its turn ends on the pending call, and the run say
 });
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-const steer = (entry: WarmAgentEntry, prompt: string, signal?: AbortSignal, onTaken?: () => void) =>
-  entry.steer!(prompt, signal, undefined, undefined, undefined, undefined, undefined, onTaken);
+const steer = (entry: WarmAgentEntry, prompt: string, signal?: AbortSignal, onTaken?: () => void, onOutput?: CliAgentOutputCallback) =>
+  entry.steer!(prompt, signal, onOutput, undefined, undefined, undefined, undefined, onTaken);
 /** A turn that has begun in agy (its first output came): a message sent now
  *  meets it running. */
 async function working(entry: WarmAgentEntry, prompt: string, signal?: AbortSignal, onRequest?: Parameters<WarmAgentEntry["run"]>[6], onOutput?: Parameters<WarmAgentEntry["run"]>[2]): Promise<{ reply: Promise<ParticipantRunResult> }> {
@@ -439,6 +439,16 @@ test("a message sent while agy works joins its running turn, as agy's own send-n
     const quiet = start({ ...access("default"), sessionId: "known-session", onPromptSent: () => wrote(), onPromptTaken: () => order.push("running") }).entry;
     await Promise.all([(async () => { await written; await joinedReply(steer(quiet, "Take this now", undefined, () => order.push("sent now"))); })(), run(quiet, "QUIET")]);
     assert.deepEqual(order, ["running", "sent now"]);
+  });
+});
+
+test("a page that was opening as a message joined the turn is a site of that message's reply", async () => {
+  await withFakeAgy(async (start) => {
+    const { entry } = start({ ...access("default"), sessionId: "known-session" });
+    const first = (await working(entry, "BROWSE SLOW")).reply;
+    const sites: string[] = [];
+    await Promise.all([first, joinedReply(steer(entry, "LOADED", undefined, undefined, (event) => { if (event.openedSite) sites.push(event.openedSite.url); }))]);
+    assert.deepEqual(sites, ["https://a.dev/"]);
   });
 });
 

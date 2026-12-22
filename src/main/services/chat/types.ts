@@ -35,6 +35,8 @@ export interface ChatMemberAccess {
   /** It saves a new variable into Settings → Environment without a card
    *  (EnvironmentSaves.savesNewVariablesWithoutCard), as this turn read it. */
   saveEnvironmentWithoutAsking?: boolean;
+  /** It has the chat's browser (memberHasBrowser), as this turn read it. */
+  browser?: boolean;
 }
 
 export type ChatPromptContextScope = ChatPromptContextPointerScope;
@@ -83,6 +85,8 @@ export interface ChatAppMcpGateway {
   }): { url: string; token: string } | undefined;
   revokeToken?(token: string): void;
   updateToken?(token: string, grant: ChatAppMcpTokenGrant): { url: string; token: string } | undefined;
+  /** The browser's tools are here (the desktop app) and the User lets members use them. */
+  offersBrowserTools?(): boolean;
   clientStatus?(clientGenerationId: string): AppMcpClientStatus | undefined;
 }
 

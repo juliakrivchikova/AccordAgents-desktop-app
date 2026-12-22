@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { CaretRightIcon } from "@phosphor-icons/react";
 
+import { Fold } from "@/components/ui/fold";
 import { LoadingBar } from "@/components/ui/loading-bar";
 import type { SidePanelFoldState } from "../tasks/side-panel-folds";
 
@@ -64,7 +65,8 @@ export const SidePanelSection = ({
         {status && <div className="chat-side-section-status">{status}</div>}
         {action && <div className="chat-side-section-action">{action}</div>}
       </div>
-      {open && children}
+      {/* The first rows to arrive open the section at once: only a toggle moves it. */}
+      <Fold key={staticHeader ? "static" : "folds"} open={open} className="chat-side-fold-body">{children}</Fold>
     </div>
   );
 };
@@ -104,7 +106,7 @@ export const SidePanelSubfold = ({
         <span className="chat-side-fold-title">{title}</span>
         <span className="chat-side-fold-count">{count}</span>
       </button>
-      {open && children}
+      <Fold open={open} className="chat-side-fold-body">{children}</Fold>
     </div>
   );
 };

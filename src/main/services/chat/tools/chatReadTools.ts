@@ -27,7 +27,7 @@ import { chatMessagesAround, chatMessagesPage, readFilters } from "./chatMessage
 import { readOtherChatAttachmentsViaServer, readOtherChatViaServer } from "../../memoryTools";
 import { CHAT_ATTACHMENTS_LIST_MAX } from "../../../../shared/memory";
 import { messageAtMoment, messageSettledBefore } from "../../messageAtMoment";
-import { appMcpToolNamesFor, appToolCapabilitiesForRolePolicy, memberToolCapabilities } from "../turns/promptSections";
+import { appMcpToolNamesFor, appToolCapabilitiesForRolePolicy, memberHasBrowser, memberToolCapabilities } from "../turns/promptSections";
 import { accordFromAnySessionOn, compactWithoutAskingOn } from "../../../../shared/newChatDefaults";
 import { memberCompactionRightNow } from "../compaction/compactionRight";
 import type { ChatAppMcpActor } from "../types";
@@ -38,7 +38,7 @@ import type { ChatDependencies } from "../dependencies";
 export class ChatReadTools {
   constructor(
     private readonly chat: Pick<ChatModules, "attachments" | "backgroundTasks" | "memberSessions" | "store">,
-    private readonly deps: Pick<ChatDependencies, "cliRunner" | "debugLogs" | "settings">
+    private readonly deps: Pick<ChatDependencies, "appMcp" | "cliRunner" | "debugLogs" | "settings">
   ) {}
 
   /** The chat as saved, with the member asking (still in it). */
@@ -153,14 +153,14 @@ export class ChatReadTools {
             roleVersion: role?.version ?? participant.roleConfigVersion,
             behaviorRuleIds: normalizeBehaviorRuleIds(participant.behaviorRuleIds)
           }),
-          appToolCapabilities: memberToolCapabilities(appToolCapabilitiesForRolePolicy(
+          appToolCapabilities: [...memberToolCapabilities(appToolCapabilitiesForRolePolicy(
             role?.appToolCapabilities,
             role?.participantDefaults,
             // Its tools as its turns get them: compaction by the User's switch now.
             { ...normalizeChatAgentPermissions(participant.permissions), requestCompaction: memberCompactionRightNow(conversation, participant, compactSwitchOn) },
             isMainSession,
             accordFromAnySessionOn(settings.newChatDefaults) && participant.roleConfigId !== CHAT_ADMINISTRATOR_ROLE_ID
-          ), { kind: participant.kind, mainSessionChat, isMainSession }),
+          ), { kind: participant.kind, mainSessionChat, isMainSession }), ...(memberHasBrowser(this.deps.appMcp, participant) ? ["browser.use" as const] : [])],
           kind: participant.kind,
           model: participant.model,
           reasoningEffort: participant.reasoningEffort,

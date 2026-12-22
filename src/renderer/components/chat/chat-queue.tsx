@@ -3,6 +3,7 @@ import { InfoIcon, PencilSimpleIcon, XIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
 import { queuedBeforeReply } from "../../../shared/timelineBottom";
+import { splitPickedElements, withPickedElements } from "../../../shared/pickedElements";
 import { userQueueOf, waitingMessagesOfAll } from "../../../shared/waitingMessages";
 import type { ChatMessage } from "../../../shared/types";
 import { IconButton } from "../primitives";
@@ -126,7 +127,10 @@ export function ChatQueueSendAll({ sendAll, onSendNow }: {
  *  keeps her text to copy. */
 export function ChatQueuedMessageEditor({ edit, original }: { edit: QueueEdit; original: string }): JSX.Element {
   const editor = useContext(ChatQueueEditContext);
-  const [text, setText] = useState(edit.content || original);
+  // The elements she picked stay with the message: its chips are under the edit.
+  const { text: words, elements } = splitPickedElements(edit.content || original);
+  const [text, setText] = useState(words);
+  const save = (): void => void editor?.save(withPickedElements(text, elements));
   const [copied, setCopied] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
   const open = edit.phase === "editing";
@@ -141,7 +145,7 @@ export function ChatQueuedMessageEditor({ edit, original }: { edit: QueueEdit; o
       editor?.cancel();
     } else if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
-      void editor?.save(text);
+      save();
     }
   };
   return (
@@ -159,7 +163,7 @@ export function ChatQueuedMessageEditor({ edit, original }: { edit: QueueEdit; o
           <>
             <IconButton size="xs" icon={InfoIcon} label="About editing a queued message" tooltip={HELD_NOTE} />
             <Button variant="ghost" size="xs" disabled={edit.phase === "saving"} data-testid="chat-queued-editor-cancel" onClick={() => editor?.cancel()}>Cancel</Button>
-            <Button size="xs" disabled={!open || !text.trim()} data-testid="chat-queued-editor-save" onClick={() => void editor?.save(text)}>
+            <Button size="xs" disabled={!open || !(text.trim() || elements.length)} data-testid="chat-queued-editor-save" onClick={save}>
               {edit.phase === "saving" ? "Saving…" : "Save"}
             </Button>
           </>

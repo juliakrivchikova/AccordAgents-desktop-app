@@ -63,9 +63,11 @@
   --ui-control-sm: 28px;
   --ui-control-md: 32px;
   --ui-reading-width: 768px;
+  /* Motion: hover, press and everything that leaves; popups, folds and
+     marks that move; side panels that come in. */
   --ui-duration-fast: 120ms;
-  --ui-duration-base: 180ms;
-  --ui-duration-slow: 240ms;
+  --ui-duration-base: 160ms;
+  --ui-duration-slow: 200ms;
   --ui-ease-out: cubic-bezier(0.2, 0, 0, 1);
   --ui-ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
   color-scheme: light;

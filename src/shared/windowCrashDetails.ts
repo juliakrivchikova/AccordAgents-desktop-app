@@ -41,7 +41,7 @@ export type WindowScreenTerminal = "terminal";
 /** What a chat shows beside its timeline: a thread, the members (sessions
  *  view), the Accord, a task, the documents, a file, an attachment, a
  *  reply's changed files or the project's files. */
-export const WINDOW_SCREEN_CHAT_PANELS = ["thread", "members", "member", "accord", "task", "documents", "file", "attachment", "changes", "project"] as const;
+export const WINDOW_SCREEN_CHAT_PANELS = ["thread", "members", "member", "accord", "task", "documents", "file", "attachment", "changes", "project", "browser"] as const;
 export type WindowScreenChatPanel = typeof WINDOW_SCREEN_CHAT_PANELS[number];
 export type WindowScreenPanel = WindowScreenTerminal | WindowScreenChatPanel;
 export const WINDOW_SCREEN_PANELS: readonly WindowScreenPanel[] = ["terminal", ...WINDOW_SCREEN_CHAT_PANELS];

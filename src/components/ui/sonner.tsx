@@ -58,6 +58,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
         style: {
           fontFamily: "var(--font-body)",
           fontSize: "var(--ui-fs-13)",
+          transitionDuration: "var(--ui-duration-slow)",
         },
       }}
       {...props}

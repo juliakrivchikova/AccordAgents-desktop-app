@@ -31,7 +31,7 @@ export function codexMcpServerStatus(name: string, entry: Record<string, unknown
   const auth = entry ? stringField(entry, "authStatus") : undefined;
   if (runtime === "connected" || (!runtime && startup === "ready")) return { name, status: "connected" };
   if (runtime === "disabled") return { name, status: "disabled" };
-  if (runtime === "authenticationRequired" || auth === "notLoggedIn") return { name, status: "needs-auth" };
+  if (runtime === "authenticationRequired" || auth === "notLoggedIn" || (!runtime && startup === "authenticationRequired")) return { name, status: "needs-auth" };
   if (runtime === "starting" || runtime === "notStarted" || (!runtime && startup === "starting")) return { name, status: "pending" };
   return { name, status: "failed" };
 }

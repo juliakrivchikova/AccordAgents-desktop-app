@@ -9,9 +9,9 @@ import {
   APP_CHAT_SEND_MESSAGE_TOOL, APP_CHAT_SET_TITLE_TOOL, APP_CHAT_DELEGATE_TASK_TOOL, APP_CHAT_START_ACCORD_TOOL,
   APP_CHAT_COMPACT_PARTICIPANT_TOOL, APP_CHAT_ANSWER_APPROVAL_TOOL, APP_CHAT_ASK_USER_TOOL, APP_CHAT_STOP_PARTICIPANT_TOOL,
   APP_ARTIFACT_TOOL_NAMES, APP_SCRIPT_TOOL_NAMES, APP_MEMORY_TOOL_NAMES, APP_TASK_TOOL_NAMES, APP_URGENT_ALERT_TOOL, APP_TOOL_PERMISSION_WAIT_MS,
-  APP_ENVIRONMENT_SAVE_TOOL
+  APP_ENVIRONMENT_SAVE_TOOL, isAppBrowserTool
 } from "../../../shared/appMcpToolContracts";
-import { appToolPolicyDenialCode, diagnosticToolName, structuredToolDenialCode, toolImageResult, toolTextResult } from "./toolResults";
+import { appToolPolicyDenialCode, diagnosticToolName, structuredToolDenialCode, toolImageResult, toolPartsResult, toolTextResult } from "./toolResults";
 import type { AppMcpActor } from "./types";
 import type { AppMcpModules } from "./modules";
 import type { AppMcpDependencies } from "./dependencies";
@@ -123,6 +123,13 @@ export class ToolCalls {
         throw new Error("Scheduled tasks are not available on this host yet.");
       }
       return toolTextResult(await this.mcp.toolHandlers.scriptToolHandler(actor, record.name, record.arguments));
+    }
+    if (isAppBrowserTool(record.name)) {
+      const { browserTools } = this.mcp.toolHandlers;
+      if (!browserTools || !hasChatAppToolCapability(actor.capabilities, "browser.use")) {
+        throw new Error("The browser is not available to this member.");
+      }
+      return toolPartsResult(await browserTools.call(actor, record.name, record.arguments, signal));
     }
     if (record.name === APP_ENVIRONMENT_SAVE_TOOL) {
       if (!this.mcp.toolHandlers.environmentToolHandler) {

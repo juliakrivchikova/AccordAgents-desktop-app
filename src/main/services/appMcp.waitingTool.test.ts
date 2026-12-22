@@ -70,6 +70,32 @@ test("the CLI giving up on a waiting call aborts the wait", async () => {
   }
 });
 
+test("the wait of a client that takes only JSON (Antigravity's) ends with its connection too", { timeout: 5_000 }, async () => {
+  const service = new AppMcpService();
+  let asked!: () => void;
+  const open = new Promise<void>((resolve) => { asked = resolve; });
+  const aborted = new Promise<void>((resolve) => {
+    service.setConnectorSignInHandler((_actor, _request, signal) => new Promise((settle) => {
+      asked();
+      signal?.addEventListener("abort", () => { resolve(); settle({ status: "expired" }); });
+    }));
+  });
+  await service.start();
+  try {
+    const connection = service.issueToken(GRANT)!;
+    const request = http.request(connection.url, {
+      method: "POST", headers: { "content-type": "application/json", accept: "application/json", authorization: `Bearer ${connection.token}` }
+    });
+    request.on("error", () => undefined);
+    request.end(JSON.stringify(call(10)));
+    await open;
+    request.destroy();
+    await aborted;
+  } finally {
+    await service.stop();
+  }
+});
+
 test("a client that takes only JSON gets a plain JSON answer", async () => {
   const service = new AppMcpService();
   service.setConnectorSignInHandler(async () => ({ status: "connected" }));
@@ -132,6 +158,32 @@ test("a notifications/cancelled for a waiting call ends its wait, as the stream 
     const cancel = await post(connection.url, connection.token, { jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 21, reason: "timeout" } }, "application/json, text/event-stream");
     cancel.response.resume();
     await aborted;
+  } finally {
+    await service.stop();
+  }
+});
+
+test("a waiting call is still cancelled by its id once the member's grant was updated", { timeout: 5_000 }, async () => {
+  const service = new AppMcpService();
+  let gone!: () => void;
+  const aborted = new Promise<void>((resolve) => { gone = resolve; });
+  service.setConnectorSignInHandler((_actor, request, signal) => new Promise((settle) => {
+    signal?.addEventListener("abort", () => {
+      if (JSON.stringify(request).includes("Sentry")) gone();
+      settle({ status: "expired" });
+    });
+  }));
+  await service.start();
+  try {
+    const { url, token } = service.issueToken(GRANT)!;
+    (await post(url, token, call(31), "text/event-stream")).response.resume();
+    // Another request: JSON-RPC tells 31 from "31".
+    const other = { ...call(31), id: "31", params: { name: APP_CONNECTOR_SIGN_IN_TOOL, arguments: { connector: "claude.ai Linear" } } };
+    const { request } = await post(url, token, other, "text/event-stream");
+    service.updateToken(token, { ...GRANT, runId: "next" });
+    (await post(url, token, { jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 31 } }, "text/event-stream")).response.resume();
+    await aborted;
+    request.destroy();
   } finally {
     await service.stop();
   }

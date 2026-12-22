@@ -14,7 +14,7 @@
 
 import path from "node:path";
 import type { AgentToolSurface } from "../../shared/agentToolSurface";
-import type { ChatAgentActivityKind } from "../../shared/types";
+import type { ChatAgentActivityKind, ChatOpenedSite } from "../../shared/types";
 import { claudeRunningTitle } from "./claudeRunningTitle";
 
 /** Where Claude Code cuts a command, a pattern or a URL in its line (its
@@ -38,6 +38,9 @@ export interface ClaudeToolActivityContext {
   /** MCP servers by the name their tools carry (`claude_ai_Context7`), as
    *  the CLI named them in `system/init` (`claude.ai Context7`). */
   mcpServerNames?: ReadonlyMap<string, string>;
+  /** Sites the calls still running open, by the call's id: opened once the
+   *  call has answered. */
+  openingSites?: Map<string, ChatOpenedSite[]>;
   /** What the CLI said in `system/init` its session can use. */
   toolSurface?: AgentToolSurface;
 }
@@ -435,6 +438,16 @@ export function antigravityArgument(args: Record<string, unknown> | undefined, k
   }
 }
 
+/** What agy's `call_mcp_tool` calls: the server, its tool and the tool's
+ *  arguments. None without a tool. */
+export function antigravityMcpCall(args: Record<string, unknown> | undefined): { server?: string; tool: string; input: unknown } | undefined {
+  const text = (...keys: string[]): string | undefined => keys.map((key) => antigravityArgument(args, key))
+    .find((value): value is string => typeof value === "string" && value.trim() !== "")?.trim();
+  const server = text("ServerName", "serverName", "server");
+  const tool = text("ToolName", "toolName", "tool");
+  return tool ? { ...(server ? { server } : {}), tool, input: antigravityArgument(args, "Arguments") ?? antigravityArgument(args, "arguments") } : undefined;
+}
+
 /** The command an agy `run_command` call runs. */
 export function antigravityCommandLine(args: Record<string, unknown> | undefined): string | undefined {
   const value = antigravityArgument(args, "CommandLine");
@@ -521,10 +534,9 @@ export function antigravityToolActivity(name: string, args: Record<string, unkno
       return row(url ? `Fetching ${url}` : "Fetching URL", "web");
     }
     case "call_mcp_tool": {
-      const server = text("ServerName");
-      const tool = text("ToolName");
-      const called = [server, tool].filter(Boolean).join(".");
-      return row(called ? `Calling ${called}` : summary ?? "Calling MCP tool", "tool", jsonDetail(antigravityArgument(args, "Arguments"), server));
+      const call = antigravityMcpCall(args);
+      const called = [call?.server, call?.tool].filter(Boolean).join(".");
+      return row(called ? `Calling ${called}` : summary ?? "Calling MCP tool", "tool", jsonDetail(call?.input, call?.server));
     }
     default: {
       // An MCP tool agy calls by its own name: mcp_<server>_<tool>.

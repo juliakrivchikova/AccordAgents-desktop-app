@@ -1,6 +1,7 @@
 import { memo, type ReactNode, useEffect, useMemo, useState } from "react";
-import { ArrowSquareInIcon, CaretRightIcon, GearSixIcon, MagnifyingGlassIcon, NotePencilIcon } from "@phosphor-icons/react";
+import { ArrowSquareInIcon, GearSixIcon, MagnifyingGlassIcon, NotePencilIcon } from "@phosphor-icons/react";
 
+import { Fold, FoldCaret } from "@/components/ui/fold";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { HistoryLoadingState } from "@/renderer/components/loading-states";
 import { EmptyState, IconButton } from "@/renderer/components/primitives";
@@ -10,7 +11,7 @@ import { DeleteConfirmationDialog } from "../settings/delete-confirmation-dialog
 import type { ConversationSummary } from "../../../shared/types";
 import { SidebarSessionRow } from "./sidebar-session-row";
 import { SidebarProjectRow, type SidebarProjectActions } from "./sidebar-project-row";
-import { CARET, ROW } from "./sidebar-row-classes";
+import { ROW } from "./sidebar-row-classes";
 import {
   SidebarSessionContextMenu,
   type SidebarChatFork,
@@ -254,9 +255,7 @@ export const Sidebar = memo(function Sidebar({
               const visibleSessions = expanded ? group.sessions : group.sessions.slice(0, INITIAL_PROJECT_SESSION_LIMIT);
               const extraCount = group.sessions.length - INITIAL_PROJECT_SESSION_LIMIT;
               return (
-                // The project's row and its chats' rows keep the same 1px gap
-                // between them, so two highlighted rows never touch.
-                <section key={group.key} className="flex min-w-0 flex-col gap-px" data-testid="project-group" data-project-key={group.key}>
+                <section key={group.key} className="min-w-0" data-testid="project-group" data-project-key={group.key}>
                   <SidebarProjectRow
                     label={group.label}
                     repoPath={group.isNoProject ? undefined : group.repoPath}
@@ -266,22 +265,26 @@ export const Sidebar = memo(function Sidebar({
                     onNewChat={() => onNewProjectSession(group.repoPath)}
                     actions={projectActions}
                   />
-                  {!collapsed && (
-                    <div className={GROUP_BODY}>
-                      {visibleSessions.map((summary) => renderSessionRow(summary, "project"))}
-                      {extraCount > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => toggleAllSessions(group.key)}
-                          aria-expanded={expanded}
-                          data-testid={expanded ? "project-show-less" : "project-show-more"}
-                          className={cn(ROW, "pl-7 text-ui-12 text-ui-text-3 hover:text-ui-text-2")}
-                        >
-                          {expanded ? "Show less" : `Show ${extraCount} more`}
-                        </button>
-                      )}
-                    </div>
-                  )}
+                  {/* The project's row and its chats' rows keep the same 1px gap
+                      between them, so two highlighted rows never touch. */}
+                  <Fold open={!collapsed} className={cn(GROUP_BODY, "pt-px")}>
+                    {() => (
+                      <>
+                        {visibleSessions.map((summary) => renderSessionRow(summary, "project"))}
+                        {extraCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => toggleAllSessions(group.key)}
+                            aria-expanded={expanded}
+                            data-testid={expanded ? "project-show-less" : "project-show-more"}
+                            className={cn(ROW, "pl-7 text-ui-12 text-ui-text-3 hover:text-ui-text-2")}
+                          >
+                            {expanded ? "Show less" : `Show ${extraCount} more`}
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </Fold>
                 </section>
               );
             })
@@ -291,10 +294,10 @@ export const Sidebar = memo(function Sidebar({
             <section className="mt-1 min-w-0" data-testid="archived-group">
               <button type="button" onClick={() => updateSidebarSections((sections) => ({ archivedCollapsed: !sections.archivedCollapsed }))} aria-expanded={!archivedCollapsed} data-testid="archived-toggle" className={SECTION_TOGGLE}>
                 <span className="min-w-0 flex-1 truncate">Archived</span>
-                <CaretRightIcon className={cn(CARET, !archivedCollapsed && "rotate-90")} aria-hidden />
+                <FoldCaret />
                 <span className="tabular-nums text-ui-11 font-normal">{archivedSessions.length}</span>
               </button>
-              {!archivedCollapsed && <div className={GROUP_BODY}>{archivedSessions.map((summary) => renderSessionRow(summary, "archived"))}</div>}
+              <Fold open={!archivedCollapsed} motion="fade" className={GROUP_BODY}>{() => archivedSessions.map((summary) => renderSessionRow(summary, "archived"))}</Fold>
             </section>
           )}
         </SidebarSessionContextMenu>
@@ -338,8 +341,7 @@ Sidebar.displayName = "Sidebar";
 const SECTION_LABEL = "flex h-6 min-w-0 items-center gap-1 px-2 pt-1 text-left text-ui-12 font-medium text-ui-text-3";
 /** A section heading that folds its group: the whole row is the target. */
 const SECTION_TOGGLE = cn(SECTION_LABEL, "w-full rounded-ui-8 hover:text-ui-text-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ui-focus-ring");
-/** A group opening: its rows fade and slide in; closing is immediate. */
-const GROUP_BODY = "flex min-w-0 flex-col gap-px animate-in fade-in-0 slide-in-from-top-1 duration-180 ease-ui-out";
+const GROUP_BODY = "flex min-w-0 flex-col gap-px";
 
 /** A top-level list of chats (Pinned, Recents): a heading that folds it. */
 function SidebarSection({
@@ -359,9 +361,9 @@ function SidebarSection({
     <section className="min-w-0 pb-1" data-testid={testId}>
       <button type="button" onClick={() => onOpenChange(!open)} aria-expanded={open} data-testid={`${testId}-toggle`} className={SECTION_TOGGLE}>
         <span className="min-w-0 truncate">{label}</span>
-        <CaretRightIcon className={cn(CARET, open && "rotate-90")} aria-hidden />
+        <FoldCaret />
       </button>
-      {open && <div className={GROUP_BODY}>{children}</div>}
+      <Fold open={open} className={GROUP_BODY}>{children}</Fold>
     </section>
   );
 }

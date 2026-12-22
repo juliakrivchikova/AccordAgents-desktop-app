@@ -150,6 +150,16 @@ In `src/main/services`, most of them a facade and a folder of parts:
   startup, `clearInterruptedRuns` preserves nonterminal remote runs.
   `RunOwners.recoverStaleChatRun` reconciles stale local state and adds an
   interrupted-run warning when it marks pending replies interrupted.
+- `browser/`: the browser in a chat's right panel, after Claude's desktop app.
+  `browserService.ts` keeps each chat's tabs; a tab (`browserTab.ts`) is a
+  `WebContentsView` drawn over the slot the panel reports
+  (`src/renderer/components/browser/use-page-slot.ts`). It lies above all HTML,
+  so while a menu or a dialog covers it the panel shows a still of the page.
+  `devServers.ts` runs what the project's `.claude/launch.json` lists
+  (`launchConfig.ts`) and stops it when the app quits. `browserTools.ts` is the
+  same browser for members (`app_browser_*`), `memberAccess.ts` which pages they
+  open without asking, `pageControl.ts` their clicks and keys over CDP. Pages
+  have a session of their own, apart from the app's (`browserSession.ts`).
 - `git.ts`: wraps `git` for repository inspection and the `GitDiffMode` values;
   `pasted` mode bypasses git.
 - `command.ts`: `runCommand`, the helper many subprocess callers use (others

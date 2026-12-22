@@ -23,6 +23,7 @@ import type { SelfCompactionEnd } from "./selfCompactionMarks";
 import { CHAT_WARM_AGENT_IDLE_TIMEOUT_MS } from "../constants";
 import { startFailedOnMissingPath } from "../host/runFolders";
 import { chatParticipants, cliParticipantWithHost, participantForRun, upsertSession } from "../members/identity";
+import { saveLateToolSurface } from "../members/toolSurfaces";
 import {
   agentModeForSession, appMcpClientGenerationIdFor, cliParticipantForSession, runPathForParticipant,
   warmAgentContextKey
@@ -32,7 +33,7 @@ import { waitForParticipantTurnReservation } from "../turns/turnOrder";
 import { chatHistoryFiles } from "../store/chatFolder";
 import { createChatMessage } from "../store/messages";
 import {
-  appMcpToolInventoryKeyFor, appMcpToolNamesFor, appToolCapabilitiesForRun, preauthorizedAppMcpToolNamesFor
+  appMcpToolInventoryKeyFor, appMcpToolNamesFor, appToolCapabilitiesForRun, memberHasBrowser, preauthorizedAppMcpToolNamesFor
 } from "../turns/promptSections";
 import { emitChatRunFailure, emitProgress } from "../turns/replyMessages";
 import type { ChatAppMcpTokenGrant, ParticipantTurnReservation, ProgressCallback } from "../types";
@@ -354,7 +355,8 @@ export class Compaction {
     saveEnvironmentWithoutAsking: boolean,
     memoryList: string | undefined
   ): CliAgentRunOptions {
-    const appToolCapabilities = appToolCapabilitiesForRun(conversation, participant, session, permissions, accordFromAnySession);
+    const browser = memberHasBrowser(this.deps.appMcp, participant);
+    const appToolCapabilities = appToolCapabilitiesForRun(conversation, participant, session, permissions, accordFromAnySession, browser);
     const appMcpToolNames = appMcpToolNamesFor(appToolCapabilities);
     const appMcpToolInventoryKey = appMcpToolInventoryKeyFor(appMcpToolNames);
     const appMcpClientGenerationId = appMcpClientGenerationIdFor(conversation, participant, session, appMcpToolInventoryKey);
@@ -405,7 +407,7 @@ export class Compaction {
       // The session's instructions, as its next turn gives them: Claude Code
       // renders its system prompt again from them once it has compacted. The
       // prompt fallback is never sent for a resumed session.
-      role: session.roleRuntime === "prompt-fallback" ? undefined : this.chat.agentEnvironment.cliRoleOptions(conversation, participant, session, { agentMode, permissions, saveEnvironmentWithoutAsking }, workspacePath, "",
+      role: session.roleRuntime === "prompt-fallback" ? undefined : this.chat.agentEnvironment.cliRoleOptions(conversation, participant, session, { agentMode, permissions, saveEnvironmentWithoutAsking, browser }, workspacePath, "",
         memoryList),
       ...(participant.kind === "claude-code" ? { claudeSessionName: claudeMemberSessionName(participant.handle, conversation.id) } : {}),
       appMcp: appMcp
@@ -428,6 +430,7 @@ export class Compaction {
         onReplyStarted: grantBeforeStart,
         onSelfResumedTurn: (turn) => this.chat.selfResumedTurns.handleSelfResumedTurn(conversation.id, participant.id, turn),
         onBackgroundTasksChanged: (tasks, environmentPending, lost) => this.chat.backgroundTasks.handleBackgroundTasksChanged(conversation.id, participant.id, tasks, environmentPending, lost),
+        onToolSurfaceChanged: (surface, sessionId) => saveLateToolSurface(this.chat, this.deps, { conversationId: conversation.id, participantId: participant.id, sessionId }, surface),
         // Started with suggestions on, as a turn starts it; the compaction
         // itself is not a reply a suggestion follows.
         onPromptSuggestion: (text) => this.chat.promptSuggestions.receiveMemberPromptSuggestion({

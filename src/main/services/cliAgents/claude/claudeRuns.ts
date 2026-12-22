@@ -456,6 +456,7 @@ export class ClaudeRuns {
             origin: warm.origin,
             onSelfResumedTurn: warm.onSelfResumedTurn,
             onBackgroundTasksChanged: warm.onBackgroundTasksChanged,
+            onToolSurfaceChanged: warm.onToolSurfaceChanged,
             onReplyStarted: (start) => {
               replyStarted = true;
               // Its CLI began on this message (a new process announced its reply before it existed, for its grant).

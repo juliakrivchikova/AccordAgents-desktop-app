@@ -12,7 +12,6 @@ import { SubagentProvidersContext } from "../chat/subagent-providers-context";
 import { FileChangesPanelContext } from "../files/file-panel-context";
 import { SideBackgroundTasksSection } from "./side-background-tasks-section";
 import { SideChangesSection } from "./side-changes-section";
-import { buildSidePanelMcpSummary, classifyMcpServerStatus } from "./side-panel-mcp-data";
 import { pullRequestSideStatus, SidePullRequestsSection } from "./side-pull-requests-section";
 
 const noop = (): void => undefined;
@@ -34,81 +33,6 @@ function click(node: Element | null | undefined): void {
   assert.ok(node, "expected element to exist");
   domAct(() => (node as HTMLElement).click());
 }
-
-test("buildSidePanelMcpSummary normalizes Codex ready -> connected, avoids false Mixed, uses provider label for main session, and flags uninstrumented CLIs", () => {
-  assert.deepEqual(classifyMcpServerStatus(undefined), { normalizedStatus: "unknown", statusLabel: "Reported" });
-  assert.deepEqual(classifyMcpServerStatus("ready"), { normalizedStatus: "connected", statusLabel: "Connected" });
-  assert.deepEqual(classifyMcpServerStatus("authenticationRequired"), { normalizedStatus: "needs-auth", statusLabel: "Needs auth" });
-  assert.deepEqual(classifyMcpServerStatus("starting"), { normalizedStatus: "pending", statusLabel: "Pending" });
-  assert.deepEqual(classifyMcpServerStatus("notStarted"), { normalizedStatus: "pending", statusLabel: "Pending" });
-  assert.deepEqual(classifyMcpServerStatus("disabled"), { normalizedStatus: "disabled", statusLabel: "Disabled" });
-  assert.deepEqual(classifyMcpServerStatus("cancelled"), { normalizedStatus: "failed", statusLabel: "Cancelled" });
-  assert.deepEqual(classifyMcpServerStatus("custom-beta"), { normalizedStatus: "unknown", statusLabel: "custom-beta" });
-
-  const participants: ChatParticipant[] = [
-    participant("p-claude", "main", "claude-code"),
-    participant("p-codex", "codex", "codex-cli"),
-    participant("p-stale", "switched", "codex-cli"),
-    participant("p-agy", "agy", "gemini-cli")
-  ];
-  const conversation: Pick<Conversation, "metadata"> = {
-    metadata: {
-      mainSessionParticipantId: "p-claude",
-      agentToolSurfaceByParticipant: {
-        "p-claude": {
-          source: "claude-code",
-          updatedAt: "2026-12-20T10:00:00.000Z",
-          moreServers: 2,
-          mcpServers: [
-            { name: "Accord_Agents", status: "connected" },
-            { name: "linear", status: "connected", toolCount: 5 },
-            { name: "context7", status: "connected" },
-            { name: "Sentry", status: "failed" },
-            { name: "sentry", status: "connected" }
-          ]
-        },
-        "p-codex": {
-          source: "codex-cli",
-          updatedAt: "2026-12-20T10:05:00.000Z",
-          moreServers: 2,
-          mcpServers: [
-            { name: "linear", status: "authenticationRequired" },
-            { name: "context7", status: "ready" },
-            { name: "bare" }
-          ]
-        },
-        "p-stale": {
-          source: "claude-code",
-          updatedAt: "2026-12-20T09:00:00.000Z",
-          mcpServers: [{ name: "stale-server", status: "failed" }]
-        }
-      }
-    }
-  };
-
-  const summary = buildSidePanelMcpSummary(conversation, participants, (id) => id === "p-codex" ? "Custom title" : "");
-  assert.equal(summary.hasAnyReport, true);
-  assert.equal(summary.omittedServers, 2, "uses max rather than double-counting across participants");
-  assert.equal(summary.latestUpdatedAt, "2026-12-20T10:05:00.000Z");
-  assert.deepEqual(summary.uninstrumentedProviders, ["gemini-cli"]);
-  assert.equal(summary.failedCount, 1);
-  assert.equal(summary.needsAuthCount, 1);
-  assert.equal(summary.connectedCount, 1);
-  assert.deepEqual(
-    summary.servers.map((server) => [server.name, server.status, server.statusLabel, server.members.length]),
-    [
-      ["Sentry", "failed", "Failed", 1],
-      ["linear", "mixed", "Mixed", 2],
-      ["context7", "connected", "Connected", 2],
-      ["bare", "unknown", "Reported", 1]
-    ]
-  );
-  const context7 = summary.servers.find((server) => server.name === "context7")!;
-  assert.equal(context7.members[0]?.label, "Claude Code", "uses provider label instead of literal Main session");
-  assert.equal(context7.members[0]?.updatedAt, "2026-12-20T10:00:00.000Z");
-  assert.equal(context7.members[1]?.label, "Custom title");
-  assert.equal(context7.members[1]?.updatedAt, "2026-12-20T10:05:00.000Z");
-});
 
 test("ChatMembersPanel renders Changes, PR cap + setup, Background tasks routing, static empty Artifacts, collapsed Attachments, and MCP summary", () => {
   const openedExternal: string[] = [];

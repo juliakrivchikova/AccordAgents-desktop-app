@@ -1,4 +1,5 @@
 import { keepingReaderAtLatest } from "../chat/chatScroll.js";
+import { mobileSharedRules } from "../members/avatars.js";
 import { applyDock } from "../shell/home.js";
 import { hubPhoneGet } from "../sync/serverReads.js";
 
@@ -127,19 +128,45 @@ function downloadFileFromBase64(dataBase64, mimeType, filename) {
   setTimeout(function () { URL.revokeObjectURL(url); }, 60_000);
 }
 
+/** Chips of the page elements she picked for her message on the computer (shared/pickedElements.ts). */
+export function pickedElementChips(entry) {
+  return pickedElementsOf(entry).map(pickedElementChip);
+}
+
+function pickedElementsOf(entry) {
+  const shared = entry.author === "you" ? mobileSharedRules() : undefined;
+  return shared && typeof shared.splitPickedElements === "function" ? shared.splitPickedElements(String(entry.content || "")).elements : [];
+}
+
+function pickedElementChip(element) {
+  const label = mobileSharedRules().pickedElementLabel(element);
+  const chip = document.createElement("div");
+  chip.className = "message-file-chip is-element";
+  const name = document.createElement("span");
+  name.className = "message-file-chip-name";
+  name.textContent = (label.tag + " " + label.words).trim();
+  const page = document.createElement("span");
+  page.className = "message-file-chip-meta";
+  page.textContent = label.page;
+  chip.append(name, page);
+  return chip;
+}
+
 export function renderAttachmentsInto(container, entry) {
   const attachments = Array.isArray(entry.attachments) ? entry.attachments : [];
-  const signature = attachments.map(function (attachment) { return attachment.id; }).join(",");
+  const elements = pickedElementsOf(entry);
+  const signature = [elements.length].concat(attachments.map(function (attachment) { return attachment.id; })).join(",");
   if (container.dataset.attachmentSignature === signature) {
     return;
   }
   container.dataset.attachmentSignature = signature;
   container.textContent = "";
-  if (attachments.length === 0) {
+  if (attachments.length + elements.length === 0) {
     container.hidden = true;
     return;
   }
   container.hidden = false;
+  container.append(...elements.map(pickedElementChip));
   for (const attachment of attachments) {
     if (attachment.kind === "file") {
       const chip = document.createElement("button");

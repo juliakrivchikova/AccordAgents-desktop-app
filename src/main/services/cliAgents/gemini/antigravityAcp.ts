@@ -11,7 +11,8 @@ import { chatAgentModeForKind, effectiveChatAgentPermissionsForProvider, normali
 import { ANTIGRAVITY_PERMISSION_APPROVAL_METHOD } from "../../../../shared/codexApproval";
 import { geminiModelId } from "../../../../shared/geminiModels";
 import { GEMINI_APP_MCP_SERVER, geminiAgentMode, geminiAppMcpEnv, geminiTranscriptPathForConversation } from "../../geminiExec";
-import { antigravityArgument, antigravityCommandLine, antigravityToolActivity, cliActivityDetail, cliActivityLabel, cliOneLine } from "../../cliToolActivity";
+import { antigravityCommandLine, antigravityMcpCall, antigravityToolActivity, cliActivityDetail, cliActivityLabel, cliOneLine } from "../../cliToolActivity";
+import { sitesOpenedByAntigravityCall } from "../../openedSiteCalls";
 import { emitLiveOutput, errorText } from "../runs/outputText";
 import { isAntigravitySessionMissingError } from "../runs/forkSource";
 import { asRecord, stringField } from "../runs/records";
@@ -104,18 +105,10 @@ export function antigravityLaunchKey(kind: ConversationKind, options: CliAgentRu
   });
 }
 
-function antigravityTextArg(args: Record<string, unknown> | undefined, ...keys: string[]): string | undefined {
-  for (const key of keys) {
-    const value = antigravityArgument(args, key);
-    if (typeof value === "string" && value.trim()) return value.trim();
-  }
-  return undefined;
-}
-
 function antigravityCallMcpTool(args: Record<string, unknown> | undefined): { mcpName: string; appTool?: string } | undefined {
-  const server = antigravityTextArg(args, "ServerName", "serverName", "server");
-  const tool = antigravityTextArg(args, "ToolName", "toolName", "tool");
-  if (!tool) return undefined;
+  const call = antigravityMcpCall(args);
+  if (!call) return undefined;
+  const { server, tool } = call;
   if (server === GEMINI_APP_MCP_SERVER) {
     return { mcpName: `${ANTIGRAVITY_APP_TOOL_PREFIX}${tool}`, appTool: tool };
   }
@@ -462,14 +455,17 @@ export class AntigravityAcpProcess extends AcpAgentProcess {
     const args = asRecord(update.args) ?? asRecord(update.rawInput);
     const status = acpActivityStatus(stringField(update, "status"));
     const cwd = this.launch.repoPath;
-    const row = name ? antigravityToolActivity(name, args, cwd) : previous;
+    const row: AcpToolActivity | undefined = name ? antigravityToolActivity(name, args, cwd) : previous;
     if (!row) return undefined;
+    // The update that completes a call may come without its arguments.
+    const sites = name ? sitesOpenedByAntigravityCall(name, args) : [];
+    const opens = sites.length > 0 ? sites : previous?.opens;
     const command = name === "run_command" ? antigravityCommandLine(args) : undefined;
     // A command that ran reads "Ran …", as in agy; a call that failed keeps agy's reason.
     const label = status === "completed" && command !== undefined ? cliActivityLabel(`Ran ${cliOneLine(command)}`) : row.label;
     const reason = status === "failed" ? antigravityFailure(update) : undefined;
     const detail = [row.detail, reason].filter(Boolean).join("\n");
-    return { ...row, label, ...(detail ? { detail } : {}), ...(status ? { status } : {}) };
+    return { ...row, label, ...(detail ? { detail } : {}), ...(status ? { status } : {}), ...(opens ? { opens } : {}) };
   }
 
   /** agy's own step list (`update_steps`; agy 1.5.25 sends a `tool_call`,
