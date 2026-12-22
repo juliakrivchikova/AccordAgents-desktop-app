@@ -3,9 +3,9 @@ import type { StorageService } from "../main/services/storage";
 import type { HubDevice } from "../shared/hubProtocol";
 import type { ChatMessage, ChatParticipant, Conversation } from "../shared/types";
 import {
-  TASKS_MAX, TASK_CHANGES_PAGE, TASK_DONE_SHOWN, TASK_LINKS_MAX, TASK_LIST_MAX, TASK_NOTES_MAX_CHARS, TASK_SYNC_MAX, TASK_TITLE_MAX_CHARS,
+  TASKS_MAX, TASK_DONE_SHOWN, TASK_LINKS_MAX, TASK_LIST_MAX, TASK_NOTES_MAX_CHARS, TASK_SYNC_MAX, TASK_TITLE_MAX_CHARS,
   TASK_APP_ACTOR, appMoveColumn, backlogColumn, boardColumn, boardEntry, defaultTaskBoard, defaultTaskPriority, taskTypeRefusal, workColumn,
-  type HubTasksRequest, type TaskBoard, type TaskChangesValue, type TaskError, type TaskHeadValue, type TaskHistoryEntry,
+  type HubTasksRequest, type TaskBoard, type TaskError, type TaskHeadValue, type TaskHistoryEntry,
   type TaskLink, type TaskListValue, type TaskProjectsValue, type TaskRecord, type TaskResult, type TaskSummary
 } from "../shared/tasks";
 import { homeDeviceId } from "./hubOps";
@@ -20,6 +20,7 @@ import { blockedForWait, reassignedOffWait, waitMoves } from "./taskWaits";
 import { memberAdded, memberIds, memberMatch, normalizeHandle, partMoved, partTurnEndSql, removedMembersSql, syncedMembers } from "./taskMembers";
 import { assigneesPlan, partsWithoutAssignee, planWritten, syncedPlan } from "./taskPlans";
 import { taskTurnEnds, type TaskTurnEnd } from "./taskTurnEnds";
+import { TaskCopies } from "./taskCopies";
 import {
   addTaskColumns, TASK_BUMP_SQL, TASK_FROM, TASK_FULL_COLUMNS, TASK_SCHEMA_SQL, TASK_SEQ_SQL, TASK_SUMMARY_COLUMNS,
   changedBoard, checkedFieldValues, checkedLinks, checkedLive, isError, membersJson, oneLine, parseBoard, recordOfTask, rowFields,
@@ -52,6 +53,8 @@ export class HubTasks {
   /** Comments under tasks and the members that follow them. */
   private readonly comments: TaskComments;
   private readonly io = { query: <T>(sql: string) => this.query<T>(sql), run: (sql: string) => this.run(sql) };
+  /** The order of changes, read as summaries or whole (a move to another server). */
+  private readonly copies = new TaskCopies(this.io, (projects) => this.boards(projects));
 
   constructor(
     private readonly storage: StorageService,
@@ -116,7 +119,11 @@ export class HubTasks {
       case "changes":
       case "sync":
       case "delete":
+      case "export":
+      case "import":
         if (device.role !== "owner" || forMember) return denied("Only the computer that set up this server does this.");
+        if (request.action === "export") return this.copies.exportPage(request.after);
+        if (request.action === "import") return this.serialize(() => this.copies.importRows(request));
         if (request.action === "projects") return this.projects();
         if (request.action === "project-members") {
           const project = projectOf({ kind: "owner", deviceId: device.deviceId, by: "User" }, request.project);
@@ -124,7 +131,7 @@ export class HubTasks {
         }
         if (request.action === "head") return this.head();
         if (request.action === "open-assigned") return this.openAssigned();
-        if (request.action === "changes") return this.changes(request.after);
+        if (request.action === "changes") return this.copies.changes(request.after);
         if (request.action === "sync") return this.serialize(() => this.sync(request.entries));
         return this.serialize(() => this.deleteTask(request.taskId, device));
       case "list":
@@ -884,9 +891,8 @@ export class HubTasks {
     return { ok: true, value: { tasks: rows.map((row) => summaryOfTask(row, byProject.get(row.project) ?? defaultTaskBoard(row.project))) } };
   }
 
-  private async headSeq(): Promise<number> {
-    const rows = await this.query<{ value: number }>("select value from hub_task_counter where key = 'change_seq';");
-    return Number(rows[0]?.value ?? 0);
+  private headSeq(): Promise<number> {
+    return this.copies.headSeq();
   }
 
   private async head(): Promise<TaskResult<TaskHeadValue>> {
@@ -896,30 +902,6 @@ export class HubTasks {
     // A closed task waits for nobody (summaryOfTask).
     const waiting = rows.filter((row) => !isDoneColumn(boards.get(row.project), row.columnId)).reduce((sum, row) => sum + Number(row.total), 0);
     return { ok: true, value: { head: await this.headSeq(), waiting } };
-  }
-
-  /** What changed after a place in the order of changes, a page at a time. */
-  private async changes(after: unknown): Promise<TaskResult<TaskChangesValue>> {
-    if (typeof after !== "number" || !Number.isSafeInteger(after) || after < 0) return invalid("Name the place to read changes after.");
-    const head = await this.headSeq();
-    const rows = await this.query<TaskRow>(`select ${TASK_SUMMARY_COLUMNS} from ${TASK_FROM} where t.change_seq > ${after}
-      order by t.change_seq limit ${TASK_CHANGES_PAGE + 1};`);
-    const more = rows.length > TASK_CHANGES_PAGE;
-    const page = rows.slice(0, TASK_CHANGES_PAGE);
-    const through = more ? Number(page[page.length - 1].changeSeq) : head;
-    const deleted = await this.query<{ id: string }>(`select id from hub_task_deleted where change_seq > ${after} and change_seq <= ${through} order by change_seq;`);
-    const boardRows = await this.query<{ project: string }>(`select project from hub_task_boards where change_seq > ${after} and change_seq <= ${through};`);
-    const boards = await this.boards(page.map((row) => row.project));
-    return {
-      ok: true,
-      value: {
-        tasks: page.map((row) => summaryOfTask(row, boards.get(row.project) ?? defaultTaskBoard(row.project))),
-        deleted: deleted.map((row) => row.id),
-        boards: boardRows.map((row) => row.project),
-        head,
-        ...(more ? { next: through } : {})
-      }
-    };
   }
 
   /** Every project with a chat, tasks or a board, with its open and waiting tasks. */

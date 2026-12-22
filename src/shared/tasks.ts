@@ -8,6 +8,7 @@
  */
 
 import type { TaskChecklistChange, TaskChecklistItem, TaskChecklistProgress } from "./taskChecklist";
+import type { TaskCopyRow } from "./serverMove";
 import { URGENT_ALERT_SERVER_WRITER } from "./urgentAlerts";
 
 /** Where the server keeps tasks (protocol v3, signed requests). */
@@ -731,10 +732,14 @@ export type HubTasksRequest =
   | { action: "open-assigned" }
   | { action: "changes"; after: number }
   | { action: "sync"; entries: TaskSyncEntry[] }
-  | { action: "delete"; taskId: string };
+  | { action: "delete"; taskId: string }
+  /** The computer's copy of the board (shared/serverMove.ts): read in the
+   *  order of changes, and put on a server it links to for the first time. */
+  | { action: "export"; after?: number }
+  | { action: "import"; tasks?: TaskCopyRow[]; comments?: TaskCopyRow[]; subscriptions?: TaskCopyRow[]; boards?: TaskCopyRow[] };
 
 /** The task actions that change something (sent as POST); the rest only read. */
-export const TASK_CHANGE_ACTIONS = ["create", "update", "board-update", "sync", "delete", "comment", "subscribe", "plan"] as const;
+export const TASK_CHANGE_ACTIONS = ["create", "update", "board-update", "sync", "delete", "comment", "subscribe", "plan", "import"] as const;
 
 export function isTaskChangeAction(action: string): boolean {
   return (TASK_CHANGE_ACTIONS as readonly string[]).includes(action);

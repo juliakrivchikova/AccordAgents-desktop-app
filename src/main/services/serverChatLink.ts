@@ -12,7 +12,7 @@ import type { ChatMessage, Conversation } from "../../shared/types";
 import { isMemoryChangeAction, type HubMemoryRequest, type MemoryResult } from "../../shared/memory";
 import { isTaskChangeAction, type HubTasksRequest, type TaskResult } from "../../shared/tasks";
 import type { MemoryMirror } from "./memoryMirror";
-import type { MemoryServerAccess } from "./memoryTools";
+import { ServerCopies, memoryCopy, type CopyLink, type CopyServer, type ServerCopy } from "./serverCopies/serverCopies";
 import type { BackgroundFailures } from "./backgroundFailures";
 
 /** Messages in one page of a chat moving to the server (well under the
@@ -28,10 +28,6 @@ const LEGACY_DROP_CHECK_MS = 30_000;
  *  putting it again: well under the day the server keeps a body nothing
  *  names yet (a message deleted since may have let it go). */
 const PICTURE_PUT_REMEMBERED_MS = 10 * 60_000;
-/** How often the computer reads members' notes into its copy. */
-const MEMORY_COPY_INTERVAL_MS = 60_000;
-/** How long a link that ends waits for a last read of the notes. */
-const LAST_MEMORY_READ_MS = 5_000;
 /** What members ask of memory (the rest is the owner's, for the copy and Settings). */
 const MEMBER_MEMORY_ACTIONS = new Set<string>(["index", "tags", "search", "read", "write", "archive", "skills"]);
 /** What waits while the computer's copy of the notes is put on a server:
@@ -50,6 +46,8 @@ export class ServerChatLink {
   private client?: HubClient;
   private ops?: HubOpsClient;
   private embedded?: { url: string; close(): Promise<void> };
+  /** Her own server as her settings named it when this link started. */
+  private linkedAs?: { hubId?: string; hubKey?: string };
   /** When this link last started (what was queued before belongs to an
    *  earlier one). */
   private startedAt?: string;
@@ -102,18 +100,23 @@ export class ServerChatLink {
     /** The computer's copy of members' notes, moved with the chats to a
      *  server this computer links to for the first time. */
     memoryMirror?: MemoryMirror;
+    /** The computer's copies of the board and of the settings only the
+     *  server keeps, moved with the chats too (shared/serverMove.ts). */
+    copies?: ServerCopy[];
     /** Told of the sending and reading loops' attempts (error reports, on
      *  the desktop only). */
     failures?: BackgroundFailures;
     log: (event: string, payload: Record<string, unknown>) => void;
   }) {}
 
-  /** Reads the server's notes into the computer's copy about every minute. */
-  private memoryTimer?: NodeJS.Timeout;
-  /** The server the copy follows now (its id), once known. */
-  private memoryHubId?: string;
-  /** The copy is still to be put on this server: members' memory waits. */
-  private memoryMoving = false;
+  /** The computer's copies of what only the server keeps (the computer only). */
+  private copiesValue?: ServerCopies;
+  private get copies(): ServerCopies {
+    this.copiesValue ??= new ServerCopies(this.options.movesChats ? [
+      ...(this.options.memoryMirror ? [memoryCopy(this.options.memoryMirror)] : []), ...(this.options.copies ?? [])
+    ] : [], this.options.log);
+    return this.copiesValue;
+  }
   /** The server's id, as the link it was asked through had it. */
   private serverIdOf?: { client: HubClient; id: string };
 
@@ -145,7 +148,7 @@ export class ServerChatLink {
     // While the computer's copy is still being put on a server it links to
     // for the first time, members wait: a note they wrote meanwhile would
     // stand beside the one about to arrive.
-    if (this.options.memoryMirror && this.options.movesChats && WAITS_FOR_MEMORY_MOVE.has(request.action) && (!this.ready || this.memoryMoving)) {
+    if (this.copies.has("memory") && WAITS_FOR_MEMORY_MOVE.has(request.action) && (!this.ready || this.copies.isMoving("memory"))) {
       return { ok: false, error: { code: "server_unavailable", message: "Memory is moving to your server (or this link is still starting); try again in a minute. It does not mean there is no memory." } };
     }
     return this.memoryVia<T>(client, request, cancel);
@@ -160,6 +163,15 @@ export class ServerChatLink {
     if (!client) {
       return { ok: false, error: { code: "server_unavailable", message: "This device is not linked to your server yet, so tasks were not read or changed. It does not mean there are none." } };
     }
+    // While the computer's copy of the board is put on a server, members wait
+    // (as for memory): a task made meanwhile would stand beside one about to arrive.
+    if ("participantId" in request && request.participantId && this.copies.isMoving("tasks")) {
+      return { ok: false, error: { code: "server_unavailable", message: "Tasks are moving to your server; try again in a minute. It does not mean there are none." } };
+    }
+    return this.tasksVia<T>(client, request, cancel);
+  }
+
+  private async tasksVia<T>(client: HubClient, request: HubTasksRequest, cancel?: AbortSignal): Promise<TaskResult<T>> {
     try {
       return await client.tasks<T>(request, cancel);
     } catch (error) {
@@ -195,6 +207,10 @@ export class ServerChatLink {
     if (!client) {
       return { ok: false, error: { code: "server_unavailable", message: "This device is not linked to your server yet." } };
     }
+    return this.alertsVia<T>(client, request, cancel);
+  }
+
+  private async alertsVia<T>(client: HubClient, request: HubAlertRequest, cancel?: AbortSignal): Promise<HubAlertResult<T>> {
     try {
       return await client.alerts<T>(request, cancel);
     } catch (error) {
@@ -207,13 +223,16 @@ export class ServerChatLink {
     }
   }
 
-  /** The computer's copy reads and writes through the link it started on,
-   *  never through one started after it. */
-  private memoryAccessFor(client: HubClient): MemoryServerAccess {
+  /** The computer's copies read and write through the link they started
+   *  on, never through one started after it. */
+  private copyLink(client: HubClient, mine = () => this.client === client, server: CopyServer = { url: client.hubUrl, ...this.linkedAs }): CopyLink {
+    const ended = { ok: false as const, error: { code: "server_unavailable" as const, message: "The link to that server ended." } };
     return {
-      memory: <T>(request: HubMemoryRequest, cancel?: AbortSignal) => this.client === client
-        ? this.memoryVia<T>(client, request, cancel)
-        : Promise.resolve({ ok: false, error: { code: "server_unavailable", message: "The link to that server ended." } } as MemoryResult<T>)
+      server,
+      reach: (other) => this.copyLink(new HubClient({ url: other.url, identity: this.options.identity, expect: async () => ({ hubId: other.hubId, hubKey: other.hubKey }) }), () => true, other),
+      memory: <T>(request: HubMemoryRequest, cancel?: AbortSignal) => mine() ? this.memoryVia<T>(client, request, cancel) : Promise.resolve(ended),
+      tasks: <T>(request: HubTasksRequest) => mine() ? this.tasksVia<T>(client, request) : Promise.resolve(ended),
+      alerts: <T>(request: HubAlertRequest) => mine() ? this.alertsVia<T>(client, request) : Promise.resolve(ended)
     };
   }
 
@@ -393,6 +412,7 @@ export class ServerChatLink {
     this.deviceIdValue = (identity as { originId?: string }).originId ?? "";
     await this.refreshMachineNames();
     const own = await this.options.hubConfig();
+    this.linkedAs = own?.url ? { hubId: own.hubId, hubKey: own.hubKey } : undefined;
     let url = own?.url;
     if (!url) {
       if (!this.options.startEmbedded) throw new Error("This device has no server to link to.");
@@ -501,13 +521,13 @@ export class ServerChatLink {
     });
     if (!this.linked(client)) return;
     if (!prepared) this.retryDocuments(client);
-    await this.noteMemoryMove(client);
+    await this.copies.noteMoves(async () => (await client.health()).hubId);
     if (!this.linked(client)) return;
     this.ready = true;
     this.ops?.nudge();
     this.ops?.wakeReader();
     this.dropLegacyTables();
-    this.keepMemoryCopy(client);
+    this.copies.keep(this.copyLink(client), async () => (await client.health()).hubId, () => this.linked(client));
     await this.options.chat.resumeServerTurns().catch((error) => {
       this.options.log("chat.server.resume-error", { message: error instanceof Error ? error.message : String(error) });
     });
@@ -516,82 +536,33 @@ export class ServerChatLink {
     });
   }
 
-  /** Before members use memory on this server: whether the computer's copy
-   *  is still to be put there (members wait until it is). */
-  private async noteMemoryMove(client: HubClient): Promise<void> {
-    const mirror = this.options.memoryMirror;
-    if (!mirror || !this.options.movesChats) return;
-    try {
-      this.memoryHubId = (await client.health()).hubId;
-      this.memoryMoving = await mirror.needsMove(this.memoryHubId);
-    } catch (error) {
-      // Not known yet: members wait until the copy's first step says.
-      this.memoryMoving = true;
-      this.options.log("memory.mirror.move-check-failed", { message: error instanceof Error ? error.message : String(error) });
-    }
+  /** The copies' last read and leave, through a link proven as the server
+   *  this one started with: on a move her settings already name the next
+   *  one, and the chats' own link refuses the one she leaves. */
+  private leavingLink(client: HubClient): CopyLink {
+    const link = this.copyLink(client);
+    return this.linkedAs ? link.reach(link.server) : link;
   }
 
-  /**
-   * Members' notes move with the chats (the computer only): its copy goes to
-   * a server it links to for the first time, then follows that server. A
-   * failure leaves the copy as it is and is tried again.
-   */
-  private keepMemoryCopy(client: HubClient): void {
-    const mirror = this.options.memoryMirror;
-    if (!mirror || !this.options.movesChats || !this.linked(client)) return;
-    const access = this.memoryAccessFor(client);
-    const stopFollowing = () => {
-      if (this.memoryTimer) clearInterval(this.memoryTimer);
-      this.memoryTimer = undefined;
-    };
-    const run = async (): Promise<void> => {
-      if (!this.linked(client)) return;
-      const hubId = this.memoryHubId ?? (await client.health()).hubId;
-      this.memoryHubId = hubId;
-      const moved = await mirror.moveTo(access, hubId);
-      if (!this.linked(client)) return;
-      if (moved === "denied") {
-        // Not this server's owner: it keeps no copy, members use the server as it is.
-        this.memoryMoving = false;
-        stopFollowing();
-        return;
-      }
-      if (moved !== "ok") return;
-      this.memoryMoving = false;
-      if (await mirror.sync(access, hubId) === "denied") stopFollowing();
-    };
-    const tick = () => {
-      void run().catch((error: unknown) => {
-        this.options.log("memory.mirror.error", { message: error instanceof Error ? error.message : String(error) });
-      });
-    };
-    stopFollowing();
-    tick();
-    this.memoryTimer = setInterval(tick, MEMORY_COPY_INTERVAL_MS);
-    this.memoryTimer.unref?.();
-  }
-
-  /** A last read of the server's notes before the link ends (a move to
-   *  another server starts with the copy as fresh as it can be). */
-  private async lastMemoryRead(): Promise<void> {
-    const mirror = this.options.memoryMirror;
-    const client = this.client;
-    const hubId = this.memoryHubId;
-    if (!mirror || !this.options.movesChats || !client || !hubId || this.memoryMoving) return;
-    let timer: NodeJS.Timeout | undefined;
-    await Promise.race([
-      mirror.sync(this.memoryAccessFor(client), hubId).catch(() => "failed"),
-      new Promise((resolve) => { timer = setTimeout(resolve, LAST_MEMORY_READ_MS); })
-    ]).finally(() => { if (timer) clearTimeout(timer); });
+  /** Whether the computer moves to another server (not quitting, not
+   *  updating this one): its settings name another server now. */
+  private async leavingServer(): Promise<boolean> {
+    const current = this.copies.hubId;
+    if (!current) return false;
+    // Only settings that name another server are a move: none, or settings
+    // not read right, never are (the app never goes back to its own server).
+    const next = await this.options.hubConfig().catch(() => undefined);
+    return Boolean(next?.url && next.hubId && next.hubId !== current);
   }
 
   async stop(): Promise<void> {
     this.stopping = true;
-    if (this.memoryTimer) clearInterval(this.memoryTimer);
-    this.memoryTimer = undefined;
-    await this.lastMemoryRead();
-    this.memoryHubId = undefined;
-    this.memoryMoving = false;
+    // The copies read this server a last time; on a move to another server
+    // they leave it (its Telegram bot stops reading there).
+    const link = this.client && this.options.movesChats ? this.leavingLink(this.client) : undefined;
+    await this.copies.lastRead(link);
+    if (link && await this.leavingServer()) await this.copies.leave(link);
+    this.copies.stop();
     this.ready = false;
     const legacy = this.legacyDrop;
     legacy?.abort.abort();

@@ -8,6 +8,8 @@ import { failure, messageOf } from "./alertText";
 import { PHONE_KEYS_REFUSED } from "./constants";
 import { sameKeys, sameSecret, twilioCredentials } from "./twilioKeys";
 import type { StoredSettings } from "./types";
+import { carrySettings, settingsCopyOf } from "./settingsCopy";
+import type { AlertSettingsCarried } from "../../shared/serverMove";
 import type { HubAlertModules } from "./modules";
 import type { HubAlertDependencies } from "./dependencies";
 
@@ -170,6 +172,19 @@ export class AlertSettings {
         if (!run) return failure("invalid_request", "A test call is still ringing. Wait for it to end.");
         return { ok: true, value: this.settingsView(await this.settings()) };
       }
+      // The computer's copy, put on a server it moves to (shared/serverMove.ts).
+      case "settings-copy":
+        return { ok: true, value: settingsCopyOf(await this.settings(), await this.explicitWait()) };
+      case "settings-carry": {
+        const explicitWait = await this.explicitWait();
+        let carried: AlertSettingsCarried = { telegram: false, phone: false, waitMinutes: false };
+        await this.updateSettings((current) => {
+          carried = carrySettings(current, explicitWait, request.copy, () => randomBytes(12).toString("base64url"));
+          return carried.telegram || carried.phone || carried.waitMinutes;
+        });
+        if (carried.telegram) await this.alerts.telegramAlerts.restartTelegram();
+        return { ok: true, value: carried };
+      }
       case "phone.disconnect":
         this.purchases.clear();
         return { ok: true, value: this.settingsView(await this.updateSettings((current) => { delete current.phone; })) };
@@ -264,6 +279,13 @@ export class AlertSettings {
       callMode: this.callMode(settings),
       ...(this.deps.options.embedded ? { embedded: true } : {})
     };
+  }
+
+  /** Whether the User chose a wait here. Any write keeps the default in the
+   *  document too, so only another value is known to be hers. */
+  private async explicitWait(): Promise<boolean> {
+    const stored = ((await this.deps.options.storage.hub().document(SETTINGS_DOCUMENT))?.value as { waitMinutes?: unknown } | undefined)?.waitMinutes;
+    return typeof stored === "number" && stored !== URGENT_ALERT_DEFAULT_WAIT_MINUTES;
   }
 
   async settings(): Promise<StoredSettings> {

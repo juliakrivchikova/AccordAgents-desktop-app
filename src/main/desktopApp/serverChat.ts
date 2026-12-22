@@ -3,6 +3,9 @@ import { app } from "electron";
 import { ServerChatLink } from "../services/serverChatLink";
 import { backgroundFailures } from "../services/crashReporting";
 import { MemoryMirror } from "../services/memoryMirror";
+import { TaskCopy } from "../services/serverCopies/taskCopy";
+import { SettingsCopy, type Sealer } from "../services/serverCopies/settingsCopy";
+import { hostPlatform } from "../platform";
 import { CliMemorySync } from "../services/cliMemorySync";
 import { projectsOfChats } from "../services/cliMemorySync/projects";
 import { commandEnvironment } from "../services/command";
@@ -19,8 +22,14 @@ export function createServerChat(desktopApp: DesktopApp): void {
 
   /** The User's server owns every chat (agreements Д1–Д13): her own server, or
    *  the same server inside this app when she has none (Д6). */
+  const log = (event: string, payload: Record<string, unknown>) => { void desktopApp.debugLogService.write(event, payload); };
   desktopApp.serverChatLink = new ServerChatLink({
     memoryMirror: desktopApp.memoryMirror,
+    // The board and the settings only the server keeps move with the chats too.
+    copies: [
+      new TaskCopy(() => desktopApp.storageService.sqlExecutor(), () => desktopApp.storageService.hub(), log),
+      new SettingsCopy(() => desktopApp.storageService.hub(), systemSealer(), log)
+    ],
     storage: desktopApp.storageService,
     chat: desktopApp.chatService,
     identity: () => desktopApp.deviceIdentityService.getOrCreateDeviceIdentity(),
@@ -154,4 +163,14 @@ export async function startServerChatLinkOnce(desktopApp: DesktopApp): Promise<v
   await desktopApp.serverChatLink.start().catch((error: unknown) => {
     void desktopApp.debugLogService.write("chat.server.start-error", { message: error instanceof Error ? error.message : String(error) });
   });
+}
+
+/** The system's secret store, for the copy of the server's keys. */
+function systemSealer(): Sealer {
+  const secrets = () => hostPlatform().secrets;
+  return {
+    available: () => secrets().isEncryptionAvailable(),
+    seal: (text) => secrets().encryptString(text).toString("base64"),
+    open: (sealed) => secrets().decryptString(Buffer.from(sealed, "base64"))
+  };
 }

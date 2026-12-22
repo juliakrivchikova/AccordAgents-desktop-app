@@ -583,11 +583,12 @@ test("a note the User deleted never moves, even when the server's answer was los
   refused(await tool(APP_MEMORY_READ_TOOL, { noteId: gone.id }), "not_found");
   // While the copy is still to be put on a server, members' memory waits
   // (the owner's own reads go on).
-  (link as unknown as { memoryMoving: boolean }).memoryMoving = true;
+  const moving = (link as unknown as { copies: { moving: Set<string> } }).copies.moving;
+  moving.add("memory");
   const waiting = refused(await tool(APP_MEMORY_SEARCH_TOOL, {}), "server_unavailable");
   assert.match(waiting.message, /moving to your server/);
   ok(await link.memory({ action: "list" }));
-  (link as unknown as { memoryMoving: boolean }).memoryMoving = false;
+  moving.delete("memory");
 });
 
 test("a member sees the tags in use on the notes it sees, most used first, and the list at a session's start names them", async (t) => {

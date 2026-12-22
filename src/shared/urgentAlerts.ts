@@ -13,6 +13,8 @@
  * it, so nothing here may import Node modules.
  */
 
+import type { AlertSettingsCopy } from "./serverMove";
+
 export const HUB_ALERTS_PATH = "/v3/alerts";
 /** Twilio posts the key pressed on a call here (no device signature: the
  *  request is signed by Twilio with the account's auth token instead). */
@@ -223,10 +225,14 @@ export type HubAlertRequest =
   | { action: "wait"; minutes: number }
   /** Where Twilio reaches this server (the computer says what it links to;
    *  absent for the server inside the app). */
-  | { action: "public-url"; url?: string };
+  | { action: "public-url"; url?: string }
+  /** The computer's copy of the settings, and that copy put on a server it
+   *  moves to: what that server has none of (shared/serverMove.ts). */
+  | { action: "settings-copy" }
+  | { action: "settings-carry"; copy: AlertSettingsCopy };
 
 /** What the User's computer asks (never a member's raise). */
-export type UrgentAlertUserRequest = Exclude<HubAlertRequest, { action: "raise" } | { action: "public-url" }>;
+export type UrgentAlertUserRequest = Exclude<HubAlertRequest, { action: "raise" } | { action: "public-url" } | { action: "settings-copy" } | { action: "settings-carry" }>;
 
 export const URGENT_ALERT_USER_ACTIONS: ReadonlySet<string> = new Set([
   "close", "settings", "telegram.connect", "telegram.disconnect", "telegram.test",
