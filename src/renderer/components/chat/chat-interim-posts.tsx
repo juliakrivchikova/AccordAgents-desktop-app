@@ -1,4 +1,5 @@
 import { memo, useMemo } from "react";
+import { HardDrivesIcon } from "@phosphor-icons/react";
 
 import { MarkdownText } from "../content/markdown-text";
 import { ChatImageAttachmentStrip } from "./chat-image-attachments";
@@ -92,6 +93,8 @@ export const StreamingContentWithInterimPosts = memo(function StreamingContentWi
   activity?: string;
   activityEvents?: ChatAgentActivityEvent[];
   statusLabel?: string;
+  /** Its machine has not taken its turn yet (machineWaitOf): the live line. */
+  machineWait?: string;
   conversationId: string;
   posts: ChatInterimPost[];
   attachments: ChatImageAttachment[];
@@ -126,8 +129,8 @@ export const StreamingContentWithInterimPosts = memo(function StreamingContentWi
       )}
       {!placed && (
         <>
-          <ChatLiveSteps events={NO_EVENTS} fallback={activity} />
-          <StreamingMessageContent activityDisclosure={props.activityDisclosure} statusLabel={props.statusLabel} stepShown={Boolean(activity)} />
+          <ChatLiveSteps events={NO_EVENTS} fallback={props.machineWait ?? activity} fallbackIcon={props.machineWait ? HardDrivesIcon : undefined} />
+          <StreamingMessageContent activityDisclosure={props.activityDisclosure} statusLabel={props.statusLabel} stepShown={Boolean(props.machineWait || activity)} />
         </>
       )}
     </>

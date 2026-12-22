@@ -50,7 +50,7 @@ function appTexts(main: string, member: string): string[] {
       // Status lines (progress).
       `Compacting @${handle}.`,
       `Compacted @${handle}.`,
-      `Restarting @${handle}. Waiting for machine Office Mac`,
+      `Restarting @${handle}. Waiting for Office Mac`,
       `Restarted @${handle} and stopped its 2 background tasks. Its next reply picks up the current connectors and settings.`,
       `@${handle} is responding.`,
       `@${handle} finished.`,

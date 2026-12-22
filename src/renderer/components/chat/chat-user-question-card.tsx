@@ -97,7 +97,7 @@ export function ChatUserQuestionCard(props: {
         <ChatMemberMark className="message-avatar chat-app-tool-approval-avatar" markClassName="is-large" avatar={requesterAvatar} member={requester} />
         <div className="chat-app-tool-approval-body">
           <strong>{queuedDecision.approve ? "Answer saved" : "Cancel saved"}</strong>
-          <p>Waiting for machine {queuedDecision.machineName} to confirm it.</p>
+          <p>Waiting for {queuedDecision.machineName} to confirm it.</p>
         </div>
       </section>
     );

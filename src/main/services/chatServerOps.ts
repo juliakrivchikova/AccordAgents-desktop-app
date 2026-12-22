@@ -28,7 +28,7 @@ export interface ChatServerLink {
   /** Turns asked of this device's members that nobody took yet, and the
    *  ones this device took and never finished (it stopped or restarted). */
   waitingTurns(): Promise<{ requested: HubTurn[]; claimed: HubTurn[] }>;
-  /** A machine's name, for "waiting for machine …". */
+  /** A machine's name, for "waiting for …". */
   machineName(machineId: string): string | undefined;
   /** The chat moved to the server whole: what was queued for it is in that move. */
   settleMoved?(conversationId: string): Promise<void>;

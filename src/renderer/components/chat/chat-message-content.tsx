@@ -8,6 +8,7 @@ import { ChatSessionsRunningReply } from "./chat-sessions-activity";
 import { ChatPlanCard } from "./chat-plan-card";
 import { ChatStepsFold } from "./chat-live-steps";
 import { ChatReplyCardList } from "./chat-reply-cards";
+import { machineWaitOf } from "./chat-machine-wait";
 import type { ChatMessageItemProps } from "./chat-message-item-props";
 import type { ChatMessageDerived } from "./chat-message-derived";
 
@@ -24,6 +25,7 @@ export function ChatMessageContent({ props, d }: {
     processingTranscriptView, queuedBehind, hasProcessingTranscript, foldSteps, sessionsTurn,
     continued, sessions
   } = d;
+  const machineWait = machineWaitOf(message, d);
   const runningTasks = useMemo(
     () => (props.sessionsWork?.length || repliedRows ? (
       <>
@@ -41,6 +43,7 @@ export function ChatMessageContent({ props, d }: {
                 content={liveSplit ? liveSplit.turn : streamedContent}
                 activityEvents={liveActivityEvents}
                 statusLabel={repliedRows && streamedContent?.trim() ? undefined : streamedRemoteRunStatus?.label}
+                machineWait={machineWait}
                 posts={interimPosts}
                 attachments={allImageAttachments}
                 conversationId={props.conversationId}
@@ -56,6 +59,7 @@ export function ChatMessageContent({ props, d }: {
                 activity={streamedActivity}
                 activityEvents={placedStreamedActivityEvents}
                 statusLabel={streamedRemoteRunStatus?.label}
+                machineWait={machineWait}
                 conversationId={props.conversationId}
                 posts={interimPosts}
                 attachments={allImageAttachments}

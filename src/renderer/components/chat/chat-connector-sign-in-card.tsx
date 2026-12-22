@@ -106,7 +106,7 @@ export function ChatConnectorSignInCard(props: {
         <ChatMemberMark className="message-avatar chat-app-tool-approval-avatar" markClassName="is-large" avatar={requesterAvatar} member={requester} />
         <div className="chat-app-tool-approval-body">
           <strong>{queuedDecision.approve ? (request.action === "sign-in" ? "Done" : "Reconnect") : "Not now"}</strong>
-          <p>Waiting for machine {queuedDecision.machineName} to confirm.</p>
+          <p>Waiting for {queuedDecision.machineName} to confirm.</p>
         </div>
       </section>
     );

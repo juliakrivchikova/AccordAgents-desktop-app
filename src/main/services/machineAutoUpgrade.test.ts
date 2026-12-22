@@ -77,7 +77,7 @@ test("a connected, idle machine on an older runtime is upgraded with its turns h
   assert.equal(request.serviceName, "accordagents-machine");
   assert.match(request.operationId, /^auto-upgrade-1\.10\.4-beta\.11-\d+$/);
   assert.equal(request.allowDowngrade, undefined, "never a downgrade");
-  assert.deepEqual(h.holds, ["m1:updating the runtime to 1.10.4-beta.11; the turn starts when the update is done"]);
+  assert.deepEqual(h.holds, ["m1:updating to 1.10.4-beta.11"]);
   assert.equal(h.released(), 1, "the hold is released when the upgrade ends");
   assert.ok(h.progress.some((item) => item.phase === "bundle"), "the installer's progress reaches Settings → Machines");
   assert.equal(h.changed(), 1);
@@ -364,7 +364,7 @@ test("a current machine without the stop key gets it once it is idle, with its t
   busy = false;
   await h.service.evaluate();
   assert.equal(h.upgrades.length, 1);
-  assert.deepEqual(h.holds, ["m1:setting up automatic stop on the machine; the turn starts when that is done"]);
+  assert.deepEqual(h.holds, ["m1:setting up automatic stop"]);
   assert.equal(h.released(), 1);
   await h.service.evaluate();
   assert.equal(h.upgrades.length, 1, "the same key is handed over once per process");

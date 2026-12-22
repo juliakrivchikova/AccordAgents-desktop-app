@@ -110,7 +110,7 @@ const TaskQuestion = (props: { approval: ChatAppToolApproval; set: ChatUserQuest
   if (queued) {
     return (
       <>
-        <p className="task-card-note">{queued.approve ? machineAnswerPendingText(queued.machineName) : `Cancel saved. Waiting for machine ${queued.machineName} to confirm it.`}</p>
+        <p className="task-card-note">{queued.approve ? machineAnswerPendingText(queued.machineName) : `Cancel saved. Waiting for ${queued.machineName} to confirm it.`}</p>
         <div className="task-card-actions">{props.open}</div>
       </>
     );
