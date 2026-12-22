@@ -6,6 +6,7 @@ import type { ChatAppToolApproval, ChatMessage, ChatParticipant, Conversation, R
 import type { HubNotice } from "../main/services/hubStorage";
 import type { StorageService } from "../main/services/storage";
 import { mobileInterimPosts, phoneTurnTiming, timelineAttachmentsFromMessage } from "../main/services/mobileTimeline";
+import { answeredThroughGoOnLines } from "../shared/mainSession";
 import { timelinePlacedAt } from "../shared/timelineBottom";
 import { chatInterimPostsOf } from "../shared/interimPosts";
 import { phoneLiveOrder } from "../shared/liveReplyOrder";
@@ -123,6 +124,7 @@ export function liveTimelineEvents(conversation: Conversation, runs: ReviewProgr
       (message.participantLabel ? `${message.participantLabel} is running...` : "Running...");
     const mobileEventId = typeof message.metadata?.mobileEventId === "string" ? message.metadata.mobileEventId : undefined;
     const sourceMessageId = typeof message.metadata?.sourceMessageId === "string" && message.metadata.sourceMessageId ? message.metadata.sourceMessageId : undefined;
+    const answersMessageId = answeredThroughGoOnLines(conversation.messages, message);
     // What the member posted so far in this turn is part of the running
     // reply (shared/interimPosts.ts), with the pictures they carry: a live
     // copy without them took them off the phone's row until the next page.
@@ -148,6 +150,7 @@ export function liveTimelineEvents(conversation: Conversation, runs: ReviewProgr
       // With the run id, what a Stop names the turn on the server by.
       ...(message.participantId ? { participantId: message.participantId } : {}),
       ...(sourceMessageId ? { sourceMessageId } : {}),
+      ...(answersMessageId ? { answersMessageId } : {}),
       content,
       ...(attachments.length > 0 ? { attachments } : {}),
       ...(interimPosts.length > 0 ? { interimPosts } : {}),

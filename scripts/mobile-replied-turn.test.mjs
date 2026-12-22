@@ -46,6 +46,7 @@ const ask = (id, second, prompt, status, extra = {}) => ({
 
 const WORDS = "Checking the palette.";
 const ANSWER = "Use the blue one.";
+const JOINED = "It is not one of ours.";
 const LIVE_WORDS = "Looking at it.";
 const LIVE_ASK = "I'll ask her.";
 const LIVE = `${LIVE_WORDS}\n\n${LIVE_ASK}\n\nUse the darker one.`;
@@ -73,6 +74,15 @@ test("a turn that answers a member shows its words, steps and cards, and only it
       ask("q0", 1, "Which shade?", "answered", { replyMessageId: "r0" }),
       { id: "r0", role: "participant", participantId: MAIN.id, participantLabel: "@main", content: ANSWER, status: "done", createdAt: at(2),
         metadata: { runId: "run-0", sourceMessageId: "q0", workedMs: 20_000, processingTranscript: { content: `${WORDS}\n\n${ANSWER}`, capturedAt: at(20) }, activityEvents: finishedEvents } },
+      // Her message joined the turn answering drew, which went on after a
+      // compaction of its own: its last reply closes drew's request too. The
+      // app's line it goes on from is not sent to the phone.
+      ask("q2", 22, "Add the address?", "answered", { replyMessageId: "r2" }),
+      { id: "r2-first", role: "participant", participantId: MAIN.id, participantLabel: "@main", content: "Looking.", status: "done", createdAt: at(23),
+        metadata: { runId: "run-2", sourceMessageId: "q2", turnContinues: true } },
+      { id: "u2", role: "user", content: "Whose address is it?", status: "done", createdAt: at(24), metadata: { askedParticipantIds: [MAIN.id] } },
+      { id: "line2", role: "system", content: "@main goes on after the compaction it asked for.\nYour context was compacted.", status: "done", createdAt: at(26), metadata: { sourceMessageId: "u2" } },
+      { id: "r2", role: "participant", participantId: MAIN.id, participantLabel: "@main", content: JOINED, status: "done", createdAt: at(27), metadata: { runId: "run-2b", sourceMessageId: "line2" } },
       ask("q1", 40, "Which size?", "running"),
       { id: "r1", role: "participant", participantId: MAIN.id, participantLabel: "@main", content: "", status: "pending", createdAt: at(41),
         metadata: { runId: "run-1", sourceMessageId: "q1" } }
@@ -115,6 +125,12 @@ test("a turn that answers a member shows its words, steps and cards, and only it
   const content = `${row("r0")}.querySelector(".message-copy > .message-content")`;
   assert.equal(await app.evaluate(`${content}.querySelector(".sessions-replies .sessions-delegation-result")?.textContent ?? ""`), ANSWER, "the answer is the Replied row's line");
   assert.equal(await app.evaluate(`${content}.querySelector(":scope > .message-live-words, :scope > p") === null`), true, "not also as text");
+  // --- her reply that closed drew's request too: whole, never a Replied row ---
+  assert.equal(await app.evaluate(`${row("r2")}.querySelector(".message-copy > .message-content").textContent.trim()`), JOINED);
+  assert.equal(await app.evaluate(`${row("r2")}.querySelector(".sessions-replies") === null`), true, "it answers the User");
+  assert.equal(await app.evaluate(`${row("r2-first")}.querySelector(".sessions-replies") !== null`), true, "what it said to drew before her message is its Replied row");
+  await app.evaluate(`${row("r2")}.scrollIntoView({ block: "center" })`);
+  await shot("phone-joined-reply.png");
   await app.evaluate(`${row("r0")}.scrollIntoView({ block: "start" })`);
   await shot("phone-replied-turn.png");
 });

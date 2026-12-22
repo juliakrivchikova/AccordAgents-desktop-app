@@ -6,7 +6,9 @@ import { memberSessionMoves } from "../../shared/memberSessionMove";
 import { sessionsViewNamesOf } from "../../shared/sessionsViewText";
 import { getRestartingMembers, useRestartingMembers } from "./progress-store";
 import { ChatMemberActionsMenu, ChatMemberComposerSettings, memberSettingsActions } from "../components/chat/chat-member-model-access";
-import { chatContextUsageByParticipant } from "../components/chat/chat-message-metadata";
+import { chatContextUsageByParticipant, chatSessionsByParticipant } from "../components/chat/chat-message-metadata";
+import { useMembersWithoutPlanUsage } from "../components/chat/plan-usage/use-plan-usage";
+import { useMachineList } from "../components/chat/use-cli-start-defaults";
 import type { MainSessionActions } from "../components/chat/chat-view-switch";
 import type { useAppViewModel } from "./use-app-view-model";
 import type { ChatActions } from "./use-chat-actions";
@@ -32,7 +34,11 @@ export interface SessionsMemberSettingsInput {
   forkToNewChatReason: (participant: ChatParticipant) => string | undefined;
 }
 
-export function sessionsMemberSettings(input: SessionsMemberSettingsInput): {
+/** The session id is in the plan usage card of the member's ring; its …
+ *  menu offers it only where there is no ring (the User, 2026-12-22). */
+type SessionIdPlaces = { sessionIds: ReadonlyMap<string, string | undefined>; withoutRing: ReadonlySet<string> };
+
+export function sessionsMemberSettings(input: SessionsMemberSettingsInput & SessionIdPlaces): {
   controls: (memberId: string) => JSX.Element | null;
   actions: (memberId: string) => JSX.Element | null;
   mainSessionActions: MainSessionActions;
@@ -48,7 +54,8 @@ export function sessionsMemberSettings(input: SessionsMemberSettingsInput): {
     onRemove: mainId === memberId ? undefined : () => void chatActions.removeChatParticipant(memberId),
     removeDisabledReason: view.busyParticipantIds.has(memberId) ? "busy" : undefined,
     onForkToNewChat: () => void input.forkToNewChat(memberId),
-    forkToNewChatDisabledReason: input.forkToNewChatReason(participant)
+    forkToNewChatDisabledReason: input.forkToNewChatReason(participant),
+    sessionId: input.withoutRing.has(memberId) ? input.sessionIds.get(memberId) : undefined
   });
   return {
     controls: (memberId) => {
@@ -60,6 +67,7 @@ export function sessionsMemberSettings(input: SessionsMemberSettingsInput): {
         <ChatMemberComposerSettings
           participant={participant}
           contextUsage={chatContextUsageByParticipant(conversation).get(memberId)}
+          sessionId={input.sessionIds.get(memberId)}
           working={status === "running" || status === "compacting"}
           runLocationLocked={hasRun && !memberSessionMoves(participant)}
           runLocationMoves={hasRun && memberSessionMoves(participant)}
@@ -111,6 +119,13 @@ export function useSessionsMemberSettings(input: SessionsMemberSettingsInput): {
     () => (conversation ? chatContextUsageByParticipant(conversation) : undefined),
     [conversation?.id, conversation?.metadata.agentContextUsageByParticipant]
   );
+  const sessions = conversation?.metadata.participantSessions;
+  const sessionIds = useMemo(
+    () => new Map([...chatSessionsByParticipant(conversation).values()].map((session) => [session.participantId, session.sessionId])),
+    [conversation?.id, sessions]
+  );
+  const withoutRingKey = useMembersWithoutPlanUsage(view.activeChatParticipants, useMachineList());
+  const withoutRing = useMemo(() => new Set(withoutRingKey.split("\n")), [withoutRingKey]);
   const controlsKey = conversation
     ? JSON.stringify([
         conversation.id,
@@ -120,6 +135,7 @@ export function useSessionsMemberSettings(input: SessionsMemberSettingsInput): {
           const status = view.participantStatusById.get(participant.id);
           return [
             participant,
+            sessionIds.get(participant.id) ?? "",
             contextUsageById?.get(participant.id) ?? null,
             status === "running" || status === "compacting",
             view.participantHasRunById.get(participant.id) === true
@@ -133,6 +149,7 @@ export function useSessionsMemberSettings(input: SessionsMemberSettingsInput): {
         mainId ?? "",
         view.activeChatParticipants.map((participant) => [
           participant,
+          withoutRing.has(participant.id) ? sessionIds.get(participant.id) ?? "" : "",
           view.participantStatusById.get(participant.id) ?? "",
           view.busyParticipantIds.has(participant.id),
           input.forkToNewChatReason(participant) ?? ""
@@ -140,8 +157,9 @@ export function useSessionsMemberSettings(input: SessionsMemberSettingsInput): {
       ])
     : "";
 
-  const latestRef = useRef(sessionsMemberSettings(input));
-  latestRef.current = sessionsMemberSettings(input);
+  const settings = sessionsMemberSettings({ ...input, sessionIds, withoutRing });
+  const latestRef = useRef(settings);
+  latestRef.current = settings;
 
   const controls = useCallback((memberId: string) => latestRef.current.controls(memberId), [controlsKey]);
   const actions = useCallback((memberId: string) => latestRef.current.actions(memberId), [actionsKey]);

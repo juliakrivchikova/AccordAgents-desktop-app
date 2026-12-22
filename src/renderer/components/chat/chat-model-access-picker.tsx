@@ -42,6 +42,8 @@ export interface ChatModelAccessAction {
 export interface ChatMemberComposerControlsProps {
   value: ChatModelAccessValue;
   contextUsage?: AgentContextUsage;
+  /** The member's CLI session, none before its first turn. */
+  sessionId?: string;
   providers?: readonly MainSessionProviderOption[];
   onProviderChange?: (option: MainSessionProviderOption) => void;
   /** An existing member: its session can move to another provider (docs/design/provider-switch). */
@@ -98,7 +100,7 @@ export const ChatMemberComposerControls = (props: ChatMemberComposerControlsProp
 
   return (
     <div ref={rowRef} className="chat-composer-controls" data-testid={prefix} data-density={density} data-disabled={props.disabled || undefined}>
-      <MemberPlanUsageRing participant={value} machines={machineList} defaultModel={defaultModel?.id} contextUsage={props.contextUsage} />
+      <MemberPlanUsageRing participant={value} machines={machineList} defaultModel={defaultModel?.id} contextUsage={props.contextUsage} sessionId={props.sessionId} />
       <ChatModelDropdown
         value={value}
         providers={props.providers}

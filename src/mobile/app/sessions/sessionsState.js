@@ -188,6 +188,7 @@ export function sessionsMessageOf(row) {
       // "Replied" row on the main timeline, from its first token
       // (shared/mainSession.ts sessionsAnsweredMemberOf).
       ...(role !== "user" && row.sourceMessageId ? { sourceMessageId: row.sourceMessageId } : {}),
+      ...(row.answersMessageId ? { answersMessageId: row.answersMessageId } : {}),
       ...(role === "system" && row.finishedNote ? { appMessageSource: "app_turn_finished_note", turnFinishedNote: row.finishedNote } : {}),
       // A finished compaction's line: in the compacted member's session
       // (shared sessionsViewLane), worded by its CLI.

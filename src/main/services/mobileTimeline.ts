@@ -10,7 +10,7 @@ import type {
   ChatViewMode,
   Conversation
 } from "../../shared/types";
-import { chatImportedAtMs, chatMessageAddressees, chatViewFor, sessionsCompactionLineOf } from "../../shared/mainSession";
+import { answeredThroughGoOnLines, chatImportedAtMs, chatMessageAddressees, chatViewFor, sessionsCompactionLineOf } from "../../shared/mainSession";
 import { remoteRunStreamingStartedAt } from "../../shared/remoteRunStreaming";
 import { firstTextLine, sessionsTaskTitle } from "../../shared/mainSessionView";
 import { compactingInTurn } from "../../shared/chatRosterStatus";
@@ -174,6 +174,9 @@ export interface MobileTimelineEvent {
   /** A member's message: the message its turn answers. With the run id and
    *  the member it names the turn on the server, which a Stop names. */
   sourceMessageId?: string;
+  /** The message it answers, when that source is a line the member went on
+   *  from after a compaction, which the phone is not sent. */
+  answersMessageId?: string;
   /** The User's message: each member it asked a turn of, and where that turn
    *  stands on the server (the phone shows a member's waiting row until the
    *  member's own device took it). */
@@ -537,6 +540,7 @@ function timelineEventFromMessage(
         claude: isClaudeMember(conversation!.metadata.participants, message.participantId)
       }) : undefined;
   const turnTiming = message.role === "participant" && message.status === "pending" ? phoneTurnTiming(message) : {};
+  const answersMessageId = message.role === "participant" && conversation ? answeredThroughGoOnLines(conversation.messages, message) : undefined;
   return {
     id: message.id,
     ...(threadRootId && threadRootId !== message.id ? { threadRootId } : {}),
@@ -572,6 +576,7 @@ function timelineEventFromMessage(
     ...(typeof message.metadata?.threadId === "string" && message.metadata.threadId !== message.id ? { threadId: message.metadata.threadId } : {}),
     ...(message.role === "participant" && typeof message.metadata?.sourceMessageId === "string" && message.metadata.sourceMessageId
       ? { sourceMessageId: message.metadata.sourceMessageId } : {}),
+    ...(answersMessageId ? { answersMessageId } : {}),
     // A task's notice reads to the User as its card does on the desktop,
     // without what the app tells the member in it.
     content: notice ? taskNoticeUserText(notice) : compaction ? "" : message.content.trim() || message.role !== "participant" || message.status !== "pending"

@@ -1165,7 +1165,17 @@ once, in the main session's text, which every CLI's main session gets.
     links reach the answer there too. A task its turn gave is inside its
     "Worked for …" as in any reply (`sessionsAnsweredMemberOf`,
     `isMainTimelineMessage`, `sessionsReplyEntry`, `ChatRepliedRows`; the
-    phone's `sessionsRepliedElement`). The classic view is unchanged;
+    phone's `sessionsRepliedElement`). The main session's reply to the User
+    is never such a row, even when it closes a member's request too (her
+    message joined the turn that was answering it, and the turn ends with one
+    answer for both): it stays whole on the main timeline as it streamed, and
+    the member's session shows it as well (the User, 2026-12-22: the reply
+    she was reading left the timeline as it ended). So the row is told by the
+    message a reply answers, known from its first token, never by the reply a
+    request names, which is set as the turn ends. A turn that goes on after a
+    compaction of its own answers what it was answering before it
+    (`answeredMessageIdOf`; the phone, which is not sent the app's line
+    between them, gets `answersMessageId`). The classic view is unchanged;
   - a finished compaction leaves a muted line in the compacted session, as
     Claude Code leaves "Conversation compacted" in its transcript after
     `/compact` and after a compaction of its own: the main session's on the
