@@ -295,6 +295,7 @@ export function useChatSessionsView(input: {
       if (!message) continue;
       const kind = byId.get(participantId)?.kind ?? formerById.get(participantId)?.kind;
       const entry = sessionsReplyEntry(message, { id: participantId, title: memberTitle(participantId), ...(kind ? { kind } : {}) }, appText, wordsText);
+      if (!entry) continue;
       usedReplyKeys.add(messageId);
       repliedByMessageId.set(messageId, cachedReply.getOrCompute(messageId, replySignature(entry), () => entry));
     }

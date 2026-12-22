@@ -324,6 +324,7 @@ export async function render(connectionStatus) {
       // What a Stop names the member's turn on the server by.
       ...(entry.participantId ? { participantId: entry.participantId } : {}),
       ...(entry.sourceMessageId ? { sourceMessageId: entry.sourceMessageId } : {}),
+      ...(entry.answersMessageId ? { answersMessageId: entry.answersMessageId } : {}),
       // What the sessions view places the row by and draws its task card from.
       ...(Array.isArray(entry.addressees) && entry.addressees.length ? { addressees: entry.addressees } : {}),
       ...(entry.queueEdit ? { queueEdit: entry.queueEdit } : {}),

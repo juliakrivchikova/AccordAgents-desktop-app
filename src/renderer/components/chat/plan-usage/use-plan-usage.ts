@@ -1,7 +1,9 @@
 import { useCallback, useSyncExternalStore } from "react";
 
-import { EMPTY_PLAN_USAGE_VIEW, planUsagePollMs } from "../../../../shared/planUsage";
-import type { PlanUsageProvider, PlanUsageRefreshRequest, PlanUsageRefreshResult, PlanUsageSnapshot, PlanUsageView } from "../../../../shared/types";
+import type { MachineListResult } from "../../../../shared/machineLink";
+import { EMPTY_PLAN_USAGE_VIEW, memberPlanUsage, planUsagePollMs } from "../../../../shared/planUsage";
+import type { ChatParticipant, PlanUsageProvider, PlanUsageRefreshRequest, PlanUsageRefreshResult, PlanUsageSnapshot, PlanUsageView } from "../../../../shared/types";
+import { machineIdOf } from "../use-cli-start-defaults";
 
 /**
  * The plan usage of the members' CLI accounts as the main process knows it
@@ -68,6 +70,26 @@ function subscribe(listener: () => void): () => void {
 
 export function usePlanUsageView(): PlanUsageView {
   return useSyncExternalStore(subscribe, () => current, () => EMPTY_PLAN_USAGE_VIEW);
+}
+
+/** The figures of the CLIs where a member runs: this computer's, or its
+ *  machine's (none while that machine is not known). */
+export function planUsageSnapshotsOf(
+  place: Pick<ChatParticipant, "homeMachineId" | "cloudRun">,
+  view: PlanUsageView,
+  machines: MachineListResult
+): readonly PlanUsageSnapshot[] | undefined {
+  if (!place.homeMachineId && !place.cloudRun) return view.local;
+  const machineId = machineIdOf(place, machines);
+  return machineId ? view.machines[machineId]?.snapshots : undefined;
+}
+
+/** The members with no ring (MemberPlanUsageRing), one id per line: drawn
+ *  again only when that changes, not with every figure read. */
+export function useMembersWithoutPlanUsage(members: readonly ChatParticipant[], machines: MachineListResult): string {
+  return useSyncExternalStore(subscribe, () => members
+    .filter((member) => memberPlanUsage(member, planUsageSnapshotsOf(member, current, machines)).state === "none")
+    .map((member) => member.id).join("\n"));
 }
 
 interface CheckState {

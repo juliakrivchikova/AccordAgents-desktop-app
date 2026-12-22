@@ -383,6 +383,8 @@ export async function handleRelayTimelinePayload(payload, fallbackConversationId
       // The message a member's turn answers: with its run and member, what
       // a Stop names the turn on the server by.
       ...(typeof event.sourceMessageId === "string" && event.sourceMessageId ? { sourceMessageId: event.sourceMessageId } : {}),
+      // The message it answers, when it went on from a line not sent here.
+      ...(typeof event.answersMessageId === "string" && event.answersMessageId ? { answersMessageId: event.answersMessageId } : {}),
       // A turn-finished note: the reply it leads back to.
       ...(role === "system" ? finishedNoteOfEvent(event) : {}),
       // An urgent alert a member raised, as the server keeps it.

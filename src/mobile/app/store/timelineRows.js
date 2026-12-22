@@ -118,6 +118,7 @@ function sameTimelineEntryContent(left, right) {
     (left.threadRootId || "") === (right.threadRootId || "") &&
     (left.runId || "") === (right.runId || "") &&
     (left.sourceMessageId || "") === (right.sourceMessageId || "") &&
+    (left.answersMessageId || "") === (right.answersMessageId || "") &&
     attachmentIds(left) === attachmentIds(right) &&
     turns(left) === turns(right) &&
     // A note an older shell stored as a plain row becomes the card.
@@ -301,6 +302,7 @@ export function putTimelineEntryDeduped(entry, options) {
           ...(stored.mobileEventId && !entry.mobileEventId ? { mobileEventId: stored.mobileEventId } : {}),
           ...(stored.participantId && !entry.participantId ? { participantId: stored.participantId } : {}),
           ...(stored.sourceMessageId && !entry.sourceMessageId ? { sourceMessageId: stored.sourceMessageId } : {}),
+          ...(stored.answersMessageId && !entry.answersMessageId ? { answersMessageId: stored.answersMessageId } : {}),
           // A copy without turns (a page from before the server kept them)
           // does not undo what a later one said.
           ...(Array.isArray(stored.turns) && !Array.isArray(entry.turns) ? { turns: stored.turns } : {}),

@@ -1,6 +1,7 @@
 import { ArrowClockwiseIcon } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import { ProgressBar } from "@/components/ui/progress-bar";
+import { CopyButton } from "../../primitives";
 import {
   PLAN_USAGE_CLI_NAMES, planUsageAgeText, planUsagePercentText, planUsageResetText, type MemberPlanUsage
 } from "../../../../shared/planUsage";
@@ -20,6 +21,8 @@ interface PlanUsageDetailProps {
   usage: Exclude<MemberPlanUsage, { state: "none" }>;
   /** "62% left": the member's context. */
   contextLeft?: string;
+  /** The member's CLI session, none before its first turn. */
+  sessionId?: string;
   /** Where the figures come from: "This computer", "build-box (cloud)". */
   place: string;
   /** Why the machine's figures could not be read now: they are its last ones. */
@@ -71,7 +74,7 @@ export const PlanUsageDetail = (props: PlanUsageDetailProps): JSX.Element => {
           </div>
         );
       })}
-      {facts.length > 0 && (
+      {(facts.length > 0 || props.sessionId) && (
         <div className="plan-usage-detail-facts">
           {facts.map((fact) => (
             <div key={fact.label} className="plan-usage-detail-fact">
@@ -79,6 +82,13 @@ export const PlanUsageDetail = (props: PlanUsageDetailProps): JSX.Element => {
               <span className="plan-usage-detail-fact-value">{fact.value}</span>
             </div>
           ))}
+          {props.sessionId && (
+            <div className="plan-usage-detail-fact is-session">
+              <span className="plan-usage-detail-fact-name">Session ID</span>
+              <span className="plan-usage-detail-fact-value">{shortSessionId(props.sessionId)}</span>
+              <CopyButton text={props.sessionId} label="Copy session ID" size="xs" data-testid="chat-copy-session-id" />
+            </div>
+          )}
         </div>
       )}
       <div className="plan-usage-detail-foot">
@@ -91,6 +101,11 @@ export const PlanUsageDetail = (props: PlanUsageDetailProps): JSX.Element => {
     </div>
   );
 };
+
+/** "3f9c2b1e…60f7b3": both ends of an id too long for the card. */
+function shortSessionId(id: string): string {
+  return id.length > 18 ? `${id.slice(0, 8)}…${id.slice(-6)}` : id;
+}
 
 /** "This computer, 1 min ago"; "build-box (cloud) is offline, read 2 h ago";
  *  "Your server is not reachable, read 2 h ago". */

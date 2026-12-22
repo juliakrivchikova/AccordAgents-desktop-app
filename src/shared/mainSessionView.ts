@@ -562,13 +562,16 @@ export const SESSIONS_REPLIED_SUMMARY = "Replied";
 /** `member`: the member it answered (sessionsAnsweredMemberOf), by its
  *  title (sessionsMemberTitle) and provider. The answer's words
  *  are read by the view's mention rule (`wordsText`), a failure's by the
- *  app's (`appText`), as a task's row reads them. */
+ *  app's (`appText`), as a task's row reads them. None for a finished part
+ *  of a turn another message joined (turnContinues) that wrote nothing: it
+ *  answered no one, so only its steps are drawn. */
 export function sessionsReplyEntry(
   message: Pick<ChatMessage, "id" | "role" | "status" | "content" | "createdAt" | "metadata">,
   member: { id: string; title: string; kind?: ChatProviderKind },
   appText: (text: string) => string = (text) => text,
   wordsText: (text: string) => string = (text) => text
-): SessionsReplyEntry {
+): SessionsReplyEntry | undefined {
+  if (message.status === "done" && message.metadata?.turnContinues && !message.content.trim()) return undefined;
   // A part of a turn a message delivered now joined is not stopped: the
   // turn goes on in that message's reply, as in the CLI, where a message
   // typed mid-turn stops nothing.
