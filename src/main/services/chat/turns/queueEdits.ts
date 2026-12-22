@@ -126,7 +126,7 @@ export class QueueEdits {
         }
         message.content = content;
         message.metadata = { ...message.metadata, editedAt: new Date().toISOString(), nativeCommand: goal.nativeCommand };
-        this.chat.turnQueue.takeEdit(conversation, message);
+        this.chat.turnQueue.takeEdit(conversation.id, message);
         conversation.updatedAt = new Date().toISOString();
         this.chat.store.queueSnapshot(conversation);
         this.answer(conversation.id, message.id, here, editId, { action: "saved", content });

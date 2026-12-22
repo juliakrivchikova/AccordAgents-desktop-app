@@ -391,7 +391,7 @@ test("a Claude Code member's message made a /goal in its CLI's queue runs as a g
   await waitFor(() => storage.current.messages.some((message: ChatMessage) => message.content === "Goal met: fourth"));
 });
 
-test("a /goal taken out of a Claude Code member's queued message: it goes into the live CLI at once, as a message sent so, and what follows after it", async () => {
+test("a /goal taken out of a Claude Code member's queued message: it runs as an ordinary one in its place, before what was sent after it", async () => {
   const { cli, goals, storage, send, queued, edit } = claudeChatWithGoals();
   await send("first");
   await waitFor(() => cli.written.length === 1);
@@ -399,14 +399,15 @@ test("a /goal taken out of a Claude Code member's queued message: it goes into t
   await waitFor(() => queued().length === 1);
   await send("third");
   await waitFor(() => queued().length === 2);
-  assert.equal(cli.written.length, 1, "both wait here: a goal for the turn that runs, the third for the goal");
   const second = queued()[0]!;
   assert.equal((await edit(second, "hold")).ok, true);
   assert.deepEqual(await edit(second, "save", "second, edited"), { ok: true });
-  await waitFor(() => cli.written.length === 3);
-  assert.deepEqual(cli.written, ["@drew first", "@drew second, edited", "@drew third"]);
-  for (let step = 0; step < 3; step += 1) cli.finishRunning();
+  for (let step = 1; step <= 3; step += 1) {
+    await waitFor(() => cli.written.length >= step);
+    cli.finishRunning();
+  }
   await waitFor(() => storage.current.messages.some((message: ChatMessage) => message.content === "Done: @drew third"));
+  assert.deepEqual(cli.written, ["@drew first", "@drew second, edited", "@drew third"]);
   assert.equal(goals.length, 0);
 });
 

@@ -209,8 +209,6 @@ export class TurnQueue {
       if (await this.chat.queueEdits.waitWhileHeld(conversation.id, participant.id, runId, triggerMessage, turnController.signal) && held?.joinNow) {
         held.joinedBehind = [...(this.runningTurns.get(runKey) ?? [])].some((turn) => turn !== held && !turn.operation);
       }
-      // Its /goal was taken out: what was sent after it goes on, now that she let it go.
-      if (held && !held.operation) held.leaveOperations?.();
       if (turnController.signal.aborted) {
         throw new Error("Chat run cancelled.");
       }
@@ -479,7 +477,6 @@ export class TurnQueue {
     // A turn put first is not in the chains: the turns waiting wait for it
     // through blockingPriorityTurns.
     const base = options.priority ? undefined : this.chainedReservation(key, mode, held.operation);
-    held.leaveOperations = base?.operations?.release;
     const release = (): void => {
       base?.release();
       if (ended) return;
@@ -553,11 +550,6 @@ export class TurnQueue {
         // The User's message into a live CLI waits in the chain only for the
         // operations asked before it (chainedReservation).
         if (!held.combinedInto && (!held.joinNow || held.userLive)) await Promise.race([chained.wait(), woken]);
-        // A goal made a message into the live CLI meanwhile (takeEdit): only for the operations asked before it, as one sent so.
-        if (held.userLive && chained.operations) {
-          woken = new Promise<void>((resolve) => { held.wake = resolve; });
-          await Promise.race([chained.operations.previousReady, woken]);
-        }
         if (ended || held.running || held.combinedInto) return;
         setOf(this.readyTurns, key).add(held);
         const first = (): HeldTurn[] => held.joinNow ? this.joinWaitsFor(key, held) : this.blockingPriorityTurns(key, held);
@@ -790,22 +782,14 @@ export class TurnQueue {
   }
 
   /** Her queued message as she saved it (QueueEdits.edit), in every run it waits as: that text goes, and the turn is a
-   *  goal's or an ordinary one by it (reserveTurnFor `operation`), whenever its place comes. One to a Claude Code
-   *  member that is no goal any more goes into its live CLI at once, as a message sent so (reserveTurnFor `userLive`). */
-  takeEdit(conversation: Conversation, edited: ChatMessage): void {
+   *  goal's or an ordinary one by it (reserveTurnFor `operation`), whenever its place comes. */
+  takeEdit(conversationId: string, edited: ChatMessage): void {
     const { editedAt, nativeCommand } = edited.metadata ?? {};
-    for (const { held, trigger, conversationId, participantId } of this.heldRuns.values()) {
-      if (conversationId !== conversation.id || trigger.id !== edited.id) continue;
-      trigger.content = edited.content;
-      trigger.metadata = { ...trigger.metadata, editedAt, nativeCommand };
-      const wasGoal = held.operation;
-      held.operation = nativeCommand?.name === "goal";
-      const member = chatParticipants(conversation).find((item) => item.id === participantId);
-      if (!wasGoal || held.operation || held.running || !member) continue;
-      if (participantTurnMode(member, trigger, mainSessionParticipantId(conversation.metadata) ?? "") !== "shared") continue;
-      held.mode = "shared";
-      held.userLive = held.joinNow = true;
-      held.wake?.();
+    for (const entry of this.heldRuns.values()) {
+      if (entry.conversationId !== conversationId || entry.trigger.id !== edited.id) continue;
+      entry.trigger.content = edited.content;
+      entry.trigger.metadata = { ...entry.trigger.metadata, editedAt, nativeCommand };
+      entry.held.operation = nativeCommand?.name === "goal";
     }
   }
 
@@ -927,7 +911,7 @@ export class TurnQueue {
     return [...(this.pendingTurns.get(`${conversationId}:${participantId}`) ?? [])].some((turn) => turn !== exceptHeld);
   }
 
-  private chainedReservation(key: string, mode: "exclusive" | "shared" | "following", operation = false): ParticipantTurnReservation & { operations?: ReturnType<typeof chainParticipantTurn> } {
+  private chainedReservation(key: string, mode: "exclusive" | "shared" | "following", operation = false): ParticipantTurnReservation {
     if (mode === "following") {
       const all = chainParticipantTurn(this.participantTurnQueues, key);
       return { queued: all.queued, wait: async () => { await all.previousReady; }, release: all.release };
@@ -958,8 +942,7 @@ export class TurnQueue {
       release: () => {
         all.release();
         operations?.release();
-      },
-      operations
+      }
     };
   }
 }
