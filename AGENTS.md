@@ -26,6 +26,8 @@ The project limit is 1000 lines per source file and 400 for TypeScript files und
 
 For chat role presets, saved participants, and runtime participant sessions, read `docs/chat-roles-and-participants.md` before changing role or participant behavior.
 
+**Roles are legacy.** Role presets, behavior rules and saved members exist only for the chats made before the main session. In a chat with a main session nothing mentions a role: not what the User sees (cards, member rows, menus, texts, a role name such as "Generic Member") and not what its agents get (instructions, tools). The main session and the other members still get different instructions; only the notion of a role goes (the User, 2026-12-06 and 2026-12-22). Code that still shows a role in such a chat is a defect to fix, not a pattern to copy; see `docs/chat-roles-and-participants.md`.
+
 `cliAgents.ts` and `cliAgents/`: how each CLI is run; read `docs/chat-roles-and-participants.md` before changing a provider.
 
 For chat concurrency and cancellation changes, treat `src/main/services/chat.ts` and its parts in `chat/`, `src/shared/chatRunState.ts`, chat storage summaries, and the renderer chat UI as one contract. Active chat runs are tracked with `metadata.activeRunIds`; `metadata.running` and `metadata.runId` are compatibility fields. Chat conversation mutations from concurrent runs must go through the `ChatService` mutation queue rather than direct stale snapshots.
