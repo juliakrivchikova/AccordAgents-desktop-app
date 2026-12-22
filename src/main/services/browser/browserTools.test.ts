@@ -75,6 +75,10 @@ function setUp(urls: string[] = []) {
     closeTab: (_conversationId: string, id: string) => { tabs.splice(tabs.findIndex((tab) => tab.id === id), 1); },
     showPanel: () => undefined,
     keepPicture: async () => undefined,
+    devServers: {
+      find: async () => ({ name: "web" }), isRunning: () => true, readLogs: () => "",
+      start: async () => ({ url: "http://localhost:3000/", ready: server.ready() })
+    },
     control: (tab: unknown) => {
       if (!controls.has(tab)) controls.set(tab, new PageControl(tab as BrowserTab, () => undefined));
       return controls.get(tab);
@@ -83,6 +87,7 @@ function setUp(urls: string[] = []) {
   const asked: string[] = [];
   const opened: string[] = [];
   const user = { answers: () => "deny" };
+  const server = { ready: async () => true };
   const tools = new BrowserTools({
     browser,
     askUser: async (_actor, { input }) => {
@@ -91,6 +96,7 @@ function setUp(urls: string[] = []) {
     },
     allowedInChat: async () => (url) => url.startsWith("https://chat-allowed.dev/"),
     opened: (_actor, url) => { opened.push(url); },
+    turnRuns: () => true,
     log: () => undefined
   });
   /** The page of a tab opens another one. */
@@ -98,7 +104,7 @@ function setUp(urls: string[] = []) {
     tabs.push(tab);
     browser.control(from as unknown as BrowserTab).pageOpened(tab as unknown as BrowserTab);
   };
-  return { tools, tabs, preferences, asked, opened, popup, user };
+  return { tools, tabs, preferences, asked, opened, popup, user, server };
 }
 
 const member = (participantId = "p1"): AppMcpActor => ({
@@ -122,12 +128,12 @@ test("what is typed stops where Enter led to another site, or where the call was
 
   // A file from outside the project, shown in a frame meanwhile.
   tab!.onSend = (method) => { if (method === "Input.dispatchKeyEvent") tab!.fileFrames = () => ["file:///etc/hosts"]; };
-  await assert.rejects(type(), /the rest was not done/);
+  await assert.rejects(type(), /shows a file from outside this chat's project/);
   assert.deepEqual(tab!.typed(), ["name", "name", "name"]);
 });
 
 test("a batch keeps what its steps gave before one failed, and ends when the User turns the browser off", async () => {
-  const { tools, tabs, preferences, user } = setUp(["https://allowed.dev/"]);
+  const { tools, tabs, preferences, user, server, opened } = setUp(["https://allowed.dev/"]);
   const read = { tool: "app_browser_read", input: { what: "text" } };
   const malformed = await tools.call(member(), "app_browser_batch", { steps: [read, null, read] });
   assert.equal(malformed.failed, true);
@@ -147,6 +153,16 @@ test("a batch keeps what its steps gave before one failed, and ends when the Use
   user.answers = () => { preferences.membersMayUse = false; return "allow"; };
   await assert.rejects(tools.call(member(), "app_browser_navigate", { url: "https://asked.dev/" }), /User turned the browser off/);
   assert.equal(tabs.length, 1, "nor does one start whose card was open");
+
+  preferences.membersMayUse = true;
+  server.ready = async () => { preferences.membersMayUse = false; return true; };
+  await assert.rejects(tools.call(member(), "app_browser_servers", { action: "start", name: "web" }), /User turned the browser off/);
+  assert.equal(tabs.length, 1, "nor does the page of a server that was still starting");
+
+  preferences.membersMayUse = true;
+  tabs[0]!.open = async (url) => { tabs[0]!.go(url); preferences.membersMayUse = false; return "shown"; };
+  await tools.call(member(), "app_browser_navigate", { url: "https://allowed.dev/late", tabId: "user-1" }).then(() => assert.fail("told"), (error: Error) => assert.match(error.message, /User turned the browser off/));
+  assert.deepEqual(opened, [], "nor is a page told that came after it");
 });
 
 test("a member closes and takes over only tabs of its own", async () => {
@@ -295,7 +311,7 @@ test("a stopped call ends at once, though its page goes on loading", async () =>
 });
 
 test("what another site answered a page is read only with the User's leave for that site", async () => {
-  const { tools, tabs, asked } = setUp(["https://allowed.dev/", "https://chat-allowed.dev/a", "https://private.dev/b"]);
+  const { tools, tabs, asked, user } = setUp(["https://allowed.dev/", "https://chat-allowed.dev/a", "https://private.dev/b"]);
   const [tab] = tabs;
   const request = (requestId: string, url: string) => tab!.records.noteNetwork("Network.requestWillBeSent", { requestId, request: { url, method: "GET" } });
   request("own", "https://allowed.dev/api");
@@ -305,6 +321,10 @@ test("what another site answered a page is read only with the User's leave for t
   assert.equal(words(await body("own")), "answer");
   await assert.rejects(body("other"), /did not let you use bank\.dev/);
   assert.deepEqual(asked, ["https://bank.dev/me"]);
+  // The page showed a file from outside the project while User answered.
+  user.answers = () => { tab!.fileFrames = () => ["file:///etc/hosts"]; return "allow"; };
+  await assert.rejects(body("other"), /shows a file from outside this chat's project/);
+  tab!.fileFrames = () => [];
   // Sent on to another address while its answer was read: the answer is that one's.
   tab!.onSend = (method) => {
     if (method !== "Network.getResponseBody") return undefined;
@@ -328,16 +348,30 @@ test("what another site answered a page is read only with the User's leave for t
   tab!.records.noteNetwork("Page.frameNavigated", { frame: { id: "main", loaderId: "5" } });
   assert.deepEqual(tab!.records.requests().map(({ id, status }) => [id, status]), [["5", 200]]);
 
+  // One that failed is not the page that came after it, which asked for nothing.
+  const failed = new TabRecords();
+  failed.noteNetwork("Network.requestWillBeSent", { requestId: "9", loaderId: "9", frameId: "main", type: "Document", request: { url: "https://bank.dev/", method: "GET" } });
+  failed.noteNetwork("Network.loadingFailed", { requestId: "9", errorText: "net::ERR_ABORTED" });
+  failed.came();
+  assert.deepEqual(failed.requests(), []);
+
   // A tab's first page, of which Chromium does not tell that it came.
   const first = new TabRecords();
   const asks = (requestId: string, loaderId: string, frameId: string, type: string) =>
     first.noteNetwork("Network.requestWillBeSent", { requestId, loaderId, frameId, type, request: { url: "https://allowed.dev/", method: "GET" } });
   asks("page", "page", "main", "Document");
+  first.ownFrame("main");
   assert.equal(first.requests().length, 0);
   first.came();
   asks("frame", "frame", "child", "Document");
   asks("api", "page", "main", "Fetch");
   assert.deepEqual(first.requests().map(({ id }) => id), ["page", "frame", "api"]);
+  // Nor when that page asked for nothing (about:blank): a frame put in it is one of its requests.
+  const blank = new TabRecords();
+  blank.ownFrame("main");
+  blank.came();
+  blank.noteNetwork("Network.requestWillBeSent", { requestId: "f", loaderId: "f", frameId: "child", type: "Document", request: { url: "https://allowed.dev/", method: "GET" } });
+  assert.deepEqual(blank.requests().map(({ id }) => id), ["f"]);
 
   const list = words(await tools.call(member(), "app_browser_tabs", { action: "list" }));
   assert.match(list, /user-2: https:\/\/chat-allowed\.dev\/a/, "a site allowed for the chat is named before it is used");

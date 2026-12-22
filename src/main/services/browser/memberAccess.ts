@@ -6,11 +6,18 @@ import { BROWSER_PERMISSION_TOOL } from "../../../shared/toolPermissionScope";
 import type { AppMcpActor } from "../appMcp";
 import { isPathInside } from "../repoFile";
 import { abortable } from "./abortable";
+import { siteName } from "./toolTexts";
+
+const TURNED_OFF = "User turned the browser off for members (Settings → General).";
 
 /** A card the User answers: `behavior` "allow", or why not in `message`. */
 export type AskUser = (actor: AppMcpActor, request: { tool_name: string; input: Record<string, unknown>; reason?: string }, signal?: AbortSignal) => Promise<Record<string, unknown>>;
 
 export interface MemberAccessDependencies {
+  /** Whether the User lets members use the browser now. */
+  offered(): boolean;
+  /** Whether the turn still runs. */
+  turnRuns(runId: string | undefined): boolean;
   /** Sites every member opens without asking (Settings → General). */
   allowedSites(): readonly string[];
   /** The User's leaves for the whole chat: whether one covers a page's site. */
@@ -23,6 +30,12 @@ interface CardAnswer {
   reason: string;
   /** Its call ended before the User answered: another call may ask again. */
   abandoned: boolean;
+}
+
+/** What a tab shows now: its page and the local files in the page's frames. */
+export interface ShownPage {
+  url: string;
+  files: readonly string[];
 }
 
 /** Any site without a card: a mode that asks nothing, for a member that may
@@ -41,11 +54,11 @@ function isProjectFile(url: string, root: string): boolean {
   }
 }
 
-/** Which pages a member uses without a word, and which it asks the User
- *  about: the pages are hers, with her sign-ins. */
+/** Whether a member may use the browser and the page in front of it, and what
+ *  it asks the User about: the pages are hers, with her sign-ins. */
 export class MemberAccess {
-  /** The sites she allowed for one turn of a member. */
-  private readonly turnSites = new Map<string, Set<string>>();
+  /** The sites she allowed for one turn of a member, by its key. */
+  private readonly turnSites = new Map<string, { runId: string | undefined; sites: Set<string> }>();
   /** Those she allowed it for the whole chat, as its latest turn found them. */
   private readonly chatLeaves = new Map<string, { runId: string | undefined; allows: (url: string) => boolean }>();
   /** Cards open now, so calls made at once share one. */
@@ -61,8 +74,27 @@ export class MemberAccess {
     this.chatLeaves.set(key, { runId: actor.runId, allows: await this.deps.allowedInChat(actor) });
   }
 
-  /** Whether the member may read and use the page as it is, without a card.
-   *  Asked before each thing it does to one, so it answers at once. */
+  /** Why members may do nothing in the browser now. */
+  turnedOff(): string | undefined {
+    return this.deps.offered() ? undefined : TURNED_OFF;
+  }
+
+  requireOffered(): void {
+    const turnedOff = this.turnedOff();
+    if (turnedOff) throw new Error(turnedOff);
+  }
+
+  /** Why the member may not act on what a tab shows now, or be told of it: the
+   *  one rule for each command to a page and each answer about it. */
+  refusal(actor: AppMcpActor, { url, files }: ShownPage, root: string): string | undefined {
+    const turnedOff = this.turnedOff();
+    if (turnedOff) return turnedOff;
+    if (!this.mayUse(actor, url, root)) return `The page went to ${siteName(url)} meanwhile, so the rest was not done. Call again to go on there.`;
+    if (!files.every((file) => this.mayUse(actor, file, root))) return "The page shows a file from outside this chat's project in a frame, so nothing more is done on it.";
+    return undefined;
+  }
+
+  /** Whether an address is one the member may use without a card. */
   mayUse(actor: AppMcpActor, url: string, root: string): boolean {
     if (url === "" || url === "about:blank") return true;
     const parsed = new URL(url);
@@ -71,17 +103,26 @@ export class MemberAccess {
     }
     const site = browserSite(url);
     return site !== undefined && (isLocalHost(parsed.hostname) || usesSitesWithoutAsking(actor)
-      || this.deps.allowedSites().includes(site) || this.turnSites.get(turnKey(actor))?.has(site) === true || this.inChatLeaves(actor, url));
+      || this.deps.allowedSites().includes(site) || this.turnSites.get(turnKey(actor))?.sites.has(site) === true || this.inChatLeaves(actor, url));
   }
 
   /** Lets the member at the page, after the User's leave where it needs it; throws without it. */
   async requirePage(actor: AppMcpActor, url: string, root: string, signal?: AbortSignal): Promise<void> {
+    this.requireOffered();
     if (this.mayUse(actor, url, root)) return;
     const site = browserSite(url);
     if (!site) throw new Error("Only files of this chat's project can be opened in the browser.");
     const answer = await this.askAboutSite(actor, site, url, signal);
     if (!answer.allowed) throw new Error(`User did not let you use ${site} in the browser. ${answer.reason}`.trim());
-    this.turnSites.set(turnKey(actor), new Set(this.turnSites.get(turnKey(actor))).add(site));
+    this.allowForTurn(actor, site);
+  }
+
+  private allowForTurn(actor: AppMcpActor, site: string): void {
+    const key = turnKey(actor);
+    const sites = this.turnSites.get(key)?.sites ?? new Set<string>();
+    // Those of the turns that are over go.
+    for (const [other, { runId }] of this.turnSites) if (!this.deps.turnRuns(runId)) this.turnSites.delete(other);
+    this.turnSites.set(key, { runId: actor.runId, sites: sites.add(site) });
   }
 
   /** The same for the page a tab comes to rest on, which `arrived` waits for:
@@ -99,6 +140,7 @@ export class MemberAccess {
   /** A command of the project the member starts (a dev server): one card, one start. */
   async requireCommand(actor: AppMcpActor, command: string, reason: string, signal?: AbortSignal): Promise<void> {
     signal?.throwIfAborted();
+    this.requireOffered();
     if (runsCommandsWithoutAsking(normalizeChatAgentMode(actor.agentMode), normalizeChatAgentPermissions(actor.runPermissions))) return;
     const answer = await this.ask(actor, { tool_name: "Bash", input: { command }, reason }, signal);
     signal?.throwIfAborted();
@@ -126,6 +168,8 @@ export class MemberAccess {
   private async ask(actor: AppMcpActor, request: Parameters<AskUser>[1], signal?: AbortSignal): Promise<CardAnswer> {
     signal?.throwIfAborted();
     const { behavior, message } = await this.deps.askUser(actor, request, signal);
+    // Turned off while the card was open.
+    this.requireOffered();
     return { allowed: behavior === "allow", reason: typeof message === "string" ? message : "", abandoned: signal?.aborted === true };
   }
 }

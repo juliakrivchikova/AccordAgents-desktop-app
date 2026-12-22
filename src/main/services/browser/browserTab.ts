@@ -51,6 +51,8 @@ export class BrowserTab {
   /** Settles once the page asked for last came, failed, or turned out to be none. */
   private loading: Promise<OpenOutcome> = Promise.resolve("shown");
   private request?: LoadURLOptions;
+  /** The address asked for last, with the sign-in it had. */
+  private asked: string;
   private favicon?: string;
   private iconRead?: AbortController;
   private problem?: string;
@@ -73,7 +75,7 @@ export class BrowserTab {
   constructor({ request, ...options }: BrowserTabOptions) {
     this.options = options;
     this.id = options.id;
-    this.url = options.url;
+    this.url = this.asked = options.url;
     this.title = options.title ?? "";
     this.request = request;
   }
@@ -99,6 +101,13 @@ export class BrowserTab {
    *  and used; `state().url` may already be the one asked for after it. */
   pageUrl(): string {
     return withoutSignIn(this.url);
+  }
+
+  /** Whether a link to this address leads to what the tab shows already. With
+   *  a sign-in of its own, only to a page asked for with the same one. */
+  isAt(url: string): boolean {
+    const address = withoutSignIn(url);
+    return this.state().url === address && (url === address || url === this.asked);
   }
 
   /** Which page it shows: another number is another page, at the same address too. */
@@ -148,6 +157,7 @@ export class BrowserTab {
     signal?.throwIfAborted();
     if (this.opening) this.opening.replaced = true;
     const opening: Opening = this.opening = { url, title: "" };
+    this.asked = url;
     this.request = undefined;
     this.problem = undefined;
     // One that starts now opens it by itself.
@@ -306,7 +316,7 @@ export class BrowserTab {
     this.iconRead?.abort();
     this.view = undefined;
     this.opening = undefined;
-    this.url = url;
+    this.url = this.asked = url;
     this.title = title;
     // Not within an event of its own.
     setImmediate(() => { if (contents && !contents.isDestroyed()) contents.close({ waitForBeforeUnload: false }); });
@@ -344,6 +354,9 @@ export class BrowserTab {
     cdp.attach("1.3");
     void cdp.sendCommand("Page.enable").catch(() => undefined);
     void cdp.sendCommand("Network.enable").catch(() => undefined);
+    // A page's target is named as its own frame is; told at once, though no page is there yet.
+    const { records } = this;
+    void cdp.sendCommand("Target.getTargetInfo").then(({ targetInfo }) => records.ownFrame(targetInfo.targetId)).catch(() => undefined);
   }
 
   private listen(contents: WebContents): void {

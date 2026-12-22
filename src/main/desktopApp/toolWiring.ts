@@ -7,6 +7,7 @@ import { createArtifactToolDispatcher, urgentAlertOutboxStore, wireArtifactToolH
 import { BrowserTools } from "../services/browser/browserTools";
 import { toolPermissionPolicyFor } from "../services/chat/approvals/toolPermissionRules";
 import { chatParticipants } from "../services/chat/members/identity";
+import { liveRunPositions } from "../services/chat/turns/liveRunPositions";
 import { DesktopTasks } from "../services/desktopTasks";
 import { appSkillsSourceRoot } from "./agentDetection";
 import { TaskSync } from "../services/taskSync";
@@ -62,6 +63,7 @@ export function wireAppTools(desktopApp: DesktopApp): void {
       const rules = chat && { ...chat, messages: [] };
       return (url) => Boolean(rules && member && toolPermissionPolicyFor(rules, member, BROWSER_PERMISSION_TOOL, { url }));
     },
+    turnRuns: (runId) => runId !== undefined && liveRunPositions.has(runId),
     opened: (actor, url) => desktopApp.chatService.noteOpenedSite(actor.runId, url),
     log: (event, payload) => void desktopApp.debugLogService.write(event, payload)
   }));

@@ -33,9 +33,9 @@ type MouseButton = "left" | "right";
 export interface ActionOf {
   /** Its call: given up, the action ends at once. */
   signal?: AbortSignal;
-  /** Why the member may not go on with the page that is there now. */
-  refusal?: () => string | undefined;
-  /** Whether it may be told what that page says. */
+  /** Why the member may not go on. */
+  refusal: () => string | undefined;
+  /** Whether it may be told what the page that is there now says. */
   hears: () => boolean;
   /** The page opened a tab meanwhile. */
   opened?: (tab: BrowserTab) => void;
@@ -296,7 +296,7 @@ export class PageControl {
   check(): void {
     const action = this.action.getStore();
     action?.signal?.throwIfAborted();
-    const refusal = action?.over ? undefined : action?.refusal?.();
+    const refusal = action?.over ? undefined : action?.refusal();
     if (refusal) throw new Error(refusal);
   }
 

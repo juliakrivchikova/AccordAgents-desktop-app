@@ -30,7 +30,7 @@ export interface RequestRecord {
 export class TabRecords {
   private consoleRecords: ConsoleRecord[] = [];
   private requestRecords = new Map<string, RequestRecord>();
-  /** The page's own frame, not one within it. */
+  /** The tab's own frame, not one within its page. */
   private frame?: string;
   /** The page that is there, as Chromium numbers them. */
   private page?: string;
@@ -46,6 +46,11 @@ export class TabRecords {
     if (this.consoleRecords.length <= RECORDS_MAX) return;
     this.consoleRecords.shift();
     this.lost.console += 1;
+  }
+
+  /** The tab's own frame, as Chromium names it: a request for its page is told from one for a frame within it. */
+  ownFrame(id: string): void {
+    this.frame = id;
   }
 
   /** Another page came: what the one before it wrote is gone, its last words too. */
@@ -78,6 +83,7 @@ export class TabRecords {
         id: params.requestId, page: String(params.loaderId ?? ""), method: params.request.method, url, type: params.type ?? "Other", finished: false
       };
       if (params.type === "Document") {
+        // Its first page is asked for before the tab's frame is named.
         this.frame ??= params.frameId;
         if (params.frameId === this.frame) {
           this.coming = record;
@@ -99,6 +105,8 @@ export class TabRecords {
     if (method === "Network.loadingFailed") {
       known.finished = true;
       known.failure = params.blockedReason ?? params.errorText ?? "failed";
+      // Its page does not come any more: the next one is another's.
+      if (known === this.coming) this.coming = undefined;
     }
   }
 

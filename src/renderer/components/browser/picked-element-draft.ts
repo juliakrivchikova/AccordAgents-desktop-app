@@ -11,12 +11,20 @@ function pictureOf({ image }: BrowserPickedElement): PendingChatImage | undefine
   return { id: crypto.randomUUID(), kind: "image", filename: "element.jpg", mimeType: "image/jpeg", sizeBytes: Math.floor(dataBase64.length * 3 / 4), dataBase64, status: "ready" };
 }
 
+/** What ends the draft's code block or calls a member: written as each
+ *  language writes any character, so an address and a selector still lead there. */
+const MARK = /[`@]/g;
+const inHtml = (html: string): string => html.replace(MARK, (mark) => `&#${mark.charCodeAt(0)};`);
+const inUrl = (url: string): string => url.replace(MARK, (mark) => `%${mark.charCodeAt(0).toString(16)}`);
+/** One the selector has escaped already is written anew, its backslash too. */
+const inSelector = (selector: string): string => selector.replace(/\\?([`@])|\\[^]/g, (part, mark?: string) => mark ? `\\${mark.charCodeAt(0).toString(16)} ` : part);
+
 /** The draft with what the page wrote after it, in a code block: the chat
  *  reads no `@name`, command or file in it. So a block the User left open ends
- *  first, and the page's own backticks, written as HTML writes them, end none.
- *  So are its `@`: they call nobody once the User edits the block either. */
+ *  first, and the page's own backticks end none. Its `@` call nobody once the
+ *  User edits the block either. */
 export function withPickedElement(draft: string, { url, selector, html }: Pick<BrowserPickedElement, "url" | "selector" | "html">): string {
-  const page = `<!-- ${url} -->\n<!-- ${selector} -->\n${html}`.replace(/[`@]/g, (mark) => `&#${mark.charCodeAt(0)};`);
+  const page = `<!-- ${inUrl(url)} -->\n<!-- ${inSelector(selector)} -->\n${inHtml(html)}`;
   const before = draft.trimEnd();
   const open = before.split("```").length % 2 === 0;
   return `${before}${open ? "\n```" : ""}${before ? "\n\n" : ""}Element from the browser:\n\`\`\`html\n${page}\n\`\`\`\n`;

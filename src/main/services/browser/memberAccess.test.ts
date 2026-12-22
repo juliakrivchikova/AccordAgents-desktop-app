@@ -6,7 +6,7 @@ import test from "node:test";
 import { pathToFileURL } from "node:url";
 import { normalizeChatAgentPermissions } from "../../../shared/agentPermissions";
 import type { AppMcpActor } from "../appMcp";
-import { MemberAccess, type AskUser } from "./memberAccess";
+import { MemberAccess, type AskUser, type MemberAccessDependencies } from "./memberAccess";
 
 const member = (fields: Partial<AppMcpActor> = {}): AppMcpActor =>
   ({ conversationId: "chat", participantId: "ana", runId: "run-1", agentMode: "default", ...fields }) as AppMcpActor;
@@ -27,10 +27,13 @@ function cards(): { ask: AskUser; asked: string[]; answer(allow: boolean, messag
   };
 }
 
+const accessOf = (deps: Partial<MemberAccessDependencies> = {}): MemberAccess =>
+  new MemberAccess({ offered: () => true, turnRuns: () => true, allowedSites: () => [], askUser: cards().ask, allowedInChat: async () => () => false, ...deps });
+
 const settled = () => new Promise((resolve) => setImmediate(resolve));
 
 test("the project's own pages and the sites she listed need no card; another site does, however alike", async () => {
-  const access = new MemberAccess({ allowedSites: () => ["linear.app"], askUser: cards().ask, allowedInChat: async () => () => false });
+  const access = accessOf({ allowedSites: () => ["linear.app"] });
   const may = (url: string, actor = member()) => access.mayUse(actor, url, "/project");
   for (const url of ["", "about:blank", "http://localhost:3000/", "http://127.0.0.1:8000/x", "https://www.linear.app/team"]) assert.equal(await may(url), true, url);
   for (const url of ["https://example.com/", "https://linear.app.evil.dev/", "https://linear.app:8443/", "https://localhost.evil.dev/", "http://192.168.1.1/"]) {
@@ -48,7 +51,7 @@ test("the project's own pages and the sites she listed need no card; another sit
 
 test("a dev server's command runs without a card only in a mode that asks before none", async () => {
   const user = cards();
-  const access = new MemberAccess({ allowedSites: () => [], askUser: user.ask, allowedInChat: async () => () => false });
+  const access = accessOf({ askUser: user.ask });
   const rights = normalizeChatAgentPermissions(undefined);
   const start = (agentMode: AppMcpActor["agentMode"], runPermissions = rights, signal?: AbortSignal) =>
     access.requireCommand(member({ agentMode, runPermissions }), "npm run dev", "Start web", signal);
@@ -78,7 +81,7 @@ test("a file opens only inside the project, whatever leads to it; with full acce
   await mkdir(root);
   await Promise.all([writeFile(path.join(root, "a.html"), ""), writeFile(path.join(dir, "secret.html"), "")]);
   await symlink(path.join(dir, "secret.html"), path.join(root, "link.html"));
-  const access = new MemberAccess({ allowedSites: () => [], askUser: cards().ask, allowedInChat: async () => () => false });
+  const access = accessOf();
   const url = (...parts: string[]) => pathToFileURL(path.join(dir, ...parts)).href;
   assert.equal(await access.mayUse(member(), url("project", "a.html"), root), true);
   for (const outside of [url("secret.html"), url("project", "link.html"), url("project", "missing.html")]) {
@@ -89,7 +92,7 @@ test("a file opens only inside the project, whatever leads to it; with full acce
 
 test("a site allowed once holds for the reply being written, for that member alone", async () => {
   const user = cards();
-  const access = new MemberAccess({ allowedSites: () => [], askUser: user.ask, allowedInChat: async () => () => false });
+  const access = accessOf({ askUser: user.ask });
   // Two calls at once share one card.
   const both = Promise.all([access.requirePage(member(), "https://example.com/a", "/p"), access.requirePage(member(), "https://www.example.com/b", "/p")]);
   await settled();
@@ -102,9 +105,10 @@ test("a site allowed once holds for the reply being written, for that member alo
   assert.equal(access.mayUse(member(), "https://example.com/", "/p"), true, "a look on behalf of another turn takes nothing from this one");
 });
 
-test("an answer to an older turn's card takes nothing from the newer one", async () => {
+test("an answer to an older turn's card takes nothing from the newer one; a turn that is over keeps nothing", async () => {
   const user = cards();
-  const access = new MemberAccess({ allowedSites: () => [], askUser: user.ask, allowedInChat: async () => () => false });
+  const running = new Set(["run-1", "run-2"]);
+  const access = accessOf({ askUser: user.ask, turnRuns: (runId) => running.has(runId!) });
   const older = access.requirePage(member(), "https://older.dev/", "/p");
   const newer = access.requirePage(member({ runId: "run-2" }), "https://newer.dev/", "/p");
   await settled();
@@ -113,10 +117,19 @@ test("an answer to an older turn's card takes nothing from the newer one", async
   user.answer(true);
   await older;
   assert.equal(access.mayUse(member({ runId: "run-2" }), "https://newer.dev/", "/p"), true);
+  assert.equal(access.mayUse(member(), "https://older.dev/", "/p"), true, "both still run");
+
+  running.delete("run-1");
+  const another = access.requirePage(member({ runId: "run-2" }), "https://another.dev/", "/p");
+  await settled();
+  user.answer(true);
+  await another;
+  assert.equal(access.mayUse(member(), "https://older.dev/", "/p"), false);
+  assert.equal(access.mayUse(member({ runId: "run-2" }), "https://newer.dev/", "/p"), true);
 });
 
 test("a leave for the whole chat counts where the User is asked by mode, not in Auto", async () => {
-  const access = new MemberAccess({ allowedSites: () => [], askUser: cards().ask, allowedInChat: async () => (url) => url.startsWith("https://example.com/") });
+  const access = accessOf({ allowedInChat: async () => (url) => url.startsWith("https://example.com/") });
   await access.readChatLeaves(member());
   assert.equal(access.mayUse(member(), "https://example.com/", "/p"), true);
   const runPermissions = { ...normalizeChatAgentPermissions(undefined), webAccess: false };
@@ -125,7 +138,7 @@ test("a leave for the whole chat counts where the User is asked by mode, not in 
 
 test("the page a tab comes to rest on is the one asked about, again when it moved while User answered", async () => {
   const user = cards();
-  const access = new MemberAccess({ allowedSites: () => [], askUser: user.ask, allowedInChat: async () => () => false });
+  const access = accessOf({ askUser: user.ask });
   // An allowed address that leads to another site, which leads to a third one.
   let page = "https://bank.example/";
   const arrival = access.requireArrivedPage(member(), async () => page, "/p");
@@ -148,7 +161,7 @@ test("the page a tab comes to rest on is the one asked about, again when it move
 
 test("a refusal says why; a card given up by its call is asked again by the one waiting on it", async () => {
   const user = cards();
-  const access = new MemberAccess({ allowedSites: () => [], askUser: user.ask, allowedInChat: async () => () => false });
+  const access = accessOf({ askUser: user.ask });
   const refused = assert.rejects(access.requirePage(member(), "https://example.com/", "/p"), /did not let you use example\.com in the browser\. Use the docs/);
   await settled();
   user.answer(false, "Use the docs.");
@@ -172,7 +185,7 @@ test("a refusal says why; a card given up by its call is asked again by the one 
 
 test("a call that waits on another's card ends when it is given up itself", async () => {
   const user = cards();
-  const access = new MemberAccess({ allowedSites: () => [], askUser: user.ask, allowedInChat: async () => () => false });
+  const access = accessOf({ askUser: user.ask });
   const first = access.requirePage(member(), "https://example.com/", "/p");
   const second = new AbortController();
   const given = assert.rejects(access.requirePage(member(), "https://example.com/x", "/p", second.signal), /aborted/);

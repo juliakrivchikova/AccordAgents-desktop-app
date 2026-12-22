@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { BrowserWindow, LoadURLOptions, Rectangle } from "electron";
 import {
-  browserAddress, browserSiteFromInput, withoutSignIn,
+  browserAddress, browserSiteFromInput,
   type BrowserChatState, type BrowserCommand, type BrowserDevServers, type BrowserEvent, type BrowserPreferences, type BrowserPreferencesUpdate,
   type BrowserServerCommand, type BrowserSlot, type BrowserStill
 } from "../../../shared/browser";
@@ -96,7 +96,7 @@ export class BrowserService {
       case "open": {
         const url = browserAddress(command.address);
         if (!url) throw new Error("This address cannot be opened here.");
-        const same = command.reuseTab ? this.chat(conversationId).tabs.find((tab) => tab.state().url === withoutSignIn(url)) : undefined;
+        const same = command.reuseTab ? this.chat(conversationId).tabs.find((tab) => tab.isAt(url)) : undefined;
         if (same) {
           this.selectTab(conversationId, same.id);
           // Its server may have started since.

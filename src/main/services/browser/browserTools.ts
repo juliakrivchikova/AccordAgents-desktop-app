@@ -28,7 +28,6 @@ const WAIT_MAX_SECONDS = 30;
 const WAIT_POLL_MS = 200;
 /** A server that builds before it answers is waited for this long, then left to go on. */
 const SERVER_WAIT_MS = 120_000;
-const TURNED_OFF = "User turned the browser off for members (Settings → General).";
 /** A page draws itself for a moment after it has loaded. */
 const PICTURE_DELAY_MS = 1_000;
 /** A page narrower than this is shown as a phone's. */
@@ -59,7 +58,7 @@ interface Page {
   control: PageControl;
 }
 
-export interface BrowserToolsDependencies extends Pick<MemberAccessDependencies, "askUser" | "allowedInChat"> {
+export interface BrowserToolsDependencies extends Pick<MemberAccessDependencies, "askUser" | "allowedInChat" | "turnRuns"> {
   browser: BrowserService;
   /** A page a member opened, for the reply it is writing. */
   opened(actor: AppMcpActor, url: string): void;
@@ -89,17 +88,8 @@ export class BrowserTools implements AppBrowserTools {
   private readonly led = new WeakMap<BrowserTab, string>();
 
   constructor(private readonly deps: BrowserToolsDependencies) {
-    const { askUser, allowedInChat } = deps;
-    this.access = new MemberAccess({
-      allowedSites: () => deps.browser.preferences().allowedSites,
-      askUser: async (...card) => {
-        const answer = await askUser(...card);
-        // Turned off while the card was open.
-        if (!this.offered()) throw new Error(TURNED_OFF);
-        return answer;
-      },
-      allowedInChat
-    });
+    const { askUser, allowedInChat, turnRuns } = deps;
+    this.access = new MemberAccess({ offered: () => this.offered(), allowedSites: () => deps.browser.preferences().allowedSites, askUser, allowedInChat, turnRuns });
   }
 
   offered(): boolean {
@@ -121,7 +111,7 @@ export class BrowserTools implements AppBrowserTools {
 
   private async run(toolName: Exclude<AppBrowserToolName, typeof APP_BROWSER_BATCH_TOOL>, call: Call): Promise<AppToolPart[]> {
     call.signal?.throwIfAborted();
-    if (!this.offered()) throw new Error(TURNED_OFF);
+    this.access.requireOffered();
     switch (toolName) {
       case APP_BROWSER_SERVERS_TOOL: return this.servers(call);
       case APP_BROWSER_TABS_TOOL: return this.tabs(call);
@@ -287,7 +277,7 @@ export class BrowserTools implements AppBrowserTools {
       else if (move === "back") tab.contents().navigationHistory.goBack();
       else tab.contents().navigationHistory.goForward();
       await control.settle();
-    }, { signal: call.signal, hears: () => this.mayUsePage(call, tab) });
+    }, { signal: call.signal, refusal: () => this.access.turnedOff(), hears: () => !this.refusal(call, tab) });
     if (tab.pageNumber() === before && tab.state().loading) throw new Error(NOT_ANSWERED);
     return [...await this.opened(call, tab), ...notes.flatMap(say)];
   }
@@ -304,7 +294,7 @@ export class BrowserTools implements AppBrowserTools {
     // Whose page was there before does not matter: nothing of it is read.
     const { value: outcome, notes } = await browser.control(tab).acting(
       () => Promise.race([tab.open(url, signal), delay(LOAD_WAIT_MS, "slow" as const, { ref: false })]),
-      { signal, hears: () => this.mayUsePage(call, tab) }
+      { signal, refusal: () => this.access.turnedOff(), hears: () => !this.refusal(call, tab) }
     );
     if (outcome === "slow" && tab.pageNumber() === before) {
       this.led.set(tab, turnKey(actor));
@@ -334,13 +324,12 @@ export class BrowserTools implements AppBrowserTools {
   private addCardOfLed(call: Call, tab: BrowserTab): void {
     const url = tab.pageUrl();
     if (this.led.get(tab) !== turnKey(call.actor) || !tab.started() || !url || url === "about:blank" || tab.state().problem) return;
-    if (this.mayUsePage(call, tab)) this.addCard(call, tab, url);
+    if (!this.refusal(call, tab)) this.addCard(call, tab, url);
   }
 
-  /** Whether the page that is there now is one the member may use, with the
-   *  local files it shows in frames. */
-  private mayUsePage({ actor, root }: Call, tab: BrowserTab): boolean {
-    return [tab.pageUrl(), ...tab.fileFrames()].every((url) => this.access.mayUse(actor, url, root));
+  /** Why the member may not act on what the tab shows now, or be told of it. */
+  private refusal({ actor, root }: Call, tab: BrowserTab): string | undefined {
+    return this.access.refusal(actor, { url: tab.pageUrl(), files: tab.fileFrames() }, root);
   }
 
   /** Waits for the page the tab is on the way to and lets the member at it:
@@ -355,8 +344,8 @@ export class BrowserTools implements AppBrowserTools {
       if (!tab.pageUrl() || tab.waits()) throw new Error(NOT_ANSWERED);
       return tab.pageUrl();
     }, call.root, call.signal);
-    // A file of the project may show one from outside it in a frame.
-    for (const frame of tab.fileFrames()) await this.access.requirePage(call.actor, frame, call.root, call.signal);
+    const refusal = this.refusal(call, tab);
+    if (refusal) throw new Error(refusal);
     return arrived;
   }
 
@@ -396,21 +385,21 @@ export class BrowserTools implements AppBrowserTools {
     return { tab, control: this.deps.browser.control(tab) };
   }
 
-  /** Acts on that page, for as long as it is one the member may use. */
   private async onPage(call: Call, act: (page: Page) => Promise<AppToolPart[]>): Promise<AppToolPart[]> {
-    const { actor, signal } = call;
     const page = await this.atPage(call);
-    const { tab, control } = page;
+    return this.acting(call, page, () => act(page));
+  }
+
+  /** Acts on that page, for as long as it is one the member may use. */
+  private async acting(call: Call, { tab, control }: Page, act: () => Promise<AppToolPart[]>): Promise<AppToolPart[]> {
+    const { actor, signal } = call;
     const before = tab.pageUrl();
     const tabs: BrowserTab[] = [];
     try {
-      const { value, notes } = await control.acting(() => act(page), {
+      const { value, notes } = await control.acting(act, {
         signal,
-        refusal: () => {
-          if (!this.offered()) return TURNED_OFF;
-          return this.mayUsePage(call, tab) ? undefined : `The page went to ${siteName(tab.pageUrl())} meanwhile, so the rest was not done. Call again to go on there.`;
-        },
-        hears: () => this.mayUsePage(call, tab),
+        refusal: () => this.refusal(call, tab),
+        hears: () => !this.refusal(call, tab),
         opened: (item) => {
           tabs.push(item);
           this.memberTabs.set(item.id, memberKey(actor));
@@ -539,7 +528,9 @@ export class BrowserTools implements AppBrowserTools {
     return say(`Filled: ${line}`);
   }
 
-  private async logs({ actor, input, root, signal }: Call, { tab, control }: Page): Promise<AppToolPart[]> {
+  private async logs(call: Call, page: Page): Promise<AppToolPart[]> {
+    const { actor, input, root, signal } = call;
+    const { tab, control } = page;
     const kind = oneOf(input.kind, ["console", "network"], "kind");
     const requestId = optional(input.requestId, "requestId", string);
     if (kind === "network" && requestId) {
@@ -547,10 +538,12 @@ export class BrowserTools implements AppBrowserTools {
       if (!request) throw new Error(`The page made no request ${requestId}. List them first, without a requestId.`);
       // A page cannot read what another site answered it: that is the other site's page.
       await this.access.requirePage(actor, request.url, root, signal);
-      const body = await abortable(control.responseBody(requestId), signal);
-      // Sent on to another address while User answered, it has that one's answer.
-      if (tab.records.request(requestId) !== request) throw new Error(`The request ${requestId} changed meanwhile. List them again.`);
-      return say(cutText(body) || "The response has no body.");
+      return this.acting(call, page, async () => {
+        const body = await control.responseBody(requestId);
+        // Sent on to another address while User answered, it has that one's answer.
+        if (tab.records.request(requestId) !== request) throw new Error(`The request ${requestId} changed meanwhile. List them again.`);
+        return say(cutText(body) || "The response has no body.");
+      });
     }
     const lines = (kind === "console" ? consoleLines : requestLines)(tab.records, {
       onlyErrors: optional(input.onlyErrors, "onlyErrors", boolean) ?? false,
