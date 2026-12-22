@@ -261,12 +261,14 @@ export class BrowserTab {
     else this.contents().reload();
   }
 
-  /** Starts the page again, in the storage the User keeps now, when it is next used. */
+  /** Starts the page again, in the storage the User keeps now, when it is next
+   *  used. A sign-in in its address was for the storage before: it is not used again. */
   restart(): void {
     if (!this.view && !this.problem) return;
     this.problem = undefined;
     this.favicon = undefined;
     this.dropPage();
+    this.url = withoutSignIn(this.url);
     this.options.onChanged();
   }
 

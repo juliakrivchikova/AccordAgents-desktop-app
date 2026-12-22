@@ -131,8 +131,8 @@ export class MemberAccess {
     const running = this.deps.turnRuns(runId);
     const known = this.turnLeaves.get(key);
     const sites = known?.running === running ? known.sites : new Set<string>();
-    // Those of the turns that are over go.
-    for (const [other, leave] of this.turnLeaves) if (!this.deps.turnRuns(leave.runId)) this.turnLeaves.delete(other);
+    // Those that ended with their turn go.
+    for (const [other, leave] of this.turnLeaves) if (leave.running && !this.deps.turnRuns(leave.runId)) this.turnLeaves.delete(other);
     this.turnLeaves.set(key, { runId, running, sites: sites.add(site) });
   }
 
