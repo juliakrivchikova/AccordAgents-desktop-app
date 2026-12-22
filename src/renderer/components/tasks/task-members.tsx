@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ArrowUpRightIcon, CaretRightIcon } from "@phosphor-icons/react";
 
+import { Fold } from "@/components/ui/fold";
 import { taskMemberStatus } from "../../../shared/taskView";
 import type { TaskLive, TaskMember } from "../../../shared/tasks";
 import type { ChatProviderKind } from "../../../shared/types";
@@ -68,7 +69,7 @@ export const TaskMembers = (props: TaskMembersProps): JSX.Element => {
                     className="task-member-open" onClick={openSession} data-testid="task-member-open" />
                 )}
               </div>
-              {open && <div className="task-member-plan"><TaskPlanSteps plan={plan} /></div>}
+              <Fold open={open} className="task-member-plan"><TaskPlanSteps plan={plan} /></Fold>
             </li>
           );
         })}

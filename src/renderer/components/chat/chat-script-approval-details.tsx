@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { CaretDownIcon, CaretRightIcon, ShieldWarningIcon } from "@phosphor-icons/react";
+import { ShieldWarningIcon } from "@phosphor-icons/react";
 
 import { Delayed } from "@/components/ui/delayed";
+import { Fold, FoldCaret } from "@/components/ui/fold";
 import type { ChatScriptChangeRequest, ScriptRevisionContent } from "../../../shared/scripts";
 
 function formatBytes(bytes: number): string {
@@ -93,21 +94,19 @@ const ChatScriptApprovalCode = ({ request, revisionId, hostId }: ChatScriptAppro
   return (
     <div className="chat-script-approval-code">
       <button type="button" className="chat-script-approval-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {open ? <CaretDownIcon size={14} aria-hidden /> : <CaretRightIcon size={14} aria-hidden />}
+        <FoldCaret />
         {open ? "Hide code" : "Show code"}: {request.runtime}, {request.fileCount} {request.fileCount === 1 ? "file" : "files"}, {formatBytes(request.totalBytes)}
       </button>
-      {open && (
-        <div className="chat-script-approval-files">
-          {error && <p className="chat-script-approval-error">{error}</p>}
-          {!code && !error && <Delayed><p className="chat-script-approval-hint">Loading…</p></Delayed>}
-          {code?.files.map((file) => (
-            <div className="chat-script-approval-file" key={file.path}>
-              <div className="chat-script-approval-file-name">{file.path}{file.path === code.entry ? " (runs this)" : ""}</div>
-              <pre><code>{file.content}</code></pre>
-            </div>
-          ))}
-        </div>
-      )}
+      <Fold open={open} motion="fade" className="chat-script-approval-files">
+        {error && <p className="chat-script-approval-error">{error}</p>}
+        {!code && !error && <Delayed><p className="chat-script-approval-hint">Loading…</p></Delayed>}
+        {code?.files.map((file) => (
+          <div className="chat-script-approval-file" key={file.path}>
+            <div className="chat-script-approval-file-name">{file.path}{file.path === code.entry ? " (runs this)" : ""}</div>
+            <pre><code>{file.content}</code></pre>
+          </div>
+        ))}
+      </Fold>
     </div>
   );
 };

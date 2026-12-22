@@ -2,6 +2,7 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { ArrowUpRightIcon, CaretRightIcon, CheckCircleIcon, CircleIcon, DotsThreeCircleIcon, PlusIcon, XIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
+import { Fold } from "@/components/ui/fold";
 import { Input } from "@/components/ui/input";
 import { taskDayLabel, taskLinkPlace } from "../../../shared/taskView";
 import type { TaskHistoryEntry, TaskLink, TaskPlanStep } from "../../../shared/tasks";
@@ -135,7 +136,7 @@ export const TaskHistory = (props: { history: readonly TaskHistoryEntry[] }): JS
         <span>History</span>
         <span className="chat-tasks-fold-count">{props.history.length}</span>
       </button>
-      {open && (
+      <Fold open={open} className="task-history-body">
         <ol className="task-history">
           {[...props.history].reverse().map((entry, index) => (
             <li key={`${index}:${entry.at}`}>
@@ -144,7 +145,7 @@ export const TaskHistory = (props: { history: readonly TaskHistoryEntry[] }): JS
             </li>
           ))}
         </ol>
-      )}
+      </Fold>
     </section>
   );
 };

@@ -680,9 +680,9 @@
 .settings-view .gen-speech-progress > span {
   display: block;
   height: 100%;
-  border-radius: inherit;
   background: var(--app-accent);
-  transition: width 200ms ease-out;
+  transform-origin: left;
+  transition: transform var(--ui-duration-slow) var(--ui-ease-out);
 }
 
 .settings-view .gen-speech-actions {

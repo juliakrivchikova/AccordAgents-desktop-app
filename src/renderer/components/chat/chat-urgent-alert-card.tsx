@@ -6,6 +6,7 @@ import {
 } from "../../../shared/urgentAlerts";
 import type { ChatMessage, ChatParticipant } from "../../../shared/types";
 import { IconButton } from "../primitives";
+import { useCardSettleClass } from "./chat-answered-cards";
 import { ChatMessageWhen } from "./chat-streaming";
 import { UrgentAlertActionsContext } from "./urgent-alert-context";
 import { useSessionsViewLabel, useSessionsViewText } from "./chat-sessions-links";
@@ -44,6 +45,7 @@ export function ChatUrgentAlertCard(props: {
   const [closing, setClosing] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const [expanded, setExpanded] = useState(false);
+  const settleClass = useCardSettleClass(message.id);
   const awaiting = urgentAlertAwaitsGotIt(alert);
   const counting = awaiting && Boolean(alert.callAt);
   const folded = Boolean(alert.closedAt) && !awaiting && !expanded;
@@ -113,7 +115,7 @@ export function ChatUrgentAlertCard(props: {
   if (folded) {
     const outcome = urgentAlertOutcome(alert);
     return (
-      <article ref={card} data-message-id={message.id} className="chat-urgent-alert is-folded">
+      <article ref={card} data-message-id={message.id} className={`chat-urgent-alert is-folded${settleClass}`}>
         <button
           type="button"
           className={`chat-urgent-alert-folded${outcome.done ? "" : " is-unresolved"}`}

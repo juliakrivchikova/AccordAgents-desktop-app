@@ -4,6 +4,7 @@ import { MagnifyingGlassIcon, PlusIcon, SlidersHorizontalIcon } from "@phosphor-
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { isMacPlatform } from "../../../lib/platform";
+import { useSidePanelMotion } from "../../../lib/use-panel-motion";
 import { TASK_DONE_SHOWN, taskProjectName, type TaskRecord, type TaskSummary } from "../../../../shared/tasks";
 import { AppMultiSelect, IconButton, SidePanelResizer, useSidePanelWidth } from "../../primitives";
 import { BoardColumns } from "./board-columns";
@@ -118,6 +119,14 @@ export const TasksBoardApp = (): JSX.Element => {
   const mainRoot = useCallback(() => mainRef.current, []);
   const drawerShown = Boolean(openTaskId && board);
   const drawerWidth = useSidePanelWidth(mainRoot, drawerShown, 420);
+  // It slides as the chat's right side does; one the window was opened with stands at once.
+  const drawer = useSidePanelMotion(openTaskId && board ? (
+    <BoardDrawer key={openTaskId} taskId={openTaskId} boardOf={(project) => listed?.boards.get(project)} live={live} chatTitle={chatTitle}
+      memberLive={(task, participantId) => boardLive(task.members?.find((member) => member.participantId === participantId)?.live,
+        task.conversationId ? summaries.get(task.conversationId) : undefined)}
+      starting={starting}
+      onStart={(task) => void start(task)} onClose={() => setOpenTaskId(undefined)} />
+  ) : null, board ? scope : undefined);
   const projectOptions = useMemo(() => {
     const known = projects.map((entry) => ({ value: entry.project, label: taskProjectName(entry.project) }));
     for (const project of chosen) if (!known.some((entry) => entry.value === project)) known.unshift({ value: project, label: taskProjectName(project) });
@@ -158,6 +167,7 @@ export const TasksBoardApp = (): JSX.Element => {
         </p>
       )}
       <div ref={mainRef} className={`tasks-board-main${drawerWidth.isResizing ? " resizing-thread" : ""}`}
+        data-side-panel-motion={drawer.motion}
         style={{ "--tasks-board-drawer-width": `${drawerWidth.width}px` } as CSSProperties}>
         {board
           ? <BoardColumns board={shownBoard ?? board} tasks={tasks} doneTotals={listed?.doneTotals ?? {}} live={live} chatTitle={chatTitle}
@@ -167,13 +177,7 @@ export const TasksBoardApp = (): JSX.Element => {
             ? <p className="tasks-board-empty">No projects yet. Tasks appear here once a chat gives one.</p>
             : null}
         {drawerShown && <SidePanelResizer onStartResize={drawerWidth.startResize} />}
-        {openTaskId && board && (
-          <BoardDrawer key={openTaskId} taskId={openTaskId} boardOf={(project) => listed?.boards.get(project)} live={live} chatTitle={chatTitle}
-            memberLive={(task, participantId) => boardLive(task.members?.find((member) => member.participantId === participantId)?.live,
-              task.conversationId ? summaries.get(task.conversationId) : undefined)}
-            starting={starting}
-            onStart={(task) => void start(task)} onClose={() => setOpenTaskId(undefined)} />
-        )}
+        {drawer.content}
       </div>
       {dialog === "settings" && ownBoards.length > 0 && <BoardSettingsDialog boards={ownBoards} onClose={() => setDialog(undefined)} onSaved={list.reload} />}
       {dialog === "new" && ownBoards.length > 0 && (

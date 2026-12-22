@@ -31,7 +31,7 @@
   height: 100%;
   transition:
     transform var(--ui-duration-slow) var(--ui-ease-out),
-    opacity var(--ui-duration-base) var(--ui-ease-out),
+    opacity var(--ui-duration-slow) var(--ui-ease-out),
     visibility 0s linear 0s;
 }
 
@@ -40,9 +40,9 @@
   opacity: 0;
   transform: translateX(-24px);
   transition:
-    transform var(--ui-duration-slow) var(--ui-ease-out),
+    transform var(--ui-duration-base) var(--ui-ease-out),
     opacity var(--ui-duration-base) var(--ui-ease-out),
-    visibility 0s linear var(--ui-duration-slow);
+    visibility 0s linear var(--ui-duration-base);
 }
 
 .app-shell-root.resizing-sidebar .app-shell-sidebar-slot > [data-shell="sidebar"] {

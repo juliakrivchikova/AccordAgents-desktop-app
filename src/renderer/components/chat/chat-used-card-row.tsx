@@ -1,12 +1,14 @@
 import { useMemo, useState } from "react";
 import type { Icon as PhosphorIcon } from "@phosphor-icons/react";
 
+import { Fold } from "@/components/ui/fold";
 import type { ChatAppToolApproval } from "../../../shared/types";
 import { chatParticipantReference } from "../conversation/conversation-display";
 import { formatChatTime } from "./chat-format";
 import { useSessionsViewLabel, useSessionsViewNames, useSessionsViewText } from "./chat-sessions-links";
 import { sessionsViewSummaryText } from "../../../shared/sessionsViewText";
 import { usedApprovalView } from "../../../shared/usedCardView";
+import { useCardSettleClass } from "./chat-answered-cards";
 import { ChatUsedCardBody } from "./chat-used-card-body";
 import { ChatCardRow } from "./chat-card-row";
 
@@ -52,23 +54,26 @@ export function ChatUsedApprovalLine(props: {
   const ended = by ? `${props.ended} by the main session${by.forRequestMessageId ? " for its request" : ""}` : props.ended;
   const outcome = `${requester ? `${requester} · ` : ""}${appText(ended)}${when ? ` ${when}` : ""}`;
   const [open, setOpen] = useState(false);
+  const settleClass = useCardSettleClass(props.approval.id);
   const view = useMemo(() => (open ? usedApprovalView(props.approval) : undefined), [open, props.approval]);
   return (
     <section
-      className={`chat-used-approval is-${props.approval.status}${open ? " is-open" : ""}`}
+      className={`chat-used-approval is-${props.approval.status}${open ? " is-open" : ""}${settleClass}`}
       aria-label={[props.kind, `${preview}: ${outcome}`, detail].filter(Boolean).join(". ")}
       data-app-tool-approval-id={props.approval.id}
       tabIndex={-1}
     >
       <ChatCardRow icon={props.icon} preview={preview} outcome={outcome} open={open} onToggle={() => setOpen((current) => !current)} />
-      {view && (
-        <ChatUsedCardBody
-          view={view}
-          ended={props.ended}
-          // A question card's answers are shown above: not said again.
-          reason={view.questions && props.approval.status === "approved" && !props.approval.error ? undefined : props.detail}
-        />
-      )}
+      <Fold open={open} motion="fade">
+        {view && (
+          <ChatUsedCardBody
+            view={view}
+            ended={props.ended}
+            // A question card's answers are shown above: not said again.
+            reason={view.questions && props.approval.status === "approved" && !props.approval.error ? undefined : props.detail}
+          />
+        )}
+      </Fold>
     </section>
   );
 }

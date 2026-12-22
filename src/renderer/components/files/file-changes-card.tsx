@@ -2,6 +2,7 @@ import { useContext, useState } from "react";
 import { CaretRightIcon, GitDiffIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
+import { Fold } from "@/components/ui/fold";
 import { fileChangeTotals } from "../../../shared/fileChanges";
 import type { ChatFileChanges } from "../../../shared/types";
 import { FileChangeCounts, FileChangeIcon, FileChangeTag, fileChangeName } from "./file-change-parts";
@@ -37,7 +38,7 @@ export const FileChangesCard = (props: { messageId: string; changes: ChatFileCha
           </Button>
         )}
       </div>
-      {open && (
+      <Fold open={open} motion="fade">
         <ul className="file-changes-list">
           {props.changes.files.map((file) => {
             const { name, folder } = fileChangeName(file);
@@ -69,7 +70,7 @@ export const FileChangesCard = (props: { messageId: string; changes: ChatFileCha
             <li className="file-changes-more">and {props.changes.omittedFiles} more</li>
           ) : null}
         </ul>
-      )}
+      </Fold>
     </section>
   );
 };

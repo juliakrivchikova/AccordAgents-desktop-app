@@ -2,6 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type 
 import { createPortal } from "react-dom";
 import { CheckIcon, CaretDownIcon } from "@phosphor-icons/react";
 
+import { usePresence } from "@/components/ui/use-presence";
+
 /**
  * One quiet control of a sessions-view composer and its own small menu, the
  * way Claude's desktop app, Codex and T3 Code put the model, the effort and
@@ -75,13 +77,14 @@ export function ComposerMenu(props: {
     props.onOpenChange?.(next);
   };
   const triggerRef = useRef<HTMLButtonElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
+  // Closed, the menu fades out where it stands before it goes.
+  const { mounted, ref: menuRef } = usePresence<HTMLDivElement>(open);
   const [place, setPlace] = useState<MenuPlace>();
   const width = props.width ?? 300;
 
   useLayoutEffect(() => {
     if (!open) {
-      setPlace(undefined);
+      if (!mounted) setPlace(undefined);
       return;
     }
     let hadTriggerSize = false;
@@ -141,7 +144,7 @@ export function ComposerMenu(props: {
       window.removeEventListener("scroll", onScroll, true);
       observer?.disconnect();
     };
-  }, [open, props.align, width]);
+  }, [open, mounted, props.align, width]);
 
   useEffect(() => {
     if (!open || typeof document === "undefined" || typeof document.addEventListener !== "function") return;
@@ -206,19 +209,22 @@ export function ComposerMenu(props: {
   };
 
   // Over a modal window: placed from its inside, whatever its own transform.
-  const modal = open ? modalOf(triggerRef.current) : undefined;
-  const menu = open ? (
+  const modal = mounted ? modalOf(triggerRef.current) : undefined;
+  const menu = mounted ? (
     <div
       ref={menuRef}
       tabIndex={-1}
-      className="composer-menu"
+      className="composer-menu ui-motion-popup"
       role="menu"
       aria-label={props.title}
       data-testid={`${props.testId}-menu`}
+      data-state={open ? "open" : "closed"}
+      data-side={place?.bottom === undefined ? "bottom" : "top"}
       style={{
         ...(modal ? { position: "absolute" as const } : {}),
         ...place
-          ? { left: place.left, top: place.top, bottom: place.bottom, maxHeight: place.maxHeight, maxWidth: place.maxWidth, width: "max-content" }
+          ? { left: place.left, top: place.top, bottom: place.bottom, maxHeight: place.maxHeight, maxWidth: place.maxWidth, width: "max-content",
+            transformOrigin: `${props.align === "end" ? "right" : "left"} ${place.bottom === undefined ? "top" : "bottom"}` }
           : { visibility: "hidden" as const, left: 0, top: 0, maxWidth: width, width: "max-content" }
       }}
       onKeyDown={onMenuKeyDown}

@@ -1,6 +1,7 @@
 import { useMemo, useState, type MouseEvent } from "react";
 import { ArrowSquareOutIcon, CaretRightIcon } from "@phosphor-icons/react";
 
+import { Fold } from "@/components/ui/fold";
 import { fileChangeTotals } from "../../../shared/fileChanges";
 import type { ChatFileChange, ChatFileChanges } from "../../../shared/types";
 import { IconButton, type SharedSidePanelResize } from "../primitives";
@@ -62,7 +63,7 @@ const ReviewFile = (props: {
         <FileChangeCounts additions={file.additions} deletions={file.deletions} />
         <IconButton size="xs" label="Open file" tooltip="Open file" icon={ArrowSquareOutIcon} onClick={openFile} />
       </div>
-      {props.open && <RecordedChange change={file} rowLimit={props.rowLimit ?? REVIEW_ROWS} />}
+      <Fold open={props.open} motion="fade"><RecordedChange change={file} rowLimit={props.rowLimit ?? REVIEW_ROWS} /></Fold>
     </section>
   );
 };

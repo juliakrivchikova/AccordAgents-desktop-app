@@ -2,6 +2,7 @@ import * as React from "react";
 import { PlusIcon, TerminalWindowIcon, XIcon } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { usePanelMotion } from "../../lib/use-panel-motion";
 import { IconButton } from "../primitives";
 import { useTerminalPanelResize } from "./terminal-panel-resize";
 import type { TerminalPanelState } from "./use-terminal-panel";
@@ -25,7 +26,13 @@ export const TerminalPanel = ({ state }: TerminalPanelProps): JSX.Element | null
   const { resizing, dragHeight, startResize } = useTerminalPanelResize(panelRef, state.setHeight);
   const active = state.terminals.find((terminal) => terminal.terminalId === state.activeTerminalId);
 
-  if (!state.allTerminals.length) return null;
+  // It slides from the window's lower edge; the content above takes its new
+  // height at once (terminal.css).
+  const motion = usePanelMotion(state.open, state.scope);
+  const closing = motion === "closing";
+  const height = dragHeight ?? state.height;
+
+  if (!state.allTerminals.length && !closing) return null;
 
   return (
     <section
@@ -34,8 +41,11 @@ export const TerminalPanel = ({ state }: TerminalPanelProps): JSX.Element | null
       data-resizing={resizing ? "true" : undefined}
       data-testid="terminal-panel"
       aria-label="Terminal"
-      hidden={!state.open}
-      style={{ height: dragHeight ?? state.height }}
+      hidden={!state.open && !closing}
+      data-motion={motion}
+      // Leaving, it takes no keys: what is typed next is not the shell's.
+      {...(closing ? { inert: "" } : {})}
+      style={{ height, marginTop: closing ? -height : undefined }}
       onDragOver={(event) => {
         // A file dropped anywhere on the panel must not open in the window.
         event.preventDefault();
@@ -109,7 +119,7 @@ export const TerminalPanel = ({ state }: TerminalPanelProps): JSX.Element | null
             <TerminalView
               key={terminal.terminalId}
               terminalId={terminal.terminalId}
-              shown={state.open && state.pageVisible && !terminal.lost && terminal.terminalId === state.activeTerminalId}
+              shown={(state.open || closing) && state.pageVisible && !terminal.lost && terminal.terminalId === state.activeTerminalId}
               focusRequest={state.focusRequest}
             />
           ))}

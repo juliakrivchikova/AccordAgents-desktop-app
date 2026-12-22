@@ -1,4 +1,7 @@
 import { useEffect, useRef, type ReactNode } from "react";
+
+import { useArrivalClass, useSettled } from "@/components/ui/use-arrival";
+import { cn } from "@/lib/utils";
 import type { AppSettings, ChatAppToolApproval, ChatParticipant } from "../../../shared/types";
 import { authorForMessage } from "../conversation/conversation-display";
 import { ChatAppToolApprovalList } from "./chat-app-tool-approvals";
@@ -36,6 +39,7 @@ export const ChatAwaitingDockSlot = (props: ChatAwaitingDockSlotProps): JSX.Elem
   const keepAtLatest = useRef(props.keepAtLatest);
   keepAtLatest.current = props.keepAtLatest;
   const pinned = props.items.length > 0;
+  const settled = useSettled(props.conversationId);
   useEffect(() => {
     const wrap = wrapRef.current;
     if (!wrap || typeof ResizeObserver === "undefined") return undefined;
@@ -57,15 +61,19 @@ export const ChatAwaitingDockSlot = (props: ChatAwaitingDockSlotProps): JSX.Elem
       {pinned && (
         <div className="chat-awaiting-dock" role="region" aria-label="Waiting for your answer" data-testid="chat-awaiting-dock">
           {props.items.map((item) => (
-            <div key={item.id} className="chat-awaiting-dock-item" data-awaiting-kind={item.kind}>
+            <ChatAwaitingDockItem key={item.id} kind={item.kind} arrives={settled}>
               <ChatAwaitingCard item={item} {...props} />
-            </div>
+            </ChatAwaitingDockItem>
           ))}
         </div>
       )}
     </div>
   );
 };
+
+const ChatAwaitingDockItem = (props: { kind: ChatAwaitingItem["kind"]; arrives: boolean; children: ReactNode }): JSX.Element => (
+  <div className={cn("chat-awaiting-dock-item", useArrivalClass(props.arrives))} data-awaiting-kind={props.kind}>{props.children}</div>
+);
 
 const ChatAwaitingCard = (props: ChatAwaitingDockSlotProps & { item: ChatAwaitingItem }): JSX.Element => {
   const { item } = props;

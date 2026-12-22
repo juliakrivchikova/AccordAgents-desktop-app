@@ -10,6 +10,19 @@
   padding: 6px 0;
 }
 
+/* The gap above a section's rows is theirs, so it folds away with them. */
+:is(.chat-side-section, .chat-side-subfold, .chat-subagent):has(> .ui-fold) {
+  gap: 0;
+}
+
+.chat-side-fold-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  min-width: 0;
+  padding-top: 2px;
+}
+
 .chat-side-section + .chat-side-section {
   border-top: 1px solid var(--ui-border-subtle);
 }

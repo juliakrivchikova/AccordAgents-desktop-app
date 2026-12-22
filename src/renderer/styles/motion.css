@@ -1,0 +1,129 @@
+/* The app's motion, one implementation per kind (src/components/ui/AGENTS.md,
+   Motion). Only transform and opacity move, so the compositor does the work;
+   the one exception is `.ui-fold`, for short content outside the timeline.
+   Something that leaves takes --ui-duration-fast and no longer takes clicks. */
+
+@keyframes ui-enter {
+  from {
+    opacity: 0;
+    transform: translate(var(--ui-motion-x, 0px), var(--ui-motion-y, 0px)) scale(var(--ui-motion-scale, 1));
+  }
+}
+
+@keyframes ui-exit {
+  to {
+    opacity: 0;
+    transform: translate(var(--ui-motion-x, 0px), var(--ui-motion-y, 0px)) scale(var(--ui-motion-scale, 1));
+  }
+}
+
+.ui-motion-fade,
+.ui-motion-rise,
+.ui-motion-unfold,
+.ui-motion-dialog,
+.ui-motion-popup {
+  --ui-motion-x: 0px;
+  --ui-motion-y: 0px;
+  --ui-motion-scale: 1;
+  animation: ui-enter var(--ui-duration-base) var(--ui-ease-out);
+}
+
+.ui-motion-rise {
+  --ui-motion-y: 6px;
+}
+
+.ui-motion-unfold {
+  --ui-motion-y: -4px;
+}
+
+.ui-motion-dialog,
+.ui-motion-popup {
+  --ui-motion-scale: 0.97;
+}
+
+/* A popup comes from its control: `data-side` is where it was put. */
+.ui-motion-popup {
+  transform-origin: var(--radix-popper-transform-origin);
+}
+
+.ui-motion-popup[data-side="top"] {
+  --ui-motion-y: 4px;
+}
+
+.ui-motion-popup[data-side="bottom"] {
+  --ui-motion-y: -4px;
+}
+
+.ui-motion-popup[data-side="left"] {
+  --ui-motion-x: 4px;
+}
+
+.ui-motion-popup[data-side="right"] {
+  --ui-motion-x: -4px;
+}
+
+:is(.ui-motion-fade, .ui-motion-rise, .ui-motion-dialog, .ui-motion-popup)[data-state="closed"] {
+  pointer-events: none;
+  animation: ui-exit var(--ui-duration-fast) var(--ui-ease-out) forwards;
+}
+
+/* The next tooltip along a toolbar stands at once. */
+.ui-motion-popup[data-state="instant-open"] {
+  animation: none;
+}
+
+/* The chosen tab's ground (ui-controls.css). */
+@keyframes ui-tab-slide {
+  from {
+    transform: translateX(var(--ui-tab-from-x)) scaleX(var(--ui-tab-from-scale));
+  }
+}
+
+/* Folds (src/components/ui/fold.tsx). */
+@keyframes ui-fold-open {
+  from {
+    height: 0;
+    opacity: 0;
+  }
+
+  from,
+  to {
+    overflow: clip;
+  }
+}
+
+@keyframes ui-fold-close {
+  from,
+  to {
+    overflow: clip;
+  }
+
+  to {
+    height: 0;
+    opacity: 0;
+  }
+}
+
+.ui-fold {
+  display: flow-root;
+  min-width: 0;
+  interpolate-size: allow-keywords;
+}
+
+.ui-fold.is-moving {
+  animation: ui-fold-open var(--ui-duration-base) var(--ui-ease-out);
+}
+
+.ui-fold[data-state="closed"] {
+  pointer-events: none;
+  animation: ui-fold-close var(--ui-duration-fast) var(--ui-ease-out) forwards;
+}
+
+.ui-fold-caret {
+  flex: none;
+  transition: transform var(--ui-duration-fast) var(--ui-ease-out);
+}
+
+[aria-expanded="true"] > .ui-fold-caret {
+  transform: rotate(90deg);
+}

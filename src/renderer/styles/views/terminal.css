@@ -15,6 +15,21 @@
   display: none;
 }
 
+/* Opened and closed as the chat's right side is (layout.css). Closing, it
+   lies over the content, which has its whole height already. */
+.terminal-panel[data-motion] {
+  --ui-motion-y: 24px;
+}
+
+.terminal-panel[data-motion="opening"] {
+  animation: ui-enter var(--ui-duration-slow) var(--ui-ease-out);
+}
+
+.terminal-panel[data-motion="closing"] {
+  z-index: var(--z-dropdown);
+  animation: ui-exit var(--ui-duration-base) var(--ui-ease-out) forwards;
+}
+
 .terminal-panel[data-resizing="true"] {
   cursor: row-resize;
   user-select: none;

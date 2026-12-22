@@ -1,5 +1,5 @@
 import { useContext } from "react";
-import { HoverCard } from "radix-ui";
+import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { Spinner } from "@/components/ui/spinner";
 import { sessionsCompactDuration } from "../../../shared/mainSessionView";
 import type { ChatBackgroundTask } from "../../../shared/types";
@@ -25,29 +25,27 @@ export const ChatBackgroundTasksLine = ({ participantId }: ChatBackgroundTasksLi
   const label = backgroundTasksStatusLabel(tasks.length);
   return (
     <div className="chat-background-tasks">
-      <HoverCard.Root openDelay={500} closeDelay={60}>
-        <HoverCard.Trigger asChild>
+      <HoverCard openDelay={500} closeDelay={60}>
+        <HoverCardTrigger asChild>
           <span className="chat-background-tasks-line" tabIndex={0} data-testid="chat-background-tasks-line">
             <Spinner size={14} />
             <span>{label}</span>
           </span>
-        </HoverCard.Trigger>
-        <HoverCard.Portal>
-          <HoverCard.Content
-            side="top"
-            align="start"
-            sideOffset={8}
-            collisionPadding={8}
-            className="chat-agent-card chat-background-tasks-card"
-            data-testid="chat-background-tasks-card"
-          >
-            <span className="chat-background-tasks-card-title">Background tasks</span>
-            <ul className="chat-background-tasks-list">
-              {tasks.map((task, index) => <ChatBackgroundTaskRow key={`${index}:${task.label}`} task={task} />)}
-            </ul>
-          </HoverCard.Content>
-        </HoverCard.Portal>
-      </HoverCard.Root>
+        </HoverCardTrigger>
+        <HoverCardContent
+          side="top"
+          align="start"
+          sideOffset={8}
+          collisionPadding={8}
+          className="chat-agent-card chat-background-tasks-card"
+          data-testid="chat-background-tasks-card"
+        >
+          <span className="chat-background-tasks-card-title">Background tasks</span>
+          <ul className="chat-background-tasks-list">
+            {tasks.map((task, index) => <ChatBackgroundTaskRow key={`${index}:${task.label}`} task={task} />)}
+          </ul>
+        </HoverCardContent>
+      </HoverCard>
       {environmentPending && (
         <ChatEnvironmentPendingKey participantId={participantId} taskCount={tasks.length} />
       )}

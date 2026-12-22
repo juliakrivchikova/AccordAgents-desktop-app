@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
-import { CalendarDotsIcon, CheckIcon, CaretDownIcon, CaretRightIcon } from "@phosphor-icons/react";
+import { CalendarDotsIcon, CheckIcon } from "@phosphor-icons/react";
 
+import { Fold, FoldCaret } from "@/components/ui/fold";
 import { Input } from "@/components/ui/input";
 import type { ChatAppToolApproval, ChatAppToolApprovalScope, ChatParticipant } from "../../../shared/types";
 import type { ChatScriptChangeRequest } from "../../../shared/scripts";
@@ -163,10 +164,10 @@ export function ChatScriptApprovalCard(props: {
             {keys.names.map((name) => <ChatScriptApprovalKey key={name} name={name} keys={keys} />)}
             {keys.error && <p className="chat-script-approval-error">{keys.error}</p>}
             <button type="button" className="chat-script-approval-toggle" aria-expanded={detailsOpen} onClick={() => setDetailsOpen(!detailsOpen)}>
-              {detailsOpen ? <CaretDownIcon size={14} aria-hidden /> : <CaretRightIcon size={14} aria-hidden />}
+              <FoldCaret />
               Details
             </button>
-            {detailsOpen && <ChatScriptApprovalDetails request={request} hostId={hostId} chats={chats} members={members} installs={installs} asksKeys={keys.names.length > 0} />}
+            <Fold open={detailsOpen} motion="fade"><ChatScriptApprovalDetails request={request} hostId={hostId} chats={chats} members={members} installs={installs} asksKeys={keys.names.length > 0} /></Fold>
           </div>
           <ChatAppToolReviewFooter
             primaryLabel={scriptApprovalPrimaryLabel(request)}

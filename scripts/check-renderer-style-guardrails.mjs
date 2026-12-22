@@ -16,9 +16,12 @@ const runtimeCustomProperties = new Set([
   "--radix-hover-card-content-available-height",
   "--radix-popover-content-available-height",
   "--radix-popover-trigger-width",
+  "--radix-popper-transform-origin",
   "--segmented-tabs-count",
   "--segmented-tabs-min-item-width",
-  "--tasks-board-drawer-width"
+  "--tasks-board-drawer-width",
+  "--ui-tab-from-scale",
+  "--ui-tab-from-x"
 ]);
 const customPropertyDefinitions = new Set();
 const customPropertyUsages = [];

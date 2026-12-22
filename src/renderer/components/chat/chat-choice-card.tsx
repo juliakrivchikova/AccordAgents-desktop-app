@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import { ListChecksIcon, PencilLineIcon } from "@phosphor-icons/react";
 
+import { Fold } from "@/components/ui/fold";
 import type { ChatPendingChoice } from "../../../shared/types";
 import { choiceOutcome, usedChoiceView } from "../../../shared/usedCards";
+import { useCardSettleClass } from "./chat-answered-cards";
 import { ChatUsedCardBody } from "./chat-used-card-body";
 import { ChatCardRow } from "./chat-card-row";
 import { ChatCardField } from "./chat-card-field";
@@ -27,6 +29,7 @@ export function ChatChoiceCard(props: {
   // A used choice opened to what it asked and what was answered (the User,
   // 2026-12-13); this window's own state.
   const [open, setOpen] = useState(false);
+  const settleClass = useCardSettleClass(choice.id);
   const selectedOptionId = draftSelection;
   const isCustomSelected = selectedOptionId === CHAT_CUSTOM_CHOICE_OPTION_ID;
   const selectedOption = choice.options.find((option) => option.id === selectedOptionId);
@@ -46,10 +49,10 @@ export function ChatChoiceCard(props: {
   const outcome = choiceOutcome(choice);
   if (outcome) {
     return (
-      <section className={`chat-choice-card is-folded${open ? " is-open" : ""}`} aria-label={`${choice.title}: ${outcome.text}`}>
+      <section className={`chat-choice-card is-folded${open ? " is-open" : ""}${settleClass}`} aria-label={`${choice.title}: ${outcome.text}`}>
         <ChatCardRow icon={ListChecksIcon} preview={choice.title} open={open} onToggle={() => setOpen((current) => !current)}
           outcome={`${requesterLabel ? `${requesterLabel} · ` : ""}${outcome.text}${outcome.at ? ` ${formatChatTime(outcome.at)}` : ""}`} />
-        {open && <ChatUsedCardBody view={usedChoiceView(choice)} ended={choice.status === "selected" ? "Answered" : outcome.text} />}
+        <Fold open={open} motion="fade">{() => <ChatUsedCardBody view={usedChoiceView(choice)} ended={choice.status === "selected" ? "Answered" : outcome.text} />}</Fold>
       </section>
     );
   }

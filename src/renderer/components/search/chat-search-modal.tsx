@@ -86,7 +86,7 @@ export function ChatSearchModal({
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay
-          className="aa-searchmodal-scrim"
+          className="aa-searchmodal-scrim ui-motion-fade"
           data-testid="chat-search-scrim"
           onMouseDown={(event) => {
             if (event.target === event.currentTarget) {
@@ -95,7 +95,7 @@ export function ChatSearchModal({
           }}
         >
           <DialogPrimitive.Content
-            className="aa-searchmodal"
+            className="aa-searchmodal ui-motion-dialog"
             aria-label="Search chats"
             data-testid="chat-search-modal"
             onOpenAutoFocus={(event) => {
@@ -105,7 +105,8 @@ export function ChatSearchModal({
             }}
             onCloseAutoFocus={(event) => {
               event.preventDefault();
-              searchReturnFocusTarget(returnFocusRef.current)?.focus();
+              // Not from a composer that took the focus while the window faded out.
+              if (document.activeElement === document.body) searchReturnFocusTarget(returnFocusRef.current)?.focus();
               returnFocusRef.current = null;
             }}
             onEscapeKeyDown={(event) => {
