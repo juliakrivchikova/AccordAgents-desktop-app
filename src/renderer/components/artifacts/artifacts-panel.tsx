@@ -292,6 +292,7 @@ export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
           subject={detail.subject}
           approval={detail.summary.approval}
           participants={props.participants}
+          linksInert={mode !== "view"}
         />
       )}
       {accessOpen && detail ? (

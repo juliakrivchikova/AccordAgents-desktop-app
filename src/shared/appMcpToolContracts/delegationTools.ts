@@ -185,7 +185,7 @@ export const DELEGATION_TOOLS: readonly AppMcpToolContract[] = [
           },
           "subject": {
             "type": "string",
-            "description": "The question the Accord decides: User's own words, verbatim, when she asked for it. When they lean on this chat, add one line saying where the context is (this chat, an artifact link). No retelling, requirements or instructions of your own."
+            "description": "The Accord's matter. When User asked a question, it is her question in her own words, verbatim and untranslated. When her message is an instruction to you (\"update the plan and make a new accord\"), name plainly what is being agreed (\"the plan\"). Never put the instruction itself in the subject. When her words lean on this chat, add one line saying where the context is (this chat, an artifact link). No retelling, requirements or instructions of your own."
           },
           "facilitator": {
             "type": "string",

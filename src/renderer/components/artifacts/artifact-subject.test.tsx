@@ -4,6 +4,7 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from "rea
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { ArtifactApproval, ChatParticipant } from "../../../shared/types";
 import { ArtifactSubject, subjectRepeatsName } from "./artifact-subject";
+import { ArtifactsContext, type ArtifactsContextValue } from "./artifacts-context";
 
 const PARTICIPANTS = [
   { id: "p-taylor", handle: "taylor", kind: "claude-code" },
@@ -68,4 +69,55 @@ test("with no signers only the subject; a subject that repeats the name leaves t
   assert.equal(shown(render({ name: "Plan", subject: "plan", approval: approval([], []) })), null);
   assert.equal(shown(render({ name: "Plan", approval: approval([], []) })), null);
   assert.equal(subjectRepeatsName("A\n b", "a b"), true);
+});
+
+test("a document the subject points to shows as its link with its current name, never as markup; the rest stays as written", () => {
+  const opened: string[] = [];
+  const artifacts = {
+    byId: new Map([["plan-1", { id: "plan-1", name: "Pythia plan", approval: approval([], []) }]]),
+    openArtifact: (artifactId: string) => opened.push(artifactId)
+  } as unknown as ArtifactsContextValue;
+  let renderer: ReactTestRenderer | undefined;
+  act(() => {
+    renderer = create(
+      <TooltipProvider>
+        <ArtifactsContext.Provider value={artifacts}>
+          <ArtifactSubject participants={PARTICIPANTS} name="Accord" approval={approval([], [])}
+            subject={"The plan\nContext: version 10 of [the plan](#artifact:plan-1), see **notes** and #artifact:gone"} />
+        </ArtifactsContext.Provider>
+      </TooltipProvider>
+    );
+  });
+  const text = shown(renderer!)?.text;
+  assert.equal(text, "The plan\nContext: version 10 of Pythia plan, see **notes** and artifact");
+  assert.doesNotMatch(text ?? "", /#artifact|\]\(/);
+  const links = renderer!.root.findAll(hasClass("artifact-link"));
+  assert.equal(links.length, 2);
+  act(() => links[0]!.props.onClick({ preventDefault: () => undefined }));
+  assert.deepEqual(opened, ["plan-1"]);
+});
+
+test("while the document is edited its subject names the documents it points to but opens none, so the edit is not lost", () => {
+  const opened: string[] = [];
+  const artifacts = {
+    byId: new Map([["plan-1", { id: "plan-1", name: "Pythia plan", approval: approval([], []) }]]),
+    openArtifact: (artifactId: string) => opened.push(artifactId)
+  } as unknown as ArtifactsContextValue;
+  let renderer: ReactTestRenderer | undefined;
+  act(() => {
+    renderer = create(
+      <TooltipProvider>
+        <ArtifactsContext.Provider value={artifacts}>
+          <ArtifactSubject participants={PARTICIPANTS} name="Accord" approval={approval([], [])} linksInert
+            subject={"The plan\nContext: version 10 of [the plan](#artifact:plan-1)"} />
+        </ArtifactsContext.Provider>
+      </TooltipProvider>
+    );
+  });
+  assert.equal(shown(renderer!)?.text, "The plan\nContext: version 10 of Pythia plan");
+  const links = renderer!.root.findAll(hasClass("artifact-link"));
+  assert.equal(links.length, 1);
+  assert.equal(links[0]!.type, "span");
+  assert.equal(links[0]!.props.onClick, undefined);
+  assert.deepEqual(opened, []);
 });

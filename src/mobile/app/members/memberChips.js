@@ -12,8 +12,8 @@ export function sessionsMemberByHandle(handle) {
 }
 
 /** A member named on a card: its avatar and handle; in the sessions view its
- *  logo and task, no avatar or handle, the main session its logo alone, as
- *  on the desktop. */
+ *  logo and the model it runs on (a former member its task), no avatar or
+ *  handle, the main session its logo alone, as on the desktop. */
 export function memberNameElement(entry, handle) {
   const wrap = textElement("span", "member-name");
   const name = textElement("span", "member-name-handle", "@" + handle);
@@ -21,7 +21,7 @@ export function memberNameElement(entry, handle) {
     const member = sessionsMemberByHandle(handle);
     const main = sessionsStateState.sessionsMentionScope && String(handle).toLowerCase() === sessionsStateState.sessionsMentionScope.mainHandle;
     const mainKind = main && sessionsStateState.lastSessionsState && sessionsStateState.lastSessionsState.mainMember ? sessionsStateState.lastSessionsState.mainMember.kind : "";
-    name.textContent = member ? member.title : main ? "" : handle;
+    name.textContent = member ? member.cardName || member.title : main ? "" : handle;
     wrap.append(providerLogoElement(member ? member.kind : mainKind || "", "is-chip"));
     if (name.textContent) wrap.append(name);
     return wrap;

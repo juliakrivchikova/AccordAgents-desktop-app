@@ -28,6 +28,11 @@ members and the subject, then end the turn. The app posts the Accord's card in
 the chat, as User's Accord button does, and your Accord turn starts from that
 launch; the app refuses a draft collection created outside it.
 
+**Updating an agreed document.** To update a document an Accord already
+produced and agree it again, do one of two things. Either revise that same
+document and collect new signatures on its new version, or start a new Accord
+whose new document holds the whole updated text.
+
 ## Core Rules — independent drafts first; approval = current signatures
 
 Before anyone sees another participant's proposal, every Accord author must submit
@@ -61,8 +66,11 @@ version that starts **unsigned**; signatures on earlier versions stay in history
 but no longer count. So any edit invalidates stale approvals and forces a fresh
 sign round — the artifact tracks "who approved the current version" for you.
 
-**Content and rationale.** The resolution's content is the answer and the one to
-three key facts it rests on, nothing else: that is what members sign.
+**Content and rationale.** The resolution's content is the thing agreed itself,
+whole. For a question, that is the answer and the one to three key facts it
+rests on. When the Accord agrees a document such as a plan, it is the whole
+document. Never a statement that another document or another Accord's version
+is right, and never a list of changes to it. That is what members sign.
 Everything else (evidence, links, how each concern was handled, a rejected one
 in one line) goes in the document's rationale (`app_artifact_set_rationale`):
 you write it, nobody signs it, and changing it keeps the signatures. A revision
@@ -116,9 +124,16 @@ never skip independent draft submission.
    author. A response containing prose without a frozen draft is incomplete. Do
    not treat chat replies as proposal storage. Do not publish early. Read all
    submitted drafts through the artifact
-   service. Merge your facilitator input and the participant proposals into one
-   answer (see Content and rationale); separate User-owned decisions from
-   technical ones.
+   service. Before you synthesize, check every submitted draft against the
+   subject. When a draft does not answer it, for example requirements instead
+   of the plan asked for, ask its author once to replace it with one that does.
+   An author can replace its submitted draft until v1 is published. Publish only
+   when every draft answers the subject. If the replacement still does not
+   answer it, publish without it: synthesize v1 from the drafts that do, and say
+   in the rationale that this member's draft did not answer the subject. That
+   member still reviews and signs v1. Merge your facilitator input and the
+   participant proposals into one answer (see Content and rationale); separate
+   User-owned decisions from technical ones.
    Self-review skeptically, then publish canonical v1 on that same artifact with
    `requiredSigners` = you + selected participants. The source manifest must list
    every current required draft as `considered`; do not imply signatures. Use
@@ -220,20 +235,23 @@ JSON. Reference the resolution as a link: `[the resolution](#artifact:ARTIFACT_I
 (it renders the current name and approval badge; that link is the only reference
 anyone needs).
 
-Independent draft submission (`Question` is the Accord's subject word for word,
+Independent draft submission (`Subject` is the Accord's subject word for word,
 nothing added):
 
 ```text
 Create your own independent proposal before seeing anyone else's. Do not agree by
 default and do not ask for another proposal.
 
-Question:
+Subject:
 ...
 
 Submit your proposal as a draft on [the collecting
-resolution](#artifact:ARTIFACT_ID): the answer and the one to three key facts it
-rests on; evidence goes after them under a "Rationale" heading. Share its
-content only with the facilitator;
+resolution](#artifact:ARTIFACT_ID): your complete answer to the subject, in the
+form the final document will take. For a question, that is the answer and the
+one to three key facts it rests on. When the subject is a document such as an
+implementation plan, it is the whole document, ready to be signed, not
+questions, requirements or notes about it. Evidence goes after it under a
+"Rationale" heading. Share its content only with the facilitator;
 User and you already have implicit access. Save, then submit/freeze it. Use stable
 retry keys derived from this request's chat-thread root so a resumed request does
 not create a duplicate.

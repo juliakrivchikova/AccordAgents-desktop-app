@@ -72,26 +72,44 @@ test("a member's mark: its avatar in the classic view; its provider's bare glyph
   composer.unmount();
 });
 
-test("an Accord's launch card names its members by their task with the provider's logo in the sessions view, the main session by its logo alone; avatars and handles stay in the classic view", () => {
+test("an Accord's launch card names its members by model and effort with the provider's logo in the sessions view, as the Accord's other cards do, the main session by its logo alone; avatars and handles stay in the classic view", async (t) => {
+  resetMemberModelCatalogs();
+  const page = window as unknown as { consensus?: unknown };
+  const bridge = page.consensus;
+  page.consensus = {
+    listMachines: async () => ({ machines: [], status: [] }),
+    listProviderModels: async (kind: string) => ({ kind, authoritative: true, fetchedAt: NOW_ISO, models: kind === "codex-cli"
+      ? [{ id: "gpt-5.5", label: "GPT-5.5 (gpt-5.5)", supportedReasoningEfforts: [{ id: "high", label: "High" }] }]
+      : [{ id: "claude-opus-5-5", label: "Opus 5.5" }] })
+  };
+  t.after(() => {
+    page.consensus = bridge;
+    resetMemberModelCatalogs();
+  });
+  // Every member's first task is the Accord's own draft request, the same
+  // words for each: never their name on the card.
+  const participants = PARTICIPANTS.map((member) => member.id === DREW.id ? { ...member, model: "gpt-5.5", reasoningEffort: "high" } : member);
   const card = { facilitator: "main", members: ["drew", "gone"], subject: "Ship on Monday?" };
   const links: ChatSessionsLinks = {
     mainSessionId: MAIN.id, mainHandle: "main",
-    byHandle: new Map([["drew", { id: DREW.id, title: "Fix the logout" }]]), openMember: () => undefined
+    byHandle: new Map([["drew", { id: DREW.id, title: "Create your own independent proposal" }]]), openMember: () => undefined
   };
   const sessions = renderIn(true, (
     <ChatSessionsLinksContext.Provider value={links}>
-      <ChatSessionsNamesContext.Provider value={sessionsViewNamesFromLinks(links)}><ChatAccordLaunchCard card={card} participants={PARTICIPANTS} /></ChatSessionsNamesContext.Provider>
+      <ChatSessionsNamesContext.Provider value={sessionsViewNamesFromLinks(links)}><ChatAccordLaunchCard card={card} participants={participants} /></ChatSessionsNamesContext.Provider>
     </ChatSessionsLinksContext.Provider>
   ));
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
   assert.equal(sessions.root.findAll(hasClass("chat-accord-launch-avatar")).length, 0, "no avatar pictures");
-  assert.deepEqual(providerKinds(sessions.root), [MAIN.kind, DREW.kind], "led by the main session (Claude), with drew's task (Codex); gone has no mark");
-  assert.match(textOf(sessions.root), /Accordled by with Fix the logout, gone/);
-  assert.doesNotMatch(textOf(sessions.root), /@/, "no handles");
+  assert.deepEqual(providerKinds(sessions.root), [MAIN.kind, DREW.kind], "led by the main session (Claude), with drew (Codex); gone has no mark");
+  assert.match(textOf(sessions.root), /Accordled by with GPT-5\.5 High, gone/);
+  assert.doesNotMatch(textOf(sessions.root), /@|Create your own/, "no handles, no task words");
   sessions.unmount();
 
-  const classic = renderIn(false, <ChatAccordLaunchCard card={card} participants={PARTICIPANTS} />);
+  const classic = renderIn(false, <ChatAccordLaunchCard card={card} participants={participants} />);
   assert.equal(classic.root.findAll(hasClass("chat-accord-launch-avatar")).length, 3);
   assert.deepEqual(providerKinds(classic.root), []);
+  assert.match(textOf(classic.root), /led by @main.*with @drew, G?@gone/, "handles, a removed member's beside its stand-in's letter");
   classic.unmount();
 });
 

@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { ARTIFACT_USER_MEMBER } from "../../../shared/types";
 import type { ArtifactApproval, ChatParticipant } from "../../../shared/types";
 import { MemberChipContent, StatusPill, memberChipClassName } from "../members/member-chips";
+import { ArtifactLinkedText } from "../content/markdown-links";
 import { useMachineList } from "../chat/use-cli-start-defaults";
 
 // Under the document's header: what the document answers or is about (its
@@ -20,6 +21,8 @@ export function ArtifactSubject(props: {
   subject?: string;
   approval: ArtifactApproval;
   participants?: ChatParticipant[];
+  /** While the document is edited its links open nothing (the edit would go). */
+  linksInert?: boolean;
 }): JSX.Element | null {
   const { approval } = props;
   const signers = approval.requiredSigners;
@@ -56,7 +59,7 @@ export function ArtifactSubject(props: {
             <span className="artifact-subject-label">Subject</span>
             {pill}
           </div>
-          <SubjectText text={subject} />
+          <SubjectText text={subject} inert={props.linksInert} />
           {chips && <div className="artifact-subject-row">{chips}</div>}
         </>
       ) : (
@@ -67,7 +70,7 @@ export function ArtifactSubject(props: {
 }
 
 /** The subject in four lines at most, with Show all when it is longer. */
-function SubjectText(props: { text: string }): JSX.Element {
+function SubjectText(props: { text: string; inert?: boolean }): JSX.Element {
   const ref = useRef<HTMLParagraphElement>(null);
   const [expanded, setExpanded] = useState(false);
   const [overflows, setOverflows] = useState(false);
@@ -86,7 +89,7 @@ function SubjectText(props: { text: string }): JSX.Element {
   }, [props.text, expanded]);
   return (
     <>
-      <p ref={ref} className={`artifact-subject-text${expanded ? " is-expanded" : ""}`}>{props.text}</p>
+      <p ref={ref} className={`artifact-subject-text${expanded ? " is-expanded" : ""}`}><ArtifactLinkedText text={props.text} inert={props.inert} /></p>
       {(overflows || expanded) && (
         <button type="button" className="artifact-subject-more" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}>
           {expanded ? "Show less" : "Show all"}

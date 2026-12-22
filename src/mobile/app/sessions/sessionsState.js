@@ -387,6 +387,18 @@ export function sessionsMemberName(member, fallback) {
   return member ? (member.id && state && member.id === state.mainId ? "" : member.handle) : fallback || "A member";
 }
 
+/** A member as the cards name it (the desktop's MemberChipName, the User,
+ *  2026-11-26): the model it runs on and its effort ("Opus 5.5 Extra High"),
+ *  as the computer names them, else its provider. A member left on its CLI's
+ *  default effort is its model alone, as on the computer. */
+function sessionsMemberCardName(member) {
+  const runtime = member.runtime || {};
+  const shared = mobileSharedRules();
+  const effort = runtime.effort && runtime.effort !== (shared && shared.MEMBER_DEFAULT_EFFORT_LABEL) ? runtime.effort : "";
+  if (runtime.model) return effort ? runtime.model + " " + effort : runtime.model;
+  return memberKindLabel(member.kind) || "";
+}
+
 /** The members a mention in a message names, for its link chip: each
  *  member's (and former member's) title, provider and the message its
  *  latest task leads to. The main session and unknown handles are plain. */
@@ -395,14 +407,15 @@ function sessionsMentionsOf(state) {
   const add = function (member) {
     if (!member || member.id === state.mainId || !member.handle) return;
     const task = state.tasksByMember.get(member.id);
+    const title = sessionsMemberTitleOf(state, member);
     byHandle.set(String(member.handle).replace(/^@/, "").toLowerCase(), {
-      id: member.id, kind: member.kind || "", title: sessionsMemberTitleOf(state, member),
+      id: member.id, kind: member.kind || "", title: title, cardName: member.former ? title : sessionsMemberCardName(member) || title,
       focus: task ? sessionsTaskFocus(state, task.messageId, task.item) : undefined
     });
   };
   state.formerMembers.forEach(function (former) { add(formerMemberRecord(former)); });
   state.members.forEach(function (member) { add(member); if (member.mentionHandle && member.mentionHandle !== member.handle) add({ ...member, handle: member.mentionHandle }); });
-  const key = JSON.stringify([state.mainHandle].concat([...byHandle].map(function (pair) { return [pair[0], pair[1].id, pair[1].title, pair[1].kind]; })));
+  const key = JSON.stringify([state.mainHandle].concat([...byHandle].map(function (pair) { return [pair[0], pair[1].id, pair[1].title, pair[1].cardName, pair[1].kind]; })));
   return { byHandle: byHandle, mainHandle: String(state.mainHandle || "").toLowerCase(), key: key };
 }
 
