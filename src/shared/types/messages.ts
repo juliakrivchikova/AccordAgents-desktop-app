@@ -303,6 +303,9 @@ export interface ChatMessageMetadata {
   /** A member's reply that ended a turn: the files that turn changed, as
    *  its CLI reported its edits (shared/fileChanges.ts). */
   fileChanges?: import("./fileChanges").ChatFileChanges;
+  /** The sites its member opened in a browser during the turn
+   *  (shared/openedSites.ts). */
+  openedSites?: ChatOpenedSite[];
   activityEvents?: ChatAgentActivityEvent[];
   processingTranscript?: ChatProcessingTranscript;
   remoteRunStatus?: ChatRemoteRunStatus;
@@ -368,6 +371,13 @@ export interface ChatAgentActivityEvent {
   createdAt: string;
   status?: "started" | "completed" | "failed";
   afterContentLength?: number;
+}
+
+/** `pane`: the app's built-in browser; `chrome`: the User's Chrome;
+ *  `browser`: one a member's tool runs by itself (Playwright). */
+export interface ChatOpenedSite {
+  url: string;
+  via: "pane" | "chrome" | "browser";
 }
 
 export interface ChatProcessingTranscript {

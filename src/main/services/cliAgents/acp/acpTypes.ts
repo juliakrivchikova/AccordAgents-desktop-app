@@ -1,4 +1,4 @@
-import type { AgentContextUsage, ChatAgentActivityKind, ConversationKind, ParticipantConfig } from "../../../../shared/types";
+import type { AgentContextUsage, ChatAgentActivityKind, ChatOpenedSite, ConversationKind, ParticipantConfig } from "../../../../shared/types";
 import type { CliAgentCodexServerRequestCallback, CliAgentOutputCallback, CliAgentRunOptions } from "../types";
 import type { CliModules } from "../modules";
 import type { CliDependencies } from "../dependencies";
@@ -36,6 +36,8 @@ export interface AcpToolActivity {
   kind: ChatAgentActivityKind;
   detail?: string;
   status?: "started" | "completed" | "failed";
+  /** Sites the call opens in a browser, opened once it completes. */
+  opens?: ChatOpenedSite[];
 }
 
 /** What a CLI's own updates may note on the running turn. */

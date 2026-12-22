@@ -143,6 +143,8 @@ export interface CliAgentOutputEvent {
   /** An edit of a file, as its CLI reports it (shared/fileChanges.ts): the
    *  reply's "files changed" card is made of them at the turn's end. */
   fileEdit?: import("../../../shared/fileChanges").ReportedFileEdit;
+  /** A site its own browser tools opened (openedSiteCalls.ts). */
+  openedSite?: import("../../../shared/types").ChatOpenedSite;
 }
 
 export type CliAgentOutputCallback = (event: CliAgentOutputEvent) => void;

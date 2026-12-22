@@ -14,6 +14,7 @@ import {
 } from "./appServerText";
 import { codexContextUsage } from "./execOutput";
 import { codexFileEdits } from "./codexFileEdits";
+import { sitesOpenedByMcpCall } from "../../openedSiteCalls";
 import type { CodexAppServerPendingTurn } from "./types";
 import { handleCodexAppServerNotice } from "./appServerNotices";
 import { emitLiveOutput, emitStatusRow, endCliStatusRow, endCliThought, showCliStatusRow } from "../runs/outputText";
@@ -264,6 +265,11 @@ export class CodexAppServerNotifications {
             ...(itemId ? { activityItemId: itemId } : {}),
             ...(detail ? { activityDetail: detail } : {})
           });
+        }
+        if (itemType === "mcpToolCall" && itemStatus !== "failed" && itemStatus !== "declined") {
+          for (const openedSite of sitesOpenedByMcpCall(stringField(finishedItem ?? {}, "server"), stringField(finishedItem ?? {}, "tool"), finishedItem?.arguments)) {
+            pending.onOutput?.({ kind: "tool", text: "", openedSite });
+          }
         }
         if (itemType === "fileChange" && itemStatus !== "failed" && itemStatus !== "declined") {
           for (const fileEdit of codexFileEdits(finishedItem?.changes, pending.cwd)) {

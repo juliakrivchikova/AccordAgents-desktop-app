@@ -6,7 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import type { BrowserLinkTarget } from "../../shared/browser";
 import type { Conversation } from "../../shared/types";
 import type { ArtifactsState } from "../components/artifacts/use-artifacts";
-import { browserCommand, updateBrowserPreferences } from "../components/browser/browser-commands";
+import { openInBrowserPanel, updateBrowserPreferences } from "../components/browser/browser-commands";
 import { openInDefaultBrowser, type OpenExternalLink } from "../components/browser/external-link-context";
 import { addPickedElementToChat } from "../components/browser/picked-element-draft";
 import { getChatSlotPanel, setChatSlotPanel } from "../components/chat/chat-right-panel-store";
@@ -82,11 +82,6 @@ export function useBrowserPanel(args: {
     }
   }), []);
 
-  const openHere = useCallback((conversationId: string, url: string): void => {
-    setChatSlotPanel(conversationId, { kind: "browser" });
-    void browserCommand(conversationId, { type: "open", address: url, reuseTab: true });
-  }, []);
-
   const openLink = useCallback<OpenExternalLink>((url, options) => {
     const { conversationId } = latest.current;
     if (options?.outside || !conversationId || !/^https?:/i.test(url)) {
@@ -94,11 +89,11 @@ export function useBrowserPanel(args: {
       return;
     }
     void window.consensus.browserPreferences().then(({ linkTarget }) => {
-      if (linkTarget === "pane") openHere(conversationId, url);
+      if (linkTarget === "pane") openInBrowserPanel(conversationId, url);
       else if (linkTarget === "browser") openInDefaultBrowser(url);
       else setAsked({ conversationId, url });
     }, () => openInDefaultBrowser(url));
-  }, [openHere]);
+  }, []);
 
   return {
     toggle: activeChat ? (
@@ -119,7 +114,7 @@ export function useBrowserPanel(args: {
         onAnswer={(linkTarget) => {
           setAsked(undefined);
           void updateBrowserPreferences({ linkTarget });
-          if (linkTarget === "pane") openHere(asked.conversationId, asked.url);
+          if (linkTarget === "pane") openInBrowserPanel(asked.conversationId, asked.url);
           else openInDefaultBrowser(asked.url);
         }}
       />

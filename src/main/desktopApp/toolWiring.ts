@@ -52,6 +52,7 @@ export function wireAppTools(desktopApp: DesktopApp): void {
   desktopApp.appMcpService.setBrowserTools(new BrowserTools({
     browser: desktopApp.browserService,
     askUser: (actor, request, signal) => desktopApp.chatService.requestToolPermissionFromTool(actor, request, signal),
+    opened: (actor, url) => desktopApp.chatService.noteOpenedSite(actor.runId, url),
     log: (event, payload) => void desktopApp.debugLogService.write(event, payload)
   }));
 

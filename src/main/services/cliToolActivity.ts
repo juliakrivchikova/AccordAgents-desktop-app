@@ -14,7 +14,7 @@
 
 import path from "node:path";
 import type { AgentToolSurface } from "../../shared/agentToolSurface";
-import type { ChatAgentActivityKind } from "../../shared/types";
+import type { ChatAgentActivityKind, ChatOpenedSite } from "../../shared/types";
 import { claudeRunningTitle } from "./claudeRunningTitle";
 
 /** Where Claude Code cuts a command, a pattern or a URL in its line (its
@@ -38,6 +38,9 @@ export interface ClaudeToolActivityContext {
   /** MCP servers by the name their tools carry (`claude_ai_Context7`), as
    *  the CLI named them in `system/init` (`claude.ai Context7`). */
   mcpServerNames?: ReadonlyMap<string, string>;
+  /** Sites the calls still running open, by the call's id: opened once the
+   *  call has answered. */
+  openingSites?: Map<string, ChatOpenedSite[]>;
   /** What the CLI said in `system/init` its session can use. */
   toolSurface?: AgentToolSurface;
 }

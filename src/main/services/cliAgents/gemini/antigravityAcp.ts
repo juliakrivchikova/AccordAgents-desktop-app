@@ -12,6 +12,7 @@ import { ANTIGRAVITY_PERMISSION_APPROVAL_METHOD } from "../../../../shared/codex
 import { geminiModelId } from "../../../../shared/geminiModels";
 import { GEMINI_APP_MCP_SERVER, geminiAgentMode, geminiAppMcpEnv, geminiTranscriptPathForConversation } from "../../geminiExec";
 import { antigravityArgument, antigravityCommandLine, antigravityToolActivity, cliActivityDetail, cliActivityLabel, cliOneLine } from "../../cliToolActivity";
+import { sitesOpenedByAntigravityCall } from "../../openedSiteCalls";
 import { emitLiveOutput, errorText } from "../runs/outputText";
 import { isAntigravitySessionMissingError } from "../runs/forkSource";
 import { asRecord, stringField } from "../runs/records";
@@ -462,7 +463,7 @@ export class AntigravityAcpProcess extends AcpAgentProcess {
     const args = asRecord(update.args) ?? asRecord(update.rawInput);
     const status = acpActivityStatus(stringField(update, "status"));
     const cwd = this.launch.repoPath;
-    const row = name ? antigravityToolActivity(name, args, cwd) : previous;
+    const row: AcpToolActivity | undefined = name ? { ...antigravityToolActivity(name, args, cwd), opens: sitesOpenedByAntigravityCall(name, args) } : previous;
     if (!row) return undefined;
     const command = name === "run_command" ? antigravityCommandLine(args) : undefined;
     // A command that ran reads "Ran …", as in agy; a call that failed keeps agy's reason.

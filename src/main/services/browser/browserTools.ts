@@ -26,6 +26,8 @@ const FOUND_ELEMENTS_MAX = 20;
 const WHEEL_TICK = 100;
 const WAIT_MAX_SECONDS = 30;
 const WAIT_POLL_MS = 200;
+/** A page draws itself for a moment after it has loaded. */
+const PICTURE_DELAY_MS = 1_000;
 /** A page narrower than this is shown as a phone's. */
 const TABLET_WIDTH = BROWSER_VIEWPORT_PRESETS.tablet.width;
 
@@ -57,6 +59,8 @@ interface Page {
 export interface BrowserToolsDependencies {
   browser: BrowserService;
   askUser: AskUser;
+  /** A page a member opened, for the reply it is writing. */
+  opened(actor: AppMcpActor, url: string): void;
   log(event: string, payload: Record<string, unknown>): void;
 }
 
@@ -257,10 +261,19 @@ export class BrowserTools implements AppBrowserTools {
     const { problem, url } = tab.state();
     if (problem) throw new Error(`${problem} (${url})`);
     await this.access.requirePage(call.actor, url, call.root, call.signal);
-    void this.deps.browser.keepPicture(call.actor.conversationId, tab)
-      .catch((error: Error) => this.deps.log("browser.picture-not-kept", { message: error.message }));
+    this.keepPicture(call, tab, PICTURE_DELAY_MS);
+    this.deps.opened(call.actor, url);
     const { title } = tab.state();
     return say(`Opened ${url}${title ? `, titled ${JSON.stringify(title)}` : ""}, in tab ${tab.id}.`);
+  }
+
+  /** The page as the reply's card shows it. */
+  private keepPicture(call: Call, tab: BrowserTab, delayMs = 0): void {
+    setTimeout(() => {
+      if (!tab.started()) return;
+      void this.deps.browser.keepPicture(call.actor.conversationId, tab)
+        .catch((error: Error) => this.deps.log("browser.picture-not-kept", { message: error.message }));
+    }, delayMs).unref();
   }
 
   /** Acts on the page of the call's tab, once the member may: whose page it
@@ -300,14 +313,19 @@ export class BrowserTools implements AppBrowserTools {
     }
   }
 
-  private async computer({ input, signal }: Call, { control }: Page): Promise<AppToolPart[]> {
+  private async computer(call: Call, { control, tab }: Page): Promise<AppToolPart[]> {
+    const { input, signal } = call;
     const action = oneOf(input.action, COMPUTER_ACTIONS, "action");
     const at = async (): Promise<PagePoint> => {
       const ref = optional(input.ref, "ref", string);
       return ref ? control.run<PagePoint>("locate", { ref }) : control.fromPicture(point(input.coordinate, "coordinate"));
     };
     switch (action) {
-      case "screenshot": return [{ type: "image", data: await control.screenshot(), mimeType: "image/jpeg" }];
+      case "screenshot": {
+        const data = await control.screenshot();
+        this.keepPicture(call, tab);
+        return [{ type: "image", data, mimeType: "image/jpeg" }];
+      }
       case "zoom": {
         const region = input.region;
         if (!Array.isArray(region) || region.length !== 4) throw new Error(`"region" must be [x0, y0, x1, y1].`);

@@ -50,6 +50,9 @@ export function applyAcpUpdate(
   turn.breakBeforeText = true;
   const status = activity.status ?? (previous ? undefined : "started");
   if (!status || (previous?.status === status && previous.label === activity.label)) return;
+  if (status === "completed") {
+    for (const openedSite of activity.opens ?? []) turn.onOutput?.({ kind: "tool", text: "", openedSite });
+  }
   emitLiveOutput(turn.onOutput, "tool", `${activity.label}\n`, undefined, {
     activityKind: activity.kind,
     activityStatus: status,
