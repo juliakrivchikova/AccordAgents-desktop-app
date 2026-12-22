@@ -111,6 +111,22 @@ test("searchRepoFiles ranks basename matches and refreshes when index mtime is u
   }
 });
 
+test("searchRepoFiles lists a folder without git too, without what a project never shows", async () => {
+  const folder = await mkdtemp(path.join(tmpdir(), "accordagents-plain-files-"));
+  try {
+    await mkdir(path.join(folder, "src"));
+    await mkdir(path.join(folder, "node_modules"));
+    await Promise.all(["server.js", "src/server.css", "node_modules/server.js"].map((file) => writeFile(path.join(folder, file), "")));
+    const service = new GitService();
+    assert.deepEqual(await service.searchRepoFiles(folder, "server"), [{ path: "server.js" }, { path: "src/server.css" }]);
+    await writeFile(path.join(folder, "new.js"), "");
+    service.forgetRepoFiles(folder);
+    assert.deepEqual(await service.searchRepoFiles(folder, "new"), [{ path: "new.js" }]);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+});
+
 async function repoWithTwoBranches(): Promise<string> {
   const repoPath = await mkdtemp(path.join(tmpdir(), "accordagents-git-switch-"));
   const git = (args: string[]) => runCommand("git", ["-c", "user.email=qa@example.com", "-c", "user.name=QA", ...args], { cwd: repoPath, timeoutMs: 8000 });

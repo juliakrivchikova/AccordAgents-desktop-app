@@ -2,7 +2,11 @@ import { CommandError, firstCommandLookupPath, runCommand } from "./command";
 import { stat } from "node:fs/promises";
 import path from "node:path";
 import { projectFileQuery } from "../../shared/projectTree";
+import { walkProjectFiles } from "./projectTree/projectFilter";
 import type { GitDiffRequest, GitDiffResult, GitRepoInfo, RepoFileSearchResult } from "../../shared/types";
+
+/** How long a walked folder's list serves the file search: git's index tells when its own list changed, a folder says nothing. */
+const WALKED_LIST_MS = 10_000;
 
 function cleanLines(value: string): string[] {
   return value
@@ -91,6 +95,7 @@ async function resolveWindowsGitExecutable(): Promise<string> {
 
 export class GitService {
   private readonly repoFileCache = new Map<string, RepoFileCacheEntry>();
+  private walked?: { root: string; at: number; paths: Promise<string[]> };
   private readonly gitExecutable?: string;
   private readonly resolveGitExecutable?: () => Promise<string>;
   private gitExecutablePromise?: Promise<string>;
@@ -269,7 +274,7 @@ export class GitService {
   async searchRepoFiles(repoPath: string, query: string, limit = 50): Promise<RepoFileSearchResult[]> {
     const normalizedLimit = Math.max(1, Math.min(100, Math.floor(limit)));
     const normalizedQuery = projectFileQuery(query, process.platform).trim().toLowerCase();
-    const paths = await this.listRepoFiles(repoPath).catch((): string[] => []);
+    const paths = await this.listRepoFiles(repoPath).catch(() => this.walkedFiles(repoPath));
     const ranked = paths
       .map((filePath) => ({ path: filePath, score: this.repoFileSearchScore(filePath, normalizedQuery) }))
       .filter((item) => item.score < Number.POSITIVE_INFINITY)
@@ -285,6 +290,7 @@ export class GitService {
   /** Files came or went in the folder: its list is read again next time even if git's index did not change. */
   forgetRepoFiles(repoPath: string): void {
     this.repoFileCache.delete(repoPath);
+    if (this.walked?.root === repoPath) this.walked = undefined;
   }
 
   /** Runs git in a folder; a non-zero exit is returned, not thrown (`git check-ignore` exits 1 for "none"). */
@@ -370,6 +376,14 @@ export class GitService {
       .sort((left, right) => left.localeCompare(right));
     this.repoFileCache.set(repoPath, { indexMtimeMs, paths });
     return paths;
+  }
+
+  /** A folder git lists no files of is walked, as its files tree is. What is typed next is looked for in the same list. */
+  private walkedFiles(root: string): Promise<string[]> {
+    if (this.walked?.root !== root || Date.now() - this.walked.at > WALKED_LIST_MS) {
+      this.walked = { root, at: Date.now(), paths: walkProjectFiles(root).then(({ paths }) => paths) };
+    }
+    return this.walked.paths;
   }
 
   private async gitIndexMtimeMs(repoPath: string): Promise<number | undefined> {

@@ -74,10 +74,10 @@ const MembersMenu = (props: ChatComposerMenusProps) => (
   </ComposerPopup>
 );
 
-/** Artifacts and repository files share the "#" popup and one index space. */
+/** Artifacts and project files share the "#" popup and one index space. */
 const HashMenu = (props: ChatComposerMenusProps & { artifacts: ArtifactSummary[] }) => {
   const { artifacts, visibleFileOptions: files } = props;
-  const label = artifacts.length === 0 ? "Repository files" : files.length === 0 ? "Artifacts" : "Artifacts and repository files";
+  const label = artifacts.length === 0 ? "Project files" : files.length === 0 ? "Artifacts" : "Artifacts and project files";
   return (
     <ComposerPopup>
       <ComposerPopupList
@@ -104,7 +104,7 @@ const HashMenu = (props: ChatComposerMenusProps & { artifacts: ArtifactSummary[]
                 descriptionText={artifactSummaryStatusLabel(artifact)}
               />
             ))}
-            {files.length > 0 && <ComposerPopupGroup title="Repository files" />}
+            {files.length > 0 && <ComposerPopupGroup title="Project files" />}
             {files.map((file, fileIndex) => {
               const index = artifacts.length + fileIndex;
               return (
