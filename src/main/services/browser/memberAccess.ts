@@ -32,6 +32,14 @@ interface CardAnswer {
   abandoned: boolean;
 }
 
+/** The sites the User allowed a member for one of its turns. */
+interface TurnLeave {
+  runId: string | undefined;
+  /** Whether the turn ran as she allowed them. */
+  running: boolean;
+  sites: Set<string>;
+}
+
 /** What a tab shows now: its page and the local files in the page's frames. */
 export interface ShownPage {
   url: string;
@@ -57,8 +65,8 @@ function isProjectFile(url: string, root: string): boolean {
 /** Whether a member may use the browser and the page in front of it, and what
  *  it asks the User about: the pages are hers, with her sign-ins. */
 export class MemberAccess {
-  /** The sites she allowed for one turn of a member, by its key. */
-  private readonly turnSites = new Map<string, { runId: string | undefined; sites: Set<string> }>();
+  /** By the turn's key. */
+  private readonly turnLeaves = new Map<string, TurnLeave>();
   /** Those she allowed it for the whole chat, as its latest turn found them. */
   private readonly chatLeaves = new Map<string, { runId: string | undefined; allows: (url: string) => boolean }>();
   /** Cards open now, so calls made at once share one. */
@@ -103,7 +111,7 @@ export class MemberAccess {
     }
     const site = browserSite(url);
     return site !== undefined && (isLocalHost(parsed.hostname) || usesSitesWithoutAsking(actor)
-      || this.deps.allowedSites().includes(site) || this.turnSites.get(turnKey(actor))?.sites.has(site) === true || this.inChatLeaves(actor, url));
+      || this.deps.allowedSites().includes(site) || this.inTurnLeaves(actor, site) || this.inChatLeaves(actor, url));
   }
 
   /** Lets the member at the page, after the User's leave where it needs it; throws without it. */
@@ -119,10 +127,20 @@ export class MemberAccess {
 
   private allowForTurn(actor: AppMcpActor, site: string): void {
     const key = turnKey(actor);
-    const sites = this.turnSites.get(key)?.sites ?? new Set<string>();
+    const { runId } = actor;
+    const running = this.deps.turnRuns(runId);
+    const known = this.turnLeaves.get(key);
+    const sites = known?.running === running ? known.sites : new Set<string>();
     // Those of the turns that are over go.
-    for (const [other, { runId }] of this.turnSites) if (!this.deps.turnRuns(runId)) this.turnSites.delete(other);
-    this.turnSites.set(key, { runId: actor.runId, sites: sites.add(site) });
+    for (const [other, leave] of this.turnLeaves) if (!this.deps.turnRuns(leave.runId)) this.turnLeaves.delete(other);
+    this.turnLeaves.set(key, { runId, running, sites: sites.add(site) });
+  }
+
+  /** A leave ends with its turn; what the member left working in the
+   *  background asks again, and one given then holds for that work. */
+  private inTurnLeaves(actor: AppMcpActor, site: string): boolean {
+    const leave = this.turnLeaves.get(turnKey(actor));
+    return leave?.sites.has(site) === true && leave.running === this.deps.turnRuns(actor.runId);
   }
 
   /** The same for the page a tab comes to rest on, which `arrived` waits for:

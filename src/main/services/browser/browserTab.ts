@@ -43,7 +43,8 @@ export class BrowserTab {
   records = new TabRecords();
   private view?: WebContentsView;
   private closed = false;
-  /** The page that is there; before the tab starts, the one it will open. */
+  /** The page that is there; before the tab starts, the one it will open.
+   *  With the sign-in in its address, which nothing outside the tab is given. */
   private url: string;
   private title: string;
   /** What is on its way: until it answers, the page before it is there. */
@@ -51,8 +52,6 @@ export class BrowserTab {
   /** Settles once the page asked for last came, failed, or turned out to be none. */
   private loading: Promise<OpenOutcome> = Promise.resolve("shown");
   private request?: LoadURLOptions;
-  /** The address asked for last, with the sign-in it had. */
-  private asked: string;
   private favicon?: string;
   private iconRead?: AbortController;
   private problem?: string;
@@ -75,7 +74,7 @@ export class BrowserTab {
   constructor({ request, ...options }: BrowserTabOptions) {
     this.options = options;
     this.id = options.id;
-    this.url = this.asked = options.url;
+    this.url = options.url;
     this.title = options.title ?? "";
     this.request = request;
   }
@@ -106,8 +105,8 @@ export class BrowserTab {
   /** Whether a link to this address leads to what the tab shows already. With
    *  a sign-in of its own, only to a page asked for with the same one. */
   isAt(url: string): boolean {
-    const address = withoutSignIn(url);
-    return this.state().url === address && (url === address || url === this.asked);
+    const own = this.target().url;
+    return url === own || url === withoutSignIn(own);
   }
 
   /** Which page it shows: another number is another page, at the same address too. */
@@ -157,7 +156,6 @@ export class BrowserTab {
     signal?.throwIfAborted();
     if (this.opening) this.opening.replaced = true;
     const opening: Opening = this.opening = { url, title: "" };
-    this.asked = url;
     this.request = undefined;
     this.problem = undefined;
     // One that starts now opens it by itself.
@@ -316,7 +314,7 @@ export class BrowserTab {
     this.iconRead?.abort();
     this.view = undefined;
     this.opening = undefined;
-    this.url = this.asked = url;
+    this.url = url;
     this.title = title;
     // Not within an event of its own.
     setImmediate(() => { if (contents && !contents.isDestroyed()) contents.close({ waitForBeforeUnload: false }); });
@@ -379,7 +377,7 @@ export class BrowserTab {
       if (isMainFrame && !isSameDocument && isPage()) this.problem = undefined;
     });
     const navigated = (url: string): void => {
-      this.url = withoutSignIn(url);
+      this.url = url;
       this.opening = undefined;
       onNavigated();
       onChanged();

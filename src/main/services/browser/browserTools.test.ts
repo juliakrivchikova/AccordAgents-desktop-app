@@ -76,7 +76,7 @@ function setUp(urls: string[] = []) {
     showPanel: () => undefined,
     keepPicture: async () => undefined,
     devServers: {
-      find: async () => ({ name: "web" }), isRunning: () => true, readLogs: () => "",
+      find: async () => ({ name: "web" }), isRunning: () => true, readLogs: () => "its output", failure: () => "It exited.",
       start: async () => ({ url: "http://localhost:3000/", ready: server.ready() })
     },
     control: (tab: unknown) => {
@@ -154,10 +154,12 @@ test("a batch keeps what its steps gave before one failed, and ends when the Use
   await assert.rejects(tools.call(member(), "app_browser_navigate", { url: "https://asked.dev/" }), /User turned the browser off/);
   assert.equal(tabs.length, 1, "nor does one start whose card was open");
 
-  preferences.membersMayUse = true;
-  server.ready = async () => { preferences.membersMayUse = false; return true; };
-  await assert.rejects(tools.call(member(), "app_browser_servers", { action: "start", name: "web" }), /User turned the browser off/);
-  assert.equal(tabs.length, 1, "nor does the page of a server that was still starting");
+  for (const up of [true, false]) {
+    preferences.membersMayUse = true;
+    server.ready = async () => { preferences.membersMayUse = false; return up; };
+    await assert.rejects(tools.call(member(), "app_browser_servers", { action: "start", name: "web" }), /^Error: User turned the browser off/);
+    assert.equal(tabs.length, 1, "nor does the page of a server that was still starting");
+  }
 
   preferences.membersMayUse = true;
   tabs[0]!.open = async (url) => { tabs[0]!.go(url); preferences.membersMayUse = false; return "shown"; };
@@ -323,7 +325,9 @@ test("what another site answered a page is read only with the User's leave for t
   assert.deepEqual(asked, ["https://bank.dev/me"]);
   // The page showed a file from outside the project while User answered.
   user.answers = () => { tab!.fileFrames = () => ["file:///etc/hosts"]; return "allow"; };
+  const before = tab!.sent.length;
   await assert.rejects(body("other"), /shows a file from outside this chat's project/);
+  assert.equal(tab!.sent.length, before, "nothing is sent to such a page");
   tab!.fileFrames = () => [];
   // Sent on to another address while its answer was read: the answer is that one's.
   tab!.onSend = (method) => {

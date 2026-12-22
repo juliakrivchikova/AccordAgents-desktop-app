@@ -166,6 +166,7 @@ export class BrowserTools implements AppBrowserTools {
     const { url, ready } = await devServers.start(root, server);
     // Given up on, it goes on: it stops from the User's list, by its name here, or with the app.
     const up = await abortable(Promise.race([ready, delay(SERVER_WAIT_MS, "starting" as const, { ref: false })]), signal);
+    this.access.requireOffered();
     const output = up === true ? "" : lastLines(devServers.readLogs(root, server.name).trim().split("\n"), DEFAULT_LOG_LINES);
     if (up === "starting") {
       return say([`"${server.name}" runs, but nothing answers at ${url} yet. Read its logs in a while, then open the page.`, output].filter(Boolean).join("\n\n"));

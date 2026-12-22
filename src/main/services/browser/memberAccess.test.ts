@@ -120,11 +120,12 @@ test("an answer to an older turn's card takes nothing from the newer one; a turn
   assert.equal(access.mayUse(member(), "https://older.dev/", "/p"), true, "both still run");
 
   running.delete("run-1");
-  const another = access.requirePage(member({ runId: "run-2" }), "https://another.dev/", "/p");
+  assert.equal(access.mayUse(member(), "https://older.dev/", "/p"), false, "what still works in the background asks again");
+  const late = access.requirePage(member(), "https://older.dev/", "/p");
   await settled();
   user.answer(true);
-  await another;
-  assert.equal(access.mayUse(member(), "https://older.dev/", "/p"), false);
+  await late;
+  assert.equal(access.mayUse(member(), "https://older.dev/", "/p"), true, "allowed once its reply was over");
   assert.equal(access.mayUse(member({ runId: "run-2" }), "https://newer.dev/", "/p"), true);
 });
 

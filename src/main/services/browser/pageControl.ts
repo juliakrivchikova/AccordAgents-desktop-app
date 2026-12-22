@@ -76,6 +76,7 @@ export class PageControl {
    *  `notes`. A file chooser would open on the User's screen: it does not. */
   async acting<T>(action: () => Promise<T>, by: ActionOf): Promise<{ value: T; notes: string[] }> {
     const own: PageAction = { ...by, notes: [], over: false };
+    this.check(own);
     this.actions.add(own);
     try {
       const value = await abortable(this.action.run(own, async () => {
@@ -293,8 +294,7 @@ export class PageControl {
   }
 
   /** Throws once the member's action may not go on. */
-  check(): void {
-    const action = this.action.getStore();
+  check(action = this.action.getStore()): void {
     action?.signal?.throwIfAborted();
     const refusal = action?.over ? undefined : action?.refusal();
     if (refusal) throw new Error(refusal);
