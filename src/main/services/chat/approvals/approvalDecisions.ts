@@ -25,7 +25,7 @@ import { recordSelfCompactionRequested, selfCompactionRequestGuard } from "../co
 import { selfCompactionResumeFrom } from "../compaction/selfCompactionMarks";
 import { chatParticipants, formatHandleList, setParticipantCompactionPermission } from "../members/identity";
 import { memberRemovalHandles, upsertRosterChatPolicy, withTaskTitle } from "../members/removalRules";
-import { withDelegationPlace } from "../requests/memberPlaces";
+import { withHerCardChoices } from "../requests/memberPlaces";
 import {
   normalizeParticipantChangeRequest, normalizeRoleChangeRequest, normalizeRoleParticipantChangeRequest
 } from "../members/rosterRequests";
@@ -391,7 +391,13 @@ export class ApprovalDecisions {
       const delegation = card.delegation;
       let prepared: PreparedParticipantChange;
       try {
-        prepared = await this.chat.rosterChanges.prepareParticipantChange(conversation, withDelegationPlace(normalizeParticipantChangeRequest(request.draftOverride ?? approval.request), card));
+        const chosen = withHerCardChoices(normalizeParticipantChangeRequest(request.draftOverride ?? approval.request), card, request.draftOverride);
+        const [member] = chosen.operations;
+        const [raised] = card.operations;
+        const refused = delegation && member?.type === "add_new_participant_to_chat" && raised?.type === "add_new_participant_to_chat"
+          ? await this.chat.delegation.herPlaceRefusal(member.participant, raised.participant) : undefined;
+        if (refused) throw new Error(refused);
+        prepared = await this.chat.rosterChanges.prepareParticipantChange(conversation, chosen);
       } catch (error) {
         await this.refuseApproval(conversation, approval, now, "member", error);
         if (delegation) void this.chat.delegation.tellMain(conversation.id, approval.requesterParticipantId, delegation.from,
@@ -399,6 +405,8 @@ export class ApprovalDecisions {
         return conversation;
       }
       await execution?.beforeApply(approval);
+      // Where a delegation's member runs is said: she may have chosen another place on the card.
+      const placed = delegation && prepared.participants[0] ? ` on ${await this.chat.delegation.memberPlaceLabel(prepared.participants[0])}` : "";
       const added = await this.chat.store.saveChatChange(conversation, async () => {
         const applied = await this.chat.rosterChanges.applyPreparedParticipantChange(conversation, prepared);
         if (delegation && applied[0]) applied[0] = withTaskTitle(conversation, applied[0], delegation.title);
@@ -412,7 +420,7 @@ export class ApprovalDecisions {
         });
         conversation.messages.push(createChatMessage(
           "system",
-          `Applied member request from @${approval.requesterHandle}: ${prepared.summary}.`,
+          `Applied member request from @${approval.requesterHandle}: ${prepared.summary}${placed}.`,
           undefined,
           { threadId: "system" }
         ));

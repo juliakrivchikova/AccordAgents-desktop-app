@@ -11,6 +11,8 @@ import { taskCards, type TaskCard } from "../task-cards-data";
 import { TaskView } from "../task-view";
 import { TaskWaitCards } from "../task-wait-cards";
 import { useTaskRecord } from "../use-tasks";
+import { chatViewFor, mainSessionParticipantId } from "../../../../shared/mainSession";
+import { ChatSessionsPresentationContext } from "../../chat/chat-member-mark";
 
 function chatParticipants(conversation: Conversation | undefined): ChatParticipant[] {
   const value = conversation?.metadata.participants;
@@ -124,7 +126,8 @@ export const BoardDrawer = (props: {
             update={update}
             reload={reload}
             cards={cards.length > 0 && conversationId
-              ? <BoardTaskCards conversationId={conversationId} participants={chatParticipants(chat.conversation)} cards={cards} onAnswered={chat.reload} onOpenInChat={openInChat} />
+              ? <BoardTaskCards conversationId={conversationId} participants={chatParticipants(chat.conversation)} sessions={shownInSessionsView(chat.conversation)}
+                cards={cards} onAnswered={chat.reload} onOpenInChat={openInChat} />
               : undefined}
             {...(conversationId && assigneeId ? { onOpenSession: () => openInChat({ participantId: assigneeId }) } : {})}
             members={{
@@ -153,6 +156,8 @@ export const BoardDrawer = (props: {
 const BoardTaskCards = (props: {
   conversationId: string;
   participants: ChatParticipant[];
+  /** Its chat is shown in the sessions view: its cards look as they do there (no handles, no roles). */
+  sessions: boolean;
   cards: TaskCard[];
   onAnswered: () => void;
   onOpenInChat: (at: { messageId?: string; approvalId?: string }) => void;
@@ -182,7 +187,7 @@ const BoardTaskCards = (props: {
       conversationId: props.conversationId, approvalId, approve, scope, draftOverride, codexDecisionId, planDecision, questionAnswers, signInCallbackUrl
     }));
   return (
-    <>
+    <ChatSessionsPresentationContext.Provider value={props.sessions}>
       <TaskWaitCards
         cards={props.cards}
         participants={props.participants}
@@ -196,6 +201,11 @@ const BoardTaskCards = (props: {
         onOpenInChat={(card) => props.onOpenInChat(card.kind === "message" ? { messageId: card.message.id } : { approvalId: card.approval.id })}
       />
       {error && <p className="task-error" role="alert">{error}</p>}
-    </>
+    </ChatSessionsPresentationContext.Provider>
   );
 };
+
+/** As the chat's own view decides it (useChatSessionsView): its sessions view, with a main session. */
+function shownInSessionsView(conversation: Conversation | undefined): boolean {
+  return Boolean(conversation && chatViewFor(conversation.metadata) === "sessions" && mainSessionParticipantId(conversation.metadata));
+}

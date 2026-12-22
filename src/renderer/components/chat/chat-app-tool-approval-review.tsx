@@ -121,7 +121,7 @@ export function ChatAppToolReviewResult(props: {
   savedParticipants: ChatParticipantConfig[];
 }): JSX.Element {
   const sessions = useChatSessionsPresentation();
-  const summary = reviewResultSummary(props.approval, props.roleRequest, props.participantChange, props.combinedRequest, props.savedParticipants);
+  const summary = reviewResultSummary(props.approval, props.roleRequest, props.participantChange, props.combinedRequest, props.savedParticipants, sessions);
   return (
     <ChatUsedApprovalLine
       approval={props.approval}
@@ -141,14 +141,17 @@ export function reviewResultSummary(
   roleRequest: ChatRoleChangeRequest | undefined,
   participantChange: ChatParticipantChangeRequest | undefined,
   combinedRequest: ChatRoleParticipantChangeRequest | undefined,
-  savedParticipants: ChatParticipantConfig[]
+  savedParticipants: ChatParticipantConfig[],
+  /** A chat with a main session has no roles and no saved members: none is named. */
+  sessions = false
 ): { title: string; detail: string; tone: "done" | "waiting" | "refused" } {
+  const nothing = sessions ? "No member was added." : "No role or member changes were made.";
   if (approval.status === "denied") {
     // Denied with an error: the change was not made though nobody refused it
     // (she approved and making it failed, or its member left the chat).
     return {
       title: approval.error ? "Not applied" : "Request cancelled",
-      detail: "No role or member changes were made.",
+      detail: nothing,
       tone: "refused"
     };
   }
@@ -157,10 +160,10 @@ export function reviewResultSummary(
     return { title: "Addition approved", detail: "Waiting to be applied in this chat.", tone: "waiting" };
   }
   if (approval.status === "cancelled" || approval.status === "expired") {
-    return { title: "Not applied", detail: "No role or member changes were made.", tone: "refused" };
+    return { title: "Not applied", detail: nothing, tone: "refused" };
   }
 
-  const participantSummary = participantResultSummary(participantChange, savedParticipants);
+  const participantSummary = participantResultSummary(participantChange, savedParticipants, sessions);
   const roleSummary = roleResultSummary(roleRequest);
 
   if (combinedRequest && participantSummary && roleSummary) {
@@ -190,7 +193,8 @@ export function reviewResultSummary(
 
 function participantResultSummary(
   request: ChatParticipantChangeRequest | undefined,
-  savedParticipants: ChatParticipantConfig[]
+  savedParticipants: ChatParticipantConfig[],
+  sessions: boolean
 ): { count: number; detail: string } | undefined {
   if (!request || request.operations.length === 0) {
     return undefined;
@@ -215,7 +219,7 @@ function participantResultSummary(
   const handle = chatParticipantReference(operation.participant.handle);
   return {
     count: 1,
-    detail: operation.saveAsPreset === false
+    detail: sessions ? `${handle} joined this chat.` : operation.saveAsPreset === false
       ? `${handle} joined this chat as a chat-only member.`
       : `${handle} joined this chat and was saved to your presets.`
   };

@@ -312,7 +312,8 @@ export class Delegation {
       .flatMap((approval) => ((approval.request as ChatParticipantChangeRequest).operations ?? []).flatMap((operation) => operation.type === "add_new_participant_to_chat" ? [operation.participant.handle.toLowerCase()] : []));
     const participant = { ...prepared.item, handle: uniqueHandle(prepared.baseHandle, new Set([...chatParticipants(conversation).map((member) => member.handle.toLowerCase()), ...waiting])) };
     const request: ChatParticipantChangeRequest = {
-      reason: [place && `Runs on ${placeLabel(place)}, not where @${caller.handle} runs.`, input.reason].filter(Boolean).join(" ") || undefined,
+      // Where it runs is said by the card from its own Runs on choice.
+      reason: input.reason,
       operations: [{ type: "add_new_participant_to_chat", saveAsPreset: false, participant: { ...participant, remoteExecution: preservedRemoteExecution(participant.remoteExecution) } }],
       delegation: pendingDelegation(input, actor)
     };
@@ -355,6 +356,29 @@ export class Delegation {
     const settings = await this.deps.settings.getPublicSettings();
     const computer: MemberPlace = { name: "computer", ready: readySubagentKinds(await this.readiness().catch((): AgentHealth[] => []), settings) };
     return [computer, ...(await this.deps.settings.listMachines()).map((machine) => ({ id: machine.id, name: machine.name, ready: subagentReadyOnMachine(machine) }))];
+  }
+
+  /** Where a member she approved runs, as the card's summary says a place:
+   *  the main session learns it when she chose another place on the card. */
+  async memberPlaceLabel(member: Pick<ChatParticipant, "homeMachineId" | "cloudRun">): Promise<string> {
+    if (member.cloudRun) return "a Cloud run machine";
+    if (!member.homeMachineId) return placeLabel({ name: "computer", ready: [] });
+    const machines = this.chat.host.machineRuntime ? this.chat.host.publishedPlaces : await this.deps.settings.listMachines().catch(() => []);
+    const machine = machines.find((item) => item.id === member.homeMachineId);
+    return machine ? placeLabel({ id: machine.id, name: machine.name, ready: [] }) : "a machine";
+  }
+
+  /** Why a delegation's member cannot run where she put it on the card: its
+   *  CLI not ready there, checked as before any card. None where the card
+   *  was raised (checked then), nor on a Cloud run she chose, which is
+   *  prepared as she chooses it, as under the composer. */
+  async herPlaceRefusal(member: Pick<ChatParticipant, "kind" | "homeMachineId" | "cloudRun">, raised: Pick<ChatParticipant, "homeMachineId" | "cloudRun">): Promise<string | undefined> {
+    const same = (member.homeMachineId ?? "") === (raised.homeMachineId ?? "") && Boolean(member.cloudRun) === Boolean(raised.cloudRun) &&
+      (member.cloudRun?.instanceId ?? "") === (raised.cloudRun?.instanceId ?? "");
+    if (same || member.cloudRun) return undefined;
+    const place = (await this.memberPlaces()).find((item) => (item.id ?? "") === (member.homeMachineId ?? ""));
+    if (!place) return "The place chosen on the card is not one of User's places any more.";
+    return place.ready.includes(member.kind) ? undefined : `${CLI_PROVIDER_SETUP[member.kind].label} is not ready on ${placeLabel(place)}.`;
   }
 
   /**
